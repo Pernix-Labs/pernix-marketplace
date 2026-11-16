@@ -77,27 +77,6 @@ The Project and System pages show the Project and System destinations active, an
 
 ## Design-system gaps
 
-Each gap is built as the closest composition from existing components, variables and text styles. No new style was added. Overrides on nested layers of an instance are listed so the next system version can turn them into properties.
+All gaps this set listed are resolved in design system 2.0. The merged list and the components that close each gap are in `design/README.md` under "Version 2.0". The frames use system components, properties and slots only, with no nested overrides. `build.py` uses the shared lookup in `design/screens/common.py` and runs in one pass. It sets no nested overrides.
 
-| # | Gap | What these screens do |
-|---|---|---|
-| G1 | Top bar has no property for the active destination. Board is always active. | Override the nested Nav item states for Project and System. |
-| G2 | Top bar has no Reconnecting state. | Override the nested Connection to Reconnecting and New item to Disabled. |
-| G3 | Top bar has no variant for the time before a session exists. | Hide the nested nav, connection, New item and avatar, which leaves the logo. |
-| G4 | Mobile tab bar Active covers only Board and Needs you. | Recolour the nested glyph and label of Project or System to accent-ink. |
-| G5 | Mobile header Root has no offline, reconnecting or no-session variant. | Override the nested Connection, dim the New icon to ink-disabled, or hide both. |
-| G6 | Empty state has no icon property, and its board glyph cannot be replaced inside an instance. | Hide the icon wherever the board glyph would be wrong (charter, link no longer works). |
-| G7 | Table row is item-specific (Id, Title, Status, Assignee, Flags, Updated). There is no generic data table. | Repos table built from frames with the Table header tokens: surface-inset header, eyebrow-10, hairline rows 44 high. |
-| G8 | No key-value row for label and value pairs. | label-13 ink-2 label in a fixed column with a label-13 or mono-12 value. |
-| G9 | No health indicator with a dot and a word other than Connection, whose text is fixed to pernixd. | Dot plus word composition with positive-600, info-600, negative-600 or ink-3. |
-| G10 | Skeleton card is the only skeleton. There is no skeleton block. | Sunken bars with r-xs, as on sheet 08.2. |
-| G11 | No panel or card container for page sections. | Surface frame with border, r-md, 20 padding and a heading-14 header. |
-| G12 | Bottom sheet footer is not optional and its button labels are not properties. | Hide the footer for select sheets and override the nested button labels. A sheet without a footer has no 34 px safe area. |
-| G13 | Dialog and Bottom sheet Body slots accept only components, so plain body text has no place. | Dialog uses Description. Session ended sheet overrides the placeholder text with body-14 ink-2. |
-| G14 | Textarea has a fixed height, with no auto-grow or tall size for long markdown. | The charter editor shows a short excerpt. |
-| G15 | The Top bar always carries a Primary New item, so a page with its own primary action (Save charter) shows two Primary buttons, against rule 6. | Kept as is. The system should decide whether the top bar's New item counts. |
-| G16 | Toast always has an action button. | Hidden for the Reconnecting toast, which has nothing to act on. |
-| G17 | Banner Action slot cannot be left empty. | Hidden on mobile banners, where the action is a full-width Touch button under the banner. |
-| G18 | Assembled menus on sheet 02.3 are not a component. | Project menu: Menu item instances in a surface frame with border, r-lg and shadow-2. |
-| G19 | Error page text is fixed. | Reused only where the message fits: the daemon is unreachable. |
-| G20 | `pernix.figcraft` is not published as a library. | Screens file embeds a copy of the system (see Files). |
+Still composed on purpose: rendered markdown (headings, paragraphs and tables from text styles), and table bodies whose columns differ from the item Table row (for example the Repos table on System status).

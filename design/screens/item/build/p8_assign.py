@@ -51,7 +51,7 @@ def history_card(parent, mobile, rows_=HIST):
 def no_runs(parent, mobile):
     e = I("Empty state", parent, {"Size": "Mobile" if mobile else "Column", "Title": "No runs yet",
                                   "Body": "Each start adds an attempt here with its agent, terminal and end reason."}, fillw=True)
-    ov(e, {"@Action": {"visible": False}})
+    cmd("instance.setProperties", {"ids": [e], "properties": {"Show action": False}})
 
 
 def human_card(parent):

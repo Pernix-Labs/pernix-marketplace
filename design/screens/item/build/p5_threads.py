@@ -12,12 +12,11 @@ ROWS = [  # title, excerpt, count, turn (flag chip or None)
 
 def thread_rows(parent, rows_, active=None, unread=None):
     for i, (title, ex, n, fl) in enumerate(rows_):
-        st = "Hover" if i == active else ("Unread" if i == unread else "Default")
-        r = I("Thread row", parent, {"State": st, "Title": title, "Excerpt": ex, "Count": n}, fillw=True)
-        if fl is None:
-            ov(r, {"@Flag chip": {"visible": False}})
-        elif fl != ("Waiting on you", "20m"):
-            ov(r, {"@Flag chip": {"Flag": fl[0], "Age": fl[1]}})
+        st = "Selected" if i == active else ("Unread" if i == unread else "Default")
+        r = I("Thread row", parent, {"State": st, "Title": title, "Excerpt": ex, "Count": n,
+                                     "Show flags": fl is not None}, fillw=True)
+        if fl is not None and fl != ("Waiting on you", "20m"):
+            slot(r, "Flags", "Flag chip", {"Flag": fl[0], "Age": fl[1]})
 
 
 def post_(parent, kind, author, meta, body, state="Default", agent=None, no_reply=False):
@@ -26,10 +25,8 @@ def post_(parent, kind, author, meta, body, state="Default", agent=None, no_repl
         p["Author"] = author
     if kind == "Agent":
         p["No reply needed"] = no_reply
-    r = I("Thread post", parent, p, fillw=True)
-    if agent and agent != "claude":
-        ov(r, {"@Avatar": {"Kind": agent, "Initial": agent[0].upper()}})
-    return r
+        p["Avatar"] = common.post_avatar(agent or "claude")
+    return I("Thread post", parent, p, fillw=True)
 
 
 def cite_(parent, iid):
@@ -38,42 +35,22 @@ def cite_(parent, iid):
 
 
 def composer(parent, state, mobile, text=None, button=None):
-    c = I("Composer", parent, {"State": state, "Size": "Mobile" if mobile else "Desktop"}, fillw=True)
-    m = {}
+    p = {"State": state, "Size": "Mobile" if mobile else "Desktop"}
     if text:
-        m["Keep the cursor per handle." if state == "Focus" else "Reply in thread…"] = text
+        p["Draft"] = text
+    c = I("Composer", parent, p, fillw=True)
     if button:
-        m["Reply"] = button
-    if m:
-        ov(c, m)
+        slot(c, "Actions", "Button", {"Variant": "Primary", "Size": "Touch" if mobile else "Md",
+                                      "State": "Default" if state == "Focus" else "Disabled", "Label": button})
     return c
 
 
 def head(c, mobile, state, title, count, turn=None, frozen=False):
-    """Thread header. Mobile composes it from parts: the system's Thread header has no mobile size."""
-    if not mobile:
-        h = I("Thread header", c, {"State": state, "Title": title, "Count": count}, fillw=True)
-        if turn:
-            ov(h, {"claude's turn": turn})
-        if frozen:
-            ov(h, {"@Button": {"visible": False}})
-        return h
-    h = F(c, "Thread header · Mobile", d="v", gap=8, pad=[12, 14, 12, 14], fill="surface-inset", stroke="border",
-          sides=[0, 0, 1, 0], sh="fill")
-    r = row(h, 8, cross="min")
-    icon(r, "thread")
-    T(r, title, "heading-14", "ink", fill=True)
-    r = row(h, 8)
-    if state == "Your turn":
-        flag(r, "Waiting on you", "20m")
-    elif state == "Resolved":
-        result(r, "Resolved")
-    else:
-        T(r, turn or "claude's turn", "micro-11", "info-600")
-    T(r, count, "caption-12", "ink-2", fill=True)
-    if not frozen:
-        btn(r, "Reopen" if state == "Resolved" else "Resolve", "Ghost", "Touch")
-    return h
+    p = {"State": state, "Size": "Mobile" if mobile else "Desktop", "Title": title, "Count": count,
+         "Show action": not frozen}
+    if turn and state == "Agent's turn":
+        p["Turn"] = turn
+    return I("Thread header", c, p, fillw=True)
 
 
 def thread_card(parent, kind, mobile):
@@ -108,9 +85,9 @@ def thread_card(parent, kind, mobile):
     elif kind in ("agent", "failed"):
         head(c, mobile, "Your turn" if kind == "failed" else "Agent's turn", "Should --agy forward mail lines too?",
              "3 posts", "antigravity's turn" if kind == "agent" else None)
-        post(posts, "Agent", "antigravity · gemini-3-pro", "term_e47d02 · 09:40",
+        post(posts, "Agent", "antigravity · gemini-3", "term_e47d02 · 09:40",
              "Forwarding mail lines to Antigravity doubles the inbox traffic. Item lines only?", agent="antigravity")
-        post(posts, "Agent", "antigravity · gemini-3-pro", "term_e47d02 · 09:41",
+        post(posts, "Agent", "antigravity · gemini-3", "term_e47d02 · 09:41",
              "Measured: 4 % of a core today for the inbox poll.", agent="antigravity", no_reply=True)
         post(posts, "Human", "You", "10:02" if kind == "agent" else "now",
              "Only item lines for v1. Mail stays in the inbox until the Orca event stream exists.",
@@ -198,7 +175,7 @@ def build_page():
             if kind == "list":
                 e = I("Empty state", right, {"Size": "Page", "Title": "Pick a thread",
                                              "Body": "Threads waiting on you are marked. New posts also reach the assignee's watch."}, fillw=True)
-                ov(e, {"@Action": {"visible": False}})
+                cmd("instance.setProperties", {"ids": [e], "properties": {"Show action": False, "Icon": common.cid("Icon/thread")}})
             elif kind == "new":
                 new_thread(right, False)
             else:

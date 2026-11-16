@@ -288,7 +288,8 @@ def buttons():
     LIB["Button"] = comps
     combine(list(comps.values()), "Button", body, cols=5, gap=20)
     body = section(s, "Icon button · Variant × State × Size", d="v", note="Per row: Ghost then Secondary, each "
-                   "Default, Hover, Focus, Disabled. Rows: Md 32, Sm 28, Touch 44.")
+                   "Default, Hover, Focus, Disabled. Rows: Md 32, Sm 28, Touch 44. Instance swap Icon takes any "
+                   "Icon/* component (more by default).")
     ic = {}
     for size, dim in (("Md", 32), ("Sm", 28), ("Touch", 44)):
         for variant in ("Ghost", "Secondary"):
@@ -301,9 +302,12 @@ def buttons():
                     fill, stroke = ("sunken" if variant == "Secondary" else None), None
                 b = F(None, f"Variant={variant}, State={state}, Size={size}", d="h", w=dim, h=dim, fill=fill,
                       stroke=stroke, r=6, main="center", cross="center", ring=state == "Focus")
-                box = F(b, "Icon", w=16, h=16)
-                V(box, ICONS["more"][0], "ink-disabled" if state == "Disabled" else "ink-2", filled=True, name="Glyph")
-                ic[(variant, state, size)] = comp(b)
+                g = I(ICON["more"], b, name="Icon")
+                if state == "Disabled":
+                    setp(g, opacity=0.45)
+                c = comp(b)
+                swap(c, "Icon", g)
+                ic[(variant, state, size)] = c
     LIB["Icon button"] = ic
     combine(list(ic.values()), "Icon button", body, cols=8, gap=16)
     notes("Buttons", [
@@ -337,17 +341,18 @@ def field_shell(size, state, w=280):
 
 
 def text_field(state, size, kind="Input"):
-    w = 280 if size == "Md" else 343
+    touch = size.startswith("Touch")
+    w = 343 if touch else 280
     root = F(None, f"State={state}, Size={size}", d="v", gap=6, w=w)
     lab_ink = "ink-disabled" if state == "Disabled" else "ink"
     lab = T(root, "Title" if kind == "Input" else "Description", "label-13-strong", lab_ink)
-    h, fill, stroke = field_shell(size, state)
+    h, fill, stroke = field_shell("Touch" if touch else "Md", state)
     if kind == "Textarea":
-        h = 96 if size == "Md" else 120
+        h = {"Md": 96, "Touch": 120, "Tall": 320, "Touch tall": 360}[size]
     fld = F(root, "Field", d="h", gap=8, pad=[0, 10, 0, 10] if kind != "Textarea" else [8, 10, 8, 10], h=h,
             sv="fixed", sh="fill", fill=fill, stroke=stroke, r=6, cross="center" if kind != "Textarea" else "min",
             ring=state == "Focus")
-    vst = "label-13" if size == "Md" else "touch-16"
+    vst = "touch-16" if touch else "label-13"
     placeholder = state in ("Default", "Hover", "Focus")
     vtxt = {"Input": ("e.g. Watch command with cursor replay", "Watch command with cursor replay"),
             "Textarea": ("Describe the outcome, constraints and how to verify it.",
@@ -396,9 +401,10 @@ def fields():
     states = ("Default", "Hover", "Focus", "Filled", "Error", "Disabled", "Read-only")
     for kind, cols in (("Input", 7), ("Textarea", 7)):
         body = section(s, f"{kind} · State × Size", d="v")
-        comps = {(st, sz): text_field(st, sz, kind) for sz in ("Md", "Touch") for st in states}
+        sizes = ("Md", "Touch") if kind == "Input" else ("Md", "Touch", "Tall", "Touch tall")
+        comps = {(st, sz): text_field(st, sz, kind) for sz in sizes for st in states}
         LIB[kind] = comps
-        combine(list(comps.values()), kind, body, cols=3, gap=24)
+        combine(list(comps.values()), kind, body, cols=4 if kind == "Textarea" else 3, gap=24)
     body = section(s, "Search · State × Size", d="v")
     comps = {(st, sz): search_field(st, sz) for sz in ("Md", "Touch") for st in ("Default", "Focus", "Filled")}
     LIB["Search"] = comps
@@ -410,7 +416,9 @@ def fields():
                    "rule (Locked after Planned). Disabled means the whole form is unavailable.",
                    "Mobile fields are 44 high with 16 px values."]),
         ("Markdown fields", ["Description and thread replies are markdown. The Textarea grows to 12 lines, then "
-                             "scrolls. Preview renders with the Markdown styles (sheet 06.3)."]),
+                             "scrolls. Preview renders with the Markdown styles (sheet 06.3).",
+                             "Long documents (charter, Spec docs) use Size Tall on desktop and Touch tall on mobile: "
+                             "the editor shows about 14 lines and scrolls inside."]),
         ("Search", ["/ focuses the board search on desktop. Search matches id, title and description."]),
     ])
 
@@ -425,14 +433,13 @@ def select_field(state, size, multi=False):
             r=6, cross="center", ring=state == "Open")
     vst = "label-13" if size == "Md" else "touch-16"
     empty = state in ("Default", "Hover") or (state == "Disabled")
+    toks = None
     if multi and not empty:
         toks = F(fld, "Tokens", d="h", gap=4, sh="fill", cross="center")
-        for t in ("pernix-marketplace",):
-            tk = F(toks, "Token", d="h", gap=4, pad=[2, 4, 2, 6], r=3, fill="sunken")
-            T(tk, t, "caption-12", "ink")
-            I(ICON["close"], tk)
-        more = F(toks, "More", d="h", pad=[2, 6, 2, 6], r=3, fill="sunken")
-        T(more, "+2", "caption-12", "ink-2")
+        tz = "Touch" if size == "Touch" else "Md"
+        rem = "No" if state == "Read-only" else "Yes"
+        I(LIB["Token"][(rem, tz)], toks, {"Token": "pernix-marketplace"})
+        I(LIB["Token"][("No", tz)], toks, {"Token": "+2"})
         val = None
     else:
         txt = ("All projects" if multi else "Choose an agent") if empty else "claude"
@@ -441,12 +448,29 @@ def select_field(state, size, multi=False):
     I(ICON["lock"] if state == "Read-only" else (ICON["chevron-up"] if state == "Open" else ICON["chevron-down"]), fld)
     helper = {"Error": ("opencode has no model sonnet-5.5.", "negative-600"),
               "Read-only": ("Locked while assigned.", "ink-2")}.get(state, ("From the Pernix agent matrix.", "ink-2"))
+    if multi and state == "Read-only":
+        helper = ("Locked: the item is Done.", "ink-2")
     hp = T(root, helper[0], "caption-12", helper[1], fill=True)
     c = comp(root)
     tprop(c, "Label", lab)
     if val:
         tprop(c, "Value", val)
     tprop(c, "Helper", hp)
+    bprop(c, "Show helper", hp, True)
+    if toks:
+        slot(toks, "Tokens")
+    return c
+
+
+def token(removable, size):
+    f = F(None, f"Removable={removable}, Size={size}", d="h", gap=4,
+          pad=[2, 4 if removable == "Yes" else 6, 2, 6] if size == "Md" else [4, 6 if removable == "Yes" else 8, 4, 8],
+          r=3, fill="sunken", cross="center")
+    t = T(f, "Requirements", "caption-12" if size == "Md" else "label-13", "ink" if removable == "Yes" else "ink-2")
+    if removable == "Yes":
+        I(ICON["close"], f)
+    c = comp(f)
+    tprop(c, "Token", t)
     return c
 
 
@@ -471,6 +495,28 @@ def menu_item(kind, state, size="Md"):
     c = comp(f)
     tprop(c, "Label", lab)
     tprop(c, "Meta", meta)
+    return c
+
+
+def menu_component():
+    m = F(None, "Menu", d="v", gap=2, pad=6, w=280, fill="surface", stroke="border", r=12, shadow="shadow-2")
+    sf = F(m, "Search", d="h", gap=8, pad=[0, 8, 0, 8], h=32, sv="fixed", sh="fill", stroke="control", r=6,
+           cross="center", fill="surface")
+    I(ICON["search"], sf)
+    st = T(sf, "Filter projects", "label-13", "ink-3", fill=True)
+    items = F(m, "Items", d="v", gap=2, sh="fill")
+    for lab, meta, state in (("pernix-marketplace", "12", "Selected"), ("claude-marketplace", "21", "Default"),
+                             ("forvox-services", "5", "Default")):
+        I(LIB["Menu item"][("Multi", state, "Md")], items, {"Label": lab, "Meta": meta}, fillw=True)
+    ft = F(m, "Footer", d="h", gap=8, pad=[6, 2, 0, 2], sh="fill", stroke="hairline", sides=[1, 0, 0, 0],
+           main="spaceBetween", cross="center")
+    I(LIB["Button"][("Ghost", "Default", "Sm")], ft, {"Label": "Clear"})
+    I(LIB["Button"][("Secondary", "Default", "Sm")], ft, {"Label": "Done"})
+    c = comp(m)
+    tprop(c, "Search", st)
+    bprop(c, "Show search", sf, True)
+    bprop(c, "Show footer", ft, True)
+    slot(items, "Items")
     return c
 
 
@@ -500,8 +546,14 @@ def selects():
     comps = {(st, sz): select_field(st, sz) for sz in ("Md", "Touch") for st in states}
     LIB["Select"] = comps
     combine(list(comps.values()), "Select", body, cols=3, gap=24)
-    body = section(s, "Multi-select · State × Size", d="v")
-    comps = {(st, sz): select_field(st, sz, True) for sz in ("Md", "Touch") for st in ("Default", "Open", "Filled", "Disabled")}
+    body = section(s, "Token · Removable × Size", d="v", note="One chosen value inside a Multi-select (text "
+                    "property Token). Removable No is the read-only token and the +n overflow token.")
+    LIB["Token"] = {(rm, sz): token(rm, sz) for sz in ("Md", "Touch") for rm in ("Yes", "No")}
+    combine(list(LIB["Token"].values()), "Token", body, cols=4, gap=16)
+    body = section(s, "Multi-select · State × Size", d="v", note="Filled, Open and Read-only take Token instances "
+                    "in the Tokens slot. Read-only shows the set without remove buttons, behind a lock.")
+    comps = {(st, sz): select_field(st, sz, True) for sz in ("Md", "Touch")
+             for st in ("Default", "Open", "Filled", "Disabled", "Read-only")}
     LIB["Multi-select"] = comps
     combine(list(comps.values()), "Multi-select", body, cols=3, gap=24)
     body = section(s, "Menu item · Kind × State × Size", d="v")
@@ -509,6 +561,11 @@ def selects():
              for st in ("Default", "Hover", "Selected", "Disabled")}
     LIB["Menu item"] = comps
     combine(list(comps.values()), "Menu item", body, cols=4, gap=12)
+    body = section(s, "Menu", d="h", gap=48, note="The popover every select, filter and More button opens on "
+                    "desktop. Text property Search; slot Items takes Menu items; booleans Show search (lists over 7 "
+                    "options) and Show footer (multi menus, which apply on Done).")
+    LIB["Menu"] = menu_component()
+    cmd("node.reparent", {"ids": [LIB["Menu"]], "parent": body})
     body = section(s, "Assembled · select open, multi-select open", d="h", gap=48)
     a = F(body, "Select open", d="v", gap=4)
     I(LIB["Select"][("Open", "Md")], a, {"Value": "claude", "Helper": "From the Pernix agent matrix."})
@@ -606,6 +663,27 @@ def choice_controls():
         comps[(state, val)] = c
     LIB["Toggle row"] = comps
     combine(list(comps.values()), "Toggle row", body, cols=3, gap=24)
+    body = section(s, "Field group · Direction", d="v", note="A label over a set of controls (radios, checkboxes, "
+                    "filter chips, two selects side by side), with an optional helper line. Slot Options; text "
+                    "properties Group and Note (named apart from the Label of the controls inside); booleans Show label and Show helper. Row wraps.")
+    fg = {}
+    for dr in ("Row", "Column"):
+        f = F(None, f"Direction={dr}", d="v", gap=8, w=420)
+        lab = T(f, "Type", "label-13-strong", "ink")
+        opts = F(f, "Options", d="h" if dr == "Row" else "v", gap=20 if dr == "Row" else 8, sh="fill",
+                 wrap=dr == "Row", cgap=8 if dr == "Row" else None)
+        for v, t in (("On", "One-Off"), ("Off", "Spec")):
+            I(LIB["Radio"][(v, "Default")], opts, {"Label": t})
+        hp = T(f, "Spec items get Requirements, Design and Tasks to approve.", "caption-12", "ink-2", fill=True)
+        c = comp(f)
+        tprop(c, "Group", lab)
+        tprop(c, "Note", hp)
+        bprop(c, "Show label", lab, True)
+        bprop(c, "Show helper", hp, True)
+        slot(opts, "Options")
+        fg[dr] = c
+    LIB["Field group"] = fg
+    combine(list(fg.values()), "Field group", body, cols=2, gap=24)
     notes("Choice controls", [
         ("Rules", ["Checkbox for independent options (skips: Code Review, QA, PR). Mixed only for a parent of a set.",
                    "Radio for 2–4 exclusive options shown at once (initial status Draft or Planned).",

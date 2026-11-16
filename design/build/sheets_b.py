@@ -49,6 +49,37 @@ def pip(state):
     return c
 
 
+RESULT = {"Pass": ("positive-50", "positive-600", "PASS"), "Fail": ("negative-50", "negative-600", "FAIL"),
+          "Blocked": ("caution-50", "caution-600", "BLOCKED"), "Waived": ("sunken", "ink-2", "WAIVED"),
+          "Running": ("info-50", "info-600", "Running"), "Approved": ("positive-50", "positive-600", "Approved"),
+          "Changes requested": ("negative-50", "negative-600", "Changes requested")}
+
+
+def result_marker(kind):
+    wash, ink, word = RESULT[kind]
+    f = F(None, f"Result={kind}", d="h", gap=5, pad=[2, 8, 2, 7], r=999, fill=wash, cross="center")
+    dot(f, ink, 6)
+    t = T(f, word, "micro-11", ink)
+    c = comp(f)
+    tprop(c, "Label", t)
+    return c
+
+
+HEALTH = {"Positive": "positive-600", "Caution": "caution-600", "Negative": "negative-600", "Info": "info-600",
+          "Neutral": "ink-3"}
+
+
+def health(tone, size):
+    f = F(None, f"Tone={tone}, Size={size}", d="h", gap=6, cross="center")
+    dot(f, HEALTH[tone], 7)
+    t = T(f, {"Positive": "Healthy", "Caution": "Degraded", "Negative": "Not reachable", "Info": "Local commits only",
+              "Neutral": "Skipped"}[tone], "label-13-strong" if size == "Md" else "caption-12",
+          "ink" if size == "Md" else "ink-2")
+    c = comp(f)
+    tprop(c, "Label", t)
+    return c
+
+
 def avatar(kind, size):
     d = 20 if size == "Sm" else 28
     if kind == "Human":
@@ -79,16 +110,19 @@ def assignee(kind, density):
     f = F(None, f"Kind={kind}, Density={density}", d="h", gap=8 if density == "Full" else 6, cross="center")
     av_kind = {"Agent": "claude", "Human": "Human", "Unassigned": "Unassigned"}[kind]
     if density == "Compact":
-        I(LIB["Avatar"][(av_kind, "Sm")], f)
+        a = I(LIB["Avatar"][(av_kind, "Sm")], f, name="Avatar")
         lab = {"Agent": "claude · opus-5.5", "Human": "You", "Unassigned": "Unassigned"}[kind]
         t = T(f, lab, "caption-12", "ink-2" if kind != "Unassigned" else "ink-3")
         c = comp(f)
         tprop(c, "Label", t)
+        if kind == "Agent":
+            swap(c, "Avatar", a)
         return c
     av = F(f, "Avatar", w=28, h=28)
-    I(LIB["Avatar"][(av_kind, "Md")], av)
+    a = I(LIB["Avatar"][(av_kind, "Md")], av, name="Avatar")
+    lv = None
     if kind == "Agent":
-        lv = I(LIB["Liveness"]["Working"], av)
+        lv = I(LIB["Liveness"]["Working"], av, name="Liveness")
         setp(lv, x=20, y=20)
     tx = F(f, "Text", d="v", gap=1)
     name = {"Agent": "claude · opus-5.5", "Human": "You", "Unassigned": "Unassigned"}[kind]
@@ -99,6 +133,9 @@ def assignee(kind, density):
     c = comp(f)
     tprop(c, "Name", n)
     tprop(c, "Detail", d)
+    if lv:
+        swap(c, "Avatar", a)
+        swap(c, "Liveness", lv)
     return c
 
 
@@ -150,6 +187,15 @@ def atoms():
     body = section(s, "Count badge · Tone (text property Count)", d="v")
     LIB["Count badge"] = {t: count_badge(t) for t in ("Neutral", "Accent", "Alert")}
     combine(list(LIB["Count badge"].values()), "Count badge", body, cols=3, gap=12)
+    body = section(s, "Result · Result (text property Label)", d="v",
+                   note="Outcomes inside reports: QA case results, review verdicts and CI checks. Same shape as the "
+                        "status chip on the shared feedback washes, so it never reads as an item status.")
+    LIB["Result"] = {k: result_marker(k) for k in RESULT}
+    combine(list(LIB["Result"].values()), "Result", body, cols=7, gap=12)
+    body = section(s, "Health · Tone × Size (text property Label)", d="v",
+                   note="Dot plus word for the health of a service, repo or sync. Md heads a panel; Sm sits in rows.")
+    LIB["Health"] = {(t, z): health(t, z) for z in ("Md", "Sm") for t in HEALTH}
+    combine(list(LIB["Health"].values()), "Health", body, cols=5, gap=16)
     notes("Status, flags, pips", [
         ("Statuses (lifecycle)", [
             "Draft: captured, not ready. Foreman proposals wait here for your go.",
@@ -170,7 +216,9 @@ def atoms():
         ("Doc pips", ["Missing (dashed), Draft, Pending review, Approved (solid), Changes requested.",
                       "An edit to an approved doc resets it to Draft. Approval is sequential: R, then D, then T."]),
         ("Rules", ["Show at most 3 flags on a card; the rest collapse to +n with all of them in the tooltip.",
-                   "Never show a flag's internal name. Labels are the words above."]),
+                   "Never show a flag's internal name. Labels are the words above.",
+                   "Result is for outcomes inside a report (PASS, FAIL, BLOCKED, WAIVED, Running, Approved, "
+                   "Changes requested). Health is for services and repos. Neither replaces a status chip."]),
     ])
 
     pg = page("03.2 Assignee and avatars")
@@ -184,7 +232,9 @@ def atoms():
     LIB["Liveness"] = {st: liveness(st) for st in ("Working", "Idle", "Blocked", "Gone")}
     combine(list(LIB["Liveness"].values()), "Liveness", body, cols=4, gap=16)
     body = section(s, "Assignee · Kind × Density", d="v",
-                    note="Compact on cards and table rows. Full in the item side panel and assignment history.")
+                    note="Compact on cards and table rows. Full in the item side panel and assignment history. Agent "
+                         "kinds take instance swaps: Avatar (any agent Avatar of the same size) and, in Full, "
+                         "Liveness.")
     LIB["Assignee"] = {(k, dn): assignee(k, dn) for dn in ("Compact", "Full") for k in ("Agent", "Human", "Unassigned")}
     combine(list(LIB["Assignee"].values()), "Assignee", body, cols=3, gap=24)
     notes("Assignee and avatars", [
@@ -265,19 +315,53 @@ def column(state):
     f = F(None, f"State={state}", d="v", gap=8, pad=8, w=272, fill=fill, stroke=stroke, dash=dash, r=8)
     hd = F(f, "Header", d="h", sh="fill")
     I(LIB["Column header"]["In Progress"], hd, fillw=True)
+    txt = None
     if state == "Drop rejected":
         msg = F(f, "Rule", d="h", gap=6, pad=[8, 10, 8, 10], sh="fill", fill="surface", stroke="negative-600", r=6)
-        T(msg, "Needs an assignee. Start the item from Planned, or assign it first.", "caption-12", "negative-600",
-          fill=True)
+        txt = T(msg, "Needs an assignee. Start the item from Planned, or assign it first.", "caption-12",
+                "negative-600", fill=True)
     if state == "Drop allowed":
         msg = F(f, "Hint", d="h", pad=[8, 10, 8, 10], sh="fill", r=6, stroke="accent-solid", dash=[4, 3])
-        T(msg, "Drop to move back to In Progress", "caption-12", "accent-ink", fill=True)
+        txt = T(msg, "Drop to move back to In Progress", "caption-12", "accent-ink", fill=True)
     cards = F(f, "Cards", d="v", gap=8, sh="fill")
     I(LIB["Item card"][("One-Off", "Default", "Desktop")], cards)
     I(LIB["Item card"][("Spec", "Default", "Desktop")], cards)
     c = comp(f)
     slot(hd, "Header")
     slot(cards, "Cards")
+    if txt:
+        tprop(c, "Message", txt)
+    return c
+
+
+RAIL = [("Draft", "3"), ("Planned", "4"), ("Specifying", "2"), ("In Progress", "3"), ("Code Review", "2"),
+        ("QA", "2"), ("PR", "3"), ("Done", "18"), ("Abandoned", "1")]
+
+
+def board_rail(pos):
+    """Every status with its count; the window marks the columns in view. Click a status to scroll to it."""
+    f = F(None, f"Position={pos}", d="h", gap=12, pad=[0, 24, 0, 24], w=1440, h=36, fill="canvas", cross="center")
+    T(f, "Columns", "eyebrow-10", "ink-2")
+    rail = F(f, "Rail", d="h", gap=2, pad=2, fill="sunken", r=8, cross="center")
+    view = range(0, 5) if pos == "Start" else range(4, 9)
+    counts = {}
+    for i, (st, n) in enumerate(RAIL):
+        on = i in view
+        seg = F(rail, st, d="h", gap=5, pad=[0, 8, 0, 8], h=24, r=6, cross="center",
+                fill="surface" if on else None, stroke="border" if on else None)
+        dot(seg, f"status/{SKEY[st]}-ink", 6)
+        T(seg, st, "caption-12", "ink" if on else "ink-2")
+        counts[st] = T(seg, n, "mono-12", "ink-2")
+    F(f, "Spacer", d="h", sh="fill", h=1)
+    T(f, "Shift + scroll moves sideways", "caption-12", "ink-2")
+    nav = F(f, "Arrows", d="h", gap=4, cross="center")
+    I(LIB["Icon button"][("Secondary", "Disabled" if pos == "Start" else "Default", "Sm")], nav,
+      {"Icon": ICON["chevron-left"]})
+    I(LIB["Icon button"][("Secondary", "Disabled" if pos == "End" else "Default", "Sm")], nav,
+      {"Icon": ICON["chevron-right"]})
+    c = comp(f)
+    for st, t in counts.items():
+        tprop(c, st, t)
     return c
 
 
@@ -349,7 +433,7 @@ def cards():
     ])
 
     pg = page("04.2 Board column")
-    s = sheet(pg, "04.2", "Board column", "Column header, column with drop feedback, and the mobile status switcher "
+    s = sheet(pg, "04.2", "Board column", w=1640, desc="Column header, column with drop feedback, and the mobile status switcher "
               "that replaces side-by-side columns under 640 px.")
     body = section(s, "Column header · Status (text property Count)", d="v")
     LIB["Column header"] = {st: column_header(st) for st in STATUS}
@@ -358,13 +442,21 @@ def cards():
                     "card is dragged: every allowed column turns accent, the hovered rejected column shows its rule.")
     LIB["Column"] = {st: column(st) for st in ("Default", "Drop allowed", "Drop rejected")}
     combine(list(LIB["Column"].values()), "Column", body, cols=3, gap=24)
+    body = section(s, "Board rail (desktop) · Position", d="v", note="Sits under the filter bar. All nine statuses "
+                    "with their counts (one text property per status); the raised segments are the columns in view. "
+                    "Clicking a status scrolls the board to it; the arrows page by one column.")
+    LIB["Board rail"] = {p: board_rail(p) for p in ("Start", "End")}
+    combine(list(LIB["Board rail"].values()), "Board rail", body, cols=1, gap=16)
     body = section(s, "Status switcher (mobile) · Status", d="v", note="Previous and next step through statuses in "
                     "lifecycle order; tapping the centre opens a sheet listing all nine with counts.")
     LIB["Status switcher"] = {st: switcher(st) for st in STATUS}
     combine(list(LIB["Status switcher"].values()), "Status switcher", body, cols=3, gap=16)
     notes("Board column", [
-        ("Rules", ["Seven work columns side by side (Draft to PR). Done and Abandoned collapse to a closed lane "
-                   "with counts; open them to browse history.",
+        ("Rules", ["All nine columns sit side by side in lifecycle order and the board scrolls sideways. At 1440 "
+                   "about five fit; the Board rail above them names all nine with counts and marks the ones in view, "
+                   "so Done and Abandoned are always one click away.",
+                   "Column text property Message carries the drop hint (Drop allowed) or the daemon's rule (Drop "
+                   "rejected).",
                    "Count is the number of items after filters. The + in a header creates an item there; it exists "
                    "only on Draft and Planned.",
                    "Columns scroll independently. Order inside a column: Waiting on you first, then by age.",
@@ -376,17 +468,31 @@ def cards():
 NAV = [("Board", "board"), ("Needs you", "inbox"), ("Project", "folder"), ("System", "pulse")]
 
 
-def nav_item(item, state, icon):
+def alert_badge(parent, count="7"):
+    """The Needs you count, drawn like Count badge · Alert so the bars can expose it as a text property."""
+    b = F(parent, "Count badge", d="h", pad=[1, 6, 1, 6], r=999, fill="flag/waiting-ink", cross="center", main="center")
+    return b, T(b, count, "micro-11", "on-solid")
+
+
+def nav_cell(parent, item, state, icon):
     fill = {"Hover": "fill-hover", "Active": "accent-50"}.get(state)
     ink = "accent-ink" if state == "Active" else "ink-2"
-    f = F(None, f"Item={item}, State={state}", d="h", gap=6, pad=[0, 10, 0, 10], h=32, fill=fill, r=6,
-          cross="center")
+    f = F(parent, f"Item={item}, State={state}" if parent is None else item, d="h", gap=6, pad=[0, 10, 0, 10], h=32,
+          fill=fill, r=6, cross="center")
     box = F(f, "Icon", w=16, h=16)
     V(box, ICONS[icon][0], ink)
     T(f, item, "label-13-strong", "accent-ink" if state == "Active" else "ink")
-    if item == "Needs you":
-        I(LIB["Count badge"]["Alert"], f)
-    return comp(f)
+    badge = alert_badge(f) if item == "Needs you" else (None, None)
+    return f, badge
+
+
+def nav_item(item, state, icon):
+    f, (b, t) = nav_cell(None, item, state, icon)
+    c = comp(f)
+    if b:
+        tprop(c, "Count", t)
+        bprop(c, "Show count", b, True)
+    return c
 
 
 def tab_item(state, size):
@@ -402,6 +508,29 @@ def tab_item(state, size):
     tprop(c, "Label", t)
     tprop(c, "Count", n)
     bprop(c, "Show count", n, True)
+    return c
+
+
+PIP = {"Missing": (None, "control", "ink-3", [2, 2]), "Draft": ("sunken", "control", "ink-2", None),
+       "Pending review": ("caution-50", "caution-600", "caution-600", None),
+       "Approved": ("positive-600", None, "on-solid", None),
+       "Changes requested": ("negative-50", "negative-600", "negative-600", None)}
+
+
+def doc_tab(state, doc_state, size):
+    """A tab with the doc's pip: Requirements, Design or Tasks over a rendered Spec doc."""
+    ink = "ink" if state == "Active" else "ink-2"
+    f = F(None, f"State={state}, Doc state={doc_state}, Size={size}", d="v", gap=0, h=40 if size == "Md" else 44,
+          cross="center", main="spaceBetween")
+    row = F(f, "Label", d="h", gap=6, pad=[10, 4, 0, 4], cross="center")
+    fill, stroke, pink, dash = PIP[doc_state]
+    p = F(row, "Pip", d="h", w=18, h=18, r=3, fill=fill, stroke=stroke, dash=dash, main="center", cross="center")
+    lt = T(p, "D", "micro-11", pink, align="center")
+    t = T(row, "Design", "label-13-strong" if size == "Md" else "touch-15-strong", ink)
+    R(f, 10, 2, fill="accent-solid" if state == "Active" else None, name="Indicator", sh="fill")
+    c = comp(f)
+    tprop(c, "Label", t)
+    tprop(c, "Letter", lt)
     return c
 
 
@@ -452,7 +581,7 @@ def logo(parent, compact=False):
 
 def navigation():
     pg = page("05.1 Navigation")
-    s = sheet(pg, "05.1", "Navigation", "Desktop top bar with nav items and daemon connection; mobile header and "
+    s = sheet(pg, "05.1", "Navigation", w=1640, desc="Desktop top bar with nav items and daemon connection; mobile header and "
               "bottom tab bar; breadcrumb. Four destinations: Board, Needs you, Project, System.")
     body = section(s, "Nav item · Item × State", d="v")
     LIB["Nav item"] = {(it, st): nav_item(it, st, ic) for it, ic in NAV for st in ("Default", "Hover", "Active")}
@@ -460,44 +589,88 @@ def navigation():
     body = section(s, "Connection · State", d="v")
     LIB["Connection"] = {st: connection(st) for st in ("Connected", "Reconnecting", "Offline")}
     combine(list(LIB["Connection"].values()), "Connection", body, cols=3, gap=12)
-    body = section(s, "Top bar (desktop) · State", d="v", note="52 high, full width, surface with a bottom border.")
+    body = section(s, "Top bar (desktop) · Active × State", d="v",
+                    note="52 high, full width (set the instance to fill), surface with a bottom border. Active marks "
+                         "the destination of the page. State follows the daemon connection; No session is the "
+                         "first-open state before the browser holds a session (logo only). Text property Needs you "
+                         "sets the badge; Show count hides it when nothing waits. New item is Secondary so the page "
+                         "keeps the one Primary.")
     tb = {}
-    for st in ("Connected", "Offline"):
-        f = F(None, f"State={st}", d="h", gap=24, pad=[0, 24, 0, 24], w=1280, h=52, fill="surface",
-              stroke="border", sides=[0, 0, 1, 0], cross="center")
-        logo(f)
-        nav = F(f, "Nav", d="h", gap=4, cross="center")
-        for it, _ in NAV:
-            I(LIB["Nav item"][(it, "Active" if it == "Board" else "Default")], nav)
-        F(f, "Spacer", d="h", sh="fill", h=1)
-        I(LIB["Connection"][st], f)
-        I(LIB["Button"][("Primary", "Disabled" if st == "Offline" else "Default", "Md")], f, {"Label": "New item"})
-        I(LIB["Avatar"][("Human", "Md")], f)
-        tb[st] = comp(f)
+    for st in ("Connected", "Reconnecting", "Offline"):
+        for active, _ in NAV:
+            f = F(None, f"Active={active}, State={st}", d="h", gap=24, pad=[0, 24, 0, 24], w=1440, h=52,
+                  fill="surface", stroke="border", sides=[0, 0, 1, 0], cross="center")
+            logo(f)
+            nav = F(f, "Nav", d="h", gap=4, cross="center")
+            for it, ic in NAV:
+                _, badge = nav_cell(nav, it, "Active" if it == active else "Default", ic)
+                if badge[0]:
+                    bdg, cnt = badge
+            F(f, "Spacer", d="h", sh="fill", h=1)
+            I(LIB["Connection"][st], f)
+            I(LIB["Button"][("Secondary", "Default" if st == "Connected" else "Disabled", "Md")], f,
+              {"Label": "New item"})
+            I(LIB["Avatar"][("Human", "Md")], f)
+            c = comp(f)
+            tprop(c, "Needs you", cnt)
+            bprop(c, "Show count", bdg, True)
+            tb[(active, st)] = c
+    f = F(None, "Active=None, State=No session", d="h", gap=24, pad=[0, 24, 0, 24], w=1440, h=52, fill="surface",
+          stroke="border", sides=[0, 0, 1, 0], cross="center")
+    logo(f)
+    tb[("None", "No session")] = comp(f)
     LIB["Top bar"] = tb
     combine(list(tb.values()), "Top bar", body, cols=1, gap=16)
-    body = section(s, "Mobile header · Kind", d="v", note="393 wide (iPhone 16 width), 52 high, under the status bar.")
+    body = section(s, "Status bar (mobile)", d="v", note="Stands for the phone's own status bar in mobile frames: "
+                    "47 high, surface, above the mobile header. Not part of the app.")
+    f = F(None, "Status bar", d="h", pad=[0, 24, 0, 32], w=393, h=47, fill="surface", cross="center",
+          main="spaceBetween")
+    T(f, "9:41", "touch-15-strong", "ink")
+    g = F(f, "Glyphs", d="h", gap=6, cross="center")
+    for wdt, hgt in ((17, 11), (15, 11)):
+        R(g, wdt, hgt, fill="ink", r=2, name="Glyph")
+    bat = F(g, "Battery", d="h", w=25, h=12, pad=2, r=3, stroke="ink-2", cross="center")
+    R(bat, 18, 8, fill="ink", r=1, name="Level")
+    LIB["Status bar"] = comp(f)
+    cmd("node.reparent", {"ids": [f], "parent": body})
+    body = section(s, "Mobile header · Kind × State", d="v",
+                    note="393 wide (iPhone 16), 52 high, under the status bar. Root on the four destinations with "
+                         "the connection state (No session: logo only). Detail on an item: back, the item id (text "
+                         "property Title) and More. Form on create and edit: back and a sans title.")
     mh = {}
-    for kind in ("Root", "Detail"):
-        f = F(None, f"Kind={kind}", d="h", gap=8, pad=[0, 8, 0, 16] if kind == "Root" else [0, 8, 0, 4], w=393, h=52,
-              fill="surface", stroke="border", sides=[0, 0, 1, 0], cross="center")
+    for kind, st in (("Root", "Connected"), ("Root", "Reconnecting"), ("Root", "Offline"), ("Root", "No session"),
+                     ("Detail", "Connected"), ("Form", "Connected")):
+        f = F(None, f"Kind={kind}, State={st}", d="h", gap=8, pad=[0, 8, 0, 16] if kind == "Root" else [0, 8, 0, 4],
+              w=393, h=52, fill="surface", stroke="border", sides=[0, 0, 1, 0], cross="center")
+        t = None
         if kind == "Root":
             logo(f, compact=True)
             F(f, "Spacer", d="h", sh="fill", h=1)
-            I(LIB["Connection"]["Connected"], f)
-            nb = F(f, "New", d="h", w=44, h=44, r=6, main="center", cross="center")
-            I(ICON["plus"], nb)
+            if st != "No session":
+                I(LIB["Connection"][st], f)
+                nb = F(f, "New", d="h", w=44, h=44, r=6, main="center", cross="center")
+                g = I(ICON["plus"], nb)
+                if st != "Connected":
+                    setp(g, opacity=0.45)
         else:
             bb = F(f, "Back", d="h", w=44, h=44, r=6, main="center", cross="center")
             I(ICON["chevron-left"], bb)
-            t = T(f, "it_3f9a01c2d4", "mono-12", "ink", fill=True)
-            I(LIB["Icon button"][("Ghost", "Default", "Touch")], f)
-        mh[kind] = comp(f)
+            if kind == "Detail":
+                t = T(f, "it_3f9a01c2d4", "mono-12", "ink", fill=True)
+                I(LIB["Icon button"][("Ghost", "Default", "Touch")], f)
+            else:
+                t = T(f, "New item", "touch-15-strong", "ink", fill=True)
+                F(f, "End", w=44, h=44)
+        c = comp(f)
+        if t:
+            tprop(c, "Title", t)
+        mh[(kind, st)] = c
     LIB["Mobile header"] = mh
     combine(list(mh.values()), "Mobile header", body, cols=2, gap=16)
-    body = section(s, "Mobile tab bar", d="v", note="56 plus the 34 px home-indicator safe area.")
+    body = section(s, "Mobile tab bar · Active", d="v", note="56 plus the 34 px home-indicator safe area. Text "
+                    "property Needs you and boolean Show count as on the top bar.")
     tbm = {}
-    for active in ("Board", "Needs you"):
+    for active, _ in NAV:
         f = F(None, f"Active={active}", d="v", w=393, fill="surface", stroke="border", sides=[1, 0, 0, 0])
         row = F(f, "Tabs", d="h", sh="fill", h=56)
         for it, ic in NAV:
@@ -507,27 +680,40 @@ def navigation():
             box = F(top, "Glyph", w=16, h=16)
             V(box, ICONS[ic][0], "accent-ink" if on else "ink-2")
             if it == "Needs you":
-                I(LIB["Count badge"]["Alert"], top)
+                bdg, cnt = alert_badge(top)
             T(cell, it, "micro-11", "accent-ink" if on else "ink-2")
         F(f, "Safe area", sh="fill", h=34)
-        tbm[active] = comp(f)
+        c = comp(f)
+        tprop(c, "Needs you", cnt)
+        bprop(c, "Show count", bdg, True)
+        tbm[active] = c
     LIB["Mobile tab bar"] = tbm
     combine(list(tbm.values()), "Mobile tab bar", body, cols=2, gap=16)
-    body = section(s, "Breadcrumb", d="v")
+    body = section(s, "Breadcrumb", d="v", note="Text properties Section, Project and Item; Show project hides the "
+                    "middle step.")
     f = F(None, "Breadcrumb", d="h", gap=6, cross="center")
-    T(f, "Board", "label-13", "accent-ink")
+    a = T(f, "Board", "label-13", "accent-ink")
     I(ICON["chevron-right"], f)
-    T(f, "pernix-marketplace", "label-13", "accent-ink")
-    I(ICON["chevron-right"], f)
-    T(f, "it_3f9a01c2d4", "mono-12", "ink")
-    LIB["Breadcrumb"] = comp(f)
+    mid = F(f, "Project", d="h", gap=6, cross="center")
+    b = T(mid, "pernix-marketplace", "label-13", "accent-ink")
+    I(ICON["chevron-right"], mid)
+    c3 = T(f, "it_3f9a01c2d4", "mono-12", "ink")
+    bc = comp(f)
+    tprop(bc, "Section", a)
+    tprop(bc, "Project", b)
+    tprop(bc, "Item", c3)
+    bprop(bc, "Show project", mid, True)
+    LIB["Breadcrumb"] = bc
     cmd("node.reparent", {"ids": [f], "parent": body})
     notes("Navigation", [
         ("Destinations", ["Board: every item, filtered. Needs you: items waiting on you, oldest first. Project: "
                           "charter, standing rulings, context. System: daemon, Orca connection, repos.",
                           "The Needs you badge counts items with the Waiting on you flag. It is the only alert count."]),
         ("Rules", ["Desktop: top bar only, no side bar; the board needs the width.",
-                   "Mobile: header on top, tab bar at the bottom with the same four destinations.",
+                   "Mobile: status bar, header on top, tab bar at the bottom with the same four destinations.",
+                   "Every screen uses these bars unchanged. Item pages and create or edit forms keep Board active "
+                   "(they open from the board); Needs you, Project and System mark their own destination.",
+                   "New item in the top bar is Secondary so the page's own next action is the one Primary.",
                    "Connection shows pernixd's state. Offline disables every write (New item, drag, actions) and "
                    "the board shows the last data it received.",
                    "No sign-in screen: the daemon hands the browser a session. Later remote phone access adds its "
@@ -548,71 +734,94 @@ def navigation():
         if cnt:
             props["Count"] = cnt
         I(LIB["Tab"][(st, "Md")], bar, props)
-    body = section(s, "Segmented control · Options", d="v")
+    body = section(s, "Doc tab · State × Doc state × Size (text properties Label, Letter)", d="v",
+                    note="The Spec doc switcher: a tab carrying the doc's pip, so the state of Requirements, Design "
+                         "and Tasks reads before you open them.")
+    LIB["Doc tab"] = {(st, ds, z): doc_tab(st, ds, z) for z in ("Md", "Touch") for st in ("Default", "Active")
+                      for ds in PIP}
+    combine(list(LIB["Doc tab"].values()), "Doc tab", body, cols=5, gap=20)
+    body = section(s, "Segmented control · Options × Selected", d="v")
     seg = {}
-    for opts, active in ((("One-Off", "Spec"), "One-Off"), (("Write", "Preview"), "Write"),
-                         (("Overview", "Threads", "History"), "Overview")):
-        f = F(None, f"Options={' | '.join(opts)}", d="h", gap=2, pad=2, fill="sunken", r=8)
-        for o in opts:
-            on = o == active
-            sg = F(f, o, d="h", pad=[0, 12, 0, 12], h=28, fill="surface" if on else None, r=6, cross="center",
-                   stroke="border" if on else None)
-            T(sg, o, "label-13-strong" if on else "label-13", "ink" if on else "ink-2")
-        seg[opts] = comp(f)
+    for opts in (("One-Off", "Spec"), ("Write", "Preview")):
+        for active in opts:
+            f = F(None, f"Options={' | '.join(opts)}, Selected={active}", d="h", gap=2, pad=2, fill="sunken", r=8)
+            for o in opts:
+                on = o == active
+                sg = F(f, o, d="h", pad=[0, 12, 0, 12], h=28, fill="surface" if on else None, r=6, cross="center",
+                       stroke="border" if on else None)
+                T(sg, o, "label-13-strong" if on else "label-13", "ink" if on else "ink-2")
+            seg[(opts, active)] = comp(f)
     LIB["Segmented"] = seg
-    combine(list(seg.values()), "Segmented", body, cols=3, gap=24)
+    combine(list(seg.values()), "Segmented", body, cols=4, gap=24)
     notes("Tabs and segmented", [
-        ("Rules", ["Item page tabs: Overview, Docs (Spec only), Threads, History, Assignments. Count shows open "
-                   "threads, docs and attempts.",
-                   "Tabs never scroll horizontally on desktop. On mobile the item page uses the Overview | Threads | "
-                   "History segmented control and folds Docs and Assignments into Overview.",
-                   "Segmented is for 2–3 options in a form: item type at create time, Write | Preview for markdown.",
-                   "Type is chosen once. After creation the type segmented control renders read-only."]),
+        ("Rules", ["Item page tabs: Overview, Docs (Spec only), Threads, Reports, History, Assignments. Count "
+                   "shows docs, open threads, reports and attempts.",
+                   "Tabs never scroll on desktop. On mobile the same tabs use Size Touch in one row that scrolls "
+                   "sideways; the row is cut at the screen edge so the next tab shows it continues.",
+                   "Inside Docs, the Doc tab switches Requirements, Design and Tasks and shows each doc's pip.",
+                   "Segmented is for 2 options in a form: Write | Preview for markdown. Selected picks the option.",
+                   "Item type at create time uses two Radios, because it explains each choice."]),
     ])
 
     pg = page("05.3 Filter bar")
-    s = sheet(pg, "05.3", "Filter bar", "Board filters: Orca project, then repo, Mine, type, flag and text. Desktop "
+    s = sheet(pg, "05.3", "Filter bar", w=1640, desc="Board filters: Orca project, then repo, Mine, type, flag and text. Desktop "
               "shows a bar under the top bar; mobile collapses to a search plus a Filters button that opens a sheet.")
     body = section(s, "Filter chip · Kind × State", d="v")
     LIB["Filter chip"] = {(k, st): filter_chip(k, st) for k in ("Menu", "Toggle")
                           for st in ("Default", "Hover", "Open", "Applied")}
     combine(list(LIB["Filter chip"].values()), "Filter chip", body, cols=4, gap=16)
-    body = section(s, "Filter bar (desktop) · State", d="v")
+    body = section(s, "Filter bar (desktop) · State", d="v", note="Full width (set the instance to fill). Slot "
+                    "Controls takes the Search and the Filter chips, each in its own state (Open while its menu "
+                    "shows); text property Count; Applied adds Clear filters.")
     fb = {}
     for st in ("Default", "Applied"):
         ap = st == "Applied"
-        f = F(None, f"State={st}", d="h", gap=8, pad=[10, 24, 10, 24], w=1280, fill="canvas", cross="center")
-        I(LIB["Search"][("Filled" if ap else "Default", "Md")], f)
+        f = F(None, f"State={st}", d="h", gap=8, pad=[10, 24, 10, 24], w=1440, fill="canvas", cross="center")
+        ctl = F(f, "Controls", d="h", gap=8, cross="center")
+        I(LIB["Search"][("Filled" if ap else "Default", "Md")], ctl)
         for lab, val in (("Project", "pernix-marketplace +1"), ("Repo", "All"), ("Type", "All"), ("Flag", "Waiting on you")):
             applied = ap and lab in ("Project", "Flag")
-            I(LIB["Filter chip"][("Menu", "Applied" if applied else "Default")], f,
+            I(LIB["Filter chip"][("Menu", "Applied" if applied else "Default")], ctl,
               {"Label": lab, "Value": val if applied else "All"})
-        I(LIB["Filter chip"][("Toggle", "Applied" if ap else "Default")], f, {"Label": "Mine"})
+        I(LIB["Filter chip"][("Toggle", "Applied" if ap else "Default")], ctl, {"Label": "Mine"})
         F(f, "Spacer", d="h", sh="fill", h=1)
-        T(f, "6 of 38 items" if ap else "38 items", "caption-12", "ink-2")
+        n = T(f, "6 of 38 items" if ap else "38 items", "caption-12", "ink-2")
+        c = comp(f)
         if ap:
-            I(LIB["Button"][("Ghost", "Default", "Sm")], f, {"Label": "Clear filters"})
-        fb[st] = comp(f)
+            cl = I(LIB["Button"][("Ghost", "Default", "Sm")], f, {"Label": "Clear filters"})
+        slot(ctl, "Controls")
+        tprop(c, "Count", n)
+        fb[st] = c
     LIB["Filter bar"] = fb
     combine(list(fb.values()), "Filter bar", body, cols=1, gap=16)
-    body = section(s, "Filter row (mobile) · State", d="v")
+    body = section(s, "Filter row (mobile) · State", d="v", note="Slot Search takes the Touch Search; slot Applied "
+                    "takes the applied chips; text property Count is the number on the Filters button.")
     fm = {}
     for st in ("Default", "Applied"):
         ap = st == "Applied"
         f = F(None, f"State={st}", d="v", gap=8, pad=[8, 16, 8, 16], w=393, fill="canvas")
         top = F(f, "Top", d="h", gap=8, sh="fill", cross="center")
-        srch = I(LIB["Search"][("Default", "Touch")], top)
+        sw = F(top, "Search", d="h", sh="fill")
+        srch = I(LIB["Search"][("Default", "Touch")], sw)
         setp(srch, sizingH="fill")
         fbtn = F(top, "Filters", d="h", gap=6, pad=[0, 12, 0, 12], h=44, fill="accent-50" if ap else "surface",
                  stroke=None if ap else "control", r=6, cross="center")
         I(ICON["filter"], fbtn)
         T(fbtn, "Filters", "touch-15-strong", "accent-ink" if ap else "ink")
+        n = chips = None
         if ap:
-            I(LIB["Count badge"]["Accent"], fbtn, {"Count": "2"})
+            b = F(fbtn, "Count badge", d="h", pad=[1, 6, 1, 6], r=999, fill="accent-solid", cross="center",
+                  main="center")
+            n = T(b, "2", "micro-11", "on-solid")
             chips = F(f, "Applied", d="h", gap=6, sh="fill", wrap=True, cgap=6)
             I(LIB["Filter chip"][("Menu", "Applied")], chips, {"Label": "Project", "Value": "pernix-marketplace +1"})
             I(LIB["Filter chip"][("Menu", "Applied")], chips, {"Label": "Flag", "Value": "Waiting on you"})
-        fm[st] = comp(f)
+        c = comp(f)
+        slot(sw, "Search")
+        if ap:
+            tprop(c, "Count", n)
+            slot(chips, "Applied")
+        fm[st] = c
     LIB["Filter row"] = fm
     combine(list(fm.values()), "Filter row", body, cols=2, gap=16)
     notes("Filter bar", [

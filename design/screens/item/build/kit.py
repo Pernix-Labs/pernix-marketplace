@@ -12,6 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ITEM = os.path.dirname(HERE)
 DESIGN = os.path.dirname(os.path.dirname(ITEM))
 sys.path.insert(0, os.path.join(DESIGN, "build"))
+sys.path.insert(0, os.path.join(DESIGN, "screens"))
+import common  # noqa: E402
 import core  # noqa: E402
 from core import CMDS, BIND, STY, F, T, R, dot, setp, cmd  # noqa: E402,F401
 
@@ -40,23 +42,24 @@ def _run(cmds, out=None):
     return [x.get("result") for x in res]
 
 
+DEVICE = ["Desktop"]
+HUG = []        # screen frames that hug their content
+DEFER = []      # (layout frame, instance, slot): the frame becomes slot content once its children exist
+
+
 def load_components():
-    res = _run([{"command": "component.list", "params": {}}])[0]
-    for c in res:
-        if c["folder"][1].endswith("— Light") and "=" not in c["name"]:
-            C.setdefault(c["name"], c["id"])
+    common.load()
+
+
+def deferred(parent_inst, slot_name, name, gap=12, d="v"):
+    f = F(None, name, d=d, gap=gap, w=300)
+    DEFER.append((f, parent_inst, slot_name))
+    return f
 
 
 # ---------------------------------------------------------------- instances
 def I(name, parent, props=None, fillw=False, nm=None):
-    ref = cmd("instance.create", {"component": C[name], "parent": parent, "x": 0, "y": 0})
-    if props:
-        cmd("instance.setProperties", {"ids": [ref], "properties": props})
-    if fillw:
-        setp(ref, sizingH="fill")
-    if nm:
-        setp(ref, name=nm)
-    return ref
+    return common.inst(name, parent, props, fillw, nm)
 
 
 def ov(ref, mapping):
@@ -66,10 +69,7 @@ def ov(ref, mapping):
 
 
 def slot(inst, name, comp, props=None, replace=True):
-    ref = cmd("instance.slotInsert", {"id": inst, "slot": name, "component": C[comp], "replace": replace})
-    if props:
-        cmd("instance.setProperties", {"ids": [ref], "properties": props})
-    return ref
+    return common.slot(inst, name, comp, props, replace)
 
 
 def icon(parent, name):
@@ -93,20 +93,18 @@ def pip(parent, state, letter):
 
 
 def assignee(parent, kind="Agent", label="claude · opus-5.5", density="Compact", detail=None, live=None):
-    a = I("Assignee", parent, {"Kind": kind, "Density": density})
-    ag = label.split(" ")[0]
-    if kind == "Agent" and ag in ("opencode", "antigravity", "codex"):
-        ov(a, {"@Avatar": {"Kind": ag, "Initial": ag[0].upper()}})
-    if live and live != "Working":
-        ov(a, {"@Liveness": {"State": live}})
-    p = {"Name": label, "Detail": detail} if density == "Full" else {"Label": label}
-    cmd("instance.setProperties", {"ids": [a], "properties": {k: v for k, v in p.items() if v}})
-    return a
+    if kind == "Human":
+        label = "You"
+    elif kind == "Unassigned":
+        label = "Unassigned"
+    return common.assignee(parent, label, density, detail, live or "Working")
 
 
 def banner(parent, tone, title, body, action, fillw=True):
-    b = I("Banner", parent, {"Tone": tone, "Title": title, "Body": body}, fillw=fillw)
-    slot(b, "Action", "Button", {"Variant": "Secondary", "Size": "Sm", "Label": action})
+    b = I("Banner", parent, {"Tone": tone, "Size": "Mobile" if DEVICE[0] == "Mobile" else "Desktop", "Title": title,
+                             "Body": body, "Show action": bool(action)}, fillw=fillw)
+    if action:
+        slot(b, "Action", "Button", {"Variant": "Secondary", "Size": "Sm", "Label": action})
     return b
 
 
@@ -121,14 +119,16 @@ def col(parent, gap=8, name="Column", fill=True, pad=None, w=None):
 
 
 def card(parent, title=None, gap=12, pad=16, name=None, meta=None, w=None, fill="surface"):
-    c = F(parent, name or title or "Card", d="v", gap=gap, pad=pad, fill=fill, stroke="border", r=8,
-          sh=None if w else "fill", w=w)
+    """A Panel; returns the layout frame that becomes its Body slot content."""
+    p = {"Size": DEVICE[0], "Show header": bool(title), "Show meta": bool(meta), "Show action": False}
     if title:
-        h = row(c, 8, "Title row")
-        T(h, title, "heading-14", "ink", fill=True)
-        if meta:
-            T(h, meta, "caption-12", "ink-2")
-    return c
+        p["Title"] = title
+    if meta:
+        p["Meta"] = meta
+    pn = I("Panel", parent, p, fillw=w is None)
+    if w:
+        setp(pn, width=w)
+    return deferred(pn, "Body", f"{name or title or 'Panel'} · body", gap)
 
 
 def eyebrow(parent, s):
@@ -136,13 +136,12 @@ def eyebrow(parent, s):
 
 
 def kv(parent, key, value=None, keyw=104, mono=False):
-    r = row(parent, 12, key, cross="min")
-    k = F(r, "Key", d="h", w=keyw, pad=[2, 0, 0, 0])
-    T(k, key, "caption-12", "ink-2")
-    v = F(r, "Value", d="v", gap=6, sh="fill")
+    z = DEVICE[0]
     if value is not None:
-        T(v, value, "mono-12" if mono else "label-13", "ink", fill=True)
-    return v
+        return I("Key-value row", parent, {"Kind": "Mono" if mono else "Text", "Size": z, "Key": key,
+                                           "Value": value}, fillw=True) and None
+    k = I("Key-value row", parent, {"Kind": "Slot", "Size": z, "Key": key}, fillw=True)
+    return deferred(k, "Value", f"{key} · value", 6)
 
 
 def divider(parent):
@@ -150,8 +149,8 @@ def divider(parent):
 
 
 def md(parent, blocks, pad=24, w=None):
-    """Rendered markdown, built from the system's Pernix/md-* and body styles (06.3)."""
-    c = card(parent, pad=pad, gap=12, name="Markdown", w=w)
+    """Rendered markdown in a Panel: Pernix/md-* styles, Checkbox tasks, Code block and Quote (06.3)."""
+    c = card(parent, gap=12, name="Markdown", w=w)
     for kind, val in blocks:
         if kind in ("h1", "h2", "h3"):
             T(c, val, "md-" + kind, "ink", fill=True)
@@ -166,13 +165,9 @@ def md(parent, blocks, pad=24, w=None):
             for done, it in val:
                 I("Checkbox", l, {"Value": "On" if done else "Off", "Label": it})
         elif kind == "code":
-            b = F(c, "Code", d="v", gap=0, pad=[12, 14, 12, 14], fill="surface-inset", stroke="border", r=6, sh="fill")
-            for ln in val:
-                T(b, ln, "mono-13", "ink", fill=True)
+            I("Code block", c, {"Code": "\n".join(val)}, fillw=True)
         elif kind == "quote":
-            q = row(c, 12, "Quote", cross="min")
-            R(q, 3, 22, fill="control", name="Bar")
-            T(q, val, "body-14", "ink-2", fill=True)
+            I("Quote", c, {"Text": val}, fillw=True)
         elif kind == "table":
             mdtable(c, val[0], val[1:])
         elif kind == "tablew":  # (rows, column widths)
@@ -195,16 +190,12 @@ def mdtable(parent, head, rows, widths=None):
     return t
 
 
+RESULT = {"PASS": "Pass", "FAIL": "Fail", "BLOCKED": "Blocked", "WAIVED": "Waived", "Running": "Running",
+          "Approved": "Approved", "Changes requested": "Changes requested", "Resolved": "Approved"}
+
+
 def result(parent, kind):
-    """PASS / FAIL / BLOCKED / WAIVED: dot plus word in the shared feedback colours (no system chip exists)."""
-    tone = {"PASS": ("positive-50", "positive-600"), "FAIL": ("negative-50", "negative-600"),
-            "BLOCKED": ("caution-50", "caution-600"), "WAIVED": ("sunken", "ink-2"),
-            "Changes requested": ("negative-50", "negative-600"), "Approved": ("positive-50", "positive-600"),
-            "Running": ("info-50", "info-600"), "Resolved": ("positive-50", "positive-600")}[kind]
-    c = F(parent, "Result", d="h", gap=5, pad=[2, 8, 2, 7], fill=tone[0], r=999, cross="center")
-    dot(c, tone[1])
-    T(c, kind, "micro-11", tone[1])
-    return c
+    return I("Result", parent, {"Result": RESULT[kind], "Label": kind})
 
 
 # ---------------------------------------------------------------- frames
@@ -223,10 +214,13 @@ def notes(title, groups, x=0):
 def screen(pg, name, device, rowi, dark=False, fixed=None):
     """A top-level screen frame. Desktop 1440, Mobile 393 (iPhone 16)."""
     w = 1440 if device == "Desktop" else 393
+    DEVICE[0] = device
+    name = name.replace(" · Light", "").replace("06 Review and QA ·", "06 Review and QA reports ·")
     f = F(None, name, d="v", w=w, h=fixed, fill="canvas", clip=bool(fixed))
     if not fixed:
         setp(f, minHeight=900 if device == "Desktop" else 852)
-    FRAMES.append((pg, f, rowi, 0 if device == "Desktop" else 1, name.replace("· Light", "· Dark") if dark else None))
+        HUG.append(f)
+    FRAMES.append((pg, f, rowi, 0 if device == "Desktop" else 1, name + " · Dark" if dark else None))
     return f
 
 
@@ -239,42 +233,54 @@ def overlay(frame, w, h):
 def dialog(frame, title, desc, body_fn, buttons, size="Md"):
     """Desktop modal over a 1440 x 900 page."""
     overlay(frame, 1440, 900)
-    d = I("Dialog", frame, {"Size": size, "Title": title, "Description": desc})
+    d = I("Dialog", frame, {"Size": size, "Heading": title, "Summary": desc})
     setp(d, absolute=True, x=(1440 - (560 if size == "Md" else 400)) // 2, y=160)
     first = True
-    if body_fn:
-        for comp_, props in body_fn:
-            setp(slot(d, "Body", comp_, props, replace=first), sizingH="fill")
-            first = False
-    first = True
-    for v, lab in buttons:
-        slot(d, "Footer", "Button", {"Variant": v, "Size": "Md", "Label": lab}, replace=first)
+    for comp_, props in body_fn or ():
+        setp(slot(d, "Body", comp_, props, replace=first), sizingH="fill")
         first = False
+    for k, (v, lab) in enumerate(buttons):
+        slot(d, "Footer", "Button", {"Variant": v, "Size": "Md", "Label": lab}, replace=k == 0)
     return d
 
 
-def sheet(frame, title, body_fn, primary, secondary=None):
+def sheet(frame, title, body_fn, primary, secondary=None, danger=False):
     """Mobile bottom sheet over a 393 x 852 screen."""
     overlay(frame, 393, 852)
-    b = I("Bottom sheet", frame, {"Title": title})
+    b = I("Bottom sheet", frame, {"Heading": title})
     setp(b, absolute=True, x=0, y=400)
     first = True
     for comp_, props in body_fn:
         setp(slot(b, "Body", comp_, props, replace=first), sizingH="fill")
         first = False
-    m = {"Primary action": primary}
-    m["Secondary action"] = secondary or "Cancel"
-    ov(b, m)
+    slot(b, "Footer", "Button", {"Variant": "Danger" if danger else "Primary", "Size": "Touch", "Label": primary})
+    slot(b, "Footer", "Button", {"Variant": "Secondary", "Size": "Touch", "Label": secondary or "Cancel"},
+         replace=False)
+    cmd("node.set", {"ids": [b], "sizingH": "fill"})
     BOTTOM.append((b, 852))
     return b
 
 
 def page(name):
-    return cmd("page.add", {"name": name})
+    return common.page(name)
+
+
+def parts_page():
+    if common.PARTS[0] is None:
+        common.PARTS[0] = cmd("page.add", {"name": "_Slot content"})
+        cmd("page.select", {"id": common.CUR[0]})
+    return common.PARTS[0]
 
 
 # ---------------------------------------------------------------- build
 def finish():
+    for f, inst, slot_name in DEFER:
+        cmd("object.moveToPage", {"ids": [f], "page": parts_page()})
+        cmd("node.set", {"ids": [f], "x": 0, "y": 0})
+        c = core.comp(f)
+        common.slot(inst, slot_name, c, fillw=True)
+    for fr in HUG:  # slot content arrived after the frames were laid out: lay them out again
+        cmd("node.set", {"ids": [fr], "sizingV": "hug"})
     for st, refs in STY.items():
         cmd("style.apply", {"ids": refs, "style": f"Pernix/{st}"})
     for (field, var), refs in BIND.items():
