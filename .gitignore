@@ -1,2 +1,4 @@
 .DS_Store
 .orca-spec-foreman/
+.claude/orca-spec/runs/
+.claude/orca-notes/
