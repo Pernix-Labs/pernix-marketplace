@@ -1,0 +1,20 @@
+{
+  "name": "pernix-labs",
+  "description": "Pernix Labs plugins for agentic development on Orca",
+  "owner": {
+    "name": "Pernix Labs"
+  },
+  "plugins": [
+    {
+      "name": "pernix",
+      "source": "./pernix",
+      "description": "Pernix: Agent Mission Control",
+      "category": "developer-tools",
+      "tags": [
+        "orca",
+        "agents",
+        "orchestration"
+      ]
+    }
+  ]
+}

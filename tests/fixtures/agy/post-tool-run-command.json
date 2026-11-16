@@ -1,0 +1,20 @@
+{
+  "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/dcbce3cf-e0cd-47a1-97f7-650da708958c",
+  "conversationId": "dcbce3cf-e0cd-47a1-97f7-650da708958c",
+  "lastUserInput": "Run the build and fix the failing test",
+  "modelName": "gemini-3.1-pro-low",
+  "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/dcbce3cf-e0cd-47a1-97f7-650da708958c/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/home/user/ws"
+  ],
+  "error": "",
+  "stepIdx": 2,
+  "toolCall": {
+    "args": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 3000,
+      "toolSummary": "run tests"
+    },
+    "name": "run_command"
+  }
+}

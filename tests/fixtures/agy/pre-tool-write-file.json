@@ -1,0 +1,19 @@
+{
+  "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/dcbce3cf-e0cd-47a1-97f7-650da708958c",
+  "conversationId": "dcbce3cf-e0cd-47a1-97f7-650da708958c",
+  "lastUserInput": "Run the build and fix the failing test",
+  "modelName": "gemini-3.1-pro-low",
+  "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/dcbce3cf-e0cd-47a1-97f7-650da708958c/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/home/user/ws"
+  ],
+  "stepIdx": 5,
+  "toolCall": {
+    "args": {
+      "Content": "appended-line\n",
+      "Path": "/home/user/ws/notes.txt",
+      "Append": true
+    },
+    "name": "write_file"
+  }
+}

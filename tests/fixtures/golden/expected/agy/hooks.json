@@ -1,0 +1,62 @@
+{
+  "golden-plugin": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "./hooks/wrap-agy.sh PostToolUse ts-hint",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "write_file"
+      }
+    ],
+    "PreInvocation": [
+      {
+        "command": "./hooks/wrap-agy.sh PreInvocation",
+        "timeout": 30,
+        "type": "command"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "./hooks/wrap-agy.sh PreToolUse guard-bash",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "run_command"
+      },
+      {
+        "hooks": [
+          {
+            "command": "./hooks/wrap-agy.sh PreToolUse edit-hint",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "edit_file"
+      },
+      {
+        "hooks": [
+          {
+            "command": "./hooks/wrap-agy.sh PreToolUse golden-env",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "run_command"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "./hooks/wrap-agy.sh SessionStart golden-env",
+        "timeout": 30,
+        "type": "command"
+      }
+    ]
+  }
+}

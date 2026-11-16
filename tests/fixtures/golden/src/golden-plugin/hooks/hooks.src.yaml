@@ -1,0 +1,12 @@
+- id: guard-bash
+  intent: pre-tool-guard
+  matcher: Bash
+- id: edit-hint
+  intent: pre-tool-hint
+  matcher: Edit
+- id: ts-hint
+  intent: post-tool-hint
+  matcher: Write
+  if: '.file_path | endswith(".ts")'
+- id: golden-env
+  intent: environment-export

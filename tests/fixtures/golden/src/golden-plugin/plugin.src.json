@@ -1,0 +1,5 @@
+{
+  "name": "golden-plugin",
+  "description": "Golden plugin freezing pre-context-pressure hook output",
+  "author": { "name": "golden" }
+}

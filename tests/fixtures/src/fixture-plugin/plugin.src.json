@@ -1,0 +1,5 @@
+{
+  "name": "fixture-plugin",
+  "description": "Minimal fixture plugin exercising every canonical component",
+  "author": { "name": "fixture" }
+}

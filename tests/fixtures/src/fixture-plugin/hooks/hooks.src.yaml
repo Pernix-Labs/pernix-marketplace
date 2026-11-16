@@ -1,0 +1,22 @@
+- id: block-rm
+  intent: pre-tool-guard
+  matcher: Bash
+- id: typecheck-hint
+  intent: post-tool-hint
+  matcher: Edit|Write
+  if: '.file_path | endswith(".ts")'
+- id: sprint-context
+  intent: startup-context
+- id: reminder
+  intent: pre-tool-hint
+  matcher: Edit
+- id: fixture-env
+  intent: environment-export
+- id: result-hint
+  intent: post-tool-hint
+  matcher: Bash
+- id: pressure-hint
+  intent: context-pressure-hint
+  remaining: 30000
+- id: compact-hint
+  intent: compact-instructions
