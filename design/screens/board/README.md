@@ -127,25 +127,6 @@ Notes frame: `Notes — 10 Needs you`.
 
 ## Design-system gaps
 
-Each gap was built as the closest composition of existing components, variables and text styles. No new colour,
-type style, radius or shadow was introduced.
+All gaps this set listed are resolved in design system 2.0. The merged list and the components that close each gap are in `design/README.md` under "Version 2.0". The frames use system components, properties and slots only, with no nested overrides. Board kit: `build/lib.py` and `build/app.py` use the shared lookup in `design/screens/common.py`.
 
-| # | Gap | What the screens do |
-|---|---|---|
-| G1 | `Top bar` always marks Board as the active item. | Needs you composes the top bar from `Nav item`, `Connection`, `Button` and `Avatar`, plus the logo rebuilt exactly as in 05.1. |
-| G2 | `Top bar` always carries a Primary `New item`, so pages with their own primary get two. | On Create and edit and Needs you, the nested button is overridden to Secondary. |
-| G3 | The Needs you count badge in `Top bar`, `Nav item` and `Mobile tab bar` is fixed at 3, and cannot hide. | The nested `Count badge` is overridden to 7 (or 5 after approving) and hidden when nothing waits. |
-| G4 | `Filter bar` is fixed at 1280 wide with fixed values, and no chip can be Open. | Composed from `Search`, `Filter chip` and `Button` with the system's recipe, at full width. |
-| G5 | `Filter row` (mobile) has fixed chips. | Composed the same way. |
-| G6 | No menu container component: 02.3 shows the assembled menu as a frame. | Desktop menus are composed like 02.3 (surface, border, r-lg, shadow-2, `Menu item`, Clear and Done). |
-| G7 | `Bottom sheet` fixes its footer buttons' labels and variants, and the footer is not a slot. | Sheets are composed like the in-use sheets of 07.2. |
-| G8 | `Column · Drop allowed` has fixed hint text ("Drop to move back to In Progress"). | Text overridden per target column. |
-| G9 | `Multi-select · Filled` has fixed tokens; `Disabled` shows the placeholder "All projects". | Tokens and value overridden (Auto Approve: Requirements +2). |
-| G10 | `Mobile header` has no offline state, and `Detail` shows only a mono id as title. | Nested `Connection` set to Offline; Create shows "New item" in the id slot. A title text property would serve Create better. |
-| G11 | `Assignee` has no property for the agent's avatar. | Nested `Avatar` kind overridden; each agent and model is a local slot component on `_Parts`. |
-| G12 | Slots accept components only, so dialog bodies need a component. | Each dialog body is a local component on `_Parts`, inserted into the `Dialog` Body slot; the footer uses the Footer slot. |
-| G13 | `Segmented` cannot choose its selected option. | Item type uses two `Radio`s. |
-| G14 | `Table row` and `List row` have no selection column and no reason column. | Needs you puts a `Checkbox` beside merge rows and groups rows by reason. |
-| G15 | `Icon button` has one fixed glyph (more). | Each dependency uses it as its More menu (remove, change gate point). |
-| G16 | No horizontal scroll affordance for the board, and no mobile status-bar spacer. | The board shows five full columns and scrolls sideways (notes say so); a plain 47 px surface frame stands for the status bar. |
-| G17 | No "selected rows" header checkbox for tables. | A `Checkbox` (On, Mixed) is placed beside `Table header`. |
+Still composed on purpose: rendered markdown (headings, paragraphs and tables from text styles), and table bodies whose columns differ from the item Table row (for example the Repos table on System status).

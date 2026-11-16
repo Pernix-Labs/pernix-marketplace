@@ -56,11 +56,14 @@ def board():
             "Dropping a Planned item on Specifying or In Progress does not start an agent: the UI records a start "
             "request and the foreman starts it.",
             "Mobile has no drag. Long-press a card, or use More on the item page, to open the Move to sheet. It "
-            "lists every status; the ones the daemon would reject are locked with the rule.",
+            "lists every status the item's type can reach (a One-Off never lists Specifying); the ones the daemon "
+            "would reject are locked with the rule.",
         ]),
         ("Layout and states", [
-            "Desktop shows five 272 px columns at 1440 and scrolls sideways to QA, PR, Done and Abandoned, in "
-            "lifecycle order. Columns scroll on their own.",
+            "Desktop shows all nine columns in lifecycle order; about five fit at 1440 and the board scrolls "
+            "sideways. The Board rail under the filter bar lists all nine with counts and marks the columns in "
+            "view; clicking QA, PR, Done or Abandoned scrolls there (Many items shows the board scrolled to the "
+            "end). Columns scroll on their own.",
             "Many items: a column shows its first cards and Show n more; the count in the header is the total.",
             "Empty column with no filter: the dashed No items state. With filters on, empty columns stay blank.",
             "Mobile: one status at a time through the status switcher; it opens on the status with the most "

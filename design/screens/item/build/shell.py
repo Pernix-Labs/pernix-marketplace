@@ -10,7 +10,7 @@ WATCH = {
 }
 CACHE = {
     "id": "it_3f9a01c2d4", "type": "One-Off", "title": "Fix CI cache key on Windows runners",
-    "agent": "opencode · gpt-5.1", "handle": "term_51e0b2", "branch": "pernix/ci-cache-key-windows",
+    "agent": "opencode · gpt-5.5", "handle": "term_51e0b2", "branch": "pernix/ci-cache-key-windows",
     "project": "pernix-marketplace", "repo": "Pernix-Labs/pernix-marketplace",
 }
 
@@ -26,18 +26,17 @@ def tab_list(it, mobile):
     if it["type"] == "Spec":
         t.append(("Docs", "3"))
     t += [("Threads", it.get("threads", "3")), ("Reports", it.get("reports"))]
-    if not mobile:
-        t += [("History", None), ("Assignments", it.get("runs", "1"))]
+    t += [("History", None), ("Assignments", it.get("runs", "1"))]
     return t
 
 
 def tabs(parent, it, active, mobile):
     bar = F(parent, "Tabs", d="h", gap=16 if mobile else 20, pad=[0, 4, 0, 4], sh="fill",
-            stroke="border", sides=[0, 0, 1, 0])
+            stroke="border", sides=[0, 0, 1, 0], clip=mobile)  # mobile: one row that scrolls sideways
     for lab, cnt in tab_list(it, mobile):
         p = {"Label": lab, "Show count": cnt is not None,
              "State": "Active" if lab == active else ("Disabled" if lab == "Reports" and cnt is None and it.get("no_reports") else "Default"),
-             "Size": "Md"}
+             "Size": "Touch" if mobile else "Md"}
         if cnt:
             p["Count"] = cnt
         I("Tab", bar, p)
@@ -71,11 +70,9 @@ def actions(parent, it, size):
 
 def desktop(pg, name, rowi, it, tab="Overview", dark=False, fixed=None, side=True):
     f = screen(pg, name, "Desktop", rowi, dark, fixed)
-    I("Top bar", f, {"State": it.get("bar", "Connected")}, fillw=True)
-    body = F(f, "Page", d="v", gap=16, pad=[20, 32, 48, 32], sh="fill")
-    bc = I("Breadcrumb", body)
-    if it["id"] != DEFAULT_ID:
-        ov(bc, {DEFAULT_ID: it["id"]})
+    common.top_bar(f, "Board", it.get("bar", "Connected"))
+    body = F(f, "Page", d="v", gap=16, pad=[24, 32, 48, 32], sh="fill")
+    I("Breadcrumb", body, {"Section": "Board", "Project": it["project"], "Item": it["id"]})
     hd = row(body, 24, "Header", cross="max")
     left = col(hd, 8, "Title block")
     meta_row(left, it, False)
@@ -94,9 +91,7 @@ def desktop(pg, name, rowi, it, tab="Overview", dark=False, fixed=None, side=Tru
 
 def mobile(pg, name, rowi, it, tab="Overview", dark=False, fixed=None):
     f = screen(pg, name, "Mobile", rowi, dark, fixed)
-    h = I("Mobile header", f, {"Kind": "Detail"}, fillw=True)
-    if it["id"] != DEFAULT_ID:
-        ov(h, {DEFAULT_ID: it["id"]})
+    common.mobile_top(f, "Detail", title=it["id"])
     body = F(f, "Page", d="v", gap=12, pad=[16, 16, 24, 16], sh="fill")
     meta_row(body, it, True)
     T(body, it["title"], "heading-16", "ink", fill=True)
@@ -114,7 +109,7 @@ def mobile(pg, name, rowi, it, tab="Overview", dark=False, fixed=None):
 def tabbar(f):
     """The mobile tab bar closes every mobile frame (in the app it stays fixed at the bottom)."""
     F(f, "Spacer", w=393, h=1, sv="fill")
-    I("Mobile tab bar", f, {"Active": "Board"}, fillw=True)
+    common.tab_bar(f, "Board")
 
 
 def details(sd, it):
@@ -140,17 +135,18 @@ def details(sd, it):
 def approvals(parent, it, size="Md"):
     locked = it["status"] in ("Done", "Abandoned")
     c = card(parent, "Approvals", gap=14)
-    ms = I("Multi-select", c, {"State": "Disabled" if locked else ("Open" if it.get("auto_open") else "Filled"), "Size": size, "Label": "Auto Approve",
-                               "Helper": "The foreman approves these docs after reading them. You approve the rest."},
+    ms = I("Multi-select", c, {"State": "Read-only" if locked else ("Open" if it.get("auto_open") else "Filled"),
+                               "Size": size, "Label": "Auto Approve",
+                               "Helper": "Locked: the item is Done." if locked else
+                               "The foreman approves these docs after reading them. You approve the rest."},
            fillw=True)
-    if locked:
-        cmd("instance.setProperties", {"ids": [ms], "properties": {"Value": it.get("auto", "Requirements, Design")}})
-    else:
-        ov(ms, {"pernix-marketplace": "Requirements", "+2": "Design"})
+    for k, t in enumerate(it.get("auto_set", ("Tasks",))):
+        slot(ms, "Tokens", "Token", {"Removable": "No" if locked else "Yes", "Size": size, "Token": t}, replace=k == 0)
     if it.get("auto_open") and not locked:
-        menu = F(c, "Auto Approve menu", d="v", gap=2, pad=6, fill="surface", stroke="border", r=12, shadow="shadow-2", sh="fill")
-        for lab, on in (("Requirements", True), ("Design", True), ("Tasks", False)):
-            I("Menu item", menu, {"Kind": "Multi", "State": "Selected" if on else "Default", "Label": lab, "Meta": ""}, fillw=True)
+        menu = I("Menu", c, {"Show search": False}, fillw=True)
+        for k, (lab, on) in enumerate((("Requirements", False), ("Design", True), ("Tasks", True))):
+            slot(menu, "Items", "Menu item", {"Kind": "Multi", "State": "Selected" if on else "Default", "Size": "Md",
+                                              "Label": lab, "Meta": ""}, replace=k == 0)
     I("Toggle row", c, {"State": "Locked" if locked else "Default", "Value": it.get("merge", "Off"),
                         "Label": "Auto Merge",
                         "Description": "The foreman merges once CI is green." if it.get("merge") == "On"
@@ -197,47 +193,29 @@ def description(main, it, blocks=None, w=None):
 
 def deps(main, rows_, title="Dependencies", mobile=False):
     c = card(main, title, gap=0, meta=None if mobile else "Gate point decides what waits")
-    for i, (iid, title_, gate, st, done) in enumerate(rows_):
-        if mobile:
-            r = F(c, "Dependency", d="v", gap=6, pad=[10, 0, 10, 0], sh="fill",
-                  stroke="hairline" if i else None, sides=[1, 0, 0, 0] if i else None)
-            a = row(r, 8)
-            I("Item cite", a, {"Id": iid})
-            status(a, st)
-            icon(a, "check" if done else "lock")
-            T(r, title_, "label-13", "ink", fill=True)
-            T(r, gate, "mono-12", "ink-2")
-            continue
-        r = F(c, "Dependency", d="h", gap=10, pad=[10, 0, 10, 0], sh="fill", cross="center",
-              stroke="hairline" if i else None, sides=[1, 0, 0, 0] if i else None)
-        I("Item cite", r, {"Id": iid})
-        T(r, title_, "label-13", "ink", fill=True, maxl=1)
-        T(r, gate, "mono-12", "ink-2")
-        status(r, st)
-        icon(r, "check" if done else "lock")
+    for iid, title_, gate, st, done in rows_:
+        r = I("Row", c, {"Size": DEVICE[0], "Style": "Text", "Title": title_, "Detail": gate,
+                         "Show detail": mobile, "Meta": gate, "Show meta": not mobile}, fillw=True)
+        slot(r, "Leading", "Item cite", {"Id": iid})
+        slot(r, "Trailing", "Status chip", {"Status": st})
+        slot(r, "Trailing", "Icon/" + ("check" if done else "lock"), replace=False)
     return c
 
 
 def attachments(main, files):
     c = card(main, "Attachments", gap=0, meta=f"{len(files)} files")
-    for i, (nm, meta) in enumerate(files):
-        r = F(c, "File", d="h", gap=10, pad=[9, 0, 9, 0], sh="fill", cross="center",
-              stroke="hairline" if i else None, sides=[1, 0, 0, 0] if i else None)
-        icon(r, "attach")
-        T(r, nm, "mono-12", "ink", fill=True, maxl=1)
-        T(r, meta, "caption-12", "ink-2")
+    for nm, meta in files:
+        I("Row", c, {"Size": DEVICE[0], "Style": "Mono", "Title": nm, "Meta": meta, "Show detail": False,
+                     "Show trailing": False}, fillw=True)
     return c
 
 
 def history(main, events, title="History", meta=None):
     c = card(main, title, gap=0, meta=meta)
-    for i, (t, who, what) in enumerate(events):
-        r = F(c, "Event", d="h", gap=12, pad=[9, 0, 9, 0], sh="fill", cross="min",
-              stroke="hairline" if i else None, sides=[1, 0, 0, 0] if i else None)
-        T(r, t, "mono-12", "ink-2")
-        tx = col(r, 2, "Text")
-        T(tx, what, "label-13", "ink", fill=True)
-        T(tx, who, "caption-12", "ink-2", fill=True)
+    for t, who, what in events:
+        r = I("Row", c, {"Size": DEVICE[0], "Style": "Text", "Title": what, "Detail": who, "Show meta": False,
+                         "Show trailing": False}, fillw=True)
+        setp(slot(r, "Leading", "Paragraph", {"Style": "Mono", "Text": t}), width=44)
     return c
 
 

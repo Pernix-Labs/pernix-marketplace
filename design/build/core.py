@@ -2,6 +2,7 @@
 import json
 from collections import defaultdict
 
+VERSION = "2.0"  # bump when a component, property or token changes; screens files embed this version
 CMDS = []
 BIND = defaultdict(list)   # (field, variable) -> [node refs]
 STY = defaultdict(list)    # text style -> [node refs]
@@ -273,6 +274,11 @@ def tprop(c, name, layer):
 
 def bprop(c, name, layer, default=True):
     cmd("component.addProperty", {"id": c, "name": name, "type": "boolean", "layer": layer, "default": default})
+
+
+def swap(c, name, layer):
+    """Instance-swap property: the bound nested instance can be switched to any other component."""
+    cmd("component.addProperty", {"id": c, "name": name, "type": "instanceSwap", "layer": layer})
 
 
 def slot(frame, name):

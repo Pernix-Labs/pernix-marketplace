@@ -16,7 +16,7 @@ def recent(main, it):
         "Planned": [("10:02", "you · in the UI", "Draft → Planned"), ("09:12", "you · in the UI", "Created as Draft")],
         "Abandoned": [("10:30", "you · in the UI", "Abandoned: superseded by it_c41d9e2b07"),
                       ("10:29", "you · in the UI", "Assignment of opencode ended: dropped"),
-                      ("15 Nov", "foreman · term_0b7a11", "Assigned opencode · gpt-5.1")],
+                      ("15 Nov", "foreman · term_0b7a11", "Assigned opencode · gpt-5.5")],
     }.get(it["status"])
     history(main, ev or [("14:02", f"{it['agent']} · {it['handle']}", it.get("last", "Moved to " + it["status"])),
                          ("11:40", "foreman · term_0b7a11", "Assigned " + it["agent"]),
@@ -56,19 +56,19 @@ def state_cards(main, it, mobile):
         ])
     elif s == "Code Review":
         stage(main, "Code Review · round 2 of 3", "Reviewer is independent", [
-            ("Reviewer", lambda v: assignee(v, "Agent", "codex · gpt-5.1")),
+            ("Reviewer", lambda v: assignee(v, "Agent", "codex · gpt-5.5")),
             ("Round 1", lambda v: (result(v, "Changes requested"), T(v, "3 findings · fixed in 2 commits", "caption-12", "ink-2"))),
             ("Round 2", lambda v: (result(v, "Running"), T(v, "Reviewing 7a03e51..c2d94f8", "mono-12", "ink-2"))),
         ])
     elif s == "QA" and sub == "cases":
         stage(main, "QA · phase 1 of 2: test cases", "Cases on the item branch", [
-            ("Author", lambda v: assignee(v, "Agent", "opencode · gpt-5.1")),
-            ("Case review", lambda v: assignee(v, "Agent", "antigravity · gemini-3-pro")),
+            ("Author", lambda v: assignee(v, "Agent", "opencode · gpt-5.5")),
+            ("Case review", lambda v: assignee(v, "Agent", "antigravity · gemini-3")),
             ("Cases", lambda v: T(v, "docs/test-cases/feature/watch-cursor-replay.md · 12 cases", "mono-12", "ink", fill=True)),
         ])
     elif s == "QA":
         stage(main, "QA · phase 2 of 2: execution", "Head 9d41ac7", [
-            ("Runner", lambda v: assignee(v, "Agent", "codex · gpt-5.1")),
+            ("Runner", lambda v: assignee(v, "Agent", "codex · gpt-5.5")),
             ("Results", lambda v: (lambda r: (result(r, "PASS"), T(r, "10", "label-13"), result(r, "FAIL"),
                                               T(r, "1", "label-13"), result(r, "WAIVED"), T(r, "1", "label-13")))(row(v, 6, wrap=True))),
             ("Fail class", "TC-07 is a code defect. The item goes back to In Progress when the run report is attached."),

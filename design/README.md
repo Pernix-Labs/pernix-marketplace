@@ -62,6 +62,20 @@ Every page has the same three top-level frames from left to right:
 - **Spacing and radius:** number variables `space/*` (2–48) and `radius/*` (r-xs 3, r-sm 6, r-md 8, r-lg 12, r-full).
 - **Elevation:** cards are flat with a border. shadow-1 is for hover, shadow-2 for popovers, menus and toasts, and shadow-3 for dialogs, sheets and a dragged card. Focus is a 1 px accent-solid stroke with a 3 px accent-ring halo.
 
+## Version 2.0
+
+Version 2.0 (shown on the cover) merges the gap lists of the three screen sets (system 20, board 17, item 16) into one list. Every real gap is closed in the system, in Light and Dark, with notes:
+
+1. **App shell:** Top bar is Active (Board, Needs you, Project, System) × State (Connected, Reconnecting, Offline), plus a No session state with the logo only. It has a Needs you count, and New item is Secondary. New components: Status bar, Mobile header (Root, Detail and Form × connection states), Mobile tab bar with all four destinations and a count. Breadcrumb has Section, Project and Item text.
+2. **Board:** Board rail names all nine statuses with counts and arrows, so the off-screen columns are reachable. Column has Message text. Filter bar has a Controls slot and Count text. Filter row has Search and Applied slots.
+3. **Inputs:** Token, Multi-select (Tokens slot, Read-only), Menu (Items slot, search, footer), Field group (Group, Note, Options slot), Textarea Tall and Touch tall, Select Show helper, Icon button with an Icon swap, Segmented with a Selected option.
+4. **Outcomes:** Result (Pass, Fail, Blocked, Waived, Running, Approved, Changes requested), Health (tone × size), Check row, Move target (status × Allowed or Locked, with a rule).
+5. **Containers:** Panel (header, count, meta, Action and Body slots), Section header, Row, Key-value row, Skeleton, Paragraph, Code block, Quote. Table header, Table row and List row have a Select column.
+6. **Item:** Doc header (State × Doc × Size, Record text, Actions slot), Doc tab, Thread header (mobile size, turn, age), Thread row (Selected, Flags slot), Composer (Draft, Actions slot), and Avatar swaps on Assignee and Thread post.
+7. **Overlays and feedback:** Dialog and Bottom sheet use Heading and Summary, so they never pass Title or Description to instances in their slots. Bottom sheet also has a Footer slot. Toast has an Action slot. Banner has a Mobile size and Show action. Empty state has an Icon swap and Show icon. Error page has Title, Body, Command and Footnote.
+
+Slot content that is specific to one screen, such as a Panel body, is built as a local component on each screens file's `_Slot content` page, because slots only accept components.
+
 ## Conventions for the next designers
 
 1. Build screens only from instances of these components, plus frames that bind to these variables and styles. If you need something new, add it to the system first, with Light, Dark and Notes, then use it.

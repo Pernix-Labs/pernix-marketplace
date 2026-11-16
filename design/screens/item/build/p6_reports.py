@@ -4,7 +4,7 @@ from shell import *  # noqa: F403
 PAGE = "06 Review and QA reports"
 
 REVIEW_1 = [("h2", "Code Review · round 1 · changes requested"),
-            ("p", "Diff 3be0a41..7a03e51 on pernix/watch-cursor-replay. Reviewer codex · gpt-5.1, independent of the assignee."),
+            ("p", "Diff 3be0a41..7a03e51 on pernix/watch-cursor-replay. Reviewer codex · gpt-5.5, independent of the assignee."),
             ("h3", "Findings"),
             ("tablew", ([["#", "Severity", "Finding"],
                        ["1", "Major", "Cursor is written before the line is printed; a crash loses one event."],
@@ -13,7 +13,7 @@ REVIEW_1 = [("h2", "Code Review · round 1 · changes requested"),
             ("p", "Verdict: changes requested. Back to In Progress for claude.")]
 
 REVIEW_3 = [("h2", "Code Review · round 3 · changes requested"),
-            ("p", "New commits c2d94f8..e5a10b3 only. Reviewer codex · gpt-5.1."),
+            ("p", "New commits c2d94f8..e5a10b3 only. Reviewer codex · gpt-5.5."),
             ("h3", "Findings"),
             ("tablew", ([["#", "Severity", "Finding"],
                        ["1", "Major", "Replay still re-sends event 412 after a crash between write and ack."],
@@ -35,10 +35,10 @@ RUN = [("TC-01", "PASS", "", ""), ("TC-02", "PASS", "", ""), ("TC-03", "FAIL", "
 
 def rounds(parent, mobile, cap=False):
     c = card(parent, "Code Review", gap=0, meta="Round cap 3")
-    data = [("Round 1", "codex · gpt-5.1", "Changes requested", "3 findings", "review-1.md · 15 Nov 16:40"),
-            ("Round 2", "codex · gpt-5.1", "Changes requested" if cap else "Approved", "1 finding" if cap else "0 findings", "review-2.md · 16 Nov 09:05")]
+    data = [("Round 1", "codex · gpt-5.5", "Changes requested", "3 findings", "review-1.md · 15 Nov 16:40"),
+            ("Round 2", "codex · gpt-5.5", "Changes requested" if cap else "Approved", "1 finding" if cap else "0 findings", "review-2.md · 16 Nov 09:05")]
     if cap:
-        data.append(("Round 3", "codex · gpt-5.1", "Changes requested", "2 findings", "review-3.md · 16 Nov 13:50"))
+        data.append(("Round 3", "codex · gpt-5.5", "Changes requested", "2 findings", "review-3.md · 16 Nov 13:50"))
     for i, (rn, who, verdict, n, att) in enumerate(data):
         r = F(c, rn, d="v", gap=8, pad=[10, 0, 10, 0], sh="fill",
               stroke="hairline" if i else None, sides=[1, 0, 0, 0] if i else None)
@@ -53,10 +53,10 @@ def rounds(parent, mobile, cap=False):
 
 def qa_card(parent, phase, mobile):
     c = card(parent, "QA", gap=0, meta="Phase 1 cases · phase 2 execution")
-    data = [("Phase 1 · cases", "opencode · gpt-5.1", "Reviewed by antigravity", "Approved" if phase != "cases" else "Running",
+    data = [("Phase 1 · cases", "opencode · gpt-5.5", "Reviewed by antigravity", "Approved" if phase != "cases" else "Running",
              "docs/test-cases/feature/watch-cursor-replay.md")]
     if phase == "exec":
-        data.append(("Phase 2 · run 1", "codex · gpt-5.1", "Head 9d41ac7", "Changes requested", "qa-run-1.md · 16 Nov 12:20"))
+        data.append(("Phase 2 · run 1", "codex · gpt-5.5", "Head 9d41ac7", "Changes requested", "qa-run-1.md · 16 Nov 12:20"))
     for i, (ph, who, sub, res, att) in enumerate(data):
         r = F(c, ph, d="v", gap=6, pad=[10, 0, 10, 0], sh="fill", stroke="hairline" if i else None, sides=[1, 0, 0, 0] if i else None)
         a = row(r, 12)
@@ -69,7 +69,7 @@ def qa_card(parent, phase, mobile):
 
 
 def case_table(parent, mobile):
-    c = card(parent, "Test cases · 6", gap=12, meta="Case review by antigravity · gemini-3-pro")
+    c = card(parent, "Test cases · 6", gap=12, meta="Case review by antigravity · gemini-3")
     if mobile:
         for cid, title, kind, verdict in CASES:
             r = col(c, 4, cid)

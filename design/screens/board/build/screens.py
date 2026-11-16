@@ -1,6 +1,6 @@
 """The five screens. Each page: Notes at x 0, then one row per state (Desktop at x 600, Mobile beside it), then the
 Dark rows."""
-from lib import F, T, setp, frame, dark, inst, slotins, tweak, ASG, cmd, glyph, part
+from lib import F, T, setp, frame, dark, inst, slot, fill, asg, cmd
 import app
 from app import DW, DH, MW, MH
 import notes as N
@@ -30,7 +30,7 @@ def board():
         app.desktop_board(fd, st, top="Offline" if st in ("Offline", "No data") else "Connected")
         if st == "Drag":
             fm = app.mobile_overlay(f"01 Board · Mobile · {label}", XM, y, lambda bg: app.mobile_board(bg, "Planned"))
-            app.sheet(fm, "Move to…", move_body)
+            app.sheet(fm, "Move to…", MOVE_BODY)
         else:
             fm = frame(f"01 Board · Mobile · {label}", XM, y, MW, MH)
             app.mobile_board(fm, st)
@@ -41,26 +41,14 @@ def board():
     dark(light[1], "01 Board · Mobile · Normal · Dark", XM, y)
 
 
-def move_body(b):
-    from lib import dot, glyph
-    T(b, "it_c7a2e9104b · Planned", "mono-12", "ink-2")
-    for st, ok, why in (("Draft", True, "Reopens scope"),
-                        ("Specifying", False, "Only Spec items write docs"),
-                        ("In Progress", False, "Needs an assignee. Assign it first, or ask the foreman to start it."),
-                        ("Abandoned", True, "Asks for a reason")):
-        k = st.lower().replace(" ", "-")
-        r = F(b, st, d="h", gap=10, pad=[8, 8, 8, 8], sh="fill", r=6, cross="center",
-              fill="surface" if ok else "surface-inset")
-        setp(r, minHeight=52)
-        dot(r, f"status/{k}-ink" if ok else "ink-disabled", 8)
-        tx = F(r, "Text", d="v", gap=1, sh="fill")
-        T(tx, st, "touch-15-strong", "ink" if ok else "ink-disabled")
-        T(tx, why, "caption-12", "ink-2" if ok else "negative-600" if st == "In Progress" else "ink-disabled",
-          fill=True)
-        glyph(r, "chevron-right" if ok else "lock", "ink-2" if ok else "ink-disabled")
-    setp(b, gap=4)
-
-
+MOVE_BODY = [  # it_c7a2e9104b is a One-Off: Specifying is not a target it can reach, so it is not listed
+    ("Paragraph", {"Style": "Mono", "Text": "it_c7a2e9104b · One-Off · Planned"}),
+    ("Move target", {"Status": "Draft", "State": "Allowed", "Rule": "Reopens scope"}),
+    ("Move target", {"Status": "In Progress", "State": "Locked",
+                     "Rule": "Needs an assignee. Assign it first, or ask the foreman to start it."}),
+    ("Move target", {"Status": "Code Review", "State": "Locked", "Rule": "Only after In Progress"}),
+    ("Move target", {"Status": "Abandoned", "State": "Allowed", "Rule": "Asks for a reason"}),
+]
 
 
 # ================================================================ 02 Filter bar
@@ -100,12 +88,11 @@ def filter_bar():
     msheets = {
         "Filter sheet": ("Filters", filter_sheet_body, [("Primary", "Show 6 items", "Default"),
                                                         ("Secondary", "Reset filters", "Default")]),
-        "Project menu": ("Project", lambda b: sheet_items(b, PROJECTS), [("Primary", "Done", "Default"),
-                                                                         ("Secondary", "Clear", "Default")]),
-        "Repo menu": ("Repo", lambda b: sheet_items(b, REPOS, "Repos of pernix-marketplace and claude-marketplace."),
+        "Project menu": ("Project", sheet_items(PROJECTS), [("Primary", "Done", "Default"),
+                                                            ("Secondary", "Clear", "Default")]),
+        "Repo menu": ("Repo", sheet_items(REPOS, "Repos of pernix-marketplace and claude-marketplace."),
                       [("Primary", "Done", "Default"), ("Secondary", "Clear", "Default")]),
-        "Flag menu": ("Flag", lambda b: sheet_items(b, FLAGS), [("Primary", "Done", "Default"),
-                                                                ("Secondary", "Clear", "Default")]),
+        "Flag menu": ("Flag", sheet_items(FLAGS), [("Primary", "Done", "Default"), ("Secondary", "Clear", "Default")]),
     }
     order = ["Default", "Filter sheet", "Project menu", "Repo menu", "Flag menu", "Applied", "No match"]
     dmap = dict(desk)
@@ -134,46 +121,51 @@ def d_nomatch(fd):
     app.topbar(fd)
     app.filterbar(fd, "cursor replay", {"Project": "forvox-services", "Type": "One-Off"}, True, "0 of 38 items", True)
     area = F(fd, "Board", d="v", pad=48, sh="fill", sv="fill", main="center", cross="center")
-    e = inst("Empty state", area, {"Size": "Page", "Title": "No items match", "Body": "4 filters hide all 38 items."})
-    slotins(e, "Action", "Button", {"Variant": "Secondary", "Label": "Clear filters"}, replace=True)
+    e = inst("Empty state", area, {"Size": "Page", "Title": "No items match", "Body": "4 filters hide all 38 items.",
+                                   "Icon": "Icon/filter"})
+    slot(e, "Action", "Button", {"Variant": "Secondary", "Label": "Clear filters"})
 
 
 def m_nomatch(fm):
     app.mobile_top(fm)
     app.filter_row(fm, [("Project", "forvox-services"), ("Type", "One-Off"), ("Mine", None)], "cursor replay")
     area = F(fm, "Content", d="v", pad=16, sh="fill", sv="fill", main="center", cross="center")
-    e = inst("Empty state", area, {"Size": "Mobile", "Title": "No items match", "Body": "4 filters hide all 38 items."},
-             fillw=True)
-    slotins(e, "Action", "Button", {"Variant": "Secondary", "Size": "Touch", "Label": "Clear filters"}, replace=True)
+    e = inst("Empty state", area, {"Size": "Mobile", "Title": "No items match", "Body": "4 filters hide all 38 items.",
+                                   "Icon": "Icon/filter"}, fillw=True)
+    slot(e, "Action", "Button", {"Variant": "Secondary", "Size": "Touch", "Label": "Clear filters"})
     app.tabbar(fm)
 
 
-def sheet_items(b, items, note=None):
-    if note:
-        T(b, note, "caption-12", "ink-2", fill=True)
-    lst = F(b, "Items", d="v", gap=2, sh="fill")
-    for lab, meta, st in items:
-        inst("Menu item", lst, {"Kind": "Multi", "State": st, "Size": "Touch", "Label": lab, "Meta": meta}, fillw=True)
+def sheet_items(items, note=None):
+    body = [("Paragraph", {"Style": "Caption", "Text": note})] if note else []
+    return body + [("Menu item", {"Kind": "Multi", "State": st, "Size": "Touch", "Label": lab, "Meta": meta})
+                   for lab, meta, st in items]
+
+
+def multi(parent, label, tokens, helper, size="Touch", state="Filled"):
+    m = inst("Multi-select", parent, {"State": state, "Size": size, "Label": label, "Helper": helper}, fillw=True)
+    for i, (t, removable) in enumerate(tokens):
+        slot(m, "Tokens", "Token", {"Removable": removable, "Size": size, "Token": t}, replace=i == 0)
+    return m
+
+
+def chips_group(parent, title, chips):
+    g = inst("Field group", parent, {"Direction": "Row", "Group": title, "Show helper": False}, fillw=True)
+    for i, (lab, on) in enumerate(chips):
+        slot(g, "Options", "Filter chip", {"Kind": "Toggle", "State": "Applied" if on else "Default", "Label": lab},
+             replace=i == 0)
 
 
 def filter_sheet_body(b):
-    tweak("Multi-select", b, {"State": "Filled", "Size": "Touch", "Label": "Project", "Helper": "Orca projects."},
-          texts=[("+2", "+1")], fillw=True)
+    setp(b, gap=16)
+    multi(b, "Project", [("pernix-marketplace", "Yes"), ("+1", "No")], "Orca projects.")
     inst("Multi-select", b, {"State": "Default", "Size": "Touch", "Label": "Repo", "Value": "All repos",
                              "Helper": "Repos of the chosen projects."}, fillw=True)
-    row = F(b, "Mine", d="h", gap=12, sh="fill", cross="center")
-    tx = F(row, "Text", d="v", gap=2, sh="fill")
-    T(tx, "Mine", "touch-15-strong", "ink")
-    T(tx, "Assigned to you or waiting on you.", "caption-12", "ink-2", fill=True)
-    inst("Toggle", row, {"Value": "On", "Size": "Touch"})
-    for title, chips in (("Type", (("Spec", False), ("One-Off", False))),
-                         ("Flag", (("Blocked", False), ("Waiting on you", True), ("Waiting on foreman", False),
-                                   ("Needs attention", False), ("Paused", False), ("Tampered", False)))):
-        g = F(b, title, d="v", gap=8, sh="fill")
-        T(g, title, "label-13-strong", "ink")
-        w = F(g, "Chips", d="h", gap=8, cgap=8, wrap=True, sh="fill")
-        for lab, on in chips:
-            inst("Filter chip", w, {"Kind": "Toggle", "State": "Applied" if on else "Default", "Label": lab})
+    inst("Toggle row", b, {"State": "Default", "Value": "On", "Label": "Mine",
+                           "Description": "Assigned to you or waiting on you."}, fillw=True)
+    chips_group(b, "Type", (("Spec", False), ("One-Off", False)))
+    chips_group(b, "Flag", (("Blocked", False), ("Waiting on you", True), ("Waiting on foreman", False),
+                            ("Needs attention", False), ("Paused", False), ("Tampered", False)))
 
 
 # ================================================================ 07 Create and edit item
@@ -249,88 +241,113 @@ FORMS = {
         effort=("Read-only", "high", "Locked while assigned."),
         assignee=("Read-only", "claude · term_8ca9cf", "Set by the foreman's start."),
         deps=[], skips={"Code Review": "Off", "QA": "Off", "PR": "Off"},
-        approve=("Disabled", "All three docs are approved, so the set is locked."),
+        approve=("Read-only", "All three docs are approved, so the set is locked."),
         merge=("Off", "Default", "The foreman asks you before it merges this item's PR.")),
 }
+
+
+def panel(parent, title, touch, fn, meta=None, w=None):
+    z = "Mobile" if touch else "Desktop"
+    p = {"Size": z, "Show header": bool(title), "Show meta": bool(meta)}
+    if title:
+        p["Title"] = title
+    if meta:
+        p["Meta"] = meta
+    p["Show action"] = False
+    pn = inst("Panel", parent, p, fillw=w is None)
+    if w:
+        setp(pn, width=w)
+    inner = (w or (DW - 64 - 24 - 620 if not touch else MW - 32)) - (40 if not touch else 32)
+    fill(pn, "Body", f"{title or 'Form'} · {z}", inner, fn, gap=16)
+    return pn
+
+
+def fgroup(parent, label=None, helper=None, direction="Row"):
+    p = {"Direction": direction, "Show label": bool(label), "Show helper": bool(helper)}
+    if label:
+        p["Group"] = label
+    if helper:
+        p["Note"] = helper
+    return inst("Field group", parent, p, fillw=True)
 
 
 def form(parent, f, touch):
     sz = "Touch" if touch else "Md"
     if f.get("banner"):
         tone, title, body = f["banner"]
-        b = inst("Banner", parent, {"Tone": tone, "Title": title, "Body": body}, fillw=True)
+        b = inst("Banner", parent, {"Tone": tone, "Size": "Mobile" if touch else "Desktop", "Title": title,
+                                    "Body": body, "Show action": tone == "Info"}, fillw=True)
         if tone == "Info":
-            slotins(b, "Action", "Button", {"Variant": "Secondary", "Size": "Sm", "Label": "Move to Planned"},
-                    replace=True)
-        else:
-            slotins(b, "Action", ASG["empty"], replace=True)
+            slot(b, "Action", "Button", {"Variant": "Secondary", "Size": "Sm", "Label": "Move to Planned"})
     if touch:
         main = side = parent
     else:
         cols = F(parent, "Columns", d="h", gap=24, sh="fill", cross="min")
-        main = F(cols, "Main", d="v", gap=20, pad=24, sh="fill", fill="surface", stroke="border", r=8)
-        side = F(cols, "Details", d="v", gap=24, pad=24, w=560, fill="surface", stroke="border", r=8)
+        main = F(cols, "Main", d="v", gap=24, sh="fill")
+        side = F(cols, "Details", d="v", gap=24, w=620)
 
-    g = F(main, "Type", d="v", gap=8, sh="fill")
-    T(g, "Type", "label-13-strong", "ink")
-    rr = F(g, "Options", d="h", gap=20)
-    for t in ("One-Off", "Spec"):
-        inst("Radio", rr, {"Value": "On" if f["type"] == t else "Off",
-                           "State": "Disabled" if f.get("type_locked") else "Default", "Label": t})
-    T(g, "Locked once the item is assigned." if f.get("type_locked") else
-      "Spec items get Requirements, Design and Tasks to approve.", "caption-12", "ink-2", fill=True)
-    st, val = f["title"][:2]
-    inst("Input", main, {"State": st, "Size": sz, "Label": "Title", "Value": val if st != "Error" else "",
-                         "Helper": f["title"][2] if st == "Error" else "Up to 120 characters."}, fillw=True)
-    st, val = f["desc"]
-    inst("Textarea", main, {"State": st, "Size": sz, "Label": "Description", "Value": val,
-                            "Helper": "Markdown. Preview before saving."}, fillw=True)
+    def main_body(b):
+        g = fgroup(b, "Type", "Locked once the item is assigned." if f.get("type_locked") else
+                   "Spec items get Requirements, Design and Tasks to approve.")
+        for k, t in enumerate(("One-Off", "Spec")):
+            slot(g, "Options", "Radio", {"Value": "On" if f["type"] == t else "Off",
+                                         "State": "Disabled" if f.get("type_locked") else "Default", "Label": t},
+                 replace=k == 0)
+        st, val = f["title"][:2]
+        inst("Input", b, {"State": st, "Size": sz, "Label": "Title", "Value": val if st != "Error" else "",
+                          "Helper": f["title"][2] if st == "Error" else "Up to 120 characters."}, fillw=True)
+        st, val = f["desc"]
+        inst("Textarea", b, {"State": st, "Size": sz, "Label": "Description", "Value": val,
+                             "Helper": "Markdown. Preview before saving."}, fillw=True)
+    panel(main, None, touch, main_body)
 
-    def group(title):
-        g = F(side, title, d="v", gap=12, sh="fill")
-        T(g, title, "heading-14", "ink")
-        return g
+    def pair(a, c):
+        def fn(b):
+            g = fgroup(b)
+            for k, (label, (st, val, helper)) in enumerate((a, c)):
+                slot(g, "Options", "Select", {"State": st, "Size": sz, "Label": label, "Value": val,
+                                              "Helper": helper}, replace=k == 0, fillw=touch)
+        return fn
 
-    def pair(g, a, b):
-        row = F(g, "Row", d="h" if not touch else "v", gap=12, sh="fill", cross="min")
-        for label, (st, val, helper) in (a, b):
-            inst("Select", row, {"State": st, "Size": sz, "Label": label, "Value": val, "Helper": helper}, fillw=True)
+    panel(side, "Where", touch, pair(("Project", f["project"]), ("Repo", f["repo"])))
 
-    pair(group("Where"), ("Project", f["project"]), ("Repo", f["repo"]))
-    g = group("Who works on it")
-    pair(g, ("Agent", f["agent"]), ("Model", f["model"]))
-    pair(g, ("Effort", f["effort"]), ("Assignee", f["assignee"]))
+    def who(b):
+        pair(("Agent", f["agent"]), ("Model", f["model"]))(b)
+        pair(("Effort", f["effort"]), ("Assignee", f["assignee"]))(b)
+    panel(side, "Who works on it", touch, who)
 
-    g = group("Dependencies")
-    for did, dtitle, gate, st, helper in f["deps"]:
-        d = F(g, "Dependency", d="v", gap=8, pad=12, sh="fill", stroke="border", r=8)
-        top = F(d, "Item", d="h", gap=8, sh="fill", cross="center")
-        inst("Item cite", top, {"Id": did})
-        T(top, dtitle, "label-13", "ink", fill=True, maxl=1)
-        inst("Icon button", top, {"Size": "Touch" if touch else "Sm"})
-        inst("Select", d, {"State": st, "Size": sz, "Label": "Gate point", "Value": gate, "Helper": helper},
-             fillw=True)
-    if not f["deps"]:
-        T(g, "None. This item can start without waiting on another.", "caption-12", "ink-2", fill=True)
-    inst("Button", g, {"Variant": "Secondary", "Size": "Touch" if touch else "Sm", "Label": "Add dependency"},
-         fillw=touch)
+    def deps(b):
+        for did, dtitle, gate, st, helper in f["deps"]:
+            r = inst("Row", b, {"Size": "Mobile" if touch else "Desktop", "Style": "Text", "Title": dtitle,
+                                "Show detail": False, "Show meta": False}, fillw=True)
+            slot(r, "Leading", "Item cite", {"Id": did})
+            slot(r, "Trailing", "Icon button", {"Variant": "Ghost", "Size": "Touch" if touch else "Sm"})
+            inst("Select", b, {"State": st, "Size": sz, "Label": "Gate point", "Value": gate, "Helper": helper},
+                 fillw=True)
+        if not f["deps"]:
+            inst("Paragraph", b, {"Style": "Caption", "Text": "None. This item can start without waiting on another."},
+                 fillw=True)
+        inst("Button", b, {"Variant": "Secondary", "Size": "Touch" if touch else "Sm", "Label": "Add dependency"},
+             fillw=touch)
+    panel(side, "Dependencies", touch, deps)
 
-    g = group("Stages")
-    sk = F(g, "Skips", d="h" if not touch else "v", gap=20)
-    for label, v in f["skips"].items():
-        inst("Checkbox", sk, {"Value": v, "Label": f"Skip {label}"})
-    T(g, "Report-only items skip all three and go from In Progress to Done.", "caption-12", "ink-2", fill=True)
+    def stages(b):
+        g = fgroup(b, None, "Report-only items skip all three and go from In Progress to Done.",
+                   "Column" if touch else "Row")
+        for k, (label, v) in enumerate(f["skips"].items()):
+            slot(g, "Options", "Checkbox", {"Value": v, "Label": f"Skip {label}"}, replace=k == 0)
+    panel(side, "Stages", touch, stages)
 
     if f["type"] == "Spec":
-        g = group("Approvals")
-        row = F(g, "Row", d="h" if not touch else "v", gap=16, sh="fill", cross="min")
-        st, helper = f["approve"]
-        tweak("Multi-select", row, {"State": st, "Size": sz, "Label": "Auto Approve", "Helper": helper},
-              texts=[("pernix-marketplace", "Requirements"), ("All projects", "Requirements, Design, Tasks")],
-              fillw=True)
-        v, st, desc = f["merge"]
-        inst("Toggle row", row, {"Value": v, "State": st, "Label": "Auto Merge", "Description": desc}, fillw=True)
-        T(g, "Only you change these.", "caption-12", "ink-2", fill=True)
+        def approvals(b):
+            st, helper = f["approve"]
+            locked = st == "Read-only"
+            multi(b, "Auto Approve", [(t, "No" if locked else "Yes") for t in ("Requirements", "Design", "Tasks")],
+                  helper, sz, st)
+            v, st2, desc = f["merge"]
+            inst("Toggle row", b, {"Value": v, "State": st2, "Label": "Auto Merge", "Description": desc},
+                 fillw=True)
+        panel(side, "Approvals", touch, approvals, meta="Only you change these")
 
 
 def create_edit():
@@ -339,9 +356,10 @@ def create_edit():
     for label, f in FORMS.items():
         y = rows.next()
         fd = frame(f"07 Create and edit item · Desktop · {label}", XD, y, DW)
-        app.topbar(fd, primary=False)
+        app.topbar(fd)
         pg = F(fd, "Page", d="v", gap=20, pad=[24, 32, 40, 32], sh="fill")
-        tweak("Breadcrumb", pg, texts=[("it_3f9a01c2d4", f["crumb"])])
+        crumb = {"Section": "Board", "Project": "pernix-marketplace", "Item": f["crumb"]}
+        inst("Breadcrumb", pg, crumb)
         hd = F(pg, "Header", d="h", gap=12, sh="fill", cross="center")
         T(hd, f["head"], "title-20", "ink")
         if f.get("status"):
@@ -352,11 +370,11 @@ def create_edit():
         form(pg, f, False)
 
         fm = frame(f"07 Create and edit item · Mobile · {label}", XM, y, MW)
-        app.mobile_top(fm, kind="Detail", title=f["crumb"])
-        pg = F(fm, "Page", d="v", gap=20, pad=[16, 16, 24, 16], sh="fill")
-        hd = F(pg, "Header", d="h", gap=8, sh="fill", cross="center")
-        T(hd, f["head"], "title-20", "ink")
+        app.mobile_top(fm, kind="Form", title=f["head"])
+        pg = F(fm, "Page", d="v", gap=16, pad=[16, 16, 24, 16], sh="fill")
         if f.get("status"):
+            hd = F(pg, "Header", d="h", gap=8, sh="fill", cross="center")
+            T(hd, f["crumb"], "mono-12", "ink-2")
             inst("Status chip", hd, {"Status": f["status"]})
         form(pg, f, True)
         ft = F(fm, "Footer", d="v", gap=8, pad=[12, 16, 34, 16], sh="fill", fill="surface", stroke="border",
@@ -373,48 +391,39 @@ def create_edit():
 # ================================================================ 09 Transition dialogs
 def abandon_body(touch, missing=False):
     sz = "Touch" if touch else "Md"
-
-    def fn(b):
-        if missing:
-            inst("Textarea", b, {"State": "Default", "Size": sz, "Label": "Reason", "Value": "Why drop it?",
-                                 "Helper": "Required. Kept in history."}, fillw=True)
-        else:
-            inst("Textarea", b, {"State": "Filled", "Size": sz, "Label": "Reason",
-                                 "Value": "Superseded by it_c41d9e2b07, which covers the cursor work.",
-                                 "Helper": "Required. Kept in history."}, fillw=True)
-        inst("Select", b, {"State": "Default" if missing else "Filled", "Size": sz, "Label": "Superseded by (optional)",
-                           "Value": "Choose an item" if missing else "it_c41d9e2b07 · Auto-watch on create",
-                           "Helper": "Links the two items."}, fillw=True)
-    return fn
+    return [("Textarea", {"State": "Default" if missing else "Filled", "Size": sz, "Label": "Reason",
+                          "Value": "Why drop it?" if missing else
+                          "Superseded by it_c41d9e2b07, which covers the cursor work.",
+                          "Helper": "Required. Kept in history."}),
+            ("Select", {"State": "Default" if missing else "Filled", "Size": sz, "Label": "Superseded by (optional)",
+                        "Value": "Choose an item" if missing else "it_c41d9e2b07 · Auto-watch on create",
+                        "Helper": "Links the two items."})]
 
 
 def override_body(touch):
-    def fn(b):
-        bn = inst("Banner", b, {"Tone": "Warning", "Title": "Round cap reached",
-                                "Body": "Code Review rejected it 3 times. It now waits on the foreman."}, fillw=True)
-        slotins(bn, "Action", ASG["empty"], replace=True)
-        inst("Textarea", b, {"State": "Filled", "Size": "Touch" if touch else "Md", "Label": "Reason",
-                             "Value": "Findings left are style only. Round 3 approved the logic.",
-                             "Helper": "Required. Shown in history with your name."}, fillw=True)
-    return fn
+    return [("Banner", {"Tone": "Warning", "Size": "Mobile" if touch else "Desktop", "Title": "Round cap reached",
+                        "Body": "Code Review rejected it 3 times. It now waits on the foreman.", "Show action": False}),
+            ("Textarea", {"State": "Filled", "Size": "Touch" if touch else "Md", "Label": "Reason",
+                          "Value": "Findings left are style only. Round 3 approved the logic.",
+                          "Helper": "Required. Shown in history with your name."})]
 
 
 def failed_body(touch):
-    def fn(b):
-        T(b, "Moving it_3f9a01c2d4 to In Progress needs:", "label-13-strong", "ink", fill=True)
-        app.precondition(b, True, "An assignee: claude · opus-5.5", touch)
-        app.precondition(b, False, "Requirements approved. It is pending your review.", touch)
-        app.precondition(b, False, "Design and Tasks approved", touch)
-        app.precondition(b, False, "it_e2d94a0c6b implemented (dependency, until implement)", touch)
-    return fn
+    z = "Touch" if touch else "Md"
+    return [("Paragraph", {"Style": "Strong", "Text": "Moving it_3f9a01c2d4 to In Progress needs:"}),
+            ("Check row", {"Result": "Pass", "Size": z, "Text": "An assignee: claude · opus-5.5"}),
+            ("Check row", {"Result": "Fail", "Size": z, "Text": "Requirements approved. It is pending your review."}),
+            ("Check row", {"Result": "Fail", "Size": z, "Text": "Design and Tasks approved"}),
+            ("Check row", {"Result": "Fail", "Size": z,
+                           "Text": "it_e2d94a0c6b implemented (dependency, until implement)"})]
 
 
 def back_body(touch):
-    def fn(b):
-        inst("Assignee", b, {"Kind": "Agent", "Density": "Full"})
-        T(b, "claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
-          "body-14" if touch else "label-13", "ink-2", fill=True)
-    return fn
+    from lib import assignee_props
+    return [("Assignee", assignee_props("claude · opus-5.5", "Full", "term_8ca9cf · working · 2m")),
+            ("Paragraph", {"Style": "Body" if touch else "Label",
+                           "Text": "claude's assignment ends with reason dropped. The branch and its pushed commits "
+                                   "stay."})]
 
 
 DIALOGS = [
@@ -470,22 +479,19 @@ GROUPS = [
 
 
 def table_row(parent, r, touch, check=None):
-    line = F(parent, "Row", d="h", sh="fill", cross="min" if touch else "center", fill="surface",
-             stroke=None if touch else "hairline", sides=None if touch else [0, 0, 1, 0])
-    if check is not None:
-        cell = F(line, "Select", d="h", w=44, h=44, pad=[14, 0, 0, 0] if touch else 0,
-                 main="center", cross="min" if touch else "center")
-        inst("Checkbox", cell, {"Value": check, "Label": ""})
+    sel = check or "None"
     if touch:
-        lr = inst("List row", line, {"Id": r["id"], "Title": r["title"], "Updated": r["upd"]}, fillw=True)
-        slotins(lr, "Meta", "Status chip", {"Status": r["status"]}, replace=True)
-        slotins(lr, "Meta", "Flag chip", {"Flag": "Waiting on you", "Age": r["age"]})
-        slotins(lr, "Meta", ASG[r["asg"]])
+        lr = inst("List row", parent, {"State": "Default", "Select": sel, "Id": r["id"], "Title": r["title"],
+                                       "Updated": r["upd"]}, fillw=True)
+        slot(lr, "Meta", "Status chip", {"Status": r["status"]})
+        slot(lr, "Meta", "Flag chip", {"Flag": "Waiting on you", "Age": r["age"]}, replace=False)
+        slot(lr, "Meta", "Assignee", asg(r["asg"]), replace=False)
     else:
-        tr = inst("Table row", line, {"Id": r["id"], "Title": r["title"], "Updated": r["upd"]}, fillw=True)
-        slotins(tr, "Status", "Status chip", {"Status": r["status"]}, replace=True)
-        slotins(tr, "Assignee", ASG[r["asg"]], replace=True)
-        slotins(tr, "Flags", "Flag chip", {"Flag": "Waiting on you", "Age": r["age"]}, replace=True)
+        tr = inst("Table row", parent, {"State": "Default", "Select": sel, "Id": r["id"], "Title": r["title"],
+                                        "Updated": r["upd"]}, fillw=True)
+        slot(tr, "Status", "Status chip", {"Status": r["status"]})
+        slot(tr, "Assignee", "Assignee", asg(r["asg"]))
+        slot(tr, "Flags", "Flag chip", {"Flag": "Waiting on you", "Age": r["age"]})
 
 
 def needs_page(parent, touch, checks=("On", "On", "On"), merges=MERGES, empty=False):
@@ -502,36 +508,30 @@ def needs_page(parent, touch, checks=("On", "On", "On"), merges=MERGES, empty=Fa
     if empty:
         area = F(pg, "Empty", d="v", pad=48, sh="fill", cross="center")
         e = inst("Empty state", area, {"Size": "Mobile" if touch else "Page", "Title": "Nothing needs you",
-                                       "Body": "Approvals, thread turns and merges that wait on you land here."},
-                 fillw=touch)
-        slotins(e, "Action", "Button", {"Variant": "Ghost", "Size": "Touch" if touch else "Md",
-                                        "Label": "Open the board"}, replace=True)
+                                       "Body": "Approvals, thread turns and merges that wait on you land here.",
+                                       "Icon": "Icon/inbox"}, fillw=touch)
+        slot(e, "Action", "Button", {"Variant": "Ghost", "Size": "Touch" if touch else "Md", "Label": "Open the board"})
         return pg
     for title, note, rs in groups:
         sec = F(pg, title, d="v", gap=10, sh="fill")
-        top = F(sec, "Head", d="h", gap=8, sh="fill", cross="center")
-        T(top, title, "heading-14", "ink")
-        inst("Count badge", top, {"Tone": "Neutral", "Count": str(len(rs))})
         merge = title == "Merge permission"
         n = sum(1 for c in checks[:len(rs)] if c == "On") if merge else 0
+        label = f"Approve {n} merge{'s' if n != 1 else ''}"
+        sh = inst("Section header", sec, {"Size": "Mobile" if touch else "Desktop", "Title": title,
+                                          "Count": str(len(rs)), "Description": note,
+                                          "Show action": merge and not touch}, fillw=True)
         if merge and not touch:
-            F(top, "Spacer", d="h", sh="fill", h=1)
-            inst("Button", top, {"Variant": "Primary", "State": "Default" if n else "Disabled",
-                                 "Label": f"Approve {n} merge{'s' if n != 1 else ''}"})
-        T(sec, note, "caption-12", "ink-2", fill=True)
+            slot(sh, "Action", "Button", {"Variant": "Primary", "Size": "Md", "State": "Default" if n else "Disabled",
+                                          "Label": label})
         tbl = F(sec, "Table", d="v", sh="fill", fill="surface", stroke="border", r=8, clip=True)
         if not touch:
-            hl = F(tbl, "Header", d="h", sh="fill", cross="center", fill="surface-inset")
-            if merge:
-                cell = F(hl, "Select", d="h", w=44, h=36, main="center", cross="center")
-                allv = "On" if n == len(rs) else ("Off" if n == 0 else "Mixed")
-                inst("Checkbox", cell, {"Value": allv, "Label": ""})
-            inst("Table header", hl, fillw=True)
+            allv = "On" if n == len(rs) else ("Off" if n == 0 else "Mixed")
+            inst("Table header", tbl, {"Select": allv if merge else "None"}, fillw=True)
         for i, r in enumerate(rs):
             table_row(tbl, r, touch, checks[i] if merge else None)
         if merge and touch:
             inst("Button", sec, {"Variant": "Primary", "Size": "Touch", "State": "Default" if n else "Disabled",
-                                 "Label": f"Approve {n} merge{'s' if n != 1 else ''}"}, fillw=True)
+                                 "Label": label}, fillw=True)
     return pg
 
 
@@ -549,7 +549,7 @@ def needs_you():
         empty = label == "Empty"
 
         def dbuild(fr, checks=checks, merges=merges, needs=needs, empty=empty):
-            app.topbar(fr, active="Needs you", needs=needs, primary=empty)
+            app.topbar(fr, active="Needs you", needs=needs)
             needs_page(fr, False, checks, merges, empty)
 
         def mbuild(fr, checks=checks, merges=merges, needs=needs, empty=empty, toast=False):
@@ -590,13 +590,16 @@ def needs_you():
 
 
 def confirm_body(touch):
+    z = "Mobile" if touch else "Desktop"
+
     def fn(b):
         for r in (MERGES[0], MERGES[2]):
-            line = F(b, "Item", d="h", gap=8, sh="fill", cross="center")
-            inst("Item cite", line, {"Id": r["id"]})
-            T(line, r["title"], "body-14" if touch else "label-13", "ink", fill=True)
-        T(b, "Your permission is recorded in each item's history. Undo stays open for 5 s.",
-          "body-14" if touch else "label-13", "ink-2", fill=True)
+            row = inst("Row", b, {"Size": z, "Style": "Text", "Title": r["title"], "Show detail": False,
+                                  "Show meta": False, "Show trailing": False}, fillw=True)
+            slot(row, "Leading", "Item cite", {"Id": r["id"]})
+        inst("Paragraph", b, {"Style": "Body" if touch else "Label",
+                              "Text": "Your permission is recorded in each item's history. Undo stays open for 5 s."},
+             fillw=True)
     return fn
 
 

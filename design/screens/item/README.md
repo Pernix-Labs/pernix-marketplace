@@ -48,21 +48,6 @@ Where a component has no property for a text or a nested state, the generator se
 
 ## Design-system gaps
 
-Each gap lists what the screens do instead. Adding these to `design/pernix.figcraft` would remove the overrides and compositions.
+All gaps this set listed are resolved in design system 2.0. The merged list and the components that close each gap are in `design/README.md` under "Version 2.0". The frames use system components, properties and slots only, with no nested overrides. Item kit: `build/kit.py` and `build/shell.py` use the shared lookup in `design/screens/common.py`. Panel bodies are local slot content on `_Slot content`, filled at the end of the build.
 
-1. **Doc header** has no text properties for the doc name, the approval record or the approve button label, and no mobile size. Desktop overrides the texts and the pip letter. Mobile composes the header from Doc pip, heading-14, caption-12 and Touch buttons.
-2. **Breadcrumb** and **Mobile header (Detail)** show a fixed item id. The id is overridden per item.
-3. **Thread header** has no mobile size, a fixed "claude's turn" label and no way to drop Resolve/Reopen on a frozen thread. Desktop overrides the label and hides the button. Mobile composes the header from the thread icon, heading-14, Flag chip and a Ghost Touch button.
-4. **Thread row** has a fixed Waiting on you flag and no Selected state. Rows override or hide the flag. The open thread uses the Hover state.
-5. **Thread post (Agent)** and **Assignee** always show the claude avatar, and Assignee Full always shows Working liveness. The nested Avatar and Liveness are overridden for codex, opencode, antigravity and for Idle, Blocked and Gone.
-6. **Multi-select** Filled and Open show fixed chips. The Auto Approve chips are overridden to Requirements and Design.
-7. **Composer** has a fixed placeholder, draft and button label. New thread overrides them to its draft and Post.
-8. **Bottom sheet** footer buttons have fixed labels. They are overridden per sheet.
-9. **Empty state** has a fixed board icon and its Action cannot be left empty. The Action is hidden where there is no action.
-10. **Result marker** for PASS, FAIL, BLOCKED, WAIVED, review verdicts, Running and Resolved does not exist. It is composed as a dot plus word on the shared feedback washes (`positive`, `negative`, `caution`, `info`, `sunken`) in micro-11, the same shape as Status chip.
-11. **Details panel, dependency row, attachment row, history event, stage card, CI check row and assignment record** are not components. They are composed from the card recipe (surface, border, r-md), hairline dividers, caption-12 keys and Item cite, Status chip and Assignee instances.
-12. **Doc switcher** (Doc pip beside a Tab) is not a component. It is composed from both.
-13. **Rendered markdown** is not a component. It is composed from the `Pernix/md-*`, body-14 and mono-13 styles as on sheet 06.3, with Checkbox instances for tasks.
-14. **Banner** keeps its action beside the text on mobile. The system notes say it moves under the text; the component has no mobile layout.
-15. **Tab bar** has no scrolling or overflow pattern. Mobile shows four tabs (Overview, Docs, Threads, Reports) and puts History and Assignments at the end of Overview.
-16. **Dialog** body content does not fill its width by default. The Textarea is set to fill.
+Still composed on purpose: rendered markdown (headings, paragraphs and tables from text styles), and table bodies whose columns differ from the item Table row (for example the Repos table on System status).

@@ -18,6 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DESIGN = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(DESIGN, "build"))
 import core  # noqa: E402
+sys.path.insert(0, os.path.dirname(HERE))
+import common  # noqa: E402
 from core import F, T, R, dot, setp, cmd, CMDS, BIND, STY  # noqa: E402
 from sheets_a import notes, ICONS  # noqa: E402
 
@@ -43,102 +45,34 @@ def fc_run(script, out=None):
     return lines
 
 
-SETS = {}
-for c in fc_run([{"command": "component.list", "params": {}}])[0]["result"]:
-    if "=" not in c["name"]:  # sets and single components; the lowest id is the Light main
-        SETS[c["name"]] = min(SETS.get(c["name"], 1 << 30), c["id"])
-
 
 def I(name, parent, props=None, fillw=False, name_as=None):
-    ref = cmd("instance.create", {"component": SETS[name], "parent": parent, "x": 0, "y": 0})
-    if props:
-        cmd("instance.setProperties", {"ids": [ref], "properties": props})
-    if fillw:
-        setp(ref, sizingH="fill")
-    if name_as:
-        setp(ref, name=name_as)
-    return ref
+    return common.inst(name, parent, props, fillw, name_as)
 
 
 def icon(parent, name, tok=None):
     ref = I("Icon/" + name, parent)
-    if tok:
-        ovb(ref, 1, "stroke", tok)
     return ref
 
 
 def slot_in(inst, slot, name, props=None, replace=True):
-    ref = cmd("instance.slotInsert", {"id": inst, "slot": slot, "component": SETS[name], "replace": replace})
-    if props:
-        cmd("instance.setProperties", {"ids": [ref], "properties": props})
-    return ref
-
-
-# nested overrides, resolved after the first run: (instance step, id offset, command, params)
-OVR = []
-
-
-def ovp(inst, off, props):
-    OVR.append((inst, off, "instance.setProperties", {"properties": props}))
-
-
-def ovs(inst, off, **kw):
-    OVR.append((inst, off, "node.set", kw))
-
-
-def ovst(inst, off, style):
-    OVR.append((inst, off, "style.apply", {"style": "Pernix/" + style}))
-
-
-def ovb(inst, off, field, tok):
-    OVR.append((inst, off, "variable.bind", {"field": field, "variable": "color/" + tok}))
-
-
-# ------------------------------------------------------------------ shell
-
-TOPBAR_NAV = {"Board": 7, "Needs you": 11, "Project": 17, "System": 21}
-TAB_GLYPH = {"Board": (5, 6), "Needs you": (10, 13), "Project": (17, 18), "System": (22, 23)}
+    return common.slot(inst, slot, name, props, replace)
 
 
 def top_bar(parent, active="Board", conn="Connected"):
-    tb = I("Top bar", parent, {"State": "Offline" if conn == "Offline" else "Connected"}, fillw=True)
-    if active != "Board":
-        ovp(tb, TOPBAR_NAV["Board"], {"State": "Default"})
-        ovp(tb, TOPBAR_NAV[active], {"State": "Active"})
-    if conn == "Reconnecting":
-        ovp(tb, 26, {"State": "Reconnecting"})
-        ovp(tb, 29, {"State": "Disabled"})
-    return tb
+    return common.top_bar(parent, active, conn)
 
 
 def top_bar_bare(parent):
-    """Top bar before a session exists: logo only. Gap: Top bar has no signed-out variant."""
-    tb = top_bar(parent)
-    for off in (6, 26, 29, 31):  # Nav, Connection, New item, Avatar
-        ovs(tb, off, visible=False)
-    return tb
+    return common.top_bar(parent, state="No session")
 
 
 def tab_bar(parent, active="Board"):
-    tb = I("Mobile tab bar", parent, {"Active": "Needs you" if active == "Needs you" else "Board"}, fillw=True)
-    if active in ("Project", "System"):
-        for k, tok in (("Board", "ink-2"), (active, "accent-ink")):
-            v, t = TAB_GLYPH[k]
-            ovb(tb, v, "stroke", tok)
-            ovb(tb, t, "fill", tok)
-    return tb
+    return common.tab_bar(parent, active)
 
 
 def mobile_header(parent, conn="Connected", bare=False):
-    mh = I("Mobile header", parent, {"Kind": "Root"}, fillw=True)
-    if conn != "Connected":
-        ovp(mh, 6, {"State": conn})
-    if conn != "Connected" or bare:
-        ovb(mh, 11, "stroke", "ink-disabled")
-    if bare:
-        ovs(mh, 6, visible=False)
-        ovs(mh, 9, visible=False)
-    return mh
+    return common.mobile_top(parent, "Root", "No session" if bare else conn)
 
 
 FRAMES = {}   # page ref -> list of (frame ref, row, name)
@@ -156,8 +90,10 @@ def place(pg, kind, name):
 def desktop(pg, num, screen, state, active=None, conn="Connected", dark=False, bare=False):
     name = f"{num} {screen} · Desktop · {state}"
     x, y, row = place(pg, "Desktop", name)
+    DEVICE[0] = "Desktop"
     fr = F(None, name, d="v", w=DW, fill="canvas", x=x, y=y, clip=True)
     setp(fr, minHeight=900)
+    HUG.append(fr)
     if bare:
         top_bar_bare(fr)
     elif active:
@@ -176,11 +112,13 @@ def mobile(pg, num, screen, state, active=None, conn="Connected", dark=False, ba
     """Returns the page container; the frame (for the tab bar and overlays) is outer(container)."""
     name = f"{num} {screen} · Mobile · {state}"
     x, y, row = place(pg, "Mobile", name)
+    DEVICE[0] = "Mobile"
     fr = F(None, name, d="v", w=MW, fill="canvas", x=x, y=y, clip=True, main="spaceBetween")
     if overlay:  # a sheet over the page: the frame is the phone viewport
         setp(fr, sizingV="fixed", height=852)
     else:
         setp(fr, minHeight=852)
+        HUG.append(fr)
     pc = F(fr, "Page", d="v", sh="fill")
     OUTER[pc["$step"]] = fr
     if header:
@@ -210,18 +148,49 @@ def end_mobile(pc, active):
 # ------------------------------------------------------------------ building blocks
 
 
+HUG = []     # screen frames that hug their content; laid out again once slot content arrives
+DEFER = []   # (layout frame, instance, slot, boolean shown only when the frame got children)
+DEVICE = ["Desktop"]
+
+
+def deferred(inst, slot_name, name, gap=12, d="v", flag=None):
+    f = F(None, name, d=d, gap=gap, w=300, cross="center" if d == "h" else None)
+    DEFER.append((f, inst, slot_name, flag))
+    return f
+
+
 def card(parent, title=None, sh="fill", w=None, pad=20, gap=14, meta=None, count=None):
-    c = F(parent, title or "Card", d="v", gap=gap, pad=pad, fill="surface", stroke="border", r=8, sh=sh, w=w)
-    hd = None
+    """A Panel. Returns (body frame, header action frame); both become slot content in fill_slots()."""
+    p = {"Size": DEVICE[0], "Show header": bool(title), "Show count": bool(count), "Show meta": bool(meta)}
     if title:
-        hd = F(c, "Header", d="h", gap=8, sh="fill", cross="center")
-        T(hd, title, "heading-14")
-        if count:
-            I("Count badge", hd, {"Tone": "Neutral", "Count": count})
-        F(hd, "Spacer", d="h", sh="fill", h=1)
+        p["Title"] = title
+    if count:
+        p["Count"] = count
     if meta:
-        T(c, meta, "caption-12", "ink-2", fill=True)
-    return c, hd
+        p["Meta"] = meta
+    pn = I("Panel", parent, p, fillw=sh == "fill" and not w)
+    if w:
+        setp(pn, width=w)
+    return (deferred(pn, "Body", f"{title or 'Panel'} · body", gap),
+            deferred(pn, "Action", f"{title or 'Panel'} · action", 8, "h", "Show action"))
+
+
+def fill_slots():
+    parts = None
+    for f, inst, slot_name, flag in DEFER:
+        used = any(c.get("params", {}).get("parent") == f for c in CMDS)
+        if flag:
+            cmd("instance.setProperties", {"ids": [inst], "properties": {flag: used}})
+        if not used:
+            cmd("edit.delete", {"ids": [f]})
+            continue
+        if parts is None:
+            parts = cmd("page.add", {"name": "_Slot content"})
+        cmd("object.moveToPage", {"ids": [f], "page": parts})
+        setp(f, x=0, y=0)
+        common.slot(inst, slot_name, core.comp(f), fillw=True)
+    for fr in HUG:
+        setp(fr, sizingV="hug")
 
 
 def page_head(parent, eyebrow, title, meta=None, right=None):
@@ -234,18 +203,17 @@ def page_head(parent, eyebrow, title, meta=None, right=None):
     return h
 
 
+TONE = {"positive-600": "Positive", "negative-600": "Negative", "caution-600": "Caution", "info-600": "Info"}
+
+
 def state_word(parent, tok, text, st="label-13-strong", c="ink"):
-    f = F(parent, "State", d="h", gap=6, cross="center")
-    dot(f, tok, 7)
-    T(f, text, st, c)
-    return f
+    return I("Health", parent, {"Tone": TONE.get(tok, "Neutral"), "Size": "Sm" if st == "caption-12" else "Md",
+                                "Label": text})
 
 
 def kv(parent, k, v, mono=False, kw=150, vc="ink"):
-    row = F(parent, k, d="h", gap=12, sh="fill", cross="min")
-    T(row, k, "label-13", "ink-2", w=kw)
-    T(row, v, "mono-12" if mono else "label-13", vc, fill=True)
-    return row
+    return I("Key-value row", parent, {"Kind": "Mono" if mono else "Text", "Size": DEVICE[0], "Key": k, "Value": v},
+             fillw=True)
 
 
 def divider(parent):
@@ -253,7 +221,11 @@ def divider(parent):
 
 
 def skel(parent, w, h=10, sh=None):
-    return R(parent, w, h, fill="sunken", r=3, name="Skeleton", sh=sh)
+    r = I("Skeleton", parent, {"Shape": "Line" if h <= 10 else ("Title" if h <= 16 else "Block")})
+    setp(r, width=w, height=h)
+    if sh:
+        setp(r, sizingH=sh)
+    return r
 
 
 def code_chip(parent, text):
@@ -273,9 +245,11 @@ def float_at(ref, x, y):
     setp(ref, absolute=True, x=x, y=y)
 
 
-def empty_icon(es, icon_name):
-    """Gap: Empty state has no icon property and its board glyph cannot be overridden, so non-board uses hide it."""
-    ovs(es, 1, visible=False)
+def empty_icon(es, icon_name, action=None):
+    p = {"Icon": common.cid("Icon/" + icon_name), "Show action": bool(action)}
+    cmd("instance.setProperties", {"ids": [es], "properties": p})
+    if action:
+        common.slot(es, "Action", "Button", {"Variant": "Secondary", "Size": "Md", "Label": action})
 
 
 # ------------------------------------------------------------------ 00 App shell
@@ -331,7 +305,7 @@ def shell_page():
         board_columns(b, "Offline" if conn == "Offline" else "Default")
         if conn == "Reconnecting":
             t = I("Toast", fr, {"Tone": "Info", "Message": "Connection dropped. Reconnecting to pernixd…"})
-            ovs(t, 4, visible=False)
+            cmd("instance.setProperties", {"ids": [t], "properties": {"Show action": False}})
             float_at(t, 24, 836)
 
     for state, conn in (("Connected", "Connected"), ("Reconnecting", "Reconnecting"), ("Offline", "Offline")):
@@ -340,14 +314,14 @@ def shell_page():
             ban = I("Banner", fr, {"Tone": "Error", "Title": "Can't reach pernixd",
                                    "Body": "Showing data from 14:02. Changes are off until it reconnects."}, fillw=True)
             setp(ban, cornerRadius=0)
-            ovs(ban, 6, visible=False)
+            cmd("instance.setProperties", {"ids": [ban], "properties": {"Size": "Mobile", "Show action": False}})
         b = mbody(fr, gap=10, pad=(0, 0, 16, 0))
         mobile_board(b, "Offline" if conn == "Offline" else "Default")
         setp(b, padding=[0, 0, 16, 0])
         end_mobile(fr, "Board")
         if conn == "Reconnecting":
             t = I("Toast", outer(fr), {"Tone": "Info", "Message": "Reconnecting to pernixd…"})
-            ovs(t, 4, visible=False)
+            cmd("instance.setProperties", {"ids": [t], "properties": {"Show action": False}})
             setp(t, sizingH="fixed", width=361)
             float_at(t, 16, 852 - 91 - 62)
 
@@ -389,9 +363,9 @@ CHARTER = [
     ("K16", "Item files live in git per developer, on the pernix data branch of each repo."),
 ]
 RULINGS = [
-    ("“All designs should respect the design system.”", "You · 16 Nov 21:40 · in a thread on", "it_d20a7c5e91"),
+    ("“Every merge to main goes through a PR, even for One-Offs.”", "You · 16 Nov 21:40 · in a thread on", "it_d20a7c5e91"),
     ("“A One-Off never enters Specifying.”", "You · 16 Nov 19:05 · recorded by the foreman from", "it_f265caa171"),
-    ("“Do not expose internal switch state as UI text.”", "You · 15 Nov 11:12 · in a thread on", "it_8c2e41f0a7"),
+    ("“Windows support waits until the macOS path is stable.”", "You · 15 Nov 11:12 · in a thread on", "it_8c2e41f0a7"),
     ("“The foreman holds approvals unless I say otherwise.”", "You · 14 Nov 09:30 · added in the UI", None),
 ]
 CONTEXT = [("link", "pernix/brief.md", "Your brief, verbatim"),
@@ -399,8 +373,8 @@ CONTEXT = [("link", "pernix/brief.md", "Your brief, verbatim"),
            ("link", "docs/research/workflow-model.md", "Statuses, flags, doc gates"),
            ("link", "docs/research/storage.md", "Data branch and file format"),
            ("external", "github.com/Pernix-Labs/pernix-marketplace", "Repository")]
-COUNTS = [("Draft", "6"), ("Planned", "9"), ("Specifying", "2"), ("In Progress", "3"), ("Code Review", "1"),
-          ("QA", "2"), ("PR", "1"), ("Done", "13"), ("Abandoned", "1")]
+COUNTS = [("Draft", "3"), ("Planned", "4"), ("Specifying", "2"), ("In Progress", "3"), ("Code Review", "2"),
+          ("QA", "2"), ("PR", "3"), ("Done", "18"), ("Abandoned", "1")]
 PMETA = "Orca project · repo Pernix-Labs/pernix-marketplace · 38 items"
 
 
@@ -477,7 +451,7 @@ def about_cards(parent):
 def project_select(parent, state="Filled", size="Md", w=None, value="pernix-marketplace"):
     s = I("Select", parent, {"State": state, "Size": size, "Label": "Project", "Value": value,
                              "Helper": ""})
-    ovs(s, 6, visible=False)
+    cmd("instance.setProperties", {"ids": [s], "properties": {"Show helper": False}})
     if w:
         setp(s, width=w)
     return s
@@ -515,8 +489,7 @@ def project_desktop(pg, state):
                                   "Body": "The charter holds the goal and the points every item is checked against. "
                                           "Write it, or ask the foreman to draft one from your brief."})
         setp(es, sizingH="fill")
-        empty_icon(es, "folder")
-        ovp(es, 7, {"Variant": "Secondary", "Label": "Write charter"})
+        empty_icon(es, "folder", "Write charter")
         c, _ = card(main, "Standing rulings")
         es = I("Empty state", c, {"Size": "Column", "Title": "No rulings yet",
                                   "Body": "Rulings you give the foreman land here with your exact words."})
@@ -569,8 +542,7 @@ def project_mobile(pg, state):
         es = I("Empty state", b, {"Size": "Mobile", "Title": "No charter yet",
                                   "Body": "Write the goal and the points every item is checked against, or ask the "
                                           "foreman to draft them from your brief."}, fillw=True)
-        empty_icon(es, "folder")
-        ovp(es, 7, {"Variant": "Secondary", "Label": "Write charter"})
+        empty_icon(es, "folder", "Write charter")
     elif state == "Rulings":
         rulings_card(b, mobile=True)
         I("Button", b, {"Variant": "Secondary", "State": "Default", "Size": "Touch", "Label": "Add ruling"},
@@ -594,8 +566,8 @@ def project_mobile(pg, state):
           fillw=True)
     end_mobile(fr, "Project")
     if state == "Switch project":
-        sh = I("Bottom sheet", overlay(outer(fr), MW, 852, "max"), {"Title": "Project"})
-        ovs(sh, 10, visible=False)
+        sh = I("Bottom sheet", overlay(outer(fr), MW, 852, "max"), {"Heading": "Project"})
+        cmd("instance.setProperties", {"ids": [sh], "properties": {"Show footer": False}})
         first = True
         for name, n, st in PROJECTS:
             mi = slot_in(sh, "Body", "Menu item", {"Kind": "Single", "State": st, "Size": "Touch", "Label": name,
@@ -739,14 +711,14 @@ def system_banner(parent, kind, mobile=False):
                                  "Body": "GitHub refused the login avataraps (token expired). Items are saved and "
                                          "committed here; your other machine sees them after the next push."},
               fillw=True)
-        ovp(b, 7, {"Label": "Retry push"})
+        common.slot(b, "Action", "Button", {"Variant": "Secondary", "Size": "Sm", "Label": "Retry push"})
     else:
         b = I("Banner", parent, {"Tone": "Warning", "Title": "Orca is not answering",
                                  "Body": "The board and the CLI keep working. Liveness shows the last known state "
                                          "and start requests wait until Orca is back."}, fillw=True)
-        ovp(b, 7, {"Label": "Retry"})
+        common.slot(b, "Action", "Button", {"Variant": "Secondary", "Size": "Sm", "Label": "Retry"})
     if mobile:
-        ovs(b, 6, visible=False)
+        cmd("instance.setProperties", {"ids": [b], "properties": {"Size": "Mobile"}})
     return b
 
 
@@ -887,18 +859,16 @@ def link_dead(parent, size, fill=False):
                                            "a terminal on this Mac to get a new one."})
     if fill:
         setp(es, sizingH="fill")
-    empty_icon(es, "link")
-    ovp(es, 7, {"Variant": "Secondary", "Label": "Copy pernix open"})
+    empty_icon(es, "link", "Copy pernix open")
     return es
 
 
 def session_ended_dialog(parent):
-    d = I("Dialog", parent, {"Size": "Sm", "Title": "Your session ended",
-                             "Description": "pernixd was reinstalled and this browser's session no longer counts. Your "
-                                            "items are safe. Run pernix open in a terminal to continue."})
-    ovs(d, 8, visible=False)
-    ovs(d, 11, visible=False)
-    ovp(d, 13, {"Label": "Copy pernix open"})
+    d = I("Dialog", parent, {"Size": "Sm", "Heading": "Your session ended",
+                             "Summary": "pernixd was reinstalled and this browser's session no longer counts. Your "
+                                        "items are safe. Run pernix open in a terminal to continue."})
+    setp(common.slot(d, "Body", "Code block", {"Code": "$ pernix open"}), sizingH="fill")
+    common.slot(d, "Footer", "Button", {"Variant": "Primary", "Size": "Md", "Label": "Copy pernix open"})
     return d
 
 
@@ -939,14 +909,12 @@ def session_page():
     b = mbody(fr, gap=10, pad=(0, 0, 16, 0))
     mobile_board(b, "Offline")
     end_mobile(fr, "Board")
-    sh = I("Bottom sheet", overlay(outer(fr), MW, 852, "max"), {"Title": "Your session ended"})
-    ovs(sh, 9, characters="pernixd was reinstalled and this browser's session no longer counts. Your items are "
-                          "safe. Run pernix open in a terminal to continue.")
-    ovb(sh, 9, "fill", "ink-2")
-    ovst(sh, 9, "body-14")
-    ovs(sh, 9, sizingH="fill", textAutoResize="height")
-    ovp(sh, 11, {"Label": "Copy pernix open"})
-    ovs(sh, 13, visible=False)
+    sh = I("Bottom sheet", overlay(outer(fr), MW, 852, "max"),
+           {"Heading": "Your session ended", "Show summary": True,
+            "Summary": "pernixd was reinstalled and this browser's session no longer counts. Your items are safe. "
+                       "Run pernix open in a terminal to continue."})
+    setp(common.slot(sh, "Body", "Code block", {"Code": "$ pernix open"}), sizingH="fill")
+    common.slot(sh, "Footer", "Button", {"Variant": "Primary", "Size": "Touch", "Label": "Copy pernix open"})
 
 
     fr = mobile(pg, "13", S, "Daemon unreachable", bare=True)
@@ -1010,16 +978,11 @@ def main():
     project_page()
     system_page()
     session_page()
-    light = list(CMDS)
-    res = fc_run(light)
-    ids = {r["step"]: r["result"].get("id") for r in res if isinstance(r.get("result"), dict)}
-    for inst, off, command, params in OVR:
-        base = ids[inst["$step"]]
-        cmd(command, {"ids": [base + off], **params})
+    fill_slots()
     finish()
     darks()
     fc_run(CMDS, OUT)
-    print(f"{len(CMDS)} commands ok, {len(OVR)} overrides -> {os.path.relpath(OUT, os.path.dirname(DESIGN))}")
+    print(f"{len(CMDS)} commands ok -> {os.path.relpath(OUT, os.path.dirname(DESIGN))}")
 
 
 if __name__ == "__main__":

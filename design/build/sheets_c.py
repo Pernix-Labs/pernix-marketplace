@@ -14,13 +14,20 @@ def icon_glyph(parent, name, tok):
 COLS = [("Id", 132), ("Title", None), ("Status", 120), ("Assignee", 170), ("Flags", 170), ("Updated", 80)]
 
 
-def table_row(state):
+def select_cell(parent, val, h):
+    cell = F(parent, "Select", d="h", w=28, h=h, cross="center")
+    I(LIB["Checkbox"][(val, "Default")], cell, {"Label": ""})
+
+
+def table_row(state, sel="None"):
     fill = {"Hover": "fill-hover", "Selected": "accent-25"}.get(state, "surface")
-    f = F(None, f"State={state}", d="h", gap=16, pad=[0, 16, 0, 16], w=1100, h=44, fill=fill, stroke="hairline",
-          sides=[0, 0, 1, 0], cross="center")
+    f = F(None, f"State={state}, Select={sel}", d="h", gap=16, pad=[0, 16, 0, 16], w=1100, h=44, fill=fill,
+          stroke="hairline", sides=[0, 0, 1, 0], cross="center")
     if state == "Selected":
         R(f, 2, 44, fill="accent-solid", name="Selected bar")
         setp(f, padding=[0, 16, 0, 0])
+    if sel != "None":
+        select_cell(f, sel, 44)
     idt = T(f, "it_3f9a01c2d4", "mono-12", "ink-2", w=132)
     title = T(f, "Watch command with cursor replay", "label-13", "ink", fill=True, maxl=1)
     st = F(f, "Status", d="h", w=120)
@@ -40,9 +47,14 @@ def table_row(state):
     return c
 
 
-def list_row(state):
-    f = F(None, f"State={state}", d="v", gap=6, pad=[12, 16, 12, 16], w=393,
-          fill="fill-active" if state == "Pressed" else "surface", stroke="hairline", sides=[0, 0, 1, 0])
+def list_row(state, sel="None"):
+    outer = F(None, f"State={state}, Select={sel}", d="h", gap=0, w=393,
+              fill="fill-active" if state == "Pressed" else "surface", stroke="hairline", sides=[0, 0, 1, 0],
+              cross="min")
+    if sel != "None":
+        cell = F(outer, "Select", d="h", w=44, h=44, pad=[14, 0, 0, 16], cross="min")
+        I(LIB["Checkbox"][(sel, "Default")], cell, {"Label": ""})
+    f = F(outer, "Content", d="v", gap=6, pad=[12, 16, 12, 16 if sel == "None" else 8], sh="fill")
     top = F(f, "Top", d="h", gap=8, sh="fill", cross="center")
     idt = T(top, "it_3f9a01c2d4", "mono-12", "ink-2")
     F(top, "Spacer", d="h", sh="fill", h=1)
@@ -52,7 +64,7 @@ def list_row(state):
     I(LIB["Status chip"]["Specifying"], meta)
     I(LIB["Flag chip"]["Waiting on you"], meta)
     I(LIB["Assignee"][("Agent", "Compact")], meta)
-    c = comp(f)
+    c = comp(outer)
     tprop(c, "Id", idt)
     tprop(c, "Title", title)
     tprop(c, "Updated", up)
@@ -60,35 +72,170 @@ def list_row(state):
     return c
 
 
+def row_component(size, title_style):
+    """Generic list row inside a panel: leading slot, title, detail, meta, trailing slot."""
+    mob = size == "Mobile"
+    f = F(None, f"Size={size}, Style={title_style}", d="h", gap=10, pad=[10, 0, 10, 0], w=343 if mob else 640,
+          stroke="hairline", sides=[0, 0, 1, 0], cross="center")
+    lead = F(f, "Leading", d="h", gap=6, cross="center")
+    I(ICON["attach"], lead)
+    tx = F(f, "Text", d="v", gap=2, sh="fill")
+    st = ("mono-12" if title_style == "Mono" else ("touch-15-strong" if mob else "label-13"))
+    t = T(tx, "design-notes.md" if title_style == "Mono" else "Store: orphan branch worktree bootstrap", st, "ink",
+          fill=True, maxl=2 if mob else 1)
+    d = T(tx, "Added by you · 14 Nov 09:20", "caption-12", "ink-2", fill=True)
+    m = T(f, "4 KB", "caption-12", "ink-2")
+    trail = F(f, "Trailing", d="h", gap=8, cross="center")
+    I(LIB["Status chip"]["Done"], trail)
+    c = comp(f)
+    tprop(c, "Title", t)
+    tprop(c, "Detail", d)
+    tprop(c, "Meta", m)
+    bprop(c, "Show detail", d, True)
+    bprop(c, "Show meta", m, True)
+    bprop(c, "Show leading", lead, True)
+    bprop(c, "Show trailing", trail, True)
+    slot(lead, "Leading")
+    slot(trail, "Trailing")
+    return c
+
+
+def kv_row(value, size):
+    mob = size == "Mobile"
+    f = F(None, f"Kind={value}, Size={size}", d="h", gap=12, pad=[2, 0, 2, 0], w=343 if mob else 320, cross="min")
+    k = T(f, "Branch", "caption-12" if not mob else "label-13", "ink-2", w=96 if mob else 120)
+    if value == "Slot":
+        v = F(f, "Value", d="h", sh="fill")
+        I(LIB["Assignee"][("Agent", "Full")], v)
+    else:
+        v = T(f, "pernix/watch-cursor-replay" if value == "Mono" else "pernix-marketplace",
+              "mono-12" if value == "Mono" else "label-13", "ink", fill=True)
+    c = comp(f)
+    tprop(c, "Key", k)
+    if value == "Slot":
+        slot(v, "Value")
+    else:
+        tprop(c, "Value", v)
+    return c
+
+
+def panel(size):
+    mob = size == "Mobile"
+    f = F(None, f"Size={size}", d="v", gap=12, pad=16 if mob else 20, w=361 if mob else 640, fill="surface",
+          stroke="border", r=8)
+    hd = F(f, "Header", d="h", gap=8, sh="fill", cross="center")
+    t = T(hd, "Dependencies", "heading-14", "ink")
+    cnt = F(hd, "Count", d="h", pad=[1, 6, 1, 6], r=999, fill="sunken", cross="center")
+    n = T(cnt, "2", "micro-11", "ink-2")
+    F(hd, "Spacer", d="h", sh="fill", h=1)
+    m = T(hd, "Gate point decides what waits", "caption-12", "ink-2")
+    act = F(hd, "Action", d="h", gap=8, cross="center")
+    I(LIB["Button"][("Ghost", "Default", "Sm")], act, {"Label": "Add"})
+    body = F(f, "Body", d="v", gap=0, sh="fill")
+    for title in ("Store: orphan branch worktree bootstrap", "Engine API on two listeners"):
+        I(LIB["Row"][(size, "Text")], body, {"Title": title}, fillw=True)
+    c = comp(f)
+    tprop(c, "Title", t)
+    tprop(c, "Count", n)
+    tprop(c, "Meta", m)
+    bprop(c, "Show header", hd, True)
+    bprop(c, "Show action", act, True)
+    bprop(c, "Show count", cnt, False)
+    bprop(c, "Show meta", m, True)
+    slot(act, "Action")
+    slot(body, "Body")
+    return c
+
+
+def section_header(size):
+    mob = size == "Mobile"
+    f = F(None, f"Size={size}", d="v", gap=4, w=361 if mob else 1100)
+    top = F(f, "Top", d="h", gap=8, sh="fill", cross="center")
+    t = T(top, "Merge permission", "heading-14", "ink")
+    cnt = F(top, "Count", d="h", pad=[1, 6, 1, 6], r=999, fill="sunken", cross="center")
+    n = T(cnt, "3", "micro-11", "ink-2")
+    F(top, "Spacer", d="h", sh="fill", h=1)
+    act = F(top, "Action", d="h", gap=8, cross="center")
+    I(LIB["Button"][("Primary", "Default", "Sm")], act, {"Label": "Approve 3 merges"})
+    d = T(f, "CI is green and QA passed. The foreman merges once you approve.", "caption-12", "ink-2", fill=True)
+    c = comp(f)
+    tprop(c, "Title", t)
+    tprop(c, "Count", n)
+    tprop(c, "Description", d)
+    bprop(c, "Show count", cnt, True)
+    bprop(c, "Show description", d, True)
+    bprop(c, "Show action", act, True)
+    slot(act, "Action")
+    return c
+
+
+def skeleton(shape):
+    w, h, r = {"Line": (240, 10, 3), "Title": (160, 14, 3), "Block": (320, 64, 6), "Circle": (28, 28, 999)}[shape]
+    f = F(None, f"Shape={shape}", w=w, h=h, fill="sunken", r=r)
+    return comp(f)
+
+
 def tables():
     pg = page("06.1 Table and list")
     s = sheet(pg, "06.1", "Table and list", "Tables list items outside the board (Needs you, search results, "
               "assignments, history). On mobile every table becomes a list of stacked rows.")
-    body = section(s, "Table header", d="v")
-    hd = F(None, "Table header", d="h", gap=16, pad=[0, 16, 0, 16], w=1100, h=36, fill="surface-inset",
-           stroke="border", sides=[0, 0, 1, 0], cross="center")
-    for name, w in COLS:
-        T(hd, name, "eyebrow-10", "ink-2", w=w, fill=w is None, align="right" if name == "Updated" else None)
-    LIB["Table header"] = comp(hd)
-    cmd("node.reparent", {"ids": [hd], "parent": body})
-    body = section(s, "Table row · State", d="v", note="Text properties Id, Title, Updated; slots Status, Assignee, "
-                    "Flags. 44 high. Selected adds the 2 px accent bar.")
-    LIB["Table row"] = {st: table_row(st) for st in ("Default", "Hover", "Selected")}
+    body = section(s, "Table header · Select", d="v", note="Select adds the select-all checkbox column for tables "
+                    "with bulk actions: Off, On, or Mixed when only some rows are chosen.")
+    th = {}
+    for sel in ("None", "Off", "On", "Mixed"):
+        hd = F(None, f"Select={sel}", d="h", gap=16, pad=[0, 16, 0, 16], w=1100, h=36, fill="surface-inset",
+               stroke="border", sides=[0, 0, 1, 0], cross="center")
+        if sel != "None":
+            select_cell(hd, sel, 36)
+        for name, w in COLS:
+            T(hd, name, "eyebrow-10", "ink-2", w=w, fill=w is None, align="right" if name == "Updated" else None)
+        th[sel] = comp(hd)
+    LIB["Table header"] = th
+    combine(list(th.values()), "Table header", body, cols=1, gap=8)
+    body = section(s, "Table row · State × Select", d="v", note="Text properties Id, Title, Updated; slots Status, "
+                    "Assignee, Flags. 44 high. Selected adds the 2 px accent bar. Select Off or On adds the row "
+                    "checkbox for bulk actions.")
+    LIB["Table row"] = {(st, sel): table_row(st, sel) for sel in ("None", "Off", "On")
+                        for st in ("Default", "Hover", "Selected")}
     combine(list(LIB["Table row"].values()), "Table row", body, cols=1, gap=8)
     body = section(s, "Table in use", d="v")
     tbl = F(body, "Table", d="v", w=1100, fill="surface", stroke="border", r=8, clip=True)
-    I(LIB["Table header"], tbl)
+    I(LIB["Table header"]["None"], tbl)
     rows = [("it_c41d9e2b07", "Watch command with cursor replay", "Specifying", ("Waiting on you", "3h"), "3h ago", "Default"),
             ("it_1c8f5b7e20", "Fix CI cache key on Windows", "PR", ("Waiting on you", "40m"), "41m ago", "Hover"),
             ("it_92fd3a6b18", "Store: orphan branch worktree bootstrap", "Planned", ("Blocked", "1d"), "1d ago", "Selected"),
             ("it_a6e3f20d94", "Engine API on two listeners", "QA", ("Attention", "12m"), "12m ago", "Default")]
     for idt, title, st, (fk, age), up, state in rows:
-        r = I(LIB["Table row"][state], tbl, {"Id": idt, "Title": title, "Updated": up})
+        r = I(LIB["Table row"][(state, "None")], tbl, {"Id": idt, "Title": title, "Updated": up})
         slot_insert(r, "Status", LIB["Status chip"][st], replace=True)
         slot_insert(r, "Flags", LIB["Flag chip"][fk], {"Age": age}, replace=True)
-    body = section(s, "List row (mobile) · State", d="v")
-    LIB["List row"] = {st: list_row(st) for st in ("Default", "Pressed")}
+    body = section(s, "List row (mobile) · State × Select", d="v")
+    LIB["List row"] = {(st, sel): list_row(st, sel) for sel in ("None", "Off", "On") for st in ("Default", "Pressed")}
     combine(list(LIB["List row"].values()), "List row", body, cols=2, gap=16)
+    body = section(s, "Section header · Size", d="v", note="Heads a group of rows on a page (Needs you groups, "
+                    "repos). Text properties Title, Count, Description; slot Action; booleans Show count, Show "
+                    "description, Show action.")
+    LIB["Section header"] = {z: section_header(z) for z in ("Desktop", "Mobile")}
+    combine(list(LIB["Section header"].values()), "Section header", body, cols=1, gap=16)
+    body = section(s, "Row · Size × Style", d="v", note="The generic row inside a panel: dependencies, attachments, "
+                    "history events, CI checks, context links, rulings, repos. Slots Leading and Trailing; text "
+                    "properties Title, Detail, Meta; booleans to hide each part. "
+                    "Rows carry a hairline under them. Style Mono for paths, files and repos.")
+    LIB["Row"] = {(z, t): row_component(z, t) for z in ("Desktop", "Mobile") for t in ("Text", "Mono")}
+    combine(list(LIB["Row"].values()), "Row", body, cols=2, gap=16)
+    body = section(s, "Key-value row · Kind × Size", d="v", note="Label and value pairs in a details panel. Kind "
+                    "Text, Mono (ids, branches, paths, SHAs) or Slot (an Assignee or chips).")
+    LIB["Key-value row"] = {(v, z): kv_row(v, z) for z in ("Desktop", "Mobile") for v in ("Text", "Mono", "Slot")}
+    combine(list(LIB["Key-value row"].values()), "Key-value row", body, cols=3, gap=16)
+    body = section(s, "Panel · Size", d="v", note="The card that holds a page section: surface, border, r-md. Text "
+                    "properties Title, Count, Meta; slots Action and Body; booleans Show header, Show count, Show "
+                    "meta. Desktop pads 20, Mobile 16.")
+    LIB["Panel"] = {z: panel(z) for z in ("Desktop", "Mobile")}
+    combine(list(LIB["Panel"].values()), "Panel", body, cols=2, gap=24)
+    body = section(s, "Skeleton · Shape", d="h", note="Loading placeholders on sunken. Resize the instance to the "
+                    "text or block it stands for.")
+    LIB["Skeleton"] = {z: skeleton(z) for z in ("Line", "Title", "Block", "Circle")}
+    combine(list(LIB["Skeleton"].values()), "Skeleton", body, cols=4, gap=24)
     notes("Table and list", [
         ("Rules", ["Columns: Id (mono), Title (fills), Status, Assignee compact, Flags, Updated (relative, right "
                    "aligned). Hide Assignee and Flags below 1024.",
@@ -96,7 +243,9 @@ def tables():
                    "Clicking a row opens the item. Selected rows (keyboard focus, multi-select for bulk actions) "
                    "show accent-25 and the accent bar.",
                    "Needs you is this table sorted oldest first, with a bulk Approve merges action for PR items.",
-                   "Mobile: List row with the title on its own line; tapping opens the item."]),
+                   "Mobile: List row with the title on its own line; tapping opens the item.",
+                   "Lists of things that are not items (repos, files, events, checks) use Row inside a Panel, and "
+                   "label and value pairs use Key-value row."]),
     ])
 
 
@@ -113,7 +262,7 @@ def thread_post(kind, state):
         tprop(c, "Body", t)
         tprop(c, "Meta", m)
         return c
-    I(LIB["Avatar"][("claude" if kind == "Agent" else "Human", "Md")], f)
+    av = I(LIB["Avatar"][("claude" if kind == "Agent" else "Human", "Md")], f, name="Avatar")
     col_ = F(f, "Content", d="v", gap=4, sh="fill")
     head = F(col_, "Header", d="h", gap=8, sh="fill", cross="center")
     a = T(head, "claude · opus-5.5" if kind == "Agent" else "You", "label-13-strong", "ink")
@@ -137,29 +286,46 @@ def thread_post(kind, state):
     tprop(c, "Body", body)
     if kind == "Agent":
         bprop(c, "No reply needed", nr, True)
+        swap(c, "Avatar", av)
     return c
 
 
-def thread_header(state):
-    f = F(None, f"State={state}", d="h", gap=10, pad=[10, 12, 10, 12], w=560, fill="surface-inset",
-          stroke="hairline", sides=[0, 0, 1, 0], cross="center")
-    icon_glyph(f, "thread", "ink-2")
-    t = T(f, "Where does the watch cursor live?", "heading-14", "ink", fill=True, maxl=1)
+def thread_header(state, size="Desktop"):
+    mob = size == "Mobile"
+    f = F(None, f"State={state}, Size={size}", d="h" if not mob else "v", gap=10 if not mob else 8,
+          pad=[10, 12, 10, 12] if not mob else [12, 16, 12, 16], w=393 if mob else 560, fill="surface-inset",
+          stroke="hairline", sides=[0, 0, 1, 0], cross="center" if not mob else "min")
+    top = F(f, "Title row", d="h", gap=10, sh="fill", cross="center") if mob else f
+    icon_glyph(top, "thread", "ink-2")
+    t = T(top, "Where does the watch cursor live?", "heading-14", "ink", fill=True, maxl=1 if not mob else 2)
+    meta = F(f, "Meta", d="h", gap=10, sh="fill", cross="center") if mob else f
+    turn = age = None
     if state == "Your turn":
-        I(LIB["Flag chip"]["Waiting on you"], f, {"Age": "20m"})
+        tc = F(meta, "Turn", d="h", gap=5, pad=[2, 8, 2, 7], r=999, fill="flag/waiting-wash", cross="center")
+        dot(tc, "flag/waiting-ink", 6)
+        T(tc, "Waiting on you", "micro-11", "flag/waiting-ink")
+        age = T(tc, "20m", "micro-11", "flag/waiting-ink")
+        setp(age, opacity=0.75)
     elif state == "Agent's turn":
-        tc = F(f, "Turn", d="h", gap=5, pad=[2, 8, 2, 7], r=999, stroke="control", fill="surface", cross="center")
+        tc = F(meta, "Turn", d="h", gap=5, pad=[2, 8, 2, 7], r=999, stroke="control", fill="surface", cross="center")
         dot(tc, "info-600", 6)
-        T(tc, "claude's turn", "micro-11", "ink")
+        turn = T(tc, "claude's turn", "micro-11", "ink")
     else:
-        tc = F(f, "Turn", d="h", gap=5, pad=[2, 8, 2, 7], r=999, fill="positive-50", cross="center")
+        tc = F(meta, "Turn", d="h", gap=5, pad=[2, 8, 2, 7], r=999, fill="positive-50", cross="center")
         icon_glyph(tc, "check", "positive-600")
         T(tc, "Resolved", "micro-11", "positive-600")
-    n = T(f, "4 posts", "caption-12", "ink-2")
-    I(LIB["Button"][("Ghost", "Default", "Sm")], f, {"Label": "Reopen" if state == "Resolved" else "Resolve"})
+    n = T(meta, "4 posts", "caption-12", "ink-2")
+    if mob:
+        F(meta, "Spacer", d="h", sh="fill", h=1)
+    b = I(LIB["Button"][("Ghost", "Default", "Sm")], meta, {"Label": "Reopen" if state == "Resolved" else "Resolve"})
     c = comp(f)
     tprop(c, "Title", t)
     tprop(c, "Count", n)
+    if turn:
+        tprop(c, "Turn", turn)
+    if age:
+        tprop(c, "Age", age)
+    bprop(c, "Show action", b, True)
     return c
 
 
@@ -170,36 +336,50 @@ def composer(state, size):
     if state == "Read-only":
         row = F(f, "Sealed", d="h", gap=8, sh="fill", cross="center")
         icon_glyph(row, "lock", "ink-2")
-        T(row, "This item is Done. Threads are read-only; start a follow-up item to continue.", "caption-12", "ink-2",
-          fill=True)
-        return comp(f)
+        m = T(row, "This item is Done. Threads are read-only; start a follow-up item to continue.", "caption-12",
+              "ink-2", fill=True)
+        c = comp(f)
+        tprop(c, "Message", m)
+        return c
     box = F(f, "Field", d="h", pad=[8, 10, 8, 10], h=72 if size == "Desktop" else 88, sv="fixed", sh="fill",
             fill="surface", stroke="accent-solid" if state == "Focus" else "control", r=6, ring=state == "Focus")
-    T(box, "Reply in thread…" if state == "Default" else "Keep the cursor per handle.",
-      "label-13" if size == "Desktop" else "touch-16", "ink-3" if state == "Default" else "ink", fill=True)
+    dr = T(box, "Reply in thread…" if state == "Default" else "Keep the cursor per handle.",
+           "label-13" if size == "Desktop" else "touch-16", "ink-3" if state == "Default" else "ink", fill=True)
     foot = F(f, "Footer", d="h", gap=8, sh="fill", cross="center")
-    I(LIB["Checkbox"][("Off", "Default")], foot, {"Label": "No reply needed"})
+    nr = I(LIB["Checkbox"][("Off", "Default")], foot, {"Label": "No reply needed"})
     F(foot, "Spacer", d="h", sh="fill", h=1)
+    act = F(foot, "Actions", d="h", gap=8, cross="center")
     I(LIB["Button"][("Primary", "Default" if state == "Focus" else "Disabled", "Md" if size == "Desktop" else "Touch")],
-      foot, {"Label": "Reply"})
-    return comp(f)
+      act, {"Label": "Reply"})
+    c = comp(f)
+    tprop(c, "Draft", dr)
+    bprop(c, "Show no reply", nr, True)
+    slot(act, "Actions")
+    return c
 
 
 def thread_row(state):
     f = F(None, f"State={state}", d="h", gap=10, pad=[10, 12, 10, 12], w=560,
-          fill="fill-hover" if state == "Hover" else "surface", stroke="hairline", sides=[0, 0, 1, 0], cross="center")
+          fill={"Hover": "fill-hover", "Selected": "accent-25"}.get(state, "surface"), stroke="hairline",
+          sides=[0, 0, 1, 0], cross="center")
+    if state == "Selected":
+        R(f, 2, 40, fill="accent-solid", name="Selected bar")
+        setp(f, padding=[10, 12, 10, 0])
     icon_glyph(f, "thread", "ink-2")
     tx = F(f, "Text", d="v", gap=2, sh="fill")
     t = T(tx, "Where does the watch cursor live?", "label-13-strong", "ink", fill=True, maxl=1)
     ex = T(tx, "claude: Cursor offsets live in state.db per watcher…", "caption-12", "ink-2", fill=True, maxl=1)
     if state == "Unread":
         dot(f, "accent-solid", 8, name="Unread")
-    I(LIB["Flag chip"]["Waiting on you"], f, {"Age": "20m"})
+    fl = F(f, "Flags", d="h", gap=4, cross="center")
+    I(LIB["Flag chip"]["Waiting on you"], fl, {"Age": "20m"})
     n = T(f, "4", "mono-12", "ink-2")
     c = comp(f)
     tprop(c, "Title", t)
     tprop(c, "Excerpt", ex)
     tprop(c, "Count", n)
+    slot(fl, "Flags")
+    bprop(c, "Show flags", fl, True)
     return c
 
 
@@ -215,14 +395,21 @@ def thread():
             LIB["Thread post"][(kind, st)] = thread_post(kind, st)
     LIB["Thread post"][("System", "Default")] = thread_post("System", "Default")
     combine(list(LIB["Thread post"].values()), "Thread post", body, cols=2, gap=16)
-    body = section(s, "Thread header · State", d="v")
-    LIB["Thread header"] = {st: thread_header(st) for st in ("Your turn", "Agent's turn", "Resolved")}
-    combine(list(LIB["Thread header"].values()), "Thread header", body, cols=1, gap=12)
-    body = section(s, "Reply composer · State × Size", d="v")
+    body = section(s, "Thread header · State × Size", d="v", note="Text properties Title, Count, Turn (whose turn, "
+                    "for an agent), Age (how long it has waited on you). Show action hides Resolve or Reopen on a "
+                    "frozen thread. Mobile stacks the title over the turn.")
+    LIB["Thread header"] = {(st, z): thread_header(st, z) for z in ("Desktop", "Mobile")
+                            for st in ("Your turn", "Agent's turn", "Resolved")}
+    combine(list(LIB["Thread header"].values()), "Thread header", body, cols=3, gap=12)
+    body = section(s, "Reply composer · State × Size", d="v", note="Text property Draft (placeholder or typed "
+                    "text); slot Actions (Reply, or Post for a new thread); Show no reply hides the No reply needed "
+                    "checkbox. Read-only has text property Message.")
     LIB["Composer"] = {(st, z): composer(st, z) for z in ("Desktop", "Mobile") for st in ("Default", "Focus", "Read-only")}
     combine(list(LIB["Composer"].values()), "Composer", body, cols=3, gap=16)
-    body = section(s, "Thread row · State", d="v", note="One row per thread in the Threads tab, newest activity first.")
-    LIB["Thread row"] = {st: thread_row(st) for st in ("Default", "Hover", "Unread")}
+    body = section(s, "Thread row · State", d="v", note="One row per thread in the Threads tab, newest activity "
+                    "first. Slot Flags (Waiting on you, or a turn chip) with Show flags; Selected marks the open "
+                    "thread.")
+    LIB["Thread row"] = {st: thread_row(st) for st in ("Default", "Hover", "Unread", "Selected")}
     combine(list(LIB["Thread row"].values()), "Thread row", body, cols=1, gap=12)
     body = section(s, "Item cite", d="h")
     f = F(None, "Item cite", d="h", gap=4, pad=[1, 6, 1, 4], r=3, fill="accent-50", cross="center")
@@ -234,7 +421,7 @@ def thread():
     cmd("node.reparent", {"ids": [f], "parent": body})
     body = section(s, "Assembled thread", d="v")
     th = F(body, "Thread", d="v", w=560, fill="surface", stroke="border", r=8, clip=True)
-    I(LIB["Thread header"]["Your turn"], th, fillw=True)
+    I(LIB["Thread header"][("Your turn", "Desktop")], th, fillw=True)
     posts = F(th, "Posts", d="v", gap=0, pad=[4, 4, 4, 4], sh="fill")
     I(LIB["Thread post"][("Human", "Default")], posts, {"Body": "Where should the watch cursor live: state.db or "
                                                         "the item files?"}, fillw=True)
@@ -284,8 +471,7 @@ def md_block(parent, w=720):
             "it_c41d9e2b07 doc design approved by foreman", "mono-13", "ink", fill=True)
     q = F(d, "Quote", d="h", gap=12, sh="fill")
     R(q, 3, 44, fill="control", name="Bar")
-    T(q, "“Decide behaviour, do not expose internal switch state as UI text.” Standing ruling.", "body-14", "ink-2",
-      fill=True)
+    T(q, "Replays are exact: a watcher never sees an event twice or misses one.", "body-14", "ink-2", fill=True)
     tb = F(d, "Table", d="v", sh="fill", stroke="border", r=6, clip=True)
     for i, (a, b) in enumerate((("Gate point", "Meaning"), ("until start", "Blocks starting the item"),
                                 ("until implement", "Blocks In Progress"), ("until merge", "Blocks the merge"))):
@@ -296,9 +482,68 @@ def md_block(parent, w=720):
     return d
 
 
+def code_block():
+    f = F(None, "Code block", d="v", pad=[12, 14, 12, 14], w=640, fill="surface-inset", stroke="border", r=6)
+    t = T(f, "$ pernix watch --item it_c41d9e2b07", "mono-13", "ink", fill=True)
+    c = comp(f)
+    tprop(c, "Code", t)
+    return c
+
+
+def quote_block():
+    f = F(None, "Quote", d="h", gap=12, w=640)
+    R(f, 3, 22, fill="control", name="Bar")
+    t = T(f, "Keep the cursor per handle, not per terminal.", "body-14", "ink-2", fill=True)
+    c = comp(f)
+    tprop(c, "Text", t)
+    return c
+
+
+DOC_STATES = {  # state: (pip, record, record ink)
+    "Missing": ("Missing", "Not written yet. The assignee writes it in Specifying.", "ink-2"),
+    "Draft": ("Draft", "Being written by claude · last edit 20m ago", "ink-2"),
+    "Pending review": ("Pending review", "Submitted by claude · 3h ago · waits for you", "ink-2"),
+    "Approved": ("Approved", "Approved by you · 14 Nov 14:05 · in the UI · hash 4e1b9c0", "ink-2"),
+    "Changes requested": ("Changes requested", "You asked for changes · 2h ago · see the thread", "negative-600"),
+    "Changed after approval": ("Draft", "Edited after approval · back to Draft · approval kept in history",
+                               "caution-600"),
+}
+
+
+def doc_header(state, doc, size):
+    mob = size == "Mobile"
+    pst, rec, rink = DOC_STATES[state]
+    f = F(None, f"State={state}, Doc={doc}, Size={size}", d="h" if not mob else "v", gap=12,
+          pad=[12, 16, 12, 16], w=361 if mob else 720, fill="surface", stroke="border", r=8,
+          cross="center" if not mob else "min")
+    top = F(f, "Doc", d="h", gap=12, sh="fill", cross="center")
+    fill, stroke, pink, dash = {"Missing": (None, "control", "ink-3", [2, 2]),
+                                "Draft": ("sunken", "control", "ink-2", None),
+                                "Pending review": ("caution-50", "caution-600", "caution-600", None),
+                                "Approved": ("positive-600", None, "on-solid", None),
+                                "Changes requested": ("negative-50", "negative-600", "negative-600", None)}[pst]
+    p = F(top, "Pip", d="h", w=18, h=18, r=3, fill=fill, stroke=stroke, dash=dash, main="center", cross="center")
+    T(p, doc[0], "micro-11", pink, align="center")
+    tx = F(top, "Text", d="v", gap=2, sh="fill")
+    T(tx, doc, "heading-14", "ink")
+    r = T(tx, rec, "caption-12", rink, fill=True)
+    act = F(f, "Actions", d="h" if not mob else "v", gap=8, sh="fill" if mob else None)
+    if state == "Pending review":
+        for a in ((f"Approve {doc.lower()}", "Request changes") if mob else ("Request changes", f"Approve {doc.lower()}")):
+            b = I(LIB["Button"][("Primary" if a.startswith("Approve") else "Secondary", "Default",
+                                 "Touch" if mob else "Sm")], act, {"Label": a})
+            if mob:
+                setp(b, sizingH="fill")
+    c = comp(f)
+    tprop(c, "Record", r)
+    slot(act, "Actions")
+    bprop(c, "Show actions", act, state == "Pending review")
+    return c
+
+
 def markdown():
     pg = page("06.3 Markdown")
-    s = sheet(pg, "06.3", "Markdown", "How descriptions, Spec docs (Requirements, Design, Tasks), review and QA "
+    s = sheet(pg, "06.3", "Markdown", w=2400, desc="How descriptions, Spec docs (Requirements, Design, Tasks), review and QA "
               "reports and thread posts render. Markdown is sanitized and rendered by the daemon; the UI only styles it.")
     body = section(s, "Content styles", d="h", gap=40)
     md_block(body)
@@ -314,34 +559,30 @@ def markdown():
         row = F(legend, k, d="h", gap=12, sh="fill")
         T(row, k, "mono-12", "ink", w=150)
         T(row, v, "caption-12", "ink-2", fill=True)
-    body = section(s, "Doc header (Spec docs)", d="v", note="Sits above a rendered Spec doc: doc state, approval "
-                    "record and the actions the viewer may take.")
-    dh = {}
-    for st, rec, acts in (("Pending review", "Submitted by claude · 3h ago · waits for you", ("Request changes", "Approve design")),
-                          ("Approved", "Approved by you · 14 Nov 14:05 · in the UI · hash 4e1b9c0", ()),
-                          ("Approved verbally", "Approved by foreman for you · quote: “design looks good, go” · 14:10", ()),
-                          ("Changed after approval", "Edited after approval · back to Draft · approval kept in history", ())):
-        f = F(None, f"State={st}", d="h", gap=12, pad=[12, 16, 12, 16], w=720, fill="surface", stroke="border", r=8,
-              cross="center")
-        pst = {"Pending review": "Pending review", "Changed after approval": "Draft"}.get(st, "Approved")
-        I(LIB["Doc pip"][pst], f, {"Letter": "D"})
-        tx = F(f, "Text", d="v", gap=2, sh="fill")
-        T(tx, "Design", "heading-14", "ink")
-        T(tx, rec, "caption-12", "caution-600" if st == "Changed after approval" else "ink-2", fill=True)
-        for a in acts:
-            I(LIB["Button"][("Primary" if a.startswith("Approve") else "Secondary", "Default", "Sm")], f, {"Label": a})
-        dh[st] = comp(f)
+    body = section(s, "Code block and Quote", d="h", gap=24, note="Text properties Code and Text. Use them inside "
+                    "rendered markdown; a doc's content never quotes rulings or rules as decoration.")
+    LIB["Code block"] = code_block()
+    LIB["Quote"] = quote_block()
+    cmd("node.reparent", {"ids": [LIB["Code block"], LIB["Quote"]], "parent": body})
+    body = section(s, "Doc header (Spec docs) · State × Doc × Size", d="v",
+                    note="Sits above a rendered Spec doc: the doc's pip and name, the approval record (text property "
+                         "Record) and the actions the viewer may take (slot Actions, shown only while the doc waits "
+                         "for you). The record names who approves: you, or the foreman for a doc in Auto Approve. "
+                         "Approved verbally is Approved with the quote in the record.")
+    dh = {(st, doc, z): doc_header(st, doc, z) for z in ("Desktop", "Mobile") for doc in ("Requirements", "Design", "Tasks")
+          for st in DOC_STATES}
     LIB["Doc header"] = dh
-    combine(list(dh.values()), "Doc header", body, cols=1, gap=12)
+    combine(list(dh.values()), "Doc header", body, cols=3, gap=12)
     notes("Markdown", [
         ("Rules", ["Rendered markdown is 720 max wide on desktop and full width minus 16 px gutters on mobile.",
                    "Code blocks scroll horizontally; they never wrap.",
                    "Links open in a new tab. Item ids become Item cites automatically.",
                    "Images and attachments render inline up to 720 wide with a caption from the alt text."]),
-        ("Spec docs", ["Approval is sequential: Requirements, then Design, then Tasks. Later docs show their "
-                       "actions disabled with the reason until the earlier doc is approved.",
-                       "A doc in the Auto Approve set is approved by the foreman after it reads it; the header says "
-                       "so. A doc outside the set waits for you.",
+        ("Spec docs", ["Approval is sequential: Requirements, then Design, then Tasks. A later doc shows no "
+                       "actions and says what it waits for until the earlier doc is approved.",
+                       "A doc in the Auto Approve set is approved by the foreman after it reads it; its record says "
+                       "Waits for the foreman, never waits for you, and it shows no actions. A doc outside the set "
+                       "waits for you with Request changes and Approve.",
                        "Verbal approval through the foreman records the quote, shown in the header.",
                        "An edit to an approved doc resets it to Draft and says so in the header."]),
     ])
@@ -364,10 +605,32 @@ def dialog_shell(size):
     I(LIB["Button"][("Secondary", "Default", "Md")], ft, {"Label": "Cancel"})
     I(LIB["Button"][("Primary", "Default", "Md")], ft, {"Label": "Confirm"})
     c = comp(f)
-    tprop(c, "Title", t)
-    tprop(c, "Description", ds)
+    tprop(c, "Heading", t)
+    tprop(c, "Summary", ds)
     slot(bd, "Body")
     slot(ft, "Footer")
+    return c
+
+
+def paragraph(style):
+    st, ink = {"Body": ("body-14", "ink-2"), "Label": ("label-13", "ink"), "Strong": ("label-13-strong", "ink"),
+               "Caption": ("caption-12", "ink-2"), "Mono": ("mono-12", "ink-2")}[style]
+    f = F(None, f"Style={style}", d="h", w=360)
+    t = T(f, "claude's assignment ends with reason dropped. The branch and its pushed commits stay."
+          if style != "Mono" else "it_92fd3a6b18 · Planned", st, ink, fill=True)
+    c = comp(f)
+    tprop(c, "Text", t)
+    return c
+
+
+def check_row(res, size):
+    f = F(None, f"Result={res}, Size={size}", d="h", gap=8, w=360, cross="min")
+    icon_glyph(f, "check" if res == "Pass" else "close", "positive-600" if res == "Pass" else "negative-600")
+    t = T(f, "Requirements, Design and Tasks approved" if res == "Pass" else "An assignee. Start it from Planned, "
+          "or assign it first.", "label-13" if size == "Md" else "body-14", "ink" if res == "Pass" else "negative-600",
+          fill=True)
+    c = comp(f)
+    tprop(c, "Text", t)
     return c
 
 
@@ -381,10 +644,18 @@ def dialogs():
     pg = page("07.1 Dialogs")
     s = sheet(pg, "07.1", "Dialogs", "Dialog shell · Size, and the transition dialogs built from it: abandon with "
               "reason, override with reason, failed preconditions, confirm a backward move.")
-    body = section(s, "Dialog · Size", d="h", gap=24, note="Text properties Title, Description; slots Body and "
+    body = section(s, "Dialog · Size", d="h", gap=24, note="Text properties Heading, Summary; slots Body and "
                     "Footer. Sm 400 for confirms, Md 560 for forms.")
     LIB["Dialog"] = {z: dialog_shell(z) for z in ("Sm", "Md")}
     combine(list(LIB["Dialog"].values()), "Dialog", body, cols=2, gap=24)
+    body = section(s, "Paragraph · Style", d="v", note="Plain text for Body slots of dialogs, sheets and panels "
+                    "(text property Text). Set the instance to fill the slot width.")
+    LIB["Paragraph"] = {st: paragraph(st) for st in ("Body", "Label", "Strong", "Caption", "Mono")}
+    combine(list(LIB["Paragraph"].values()), "Paragraph", body, cols=5, gap=16)
+    body = section(s, "Check row · Result × Size", d="v", note="One precondition the daemon checked, pass or fail "
+                    "(text property Text). Touch uses body-14 for sheets.")
+    LIB["Check row"] = {(r, z): check_row(r, z) for z in ("Md", "Touch") for r in ("Pass", "Fail")}
+    combine(list(LIB["Check row"].values()), "Check row", body, cols=2, gap=16)
     body = section(s, "Transition dialogs", d="h", gap=24, wrap=True)
 
     def example(title, desc, size, fill_body, primary, kind="Primary", disabled=False):
@@ -456,25 +727,47 @@ def dialogs():
 
 
 # ---------------------------------------------------------------- bottom sheets
-def sheet_shell(parent, title, body_fn, primary=None, secondary=None, name="Bottom sheet"):
+def sheet_shell(parent, title, body_fn, primary=None, secondary=None, name="Bottom sheet", desc=None):
     f = F(parent, name, d="v", w=393, fill="surface", r=12, shadow="shadow-3", clip=True)
     setp(f, cornerRadius=[12, 12, 0, 0])
     hd = F(f, "Handle", d="h", pad=[8, 0, 4, 0], sh="fill", main="center")
     R(hd, 36, 4, fill="control", r=2, name="Grip")
     tr = F(f, "Title row", d="h", gap=8, pad=[4, 8, 8, 16], sh="fill", cross="center")
-    t = T(tr, title, "heading-16", "ink", fill=True)
+    tx = F(tr, "Text", d="v", gap=2, sh="fill")
+    t = T(tx, title, "heading-16", "ink", fill=True)
+    ds = T(tx, desc or "One line on what happens.", "body-14", "ink-2", fill=True)
+    if desc is None and name != "Bottom sheet":
+        setp(ds, visible=False)
     cb = F(tr, "Close", d="h", w=44, h=44, r=6, main="center", cross="center")
     icon_glyph(cb, "close", "ink-2")
     bd = F(f, "Body", d="v", gap=16, pad=[4, 16, 16, 16], sh="fill")
     body_fn(bd)
+    ft = F(f, "Footer", d="v", gap=8, pad=[12, 16, 0, 16], sh="fill", stroke="border", sides=[1, 0, 0, 0])
     if primary:
-        ft = F(f, "Footer", d="v", gap=8, pad=[12, 16, 34, 16], sh="fill", stroke="border", sides=[1, 0, 0, 0])
-        b1 = I(LIB["Button"][("Primary", "Default", "Touch")], ft, {"Label": primary}, fillw=True)
+        I(LIB["Button"][("Primary", "Default", "Touch")], ft, {"Label": primary}, fillw=True)
         if secondary:
             I(LIB["Button"][("Secondary", "Default", "Touch")], ft, {"Label": secondary}, fillw=True)
     else:
-        F(f, "Safe area", sh="fill", h=34)
-    return f, t, bd
+        setp(ft, visible=False)
+    F(f, "Safe area", sh="fill", h=34)
+    return f, t, bd, ds, ft
+
+
+def move_target(st, state):
+    k = st.lower().replace(" ", "-")
+    ok = state == "Allowed"
+    r = F(None, f"Status={st}, State={state}", d="h", gap=10, pad=[8, 8, 8, 8], w=361, r=6, cross="center",
+          fill="surface" if ok else "surface-inset")
+    setp(r, minHeight=52)
+    dot(r, f"status/{k}-ink" if ok else "ink-disabled", 8)
+    tx = F(r, "Text", d="v", gap=1, sh="fill")
+    T(tx, st, "touch-15-strong", "ink" if ok else "ink-disabled")
+    rule = T(tx, "Reopens scope" if ok else "Needs an assignee", "caption-12", "ink-2" if ok else "ink-disabled",
+             fill=True)
+    icon_glyph(r, "chevron-right" if ok else "lock", "ink-2" if ok else "ink-disabled")
+    c = comp(r)
+    tprop(c, "Rule", rule)
+    return c
 
 
 def phone(parent, name):
@@ -488,15 +781,26 @@ def bottom_sheets():
     pg = page("07.2 Bottom sheets")
     s = sheet(pg, "07.2", "Bottom sheets", "Mobile replaces popovers, menus and dialogs with bottom sheets. Sheet "
               "shell, then the select sheet, the filter sheet, the move-to sheet and a confirm sheet, each at 393 wide.")
-    body = section(s, "Bottom sheet shell", d="h", note="Grip, title with close, Body slot, optional sticky Footer "
-                    "with stacked Touch buttons above the 34 px safe area. Top corners r-lg.")
-    f, t, bd = sheet_shell(None, "Sheet title", lambda b: T(b, "Body slot", "caption-12", "ink-3"), "Primary action",
-                           "Secondary action")
+    body = section(s, "Bottom sheet shell", d="h", note="Grip, Heading with close, optional Summary, Body slot, "
+                    "and a Footer slot for stacked Touch buttons (primary or danger on top), above the 34 px safe "
+                    "area. Booleans Show summary and Show footer. Hosts name their texts Heading and Summary so "
+                    "they never pass a Title or Description to the instances in their slots. Top corners r-lg.")
+    f, t, bd, ds, ft = sheet_shell(None, "Sheet title", lambda b: T(b, "Body slot", "caption-12", "ink-3"),
+                                   "Primary action", "Secondary action")
     c = comp(f)
-    tprop(c, "Title", t)
+    tprop(c, "Heading", t)
+    tprop(c, "Summary", ds)
+    bprop(c, "Show summary", ds, False)
+    bprop(c, "Show footer", ft, True)
     slot(bd, "Body")
+    slot(ft, "Footer")
     LIB["Bottom sheet"] = c
     cmd("node.reparent", {"ids": [f], "parent": body})
+    body = section(s, "Move target · Status × State", d="v", note="One row of the Move to… sheet (text property "
+                    "Rule: what the move does, or why it is locked).")
+    mt = {(st, sa): move_target(st, sa) for st in STATUS for sa in ("Allowed", "Locked")}
+    LIB["Move target"] = mt
+    combine(list(mt.values()), "Move target", body, cols=3, gap=12)
     body = section(s, "In use", d="h", gap=32, wrap=True)
 
     def select_body(b):
@@ -561,14 +865,17 @@ def toast(tone):
     icon_glyph(f, icon, tok)
     t = T(f, {"Success": "Design approved. Tasks is next.", "Error": "Couldn't reach pernixd. Nothing changed.",
               "Info": "Start requested. The foreman will pick it up."}[tone], "label-13", "ink", fill=True)
-    I(LIB["Button"][("Ghost", "Default", "Sm")], f, {"Label": "Retry" if tone == "Error" else "Undo" if tone == "Success"
-                                                     else "View"})
+    act = F(f, "Action", d="h", cross="center")
+    I(LIB["Button"][("Ghost", "Default", "Sm")], act, {"Label": "Retry" if tone == "Error" else "Undo"
+                                                       if tone == "Success" else "View"})
     c = comp(f)
     tprop(c, "Message", t)
+    slot(act, "Action")
+    bprop(c, "Show action", act, True)
     return c
 
 
-def banner(tone):
+def banner(tone, size="Desktop"):
     spec = {"Info": ("info-50", "info-600", "info", "Edited on two machines",
                      "Kept the title from mac-studio at 14:05. The other value is in history."),
             "Warning": ("caution-50", "caution-600", "alert", "Paused by fleet pause",
@@ -580,12 +887,14 @@ def banner(tone):
             "Sealed": ("sunken", "ink-2", "seal", "Done · sealed 14 Nov",
                        "This item is read-only. Start a follow-up item to continue.")}[tone]
     wash, ink, icon, title, body = spec
-    f = F(None, f"Tone={tone}", d="h", gap=10, pad=[12, 12, 12, 14], w=720, fill=wash, r=8, cross="min")
+    mob = size == "Mobile"
+    f = F(None, f"Tone={tone}, Size={size}", d="h", gap=10, pad=[12, 12, 12, 14], w=361 if mob else 720, fill=wash,
+          r=8, cross="min")
     icon_glyph(f, icon, ink)
-    tx = F(f, "Text", d="v", gap=2, sh="fill")
+    tx = F(f, "Text", d="v", gap=2 if not mob else 8, sh="fill")
     t = T(tx, title, "label-13-strong", ink, fill=True)
     b = T(tx, body, "label-13", "ink", fill=True)
-    act = F(f, "Action", d="h")
+    act = F(tx if mob else f, "Action", d="h")
     I(LIB["Button"][("Secondary", "Default", "Sm")], act, {"Label": {"Error": "Retry", "Info": "View history",
                                                                     "Warning": "Open project", "Success": "Open PR",
                                                                     "Sealed": "New follow-up"}[tone]})
@@ -593,6 +902,7 @@ def banner(tone):
     tprop(c, "Title", t)
     tprop(c, "Body", b)
     slot(act, "Action")
+    bprop(c, "Show action", act, True)
     return c
 
 
@@ -629,7 +939,8 @@ def feedback():
     LIB["Popover"] = c
     cmd("node.reparent", {"ids": [pop], "parent": body})
     body = section(s, "Toast · Tone", d="v", note="Bottom right on desktop, above the tab bar on mobile. Auto-hide "
-                    "after 5 s except Error, which stays until dismissed.")
+                    "after 5 s except Error, which stays until dismissed. Slot Action with Show action: a toast "
+                    "that only reports (Reconnecting) has no action.")
     LIB["Toast"] = {t: toast(t) for t in ("Success", "Error", "Info")}
     combine(list(LIB["Toast"].values()), "Toast", body, cols=3, gap=16)
     notes("Popovers, tooltips, toasts", [
@@ -642,8 +953,11 @@ def feedback():
     pg = page("08.1 Banners")
     s = sheet(pg, "08.1", "Banners", "Inline banners sit at the top of the area they talk about: the board, or the "
               "item page under its header. Tone × content, with an Action slot.")
-    body = section(s, "Banner · Tone", d="v", note="Text properties Title, Body; slot Action.")
-    LIB["Banner"] = {t: banner(t) for t in ("Info", "Warning", "Error", "Success", "Sealed")}
+    body = section(s, "Banner · Tone × Size", d="v", note="Text properties Title, Body; slot Action with Show "
+                    "action. Desktop keeps the action at the right; Mobile (361, inside 16 px gutters) puts it under "
+                    "the text.")
+    LIB["Banner"] = {(t, z): banner(t, z) for z in ("Desktop", "Mobile")
+                     for t in ("Info", "Warning", "Error", "Success", "Sealed")}
     combine(list(LIB["Banner"].values()), "Banner", body, cols=1, gap=12)
     body = section(s, "Item notices built from Banner", d="v")
     for tone, title, txt, act in (
@@ -652,7 +966,7 @@ def feedback():
             ("Sealed", "Abandoned by you · 15 Nov", "“Superseded by it_c41d9e2b07.” This item is read-only.",
              "Open it_c41d9e2b07"),
             ("Info", "Start requested", "Waiting for the foreman to start claude · opus-5.5.", "Cancel request")):
-        b = I(LIB["Banner"][tone], body, {"Title": title, "Body": txt})
+        b = I(LIB["Banner"][(tone, "Desktop")], body, {"Title": title, "Body": txt})
         slot_insert(b, "Action", LIB["Button"][("Secondary", "Default", "Sm")], {"Label": act}, replace=True)
     notes("Banners", [
         ("Uses", ["Error: daemon unreachable (board), tampered seal (item).",
@@ -671,9 +985,10 @@ def empty_state(size):
     w = {"Page": 480, "Column": 256, "Mobile": 361}[size]
     f = F(None, f"Size={size}", d="v", gap=10, pad=pad, w=w, cross="center",
           stroke="border" if size == "Column" else None, dash=[4, 3] if size == "Column" else None, r=8)
+    ic = g = None
     if size != "Column":
         ic = F(f, "Icon", d="h", w=40, h=40, r=999, fill="sunken", main="center", cross="center")
-        icon_glyph(ic, "board", "ink-2")
+        g = I(ICON["board"], ic, name="Glyph")
     t = T(f, "No items yet" if size != "Column" else "No items", "heading-16" if size != "Column" else "label-13-strong",
           "ink" if size != "Column" else "ink-2", align="center", fill=True)
     b = T(f, "The foreman adds items as it plans. You can add one too, or run pernix item create." if size != "Column"
@@ -686,6 +1001,10 @@ def empty_state(size):
     tprop(c, "Title", t)
     tprop(c, "Body", b)
     slot(act, "Action")
+    bprop(c, "Show action", act, size != "Column")
+    if ic:
+        swap(c, "Icon", g)
+        bprop(c, "Show icon", ic, True)
     return c
 
 
@@ -693,7 +1012,8 @@ def states():
     pg = page("08.2 Empty, loading, error")
     s = sheet(pg, "08.2", "Empty, loading, error", "What every area shows when there is nothing, not yet, or no "
               "connection. Empty state · Size, skeletons and the error page. The offline board uses the Error banner (08.1).")
-    body = section(s, "Empty state · Size", d="h", gap=24, note="Text properties Title, Body; slot Action.")
+    body = section(s, "Empty state · Size", d="h", gap=24, note="Text properties Title, Body; slot Action with "
+                    "Show action; instance swap Icon (any Icon/*) with Show icon.")
     LIB["Empty state"] = {z: empty_state(z) for z in ("Page", "Column", "Mobile")}
     combine(list(LIB["Empty state"].values()), "Empty state", body, cols=3, gap=24)
     body = section(s, "Empty states in use", d="h", gap=24, wrap=True)
@@ -712,21 +1032,30 @@ def states():
         for _ in range(n):
             I(LIB["Skeleton card"], colf)
     body = section(s, "Error page · Size", d="h", gap=24, note="When the daemon has never answered this session, "
-                    "there is no last data to show.")
+                    "there is no last data to show. Text properties Title, Body, Command, Footnote; slot Action.")
     ep = {}
     for size, w in (("Desktop", 720), ("Mobile", 361)):
         f = F(None, f"Size={size}", d="v", gap=12, pad=40 if size == "Desktop" else 24, w=w, cross="center",
               fill="surface", stroke="border", r=12)
         ic = F(f, "Icon", d="h", w=40, h=40, r=999, fill="negative-50", main="center", cross="center")
         icon_glyph(ic, "alert", "negative-600")
-        T(f, "Can't reach pernixd", "heading-16", "ink", align="center", fill=True)
-        T(f, "The Pernix daemon is not answering on this machine. It starts at login; check it from a terminal.",
-          "body-14", "ink-2", align="center", fill=True)
+        t = T(f, "Can't reach pernixd", "heading-16", "ink", align="center", fill=True)
+        b = T(f, "The Pernix daemon is not answering on this machine. It starts at login; check it from a terminal.",
+              "body-14", "ink-2", align="center", fill=True)
         code = F(f, "Command", d="h", pad=[8, 12, 8, 12], fill="surface-inset", stroke="border", r=6)
-        T(code, "pernix daemon status", "mono-13", "ink")
-        I(LIB["Button"][("Primary", "Default", "Md" if size == "Desktop" else "Touch")], f, {"Label": "Retry now"})
-        T(f, "Retrying in 5 s", "caption-12", "ink-2")
-        ep[size] = comp(f)
+        cm = T(code, "pernix daemon status", "mono-13", "ink")
+        act = F(f, "Action", d="h", gap=8)
+        I(LIB["Button"][("Primary", "Default", "Md" if size == "Desktop" else "Touch")], act, {"Label": "Retry now"})
+        ft = T(f, "Retrying in 5 s", "caption-12", "ink-2")
+        c = comp(f)
+        tprop(c, "Title", t)
+        tprop(c, "Body", b)
+        tprop(c, "Command", cm)
+        tprop(c, "Footnote", ft)
+        bprop(c, "Show command", code, True)
+        bprop(c, "Show footnote", ft, True)
+        slot(act, "Action")
+        ep[size] = c
     LIB["Error page"] = ep
     combine(list(ep.values()), "Error page", body, cols=2, gap=24)
     notes("Empty, loading, error", [
@@ -779,6 +1108,8 @@ def cover():
             T(c, it, "label-13", "ink")
     T(s, "Each page: Notes on the left (outside the design), the Light sheet with the main components, the Dark sheet "
          "(instances in dark mode) on the right.", "caption-12", "ink-2", w=880)
+    T(s, f"System version {VERSION}. Every screens file embeds this version; its cover says which.", "mono-12",
+      "ink-2", w=880)
 
 
 def build():

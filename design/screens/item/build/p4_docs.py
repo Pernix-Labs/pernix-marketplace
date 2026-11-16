@@ -21,7 +21,7 @@ DESIGN = [("h1", "Design: watch command"),
           ("code", ["$ pernix watch --item it_c41d9e2b07",
                     "it_c41d9e2b07 thread t_02 reply by you",
                     "it_c41d9e2b07 doc design approved by foreman"]),
-          ("quote", "“Decide behaviour, do not expose internal switch state as UI text.” Standing ruling."),
+          ("quote", "A replay never delivers an event twice and never skips one."),
           ("table", [["Identity", "Survives"], ["pane key", "Orca restart"], ["pty id", "Terminal re-attach"],
                      ["handle", "Nothing; re-resolved on every event"]])]
 TASKS = [("h1", "Tasks: watch command"),
@@ -32,49 +32,27 @@ TASKS = [("h1", "Tasks: watch command"),
                     (False, "7. --agy forwarding"), (False, "8. SessionStart arm-watch reminder"),
                     (False, "9. Docs and CLI help")])]
 
-HEADER_TEXT = {  # Doc header's built-in text, per state
-    "Pending review": ("Design", "Submitted by claude · 3h ago · waits for you"),
-    "Approved": ("Design", "Approved by you · 14 Nov 14:05 · in the UI · hash 4e1b9c0"),
-    "Approved verbally": ("Design", "Approved by foreman for you · quote: “design looks good, go” · 14:10"),
-    "Changed after approval": ("Design", "Edited after approval · back to Draft · approval kept in history"),
-}
-
-
-def doc_header(parent, state, doc, meta, letter, approve=None):
-    h = I("Doc header", parent, {"State": state}, fillw=True)
-    t, m = HEADER_TEXT[state]
-    mp = {t: doc, m: meta, "@Doc pip": {"Letter": letter}}
-    if approve:
-        mp["Approve design"] = approve
-    ov(h, mp)
-    return h
+def doc_header(parent, state, doc, meta, letter, approve=None, size="Desktop"):
+    st = {"Approved verbally": "Approved"}.get(state, state)
+    return I("Doc header", parent, {"State": st, "Doc": doc, "Size": size, "Record": meta,
+                                    "Show actions": st == "Pending review"}, fillw=True)
 
 
 def doc_header_m(parent, state, doc, meta, letter, approve=None):
-    """Mobile doc header: the system's Doc header has no mobile size, so it is composed from its parts."""
-    c = card(parent, gap=12, pad=14, name="Doc header · Mobile")
-    r = row(c, 10, cross="min")
-    pip(r, {"Pending review": "Pending review", "Changed after approval": "Draft"}.get(state, "Approved"), letter)
-    t = col(r, 2)
-    T(t, doc, "heading-14", "ink")
-    T(t, meta, "caption-12", "caution-600" if state == "Changed after approval" else "ink-2", fill=True)
-    if state == "Pending review":
-        btn(c, approve or f"Approve {doc.lower()}", "Primary", "Touch", fillw=True)
-        btn(c, "Request changes", "Secondary", "Touch", fillw=True)
-    return c
+    return doc_header(parent, state, doc, meta, letter, approve, "Mobile")
 
 
-def doc_tabs(parent, pips, active):
-    bar = F(parent, "Doc switcher", d="h", gap=16, sh="fill", cross="center")
+def doc_tabs(parent, pips, active, mobile=False):
+    bar = F(parent, "Doc switcher", d="h", gap=16, sh="fill", cross="center", clip=mobile)
     for (st, letter), nm in zip(zip(pips, "RDT"), ("Requirements", "Design", "Tasks")):
-        r = row(bar, 10, nm, fill=False)
-        pip(r, st, letter)
-        I("Tab", r, {"Label": nm, "Show count": False, "State": "Active" if nm == active else "Default"})
+        t = I("Doc tab", bar, {"State": "Active" if nm == active else "Default", "Doc state": st,
+                               "Size": "Touch" if mobile else "Md", "Label": nm, "Letter": letter})
+        setp(t, sizingH="hug")
     return bar
 
 
 def docs_body(main, st, mobile):
-    doc_tabs(main, st["pips"], st["doc"])
+    doc_tabs(main, st["pips"], st["doc"], mobile)
     if st.get("empty"):
         e = I("Empty state", main, {"Size": "Mobile" if mobile else "Page", "Title": "Tasks comes after Design",
                                     "Body": "claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Tasks."},
@@ -159,7 +137,7 @@ def build_page():
     docs_body(m, st, False)
     f, m = mobile(pg, "04 Spec docs · Mobile · Editing Auto Approve · Light", i, it, tab="Docs", fixed=852)
     docs_body(m, st, True)
-    sheet(f, "Auto Approve", [("Menu item", {"Kind": "Multi", "State": "Selected", "Size": "Touch", "Label": "Requirements", "Meta": ""}),
+    sheet(f, "Auto Approve", [("Menu item", {"Kind": "Multi", "State": "Default", "Size": "Touch", "Label": "Requirements", "Meta": ""}),
                               ("Menu item", {"Kind": "Multi", "State": "Selected", "Size": "Touch", "Label": "Design", "Meta": ""}),
-                              ("Menu item", {"Kind": "Multi", "State": "Default", "Size": "Touch", "Label": "Tasks", "Meta": ""})],
+                              ("Menu item", {"Kind": "Multi", "State": "Selected", "Size": "Touch", "Label": "Tasks", "Meta": ""})],
           "Save", "Cancel")
