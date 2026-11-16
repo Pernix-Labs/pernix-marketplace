@@ -16,6 +16,9 @@ Antigravity CLI (agy) assets.
 /plugin install pernix@pernix-labs
 ```
 
+To install for Claude Code, OpenCode and agy in one step, run `sh scripts/install.sh`
+from a clone (`--help` lists `--plugin`, `--dir` and ref options).
+
 For local testing from a clone:
 
 ```shell
@@ -31,5 +34,5 @@ trees. CI runs the tests and fails on generated-output drift.
 ```sh
 node scripts/build.mjs
 node scripts/build.mjs --check
-node --test --test-concurrency=1 tests/unit/*.test.mjs
+node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs
 ```
