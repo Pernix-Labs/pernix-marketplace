@@ -1,28 +1,61 @@
-//! In-memory index from a cold scan of every `item.md` frontmatter (R14). Implemented by task 10.
+//! In-memory index from a cold scan of every `item.md` frontmatter (R14).
 
-use pernix_model::{Dependency, Item, ItemId, ItemType, Millis, RepoKey, SealCheck, Skips, Status};
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 
-use crate::error::StoreError;
+use pernix_model::text::{parse_agent_name, parse_model_name, parse_project_key, parse_repo_key};
+use pernix_model::{
+    Actor, Assignee, Dependency, Id, Item, ItemId, ItemType, Millis, ProjectKey, RepoKey,
+    SealCheck, Skips, Status,
+};
+
+use crate::attach::io_err;
+use crate::error::{Corruption, StoreError};
+use crate::frontmatter::{self, FmError, Reader, Value};
+use crate::layout::{ITEM_MD, ITEMS_DIR, validate_login};
 use crate::repo::Repo;
+use crate::seal;
+use crate::text::{
+    parse_actor, parse_item_type, parse_stage, parse_status, parse_time, parse_until,
+};
 
 /// Board summary of every item of every opened repo.
-#[derive(Debug, Default)]
-pub struct Index {}
+#[derive(Debug)]
+pub struct Index {
+    entries: Vec<Entry>,
+    by_id: HashMap<ItemId, u32>,
+    /// Data dir of each scanned repo, by position in the `scan` slice.
+    dirs: Vec<PathBuf>,
+    /// Scan position of the repo holding each entry, parallel to `entries`.
+    src: Vec<u16>,
+    repos: Vec<RepoKey>,
+    projects: Vec<ProjectKey>,
+    /// Logins, agent handles, agent names, model names.
+    names: Vec<Box<str>>,
+    /// Empty key (never valid) for unreadable entries.
+    unknown: RepoKey,
+}
 
 /// One indexed item. `repo`, `project`, `login`, `agent`, `model` and agent handles are interned.
+/// Unreadable items carry `error`, `OneOff`, `Draft`, `Open` and `u16::MAX` repo and project.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub id: ItemId,
+    /// `Index::repo_key`.
     pub repo: u16,
+    /// `Index::project`.
     pub project: u16,
+    /// `Index::name`.
     pub login: u16,
     pub ty: ItemType,
     pub status: Status,
     pub skips: Skips,
     pub seal: SealState,
     pub assignee: Who,
-    pub agent: Option<u32>,
-    pub model: Option<u32>,
+    /// `Index::name`; `u16` (a handful of agents and models) keeps the entry at 112 B.
+    pub agent: Option<u16>,
+    pub model: Option<u16>,
     pub status_since: Millis,
     pub wrote: Millis,
     pub rev: u32,
@@ -42,7 +75,7 @@ pub enum SealState {
     Checked(SealCheck, Millis),
 }
 
-/// `Assignee` with an interned agent handle.
+/// `Assignee` with an interned agent handle (`Index::name`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
     None,
@@ -50,45 +83,461 @@ pub enum Who {
     Agent(u32),
 }
 
-#[allow(clippy::unused_self)] // shortcut: stub signatures, task 10 fills them
+/// Reused scan state: one path, one 8 KiB head buffer (K18).
+struct Scan {
+    path: PathBuf,
+    buf: Vec<u8>,
+    /// `frontmatter::Reader` canonical-check buffer.
+    scratch: Vec<u8>,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            by_id: HashMap::new(),
+            dirs: Vec::new(),
+            src: Vec::new(),
+            repos: Vec::new(),
+            projects: Vec::new(),
+            names: Vec::new(),
+            unknown: RepoKey::new("").unwrap_or_else(|| unreachable!()),
+        }
+    }
+}
+
 impl Index {
-    /// R14.1, R14.5.
-    pub fn scan(_repos: &[&Repo]) -> (Self, Vec<StoreError>) {
-        todo!("task 10")
+    /// R14.1, R14.5: frontmatter of every item of every login dir; the first repo wins a
+    /// duplicate id.
+    pub fn scan(repos: &[&Repo]) -> (Self, Vec<StoreError>) {
+        let mut ix = Self::default();
+        let mut errs = Vec::new();
+        let mut s = Scan {
+            path: PathBuf::with_capacity(256),
+            buf: Vec::with_capacity(8 * 1024),
+            scratch: Vec::with_capacity(512),
+        };
+        for repo in repos {
+            let src = ix.source(repo);
+            s.path.clear();
+            s.path.push(repo.data_dir());
+            let logins = match fs::read_dir(&s.path) {
+                Ok(r) => r,
+                Err(e) => {
+                    errs.push(io_err(&s.path)(e));
+                    continue;
+                }
+            };
+            for login in logins.filter_map(Result::ok) {
+                let name = login.file_name();
+                let Some(name) = name.to_str() else { continue };
+                if validate_login(name).as_deref() != Ok(name) {
+                    continue;
+                }
+                let login = short(intern(&mut ix.names, name));
+                s.path.push(name);
+                s.path.push(ITEMS_DIR);
+                ix.scan_login(src, login, &mut s, &mut errs);
+                s.path.pop();
+                s.path.pop();
+            }
+        }
+        (ix, errs)
     }
 
-    /// Seal checks after readiness (NFR).
-    pub fn verify_seals(&mut self, _repos: &[&Repo], _now: Millis) {
-        todo!("task 10")
+    /// Every item dir under `s.path` (`<data>/<login>/items`).
+    fn scan_login(&mut self, src: u16, login: u16, s: &mut Scan, errs: &mut Vec<StoreError>) {
+        let dirs = match fs::read_dir(&s.path) {
+            Ok(r) => r,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => return errs.push(io_err(&s.path)(e)),
+        };
+        for d in dirs {
+            let d = match d {
+                Ok(d) => d,
+                Err(e) => {
+                    errs.push(io_err(&s.path)(e));
+                    continue;
+                }
+            };
+            let name = d.file_name();
+            let Some(id) = name.to_str().and_then(|n| Id::parse(n).ok()) else {
+                continue; // temp or stray entry: the repo's foreign scan reports it
+            };
+            s.path.push(&name);
+            let e = self.read(login, id, s);
+            s.path.pop();
+            self.insert(src, e, errs);
+        }
     }
 
-    /// R14.6.
-    pub fn refresh(&mut self, _repo: &Repo, _ids: &[ItemId]) {
-        todo!("task 10")
+    /// Entry of the item dir at `s.path`; parse failures become an unreadable entry.
+    fn read(&mut self, login: u16, id: ItemId, s: &mut Scan) -> Entry {
+        s.path.push(ITEM_MD);
+        let r = File::open(&s.path)
+            .and_then(|mut f| frontmatter::scan_head(&mut f, &mut s.buf))
+            .map_err(io_err(&s.path))
+            .and_then(|()| {
+                self.parse(&s.buf, &mut s.scratch)
+                    .map_err(|(line, reason)| StoreError::Corrupt {
+                        path: s.path.clone(),
+                        line,
+                        reason,
+                    })
+            });
+        s.path.pop();
+        let mut e = r.unwrap_or_else(|err| Entry {
+            id,
+            repo: u16::MAX,
+            project: u16::MAX,
+            login,
+            ty: ItemType::OneOff,
+            status: Status::Draft,
+            skips: Skips::NONE,
+            seal: SealState::Open,
+            assignee: Who::None,
+            agent: None,
+            model: None,
+            status_since: Millis(0),
+            wrote: Millis(0),
+            rev: 0,
+            title: Box::default(),
+            deps: Box::default(),
+            error: Some(Box::new(err)),
+        });
+        (e.id, e.login) = (id, login);
+        e
     }
 
-    /// After a save, no disk read.
-    pub fn put(&mut self, _repo: &Repo, _item: &Item) {
-        todo!("task 10")
+    /// Parses the head block; borrows from `buf`, copies out only title and deps.
+    /// `scratch` is the reader's canonical-check buffer, reused across items (K18).
+    fn parse(&mut self, buf: &[u8], scratch: &mut Vec<u8>) -> Result<Entry, (u32, Corruption)> {
+        let (head, _) =
+            frontmatter::split(buf).map_err(|(l, e)| (l, Corruption::Frontmatter(e)))?;
+        let close =
+            u32::try_from(head.iter().filter(|&&b| b == b'\n').count()).unwrap_or(u32::MAX) + 2;
+        let mut r = Reader::with_scratch(head, std::mem::take(scratch));
+        let out = self.fields(&mut r, close);
+        *scratch = r.into_scratch();
+        out
+    }
+
+    #[allow(clippy::too_many_lines)] // one arm per key, as `item_io::read_md`
+    fn fields(&mut self, r: &mut Reader<'_>, close: u32) -> Result<Entry, (u32, Corruption)> {
+        let fm = |e| Corruption::Frontmatter(e);
+        let (mut ty, mut status, mut since, mut title) = (None, None, None, None);
+        let (mut project, mut repo, mut deps, mut skips) = (None, None, None, None);
+        let (mut agent, mut model, mut assignee) = (None, None, Who::None);
+        let (mut rev, mut wrote) = (None, None);
+        for f in r.by_ref() {
+            let f = f.map_err(|(l, e)| (l, fm(e)))?;
+            let line = f.line;
+            let at = |r: Corruption| (line, r);
+            let s = f.value.as_str().unwrap_or_default();
+            let time = |s: &str| parse_time(s).ok_or((line, Corruption::Time));
+            let list = || match &f.value {
+                Value::List(l) => Ok(*l),
+                _ => Err(at(fm(FmError::BadScalar))),
+            };
+            match f.key {
+                "type" => ty = Some(named(line, parse_item_type(s))?),
+                "status" => status = Some(named(line, parse_status(s))?),
+                "statusSince" => since = Some(time(s)?),
+                "title" => {
+                    pernix_model::text::check_title(s).map_err(|e| at(Corruption::Value(e)))?;
+                    title = Some(Box::<str>::from(s));
+                }
+                "project" => {
+                    let k = parse_project_key(s).map_err(|e| at(Corruption::Value(e)))?;
+                    project = Some(intern_key(&mut self.projects, k));
+                }
+                "repo" => {
+                    let k = parse_repo_key(s).map_err(|e| at(Corruption::Value(e)))?;
+                    repo = Some(intern_key(&mut self.repos, k));
+                }
+                "agent" => {
+                    let a = parse_agent_name(s).map_err(|e| at(Corruption::Value(e)))?;
+                    agent = Some(short(intern(&mut self.names, a.as_str())));
+                }
+                "model" => {
+                    let m = parse_model_name(s).map_err(|e| at(Corruption::Value(e)))?;
+                    model = Some(short(intern(&mut self.names, m.as_str())));
+                }
+                "assignee" => {
+                    assignee = match parse_actor(s).map_err(|e| at(Corruption::Value(e)))? {
+                        Actor::Human => Who::Human,
+                        Actor::Agent(a) => Who::Agent(intern(&mut self.names, a.handle.as_str())),
+                        Actor::System => return Err(at(Corruption::Name)),
+                    };
+                }
+                "blockedBy" => {
+                    let l = list()?;
+                    let mut v = Vec::with_capacity(l.len()); // exact: one allocation, none when empty
+                    for e in l.iter() {
+                        let mut p = e.as_str().unwrap_or_default().split(' ');
+                        let (Some(t), Some(u), Some(a), None) =
+                            (p.next(), p.next(), p.next(), p.next())
+                        else {
+                            return Err(at(Corruption::Name));
+                        };
+                        v.push(Dependency {
+                            target: Id::parse(t).map_err(|e| at(Corruption::Id(e)))?,
+                            until: named(line, parse_until(u))?,
+                            added_at: time(a)?,
+                        });
+                    }
+                    deps = Some(v.into_boxed_slice());
+                }
+                "skips" => {
+                    let mut v = Skips::NONE;
+                    for e in list()?.iter() {
+                        v = v.with(named(line, parse_stage(e.as_str().unwrap_or_default()))?);
+                    }
+                    skips = Some(v);
+                }
+                "rev" => rev = Some(s.parse::<u32>().map_err(|_| at(fm(FmError::BadScalar)))?),
+                "wrote" => wrote = Some(time(s)?),
+                _ => {}
+            }
+        }
+        let missing = (close, fm(FmError::MissingKey));
+        let status: Status = status.ok_or(missing)?;
+        Ok(Entry {
+            id: ItemId::from_raw([0; 5]), // set by the caller from the dir name
+            repo: repo.ok_or(missing)?,
+            project: project.ok_or(missing)?,
+            login: 0,
+            ty: ty.ok_or(missing)?,
+            status,
+            skips: skips.ok_or(missing)?,
+            seal: if status.is_terminal() {
+                SealState::Unchecked
+            } else {
+                SealState::Open
+            },
+            assignee,
+            agent,
+            model,
+            status_since: since.ok_or(missing)?,
+            wrote: wrote.ok_or(missing)?,
+            rev: rev.ok_or(missing)?,
+            title: title.ok_or(missing)?,
+            deps: deps.ok_or(missing)?,
+            error: None,
+        })
+    }
+
+    /// Scan position of `repo`, added when new.
+    fn source(&mut self, repo: &Repo) -> u16 {
+        let d = repo.data_dir();
+        let i = self.dirs.iter().position(|x| x == d).unwrap_or_else(|| {
+            self.dirs.push(d.to_path_buf());
+            self.dirs.len() - 1
+        });
+        short(u32::try_from(i).unwrap_or(u32::MAX))
+    }
+
+    /// Appends `e`, or reports `DuplicateItem` when another repo already holds its id.
+    fn insert(&mut self, src: u16, e: Entry, errs: &mut Vec<StoreError>) {
+        if let Some(&ix) = self.by_id.get(&e.id) {
+            errs.push(StoreError::DuplicateItem {
+                id: e.id,
+                repos: Box::new([self.src[ix as usize], src]),
+            });
+            return;
+        }
+        let ix = u32::try_from(self.entries.len()).unwrap_or(u32::MAX);
+        self.by_id.insert(e.id, ix);
+        self.entries.push(e);
+        self.src.push(src);
+    }
+
+    /// Seal checks after readiness (NFR): every sealed readable entry gets `Checked`.
+    /// An I/O failure leaves the entry `Unchecked` for the next call.
+    pub fn verify_seals(&mut self, repos: &[&Repo], now: Millis) {
+        let mut buf = Vec::new();
+        let mut path = PathBuf::new();
+        for (e, &src) in self.entries.iter_mut().zip(&self.src) {
+            if e.seal == SealState::Open || e.error.is_some() {
+                continue;
+            }
+            let Some(repo) = repos
+                .iter()
+                .find(|r| r.data_dir() == self.dirs[usize::from(src)])
+            else {
+                continue;
+            };
+            path.clear();
+            path.push(repo.data_dir());
+            path.push(&*self.names[usize::from(e.login)]);
+            path.push(ITEMS_DIR);
+            path.push(e.id.to_string());
+            if let Ok(c) = seal::check(&path, true, &mut buf) {
+                e.seal = SealState::Checked(c, now);
+            }
+        }
+    }
+
+    /// R14.6: re-reads `ids` of `repo` from disk; a deleted item leaves the index.
+    /// Ids another repo holds (duplicates) are skipped.
+    pub fn refresh(&mut self, repo: &Repo, ids: &[ItemId]) {
+        let src = self.source(repo);
+        let mut s = Scan {
+            path: PathBuf::new(),
+            buf: Vec::new(),
+            scratch: Vec::new(),
+        };
+        for &id in ids {
+            let held = self.by_id.get(&id).copied();
+            if held.is_some_and(|ix| self.src[ix as usize] != src) {
+                continue;
+            }
+            let Some(dir) = repo.item_dir(id) else {
+                if let Some(ix) = held {
+                    self.remove(ix);
+                }
+                continue;
+            };
+            let login = dir
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .and_then(|n| n.to_str())
+                .map_or(0, |n| short(intern(&mut self.names, n)));
+            s.path = dir;
+            let e = self.read(login, id, &mut s);
+            self.set(src, held, e);
+        }
+    }
+
+    /// After a save, from the saved item; no disk read. `rev` and `wrote` are not on the
+    /// `Item`: they stay at the previous entry's values (0 for a new one) until `refresh`.
+    pub fn put(&mut self, repo: &Repo, item: &Item) {
+        let src = self.source(repo);
+        let held = self.by_id.get(&item.id).copied();
+        let prev = held.map(|ix| &self.entries[ix as usize]);
+        let (login, rev, wrote) =
+            prev.map_or((None, 0, Millis(0)), |p| (Some(p.login), p.rev, p.wrote));
+        let login = login.unwrap_or_else(|| short(intern(&mut self.names, repo.login())));
+        let names = &mut self.names;
+        let e = Entry {
+            id: item.id,
+            repo: intern_key(&mut self.repos, item.repo),
+            project: intern_key(&mut self.projects, item.project),
+            login,
+            ty: item.ty,
+            status: item.status,
+            skips: item.skips,
+            seal: if item.status.is_terminal() {
+                SealState::Unchecked
+            } else {
+                SealState::Open
+            },
+            assignee: match item.assignee {
+                Assignee::None => Who::None,
+                Assignee::Human => Who::Human,
+                Assignee::Agent(i) => item
+                    .actors
+                    .get(usize::from(i))
+                    .map_or(Who::None, |a| Who::Agent(intern(names, a.handle.as_str()))),
+            },
+            agent: item.agent.map(|a| short(intern(names, a.as_str()))),
+            model: item.model.map(|m| short(intern(names, m.as_str()))),
+            status_since: item.status_since,
+            wrote,
+            rev,
+            title: item.title.clone(),
+            deps: item.deps.as_slice().into(),
+            error: None,
+        };
+        self.set(src, held, e);
+    }
+
+    /// Replaces entry `held` or appends `e`.
+    fn set(&mut self, src: u16, held: Option<u32>, e: Entry) {
+        match held {
+            Some(ix) => self.entries[ix as usize] = e,
+            None => self.insert(src, e, &mut Vec::new()),
+        }
+    }
+
+    /// Drops entry `ix`; the last entry takes its index.
+    fn remove(&mut self, ix: u32) {
+        let e = self.entries.swap_remove(ix as usize);
+        self.src.swap_remove(ix as usize);
+        self.by_id.remove(&e.id);
+        if let Some(moved) = self.entries.get(ix as usize) {
+            self.by_id.insert(moved.id, ix);
+        }
     }
 
     pub fn len(&self) -> u32 {
-        todo!("task 10")
+        u32::try_from(self.entries.len()).unwrap_or(u32::MAX)
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    pub fn get(&self, _ix: u32) -> &Entry {
-        todo!("task 10")
+    /// `ix` in `0..len`.
+    pub fn get(&self, ix: u32) -> &Entry {
+        &self.entries[ix as usize]
     }
 
-    pub fn index(&self, _id: ItemId) -> Option<u32> {
-        todo!("task 10")
+    pub fn index(&self, id: ItemId) -> Option<u32> {
+        self.by_id.get(&id).copied()
     }
 
-    pub fn repo_key(&self, _e: &Entry) -> &RepoKey {
-        todo!("task 10")
+    /// Empty key for an unreadable entry.
+    pub fn repo_key(&self, e: &Entry) -> &RepoKey {
+        self.repos.get(usize::from(e.repo)).unwrap_or(&self.unknown)
+    }
+
+    /// Empty key for an unreadable entry.
+    pub fn project(&self, e: &Entry) -> &ProjectKey {
+        self.projects
+            .get(usize::from(e.project))
+            .unwrap_or(&self.unknown)
+    }
+
+    /// Interned login, handle, agent or model name.
+    pub fn name(&self, ix: u32) -> &str {
+        self.names.get(ix as usize).map_or("", |s| s)
+    }
+}
+
+fn named<T>(line: u32, v: Option<T>) -> Result<T, (u32, Corruption)> {
+    v.ok_or((line, Corruption::Name))
+}
+
+/// Linear lookup; first sight copies `s` once.
+fn intern(v: &mut Vec<Box<str>>, s: &str) -> u32 {
+    let i = v.iter().position(|x| **x == *s).unwrap_or_else(|| {
+        v.push(s.into());
+        v.len() - 1
+    });
+    u32::try_from(i).unwrap_or(u32::MAX)
+}
+
+fn intern_key(v: &mut Vec<RepoKey>, k: RepoKey) -> u16 {
+    let i = v.iter().position(|x| *x == k).unwrap_or_else(|| {
+        v.push(k);
+        v.len() - 1
+    });
+    short(u32::try_from(i).unwrap_or(u32::MAX))
+}
+
+/// shortcut: more than 65 535 distinct names saturate to one slot; never near that.
+fn short(i: u32) -> u16 {
+    u16::try_from(i).unwrap_or(u16::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entry_is_at_most_112_bytes() {
+        assert!(size_of::<Entry>() <= 112, "{}", size_of::<Entry>());
     }
 }
