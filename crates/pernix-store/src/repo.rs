@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Read as _, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -149,8 +149,8 @@ impl Repo {
             buf: Vec::new(),
         };
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
-        reports.extend(repo.scan(now)?);
         attach::sweep(&repo.staging(), SystemTime::now())?;
+        reports.extend(repo.scan(now)?);
         let diff = repo.git.run(
             GitOp::Bootstrap,
             &repo.paths.data,
@@ -571,11 +571,14 @@ impl Repo {
 }
 
 /// Takes `<common>/pernix/lock` (D11); `Locked { holder }` when another live handle has it.
+/// Deviation from D11: the `pid= at=` text lives in the sidecar `lock.holder`, because
+/// Windows `LockFileEx` blocks reading the locked file through a second handle.
 fn take_lock(common: &Path, now: Millis) -> Result<File, StoreError> {
     let dir = common.join("pernix");
     fs::create_dir_all(&dir).map_err(io_err(&dir))?;
     let path = dir.join("lock");
-    let mut f = OpenOptions::new()
+    let holder_path = dir.join("lock.holder");
+    let f = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
@@ -585,16 +588,15 @@ fn take_lock(common: &Path, now: Millis) -> Result<File, StoreError> {
     match f.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            let mut holder = String::new();
-            let _ = f.read_to_string(&mut holder);
+            let holder = fs::read_to_string(&holder_path).unwrap_or_default();
             return Err(StoreError::Locked {
                 holder: holder.trim().into(),
             });
         }
         Err(TryLockError::Error(e)) => return Err(io_err(&path)(e)),
     }
-    f.set_len(0).map_err(io_err(&path))?;
-    write!(f, "pid={} at={}", std::process::id(), TimeText(now)).map_err(io_err(&path))?;
+    let text = format!("pid={} at={}", std::process::id(), TimeText(now));
+    fs::write(&holder_path, text).map_err(io_err(&holder_path))?;
     Ok(f)
 }
 
