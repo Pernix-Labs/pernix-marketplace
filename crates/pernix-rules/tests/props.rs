@@ -9,7 +9,6 @@ use pernix_rules::{Applied, Ctx, MoveVerdict, apply, moves};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use support::*;
 
 fn config() -> ProptestConfig {
@@ -661,28 +660,79 @@ proptest! {
     }
 }
 
-/// Variant name of `k`, e.g. `Move` or `RecordCi`.
-fn name(k: &CommandKind) -> String {
-    format!("{k:?}")
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect()
+/// Number of `CommandKind` variants; `variant` maps each to its index.
+const VARIANTS: usize = 43;
+
+/// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
+/// compile here until it gets an index (and `kind` must then generate it).
+fn variant(k: &CommandKind) -> usize {
+    use CommandKind as C;
+    match k {
+        C::Move { .. } => 0,
+        C::Start { .. } => 1,
+        C::Override { .. } => 2,
+        C::EditTitle { .. } => 3,
+        C::EditDescription { .. } => 4,
+        C::EditAgentModel { .. } => 5,
+        C::EditEffort { .. } => 6,
+        C::EditType { .. } => 7,
+        C::AddDependency { .. } => 8,
+        C::RemoveDependency { .. } => 9,
+        C::SetSkips { .. } => 10,
+        C::SetAutoApprove { .. } => 11,
+        C::SetAutoMerge { .. } => 12,
+        C::GrantMerge => 13,
+        C::RevokeMerge => 14,
+        C::AddAttachment { .. } => 15,
+        C::UploadDoc { .. } => 16,
+        C::SubmitDoc { .. } => 17,
+        C::ApproveDoc { .. } => 18,
+        C::AddNote { .. } => 19,
+        C::EditNote { .. } => 20,
+        C::DeleteNote { .. } => 21,
+        C::RequestChanges { .. } => 22,
+        C::OpenThread { .. } => 23,
+        C::Reply { .. } => 24,
+        C::ResolveThread { .. } => 25,
+        C::ReopenThread { .. } => 26,
+        C::RecordBranch { .. } => 27,
+        C::RecordPush { .. } => 28,
+        C::RecordReview { .. } => 29,
+        C::RecordQaCases { .. } => 30,
+        C::RecordCaseReview { .. } => 31,
+        C::RecordRun { .. } => 32,
+        C::WaiveCase { .. } => 33,
+        C::RecordCi { .. } => 34,
+        C::RecordConflict { .. } => 35,
+        C::RecordMerged { .. } => 36,
+        C::RecordVerdict { .. } => 37,
+        C::RecordCleanup { .. } => 38,
+        C::EndAssignment { .. } => 39,
+        C::Pause { .. } => 40,
+        C::Resume => 41,
+        C::RecordRuling { .. } => 42,
+    }
 }
 
 /// Generator coverage under the fixed seed: every `CommandKind` is accepted at least
 /// once over the P3 inputs, so P3, P5 and P6 exercise accepted handlers too.
 #[test]
 fn every_kind_is_accepted() {
-    let tally = RefCell::new(BTreeMap::<String, (u32, u32)>::new());
+    let spec = fixture(ItemType::Spec, Status::Draft);
+    for ix in 0..VARIANTS {
+        let k = kind(u8::try_from(ix).unwrap(), [1; 4], &spec);
+        assert_eq!(variant(&k), ix, "kind({ix}) generates the wrong variant");
+    }
+    // (accepted, tried) per variant index.
+    let tally = RefCell::new([(0u32, 0u32); VARIANTS]);
     let strategy = (arb_item(), arb_steps(16));
     proptest::test_runner::TestRunner::new(config())
         .run(&strategy, |(mut item, steps)| {
             for (n, s) in steps.into_iter().enumerate() {
                 let (k, a) = resolve(&item, n, s);
-                let e = name(&k);
+                let v = variant(&k);
                 let ok = step(&mut item, n, k, &a).is_ok();
-                let mut t = tally.borrow_mut();
-                let c = t.entry(e).or_default();
+                let c = &mut tally.borrow_mut()[v];
                 c.0 += u32::from(ok);
                 c.1 += 1;
             }
@@ -690,15 +740,11 @@ fn every_kind_is_accepted() {
         })
         .unwrap();
     let t = tally.into_inner();
-    eprintln!("{t:?}");
-    let all: Vec<String> = (0..43)
-        .map(|ix| name(&kind(ix, [1; 4], &fixture(ItemType::Spec, Status::Draft))))
-        .collect();
-    let never: Vec<&String> = all
-        .iter()
-        .filter(|k| t.get(*k).is_none_or(|c| c.0 == 0))
-        .collect();
-    assert!(never.is_empty(), "never accepted: {never:?}");
+    let never: Vec<usize> = (0..VARIANTS).filter(|&v| t[v].0 == 0).collect();
+    assert!(
+        never.is_empty(),
+        "never accepted (variant index): {never:?}, (accepted, tried) per index: {t:?}"
+    );
 }
 
 /// Independent DFS: `from` reaches `to` over `isBlockedBy` edges.
