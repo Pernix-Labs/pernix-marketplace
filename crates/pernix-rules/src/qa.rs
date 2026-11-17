@@ -9,8 +9,9 @@ use pernix_model::{
     text::{check_qa_case_path, check_reason},
 };
 
+use crate::attachments::check_new;
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
-use crate::review::{attach, check_file, held, independent, wrong};
+use crate::review::{attach, held, independent, wrong};
 use crate::roles::{By, primary};
 
 pub enum Plan {
@@ -51,7 +52,7 @@ pub fn check<B: Board>(
             if paths.is_empty() || paths.iter().any(|p| check_qa_case_path(p).is_err()) {
                 return Err(RuleError::CasePathInvalid);
             }
-            check_file(file)?;
+            check_new(file, false)?;
             Ok(Plan::Cases(mint_scoped(item, ctx, 0)?))
         }
         C::RecordCaseReview { report, .. } => {
@@ -59,7 +60,7 @@ pub fn check<B: Board>(
             if !in_qa || qa.phase != QaPhase::Cases || qa.cases.is_none() {
                 return Err(wrong(Action::RecordCaseReview, item));
             }
-            check_file(report)?;
+            check_new(report, false)?;
             Ok(Plan::CaseReview(mint_scoped(item, ctx, 0)?))
         }
         C::RecordRun { report, cases, .. } => {
@@ -71,7 +72,7 @@ pub fn check<B: Board>(
                 .iter()
                 .filter_map(|c| c.waiver.as_ref())
                 .try_for_each(|w| check_waiver(item, w, ctx))?;
-            check_file(report)?;
+            check_new(report, false)?;
             Ok(Plan::Run(mint_scoped(item, ctx, 0)?))
         }
         C::WaiveCase { run, case, waiver } => {

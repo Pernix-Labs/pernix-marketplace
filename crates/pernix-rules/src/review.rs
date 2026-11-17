@@ -4,11 +4,11 @@
 //! Commands: RecordReview.
 
 use pernix_model::{
-    Action, Actor, ActorRef, Attachment, AttachmentId, AttachmentKind, CommandKind, FILE_MAX,
+    Action, Actor, ActorRef, Attachment, AttachmentId, AttachmentKind, CommandKind,
     IndependenceRole, Item, Millis, NewAttachment, Op, Origin, RuleError, Status, Verdict,
-    text::check_file_name,
 };
 
+use crate::attachments::check_new;
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
 use crate::roles::{By, handle_of, primary};
 
@@ -40,7 +40,7 @@ pub fn check<B: Board>(
     if round.report.is_some() {
         return Err(RuleError::ReportExists { round: round.n });
     }
-    check_file(report)?;
+    check_new(report, false)?;
     Ok(Plan {
         id: mint_scoped(item, ctx, 0)?,
         n: round.n,
@@ -119,17 +119,6 @@ pub fn independent(
     if vs_author && item.qa.case_author.is_some_and(is_me) {
         return Err(RuleError::NotIndependent {
             role: IndependenceRole::CaseAuthor,
-        });
-    }
-    Ok(())
-}
-
-/// Report file shape: valid name, at most `FILE_MAX` bytes (R15.3).
-pub fn check_file(a: &NewAttachment) -> Result<(), RuleError> {
-    check_file_name(&a.name)?;
-    if a.size > FILE_MAX {
-        return Err(RuleError::AttachmentTooLarge {
-            limit: u32::try_from(FILE_MAX).unwrap_or(u32::MAX),
         });
     }
     Ok(())

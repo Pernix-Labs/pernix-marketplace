@@ -361,3 +361,21 @@ fn rewaive_event_carries_previous_waiver() {
         }
     );
 }
+
+/// QA reports share the attachment shape rules: markdown needs its line count (R15.3, R16).
+#[test]
+fn markdown_qa_report_needs_line_count() {
+    let (mut it, b) = setup();
+    let mut f = file();
+    f.lines = None;
+    let kind = CommandKind::RecordQaCases {
+        file: f,
+        paths: Box::new([CASE.into()]),
+    };
+    assert_eq!(
+        run(&mut it, 1, kind, &qa(), &b).unwrap_err(),
+        RuleError::Text(TextError::Shape {
+            field: TextField::FileName
+        })
+    );
+}

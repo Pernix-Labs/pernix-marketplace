@@ -193,3 +193,22 @@ fn round_cap_holds_at_third_rejection_then_override_allows_fourth_round() {
     assert_eq!(it.review.rejections, 4);
     assert_eq!(it.review.held_since, Some(NOW));
 }
+
+/// Reports share the attachment shape rules: markdown needs its line count (R15.3, R16).
+#[test]
+fn markdown_report_needs_line_count() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    let mut report = file();
+    report.lines = None;
+    let kind = CommandKind::RecordReview {
+        report,
+        verdict: Verdict::Pass,
+    };
+    assert_eq!(
+        run(&mut it, 1, kind, &rv(), &b).unwrap_err(),
+        RuleError::Text(TextError::Shape {
+            field: TextField::FileName
+        })
+    );
+}
