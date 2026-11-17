@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-17T08:50:00Z
-updatedAt: 2026-11-17T08:53:28Z
+updatedAt: 2026-11-17T10:56:54Z
 approvedAt: 2026-11-17T08:53:28Z
 ---
 
@@ -105,11 +105,11 @@ Not drawn: T9/T12 to later stages under skips, T16 active -> Planned, T17 Planne
 - **D4 Own `InlineStr<N>` instead of `compact_str`.** Short bounded fields (handle, agent, model, dispatch id, task id, repo, project, idempotency key) have known maxima. A `Copy` `{ len: u8, buf: [u8; N] }` holding validated ASCII is 0 heap, `Copy`, no unsafe and about 40 lines. `compact_str` is rejected: its 24 B inline limit is shorter than an Orca handle (`term_` + 36-char UUID = 41 B), so handles would spill to heap. It is also not `Copy` and adds a dependency for what a fixed array does.
 - **D5 Ids are 5 random bytes.** `Id<K> { raw: [u8; 5], PhantomData<K> }` is 5 B, `Copy`. `Display` writes `<prefix>_<10 hex>` straight to the formatter, with no `String`. Caller supplies entropy in `Ctx`. Rules mint ids from it and check uniqueness: item ids against `Board`, scoped ids within the item. A collision returns `IdCollision`, and the engine retries with fresh bytes. 40 bits over a board of <10^4 items gives collision odds of about 5·10^-5 per board lifetime.
 - **D6 Per-item actor table.** `Item.actors: Vec<AgentActor>` interns every agent identity that acted on the item (a handful). Events, posts, notes and records store `ActorRef` (4 B: `Human | System | Agent(u16)`) instead of a 100 B `AgentActor`. History of 10^4 events saves about 1 MB. Independence (R5.2, D5 ruling) compares interned handles.
-- **D7 Fixed-capacity outputs for queries.** `moves()` returns `[MoveOption; 9]`, `flags()` returns `FlagSet` (`[Option<Flag>; 6]`), and `PreconditionReport` uses `u32` bitsets plus a `Copy` detail. All three run with zero heap allocations (alloc test).
-- **D8 Specific error plus full list.** A failed row returns `RuleError::Preconditions(PreconditionReport)`. `report.primary` is the specific typed failure (`AssigneeRequired`, `DependencyUnresolved { target, until }`, `CapacityFull { repo, cap }`, `RoundCapReached { stage }`, `DocNotApproved { doc }`, ...). `checked` and `failed` list every precondition of the row (R5.7). Non-row rules (actor, lock, shape, terminal) return their own variants.
-- **D9 Idempotency via history.** Every event stores the command's `IdemKey` and a 64-bit FNV-1a fingerprint of the command (via `#[derive(Hash)]` into a hand-written `FnvHasher`). Replay detection is a backward scan over history for the key: O(events), 0 alloc, no extra table. Same key and same fingerprint returns the original `Applied` with no change. Same key and other fingerprint returns `IdempotencyConflict` (R19.2). shortcut: the `derive(Hash)` byte layout is not guaranteed stable across rustc versions, so a retry that spans a toolchain upgrade may report `IdempotencyConflict`. If P3 replays across upgrades, switch to an explicit field-by-field fingerprint.
+- **D7 Fixed-capacity outputs for queries.** `moves()` returns `[MoveOption; 9]`, `flags()` returns `FlagSet` (`[Option<Flag>; 6]`), and `PreconditionReport` uses `u64` bitsets plus a `Copy` detail. `MoveVerdict::Rejected` carries a full `RuleError`, whose `DependencyCycle` variant owns a `Box<[ItemId]>`. `moves()` never runs the cycle check, so it never yields that variant and stays heap-free in practice. All three run with zero heap allocations (alloc test).
+- **D8 Specific error plus full list.** A failed row returns `RuleError::Preconditions(PreconditionReport)`. `report.primary` is the specific typed failure (`AssigneeRequired`, `DependencyUnresolved { target, until }`, `CapacityFull { running, cap }`, `RoundCapReached { stage }`, `DocNotApproved { doc }`, ...). `CapacityFull` names no repo: the repo is always `item.repo`, and a `RepoKey` would push the report past 32 B. `checked` and `failed` list every precondition of the row (R5.7). Non-row rules (actor, lock, shape, terminal) return their own variants.
+- **D9 Idempotency via history.** Every event stores the command's `IdemKey` and a 64-bit FNV-1a fingerprint of the command. The fingerprint is written by an explicit field-by-field `Fingerprint` trait into the `Fnv` hasher (`pernix-rules/src/idem.rs`): a fixed `u8` tag per enum variant, little-endian integers, `u32` length plus bytes for text and slices, a tag byte for `Option`. It never uses `derive(Hash)` or `mem::discriminant`, so it depends only on command field values and is stable across rustc versions (foreman note at design approval). Replay detection is a backward scan over history for the key: O(events), 0 alloc, no extra table. Same key and same fingerprint returns the original `Applied` with no change. Same key and other fingerprint returns `IdempotencyConflict` (R19.2).
 - **D10 Board view with dense index.** `Board` exposes `u32` indices so the cycle check uses one `Vec<u32>` scratch of 2V (parent half + BFS queue half): one allocation, O(V+E) (NFR). The item under mutation is read from `&Item`, not from the board's stale copy.
-- **D11 Round cap arithmetic.** `ROUND_CAP = 3`. Per stage: `rejections: u8`, `overrides: u8`. Recording a rejection (review `changes-requested`, or a QA run with a `code` FAIL) increments `rejections`. If `rejections >= ROUND_CAP + overrides` the stage is `held_since = Some(now)`. While held, T8/T10 fail with `RoundCapReached`. `Override { reason }` (H, FM) applies the held move, increments `overrides` and clears the hold (R5.4, R5.5, D2 ruling).
+- **D11 Round cap arithmetic.** `ROUND_CAP = 3`. Per stage: `rejections: u8`, `overrides: u8`. Recording a rejection (review `changes-requested`, or a QA run with a `code` FAIL) increments `rejections`. If `rejections >= ROUND_CAP + overrides` the stage is `held_since = Some(now)`. While held, T8/T10 fail with `RoundCapReached`. T7 and T9 also carry `Pre::RoundCap` and check the hold of the stage they enter (Code Review or QA), so a held stage cannot be re-entered. A hold survives T16/T17, so `Override { reason }` (H, FM) is accepted in any non-terminal status that has a held stage (the current stage's hold first, else Code Review, else QA, else `NothingHeld`). It increments that stage's `overrides` and clears its hold. It applies the held backward move (T8 or T10 to In Progress) only when the item is in that stage (R5.4, R5.5, D2 ruling).
 - **D12 Next stage reaching Done.** Under partial skips, T9 or T12 may compute `Done` as next stage (PR skipped). Done then needs T15's preconditions (cleanup done, agent assignment ended `done`) and outcome `report`. T7 never targets Done: In Progress -> Done is T15 only (all three skipped). This reading of R6.3 is foreman decision DD3.
 
 ## Components and Interfaces
@@ -160,8 +160,11 @@ pub fn counts_toward_cap(item: &Item) -> bool;       // active, not report-only,
 pub fn turn(thread: &Thread) -> Turn;                // Nobody | Human | Agents (R14.4)
 
 pub struct Applied { pub first_seq: u32, pub count: u16, pub replayed: bool }
-pub struct MoveOption { pub to: Status, pub verdict: MoveVerdict }  // Unreachable | Allowed{needs: Inputs} | Rejected(RuleErrorKind, PreconditionReport)
+pub struct MoveOption { pub to: Status, pub verdict: MoveVerdict }
+pub enum MoveVerdict { Unreachable, Allowed { needs: Inputs }, Rejected { error: RuleError, needs: Inputs } }
 ```
+
+`Rejected.error` is the error `apply(Move)` would return with all caller inputs given: `Preconditions(report)` for a failed row, else the actor variant. `needs` gains `OVERRIDE` when the primary failure is `CapacityFull` or `RoundCapReached`.
 
 `Inputs` is a bitset: `REASON`, `QUOTE`, `OVERRIDE`, `CONFIRM_DROP`, `SUPERSEDED_BY`, `PR_REF` (design 01, 09).
 
@@ -177,7 +180,7 @@ pub struct MoveOption { pub to: Status, pub verdict: MoveVerdict }  // Unreachab
 | `fields.rs` | edits and lock table (R2.3) |
 | `deps.rs` | gate resolution, cycle BFS, `merge_ready` |
 | `docs.rs`, `review.rs`, `qa.rs`, `pr.rs`, `assignment.rs`, `threads.rs`, `attachments.rs`, `notes.rs` | one handler pair per command |
-| `idem.rs` | `FnvHasher`, replay lookup |
+| `idem.rs` | `Fnv`, `Fingerprint` impls for every command type, replay lookup |
 | `flags.rs` | `flags`, severity order |
 
 ### Command actors
@@ -190,10 +193,11 @@ Rows T1-T18 carry actors in requirements R3. Non-move commands:
 | `EditAgentModel`, `EditEffort`, `EditType` | H, FM | Draft, Planned |
 | `AddDependency`, `RemoveDependency` | H, FM | R7 |
 | `SetSkips` | H; FM only One-Off with all three (R6.2) | reason |
-| `SetAutoApprove`, `SetAutoMerge`, `GrantMerge`, `RevokeMerge` | H | R2.4, R11.4 |
+| `SetAutoApprove`, `SetAutoMerge` | H | R2.1, R2.4. On a One-Off: `FieldLocked` (Spec-only fields) |
+| `GrantMerge`, `RevokeMerge` | H | R11.4. After the PR merged: `AlreadyMerged` |
 | `AddAttachment` | any | R15 |
-| `UploadDoc`, `SubmitDoc` | AS, FM, H | R8.2, R8.3 |
-| `ApproveDoc` | H any doc; FM doc in Auto Approve (`via: AutoApprove`) or with quote (`via: Verbal`) | R8.5-8.8 |
+| `UploadDoc`, `SubmitDoc` | AS, FM, H | R8.2, R8.3. Submit needs gate Draft, or ChangesRequested with a new version (`DocGateInvalid`) |
+| `ApproveDoc` | H any doc; FM doc in Auto Approve (`via: AutoApprove`) or with quote (`via: Verbal`) | R8.5-8.8. Needs gate PendingReview (`DocGateInvalid`). `Verbal` needs a quote (`QuoteRequired`). `AutoApprove` takes none (`QuoteNotAllowed`) |
 | `AddNote`, `EditNote`, `DeleteNote` | any (edit/delete: author) | R16 |
 | `RequestChanges` | Spec doc: approver of that doc; custom file: any | R8.9, R16.5 |
 | `OpenThread`, `Reply`, `ReopenThread` | any (D9 ruling) | R14 |
@@ -284,15 +288,22 @@ pub struct Event {
     pub key: IdemKey, pub fingerprint: u64,
     pub op: Op,                            // enum, one variant per command effect
 }
-// Op examples:
-// Created { status }, Status { from, to, reason: Option<Box<str>>, quote: Option<Box<str>> },
-// Title { from: Box<str>, to: Box<str> }, Description { from, to }, Dependency { added: Dependency } ...,
-// DocApproved { doc, approval }, DocReset { doc, previous: Approval }, Post { thread, post },
-// AssignmentStarted { index }, AssignmentEnded { index, reason }, Override { stage_or_cap, reason },
-// Ruling { quote }, PrCi { head, ci }, Merged { sha }, Cleanup, ...
+// Op examples (each edit carries the value it overwrote, R17.1):
+// Created { status, quote }, Status { from, to, reason: Option<Box<str>>, quote: Option<Box<str>> },
+// Title { from: Box<str>, to: Box<str> }, Description { from, to }, AgentModel(Box<AgentModelChange>),
+// Type { from, to, docs: Option<Box<[DocState; 3]>> },   // docs a change to One-Off drops (R2.2)
+// AutoApprove { from, to }, AutoMerge { from, to },      // also emitted by EditType when it resets them
+// DependencyAdded(Dependency), DependencyRemoved(Dependency),
+// DocApproved { doc, approval: Box<Approval> }, DocReset { doc, previous: Box<Approval> }, Post { thread, post },
+// ThreadResolved { thread, note: Option<Box<str>> }, NoteDeleted(Box<Note>),
+// AssignmentStarted { index }, AssignmentEnded { index, reason },
+// Paused { index, sha: Option<GitSha>, note: Option<Box<str>> }, Resumed { index },
+// Waiver { run, case, previous: Option<Box<Waiver>> },   // previous = the waiver this one replaced
+// Override { of: OverrideOf /* RoundCap(stage) | Capacity */, reason }, Ruling { quote },
+// PrOpened { number, head }, PrCi { head, ci }, Merged(GitSha), Cleanup, ...
 ```
 
-`Event` is about 100 B. `Op` large payloads (texts) are `Box<str>` moved from the command or the item (D3).
+`EditType` that changes the type emits `Type`, then `AutoApprove` and `AutoMerge` when those flags reset to their create defaults. `Event` is 120 B (asserted <= 128 B). `Op` large payloads (texts, old docs, approvals, waivers) are `Box`ed and moved from the command or the item (D3).
 
 ### Sub-states
 
@@ -396,9 +407,35 @@ pub enum RuleError {
     Text(TextError), Id(IdError),                   // shape failures (R1)
     UnknownItem(ItemId), UnknownThread(ThreadId), UnknownNote(NoteId), UnknownAttachment(AttachmentId),
     IdempotencyConflict, IdCollision, EntropyExhausted,
+    // Added during implementation:
+    DocNotApproved { doc: DocKind },                // QA cases on a Spec before the doc is approved (R8.12)
+    WrongStage { action: Action, status: Status },  // stage-bound command outside its stage or state
+    NoOpenAssignment { action: Action },
+    StaleHead { head: GitSha },                     // CI result for a head other than the item's (R11.2)
+    CleanupRecorded,                                // worktree fates already recorded (R12.5)
+    FatesMismatch { expected: u32, got: u32 },      // one fate per assignment record (R11.7)
+    UnknownDependency(ItemId),                      // RemoveDependency with no such edge (R7.6)
+    AlreadyPaused, NotPaused,                       // Pause / Resume
+    AlreadyMerged { action: Action },               // GrantMerge / RevokeMerge after merge
+    DocGateInvalid { doc: DocKind, gate: DocGate }, // Submit / Approve in a gate that forbids it (R8)
+    QuoteRequired, QuoteNotAllowed,                 // Verbal needs a quote, AutoApprove takes none (R8.7)
 }
 pub struct PreconditionReport { pub row: RowId, pub checked: PreSet, pub failed: PreSet, pub primary: PreFailure }
+pub struct PreSet(u64);                             // bitset over Pre (35 variants)
 ```
+
+`Pre` and `PreFailure` added during implementation:
+
+| Pre | PreFailure | Where |
+|---|---|---|
+| `PrRef` | `PrRefMissing` | every move that enters PR (R11.1) |
+| `CiGreen` | `CiNotGreen` | `merge_ready` (R11.5) |
+| `NoConflict` | `Conflict` | `merge_ready` |
+| `VerdictApproved` | `VerdictNotApproved` | `merge_ready` |
+| `MergePermission` | `MergePermissionMissing` | `merge_ready` (Auto Merge or H grant) |
+| `MergeEdges` | `DependencyUnresolved { target, until: Merge }` | `merge_ready` |
+
+`merge_ready` reports against row T14. The five merge-readiness `Pre` are never evaluated inside a row. `RoundCap` is also on T9 (D11). `PreFailure::CapacityFull` is `{ running: u16, cap: u16 }` (D8).
 
 Every variant is data, with no free-text-only content (R19.5). `Display` impls render one English line for CLI and logs. P6 owns wording.
 
@@ -414,8 +451,21 @@ Every variant is data, with no free-text-only content (R19.5). `Display` impls r
 All tests are pure in-process. No process spawn, no file I/O, no env reads by test code, on all three CI OSes (R20.4). Test support lives in `crates/pernix-rules/tests/support/mod.rs`: `VecBoard` (implements `Board`), `fixture(ty, status)` building an item that satisfies every precondition for leaving `status`, actor constants (`H`, `FM`, `AS`, `RV`, `QA`, `AG`, `SYS`), fixed entropy.
 
 ### Unit Testing
-- `pernix-model` in-file tests: id parse/display round-trip and rejects (prefix, length, case), `InlineStr` bounds, every text validator boundary, `size_of` assertions for `Id`, `ActorRef`, `Event`, `Flag`, `MoveOption`.
-- `pernix-rules` in-file tests: `FnvHasher` known vectors, next-stage computation over all 8 skip sets, round-cap arithmetic.
+- `pernix-model` in-file tests: id parse/display round-trip and rejects (prefix, length, case), `InlineStr` bounds, every text validator boundary, `size_of` assertions (below).
+- `pernix-rules` in-file tests: `Fnv` known vectors, next-stage computation over all 8 skip sets, round-cap arithmetic.
+
+Measured `size_of` on 64-bit at HEAD:
+
+| Type | Size | Assertion |
+|---|---|---|
+| `Item` | 792 B | printed only |
+| `Event` | 120 B | <= 128 |
+| `Command` | 216 B | printed only |
+| `RuleError` | 40 B | <= 40 (at cap) |
+| `PreconditionReport` | 24 B | <= 32 |
+| `MoveOption` | 56 B | none |
+| `Flag` | 16 B | <= 32 |
+| `Id<K>` / `ActorRef` | 5 B / <= 4 B | exact / bound |
 
 ### Table tests (R20.1, R20.2)
 - `tests/transitions.rs`: loops `ty x from x to` (2 x 9 x 9) plus creation rows. A const `EXPECTED[ty][from][to]: Option<RowId>` matrix written by hand from requirements R3, independent of `TRANSITIONS`, so a table typo fails. Allowed pairs run for every role. They pass iff the role is in the row's actors (H inherits FM). Other pairs expect `InvalidTransition`.
@@ -435,9 +485,11 @@ Config: `ProptestConfig { cases: 256, failure_persistence: None, rng_seed: RngSe
 
 ### Allocation tests (NFR Performance), `tests/alloc.rs`
 Own test binary. `#![allow(unsafe_code)]` here only: a 20-line `CountingAlloc` wrapping `std::alloc::System` with a thread-local counter (`const` init, `try_with`). This is the only `unsafe` in P2 (requirements NFR Security). It asserts:
-- `moves()`, `flags()`, `merge_ready()`, `counts_toward_cap()`, `turn()` = 0 allocations on a full fixture.
-- `apply` of payload-free commands (`RecordCi`, `GrantMerge`, `Move` T8) with `history` capacity reserved = 0 allocations. A rejected command = 0 allocations, except `DependencyCycle`, whose path is boxed on the error path.
-- `AddDependency` cycle check = at most 1 allocation (D10).
+- Queries: `moves()`, `flags()`, `merge_ready()`, `counts_toward_cap()`, `turn()` = 0 allocations on a full fixture.
+- Payload-free applies (`RecordCi`, `GrantMerge`, `Move` T8) with `history` capacity reserved = 0 allocations.
+- Rejected command other than `DependencyCycle` = 0 allocations.
+- Accepted `AddDependency` = at most 1 allocation (the cycle-check scratch, D10).
+- Rejected `AddDependency` (`DependencyCycle`) = at most 2 allocations: the scratch and the exact-capacity boxed path.
 
 ### Integration / End-to-End Testing
 None in P2. Crates have no I/O. P3 (store round-trip) and P5 (engine through API) exercise these types end to end.
@@ -457,6 +509,20 @@ Open points raised during drafting, decided by foreman 2026-11-17 (msg_ef4ebcbc4
 - **DD1 Non-move command actors.** The "Command actors" table is accepted. It applies on top of the R2.3 lock table: locks are checked first and win.
 - **DD2 proptest env reads.** proptest's own `PROPTEST_*` lookup at config build is accepted as compliant with R20.4. Test code reads no env, the seed is fixed, and CI sets no `PROPTEST_*`.
 - **DD3 Partial skips reaching Done.** When PR is skipped, T9/T12 may move to Done with T15 preconditions (cleanup done, agent assignment ended `done`) and outcome `report` (D12).
+
+### Amendments (2026-11-17, PR review)
+
+PR #9 review finding 5: the shipped contract had drifted from this design, with the changes recorded only in `journal.md`. The sections above now match the code at HEAD of `avataraps/spec-model-rules`. No behaviour or requirement changes.
+
+- **AM1 `MoveVerdict`.** `Rejected { error: RuleError, needs }` replaces `Rejected(RuleErrorKind, PreconditionReport)`. Heap-free in practice because `moves()` never yields `DependencyCycle` (D7).
+- **AM2 `CapacityFull { running, cap }`.** Repo is `item.repo`, which keeps `PreconditionReport` <= 32 B (D8).
+- **AM3 New `Pre` / `PreFailure`.** `PrRef` / `PrRefMissing` on every move into PR. Merge readiness `CiGreen`, `NoConflict`, `VerdictApproved`, `MergePermission`, `MergeEdges`. `PreSet` widened to `u64` (35 variants). `Pre::RoundCap` added to T9 (Error Handling).
+- **AM4 New `RuleError` variants.** `DocNotApproved`, `WrongStage`, `NoOpenAssignment`, `StaleHead`, `CleanupRecorded`, `FatesMismatch`, `UnknownDependency`, `AlreadyPaused`, `NotPaused`, `AlreadyMerged`, `DocGateInvalid`, `QuoteRequired`, `QuoteNotAllowed` (Error Handling).
+- **AM5 `Op` payloads.** `ThreadResolved { thread, note }`, `Paused { index, sha, note }`, `Waiver { .., previous }`, `Type { .., docs }`. `EditType` also emits `AutoApprove` / `AutoMerge` (Event).
+- **AM6 Fingerprint.** Explicit field-by-field `Fingerprint` trait into `Fnv`, not `derive(Hash)`. The rustc-upgrade shortcut is removed (D9).
+- **AM7 Round cap.** `Override` works in any status with a held stage and applies the backward move only in that stage. T7/T9 check the hold of the stage being entered (D11).
+- **AM8 Sizes and allocations.** Measured `size_of` table. Allocation bounds: queries 0, payload-free applies 0, rejected command 0, accepted `AddDependency` <= 1, rejected cycle <= 2 (Testing Strategy).
+- **AM9 Command actors.** `SetAutoApprove` / `SetAutoMerge` on a One-Off is `FieldLocked`. `ApproveDoc` needs PendingReview. `Verbal` needs a quote, `AutoApprove` takes none (Command actors).
 
 ## Links
 
