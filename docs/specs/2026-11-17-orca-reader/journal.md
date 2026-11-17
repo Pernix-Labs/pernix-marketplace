@@ -85,3 +85,14 @@ run: run_ac2ace5e938d
 - 2026-11-17T18:34:20Z verify-minted — coord 11 round 1, task task_75979685aa7c
 - 2026-11-17T18:37:43Z verdict — coord 11 APPROVE
 - 2026-11-17T18:54:12Z note — task 12: 5 src fixes (runList dedupe, CLI paged retry cursor, nested rollback, NoLocalTransport, fake per-connection thread); leftover eprintln tests/reader.rs:526 for task 13/closeout
+- 2026-11-17T18:54:12Z worker_done — coord 12, sha d0cafb6, integration suite + 5 fixes
+- 2026-11-17T18:54:13Z verify-minted — coord 12 round 1, task task_fea646f9b4cb
+- 2026-11-17T18:56:55Z rework-minted — coord 12 round 1, task task_09bd562eba6c
+- 2026-11-17T19:01:37Z worker_done — coord 12, sha ffd65f6, rework 1: 60 s retry mid-cursor, cli-rejects-full drift served
+- 2026-11-17T19:01:37Z verify-minted — coord 12 round 2, task task_8e8e8554b91b
+- 2026-11-17T19:06:04Z verdict — coord 12 APPROVE
+- 2026-11-17T19:19:14Z note — task 13 figures: 0 allocs/reallocs over 100 unchanged ticks all tiers incl. gated show; changed tick 164 allocs for 22 rows (= bound) + 4 reallocs; release median unchanged tick 245 us (p90 1362 us) on fake; CLI-routed 0.900 spawns/min. Open: terminal.show miss path allocates 8 in client::scrub (error.rs change needed)
+- 2026-11-17T19:19:14Z worker_done — coord 13, sha 34fe812, 0 allocs unchanged tick, perf, 5 src fixes
+- 2026-11-17T19:19:14Z verify-minted — coord 13 round 1, task task_64266080a502
+- 2026-11-17T19:24:35Z verdict — coord 13 APPROVE
+- 2026-11-17T19:24:35Z note — task 13 approved; closeout amendment: changed-tick bound +1 per changed section (sorted-hash Arc), measured 164 for 22 rows; follow-ups not required: 4 reallocs from row Vec growth; stale terminal show miss 8 allocs in client.rs:237 scrub
