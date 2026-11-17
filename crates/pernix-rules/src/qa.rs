@@ -117,14 +117,20 @@ fn check_waiver<B: Board>(item: &Item, w: &Waiver, ctx: &Ctx<'_, B>) -> Result<(
 
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     match (plan, kind) {
-        (Plan::Cases(id), CommandKind::RecordQaCases { file, .. }) => {
+        (Plan::Cases(id), CommandKind::RecordQaCases { file, paths }) => {
             attach(item, id, file, AttachmentKind::QaCases, st);
             let qa = &mut item.qa;
             qa.cases = Some(id);
             qa.case_author = Some(st.actor);
             qa.case_review = None;
             qa.phase = QaPhase::Cases;
-            st.push(item, Op::QaCases(id));
+            st.push(
+                item,
+                Op::QaCases {
+                    attachment: id,
+                    paths,
+                },
+            );
         }
         (Plan::CaseReview(id), CommandKind::RecordCaseReview { report, verdict }) => {
             attach(item, id, report, AttachmentKind::QaCaseReview, st);

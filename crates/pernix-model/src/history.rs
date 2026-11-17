@@ -148,7 +148,11 @@ pub enum Op {
         round: u16,
         verdict: Verdict,
     },
-    QaCases(AttachmentId),
+    /// `paths` are the case files the attachment lists (R10.2).
+    QaCases {
+        attachment: AttachmentId,
+        paths: Box<[Box<str>]>,
+    },
     QaCaseReview(Verdict),
     /// Index into `QaState.runs`.
     QaRun {

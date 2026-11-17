@@ -379,3 +379,17 @@ fn markdown_qa_report_needs_line_count() {
         })
     );
 }
+
+#[test]
+fn cases_event_carries_paths() {
+    let (mut it, b) = setup();
+    let paths = [CASE, "docs/test-cases/product/b.md"];
+    run(&mut it, 1, cases(&paths), &ag(), &b).unwrap();
+    let attachment = it.qa.cases.unwrap();
+    let ev = it.history.as_slice().last().unwrap();
+    let expected = Op::QaCases {
+        attachment,
+        paths: paths.iter().map(|p| Box::from(*p)).collect(),
+    };
+    assert_eq!(ev.op, expected);
+}
