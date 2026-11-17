@@ -1,5 +1,4 @@
 //! `orca` CLI fallback: the crate's only process spawner (R5, P1 D4).
-#![allow(dead_code)] // task 10 uses
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -11,16 +10,14 @@ use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use crate::CliEnv;
-use crate::error::{ErrorKind, JsonType, ReadError};
-use crate::json::{ScanError, Scanner, Span, Token, unescape};
+use crate::client;
+use crate::error::{ErrorKind, ReadError};
+use crate::json::unescape;
 use crate::method::Method;
 use crate::snapshot::Path;
 
 /// Stdout cap per CLI child.
 pub const MAX_STDOUT: usize = 16 << 20;
-/// Remote error caps in bytes (design "String caps").
-const MAX_CODE: usize = 128;
-const MAX_MESSAGE: usize = 1024;
 const POLL: Duration = Duration::from_millis(10);
 const EXE: &str = if cfg!(windows) { "orca.exe" } else { "orca" };
 
@@ -56,12 +53,14 @@ impl Cli {
     }
 
     /// Runs the table argv + `--json` (+ `--full` when `full`, + `--cursor=<v>`).
-    /// `cursor` is the escaped JSON string span of the previous page's cursor.
+    /// `cursor` is the escaped JSON string span of the previous page's cursor. `token` (escaped,
+    /// may be empty) is scrubbed from remote error messages.
     pub fn run(
         &mut self,
         method: Method,
         full: bool,
         cursor: Option<&[u8]>,
+        token: &[u8],
     ) -> Result<CliReply<'_>, ReadError> {
         let start = Instant::now();
         let err = |kind| ReadError {
@@ -74,13 +73,13 @@ impl Cli {
             Err(_) => return Err(err(ErrorKind::CliBadOutput)),
         };
         let mut rejected_full = false;
-        let mut res = self.run_once(method, full, cursor.as_deref());
+        let mut res = self.run_once(method, full, cursor.as_deref(), token);
         if full
             && let Err(ErrorKind::Remote { code, message }) = &res
             && rejects_full(code, message)
         {
             rejected_full = true;
-            res = self.run_once(method, false, cursor.as_deref());
+            res = self.run_once(method, false, cursor.as_deref(), token);
         }
         let range = res.map_err(err)?;
         Ok(CliReply {
@@ -107,9 +106,10 @@ impl Cli {
         method: Method,
         full: bool,
         cursor: Option<&str>,
+        token: &[u8],
     ) -> Result<Range<usize>, ErrorKind> {
         self.spawn_read(method, full, cursor)?;
-        parse_envelope(&self.out)
+        parse_envelope(&self.out, token)
     }
 
     /// Cached path, else a fresh resolve (R5.2).
@@ -269,84 +269,24 @@ fn rejects_full(code: &str, message: &str) -> bool {
         && (code == "invalid_argument" || message.to_ascii_lowercase().contains("unknown"))
 }
 
-fn str_span(v: Span, src: &[u8]) -> Option<&[u8]> {
-    match v.bytes(src) {
-        [b'"', inner @ .., b'"'] => Some(inner),
-        _ => None,
-    }
-}
-
-fn capped(raw: Option<&[u8]>, cap: usize) -> Box<str> {
-    let raw = raw.unwrap_or_default();
-    let mut s =
-        unescape(raw).map_or_else(|_| String::from_utf8_lossy(raw).into_owned(), String::from);
-    let mut end = s.len().min(cap);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s.truncate(end);
-    s.into()
-}
-
-/// `{"ok":true,"result":…}` -> the result range; `ok:false` -> `Remote`. Exit status is ignored.
-pub(crate) fn parse_envelope(out: &[u8]) -> Result<Range<usize>, ErrorKind> {
-    fn scan(out: &[u8]) -> Result<Result<Range<usize>, ErrorKind>, ScanError> {
-        let mut sc = Scanner::new(out)?;
-        if sc.next_token()? != Some(Token::ObjStart) {
-            return Ok(Err(ErrorKind::CliBadOutput));
-        }
-        let (mut ok, mut result, mut code, mut message) = (None, None, None, None);
-        while let Some(key) = sc.next_key()? {
-            match key.bytes(out) {
-                b"ok" => ok = sc.next_token()?,
-                b"result" => result = Some(sc.skip_value()?),
-                b"error" => {
-                    let e = sc.skip_value()?;
-                    let mut es = Scanner::new(e.bytes(out))?;
-                    if es.next_token()? == Some(Token::ObjStart) {
-                        while let Some(k) = es.next_key()? {
-                            let v = es.skip_value()?;
-                            let at = |s: Span| Span {
-                                start: s.start + e.start,
-                                end: s.end + e.start,
-                            };
-                            match k.bytes(es.src()) {
-                                b"code" => code = str_span(at(v), out),
-                                b"message" => message = str_span(at(v), out),
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-                _ => {
-                    sc.skip_value()?;
-                }
-            }
-        }
-        sc.finish()?;
-        Ok(match (ok, result, code) {
-            (Some(Token::Bool(true)), Some(r), _) => Ok(r.start as usize..r.end as usize),
-            (Some(Token::Bool(false)), _, Some(c)) => Err(ErrorKind::Remote {
-                code: capped(Some(c), MAX_CODE),
-                message: capped(message, MAX_MESSAGE),
-            }),
-            _ => Err(ErrorKind::CliBadOutput),
-        })
-    }
-    match scan(out) {
-        Ok(r) => r,
-        Err(ScanError::Cap(got)) => Err(ErrorKind::Shape {
-            path: "result".into(),
-            expected: JsonType::Any,
-            got,
-        }),
-        Err(ScanError::Malformed(_)) => Err(ErrorKind::CliBadOutput),
+/// `{"ok":true,"result":…}` -> the result range; `ok:false` -> token-scrubbed `Remote` (R8.5).
+/// Exit status is ignored.
+pub(crate) fn parse_envelope(out: &[u8], token: &[u8]) -> Result<Range<usize>, ErrorKind> {
+    let env = client::parse_envelope(out).map_err(|k| match k {
+        ErrorKind::Protocol(_) => ErrorKind::CliBadOutput,
+        k => k,
+    })?;
+    match (env.ok, env.result) {
+        (Some(true), Some(r)) => Ok(r.start as usize..r.end as usize),
+        (Some(false), _) => Err(env.remote(out, token).unwrap_or(ErrorKind::CliBadOutput)),
+        _ => Err(ErrorKind::CliBadOutput),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::JsonType;
     use std::ffi::OsString;
     use std::fs;
 
@@ -420,7 +360,7 @@ mod tests {
     #[test]
     fn terminal_show_has_no_cli() {
         let mut cli = Cli::new(None, CliEnv::default(), Duration::from_secs(1));
-        let e = cli.run(Method::TerminalShow, false, None).unwrap_err();
+        let e = cli.run(Method::TerminalShow, false, None, b"").unwrap_err();
         assert_eq!((e.kind, e.path), (ErrorKind::NotAllowed, Path::Cli));
     }
 
@@ -469,7 +409,7 @@ mod tests {
             CliEnv::default(),
             Duration::from_secs(1),
         );
-        let e = cli.run(Method::TerminalList, false, None).unwrap_err();
+        let e = cli.run(Method::TerminalList, false, None, b"").unwrap_err();
         assert_eq!(e.kind, ErrorKind::CliNotFound);
     }
 
@@ -486,10 +426,13 @@ mod tests {
     #[test]
     fn envelope() {
         let out = br#"{"ok":true,"result":{"a":[1]},"_meta":{}}"#;
-        let r = parse_envelope(out).unwrap();
+        let r = parse_envelope(out, b"").unwrap();
         assert_eq!(&out[r], br#"{"a":[1]}"#);
         assert_eq!(
-            parse_envelope(b"{\"ok\":false,\"error\":{\"code\":\"x\",\"message\":\"m\\u0041\"}}\n"),
+            parse_envelope(
+                b"{\"ok\":false,\"error\":{\"code\":\"x\",\"message\":\"m\\u0041\"}}\n",
+                b""
+            ),
             Err(ErrorKind::Remote {
                 code: "x".into(),
                 message: "mA".into()
@@ -505,11 +448,15 @@ mod tests {
             b"{\"ok\":true,\"result\":1} trailing",
             b"{\"ok\":false,\"error\":[{\"code\":\"x\"}]}",
         ] {
-            assert_eq!(parse_envelope(bad), Err(ErrorKind::CliBadOutput), "{bad:?}");
+            assert_eq!(
+                parse_envelope(bad, b""),
+                Err(ErrorKind::CliBadOutput),
+                "{bad:?}"
+            );
         }
         let deep = format!("{{\"ok\":true,\"result\":{}}}", "[".repeat(70));
         assert!(matches!(
-            parse_envelope(deep.as_bytes()),
+            parse_envelope(deep.as_bytes(), b""),
             Err(ErrorKind::Shape {
                 got: JsonType::TooDeep,
                 ..
@@ -517,11 +464,27 @@ mod tests {
         ));
         let long = format!(
             "{{\"ok\":false,\"error\":{{\"code\":\"c\",\"message\":\"{}\"}}}}",
-            "é".repeat(MAX_MESSAGE)
+            "é".repeat(1024)
         );
-        let Err(ErrorKind::Remote { message, .. }) = parse_envelope(long.as_bytes()) else {
+        let Err(ErrorKind::Remote { message, .. }) = parse_envelope(long.as_bytes(), b"") else {
             panic!()
         };
-        assert_eq!(message.len(), MAX_MESSAGE);
+        assert_eq!(message.len(), 1024);
+    }
+
+    #[test]
+    fn remote_message_is_token_scrubbed() {
+        let out = br#"{"ok":false,"error":{"code":"internal","message":"bad token s3cret-Tok"}}"#;
+        let e = ReadError {
+            method: Method::WorktreePs,
+            path: Path::Cli,
+            kind: parse_envelope(out, b"s3cret-Tok").unwrap_err(),
+        };
+        let (shown, debug) = (e.to_string(), format!("{e:?}"));
+        assert!(debug.contains("bad token <redacted>"), "{debug}");
+        assert!(
+            !shown.contains("s3cret") && !debug.contains("s3cret"),
+            "{debug}"
+        );
     }
 }

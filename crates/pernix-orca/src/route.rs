@@ -1,5 +1,4 @@
 //! Per-method read path and the typed Orca state for System status (R8, design "State").
-#![allow(dead_code)] // `Route`, `derive`: reader.rs (task 10) is the caller
 
 use std::fmt;
 
@@ -162,6 +161,14 @@ impl Route {
         } else {
             self.path = Path::Cli;
             self.socket_retry_at = Some(now_ms.saturating_add(RETRY_MS));
+        }
+    }
+
+    /// An expired switch-off is cleared, so `derive` no longer lists the method as off.
+    pub(crate) fn expire_off(&mut self, now_ms: u64) {
+        if self.off_until.is_some_and(|t| now_ms >= t) {
+            self.off_until = None;
+            self.why = None;
         }
     }
 

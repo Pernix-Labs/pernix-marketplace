@@ -36,6 +36,7 @@ impl fmt::Debug for Secret {
 }
 
 /// Operating system whose default user-data dir applies (`metadata.js` `getPlatformUserDataPath`).
+#[allow(dead_code)] // one variant per target; the tests build the others
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
     Mac,
@@ -65,34 +66,32 @@ pub struct Discovery {
     pub runtime_id: Box<str>,
     pub token: Secret,
     pub endpoint: Endpoint,
-    /// The resolved user-data dir came from `ORCA_USER_DATA_PATH` (passed on to the CLI child).
-    pub via_env: bool,
 }
 
 /// User-data dir: caller path, else `ORCA_USER_DATA_PATH`, else the `os` default from `env`.
-/// Empty variables count as unset. The flag is `true` when the dir came from `ORCA_USER_DATA_PATH`.
+/// Empty variables count as unset.
 pub fn user_data_dir(
     configured: Option<&Path>,
     os: Os,
     env: &dyn Fn(&str) -> Option<OsString>,
-) -> Result<(PathBuf, bool), Reason> {
+) -> Result<PathBuf, Reason> {
     if let Some(dir) = configured {
-        return Ok((dir.to_path_buf(), false));
+        return Ok(dir.to_path_buf());
     }
     let var = |key: &str| env(key).filter(|v| !v.is_empty()).map(PathBuf::from);
     if let Some(dir) = var("ORCA_USER_DATA_PATH") {
-        return Ok((dir, true));
+        return Ok(dir);
     }
     let base = match os {
         Os::Mac => var("HOME").map(|h| h.join("Library").join("Application Support")),
         Os::Windows => var("APPDATA"),
         Os::Linux => var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config"))),
     };
-    Ok((base.ok_or(Reason::DiscoveryMissing)?.join("orca"), false))
+    Ok(base.ok_or(Reason::DiscoveryMissing)?.join("orca"))
 }
 
 /// Reads and parses `orca-runtime.json` in `dir`; unix endpoints pass the trust check.
-pub fn read(dir: &Path, via_env: bool) -> Result<Discovery, Reason> {
+pub fn read(dir: &Path) -> Result<Discovery, Reason> {
     let mut file = File::open(dir.join(FILE)).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => Reason::DiscoveryMissing,
         _ => Reason::DiscoveryInvalid,
@@ -118,7 +117,6 @@ pub fn read(dir: &Path, via_env: bool) -> Result<Discovery, Reason> {
         runtime_id,
         token,
         endpoint,
-        via_env,
     })
 }
 
@@ -254,7 +252,7 @@ pub(crate) mod tests {
             Option<&'a str>,
             Os,
             &'a [(&'a str, &'a str)],
-            Result<(PathBuf, bool), Reason>,
+            Result<PathBuf, Reason>,
         );
         let p = PathBuf::from;
         let cases: &[Case<'_>] = &[
@@ -262,32 +260,29 @@ pub(crate) mod tests {
                 Some("/given"),
                 Os::Mac,
                 &[("ORCA_USER_DATA_PATH", "/env")],
-                Ok((p("/given"), false)),
+                Ok(p("/given")),
             ),
             (
                 None,
                 Os::Linux,
                 &[("ORCA_USER_DATA_PATH", "/env"), ("HOME", "/h")],
-                Ok((p("/env"), true)),
+                Ok(p("/env")),
             ),
             (
                 None,
                 Os::Mac,
                 &[("ORCA_USER_DATA_PATH", ""), ("HOME", "/h")],
-                Ok((
-                    p("/h")
-                        .join("Library")
-                        .join("Application Support")
-                        .join("orca"),
-                    false,
-                )),
+                Ok(p("/h")
+                    .join("Library")
+                    .join("Application Support")
+                    .join("orca")),
             ),
             (None, Os::Mac, &[], Err(Reason::DiscoveryMissing)),
             (
                 None,
                 Os::Windows,
                 &[("APPDATA", "C:/a"), ("HOME", "/h")],
-                Ok((p("C:/a").join("orca"), false)),
+                Ok(p("C:/a").join("orca")),
             ),
             (
                 None,
@@ -299,13 +294,13 @@ pub(crate) mod tests {
                 None,
                 Os::Linux,
                 &[("XDG_CONFIG_HOME", "/x"), ("HOME", "/h")],
-                Ok((p("/x").join("orca"), false)),
+                Ok(p("/x").join("orca")),
             ),
             (
                 None,
                 Os::Linux,
                 &[("XDG_CONFIG_HOME", ""), ("HOME", "/h")],
-                Ok((p("/h").join(".config").join("orca"), false)),
+                Ok(p("/h").join(".config").join("orca")),
             ),
             (
                 None,
@@ -323,13 +318,13 @@ pub(crate) mod tests {
     fn read_json(json: &str) -> Result<Discovery, Reason> {
         let dir = scratch("disc");
         std::fs::write(dir.join(FILE), json).unwrap();
-        read(&dir, false)
+        read(&dir)
     }
 
     #[test]
     fn read_reasons() {
         assert_eq!(
-            read(&scratch("none"), false).unwrap_err(),
+            read(&scratch("none")).unwrap_err(),
             Reason::DiscoveryMissing
         );
         // This platform's transport kind.
@@ -379,7 +374,6 @@ pub(crate) mod tests {
         } else {
             assert_eq!(d.endpoint, Endpoint::Unix(PathBuf::from("/tmp/o.sock")));
         }
-        assert!(!d.via_env);
         if cfg!(windows) {
             return; // the unix cases below are foreign there
         }
@@ -433,16 +427,16 @@ pub(crate) mod tests {
             rt.join("o.sock").display()
         );
         std::fs::write(dir.join(FILE), &json).unwrap();
-        assert!(read(&dir, true).unwrap().via_env);
+        assert!(read(&dir).is_ok());
         mode(&rt, 0o755);
-        assert_eq!(read(&dir, true).unwrap_err(), Reason::UntrustedSocketDir);
+        assert_eq!(read(&dir).unwrap_err(), Reason::UntrustedSocketDir);
         mode(&rt, 0o700);
         mode(&daemon, 0o750);
-        assert_eq!(read(&dir, true).unwrap_err(), Reason::UntrustedSocketDir);
+        assert_eq!(read(&dir).unwrap_err(), Reason::UntrustedSocketDir);
         // Outside a daemon dir no check applies (the scratch dir's parent may be world-readable).
         mode(&daemon, 0o755);
         let free = json.replace(".orca-daemon-1", "plain");
         std::fs::write(dir.join(FILE), free).unwrap();
-        assert!(read(&dir, true).is_ok());
+        assert!(read(&dir).is_ok());
     }
 }

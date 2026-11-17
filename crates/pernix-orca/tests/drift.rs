@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use pernix_orca::fake::{FakeRuntime, Script};
 use pernix_orca::{
-    Agent, BlockedSource, CliEnv, Config, ErrorKind, Message, Method, OrcaState, Partial, Path,
-    ProtocolReason, Reader, Reason, Repo, Run, Sections, Terminal, Timeouts, Worker, Worktree,
+    Agent, BlockedSource, CliEnv, Config, ErrorKind, JsonType, Message, Method, OrcaState, Partial,
+    Path, ProtocolReason, Reader, Reason, Repo, RowDrop, Run, Sections, Terminal, Timeouts, Worker,
+    Worktree,
 };
 use serde_json::Value;
 
@@ -387,6 +388,14 @@ fn worker_null_dispatch_drops_the_row() {
     let n = rows(&json(&path), "workers").len();
     assert_eq!(r.snapshot().workers.rows.len(), n - 1);
     assert_eq!(r.stats().dropped[Method::WorkerList.index()], 1);
+    assert_eq!(
+        r.stats().first_drop[Method::WorkerList.index()],
+        Some(RowDrop {
+            key: "dispatchId",
+            expected: JsonType::Str,
+            got: JsonType::Null,
+        })
+    );
     assert!(r.last_error(Method::WorkerList).is_none(), "row drift only");
 }
 

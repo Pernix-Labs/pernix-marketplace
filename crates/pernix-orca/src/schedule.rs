@@ -1,5 +1,4 @@
 //! Pure tier timing: bands, gates, backoff, CLI-mode floors (R6, design "Tick flow").
-#![allow(dead_code)] // reader.rs (task 10) is the caller
 
 use crate::method::{Method, Tier};
 

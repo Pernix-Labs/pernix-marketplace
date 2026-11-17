@@ -51,7 +51,7 @@ fn success_envelope() {
         &[("t.json", b"{\"ok\":true,\"result\":{\"terminals\":[]}}\n")],
     );
     let mut c = cli(&exe, SEC);
-    let r = c.run(Method::TerminalList, false, None).unwrap();
+    let r = c.run(Method::TerminalList, false, None, b"").unwrap();
     // Exit status is ignored once an envelope parses.
     assert_eq!(r.result, b"{\"terminals\":[]}");
     assert!(!r.rejected_full);
@@ -67,7 +67,7 @@ fn cursor_arg() {
         &[("r.json", b"{\"ok\":true,\"result\":[]}")],
     );
     let r = cli(&exe, SEC)
-        .run(Method::RunList, false, Some(b"a\\/b"))
+        .run(Method::RunList, false, Some(b"a\\/b"), b"")
         .map(|r| r.result.to_vec());
     assert_eq!(r.unwrap(), b"[]");
 }
@@ -87,7 +87,7 @@ fn remote_error_and_bad_output() {
         ],
     );
     let mut c = cli(&exe, SEC);
-    let e = c.run(Method::CliStatus, false, None).unwrap_err();
+    let e = c.run(Method::CliStatus, false, None, b"").unwrap_err();
     assert_eq!(e.path, Path::Cli);
     assert_eq!(
         e.kind,
@@ -96,10 +96,10 @@ fn remote_error_and_bad_output() {
             message: "down".into()
         }
     );
-    let e = c.run(Method::RepoList, false, None).unwrap_err();
+    let e = c.run(Method::RepoList, false, None, b"").unwrap_err();
     assert_eq!(e.kind, ErrorKind::CliBadOutput);
     // Unknown argv: the fake prints nothing and exits 2.
-    let e = c.run(Method::ProjectList, false, None).unwrap_err();
+    let e = c.run(Method::ProjectList, false, None, b"").unwrap_err();
     assert_eq!(e.kind, ErrorKind::CliBadOutput);
 }
 
@@ -113,7 +113,7 @@ fn full_rejected_reruns_without() {
         &[("w.json", b"{\"ok\":true,\"result\":{\"workers\":[]}}")],
     );
     let mut c = cli(&exe, SEC);
-    let r = c.run(Method::WorkerList, true, None).unwrap();
+    let r = c.run(Method::WorkerList, true, None, b"").unwrap();
     assert!(r.rejected_full);
     assert_eq!(r.result, b"{\"workers\":[]}");
     assert_eq!(log(&exe), [format!("{argv} --full\t"), format!("{argv}\t")]);
@@ -126,11 +126,13 @@ fn spawns_count_children_only() {
     // `reject-full` and no plain argv: the rerun prints nothing and exits 2.
     let exe = fake(&s, &["reject-full"], &[]);
     let mut c = cli(&exe, SEC);
-    let e = c.run(Method::WorkerList, true, None).unwrap_err();
+    let e = c.run(Method::WorkerList, true, None, b"").unwrap_err();
     assert_eq!(e.kind, ErrorKind::CliBadOutput);
     assert_eq!(c.spawns, 2, "rejected --full plus the failed rerun");
     // A bad cursor escape fails before any spawn.
-    let e = c.run(Method::RunList, false, Some(b"\\q")).unwrap_err();
+    let e = c
+        .run(Method::RunList, false, Some(b"\\q"), b"")
+        .unwrap_err();
     assert_eq!(e.kind, ErrorKind::CliBadOutput);
     assert_eq!(c.spawns, 2);
     assert_eq!(log(&exe).len(), 2);
@@ -147,7 +149,7 @@ fn timeout_kills_within_deadline() {
     let deadline = Duration::from_millis(300);
     let start = Instant::now();
     let e = cli(&exe, deadline)
-        .run(Method::CliStatus, false, None)
+        .run(Method::CliStatus, false, None, b"")
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::CliTimeout);
     assert!(start.elapsed() < deadline + Duration::from_secs(1));
@@ -161,7 +163,7 @@ fn output_cap() {
     big.extend_from_slice(b"\"}");
     let exe = fake(&s, &["status --json\tbig.json\t0"], &[("big.json", &big)]);
     let e = cli(&exe, Duration::from_secs(15))
-        .run(Method::CliStatus, false, None)
+        .run(Method::CliStatus, false, None, b"")
         .unwrap_err();
     assert_eq!(e.kind, ErrorKind::CliTooLarge);
 }
@@ -189,9 +191,9 @@ fn child_env_is_cli_env_only() {
     names.sort();
     // Resolved by the in-process PATH scan of the child's own PATH.
     let mut c = Cli::new(None, env, SEC);
-    c.run(Method::CliStatus, false, None).unwrap();
+    c.run(Method::CliStatus, false, None, b"").unwrap();
     let log = log(&exe);
-    let (_, logged) = log[0].split_once('\t').unwrap();
+    let logged = log[0].split('\t').nth(1).unwrap();
     assert_eq!(logged.split(' ').collect::<Vec<_>>(), names);
     for name in logged.split(' ') {
         assert!(
@@ -210,6 +212,6 @@ fn not_found_without_path() {
         env(&[("PATH", s.path())]),
         SEC,
     );
-    let e = c.run(Method::CliStatus, false, None).unwrap_err();
+    let e = c.run(Method::CliStatus, false, None, b"").unwrap_err();
     assert_eq!((e.kind, e.path), (ErrorKind::CliNotFound, Path::Cli));
 }

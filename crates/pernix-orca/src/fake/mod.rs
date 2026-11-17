@@ -180,7 +180,7 @@ pub fn parse_all(method: Method, bytes: &[u8]) -> Vec<Result<(), crate::ErrorKin
         }
     }
     let mut out = vec![crate::client::check_envelope(bytes)];
-    let result = match crate::cli::parse_envelope(bytes) {
+    let result = match crate::cli::parse_envelope(bytes, b"") {
         Ok(r) => {
             out.push(Ok(()));
             bytes.get(r).unwrap_or(bytes)
@@ -223,7 +223,7 @@ mod tests {
             .write(true)
             .open(&fake.endpoint)
             .unwrap();
-        let mut c = Client::new(fake.dir.clone(), false);
+        let mut c = Client::new(fake.dir.clone());
         let t = Instant::now();
         let r = c.call(Method::StatusGet, Param::None, Duration::from_secs(3));
         assert!(r.is_ok(), "{:?}", r.err());

@@ -718,3 +718,141 @@ fn worker_list_reads_every_page() {
     assert_eq!(params.len(), 2);
     assert!(params[1].contains(r#""cursor":"c-1""#), "{params:?}");
 }
+
+#[test]
+fn cli_child_gets_the_resolved_user_data_dir() {
+    let env = Env::new("rd-udp", true);
+    env.fake.stop();
+    let mut r = env.reader();
+    r.tick(0);
+    assert!(matches!(r.state(), OrcaState::Degraded { .. }));
+    let log = fs::read_to_string(env.cli.with_file_name("fake-orca.log")).unwrap();
+    let want = env.fake.user_data_dir().to_string_lossy().into_owned();
+    assert!(!log.is_empty());
+    for line in log.lines() {
+        assert_eq!(line.split('\t').nth(2), Some(&*want), "{line}");
+    }
+}
+
+#[test]
+fn cli_remote_error_is_token_scrubbed() {
+    let env = Env::new("rd-scrub", true);
+    let token = pernix_orca::discovery::read(env.fake.user_data_dir())
+        .unwrap()
+        .token
+        .expose()
+        .to_vec();
+    let token = String::from_utf8(token).unwrap();
+    fs::write(
+        env.cli.with_file_name("worktree.ps.cli.json"),
+        format!(r#"{{"ok":false,"error":{{"code":"internal","message":"bad token {token}"}}}}"#),
+    )
+    .unwrap();
+    env.fake.stop();
+    let mut r = env.reader();
+    r.tick(0);
+    let e = r.last_error(Method::WorktreePs).expect("ps CLI error");
+    let (shown, debug) = (e.to_string(), format!("{e:?}"));
+    assert!(debug.contains("<redacted>"), "{debug}");
+    assert!(
+        !shown.contains(&token) && !debug.contains(&token),
+        "{debug}"
+    );
+}
+
+#[test]
+fn expired_show_off_is_not_listed() {
+    let env = Env::new("rd-off-expiry", false);
+    env.set("worktree.ps", PS_NO_WAIT);
+    env.fake.script(
+        Method::TerminalShow,
+        Script::Error {
+            code: "internal".into(),
+            message: "boom".into(),
+        },
+    );
+    let mut r = env.reader();
+    r.tick(0);
+    let OrcaState::Degraded { off, .. } = r.state() else {
+        panic!("{:?}", r.state());
+    };
+    assert_eq!(&**off, [(Method::TerminalShow, Reason::Remote)]);
+    // Every agent terminal goes away: no show is due again.
+    env.set("terminal.list", r#"{"terminals":[]}"#);
+    env.set("worktree.ps", r#"{"worktrees":[]}"#);
+    r.read_now(61 * S);
+    let t = r.tick(61 * S);
+    assert!(t.state_changed);
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
+}
+
+#[test]
+fn invalid_handle_skips_show_without_switching_it_off() {
+    let env = Env::new("rd-bad-handle", false);
+    env.set(
+        "terminal.list",
+        &terminals(100).replace(H1, "term_remote-1"),
+    );
+    env.set("worktree.ps", PS_NO_WAIT);
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(env.calls("terminal.show"), 1, "the valid handle only");
+    assert!(r.last_error(Method::TerminalShow).is_none());
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
+    let a = &r.snapshot().agents.rows;
+    assert_eq!((a[0].blocked, a[0].blocked_source), (None, None));
+    assert_eq!(a[1].blocked_source, Some(BlockedSource::Show));
+}
+
+#[test]
+fn full_run_list_reread_drops_deleted_runs() {
+    let env = Env::new("rd-runs-full", false);
+    env.set(
+        "orchestration.runList",
+        &format!(
+            r#"{{"runs":[{{"id":"run_2","coordinator_handle":"{H1}"}},{{"id":"run_1","coordinator_handle":"{H2}"}}]}}"#
+        ),
+    );
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(r.snapshot().runs.rows.len(), 2);
+    // run_2 deleted in Orca; a version change re-probes, which re-reads every run.
+    env.set(
+        "orchestration.runList",
+        &format!(r#"{{"runs":[{{"id":"run_1","coordinator_handle":"{H2}"}}]}}"#),
+    );
+    env.fake.set_app_version("1.4.300");
+    for t in [10, 20, 30, 40, 50] {
+        r.tick(t * S);
+    }
+    r.tick(50 * S);
+    let ids: Vec<_> = r
+        .snapshot()
+        .runs
+        .rows
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect();
+    assert_eq!(ids, ["run_1"]);
+}
+
+#[test]
+fn worker_list_page_cap_marks_workers_partial() {
+    let env = Env::new("rd-wcap", false);
+    env.set(
+        "orchestration.workerList",
+        r#"{"workers":[{"dispatchId":"ctx_1"}],"page":{"hasMore":true,"nextCursor":"c-1"}}"#,
+    );
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(env.calls("orchestration.workerList"), 20);
+    assert!(r.snapshot().workers.partial.is_some());
+}

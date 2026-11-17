@@ -113,8 +113,9 @@ fn session(n: u32) -> Result<(), String> {
 
 /// Each CLI-capable table argv once (with `--full` where the table passes it); report only.
 fn time_cli() -> Result<(), String> {
-    let via_env = std::env::var_os("ORCA_USER_DATA_PATH").is_some();
-    let mut cli = Cli::new(None, cli_env(via_env), Duration::from_secs(15));
+    let dir = discovery::user_data_dir(None, Os::CURRENT, &|k| std::env::var_os(k))
+        .map_err(|r| format!("discovery: {r:?}"))?;
+    let mut cli = Cli::new(None, cli_env(&dir), Duration::from_secs(15));
     for m in Method::ALL.into_iter().chain([Method::CliStatus]) {
         let (Some(a), false) = (m.cli_args(), m == Method::StatusGet) else {
             continue;
@@ -181,7 +182,7 @@ fn run() -> Result<(), String> {
         Args::Session(n) => return session(n),
         Args::TimeCli => return time_cli(),
     };
-    let (dir, via_env) = discovery::user_data_dir(None, Os::CURRENT, &|k| std::env::var_os(k))
+    let dir = discovery::user_data_dir(None, Os::CURRENT, &|k| std::env::var_os(k))
         .map_err(|r| format!("discovery: {r:?}"))?;
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -191,7 +192,7 @@ fn run() -> Result<(), String> {
         .unwrap_or_default();
     let raw = RawDir::create()?;
 
-    let mut client = Client::new(dir, via_env);
+    let mut client = Client::new(dir.clone());
     let mut call = |name: &str, params: &[u8], file: &str| -> Result<Value, String> {
         let m = method(name)?;
         let bytes = client
@@ -285,7 +286,7 @@ fn run() -> Result<(), String> {
 
     // CLI: every table argv; `--full` methods also without it (`.concise`). `status.get` shares
     // the `status` argv with the probe, so it is recorded once as `status`.
-    let mut cli = Cli::new(None, cli_env(via_env), Duration::from_secs(15));
+    let mut cli = Cli::new(None, cli_env(&dir), Duration::from_secs(15));
     let mut cli_out = Map::new();
     let mut argv = Map::new();
     for m in Method::ALL.into_iter().chain([Method::CliStatus]) {
@@ -369,8 +370,8 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// Fixed child env, as the reader's default `cli_env` (design "CLI child").
-fn cli_env(via_env: bool) -> CliEnv {
+/// Fixed child env, as the reader's (design "CLI child"), with the resolved user-data dir.
+fn cli_env(dir: &Path) -> CliEnv {
     let names: &[&str] = if cfg!(windows) {
         &[
             "PATH",
@@ -384,13 +385,11 @@ fn cli_env(via_env: bool) -> CliEnv {
     } else {
         &["PATH", "HOME", "TMPDIR"]
     };
-    let extra = via_env.then_some("ORCA_USER_DATA_PATH");
     CliEnv(
         names
             .iter()
-            .copied()
-            .chain(extra)
-            .filter_map(|k| std::env::var_os(k).map(|v| (k.into(), v)))
+            .filter_map(|&k| std::env::var_os(k).map(|v| (k.into(), v)))
+            .chain([("ORCA_USER_DATA_PATH".into(), dir.into())])
             .collect(),
     )
 }

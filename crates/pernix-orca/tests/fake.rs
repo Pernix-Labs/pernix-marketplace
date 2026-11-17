@@ -32,7 +32,7 @@ fn open(endpoint: &Endpoint) -> io::Result<Box<dyn Stream>> {
 }
 
 fn discover(fake: &FakeRuntime) -> Discovery {
-    discovery::read(fake.user_data_dir(), false).expect("fake discovery file")
+    discovery::read(fake.user_data_dir()).expect("fake discovery file")
 }
 
 fn request(d: &Discovery, method: &str, params: &str) -> Vec<u8> {

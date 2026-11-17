@@ -1,5 +1,4 @@
 //! One request line out, one response line in, with a deadline (DD4, DD6).
-#![allow(dead_code)] // task 6 uses
 
 use std::io;
 use std::ops::Range;

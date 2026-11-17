@@ -1,5 +1,4 @@
 //! Zero-allocation pull scanner over one response line (DD2).
-#![allow(dead_code)] // tasks 4, 6, 7 use the API
 
 use crate::error::{JsonType, ProtocolReason};
 

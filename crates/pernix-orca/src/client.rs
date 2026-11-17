@@ -1,5 +1,4 @@
 //! NDJSON client: request build, envelope parse, retry once (R1.4, R2, DD5).
-#![allow(dead_code)] // task 10 uses
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -37,7 +36,6 @@ pub struct Reply<'a> {
 
 pub struct Client {
     dir: PathBuf,
-    via_env: bool,
     disc: Option<Discovery>,
     next_id: u64,
     /// Reused request line (256 B initial, DD4).
@@ -67,7 +65,7 @@ fn is_keepalive(line: &[u8]) -> bool {
 }
 
 /// `term_` + 8-4-4-4-12 hex: nothing in it needs JSON escaping (DD5).
-fn valid_handle(h: &str) -> bool {
+pub(crate) fn valid_handle(h: &str) -> bool {
     let Some(uuid) = h.strip_prefix("term_") else {
         return false;
     };
@@ -109,13 +107,25 @@ enum Attempt {
 
 /// Envelope fields as spans into the line. Strings exclude quotes; `result` is the whole value.
 #[derive(Default)]
-struct Envelope {
+pub(crate) struct Envelope {
     id: Option<Span>,
-    ok: Option<bool>,
-    result: Option<Span>,
+    pub(crate) ok: Option<bool>,
+    pub(crate) result: Option<Span>,
     code: Option<Span>,
     message: Option<Span>,
     runtime_id: Option<Span>,
+}
+
+impl Envelope {
+    /// `ok:false` error as a token-scrubbed, capped `Remote` (R8.5); `None` without a `code`.
+    /// The one remote-error path of the socket and the CLI.
+    pub(crate) fn remote(&self, line: &[u8], token: &[u8]) -> Option<ErrorKind> {
+        let code = scrub(self.code?.bytes(line), token, MAX_CODE);
+        let message = self
+            .message
+            .map_or_else(|| "".into(), |m| scrub(m.bytes(line), token, MAX_MESSAGE));
+        Some(ErrorKind::Remote { code, message })
+    }
 }
 
 fn scan_err(e: ScanError) -> ErrorKind {
@@ -176,7 +186,7 @@ pub(crate) fn check_envelope(line: &[u8]) -> Result<(), ErrorKind> {
     parse_envelope(line).map(|_| ())
 }
 
-fn parse_envelope(line: &[u8]) -> Result<Envelope, ErrorKind> {
+pub(crate) fn parse_envelope(line: &[u8]) -> Result<Envelope, ErrorKind> {
     let mut sc = Scanner::new(line).map_err(scan_err)?;
     let mut env = Envelope::default();
     let is_obj = object(&mut sc, |sc, key| {
@@ -256,10 +266,9 @@ fn scrub(raw: &[u8], token: &[u8], cap: usize) -> Box<str> {
 
 impl Client {
     /// `dir` = resolved user-data dir; allocates the reusable buffers. Discovery is read on the first call.
-    pub fn new(dir: PathBuf, via_env: bool) -> Client {
+    pub fn new(dir: PathBuf) -> Client {
         Client {
             dir,
-            via_env,
             disc: None,
             next_id: 0,
             req: Vec::with_capacity(256),
@@ -272,19 +281,10 @@ impl Client {
         self.disc.as_ref()
     }
 
-    /// Re-reads the discovery file. Errors name `status.get`, the probe discovery backs (R6.6).
-    pub fn rediscover(&mut self) -> Result<(), ReadError> {
-        self.discover().map(|_| ()).map_err(|kind| ReadError {
-            method: Method::StatusGet,
-            path: Path::Socket,
-            kind,
-        })
-    }
-
     /// Re-reads discovery; `true` if the runtime id differs from the previous one.
     fn discover(&mut self) -> Result<bool, ErrorKind> {
         let old = self.disc.take();
-        let new = discovery::read(&self.dir, self.via_env).map_err(ErrorKind::Discovery)?;
+        let new = discovery::read(&self.dir).map_err(ErrorKind::Discovery)?;
         let changed = old.is_some_and(|o| o.runtime_id != new.runtime_id);
         self.disc = Some(new);
         Ok(changed)
@@ -453,23 +453,13 @@ impl Client {
                 },
                 _ => Attempt::Fail(ENVELOPE),
             },
-            Some(false) => {
-                let Some(code) = env.code else {
-                    return Attempt::Fail(ENVELOPE);
-                };
-                let token = disc.token.expose();
-                let code = scrub(code.bytes(bytes), token, MAX_CODE);
-                let message = env
-                    .message
-                    .map_or_else(|| "".into(), |m| scrub(m.bytes(bytes), token, MAX_MESSAGE));
-                let auth = is_auth(&code);
-                let kind = ErrorKind::Remote { code, message };
-                if auth {
+            Some(false) => match env.remote(bytes, disc.token.expose()) {
+                Some(kind) if matches!(&kind, ErrorKind::Remote { code, .. } if is_auth(code)) => {
                     Attempt::Retry(kind)
-                } else {
-                    Attempt::Fail(kind)
                 }
-            }
+                Some(kind) => Attempt::Fail(kind),
+                None => Attempt::Fail(ENVELOPE),
+            },
             None => Attempt::Fail(ENVELOPE),
         }
     }
@@ -594,7 +584,7 @@ mod tests {
     }
 
     fn client(s: &Server) -> Client {
-        Client::new(s.dir.clone(), false)
+        Client::new(s.dir.clone())
     }
 
     const T: Duration = Duration::from_secs(5);
@@ -848,7 +838,7 @@ mod tests {
         #[cfg(windows)]
         let dead = r#"{"kind":"named-pipe","endpoint":"\\\\.\\pipe\\pernix-orca-none"}"#;
         write_disc(&s.dir, dead, "rt1", TOKEN);
-        c.rediscover().unwrap();
+        c.discover().unwrap();
         write_disc(&s.dir, &s.endpoint_json, "rt1", TOKEN);
         let r = c.call(Method::StatusGet, Param::None, T).unwrap();
         assert_eq!(r.result, b"1");

@@ -1,10 +1,9 @@
 //! Static per-method shapes: check+hash pass and build pass (DD3, DD10).
-#![allow(dead_code)] // task 10 calls `check` and `build`
 
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hasher};
 
-use crate::error::{ErrorKind, JsonType, ProtocolReason, ReadError};
+use crate::error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
 use crate::json::{ScanError, Scanner, Span, Token, parse_i64, unescape};
 use crate::method::Method;
 use crate::snapshot::{
@@ -28,12 +27,13 @@ pub struct Check {
     pub changed: Sections,
     /// Rows dropped for row-level drift (R4.2).
     pub dropped: u32,
+    pub first_drop: Option<RowDrop>,
     pub partial: Option<Partial>,
     /// `workerList` `page.hasMore`; `None` for other methods.
     pub has_more: Option<bool>,
     /// `workerList` `page.nextCursor` or `runList` `nextCursor`: escaped string span in `result`.
     pub cursor: Option<Span>,
-    /// `terminal.show` blocked flag, as `Built::Show`.
+    /// `terminal.show`: `agentWait` non-null, or `None` when absent.
     pub blocked: Option<bool>,
     /// `terminal.show`: `key_hash` of `terminal.handle`. CLI `status`: kept-field hash of
     /// `runtime` (reachable, runtimeId, appVersion), compared by the caller. 0 otherwise.
@@ -56,10 +56,8 @@ pub enum Built {
         worktrees: Box<[Worktree]>,
         agents: Box<[Agent]>,
     },
-    /// `terminal.show`: `agentWait` non-null, or `None` when absent.
-    Show {
-        blocked: Option<bool>,
-    },
+    /// `terminal.show`: nothing kept; the blocked flag is `Check::blocked`.
+    Show,
     Workers(Box<[Worker]>),
     Runs(Box<[Run]>),
     Repos(Box<[Repo]>),
@@ -90,13 +88,14 @@ pub fn check_page(
     result: &[u8],
     scratch: &mut Scratch,
 ) -> Result<Check, ReadError> {
-    let (_, top, dropped) = run(method, path, result, Some(scratch))?;
+    let (_, top, dropped, first_drop) = run(method, path, result, Some(scratch))?;
     let cursor = |v: V| match v {
         V::Str(s) => Some(s),
         _ => None,
     };
     let mut c = Check {
         dropped,
+        first_drop,
         partial: partial(method, &top),
         ..Check::default()
     };
@@ -177,7 +176,7 @@ fn show_blocked(agent_wait: V) -> Option<bool> {
 
 /// Pass 2: owned rows for `method`.
 pub fn build(method: Method, path: Path, result: &[u8]) -> Result<Built, ReadError> {
-    let (out, top, _) = run(method, path, result, None)?;
+    let (out, top, ..) = run(method, path, result, None)?;
     let proto = |e: ScanError| read_error(method, path, Stop::Scan(e), &Where::default());
     let text = |v: V| opt_text(result, v).map_err(proto);
     Ok(match method {
@@ -200,9 +199,7 @@ pub fn build(method: Method, path: Path, result: &[u8]) -> Result<Built, ReadErr
             worktrees: out.worktrees.into(),
             agents: out.agents.into(),
         },
-        Method::TerminalShow => Built::Show {
-            blocked: show_blocked(top[1]),
-        },
+        Method::TerminalShow => Built::Show,
         Method::WorkerList => Built::Workers(out.workers.into()),
         Method::RunList => Built::Runs(out.runs.into()),
         Method::RepoList => Built::Repos(out.repos.into()),
@@ -556,6 +553,14 @@ impl Where {
         }
     }
 
+    /// Innermost key, `result` at the top.
+    fn key(&self) -> &'static str {
+        self.n
+            .checked_sub(1)
+            .and_then(|i| self.segs.get(i))
+            .map_or("result", |s| s.key)
+    }
+
     fn render(&self) -> Box<str> {
         let mut out = String::new();
         for (i, s) in self.segs.iter().take(self.n).enumerate() {
@@ -642,6 +647,7 @@ struct Walk<'a, 's> {
     /// Rows arrays currently open; the all-rows-dropped rule applies at depth 0 only.
     nest: u32,
     dropped: u32,
+    first_drop: Option<RowDrop>,
     /// Nested (agent) rows seen and kept across the whole read, and the first nested failure.
     nested_seen: u32,
     nested_kept: u32,
@@ -651,12 +657,15 @@ struct Walk<'a, 's> {
     out: Out,
 }
 
+/// Rows, top-level values, rows dropped and the first drop.
+type Walked = (Out, [V; N], u32, Option<RowDrop>);
+
 fn run(
     method: Method,
     path: Path,
     result: &[u8],
     hashes: Option<&mut Scratch>,
-) -> Result<(Out, [V; N], u32), ReadError> {
+) -> Result<Walked, ReadError> {
     let sc = Scanner::new(result)
         .map_err(|e| read_error(method, path, Stop::Scan(e), &Where::default()))?;
     let mut w = Walk {
@@ -665,6 +674,7 @@ fn run(
         at: Where::default(),
         nest: 0,
         dropped: 0,
+        first_drop: None,
         nested_seen: 0,
         nested_kept: 0,
         nested_bad: None,
@@ -702,7 +712,7 @@ fn run(
             return Err(read_error(method, path, Stop::Shape(Box::new(bad)), &at));
         }
     }
-    Ok((w.out, top, w.dropped))
+    Ok((w.out, top, w.dropped, w.first_drop))
 }
 
 fn kind_of(t: Token) -> JsonType {
@@ -905,6 +915,11 @@ impl Walk<'_, '_> {
                 }
                 Some(b) => {
                     self.dropped += 1;
+                    self.first_drop.get_or_insert_with(|| RowDrop {
+                        key: b.at.key(),
+                        expected: b.expected,
+                        got: b.got,
+                    });
                     self.reset(mark);
                     first = first.or(Some(b));
                 }
@@ -1737,10 +1752,7 @@ mod tests {
 
     #[test]
     fn show_blocked_flag() {
-        let b = |j: &str| match built(Method::TerminalShow, j) {
-            Built::Show { blocked } => blocked,
-            other => panic!("{other:?}"),
-        };
+        let b = |j: &str| chk(Method::TerminalShow, j).0.blocked;
         assert_eq!(
             b(r#"{"terminal":{"handle":"term_1","agentWait":{"kind":"x"}}}"#),
             Some(true)

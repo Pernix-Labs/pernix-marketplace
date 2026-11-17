@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::cli::Cli;
 use crate::client::{self, Client, Param};
 use crate::discovery::{self, Os};
-use crate::error::{ErrorKind, ReadError};
+use crate::error::{ErrorKind, ReadError, RowDrop};
 use crate::json::MAX_ROWS;
 use crate::method::{Method, Tier};
 use crate::route::{self, OrcaState, Reason, Route};
@@ -16,7 +16,7 @@ use crate::schema::{self, Built, Check, Scratch, key_hash};
 use crate::snapshot::{
     Agent, BlockedSource, Partial, Path, Run, Section, Sections, Snapshot, Status, Terminal,
 };
-use crate::{Config, Timeouts};
+use crate::{CliEnv, Config, Timeouts};
 
 /// Outcome of one tick (R7.1, R8.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,6 +34,16 @@ pub struct Stats {
     pub cli_last: [Option<u32>; Method::COUNT],
     /// Rows dropped for row-level drift per method (R4.2).
     pub dropped: [u64; Method::COUNT],
+    /// First row drop per method, for the caller's log (R4.2).
+    pub first_drop: [Option<RowDrop>; Method::COUNT],
+}
+
+impl Stats {
+    fn drop(&mut self, m: Method, c: &Check) {
+        let i = m.index();
+        self.dropped[i] += u64::from(c.dropped);
+        self.first_drop[i] = self.first_drop[i].or(c.first_drop);
+    }
 }
 
 /// Page caps (design "Tick flow" step 4).
@@ -156,7 +166,11 @@ impl Io {
                     _ => None,
                 };
                 let st = &mut self.stats;
-                match self.cli.run(cm, full, cursor) {
+                let token = self
+                    .client
+                    .discovery()
+                    .map_or(&[][..], |d| d.token.expose());
+                match self.cli.run(cm, full, cursor, token) {
                     Ok(r) => {
                         st.cli_wall_ms_total += u64::from(r.wall_ms);
                         st.cli_last[m.index()] = Some(r.wall_ms);
@@ -284,6 +298,8 @@ pub struct Reader {
     run_ids: Vec<u64>,
     /// `(id hash, row hash)` per runs section row, in row order (merge on change).
     run_meta: Vec<(u64, u64)>,
+    /// Next `runList` read is a full re-read (start, re-probe) that replaces the section.
+    runs_full: bool,
     shows: Vec<ShowEntry>,
     /// Last CLI `status` kept-field hash and its `reachable`.
     cli_status: Option<(u64, bool)>,
@@ -300,17 +316,23 @@ pub struct Reader {
 impl Reader {
     /// Allocates every reusable buffer (DD4).
     pub fn new(cfg: Config) -> Reader {
-        let env = cfg.cli_env.clone();
-        let var = move |k: &str| env.0.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-        let (dir, via_env, no_dir) =
+        let mut env = cfg.cli_env.0.into_vec();
+        let var = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        let (dir, no_dir) =
             match discovery::user_data_dir(cfg.user_data_dir.as_deref(), Os::CURRENT, &var) {
-                Ok((dir, via_env)) => (dir, via_env, None),
-                Err(r) => (PathBuf::new(), false, Some(r)),
+                Ok(dir) => (dir, None),
+                Err(r) => (PathBuf::new(), Some(r)),
             };
+        // The CLI child reads the same runtime as the socket (R5.9).
+        const UDP: &str = "ORCA_USER_DATA_PATH";
+        env.retain(|(k, _)| k != UDP);
+        if no_dir.is_none() {
+            env.push((UDP.into(), dir.clone().into()));
+        }
         Reader {
             io: Io {
-                client: Client::new(dir, via_env),
-                cli: Cli::new(cfg.orca_cli, cfg.cli_env, cfg.timeouts.cli),
+                client: Client::new(dir),
+                cli: Cli::new(cfg.orca_cli, CliEnv(env.into()), cfg.timeouts.cli),
                 timeouts: cfg.timeouts,
                 no_dir,
                 stats: Stats::default(),
@@ -332,6 +354,7 @@ impl Reader {
             spare: Paging::with_capacity(),
             run_ids: Vec::with_capacity(ROWS_HINT),
             run_meta: Vec::with_capacity(ROWS_HINT),
+            runs_full: true,
             shows: Vec::with_capacity(SHOWS_HINT),
             cli_status: None,
             down: None,
@@ -359,6 +382,9 @@ impl Reader {
 
     pub fn tick(&mut self, now_ms: u64) -> Tick {
         let routes_before = self.routes.clone();
+        for r in &mut self.routes {
+            r.expire_off(now_ms);
+        }
         let down_before = self.down;
         let partial_before = self.partials();
         self.side = Sections::EMPTY;
@@ -536,7 +562,7 @@ impl Reader {
             });
         let (c, built) = res?;
         self.ok(m, path, rejected_full, now_ms);
-        self.io.stats.dropped[m.index()] += u64::from(c.dropped);
+        self.io.stats.drop(m, &c);
         let changed = match built {
             None => Sections::EMPTY,
             Some(b) => self.store(m, path, c, b, now_ms),
@@ -622,7 +648,7 @@ impl Reader {
             Built::Repos(r) => put(&mut s.repos, Arc::from(r), a, path, None, now_ms),
             Built::Projects(p) => put(&mut s.projects, Arc::from(p), a, path, None, now_ms),
             // Paged and CLI status results are stored by their own readers.
-            Built::Workers(_) | Built::Runs(_) | Built::Show { .. } | Built::CliStatus { .. } => {}
+            Built::Workers(_) | Built::Runs(_) | Built::Show | Built::CliStatus { .. } => {}
         }
         if reprobe {
             self.reprobe();
@@ -786,6 +812,7 @@ impl Reader {
             p.n = 0;
         }
         self.cli_status = None;
+        self.runs_full = true;
         self.sched.reprobe();
     }
 
@@ -800,6 +827,10 @@ impl Reader {
             let Some(agent) = snap.agents.rows.iter().find(|a| a.pane_key == t.pane_key) else {
                 continue;
             };
+            // Not sendable (R3.4): this terminal only, like a miss; the method stays on.
+            if !client::valid_handle(&t.handle) {
+                continue;
+            }
             let handle_hash = key_hash(t.handle.as_bytes());
             let state = str_hash(&agent.state);
             let i = match self.shows.iter().position(|e| e.handle_hash == handle_hash) {
@@ -885,7 +916,7 @@ impl Reader {
         };
         let full = r.full(m);
         let (meta_path, meta_at) = section_meta(&self.snapshot, m);
-        let cap = if m == Method::RunList && meta_at.is_some() {
+        let cap = if m == Method::RunList && !self.runs_full {
             1
         } else {
             MAX_PAGES
@@ -899,7 +930,8 @@ impl Reader {
         if path == Path::Socket || p.n == 0 || p.path != Some(path) {
             p.reset(path);
         }
-        loop {
+        // `cut`: `workerList` stopped by the page cap with `hasMore` still true.
+        let cut = loop {
             let p = &mut self.paging[i];
             let param = if p.n == 0 {
                 Param::None
@@ -950,33 +982,33 @@ impl Reader {
             if runtime_changed {
                 self.reprobe();
             }
-            self.io.stats.dropped[m.index()] += u64::from(c.dropped);
+            self.io.stats.drop(m, &c);
             let p = &mut self.paging[i];
             p.n += 1;
-            let more = match m {
+            let next = match m {
                 Method::WorkerList => c.has_more == Some(true) && c.cursor.is_some(),
                 _ => {
                     let known = p.scratch.b[ids_from..]
                         .iter()
                         .any(|h| self.run_ids.binary_search(h).is_ok());
-                    c.cursor.is_some() && !known
+                    c.cursor.is_some() && (self.runs_full || !known)
                 }
-            } && p.n < cap;
-            if !more {
-                break;
+            };
+            if !next || p.n >= cap {
+                break next && m == Method::WorkerList;
             }
             if path == Path::Cli {
                 // One page per floor slot; the cursor waits for the next slot.
                 self.routes[m.index()].cli_ok(now_ms);
                 return Sections::EMPTY;
             }
-        }
+        };
         self.paging[i].n = 0;
         let rejected_full = false;
         self.ok(m, path, rejected_full, now_ms);
         let moved = meta_path != path || meta_at.is_none();
         if m == Method::WorkerList {
-            self.finish_workers(path, moved, now_ms)
+            self.finish_workers(path, moved, cut, now_ms)
         } else {
             self.finish_runs(path, moved, now_ms)
         }
@@ -997,10 +1029,15 @@ impl Reader {
         Ok(rows)
     }
 
-    fn finish_workers(&mut self, path: Path, moved: bool, now_ms: u64) -> Sections {
+    fn finish_workers(&mut self, path: Path, moved: bool, cut: bool, now_ms: u64) -> Sections {
         let m = Method::WorkerList;
         let changed = schema::compare(m, &mut self.paging[0].scratch, &self.snapshot, None);
-        if changed.is_empty() && !moved {
+        let partial = cut.then(|| Partial {
+            shown: u32::try_from(self.paging[0].scratch.a.len()).unwrap_or(u32::MAX),
+            total: None,
+            omitted_hosts: 0,
+        });
+        if changed.is_empty() && !moved && self.snapshot.workers.partial == partial {
             return Sections::EMPTY;
         }
         let rows = match self.build_pages(0, m, path, |b, v| {
@@ -1020,18 +1057,24 @@ impl Reader {
             Arc::from(rows),
             &self.paging[0].scratch.a,
             path,
-            None,
+            partial,
             now_ms,
         );
         Sections::WORKERS
     }
 
     /// Newest-first runs merged onto the known ones: unchanged when every read row is already kept.
+    /// A full re-read replaces the section, so runs deleted in Orca go (unchanged: same row set).
     fn finish_runs(&mut self, path: Path, moved: bool, now_ms: u64) -> Sections {
         let m = Method::RunList;
+        let full = self.runs_full;
         let p = &self.paging[1];
         let known = &self.snapshot.runs.hashes;
-        if !moved && p.scratch.a.iter().all(|h| known.binary_search(h).is_ok()) {
+        if !moved
+            && p.scratch.a.iter().all(|h| known.binary_search(h).is_ok())
+            && (!full || p.scratch.a.len() == known.len())
+        {
+            self.runs_full = false;
             return Sections::EMPTY;
         }
         let new = match self.build_pages(1, m, path, |b, v| {
@@ -1069,7 +1112,8 @@ impl Reader {
             .unzip();
         let mut new_ids: Vec<u64> = meta.iter().map(|(id, _)| *id).collect();
         new_ids.sort_unstable();
-        for (old, om) in self.snapshot.runs.rows.iter().zip(&self.run_meta) {
+        let kept = if full { 0 } else { self.run_meta.len() };
+        for (old, om) in self.snapshot.runs.rows.iter().zip(&self.run_meta[..kept]) {
             if rows.len() >= MAX_ROWS as usize {
                 break;
             }
@@ -1084,6 +1128,7 @@ impl Reader {
         self.run_ids.extend(meta.iter().map(|(id, _)| *id));
         self.run_ids.sort_unstable();
         self.run_meta = meta;
+        self.runs_full = false;
         let s = Arc::make_mut(&mut self.snapshot);
         put(&mut s.runs, Arc::from(rows), &hashes, path, None, now_ms);
         Sections::RUNS

@@ -7,7 +7,7 @@
 //! - `sleep-ms <n>`: sleep before answering.
 //!
 //! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
-//! `fake-orca.log`. Unknown argv exits 2.
+//! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set. Unknown argv exits 2.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -32,7 +32,10 @@ fn main() -> ExitCode {
         .append(true)
         .open(dir.join("fake-orca.log"))
     {
-        let _ = writeln!(log, "{argv}\t{}", names.join(" "));
+        let udp = env::var_os("ORCA_USER_DATA_PATH")
+            .map(|v| format!("\t{}", v.to_string_lossy()))
+            .unwrap_or_default();
+        let _ = writeln!(log, "{argv}\t{}{udp}", names.join(" "));
     }
 
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();

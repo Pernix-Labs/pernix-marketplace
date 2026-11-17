@@ -52,6 +52,14 @@ pub enum ProtocolReason {
     Utf8,
 }
 
+/// First row a read dropped for row-level drift (R4.2): innermost field key, expected, got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowDrop {
+    pub key: &'static str,
+    pub expected: JsonType,
+    pub got: JsonType,
+}
+
 /// JSON value kinds named in `Shape` errors, plus the cap and absence kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonType {

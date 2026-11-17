@@ -4,9 +4,19 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+// Public for the fake runtime, recorder and tests only: consumers read through `Reader` (R5.6).
+#[cfg(any(feature = "fake", feature = "record"))]
 pub mod cli;
+#[cfg(not(any(feature = "fake", feature = "record")))]
+mod cli;
+#[cfg(any(feature = "fake", feature = "record"))]
 pub mod client;
+#[cfg(not(any(feature = "fake", feature = "record")))]
+mod client;
+#[cfg(any(feature = "fake", feature = "record"))]
 pub mod discovery;
+#[cfg(not(any(feature = "fake", feature = "record")))]
+mod discovery;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
@@ -19,7 +29,7 @@ mod schema;
 pub mod snapshot;
 mod transport;
 
-pub use error::{ErrorKind, JsonType, ProtocolReason, ReadError};
+pub use error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
 pub use method::{Method, NotAllowed};
 pub use reader::{Reader, Stats, Tick};
 pub use route::{OrcaState, Reason};
@@ -35,7 +45,7 @@ pub struct Config {
     pub user_data_dir: Option<PathBuf>,
     /// Else `PATH` scan, else the macOS app paths (R5.2).
     pub orca_cli: Option<PathBuf>,
-    /// Fixed CLI child env (R5.9).
+    /// Fixed CLI child env (R5.9). The reader sets `ORCA_USER_DATA_PATH` to the dir it resolved.
     pub cli_env: CliEnv,
     pub timeouts: Timeouts,
 }
@@ -64,12 +74,9 @@ impl Config {
         let get = |k: &str| var(k).filter(|v| !v.is_empty());
         let cli_env = CHILD
             .iter()
-            .chain(&["ORCA_USER_DATA_PATH"])
             .filter_map(|&k| Some((OsString::from(k), get(k)?)))
             .collect();
-        let user_data_dir = discovery::user_data_dir(None, discovery::Os::CURRENT, &get)
-            .ok()
-            .map(|(dir, _)| dir);
+        let user_data_dir = discovery::user_data_dir(None, discovery::Os::CURRENT, &get).ok();
         Config {
             user_data_dir,
             orca_cli: None,
@@ -134,16 +141,12 @@ mod tests {
             .map(|(k, _)| k.to_str().unwrap())
             .collect();
         if cfg!(windows) {
-            assert_eq!(
-                names,
-                ["PATH", "APPDATA", "USERPROFILE", "ORCA_USER_DATA_PATH"]
-            );
+            assert_eq!(names, ["PATH", "APPDATA", "USERPROFILE"]);
         } else {
-            assert_eq!(names, ["PATH", "HOME", "ORCA_USER_DATA_PATH"]);
+            assert_eq!(names, ["PATH", "HOME"]);
         }
         // Without the override: the platform default under HOME / APPDATA.
         let c = Config::from_vars(&|k| (k != "ORCA_USER_DATA_PATH").then(|| vars(k)).flatten());
         assert!(c.user_data_dir.unwrap().ends_with("orca"));
-        assert!(!c.cli_env.0.iter().any(|(k, _)| k == "ORCA_USER_DATA_PATH"));
     }
 }
