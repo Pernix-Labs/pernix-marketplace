@@ -1,0 +1,1488 @@
+//! Lossless round trip (R5.1-R5.3): arbitrary items and real rules command sequences
+//! save, load back `==`, and an unchanged re-save writes nothing (D6).
+//! Fixed seed and no failure persistence: reproducible, no regression files.
+
+// Generator seeds are raw value tuples, mapped to model types in `build`.
+#![allow(clippy::type_complexity)]
+
+#[allow(dead_code)]
+mod support;
+
+/// The rules crate's test board, actors and fixtures (dev-dependency, D18).
+#[allow(dead_code, clippy::all)]
+#[path = "../../pernix-rules/tests/support/mod.rs"]
+mod rules;
+
+use std::fs;
+use std::path::Path;
+
+use pernix_model::text::{
+    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
+    parse_project_key, parse_repo_key, parse_task_id,
+};
+use pernix_model::*;
+use pernix_rules::{Applied, Ctx, MoveVerdict, apply, create, moves};
+use pernix_store::StoreError;
+use pernix_store::testing::{Persisted, load_dir, save_dir};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
+use support::testutil::Scratch;
+
+fn config() -> ProptestConfig {
+    ProptestConfig {
+        cases: 256,
+        failure_persistence: None,
+        rng_seed: RngSeed::Fixed(0x5052_4e58),
+        ..ProptestConfig::default()
+    }
+}
+
+// ---------------------------------------------------------------- shared
+
+/// Writes a staged file for every attachment hash, as `Repo::stage` would.
+fn stage(staging: &Path, item: &Item) {
+    fs::create_dir_all(staging).unwrap();
+    for a in &item.attachments {
+        let hex = a
+            .hash
+            .0
+            .iter()
+            .fold(String::new(), |s, b| s + &format!("{b:02x}"));
+        fs::write(staging.join(hex), a.id.to_string()).unwrap();
+    }
+}
+
+/// Sorted (relative path, bytes, mtime) of every file under `dir`.
+fn snapshot(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>, std::time::SystemTime)> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in fs::read_dir(d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                let m = fs::metadata(&p).unwrap().modified().unwrap();
+                out.push((p.clone(), fs::read(&p).unwrap(), m));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Re-saving `item` with `p` changes no file: nothing touched, or `Sealed` when sealed.
+fn resave_is_noop(dir: &Path, item: &Item, p: &mut Persisted, staging: &Path, now: Millis) {
+    let before = snapshot(dir);
+    let r = save_dir(dir, item, p, staging, now, &mut Vec::new(), None);
+    match r {
+        Ok(t) => assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths),
+        Err(StoreError::Sealed { item: id }) => {
+            assert!(item.status.is_terminal());
+            assert_eq!(id, item.id);
+        }
+        Err(e) => panic!("re-save failed: {e:?}"),
+    }
+    assert_eq!(snapshot(dir), before);
+}
+
+// ---------------------------------------------------------------- arb_item (R5.1)
+
+fn ms() -> impl Strategy<Value = Millis> + Clone {
+    any::<i64>().prop_map(Millis)
+}
+
+fn raw() -> impl Strategy<Value = [u8; 5]> + Clone {
+    any::<[u8; 5]>()
+}
+
+/// Distinct raw ids, so keyed records and append-only lines never collide.
+fn ids(max: usize) -> impl Strategy<Value = Vec<[u8; 5]>> + Clone {
+    prop::collection::btree_set(raw(), 0..max).prop_map(|s| s.into_iter().collect())
+}
+
+/// R2.3 alphabet: `:`, `#`, quotes, edge spaces, non-ASCII, escapes, YAML keywords.
+fn title() -> impl Strategy<Value = Box<str>> + Clone {
+    prop_oneof![
+        prop::sample::select(&["null", "true", "no", "~", "Yes", "off", "y"][..])
+            .prop_map(Into::into),
+        r#"[ ]{0,2}[a-zA-Z0-9:#"'é漢🚀\\\-\[\],{}@&*!%\x01\x7f]{1,12}[ \t\n]{0,2}"#
+            .prop_map(|s: String| s.into()),
+    ]
+}
+
+/// Non-blank reason or note text.
+fn text() -> impl Strategy<Value = Box<str>> + Clone {
+    r#"[a-z :#"é\n]{0,6}[a-zé]"#.prop_map(|s: String| s.into())
+}
+
+/// Markdown body, verbatim: any characters including CR and controls.
+fn body() -> impl Strategy<Value = Box<str>> + Clone {
+    "(?s).{0,24}".prop_map(|s: String| s.into())
+}
+
+fn sha() -> impl Strategy<Value = GitSha> + Clone {
+    prop_oneof![
+        any::<[u8; 20]>().prop_map(|b| hex(&b)),
+        any::<[u8; 32]>().prop_map(|b| hex(&b)),
+    ]
+    .prop_map(|h| GitSha::parse(&h).unwrap())
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().fold(String::new(), |s, x| s + &format!("{x:02x}"))
+}
+
+fn hash() -> impl Strategy<Value = ContentHash> + Clone {
+    any::<[u8; 32]>().prop_map(ContentHash)
+}
+
+/// `b` picks Human, System or an agent of an `n`-actor table.
+fn actor_ref(b: u16, n: usize) -> ActorRef {
+    match (b % 4, n) {
+        (0, _) | (_, 0) => ActorRef::Human,
+        (1, _) => ActorRef::System,
+        _ => ActorRef::Agent((usize::from(b) % n) as u16),
+    }
+}
+
+fn id5<K>(x: [u8; 5]) -> Id<K> {
+    Id::from_raw(x)
+}
+
+fn pick<T: Copy>(xs: &[T], b: u8) -> T {
+    xs[usize::from(b) % xs.len()]
+}
+
+fn effort(b: u8) -> Effort {
+    pick(&[Effort::Low, Effort::Medium, Effort::High], b)
+}
+
+fn verdict(b: u8) -> Verdict {
+    pick(&[Verdict::Pass, Verdict::ChangesRequested], b)
+}
+
+fn actors() -> impl Strategy<Value = Vec<AgentActor>> {
+    prop::collection::btree_set((any::<u32>(), any::<bool>()), 0..4).prop_map(|s| {
+        s.into_iter()
+            .map(|(h, foreman)| AgentActor {
+                handle: parse_handle(&format!("term_{h:x}-a")).unwrap(),
+                agent: parse_agent_name(["claude", "codex", "a-1"][h as usize % 3]).unwrap(),
+                model: parse_model_name(["opus-5", "gpt-5.1", "m"][h as usize % 3]).unwrap(),
+                foreman,
+            })
+            .collect()
+    })
+}
+
+/// Scalar fields of `item.md`.
+#[derive(Clone, Debug)]
+struct Head {
+    id: [u8; 5],
+    ty: bool,
+    status: u8,
+    since: Millis,
+    title: Box<str>,
+    description: Box<str>,
+    names: (u8, Option<u8>, Option<u8>, Option<u8>),
+    assignee: (u8, u16),
+    deps: Vec<([u8; 5], u8, Millis)>,
+    sets: (u8, u8, bool, bool),
+    branch: Option<Box<str>>,
+    head: Option<GitSha>,
+    created_by: u16,
+    relates: Vec<[u8; 5]>,
+    outcome: Option<(u8, [u8; 5])>,
+}
+
+fn head() -> impl Strategy<Value = Head> {
+    (
+        (raw(), any::<bool>(), any::<u8>(), ms(), title(), body()),
+        (
+            (
+                any::<u8>(),
+                any::<Option<u8>>(),
+                any::<Option<u8>>(),
+                any::<Option<u8>>(),
+            ),
+            (any::<u8>(), any::<u16>()),
+            prop::collection::vec((raw(), any::<u8>(), ms()), 0..3),
+            (any::<u8>(), any::<u8>(), any::<bool>(), any::<bool>()),
+        ),
+        (
+            proptest::option::of("[a-z0-9_][a-z0-9_/-]{0,6}[a-z]".prop_map(|s: String| s.into())),
+            proptest::option::of(sha()),
+            any::<u16>(),
+            prop::collection::vec(raw(), 0..3),
+            proptest::option::of((any::<u8>(), raw())),
+        ),
+    )
+        .prop_map(
+            |(
+                (id, ty, status, since, title, description),
+                (names, assignee, deps, sets),
+                (branch, head, created_by, relates, outcome),
+            )| Head {
+                id,
+                ty,
+                status,
+                since,
+                title,
+                description,
+                names,
+                assignee,
+                deps,
+                sets,
+                branch,
+                head,
+                created_by,
+                relates,
+                outcome,
+            },
+        )
+}
+
+/// `state.json` scalars and the review/QA records.
+#[derive(Clone, Debug)]
+struct State {
+    docs: Option<
+        Vec<(
+            u8,
+            Option<[u8; 5]>,
+            Option<Millis>,
+            Option<(bool, u8, Option<Box<str>>, Millis, ContentHash)>,
+            Option<[u8; 5]>,
+        )>,
+    >,
+    review: (u8, u8, Option<Millis>, Option<GitSha>),
+    rounds: Vec<(
+        u16,
+        Option<GitSha>,
+        GitSha,
+        Option<[u8; 5]>,
+        Option<u16>,
+        Option<u8>,
+    )>,
+    qa: (
+        bool,
+        Option<u16>,
+        Option<[u8; 5]>,
+        Option<(u16, u8)>,
+        u8,
+        u8,
+        Option<Millis>,
+    ),
+    runs: Vec<(
+        [u8; 5],
+        u16,
+        GitSha,
+        Millis,
+        Vec<(u8, u8, Option<(Box<str>, [u8; 5])>)>,
+    )>,
+    pr: Option<(
+        u32,
+        GitSha,
+        u8,
+        Millis,
+        bool,
+        u8,
+        Option<Millis>,
+        Option<Millis>,
+        Option<GitSha>,
+        bool,
+    )>,
+}
+
+fn state() -> impl Strategy<Value = State> {
+    let doc = (
+        any::<u8>(),
+        proptest::option::of(raw()),
+        proptest::option::of(ms()),
+        proptest::option::of((
+            any::<bool>(),
+            any::<u8>(),
+            proptest::option::of(text()),
+            ms(),
+            hash(),
+        )),
+        proptest::option::of(raw()),
+    );
+    let rounds = prop::collection::btree_map(
+        any::<u16>(),
+        (
+            proptest::option::of(sha()),
+            sha(),
+            proptest::option::of(raw()),
+            proptest::option::of(any::<u16>()),
+            proptest::option::of(any::<u8>()),
+        ),
+        0..3,
+    )
+    .prop_map(|m| {
+        m.into_iter()
+            .map(|(n, (a, b, c, d, e))| (n, a, b, c, d, e))
+            .collect()
+    });
+    let case = (
+        any::<u8>(),
+        any::<u8>(),
+        proptest::option::of((text(), raw())),
+    );
+    let runs = (
+        ids(3),
+        prop::collection::vec(
+            (any::<u16>(), sha(), ms(), prop::collection::vec(case, 0..3)),
+            3,
+        ),
+    )
+        .prop_map(|(ids, rest)| {
+            ids.into_iter()
+                .zip(rest)
+                .map(|(i, (a, b, c, d))| (i, a, b, c, d))
+                .collect()
+        });
+    let pr = (
+        any::<u32>(),
+        sha(),
+        any::<u8>(),
+        ms(),
+        any::<bool>(),
+        any::<u8>(),
+        proptest::option::of(ms()),
+        proptest::option::of(ms()),
+        proptest::option::of(sha()),
+        any::<bool>(),
+    );
+    (
+        proptest::option::of(prop::collection::vec(doc, 3)),
+        (
+            any::<u8>(),
+            any::<u8>(),
+            proptest::option::of(ms()),
+            proptest::option::of(sha()),
+        ),
+        rounds,
+        (
+            any::<bool>(),
+            proptest::option::of(any::<u16>()),
+            proptest::option::of(raw()),
+            proptest::option::of((any::<u16>(), any::<u8>())),
+            any::<u8>(),
+            any::<u8>(),
+            proptest::option::of(ms()),
+        ),
+        runs,
+        proptest::option::of(pr),
+    )
+        .prop_map(|(docs, review, rounds, qa, runs, pr)| State {
+            docs,
+            review,
+            rounds,
+            qa,
+            runs,
+            pr,
+        })
+}
+
+/// Records: assignments, attachments, threads with posts, notes, submissions.
+#[derive(Clone, Debug)]
+struct Records {
+    assignments: Vec<(
+        u64,
+        u64,
+        Box<str>,
+        u16,
+        Millis,
+        Option<(Millis, u8, Option<Box<str>>)>,
+        Option<GitSha>,
+        Option<(Millis, Option<GitSha>, Option<Box<str>>)>,
+        Option<Option<Box<str>>>,
+    )>,
+    attachments: Vec<(
+        [u8; 5],
+        Box<str>,
+        u8,
+        u64,
+        ContentHash,
+        Option<u32>,
+        (u8, u16),
+        Option<([u8; 5], [u8; 5])>,
+        u16,
+        Millis,
+    )>,
+    threads: Vec<(
+        [u8; 5],
+        u16,
+        Millis,
+        Option<(u16, Millis, Option<Box<str>>)>,
+        Vec<(
+            [u8; 5],
+            u16,
+            Millis,
+            Box<str>,
+            bool,
+            Vec<[u8; 5]>,
+            Vec<[u8; 5]>,
+        )>,
+    )>,
+    notes: Vec<(
+        [u8; 5],
+        [u8; 5],
+        u16,
+        (u32, u32),
+        Box<str>,
+        u16,
+        Millis,
+        Option<[u8; 5]>,
+    )>,
+    submissions: Vec<([u8; 5], u16, Millis, [u8; 5], Vec<[u8; 5]>)>,
+}
+
+/// `n` values of `s` keyed by distinct raw ids.
+fn keyed<T: std::fmt::Debug>(
+    max: usize,
+    s: impl Strategy<Value = T> + Clone,
+) -> impl Strategy<Value = Vec<([u8; 5], T)>> + Clone {
+    ids(max).prop_flat_map(move |ids| {
+        let n = ids.len();
+        prop::collection::vec(s.clone(), n)
+            .prop_map(move |v| ids.clone().into_iter().zip(v).collect())
+    })
+}
+
+fn records() -> impl Strategy<Value = Records> {
+    let assignments = prop::collection::btree_map(
+        any::<u64>(),
+        (
+            any::<u64>(),
+            "[a-z/ ]{0,6}[a-z]".prop_map(|s: String| Box::<str>::from(s)),
+            any::<u16>(),
+            ms(),
+            proptest::option::of((ms(), any::<u8>(), proptest::option::of(text()))),
+            proptest::option::of(sha()),
+            proptest::option::of((
+                ms(),
+                proptest::option::of(sha()),
+                proptest::option::of(body()),
+            )),
+            proptest::option::of(proptest::option::of(text())),
+        ),
+        0..3,
+    )
+    .prop_map(|m| {
+        m.into_iter()
+            .map(|(d, (t, w, a, s, e, p, pa, f))| {
+                (
+                    d & 0xffff_ffff_ffff,
+                    t & 0xffff_ffff_ffff,
+                    w,
+                    a,
+                    s,
+                    e,
+                    p,
+                    pa,
+                    f,
+                )
+            })
+            .collect::<Vec<_>>()
+    })
+    .prop_filter("distinct dispatch ids", |v| {
+        let mut d: Vec<_> = v.iter().map(|x| x.0).collect();
+        d.sort_unstable();
+        d.dedup();
+        d.len() == v.len()
+    });
+    let attachments = keyed(
+        5,
+        (
+            r#"[a-zA-Z0-9 :"é.]{0,8}[a-z]"#.prop_map(|s: String| Box::<str>::from(s)),
+            any::<u8>(),
+            any::<u64>(),
+            hash(),
+            proptest::option::of(any::<u32>()),
+            (any::<u8>(), any::<u16>()),
+            proptest::option::of((raw(), raw())),
+            any::<u16>(),
+            ms(),
+        ),
+    )
+    .prop_map(|v| {
+        v.into_iter()
+            .map(|(i, (a, b, c, d, e, f, g, h, j))| (i, a, b, c, d, e, f, g, h, j))
+            .collect()
+    });
+    let post = (
+        any::<u16>(),
+        ms(),
+        body(),
+        any::<bool>(),
+        prop::collection::vec(raw(), 0..2),
+        prop::collection::vec(raw(), 0..2),
+    );
+    let threads = keyed(
+        3,
+        (
+            any::<u16>(),
+            ms(),
+            proptest::option::of((any::<u16>(), ms(), proptest::option::of(text()))),
+            keyed(3, post),
+        ),
+    )
+    .prop_map(|v| {
+        v.into_iter()
+            .map(|(i, (a, b, c, posts))| {
+                let posts = posts
+                    .into_iter()
+                    .map(|(p, (a, b, c, d, e, f))| (p, a, b, c, d, e, f))
+                    .collect();
+                (i, a, b, c, posts)
+            })
+            .collect()
+    });
+    let notes = keyed(
+        4,
+        (
+            raw(),
+            any::<u16>(),
+            (any::<u32>(), any::<u32>()),
+            body(),
+            any::<u16>(),
+            ms(),
+            proptest::option::of(raw()),
+        ),
+    )
+    .prop_map(|v| {
+        v.into_iter()
+            .map(|(i, (a, b, c, d, e, f, g))| (i, a, b, c, d, e, f, g))
+            .collect()
+    });
+    let submissions = keyed(
+        3,
+        (
+            any::<u16>(),
+            ms(),
+            raw(),
+            prop::collection::vec(raw(), 0..3),
+        ),
+    )
+    .prop_map(|v| {
+        v.into_iter()
+            .map(|(i, (a, b, c, d))| (i, a, b, c, d))
+            .collect()
+    });
+    (assignments, attachments, threads, notes, submissions).prop_map(
+        |(assignments, attachments, threads, notes, submissions)| Records {
+            assignments,
+            attachments,
+            threads,
+            notes,
+            submissions,
+        },
+    )
+}
+
+const MEDIA: [&str; 6] = ["png", "jpeg", "gif", "webp", "markdown", "other"];
+
+fn media(b: u8) -> MediaType {
+    match MEDIA[usize::from(b) % 6] {
+        "png" => MediaType::Png,
+        "jpeg" => MediaType::Jpeg,
+        "gif" => MediaType::Gif,
+        "webp" => MediaType::Webp,
+        "markdown" => MediaType::Markdown,
+        _ => MediaType::Other("application/pdf".into()),
+    }
+}
+
+fn kind((b, n): (u8, u16)) -> AttachmentKind {
+    match b % 7 {
+        0 => AttachmentKind::File,
+        1 => AttachmentKind::Image,
+        2 => AttachmentKind::SpecDoc(pick(&DocKind::ALL, b)),
+        3 => AttachmentKind::ReviewReport(n),
+        4 => AttachmentKind::QaCases,
+        5 => AttachmentKind::QaCaseReview,
+        _ => AttachmentKind::QaRun,
+    }
+}
+
+/// History ops: `(variant, byte, text, time)`; ops with an index need that record.
+type OpSeed = (u8, u8, Box<str>, Millis);
+
+fn op(s: &OpSeed, item: &Item) -> Option<Op> {
+    let (v, b, t, at) = s;
+    let n = |len: usize| (len > 0).then(|| (usize::from(*b) % len) as u16);
+    Some(match v % 10 {
+        0 => Op::Status {
+            from: pick(&Status::ALL, *b),
+            to: pick(&Status::ALL, b / 9),
+            reason: Some(t.clone()),
+            quote: None,
+        },
+        1 => Op::Title {
+            from: item.title.clone(),
+            to: t.clone(),
+        },
+        2 => Op::AssignmentStarted {
+            index: n(item.assignments.len())?,
+        },
+        3 => Op::QaRun {
+            index: n(item.qa.runs.len())?,
+        },
+        4 => Op::Waiver {
+            run: n(item.qa.runs.len())?,
+            case: u16::from(*b),
+            previous: Some(Box::new(Waiver {
+                reason: t.clone(),
+                follow_up: item.id,
+            })),
+        },
+        5 => Op::NoteDeleted(Box::new(item.notes.first()?.clone())),
+        6 => Op::Lww(Box::new(LwwLoss {
+            won_at: *at,
+            lost_at: Millis(at.0.wrapping_sub(1)),
+            item_md: t.clone(),
+            state: "{}\n".into(),
+        })),
+        7 => Op::DependencyAdded(Dependency {
+            target: item.id,
+            until: pick(&[Until::Start, Until::Implement, Until::Merge], *b),
+            added_at: *at,
+        }),
+        8 => Op::Description {
+            from: t.clone(),
+            to: item.description.clone(),
+        },
+        _ => Op::Paused {
+            index: n(item.assignments.len())?,
+            sha: None,
+            note: Some(t.clone()),
+        },
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, OpSeed)]) -> Item {
+    let n = actors.len();
+    let ar = |b: u16| actor_ref(b, n);
+    let (agent, model, eff, _) = (h.names.1, h.names.2, h.names.3, h.names.0);
+    let mut item = Item {
+        id: id5(h.id),
+        ty: if h.ty {
+            ItemType::Spec
+        } else {
+            ItemType::OneOff
+        },
+        status: pick(&Status::ALL, h.status),
+        status_since: h.since,
+        title: h.title,
+        description: h.description,
+        project: parse_project_key(pick(&["pernix", "github:o/r", "a.b_c-d"], h.names.0)).unwrap(),
+        repo: parse_repo_key(pick(&["pernix", "github:o/r"], h.names.0 / 3)).unwrap(),
+        agent: agent.map(|b| parse_agent_name(pick(&["claude", "codex"], b)).unwrap()),
+        model: model.map(|b| parse_model_name(pick(&["opus-5", "gpt-5.1"], b)).unwrap()),
+        effort: eff.map(effort),
+        assignee: match (h.assignee.0 % 3, n) {
+            (0, _) => Assignee::None,
+            (1, _) | (_, 0) => Assignee::Human,
+            _ => Assignee::Agent((usize::from(h.assignee.1) % n) as u16),
+        },
+        deps: h
+            .deps
+            .into_iter()
+            .map(|(t, u, at)| Dependency {
+                target: id5(t),
+                until: pick(&[Until::Start, Until::Implement, Until::Merge], u),
+                added_at: at,
+            })
+            .collect(),
+        skips: Stage::ALL
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| h.sets.0 >> i & 1 == 1)
+            .fold(Skips::NONE, |x, (_, st)| x.with(st)),
+        auto_approve: DocKind::ALL
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| h.sets.1 >> i & 1 == 1)
+            .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
+        auto_merge: h.sets.2,
+        docs: s.docs.map(|d| {
+            let v: Vec<DocState> = d
+                .into_iter()
+                .map(|(g, cur, sub, ap, ch)| DocState {
+                    gate: pick(
+                        &[
+                            DocGate::Missing,
+                            DocGate::Draft,
+                            DocGate::PendingReview,
+                            DocGate::Approved,
+                            DocGate::ChangesRequested,
+                        ],
+                        g,
+                    ),
+                    current: cur.map(id5),
+                    submitted_at: sub,
+                    approval: ap.map(|(f, via, quote, at, hash)| Approval {
+                        by: if f {
+                            Approver::Foreman
+                        } else {
+                            Approver::Human
+                        },
+                        via: pick(&[Via::Ui, Via::Cli, Via::Verbal, Via::AutoApprove], via),
+                        quote,
+                        at,
+                        hash,
+                    }),
+                    changes_on: ch.map(id5),
+                })
+                .collect();
+            Box::new(<[DocState; 3]>::try_from(v).unwrap())
+        }),
+        branch: h.branch,
+        head: h.head,
+        review: ReviewState {
+            rounds: s
+                .rounds
+                .into_iter()
+                .map(|(rn, from, to, report, by, v)| ReviewRound {
+                    n: rn,
+                    from,
+                    to,
+                    report: report.map(id5),
+                    reviewer: by.map(ar),
+                    verdict: v.map(verdict),
+                })
+                .collect(),
+            rejections: s.review.0,
+            overrides: s.review.1,
+            held_since: s.review.2,
+            last_reviewed: s.review.3,
+        },
+        qa: QaState {
+            phase: if s.qa.0 {
+                QaPhase::Execution
+            } else {
+                QaPhase::Cases
+            },
+            case_author: s.qa.1.map(ar),
+            cases: s.qa.2.map(id5),
+            case_review: s.qa.3.map(|(a, v)| (ar(a), verdict(v))),
+            runs: s
+                .runs
+                .into_iter()
+                .map(|(i, by, head, at, cases)| RunReport {
+                    attachment: id5(i),
+                    by: ar(by),
+                    head,
+                    at,
+                    cases: cases
+                        .into_iter()
+                        .map(|(p, o, w)| CaseResult {
+                            case: pick(
+                                &[
+                                    "docs/test-cases/feature/a.md",
+                                    "docs/test-cases/product/x y/b.md",
+                                ],
+                                p,
+                            )
+                            .into(),
+                            outcome: pick(
+                                &[
+                                    CaseOutcome::Pass,
+                                    CaseOutcome::Blocked,
+                                    CaseOutcome::Fail(FailClass::Code),
+                                    CaseOutcome::Fail(FailClass::Case),
+                                    CaseOutcome::Fail(FailClass::Env),
+                                ],
+                                o,
+                            ),
+                            waiver: w.map(|(reason, f)| Waiver {
+                                reason,
+                                follow_up: id5(f),
+                            }),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            rejections: s.qa.4,
+            overrides: s.qa.5,
+            held_since: s.qa.6,
+        },
+        pr: s.pr.map(
+            |(
+                number,
+                head,
+                ci,
+                ci_at,
+                conflict,
+                v,
+                verdict_at,
+                permission,
+                merged,
+                cleanup_done,
+            )| PrState {
+                number,
+                head,
+                ci: pick(
+                    &[
+                        Ci::Pending,
+                        Ci::Green,
+                        Ci::Red(RedCause::Own),
+                        Ci::Red(RedCause::Infra),
+                        Ci::Red(RedCause::Flake),
+                    ],
+                    ci,
+                ),
+                ci_at,
+                conflict,
+                verdict: pick(
+                    &[PrVerdict::Pending, PrVerdict::Changes, PrVerdict::Approved],
+                    v,
+                ),
+                verdict_at,
+                permission,
+                merged,
+                cleanup_done,
+            },
+        ),
+        assignments: if n == 0 {
+            Vec::new()
+        } else {
+            r.assignments
+                .into_iter()
+                .map(
+                    |(d, t, wt, a, started, end, pushed, pause, fate)| AssignmentRecord {
+                        dispatch: parse_dispatch_id(&format!("ctx_{d:012x}")).unwrap(),
+                        task: parse_task_id(&format!("task_{t:012x}")).unwrap(),
+                        worktree: wt,
+                        actor: (usize::from(a) % n) as u16,
+                        started,
+                        end: end.map(|(at, why, cause)| AssignmentEnd {
+                            at,
+                            reason: pick(
+                                &[
+                                    EndReason::Done,
+                                    EndReason::Dropped,
+                                    EndReason::Failed,
+                                    EndReason::Superseded,
+                                ],
+                                why,
+                            ),
+                            cause,
+                        }),
+                        last_pushed: pushed,
+                        pause: pause.map(|(at, sha, note)| Pause { at, sha, note }),
+                        worktree_fate: fate
+                            .map(|f| f.map_or(WorktreeFate::Removed, WorktreeFate::Kept)),
+                    },
+                )
+                .collect()
+        },
+        attachments: r
+            .attachments
+            .into_iter()
+            .map(
+                |(i, name, m, size, hash, lines, k, origin, by, at)| Attachment {
+                    id: id5(i),
+                    name,
+                    media: media(m),
+                    size,
+                    hash,
+                    lines,
+                    kind: kind(k),
+                    origin: origin.map_or(Origin::Item, |(t, p)| Origin::Post {
+                        thread: id5(t),
+                        post: id5(p),
+                    }),
+                    by: ar(by),
+                    at,
+                },
+            )
+            .collect(),
+        threads: r
+            .threads
+            .into_iter()
+            .map(|(i, by, at, st, posts)| Thread {
+                id: id5(i),
+                opened_by: ar(by),
+                at,
+                state: st.map_or(ThreadState::Open, |(by, at, note)| ThreadState::Resolved {
+                    by: ar(by),
+                    at,
+                    note,
+                }),
+                posts: posts
+                    .into_iter()
+                    .map(|(p, by, at, body, needs_reply, images, cites)| Post {
+                        id: id5(p),
+                        author: ar(by),
+                        at,
+                        body,
+                        needs_reply,
+                        images: images.into_iter().map(id5).collect(),
+                        cites: cites.into_iter().map(id5).collect(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        notes: r
+            .notes
+            .into_iter()
+            .map(
+                |(i, target, number, (start, end), body, by, at, sent)| Note {
+                    id: id5(i),
+                    target: id5(target),
+                    number,
+                    lines: LineRange { start, end },
+                    body,
+                    author: ar(by),
+                    at,
+                    sent: sent.map(id5),
+                },
+            )
+            .collect(),
+        submissions: r
+            .submissions
+            .into_iter()
+            .map(|(i, by, at, target, notes)| Submission {
+                id: id5(i),
+                by: ar(by),
+                at,
+                target: id5(target),
+                notes: notes.into_iter().map(id5).collect(),
+            })
+            .collect(),
+        actors,
+        created_by: ar(h.created_by),
+        human_go: h.sets.3,
+        relates_to: h.relates.into_iter().map(id5).collect(),
+        outcome: h.outcome.map(|(b, x)| match b % 4 {
+            0 => Outcome::Merged,
+            1 => Outcome::Report,
+            2 => Outcome::Dropped,
+            _ => Outcome::Superseded(id5(x)),
+        }),
+        history: History::new(),
+    };
+    // One `thread-opened` per thread in vec order (load orders threads by it), then random ops.
+    let key = |i: usize| parse_idem_key(&format!("k-{i}")).unwrap();
+    let opened: Vec<_> = item
+        .threads
+        .iter()
+        .map(|t| (t.id, t.opened_by, t.at))
+        .collect();
+    for (i, (thread, by, at)) in opened.into_iter().enumerate() {
+        let post = item.threads[i]
+            .posts
+            .first()
+            .map_or(PostId::from_raw([0; 5]), |p| p.id);
+        item.history
+            .append(at, by, key(i), i as u64, Op::ThreadOpened { thread, post });
+    }
+    for (i, (a, seed)) in ops.iter().enumerate() {
+        if let Some(o) = op(seed, &item) {
+            let k = key(100 + i);
+            item.history
+                .append(seed.3, ar(*a), k, u64::from(seed.1) << 40, o);
+        }
+    }
+    item
+}
+
+fn arb_item() -> impl Strategy<Value = Item> {
+    (
+        actors(),
+        head(),
+        state(),
+        records(),
+        prop::collection::vec(
+            (any::<u16>(), (any::<u8>(), any::<u8>(), text(), ms())),
+            0..6,
+        ),
+    )
+        .prop_map(|(a, h, s, r, ops)| build(a, h, s, r, &ops))
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// R5.1, R5.3: save -> load `==`; saving again (cached or freshly loaded state) writes nothing.
+    #[test]
+    fn arbitrary_item_round_trips(item in arb_item(), t1 in ms(), t2 in ms()) {
+        let s = Scratch::new();
+        let (dir, staging) = (s.root.join("it"), s.root.join("staging"));
+        fs::create_dir_all(&dir).unwrap();
+        stage(&staging, &item);
+        let mut buf = Vec::new();
+        let mut p = Persisted::default();
+        save_dir(&dir, &item, &mut p, &staging, t1, &mut buf, None).unwrap();
+        let (got, mut lp) = load_dir(&dir, &mut buf).unwrap();
+        prop_assert_eq!(&got, &item);
+        resave_is_noop(&dir, &item, &mut p, &staging, t2);
+        resave_is_noop(&dir, &got, &mut lp, &staging, t2);
+    }
+}
+
+// ---------------------------------------------------------------- rules sequences (R5.2)
+
+use rules::{CAP, ENTROPY, VecBoard, att, create_args, ctx, id, mv, role_pool, start_args};
+
+/// 43 `CommandKind` variants (0..=42) plus 3 extra `Move` slots, as in the rules props.
+const KINDS: u8 = 46;
+
+fn rtext(b: u8) -> Box<str> {
+    ["", "x", "because: \"y\"", "a longer reason é"][usize::from(b % 4)].into()
+}
+
+fn ropt(b: u8) -> Option<Box<str>> {
+    (!b.is_multiple_of(3)).then(|| rtext(b))
+}
+
+fn rraw(b: u8) -> [u8; 5] {
+    ENTROPY[usize::from(b % 8) * 5..][..5].try_into().unwrap()
+}
+
+fn rsha(n: u8) -> GitSha {
+    rules::sha(n)
+}
+
+fn doc(b: u8) -> DocKind {
+    DocKind::ALL[usize::from(b % 3)]
+}
+
+fn new_att(b: u8) -> NewAttachment {
+    NewAttachment {
+        name: ["a.md", "shot: 1.png", ""][usize::from(b % 3)].into(),
+        media: [
+            MediaType::Png,
+            MediaType::Markdown,
+            MediaType::Jpeg,
+            MediaType::Other("bin".into()),
+        ][usize::from(b % 4)]
+        .clone(),
+        size: [10, 1 << 20, 64 << 20][usize::from(b % 3)],
+        hash: ContentHash([b % 4; 32]),
+        lines: (!b.is_multiple_of(5)).then_some(40),
+    }
+}
+
+fn new_post(b: u8) -> NewPost {
+    NewPost {
+        body: rtext(b),
+        needs_reply: b.is_multiple_of(2),
+        images: if b.is_multiple_of(5) {
+            Box::new([new_att(1)])
+        } else {
+            Box::new([])
+        },
+        cites: if b.is_multiple_of(3) {
+            Box::new([id(1 + b % 8)])
+        } else {
+            Box::new([])
+        },
+    }
+}
+
+fn nth<T>(xs: &[T], b: u8) -> Option<&T> {
+    (!b.is_multiple_of(4))
+        .then(|| xs.get(usize::from(b) % xs.len().max(1)))
+        .flatten()
+}
+
+/// Command of variant `ix % KINDS`, fields from `b`, ids resolved against `item`
+/// (the generator of `pernix-rules/tests/props.rs`).
+#[allow(clippy::too_many_lines)]
+fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
+    use CommandKind as C;
+    let thread = |b| nth(&item.threads, b).map_or_else(|| ThreadId::from_raw(rraw(b)), |t| t.id);
+    let note = |b| nth(&item.notes, b).map_or_else(|| NoteId::from_raw(rraw(b)), |n| n.id);
+    let attachment = |b| nth(&item.attachments, b).map(|a| a.id);
+    let doc_in = |b: u8, gates: &[DocGate]| {
+        item.docs
+            .as_ref()
+            .and_then(|d| {
+                DocKind::ALL
+                    .into_iter()
+                    .find(|&k| gates.contains(&d[k as usize].gate))
+            })
+            .filter(|_| b.is_multiple_of(2))
+            .unwrap_or_else(|| doc(b))
+    };
+    let pr_head = |b: u8| match &item.pr {
+        Some(pr) if !b.is_multiple_of(4) => pr.head,
+        _ => rsha(b % 4),
+    };
+    let case = || "docs/test-cases/feature/a.md".into();
+    match ix % KINDS {
+        0 => C::Move(MoveArgs {
+            to: Status::ALL[usize::from(p % 9)],
+            reason: ropt(q),
+            quote: ropt(r),
+            superseded_by: s.is_multiple_of(4).then(|| id(1 + s % 8)),
+            pr: s.is_multiple_of(2).then_some(7),
+        }),
+        1 => C::Start(if p.is_multiple_of(3) {
+            StartArgs {
+                assignee: StartAssignee::Human,
+                capacity_override: ropt(q),
+            }
+        } else {
+            StartArgs {
+                capacity_override: ropt(q),
+                ..start_args()
+            }
+        }),
+        2 => C::Override { reason: rtext(p) },
+        3 => C::EditTitle { title: rtext(p) },
+        4 => C::EditDescription {
+            description: rtext(p),
+        },
+        5 => C::EditAgentModel {
+            agent: p
+                .is_multiple_of(2)
+                .then(|| parse_agent_name("claude").unwrap()),
+            model: q
+                .is_multiple_of(2)
+                .then(|| parse_model_name("opus-5").unwrap()),
+        },
+        6 => C::EditEffort {
+            effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
+        },
+        7 => C::EditType {
+            ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],
+        },
+        8 => C::AddDependency {
+            target: id(1 + p % 8),
+            until: [Until::Start, Until::Implement, Until::Merge][usize::from(q % 3)],
+        },
+        9 => C::RemoveDependency {
+            target: nth(&item.deps, p).map_or_else(|| id(1 + p % 8), |d| d.target),
+        },
+        10 => C::SetSkips {
+            skips: Stage::ALL
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| p >> i & 1 == 1)
+                .fold(Skips::NONE, |x, (_, st)| x.with(st)),
+            reason: rtext(q),
+        },
+        11 => C::SetAutoApprove {
+            set: DocKind::ALL
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| p >> i & 1 == 1)
+                .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
+        },
+        12 => C::SetAutoMerge {
+            on: p.is_multiple_of(2),
+        },
+        13 => C::GrantMerge,
+        14 => C::RevokeMerge,
+        15 => C::AddAttachment(new_att(p)),
+        16 => C::UploadDoc {
+            doc: doc(p),
+            file: new_att(q),
+        },
+        17 => C::SubmitDoc {
+            doc: doc_in(p, &[DocGate::Draft, DocGate::ChangesRequested]),
+        },
+        18 => C::ApproveDoc {
+            doc: doc_in(0, &[DocGate::PendingReview]),
+            hash: item
+                .docs
+                .as_ref()
+                .and_then(|d| d[doc_in(0, &[DocGate::PendingReview]) as usize].current)
+                .and_then(|c| item.attachments.iter().find(|a| a.id == c))
+                .filter(|_| !q.is_multiple_of(4))
+                .map_or(ContentHash([q % 4; 32]), |a| a.hash),
+            via: [Via::Ui, Via::Cli, Via::Verbal, Via::AutoApprove][usize::from(r % 4)],
+            quote: ropt(s),
+        },
+        19 => C::AddNote {
+            target: attachment(q).unwrap_or_else(|| att(q % 12)),
+            lines: LineRange {
+                start: u32::from(r % 4),
+                end: u32::from(r % 4 + s % 4),
+            },
+            body: rtext(s),
+        },
+        20 => C::EditNote {
+            note: note(p),
+            body: rtext(q),
+        },
+        21 => C::DeleteNote { note: note(p) },
+        22 => C::RequestChanges {
+            target: attachment(p).unwrap_or_else(|| AttachmentId::from_raw(rraw(p))),
+        },
+        23 => C::OpenThread(new_post(p)),
+        24 => C::Reply {
+            thread: thread(p),
+            post: new_post(q),
+        },
+        25 => C::ResolveThread {
+            thread: thread(p),
+            note: ropt(q),
+        },
+        26 => C::ReopenThread { thread: thread(p) },
+        27 => C::RecordBranch { branch: rtext(p) },
+        28 => C::RecordPush { sha: rsha(p % 4) },
+        29 => C::RecordReview {
+            report: new_att(p),
+            verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
+        },
+        30 => C::RecordQaCases {
+            file: new_att(p),
+            paths: if q.is_multiple_of(2) {
+                Box::new([case()])
+            } else {
+                Box::new([])
+            },
+        },
+        31 => C::RecordCaseReview {
+            report: new_att(p),
+            verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
+        },
+        32 => C::RecordRun {
+            report: new_att(p),
+            head: item
+                .head
+                .filter(|_| !q.is_multiple_of(4))
+                .unwrap_or_else(|| rsha(q % 4)),
+            cases: Box::new([CaseResult {
+                case: case(),
+                outcome: [
+                    CaseOutcome::Pass,
+                    CaseOutcome::Fail(FailClass::Code),
+                    CaseOutcome::Fail(FailClass::Env),
+                    CaseOutcome::Blocked,
+                ][usize::from(r % 4)],
+                waiver: None,
+            }]),
+        },
+        33 => C::WaiveCase {
+            run: u16::from(p) % u16::try_from(item.qa.runs.len().max(1)).unwrap(),
+            case: case(),
+            waiver: Waiver {
+                reason: rtext(q),
+                follow_up: id(1 + r % 8),
+            },
+        },
+        34 => C::RecordCi {
+            head: pr_head(p),
+            ci: [Ci::Pending, Ci::Green, Ci::Red(RedCause::Own)][usize::from(q % 3)],
+        },
+        35 => C::RecordConflict {
+            conflict: p.is_multiple_of(2),
+        },
+        36 => C::RecordMerged { sha: pr_head(p) },
+        37 => C::RecordVerdict {
+            verdict: [PrVerdict::Pending, PrVerdict::Changes, PrVerdict::Approved]
+                [usize::from(p % 3)],
+        },
+        38 => C::RecordCleanup {
+            fates: (0..p % 3)
+                .map(|i| {
+                    if i == q % 2 {
+                        WorktreeFate::Removed
+                    } else {
+                        WorktreeFate::Kept(rtext(r))
+                    }
+                })
+                .collect(),
+        },
+        39 => C::EndAssignment {
+            reason: [
+                EndReason::Done,
+                EndReason::Dropped,
+                EndReason::Failed,
+                EndReason::Superseded,
+            ][usize::from(p % 4)],
+            cause: ropt(q),
+        },
+        40 => C::Pause {
+            sha: p.is_multiple_of(2).then(|| rsha(q % 4)),
+            note: ropt(r),
+        },
+        41 => C::Resume,
+        42 => C::RecordRuling { quote: rtext(p) },
+        _ => C::Move(MoveArgs {
+            to: Status::ALL[usize::from(p % 9)],
+            reason: ropt(q),
+            quote: ropt(r),
+            superseded_by: None,
+            pr: Some(7),
+        }),
+    }
+}
+
+/// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
+fn board(item: &Item) -> VecBoard {
+    let mut b = VecBoard::of(&[item]);
+    for (n, st) in (2..=8).zip([
+        Status::Done,
+        Status::Planned,
+        Status::Abandoned,
+        Status::Draft,
+        Status::Planned,
+        Status::Done,
+        Status::Qa,
+    ]) {
+        b.add(n, st);
+    }
+    b
+}
+
+/// Applies `kind` with key `k{n}` and entropy unique per step and id slot. An agent
+/// `Start` gets dispatch id `n`: the store keys assignments by dispatch id (D7) and Orca
+/// mints one per dispatch, while rules accept a reused one.
+fn step(
+    item: &mut Item,
+    n: usize,
+    mut kind: CommandKind,
+    actor: &Actor,
+) -> Result<Applied, RuleError> {
+    if let CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(a),
+        ..
+    }) = &mut kind
+    {
+        a.dispatch = parse_dispatch_id(&format!("ctx_{n:012x}")).unwrap();
+    }
+    let b = board(item);
+    let [hi, lo] = u16::try_from(n).unwrap().to_be_bytes();
+    let entropy: [u8; 40] = core::array::from_fn(|i| [hi, lo, i as u8 / 5, 0x5a, 0xa5][i % 5]);
+    let c = Ctx {
+        entropy: &entropy,
+        ..ctx(&b)
+    };
+    apply(item, rules::cmd(&format!("k{n}"), kind), actor, &c)
+}
+
+fn actor(ix: usize) -> Actor {
+    role_pool()[ix % 7].1
+}
+
+/// A forward move `moves()` allows for the first actor from `a` that has one (terminal
+/// targets included, so sealing saves occur).
+fn allowed_move(item: &Item, a: usize, pick: u8) -> Option<(CommandKind, Actor)> {
+    let b = board(item);
+    (0..7).map(|i| actor(a + i)).find_map(|who| {
+        let ok: Vec<Status> = moves(item, &who, &b, CAP)
+            .into_iter()
+            .filter(|o| matches!(o.verdict, MoveVerdict::Allowed { .. }))
+            .filter(|o| pick.is_multiple_of(4) || o.to > item.status)
+            .filter(|o| !o.to.is_terminal() || pick.is_multiple_of(5))
+            .map(|o| o.to)
+            .collect();
+        let to = *ok.get(usize::from(pick) % ok.len().max(1))?;
+        let start = matches!(to, Status::Specifying | Status::InProgress);
+        let k = if item.status == Status::Planned && start {
+            CommandKind::Start(start_args())
+        } else {
+            mv(to)
+        };
+        Some((k, who))
+    })
+}
+
+/// Variant index, field bytes, actor index, move bias.
+type Step = (u8, [u8; 4], usize, bool);
+
+fn resolve(item: &Item, n: usize, (ix, b, a, bias): Step) -> (CommandKind, Actor) {
+    if bias
+        && matches!(ix % KINDS, 0 | 43..)
+        && let Some(m) = allowed_move(item, a, b[0])
+    {
+        return m;
+    }
+    let k = kind_of(ix, b, item);
+    let who = (0..7)
+        .map(|i| actor(a + i))
+        .find(|who| step(&mut item.clone(), n, k.clone(), who).is_ok())
+        .unwrap_or_else(|| actor(a));
+    (k, who)
+}
+
+/// Entity seeds from the rules props (each biased to a permitted actor): a markdown
+/// attachment, a note on it, a thread, a doc upload and submit, a pause, QA cases, a
+/// dependency, merge permission.
+const SEED: [Step; 9] = [
+    (15, [1, 0, 0, 0], 0, true),
+    (19, [0, 1, 1, 1], 0, true),
+    (23, [1, 1, 1, 1], 0, true),
+    (16, [0, 1, 0, 0], 0, true),
+    (17, [0, 0, 0, 0], 0, true),
+    (40, [0, 1, 1, 0], 0, true),
+    (30, [1, 0, 0, 0], 0, true),
+    (8, [1, 2, 0, 0], 0, true),
+    (13, [0, 0, 0, 0], 0, true),
+];
+
+/// Start states: `create` in Draft or Planned, or a rules fixture already in a later stage
+/// (its preconditions met), so sequences reach review, QA and PR commands.
+const START: [Option<Status>; 8] = [
+    None,
+    None,
+    Some(Status::Specifying),
+    Some(Status::InProgress),
+    Some(Status::CodeReview),
+    Some(Status::Qa),
+    Some(Status::Qa),
+    Some(Status::Pr),
+];
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// R5.2: an item from `create` (or a rules fixture), then random commands through
+    /// `apply`; every accepted change is saved with the cached `Persisted` and loads back `==`.
+    #[test]
+    fn rules_sequences_round_trip(
+        spec in any::<bool>(),
+        start in 0..START.len(),
+        seed in any::<u16>(),
+        steps in prop::collection::vec((0..KINDS, any::<[u8; 4]>(), 0..7usize, prop::bool::weighted(0.75)), 0..40),
+    ) {
+        let s = Scratch::new();
+        let (dir, staging) = (s.root.join("it"), s.root.join("staging"));
+        let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
+        let b = VecBoard::default();
+        let mk = |st, who: &Actor| {
+            let mut c = create_args(ty, st);
+            c.title = " Title: \"#1\" null ".into();
+            create(c, parse_idem_key("create").unwrap(), who, &ctx(&b))
+        };
+        let mut item = match START[start] {
+            Some(st) => rules::fixture(ty, st),
+            None if start == 1 => mk(Status::Planned, &rules::fm()).unwrap(),
+            None => mk(Status::Draft, &rules::H).unwrap(),
+        };
+        fs::create_dir_all(&dir).unwrap();
+        stage(&staging, &item);
+        let mut buf = Vec::new();
+        let mut p = Persisted::default();
+        let mut now = Millis(-5);
+        save_dir(&dir, &item, &mut p, &staging, now, &mut buf, None).unwrap();
+        let seeds = SEED.iter().enumerate().filter(|(i, _)| seed >> i & 1 == 1).map(|(i, s)| (900 + i, *s));
+        for (n, st) in seeds.chain(steps.into_iter().enumerate()) {
+            if item.status.is_terminal() {
+                break;
+            }
+            let before = item.clone();
+            let (k, who) = resolve(&item, n, st);
+            if step(&mut item, n, k, &who).is_err() || item == before {
+                prop_assert_eq!(&item, &before);
+                continue;
+            }
+            now = Millis(now.0 + 1);
+            stage(&staging, &item);
+            save_dir(&dir, &item, &mut p, &staging, now, &mut buf, None).unwrap();
+            let (got, _) = load_dir(&dir, &mut buf).unwrap();
+            prop_assert_eq!(&got, &item);
+        }
+        let (got, mut lp) = load_dir(&dir, &mut buf).unwrap();
+        resave_is_noop(&dir, &got, &mut lp, &staging, Millis(i64::MAX));
+        resave_is_noop(&dir, &item, &mut p, &staging, Millis(i64::MIN));
+    }
+}
