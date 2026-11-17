@@ -14,3 +14,59 @@ run: run_f30379978ca6
 - 2026-11-17T12:08:50Z note — design.md record edits applied (D17, D18, DC6), status flipped to approved
 - 2026-11-17T12:14:16Z gate — ask gate_47750588a76a on task_6a3bae054acb (status completed): approve tasks.md?
 - 2026-11-17T12:14:39Z gate — tasks.md approve (foreman msg_ca7219269baa); foreman asked for 3 parallel where disjoint, held at the plugin hard cap ORCA_SPEC_MAX_WORKERS=2
+- 2026-11-17T12:14:46Z dag-materialized — 12 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_f30379978ca6/dag-map.json)
+- 2026-11-17T12:23:26Z worker_done — coord 1, sha 1695e72, pins serde 1.0.229, serde_json 1.0.154, sha2 0.11.1; lib.rs #[allow(dead_code)] on internal modules for task 9 to remove
+- 2026-11-17T12:23:26Z verify-minted — coord 1 round 1, task task_adbf26a13fed
+- 2026-11-17T12:25:13Z verdict — coord 1 APPROVE
+- 2026-11-17T12:25:25Z note — coord 1 verifier notes accepted: Corruption gains Id/Time/Name variants (within design's 'small enum'), tests/support pub mod testutil harmless
+- 2026-11-17T12:28:26Z worker_done — coord 2, sha ed1fd04, CAS update-ref failures not retried (by design); detached pipe threads; module allow(dead_code) until callers land
+- 2026-11-17T12:28:27Z verify-minted — coord 2 round 1, task task_9154c03a9f98
+- 2026-11-17T12:30:44Z rework-minted — coord 2 round 1, task task_3b6a578edac6
+- 2026-11-17T12:31:31Z worker_done — coord 3, sha ed77991, verifier: check reader accepts quoted values writer would emit plain vs design 'reader accepts exactly this'; seal::check Match for non-terminal without seal
+- 2026-11-17T12:31:32Z verify-minted — coord 3 round 1, task task_09b74a4602ab
+- 2026-11-17T12:33:01Z worker_done — coord 2, sha 237002c, rework 1: spawn median 5.6 ms release, D/F conflict -> Git
+- 2026-11-17T12:33:01Z verify-minted — coord 2 round 2, task task_caa39a34ddb4
+- 2026-11-17T12:34:52Z rework-minted — coord 2 round 2, task task_0c50a20a158a
+- 2026-11-17T12:34:52Z note — record-only design amendment for verdict ask: D1 Busy narrowed to held '*.lock' file (non-CAS 'cannot lock ref' -> Git), task 2 rework 1
+- 2026-11-17T12:37:25Z rework-minted — coord 3 round 1, task task_b1e55151b3d9
+- 2026-11-17T12:37:25Z note — record-only design amendment for verdict ask: D9 check returns Match for a non-terminal item without seal (nothing sealed); Mismatch for seal on non-terminal stays
+- 2026-11-17T12:39:58Z worker_done — coord 2, sha 820e5ac, rework 2: drain grace 1s after exit, held-pipe test
+- 2026-11-17T12:39:59Z verify-minted — coord 2 round 3, task task_3eebebdd4758
+- 2026-11-17T12:41:42Z verdict — coord 2 APPROVE
+- 2026-11-17T12:41:42Z note — record-only design amendment for verdict ask: D1 Process stdin feed and pipe drains use detached threads with 1 s drain grace after exit (not scoped threads)
+- 2026-11-17T12:43:06Z worker_done — coord 4, sha 2177985, verifier: unknown JSON keys ignored not rejected (serde flatten); check against R2.6/R3.6 corruption detection spirit
+- 2026-11-17T12:43:06Z verify-minted — coord 4 round 1, task task_8b005ef9bbfd
+- 2026-11-17T12:43:53Z worker_done — coord 3, sha 372134b, rework 1: canonical-only reader, tmp prefix
+- 2026-11-17T12:43:53Z verify-minted — coord 3 round 2, task task_72938bbcf346
+- 2026-11-17T12:47:16Z rework-minted — coord 4 round 1, task task_2a383d00e8c7
+- 2026-11-17T12:50:31Z worker_done — coord 4, sha 2589550, rework 1: deny_unknown_fields, canonical re-render check on history lines, qa case path validated
+- 2026-11-17T12:50:31Z verify-minted — coord 4 round 2, task task_aeb767a68c0c
+- 2026-11-17T12:51:12Z worker_done — coord 5, sha d16b49c, verifier: branch without registered worktree always reports WorktreeRepaired{lost_pending:true} - check this is not a false loss report in the common case (R13.6 'if any')
+- 2026-11-17T12:51:12Z verify-minted — coord 5 round 1, task task_8a0111cbbf2a
+- 2026-11-17T12:52:31Z rework-minted — coord 3 round 2, task task_423b2ab2e075
+- 2026-11-17T12:53:11Z verdict — coord 4 APPROVE
+- 2026-11-17T12:55:46Z rework-minted — coord 5 round 1, task task_e3f77929cfa0
+- 2026-11-17T12:56:37Z worker_done — coord 3, sha c3e5269, rework 2: canonical re-render compare + proptest. Known gap NOT a reject reason (coordinator ruling, fixed at closeout rework): U+FEFF inside a title value; BOM rule applies at file start only
+- 2026-11-17T12:56:38Z verify-minted — coord 3 round 3, task task_cb19edf5b1a8
+- 2026-11-17T12:56:38Z note — coordinator ruling: R2 BOM->Corrupt applies at file start only; U+FEFF inside a title value must round-trip raw (R2.3). Deferred to closeout rework (frontmatter.rs reader + remove proptest exclusion)
+- 2026-11-17T12:58:06Z verdict — coord 3 APPROVE
+- 2026-11-17T12:58:55Z worker_done — coord 5, sha cfa489f, rework 1: relative gitdir restore, no false lost_pending
+- 2026-11-17T12:58:55Z verify-minted — coord 5 round 2, task task_471de65bba25
+- 2026-11-17T13:08:57Z worker_done — coord 6, sha ade37d6, apply takes login param for quarantine dir; foreign deletions reported as one ForeignCommit on theirs sha
+- 2026-11-17T13:08:57Z verify-minted — coord 6 round 1, task task_569d92fe8705
+- 2026-11-17T13:10:48Z verdict — coord 5 APPROVE
+- 2026-11-17T13:10:48Z note — record-only design amendment for verdict ask: D16 lost_pending true only when info/exclude already held .pernix/ (clone had a data worktree); relative worktree gitdir honoured
+- 2026-11-17T13:13:33Z verdict — coord 6 APPROVE
+- 2026-11-17T13:13:33Z note — closeout fix list: merge.rs:126 rev parsed as u32 vs u64 written (align types); duplicate ForeignCommit report for foreign theirs tip (merge.rs:487 vs :396)
+- 2026-11-17T13:14:03Z worker_done — coord 7, sha cf249b1, signatures follow steps 1-2 not task-1 stub; dispatch-id reuse by rules collides with D7 key - raised to foreman, NOT a reject reason for this task; R5.2 test mints unique dispatch ids
+- 2026-11-17T13:14:03Z verify-minted — coord 7 round 1, task task_94c66fb618fb
+- 2026-11-17T13:14:19Z note — asked foreman msg_4769b3f4a637: dispatch-id reuse vs D7 key (O1 rules reject, O2 store refuses, O3 ordinal key)
+- 2026-11-17T13:14:40Z note — foreman msg_4769b3f4a637: O1 - rules reject Start whose dispatch id exists in Item.assignments (after idempotent replay); one-off worker on pernix-rules/pernix-model, P2 change for PR body
+- 2026-11-17T13:16:36Z verdict — coord 7 APPROVE
+- 2026-11-17T13:17:21Z note — one-off task_913c33eca4ab done 0d14b3d (RuleError::DuplicateDispatch, P2 change); merge deferred until task 8 commits
+- 2026-11-17T13:26:01Z worker_done — coord 8, sha 57be8d4, left for task 9: URL owner parsing + DefaultPolicy, set_push effective immediately (now only at next open)
+- 2026-11-17T13:26:01Z verify-minted — coord 8 round 1, task task_edf1d1b98753
+- 2026-11-17T13:29:14Z rework-minted — coord 8 round 1, task task_e80f703911d9
+- 2026-11-17T13:29:21Z note — record-only design amendment for verdict ask: D11 lock holder text in sidecar <common>/pernix/lock.holder (Windows mandatory lock blocks reading the lock file)
+- 2026-11-17T13:30:38Z worker_done — coord 8, sha 8c2b1f4, rework 1: lock.holder sidecar, sweep before foreign scan
+- 2026-11-17T13:30:38Z verify-minted — coord 8 round 2, task task_66d9b890f4fa
