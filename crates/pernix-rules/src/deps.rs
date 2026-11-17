@@ -189,15 +189,23 @@ fn find_cycle<B: Board>(item: &Item, target: ItemId, board: &B) -> Option<Box<[I
     None
 }
 
-fn path<B: Board>(item: ItemId, mut v: u32, parent: &[u32], board: &B) -> Box<[ItemId]> {
-    let mut chain = vec![item];
-    loop {
-        chain.push(board.summary(v).id);
-        match parent.get(v as usize) {
-            Some(&p) if p != v => v = p,
-            _ => break,
-        }
-    }
+fn path<B: Board>(item: ItemId, v: u32, parent: &[u32], board: &B) -> Box<[ItemId]> {
+    // Walks `v` back to the BFS start (the node whose parent is itself).
+    let walk = |mut v: u32| {
+        core::iter::from_fn(move || {
+            let cur = v;
+            let next = *parent
+                .get(cur as usize)
+                .filter(|&&p| p != cur && p != u32::MAX)?;
+            v = next;
+            Some(next)
+        })
+    };
+    // Exact capacity: one allocation, and `into_boxed_slice` does not shrink.
+    let mut chain = Vec::with_capacity(walk(v).count() + 3);
+    chain.push(item);
+    chain.push(board.summary(v).id);
+    chain.extend(walk(v).map(|p| board.summary(p).id));
     chain.get_mut(1..).into_iter().for_each(<[ItemId]>::reverse);
     chain.push(item);
     chain.into_boxed_slice()

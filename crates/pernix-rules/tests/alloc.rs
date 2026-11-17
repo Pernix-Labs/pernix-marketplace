@@ -184,3 +184,35 @@ fn add_dependency_cycle_check_allocates_at_most_once() {
     let n = apply_allocs(item, add, &H, &b);
     assert!(n <= 1, "AddDependency allocated {n} times");
 }
+
+#[test]
+fn rejected_cycle_allocates_scratch_and_path_only() {
+    // Chain 2 -> 3 -> ... -> 12 -> 1 on the board; item 1 adds 1 -> 2, closing a 12-item cycle.
+    let item = fixture(ItemType::OneOff, Status::Draft);
+    let mut b = VecBoard::of(&[&item]);
+    for n in 2..=12u8 {
+        let mut it = fixture(ItemType::OneOff, Status::Draft);
+        it.id = id(n);
+        it.deps.push(Dependency {
+            target: id(if n < 12 { n + 1 } else { 1 }),
+            until: Until::Start,
+            added_at: Millis(1),
+        });
+        b.put(&it);
+    }
+    let add = CommandKind::AddDependency {
+        target: id(2),
+        until: Until::Start,
+    };
+    let mut probe = item.clone();
+    let r = apply(&mut probe, cmd("a1", add.clone()), &H, &ctx(&b));
+    let path: Vec<_> = [1].into_iter().chain(2..=12).chain([1]).map(id).collect();
+    assert_eq!(
+        r,
+        Err(RuleError::DependencyCycle {
+            path: path.into_boxed_slice()
+        })
+    );
+    let n = apply_allocs(item, add, &H, &b);
+    assert!(n <= 2, "rejected cycle allocated {n} times");
+}
