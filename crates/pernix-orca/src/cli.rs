@@ -39,6 +39,8 @@ pub struct Cli {
     env: CliEnv,
     timeout: Duration,
     out: Vec<u8>,
+    /// Child processes actually started (P14 footer counts the delta per call).
+    pub spawns: u64,
 }
 
 impl Cli {
@@ -49,6 +51,7 @@ impl Cli {
             env,
             timeout,
             out: Vec::new(),
+            spawns: 0,
         }
     }
 
@@ -167,7 +170,10 @@ impl Cli {
         };
         let exe = self.resolve()?;
         let mut child = match self.command(&exe, args, full, cursor).spawn() {
-            Ok(c) => c,
+            Ok(c) => {
+                self.spawns += 1;
+                c
+            }
             Err(e) => {
                 self.resolved = None; // re-resolve next call
                 return Err(ErrorKind::CliSpawn(e.kind()));

@@ -510,6 +510,36 @@ fn cli_also_drifted_is_unsupported() {
 }
 
 #[test]
+fn status_shape_with_cli_missing_stays_unsupported() {
+    let env = Env::new("rd-status-shape", false);
+    env.set(
+        "status.get",
+        r#"{"runtimeId":"x","runtimeProtocolVersion":3}"#,
+    );
+    let mut r = env.reader();
+    let mut now = 0;
+    r.tick(now);
+    // Degraded until the CLI status slot fails, then Unsupported for good.
+    while !matches!(r.state(), OrcaState::Unsupported { .. }) {
+        assert!(now < 60 * S, "{:?}", r.state());
+        now = r.next_due(now).max(now + 1);
+        r.tick(now);
+    }
+    eprintln!("unsupported at {now}");
+    while now < 4000 * S {
+        now = r.next_due(now).max(now + 1);
+        r.tick(now);
+        let OrcaState::Unsupported { reasons, .. } = r.state() else {
+            panic!("at {now}: {:?}", r.state());
+        };
+        assert!(
+            reasons.contains(&(Method::StatusGet, Reason::CliNotFound)),
+            "{reasons:?}"
+        );
+    }
+}
+
+#[test]
 fn version_change_reprobes() {
     let env = Env::new("rd-reprobe", false);
     env.set("worktree.ps", PS_BAD);

@@ -155,11 +155,9 @@ impl Io {
                     Param::Cursor(c) => Some(c),
                     _ => None,
                 };
-                // Every CLI spawn is counted here, once (P14 footer).
                 let st = &mut self.stats;
                 match self.cli.run(cm, full, cursor) {
                     Ok(r) => {
-                        st.cli_spawns += 1 + u64::from(r.rejected_full);
                         st.cli_wall_ms_total += u64::from(r.wall_ms);
                         st.cli_last[m.index()] = Some(r.wall_ms);
                         Ok(Got {
@@ -168,12 +166,7 @@ impl Io {
                             rejected_full: r.rejected_full,
                         })
                     }
-                    Err(e) => {
-                        if !matches!(e.kind, ErrorKind::CliNotFound) {
-                            st.cli_spawns += 1;
-                        }
-                        Err(ReadError { method: m, ..e })
-                    }
+                    Err(e) => Err(ReadError { method: m, ..e }),
                 }
             }
         }
@@ -292,6 +285,8 @@ pub struct Reader {
     shows: Vec<ShowEntry>,
     /// Last CLI `status` kept-field hash and its `reachable`.
     cli_status: Option<(u64, bool)>,
+    /// Why `status.get` last failed on the socket: `Shape` keeps a failed CLI status `Unsupported`.
+    status_why: Option<Reason>,
     /// Unavailable reason and since (R8.1).
     down: Option<(Reason, u64)>,
     last_read: Option<u64>,
@@ -338,6 +333,7 @@ impl Reader {
             run_meta: Vec::with_capacity(ROWS_HINT),
             shows: Vec::with_capacity(SHOWS_HINT),
             cli_status: None,
+            status_why: None,
             down: None,
             last_read: None,
             fresh: [(Path::Socket, None); 9],
@@ -402,6 +398,8 @@ impl Reader {
             }
         }
         changed.insert(self.side);
+        // Children actually started this tick (P14 footer); a `CliReply` borrow blocks counting in `fetch`.
+        self.io.stats.cli_spawns = self.io.cli.spawns;
 
         // `derive` allocates: only when an input moved (R9).
         let mut state_changed = false;
@@ -490,7 +488,11 @@ impl Reader {
         let full = r.full(m);
         if m == Method::StatusGet && path == Path::Cli {
             let (s, reachable) = self.read_cli_status(now_ms, false);
-            if reachable != Some(true) {
+            // Not running, or the socket was left for transport and the CLI fails too (R8.1).
+            // A socket `Shape` with a failed CLI status is a dead route -> `Unsupported` (scenario 8).
+            if reachable == Some(false)
+                || (reachable.is_none() && self.status_why != Some(Reason::Shape))
+            {
                 self.unavailable(Reason::NotRunning, now_ms);
             }
             return s;
@@ -733,6 +735,9 @@ impl Reader {
             let (s, reachable) = self.read_cli_status(now_ms, true);
             self.side.insert(s);
             if reachable == Some(true) {
+                if self.routes[Method::StatusGet.index()].path() == Path::Socket {
+                    self.status_why = Some(Reason::Unreachable);
+                }
                 for m in Method::ALL {
                     self.routes[m.index()].route_cli(m, Reason::Unreachable, now_ms);
                 }
@@ -747,6 +752,9 @@ impl Reader {
     fn failed(&mut self, e: ReadError, now_ms: u64) {
         let m = e.method;
         let reason = e.kind.reason();
+        if m == Method::StatusGet && e.path == Path::Socket {
+            self.status_why = Some(reason);
+        }
         let r = &mut self.routes[m.index()];
         match e.path {
             // Orca closed (no endpoint): Unavailable whatever the route (R8.1, DD8).
@@ -774,6 +782,7 @@ impl Reader {
             p.n = 0;
         }
         self.cli_status = None;
+        self.status_why = None;
         self.sched.reprobe();
     }
 

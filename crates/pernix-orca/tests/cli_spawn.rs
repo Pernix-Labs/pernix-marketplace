@@ -117,6 +117,23 @@ fn full_rejected_reruns_without() {
     assert!(r.rejected_full);
     assert_eq!(r.result, b"{\"workers\":[]}");
     assert_eq!(log(&exe), [format!("{argv} --full\t"), format!("{argv}\t")]);
+    assert_eq!(c.spawns, 2);
+}
+
+#[test]
+fn spawns_count_children_only() {
+    let s = support::Scratch::new("cli-spawns");
+    // `reject-full` and no plain argv: the rerun prints nothing and exits 2.
+    let exe = fake(&s, &["reject-full"], &[]);
+    let mut c = cli(&exe, SEC);
+    let e = c.run(Method::WorkerList, true, None).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::CliBadOutput);
+    assert_eq!(c.spawns, 2, "rejected --full plus the failed rerun");
+    // A bad cursor escape fails before any spawn.
+    let e = c.run(Method::RunList, false, Some(b"\\q")).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::CliBadOutput);
+    assert_eq!(c.spawns, 2);
+    assert_eq!(log(&exe).len(), 2);
 }
 
 #[test]
