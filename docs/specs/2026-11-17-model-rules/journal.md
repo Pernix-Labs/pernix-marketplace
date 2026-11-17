@@ -120,3 +120,5 @@ run: run_6c3cc0ca3ae4
 - 2026-11-17T10:58:46Z gate — ask gate_a47bc69a4313 on task_9c54d1518c80 (status completed): amended design.md (PR review finding 5)
 - 2026-11-17T10:59:25Z gate — amended design.md approve (foreman msg_46f2c2ea2200, AM1-AM9)
 - 2026-11-17T11:05:43Z note — PR #9 re-review: prior fixes hold, 5 new findings (1 high: PR re-entry cleanup deadlock). Rework task_68bd1d43c6cd (ctx_47b9122fd869) fixes all 5 + design.md AM10 (design flipped draft)
+- 2026-11-17T11:14:20Z gate — ask gate_1a2f4c275bed on task_68bd1d43c6cd (status completed): design.md AM10
+- 2026-11-17T11:14:25Z note — re-review fixes d9f344b..66b77e4 + AM10 865e730 (CI 44071794517 green); second re-review ctx_ca3ae519525a
