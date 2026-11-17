@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-17T11:42:58Z
-updatedAt: 2026-11-17T11:48:59Z
+updatedAt: 2026-11-17T12:08:29Z
 approvedAt: 2026-11-17T11:48:59Z
 ---
 
@@ -340,4 +340,5 @@ Product gaps raised during drafting, decided by foreman 2026-11-17 (ask msg_9b75
 - **DC2. Push policy.** A remote is pushed when its GitHub owner equals the login, or when per-clone git config `pernix.push = true`. The store reads the flag and exposes its setter; the command that calls it is P6 (R11.2). Covers org repos the human owns, such as `Pernix-Labs/pernix-marketplace`.
 - **DC3. Items of the human's other logins.** Ruling Q3 a means the human acts on every item of their own logins from any clone. The caller passes the own logins (P5 resolves; the store never runs `gh`). Each item stays in the dir of the login that created it, new items go under the clone's `pernix.user`, LWW covers concurrency, and logins outside the set stay read-only with `NotOwnItem` (R7.4-R7.6, R17.11).
 - **DC4. Settled without a ruling, derivable.** Terminal side wins LWW (K8, R10.7). Store never runs `gh`; the caller passes the login when `pernix.user` is unset (R7). Missing `user.name` or `user.email` returns `IdentityUnset` and keeps writes on disk (R9.4). Git library vs spawning `git` is decided in design.md (R16.3).
+- **DC6. R3.5 per-clone order (record-only)** (foreman msg_465977d020b6, at design approval). R3.5 reads: the merge orders new lines deterministically; load keeps file order and derives `seq` 1..n from it; `seq` is a per-clone position, never written to files. Design D5, D17.
 - **DC5. Sealed item is byte-frozen, history included** (foreman msg_2596ae24df21, amendment at requirements approval). K8 makes Done immutable and K12 makes history the audit trail, so the seal covers every file of the item dir, `history.jsonl` included as it stands at the terminal transition; the seal value sits outside the hashed set. After sealing the store never appends to or rewrites any file of the item, merges included. Data arriving later for a sealed item (losing side of terminal-wins LWW, late events from another clone) goes to quarantine on the data branch with a typed report, like DC1. Any byte difference is `Mismatch`. Replaces the history-append exception of the earlier draft (R10.3, R10.6, R10.7, R10.13, R12.1, R12.3, R12.6, R12.7, R13.3, R17.3, R17.9).

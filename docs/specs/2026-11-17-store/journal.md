@@ -8,3 +8,7 @@ run: run_f30379978ca6
 - 2026-11-17T11:47:15Z gate — ask gate_881b7aba814a on task_d6fc20aa5a0e (status completed): approve requirements.md?
 - 2026-11-17T11:47:55Z gate — requirements.md approve (foreman msg_2596ae24df21) with amendment, no new gate: sealed item byte-frozen incl. history.jsonl; late data for sealed items to quarantine with typed report; any byte diff = Mismatch; D1 scenario updated
 - 2026-11-17T11:48:59Z note — requirements.md DC5 amendment applied (task_0906ac7f8bd6), status flipped to approved
+- 2026-11-17T12:06:09Z note — design.md review: objection C1 (D5/O1 seq-prefix claim false on fast-forward side) sent to A, no gate
+- 2026-11-17T12:07:16Z gate — ask gate_60ab4344fb4b on task_37250bdc5070 (status completed): approve design.md? incl. rulings O1 (per-clone seq), O2 (dev-only store->rules edge)
+- 2026-11-17T12:08:01Z gate — design.md approve (foreman msg_465977d020b6); O1 yes: seq per-clone position from file order, never written to files, model doc comment on seq, byte-identical dirs test; later specs key cursors on event identity, display order by at then file order; O2 yes dev-only store->rules edge; D1 spawn accepted as P1 spawn-rule amendment (pernix-orca, pernix-svc, pernix-store/git.rs)
+- 2026-11-17T12:08:50Z note — design.md record edits applied (D17, D18, DC6), status flipped to approved
