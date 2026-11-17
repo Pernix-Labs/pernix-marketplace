@@ -168,9 +168,18 @@ fn default_policy_decides_push() {
     assert_eq!(repo.due().push, None);
     assert!(repo.push_job().is_none());
 
-    // `pernix.push=true` opts the org remote in (read at open).
+    // `pernix.push` toggles the org remote at once, no reopen; it persists across opens.
     repo.set_push(true).unwrap();
     assert_eq!(s.ok(&main, &["config", "--local", "pernix.push"]), "true\n");
+    assert!(repo.push_job().is_some());
+    it.title = "org opted in".into();
+    repo.save(&it, Millis(30)).unwrap();
+    repo.commit(Millis(30)).unwrap();
+    assert_eq!(repo.due().push, Some(Millis(60_030)));
+    repo.set_push(false).unwrap();
+    assert!(repo.push_job().is_none());
+    assert_eq!(repo.due().push, None);
+    repo.set_push(true).unwrap();
     drop(repo);
     let repo = open_policy(&s, &main, &DefaultPolicy, 0);
     assert!(repo.push_job().is_some());

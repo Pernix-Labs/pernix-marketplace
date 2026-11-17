@@ -66,8 +66,10 @@ pub struct Repo {
     due: Due,
     /// `origin` is configured (D15).
     origin: bool,
-    /// Push policy verdict for `origin` at open (D15); `false` without `origin`.
+    /// Push policy verdict for the current `pernix.push` (D15); `false` without `origin`.
     push_ok: bool,
+    /// Verdicts at open for `pernix.push` = false / true, so `set_push` applies at once.
+    push_verdicts: [bool; 2],
     /// Last known tip of the remote data branch (`refs/remotes/origin/pernix`).
     remote_tip: Option<String>,
     /// What the store last wrote per item, with the login dir holding it (D6).
@@ -129,18 +131,23 @@ impl Repo {
         merge::finish_intent(&git, &paths)?;
         let head = text(&git.run(GitOp::Bootstrap, &paths.data, &["rev-parse", BRANCH])?);
         let origin = boot.config.origin.is_some();
-        let push_ok = origin && {
+        let push_verdicts = if origin {
             // `get-url` applies `insteadOf` (D15).
             let url = text(&git.run(GitOp::Config, &paths.data, &["remote", "get-url", ORIGIN])?);
             let (host, owner) = host_owner(&url);
-            o.policy.allows(&RemoteInfo {
-                url: &url,
-                host,
-                owner,
-                login: &boot.login,
-                push_flag: boot.config.push.as_deref() == Some("true"),
+            [false, true].map(|push_flag| {
+                o.policy.allows(&RemoteInfo {
+                    url: &url,
+                    host,
+                    owner,
+                    login: &boot.login,
+                    push_flag,
+                })
             })
+        } else {
+            [false; 2]
         };
+        let push_ok = push_verdicts[usize::from(boot.config.push.as_deref() == Some("true"))];
         let remote_tip = if origin {
             rev(&git, &paths.data, REMOTE_BRANCH)?
         } else {
@@ -164,6 +171,7 @@ impl Repo {
             },
             origin,
             push_ok,
+            push_verdicts,
             remote_tip,
             persisted: HashMap::new(),
             buf: Vec::new(),
@@ -448,12 +456,15 @@ impl Repo {
         Ok(out)
     }
 
-    /// Writes `pernix.push` to local git config (DC2). Takes effect on push due times at the
-    /// next open, where the policy is evaluated.
+    /// Writes `pernix.push` to local git config (DC2) and applies the policy verdict for it.
     pub fn set_push(&mut self, on: bool) -> Result<(), StoreError> {
         let v = if on { "true" } else { "false" };
         let args = ["config", "--local", "pernix.push", v];
         self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        self.push_ok = self.push_verdicts[usize::from(on)];
+        if !self.push_ok {
+            self.due.push = None;
+        }
         Ok(())
     }
 
