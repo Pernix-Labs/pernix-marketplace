@@ -237,6 +237,12 @@ pub fn check_start<B: Board>(
     }
     if let StartAssignee::Agent(s) = &a.assignee {
         check_worktree_path(&s.worktree)?;
+        // Store keys assignment snapshots by dispatch id (P3 store D7).
+        if item.assignments.iter().any(|r| r.dispatch == s.dispatch) {
+            return Err(RuleError::DuplicateDispatch {
+                dispatch: s.dispatch,
+            });
+        }
     }
     if let Some(r) = &a.capacity_override {
         check_reason(r)?;

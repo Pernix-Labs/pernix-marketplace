@@ -4,7 +4,7 @@
 mod support;
 
 use pernix_model::*;
-use pernix_rules::{apply, create};
+use pernix_rules::{Applied, apply, create};
 use support::*;
 
 /// Applies `kind` and asserts a precondition failure of `row` with only `pre` failed.
@@ -342,6 +342,51 @@ fn start_records_assignment_and_rejects_open_one() {
         })
     ));
     assert_eq!(i, before);
+}
+
+/// The store keys assignment snapshots by dispatch id (P3 store D7), so a reused one is
+/// rejected, after idempotency: the same-key retry still replays.
+#[test]
+fn start_rejects_reused_dispatch_after_replay() {
+    let b = no_board();
+    let mut i = one(Status::Planned);
+    let first = apply(&mut i, cmd("k1", start()), &fm(), &ctx(&b)).unwrap();
+    let after = i.clone();
+    let again = apply(&mut i, cmd("k1", start()), &fm(), &ctx(&b)).unwrap();
+    assert_eq!(
+        again,
+        Applied {
+            replayed: true,
+            ..first
+        }
+    );
+    assert_eq!(i, after);
+
+    // A closed record with the same dispatch id, back in Planned: new key, rejected.
+    let mut i = one(Status::Planned);
+    let mut past = fixture(ItemType::OneOff, Status::InProgress).assignments[0].clone();
+    past.dispatch = start_args_dispatch();
+    past.end = Some(AssignmentEnd {
+        at: Millis(1),
+        reason: EndReason::Done,
+        cause: None,
+    });
+    i.assignments.push(past);
+    let before = i.clone();
+    assert_eq!(
+        apply(&mut i, cmd("k2", start()), &fm(), &ctx(&b)),
+        Err(RuleError::DuplicateDispatch {
+            dispatch: start_args_dispatch(),
+        })
+    );
+    assert_eq!(i, before);
+}
+
+fn start_args_dispatch() -> DispatchId {
+    match start_args().assignee {
+        StartAssignee::Agent(s) => s.dispatch,
+        StartAssignee::Human => unreachable!(),
+    }
 }
 
 #[test]
