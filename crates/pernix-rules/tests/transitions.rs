@@ -4,7 +4,7 @@
 mod support;
 
 use pernix_model::{Action, CommandKind, ItemType, Role, RowId, RuleError, Status};
-use pernix_rules::{apply, create};
+use pernix_rules::{Applied, apply, create};
 use support::*;
 
 type E = Option<RowId>;
@@ -142,6 +142,46 @@ fn every_pair_every_role() {
         }
     }
     assert_eq!(pairs, 162);
+}
+
+/// Retries of the move that made the item terminal (T14, T15, T18), per AM11: same key and
+/// command replays, same key with another command conflicts, a new key is `ItemTerminal`.
+#[test]
+fn terminal_move_retries() {
+    let board = VecBoard::default();
+    let rows = [
+        (RowId::T14, Status::Pr, Status::Done, SYS),
+        (RowId::T15, Status::InProgress, Status::Done, as_()),
+        (RowId::T18, Status::Draft, Status::Abandoned, H),
+    ];
+    for ty in TYPES {
+        for (row, from, to, actor) in &rows {
+            let label = format!("{ty:?} {row:?}");
+            let mut item = fixture(ty, *from);
+            prepare(*row, &mut item);
+            let done = apply(&mut item, cmd("k1", mv(*to)), actor, &ctx(&board))
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            let before = item.clone();
+            let again = apply(&mut item, cmd("k1", mv(*to)), actor, &ctx(&board));
+            assert_eq!(
+                again,
+                Ok(Applied {
+                    replayed: true,
+                    ..done
+                }),
+                "{label}"
+            );
+            assert_eq!(item, before, "{label}");
+            let other = apply(&mut item, cmd("k1", mv(Status::Draft)), actor, &ctx(&board));
+            assert_eq!(other, Err(RuleError::IdempotencyConflict), "{label}");
+            assert_eq!(item, before, "{label}");
+            for (role, a) in role_pool() {
+                let fresh = apply(&mut item, cmd("k2", mv(*to)), &a, &ctx(&board));
+                assert_eq!(fresh, Err(RuleError::ItemTerminal), "{label} by {role:?}");
+                assert_eq!(item, before, "{label} by {role:?}");
+            }
+        }
+    }
 }
 
 #[test]
