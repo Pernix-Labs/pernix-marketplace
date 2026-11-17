@@ -75,6 +75,18 @@ pub enum RuleError {
     IdempotencyConflict,
     IdCollision,
     EntropyExhausted,
+    /// QA cases on a Spec item before `doc` is approved (R8.12).
+    DocNotApproved {
+        doc: DocKind,
+    },
+    /// Stage-bound command outside its stage or without the round/PR state it needs.
+    WrongStage {
+        action: Action,
+        status: Status,
+    },
+    NoOpenAssignment {
+        action: Action,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -153,6 +165,16 @@ impl fmt::Display for RuleError {
             }
             Self::IdCollision => f.write_str("generated id collides with an existing id"),
             Self::EntropyExhausted => f.write_str("not enough random bytes to mint ids"),
+            Self::DocNotApproved { doc } => write!(f, "{doc:?} is not approved"),
+            Self::WrongStage { action, status } => {
+                write!(
+                    f,
+                    "{action:?} is not possible in {status:?} in the item's current state"
+                )
+            }
+            Self::NoOpenAssignment { action } => {
+                write!(f, "{action:?} needs an open assignment")
+            }
         }
     }
 }

@@ -1,0 +1,195 @@
+//! Code Review rounds: report per round, independence, round cap and override (R9, R5.2-R5.5).
+
+mod support;
+
+use pernix_model::*;
+use pernix_rules::{Applied, Ctx, apply};
+use support::*;
+
+/// Applies with entropy `[n; 5]` and key `k<n>`; a reject must leave the item unchanged.
+fn run(
+    item: &mut Item,
+    n: u8,
+    kind: CommandKind,
+    actor: &Actor,
+    b: &VecBoard,
+) -> Result<Applied, RuleError> {
+    let e = [n; 5];
+    let c = Ctx {
+        now: NOW,
+        entropy: &e,
+        board: b,
+        cap: CAP,
+    };
+    let before = item.clone();
+    let r = apply(item, cmd(&format!("k{n}"), kind), actor, &c);
+    if r.is_err() {
+        assert_eq!(*item, before);
+    }
+    r
+}
+
+fn file() -> NewAttachment {
+    NewAttachment {
+        name: "report.md".into(),
+        media: MediaType::Markdown,
+        size: 10,
+        hash: ContentHash([1; 32]),
+        lines: Some(3),
+    }
+}
+
+fn review(verdict: Verdict) -> CommandKind {
+    CommandKind::RecordReview {
+        report: file(),
+        verdict,
+    }
+}
+
+/// Code Review item whose round 1 has no report yet.
+fn open_round() -> Item {
+    let mut it = fixture(ItemType::OneOff, Status::CodeReview);
+    let r = it.review.rounds.last_mut().unwrap();
+    (r.report, r.reviewer, r.verdict) = (None, None, None);
+    it
+}
+
+#[test]
+fn records_report_for_current_round() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    run(&mut it, 1, review(Verdict::Pass), &rv(), &b).unwrap();
+    let r = it.review.rounds.last().unwrap();
+    let a = it.attachments.last().unwrap();
+    assert_eq!(&*a.name, "review-1.md");
+    assert_eq!(a.kind, AttachmentKind::ReviewReport(1));
+    assert_eq!(a.by, ActorRef::Agent(1));
+    assert_eq!(r.report, Some(a.id));
+    assert_eq!(r.reviewer, Some(ActorRef::Agent(1)));
+    assert_eq!(r.verdict, Some(Verdict::Pass));
+    assert_eq!(it.review.last_reviewed, Some(r.to));
+    assert_eq!(it.review.rejections, 0);
+    assert_eq!(
+        it.history.as_slice().last().unwrap().op,
+        Op::ReviewReport {
+            round: 1,
+            verdict: Verdict::Pass
+        }
+    );
+    assert_eq!(
+        run(&mut it, 2, review(Verdict::Pass), &ag(), &b).unwrap_err(),
+        RuleError::ReportExists { round: 1 }
+    );
+}
+
+#[test]
+fn actors_allowed_and_rejected() {
+    let it = open_round();
+    let b = VecBoard::of(&[&it]);
+    for a in [rv(), qa(), ag(), fm()] {
+        run(&mut it.clone(), 1, review(Verdict::Pass), &a, &b).unwrap();
+    }
+    for a in [H, SYS] {
+        let e = run(&mut it.clone(), 1, review(Verdict::Pass), &a, &b).unwrap_err();
+        assert!(matches!(e, RuleError::ActorNotAllowed { .. }), "{e:?}");
+    }
+}
+
+#[test]
+fn independence_rejects_current_and_past_assignee() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    let implementer = RuleError::NotIndependent {
+        role: IndependenceRole::Implementer,
+    };
+    assert_eq!(
+        run(&mut it, 1, review(Verdict::Pass), &as_(), &b).unwrap_err(),
+        implementer
+    );
+    // A past assignee (ended record) is still in the implementer set.
+    let mut past = it.assignments[0].clone();
+    past.actor = it.actors.len() as u16;
+    past.end = Some(AssignmentEnd {
+        at: Millis(1),
+        reason: EndReason::Dropped,
+        cause: None,
+    });
+    it.actors.push(ag_agent());
+    it.assignments.insert(0, past);
+    assert_eq!(
+        run(&mut it, 2, review(Verdict::Pass), &ag(), &b).unwrap_err(),
+        implementer
+    );
+}
+
+#[test]
+fn wrong_stage() {
+    let b = VecBoard::default();
+    let mut it = fixture(ItemType::OneOff, Status::InProgress);
+    assert_eq!(
+        run(&mut it, 1, review(Verdict::Pass), &rv(), &b).unwrap_err(),
+        RuleError::WrongStage {
+            action: Action::RecordReview,
+            status: Status::InProgress
+        }
+    );
+}
+
+#[test]
+fn round_cap_holds_at_third_rejection_then_override_allows_fourth_round() {
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    let mut n = 0u8;
+    let mut next = || {
+        n += 1;
+        n
+    };
+    for round in 1..=3u16 {
+        run(
+            &mut it,
+            next(),
+            review(Verdict::ChangesRequested),
+            &rv(),
+            &b,
+        )
+        .unwrap();
+        assert_eq!(it.review.rounds.last().unwrap().n, round);
+        if round < 3 {
+            assert_eq!(it.review.held_since, None);
+            run(&mut it, next(), mv(Status::InProgress), &H, &b).unwrap();
+            run(&mut it, next(), mv(Status::CodeReview), &H, &b).unwrap();
+        }
+    }
+    assert_eq!(it.review.rejections, 3);
+    assert_eq!(it.review.held_since, Some(NOW));
+    let e = run(&mut it, next(), mv(Status::InProgress), &H, &b).unwrap_err();
+    let RuleError::Preconditions(r) = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(
+        r.primary,
+        PreFailure::RoundCapReached {
+            stage: Stage::CodeReview
+        }
+    );
+
+    let ov = CommandKind::Override {
+        reason: "one more".into(),
+    };
+    run(&mut it, next(), ov, &H, &b).unwrap();
+    assert_eq!(it.status, Status::InProgress);
+    assert_eq!((it.review.overrides, it.review.held_since), (1, None));
+
+    run(&mut it, next(), mv(Status::CodeReview), &H, &b).unwrap();
+    assert_eq!(it.review.rounds.last().unwrap().n, 4);
+    run(
+        &mut it,
+        next(),
+        review(Verdict::ChangesRequested),
+        &rv(),
+        &b,
+    )
+    .unwrap();
+    assert_eq!(it.review.rejections, 4);
+    assert_eq!(it.review.held_since, Some(NOW));
+}
