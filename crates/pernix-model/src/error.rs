@@ -93,7 +93,7 @@ pub enum RuleError {
     },
     /// Worktree fates are already recorded (R12.5).
     CleanupRecorded,
-    /// One fate per assignment record (R11.7).
+    /// One fate per assignment record without one (R11.7, AM10).
     FatesMismatch {
         expected: u32,
         got: u32,

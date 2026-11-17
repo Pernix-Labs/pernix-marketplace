@@ -639,10 +639,8 @@ proptest! {
         let second = step(&mut item, 99, k, &a);
         prop_assert_eq!(&item, &once);
         match first {
-            Ok(done) if !once.status.is_terminal() => {
-                prop_assert_eq!(second, Ok(Applied { replayed: true, ..done }));
-            }
-            Ok(_) => prop_assert_eq!(second, Err(RuleError::ItemTerminal)),
+            // Terminal results replay too (AM11).
+            Ok(done) => prop_assert_eq!(second, Ok(Applied { replayed: true, ..done })),
             Err(_) => prop_assert!(second.is_err()),
         }
     }

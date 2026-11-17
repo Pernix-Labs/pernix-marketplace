@@ -173,7 +173,7 @@ pub enum CommandKind {
     RecordVerdict {
         verdict: PrVerdict,
     },
-    /// One fate per assignment record, in record order (R11.7).
+    /// One fate per assignment record without one, in record order (R11.7, AM10).
     RecordCleanup {
         fates: Box<[WorktreeFate]>,
     },

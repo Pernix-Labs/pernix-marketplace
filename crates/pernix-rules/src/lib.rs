@@ -69,13 +69,14 @@ pub fn apply<B: Board>(
     actor: &Actor,
     ctx: &Ctx<'_, B>,
 ) -> Result<Applied, RuleError> {
-    if item.status.is_terminal() {
-        return Err(RuleError::ItemTerminal);
-    }
     let Command { key, kind } = cmd;
     let fp = idem::fingerprint(&kind);
+    // Replay first: a retry of the move that made the item terminal still reports success (AM11).
     if let Some(done) = idem::replay(&item.history, &key, fp)? {
         return Ok(done);
+    }
+    if item.status.is_terminal() {
+        return Err(RuleError::ItemTerminal);
     }
     let by = By::new(item, actor);
     let plan = check(item, &kind, &by, ctx)?;
