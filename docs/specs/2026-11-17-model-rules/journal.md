@@ -127,3 +127,4 @@ run: run_6c3cc0ca3ae4
 - 2026-11-17T11:26:23Z gate — ask gate_1f7ff54b7ba5 on task_7b5c766508cb (status blocked): PR #9 verdict; final review fix b37ff1c, CI 44073670413 green
 - 2026-11-17T11:29:48Z gate — PR #9 review-comments (foreman msg_ba1f5724810d): replay before terminal guard, AM11, fix two stale doc comments
 - 2026-11-17T11:29:53Z note — PR comment rework task_e40b8e98fae4 (ctx_5163df6bd9bd); C choice: same key + other fingerprint on terminal item -> IdempotencyConflict
+- 2026-11-17T11:33:29Z gate — ask gate_ae3d694b451b on task_7b5c766508cb (status completed): PR #9 updated (f98c4e5..be721ab, AM11, CI 44074764030 green)
