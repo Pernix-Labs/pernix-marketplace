@@ -1,6 +1,7 @@
 //! Fetch and push jobs, results, stderr classification, URL owner, push policy (R10, R11, D15).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::crash::{self, CrashPoint};
 use crate::error::{GitOp, StoreError};
@@ -72,7 +73,13 @@ impl PushJob {
             ORIGIN,
             "refs/heads/pernix:refs/heads/pernix",
         ];
-        let r = self.git.run(GitOp::Push, &self.dir, &args);
+        let r = if self.crash == Some(CrashPoint::PushSpawned) {
+            // R17.6: a zero time limit kills the child git right after spawn, mid-push.
+            self.git
+                .exec(GitOp::Push, &self.dir, &args, None, None, Duration::ZERO)
+        } else {
+            self.git.run(GitOp::Push, &self.dir, &args)
+        };
         crash::hit(self.crash, CrashPoint::PushSpawned);
         PushResult {
             tip: self.tip.clone(),
