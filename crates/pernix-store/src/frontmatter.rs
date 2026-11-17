@@ -194,6 +194,8 @@ pub(crate) struct Reader<'a> {
     /// Index into `KEYS` the next key must be at or after.
     next: usize,
     seen: u32,
+    /// Reused render buffer for the canonical-form check (K18: no per-line allocation).
+    scratch: Vec<u8>,
 }
 
 impl<'a> Reader<'a> {
@@ -203,6 +205,7 @@ impl<'a> Reader<'a> {
             line: 1,
             next: 0,
             seen: 0,
+            scratch: Vec::new(),
         }
     }
 
@@ -226,7 +229,7 @@ impl<'a> Reader<'a> {
             return Err(FmError::KeyOrder);
         }
         let value = parse_value(value)?;
-        if !canonical(KEYS[i], &value) {
+        if !canonical(KEYS[i], &value, raw, &mut self.scratch) {
             return Err(FmError::BadScalar);
         }
         self.seen |= 1 << i;
@@ -263,26 +266,42 @@ impl<'a> Iterator for Reader<'a> {
     }
 }
 
-/// True when the writer would emit `value` for `key` in exactly this form: quoted only
-/// when plain is not allowed, plain `true`/`false` only on the bool keys.
-fn canonical(key: &str, value: &Value<'_>) -> bool {
-    let bool_key = matches!(key, "autoMerge" | "humanGo");
-    let plain = |s: &str| {
-        if key == "title" {
-            plain_token(s)
-        } else {
-            plain_tokens(s)
-        }
-    };
-    let ok = |v: &Value<'_>| match v {
-        Value::Plain(s) => plain(s) || (bool_key && matches!(*s, "true" | "false")),
-        Value::Quoted(s) => !plain(s),
-        Value::List(_) => false,
-    };
+/// True when the writer, rendering `value` for `key` into `buf`, emits exactly `raw`. One
+/// rule for both sides: anything the writer would not produce byte for byte is rejected.
+fn canonical(key: &'static str, value: &Value<'_>, raw: &[u8], buf: &mut Vec<u8>) -> bool {
+    let list_key = matches!(key, "blockedBy" | "skips" | "autoApprove" | "relatesTo");
+    buf.clear();
+    let mut w = Writer { buf: &mut *buf };
     match value {
-        Value::List(l) => l.iter().all(|v| ok(&v)),
-        v => ok(v),
+        Value::List(l) if list_key => w.list(
+            key,
+            l.iter().map(|v| match v {
+                Value::Plain(s) => Cow::Borrowed(s),
+                Value::Quoted(s) => s,
+                // `element` never yields a list.
+                Value::List(_) => Cow::Borrowed("["),
+            }),
+        ),
+        Value::List(_) => return false,
+        _ if list_key => return false,
+        v => {
+            let s = v.as_str().unwrap_or_default();
+            match key {
+                "autoMerge" | "humanGo" => match s {
+                    "true" => w.bool(key, true),
+                    "false" => w.bool(key, false),
+                    _ => return false,
+                },
+                "rev" => match s.parse() {
+                    Ok(n) => w.int(key, n),
+                    Err(_) => return false,
+                },
+                "title" => w.text(key, s),
+                _ => w.tokens(key, s),
+            }
+        }
     }
+    buf.strip_suffix(b"\n") == Some(raw)
 }
 
 fn parse_value(s: &str) -> Result<Value<'_>, FmError> {
@@ -455,13 +474,14 @@ impl<'b> Writer<'b> {
     }
 
     /// `[a, b]`; each element follows the `tokens` rule.
-    pub(crate) fn list<'s>(&mut self, key: &str, items: impl IntoIterator<Item = &'s str>) {
+    pub(crate) fn list(&mut self, key: &str, items: impl IntoIterator<Item = impl AsRef<str>>) {
         self.key(key);
         self.buf.push(b'[');
         for (i, v) in items.into_iter().enumerate() {
             if i > 0 {
                 self.buf.extend_from_slice(b", ");
             }
+            let v = v.as_ref();
             scalar(self.buf, v, plain_tokens(v));
         }
         self.buf.extend_from_slice(b"]\n");
@@ -497,6 +517,7 @@ fn scalar(buf: &mut Vec<u8>, v: &str, plain: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     const EXAMPLE: &str = "---
 id: it_3f9a01c2d4
@@ -643,17 +664,17 @@ Description markdown, verbatim to EOF.
         let mut buf = Vec::new();
         let mut w = Writer::new(&mut buf);
         w.tokens("outcome", "superseded it_0000000001");
-        w.tokens("rev", "a  b");
+        w.tokens("wrote", "a  b");
         w.finish();
         assert_eq!(
             buf,
-            b"---\noutcome: superseded it_0000000001\nrev: \"a  b\"\n---\n"
+            b"---\noutcome: superseded it_0000000001\nwrote: \"a  b\"\n---\n"
         );
     }
 
     #[test]
     fn escapes_borrow_only_without_backslash() {
-        let f = read(b"---\ntitle: \"a\\nb\"\nrev: \"a  b\"\n---\n").unwrap();
+        let f = read(b"---\ntitle: \"a\\nb\"\nwrote: \"a  b\"\n---\n").unwrap();
         assert_eq!(f[0].value, Value::Quoted(Cow::Owned("a\nb".into())));
         assert!(matches!(f[0].value, Value::Quoted(Cow::Owned(_))));
         assert!(matches!(f[1].value, Value::Quoted(Cow::Borrowed("a  b"))));
@@ -715,6 +736,16 @@ Description markdown, verbatim to EOF.
             ("---\nskips: [a, \"b\"]\n---\n", (2, BadScalar)),
             ("---\nskips: [true]\n---\n", (2, BadScalar)),
             ("---\nautoMerge: \"x\"\n---\n", (2, BadScalar)),
+            ("---\nautoMerge: \"true\"\n---\n", (2, BadScalar)),
+            ("---\nhumanGo: \"false\"\n---\n", (2, BadScalar)),
+            ("---\nhumanGo: x\n---\n", (2, BadScalar)),
+            ("---\nhumanGo: True\n---\n", (2, BadScalar)),
+            ("---\nrev: 014\n---\n", (2, BadScalar)),
+            ("---\nrev: \"14\"\n---\n", (2, BadScalar)),
+            ("---\nrev: +14\n---\n", (2, BadScalar)),
+            ("---\nrev: 18446744073709551616\n---\n", (2, BadScalar)),
+            ("---\nskips: a\n---\n", (2, BadScalar)),
+            ("---\nagent: [a]\n---\n", (2, BadScalar)),
         ] {
             assert_eq!(err(src), want, "{src:?}");
         }
@@ -770,6 +801,134 @@ Description markdown, verbatim to EOF.
         scan_head(&mut r, &mut buf).unwrap();
         assert!(buf.len() < FM_MAX + 8192);
         assert_eq!(split(&buf).unwrap_err().1, FmError::NoOpen);
+    }
+
+    /// One emitted line per key kind, from the writer method the item renderer uses.
+    fn emit(key: &str, text: &str, items: &[String], b: bool, n: u64) -> String {
+        let mut buf = Vec::new();
+        let mut w = Writer { buf: &mut buf };
+        match key {
+            "blockedBy" | "skips" | "autoApprove" | "relatesTo" => w.list(key, items),
+            "autoMerge" | "humanGo" => w.bool(key, b),
+            "rev" => w.int(key, n),
+            "title" => w.text(key, text),
+            _ => w.tokens(key, text),
+        }
+        String::from_utf8(buf)
+            .unwrap()
+            .trim_end_matches('\n')
+            .to_owned()
+    }
+
+    /// Single-line variations of a canonical line: quoted/unquoted swap, leading zero,
+    /// `true`/`false` case change, extra space. `items` are the list elements, if a list.
+    fn variations(key: &str, line: &str, items: Option<&[String]>) -> Vec<String> {
+        let v = &line[key.len() + 2..];
+        let swap = |e: &str| match e.strip_prefix('"') {
+            Some(q) => q[..q.len() - 1].to_owned(),
+            None => format!("\"{e}\""),
+        };
+        let mut out = vec![
+            format!("{key}:  {v}"),
+            format!("{key}: {v} "),
+            format!("{key} : {v}"),
+            format!("{key}: \"{v}\""),
+        ];
+        match items {
+            Some(items) => {
+                let mut el: Vec<String> = items
+                    .iter()
+                    .map(|i| {
+                        let mut b = Vec::new();
+                        scalar(&mut b, i, plain_tokens(i));
+                        String::from_utf8(b).unwrap()
+                    })
+                    .collect();
+                for sep in [",  ", ",", " , "] {
+                    out.push(format!("{key}: [{}]", el.join(sep)));
+                }
+                out.push(format!("{key}: [ {}]", el.join(", ")));
+                out.push(format!("{key}: [{} ]", el.join(", ")));
+                // Unquoting `[""]` gives `[]`, another valid value.
+                if let Some(first) = el.first_mut().filter(|e| *e != "\"\"") {
+                    *first = swap(first);
+                    out.push(format!("{key}: [{}]", el.join(", ")));
+                }
+            }
+            None => out.push(format!("{key}: {}", swap(v))),
+        }
+        if key == "rev" {
+            out.push(format!("{key}: 0{v}"));
+            out.push(format!("{key}: +{v}"));
+        }
+        if matches!(v, "true" | "false") {
+            out.push(format!("{key}: {}", v.to_uppercase()));
+            out.push(format!("{key}: {}{}", v[..1].to_uppercase(), &v[1..]));
+        }
+        out.retain(|l| l != line);
+        out
+    }
+
+    fn arb_text() -> impl Strategy<Value = String> {
+        let pick = prop::sample::select(
+            &[
+                'a', 'Z', '0', '_', '.', '/', '@', '+', ':', '-', ' ', ',', '[', ']', '"', '\\',
+                '#', '\n', '\r', '\t', '\0', '\x7f', 'é', '✓',
+            ][..],
+        );
+        let word = prop::sample::select(&["true", "false", "Yes", "null", "~", "it_0a1"][..]);
+        let piece = prop_oneof![
+            4 => pick.prop_map(String::from),
+            1 => any::<char>().prop_map(String::from),
+            1 => word.prop_map(String::from),
+        ];
+        // shortcut: U+FEFF is excluded because the writer emits it raw and the reader rejects
+        // BOM bytes on any line (design R2 lists both); revisit when the spec settles it.
+        prop::collection::vec(piece, 0..6).prop_map(|p| p.concat().replace('\u{feff}', ""))
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 512,
+            failure_persistence: None,
+            rng_seed: prop::test_runner::RngSeed::Fixed(0x464d_0003),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn every_key_reads_back_and_rejects_variations(
+            text in arb_text(),
+            items in prop::collection::vec(arb_text(), 0..3),
+            b in any::<bool>(),
+            n in prop_oneof![0..20u64, any::<u64>()],
+        ) {
+            for key in KEYS {
+                let line = emit(key, &text, &items, b, n);
+                let doc = format!("---\n{line}\n---\n");
+                let f = read(doc.as_bytes());
+                prop_assert!(f.is_ok(), "{line:?}: {f:?}");
+                let mut f = f.unwrap();
+                prop_assert_eq!(f.len(), 1);
+                let back = f.pop().unwrap();
+                let got = match &back.value {
+                    Value::List(l) => {
+                        let got: Vec<_> = l.iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+                        prop_assert_eq!(&got, &items);
+                        line.clone()
+                    }
+                    v => {
+                        let s = v.as_str().unwrap();
+                        emit(key, s, &[], s == "true", s.parse().unwrap_or(u64::MAX))
+                    }
+                };
+                prop_assert_eq!(&got, &line);
+                let list = matches!(back.value, Value::List(_)).then_some(&items[..]);
+                for bad in variations(key, &line, list) {
+                    let doc = format!("---\n{bad}\n---\n");
+                    prop_assert!(read(doc.as_bytes()).is_err(), "accepted {bad:?} (from {line:?})");
+                }
+            }
+        }
     }
 
     #[test]
