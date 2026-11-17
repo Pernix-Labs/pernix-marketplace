@@ -94,3 +94,7 @@ run: run_f30379978ca6
 - 2026-11-17T14:12:02Z verdict — coord 11 APPROVE
 - 2026-11-17T14:12:25Z note — one-off closeout fix batch F1-F6 dispatched before task 12 (FEFF, rev width, single ForeignCommit, put guard, comment, dead_code)
 - 2026-11-17T14:18:27Z note — one-off fixes done cbc33ef (F1-F6). Record-only for verdict ask: D10 'foreign-delete' quarantine why removed (deletions reported as ForeignCommit); index Entry.rev stays u32 (rev > u32::MAX indexes as Corrupt; unreachable in practice, keeps Entry at 112 B)
+- 2026-11-17T14:23:47Z note — task 12 coverage: R7.8/R18.3 structural (grep); R4.4, R4.6, R16.5 tests added by task 12 in tests/coverage_gaps.rs
+- 2026-11-17T14:40:08Z note — CI run 44104872731 red on cargo (windows-2025): 6 store unit tests (path forms, missing_git); task 12 scope widened to own Windows fixes (src + tests), root-cause, <=3 CI iterations then ask
+- 2026-11-17T14:54:05Z worker_done — coord 12, sha d2f675f, CI 7/7 green run 44106213179; scope widened by coordinator for Windows fixes: worktree.rs os_path/canonical(), git.rs missing_git cfg(not(windows)); verifier must review those src changes; R16.5 test unix-only
+- 2026-11-17T14:54:06Z verify-minted — coord 12 round 1, task task_117d3b1d96ac
