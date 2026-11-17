@@ -110,3 +110,5 @@ run: run_ac2ace5e938d
 - 2026-11-17T20:29:33Z note — review round 2: no blockers; fixing F1-F3, F5, F6 (record amendments), F7 + README (task task_95e74a1106f1); F4, F8, F9 advisory. Review cap reached (2 rounds): next is PR verdict ask
 - 2026-11-17T20:37:18Z note — review round 2 fixes beb0ad1, amendments 818e003, design re-approved by C (record-only). Pushing for PR
 - 2026-11-17T20:57:36Z gate — ask gate_fea2a056f55b on task_4cabd950c752 (status completed): PR #11 verdict
+- 2026-11-17T21:13:34Z gate — PR #11 review-comments (foreman): real home path/user name in sanitize.rs tests; leak check must cover crates/pernix-orca src+tests; ghp_-shaped test token built at runtime
+- 2026-11-17T21:18:27Z gate — ask gate_5c7ba18cbb25 on task_4cabd950c752 (status completed): PR #11 updated (419a2d1) verdict
