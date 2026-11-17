@@ -1,0 +1,156 @@
+//! Derived flags and the observations they read (R13).
+
+use crate::docs::DocKind;
+use crate::id::{ItemId, ThreadId};
+use crate::item::Until;
+use crate::status::Stage;
+use crate::time::Millis;
+
+/// Flag kind, declared in severity order (R13.8): most severe first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum FlagKind {
+    Tampered,
+    Attention,
+    WaitingHuman,
+    WaitingForeman,
+    Blocked,
+    Paused,
+}
+
+/// Why a flag is raised. The kind fixes which reasons apply (design "Flags").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FlagReason {
+    Dependency {
+        target: ItemId,
+        until: Until,
+        abandoned: bool,
+    },
+    Capacity,
+    DocApproval(DocKind),
+    ThreadTurn(ThreadId),
+    MergePermission,
+    Proposal,
+    AgentBlocked,
+    PrVerdict,
+    RoundCap(Stage),
+    QaEnv,
+    DispatchFailed,
+    DispatchLost,
+    TerminalGone,
+    NoHeartbeat,
+    Paused,
+    SealMismatch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Flag {
+    pub kind: FlagKind,
+    pub reason: FlagReason,
+    pub raised_at: Millis,
+}
+
+/// At most one flag per kind, slot = `FlagKind as usize`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlagSet([Option<Flag>; 6]);
+
+impl FlagSet {
+    pub const EMPTY: Self = Self([None; 6]);
+
+    /// Stores `flag` unless its kind already holds an older or equal `raised_at` (design: oldest reason wins).
+    pub fn insert(&mut self, flag: Flag) {
+        if let Some(slot) = self.0.get_mut(flag.kind as usize)
+            && slot.is_none_or(|old| flag.raised_at < old.raised_at)
+        {
+            *slot = Some(flag);
+        }
+    }
+
+    pub fn get(&self, kind: FlagKind) -> Option<Flag> {
+        self.0.get(kind as usize).copied().flatten()
+    }
+
+    /// Flags in severity order.
+    pub fn iter(&self) -> impl Iterator<Item = Flag> + '_ {
+        self.0.iter().flatten().copied()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(Option::is_none)
+    }
+}
+
+/// Plain observed facts with their observation times (R13.6). Rules never fetch them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Observations {
+    pub liveness: Option<(Liveness, Millis)>,
+    pub dispatch: Option<(DispatchHealth, Millis)>,
+    pub last_heartbeat: Option<Millis>,
+    pub seal: Option<(SealCheck, Millis)>,
+}
+
+/// Assignee terminal state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Liveness {
+    Working,
+    BlockedOnInput,
+    TerminalGone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DispatchHealth {
+    Ok,
+    Failed,
+    Lost,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SealCheck {
+    Match,
+    Mismatch,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flag(kind: FlagKind, at: i64) -> Flag {
+        Flag {
+            kind,
+            reason: FlagReason::Paused,
+            raised_at: Millis(at),
+        }
+    }
+
+    #[test]
+    fn severity_order_and_oldest_wins() {
+        let mut s = FlagSet::EMPTY;
+        assert!(s.is_empty());
+        s.insert(flag(FlagKind::Paused, 1));
+        s.insert(flag(FlagKind::Blocked, 5));
+        s.insert(flag(FlagKind::Blocked, 3));
+        s.insert(flag(FlagKind::Blocked, 9));
+        s.insert(flag(FlagKind::Tampered, 2));
+        s.insert(flag(FlagKind::WaitingHuman, 4));
+        let kinds: Vec<_> = s.iter().map(|f| f.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                FlagKind::Tampered,
+                FlagKind::WaitingHuman,
+                FlagKind::Blocked,
+                FlagKind::Paused
+            ]
+        );
+        assert_eq!(
+            s.get(FlagKind::Blocked).map(|f| f.raised_at),
+            Some(Millis(3))
+        );
+        assert_eq!(s.get(FlagKind::Attention), None);
+    }
+
+    #[test]
+    fn sizes() {
+        assert!(size_of::<Flag>() <= 32, "Flag {}", size_of::<Flag>());
+    }
+}

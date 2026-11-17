@@ -1,0 +1,244 @@
+//! Typed commands (R19). Payloads are owned `Box<str>` / `Box<[T]>` so commit moves them in (design D3).
+//! `Hash` feeds the idempotency fingerprint (design D9).
+
+use crate::actor::AgentActor;
+use crate::assignment::{EndReason, WorktreeFate};
+use crate::attachment::MediaType;
+use crate::docs::{DocKind, DocSet, Via};
+use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
+use crate::item::{Effort, Until};
+use crate::note::LineRange;
+use crate::pr::{Ci, PrVerdict};
+use crate::qa::{CaseResult, Waiver};
+use crate::review::Verdict;
+use crate::status::{ItemType, Skips, Status};
+use crate::text::{
+    AgentName, ContentHash, DispatchId, GitSha, IdemKey, ModelName, ProjectKey, RepoKey, TaskId,
+};
+
+/// A command on an existing item. Every command carries an idempotency key (R19.3).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Command {
+    pub key: IdemKey,
+    pub kind: CommandKind,
+}
+
+/// Item creation, rows T1/T2.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CreateItem {
+    pub ty: ItemType,
+    /// Draft (T1) or Planned (T2).
+    pub status: Status,
+    pub title: Box<str>,
+    pub description: Box<str>,
+    pub project: ProjectKey,
+    pub repo: RepoKey,
+    pub agent: Option<AgentName>,
+    pub model: Option<ModelName>,
+    pub effort: Option<Effort>,
+    /// None = default for the type (Spec: all three, R2.2).
+    pub auto_approve: Option<DocSet>,
+    pub auto_merge: bool,
+    pub relates_to: Box<[ItemId]>,
+    /// Human quote when FM creates in Planned (T2).
+    pub quote: Option<Box<str>>,
+}
+
+/// One variant per command in design "Command actors", plus moves.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CommandKind {
+    Move(MoveArgs),
+    Start(StartArgs),
+    /// Lifts a held round cap (R5.5).
+    Override {
+        reason: Box<str>,
+    },
+    EditTitle {
+        title: Box<str>,
+    },
+    EditDescription {
+        description: Box<str>,
+    },
+    EditAgentModel {
+        agent: Option<AgentName>,
+        model: Option<ModelName>,
+    },
+    EditEffort {
+        effort: Option<Effort>,
+    },
+    EditType {
+        ty: ItemType,
+    },
+    AddDependency {
+        target: ItemId,
+        until: Until,
+    },
+    RemoveDependency {
+        target: ItemId,
+    },
+    SetSkips {
+        skips: Skips,
+        reason: Box<str>,
+    },
+    SetAutoApprove {
+        set: DocSet,
+    },
+    SetAutoMerge {
+        on: bool,
+    },
+    GrantMerge,
+    RevokeMerge,
+    AddAttachment(NewAttachment),
+    UploadDoc {
+        doc: DocKind,
+        file: NewAttachment,
+    },
+    SubmitDoc {
+        doc: DocKind,
+    },
+    ApproveDoc {
+        doc: DocKind,
+        /// Hash reviewed (R8.5).
+        hash: ContentHash,
+        via: Via,
+        quote: Option<Box<str>>,
+    },
+    AddNote {
+        target: AttachmentId,
+        lines: LineRange,
+        body: Box<str>,
+    },
+    EditNote {
+        note: NoteId,
+        body: Box<str>,
+    },
+    DeleteNote {
+        note: NoteId,
+    },
+    /// Sends the actor's draft notes on `target` (R16.5).
+    RequestChanges {
+        target: AttachmentId,
+    },
+    OpenThread(NewPost),
+    Reply {
+        thread: ThreadId,
+        post: NewPost,
+    },
+    ResolveThread {
+        thread: ThreadId,
+        note: Option<Box<str>>,
+    },
+    ReopenThread {
+        thread: ThreadId,
+    },
+    RecordBranch {
+        branch: Box<str>,
+    },
+    RecordPush {
+        sha: GitSha,
+    },
+    RecordReview {
+        report: NewAttachment,
+        verdict: Verdict,
+    },
+    RecordQaCases {
+        file: NewAttachment,
+        paths: Box<[Box<str>]>,
+    },
+    RecordCaseReview {
+        report: NewAttachment,
+        verdict: Verdict,
+    },
+    RecordRun {
+        report: NewAttachment,
+        head: GitSha,
+        cases: Box<[CaseResult]>,
+    },
+    WaiveCase {
+        /// Index into `QaState.runs`.
+        run: u16,
+        case: Box<str>,
+        waiver: Waiver,
+    },
+    RecordCi {
+        head: GitSha,
+        ci: Ci,
+    },
+    RecordConflict {
+        conflict: bool,
+    },
+    RecordMerged {
+        sha: GitSha,
+    },
+    RecordVerdict {
+        verdict: PrVerdict,
+    },
+    /// One fate per assignment record, in record order (R11.7).
+    RecordCleanup {
+        fates: Box<[WorktreeFate]>,
+    },
+    EndAssignment {
+        reason: EndReason,
+        cause: Option<Box<str>>,
+    },
+    Pause {
+        sha: Option<GitSha>,
+        note: Option<Box<str>>,
+    },
+    Resume,
+    RecordRuling {
+        quote: Box<str>,
+    },
+}
+
+/// Status move. Optional inputs per row (design `Inputs`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MoveArgs {
+    pub to: Status,
+    pub reason: Option<Box<str>>,
+    pub quote: Option<Box<str>>,
+    pub superseded_by: Option<ItemId>,
+    /// PR number when the move enters PR (R11.1).
+    pub pr: Option<u32>,
+}
+
+/// T4/T5 start.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StartArgs {
+    pub assignee: StartAssignee,
+    /// Reason for overriding `CapacityFull` (R5.9).
+    pub capacity_override: Option<Box<str>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum StartAssignee {
+    Agent(AssignmentStart),
+    Human,
+}
+
+/// Assignment record input (R12.1). Start time is `Ctx.now`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AssignmentStart {
+    pub dispatch: DispatchId,
+    pub task: TaskId,
+    pub worktree: Box<str>,
+    pub actor: AgentActor,
+}
+
+/// Attachment metadata from the caller. Rules mint the id and set kind, origin, by, at.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NewAttachment {
+    pub name: Box<str>,
+    pub media: MediaType,
+    pub size: u64,
+    pub hash: ContentHash,
+    pub lines: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NewPost {
+    pub body: Box<str>,
+    pub needs_reply: bool,
+    pub images: Box<[NewAttachment]>,
+    pub cites: Box<[ItemId]>,
+}

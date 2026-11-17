@@ -1,0 +1,323 @@
+//! Append-only item history (R17). Append-only holds by type: no remove, truncate or `&mut` access.
+
+use crate::actor::ActorRef;
+use crate::assignment::EndReason;
+use crate::docs::{Approval, DocKind, DocSet};
+use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
+use crate::item::{Assignee, Dependency, Effort, Outcome};
+use crate::note::Note;
+use crate::pr::{Ci, PrVerdict};
+use crate::review::Verdict;
+use crate::status::{ItemType, Skips, Stage, Status};
+use crate::text::{AgentName, GitSha, IdemKey, ModelName};
+use crate::time::Millis;
+
+/// One accepted mutation. `key` and `fingerprint` identify the command (design D9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub seq: u32,
+    pub at: Millis,
+    pub actor: ActorRef,
+    pub key: IdemKey,
+    pub fingerprint: u64,
+    pub op: Op,
+}
+
+/// One variant per command effect (R17.3). Edits carry `from` and `to`. Added
+/// records are referenced by id or index into the item; removed data moves in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    Created {
+        status: Status,
+        quote: Option<Box<str>>,
+    },
+    Status {
+        from: Status,
+        to: Status,
+        reason: Option<Box<str>>,
+        quote: Option<Box<str>>,
+    },
+    Outcome(Outcome),
+    Assignee {
+        from: Assignee,
+        to: Assignee,
+    },
+    Title {
+        from: Box<str>,
+        to: Box<str>,
+    },
+    Description {
+        from: Box<str>,
+        to: Box<str>,
+    },
+    /// Boxed: two `(agent, model)` pairs would push `Event` past 128 B.
+    AgentModel(Box<AgentModelChange>),
+    Effort {
+        from: Option<Effort>,
+        to: Option<Effort>,
+    },
+    Type {
+        from: ItemType,
+        to: ItemType,
+    },
+    DependencyAdded(Dependency),
+    DependencyRemoved(Dependency),
+    Skips {
+        from: Skips,
+        to: Skips,
+        reason: Box<str>,
+    },
+    AutoApprove {
+        from: DocSet,
+        to: DocSet,
+    },
+    AutoMerge {
+        from: bool,
+        to: bool,
+    },
+    MergeGranted,
+    MergeRevoked,
+    AttachmentAdded(AttachmentId),
+    DocUploaded {
+        doc: DocKind,
+        attachment: AttachmentId,
+    },
+    DocSubmitted(DocKind),
+    DocApproved {
+        doc: DocKind,
+        approval: Box<Approval>,
+    },
+    /// Approval moved to history by a new version or request changes (R8.4, D7).
+    DocReset {
+        doc: DocKind,
+        previous: Box<Approval>,
+    },
+    /// `doc` is Some when the target is a Spec doc (R8.9).
+    ChangesRequested {
+        submission: SubmissionId,
+        doc: Option<DocKind>,
+    },
+    NoteAdded(NoteId),
+    NoteEdited {
+        note: NoteId,
+        from: Box<str>,
+        to: Box<str>,
+    },
+    NoteDeleted(Box<Note>),
+    ThreadOpened {
+        thread: ThreadId,
+        post: PostId,
+    },
+    Post {
+        thread: ThreadId,
+        post: PostId,
+    },
+    ThreadResolved(ThreadId),
+    ThreadReopened(ThreadId),
+    /// Index into `Item.assignments`.
+    AssignmentStarted {
+        index: u16,
+    },
+    AssignmentEnded {
+        index: u16,
+        reason: EndReason,
+    },
+    Paused {
+        index: u16,
+    },
+    Resumed {
+        index: u16,
+    },
+    Branch {
+        from: Option<Box<str>>,
+        to: Box<str>,
+    },
+    Push(GitSha),
+    ReviewOpened {
+        round: u16,
+    },
+    ReviewReport {
+        round: u16,
+        verdict: Verdict,
+    },
+    QaCases(AttachmentId),
+    QaCaseReview(Verdict),
+    /// Index into `QaState.runs`.
+    QaRun {
+        index: u16,
+    },
+    Waiver {
+        run: u16,
+        case: u16,
+    },
+    PrOpened {
+        number: u32,
+        head: GitSha,
+    },
+    PrCi {
+        head: GitSha,
+        ci: Ci,
+    },
+    PrConflict(bool),
+    PrVerdict(PrVerdict),
+    Merged(GitSha),
+    Cleanup,
+    Override {
+        of: OverrideOf,
+        reason: Box<str>,
+    },
+    Ruling {
+        quote: Box<str>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentModelChange {
+    pub from: (Option<AgentName>, Option<ModelName>),
+    pub to: (Option<AgentName>, Option<ModelName>),
+}
+
+/// What an override lifted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OverrideOf {
+    RoundCap(Stage),
+    Capacity,
+}
+
+/// Persisted history failed `seq` continuity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryError {
+    /// The first event's `seq` is not 1.
+    BadStart { found: u32 },
+    /// `seq` did not go up by 1.
+    Gap { expected: u32, found: u32 },
+}
+
+/// Append-only event list, `seq` = 1, 2, 3, ...
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct History(Vec<Event>);
+
+impl History {
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Appends with `seq = last + 1` (first = 1) and returns that `seq`.
+    pub fn append(
+        &mut self,
+        at: Millis,
+        actor: ActorRef,
+        key: IdemKey,
+        fingerprint: u64,
+        op: Op,
+    ) -> u32 {
+        let seq = self.0.last().map_or(1, |e| e.seq + 1);
+        self.0.push(Event {
+            seq,
+            at,
+            actor,
+            key,
+            fingerprint,
+            op,
+        });
+        seq
+    }
+
+    pub fn as_slice(&self) -> &[Event] {
+        &self.0
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn reserve(&mut self, additional: usize) {
+        self.0.reserve(additional);
+    }
+
+    /// Loads stored events, rejecting a non-1 start or a gap.
+    pub fn from_persisted(events: Vec<Event>) -> Result<Self, HistoryError> {
+        for (expected, e) in (1u32..).zip(&events) {
+            if e.seq != expected {
+                return Err(if expected == 1 {
+                    HistoryError::BadStart { found: e.seq }
+                } else {
+                    HistoryError::Gap {
+                        expected,
+                        found: e.seq,
+                    }
+                });
+            }
+        }
+        Ok(Self(events))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key() -> IdemKey {
+        crate::text::parse_idem_key("k1").unwrap()
+    }
+
+    fn event(seq: u32) -> Event {
+        Event {
+            seq,
+            at: Millis(0),
+            actor: ActorRef::Human,
+            key: key(),
+            fingerprint: 0,
+            op: Op::Cleanup,
+        }
+    }
+
+    #[test]
+    fn append_numbers_from_one() {
+        let mut h = History::new();
+        assert!(h.is_empty());
+        assert_eq!(
+            h.append(Millis(1), ActorRef::System, key(), 7, Op::Cleanup),
+            1
+        );
+        assert_eq!(
+            h.append(Millis(2), ActorRef::Human, key(), 7, Op::MergeGranted),
+            2
+        );
+        let seqs: Vec<_> = h.as_slice().iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, [1, 2]);
+        assert_eq!(h.len(), 2);
+    }
+
+    #[test]
+    fn from_persisted_checks_continuity() {
+        assert_eq!(History::from_persisted(vec![]), Ok(History::new()));
+        let ok = History::from_persisted(vec![event(1), event(2), event(3)]).unwrap();
+        assert_eq!(ok.len(), 3);
+        assert_eq!(
+            History::from_persisted(vec![event(2)]),
+            Err(HistoryError::BadStart { found: 2 })
+        );
+        assert_eq!(
+            History::from_persisted(vec![event(1), event(3)]),
+            Err(HistoryError::Gap {
+                expected: 2,
+                found: 3
+            })
+        );
+        let mut h = ok;
+        assert_eq!(
+            h.append(Millis(9), ActorRef::Human, key(), 0, Op::Cleanup),
+            4
+        );
+    }
+
+    #[test]
+    fn sizes() {
+        assert!(size_of::<Event>() <= 128, "Event {}", size_of::<Event>());
+    }
+}
