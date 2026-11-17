@@ -13,6 +13,7 @@ use crate::snapshot::{
 };
 
 /// Reused hash buffers, one per section a method fills (`worktree.ps` fills two).
+/// `runList` also fills `b` with one `key_hash` of `id` per kept row, in row order (newest first).
 #[derive(Debug, Default)]
 pub struct Scratch {
     pub a: Vec<u64>,
@@ -22,12 +23,21 @@ pub struct Scratch {
 /// Result of pass 1 over one read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Check {
-    /// Sections whose sorted row hashes differ from `snap` (empty = unchanged).
-    /// `terminal.show` and CLI `status` fill no section: always empty, the caller runs `build`.
+    /// Sections whose sorted row hashes differ from `snap` (empty = unchanged, and always
+    /// empty from `check_page`). `terminal.show` and CLI `status` fill no section: see `hash`.
     pub changed: Sections,
     /// Rows dropped for row-level drift (R4.2).
     pub dropped: u32,
     pub partial: Option<Partial>,
+    /// `workerList` `page.hasMore`; `None` for other methods.
+    pub has_more: Option<bool>,
+    /// `workerList` `page.nextCursor` or `runList` `nextCursor`: escaped string span in `result`.
+    pub cursor: Option<Span>,
+    /// `terminal.show` blocked flag, as `Built::Show`.
+    pub blocked: Option<bool>,
+    /// `terminal.show`: `key_hash` of `terminal.handle`. CLI `status`: kept-field hash of
+    /// `runtime` (reachable, runtimeId, appVersion), compared by the caller. 0 otherwise.
+    pub hash: u64,
 }
 
 /// Owned rows from pass 2, for changed sections only.
@@ -67,13 +77,57 @@ pub fn check(
 ) -> Result<Check, ReadError> {
     scratch.a.clear();
     scratch.b.clear();
+    let mut c = check_page(method, path, result, scratch)?;
+    c.changed = compare(method, scratch, snap, c.partial);
+    Ok(c)
+}
+
+/// Pass 1 over one page of a paged read: appends kept-field hashes to `scratch` without
+/// clearing or sorting it. Clear `scratch` before the first page and `compare` after the last.
+pub fn check_page(
+    method: Method,
+    path: Path,
+    result: &[u8],
+    scratch: &mut Scratch,
+) -> Result<Check, ReadError> {
     let (_, top, dropped) = run(method, path, result, Some(scratch))?;
-    if method == Method::StatusGet {
-        scratch.a.push(row_hash(result, &top));
+    let cursor = |v: V| match v {
+        V::Str(s) => Some(s),
+        _ => None,
+    };
+    let mut c = Check {
+        dropped,
+        partial: partial(method, &top),
+        ..Check::default()
+    };
+    match method {
+        Method::StatusGet => scratch.a.push(row_hash(result, &top)),
+        Method::CliStatus => c.hash = row_hash(result, &top),
+        Method::TerminalShow => {
+            c.blocked = show_blocked(top[1]);
+            if let V::Str(h) = top[0] {
+                c.hash = key_hash(h.bytes(result));
+            }
+        }
+        Method::WorkerList => {
+            c.has_more = flag(top[1]);
+            c.cursor = cursor(top[2]);
+        }
+        Method::RunList => c.cursor = cursor(top[1]),
+        _ => {}
     }
+    Ok(c)
+}
+
+/// Sorts `scratch` and returns the sections that differ from `snap` (with `partial` from
+/// the read). `terminal.show` and CLI `status` fill no section: always empty.
+pub fn compare(
+    method: Method,
+    scratch: &mut Scratch,
+    snap: &Snapshot,
+    partial: Option<Partial>,
+) -> Sections {
     scratch.a.sort_unstable();
-    scratch.b.sort_unstable();
-    let partial = partial(method, &top);
     let mut changed = Sections::EMPTY;
     let mut cmp = |bit, old: &[u64], new: &[u64], moved: bool| {
         if old != new || moved {
@@ -91,21 +145,34 @@ pub fn check(
         ),
         Method::Inbox => cmp(Sections::INBOX, &snap.inbox.hashes, a, false),
         Method::WorktreePs => {
+            scratch.b.sort_unstable();
             let moved = partial != snap.worktrees.partial;
             cmp(Sections::WORKTREES, &snap.worktrees.hashes, a, moved);
             cmp(Sections::AGENTS, &snap.agents.hashes, &scratch.b, false);
         }
         Method::WorkerList => cmp(Sections::WORKERS, &snap.workers.hashes, a, false),
+        // `b` holds run ids in row order for the caller: not sorted here.
         Method::RunList => cmp(Sections::RUNS, &snap.runs.hashes, a, false),
         Method::RepoList => cmp(Sections::REPOS, &snap.repos.hashes, a, false),
         Method::ProjectList => cmp(Sections::PROJECTS, &snap.projects.hashes, a, false),
         Method::TerminalShow | Method::CliStatus => {}
     }
-    Ok(Check {
-        changed,
-        dropped,
-        partial,
-    })
+    changed
+}
+
+/// Hash of a string's raw (escaped) JSON bytes: `terminal.show` handles, `runList` ids.
+pub fn key_hash(raw: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    h.write(raw);
+    h.finish()
+}
+
+fn show_blocked(agent_wait: V) -> Option<bool> {
+    match agent_wait {
+        V::Absent => None,
+        V::Null => Some(false),
+        _ => Some(true),
+    }
 }
 
 /// Pass 2: owned rows for `method`.
@@ -134,11 +201,7 @@ pub fn build(method: Method, path: Path, result: &[u8]) -> Result<Built, ReadErr
             agents: out.agents.into(),
         },
         Method::TerminalShow => Built::Show {
-            blocked: match top[1] {
-                V::Absent => None,
-                V::Null => Some(false),
-                _ => Some(true),
-            },
+            blocked: show_blocked(top[1]),
         },
         Method::WorkerList => Built::Workers(out.workers.into()),
         Method::RunList => Built::Runs(out.runs.into()),
@@ -578,6 +641,10 @@ struct Walk<'a, 's> {
     /// Rows arrays currently open; the all-rows-dropped rule applies at depth 0 only.
     nest: u32,
     dropped: u32,
+    /// Nested (agent) rows seen and kept across the whole read, and the first nested failure.
+    nested_seen: u32,
+    nested_kept: u32,
+    nested_bad: Option<Bad>,
     /// `Some` = check pass, `None` = build pass.
     hashes: Option<&'s mut Scratch>,
     out: Out,
@@ -597,6 +664,9 @@ fn run(
         at: Where::default(),
         nest: 0,
         dropped: 0,
+        nested_seen: 0,
+        nested_kept: 0,
+        nested_bad: None,
         hashes,
         out: Out::default(),
     };
@@ -604,6 +674,13 @@ fn run(
         Ok(top) => top,
         Err(stop) => return Err(read_error(method, path, stop, &w.at)),
     };
+    // R4.2 / DD10 for nested rows: agents seen but none valid fails the read.
+    if w.nested_seen > 0
+        && w.nested_kept == 0
+        && let Some(b) = w.nested_bad
+    {
+        return Err(read_error(method, path, Stop::Shape(Box::new(b)), &b.at));
+    }
     // CLI only: a narrowed `worker-list` scope is drift (dashboard `cliScopeAll`).
     if method == Method::WorkerList && path == Path::Cli {
         let got = match top[3] {
@@ -836,6 +913,11 @@ impl Walk<'_, '_> {
         self.at.set_idx(None);
         self.nest -= 1;
         set(vals, slot, V::Rows { n, kept });
+        if nested {
+            self.nested_seen += n;
+            self.nested_kept += kept;
+            self.nested_bad = self.nested_bad.or(first);
+        }
         // R4.2: a non-empty top array with no row left fails the read.
         match first {
             Some(b) if !nested && kept == 0 => Err(Stop::Shape(Box::new(b))),
@@ -878,6 +960,13 @@ impl Walk<'_, '_> {
                         *a = x.finish();
                     }
                     s.a.push(h);
+                }
+                Kind::Run => {
+                    s.a.push(h);
+                    s.b.push(match r[0] {
+                        V::Str(id) => key_hash(id.bytes(src)),
+                        _ => 0,
+                    });
                 }
                 _ => s.a.push(h),
             }
@@ -1182,6 +1271,23 @@ mod tests {
         assert!(reachable);
         assert_eq!(runtime_id, None);
         assert_eq!(app_version.as_deref(), Some("1.4.259"));
+    }
+
+    #[test]
+    fn cli_status_check_hash_detects_change() {
+        let j = r#"{"app":{"running":true},"runtime":{"state":"ready","reachable":true,"runtimeId":"rt","appVersion":"1.4.259"}}"#;
+        let h = |j: &str| chk(Method::CliStatus, j).0.hash;
+        assert_ne!(h(j), 0);
+        let noise = j
+            .replace(r#""running":true"#, r#""running":false"#)
+            .replace(r#""state":"ready""#, r#""state":"x""#);
+        assert_eq!(h(j), h(&noise));
+        assert_ne!(h(j), h(&j.replace("1.4.259", "1.4.260")));
+        assert_ne!(
+            h(j),
+            h(&j.replace(r#""reachable":true"#, r#""reachable":false"#))
+        );
+        assert_ne!(h(j), h(&j.replace(r#""rt""#, "null")));
     }
 
     #[test]
@@ -1564,6 +1670,28 @@ mod tests {
     }
 
     #[test]
+    fn ps_all_agents_bad_is_shape() {
+        let j = PS_J.replace(r#""state":"#, r#""status":"#);
+        assert_eq!(
+            shape(Method::WorktreePs, &j),
+            (
+                "worktrees[0].agents[0].state".into(),
+                JsonType::Str,
+                JsonType::Missing
+            )
+        );
+        // One worktree's agents all bad, another's fine: rows drop, read succeeds.
+        let j = PS_J
+            .replace(r#"{"paneKey":"t2:l1","#, r#"{"paneKey":1,"#)
+            .replace(r#""paneKey":"t2:l2""#, r#""paneKey":2"#);
+        let (c, s) = chk(Method::WorktreePs, &j);
+        assert_eq!((c.dropped, s.a.len(), s.b.len()), (2, 2, 2));
+        // Worktrees with empty agent arrays are fine.
+        let j = r#"{"worktrees":[{"worktreeId":"w","repoId":"r","path":"/p","agents":[]}]}"#;
+        assert_eq!(chk(Method::WorktreePs, j).1.b.len(), 0);
+    }
+
+    #[test]
     fn ps_sections_change_independently() {
         let agent_moved = PS_J.replace(r#""state":"working""#, r#""state":"idle""#);
         let (x, y) = (
@@ -1608,6 +1736,17 @@ mod tests {
                 .changed,
             Sections::EMPTY
         );
+    }
+
+    #[test]
+    fn show_check_yields_blocked_and_handle_hash() {
+        let c = |j: &str| chk(Method::TerminalShow, j).0;
+        let x = c(r#"{"terminal":{"handle":"term_1","agentWait":{"kind":"x"},"preview":"a"}}"#);
+        assert_eq!((x.blocked, x.hash), (Some(true), key_hash(b"term_1")));
+        let x = c(r#"{"terminal":{"handle":"term_1","agentWait":null}}"#);
+        assert_eq!((x.blocked, x.hash), (Some(false), key_hash(b"term_1")));
+        let x = c(r#"{"terminal":{"handle":"term_2"}}"#);
+        assert_eq!((x.blocked, x.hash), (None, key_hash(b"term_2")));
     }
 
     #[test]
@@ -1692,6 +1831,44 @@ mod tests {
         assert!(chk_at(Method::WorkerList, Path::Cli, &none).is_ok());
     }
 
+    #[test]
+    fn worker_list_paging_accumulates_across_pages() {
+        let p1 = r#"{"workers":[{"dispatchId":"ctx_1"},{"dispatchId":"ctx_2"}],"page":{"hasMore":true,"nextCursor":"c\/2"}}"#;
+        let p2 =
+            r#"{"workers":[{"dispatchId":"ctx_3"}],"page":{"hasMore":false,"nextCursor":null}}"#;
+        let all = r#"{"workers":[{"dispatchId":"ctx_3"},{"dispatchId":"ctx_1"},{"dispatchId":"ctx_2"}],"page":{"hasMore":false}}"#;
+        let mut s = Scratch::default();
+        let c = check_page(Method::WorkerList, Path::Socket, p1.as_bytes(), &mut s).unwrap();
+        assert_eq!(c.has_more, Some(true));
+        assert_eq!(
+            c.cursor.map(|sp| sp.bytes(p1.as_bytes())),
+            Some(&b"c\\/2"[..])
+        );
+        let c = check_page(Method::WorkerList, Path::Socket, p2.as_bytes(), &mut s).unwrap();
+        assert_eq!(
+            (c.has_more, c.cursor, c.changed),
+            (Some(false), None, Sections::EMPTY)
+        );
+        assert_eq!(s.a.len(), 3);
+        let mut snap = Snapshot::empty();
+        snap.workers.hashes = chk(Method::WorkerList, all).1.a.into();
+        assert_eq!(
+            compare(Method::WorkerList, &mut s, &snap, None),
+            Sections::EMPTY
+        );
+        // Single-page `check` misses ctx_3: changed.
+        let mut s = Scratch::default();
+        let c = check(
+            Method::WorkerList,
+            Path::Socket,
+            p1.as_bytes(),
+            &mut s,
+            &snap,
+        )
+        .unwrap();
+        assert_eq!(c.changed, Sections::WORKERS);
+    }
+
     // ---- orchestration.runList ----
 
     #[test]
@@ -1729,6 +1906,22 @@ mod tests {
         );
         let j = r#"{"runs":[{"id":"run_1","coordinator_handle":"term_1"},{"id":"run_2"}]}"#;
         assert_eq!(chk(Method::RunList, j).0.dropped, 1);
+    }
+
+    #[test]
+    fn run_list_cursor_and_id_hashes_in_row_order() {
+        let j = r#"{"runs":[{"id":"run_9","coordinator_handle":null},{"id":"run_8"},{"id":"run_7","coordinator_handle":"term_1"}],"nextCursor":"n1"}"#;
+        let (c, s) = chk(Method::RunList, j);
+        assert_eq!(c.cursor.map(|sp| sp.bytes(j.as_bytes())), Some(&b"n1"[..]));
+        assert_eq!((c.dropped, c.has_more), (1, None));
+        assert_eq!(s.b, [key_hash(b"run_9"), key_hash(b"run_7")]);
+        // Id hash ignores coordinator_handle; the row hash does not.
+        let moved = j.replace(r#""term_1""#, r#""term_2""#);
+        let (_, t) = chk(Method::RunList, &moved);
+        assert_eq!(s.b, t.b);
+        assert_ne!(s.a, t.a);
+        let last = j.replace(r#""n1""#, "null");
+        assert_eq!(chk(Method::RunList, &last).0.cursor, None);
     }
 
     // ---- repo.list ----
