@@ -114,3 +114,5 @@ run: run_6c3cc0ca3ae4
 - 2026-11-17T10:28:25Z verdict — coord 9 APPROVE
 - 2026-11-17T10:28:37Z note — all 9 coords approved; closeout task task_7b5c766508cb dispatched ctx_0aba27c57037
 - 2026-11-17T10:30:04Z closeout — closeout worker 3e9036e; all coords approved; CI run 44064472210 green on 3b68ded
+- 2026-11-17T10:30:58Z note — draft PR #9 opened; independent assisted-review task task_421f26ae0a80 dispatched ctx_82a577bbc063
+- 2026-11-17T10:40:12Z note — PR #9 assisted-review: 7 findings (1 high). Rework task task_7db3e00168bc (ctx_846e16830722) fixes 1,2,3,4,6,7; finding 5 (design.md drift) goes to a design amendment after, via foreman gate
