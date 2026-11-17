@@ -104,3 +104,5 @@ run: run_ac2ace5e938d
 - 2026-11-17T19:59:42Z note — design.md hook frozen: amendment worker flips draft -> edit -> pending-review; C flips approved under brief rule (record-only amendment needs no gate, listed in verdict ask)
 - 2026-11-17T20:01:11Z note — design.md record-only amendments d21f593 (8 items), re-flipped approved by C under brief rule; listed in PR verdict ask
 - 2026-11-17T20:02:14Z closeout — closeout worker aea5b2e (README CI list); tasks.md completedAt set
+- 2026-11-17T20:02:29Z note — review round 1: independent assisted-review task task_5e15ea27d872
+- 2026-11-17T20:11:32Z note — review round 1: no blockers; fixing F1-F6, F8-F11 test-first (task task_e5a21201a9a4); F7, F12 and slice findings advisory, not fixed
