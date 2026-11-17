@@ -6,9 +6,6 @@
 
 use std::borrow::Cow;
 use std::io::{self, Read, Write as _};
-use std::path::Path;
-
-use crate::error::{Corruption, StoreError};
 
 /// What is wrong with a frontmatter block (`Corruption::Frontmatter`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,7 +14,7 @@ pub enum FmError {
     NoOpen,
     /// No closing `---` line, or the block exceeds 64 KiB.
     NoClose,
-    /// CR, BOM or tab.
+    /// CR, tab, invalid UTF-8, or a BOM at the start of the file.
     BadByte,
     /// Not `key: value`, or indented.
     BadLine,
@@ -32,15 +29,6 @@ pub enum FmError {
 
 /// A frontmatter failure: 1-based line of `item.md` and what is wrong.
 pub(crate) type Fail = (u32, FmError);
-
-/// Wraps a frontmatter failure into the store error for `path`.
-pub(crate) fn corrupt(path: &Path, (line, e): Fail) -> StoreError {
-    StoreError::Corrupt {
-        path: path.to_path_buf(),
-        line,
-        reason: Corruption::Frontmatter(e),
-    }
-}
 
 /// Every key, in the only order the writer emits and the reader accepts (design "`item.md`").
 pub(crate) const KEYS: [&str; 23] = [
@@ -170,10 +158,6 @@ impl<'a> List<'a> {
     pub(crate) fn len(&self) -> usize {
         self.iter().count()
     }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.inner.is_empty()
-    }
 }
 
 /// One `key: value` line.
@@ -223,7 +207,7 @@ impl<'a> Reader<'a> {
     }
 
     fn field(&mut self, raw: &'a [u8]) -> Result<Field<'a>, FmError> {
-        if raw.iter().any(|&b| b == b'\r' || b == b'\t') || raw.windows(3).any(|w| w == BOM) {
+        if raw.iter().any(|&b| b == b'\r' || b == b'\t') {
             return Err(FmError::BadByte);
         }
         let text = core::str::from_utf8(raw).map_err(|_| FmError::BadByte)?;
@@ -617,7 +601,7 @@ Description markdown, verbatim to EOF.
             panic!()
         };
         assert_eq!(deps.len(), 1);
-        assert!(matches!(fields[12].value, Value::List(l) if l.is_empty()));
+        assert!(matches!(fields[12].value, Value::List(l) if l.iter().next().is_none()));
         let (_, desc) = split(EXAMPLE.as_bytes()).unwrap();
         assert_eq!(desc, b"Description markdown, verbatim to EOF.\n");
         let once = render(&fields, desc);
@@ -706,6 +690,20 @@ Description markdown, verbatim to EOF.
         assert!(matches!(f[1].value, Value::Quoted(Cow::Borrowed("a  b"))));
     }
 
+    #[test]
+    fn feff_inside_title_round_trips_but_leading_bom_is_corrupt() {
+        let mut buf = Vec::new();
+        let mut w = Writer::new(&mut buf);
+        w.text("title", "a\u{feff}b");
+        w.finish();
+        let f = read(&buf).unwrap();
+        assert_eq!(f[0].value.as_str(), Some("a\u{feff}b"));
+        assert_eq!(render(&f, b""), buf);
+        let mut bom = b"\xef\xbb\xbf".to_vec();
+        bom.extend_from_slice(&buf);
+        assert_eq!(read(&bom).unwrap_err(), (1, FmError::BadByte));
+    }
+
     fn err(src: &str) -> Fail {
         read(src.as_bytes()).unwrap_err()
     }
@@ -722,7 +720,6 @@ Description markdown, verbatim to EOF.
             ("---\nid: x\n---", (3, NoClose)),
             ("---\nid: x\r\n---\n", (2, BadByte)),
             ("---\nid: x\ntitle: \"a\tb\"\n---\n", (3, BadByte)),
-            ("---\nid: \u{feff}x\n---\n", (2, BadByte)),
             ("---\nid: x\n# comment\n---\n", (3, BadLine)),
             ("---\nid: x\n  type: spec\n---\n", (3, BadLine)),
             ("---\nid: x\n\n---\n", (3, BadLine)),
@@ -899,7 +896,7 @@ Description markdown, verbatim to EOF.
         let pick = prop::sample::select(
             &[
                 'a', 'Z', '0', '_', '.', '/', '@', '+', ':', '-', ' ', ',', '[', ']', '"', '\\',
-                '#', '\n', '\r', '\t', '\0', '\x7f', 'é', '✓',
+                '#', '\n', '\r', '\t', '\0', '\x7f', 'é', '✓', '\u{feff}',
             ][..],
         );
         let word = prop::sample::select(&["true", "false", "Yes", "null", "~", "it_0a1"][..]);
@@ -908,9 +905,7 @@ Description markdown, verbatim to EOF.
             1 => any::<char>().prop_map(String::from),
             1 => word.prop_map(String::from),
         ];
-        // shortcut: U+FEFF is excluded because the writer emits it raw and the reader rejects
-        // BOM bytes on any line (design R2 lists both); revisit when the spec settles it.
-        prop::collection::vec(piece, 0..6).prop_map(|p| p.concat().replace('\u{feff}', ""))
+        prop::collection::vec(piece, 0..6).prop_map(|p| p.concat())
     }
 
     proptest! {
@@ -955,17 +950,5 @@ Description markdown, verbatim to EOF.
                 }
             }
         }
-    }
-
-    #[test]
-    fn corrupt_wraps_path_and_line() {
-        assert_eq!(
-            corrupt(Path::new("u/items/x/item.md"), (7, FmError::UnknownKey)),
-            StoreError::Corrupt {
-                path: "u/items/x/item.md".into(),
-                line: 7,
-                reason: Corruption::Frontmatter(FmError::UnknownKey),
-            }
-        );
     }
 }

@@ -4,7 +4,9 @@
 //! collision-free on case-insensitive and Windows file systems. Paths are relative to
 //! the data worktree with `/` separators (git's form, accepted by `std::fs` everywhere).
 
-use pernix_model::{AttachmentId, ItemId, MediaType, ThreadId};
+#[cfg(test)]
+use pernix_model::{AttachmentId, ThreadId};
+use pernix_model::{ItemId, MediaType};
 
 use crate::error::StoreError;
 
@@ -30,6 +32,7 @@ pub(crate) const QUARANTINE_MANIFEST: &str = "quarantine.jsonl";
 pub(crate) const TMP_PREFIX: &str = ".~px";
 
 /// `<39>/items/it_x{10}/attachments/at_x{10}.webp` (design "Branch layout").
+#[cfg(test)]
 pub(crate) const LONGEST_REL_PATH: usize = 90;
 
 /// Lowercases `login` and checks GitHub's shape: `[a-z0-9-]{1,39}`, no leading or trailing `-`.
@@ -63,6 +66,7 @@ pub(crate) const fn media_ext(m: &MediaType) -> &'static str {
 }
 
 /// `<login>/items`.
+#[cfg(test)]
 pub(crate) fn items_dir(login: &str) -> String {
     format!("{login}/{ITEMS_DIR}")
 }
@@ -73,11 +77,13 @@ pub(crate) fn item_dir(login: &str, id: ItemId) -> String {
 }
 
 /// `<login>/items/<item id>/<name>` for a fixed file name such as `ITEM_MD`.
+#[cfg(test)]
 pub(crate) fn item_file(login: &str, id: ItemId, name: &str) -> String {
     format!("{login}/{ITEMS_DIR}/{id}/{name}")
 }
 
 /// `<login>/items/<item id>/attachments/<attachment id>.<ext>`.
+#[cfg(test)]
 pub(crate) fn attachment_path(login: &str, id: ItemId, at: AttachmentId, m: &MediaType) -> String {
     format!(
         "{login}/{ITEMS_DIR}/{id}/{ATTACHMENT_DIR}/{at}.{}",
@@ -86,6 +92,7 @@ pub(crate) fn attachment_path(login: &str, id: ItemId, at: AttachmentId, m: &Med
 }
 
 /// `<login>/items/<item id>/threads/<thread id>.jsonl`.
+#[cfg(test)]
 pub(crate) fn thread_path(login: &str, id: ItemId, th: ThreadId) -> String {
     format!("{login}/{ITEMS_DIR}/{id}/{THREAD_DIR}/{th}.jsonl")
 }

@@ -5,26 +5,20 @@ use serde as _;
 use serde_json as _;
 use sha2 as _;
 
-// shortcut: the `allow(dead_code)` modules hold vocabulary without callers yet; drop each allow once its callers land.
 mod attach;
 mod crash;
 mod error;
-#[allow(dead_code)]
 mod frontmatter;
 mod git;
 mod index;
 mod item_io;
-#[allow(dead_code)]
 mod layout;
-#[allow(dead_code)]
 mod lines;
 mod merge;
-#[allow(dead_code)]
 mod quarantine;
 mod remote;
 mod repo;
 mod seal;
-#[allow(dead_code)]
 mod text;
 mod worktree;
 

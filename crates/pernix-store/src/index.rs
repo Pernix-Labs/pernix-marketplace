@@ -412,9 +412,13 @@ impl Index {
 
     /// After a save, from the saved item; no disk read. `rev` and `wrote` are not on the
     /// `Item`: they stay at the previous entry's values (0 for a new one) until `refresh`.
+    /// An id another repo holds (duplicate) is skipped.
     pub fn put(&mut self, repo: &Repo, item: &Item) {
         let src = self.source(repo);
         let held = self.by_id.get(&item.id).copied();
+        if held.is_some_and(|ix| self.src[ix as usize] != src) {
+            return;
+        }
         let prev = held.map(|ix| &self.entries[ix as usize]);
         let (login, rev, wrote) =
             prev.map_or((None, 0, Millis(0)), |p| (Some(p.login), p.rev, p.wrote));

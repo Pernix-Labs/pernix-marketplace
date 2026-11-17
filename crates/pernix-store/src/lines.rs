@@ -150,10 +150,6 @@ fn otext(v: O<'_>, check: Check) -> R<Option<Box<str>>> {
 pub(crate) struct ActorTable(Vec<AgentActor>);
 
 impl ActorTable {
-    pub(crate) const fn new(actors: Vec<AgentActor>) -> Self {
-        Self(actors)
-    }
-
     pub(crate) fn actors(&self) -> &[AgentActor] {
         &self.0
     }
@@ -2217,7 +2213,7 @@ mod tests {
         back.review = Default::default();
         back.qa = Default::default();
         back.pr = None;
-        let mut actors = ActorTable::new(back.actors.clone());
+        let mut actors = ActorTable(back.actors.clone());
         read_state(&out, &mut back, &mut actors).unwrap();
         assert_eq!(back, item);
         let mut again = Vec::new();

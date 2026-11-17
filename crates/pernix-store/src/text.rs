@@ -2,10 +2,12 @@
 
 use core::fmt;
 
+#[cfg(test)]
+use pernix_model::Op;
 use pernix_model::text::{parse_agent_name, parse_handle, parse_model_name};
 use pernix_model::{
     Actor, AgentActor, Approver, AttachmentKind, CaseOutcome, Ci, DocGate, DocKind, Effort,
-    EndReason, FailClass, ItemId, ItemType, MediaType, Millis, Op, Outcome, OverrideOf, PrVerdict,
+    EndReason, FailClass, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf, PrVerdict,
     QaPhase, RedCause, Stage, Status, TextError, TextField, Until, Verdict, Via,
 };
 
@@ -242,22 +244,12 @@ names!(CaseOutcome, case_outcome_name, parse_case_outcome, CASE_OUTCOME {
     [CaseOutcome::Fail(FailClass::Env)] "fail-env",
     [CaseOutcome::Blocked] "blocked",
 });
-names!(FailClass, fail_class_name, parse_fail_class, FAIL_CLASS {
-    [FailClass::Code] "code",
-    [FailClass::Case] "case",
-    [FailClass::Env] "env",
-});
 names!(Ci, ci_name, parse_ci, CI {
     [Ci::Pending] "pending",
     [Ci::Green] "green",
     [Ci::Red(RedCause::Own)] "red-own",
     [Ci::Red(RedCause::Infra)] "red-infra",
     [Ci::Red(RedCause::Flake)] "red-flake",
-});
-names!(RedCause, red_cause_name, parse_red_cause, RED_CAUSE {
-    [RedCause::Own] "own",
-    [RedCause::Infra] "infra",
-    [RedCause::Flake] "flake",
 });
 names!(PrVerdict, pr_verdict_name, parse_pr_verdict, PR_VERDICT {
     [PrVerdict::Pending] "pending",
@@ -364,7 +356,8 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
     })
 }
 
-/// Every `op` name, in `Op` declaration order.
+/// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
+#[cfg(test)]
 pub(crate) const OP_NAMES: [&str; 50] = [
     "created",
     "status",
@@ -419,6 +412,7 @@ pub(crate) const OP_NAMES: [&str; 50] = [
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
+#[cfg(test)]
 pub(crate) const fn op_name(op: &Op) -> &'static str {
     let i = match op {
         Op::Created { .. } => 0,
@@ -635,9 +629,7 @@ mod tests {
             VERDICT verdict_name parse_verdict,
             QA_PHASE qa_phase_name parse_qa_phase,
             CASE_OUTCOME case_outcome_name parse_case_outcome,
-            FAIL_CLASS fail_class_name parse_fail_class,
             CI ci_name parse_ci,
-            RED_CAUSE red_cause_name parse_red_cause,
             PR_VERDICT pr_verdict_name parse_pr_verdict,
             END_REASON end_reason_name parse_end_reason,
             OVERRIDE_OF override_of_name parse_override_of,

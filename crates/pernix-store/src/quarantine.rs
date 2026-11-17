@@ -19,7 +19,6 @@ pub(crate) enum Why {
     ForeignEdit,
     LateForSealed,
     KeptBoth,
-    ForeignDelete,
 }
 
 impl Why {
@@ -28,7 +27,6 @@ impl Why {
             Self::ForeignEdit => "foreign-edit",
             Self::LateForSealed => "late-for-sealed",
             Self::KeptBoth => "kept-both",
-            Self::ForeignDelete => "foreign-delete",
         }
     }
 }

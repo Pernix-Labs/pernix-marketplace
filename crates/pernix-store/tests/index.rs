@@ -164,6 +164,13 @@ fn duplicate_id_in_two_clones_keeps_the_first() {
     );
     assert_eq!(ix.len(), 2);
     assert_eq!(&*entry(&ix, a.id).title, "item 1");
+
+    // R14.5: a put or refresh from the second clone leaves the first repo's entry.
+    let (mut ix, _) = Index::scan(&[&one, &two]);
+    copy.title = "second saved".into();
+    ix.put(&two, &copy);
+    ix.refresh(&two, &[a.id]);
+    assert_eq!(&*entry(&ix, a.id).title, "item 1");
 }
 
 #[test]

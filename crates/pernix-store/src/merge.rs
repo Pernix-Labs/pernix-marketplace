@@ -94,7 +94,7 @@ pub(crate) struct Plan {
 }
 
 /// LWW key of D4 step 3: (`wrote`, `rev`, `item.md` bytes, `state.json` bytes).
-type Key<'b> = (Millis, u32, &'b [u8], &'b [u8]);
+type Key<'b> = (Millis, u64, &'b [u8], &'b [u8]);
 
 /// D5 union: every `o` line in order, then `t` lines not byte-equal to an emitted line, in `t` order.
 pub(crate) fn union(o: &[u8], t: &[u8]) -> Vec<u8> {
@@ -114,7 +114,7 @@ pub(crate) fn union(o: &[u8], t: &[u8]) -> Vec<u8> {
 }
 
 /// (`wrote`, `rev`) of `item.md`; unreadable fields sort first so a valid side wins.
-fn stamp(md: &[u8]) -> (Millis, u32) {
+fn stamp(md: &[u8]) -> (Millis, u64) {
     let mut s = (Millis(i64::MIN), 0);
     let Ok((fm, _)) = split(md) else {
         return s;
@@ -487,9 +487,20 @@ pub(crate) fn apply(
         if !p.deleted.is_empty()
             && let Ok(sha) = GitSha::parse(theirs)
         {
+            let mut paths: BTreeSet<PathBuf> = p.deleted.iter().map(|d| rel(d)).collect();
+            // One report per sha: fold into foreign()'s report when the tip is foreign too.
+            let prior = out
+                .reports
+                .iter()
+                .position(|r| matches!(r, StoreError::ForeignCommit { sha: s, .. } if *s == sha));
+            if let Some(StoreError::ForeignCommit { paths: old, .. }) =
+                prior.map(|i| out.reports.remove(i))
+            {
+                paths.extend(old);
+            }
             out.reports.push(StoreError::ForeignCommit {
                 sha,
-                paths: p.deleted.iter().map(|d| rel(d)).collect(),
+                paths: paths.into_iter().collect(),
             });
         }
         let mut changes = p.changes;
@@ -721,7 +732,7 @@ mod tests {
         format!("{D}/{name}")
     }
 
-    fn md(wrote: &str, rev: u32, body: &str) -> String {
+    fn md(wrote: &str, rev: u64, body: &str) -> String {
         format!("---\nrev: {rev}\nwrote: {wrote}\n---\n{body}")
     }
 
@@ -738,6 +749,13 @@ mod tests {
         assert_eq!(stamp(m.as_bytes()).1, 7);
         assert!(stamp(m.as_bytes()).0 > Millis(0));
         assert_eq!(stamp(b"garbage"), (Millis(i64::MIN), 0));
+    }
+
+    #[test]
+    fn stamp_keeps_rev_above_u32() {
+        let big = u64::from(u32::MAX) + 1;
+        let m = md("2026-11-17T08:40:02.113Z", big, "d");
+        assert_eq!(stamp(m.as_bytes()).1, big);
     }
 
     #[test]
@@ -803,7 +821,7 @@ mod tests {
         assert_eq!(union(b"a\n", b"a\n"), b"a\n");
     }
 
-    fn unit(wrote: &str, rev: u32, body: &str, st: &str, hist: &str) -> Tree {
+    fn unit(wrote: &str, rev: u64, body: &str, st: &str, hist: &str) -> Tree {
         tree(&[
             (&p("item.md"), &md(wrote, rev, body)),
             (&p("state.json"), st),
@@ -1157,6 +1175,36 @@ mod tests {
             // Merged again: theirs already contained, nothing happens.
             let again = apply(&f.git, &f.paths, "ab", &head, &theirs, Millis(1), None).unwrap();
             assert_eq!(again, Outcome::default());
+        }
+
+        #[test]
+        fn foreign_tip_deletion_reports_its_commit_once() {
+            let f = fx();
+            let d = f.paths.data.clone();
+            let gone = format!("{D}/attachments/at_0000000001.png");
+            let base = f.commit(&d, &[(&gone, "img")], true);
+            let wt = f.other(&base);
+            f.sh(&wt, &["rm", "-q", &gone]);
+            let theirs = f.commit(&wt, &[("cd/items/it_0000000002/item.md", "n")], false);
+            let ours = f.commit(&d, &[(&format!("{D}/history.jsonl"), "o\n")], true);
+            let out =
+                apply(&f.git, &f.paths, "ab", &ours, &theirs, Millis(0), None).expect("apply");
+            let sha = GitSha::parse(&theirs).unwrap();
+            let hits: Vec<_> = out
+                .reports
+                .iter()
+                .filter_map(|r| match r {
+                    StoreError::ForeignCommit { sha: s, paths } if *s == sha => Some(paths),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(hits.len(), 1, "{:?}", out.reports);
+            let mut want = vec![
+                PathBuf::from(&gone),
+                "cd/items/it_0000000002/item.md".into(),
+            ];
+            want.sort();
+            assert_eq!(*hits[0], want.into_boxed_slice());
         }
 
         #[test]

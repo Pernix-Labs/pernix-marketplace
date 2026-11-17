@@ -176,8 +176,8 @@ impl Repo {
             persisted: HashMap::new(),
             buf: Vec::new(),
         };
-        // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         attach::sweep(&repo.staging(), SystemTime::now())?;
+        // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         reports.extend(repo.scan(now)?);
         let diff = repo.git.run(
             GitOp::Bootstrap,
