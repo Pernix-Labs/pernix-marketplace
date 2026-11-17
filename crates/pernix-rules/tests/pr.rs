@@ -33,6 +33,9 @@ fn pr_item() -> Item {
     let mut it = fixture(ItemType::OneOff, Status::Pr);
     let pr = it.pr.as_mut().unwrap();
     (pr.merged, pr.permission, pr.cleanup_done) = (None, None, false);
+    for r in &mut it.assignments {
+        r.worktree_fate = None;
+    }
     it
 }
 
@@ -161,12 +164,25 @@ fn ci_per_head_and_reset_on_new_head() {
     );
     assert_eq!(it.status, Status::Pr);
 
+    // A late result for the old head is stale and rejected (R11.2).
+    let late = CommandKind::RecordCi {
+        head: sha(2),
+        ci: Ci::Green,
+    };
+    assert_eq!(
+        run(&mut it, 3, late, &SYS, &b).unwrap_err(),
+        RuleError::WrongStage {
+            action: Action::RecordCi,
+            status: Status::Pr
+        }
+    );
+
     let red = Ci::Red(RedCause::Own);
     run(
         &mut it,
-        3,
+        4,
         CommandKind::RecordCi {
-            head: sha(4),
+            head: sha(3),
             ci: red,
         },
         &SYS,
@@ -174,7 +190,7 @@ fn ci_per_head_and_reset_on_new_head() {
     )
     .unwrap();
     let pr = it.pr.as_ref().unwrap();
-    assert_eq!((pr.head, pr.ci), (sha(4), red));
+    assert_eq!((pr.head, pr.ci), (sha(3), red));
     assert_eq!(it.status, Status::Pr);
 }
 
@@ -277,6 +293,19 @@ fn cleanup_records_fate_per_assignment() {
     assert_eq!(it.assignments[1].worktree_fate, Some(kept));
     assert!(it.pr.as_ref().unwrap().cleanup_done);
     assert_eq!(*last_op(&it), Op::Cleanup);
+
+    // A second cleanup would overwrite fates (R12.5).
+    let wrong = RuleError::WrongStage {
+        action: Action::RecordCleanup,
+        status: Status::Pr,
+    };
+    let again = || fates(vec![WorktreeFate::Removed, WorktreeFate::Removed]);
+    assert_eq!(run(&mut it, 3, again(), &SYS, &b).unwrap_err(), wrong);
+    // A fate already on a record blocks cleanup even before cleanup_done is set.
+    let mut partial = pr_item();
+    partial.assignments.push(partial.assignments[0].clone());
+    partial.assignments[1].worktree_fate = Some(WorktreeFate::Removed);
+    assert_eq!(run(&mut partial, 4, again(), &SYS, &b).unwrap_err(), wrong);
 
     // Report-only item without a PR (T15).
     let mut ro = fixture(ItemType::OneOff, Status::InProgress);

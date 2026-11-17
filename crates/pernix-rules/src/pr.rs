@@ -44,8 +44,11 @@ pub fn check<B: Board>(
     }
     if let C::RecordCleanup { fates } = kind {
         // Report-only items reach Done without a PR, so cleanup needs no PR state (T15).
-        // shortcut: a fate list that does not match the records reuses WrongStage; add a variant if callers need to tell them apart.
-        if fates.len() != item.assignments.len() {
+        // shortcut: a fate list that does not match the records, or a repeat cleanup, reuses WrongStage; add a variant if callers need to tell them apart.
+        // R12.5: fates are append-only, so a second cleanup is rejected.
+        let done = item.pr.as_ref().is_some_and(|p| p.cleanup_done)
+            || item.assignments.iter().any(|r| r.worktree_fate.is_some());
+        if done || fates.len() != item.assignments.len() {
             return Err(wrong(action, item));
         }
         for f in fates {
@@ -60,7 +63,9 @@ pub fn check<B: Board>(
         .as_ref()
         .filter(|_| item.status == Status::Pr)
         .ok_or_else(|| wrong(action, item))?;
-    if human_only && pr.merged.is_some() {
+    // R11.2: CI is recorded per head, so a result for any other head than the item's is stale.
+    let stale_ci = matches!(kind, C::RecordCi { head, .. } if item.head != Some(*head));
+    if stale_ci || (human_only && pr.merged.is_some()) {
         return Err(wrong(action, item));
     }
     Ok(Plan)
