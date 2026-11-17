@@ -115,6 +115,8 @@ pub enum RuleError {
     QuoteRequired,
     /// Auto-approve carries no quote (R8.7).
     QuoteNotAllowed,
+    /// Markdown attachment without its line count (R15.3, R16).
+    LineCountRequired,
 }
 
 impl From<TextError> for RuleError {
@@ -217,6 +219,7 @@ impl fmt::Display for RuleError {
             Self::DocGateInvalid { doc, gate } => write!(f, "{doc:?} is {gate:?}"),
             Self::QuoteRequired => f.write_str("verbal approval needs the human's quote"),
             Self::QuoteNotAllowed => f.write_str("auto-approve takes no quote"),
+            Self::LineCountRequired => f.write_str("markdown attachment needs its line count"),
         }
     }
 }

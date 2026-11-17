@@ -4,7 +4,7 @@
 
 use pernix_model::{
     Attachment, AttachmentId, AttachmentKind, CommandKind, FILE_MAX, IMAGE_MAX, ImageReject, Item,
-    MediaType, NewAttachment, Op, Origin, RuleError, TextError, TextField, text::check_file_name,
+    MediaType, NewAttachment, Op, Origin, RuleError, text::check_file_name,
 };
 
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
@@ -57,9 +57,7 @@ pub fn check_new(a: &NewAttachment, image: bool) -> Result<(), RuleError> {
     }
     // Markdown carries its line count so notes can address lines (R16).
     if a.media == MediaType::Markdown && a.lines.is_none() {
-        return Err(RuleError::Text(TextError::Shape {
-            field: TextField::FileName,
-        }));
+        return Err(RuleError::LineCountRequired);
     }
     Ok(())
 }

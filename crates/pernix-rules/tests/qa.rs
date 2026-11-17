@@ -374,9 +374,7 @@ fn markdown_qa_report_needs_line_count() {
     };
     assert_eq!(
         run(&mut it, 1, kind, &qa(), &b).unwrap_err(),
-        RuleError::Text(TextError::Shape {
-            field: TextField::FileName
-        })
+        RuleError::LineCountRequired
     );
 }
 

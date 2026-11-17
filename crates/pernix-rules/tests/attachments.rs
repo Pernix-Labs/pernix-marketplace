@@ -99,7 +99,7 @@ fn markdown_needs_lines_and_names_are_checked() {
     let mut i = fixture(ItemType::OneOff, Status::Draft);
     let mut md = new(MediaType::Markdown, 100);
     md.lines = None;
-    assert!(matches!(add(&mut i, md, &H), Err(RuleError::Text(_))));
+    assert_eq!(add(&mut i, md, &H), Err(RuleError::LineCountRequired));
     for name in ["", "a/b.md", "a\\b.md"] {
         let mut a = new(MediaType::Png, 1);
         a.name = name.into();
