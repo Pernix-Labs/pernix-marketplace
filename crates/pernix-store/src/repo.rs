@@ -1,5 +1,5 @@
 //! `Repo`: open, store lock, intents, recovery, foreign scan, save, commit, due times,
-//! fetch/merge/push folding (R6-R13, D2, D3, D11, D16). Fetch, merge and push: task 9.
+//! fetch/merge/push folding (R6-R13, D2, D3, D11, D15, D16).
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -21,9 +21,12 @@ use crate::layout::{
 };
 use crate::merge;
 use crate::quarantine::{self, Why};
-use crate::remote::{FetchJob, FetchResult, PushJob, PushPolicy, PushResult, RemoteInfo};
+use crate::remote::{
+    FetchJob, FetchResult, ORIGIN, PushFail, PushJob, PushPolicy, PushResult, RemoteInfo,
+    host_owner,
+};
 use crate::text::{TimeText, parse_status};
-use crate::worktree::{self, BRANCH, Paths};
+use crate::worktree::{self, BRANCH, Paths, REMOTE_BRANCH};
 
 /// How to open one repo.
 pub struct RepoOpts<'a> {
@@ -61,8 +64,12 @@ pub struct Repo {
     /// Items saved since the last commit, for the commit summary.
     dirty: Vec<ItemId>,
     due: Due,
+    /// `origin` is configured (D15).
+    origin: bool,
     /// Push policy verdict for `origin` at open (D15); `false` without `origin`.
     push_ok: bool,
+    /// Last known tip of the remote data branch (`refs/remotes/origin/pernix`).
+    remote_tip: Option<String>,
     /// What the store last wrote per item, with the login dir holding it (D6).
     persisted: HashMap<ItemId, (Box<str>, Persisted)>,
     buf: Vec<u8>,
@@ -93,6 +100,9 @@ pub struct Outcome {
 
 const COMMIT_DELAY: i64 = 2_000;
 const PUSH_DELAY: i64 = 60_000;
+const FETCH_DELAY: i64 = 300_000;
+/// Push attempts of one `sync` before `PushRaced` (R11.4).
+const PUSH_TRIES: u8 = 3;
 
 impl Repo {
     /// R6, R7, D16, in the D16 order.
@@ -118,16 +128,24 @@ impl Repo {
         let mut reports = boot.reports;
         merge::finish_intent(&git, &paths)?;
         let head = text(&git.run(GitOp::Bootstrap, &paths.data, &["rev-parse", BRANCH])?);
-        let push_ok = boot.config.origin.as_deref().is_some_and(|url| {
-            // shortcut: host/owner parsing and `remote get-url` (insteadOf) are task 9's remote.rs.
+        let origin = boot.config.origin.is_some();
+        let push_ok = origin && {
+            // `get-url` applies `insteadOf` (D15).
+            let url = text(&git.run(GitOp::Config, &paths.data, &["remote", "get-url", ORIGIN])?);
+            let (host, owner) = host_owner(&url);
             o.policy.allows(&RemoteInfo {
-                url,
-                host: None,
-                owner: None,
+                url: &url,
+                host,
+                owner,
                 login: &boot.login,
                 push_flag: boot.config.push.as_deref() == Some("true"),
             })
-        });
+        };
+        let remote_tip = if origin {
+            rev(&git, &paths.data, REMOTE_BRANCH)?
+        } else {
+            None
+        };
         let mut repo = Self {
             git,
             paths,
@@ -144,7 +162,9 @@ impl Repo {
                 push: None,
                 fetch: now,
             },
+            origin,
             push_ok,
+            remote_tip,
             persisted: HashMap::new(),
             buf: Vec::new(),
         };
@@ -306,41 +326,126 @@ impl Repo {
         self.pending = false;
         self.dirty.clear();
         self.due.commit = None;
-        if self.push_ok {
-            let at = Millis(now.0.saturating_add(PUSH_DELAY));
-            self.due.push = Some(self.due.push.map_or(at, |p| p.min(at)));
-        }
+        self.push_soon(now);
         Ok(Outcome {
             changed: Vec::new(),
             reports,
         })
     }
 
-    /// `None`: no `origin`.
-    #[allow(clippy::unused_self)] // shortcut: stub, task 9 fills it
+    /// `None`: no `origin` (R10.11).
     pub fn fetch_job(&self) -> Option<FetchJob> {
-        todo!("task 9")
+        self.origin.then(|| FetchJob {
+            git: self.git.clone(),
+            dir: self.paths.data.clone(),
+        })
     }
 
-    #[allow(clippy::needless_pass_by_value)] // shortcut: stub, task 9 fills it
-    pub fn merge_fetched(&mut self, _r: FetchResult, _now: Millis) -> Result<Outcome, StoreError> {
-        todo!("task 9")
+    /// Folds a fetch back (D4): commit pending, foreign scan, store-side merge, worktree
+    /// fast-forward. Fetch is due again at `now + 5 min`, failed or not (R10.1, R10.12).
+    pub fn merge_fetched(&mut self, r: FetchResult, now: Millis) -> Result<Outcome, StoreError> {
+        self.due.fetch = Millis(now.0.saturating_add(FETCH_DELAY));
+        let Some(theirs) = r.0? else {
+            return Ok(Outcome::default());
+        };
+        self.writable()?;
+        self.remote_tip = Some(theirs.clone());
+        let mut reports = if self.pending {
+            self.commit(now)?.reports
+        } else {
+            self.scan(now)?
+        };
+        if self.pending {
+            reports.extend(self.commit(now)?.reports); // quarantine written by the scan
+        }
+        let ours = self.head.clone();
+        let mut out = merge::apply(
+            &self.git,
+            &self.paths,
+            &self.login,
+            &ours,
+            &theirs,
+            now,
+            self.crash,
+        )?;
+        self.head = text(
+            &self
+                .git
+                .run(GitOp::Merge, &self.paths.data, &["rev-parse", BRANCH])?,
+        );
+        if self.head != ours {
+            // Files under the cache changed on disk; the next save reloads (D6).
+            self.persisted.clear();
+            if self.head != theirs {
+                self.push_soon(now);
+            }
+        }
+        reports.append(&mut out.reports);
+        out.reports = reports;
+        Ok(out)
     }
 
-    /// `None`: policy forbids or nothing ahead.
-    #[allow(clippy::unused_self)] // shortcut: stub, task 9 fills it
+    /// `None`: policy forbids (R11.6), no `origin`, or the remote already has our tip.
     pub fn push_job(&self) -> Option<PushJob> {
-        todo!("task 9")
+        (self.push_ok && self.remote_tip.as_deref() != Some(&self.head)).then(|| PushJob {
+            git: self.git.clone(),
+            dir: self.paths.data.clone(),
+            tip: self.head.clone(),
+            crash: self.crash,
+        })
     }
 
-    #[allow(clippy::needless_pass_by_value)] // shortcut: stub, task 9 fills it
-    pub fn record_push(&mut self, _r: PushResult, _now: Millis) -> Result<Outcome, StoreError> {
-        todo!("task 9")
+    /// Folds a push back. Non-fast-forward → `PushRaced { tries: 1 }` with fetch due now; any
+    /// other failure keeps the commits and the next push interval (R11.5).
+    pub fn record_push(&mut self, r: PushResult, now: Millis) -> Result<Outcome, StoreError> {
+        match r.r {
+            Ok(()) => {
+                self.due.push = None;
+                if r.tip != self.head {
+                    self.push_soon(now); // committed while the push ran
+                }
+                self.remote_tip = Some(r.tip);
+                Ok(Outcome::default())
+            }
+            Err(fail) => {
+                self.due.push = Some(Millis(now.0.saturating_add(PUSH_DELAY)));
+                Err(match fail {
+                    PushFail::NonFastForward => {
+                        self.due.fetch = now;
+                        StoreError::PushRaced { tries: 1 }
+                    }
+                    PushFail::Other(e) => e,
+                })
+            }
+        }
     }
 
-    /// Commit, fetch, merge, push; at most 3 race retries.
-    pub fn sync(&mut self, _now: Millis) -> Result<Outcome, StoreError> {
-        todo!("task 9")
+    /// Commit, fetch, merge, push; a non-fast-forward push fetches, merges and retries, at most
+    /// 3 pushes, then `PushRaced` (R11.4).
+    pub fn sync(&mut self, now: Millis) -> Result<Outcome, StoreError> {
+        let mut out = self.commit(now)?;
+        let Some(fetch) = self.fetch_job() else {
+            return Ok(out);
+        };
+        for tries in 1..=PUSH_TRIES {
+            let mut merged = self.merge_fetched(fetch.run(), now)?;
+            out.changed.append(&mut merged.changed);
+            out.reports.append(&mut merged.reports);
+            let Some(push) = self.push_job() else {
+                break;
+            };
+            match self.record_push(push.run(), now) {
+                Ok(_) => break,
+                Err(StoreError::PushRaced { .. }) if tries < PUSH_TRIES => {}
+                Err(StoreError::PushRaced { .. }) => {
+                    return Err(StoreError::PushRaced { tries });
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        out.changed.sort_unstable();
+        out.changed.dedup();
+        Ok(out)
     }
 
     /// Writes `pernix.push` to local git config (DC2). Takes effect on push due times at the
@@ -353,6 +458,14 @@ impl Repo {
     }
 
     // ------------------------------------------------------------ internals
+
+    /// Push due `now + 60 s` unless due earlier (R11.1); never for a commit-only remote.
+    fn push_soon(&mut self, now: Millis) {
+        if self.push_ok {
+            let at = Millis(now.0.saturating_add(PUSH_DELAY));
+            self.due.push = Some(self.due.push.map_or(at, |p| p.min(at)));
+        }
+    }
 
     fn staging(&self) -> PathBuf {
         self.paths.common.join("pernix").join("staging")
@@ -639,6 +752,15 @@ fn remove(path: &Path) -> Result<(), StoreError> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err(path)(e)),
         _ => Ok(()),
+    }
+}
+
+/// `Some(oid)` of `r`, `None` when it does not exist.
+fn rev(git: &Git, dir: &Path, r: &str) -> Result<Option<String>, StoreError> {
+    match git.run(GitOp::Bootstrap, dir, &["rev-parse", "-q", "--verify", r]) {
+        Ok(out) => Ok(Some(text(&out))),
+        Err(StoreError::Git { code: Some(1), .. }) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 

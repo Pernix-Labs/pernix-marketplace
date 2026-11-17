@@ -5,33 +5,27 @@ use serde as _;
 use serde_json as _;
 use sha2 as _;
 
+// shortcut: the `allow(dead_code)` modules hold vocabulary without callers yet; drop each allow once its callers land.
+mod attach;
+mod crash;
 mod error;
+#[allow(dead_code)]
+mod frontmatter;
 mod git;
 mod index;
 mod item_io;
-mod remote;
-mod repo;
-
-// shortcut: crate-internal vocabulary without callers until tasks 2-9 land; task 9 drops these allows.
-#[allow(dead_code)]
-mod attach;
-#[allow(dead_code)]
-mod crash;
-#[allow(dead_code)]
-mod frontmatter;
 #[allow(dead_code)]
 mod layout;
 #[allow(dead_code)]
 mod lines;
-#[allow(dead_code)]
 mod merge;
 #[allow(dead_code)]
 mod quarantine;
-#[allow(dead_code)]
+mod remote;
+mod repo;
 mod seal;
 #[allow(dead_code)]
 mod text;
-#[allow(dead_code)]
 mod worktree;
 
 #[cfg(test)]
@@ -46,6 +40,20 @@ pub use remote::{
     DefaultPolicy, FetchJob, FetchResult, PushJob, PushPolicy, PushResult, RemoteInfo,
 };
 pub use repo::{Due, Outcome, Repo, RepoOpts, Staged};
+
+/// Thin convenience for P5: the open repos and one index over them (design "Public API").
+pub struct Store {
+    pub repos: Vec<Repo>,
+    pub index: Index,
+}
+
+impl Store {
+    /// Scans every repo into one index (R14.1); scan errors come back beside it.
+    pub fn new(repos: Vec<Repo>) -> (Self, Vec<StoreError>) {
+        let (index, errors) = Index::scan(&repos.iter().collect::<Vec<_>>());
+        (Self { repos, index }, errors)
+    }
+}
 
 /// Integration-test access to item file I/O.
 #[doc(hidden)]
