@@ -1,0 +1,8 @@
+{"k":"create-1","fp":"0000000000000000","at":"2025-11-17T08:40:02.113Z","a":"human","op":"created","status":"draft"}
+{"k":"open-2","fp":"0000000001010101","at":"2025-11-17T08:40:02.113Z","a":"human","op":"thread-opened","thread":"th_3f9a01c202","post":"po_3f9a01c203"}
+{"k":"open-1","fp":"0000000002020202","at":"2025-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"thread-opened","thread":"th_3f9a01c201","post":"po_3f9a01c201"}
+{"k":"start-1","fp":"0000000003030303","at":"2025-11-17T08:40:02.113Z","a":"term_77aa claude claude-opus-5-5 foreman","op":"assignment-started","d":"ctx_90fa7b91e66a"}
+{"k":"run-1","fp":"0000000004040404","at":"2025-11-17T08:40:02.113Z","a":"term_77bb claude claude-opus-5-5","op":"qa-run","run":"at_3f9a01c207"}
+{"k":"waive-1","fp":"0000000005050505","at":"2025-11-17T08:40:02.113Z","a":"human","op":"waiver","run":"at_3f9a01c207","case":0}
+{"k":"del-3","fp":"0000000006060606","at":"2025-11-17T08:40:02.113Z","a":"human","op":"note-deleted","note":{"id":"nt_3f9a01c203","target":"at_3f9a01c201","n":3,"from":3,"to":7,"body":"Is this right?\n- yes","by":"human","at":"2025-11-17T08:40:02.113Z"}}
+{"k":"lww-00112233445566aa","fp":"0000000007070707","at":"2025-11-17T08:40:02.113Z","a":"system","op":"lww","wonAt":"2025-11-17T09:40:02.113Z","lostAt":"2025-11-17T08:40:02.113Z","itemMd":"---\nid: it_3f9a01c2d4\n---\n","state":"{}\n"}

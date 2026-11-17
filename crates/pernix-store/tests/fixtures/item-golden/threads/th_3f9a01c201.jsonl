@@ -1,0 +1,5 @@
+{"t":"open","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2025-11-17T08:40:02.113Z"}
+{"t":"post","id":"po_3f9a01c201","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2025-11-17T08:40:02.113Z","body":"Which way?","needsReply":true,"images":[],"cites":["it_3f9a01c210"]}
+{"t":"post","id":"po_3f9a01c202","by":"human","at":"2025-11-17T08:40:02.113Z","body":"This one: see image","needsReply":false,"images":["at_3f9a01c204"],"cites":[]}
+{"t":"post","id":"po_3f9a01c204","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2025-11-17T09:40:02.113Z","body":"ok","needsReply":false,"images":[],"cites":[]}
+{"t":"state","by":"human","at":"2025-11-17T09:40:02.113Z","note":"settled: \"a\"","w":"2025-11-17T09:40:02.113Z"}
