@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-17T08:50:00Z
-updatedAt: 2026-11-17T11:15:02Z
+updatedAt: 2026-11-17T14:00:00Z
 approvedAt: 2026-11-17T11:15:02Z
 ---
 
@@ -61,8 +61,8 @@ sequenceDiagram
   participant R as rules::apply
   participant I as &mut Item
   E->>R: apply(item, Command{key, kind}, actor, ctx)
+  R->>I: read: key already in history? (replay or IdempotencyConflict, AM11)
   R->>I: read: terminal? (R18.1 ItemTerminal)
-  R->>I: read: key already in history? (replay or IdempotencyConflict)
   R->>R: roles(actor, item)
   R->>R: check_<kind>(&item, &args, roles, ctx) -> Plan | RuleError
   Note over R,I: no mutation before this point
@@ -107,7 +107,7 @@ Not drawn: T9/T12 to later stages under skips, T16 active -> Planned, T17 Planne
 - **D6 Per-item actor table.** `Item.actors: Vec<AgentActor>` interns every agent identity that acted on the item (a handful). Events, posts, notes and records store `ActorRef` (4 B: `Human | System | Agent(u16)`) instead of a 100 B `AgentActor`. History of 10^4 events saves about 1 MB. Independence (R5.2, D5 ruling) compares interned handles.
 - **D7 Fixed-capacity outputs for queries.** `moves()` returns `[MoveOption; 9]`, `flags()` returns `FlagSet` (`[Option<Flag>; 6]`), and `PreconditionReport` uses `u64` bitsets plus a `Copy` detail. `MoveVerdict::Rejected` carries a full `RuleError`, whose `DependencyCycle` variant owns a `Box<[ItemId]>`. `moves()` never runs the cycle check, so it never yields that variant and stays heap-free in practice. All three run with zero heap allocations (alloc test).
 - **D8 Specific error plus full list.** A failed row returns `RuleError::Preconditions(PreconditionReport)`. `report.primary` is the specific typed failure (`AssigneeRequired`, `DependencyUnresolved { target, until }`, `CapacityFull { running, cap }`, `RoundCapReached { stage }`, `DocNotApproved { doc }`, ...). `CapacityFull` names no repo: the repo is always `item.repo`, and a `RepoKey` would push the report past 32 B. `checked` and `failed` list every precondition of the row (R5.7). Non-row rules (actor, lock, shape, terminal) return their own variants.
-- **D9 Idempotency via history.** Every event stores the command's `IdemKey` and a 64-bit FNV-1a fingerprint of the command. The fingerprint is written by an explicit field-by-field `Fingerprint` trait into the `Fnv` hasher (`pernix-rules/src/idem.rs`): a fixed `u8` tag per enum variant, little-endian integers, `u32` length plus bytes for text and slices, a tag byte for `Option`. It never uses `derive(Hash)` or `mem::discriminant`, so it depends only on command field values and is stable across rustc versions (foreman note at design approval). Replay detection is a backward scan over history for the key: O(events), 0 alloc, no extra table. Same key and same fingerprint returns the original `Applied` with no change. Same key and other fingerprint returns `IdempotencyConflict` (R19.2).
+- **D9 Idempotency via history.** Every event stores the command's `IdemKey` and a 64-bit FNV-1a fingerprint of the command. The fingerprint is written by an explicit field-by-field `Fingerprint` trait into the `Fnv` hasher (`pernix-rules/src/idem.rs`): a fixed `u8` tag per enum variant, little-endian integers, `u32` length plus bytes for text and slices, a tag byte for `Option`. It never uses `derive(Hash)` or `mem::discriminant`, so it depends only on command field values and is stable across rustc versions (foreman note at design approval). Replay detection is a backward scan over history for the key: O(events), 0 alloc, no extra table. Same key and same fingerprint returns the original `Applied` with no change. Same key and other fingerprint returns `IdempotencyConflict` (R19.2). The replay lookup runs before the terminal guard (AM11), so both outcomes also hold on a Done or Abandoned item. A new key on a terminal item is `ItemTerminal`.
 - **D10 Board view with dense index.** `Board` exposes `u32` indices so the cycle check uses one `Vec<u32>` scratch of 2V (parent half + BFS queue half): one allocation, O(V+E) (NFR). The item under mutation is read from `&Item`, not from the board's stale copy.
 - **D11 Round cap arithmetic.** `ROUND_CAP = 3`. Per stage: `rejections: u8`, `overrides: u8`. Recording a rejection (review `changes-requested`, or a QA run with a `code` FAIL) increments `rejections`. If `rejections >= ROUND_CAP + overrides` the stage is `held_since = Some(now)`. While held, T8/T10 fail with `RoundCapReached`. T7 and T9 also carry `Pre::RoundCap` and check the hold of the stage they enter (Code Review or QA), so a held stage cannot be re-entered. A hold survives T16/T17, so `Override { reason }` (H, FM) is accepted in any non-terminal status that has a held stage (the current stage's hold first, else Code Review, else QA, else `NothingHeld`). It increments that stage's `overrides` and clears its hold. It applies the held backward move (T8 or T10 to In Progress) only when the item is in that stage (R5.4, R5.5, D2 ruling).
 - **D12 Next stage reaching Done.** Under partial skips, T9 or T12 may compute `Done` as next stage (PR skipped). Done then needs T15's preconditions (cleanup done, agent assignment ended `done`) and outcome `report`. T7 never targets Done: In Progress -> Done is T15 only (all three skipped). This reading of R6.3 is foreman decision DD3.
@@ -479,7 +479,7 @@ Measured `size_of` on 64-bit at HEAD:
 ### Property tests (R20.3), `tests/props.rs`
 Strategy: random `ItemType`, random reachable status built by applying a random allowed path, random command from a bounded generator (all `CommandKind` variants, small text, ids from a pool of 8), random actor from the role pool.
 - P1 rejected command: `item_after == item_before` (`Item: Clone + PartialEq`).
-- P2 terminal: for Done or Abandoned, any command by any actor is `ItemTerminal` and the item is unchanged, history included (R18.1).
+- P2 terminal: for Done or Abandoned, any command with a new key by any actor is `ItemTerminal` and the item is unchanged, history included (R18.1).
 - P3 append-only: after any sequence, the old history is a prefix of the new one. `seq` goes up by 1 from 1 (R17.5).
 - P4 cycle freedom: any sequence of `AddDependency` over a 12-item board leaves the graph acyclic (checked by an independent DFS in the test).
 - P5 idempotent retry: applying the same `Command` twice equals applying it once (R19.2).
@@ -528,6 +528,7 @@ PR #9 review finding 5: the shipped contract had drifted from this design, with 
 - **AM8 Sizes and allocations.** Measured `size_of` table. Allocation bounds: queries 0, payload-free applies 0, rejected command 0, accepted `AddDependency` <= 1, rejected cycle <= 2 (Testing Strategy).
 - **AM9 Command actors.** `SetAutoApprove` / `SetAutoMerge` on a One-Off is `FieldLocked`. `ApproveDoc` needs PendingReview. `Verbal` needs a quote, `AutoApprove` takes none (Command actors).
 - **AM10 Re-review.** New `RuleError` variants `LineCountRequired` (was `Text(Shape { field: FileName })`), `UnknownCase` and `CasePassed` (were `WaiverInvalid`), `SpecOnly { action }` for the five Spec-only commands on a One-Off (was `WrongStage` / `FieldLocked`, supersedes AM9's One-Off rule). `Op::QaCases { attachment, paths }` keeps the case file paths in history. Cleanup done has one definition, `table::cleanup_done`: `RecordCleanup` rejects with `CleanupRecorded` when it holds and otherwise takes one fate per record without one, so a PR re-entered after T13 can be cleaned up and reach Done via T14 (Error Handling, Event, Command actors).
+- **AM11 Replay before the terminal guard.** `apply` runs the idempotency replay lookup before the terminal guard. The lookup only reads history, so terminal immutability holds. On a Done or Abandoned item: a retry with the key of an applied command and the same fingerprint returns the original `Applied { replayed: true }` with no change, so a lost response to T14, T15 or T18 still reports success. The same key with another fingerprint returns `IdempotencyConflict`. A new key is `ItemTerminal` for every actor incl. SYS (Apply flow, D9, P2, P5).
 
 ## Links
 
