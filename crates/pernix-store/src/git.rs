@@ -711,6 +711,8 @@ mod tests {
         );
     }
 
+    // Windows `CreateProcess` also searches the app and system dirs, so an empty PATH finds git.
+    #[cfg(not(windows))]
     #[test]
     fn missing_git() {
         let env = GitEnv {

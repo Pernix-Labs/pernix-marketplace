@@ -431,7 +431,7 @@ fn norm(p: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut base = out.as_path();
     while let Some(name) = base.file_name() {
-        if let Ok(real) = base.canonicalize() {
+        if let Ok(real) = canonical(base) {
             return tail.iter().rev().fold(real, |a: PathBuf, n| a.join(n));
         }
         tail.push(name);
@@ -530,8 +530,25 @@ fn os_path(b: &[u8]) -> PathBuf {
     }
     #[cfg(not(unix))]
     {
-        PathBuf::from(String::from_utf8_lossy(b).into_owned())
+        // git prints `C:/x/y`; native separators so returned paths read like the OS's own.
+        PathBuf::from(String::from_utf8_lossy(b).replace('/', "\\"))
     }
+}
+
+/// `canonicalize` without Windows' `\\?\` verbatim prefix, so it compares equal to the
+/// `C:\...` paths git reports (a verbatim prefix never equals a plain drive prefix).
+fn canonical(p: &Path) -> std::io::Result<PathBuf> {
+    let c = p.canonicalize()?;
+    #[cfg(windows)]
+    if let Some(s) = c.to_str() {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return Ok(PathBuf::from(format!(r"\\{rest}")));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return Ok(PathBuf::from(rest));
+        }
+    }
+    Ok(c)
 }
 
 fn io(path: &Path, e: &std::io::Error) -> StoreError {
@@ -567,7 +584,7 @@ mod tests {
     }
 
     fn real(p: &Path) -> PathBuf {
-        p.canonicalize().expect("canonicalize")
+        canonical(p).expect("canonicalize")
     }
 
     fn sh(s: &Scratch, dir: &Path, args: &[&str]) -> String {
