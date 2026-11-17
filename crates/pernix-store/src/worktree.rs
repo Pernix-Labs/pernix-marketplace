@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use crate::error::{Corruption, GitOp, StoreError};
@@ -194,6 +194,8 @@ pub(crate) fn bootstrap(
             how = How::Repaired;
         }
     } else {
+        // No `.pernix/` exclude line: this clone never had a data worktree, so nothing was lost.
+        let had = has_exclude(&read_exclude(&paths.common)?);
         let stale = list.iter().find(|w| w.pernix && w.prunable);
         let pending = match stale {
             Some(w) => pending(git, paths, &w.path)?,
@@ -212,7 +214,7 @@ pub(crate) fn bootstrap(
             };
             reports.push(StoreError::WorktreeRepaired {
                 restored,
-                lost_pending: pending.is_none(),
+                lost_pending: pending.is_none() && had,
             });
             how = How::Repaired;
         }
@@ -244,15 +246,8 @@ pub(crate) fn bootstrap(
 pub(crate) fn ensure_exclude(common: &Path) -> Result<(), StoreError> {
     let info = common.join("info");
     let path = info.join("exclude");
-    let mut bytes = match fs::read(&path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(io(&path, &e)),
-    };
-    let present = bytes
-        .split(|&b| b == b'\n')
-        .any(|l| l.strip_suffix(b"\r").unwrap_or(l) == EXCLUDE_LINE);
-    if present {
+    let mut bytes = read_exclude(common)?;
+    if has_exclude(&bytes) {
         return Ok(());
     }
     let eol: &[u8] = if bytes.windows(2).any(|w| w == b"\r\n") {
@@ -269,6 +264,22 @@ pub(crate) fn ensure_exclude(common: &Path) -> Result<(), StoreError> {
     let tmp = info.join(format!("{TMP_PREFIX}exclude"));
     fs::write(&tmp, &bytes).map_err(|e| io(&tmp, &e))?;
     fs::rename(&tmp, &path).map_err(|e| io(&path, &e))
+}
+
+/// Bytes of `<common>/info/exclude`, empty when missing.
+fn read_exclude(common: &Path) -> Result<Vec<u8>, StoreError> {
+    let path = common.join("info").join("exclude");
+    match fs::read(&path) {
+        Ok(b) => Ok(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(io(&path, &e)),
+    }
+}
+
+fn has_exclude(bytes: &[u8]) -> bool {
+    bytes
+        .split(|&b| b == b'\n')
+        .any(|l| l.strip_suffix(b"\r").unwrap_or(l) == EXCLUDE_LINE)
 }
 
 /// Orphan commit holding `files` (root blobs), message and trailer of the store; returns its oid.
@@ -392,13 +403,42 @@ fn admin_of(common: &Path, data: &Path) -> Option<PathBuf> {
 }
 
 /// Admin dir whose `gitdir` points at `<wt>/.git` (a registered worktree whose dir is gone).
+/// `gitdir` is relative to the admin dir under `worktree.useRelativePaths` (git 2.48+).
 fn admin_for(common: &Path, wt: &Path) -> Option<PathBuf> {
-    let want = wt.join(".git");
+    let want = norm(&wt.join(".git"));
     fs::read_dir(common.join("worktrees"))
         .ok()?
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .find(|a| fs::read(a.join("gitdir")).is_ok_and(|g| os_path(g.trim_ascii_end()) == want))
+        .find(|a| {
+            fs::read(a.join("gitdir"))
+                .is_ok_and(|g| norm(&a.join(os_path(g.trim_ascii_end()))) == want)
+        })
+}
+
+/// Lexically resolves `.`/`..`, then canonicalizes the longest existing ancestor (the tail may be gone).
+fn norm(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    let mut tail = Vec::new();
+    let mut base = out.as_path();
+    while let Some(name) = base.file_name() {
+        if let Ok(real) = base.canonicalize() {
+            return tail.iter().rev().fold(real, |a: PathBuf, n| a.join(n));
+        }
+        tail.push(name);
+        let Some(parent) = base.parent() else { break };
+        base = parent;
+    }
+    out
 }
 
 /// One `--index-info -z` record and whether it deletes the path.
@@ -726,6 +766,7 @@ mod tests {
         let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
         let tip = sh(&s, &repo, &["rev-parse", "pernix"]);
         sh(&s, &repo, &["worktree", "remove", "--force", ".pernix"]);
+        assert!(has_exclude(&read_exclude(&p.common).expect("exclude")));
         let (p2, b) = boot(&s, &repo, None).expect("reboot");
         assert_eq!(b.how, How::Repaired);
         assert_eq!(
@@ -738,6 +779,59 @@ mod tests {
         assert_eq!(sh(&s, &repo, &["rev-parse", "pernix"]), tip);
         assert_eq!(p2.data, p.data);
         assert_set_up(&s, &p2);
+    }
+
+    #[test]
+    fn branch_without_worktree_in_clone_that_never_had_one_loses_nothing() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        branch_with(
+            &s,
+            &repo,
+            &[(ATTRIBUTES_FILE, ATTRIBUTES), (SCHEMA_FILE, SCHEMA_TOML)],
+        );
+        let (p, b) = boot(&s, &repo, Some("u")).expect("boot");
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 0,
+                lost_pending: false
+            }]
+        );
+        assert_set_up(&s, &p);
+    }
+
+    #[test]
+    fn relative_gitdir_restores_pending() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let v = sh(&s, &repo, &["--version"]);
+        let mut n = v
+            .split_whitespace()
+            .nth(2)
+            .unwrap_or_default()
+            .split('.')
+            .map(|x| x.parse::<u32>().unwrap_or(0));
+        if (n.next().unwrap_or(0), n.next().unwrap_or(0)) < (2, 48) {
+            eprintln!("skip: {v}");
+            return;
+        }
+        sh(&s, &repo, &["config", "worktree.useRelativePaths", "true"]);
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        let admin = p.data_admin.clone().expect("admin");
+        let gitdir = fs::read(admin.join("gitdir")).expect("gitdir");
+        assert!(!os_path(gitdir.trim_ascii_end()).is_absolute());
+        stage_pending(&s, &p);
+        fs::remove_dir_all(&p.data).expect("rm -rf");
+        let (p2, b) = boot(&s, &repo, None).expect("reboot");
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 2,
+                lost_pending: false
+            }]
+        );
+        assert_pending_back(&s, &p2);
     }
 
     #[test]
