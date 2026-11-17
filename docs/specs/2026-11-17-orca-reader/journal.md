@@ -12,3 +12,69 @@ run: run_ac2ace5e938d
 - 2026-11-17T16:32:05Z gate — ask gate_b985f42edc14 on task_f24aecc59012 (status completed): tasks.md approval
 - 2026-11-17T16:32:43Z gate — tasks.md approve (foreman): task 11 sole live task, read-only, raw under TMPDIR deleted, no commit before leak check and eye review; rustup target ok
 - 2026-11-17T16:32:49Z dag-materialized — 14 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_ac2ace5e938d/dag-map.json)
+- 2026-11-17T16:42:23Z worker_done — coord 1, sha 5fcc48e763f48e1f000ffb782207bf51cefe9406, pins windows-sys =0.61.2, shared types, stubs; gate incl. Windows clippy green
+- 2026-11-17T16:42:23Z verify-minted — coord 1 round 1, task task_2aa5e8b8682d
+- 2026-11-17T16:45:53Z verdict — coord 1 APPROVE
+- 2026-11-17T16:45:53Z note — verifier advisory for task 13: Section.hashes Box<[u64]> deep-copies on Section::clone; switch to Arc<[u64]> to hold changed-tick alloc bound (task 13 owns snapshot.rs)
+- 2026-11-17T16:53:15Z worker_done — coord 2, sha dddddef7d51780e78638d792ab52f006cd4eae53, scanner, caps, proptest robustness+differential 4096 cases
+- 2026-11-17T16:53:15Z verify-minted — coord 2 round 1, task task_4b9a259f24c2
+- 2026-11-17T16:56:24Z verdict — coord 2 APPROVE
+- 2026-11-17T16:57:53Z note — task 3 leftovers for task 10: call route::derive only on input change (allocates); Unavailable CLI probe follows backoff not 1800 s floor; derive falls back to app_version unknown
+- 2026-11-17T16:57:53Z worker_done — coord 3, sha 7a9f7d552c649c1df11404551d05a4db0d225fcd, schedule+route, 25 tests, CLI hour 0.90 spawns/min
+- 2026-11-17T16:57:53Z verify-minted — coord 3 round 1, task task_b3fa321b2ca0
+- 2026-11-17T17:01:50Z rework-minted — coord 3 round 1, task task_3b2c5c6600a6
+- 2026-11-17T17:04:54Z worker_done — coord 3, sha ff5a3b7, rework 1: Cli preferred when floor allows; unforced hour test
+- 2026-11-17T17:04:54Z verify-minted — coord 3 round 2, task task_74d283c15631
+- 2026-11-17T17:07:38Z verdict — coord 3 APPROVE
+- 2026-11-17T17:08:00Z note — task 4 leftovers for tasks 10/13: terminal.show and CLI status check returns changed=EMPTY so reader calls build (allocates) — must not allocate on unchanged gated show (R9.2); pane-key fields use 4096 cap; nested agents all-dropped not Shape; reader extracts nextCursor
+- 2026-11-17T17:08:00Z worker_done — coord 4, sha 926484a, schema check+build, 29 tests
+- 2026-11-17T17:08:00Z verify-minted — coord 4 round 1, task task_ab276f098425
+- 2026-11-17T17:10:54Z rework-minted — coord 4 round 1, task task_b79a8b50f8df
+- 2026-11-17T17:10:54Z note — closeout amendment: key caps (tabId, paneKey, parentPaneKey, recordedPaneKey) 4096 not 256 because placeholder tabId embeds a path
+- 2026-11-17T17:15:40Z note — task 4 rework leftovers for task 10: runs section stores row hashes; reader keeps own sorted run-id-hash vec (copy scratch.b, sort); key_hash hashes raw escaped bytes, hash terminal handles the same way
+- 2026-11-17T17:15:40Z worker_done — coord 4, sha f141711, rework 1: nested agents Shape, paging, alloc-free show/status
+- 2026-11-17T17:15:40Z verify-minted — coord 4 round 2, task task_8e7331642305
+- 2026-11-17T17:18:19Z note — DD7 confirmed by C against Orca 1.4.259 daemon-socket-endpoint-path chunk: only for sockets under /tmp/.orca-daemon-<uid>/, checks socket dir and its parent (isDirectory, uid, mode&077==0) — matches task 5 reading
+- 2026-11-17T17:18:19Z worker_done — coord 5, sha f7e65c0, discovery, unix+pipe transports, pipe server; Windows tests compile-only locally
+- 2026-11-17T17:18:20Z verify-minted — coord 5 round 1, task task_1ca4dd9c40b0
+- 2026-11-17T17:18:37Z verdict — coord 4 APPROVE
+- 2026-11-17T17:18:42Z note — advisory for task 12 (owns schema.rs): nested_seen/nested_kept not rolled back when a worktree row drops (schema.rs:916/936), so dropped worktree with valid agents + all surviving agents broken empties AGENTS without Shape
+- 2026-11-17T17:21:42Z verdict — coord 5 APPROVE
+- 2026-11-17T17:21:42Z note — task 5 verifier notes: pipe.rs:71-79 write loop can spin on synchronous 0-byte WriteFile (deadline only checked in wait path) -> task 13 owns pipe.rs; transport/mod.rs:42 wrong-platform endpoint surfaces Connect(Unsupported) not NoLocalTransport -> task 12 owns discovery.rs
+- 2026-11-17T17:25:30Z note — task 6 leftovers accepted by C: invalid handle -> Protocol(Envelope), nothing sent (drift class); Eof/timeout not retried, per R1.4 triggers
+- 2026-11-17T17:25:30Z worker_done — coord 6, sha a0e2f85, NDJSON client, 13 tests
+- 2026-11-17T17:25:31Z verify-minted — coord 6 round 1, task task_d32e5766d138
+- 2026-11-17T17:29:02Z verdict — coord 6 APPROVE
+- 2026-11-17T17:31:30Z worker_done — coord 7, sha 8f1f733, fake runtime + fake CLI, 10 tests
+- 2026-11-17T17:31:30Z verify-minted — coord 7 round 1, task task_3e32b91c3ed6
+- 2026-11-17T17:34:41Z verdict — coord 7 APPROVE
+- 2026-11-17T17:34:41Z note — task 7 verifier note for task 12 (owns fake/server.rs): Windows fake pipe connection has no read timeout; silent client can pin server thread, Drop leaks it
+- 2026-11-17T17:39:56Z note — task 9 deviations: token-like rule requires a digit (denylist hash check still covers real values); workerList pages merged into one file; CLI status recorded once. For task 11 fixture check: mapped deep paths /h/u/seg-N/... match the 24-char token rule, exempt placeholders
+- 2026-11-17T17:39:56Z worker_done — coord 9, sha 3a930ed, recorder + sanitizer, 13 tests, no live run
+- 2026-11-17T17:39:56Z verify-minted — coord 9 round 1, task task_0d1d47772f23
+- 2026-11-17T17:40:27Z note — task 8 leftovers: PATH scan uses cli_env PATH (task 10 must set it); grandchild holding stdout blocks join (shortcut); RISK for tasks 10/12: CLI resolve falls back to /Applications/Orca.app real orca, tests must always configure the fake path so no test can reach the real CLI
+- 2026-11-17T17:40:27Z worker_done — coord 8, sha 6c7b435, CLI runner, 15 tests
+- 2026-11-17T17:40:28Z verify-minted — coord 8 round 1, task task_b5257dcb9eff
+- 2026-11-17T17:43:17Z verdict — coord 8 APPROVE
+- 2026-11-17T17:47:09Z rework-minted — coord 9 round 1, task task_84012cc0f0a8
+- 2026-11-17T17:47:09Z note — closeout: (a) design amendment token-like rule = >=24 chars, not id shape, not lowercase identifier, not placeholder; (b) record-feature tests (sanitizer) do not run in the Gate/CI workspace test: add cargo test -p pernix-orca --all-features to CI or gate before PR
+- 2026-11-17T17:51:52Z note — for task 11: tests/fixtures.rs must apply sanitize::token_like (in the bin crate; include via #[path] module or equivalent); 40-hex sha stays token-like
+- 2026-11-17T17:51:52Z worker_done — coord 9, sha f99e4c2, rework 1: ptyId composite, whole-piece user scrub, token_like shared fn
+- 2026-11-17T17:51:53Z verify-minted — coord 9 round 2, task task_e7aa837d8b1c
+- 2026-11-17T17:54:17Z rework-minted — coord 9 round 2, task task_b0fb3ed8ed3f
+- 2026-11-17T17:59:02Z worker_done — coord 10, sha a6e1171, Reader tick, 15 integration tests
+- 2026-11-17T17:59:02Z verify-minted — coord 10 round 1, task task_a7c8e1ac361d
+- 2026-11-17T17:59:30Z worker_done — coord 9, sha 6f7af03, rework 2: boundary user scrub, tighter lower_ident, user_hits fn
+- 2026-11-17T17:59:30Z verify-minted — coord 9 round 3, task task_f9069e65ef90
+- 2026-11-17T18:02:23Z verdict — coord 9 APPROVE
+- 2026-11-17T18:02:23Z note — task 9 approved; notes for task 11: alnum-run leak check is fail-closed (may abort on a common-word segment; then ask, do not weaken); user_hits and leak hash are case-sensitive (check eye review for upper-case login name)
+- 2026-11-17T18:03:49Z rework-minted — coord 10 round 1, task task_6589b73055ec
+- 2026-11-17T18:03:49Z note — closeout amendment: per-section data age owned by Reader (Reader::ages), Section.read_at = time its data was built; Section.hashes shared (Arc). Decided by C at task 10 reject (verifier CR on frozen read_at under P5-held Arc)
+- 2026-11-17T18:08:55Z note — closeout amendment detail: Snapshot::ages removed, Reader::ages added; Section.read_at = read time of held data
+- 2026-11-17T18:08:55Z worker_done — coord 10, sha cf75c16, rework 1: 6 CRs, Reader::ages, Arc hashes
+- 2026-11-17T18:08:55Z verify-minted — coord 10 round 2, task task_e791a313d9ea
+- 2026-11-17T18:11:50Z rework-minted — coord 10 round 2, task task_1ca1e6a2892e
+- 2026-11-17T18:17:35Z worker_done — coord 10, sha 0991f44, rework 2: status Shape+no CLI stays Unsupported; Cli::spawns counter
+- 2026-11-17T18:17:35Z verify-minted — coord 10 round 3, task task_11bdd2a897f4
+- 2026-11-17T18:23:09Z verdict — coord 10 APPROVE
+- 2026-11-17T18:23:09Z note — task 10 approved; advisories for task 12: Reader.status_why duplicates Route.why (reader.rs:288 vs route.rs:190); leftover eprintln! tests/reader.rs:526
