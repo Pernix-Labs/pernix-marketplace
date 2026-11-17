@@ -75,7 +75,6 @@ pub fn mint_item<B: Board>(ctx: &Ctx<'_, B>) -> Result<ItemId, RuleError> {
     Ok(id)
 }
 
-#[allow(dead_code)] // used by the task 4-6 handlers
 /// The `n`th id scoped to `item` (thread, post, attachment, note, submission),
 /// rejected with `IdCollision` if any scoped id of the item has the same bytes.
 pub fn mint_scoped<K, B: Board>(
@@ -90,7 +89,6 @@ pub fn mint_scoped<K, B: Board>(
     Ok(id)
 }
 
-#[allow(dead_code)] // used by the task 4-6 handlers
 fn scoped_in_use(item: &Item, raw: [u8; 5]) -> bool {
     item.threads
         .iter()

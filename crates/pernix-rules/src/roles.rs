@@ -3,7 +3,6 @@
 use pernix_model::{Actor, ActorRef, AgentActor, Assignee, Handle, Item, Role, RoleSet};
 
 /// The acting actor as handlers see it.
-#[allow(dead_code)] // `actor` and `aref` are read by the task 4-6 handlers
 #[derive(Clone, Copy, Debug)]
 pub struct By<'a> {
     pub actor: &'a Actor,

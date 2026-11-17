@@ -1,4 +1,4 @@
-//! Pernix domain model: ids, items, statuses, events and wire DTOs.
+//! Pernix domain model: ids, items, statuses, commands, events, errors and flags (the wire vocabulary).
 //!
 //! Pure value types. No I/O, no clock, no RNG, no third-party normal dependency.
 
