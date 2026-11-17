@@ -470,18 +470,9 @@ impl Sanitizer {
             out = out.replace(&self.home.replace('\\', "/"), "/h/u");
         }
         if self.user.len() >= 3 {
-            // whole pieces only: `aps` must not hit `snapshot` or `elapsedMs`
-            out = out
-                .split_inclusive(SEPS)
-                .map(|p| {
-                    let body = p.trim_end_matches(SEPS);
-                    if body == self.user {
-                        format!("u{}", &p[body.len()..])
-                    } else {
-                        p.to_owned()
-                    }
-                })
-                .collect();
+            for i in user_hits(&out, &self.user).into_iter().rev() {
+                out.replace_range(i..i + self.user.len(), "u");
+            }
         }
         out
     }
@@ -504,6 +495,8 @@ pub fn leaks(value: &Value, salt: &str, hashes: &BTreeSet<String>) -> Vec<String
     fn hit(s: &str, salt: &str, hashes: &BTreeSet<String>) -> bool {
         std::iter::once(s)
             .chain(s.split(SEPS))
+            // alnum runs: catches `aps` in `aps-MacBook-Pro.local` (same boundary as `user_hits`)
+            .chain(s.split(|c: char| !c.is_ascii_alphanumeric()))
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .any(|p| hashes.contains(&hash(salt, p)))
@@ -566,13 +559,17 @@ fn allowed_id(s: &str) -> bool {
             .any(|p| s.strip_prefix(p).is_some_and(is_hex))
 }
 
-/// Lowercase identifier (enum, capability name): starts with `[a-z]`, only `[a-z0-9]` and
-/// `_ . -`, with at least one separator (so a bare hex sha stays token-like).
+/// Lowercase identifier (enum, capability name): at least one `_ . -` separator, and every
+/// piece is lowercase letters only or a short version piece (`v` + digits, or <= 3 digits).
+/// `xoxb-1234-abcdef...` and bare hex shas stay token-like.
 fn lower_ident(s: &str) -> bool {
-    s.starts_with(|c: char| c.is_ascii_lowercase())
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
-        && s.contains(['_', '.', '-'])
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    s.contains(['_', '.', '-'])
+        && s.split(['_', '.', '-']).all(|p| {
+            (!p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase()))
+                || p.strip_prefix('v').is_some_and(digits)
+                || (digits(p) && p.len() <= 3)
+        })
 }
 
 /// Sanitizer output: `/`-separated pieces each `h`, `u`, `<word>-<n>` (`seg-3`, `repo-id-2`,
@@ -600,6 +597,18 @@ pub fn token_like(s: &str) -> bool {
         && !allowed_id(s)
         && !lower_ident(s)
         && !placeholder(s)
+}
+
+/// Byte offsets where `user` occurs not adjacent to `[A-Za-z0-9]`: hits `aps` in
+/// `aps-MacBook-Pro.local`, spares `snapshot` and `elapsedMs`. Task 11's fixture check uses this.
+pub fn user_hits(s: &str, user: &str) -> Vec<usize> {
+    let alnum = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    s.match_indices(user)
+        .filter(|&(i, _)| {
+            !alnum(s[..i].chars().next_back()) && !alnum(s[i + user.len()..].chars().next())
+        })
+        .map(|(i, _)| i)
+        .collect()
 }
 
 #[cfg(test)]
@@ -843,7 +852,9 @@ mod tests {
         let mut v = json!({
             "capabilities": ["orchestration.federation-fleet-snapshot.v1"],
             "elapsedMs": 3,
-            "note": "owner aps at host:aps/x"
+            "note": "owner aps at host:aps/x",
+            "hostId": "aps-MacBook-Pro.local",
+            "other": ["aps.local", "x_aps,y", "snapshot-aps"]
         });
         s.sanitize(&mut v);
         assert_eq!(
@@ -852,6 +863,35 @@ mod tests {
         );
         assert_eq!(v["elapsedMs"], 3);
         assert_eq!(v["note"], "owner u at host:u/x");
+        assert_eq!(v["hostId"], "u-MacBook-Pro.local");
+        assert_eq!(v["other"], json!(["u.local", "x_u,y", "snapshot-u"]));
+        assert_eq!(user_hits("aps-MacBook-Pro.local", "aps"), [0]);
+        assert_eq!(
+            user_hits("snapshot elapsedMs aps1 xaps", "aps"),
+            Vec::<usize>::new()
+        );
+    }
+
+    #[test]
+    fn user_name_beside_punctuation_is_a_leak() {
+        let s = Sanitizer::new("/Users/aps", "aps");
+        let hashes: BTreeSet<_> = s.denylist("salt").into_iter().collect();
+        let v = json!({"a": "aps-MacBook-Pro.local", "b": "snapshot"});
+        assert_eq!(leaks(&v, "salt", &hashes), [".a"]);
+    }
+
+    #[test]
+    fn opaque_pty_id_joins_tab_id() {
+        let mut s = Sanitizer::new(HOME, "alice");
+        let mut v =
+            json!({"terminals": [{"ptyId": "opaque-pty-7f3a", "tabId": "pty:opaque-pty-7f3a"}]});
+        s.sanitize(&mut v);
+        assert_eq!(v["terminals"][0]["ptyId"], "pty-1");
+        assert_eq!(v["terminals"][0]["tabId"], "pty:pty-1");
+        assert!(
+            s.denylist("salt")
+                .contains(&hash("salt", "opaque-pty-7f3a"))
+        );
     }
 
     #[test]
@@ -901,6 +941,10 @@ mod tests {
         assert!(!token_like("orchestration_migration_required"));
         assert!(!token_like("orchestration.federation-fleet-snapshot.v1"));
         assert!(!token_like("terminal_handle_stale_reattach_required"));
+        assert!(token_like("xoxb-1234-abcdefghijklmnopqrstuv"));
+        assert!(token_like("ab12-cdefghijklmnopqrstuvwxyz"));
+        assert!(!token_like("orchestration.federation-fleet-snapshot.v12"));
+        assert!(!token_like("some_enum_value_with_v2_and_100"));
         // long all-letter strings are token-like (no digit needed)
         assert!(token_like("AbcdefGhijklMnopqrStuvwxYz"));
         assert!(token_like("abcdefghijklmnopqrstuvwxyz"));
