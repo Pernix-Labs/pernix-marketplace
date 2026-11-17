@@ -29,3 +29,4 @@ run: run_de8e5211e869
 - 2026-11-17T08:19:09Z verdict — coord 5 APPROVE
 - 2026-11-17T08:20:46Z closeout — docs aligned 54e491a (design.md deny flag order, biome/tsconfig rows; README dev commands)
 - 2026-11-17T08:29:08Z note — independent assisted-review: 0 blocker/major, 6 minor, 6 nit; fixed F1 F3 F4 F5 F11 in 71e6830; skipped F2 (contradicts approved design), F6/F7 (closeout rules, Orca convention), F8 F9 F10 F12 (nits)
+- 2026-11-17T08:29:34Z gate — ask gate_17e4233216d0 on task_aac670eec27b (status completed): PR https://github.com/Pernix-Labs/pernix-marketplace/pull/8 verdict
