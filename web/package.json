@@ -1,0 +1,21 @@
+{
+  "name": "pernix-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "lint": "biome check .",
+    "test": "vitest run",
+    "build": "vite build && node scripts/check-dist.mjs"
+  },
+  "dependencies": {
+    "preact": "11.2.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "preact-render-to-string": "6.8.3",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}

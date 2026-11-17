@@ -1,0 +1,13 @@
+[graph]
+all-features = true                # feature-gated optional deps count too
+exclude-dev = true                 # R1.5 covers normal deps only; proptest etc. stay allowed
+
+[bans]
+deny = [
+  # async runtimes and reactors
+  "tokio", "mio", "async-std", "smol", "async-io",
+  # network and HTTP
+  "hyper", "axum", "tower", "reqwest", "socket2",
+  # fs watch, IPC, git, database
+  "notify", "interprocess", "git2", "gix", "rusqlite",
+]

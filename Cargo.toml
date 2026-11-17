@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"                     # MSRV-aware resolution against rust-version
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.0.1"                  # == src/pernix/VERSION (R1.6)
+edition = "2024"
+rust-version = "1.100.0"           # == rust-toolchain.toml (R2.2)
+license = "LicenseRef-Proprietary" # see OQ1
+repository = "https://github.com/Pernix-Labs/pernix-marketplace"
+publish = false
+
+# [workspace.dependencies] absent in P1: no member uses a third-party crate (R2.3, R2.6).
+# First spec that adds one creates the table, entry `name = { version = "=x.y.z", default-features = false }`.
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+elided_lifetimes_in_paths = "warn"
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+implicit_clone = "warn"
+assigning_clones = "warn"
+inefficient_to_string = "warn"
+needless_pass_by_value = "warn"
+large_types_passed_by_value = "warn"
+trivially_copy_pass_by_ref = "warn"
+large_stack_arrays = "warn"
+large_futures = "warn"
+unused_async = "warn"
+unnecessary_box_returns = "warn"
+linkedlist = "warn"
+stable_sort_primitive = "warn"
+unnecessary_join = "warn"
+format_collect = "warn"
+format_push_string = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+rc_buffer = "warn"
+clone_on_ref_ptr = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
