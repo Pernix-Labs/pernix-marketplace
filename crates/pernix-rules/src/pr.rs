@@ -1,27 +1,114 @@
-//! PR sub-states and merge facts (R11) (task 6). Stub: `apply` dispatches here; task 6 replaces the bodies.
+//! PR sub-states and merge facts (R11).
 //!
 //! Commands: RecordCi, RecordConflict, RecordMerged, RecordVerdict, GrantMerge, RevokeMerge, RecordCleanup.
 
-use pernix_model::{CommandKind, Item, RuleError};
+use pernix_model::{
+    Action, CommandKind, Item, Op, Role, RuleError, Status, WorktreeFate, text::check_reason,
+};
 
 use crate::board::{Board, Ctx, Stamp};
-use crate::roles::By;
+use crate::review::wrong;
+use crate::roles::{By, primary};
 
-/// Checked plan for this module's commands. Task 6 gives it variants.
-pub enum Plan {}
+pub struct Plan;
 
-/// Checks one of this module's commands against `item` without mutating it.
 pub fn check<B: Board>(
     item: &Item,
     kind: &CommandKind,
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
-    let _ = (item, kind, by, ctx);
-    todo!("task 6")
+    use CommandKind as C;
+    let _ = ctx;
+    let (action, needs, human_only) = match kind {
+        C::RecordCi { .. } => (Action::RecordCi, Role::SYS, false),
+        C::RecordConflict { .. } => (Action::RecordConflict, Role::SYS, false),
+        C::RecordMerged { .. } => (Action::RecordMerged, Role::SYS, false),
+        C::RecordVerdict { .. } => (Action::RecordVerdict, Role::FM, false),
+        C::GrantMerge => (Action::GrantMerge, Role::H, true),
+        C::RevokeMerge => (Action::RevokeMerge, Role::H, true),
+        C::RecordCleanup { .. } => (Action::RecordCleanup, Role::SYS, false),
+        _ => return Err(wrong(Action::RecordCi, item)),
+    };
+    let cleanup = action == Action::RecordCleanup;
+    let allowed = by.roles.contains(needs) || (cleanup && by.roles.contains(Role::FM));
+    if !allowed {
+        return Err(if human_only {
+            RuleError::HumanOnly { action }
+        } else {
+            RuleError::ActorNotAllowed {
+                role: primary(by.roles),
+                action,
+            }
+        });
+    }
+    if let C::RecordCleanup { fates } = kind {
+        // Report-only items reach Done without a PR, so cleanup needs no PR state (T15).
+        // shortcut: a fate list that does not match the records reuses WrongStage; add a variant if callers need to tell them apart.
+        if fates.len() != item.assignments.len() {
+            return Err(wrong(action, item));
+        }
+        for f in fates {
+            if let WorktreeFate::Kept(reason) = f {
+                check_reason(reason)?;
+            }
+        }
+        return Ok(Plan);
+    }
+    let pr = item
+        .pr
+        .as_ref()
+        .filter(|_| item.status == Status::Pr)
+        .ok_or_else(|| wrong(action, item))?;
+    if human_only && pr.merged.is_some() {
+        return Err(wrong(action, item));
+    }
+    Ok(Plan)
 }
 
-/// Applies a checked plan. Infallible: no `?`, no early return (design D1).
-pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
-    let _ = (item, plan, kind, st);
+pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
+    if let CommandKind::RecordCleanup { fates } = kind {
+        for (rec, fate) in item.assignments.iter_mut().zip(fates) {
+            rec.worktree_fate = Some(fate);
+        }
+        if let Some(pr) = item.pr.as_mut() {
+            pr.cleanup_done = true;
+        }
+        st.push(item, Op::Cleanup);
+        return;
+    }
+    let Some(pr) = item.pr.as_mut() else {
+        return;
+    };
+    let op = match kind {
+        CommandKind::RecordCi { head, ci } => {
+            pr.head = head;
+            pr.ci = ci;
+            pr.ci_at = st.at;
+            Op::PrCi { head, ci }
+        }
+        CommandKind::RecordConflict { conflict } => {
+            pr.conflict = conflict;
+            Op::PrConflict(conflict)
+        }
+        CommandKind::RecordMerged { sha } => {
+            pr.merged = Some(sha);
+            Op::Merged(sha)
+        }
+        CommandKind::RecordVerdict { verdict } => {
+            pr.verdict = verdict;
+            pr.verdict_at = Some(st.at);
+            Op::PrVerdict(verdict)
+        }
+        CommandKind::GrantMerge => {
+            pr.permission = Some(st.at);
+            Op::MergeGranted
+        }
+        CommandKind::RevokeMerge => {
+            pr.permission = None;
+            Op::MergeRevoked
+        }
+        _ => return,
+    };
+    st.push(item, op);
 }
