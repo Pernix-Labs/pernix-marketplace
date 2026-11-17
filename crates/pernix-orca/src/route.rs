@@ -103,8 +103,12 @@ impl Route {
         }
         match self.path {
             Path::Socket => Some(Path::Socket),
-            Path::Cli if self.socket_retry_at.is_some_and(|t| now_ms >= t) => Some(Path::Socket),
-            Path::Cli => cli_ready(m, self.last_cli_at, now_ms).then_some(Path::Cli),
+            // CLI first: a due socket retry must not starve a slot the floor allows (R5.7).
+            Path::Cli if cli_ready(m, self.last_cli_at, now_ms) => Some(Path::Cli),
+            Path::Cli => self
+                .socket_retry_at
+                .is_some_and(|t| now_ms >= t)
+                .then_some(Path::Socket),
         }
     }
 

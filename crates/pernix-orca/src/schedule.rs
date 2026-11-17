@@ -438,23 +438,24 @@ mod tests {
         assert!(!cli_ready(Method::TerminalShow, None, 0), "no CLI path");
     }
 
-    /// Fully CLI-routed reader, watched and hot (worst case), with `read_now` and the T1 gate firing at
-    /// every chance: floors still bound spawns to <= 0.94/min (design "CLI fallback cost").
-    #[test]
-    fn fully_cli_routed_hour_spawns_per_min() {
+    /// One simulated hour, every method CLI-routed from the start. Returns CLI spawns per method and
+    /// socket retries. `force` fires `read_now` and the T1 gate at every chance.
+    fn cli_routed_hour(watched: bool, hot: bool, force: bool) -> ([u32; Method::COUNT], u32) {
         const HOUR: u64 = 3_600 * S;
         let mut s = Schedule::new(0);
-        s.set_watched(true);
-        s.set_hot(true);
+        s.set_watched(watched);
+        s.set_hot(hot);
         let mut routes: [Route; Method::COUNT] = std::array::from_fn(|_| Route::new());
         for m in Method::ALL {
             routes[m.index()].route_cli(m, Reason::Unreachable, 0);
         }
-        let (mut now, mut spawns, mut socket_retries) = (0, 0u32, 0u32);
+        let (mut now, mut spawns, mut socket_retries) = (0, [0u32; Method::COUNT], 0u32);
         while now < HOUR {
-            s.read_now(now);
+            if force {
+                s.read_now(now);
+            }
             let mut d = s.due(now);
-            if d.contains(Tier::T0) {
+            if force && d.contains(Tier::T0) {
                 s.t0_changed(now, true);
                 let gated = s.due(now);
                 d = Due(d.0 | gated.0);
@@ -470,7 +471,7 @@ mod tests {
                 let r = &mut routes[m.index()];
                 match r.next(m, now) {
                     Some(Path::Cli) => {
-                        spawns += 1;
+                        spawns[m.index()] += 1;
                         r.cli_ok(now);
                     }
                     Some(Path::Socket) => {
@@ -484,13 +485,37 @@ mod tests {
             assert!(next > now);
             now = next;
         }
-        let per_min = f64::from(spawns) / 60.0;
+        (spawns, socket_retries)
+    }
+
+    /// Per hour: 3 x 12 (300 s) + 2 x 6 (600 s) + 3 x 2 (1800 s); `terminal.show` has no CLI path.
+    fn assert_once_per_floor_slot(spawns: &[u32; Method::COUNT]) {
+        for m in Method::ALL {
+            let want = m.cli_floor_s().map_or(0, |f| 3_600 / f);
+            assert_eq!(spawns[m.index()], want, "{m}");
+        }
+    }
+
+    /// Worst case: watched, hot, `read_now` and the T1 gate at every chance. Floors still bound spawns to
+    /// <= 0.94/min (design "CLI fallback cost").
+    #[test]
+    fn fully_cli_routed_hour_spawns_per_min() {
+        let (spawns, socket_retries) = cli_routed_hour(true, true, true);
+        let total: u32 = spawns.iter().sum();
+        let per_min = f64::from(total) / 60.0;
         println!(
-            "fully CLI-routed: {spawns} spawns/h = {per_min:.2}/min, {socket_retries} socket retries"
+            "fully CLI-routed: {total} spawns/h = {per_min:.2}/min, {socket_retries} socket retries"
         );
         assert!(per_min <= 0.94, "{per_min}");
-        // 3 x 12 (300 s) + 2 x 6 (600 s) + 3 x 2 (1800 s).
-        assert_eq!(spawns, 54);
+        assert_once_per_floor_slot(&spawns);
         assert!(socket_retries > 0, "socket retried free while CLI-routed");
+    }
+
+    /// Unwatched, no forcing: socket retries on the 60 s tiers must not starve the CLI slots (R5.7).
+    #[test]
+    fn unwatched_cli_routed_hour_spawns_once_per_floor_slot() {
+        let (spawns, socket_retries) = cli_routed_hour(false, false, false);
+        assert_once_per_floor_slot(&spawns);
+        assert!(socket_retries > 0, "socket retried while CLI-routed");
     }
 }
