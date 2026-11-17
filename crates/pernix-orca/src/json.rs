@@ -365,7 +365,11 @@ fn escape(rest: &[u8]) -> Result<(char, usize), ScanError> {
 pub fn unescape(raw: &[u8]) -> Result<Box<str>, ScanError> {
     let mut rest =
         std::str::from_utf8(raw).map_err(|_| ScanError::Malformed(ProtocolReason::Utf8))?;
-    let mut out = String::new();
+    // No escape: one exact allocation (R9.2 changed-tick bound).
+    if !raw.contains(&b'\\') {
+        return Ok(rest.into());
+    }
+    let mut out = String::with_capacity(raw.len());
     while let Some(i) = rest.find('\\') {
         let (c, used) = escape(rest.as_bytes().get(i + 1..).unwrap_or_default())?;
         out.push_str(rest.get(..i).ok_or(BAD)?);

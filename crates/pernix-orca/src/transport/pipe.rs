@@ -67,16 +67,14 @@ pub(super) fn exchange(
         if event.0.is_null() {
             return Err(TransportError::Connect(io::ErrorKind::Other));
         }
-        let mut rest = request;
-        while !rest.is_empty() {
+        write_all(request, deadline, |rest| {
             let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
-            let n = overlapped(pipe.0, event.0, deadline, |ov| {
+            overlapped(pipe.0, event.0, deadline, |ov| {
                 // SAFETY: `pipe` is open; `rest` holds `len` bytes and outlives the I/O, which
                 // `overlapped` completes or cancels before returning; `ov` is valid likewise.
                 unsafe { WriteFile(pipe.0, rest.as_ptr(), len, null_mut(), ov) }
-            })?;
-            rest = rest.get(n..).unwrap_or_default();
-        }
+            })
+        })?;
         read_line(buf, is_keepalive, |dst| {
             let len = u32::try_from(dst.len()).unwrap_or(u32::MAX);
             overlapped(pipe.0, event.0, deadline, |ov| {
@@ -91,6 +89,22 @@ pub(super) fn exchange(
             })
         })
     })
+}
+
+/// Writes `request` with `write` (bytes written per call). The deadline is checked on every
+/// pass: a write that completes synchronously with 0 bytes never waits, so it cannot spin.
+fn write_all(
+    request: &[u8],
+    deadline: Instant,
+    mut write: impl FnMut(&[u8]) -> Result<usize, TransportError>,
+) -> Result<(), TransportError> {
+    let mut rest = request;
+    while !rest.is_empty() {
+        remaining(deadline)?;
+        let n = write(rest)?;
+        rest = rest.get(n..).unwrap_or_default();
+    }
+    Ok(())
 }
 
 /// Opens the pipe; `ERROR_PIPE_BUSY` waits once for a free instance within the deadline.
@@ -166,4 +180,29 @@ fn overlapped(
         return Err(TransportError::Connect(os_error(code)));
     }
     Ok(n as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn zero_byte_writes_stop_at_the_deadline() {
+        let deadline = Instant::now() + Duration::from_millis(50);
+        let r = write_all(b"{}\n", deadline, |_| Ok(0));
+        assert!(matches!(r, Err(TransportError::Timeout)), "{r:?}");
+    }
+
+    #[test]
+    fn partial_writes_finish() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut sent = Vec::new();
+        let r = write_all(b"abcde", deadline, |rest| {
+            sent.push(rest[0]);
+            Ok(1)
+        });
+        assert!(r.is_ok());
+        assert_eq!(sent, b"abcde");
+    }
 }

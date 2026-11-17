@@ -983,7 +983,14 @@ impl Walk<'_, '_> {
                 let (tab_id, leaf_id) = (s(r[1])?, s(r[2])?);
                 out.terminals.push(Terminal {
                     handle: s(r[0])?,
-                    pane_key: format!("{tab_id}:{leaf_id}").into(),
+                    pane_key: {
+                        // Exact capacity: one allocation, no growth (R9.2 changed-tick bound).
+                        let mut k = String::with_capacity(tab_id.len() + 1 + leaf_id.len());
+                        k.push_str(&tab_id);
+                        k.push(':');
+                        k.push_str(&leaf_id);
+                        k.into_boxed_str()
+                    },
                     tab_id,
                     leaf_id,
                     pty_id: o(r[7])?,

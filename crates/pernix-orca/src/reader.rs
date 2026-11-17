@@ -278,6 +278,8 @@ pub struct Reader {
     scratch: Scratch,
     /// `[workerList, runList]`.
     paging: [Paging; 2],
+    /// Holds a CLI pass set aside by a 60 s socket retry (DD4: no buffer allocated per retry).
+    spare: Paging,
     /// Sorted `key_hash` of every run id in the runs section (`runList` stop, step 4).
     run_ids: Vec<u64>,
     /// `(id hash, row hash)` per runs section row, in row order (merge on change).
@@ -327,6 +329,7 @@ impl Reader {
                 b: Vec::with_capacity(ROWS_HINT),
             },
             paging: [Paging::with_capacity(), Paging::with_capacity()],
+            spare: Paging::with_capacity(),
             run_ids: Vec::with_capacity(ROWS_HINT),
             run_meta: Vec::with_capacity(ROWS_HINT),
             shows: Vec::with_capacity(SHOWS_HINT),
@@ -357,6 +360,7 @@ impl Reader {
     pub fn tick(&mut self, now_ms: u64) -> Tick {
         let routes_before = self.routes.clone();
         let down_before = self.down;
+        let partial_before = self.partials();
         self.side = Sections::EMPTY;
         let mut changed = Sections::EMPTY;
         let due = self.sched.due(now_ms);
@@ -400,14 +404,14 @@ impl Reader {
 
         // `derive` allocates: only when an input moved (R9).
         let mut state_changed = false;
+        // Terminal and ps rows feed `derive` only through their `partial`.
+        let partial = self.partials();
         let inputs_moved = !self.derived
             || self.routes != routes_before
             || self.down != down_before
-            || [Sections::STATUS, Sections::TERMINALS, Sections::WORKTREES]
-                .into_iter()
-                .any(|b| changed.contains(b));
+            || partial != partial_before
+            || changed.contains(Sections::STATUS);
         if inputs_moved {
-            let s = &self.snapshot;
             let none = Partial {
                 shown: 0,
                 total: None,
@@ -415,15 +419,16 @@ impl Reader {
             };
             let mut buf = [(Method::TerminalList, none); 2];
             let mut n = 0;
-            for (m, p) in [
-                (Method::TerminalList, s.terminals.partial),
-                (Method::WorktreePs, s.worktrees.partial),
-            ] {
+            for (m, p) in [Method::TerminalList, Method::WorktreePs]
+                .into_iter()
+                .zip(partial)
+            {
                 if let Some(p) = p {
                     buf[n] = (m, p);
                     n += 1;
                 }
             }
+            let s = &self.snapshot;
             let status = s.status.read_at.map(|_| &*s.status.rows);
             let new = route::derive(&self.routes, status, self.down, &buf[..n], self.last_read);
             state_changed = !self.derived || route::state_changed(&self.state, &new);
@@ -434,6 +439,14 @@ impl Reader {
             changed,
             state_changed,
         }
+    }
+
+    /// `partial` of the terminals and worktrees sections, the `derive` inputs they carry.
+    fn partials(&self) -> [Option<Partial>; 2] {
+        [
+            self.snapshot.terminals.partial,
+            self.snapshot.worktrees.partial,
+        ]
     }
 
     /// Per section: its bit, path and age in ms of its last good read at `now_ms` (`None` = never
@@ -879,8 +892,10 @@ impl Reader {
         };
         let p = &mut self.paging[i];
         // 60 s socket retry mid CLI pass: set the pass aside, restored if the socket read fails (R5.3).
-        let mut saved = (path == Path::Socket && p.n > 0 && p.path == Some(Path::Cli))
-            .then(|| std::mem::replace(p, Paging::with_capacity()));
+        let mut saved = path == Path::Socket && p.n > 0 && p.path == Some(Path::Cli);
+        if saved {
+            std::mem::swap(p, &mut self.spare);
+        }
         if path == Path::Socket || p.n == 0 || p.path != Some(path) {
             p.reset(path);
         }
@@ -911,9 +926,10 @@ impl Reader {
             let (runtime_changed, ids_from, c) = match res {
                 Ok(x) => x,
                 Err(e) => {
-                    match saved.take() {
-                        Some(cli) => self.paging[i] = cli,
-                        None => self.paging[i].n = 0,
+                    if std::mem::take(&mut saved) {
+                        std::mem::swap(&mut self.paging[i], &mut self.spare);
+                    } else {
+                        self.paging[i].n = 0;
                     }
                     self.failed(e, now_ms);
                     return Sections::EMPTY;
@@ -922,9 +938,10 @@ impl Reader {
             let c = match c {
                 Ok(c) => c,
                 Err(e) => {
-                    match saved.take() {
-                        Some(cli) => self.paging[i] = cli,
-                        None => self.paging[i].n = 0,
+                    if std::mem::take(&mut saved) {
+                        std::mem::swap(&mut self.paging[i], &mut self.spare);
+                    } else {
+                        self.paging[i].n = 0;
                     }
                     self.failed(e, now_ms);
                     return Sections::EMPTY;
