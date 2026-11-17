@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
+use std::io;
 use std::marker::PhantomData;
 use std::path::Path;
 
@@ -203,7 +204,7 @@ fn actor_text(actors: &[AgentActor], r: ActorRef) -> R<S<'static>> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(bound(deserialize = "'de: 'a"))]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
 struct ActorLine<'a> {
     a: S<'a>,
 }
@@ -226,7 +227,11 @@ pub(crate) fn read_actor(l: &[u8], actors: &mut ActorTable) -> R<()> {
 // ---------------------------------------------------------------- shared objects
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct ApprovalDto<'a> {
     by: S<'a>,
     via: S<'a>,
@@ -257,7 +262,11 @@ fn approval_model(a: ApprovalDto<'_>) -> R<Approval> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct DocDto<'a> {
     kind: S<'a>,
     gate: S<'a>,
@@ -309,7 +318,11 @@ fn docs_model(v: Vec<DocDto<'_>>) -> R<[DocState; 3]> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct DepDto<'a> {
     target: S<'a>,
     until: S<'a>,
@@ -359,7 +372,11 @@ fn docset_model(v: &[S<'_>]) -> R<DocSet> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct WaiverDto<'a> {
     reason: S<'a>,
     follow_up: S<'a>,
@@ -381,7 +398,11 @@ fn waiver_model(w: WaiverDto<'_>) -> R<Waiver> {
 
 /// A note; `w` is set on `notes.jsonl` lines, absent inside a `note-deleted` op.
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct NoteDto<'a> {
     id: S<'a>,
     target: S<'a>,
@@ -878,6 +899,11 @@ pub(crate) fn read_event(
     runs: &[RunReport],
 ) -> R<Event> {
     let h: HistLine<'_> = parse(l)?;
+    // `flatten` swallows unknown keys, so the line must equal its canonical re-render (R3.6).
+    let mut same = Same(l);
+    if serde_json::to_writer(&mut same, &h).is_err() || !same.0.is_empty() {
+        return Err(Corruption::Json);
+    }
     let mut fp = [0u8; 8];
     if !decode_hex(h.fp.0.as_bytes(), &mut fp) {
         return Err(Corruption::Name);
@@ -890,6 +916,20 @@ pub(crate) fn read_event(
         fingerprint: u64::from_be_bytes(fp),
         op: op_model(h.op, actors, assignments, runs)?,
     })
+}
+
+/// Writer that matches its input against the remaining bytes, failing on the first difference.
+struct Same<'b>(&'b [u8]);
+
+impl io::Write for Same<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let rest = self.0.strip_prefix(buf).ok_or(io::ErrorKind::InvalidData)?;
+        self.0 = rest;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn assignee_model(v: Option<&S<'_>>, actors: &mut ActorTable) -> R<Assignee> {
@@ -1139,7 +1179,11 @@ pub(crate) fn history(mut events: Vec<Event>) -> R<History> {
 // ---------------------------------------------------------------- assignments.jsonl
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct EndDto<'a> {
     at: S<'a>,
     reason: S<'a>,
@@ -1148,7 +1192,11 @@ struct EndDto<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct PauseDto<'a> {
     at: S<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1159,14 +1207,22 @@ struct PauseDto<'a> {
 
 /// `"removed"` | `{"kept":"<reason>"}`.
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "lowercase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "lowercase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 enum FateDto<'a> {
     Removed,
     Kept(S<'a>),
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct AssignLine<'a> {
     d: S<'a>,
     t: S<'a>,
@@ -1253,7 +1309,7 @@ pub(crate) fn read_assignment(l: &[u8], actors: &mut ActorTable) -> R<(Assignmen
 
 /// Known media name, or `{"other": "<type>"}`.
 #[derive(Serialize, Deserialize)]
-#[serde(untagged, bound(deserialize = "'de: 'a"))]
+#[serde(untagged, deny_unknown_fields, bound(deserialize = "'de: 'a"))]
 enum MediaDto<'a> {
     Name(S<'a>),
     Other { other: S<'a> },
@@ -1261,14 +1317,18 @@ enum MediaDto<'a> {
 
 /// `"item"` | `{"thread": "th_…", "post": "po_…"}`.
 #[derive(Serialize, Deserialize)]
-#[serde(untagged, bound(deserialize = "'de: 'a"))]
+#[serde(untagged, deny_unknown_fields, bound(deserialize = "'de: 'a"))]
 enum OriginDto<'a> {
     Item(S<'a>),
     Post { thread: S<'a>, post: S<'a> },
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct AttLine<'a> {
     id: S<'a>,
     name: S<'a>,
@@ -1338,7 +1398,11 @@ pub(crate) fn read_attachment(l: &[u8], actors: &mut ActorTable) -> R<Attachment
 // ---------------------------------------------------------------- threads/<th>.jsonl
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct PostDto<'a> {
     id: S<'a>,
     by: S<'a>,
@@ -1350,7 +1414,12 @@ struct PostDto<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "lowercase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    tag = "t",
+    rename_all = "lowercase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 enum ThreadLine<'a> {
     Open {
         by: S<'a>,
@@ -1473,7 +1542,11 @@ pub(crate) fn read_thread_line(l: &[u8], actors: &mut ActorTable) -> R<ThreadRec
 // ---------------------------------------------------------------- notes.jsonl (R4.5)
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct SubDto<'a> {
     id: S<'a>,
     by: S<'a>,
@@ -1483,7 +1556,12 @@ struct SubDto<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "lowercase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    tag = "t",
+    rename_all = "lowercase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 enum NotesLine<'a> {
     Note(NoteDto<'a>),
     Del { id: S<'a>, w: S<'a> },
@@ -1543,7 +1621,11 @@ pub(crate) fn read_notes_line(l: &[u8], actors: &mut ActorTable) -> R<NotesRec> 
 // ---------------------------------------------------------------- reviews.jsonl
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct ReviewLine<'a> {
     n: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1593,7 +1675,11 @@ pub(crate) fn read_review(l: &[u8], actors: &mut ActorTable) -> R<(ReviewRound, 
 // ---------------------------------------------------------------- qa.jsonl
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct CaseDto<'a> {
     case: S<'a>,
     outcome: S<'a>,
@@ -1602,7 +1688,11 @@ struct CaseDto<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct QaLine<'a> {
     run: S<'a>,
     by: S<'a>,
@@ -1652,7 +1742,7 @@ pub(crate) fn read_qa_run(l: &[u8], actors: &mut ActorTable) -> R<(RunReport, Mi
                 Ok(CaseResult {
                     outcome: c.outcome.name(parse_case_outcome)?,
                     waiver: opt(c.waiver, waiver_model)?,
-                    case: c.case.0.into(),
+                    case: c.case.text(check_qa_case_path)?,
                 })
             })
             .collect::<R<_>>()?,
@@ -1663,7 +1753,11 @@ pub(crate) fn read_qa_run(l: &[u8], actors: &mut ActorTable) -> R<(RunReport, Mi
 // ---------------------------------------------------------------- state.json (D8)
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct ReviewDto<'a> {
     rejections: u8,
     overrides: u8,
@@ -1674,7 +1768,11 @@ struct ReviewDto<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct QaDto<'a> {
     phase: S<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1690,7 +1788,11 @@ struct QaDto<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct PrDto<'a> {
     number: u32,
     head: S<'a>,
@@ -1709,7 +1811,11 @@ struct PrDto<'a> {
 
 /// Keys omitted when default; `docs` absent iff `Item.docs == None`.
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct StateDto<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     docs: Option<Vec<DocDto<'a>>>,
@@ -1895,55 +2001,59 @@ mod tests {
     }
 
     /// Parses `l` by its leading key, writes the model value back, returns the bytes and op name.
-    fn round(l: &[u8], c: &mut Ctx) -> (Vec<u8>, Option<&'static str>) {
+    fn round(l: &[u8], c: &mut Ctx) -> R<(Vec<u8>, Option<&'static str>)> {
         let s = std::str::from_utf8(l).unwrap();
         let mut out = Vec::new();
         let mut op = None;
         if s.starts_with(r#"{"a":"#) {
-            read_actor(l, &mut c.actors).unwrap();
+            read_actor(l, &mut c.actors)?;
             let i = c.actors.actors().len() - 1;
-            write_actor(&c.actors.actors()[i], &mut out).unwrap();
+            write_actor(&c.actors.actors()[i], &mut out)?;
         } else if s.starts_with(r#"{"k":"#) {
-            let e = read_event(l, &mut c.actors, &c.assignments, &c.runs).unwrap();
+            let e = read_event(l, &mut c.actors, &c.assignments, &c.runs)?;
             op = Some(op_name(&e.op));
-            write_event(&e, c.actors.actors(), &c.assignments, &c.runs, &mut out).unwrap();
+            write_event(&e, c.actors.actors(), &c.assignments, &c.runs, &mut out)?;
         } else if s.starts_with(r#"{"d":"#) {
-            let (r, rw) = read_assignment(l, &mut c.actors).unwrap();
-            write_assignment(&r, c.actors.actors(), rw, &mut out).unwrap();
+            let (r, rw) = read_assignment(l, &mut c.actors)?;
+            write_assignment(&r, c.actors.actors(), rw, &mut out)?;
             c.assignments.push(r);
         } else if s.starts_with(r#"{"id":"#) {
-            let a = read_attachment(l, &mut c.actors).unwrap();
-            write_attachment(&a, c.actors.actors(), &mut out).unwrap();
+            let a = read_attachment(l, &mut c.actors)?;
+            write_attachment(&a, c.actors.actors(), &mut out)?;
         } else if s.starts_with(r#"{"t":"open""#)
             || s.starts_with(r#"{"t":"post""#)
             || s.starts_with(r#"{"t":"state""#)
         {
-            match read_thread_line(l, &mut c.actors).unwrap() {
+            match read_thread_line(l, &mut c.actors)? {
                 ThreadRec::Open { by, at } => {
-                    write_thread_open(by, at, c.actors.actors(), &mut out).unwrap();
+                    write_thread_open(by, at, c.actors.actors(), &mut out)?;
                 }
-                ThreadRec::Post(p) => write_post(&p, c.actors.actors(), &mut out).unwrap(),
+                ThreadRec::Post(p) => write_post(&p, c.actors.actors(), &mut out)?,
                 ThreadRec::State(st, sw) => {
-                    write_thread_state(&st, c.actors.actors(), sw, &mut out).unwrap();
+                    write_thread_state(&st, c.actors.actors(), sw, &mut out)?;
                 }
             }
         } else if s.starts_with(r#"{"t":"#) {
-            match read_notes_line(l, &mut c.actors).unwrap() {
-                NotesRec::Note(n, nw) => write_note(&n, c.actors.actors(), nw, &mut out).unwrap(),
-                NotesRec::Del(id, dw) => write_note_del(id, dw, &mut out).unwrap(),
-                NotesRec::Sub(x) => write_submission(&x, c.actors.actors(), &mut out).unwrap(),
+            match read_notes_line(l, &mut c.actors)? {
+                NotesRec::Note(n, nw) => write_note(&n, c.actors.actors(), nw, &mut out)?,
+                NotesRec::Del(id, dw) => write_note_del(id, dw, &mut out)?,
+                NotesRec::Sub(x) => write_submission(&x, c.actors.actors(), &mut out)?,
             }
         } else if s.starts_with(r#"{"n":"#) {
-            let (r, rw) = read_review(l, &mut c.actors).unwrap();
-            write_review(&r, c.actors.actors(), rw, &mut out).unwrap();
+            let (r, rw) = read_review(l, &mut c.actors)?;
+            write_review(&r, c.actors.actors(), rw, &mut out)?;
         } else if s.starts_with(r#"{"run":"#) {
-            let (r, rw) = read_qa_run(l, &mut c.actors).unwrap();
-            write_qa_run(&r, c.actors.actors(), rw, &mut out).unwrap();
+            let (r, rw) = read_qa_run(l, &mut c.actors)?;
+            write_qa_run(&r, c.actors.actors(), rw, &mut out)?;
             c.runs.push(r);
         } else {
             panic!("unknown line kind: {s}");
         }
-        (out, op)
+        if let Some(name) = op {
+            let tag = format!(r#""op":"{name}""#);
+            assert!(s.contains(&tag), "serde tag differs from op_name: {s}");
+        }
+        Ok((out, op))
     }
 
     #[test]
@@ -1953,7 +2063,7 @@ mod tests {
         let mut n = 0;
         each_line(Path::new("lines.jsonl"), FIXTURE.as_bytes(), |l| {
             n += 1;
-            let (out, op) = round(l, &mut c);
+            let (out, op) = round(l, &mut c).unwrap();
             assert_eq!(
                 std::str::from_utf8(&out).unwrap(),
                 format!("{}\n", std::str::from_utf8(l).unwrap()),
@@ -1966,6 +2076,38 @@ mod tests {
         let missing: Vec<_> = OP_NAMES.iter().filter(|x| !ops.contains(*x)).collect();
         assert!(missing.is_empty(), "ops without a golden line: {missing:?}");
         println!("fixture lines = {n}");
+    }
+
+    /// Every fixture line (each record kind and each `Op`) with one extra key -> `Corrupt` (R3.6).
+    #[test]
+    fn extra_key_is_corrupt_for_every_line() {
+        let mut c = Ctx::default();
+        for (n, l) in FIXTURE.lines().enumerate() {
+            let bad = format!("{},\"zz\":0}}\n", &l[..l.len() - 1]);
+            let e = each_line(Path::new("x"), bad.as_bytes(), |b| {
+                round(b, &mut c).map(drop)
+            });
+            assert!(
+                matches!(e, Err(StoreError::Corrupt { line: 1, .. })),
+                "line {}: {l}",
+                n + 1
+            );
+            round(l.as_bytes(), &mut c).unwrap();
+        }
+        let mut item = sample_item();
+        let e = read_state(b"{\"zz\":0}\n", &mut item, &mut ActorTable::default());
+        assert_eq!(e, Err(Corruption::Json));
+    }
+
+    #[test]
+    fn qa_case_path_is_validated() {
+        let l = FIXTURE
+            .lines()
+            .find(|l| l.starts_with(r#"{"run":"#))
+            .unwrap();
+        let bad = l.replacen("docs/test-cases/product/a.md", "../../etc/passwd", 1);
+        let e = read_qa_run(bad.as_bytes(), &mut ActorTable::default()).unwrap_err();
+        assert!(matches!(e, Corruption::Value(_)), "{e:?}");
     }
 
     #[test]
@@ -2114,7 +2256,13 @@ mod tests {
         assert!(a.key.as_str().starts_with("lww-") && a.key.as_str().len() == 20);
         let other = lww_event(Millis(20), Millis(10), md, "{ }\n");
         assert_ne!(a.key, other.key);
-        let back = read_event(&line_of(&a)[..], &mut ActorTable::default(), &[], &[]).unwrap();
+        let back = read_event(
+            line_of(&a).strip_suffix(b"\n").unwrap(),
+            &mut ActorTable::default(),
+            &[],
+            &[],
+        )
+        .unwrap();
         assert_eq!(back, a);
     }
 

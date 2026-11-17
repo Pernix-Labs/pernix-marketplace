@@ -17,7 +17,7 @@
 {"t":"sub","id":"rc_0000000001","by":"human","at":"2026-11-17T08:40:02.113Z","target":"at_0000000002","notes":["nt_0000000001"]}
 {"n":2,"from":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","to":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","report":"at_0000000003","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","verdict":"changes-requested","w":"2026-11-17T08:40:02.113Z"}
 {"n":1,"to":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","w":"2026-11-17T08:40:02.113Z"}
-{"run":"at_0000000004","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","at":"2026-11-17T08:40:02.113Z","cases":[{"case":"docs/test-cases/product/a.md","outcome":"fail-code","waiver":{"reason":"flaky","followUp":"it_3f9a01c2d4"}},{"case":"b","outcome":"pass"},{"case":"c","outcome":"blocked"}],"w":"2026-11-17T08:40:02.113Z"}
+{"run":"at_0000000004","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","at":"2026-11-17T08:40:02.113Z","cases":[{"case":"docs/test-cases/product/a.md","outcome":"fail-code","waiver":{"reason":"flaky","followUp":"it_3f9a01c2d4"}},{"case":"docs/test-cases/feature/b.md","outcome":"pass"},{"case":"docs/test-cases/product/c.md","outcome":"blocked"}],"w":"2026-11-17T08:40:02.113Z"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"created","status":"draft","quote":"go"}
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"status","from":"draft","to":"planned","reason":"why","quote":"q"}
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"outcome","outcome":"superseded it_3f9a01c2d4"}
