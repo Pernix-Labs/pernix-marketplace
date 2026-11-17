@@ -5,9 +5,11 @@ mod support;
 
 use pernix_model::text::{parse_agent_name, parse_model_name};
 use pernix_model::*;
-use pernix_rules::{Applied, Ctx, apply};
+use pernix_rules::{Applied, Ctx, MoveVerdict, apply, moves};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use support::*;
 
 fn config() -> ProptestConfig {
@@ -71,7 +73,8 @@ fn new_att(b: u8) -> NewAttachment {
         media: media(b),
         size: [10, 1 << 20, 64 << 20][usize::from(b % 3)],
         hash: ContentHash([b % 4; 32]),
-        lines: b.is_multiple_of(2).then_some(40),
+        // Markdown needs a line count: `b % 5 == 0` leaves it out to keep the invalid shape.
+        lines: (!b.is_multiple_of(5)).then_some(40),
     }
 }
 
@@ -105,10 +108,37 @@ fn case(b: u8) -> CaseResult {
     }
 }
 
-/// Bounded command of variant `ix % KINDS`, fields chosen by `b`.
-fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
+/// One of `xs` picked by `b`, or `None` for `b % 4 == 0` so unknown ids still occur.
+fn nth<T>(xs: &[T], b: u8) -> Option<&T> {
+    (!b.is_multiple_of(4))
+        .then(|| xs.get(usize::from(b) % xs.len().max(1)))
+        .flatten()
+}
+
+/// Bounded command of variant `ix % KINDS`, fields chosen by `b`. Thread, note,
+/// attachment, dependency, run and hash fields resolve against `item`'s entities.
+fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
     use CommandKind as C;
     let [p, q, r, s] = b;
+    let thread = |b| nth(&item.threads, b).map_or_else(|| ThreadId::from_raw(raw(b)), |t| t.id);
+    let note = |b| nth(&item.notes, b).map_or_else(|| NoteId::from_raw(raw(b)), |n| n.id);
+    let attachment = |b| nth(&item.attachments, b).map(|a| a.id);
+    // Even `b`: a doc whose gate is one of `gates`, so doc commands can find their stage.
+    let doc_in = |b: u8, gates: &[DocGate]| {
+        item.docs
+            .as_ref()
+            .and_then(|d| {
+                DocKind::ALL
+                    .into_iter()
+                    .find(|&k| gates.contains(&d[k as usize].gate))
+            })
+            .filter(|_| b.is_multiple_of(2))
+            .unwrap_or_else(|| doc(b))
+    };
+    let pr_head = |b: u8| match &item.pr {
+        Some(pr) if !b.is_multiple_of(4) => pr.head,
+        _ => sha(b % 4),
+    };
     match ix % KINDS {
         0 => C::Move(MoveArgs {
             to: status(p),
@@ -151,7 +181,9 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
             target: item_id(p),
             until: until(q),
         },
-        9 => C::RemoveDependency { target: item_id(p) },
+        9 => C::RemoveDependency {
+            target: nth(&item.deps, p).map_or_else(|| item_id(p), |d| d.target),
+        },
         10 => C::SetSkips {
             skips: Stage::ALL
                 .into_iter()
@@ -159,6 +191,17 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
                 .filter(|(i, _)| p >> i & 1 == 1)
                 .fold(Skips::NONE, |s, (_, st)| s.with(st)),
             reason: text(q),
+        },
+        // Even `p`: the current set with `doc(q)` toggled, so it can hit an unapproved doc.
+        11 if p.is_multiple_of(2) => C::SetAutoApprove {
+            set: if item.auto_approve.contains(doc(q)) {
+                DocKind::ALL
+                    .into_iter()
+                    .filter(|&d| d != doc(q) && item.auto_approve.contains(d))
+                    .fold(DocSet::NONE, DocSet::with)
+            } else {
+                item.auto_approve.with(doc(q))
+            },
         },
         11 => C::SetAutoApprove {
             set: DocKind::ALL
@@ -177,19 +220,23 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
             doc: doc(p),
             file: new_att(q),
         },
-        17 => C::SubmitDoc { doc: doc(p) },
+        17 => C::SubmitDoc {
+            doc: doc_in(p, &[DocGate::Draft, DocGate::ChangesRequested]),
+        },
         18 => C::ApproveDoc {
-            doc: doc(p),
-            hash: ContentHash([q % 4; 32]),
+            doc: doc_in(0, &[DocGate::PendingReview]),
+            hash: item
+                .docs
+                .as_ref()
+                .and_then(|d| d[doc_in(0, &[DocGate::PendingReview]) as usize].current)
+                .and_then(|c| item.attachments.iter().find(|a| a.id == c))
+                .filter(|_| !q.is_multiple_of(4))
+                .map_or(ContentHash([q % 4; 32]), |a| a.hash),
             via: [Via::Ui, Via::Cli, Via::Verbal, Via::AutoApprove][usize::from(r % 4)],
             quote: opt_text(s),
         },
         19 => C::AddNote {
-            target: if p.is_multiple_of(2) {
-                att(q % 12)
-            } else {
-                AttachmentId::from_raw(raw(q))
-            },
+            target: attachment(q).unwrap_or_else(|| att(q % 12)),
             lines: LineRange {
                 start: u32::from(r % 4),
                 end: u32::from(r % 4 + s % 4),
@@ -197,27 +244,23 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
             body: text(s),
         },
         20 => C::EditNote {
-            note: NoteId::from_raw(raw(p)),
+            note: note(p),
             body: text(q),
         },
-        21 => C::DeleteNote {
-            note: NoteId::from_raw(raw(p)),
-        },
+        21 => C::DeleteNote { note: note(p) },
         22 => C::RequestChanges {
-            target: AttachmentId::from_raw(raw(p)),
+            target: attachment(p).unwrap_or_else(|| AttachmentId::from_raw(raw(p))),
         },
         23 => C::OpenThread(new_post(p)),
         24 => C::Reply {
-            thread: ThreadId::from_raw(raw(p)),
+            thread: thread(p),
             post: new_post(q),
         },
         25 => C::ResolveThread {
-            thread: ThreadId::from_raw(raw(p)),
+            thread: thread(p),
             note: opt_text(q),
         },
-        26 => C::ReopenThread {
-            thread: ThreadId::from_raw(raw(p)),
-        },
+        26 => C::ReopenThread { thread: thread(p) },
         27 => C::RecordBranch { branch: text(p) },
         28 => C::RecordPush { sha: sha(p % 4) },
         29 => C::RecordReview {
@@ -238,11 +281,14 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
         },
         32 => C::RecordRun {
             report: new_att(p),
-            head: sha(q % 4),
+            head: item
+                .head
+                .filter(|_| !q.is_multiple_of(4))
+                .unwrap_or_else(|| sha(q % 4)),
             cases: Box::new([case(r)]),
         },
         33 => C::WaiveCase {
-            run: u16::from(p % 2),
+            run: u16::from(p) % u16::try_from(item.qa.runs.len().max(1)).unwrap(),
             case: "docs/test-cases/feature/a.md".into(),
             waiver: Waiver {
                 reason: text(q),
@@ -250,13 +296,13 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
             },
         },
         34 => C::RecordCi {
-            head: sha(p % 4),
+            head: pr_head(p),
             ci: [Ci::Pending, Ci::Green, Ci::Red(RedCause::Own)][usize::from(q % 3)],
         },
         35 => C::RecordConflict {
             conflict: p.is_multiple_of(2),
         },
-        36 => C::RecordMerged { sha: sha(p % 4) },
+        36 => C::RecordMerged { sha: pr_head(p) },
         37 => C::RecordVerdict {
             verdict: [PrVerdict::Pending, PrVerdict::Changes, PrVerdict::Approved]
                 [usize::from(p % 3)],
@@ -298,24 +344,36 @@ fn kind(ix: u8, b: [u8; 4]) -> CommandKind {
     }
 }
 
-fn arb_kind() -> impl Strategy<Value = CommandKind> {
-    (0..KINDS, any::<[u8; 4]>()).prop_map(|(ix, b)| kind(ix, b))
-}
-
 fn arb_ty() -> impl Strategy<Value = ItemType> {
     prop_oneof![Just(ItemType::OneOff), Just(ItemType::Spec)]
 }
 
-/// Steps of `(command, actor index into role_pool)`.
-fn arb_steps(max: usize) -> impl Strategy<Value = Vec<(CommandKind, usize)>> {
-    prop::collection::vec((arb_kind(), 0..7usize), 0..max)
+/// Variant index, field bytes, actor index, and whether to bias toward a permitted actor.
+type Step = (u8, [u8; 4], usize, bool);
+
+fn arb_step() -> impl Strategy<Value = Step> {
+    (
+        0..KINDS,
+        any::<[u8; 4]>(),
+        0..7usize,
+        prop::bool::weighted(0.75),
+    )
+}
+
+fn arb_steps(max: usize) -> impl Strategy<Value = Vec<Step>> {
+    prop::collection::vec(arb_step(), 0..max)
 }
 
 fn actor(ix: usize) -> Actor {
     role_pool()[ix % 7].1
 }
 
+fn is_move(ix: u8) -> bool {
+    matches!(ix % KINDS, 0 | 43..)
+}
+
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
+/// One other item is active, so `Start` stays under the cap of 2 and walks leave Planned.
 fn board(item: &Item) -> VecBoard {
     let mut b = VecBoard::of(&[item]);
     for (n, s) in (2..=8).zip([
@@ -323,7 +381,7 @@ fn board(item: &Item) -> VecBoard {
         Status::Planned,
         Status::Abandoned,
         Status::Draft,
-        Status::InProgress,
+        Status::Planned,
         Status::Done,
         Status::Qa,
     ]) {
@@ -332,27 +390,145 @@ fn board(item: &Item) -> VecBoard {
     b
 }
 
-/// Applies `kind` with key `k{step}` and entropy shifted per step so minted ids vary.
+/// Applies `kind` with key `k{step}`. Entropy is unique per step and id slot
+/// (`[n_hi, n_lo, slot, 0x5a, 0xa5]`), so ids minted in one sequence never collide.
 fn step(item: &mut Item, n: usize, kind: CommandKind, actor: &Actor) -> Result<Applied, RuleError> {
     let b = board(item);
+    let [hi, lo] = u16::try_from(n).unwrap().to_be_bytes();
+    let entropy: [u8; 40] = core::array::from_fn(|i| [hi, lo, i as u8 / 5, 0x5a, 0xa5][i % 5]);
     let c = Ctx {
-        entropy: &ENTROPY[(n % 4) * 5..],
+        entropy: &entropy,
         ..ctx(&b)
     };
     apply(item, cmd(&format!("k{n}"), kind), actor, &c)
 }
 
-/// An item of `ty` at `start`, then a random allowed path: moves that are rejected are skipped.
+/// A non-terminal move `moves()` reports `Allowed`, for the first actor from `a` that has
+/// one. Terminal targets are left out so sequences keep going (P2 covers terminal items).
+/// From Planned the allowed rows are T4/T5, which take `Start` instead of `Move`.
+fn allowed_move(item: &Item, a: usize, pick: u8) -> Option<(CommandKind, Actor)> {
+    let b = board(item);
+    (0..7).map(|i| actor(a + i)).find_map(|who| {
+        let ok: Vec<Status> = moves(item, &who, &b, CAP)
+            .into_iter()
+            .filter(|o| !o.to.is_terminal() && matches!(o.verdict, MoveVerdict::Allowed { .. }))
+            .map(|o| o.to)
+            .collect();
+        // Back moves (T16/T17) exist from every status: 3 picks in 4 take forward moves
+        // only, so items stay in late stages long enough for their commands.
+        let ok = if pick.is_multiple_of(4) {
+            ok
+        } else {
+            ok.into_iter().filter(|&t| t > item.status).collect()
+        };
+        let to = *ok.get(usize::from(pick) % ok.len().max(1))?;
+        let start = matches!(to, Status::Specifying | Status::InProgress);
+        let k = if item.status == Status::Planned && start {
+            CommandKind::Start(start_args())
+        } else {
+            mv(to)
+        };
+        Some((k, who))
+    })
+}
+
+/// The first actor from `a` that `kind` is accepted for, else `actor(a)`.
+fn permitted(item: &Item, n: usize, kind: &CommandKind, a: usize) -> Actor {
+    (0..7)
+        .map(|i| actor(a + i))
+        .find(|who| step(&mut item.clone(), n, kind.clone(), who).is_ok())
+        .unwrap_or_else(|| actor(a))
+}
+
+/// Resolves a generated step against the current item. Biased moves come from `moves()`.
+fn resolve(item: &Item, n: usize, (ix, b, a, bias): Step) -> (CommandKind, Actor) {
+    if bias
+        && is_move(ix)
+        && let Some(m) = allowed_move(item, a, b[0])
+    {
+        return m;
+    }
+    let k = kind(ix, b, item);
+    let who = if bias {
+        permitted(item, n, &k, a)
+    } else {
+        actor(a)
+    };
+    (k, who)
+}
+
+/// Resolves and applies one step.
+fn run(item: &mut Item, n: usize, s: Step) -> Result<Applied, RuleError> {
+    let (k, who) = resolve(item, n, s);
+    step(item, n, k, &who)
+}
+
+/// Fixture start statuses, weighted 3:1 toward the stages with the most commands.
+const START: [Status; 13] = {
+    use Status::*;
+    [
+        Draft, Planned, Specifying, InProgress, CodeReview, CodeReview, CodeReview, Qa, Qa, Qa, Pr,
+        Pr, Pr,
+    ]
+};
+
+/// Entity seeds, each a step biased to a permitted actor: a markdown attachment, a note
+/// on it, a thread, a Requirements doc upload and submit (Spec only), a pause, QA cases,
+/// a dependency on item 2 until merge, and merge permission (unmerged PR only).
+const SEED: [Step; 9] = [
+    (15, [1, 0, 0, 0], 0, true),
+    (19, [0, 1, 1, 1], 0, true),
+    (23, [1, 1, 1, 1], 0, true),
+    (16, [0, 1, 0, 0], 0, true),
+    (17, [0, 0, 0, 0], 0, true),
+    (40, [0, 1, 1, 0], 0, true),
+    (30, [1, 0, 0, 0], 0, true),
+    (8, [1, 2, 0, 0], 0, true),
+    (13, [0, 0, 0, 0], 0, true),
+];
+
+/// An item of `ty` at `start`, optionally with its stage pending (see below), seeded with a
+/// subset of `SEED`, then a random allowed path: each step is an option `moves()`
+/// reports `Allowed` for a permitted actor.
 fn arb_item() -> impl Strategy<Value = Item> {
     (
         arb_ty(),
-        0..7usize,
-        prop::collection::vec((0..9usize, 0..7usize), 0..6),
+        prop::sample::select(&START[..]),
+        any::<bool>(),
+        any::<u16>(),
+        prop::collection::vec((0..7usize, any::<u8>()), 0..4),
     )
-        .prop_map(|(ty, start, path)| {
-            let mut item = fixture(ty, Status::ALL[start]);
-            for (i, (to, a)) in path.into_iter().enumerate() {
-                let _ = step(&mut item, 1000 + i, mv(Status::ALL[to]), &actor(a));
+        .prop_map(|(ty, start, pending, seed, path)| {
+            let mut item = fixture(ty, start);
+            if pending {
+                // Review/QA held at the round cap of 3 (QA with a code FAIL), as three
+                // rejections leave it, or a PR not merged yet.
+                match item.status {
+                    Status::CodeReview => {
+                        (item.review.rejections, item.review.held_since) = (3, Some(NOW));
+                    }
+                    Status::Qa => {
+                        code_fail(&mut item);
+                        (item.qa.rejections, item.qa.held_since) = (3, Some(NOW));
+                    }
+                    Status::Pr => {
+                        let pr = item.pr.as_mut().unwrap();
+                        (pr.merged, pr.permission) = (None, None);
+                    }
+                    _ => {}
+                }
+            }
+            // The submit seed (bit 4) implies its upload (bit 3), so pending docs are common.
+            let seed = seed | (seed >> 1 & 0b1000);
+            for (i, &s) in SEED.iter().enumerate().filter(|(i, _)| seed >> i & 1 == 1) {
+                let _ = run(&mut item, 900 + i, s);
+            }
+            for (i, (a, pick)) in path.into_iter().enumerate() {
+                let Some((k, who)) = allowed_move(&item, a, pick) else {
+                    break;
+                };
+                let r = step(&mut item, 1000 + i, k, &who);
+                assert!(r.is_ok(), "moves() allowed but apply rejected: {r:?}");
             }
             item
         })
@@ -371,9 +547,9 @@ proptest! {
     /// P1: a rejected command leaves the item unchanged (design D1).
     #[test]
     fn p1_rejected_leaves_item_unchanged(mut item in arb_item(), steps in arb_steps(16)) {
-        for (n, (k, a)) in steps.into_iter().enumerate() {
+        for (n, s) in steps.into_iter().enumerate() {
             let before = item.clone();
-            if step(&mut item, n, k, &actor(a)).is_err() {
+            if run(&mut item, n, s).is_err() {
                 prop_assert_eq!(&item, &before);
             }
         }
@@ -385,22 +561,22 @@ proptest! {
         walked in arb_item(),
         ty in arb_ty(),
         path in arb_steps(8),
-        kinds in prop::collection::vec(arb_kind(), 1..8),
+        kinds in prop::collection::vec((0..KINDS, any::<[u8; 4]>()), 1..8),
     ) {
         // A walked item with history, abandoned by H (T18), plus a Done fixture.
         let mut abandoned = walked;
-        for (n, (k, a)) in path.into_iter().enumerate() {
-            let _ = step(&mut abandoned, n, k, &actor(a));
+        for (n, s) in path.into_iter().enumerate() {
+            let _ = run(&mut abandoned, n, s);
         }
         let _ = step(&mut abandoned, 50, mv(Status::Abandoned), &H);
         for mut item in [abandoned, fixture(ty, Status::Done)] {
             if !item.status.is_terminal() {
                 continue;
             }
-            for (n, k) in kinds.iter().enumerate() {
+            for (n, &(ix, b)) in kinds.iter().enumerate() {
                 for (_, a) in role_pool() {
                     let before = item.clone();
-                    let r = step(&mut item, 100 + n, k.clone(), &a);
+                    let r = step(&mut item, 100 + n, kind(ix, b, &before), &a);
                     prop_assert_eq!(r, Err(RuleError::ItemTerminal));
                     prop_assert_eq!(&item, &before);
                 }
@@ -412,9 +588,9 @@ proptest! {
     #[test]
     fn p3_history_append_only(mut item in arb_item(), steps in arb_steps(16)) {
         prop_assert!(seqs_contiguous(&item));
-        for (n, (k, a)) in steps.into_iter().enumerate() {
+        for (n, s) in steps.into_iter().enumerate() {
             let before = item.history.as_slice().to_vec();
-            let r = step(&mut item, n, k, &actor(a));
+            let r = run(&mut item, n, s);
             let after = item.history.as_slice();
             prop_assert!(after.starts_with(&before));
             prop_assert!(seqs_contiguous(&item));
@@ -454,13 +630,14 @@ proptest! {
 
     /// P5: applying the same command twice equals applying it once (R19.2).
     #[test]
-    fn p5_retry_is_idempotent(mut item in arb_item(), steps in arb_steps(8), k in arb_kind(), a in 0..7usize) {
-        for (n, (k, a)) in steps.into_iter().enumerate() {
-            let _ = step(&mut item, n, k, &actor(a));
+    fn p5_retry_is_idempotent(mut item in arb_item(), steps in arb_steps(8), last in arb_step()) {
+        for (n, s) in steps.into_iter().enumerate() {
+            let _ = run(&mut item, n, s);
         }
-        let first = step(&mut item, 99, k.clone(), &actor(a));
+        let (k, a) = resolve(&item, 99, last);
+        let first = step(&mut item, 99, k.clone(), &a);
         let once = item.clone();
-        let second = step(&mut item, 99, k, &actor(a));
+        let second = step(&mut item, 99, k, &a);
         prop_assert_eq!(&item, &once);
         match first {
             Ok(done) if !once.status.is_terminal() => {
@@ -475,13 +652,53 @@ proptest! {
     #[test]
     fn p6_deterministic(item in arb_item(), steps in arb_steps(16)) {
         let (mut x, mut y) = (item.clone(), item);
-        for (n, (k, a)) in steps.into_iter().enumerate() {
-            let rx = step(&mut x, n, k.clone(), &actor(a));
-            let ry = step(&mut y, n, k, &actor(a));
+        for (n, s) in steps.into_iter().enumerate() {
+            let rx = run(&mut x, n, s);
+            let ry = run(&mut y, n, s);
             prop_assert_eq!(rx, ry);
             prop_assert_eq!(&x, &y);
         }
     }
+}
+
+/// Variant name of `k`, e.g. `Move` or `RecordCi`.
+fn name(k: &CommandKind) -> String {
+    format!("{k:?}")
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect()
+}
+
+/// Generator coverage under the fixed seed: every `CommandKind` is accepted at least
+/// once over the P3 inputs, so P3, P5 and P6 exercise accepted handlers too.
+#[test]
+fn every_kind_is_accepted() {
+    let tally = RefCell::new(BTreeMap::<String, (u32, u32)>::new());
+    let strategy = (arb_item(), arb_steps(16));
+    proptest::test_runner::TestRunner::new(config())
+        .run(&strategy, |(mut item, steps)| {
+            for (n, s) in steps.into_iter().enumerate() {
+                let (k, a) = resolve(&item, n, s);
+                let e = name(&k);
+                let ok = step(&mut item, n, k, &a).is_ok();
+                let mut t = tally.borrow_mut();
+                let c = t.entry(e).or_default();
+                c.0 += u32::from(ok);
+                c.1 += 1;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let t = tally.into_inner();
+    eprintln!("{t:?}");
+    let all: Vec<String> = (0..43)
+        .map(|ix| name(&kind(ix, [1; 4], &fixture(ItemType::Spec, Status::Draft))))
+        .collect();
+    let never: Vec<&String> = all
+        .iter()
+        .filter(|k| t.get(*k).is_none_or(|c| c.0 == 0))
+        .collect();
+    assert!(never.is_empty(), "never accepted: {never:?}");
 }
 
 /// Independent DFS: `from` reaches `to` over `isBlockedBy` edges.
