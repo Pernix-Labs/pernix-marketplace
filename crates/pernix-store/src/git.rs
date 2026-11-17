@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,8 @@ const NEED: &str = "2.31.0";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(20);
+/// Exit check spacing once both pipes hit EOF: exit is imminent, so poll tightly.
+const EXIT_POLL: Duration = Duration::from_micros(200);
 const BUSY_LADDER_MS: [u64; 6] = [20, 40, 80, 160, 320, 640];
 const STALE_LOCK: Duration = Duration::from_secs(10);
 const STDERR_MAX: usize = 512;
@@ -314,8 +317,9 @@ fn spawn_wait(
     }
     let mut child = cmd.spawn()?;
     SPAWNS.fetch_add(1, Ordering::Relaxed);
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    let (eof_tx, eof) = mpsc::channel();
+    let stdout = drain(child.stdout.take(), eof_tx.clone());
+    let stderr = drain(child.stderr.take(), eof_tx);
     let feed = match (child.stdin.take(), input) {
         (Some(mut pipe), Some(bytes)) => {
             let bytes = bytes.to_vec();
@@ -324,7 +328,7 @@ fn spawn_wait(
         }
         _ => None,
     };
-    let Some(code) = wait(&mut child, limit)? else {
+    let Some(code) = wait(&mut child, &eof, limit)? else {
         return Ok(None);
     };
     if let Some(f) = feed {
@@ -337,29 +341,40 @@ fn spawn_wait(
     }))
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Vec<u8>> {
+/// Reads `pipe` to EOF; dropping `eof` at the end wakes `wait`.
+fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut p) = pipe {
             let _ = p.read_to_end(&mut buf);
         }
+        drop(eof);
         buf
     })
 }
 
-/// Polls every 20 ms; kills at `limit` and returns `None`.
-fn wait(child: &mut Child, limit: Duration) -> std::io::Result<Option<Option<i32>>> {
+/// Sleeps until both pipes close (the child is exiting) or 20 ms pass, then checks for exit;
+/// kills at `limit` and returns `None`. No fixed floor per call.
+fn wait(
+    child: &mut Child,
+    eof: &Receiver<()>,
+    limit: Duration,
+) -> std::io::Result<Option<Option<i32>>> {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status.code()));
         }
-        if start.elapsed() >= limit {
+        let left = limit.saturating_sub(start.elapsed());
+        if left.is_zero() {
             let _ = child.kill();
             let _ = child.wait();
             return Ok(None);
         }
-        thread::sleep(POLL);
+        match eof.recv_timeout(left.min(POLL)) {
+            Err(RecvTimeoutError::Disconnected) => thread::sleep(left.min(EXIT_POLL)),
+            Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+        }
     }
 }
 
@@ -389,12 +404,11 @@ pub(crate) fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
     Some((num()?, num()?, num().unwrap_or(0)))
 }
 
-/// Lock contention by another git (D1). A ref CAS mismatch also says `cannot lock ref`
-/// but is not contention, so it stays a plain `Git` error.
+/// Lock contention by another git (D1): only a held `.lock` file. Other `cannot lock ref`
+/// failures (CAS mismatch, D/F conflict) stay a plain `Git` error.
 pub(crate) fn is_busy(stderr: &str) -> bool {
-    let lock_file = lock_path(stderr).is_some();
     let cas = stderr.contains("but expected") || stderr.contains("reference already exists");
-    lock_file || (stderr.contains("cannot lock ref") && !cas)
+    lock_path(stderr).is_some() && !cas
 }
 
 /// The path in `Unable to create '<path>.lock'`.
@@ -580,6 +594,9 @@ mod tests {
         assert!(!is_busy(
             "fatal: update_ref failed for ref 'refs/heads/pernix': cannot lock ref 'refs/heads/pernix': is at 1111 but expected 2222"
         ));
+        assert!(!is_busy(
+            "error: cannot lock ref 'refs/heads/a/b': 'refs/heads/a' exists; cannot create 'refs/heads/a/b'"
+        ));
         assert!(!is_busy("fatal: not a git repository"));
     }
 
@@ -629,14 +646,53 @@ mod tests {
             .run(GitOp::Config, &repo, &["no-such-command"])
             .unwrap_err();
         assert!(matches!(err, StoreError::Git { op: GitOp::Config, code: Some(c), .. } if c != 0));
+    }
 
-        // Measured spawn cost, printed for the worker report.
-        let t = Instant::now();
-        for _ in 0..20 {
-            git.run(GitOp::Commit, &repo, &["rev-parse", "HEAD"])
-                .expect("rev-parse");
+    #[test]
+    fn rev_parse_median_under_15ms_in_release() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let git = scratch_git(&s, None);
+        let mut times: Vec<Duration> = (0..20)
+            .map(|_| {
+                let t = Instant::now();
+                git.run(GitOp::Commit, &repo, &["rev-parse", "HEAD"])
+                    .expect("rev-parse");
+                t.elapsed()
+            })
+            .collect();
+        times.sort();
+        let median = times[10];
+        eprintln!("git rev-parse HEAD: median {median:?} over 20 runs");
+        if cfg!(not(debug_assertions)) {
+            assert!(median < Duration::from_millis(15), "median {median:?}");
         }
-        eprintln!("git rev-parse HEAD: {:?} per spawn", t.elapsed() / 20);
+    }
+
+    #[test]
+    fn df_ref_conflict_is_git_not_busy() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let git = scratch_git(&s, None);
+        git.run(GitOp::Commit, &repo, &["branch", "a"])
+            .expect("branch a");
+        let err = git
+            .run(
+                GitOp::Commit,
+                &repo,
+                &["update-ref", "refs/heads/a/b", "HEAD"],
+            )
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreError::Git {
+                    op: GitOp::Commit,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
     }
 
     #[test]
