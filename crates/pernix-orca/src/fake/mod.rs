@@ -163,3 +163,71 @@ impl Drop for FakeRuntime {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
+
+/// Robustness entry for `tests/fuzz.rs` (DD2): `bytes` through the scanner (with `unescape`), the
+/// socket and CLI envelope parses, then `method`'s check and build passes on both paths, fed the
+/// CLI envelope's `result` when it parses, else `bytes`. Returns each typed outcome in that order
+/// (socket envelope, CLI envelope, then check/build per path); a panic fails the caller.
+pub fn parse_all(method: Method, bytes: &[u8]) -> Vec<Result<(), crate::ErrorKind>> {
+    use crate::json::{Scanner, Token, unescape};
+    use crate::schema::{self, Scratch};
+    use crate::snapshot::{Path, Snapshot};
+    if let Ok(mut sc) = Scanner::new(bytes) {
+        while let Ok(Some(t)) = sc.next_token() {
+            if let Token::Str(s) = t {
+                let _ = unescape(s.bytes(bytes));
+            }
+        }
+    }
+    let mut out = vec![crate::client::check_envelope(bytes)];
+    let result = match crate::cli::parse_envelope(bytes) {
+        Ok(r) => {
+            out.push(Ok(()));
+            bytes.get(r).unwrap_or(bytes)
+        }
+        Err(e) => {
+            out.push(Err(e));
+            bytes
+        }
+    };
+    let (snap, mut scratch) = (Snapshot::empty(), Scratch::default());
+    for path in [Path::Socket, Path::Cli] {
+        let c = schema::check(method, path, result, &mut scratch, &snap);
+        out.push(c.map(|_| ()).map_err(|e| e.kind));
+        out.push(
+            schema::build(method, path, result)
+                .map(|_| ())
+                .map_err(|e| e.kind),
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::{Client, Param};
+    use std::time::Instant;
+
+    /// A client that connects and never sends cannot hold up the next call.
+    #[test]
+    fn silent_client_does_not_pin_server() {
+        let dir = crate::discovery::tests::scratch("fk-silent");
+        std::fs::write(dir.join("status.get.json"), r#"{"runtimeId":"x"}"#).unwrap();
+        let fake = FakeRuntime::start(&dir);
+        #[cfg(unix)]
+        let silent = std::os::unix::net::UnixStream::connect(&fake.endpoint).unwrap();
+        #[cfg(windows)]
+        let silent = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&fake.endpoint)
+            .unwrap();
+        let mut c = Client::new(fake.dir.clone(), false);
+        let t = Instant::now();
+        let r = c.call(Method::StatusGet, Param::None, Duration::from_secs(3));
+        assert!(r.is_ok(), "{:?}", r.err());
+        assert!(t.elapsed() < Duration::from_secs(3));
+        drop(silent);
+    }
+}

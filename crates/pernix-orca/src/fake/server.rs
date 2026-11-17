@@ -1,9 +1,10 @@
-//! Fake runtime server thread: one connection at a time, one request line per connection.
+//! Fake runtime server thread: accepts, and serves each connection (one request line) on its own
+//! thread, so a silent client never pins the accept loop (Windows pipe reads have no timeout).
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -53,7 +54,7 @@ impl State {
 }
 
 /// Server thread body: listens unless stopped, until shutdown.
-pub(super) fn run(state: &State, endpoint: &Path) {
+pub(super) fn run(state: &Arc<State>, endpoint: &Path) {
     loop {
         {
             let mut s = state.lock();
@@ -83,7 +84,8 @@ pub(super) fn run(state: &State, endpoint: &Path) {
                 }
             }
             if let Ok(mut conn) = conn {
-                serve(state, &mut conn);
+                let state = Arc::clone(state);
+                thread::spawn(move || serve(&state, &mut conn));
             }
         }
         drop(listener);

@@ -173,7 +173,8 @@ fn string(src: &[u8], value: Option<Span>) -> Option<&[u8]> {
     }
 }
 
-/// A `{kind, endpoint}` object of kind `unix` or `named-pipe`, else `None` (`websocket` etc.).
+/// A `{kind, endpoint}` object of this platform's kind (`unix`, Windows `named-pipe`), else `None`
+/// (`websocket`, the other platform's kind: R1.3 `NoLocalTransport`).
 fn local(src: &[u8]) -> Result<Option<Endpoint>, Reason> {
     let Ok(mut sc) = Scanner::new(src) else {
         return Ok(None);
@@ -191,8 +192,8 @@ fn local(src: &[u8]) -> Result<Option<Endpoint>, Reason> {
         }
     }
     let unix = match kind {
-        Some(b"unix") => true,
-        Some(b"named-pipe") => false,
+        Some(b"unix") if cfg!(unix) => true,
+        Some(b"named-pipe") if cfg!(windows) => false,
         _ => return Ok(None),
     };
     let path = unescape(string(src, endpoint).ok_or(INVALID)?).map_err(|_| INVALID)?;
@@ -331,7 +332,12 @@ pub(crate) mod tests {
             read(&scratch("none"), false).unwrap_err(),
             Reason::DiscoveryMissing
         );
-        let unix = r#"{"kind":"unix","endpoint":"/s.sock"}"#;
+        // This platform's transport kind.
+        let unix = if cfg!(windows) {
+            r#"{"kind":"named-pipe","endpoint":"/s.sock"}"#
+        } else {
+            r#"{"kind":"unix","endpoint":"/s.sock"}"#
+        };
         let cases = [
             ("not json".to_string(), Reason::DiscoveryInvalid),
             ("[]".to_string(), Reason::DiscoveryInvalid),
@@ -339,7 +345,7 @@ pub(crate) mod tests {
             (format!(r#"{{"authToken":"t","transports":[{unix}]}}"#), Reason::DiscoveryInvalid),
             (format!(r#"{{"runtimeId":1,"authToken":"t","transports":[{unix}]}}"#), Reason::DiscoveryInvalid),
             (format!(r#"{{"runtimeId":"r","authToken":"\q","transports":[{unix}]}}"#), Reason::DiscoveryInvalid),
-            (r#"{"runtimeId":"r","authToken":"t","transports":[{"kind":"unix","endpoint":""}]}"#.into(), Reason::DiscoveryInvalid),
+            (format!(r#"{{"runtimeId":"r","authToken":"t","transports":[{}]}}"#, unix.replace("/s.sock", "")), Reason::DiscoveryInvalid),
             (r#"{"runtimeId":"r","authToken":"t"}"#.into(), Reason::NoLocalTransport),
             (r#"{"runtimeId":"r","authToken":"t","transports":[{"kind":"websocket","endpoint":"ws://x"}]}"#.into(), Reason::NoLocalTransport),
             (r#"{"runtimeId":"r","authToken":"t","transports":[]}"#.into(), Reason::NoLocalTransport),
@@ -367,15 +373,16 @@ pub(crate) mod tests {
         assert_eq!(d.token.expose(), br#"a\"b\\c"#); // still escaped for the request line
         assert_eq!(format!("{:?}", d.token), "<redacted>");
         assert!(!format!("{d:?}").contains("a\\\"b"));
-        assert_eq!(d.endpoint, Endpoint::Unix(PathBuf::from("/tmp/o.sock")));
-        assert!(!d.via_env);
-
-        let pipe = read_json(
-            r#"{"runtimeId":"r","authToken":"t","transports":[{"endpoint":"\\\\.\\pipe\\o","kind":"named-pipe"}]}"#,
-        )
-        .unwrap();
         let want: Vec<u16> = r"\\.\pipe\o".encode_utf16().chain([0]).collect();
-        assert_eq!(pipe.endpoint, Endpoint::Pipe(want.into()));
+        if cfg!(windows) {
+            assert_eq!(d.endpoint, Endpoint::Pipe(want.into()));
+        } else {
+            assert_eq!(d.endpoint, Endpoint::Unix(PathBuf::from("/tmp/o.sock")));
+        }
+        assert!(!d.via_env);
+        if cfg!(windows) {
+            return; // the unix cases below are foreign there
+        }
 
         let legacy = read_json(
             r#"{"runtimeId":"r","authToken":"t","transport":{"kind":"unix","endpoint":"/l.sock"}}"#,
@@ -387,6 +394,26 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(fallback.endpoint, Endpoint::Unix(PathBuf::from("/l.sock")));
+    }
+
+    /// R1.3: the other platform's transport is not local here (else `Connect(Unsupported)` at call time).
+    #[test]
+    fn foreign_transport_is_no_local_transport() {
+        let unix = r#"{"kind":"unix","endpoint":"/tmp/o.sock"}"#;
+        let pipe = r#"{"kind":"named-pipe","endpoint":"\\\\.\\pipe\\o"}"#;
+        let (native, foreign) = if cfg!(windows) {
+            (pipe, unix)
+        } else {
+            (unix, pipe)
+        };
+        let only = format!(r#"{{"runtimeId":"r","authToken":"t","transports":[{foreign}]}}"#);
+        assert_eq!(read_json(&only).unwrap_err(), Reason::NoLocalTransport);
+        let legacy = format!(r#"{{"runtimeId":"r","authToken":"t","transport":{foreign}}}"#);
+        assert_eq!(read_json(&legacy).unwrap_err(), Reason::NoLocalTransport);
+        let both =
+            format!(r#"{{"runtimeId":"r","authToken":"t","transports":[{foreign},{native}]}}"#);
+        let d = read_json(&both).unwrap();
+        assert_eq!(matches!(d.endpoint, Endpoint::Pipe(_)), cfg!(windows));
     }
 
     #[cfg(unix)]

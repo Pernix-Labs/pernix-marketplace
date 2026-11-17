@@ -96,6 +96,11 @@ impl Route {
         self.path
     }
 
+    /// Why the method left the socket (or is off); `None` on the socket.
+    pub(crate) fn why(&self) -> Option<Reason> {
+        self.why
+    }
+
     /// Path for the next read of `m`, or `None` while off or held by the CLI-mode floor.
     pub(crate) fn next(&self, m: Method, now_ms: u64) -> Option<Path> {
         if self.off_until.is_some_and(|t| now_ms < t) {

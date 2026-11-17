@@ -285,8 +285,6 @@ pub struct Reader {
     shows: Vec<ShowEntry>,
     /// Last CLI `status` kept-field hash and its `reachable`.
     cli_status: Option<(u64, bool)>,
-    /// Why `status.get` last failed on the socket: `Shape` keeps a failed CLI status `Unsupported`.
-    status_why: Option<Reason>,
     /// Unavailable reason and since (R8.1).
     down: Option<(Reason, u64)>,
     last_read: Option<u64>,
@@ -333,7 +331,6 @@ impl Reader {
             run_meta: Vec::with_capacity(ROWS_HINT),
             shows: Vec::with_capacity(SHOWS_HINT),
             cli_status: None,
-            status_why: None,
             down: None,
             last_read: None,
             fresh: [(Path::Socket, None); 9],
@@ -491,7 +488,7 @@ impl Reader {
             // Not running, or the socket was left for transport and the CLI fails too (R8.1).
             // A socket `Shape` with a failed CLI status is a dead route -> `Unsupported` (scenario 8).
             if reachable == Some(false)
-                || (reachable.is_none() && self.status_why != Some(Reason::Shape))
+                || (reachable.is_none() && self.routes[m.index()].why() != Some(Reason::Shape))
             {
                 self.unavailable(Reason::NotRunning, now_ms);
             }
@@ -735,9 +732,6 @@ impl Reader {
             let (s, reachable) = self.read_cli_status(now_ms, true);
             self.side.insert(s);
             if reachable == Some(true) {
-                if self.routes[Method::StatusGet.index()].path() == Path::Socket {
-                    self.status_why = Some(Reason::Unreachable);
-                }
                 for m in Method::ALL {
                     self.routes[m.index()].route_cli(m, Reason::Unreachable, now_ms);
                 }
@@ -752,9 +746,6 @@ impl Reader {
     fn failed(&mut self, e: ReadError, now_ms: u64) {
         let m = e.method;
         let reason = e.kind.reason();
-        if m == Method::StatusGet && e.path == Path::Socket {
-            self.status_why = Some(reason);
-        }
         let r = &mut self.routes[m.index()];
         match e.path {
             // Orca closed (no endpoint): Unavailable whatever the route (R8.1, DD8).
@@ -782,7 +773,6 @@ impl Reader {
             p.n = 0;
         }
         self.cli_status = None;
-        self.status_why = None;
         self.sched.reprobe();
     }
 
@@ -888,6 +878,10 @@ impl Reader {
             MAX_PAGES
         };
         let p = &mut self.paging[i];
+        // A CLI pass keeps its cursor between floor slots: the 60 s socket retry waits for its end.
+        if path == Path::Socket && p.n > 0 && p.path == Some(Path::Cli) {
+            return Sections::EMPTY;
+        }
         if path == Path::Socket || p.n == 0 || p.path != Some(path) {
             p.reset(path);
         }
@@ -1031,22 +1025,28 @@ impl Reader {
         };
         let p = &self.paging[1];
         let (row_hashes, id_hashes) = (&p.scratch.a, &p.scratch.b);
-        let mut meta: Vec<(u64, u64)> =
-            if new.len() == id_hashes.len() && new.len() == row_hashes.len() {
-                id_hashes
-                    .iter()
-                    .copied()
-                    .zip(row_hashes.iter().copied())
-                    .collect()
-            } else {
-                // Passes disagree (never expected): keep only this read, rehash its ids.
-                new.iter()
-                    .map(|r| (key_hash(r.id.as_bytes()), str_hash(&r.id)))
-                    .collect()
-            };
+        let meta: Vec<(u64, u64)> = if new.len() == id_hashes.len() && new.len() == row_hashes.len()
+        {
+            id_hashes
+                .iter()
+                .copied()
+                .zip(row_hashes.iter().copied())
+                .collect()
+        } else {
+            // Passes disagree (never expected): keep only this read, rehash its ids.
+            new.iter()
+                .map(|r| (key_hash(r.id.as_bytes()), str_hash(&r.id)))
+                .collect()
+        };
+        // A run on two pages (list shifted while paging, or a repeated page) is kept once, newest first.
+        let mut seen = std::collections::HashSet::with_capacity(meta.len());
+        let (mut rows, mut meta): (Vec<Run>, Vec<(u64, u64)>) = new
+            .into_iter()
+            .zip(meta)
+            .filter(|(_, m)| seen.insert(m.0))
+            .unzip();
         let mut new_ids: Vec<u64> = meta.iter().map(|(id, _)| *id).collect();
         new_ids.sort_unstable();
-        let mut rows: Vec<Run> = new;
         for (old, om) in self.snapshot.runs.rows.iter().zip(&self.run_meta) {
             if rows.len() >= MAX_ROWS as usize {
                 break;

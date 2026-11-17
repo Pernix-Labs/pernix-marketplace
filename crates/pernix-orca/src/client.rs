@@ -170,6 +170,12 @@ fn object(
     Ok(true)
 }
 
+/// Socket envelope parse, for the fuzz hook (`fake::parse_all`).
+#[cfg(feature = "fake")]
+pub(crate) fn check_envelope(line: &[u8]) -> Result<(), ErrorKind> {
+    parse_envelope(line).map(|_| ())
+}
+
 fn parse_envelope(line: &[u8]) -> Result<Envelope, ErrorKind> {
     let mut sc = Scanner::new(line).map_err(scan_err)?;
     let mut env = Envelope::default();

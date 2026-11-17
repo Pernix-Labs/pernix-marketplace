@@ -632,6 +632,7 @@ struct Mark {
     b: usize,
     agents: usize,
     strs: usize,
+    nested: (u32, u32, Option<Bad>),
 }
 
 struct Walk<'a, 's> {
@@ -930,6 +931,7 @@ impl Walk<'_, '_> {
             b: self.hashes.as_ref().map_or(0, |s| s.b.len()),
             agents: self.out.agents.len(),
             strs: self.out.strs.len(),
+            nested: (self.nested_seen, self.nested_kept, self.nested_bad),
         }
     }
 
@@ -939,6 +941,7 @@ impl Walk<'_, '_> {
         }
         self.out.agents.truncate(m.agents);
         self.out.strs.truncate(m.strs);
+        (self.nested_seen, self.nested_kept, self.nested_bad) = m.nested;
     }
 
     fn finish_row(&mut self, kind: Kind, r: &[V; N], m: Mark) -> Result<(), Stop> {
@@ -1689,6 +1692,16 @@ mod tests {
         // Worktrees with empty agent arrays are fine.
         let j = r#"{"worktrees":[{"worktreeId":"w","repoId":"r","path":"/p","agents":[]}]}"#;
         assert_eq!(chk(Method::WorktreePs, j).1.b.len(), 0);
+        // A dropped worktree's valid agents do not count: every surviving agent bad is Shape.
+        let j = r#"{"worktrees":[{"worktreeId":"w1","path":"/p","agents":[{"paneKey":"t:l","state":"idle"}]},{"worktreeId":"w2","repoId":"r","path":"/q","agents":[{"paneKey":"t:m"}]}]}"#;
+        assert_eq!(
+            shape(Method::WorktreePs, j),
+            (
+                "worktrees[1].agents[0].state".into(),
+                JsonType::Str,
+                JsonType::Missing
+            )
+        );
     }
 
     #[test]

@@ -277,7 +277,7 @@ fn capped(raw: Option<&[u8]>, cap: usize) -> Box<str> {
 }
 
 /// `{"ok":true,"result":…}` -> the result range; `ok:false` -> `Remote`. Exit status is ignored.
-fn parse_envelope(out: &[u8]) -> Result<Range<usize>, ErrorKind> {
+pub(crate) fn parse_envelope(out: &[u8]) -> Result<Range<usize>, ErrorKind> {
     fn scan(out: &[u8]) -> Result<Result<Range<usize>, ErrorKind>, ScanError> {
         let mut sc = Scanner::new(out)?;
         if sc.next_token()? != Some(Token::ObjStart) {
