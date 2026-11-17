@@ -18,3 +18,99 @@ run: run_6c3cc0ca3ae4
 - 2026-11-17T08:53:42Z note — tasks.md task task_52a1b31e33a6 dispatched to A
 - 2026-11-17T08:57:46Z gate — ask gate_ade560decc12 on task_52a1b31e33a6 (status completed): tasks.md approval
 - 2026-11-17T08:58:10Z gate — tasks.md approve (foreman msg_ab22257b9912)
+- 2026-11-17T08:58:18Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_6c3cc0ca3ae4/dag-map.json)
+- 2026-11-17T08:58:36Z note — DAG materialized (9 tasks), A disposed; coord 1 dispatched
+- 2026-11-17T09:02:21Z worker_done — coord 1, sha 464983c761a828116a9374a0e067f360003a86a8, proptest pinned, value types
+- 2026-11-17T09:02:22Z verify-minted — coord 1 round 1, task task_b61b2e05fbab
+- 2026-11-17T09:04:00Z verdict — coord 1 APPROVE
+- 2026-11-17T09:09:39Z note — coord 2: CapacityFull carries {running, cap}, repo = item.repo, to keep PreconditionReport <= 32 B (C decision)
+- 2026-11-17T09:10:10Z worker_done — coord 2, sha d16d276, model state, commands, events, errors, flags
+- 2026-11-17T09:10:10Z verify-minted — coord 2 round 1, task task_2ea8b90f29c0
+- 2026-11-17T09:11:50Z verdict — coord 2 APPROVE
+- 2026-11-17T09:11:55Z note — coord 3 dispatched (ctx_5057ef1fdbc1) with notes: CapacityFull {running, cap}; stale derive(Hash) comment in command.rs:2 for closeout
+- 2026-11-17T09:15:12Z note — coord 3: write-set extended to pernix-model error.rs (PrRef, merge-readiness Pre/PreFailure variants) and command.rs:2 comment (C decision)
+- 2026-11-17T09:19:40Z note — coord 3: PreSet widened u32 -> u64 (35 Pre variants), report stays 24 B (C decision)
+- 2026-11-17T09:29:17Z worker_done — coord 3, sha b8cf0c8, rules core
+- 2026-11-17T09:29:17Z verify-minted — coord 3 round 1, task task_947e306aee1f
+- 2026-11-17T09:32:34Z rework-minted — coord 3 round 1, task task_e3dd4acd69e6
+- 2026-11-17T09:33:54Z worker_done — coord 3, sha 69c42d9, rework: item == before asserts
+- 2026-11-17T09:33:55Z verify-minted — coord 3 round 2, task task_e2033efc651a
+- 2026-11-17T09:35:16Z verdict — coord 3 APPROVE
+- 2026-11-17T09:35:50Z note — coords 6 (ctx_305eee1e1357, spec-6) and 4 (ctx_44ff66067451, spec-4) dispatched in child worktrees
+- 2026-11-17T09:37:17Z note — coord 6: write-set extended to error.rs; new RuleError variants DocNotApproved{doc}, WrongStage{action,status}, NoOpenAssignment{action} appended at end (C decision)
+- 2026-11-17T09:41:53Z note — coord 4 defaults: Q1 md attachment without lines -> Text Shape, Q2 EditType resets docs/auto flags, Q4 reopen open thread accepted; Q3 Auto Approve/Merge on One-Off -> FieldLocked (R2.1 Spec only) (C decisions)
+- 2026-11-17T09:43:15Z worker_done — coord 4, sha d91ae04, fields, attachments, threads
+- 2026-11-17T09:43:15Z verify-minted — coord 4 round 1, task task_46e9548db672
+- 2026-11-17T09:43:34Z worker_done — coord 6, sha 05acaac, review, QA, PR, assignment; merged e778eab
+- 2026-11-17T09:43:34Z verify-minted — coord 6 round 1, task task_f6aa55648629
+- 2026-11-17T09:43:51Z note — coords 4 and 6 merged (d91ae04, e778eab), worktrees removed; verifiers ctx_6acf2f0b73fb (4) and ctx_7fa8fc671fdd (6) dispatched
+- 2026-11-17T09:45:20Z verdict — coord 4 APPROVE
+- 2026-11-17T09:45:27Z note — coord 4 approved; coord 5 dispatched ctx_f1692e9e2ce8 in spec-5
+- 2026-11-17T09:46:20Z rework-minted — coord 6 round 1, task task_333061b6e225
+- 2026-11-17T09:46:30Z note — coord 6 rework 1 dispatched ctx_ea304b61eba2 (RecordCi stale head, second cleanup)
+- 2026-11-17T09:47:55Z worker_done — coord 6, sha ad47fbe, rework 1: CI head check, single cleanup
+- 2026-11-17T09:47:55Z verify-minted — coord 6 round 2, task task_3e650798ad54
+- 2026-11-17T09:48:03Z note — coord 6 rework merged (ad47fbe); re-verify ctx_ce418c410057
+- 2026-11-17T09:49:05Z verdict — coord 6 APPROVE
+- 2026-11-17T09:49:10Z note — coord 6 approved; coord 7 dispatched ctx_694bed8a7513 in spec-7
+- 2026-11-17T09:50:05Z worker_done — coord 5, sha 76fa542, doc gates, notes
+- 2026-11-17T09:50:05Z verify-minted — coord 5 round 1, task task_00555f715308
+- 2026-11-17T09:50:15Z note — coord 5 merged (76fa542), worktree removed; verifier ctx_27d993a6958f
+- 2026-11-17T09:51:54Z verdict — coord 5 APPROVE
+- 2026-11-17T09:52:13Z worker_done — coord 7, sha a449bf5, flags
+- 2026-11-17T09:52:14Z verify-minted — coord 7 round 1, task task_c0c22279e02d
+- 2026-11-17T09:52:25Z note — coord 7 merged (a449bf5), worktree removed; verifier ctx_4676fbadf08b
+- 2026-11-17T09:53:33Z verdict — coord 7 APPROVE
+- 2026-11-17T09:53:38Z note — coord 7 approved; coord 8 dispatched ctx_43906f608a11
+- 2026-11-17T09:58:33Z worker_done — coord 8, sha b0875fd, props P1-P6, alloc tests
+- 2026-11-17T09:58:33Z verify-minted — coord 8 round 1, task task_9baa88b3b20b
+- 2026-11-17T09:58:45Z note — coord 8 done (b0875fd); verifier ctx_115c2a5b8aa4
+- 2026-11-17T10:01:18Z rework-minted — coord 8 round 1, task task_305645977b1a
+- 2026-11-17T10:01:28Z note — coord 8 rework 1 dispatched ctx_9b5974aad4bb (generator coverage). Final-review item: DependencyCycle rejection measured 6 allocations, EditTitle 1 (no budget set)
+- 2026-11-17T10:18:23Z worker_done — coord 8, sha 0f164e4, rework: allowed-path generator, all 43 kinds accepted
+- 2026-11-17T10:18:23Z verify-minted — coord 8 round 2, task task_ea76d1e8fad7
+- 2026-11-17T10:19:00Z note — coord 8 rework done (0f164e4); coord 9 started by mistake (ctx_7d0c490bb297), stopped before any commit, reset to pending; re-verify ctx_c108b4c3b663
+- 2026-11-17T10:20:17Z verdict — coord 8 APPROVE
+- 2026-11-17T10:20:22Z note — coord 8 approved; coord 9 dispatched {
+  "ok": false,
+  "error": {
+    "code": "task_not_startable",
+    "message": "Task task_bc315da33736 cannot retry from Dispatch ctx_7d0c490bb297. Orchestration mutation request ID: 61b45345-0ac4-47bb-93f7-9a6674de530b.",
+    "data": {
+      "taskId": "task_bc315da33736",
+      "status": "pending",
+      "unmetDependencies": [],
+      "retryOf": "ctx_7d0c490bb297",
+      "nextSteps": [
+        "--retry-of must name the latest settled Dispatch of a failed or blocked Task; check orca orchestration dispatch-show --task task_bc315da33736 --json and orca orchestration worker-show --dispatch ctx_7d0c490bb297 --json."
+      ],
+      "orchestrationRequestId": "61b45345-0ac4-47bb-93f7-9a6674de530b",
+      "originalCommand": [
+        "orca",
+        "orchestration",
+        "worker-start",
+        "--task",
+        "task_bc315da33736",
+        "--retry-of",
+        "ctx_7d0c490bb297",
+        "--agent",
+        "claude",
+        "--model",
+        "opus",
+        "--effort",
+        "medium",
+        "--worktree",
+        "current",
+        "--json"
+      ]
+    }
+  }
+} (retry of stopped ctx_7d0c490bb297)
+- 2026-11-17T10:20:32Z note — coord 8 approved; coord 9 dispatched ctx_4212cdc8ac55
+- 2026-11-17T10:23:05Z note — coord 9: coverage gap R2.5, R18.3 -> task 9 adds tests/relates_to.rs (write-set extended, C decision); R19.6/R20.4/R20.5 mapped to Gate/CI
+- 2026-11-17T10:26:58Z worker_done — coord 9, sha 3b68ded, gate, coverage 129/129, CI green run 44064472210
+- 2026-11-17T10:26:59Z verify-minted — coord 9 round 1, task task_29083e10eb0a
+- 2026-11-17T10:27:09Z note — coord 9 done (3b68ded, CI run 44064472210 green); verifier ctx_480882dc6114
+- 2026-11-17T10:28:25Z verdict — coord 9 APPROVE
+- 2026-11-17T10:28:37Z note — all 9 coords approved; closeout task task_7b5c766508cb dispatched ctx_0aba27c57037
+- 2026-11-17T10:30:04Z closeout — closeout worker 3e9036e; all coords approved; CI run 44064472210 green on 3b68ded
