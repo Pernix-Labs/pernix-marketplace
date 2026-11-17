@@ -1,7 +1,7 @@
 ---
-status: draft
+status: pending-review
 createdAt: 2026-11-17T08:50:00Z
-updatedAt: 2026-11-17T11:05:38Z
+updatedAt: 2026-11-17T11:11:23Z
 approvedAt: 2026-11-17T10:59:25Z
 ---
 
@@ -193,11 +193,11 @@ Rows T1-T18 carry actors in requirements R3. Non-move commands:
 | `EditAgentModel`, `EditEffort`, `EditType` | H, FM | Draft, Planned |
 | `AddDependency`, `RemoveDependency` | H, FM | R7 |
 | `SetSkips` | H; FM only One-Off with all three (R6.2) | reason |
-| `SetAutoApprove`, `SetAutoMerge` | H | R2.1, R2.4. On a One-Off: `FieldLocked` (Spec-only fields) |
+| `SetAutoApprove`, `SetAutoMerge` | H | R2.1, R2.4. On a One-Off: `SpecOnly { action }` for every actor, before the H-only rule |
 | `GrantMerge`, `RevokeMerge` | H | R11.4. After the PR merged: `AlreadyMerged` |
 | `AddAttachment` | any | R15 |
-| `UploadDoc`, `SubmitDoc` | AS, FM, H | R8.2, R8.3. Submit needs gate Draft, or ChangesRequested with a new version (`DocGateInvalid`) |
-| `ApproveDoc` | H any doc; FM doc in Auto Approve (`via: AutoApprove`) or with quote (`via: Verbal`) | R8.5-8.8. Needs gate PendingReview (`DocGateInvalid`). `Verbal` needs a quote (`QuoteRequired`). `AutoApprove` takes none (`QuoteNotAllowed`) |
+| `UploadDoc`, `SubmitDoc` | AS, FM, H | R8.2, R8.3. On a One-Off: `SpecOnly { action }` for every actor. Submit needs gate Draft, or ChangesRequested with a new version (`DocGateInvalid`) |
+| `ApproveDoc` | H any doc; FM doc in Auto Approve (`via: AutoApprove`) or with quote (`via: Verbal`) | R8.5-8.8. On a One-Off: `SpecOnly { action }` for every actor. Needs gate PendingReview (`DocGateInvalid`). `Verbal` needs a quote (`QuoteRequired`). `AutoApprove` takes none (`QuoteNotAllowed`) |
 | `AddNote`, `EditNote`, `DeleteNote` | any (edit/delete: author) | R16 |
 | `RequestChanges` | Spec doc: approver of that doc; custom file: any | R8.9, R16.5 |
 | `OpenThread`, `Reply`, `ReopenThread` | any (D9 ruling) | R14 |
@@ -206,10 +206,10 @@ Rows T1-T18 carry actors in requirements R3. Non-move commands:
 | `RecordReview` | AG not in implementer set | R9, R5.2 |
 | `RecordQaCases` | AG not in implementer set (becomes case author) | R10.2 |
 | `RecordCaseReview`, `RecordRun` | AG not in implementer set, not case author | R10.3, R10.4, R5.3 |
-| `WaiveCase` | QA, FM, H | R10.7 |
+| `WaiveCase` | QA, FM, H | R10.7. Unknown run or case: `UnknownCase`. Passed case: `CasePassed` |
 | `RecordCi`, `RecordConflict`, `RecordMerged` | SYS | R11.2, R11.6 |
 | `RecordVerdict` | FM, H | R11.3 |
-| `RecordCleanup` | SYS, FM | R11.7 |
+| `RecordCleanup` | SYS, FM | R11.7. Cleanup done is `table::cleanup_done` (PR flag, else every record has a fate): then `CleanupRecorded`. One fate per record without one (`FatesMismatch`); older fates stay (R12.5) |
 | `EndAssignment` | FM, H, SYS | R12.3 |
 | `Pause`, `Resume` | FM, H | R12.6 |
 | `Override` | FM, H | round cap (R5.5). Capacity override rides on `Start` (R5.9) |
@@ -300,6 +300,7 @@ pub struct Event {
 // Paused { index, sha: Option<GitSha>, note: Option<Box<str>> }, Resumed { index },
 // Waiver { run, case, previous: Option<Box<Waiver>> },   // previous = the waiver this one replaced
 // Override { of: OverrideOf /* RoundCap(stage) | Capacity */, reason }, Ruling { quote },
+// QaCases { attachment, paths: Box<[Box<str>]> },     // case file paths moved from RecordQaCases (R10.2)
 // PrOpened { number, head }, PrCi { head, ci }, Merged(GitSha), Cleanup, ...
 ```
 
@@ -413,12 +414,15 @@ pub enum RuleError {
     NoOpenAssignment { action: Action },
     StaleHead { head: GitSha },                     // CI result for a head other than the item's (R11.2)
     CleanupRecorded,                                // worktree fates already recorded (R12.5)
-    FatesMismatch { expected: u32, got: u32 },      // one fate per assignment record (R11.7)
+    FatesMismatch { expected: u32, got: u32 },      // one fate per record without one (R11.7)
     UnknownDependency(ItemId),                      // RemoveDependency with no such edge (R7.6)
     AlreadyPaused, NotPaused,                       // Pause / Resume
     AlreadyMerged { action: Action },               // GrantMerge / RevokeMerge after merge
     DocGateInvalid { doc: DocKind, gate: DocGate }, // Submit / Approve in a gate that forbids it (R8)
     QuoteRequired, QuoteNotAllowed,                 // Verbal needs a quote, AutoApprove takes none (R8.7)
+    LineCountRequired,                              // markdown attachment without its line count (R15.3, R16)
+    UnknownCase, CasePassed,                        // WaiveCase: no such run or case / case passed (R10.7)
+    SpecOnly { action: Action },                    // UploadDoc, SubmitDoc, ApproveDoc, SetAutoApprove, SetAutoMerge on a One-Off (R2.1)
 }
 pub struct PreconditionReport { pub row: RowId, pub checked: PreSet, pub failed: PreSet, pub primary: PreFailure }
 pub struct PreSet(u64);                             // bitset over Pre (35 variants)
@@ -523,6 +527,7 @@ PR #9 review finding 5: the shipped contract had drifted from this design, with 
 - **AM7 Round cap.** `Override` works in any status with a held stage and applies the backward move only in that stage. T7/T9 check the hold of the stage being entered (D11).
 - **AM8 Sizes and allocations.** Measured `size_of` table. Allocation bounds: queries 0, payload-free applies 0, rejected command 0, accepted `AddDependency` <= 1, rejected cycle <= 2 (Testing Strategy).
 - **AM9 Command actors.** `SetAutoApprove` / `SetAutoMerge` on a One-Off is `FieldLocked`. `ApproveDoc` needs PendingReview. `Verbal` needs a quote, `AutoApprove` takes none (Command actors).
+- **AM10 Re-review.** New `RuleError` variants `LineCountRequired` (was `Text(Shape { field: FileName })`), `UnknownCase` and `CasePassed` (were `WaiverInvalid`), `SpecOnly { action }` for the five Spec-only commands on a One-Off (was `WrongStage` / `FieldLocked`, supersedes AM9's One-Off rule). `Op::QaCases { attachment, paths }` keeps the case file paths in history. Cleanup done has one definition, `table::cleanup_done`: `RecordCleanup` rejects with `CleanupRecorded` when it holds and otherwise takes one fate per record without one, so a PR re-entered after T13 can be cleaned up and reach Done via T14 (Error Handling, Event, Command actors).
 
 ## Links
 
