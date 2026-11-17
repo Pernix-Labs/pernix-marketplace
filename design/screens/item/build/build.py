@@ -12,8 +12,9 @@ import p4_docs  # noqa: E402
 import p5_threads  # noqa: E402
 import p6_reports  # noqa: E402
 import p8_assign  # noqa: E402
+import p14_annotate  # noqa: E402
 
-PAGES = [p3_detail, p4_docs, p5_threads, p6_reports, p8_assign]
+PAGES = [p3_detail, p4_docs, p5_threads, p6_reports, p8_assign, p14_annotate]
 
 if __name__ == "__main__":
     kit.load_components()

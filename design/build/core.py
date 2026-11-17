@@ -2,7 +2,7 @@
 import json
 from collections import defaultdict
 
-VERSION = "2.0"  # bump when a component, property or token changes; screens files embed this version
+VERSION = "2.1"  # bump when a component, property or token changes; screens files embed this version
 CMDS = []
 BIND = defaultdict(list)   # (field, variable) -> [node refs]
 STY = defaultdict(list)    # text style -> [node refs]
@@ -51,6 +51,9 @@ COLOR = {
     "shadow-2": ("#15171B1F", "#0000007A", "Popover, menu, toast (0 4 16)."),
     "shadow-3": ("#15171B2E", "#0000008F", "Dialog, sheet, dragged card (0 12 40)."),
     "toggle-thumb": ("#FFFFFF", "#F2F3F5", "Switch thumb."),
+    "highlight": ("#FFF1BF", "#3B3214", "A passage that carries an annotation note."),
+    "highlight-active": ("#FFDF7A", "#5E4C14", "The annotated passage whose note is open."),
+    "selection": ("#DCD7FF", "#3A3370", "Text the human is selecting, before it becomes a note."),
 }
 
 # status: (wash light, ink light, wash dark, ink dark)
@@ -220,6 +223,10 @@ def T(parent, s, st="label-13", c="ink", fill=False, w=None, name=None, align=No
     if name:
         q["name"] = name
     ref = cmd("text.create", q)
+    if maxl == 1:
+        # a truncating text gets a 15 px box whatever its line height, so the line overflows downward and sits
+        # low in a centred row; pinning the box to the line height centres it and keeps the ellipsis
+        cmd("node.set", {"ids": [ref], "height": lh, "textAutoResize": "truncate"})
     bind(ref, "fill", c)
     STY[st].append(ref)
     return ref
@@ -250,6 +257,11 @@ def dot(parent, tok, size=6, name="Dot"):
                               "parent": parent, "name": name, "props": {"fill": col(tok)}})
     bind(ref, "fill", tok)
     return ref
+
+
+def swatch(parent, tok, size=8, name="Status mark"):
+    """The square status mark. Statuses are square (chip and mark), flags are round (pill and dot)."""
+    return R(parent, size, size, fill=tok, r=2, name=name)
 
 
 def V(parent, path, tok="ink-2", filled=False, sw=1.5, name="Vector"):

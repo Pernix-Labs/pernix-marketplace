@@ -13,7 +13,7 @@ Screens 11, 12 and 13 of `pernix/proposal.md` section 3, plus the app shell and 
 
 Rebuild: `python3 design/screens/system/build.py && design/screens/system/export.sh`.
 
-`system.figcraft` starts from a copy of `design/pernix.figcraft`, so its first 24 pages are the unchanged design system and every screen instance links to those components. `pernix.figcraft` is not published as a FigCraft library, so a separate screens file cannot link to it any other way. `build.py` never writes to `pernix.figcraft`.
+`system.figcraft` starts from a copy of `design/pernix.figcraft`, so its first 26 pages are the unchanged design system and every screen instance links to those components. `pernix.figcraft` is not published as a FigCraft library, so a separate screens file cannot link to it any other way. `build.py` never writes to `pernix.figcraft`.
 
 Each page has a `Notes — <screen>` frame at x 0 with the product rules (what each state means, who may do what). Desktop frames sit in the first row, Mobile frames in the second row at y 2400, and each Dark copy closes its row.
 

@@ -2,6 +2,7 @@
 Dark rows."""
 from lib import F, T, setp, frame, dark, inst, slot, fill, asg, cmd
 import app
+from lib import common
 from app import DW, DH, MW, MH
 import notes as N
 
@@ -181,6 +182,38 @@ FORMS = {
         effort=("Filled", "medium", "Passed to the worker."),
         assignee=("Filled", "You", "Only you can run this on the Windows box."),
         deps=[], skips={"Code Review": "Off", "QA": "Off", "PR": "Off"}),
+    "Description · image pasted, uploading": dict(
+        head="New item", crumb="New item", primary="Create item", type="One-Off",
+        title=("Filled", "Windows pass: orca repo add and restart"),
+        desc=("Uploading", "Run `orca repo add` for pernix-marketplace on the Windows box, restart Orca, and "
+                           "confirm the board lists the repo. The error I get today:"),
+        project=("Filled", "pernix-marketplace", "Prefilled from the board filter."),
+        repo=("Filled", "Pernix-Labs/pernix-marketplace", "The item lives in this repo's board."),
+        agent=("Filled", "claude", "From the Pernix agent matrix."), model=("Filled", "opus-5.5", "Models of claude."),
+        effort=("Filled", "medium", "Passed to the worker."),
+        assignee=("Filled", "You", "Only you can run this on the Windows box."),
+        deps=[], skips={"Code Review": "Off", "QA": "Off", "PR": "Off"}),
+    "Description · upload failed": dict(
+        head="New item", crumb="New item", primary="Create item", type="One-Off",
+        title=("Filled", "Windows pass: orca repo add and restart"),
+        desc=("Upload failed", "Run `orca repo add` for pernix-marketplace on the Windows box, restart Orca, and "
+                               "confirm the board lists the repo. The error I get today:"),
+        project=("Filled", "pernix-marketplace", "Prefilled from the board filter."),
+        repo=("Filled", "Pernix-Labs/pernix-marketplace", "The item lives in this repo's board."),
+        agent=("Filled", "claude", "From the Pernix agent matrix."), model=("Filled", "opus-5.5", "Models of claude."),
+        effort=("Filled", "medium", "Passed to the worker."),
+        assignee=("Filled", "You", "Only you can run this on the Windows box."),
+        deps=[], skips={"Code Review": "Off", "QA": "Off", "PR": "Off"}),
+    "Description · preview": dict(
+        head="New item", crumb="New item", primary="Create item", type="One-Off",
+        title=("Filled", "Windows pass: orca repo add and restart"),
+        desc=("Preview", ""),
+        project=("Filled", "pernix-marketplace", "Prefilled from the board filter."),
+        repo=("Filled", "Pernix-Labs/pernix-marketplace", "The item lives in this repo's board."),
+        agent=("Filled", "claude", "From the Pernix agent matrix."), model=("Filled", "opus-5.5", "Models of claude."),
+        effort=("Filled", "medium", "Passed to the worker."),
+        assignee=("Filled", "You", "Only you can run this on the Windows box."),
+        deps=[], skips={"Code Review": "Off", "QA": "Off", "PR": "Off"}),
     "Create Spec": dict(
         head="New item", crumb="New item", primary="Create item", type="Spec",
         title=("Filled", "Watch command with cursor replay"),
@@ -297,16 +330,34 @@ def form(parent, f, touch):
         inst("Input", b, {"State": st, "Size": sz, "Label": "Title", "Value": val if st != "Error" else "",
                           "Helper": f["title"][2] if st == "Error" else "Up to 120 characters."}, fillw=True)
         st, val = f["desc"]
-        inst("Textarea", b, {"State": st, "Size": sz, "Label": "Description", "Value": val,
-                             "Helper": "Markdown. Preview before saving."}, fillw=True)
+        p = {"State": st, "Size": sz, "Label": "Description", "Show attachments": st in ("Uploading", "Upload failed"),
+             "Helper": "terminal-error.png was not attached. Images up to 10 MB." if st == "Upload failed" else
+             "Markdown. Paste, drop or attach images up to 10 MB."}
+        if st != "Preview":
+            p["Value"] = val
+        if st == "Uploading":
+            p["Value"] = val + "\n\n![terminal-error.png](uploading…)"
+        e = inst("Markdown editor", b, p, fillw=True)
+        if st in ("Uploading", "Upload failed"):
+            slot(e, "Attachments", "Image upload", {"State": "Failed" if st == "Upload failed" else "Uploading",
+                                                    "Size": "Touch" if touch else "Md", "Name": "terminal-error.png",
+                                                    "Meta": "12.4 MB · limit is 10 MB" if st == "Upload failed"
+                                                    else "Pasted · 64% of 1.2 MB"})
     panel(main, None, touch, main_body)
 
     def pair(a, c):
         def fn(b):
             g = fgroup(b)
             for k, (label, (st, val, helper)) in enumerate((a, c)):
-                slot(g, "Options", "Select", {"State": st, "Size": sz, "Label": label, "Value": val,
-                                              "Helper": helper}, replace=k == 0, fillw=touch)
+                p = {"State": st, "Size": sz, "Label": label, "Value": val, "Helper": helper}
+                who_ = val.split(" · ")[0]
+                if label in ("Agent", "Assignee") and (who_ in common.AGENTS or val == "You"):
+                    # the picker shows the agent's logo (or initial); an assignee drops the agent name beside a logo
+                    p["Show avatar"] = True
+                    p["Avatar"] = ("Avatar", {"Kind": "Human" if val == "You" else who_, "Size": "Sm"})
+                    if label == "Assignee":
+                        p["Value"] = common.agent_label(val)
+                slot(g, "Options", "Select", p, replace=k == 0, fillw=touch)
         return fn
 
     panel(side, "Where", touch, pair(("Project", f["project"]), ("Repo", f["repo"])))

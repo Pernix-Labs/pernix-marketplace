@@ -2,6 +2,7 @@
 states, and the cover."""
 from core import *  # noqa: F403
 from sheets_a import ICON, ICONS, LIB, page, sheet, section, notes, menu
+import sheets_d
 
 
 def icon_glyph(parent, name, tok):
@@ -265,7 +266,7 @@ def thread_post(kind, state):
     av = I(LIB["Avatar"][("claude" if kind == "Agent" else "Human", "Md")], f, name="Avatar")
     col_ = F(f, "Content", d="v", gap=4, sh="fill")
     head = F(col_, "Header", d="h", gap=8, sh="fill", cross="center")
-    a = T(head, "claude · opus-5.5" if kind == "Agent" else "You", "label-13-strong", "ink")
+    a = T(head, "opus-5.5" if kind == "Agent" else "You", "label-13-strong", "ink")
     m = T(head, "term_8ca9cf · 14:02" if kind == "Agent" else "14:05", "mono-12" if kind == "Agent" else "caption-12",
           "ink-2")
     if kind == "Agent":
@@ -273,6 +274,8 @@ def thread_post(kind, state):
         T(nr, "No reply needed", "micro-11", "ink-2")
     body = T(col_, "Cursor offsets live in state.db per watcher. A restart replays from the last acknowledged event."
              if kind == "Agent" else "Agreed. Keep the cursor per handle, not per terminal.", "body-14", "ink", fill=True)
+    att = F(col_, "Attachments", d="h", gap=8, sh="fill", wrap=True, cgap=8, pad=[4, 0, 0, 0])
+    I(LIB["Image thumb"]["Post"], att)
     if state == "Failed":
         er = F(col_, "Error", d="h", gap=6, cross="center")
         icon_glyph(er, "alert", "negative-600")
@@ -284,6 +287,8 @@ def thread_post(kind, state):
     tprop(c, "Author", a)
     tprop(c, "Meta", m)
     tprop(c, "Body", body)
+    bprop(c, "Show attachments", att, False)
+    slot(att, "Attachments")
     if kind == "Agent":
         bprop(c, "No reply needed", nr, True)
         swap(c, "Avatar", av)
@@ -341,20 +346,20 @@ def composer(state, size):
         c = comp(f)
         tprop(c, "Message", m)
         return c
-    box = F(f, "Field", d="h", pad=[8, 10, 8, 10], h=72 if size == "Desktop" else 88, sv="fixed", sh="fill",
-            fill="surface", stroke="accent-solid" if state == "Focus" else "control", r=6, ring=state == "Focus")
-    dr = T(box, "Reply in thread…" if state == "Default" else "Keep the cursor per handle.",
-           "label-13" if size == "Desktop" else "touch-16", "ink-3" if state == "Default" else "ink", fill=True)
+    box, dr, att = sheets_d.composer_box(f, state, size, 72 if size == "Desktop" else 88)
     foot = F(f, "Footer", d="h", gap=8, sh="fill", cross="center")
     nr = I(LIB["Checkbox"][("Off", "Default")], foot, {"Label": "No reply needed"})
     F(foot, "Spacer", d="h", sh="fill", h=1)
     act = F(foot, "Actions", d="h", gap=8, cross="center")
-    I(LIB["Button"][("Primary", "Default" if state == "Focus" else "Disabled", "Md" if size == "Desktop" else "Touch")],
+    ready = state in ("Focus", "Preview")
+    I(LIB["Button"][("Primary", "Default" if ready else "Disabled", "Md" if size == "Desktop" else "Touch")],
       act, {"Label": "Reply"})
     c = comp(f)
     tprop(c, "Draft", dr)
     bprop(c, "Show no reply", nr, True)
+    bprop(c, "Show attachments", att, state in ("Uploading", "Upload failed"))
     slot(act, "Actions")
+    slot(att, "Attachments")
     return c
 
 
@@ -388,7 +393,9 @@ def thread():
     s = sheet(pg, "06.2", "Thread", w=1840, desc="Every top-level comment opens a thread; replies stay inside it. Thread post, "
               "thread header with whose turn it is, reply composer, thread list row and item cite.")
     body = section(s, "Thread post · Kind × State", d="v",
-                    note="Text properties Author, Meta, Body. Agent posts may carry No reply needed (boolean).")
+                    note="Text properties Author, Meta, Body (rendered markdown). Agent posts may carry No reply needed "
+                         "(boolean). Images posted with the message sit under it: slot Attachments with Image thumb "
+                         "Post, shown by Show attachments.")
     LIB["Thread post"] = {}
     for kind in ("Human", "Agent"):
         for st in ("Default", "Unread", "Sending", "Failed"):
@@ -401,10 +408,12 @@ def thread():
     LIB["Thread header"] = {(st, z): thread_header(st, z) for z in ("Desktop", "Mobile")
                             for st in ("Your turn", "Agent's turn", "Resolved")}
     combine(list(LIB["Thread header"].values()), "Thread header", body, cols=3, gap=12)
-    body = section(s, "Reply composer · State × Size", d="v", note="Text property Draft (placeholder or typed "
-                    "text); slot Actions (Reply, or Post for a new thread); Show no reply hides the No reply needed "
-                    "checkbox. Read-only has text property Message.")
-    LIB["Composer"] = {(st, z): composer(st, z) for z in ("Desktop", "Mobile") for st in ("Default", "Focus", "Read-only")}
+    body = section(s, "Reply composer · State × Size", d="v", note="The markdown editor (06.4) with the thread "
+                    "footer. Text property Draft (placeholder, source, or rendered text in Preview); slot Actions "
+                    "(Reply, or Post for a new thread); slot Attachments with Show attachments for images being "
+                    "uploaded; Show no reply hides the No reply needed checkbox. Read-only has text property Message.")
+    LIB["Composer"] = {(st, z): composer(st, z) for z in ("Desktop", "Mobile")
+                       for st in ("Default", "Focus", "Preview", "Uploading", "Upload failed", "Read-only")}
     combine(list(LIB["Composer"].values()), "Composer", body, cols=3, gap=16)
     body = section(s, "Thread row · State", d="v", note="One row per thread in the Threads tab, newest activity "
                     "first. Slot Flags (Waiting on you, or a turn chip) with Show flags; Selected marks the open "
@@ -759,7 +768,7 @@ def move_target(st, state):
     r = F(None, f"Status={st}, State={state}", d="h", gap=10, pad=[8, 8, 8, 8], w=361, r=6, cross="center",
           fill="surface" if ok else "surface-inset")
     setp(r, minHeight=52)
-    dot(r, f"status/{k}-ink" if ok else "ink-disabled", 8)
+    swatch(r, f"status/{k}-ink" if ok else "ink-disabled", 8)
     tx = F(r, "Text", d="v", gap=1, sh="fill")
     T(tx, st, "touch-15-strong", "ink" if ok else "ink-disabled")
     rule = T(tx, "Reopens scope" if ok else "Needs an assignee", "caption-12", "ink-2" if ok else "ink-disabled",
@@ -832,7 +841,7 @@ def bottom_sheets():
             k = st.lower().replace(" ", "-")
             r = F(b, st, d="h", gap=10, pad=[0, 8, 0, 8], h=52, sh="fill", r=6, cross="center",
                   fill="surface" if ok else "surface-inset")
-            dot(r, f"status/{k}-ink" if ok else "ink-disabled", 8)
+            swatch(r, f"status/{k}-ink" if ok else "ink-disabled", 8)
             tx = F(r, "Text", d="v", gap=1, sh="fill")
             T(tx, st, "touch-15-strong", "ink" if ok else "ink-disabled")
             T(tx, why, "caption-12", "ink-2" if ok else "ink-disabled", fill=True)
@@ -1083,7 +1092,7 @@ def cover():
          "the ink ladder, washes with dot and word, and flat bordered surfaces from the Forvox backoffice; an iris "
          "accent of its own. Every screen is built only from what these pages define.", "body-14", "ink", w=880)
     grid = F(s, "Principles", d="h", gap=16, sh="fill")
-    for h, b in (("Status is never colour alone", "Dot plus word for status; flags add their age."),
+    for h, b in (("Status is never colour alone", "Status: square chip with its word. Flags: pill, dot, word and age."),
                  ("One primary per view", "The next forward action for the item, nothing else in accent."),
                  ("Behaviour over switches", "Labels say what happens, never an internal flag name."),
                  ("Read-only is visible", "Locks name their rule. Done items show the seal."),
@@ -1114,8 +1123,11 @@ def cover():
 
 def build():
     tables()
+    ed = sheets_d.editor()
     thread()
     markdown()
+    sheets_d.annotation()
+    cmd("page.move", {"id": ed, "index": 19})  # 06.4 after 06.3 (index 0 is the default page, deleted later)
     dialogs()
     bottom_sheets()
     feedback()

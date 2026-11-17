@@ -7,7 +7,9 @@ DEPS_OK = [("it_92fd3a6b18", "Store: orphan branch worktree bootstrap", "until i
            ("it_a6e3f20d94", "Engine API on two listeners", "until merge", "QA", False)]
 DEPS_BLOCKED = [("it_a6e3f20d94", "Engine API on two listeners", "until start", "QA", False),
                 ("it_92fd3a6b18", "Store: orphan branch worktree bootstrap", "until implement", "Done", True)]
-FILES = [("design-notes.md", "4 KB · you"), ("watch-latency.png", "118 KB · claude")]
+FILES = [("design-notes.md", "Markdown · added by you · 2 notes sent", "4 KB", "md"),
+         ("replay-after-restart.png", "Posted by you in “Where does the watch cursor live?” · 14:40", "212 KB", "image"),
+         ("watch-latency.png", "Posted by claude in “Heartbeat interval for the watch” · 15 Nov", "118 KB", "image")]
 
 
 def recent(main, it):
@@ -94,6 +96,7 @@ def state_cards(main, it, mobile):
         recent(main, it)
     else:
         deps(main, dl, mobile=True)
+        attachments(main, FILES)
         recent(main, it)
 
 
@@ -116,6 +119,10 @@ def notes_detail():
             "Foreman: moves its workflow drives, Abandon for items it created that nobody approved, Override with a reason.",
             "Assignee: moves its own work forward. It can never be the Code Review or QA agent of its own item.",
             "The daemon enforces every rule and returns the specific error; the UI shows it, it never decides."]),
+        ("Description and attachments", [
+            "The description is markdown, edited with the markdown editor (06.4) on the Edit page and rendered here.",
+            "Attachments lists files and images. An image posted with a thread message shows under that message and here, with the thread it came from. Clicking an image opens it full size.",
+            "Clicking a markdown file (or Annotate) opens it rendered for annotation: page 14 Markdown annotation."]),
         ("Dependencies and gate points", [
             "until start: the item cannot start until the dependency is Done.",
             "until implement: Specifying may run; In Progress waits.",

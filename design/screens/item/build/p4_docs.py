@@ -73,7 +73,8 @@ def notes_docs():
             "Approval is sequential: Design after Requirements, Tasks after Design. Specifying → In Progress needs all three approved.",
             "A doc in the Auto Approve set is approved by the foreman after it reads it. Any other doc waits for you.",
             "You approve in the UI or verbally through the foreman, who records your quote. Both go through the daemon with the doc hash.",
-            "Request changes asks for a reason, sets the doc to changes requested and posts the reason as a thread on the item.",
+            "Request changes opens the doc in the annotation view (page 14). You highlight passages and leave notes; Request changes there sends them. The doc becomes changes requested, the notes are the reason, and agents watching the item are notified with pernix item notes <id> <doc>.md, whose output shows each note's highlighted line numbers.",
+            "Clicking the rendered doc opens the same view, so notes can start from reading as well as from the header.",
             "An edit to an approved doc resets it to draft and shows Edited after approval. The old approval stays in History."]),
         ("Auto Approve and Auto Merge", [
             "Only you edit the Auto Approve set and Auto Merge. The foreman cannot grant itself a gate; agents see them read-only.",
@@ -81,7 +82,7 @@ def notes_docs():
             "Auto Merge on: the foreman merges once CI is green. Off: the merge waits for you as Waiting on you.",
             "Both lock when the item is Done or Abandoned."]),
         ("Mobile", [
-            "Doc switcher and header stack above the doc. Request changes and the Auto Approve picker open as bottom sheets."]),
+            "Doc switcher and header stack above the doc. Request changes opens the annotation view; the Auto Approve picker opens as a bottom sheet."]),
     ])
 
 
@@ -117,20 +118,16 @@ def build_page():
     i = len(states)
     it = item(W, **base)
     st = states[0][2]
-    f, m, _ = desktop(pg, "04 Spec docs · Desktop · Request changes · Light", i, it, tab="Docs", fixed=900)
-    docs_body(m, st, False)
-    dialog(f, "Request changes to Design?", "claude gets your reason in a new thread and revises the doc. "
-           "Design goes back to changes requested.",
-           [("Textarea", {"State": "Filled", "Label": "What should change", "Helper": "Posted as a thread on it_c41d9e2b07.",
-                          "Value": "Keep the cursor per handle, not per terminal. Terminals churn after an Orca restart."})],
-           [("Secondary", "Cancel"), ("Primary", "Request changes")])
-    f, m = mobile(pg, "04 Spec docs · Mobile · Request changes · Light", i, it, tab="Docs", fixed=852)
-    docs_body(m, st, True)
-    sheet(f, "Request changes to Design?",
-          [("Textarea", {"State": "Filled", "Size": "Touch", "Label": "What should change",
-                         "Helper": "Posted as a thread on it_c41d9e2b07.",
-                         "Value": "Keep the cursor per handle, not per terminal."})],
-          "Request changes")
+    # Request changes no longer asks for a reason in a dialog: it opens the annotation view (page 14), and the
+    # notes are the reason. This state is the Docs tab once the notes were sent.
+    it_cr = item(W, **dict(base, pips=["Approved", "Changes requested", "Missing"], flags=[]))
+    st_cr = dict(pips=it_cr["pips"], doc="Design", hstate="Changes requested",
+                 meta="You requested changes with 3 notes · 14:20 · claude notified · open the notes", md=DESIGN)
+    f, m, _ = desktop(pg, "04 Spec docs · Desktop · Changes requested with notes · Light", i, it_cr, tab="Docs")
+    docs_body(m, st_cr, False)
+    f, m = mobile(pg, "04 Spec docs · Mobile · Changes requested with notes · Light", i, it_cr, tab="Docs")
+    docs_body(m, st_cr, True)
+    tabbar(f)
 
     i += 1
     f, m, sd = desktop(pg, "04 Spec docs · Desktop · Editing Auto Approve · Light", i, item(it, auto_open=True), tab="Docs")

@@ -84,7 +84,7 @@ def desktop(pg, name, rowi, it, tab="Overview", dark=False, fixed=None, side=Tru
     cols = row(body, 24, "Columns", cross="min")
     main = col(cols, 16, "Main")
     sd = col(cols, 12, "Details", w=360) if side else None
-    if sd is not None:
+    if side is True:  # side="custom": an empty side column the page fills itself
         details(sd, it)
     return f, main, sd
 
@@ -203,10 +203,17 @@ def deps(main, rows_, title="Dependencies", mobile=False):
 
 
 def attachments(main, files):
+    """Files and images. An image posted with a message also lands here and names its message; a markdown file
+    opens the annotation view (page 14)."""
     c = card(main, "Attachments", gap=0, meta=f"{len(files)} files")
-    for nm, meta in files:
-        I("Row", c, {"Size": DEVICE[0], "Style": "Mono", "Title": nm, "Meta": meta, "Show detail": False,
-                     "Show trailing": False}, fillw=True)
+    for nm, detail, meta, kind in files:
+        r = I("Row", c, {"Size": DEVICE[0], "Style": "Mono", "Title": nm, "Detail": detail, "Meta": meta,
+                         "Show detail": True, "Show meta": DEVICE[0] == "Desktop", "Show trailing": kind == "md"},
+              fillw=True)
+        if kind == "image":
+            slot(r, "Leading", "Image thumb", {"Size": "Row"})
+        elif kind == "md":
+            slot(r, "Trailing", "Button", {"Variant": "Ghost", "Size": "Sm", "Label": "Annotate"})
     return c
 
 

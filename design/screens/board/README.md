@@ -2,7 +2,7 @@
 
 Screens 1, 2, 7, 9 and 10 of the proposal's design scope, built headless in FigCraft from the Pernix design system
 (`design/pernix.figcraft`). Every frame exists for Desktop (1440 × 900) and Mobile (393 wide), in every listed state,
-in light. The main state of each screen also has a Dark copy (variable mode `dark`). 69 design frames and 5 notes frames.
+in light. The main state of each screen also has a Dark copy (variable mode `dark`). 75 design frames and 5 notes frames.
 
 ## Files
 
@@ -80,12 +80,18 @@ Notes frame: `Notes — 07 Create and edit item`.
 
 - `07 Create and edit item · Desktop · Create One-Off`
 - `07 Create and edit item · Desktop · Create Spec`
+- `07 Create and edit item · Desktop · Description · image pasted, uploading`
+- `07 Create and edit item · Desktop · Description · preview`
+- `07 Create and edit item · Desktop · Description · upload failed`
 - `07 Create and edit item · Desktop · Create Spec · Dark`
 - `07 Create and edit item · Desktop · Edit · In Progress`
 - `07 Create and edit item · Desktop · Edit · Planned`
 - `07 Create and edit item · Desktop · Validation errors`
 - `07 Create and edit item · Mobile · Create One-Off`
 - `07 Create and edit item · Mobile · Create Spec`
+- `07 Create and edit item · Mobile · Description · image pasted, uploading`
+- `07 Create and edit item · Mobile · Description · preview`
+- `07 Create and edit item · Mobile · Description · upload failed`
 - `07 Create and edit item · Mobile · Create Spec · Dark`
 - `07 Create and edit item · Mobile · Edit · In Progress`
 - `07 Create and edit item · Mobile · Edit · Planned`
