@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{GitOp, StoreError};
@@ -34,6 +35,9 @@ const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(20);
 /// Exit check spacing once both pipes hit EOF: exit is imminent, so poll tightly.
 const EXIT_POLL: Duration = Duration::from_micros(200);
+/// How long a finished child's pipes may stay open (a grandchild holds them) before we stop
+/// waiting and return what was drained.
+const DRAIN_GRACE: Duration = Duration::from_secs(1);
 const BUSY_LADDER_MS: [u64; 6] = [20, 40, 80, 160, 320, 640];
 const STALE_LOCK: Duration = Duration::from_secs(10);
 const STDERR_MAX: usize = 512;
@@ -296,8 +300,9 @@ fn child_env(env: &GitEnv) -> BTreeMap<OsString, OsString> {
     map
 }
 
-/// Runs to exit or `limit`; `Ok(None)` = killed on timeout. Pipes drain on detached threads so a
-/// grandchild that keeps them open cannot stall a timeout.
+/// Runs to exit or `limit`; `Ok(None)` = killed on timeout. Pipes drain on detached threads and are
+/// awaited at most `DRAIN_GRACE` after exit, so a grandchild that keeps them open (an ssh
+/// ControlMaster) cannot stall the call.
 fn spawn_wait(
     mut cmd: Command,
     input: Option<&[u8]>,
@@ -320,37 +325,48 @@ fn spawn_wait(
     let (eof_tx, eof) = mpsc::channel();
     let stdout = drain(child.stdout.take(), eof_tx.clone());
     let stderr = drain(child.stderr.take(), eof_tx);
-    let feed = match (child.stdin.take(), input) {
-        (Some(mut pipe), Some(bytes)) => {
-            let bytes = bytes.to_vec();
-            // Write errors (child exited early) surface as the child's own exit status.
-            Some(thread::spawn(move || drop(pipe.write_all(&bytes))))
-        }
-        _ => None,
-    };
+    if let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), input) {
+        let bytes = bytes.to_vec();
+        // Detached: write errors (child exited early) surface as the child's own exit status, and
+        // a grandchild holding stdin must not stall the call.
+        thread::spawn(move || drop(pipe.write_all(&bytes)));
+    }
     let Some(code) = wait(&mut child, &eof, limit)? else {
         return Ok(None);
     };
-    if let Some(f) = feed {
-        let _ = f.join();
-    }
+    // Both drains done disconnects the channel; a held pipe times out instead.
+    let _ = eof.recv_timeout(DRAIN_GRACE);
+    let take =
+        |b: &Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap_or_else(|e| e.into_inner()));
     Ok(Some(Out {
         code,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        stdout: take(&stdout),
+        stderr: take(&stderr),
     }))
 }
 
-/// Reads `pipe` to EOF; dropping `eof` at the end wakes `wait`.
-fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> JoinHandle<Vec<u8>> {
+/// Reads `pipe` to EOF into the shared buffer; dropping `eof` at the end wakes `wait`.
+fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> Arc<Mutex<Vec<u8>>> {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let out = Arc::clone(&buf);
     thread::spawn(move || {
-        let mut buf = Vec::new();
         if let Some(mut p) = pipe {
-            let _ = p.read_to_end(&mut buf);
+            let mut chunk = [0u8; 8192];
+            loop {
+                match p.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => out
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .extend_from_slice(&chunk[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
         }
         drop(eof);
-        buf
-    })
+    });
+    buf
 }
 
 /// Sleeps until both pipes close (the child is exiting) or 20 ms pass, then checks for exit;
@@ -792,5 +808,32 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, StoreError::GitTimeout { op: GitOp::Fetch });
         assert!(t.elapsed() < Duration::from_secs(4));
+    }
+
+    /// A grandchild that outlives git and holds stdout/stderr (an ssh ControlMaster) must not
+    /// hold the call past `DRAIN_GRACE`.
+    #[cfg(unix)]
+    #[test]
+    fn held_pipe_returns_after_grace() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let git = scratch_git(&s, None);
+        let t = Instant::now();
+        let out = git
+            .exec(
+                GitOp::Fetch,
+                &repo,
+                &["-c", "alias.zz=!sleep 30 & echo ok", "zz"],
+                None,
+                None,
+                Duration::from_secs(20),
+            )
+            .expect("alias runs");
+        assert_eq!(out, b"ok\n");
+        assert!(
+            t.elapsed() < DRAIN_GRACE + Duration::from_secs(2),
+            "{:?}",
+            t.elapsed()
+        );
     }
 }
