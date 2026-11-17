@@ -41,7 +41,7 @@ pub use error::{
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };
-pub use history::{AgentModelChange, Event, History, HistoryError, Op, OverrideOf};
+pub use history::{AgentModelChange, Event, History, HistoryError, LwwLoss, Op, OverrideOf};
 pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
 pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
 pub use note::{LineRange, Note, Submission};

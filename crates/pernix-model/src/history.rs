@@ -16,6 +16,7 @@ use crate::time::Millis;
 /// One accepted mutation. `key` and `fingerprint` identify the command (design D9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
+    /// Per-clone position derived from file order at load (1, 2, 3, ...); never an identity and never persisted. Key on the idempotency key and group index instead (P3 D17).
     pub seq: u32,
     pub at: Millis,
     pub actor: ActorRef,
@@ -183,6 +184,17 @@ pub enum Op {
     Ruling {
         quote: Box<str>,
     },
+    /// A store merge resolved two edits of one item by last writer wins (P3 D8).
+    Lww(Box<LwwLoss>),
+}
+
+/// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LwwLoss {
+    pub won_at: Millis,
+    pub lost_at: Millis,
+    pub item_md: Box<str>,
+    pub state: Box<str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

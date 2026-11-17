@@ -1,0 +1,746 @@
+//! Text forms on disk: time, actor, enum names, hex, FNV-1a (D7, D12).
+
+use core::fmt;
+
+use pernix_model::text::{parse_agent_name, parse_handle, parse_model_name};
+use pernix_model::{
+    Actor, AgentActor, Approver, AttachmentKind, CaseOutcome, Ci, DocGate, DocKind, Effort,
+    EndReason, FailClass, ItemId, ItemType, MediaType, Millis, Op, Outcome, OverrideOf, PrVerdict,
+    QaPhase, RedCause, Stage, Status, TextError, TextField, Until, Verdict, Via,
+};
+
+const DAY_MS: i64 = 86_400_000;
+/// 0000-01-01T00:00:00.000Z.
+const DATE_MIN: i64 = -719_528 * DAY_MS;
+/// 10000-01-01T00:00:00.000Z, first value written as decimal ms.
+const DATE_END: i64 = 2_932_897 * DAY_MS;
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's algorithm).
+const fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Inverse of `days_from_civil`: `(year, month, day)`.
+const fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + (m <= 2) as i64, m, d)
+}
+
+const fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ` for years 0000-9999, decimal ms otherwise (D12).
+pub(crate) struct TimeText(pub Millis);
+
+impl fmt::Display for TimeText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ms = self.0.0;
+        if !(DATE_MIN..DATE_END).contains(&ms) {
+            return write!(f, "{ms}");
+        }
+        let (y, mo, d) = civil_from_days(ms.div_euclid(DAY_MS));
+        let r = ms.rem_euclid(DAY_MS);
+        let (h, mi, s, milli) = (r / 3_600_000, r / 60_000 % 60, r / 1000 % 60, r % 1000);
+        write!(f, "{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}.{milli:03}Z")
+    }
+}
+
+/// Decimal value of all-digit `b`, `None` if empty or not digits.
+fn digits(b: &[u8]) -> Option<i64> {
+    if b.is_empty() || !b.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(b.iter().fold(0, |n, c| n * 10 + i64::from(c - b'0')))
+}
+
+/// Accepts exactly what `TimeText` writes.
+pub(crate) fn parse_time(s: &str) -> Option<Millis> {
+    let b = s.as_bytes();
+    if b.len() == 24 && b.get(23) == Some(&b'Z') {
+        let sep = [
+            (4, b'-'),
+            (7, b'-'),
+            (10, b'T'),
+            (13, b':'),
+            (16, b':'),
+            (19, b'.'),
+        ];
+        if !sep.iter().all(|&(i, c)| b.get(i) == Some(&c)) {
+            return None;
+        }
+        let field = |from: usize, to: usize| digits(b.get(from..to)?);
+        let (y, mo, d) = (field(0, 4)?, field(5, 7)?, field(8, 10)?);
+        let (h, mi, sec, milli) = (
+            field(11, 13)?,
+            field(14, 16)?,
+            field(17, 19)?,
+            field(20, 23)?,
+        );
+        if !(1..=12).contains(&mo)
+            || !(1..=days_in_month(y, mo)).contains(&d)
+            || h > 23
+            || mi > 59
+            || sec > 59
+        {
+            return None;
+        }
+        let ms = days_from_civil(y, mo, d) * DAY_MS + ((h * 60 + mi) * 60 + sec) * 1000 + milli;
+        return Some(Millis(ms));
+    }
+    let rest = b.strip_prefix(b"-").unwrap_or(b);
+    if rest.first() == Some(&b'0') || !rest.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let ms: i64 = s.parse().ok()?;
+    // Canonical only: in-range values must use the date form.
+    (!(DATE_MIN..DATE_END).contains(&ms)).then_some(Millis(ms))
+}
+
+/// `human` | `system` | `<handle> <agent> <model>[ foreman]` (D7).
+pub(crate) struct ActorText<'a>(pub &'a Actor);
+
+impl fmt::Display for ActorText<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Actor::Human => f.write_str("human"),
+            Actor::System => f.write_str("system"),
+            Actor::Agent(a) => {
+                write!(f, "{} {} {}", a.handle, a.agent, a.model)?;
+                if a.foreman {
+                    f.write_str(" foreman")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Inverse of `ActorText`; each part validated by the P2 parsers.
+pub(crate) fn parse_actor(s: &str) -> Result<Actor, TextError> {
+    match s {
+        "human" => return Ok(Actor::Human),
+        "system" => return Ok(Actor::System),
+        _ => {}
+    }
+    let shape = TextError::Shape {
+        field: TextField::Handle,
+    };
+    let mut it = s.split(' ');
+    let (Some(h), Some(a), Some(m)) = (it.next(), it.next(), it.next()) else {
+        return Err(shape);
+    };
+    let foreman = match (it.next(), it.next()) {
+        (None, _) => false,
+        (Some("foreman"), None) => true,
+        _ => return Err(shape),
+    };
+    Ok(Actor::Agent(AgentActor {
+        handle: parse_handle(h)?,
+        agent: parse_agent_name(a)?,
+        model: parse_model_name(m)?,
+        foreman,
+    }))
+}
+
+/// Name tables: `$to` writes, `$from` reads, both exhaustive over `$ty` (D12).
+macro_rules! names {
+    ($ty:ty, $to:ident, $from:ident, $all:ident { $([$($v:tt)*] $s:literal),* $(,)? }) => {
+        pub(crate) const fn $to(v: $ty) -> &'static str {
+            match v { $($($v)* => $s),* }
+        }
+        pub(crate) fn $from(s: &str) -> Option<$ty> {
+            match s { $($s => Some($($v)*),)* _ => None }
+        }
+        #[cfg(test)]
+        const $all: &[&str] = &[$($s),*];
+    };
+}
+
+names!(Status, status_name, parse_status, STATUS {
+    [Status::Draft] "draft",
+    [Status::Planned] "planned",
+    [Status::Specifying] "specifying",
+    [Status::InProgress] "in-progress",
+    [Status::CodeReview] "code-review",
+    [Status::Qa] "qa",
+    [Status::Pr] "pr",
+    [Status::Done] "done",
+    [Status::Abandoned] "abandoned",
+});
+names!(ItemType, item_type_name, parse_item_type, ITEM_TYPE {
+    [ItemType::OneOff] "one-off",
+    [ItemType::Spec] "spec",
+});
+names!(Stage, stage_name, parse_stage, STAGE {
+    [Stage::CodeReview] "code-review",
+    [Stage::Qa] "qa",
+    [Stage::Pr] "pr",
+});
+names!(Effort, effort_name, parse_effort, EFFORT {
+    [Effort::Low] "low",
+    [Effort::Medium] "medium",
+    [Effort::High] "high",
+});
+names!(Until, until_name, parse_until, UNTIL {
+    [Until::Start] "start",
+    [Until::Implement] "implement",
+    [Until::Merge] "merge",
+});
+names!(DocKind, doc_kind_name, parse_doc_kind, DOC_KIND {
+    [DocKind::Requirements] "requirements",
+    [DocKind::Design] "design",
+    [DocKind::Tasks] "tasks",
+});
+names!(DocGate, doc_gate_name, parse_doc_gate, DOC_GATE {
+    [DocGate::Missing] "missing",
+    [DocGate::Draft] "draft",
+    [DocGate::PendingReview] "pending-review",
+    [DocGate::Approved] "approved",
+    [DocGate::ChangesRequested] "changes-requested",
+});
+names!(Approver, approver_name, parse_approver, APPROVER {
+    [Approver::Human] "human",
+    [Approver::Foreman] "foreman",
+});
+names!(Via, via_name, parse_via, VIA {
+    [Via::Ui] "ui",
+    [Via::Cli] "cli",
+    [Via::Verbal] "verbal",
+    [Via::AutoApprove] "auto-approve",
+});
+names!(Verdict, verdict_name, parse_verdict, VERDICT {
+    [Verdict::Pass] "pass",
+    [Verdict::ChangesRequested] "changes-requested",
+});
+names!(QaPhase, qa_phase_name, parse_qa_phase, QA_PHASE {
+    [QaPhase::Cases] "cases",
+    [QaPhase::Execution] "execution",
+});
+names!(CaseOutcome, case_outcome_name, parse_case_outcome, CASE_OUTCOME {
+    [CaseOutcome::Pass] "pass",
+    [CaseOutcome::Fail(FailClass::Code)] "fail-code",
+    [CaseOutcome::Fail(FailClass::Case)] "fail-case",
+    [CaseOutcome::Fail(FailClass::Env)] "fail-env",
+    [CaseOutcome::Blocked] "blocked",
+});
+names!(FailClass, fail_class_name, parse_fail_class, FAIL_CLASS {
+    [FailClass::Code] "code",
+    [FailClass::Case] "case",
+    [FailClass::Env] "env",
+});
+names!(Ci, ci_name, parse_ci, CI {
+    [Ci::Pending] "pending",
+    [Ci::Green] "green",
+    [Ci::Red(RedCause::Own)] "red-own",
+    [Ci::Red(RedCause::Infra)] "red-infra",
+    [Ci::Red(RedCause::Flake)] "red-flake",
+});
+names!(RedCause, red_cause_name, parse_red_cause, RED_CAUSE {
+    [RedCause::Own] "own",
+    [RedCause::Infra] "infra",
+    [RedCause::Flake] "flake",
+});
+names!(PrVerdict, pr_verdict_name, parse_pr_verdict, PR_VERDICT {
+    [PrVerdict::Pending] "pending",
+    [PrVerdict::Changes] "changes",
+    [PrVerdict::Approved] "approved",
+});
+names!(EndReason, end_reason_name, parse_end_reason, END_REASON {
+    [EndReason::Done] "done",
+    [EndReason::Dropped] "dropped",
+    [EndReason::Failed] "failed",
+    [EndReason::Superseded] "superseded",
+});
+names!(OverrideOf, override_of_name, parse_override_of, OVERRIDE_OF {
+    [OverrideOf::RoundCap(Stage::CodeReview)] "round-cap-code-review",
+    [OverrideOf::RoundCap(Stage::Qa)] "round-cap-qa",
+    [OverrideOf::RoundCap(Stage::Pr)] "round-cap-pr",
+    [OverrideOf::Capacity] "capacity",
+});
+
+/// `merged | report | dropped | superseded <item id>`.
+pub(crate) struct OutcomeText(pub Outcome);
+
+impl fmt::Display for OutcomeText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Outcome::Merged => f.write_str("merged"),
+            Outcome::Report => f.write_str("report"),
+            Outcome::Dropped => f.write_str("dropped"),
+            Outcome::Superseded(id) => write!(f, "superseded {id}"),
+        }
+    }
+}
+
+pub(crate) fn parse_outcome(s: &str) -> Option<Outcome> {
+    match s {
+        "merged" => Some(Outcome::Merged),
+        "report" => Some(Outcome::Report),
+        "dropped" => Some(Outcome::Dropped),
+        _ => ItemId::parse(s.strip_prefix("superseded ")?)
+            .ok()
+            .map(Outcome::Superseded),
+    }
+}
+
+/// Name of a known media type; `None` for `Other` (written as `{"other": ...}`).
+pub(crate) const fn media_name(m: &MediaType) -> Option<&'static str> {
+    match m {
+        MediaType::Png => Some("png"),
+        MediaType::Jpeg => Some("jpeg"),
+        MediaType::Gif => Some("gif"),
+        MediaType::Webp => Some("webp"),
+        MediaType::Markdown => Some("markdown"),
+        MediaType::Other(_) => None,
+    }
+}
+
+pub(crate) fn parse_media(s: &str) -> Option<MediaType> {
+    match s {
+        "png" => Some(MediaType::Png),
+        "jpeg" => Some(MediaType::Jpeg),
+        "gif" => Some(MediaType::Gif),
+        "webp" => Some(MediaType::Webp),
+        "markdown" => Some(MediaType::Markdown),
+        _ => None,
+    }
+}
+
+/// `file | image | spec-doc-<kind> | review-report-<n> | qa-cases | qa-case-review | qa-run`.
+pub(crate) struct KindText(pub AttachmentKind);
+
+impl fmt::Display for KindText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            AttachmentKind::File => f.write_str("file"),
+            AttachmentKind::Image => f.write_str("image"),
+            AttachmentKind::SpecDoc(d) => write!(f, "spec-doc-{}", doc_kind_name(d)),
+            AttachmentKind::ReviewReport(n) => write!(f, "review-report-{n}"),
+            AttachmentKind::QaCases => f.write_str("qa-cases"),
+            AttachmentKind::QaCaseReview => f.write_str("qa-case-review"),
+            AttachmentKind::QaRun => f.write_str("qa-run"),
+        }
+    }
+}
+
+pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
+    Some(match s {
+        "file" => AttachmentKind::File,
+        "image" => AttachmentKind::Image,
+        "qa-cases" => AttachmentKind::QaCases,
+        "qa-case-review" => AttachmentKind::QaCaseReview,
+        "qa-run" => AttachmentKind::QaRun,
+        _ => {
+            if let Some(d) = s.strip_prefix("spec-doc-") {
+                AttachmentKind::SpecDoc(parse_doc_kind(d)?)
+            } else {
+                let n = s.strip_prefix("review-report-")?;
+                // Canonical decimal only, so the name round-trips byte for byte.
+                if n.starts_with('+') || (n.starts_with('0') && n.len() > 1) {
+                    return None;
+                }
+                AttachmentKind::ReviewReport(n.parse().ok()?)
+            }
+        }
+    })
+}
+
+/// Every `op` name, in `Op` declaration order.
+pub(crate) const OP_NAMES: [&str; 50] = [
+    "created",
+    "status",
+    "outcome",
+    "assignee",
+    "title",
+    "description",
+    "agent-model",
+    "effort",
+    "type",
+    "dependency-added",
+    "dependency-removed",
+    "skips",
+    "auto-approve",
+    "auto-merge",
+    "merge-granted",
+    "merge-revoked",
+    "attachment-added",
+    "doc-uploaded",
+    "doc-submitted",
+    "doc-approved",
+    "doc-reset",
+    "changes-requested",
+    "note-added",
+    "note-edited",
+    "note-deleted",
+    "thread-opened",
+    "post",
+    "thread-resolved",
+    "thread-reopened",
+    "assignment-started",
+    "assignment-ended",
+    "paused",
+    "resumed",
+    "branch",
+    "push",
+    "review-opened",
+    "review-report",
+    "qa-cases",
+    "qa-case-review",
+    "qa-run",
+    "waiver",
+    "pr-opened",
+    "pr-ci",
+    "pr-conflict",
+    "pr-verdict",
+    "merged",
+    "cleanup",
+    "override",
+    "ruling",
+    "lww",
+];
+
+/// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
+pub(crate) const fn op_name(op: &Op) -> &'static str {
+    let i = match op {
+        Op::Created { .. } => 0,
+        Op::Status { .. } => 1,
+        Op::Outcome(_) => 2,
+        Op::Assignee { .. } => 3,
+        Op::Title { .. } => 4,
+        Op::Description { .. } => 5,
+        Op::AgentModel(_) => 6,
+        Op::Effort { .. } => 7,
+        Op::Type { .. } => 8,
+        Op::DependencyAdded(_) => 9,
+        Op::DependencyRemoved(_) => 10,
+        Op::Skips { .. } => 11,
+        Op::AutoApprove { .. } => 12,
+        Op::AutoMerge { .. } => 13,
+        Op::MergeGranted => 14,
+        Op::MergeRevoked => 15,
+        Op::AttachmentAdded(_) => 16,
+        Op::DocUploaded { .. } => 17,
+        Op::DocSubmitted(_) => 18,
+        Op::DocApproved { .. } => 19,
+        Op::DocReset { .. } => 20,
+        Op::ChangesRequested { .. } => 21,
+        Op::NoteAdded(_) => 22,
+        Op::NoteEdited { .. } => 23,
+        Op::NoteDeleted(_) => 24,
+        Op::ThreadOpened { .. } => 25,
+        Op::Post { .. } => 26,
+        Op::ThreadResolved { .. } => 27,
+        Op::ThreadReopened(_) => 28,
+        Op::AssignmentStarted { .. } => 29,
+        Op::AssignmentEnded { .. } => 30,
+        Op::Paused { .. } => 31,
+        Op::Resumed { .. } => 32,
+        Op::Branch { .. } => 33,
+        Op::Push(_) => 34,
+        Op::ReviewOpened { .. } => 35,
+        Op::ReviewReport { .. } => 36,
+        Op::QaCases { .. } => 37,
+        Op::QaCaseReview(_) => 38,
+        Op::QaRun { .. } => 39,
+        Op::Waiver { .. } => 40,
+        Op::PrOpened { .. } => 41,
+        Op::PrCi { .. } => 42,
+        Op::PrConflict(_) => 43,
+        Op::PrVerdict(_) => 44,
+        Op::Merged(_) => 45,
+        Op::Cleanup => 46,
+        Op::Override { .. } => 47,
+        Op::Ruling { .. } => 48,
+        Op::Lww(_) => 49,
+    };
+    OP_NAMES[i]
+}
+
+/// Lowercase hex of bytes.
+pub(crate) struct Hex<'a>(pub &'a [u8]);
+
+impl fmt::Display for Hex<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+    }
+}
+
+/// Fills `dst` from exactly `2 * dst.len()` lowercase hex chars.
+pub(crate) fn decode_hex(src: &[u8], dst: &mut [u8]) -> bool {
+    const fn val(c: u8) -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            _ => None,
+        }
+    }
+    if src.len() != dst.len() * 2 {
+        return false;
+    }
+    for (d, &[h, l]) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
+        let (Some(hi), Some(lo)) = (val(h), val(l)) else {
+            return false;
+        };
+        *d = hi << 4 | lo;
+    }
+    true
+}
+
+/// 64-bit FNV-1a.
+pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn time(ms: i64) -> String {
+        TimeText(Millis(ms)).to_string()
+    }
+
+    #[test]
+    fn time_round_trip_at_bounds() {
+        for (ms, text) in [
+            (0, "1970-01-01T00:00:00.000Z"),
+            (-1, "1969-12-31T23:59:59.999Z"),
+            (1_794_904_802_113, "2026-11-17T08:40:02.113Z"),
+            (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+            (DATE_MIN, "0000-01-01T00:00:00.000Z"),
+            (DATE_END - 1, "9999-12-31T23:59:59.999Z"),
+            (DATE_END, "253402300800000"),
+            (DATE_MIN - 1, "-62167219200001"),
+            (i64::MIN, "-9223372036854775808"),
+            (i64::MAX, "9223372036854775807"),
+        ] {
+            assert_eq!(time(ms), text);
+            assert_eq!(parse_time(text), Some(Millis(ms)), "{text}");
+        }
+        let mut x = 0x5052_4e58_u64;
+        for _ in 0..10_000 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let ms = x.cast_signed() >> (x % 40);
+            assert_eq!(parse_time(&time(ms)), Some(Millis(ms)), "{ms}");
+        }
+    }
+
+    #[test]
+    fn time_rejects_non_canonical() {
+        for bad in [
+            "",
+            "-",
+            "0",
+            "-0",
+            "5",
+            "+253402300800000",
+            "0253402300800000",
+            "2026-02-29T00:00:00.000Z",
+            "2026-13-01T00:00:00.000Z",
+            "2026-00-01T00:00:00.000Z",
+            "2026-01-01T24:00:00.000Z",
+            "2026-01-01T00:60:00.000Z",
+            "2026-01-01T00:00:60.000Z",
+            "2026-01-01 00:00:00.000Z",
+            "2026-01-01T00:00:00.000z",
+            "2026-01-01T00:00:00Z",
+            "+026-01-01T00:00:00.000Z",
+            "99999999999999999999",
+        ] {
+            assert_eq!(parse_time(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn actor_text_both_ways() {
+        let agent = |foreman| {
+            Actor::Agent(AgentActor {
+                handle: parse_handle("term_8ca9cfc5-1b2c").unwrap(),
+                agent: parse_agent_name("claude").unwrap(),
+                model: parse_model_name("claude-opus-5.5").unwrap(),
+                foreman,
+            })
+        };
+        for (a, text) in [
+            (Actor::Human, "human"),
+            (Actor::System, "system"),
+            (agent(false), "term_8ca9cfc5-1b2c claude claude-opus-5.5"),
+            (
+                agent(true),
+                "term_8ca9cfc5-1b2c claude claude-opus-5.5 foreman",
+            ),
+        ] {
+            assert_eq!(ActorText(&a).to_string(), text);
+            assert_eq!(parse_actor(text), Ok(a));
+        }
+        for bad in [
+            "",
+            "Human",
+            "term_8c claude",
+            "term_8c claude m foreman x",
+            "term_8c claude m boss",
+            "term_8c  claude m",
+            "x claude m",
+            "term_8c Claude m",
+        ] {
+            assert!(parse_actor(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn enum_tables_both_ways() {
+        macro_rules! check {
+            ($($all:ident $to:ident $from:ident),* $(,)?) => {$(
+                for s in $all {
+                    assert_eq!($from(s).map($to), Some(*s), "{s}");
+                }
+                let mut v = $all.to_vec();
+                v.sort_unstable();
+                v.dedup();
+                assert_eq!(v.len(), $all.len(), stringify!($all));
+            )*};
+        }
+        check!(
+            STATUS status_name parse_status,
+            ITEM_TYPE item_type_name parse_item_type,
+            STAGE stage_name parse_stage,
+            EFFORT effort_name parse_effort,
+            UNTIL until_name parse_until,
+            DOC_KIND doc_kind_name parse_doc_kind,
+            DOC_GATE doc_gate_name parse_doc_gate,
+            APPROVER approver_name parse_approver,
+            VIA via_name parse_via,
+            VERDICT verdict_name parse_verdict,
+            QA_PHASE qa_phase_name parse_qa_phase,
+            CASE_OUTCOME case_outcome_name parse_case_outcome,
+            FAIL_CLASS fail_class_name parse_fail_class,
+            CI ci_name parse_ci,
+            RED_CAUSE red_cause_name parse_red_cause,
+            PR_VERDICT pr_verdict_name parse_pr_verdict,
+            END_REASON end_reason_name parse_end_reason,
+            OVERRIDE_OF override_of_name parse_override_of,
+        );
+        assert_eq!(STATUS.len(), Status::ALL.len());
+        assert_eq!(parse_status("In-Progress"), None);
+    }
+
+    #[test]
+    fn payload_tables_both_ways() {
+        let id = ItemId::from_raw([0x3f, 0x9a, 1, 0xc2, 0xd4]);
+        for o in [
+            Outcome::Merged,
+            Outcome::Report,
+            Outcome::Dropped,
+            Outcome::Superseded(id),
+        ] {
+            assert_eq!(parse_outcome(&OutcomeText(o).to_string()), Some(o));
+        }
+        assert_eq!(
+            OutcomeText(Outcome::Superseded(id)).to_string(),
+            "superseded it_3f9a01c2d4"
+        );
+        assert_eq!(parse_outcome("superseded it_3F9A01C2D4"), None);
+
+        for m in [
+            MediaType::Png,
+            MediaType::Jpeg,
+            MediaType::Gif,
+            MediaType::Webp,
+            MediaType::Markdown,
+        ] {
+            assert_eq!(media_name(&m).and_then(parse_media), Some(m));
+        }
+        assert_eq!(media_name(&MediaType::Other("x/y".into())), None);
+        assert_eq!(parse_media("other"), None);
+
+        let mut kinds = vec![
+            AttachmentKind::File,
+            AttachmentKind::Image,
+            AttachmentKind::ReviewReport(0),
+            AttachmentKind::ReviewReport(2),
+            AttachmentKind::ReviewReport(u16::MAX),
+            AttachmentKind::QaCases,
+            AttachmentKind::QaCaseReview,
+            AttachmentKind::QaRun,
+        ];
+        kinds.extend(DocKind::ALL.map(AttachmentKind::SpecDoc));
+        for k in kinds {
+            assert_eq!(parse_attachment_kind(&KindText(k).to_string()), Some(k));
+        }
+        assert_eq!(
+            KindText(AttachmentKind::SpecDoc(DocKind::Design)).to_string(),
+            "spec-doc-design"
+        );
+        for bad in [
+            "review-report-02",
+            "review-report-+2",
+            "review-report-",
+            "spec-doc-x",
+        ] {
+            assert_eq!(parse_attachment_kind(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn op_names() {
+        let mut v = OP_NAMES.to_vec();
+        v.sort_unstable();
+        v.dedup();
+        assert_eq!(v.len(), OP_NAMES.len());
+        assert!(
+            OP_NAMES
+                .iter()
+                .all(|n| n.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'))
+        );
+        assert_eq!(op_name(&Op::Cleanup), "cleanup");
+        assert_eq!(op_name(&Op::MergeGranted), "merge-granted");
+        assert_eq!(op_name(&Op::PrConflict(true)), "pr-conflict");
+        assert_eq!(
+            op_name(&Op::Lww(Box::new(pernix_model::LwwLoss {
+                won_at: Millis(2),
+                lost_at: Millis(1),
+                item_md: "".into(),
+                state: "".into(),
+            }))),
+            "lww"
+        );
+    }
+
+    #[test]
+    fn hex_and_fnv() {
+        let bytes = [0x00, 0x7f, 0xa5, 0xff];
+        let text = Hex(&bytes).to_string();
+        assert_eq!(text, "007fa5ff");
+        let mut back = [0u8; 4];
+        assert!(decode_hex(text.as_bytes(), &mut back));
+        assert_eq!(back, bytes);
+        assert!(!decode_hex(b"007FA5FF", &mut back));
+        assert!(!decode_hex(b"007fa5f", &mut back));
+        assert!(!decode_hex(b"007fa5fg", &mut back));
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(fnv1a(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+}
