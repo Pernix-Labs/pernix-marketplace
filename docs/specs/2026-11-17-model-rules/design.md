@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-11-17T08:50:00Z
-updatedAt: 2026-11-17T10:56:54Z
-approvedAt: 2026-11-17T08:53:28Z
+updatedAt: 2026-11-17T10:59:25Z
+approvedAt: 2026-11-17T10:59:25Z
 ---
 
 # Design: Model and rules
