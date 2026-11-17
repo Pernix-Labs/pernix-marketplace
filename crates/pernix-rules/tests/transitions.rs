@@ -327,9 +327,13 @@ fn moves_query_matches_apply() {
                             assert!(got.is_ok(), "{label}: {got:?}")
                         }
                         pernix_rules::MoveVerdict::Rejected { error, .. } => {
-                            assert_eq!(got, Err(error), "{label}")
+                            assert_eq!(got, Err(error), "{label}");
+                            assert_eq!(probe, item, "{label}");
                         }
-                        pernix_rules::MoveVerdict::Unreachable => assert!(got.is_err(), "{label}"),
+                        pernix_rules::MoveVerdict::Unreachable => {
+                            assert!(got.is_err(), "{label}");
+                            assert_eq!(probe, item, "{label}");
+                        }
                     }
                 }
             }

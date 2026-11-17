@@ -591,6 +591,7 @@ fn override_needs_hold_and_reason() {
         apply(&mut i, ov("x"), &H, &ctx(&b)),
         Err(RuleError::NothingHeld)
     );
+    assert_eq!(i, before);
     i.review.held_since = Some(Millis(1));
     let held = i.clone();
     assert!(matches!(

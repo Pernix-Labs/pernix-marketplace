@@ -169,13 +169,21 @@ fn gate_per_until() {
             added_at: Millis(1),
         });
         let b = board_with(&i, &[(2, Status::InProgress, &[])]);
-        let got = apply(&mut i.clone(), cmd("k1", start()), &H, &ctx(&b));
+        let mut probe = i.clone();
+        let got = apply(&mut probe, cmd("k1", start()), &H, &ctx(&b));
         assert_eq!(got.is_err(), blocks_start, "{until:?}");
+        if blocks_start {
+            assert_eq!(probe, i, "{until:?}");
+        }
         // Spec start waits only on `start` edges; `implement` gates T6.
         let mut s = fixture(ItemType::Spec, Status::Planned);
         s.deps = i.deps.clone();
+        let s_before = s.clone();
         let got = apply(&mut s, cmd("k1", start()), &H, &ctx(&b));
         assert_eq!(got.is_err(), until == Until::Start, "spec {until:?}");
+        if got.is_err() {
+            assert_eq!(s, s_before, "spec {until:?}");
+        }
         // Resolved once the target is Done.
         let b = board_with(&i, &[(2, Status::Done, &[])]);
         apply(&mut i, cmd("k1", start()), &H, &ctx(&b)).unwrap();
