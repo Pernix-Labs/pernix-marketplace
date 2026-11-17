@@ -391,6 +391,13 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
             };
             (none, reply(&wrong, &default))
         }
+        Some(Script::Runtime(id)) => {
+            let other = Envelope {
+                id: req.id,
+                runtime_id: &id,
+            };
+            (none, reply(&other, &default))
+        }
         Some(Script::NotJson) => (none, b"fake: this is not json\n".to_vec()),
     }
 }

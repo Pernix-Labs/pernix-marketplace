@@ -166,11 +166,7 @@ impl Io {
                     _ => None,
                 };
                 let st = &mut self.stats;
-                let token = self
-                    .client
-                    .discovery()
-                    .map_or(&[][..], |d| d.token.expose());
-                match self.cli.run(cm, full, cursor, token) {
+                match self.cli.run(cm, full, cursor, self.client.last_token()) {
                     Ok(r) => {
                         st.cli_wall_ms_total += u64::from(r.wall_ms);
                         st.cli_last[m.index()] = Some(r.wall_ms);
@@ -430,7 +426,7 @@ impl Reader {
 
         // `derive` allocates: only when an input moved (R9).
         let mut state_changed = false;
-        // Terminal and ps rows feed `derive` only through their `partial`.
+        // Terminal, ps and worker rows feed `derive` only through their `partial`.
         let partial = self.partials();
         let inputs_moved = !self.derived
             || self.routes != routes_before
@@ -443,9 +439,9 @@ impl Reader {
                 total: None,
                 omitted_hosts: 0,
             };
-            let mut buf = [(Method::TerminalList, none); 2];
+            let mut buf = [(Method::TerminalList, none); 3];
             let mut n = 0;
-            for (m, p) in [Method::TerminalList, Method::WorktreePs]
+            for (m, p) in [Method::TerminalList, Method::WorktreePs, Method::WorkerList]
                 .into_iter()
                 .zip(partial)
             {
@@ -467,11 +463,12 @@ impl Reader {
         }
     }
 
-    /// `partial` of the terminals and worktrees sections, the `derive` inputs they carry.
-    fn partials(&self) -> [Option<Partial>; 2] {
+    /// `partial` of the terminals, worktrees and workers sections, the `derive` inputs they carry.
+    fn partials(&self) -> [Option<Partial>; 3] {
         [
             self.snapshot.terminals.partial,
             self.snapshot.worktrees.partial,
+            self.snapshot.workers.partial,
         ]
     }
 
@@ -916,11 +913,6 @@ impl Reader {
         };
         let full = r.full(m);
         let (meta_path, meta_at) = section_meta(&self.snapshot, m);
-        let cap = if m == Method::RunList && !self.runs_full {
-            1
-        } else {
-            MAX_PAGES
-        };
         let p = &mut self.paging[i];
         // 60 s socket retry mid CLI pass: set the pass aside, restored if the socket read fails (R5.3).
         let mut saved = path == Path::Socket && p.n > 0 && p.path == Some(Path::Cli);
@@ -930,8 +922,8 @@ impl Reader {
         if path == Path::Socket || p.n == 0 || p.path != Some(path) {
             p.reset(path);
         }
-        // `cut`: `workerList` stopped by the page cap with `hasMore` still true.
-        let cut = loop {
+        // `capped`: the page cap stopped the read with pages still left.
+        let capped = loop {
             let p = &mut self.paging[i];
             let param = if p.n == 0 {
                 Param::None
@@ -994,8 +986,14 @@ impl Reader {
                     c.cursor.is_some() && (self.runs_full || !known)
                 }
             };
+            // Per page: a re-probe on this page turns an incremental `runList` read into a full one.
+            let cap = if m == Method::RunList && !self.runs_full {
+                1
+            } else {
+                MAX_PAGES
+            };
             if !next || p.n >= cap {
-                break next && m == Method::WorkerList;
+                break next;
             }
             if path == Path::Cli {
                 // One page per floor slot; the cursor waits for the next slot.
@@ -1008,9 +1006,9 @@ impl Reader {
         self.ok(m, path, rejected_full, now_ms);
         let moved = meta_path != path || meta_at.is_none();
         if m == Method::WorkerList {
-            self.finish_workers(path, moved, cut, now_ms)
+            self.finish_workers(path, moved, capped, now_ms)
         } else {
-            self.finish_runs(path, moved, now_ms)
+            self.finish_runs(path, moved, capped, now_ms)
         }
     }
 
@@ -1029,10 +1027,10 @@ impl Reader {
         Ok(rows)
     }
 
-    fn finish_workers(&mut self, path: Path, moved: bool, cut: bool, now_ms: u64) -> Sections {
+    fn finish_workers(&mut self, path: Path, moved: bool, capped: bool, now_ms: u64) -> Sections {
         let m = Method::WorkerList;
         let changed = schema::compare(m, &mut self.paging[0].scratch, &self.snapshot, None);
-        let partial = cut.then(|| Partial {
+        let partial = capped.then(|| Partial {
             shown: u32::try_from(self.paging[0].scratch.a.len()).unwrap_or(u32::MAX),
             total: None,
             omitted_hosts: 0,
@@ -1064,10 +1062,11 @@ impl Reader {
     }
 
     /// Newest-first runs merged onto the known ones: unchanged when every read row is already kept.
-    /// A full re-read replaces the section, so runs deleted in Orca go (unchanged: same row set).
-    fn finish_runs(&mut self, path: Path, moved: bool, now_ms: u64) -> Sections {
+    /// A full re-read that reached the last page replaces the section, so runs deleted in Orca go
+    /// (unchanged: same row set). One the page cap stopped merges like an incremental read.
+    fn finish_runs(&mut self, path: Path, moved: bool, capped: bool, now_ms: u64) -> Sections {
         let m = Method::RunList;
-        let full = self.runs_full;
+        let full = self.runs_full && !capped;
         let p = &self.paging[1];
         let known = &self.snapshot.runs.hashes;
         if !moved

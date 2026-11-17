@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::discovery::{self, Discovery};
+use crate::discovery::{self, Discovery, Secret};
 use crate::error::{ErrorKind, JsonType, ProtocolReason, ReadError};
 use crate::json::{ScanError, Scanner, Span, Token, unescape};
 use crate::method::Method;
@@ -37,6 +37,8 @@ pub struct Reply<'a> {
 pub struct Client {
     dir: PathBuf,
     disc: Option<Discovery>,
+    /// Token of the last good discovery, kept through a failed rediscovery to scrub CLI errors.
+    last_token: Option<Secret>,
     next_id: u64,
     /// Reused request line (256 B initial, DD4).
     req: Vec<u8>,
@@ -270,6 +272,7 @@ impl Client {
         Client {
             dir,
             disc: None,
+            last_token: None,
             next_id: 0,
             req: Vec::with_capacity(256),
             resp: Vec::with_capacity(INITIAL_BUF),
@@ -277,8 +280,14 @@ impl Client {
     }
 
     /// Current discovery, if the last (re)discovery succeeded.
+    #[cfg(any(feature = "fake", feature = "record"))]
     pub fn discovery(&self) -> Option<&Discovery> {
         self.disc.as_ref()
+    }
+
+    /// Escaped token of the last good discovery (empty before one), for scrubbing only.
+    pub fn last_token(&self) -> &[u8] {
+        self.last_token.as_ref().map_or(&[], Secret::expose)
     }
 
     /// Re-reads discovery; `true` if the runtime id differs from the previous one.
@@ -286,6 +295,7 @@ impl Client {
         let old = self.disc.take();
         let new = discovery::read(&self.dir).map_err(ErrorKind::Discovery)?;
         let changed = old.is_some_and(|o| o.runtime_id != new.runtime_id);
+        self.last_token = Some(new.token.clone());
         self.disc = Some(new);
         Ok(changed)
     }

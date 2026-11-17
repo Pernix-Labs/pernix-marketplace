@@ -8,6 +8,9 @@ use std::path::{Path as FsPath, PathBuf};
 use std::time::{Duration, Instant};
 
 use pernix_orca::cli::{Cli, MAX_STDOUT};
+use pernix_orca::client::{Client, Param};
+use pernix_orca::discovery;
+use pernix_orca::fake::FakeRuntime;
 use pernix_orca::{CliEnv, ErrorKind, Method, Path};
 
 fn env(pairs: &[(&str, &FsPath)]) -> CliEnv {
@@ -214,4 +217,34 @@ fn not_found_without_path() {
     );
     let e = c.run(Method::CliStatus, false, None, b"").unwrap_err();
     assert_eq!((e.kind, e.path), (ErrorKind::CliNotFound, Path::Cli));
+}
+
+#[test]
+fn cli_error_is_scrubbed_with_the_last_token_after_failed_rediscovery() {
+    let s = support::Scratch::new("cli-scrub-last");
+    let dir = s.path().join("f");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("repo.list.json"), r#"{"repos":[]}"#).unwrap();
+    let rt = FakeRuntime::start(&dir);
+    let mut client = Client::new(rt.user_data_dir().to_owned());
+    client.call(Method::RepoList, Param::None, SEC).unwrap();
+    let token = String::from_utf8(client.discovery().unwrap().token.expose().to_vec()).unwrap();
+    // Orca gone with its discovery file: the retry's rediscovery fails and drops the cache.
+    rt.stop();
+    fs::remove_file(rt.user_data_dir().join(discovery::FILE)).unwrap();
+    assert!(client.call(Method::RepoList, Param::None, SEC).is_err());
+    assert!(client.discovery().is_none());
+    let echo =
+        format!(r#"{{"ok":false,"error":{{"code":"internal","message":"bad token {token}"}}}}"#);
+    let exe = fake(
+        &s,
+        &["repo list --json\te.json\t1"],
+        &[("e.json", echo.as_bytes())],
+    );
+    let e = cli(&exe, SEC)
+        .run(Method::RepoList, false, None, client.last_token())
+        .unwrap_err();
+    let debug = format!("{e:?}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+    assert!(!debug.contains(&token) && !e.to_string().contains(&token));
 }

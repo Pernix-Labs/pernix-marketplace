@@ -35,6 +35,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
+      - run: cargo clippy -p pernix-orca --lib --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo test -p pernix-orca --all-features --locked
       - run: |

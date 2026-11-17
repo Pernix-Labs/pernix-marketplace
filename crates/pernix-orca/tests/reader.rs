@@ -855,4 +855,95 @@ fn worker_list_page_cap_marks_workers_partial() {
     r.tick(0);
     assert_eq!(env.calls("orchestration.workerList"), 20);
     assert!(r.snapshot().workers.partial.is_some());
+    // R8.4: the state lists the partial section.
+    let OrcaState::Degraded { partial, .. } = r.state() else {
+        panic!("{:?}", r.state());
+    };
+    assert_eq!(partial.len(), 1);
+    assert_eq!(partial[0].0, Method::WorkerList);
+    // The cap stops cutting: the partial clears and the state moves back.
+    env.set(
+        "orchestration.workerList",
+        r#"{"workers":[{"dispatchId":"ctx_1"}],"page":{"hasMore":false}}"#,
+    );
+    r.read_now(2 * S);
+    let t = r.tick(2 * S);
+    assert!(t.state_changed);
+    assert!(
+        matches!(r.state(), OrcaState::Connected { .. }),
+        "{:?}",
+        r.state()
+    );
+}
+
+fn run_ids(r: &Reader) -> Vec<String> {
+    r.snapshot()
+        .runs
+        .rows
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect()
+}
+
+#[test]
+fn capped_full_run_list_reread_merges() {
+    let env = Env::new("rd-runs-cap", false);
+    env.set(
+        "orchestration.runList",
+        &format!(
+            r#"{{"runs":[{{"id":"run_2","coordinator_handle":"{H1}"}},{{"id":"run_1","coordinator_handle":"{H2}"}}]}}"#
+        ),
+    );
+    let mut r = env.reader();
+    r.tick(0);
+    // More than 20 pages: every page has a next cursor.
+    env.set(
+        "orchestration.runList",
+        &format!(r#"{{"runs":[{{"id":"run_3","coordinator_handle":"{H1}"}}],"nextCursor":"c-1"}}"#),
+    );
+    env.fake.set_app_version("1.4.300");
+    for t in [10, 20, 30, 40, 50] {
+        r.tick(t * S);
+    }
+    let before = env.calls("orchestration.runList");
+    r.tick(50 * S);
+    assert_eq!(
+        env.calls("orchestration.runList") - before,
+        20,
+        "full re-read hit the cap"
+    );
+    assert_eq!(run_ids(&r), ["run_3", "run_2", "run_1"]);
+}
+
+#[test]
+fn runtime_change_mid_incremental_run_list_finishes_a_full_read() {
+    let env = Env::new("rd-runs-rt", false);
+    env.set(
+        "orchestration.runList",
+        &format!(
+            r#"{{"runs":[{{"id":"run_2","coordinator_handle":"{H1}"}},{{"id":"run_1","coordinator_handle":"{H2}"}}]}}"#
+        ),
+    );
+    let mut r = env.reader();
+    r.tick(0);
+    // Orca restarted between the T0 reads and runList: page 1 reports the new runtime.
+    env.set(
+        "runs-p1",
+        &format!(r#"{{"runs":[{{"id":"run_3","coordinator_handle":"{H1}"}}],"nextCursor":"c-1"}}"#),
+    );
+    env.set(
+        "runs-p2",
+        &format!(r#"{{"runs":[{{"id":"run_1","coordinator_handle":"{H2}"}}]}}"#),
+    );
+    for s in [
+        Script::Runtime("rt-new".into()),
+        Script::Fixture("runs-p1.json".into()),
+        Script::Fixture("runs-p2.json".into()),
+    ] {
+        env.fake.script(Method::RunList, s);
+    }
+    r.read_now(2 * S);
+    r.tick(2 * S);
+    // Read to the end (run_2 deleted in Orca), not replaced by page 1 alone.
+    assert_eq!(run_ids(&r), ["run_3", "run_1"]);
 }

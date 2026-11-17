@@ -22,5 +22,7 @@ pub enum Script {
     CloseMid,
     /// Default reply under another `id`.
     WrongId,
+    /// Default reply under another `_meta.runtimeId` (a restart seen mid read).
+    Runtime(String),
     NotJson,
 }
