@@ -227,7 +227,12 @@ pub const TRANSITIONS: [Row; 18] = [
         Target::NextStage,
         BOTH,
         &[RV, FM, H],
-        &[P::ReportPresent, P::VerdictPass, P::DocsApproved],
+        &[
+            P::ReportPresent,
+            P::VerdictPass,
+            P::DocsApproved,
+            P::RoundCap,
+        ],
         Inputs::NONE,
     ),
     row(
@@ -454,13 +459,15 @@ pub fn evaluate<B: Board>(
     let pres = row.pres.iter().chain(done_extra).copied();
     report(
         row.id,
-        pres.map(|p| (p, check_pre(p, row.id, item, roles, input, board, cap))),
+        pres.map(|p| (p, check_pre(p, row.id, to, item, roles, input, board, cap))),
     )
 }
 
+#[allow(clippy::too_many_arguments)] // `evaluate`'s inputs, unpacked per precondition
 fn check_pre<B: Board>(
     p: Pre,
     row: RowId,
+    to: Status,
     item: &Item,
     roles: RoleSet,
     input: &MoveInput<'_>,
@@ -501,10 +508,15 @@ fn check_pre<B: Board>(
         P::BranchRecorded => pass(item.branch.is_some(), F::BranchMissing),
         P::HeadRecorded => pass(item.head.is_some(), F::HeadMissing),
         P::RoundCap => {
-            let (stage, held) = if row == RowId::T10 {
-                (Stage::Qa, item.qa.held_since)
-            } else {
-                (Stage::CodeReview, item.review.held_since)
+            // T8/T10 leave the held stage, T7/T9 check the stage they enter.
+            let stage = match (row, to) {
+                (RowId::T8, _) | (_, CodeReview) => Stage::CodeReview,
+                (RowId::T10, _) | (_, Qa) => Stage::Qa,
+                _ => return None,
+            };
+            let held = match stage {
+                Stage::Qa => item.qa.held_since,
+                _ => item.review.held_since,
             };
             pass(held.is_none(), F::RoundCapReached { stage })
         }

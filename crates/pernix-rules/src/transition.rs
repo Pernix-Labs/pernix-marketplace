@@ -316,16 +316,21 @@ pub fn check_override(item: &Item, reason: &str, by: &By<'_>) -> Result<Override
             action: Action::Override,
         });
     }
+    // A hold survives T16/T17, so any status may carry one; prefer the current stage's.
+    let review = item.review.held_since.is_some();
+    let qa = item.qa.held_since.is_some();
     let stage = match item.status {
-        Status::CodeReview if item.review.held_since.is_some() => Stage::CodeReview,
-        Status::Qa if item.qa.held_since.is_some() => Stage::Qa,
+        Status::Qa if qa => Stage::Qa,
+        _ if review => Stage::CodeReview,
+        _ if qa => Stage::Qa,
         _ => return Err(RuleError::NothingHeld),
     };
     check_reason(reason)?;
     Ok(OverridePlan { stage })
 }
 
-/// Records the override, allows one more round and applies the held backward move.
+/// Records the override and allows one more round. In the held stage it also applies the
+/// held backward move.
 pub fn commit_override(item: &mut Item, plan: OverridePlan, reason: Box<str>, st: &Stamp) {
     st.push(
         item,
@@ -334,16 +339,18 @@ pub fn commit_override(item: &mut Item, plan: OverridePlan, reason: Box<str>, st
             reason,
         },
     );
-    let row = if plan.stage == Stage::Qa {
+    let (row, in_stage) = if plan.stage == Stage::Qa {
         item.qa.overrides = item.qa.overrides.saturating_add(1);
         item.qa.held_since = None;
-        RowId::T10
+        (RowId::T10, item.status == Status::Qa)
     } else {
         item.review.overrides = item.review.overrides.saturating_add(1);
         item.review.held_since = None;
-        RowId::T8
+        (RowId::T8, item.status == Status::CodeReview)
     };
-    enter(item, row, Status::InProgress, None, None, None, None, st);
+    if in_stage {
+        enter(item, row, Status::InProgress, None, None, None, None, st);
+    }
 }
 
 /// Status change and its effects (R3.4, R12.3, R9.1, R10.1, R11.1, R18.2).

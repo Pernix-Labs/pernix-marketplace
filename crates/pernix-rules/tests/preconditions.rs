@@ -1116,3 +1116,47 @@ fn several_failures_listed_with_first_as_primary() {
     }
     assert_eq!(i, before);
 }
+
+#[test]
+fn round_cap_hold_survives_back_to_planned() {
+    let b = no_board();
+    let ov = || CommandKind::Override {
+        reason: "one more".into(),
+    };
+    // Code Review hold, T16, Start: T7 is held, and Override clears it in place.
+    let mut i = one(Status::CodeReview);
+    i.review.held_since = Some(Millis(1));
+    apply(&mut i, cmd("r1", bare(Status::Planned)), &fm(), &ctx(&b)).unwrap();
+    apply(&mut i, cmd("r2", start()), &fm(), &ctx(&b)).unwrap();
+    expect_pre(
+        &mut i,
+        &as_(),
+        mv(Status::CodeReview),
+        &b,
+        RowId::T7,
+        Pre::RoundCap,
+        PreFailure::RoundCapReached {
+            stage: Stage::CodeReview,
+        },
+    );
+    apply(&mut i, cmd("r3", ov()), &fm(), &ctx(&b)).unwrap();
+    assert_eq!(i.status, Status::InProgress);
+    assert_eq!((i.review.overrides, i.review.held_since), (1, None));
+    apply(&mut i, cmd("r4", mv(Status::CodeReview)), &as_(), &ctx(&b)).unwrap();
+    // QA hold: T9 into QA is held too, and Override from Code Review stays in Code Review.
+    let mut i = one(Status::CodeReview);
+    i.qa.held_since = Some(Millis(1));
+    expect_pre(
+        &mut i,
+        &rv(),
+        mv(Status::Qa),
+        &b,
+        RowId::T9,
+        Pre::RoundCap,
+        PreFailure::RoundCapReached { stage: Stage::Qa },
+    );
+    apply(&mut i, cmd("r1", ov()), &fm(), &ctx(&b)).unwrap();
+    assert_eq!(i.status, Status::CodeReview);
+    assert_eq!((i.qa.overrides, i.qa.held_since), (1, None));
+    apply(&mut i, cmd("r2", mv(Status::Qa)), &rv(), &ctx(&b)).unwrap();
+}
