@@ -1,10 +1,5 @@
 //! Pernix item storage: file format, worktree, index, sync.
 
-// Dependency edges fixed by design.md "Dependencies"; used from tasks 3-4 on.
-use serde as _;
-use serde_json as _;
-use sha2 as _;
-
 mod attach;
 mod crash;
 mod error;

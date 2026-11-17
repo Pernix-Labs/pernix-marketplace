@@ -156,7 +156,7 @@ pub(crate) fn render_md(item: &Item, rev: u32, wrote: Millis, out: &mut Vec<u8>)
 }
 
 /// Renders the LWW unit (D8): `item.md` into `md`, `state.json` into `state`.
-#[allow(dead_code)] // shortcut: first callers are merge (task 9 tests); drop with lib.rs allows.
+#[allow(dead_code)] // shortcut: no caller, the planned merge-test reuse never landed; delete or use it when a caller arrives.
 pub(crate) fn render_unit(
     item: &Item,
     rev: u32,
@@ -836,7 +836,6 @@ pub fn save_dir(
 }
 
 /// Creates the dir of a new item and writes all of it.
-#[allow(dead_code)] // shortcut: first caller is `Repo::create` (task 8).
 pub fn create_dir(
     dir: &Path,
     item: &Item,

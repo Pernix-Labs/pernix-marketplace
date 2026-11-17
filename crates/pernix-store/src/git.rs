@@ -1,7 +1,5 @@
 //! The only process spawner of the store: resolves `git`, fixed flags and env, timeouts,
 //! busy retry, stdin feeding (D1).
-// shortcut: callers arrive with tasks 5-9; task 9 drops this allow.
-#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -258,6 +256,7 @@ impl Git {
 }
 
 /// Spawn counter for R9.6 tests.
+#[cfg(test)]
 pub(crate) fn spawns() -> u64 {
     SPAWNS.load(Ordering::Relaxed)
 }
@@ -711,7 +710,7 @@ mod tests {
         );
     }
 
-    // Windows `CreateProcess` also searches the app and system dirs, so an empty PATH finds git.
+    // Windows std resolves the program against the parent's PATH, not the child's, so it finds the runner's git.
     #[cfg(not(windows))]
     #[test]
     fn missing_git() {
