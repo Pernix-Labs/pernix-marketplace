@@ -1,0 +1,246 @@
+//! Dependency gates, `AddDependency` / `RemoveDependency`, cycle check and merge
+//! readiness (R7, R11.5, requirements D1, D8, design D10).
+
+use pernix_model::{
+    Action, Ci, Dependency, Field, Item, ItemId, Op, PrVerdict, Pre, PreFailure,
+    PreconditionReport, Role, RowId, RuleError, Status, Until,
+};
+
+use crate::board::{Board, Ctx, Stamp};
+use crate::roles::{By, primary};
+use crate::table::{pass, report};
+
+/// State of one edge's target on the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeState {
+    /// Target is Done (D1).
+    Resolved,
+    Open,
+    /// Unresolved until a human removes or replaces the edge (D8).
+    Abandoned,
+    /// Target is not on the board.
+    Missing,
+}
+
+pub fn edge_state<B: Board>(board: &B, target: ItemId) -> EdgeState {
+    match board.index(target).map(|ix| board.summary(ix).status) {
+        None => EdgeState::Missing,
+        Some(Status::Done) => EdgeState::Resolved,
+        Some(Status::Abandoned) => EdgeState::Abandoned,
+        Some(_) => EdgeState::Open,
+    }
+}
+
+/// First unresolved edge of `item` gating `until`.
+pub fn first_unresolved<B: Board>(item: &Item, board: &B, until: Until) -> Option<ItemId> {
+    item.deps
+        .iter()
+        .filter(|d| d.until == until)
+        .find(|d| edge_state(board, d.target) != EdgeState::Resolved)
+        .map(|d| d.target)
+}
+
+/// The item has passed the gate point `until` (R7.6).
+pub fn gate_passed(item: &Item, until: Until) -> bool {
+    use Status::{CodeReview, Done, InProgress, Pr, Qa};
+    match until {
+        Until::Start => !matches!(item.status, Status::Draft | Status::Planned),
+        Until::Implement => matches!(item.status, InProgress | CodeReview | Qa | Pr | Done),
+        Until::Merge => item.status == Done || item.pr.as_ref().is_some_and(|p| p.merged.is_some()),
+    }
+}
+
+fn lock_check(item: &Item, until: Until) -> Result<(), RuleError> {
+    if gate_passed(item, until) {
+        return Err(RuleError::FieldLocked {
+            field: Field::Dependency,
+            status: item.status,
+        });
+    }
+    Ok(())
+}
+
+fn actor_check(by: &By<'_>, action: Action) -> Result<(), RuleError> {
+    if by.roles.contains(Role::FM) {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AddPlan {
+    edge: Dependency,
+    /// Index of an existing edge to the same target, replaced by this one.
+    replaces: Option<usize>,
+}
+
+/// `AddDependency` (R7.1, R7.2). H and FM; locks before actors (DD1).
+pub fn check_add<B: Board>(
+    item: &Item,
+    target: ItemId,
+    until: Until,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+) -> Result<AddPlan, RuleError> {
+    lock_check(item, until)?;
+    let replaces = item.deps.iter().position(|d| d.target == target);
+    if let Some(old) = replaces.and_then(|i| item.deps.get(i)) {
+        lock_check(item, old.until)?;
+    }
+    actor_check(by, Action::AddDependency)?;
+    if target == item.id {
+        return Err(RuleError::DependencyCycle {
+            path: Box::new([item.id, item.id]),
+        });
+    }
+    if ctx.board.index(target).is_none() {
+        return Err(RuleError::UnknownItem(target));
+    }
+    if let Some(path) = find_cycle(item, target, ctx.board) {
+        return Err(RuleError::DependencyCycle { path });
+    }
+    Ok(AddPlan {
+        edge: Dependency {
+            target,
+            until,
+            added_at: ctx.now,
+        },
+        replaces,
+    })
+}
+
+pub fn commit_add(item: &mut Item, plan: AddPlan, st: &Stamp) {
+    if let Some(i) = plan.replaces.filter(|i| *i < item.deps.len()) {
+        let old = item.deps.remove(i);
+        st.push(item, Op::DependencyRemoved(old));
+    }
+    item.deps.push(plan.edge);
+    st.push(item, Op::DependencyAdded(plan.edge));
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RemovePlan {
+    index: usize,
+}
+
+/// `RemoveDependency` (R7.6): the edge must exist and its gate must not have passed.
+pub fn check_remove(item: &Item, target: ItemId, by: &By<'_>) -> Result<RemovePlan, RuleError> {
+    let (index, edge) = item
+        .deps
+        .iter()
+        .enumerate()
+        .find(|(_, d)| d.target == target)
+        .ok_or(RuleError::UnknownItem(target))?;
+    lock_check(item, edge.until)?;
+    actor_check(by, Action::RemoveDependency)?;
+    Ok(RemovePlan { index })
+}
+
+pub fn commit_remove(item: &mut Item, plan: RemovePlan, st: &Stamp) {
+    if plan.index < item.deps.len() {
+        let old = item.deps.remove(plan.index);
+        st.push(item, Op::DependencyRemoved(old));
+    }
+}
+
+/// Path `[item, target, .., item]` if `item -> target` closes a cycle. BFS from
+/// `target` over `isBlockedBy` edges with one scratch of 2V (`parent`, then queue).
+/// The item's own edges come from `item`, not the board's copy (D10).
+fn find_cycle<B: Board>(item: &Item, target: ItemId, board: &B) -> Option<Box<[ItemId]>> {
+    const NONE: u32 = u32::MAX;
+    let n = board.len() as usize;
+    let start = board.index(target)?;
+    let self_ix = board.index(item.id);
+    let mut scratch = vec![NONE; 2 * n];
+    let (parent, queue) = scratch.split_at_mut(n);
+    *parent.get_mut(start as usize)? = start;
+    *queue.first_mut()? = start;
+    let (mut head, mut tail) = (0usize, 1usize);
+    while head < tail {
+        let v = *queue.get(head)?;
+        head += 1;
+        let edges = if Some(v) == self_ix {
+            item.deps.as_slice()
+        } else {
+            board.deps(v)
+        };
+        for d in edges {
+            if d.target == item.id {
+                return Some(path(item.id, v, parent, board));
+            }
+            let Some(w) = board.index(d.target) else {
+                continue;
+            };
+            if let Some(p) = parent.get_mut(w as usize)
+                && *p == NONE
+            {
+                *p = v;
+                if let Some(q) = queue.get_mut(tail) {
+                    *q = w;
+                    tail += 1;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn path<B: Board>(item: ItemId, mut v: u32, parent: &[u32], board: &B) -> Box<[ItemId]> {
+    let mut chain = vec![item];
+    loop {
+        chain.push(board.summary(v).id);
+        match parent.get(v as usize) {
+            Some(&p) if p != v => v = p,
+            _ => break,
+        }
+    }
+    chain.get_mut(1..).into_iter().for_each(<[ItemId]>::reverse);
+    chain.push(item);
+    chain.into_boxed_slice()
+}
+
+/// Merge readiness (R11.5): ci green, no conflict, verdict approved, permission
+/// (Auto Merge or H grant), no unresolved `merge` edge. Reported against T14.
+pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionReport> {
+    use PreFailure as F;
+    let pr = item.pr.as_ref();
+    let edge = first_unresolved(item, board, Until::Merge);
+    let checks = [
+        (
+            Pre::CiGreen,
+            pass(pr.is_some_and(|p| p.ci == Ci::Green), F::CiNotGreen),
+        ),
+        (
+            Pre::NoConflict,
+            pass(pr.is_some_and(|p| !p.conflict), F::Conflict),
+        ),
+        (
+            Pre::VerdictApproved,
+            pass(
+                pr.is_some_and(|p| p.verdict == PrVerdict::Approved),
+                F::VerdictNotApproved,
+            ),
+        ),
+        (
+            Pre::MergePermission,
+            pass(
+                item.auto_merge || pr.is_some_and(|p| p.permission.is_some()),
+                F::MergePermissionMissing,
+            ),
+        ),
+        (
+            Pre::MergeEdges,
+            Some(edge.map_or(Ok(()), |target| {
+                Err(F::DependencyUnresolved {
+                    target,
+                    until: Until::Merge,
+                })
+            })),
+        ),
+    ];
+    report(RowId::T14, checks.into_iter())
+}

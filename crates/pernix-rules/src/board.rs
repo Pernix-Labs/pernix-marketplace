@@ -1,0 +1,101 @@
+//! Read-only board view, apply context and id minting (design D5, D10).
+
+use pernix_model::{
+    ActorRef, Dependency, Id, IdemKey, Item, ItemId, ItemType, Millis, Op, RepoKey, RuleError,
+    Status,
+};
+
+/// What rules read about another item on the board. `Copy`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub id: ItemId,
+    pub ty: ItemType,
+    pub status: Status,
+    pub repo: RepoKey,
+    pub counts_toward_cap: bool,
+}
+
+/// Read-only board view filled by the caller. Indices are dense `0..len()` (design D10).
+pub trait Board {
+    fn len(&self) -> u32;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    fn index(&self, id: ItemId) -> Option<u32>;
+    /// `ix` comes from `index`.
+    fn summary(&self, ix: u32) -> Summary;
+    fn deps(&self, ix: u32) -> &[Dependency];
+    /// Items of `repo` that count toward the running cap (`counts_toward_cap`).
+    fn running(&self, repo: &RepoKey) -> u16;
+}
+
+/// Everything `apply` reads besides the item: time, entropy, board, running cap.
+pub struct Ctx<'a, B: Board> {
+    pub now: Millis,
+    /// 5 bytes per minted id, consumed in order.
+    pub entropy: &'a [u8],
+    pub board: &'a B,
+    /// Running cap per repo (configuration, default 2).
+    pub cap: u16,
+}
+
+/// Event metadata for one accepted command. Commit handlers append through it.
+#[derive(Clone, Copy, Debug)]
+pub struct Stamp {
+    pub at: Millis,
+    pub actor: ActorRef,
+    pub key: IdemKey,
+    pub fp: u64,
+}
+
+impl Stamp {
+    /// Appends one event for this command.
+    pub fn push(&self, item: &mut Item, op: Op) {
+        item.history
+            .append(self.at, self.actor, self.key, self.fp, op);
+    }
+}
+
+/// The `n`th id (0-based) from `ctx.entropy`. `EntropyExhausted` when short.
+pub fn mint<K, B: Board>(ctx: &Ctx<'_, B>, n: usize) -> Result<Id<K>, RuleError> {
+    let start = n.checked_mul(5).ok_or(RuleError::EntropyExhausted)?;
+    ctx.entropy
+        .get(start..start + 5)
+        .and_then(|b| <[u8; 5]>::try_from(b).ok())
+        .map(Id::from_raw)
+        .ok_or(RuleError::EntropyExhausted)
+}
+
+/// A new item id from the first 5 entropy bytes, unique on the board.
+pub fn mint_item<B: Board>(ctx: &Ctx<'_, B>) -> Result<ItemId, RuleError> {
+    let id = mint(ctx, 0)?;
+    if ctx.board.index(id).is_some() {
+        return Err(RuleError::IdCollision);
+    }
+    Ok(id)
+}
+
+#[allow(dead_code)] // used by the task 4-6 handlers
+/// The `n`th id scoped to `item` (thread, post, attachment, note, submission),
+/// rejected with `IdCollision` if any scoped id of the item has the same bytes.
+pub fn mint_scoped<K, B: Board>(
+    item: &Item,
+    ctx: &Ctx<'_, B>,
+    n: usize,
+) -> Result<Id<K>, RuleError> {
+    let id: Id<K> = mint(ctx, n)?;
+    if scoped_in_use(item, id.raw()) {
+        return Err(RuleError::IdCollision);
+    }
+    Ok(id)
+}
+
+#[allow(dead_code)] // used by the task 4-6 handlers
+fn scoped_in_use(item: &Item, raw: [u8; 5]) -> bool {
+    item.threads
+        .iter()
+        .any(|t| t.id.raw() == raw || t.posts.iter().any(|p| p.id.raw() == raw))
+        || item.attachments.iter().any(|a| a.id.raw() == raw)
+        || item.notes.iter().any(|n| n.id.raw() == raw)
+        || item.submissions.iter().any(|s| s.id.raw() == raw)
+}

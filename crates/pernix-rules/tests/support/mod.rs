@@ -1,0 +1,376 @@
+//! Shared test support: `VecBoard`, actors, fixed entropy and `fixture(ty, status)`.
+#![allow(dead_code)] // each test binary uses a subset
+
+use pernix_model::text::{
+    parse_dispatch_id, parse_handle, parse_idem_key, parse_repo_key, parse_task_id,
+};
+use pernix_model::*;
+use pernix_rules::{Board, Ctx, Summary, counts_toward_cap};
+
+pub const NOW: Millis = Millis(1_000_000);
+/// 8 ids worth of fixed entropy.
+pub const ENTROPY: [u8; 40] = [
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22, 0x23, 0x24, 0x30, 0x31, 0x32, 0x33, 0x34, 0x40,
+    0x41, 0x42, 0x43, 0x44, 0x50, 0x51, 0x52, 0x53, 0x54, 0x60, 0x61, 0x62, 0x63, 0x64, 0x70, 0x71,
+    0x72, 0x73, 0x74, 0x80, 0x81, 0x82, 0x83, 0x84,
+];
+pub const CAP: u16 = 2;
+
+pub fn id(n: u8) -> ItemId {
+    ItemId::from_raw([0, 0, 0, 0, n])
+}
+pub fn sha(n: u8) -> GitSha {
+    GitSha::parse(&format!("{n:02x}").repeat(20)).unwrap()
+}
+pub fn att(n: u8) -> AttachmentId {
+    AttachmentId::from_raw([9, 9, 9, 9, n])
+}
+pub fn key(s: &str) -> IdemKey {
+    parse_idem_key(s).unwrap()
+}
+pub fn repo() -> RepoKey {
+    parse_repo_key("pernix").unwrap()
+}
+
+fn agent(handle: &str, foreman: bool) -> AgentActor {
+    AgentActor {
+        handle: parse_handle(handle).unwrap(),
+        agent: text::parse_agent_name("claude").unwrap(),
+        model: text::parse_model_name("opus-5").unwrap(),
+        foreman,
+    }
+}
+
+pub fn fm_agent() -> AgentActor {
+    agent("term_f0", true)
+}
+pub fn as_agent() -> AgentActor {
+    agent("term_a0", false)
+}
+pub fn rv_agent() -> AgentActor {
+    agent("term_b0", false)
+}
+pub fn qa_agent() -> AgentActor {
+    agent("term_c0", false)
+}
+pub fn ag_agent() -> AgentActor {
+    agent("term_d0", false)
+}
+
+pub const H: Actor = Actor::Human;
+pub const SYS: Actor = Actor::System;
+pub fn fm() -> Actor {
+    Actor::Agent(fm_agent())
+}
+pub fn as_() -> Actor {
+    Actor::Agent(as_agent())
+}
+pub fn rv() -> Actor {
+    Actor::Agent(rv_agent())
+}
+pub fn qa() -> Actor {
+    Actor::Agent(qa_agent())
+}
+pub fn ag() -> Actor {
+    Actor::Agent(ag_agent())
+}
+
+/// One actor per role. On a `fixture` item each holds exactly the role named (plus AG for agents).
+pub fn role_pool() -> [(Role, Actor); 7] {
+    [
+        (Role::H, H),
+        (Role::FM, fm()),
+        (Role::AS, as_()),
+        (Role::RV, rv()),
+        (Role::QA, qa()),
+        (Role::AG, ag()),
+        (Role::SYS, SYS),
+    ]
+}
+
+/// Board of summaries and edges, indexed in insertion order.
+#[derive(Default)]
+pub struct VecBoard {
+    pub items: Vec<(Summary, Vec<Dependency>)>,
+}
+
+impl VecBoard {
+    pub fn of(items: &[&Item]) -> Self {
+        let mut b = Self::default();
+        items.iter().for_each(|i| b.put(i));
+        b
+    }
+
+    /// Inserts or replaces `item`'s summary and edges.
+    pub fn put(&mut self, item: &Item) {
+        let entry = (
+            Summary {
+                id: item.id,
+                ty: item.ty,
+                status: item.status,
+                repo: item.repo,
+                counts_toward_cap: counts_toward_cap(item),
+            },
+            item.deps.clone(),
+        );
+        match self.items.iter_mut().find(|(s, _)| s.id == item.id) {
+            Some(slot) => *slot = entry,
+            None => self.items.push(entry),
+        }
+    }
+
+    /// A bare item `id` in `status`, counted toward the cap when active.
+    pub fn add(&mut self, n: u8, status: Status) -> ItemId {
+        let mut it = fixture(ItemType::OneOff, status);
+        it.id = id(n);
+        self.put(&it);
+        it.id
+    }
+}
+
+impl Board for VecBoard {
+    fn len(&self) -> u32 {
+        self.items.len() as u32
+    }
+    fn index(&self, id: ItemId) -> Option<u32> {
+        self.items
+            .iter()
+            .position(|(s, _)| s.id == id)
+            .map(|i| i as u32)
+    }
+    fn summary(&self, ix: u32) -> Summary {
+        self.items[ix as usize].0
+    }
+    fn deps(&self, ix: u32) -> &[Dependency] {
+        &self.items[ix as usize].1
+    }
+    fn running(&self, repo: &RepoKey) -> u16 {
+        self.items
+            .iter()
+            .filter(|(s, _)| s.repo == *repo && s.counts_toward_cap)
+            .count() as u16
+    }
+}
+
+pub fn ctx(board: &VecBoard) -> Ctx<'_, VecBoard> {
+    Ctx {
+        now: NOW,
+        entropy: &ENTROPY,
+        board,
+        cap: CAP,
+    }
+}
+
+pub fn cmd(k: &str, kind: CommandKind) -> Command {
+    Command { key: key(k), kind }
+}
+
+/// A move to `to` carrying every optional input (reason, quote, PR number).
+pub fn mv(to: Status) -> CommandKind {
+    CommandKind::Move(MoveArgs {
+        to,
+        reason: Some("because".into()),
+        quote: Some("go ahead".into()),
+        superseded_by: None,
+        pr: Some(7),
+    })
+}
+
+pub fn start_args() -> StartArgs {
+    StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: parse_task_id("task_000000000001").unwrap(),
+            worktree: "/tmp/wt".into(),
+            actor: as_agent(),
+        }),
+        capacity_override: None,
+    }
+}
+
+fn record(ended: bool) -> AssignmentRecord {
+    AssignmentRecord {
+        dispatch: parse_dispatch_id("ctx_000000000000").unwrap(),
+        task: parse_task_id("task_000000000000").unwrap(),
+        worktree: "/tmp/wt0".into(),
+        actor: 0,
+        started: Millis(10),
+        end: ended.then_some(AssignmentEnd {
+            at: Millis(20),
+            reason: EndReason::Done,
+            cause: None,
+        }),
+        last_pushed: Some(sha(2)),
+        pause: None,
+        worktree_fate: ended.then_some(WorktreeFate::Removed),
+    }
+}
+
+fn approved_docs() -> Box<[DocState; 3]> {
+    Box::new(core::array::from_fn(|i| DocState {
+        gate: DocGate::Approved,
+        current: Some(att(i as u8)),
+        submitted_at: Some(Millis(5)),
+        approval: Some(Approval {
+            by: Approver::Human,
+            via: Via::Ui,
+            quote: None,
+            at: Millis(6),
+            hash: ContentHash([i as u8; 32]),
+        }),
+        changes_on: None,
+    }))
+}
+
+/// An item (id `it_0000000001`) in `status` satisfying every precondition of the
+/// forward rows leaving `status`. Backward rows need one helper: T8 `changes_requested`,
+/// T10 `code_fail`, T15 `report_only` (see `prepare`). Actors: index 0 = AS, 1 = RV, 2 = QA.
+pub fn fixture(ty: ItemType, status: Status) -> Item {
+    use Status::*;
+    let active_or_later = !matches!(status, Draft | Planned);
+    let mut item = Item {
+        id: id(1),
+        ty,
+        status,
+        status_since: Millis(100),
+        title: "Fixture item".into(),
+        description: "Fixture description".into(),
+        project: text::parse_project_key("pernix").unwrap(),
+        repo: repo(),
+        agent: Some(text::parse_agent_name("claude").unwrap()),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
+        effort: Some(Effort::Medium),
+        assignee: Assignee::None,
+        deps: Vec::new(),
+        skips: Skips::NONE,
+        auto_approve: if ty == ItemType::Spec {
+            DocSet::ALL
+        } else {
+            DocSet::NONE
+        },
+        auto_merge: false,
+        docs: (ty == ItemType::Spec).then(approved_docs),
+        branch: None,
+        head: None,
+        review: ReviewState::default(),
+        qa: QaState::default(),
+        pr: None,
+        assignments: Vec::new(),
+        attachments: Vec::new(),
+        threads: Vec::new(),
+        notes: Vec::new(),
+        submissions: Vec::new(),
+        actors: vec![as_agent(), rv_agent(), qa_agent()],
+        created_by: ActorRef::Human,
+        human_go: status != Draft,
+        relates_to: Box::new([]),
+        outcome: None,
+        history: History::new(),
+    };
+    if active_or_later {
+        item.assignee = Assignee::Agent(0);
+        item.assignments.push(record(false));
+        item.branch = Some("feat/fixture".into());
+        item.head = Some(sha(2));
+    }
+    if matches!(status, CodeReview | Qa | Pr | Done) {
+        item.review.rounds.push(ReviewRound {
+            n: 1,
+            from: None,
+            to: sha(2),
+            report: Some(att(10)),
+            reviewer: Some(ActorRef::Agent(1)),
+            verdict: Some(Verdict::Pass),
+        });
+    }
+    if matches!(status, Qa | Pr | Done) {
+        item.review.last_reviewed = Some(sha(1));
+        item.qa = QaState {
+            phase: QaPhase::Execution,
+            case_author: Some(ActorRef::Agent(2)),
+            cases: Some(att(11)),
+            case_review: Some((ActorRef::Agent(2), Verdict::Pass)),
+            runs: vec![RunReport {
+                attachment: att(12),
+                by: ActorRef::Agent(2),
+                head: sha(2),
+                at: Millis(50),
+                cases: Box::new([CaseResult {
+                    case: "docs/test-cases/feature/a.md".into(),
+                    outcome: CaseOutcome::Pass,
+                    waiver: None,
+                }]),
+            }],
+            ..QaState::default()
+        };
+    }
+    if matches!(status, Pr | Done) {
+        item.assignments = vec![record(true)];
+        item.pr = Some(PrState {
+            number: 7,
+            head: sha(2),
+            ci: Ci::Green,
+            ci_at: Millis(60),
+            conflict: false,
+            verdict: PrVerdict::Approved,
+            verdict_at: Some(Millis(61)),
+            permission: Some(Millis(62)),
+            merged: Some(sha(2)),
+            cleanup_done: true,
+        });
+    }
+    match status {
+        Done => item.outcome = Some(Outcome::Merged),
+        Abandoned => item.outcome = Some(Outcome::Dropped),
+        _ => {}
+    }
+    item
+}
+
+/// Current round verdict `changes-requested` (T8).
+pub fn changes_requested(item: &mut Item) {
+    item.review.rounds.last_mut().unwrap().verdict = Some(Verdict::ChangesRequested);
+}
+
+/// Current run has a FAIL classed `code` (T10).
+pub fn code_fail(item: &mut Item) {
+    item.qa.runs.last_mut().unwrap().cases = Box::new([CaseResult {
+        case: "docs/test-cases/feature/a.md".into(),
+        outcome: CaseOutcome::Fail(FailClass::Code),
+        waiver: None,
+    }]);
+}
+
+/// All three stages skipped, assignment ended `done`, worktree removed (T15).
+pub fn report_only(item: &mut Item) {
+    item.skips = Skips::ALL;
+    item.assignments = vec![record(true)];
+}
+
+/// Adjusts a `fixture` so `row`'s preconditions hold.
+pub fn prepare(row: RowId, item: &mut Item) {
+    match row {
+        RowId::T8 => changes_requested(item),
+        RowId::T10 => code_fail(item),
+        RowId::T15 => report_only(item),
+        _ => {}
+    }
+}
+
+pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
+    CreateItem {
+        ty,
+        status,
+        title: "New item".into(),
+        description: "Body".into(),
+        project: text::parse_project_key("pernix").unwrap(),
+        repo: repo(),
+        agent: Some(text::parse_agent_name("claude").unwrap()),
+        model: Some(text::parse_model_name("opus-5").unwrap()),
+        effort: None,
+        auto_approve: None,
+        auto_merge: false,
+        relates_to: Box::new([]),
+        quote: Some("human said go".into()),
+    }
+}

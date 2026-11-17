@@ -1,5 +1,5 @@
 //! Typed commands (R19). Payloads are owned `Box<str>` / `Box<[T]>` so commit moves them in (design D3).
-//! `Hash` feeds the idempotency fingerprint (design D9).
+//! The idempotency fingerprint is written field by field in `pernix-rules` (never `derive(Hash)`).
 
 use crate::actor::AgentActor;
 use crate::assignment::{EndReason, WorktreeFate};

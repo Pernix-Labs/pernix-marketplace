@@ -1,0 +1,441 @@
+//! `create` (T1/T2), `Move`, `Start` (T4/T5) and round-cap `Override` with their
+//! effects (R3, R5, R12.1, R12.4, design D11, D12).
+
+use pernix_model::{
+    Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, Ci, CreateItem, DocSet,
+    EndReason, History, IdemKey, Item, ItemType, MoveArgs, Op, Outcome, OverrideOf, PrState,
+    PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role, RowId, RuleError, Stage, StartArgs,
+    StartAssignee, Status,
+    text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
+};
+
+use crate::board::{Board, Ctx, Stamp, mint_item};
+use crate::body_error;
+use crate::idem::fingerprint;
+use crate::roles::{By, creation_roles, intern_agent, primary};
+use crate::table::{
+    AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
+    row_by_id,
+};
+
+/// T1/T2: a new item in Draft or Planned.
+pub fn create<B: Board>(
+    cmd: CreateItem,
+    key: IdemKey,
+    actor: &Actor,
+    ctx: &Ctx<'_, B>,
+) -> Result<Item, RuleError> {
+    let invalid = RuleError::InvalidTransition {
+        ty: cmd.ty,
+        from: cmd.status,
+        to: cmd.status,
+    };
+    let row = match cmd.status {
+        Status::Draft => row_by_id(RowId::T1),
+        Status::Planned => row_by_id(RowId::T2),
+        _ => None,
+    }
+    .ok_or(invalid)?;
+    let roles = creation_roles(actor);
+    if !row.actors.intersects(roles) {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action: Action::Create,
+        });
+    }
+    check_body(&cmd.description).map_err(body_error)?;
+    if let Some(q) = &cmd.quote {
+        check_quote(q)?;
+    }
+    if let Some(id) = cmd
+        .relates_to
+        .iter()
+        .find(|id| ctx.board.index(**id).is_none())
+    {
+        return Err(RuleError::UnknownItem(*id));
+    }
+    let human = roles.contains(Role::H);
+    report(
+        row.id,
+        row.pres.iter().map(|&p| {
+            use PreFailure as F;
+            let r = match p {
+                Pre::TitleValid => pass(check_title(&cmd.title).is_ok(), F::TitleInvalid),
+                Pre::DescriptionSet => {
+                    pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
+                }
+                Pre::AgentSet => pass(cmd.agent.is_some(), F::AgentMissing),
+                Pre::ModelSet => pass(cmd.model.is_some(), F::ModelMissing),
+                Pre::HumanQuote => pass(human || cmd.quote.is_some(), F::QuoteRequired),
+                _ => None,
+            };
+            (p, r)
+        }),
+    )
+    .map_err(RuleError::Preconditions)?;
+    let id = mint_item(ctx)?;
+
+    // Commit: build the item; nothing below fails.
+    let fp = fingerprint(&cmd);
+    let (created_by, actors) = match actor {
+        Actor::Human => (ActorRef::Human, Vec::new()),
+        Actor::System => (ActorRef::System, Vec::new()),
+        Actor::Agent(a) => (ActorRef::Agent(0), vec![*a]),
+    };
+    let spec = cmd.ty == ItemType::Spec;
+    let title = if cmd.title.trim().len() == cmd.title.len() {
+        cmd.title
+    } else {
+        Box::from(cmd.title.trim())
+    };
+    let mut history = History::new();
+    history.append(
+        ctx.now,
+        created_by,
+        key,
+        fp,
+        Op::Created {
+            status: cmd.status,
+            quote: cmd.quote,
+        },
+    );
+    Ok(Item {
+        id,
+        ty: cmd.ty,
+        status: cmd.status,
+        status_since: ctx.now,
+        title,
+        description: cmd.description,
+        project: cmd.project,
+        repo: cmd.repo,
+        agent: cmd.agent,
+        model: cmd.model,
+        effort: cmd.effort,
+        assignee: Assignee::None,
+        deps: Vec::new(),
+        skips: pernix_model::Skips::NONE,
+        auto_approve: if spec {
+            cmd.auto_approve.unwrap_or(DocSet::ALL)
+        } else {
+            DocSet::NONE
+        },
+        auto_merge: spec && cmd.auto_merge,
+        docs: spec.then(Box::default),
+        branch: None,
+        head: None,
+        review: Default::default(),
+        qa: Default::default(),
+        pr: None,
+        assignments: Vec::new(),
+        attachments: Vec::new(),
+        threads: Vec::new(),
+        notes: Vec::new(),
+        submissions: Vec::new(),
+        actors,
+        created_by,
+        human_go: cmd.status == Status::Planned,
+        relates_to: cmd.relates_to,
+        outcome: None,
+        history,
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MovePlan {
+    row: RowId,
+}
+
+/// `Move`: row lookup, actors, input shapes, then every precondition of the row.
+pub fn check_move<B: Board>(
+    item: &Item,
+    a: &MoveArgs,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+) -> Result<MovePlan, RuleError> {
+    let row =
+        find_row(item.ty, item.status, a.to, item.skips).ok_or(RuleError::InvalidTransition {
+            ty: item.ty,
+            from: item.status,
+            to: a.to,
+        })?;
+    actor_allowed(row, item, by.roles, Action::Move(a.to))?;
+    if let Some(r) = &a.reason {
+        check_reason(r)?;
+    }
+    if let Some(q) = &a.quote {
+        check_quote(q)?;
+    }
+    let input = MoveInput {
+        reason: a.reason.as_deref(),
+        quote: a.quote.as_deref(),
+        superseded_by: a.superseded_by,
+        pr: a.pr,
+        assignee: None,
+        capacity_override: false,
+    };
+    evaluate(row, item, a.to, by.roles, &input, ctx.board, ctx.cap)
+        .map_err(RuleError::Preconditions)?;
+    Ok(MovePlan { row: row.id })
+}
+
+pub fn commit_move(item: &mut Item, plan: MovePlan, a: MoveArgs, st: &Stamp) {
+    let MoveArgs {
+        to,
+        reason,
+        quote,
+        superseded_by,
+        pr,
+    } = a;
+    let outcome = match plan.row {
+        RowId::T14 => Some(Outcome::Merged),
+        RowId::T15 => Some(Outcome::Report),
+        RowId::T9 | RowId::T12 if to == Status::Done => Some(Outcome::Report),
+        RowId::T18 => Some(superseded_by.map_or(Outcome::Dropped, Outcome::Superseded)),
+        _ => None,
+    };
+    enter(item, plan.row, to, reason, quote, pr, outcome, st);
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StartPlan {
+    row: RowId,
+    to: Status,
+    overridden: bool,
+}
+
+/// `Start` (T4/T5): assignee, open-record rule (R12.4), capacity with override (R5.8, R5.9).
+pub fn check_start<B: Board>(
+    item: &Item,
+    a: &StartArgs,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+) -> Result<StartPlan, RuleError> {
+    let to = match item.ty {
+        ItemType::Spec => Status::Specifying,
+        ItemType::OneOff => Status::InProgress,
+    };
+    let row =
+        find_row(item.ty, item.status, to, item.skips).ok_or(RuleError::InvalidTransition {
+            ty: item.ty,
+            from: item.status,
+            to,
+        })?;
+    actor_allowed(row, item, by.roles, Action::Start)?;
+    let kind = match &a.assignee {
+        StartAssignee::Human => AssigneeKind::Human,
+        StartAssignee::Agent(_) => AssigneeKind::Agent,
+    };
+    // T4 "H only for human assignee", R12.2.
+    if kind == AssigneeKind::Human && !by.roles.contains(Role::H) {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action: Action::Start,
+        });
+    }
+    if open_assignment(item).is_some() {
+        return Err(RuleError::AssignmentOpen);
+    }
+    if let StartAssignee::Agent(s) = &a.assignee {
+        check_worktree_path(&s.worktree)?;
+    }
+    if let Some(r) = &a.capacity_override {
+        check_reason(r)?;
+    }
+    let input = MoveInput {
+        assignee: Some(kind),
+        capacity_override: a.capacity_override.is_some(),
+        ..MoveInput::default()
+    };
+    evaluate(row, item, to, by.roles, &input, ctx.board, ctx.cap)
+        .map_err(RuleError::Preconditions)?;
+    let overridden = kind == AssigneeKind::Agent
+        && a.capacity_override.is_some()
+        && ctx.board.running(&item.repo) >= ctx.cap;
+    Ok(StartPlan {
+        row: row.id,
+        to,
+        overridden,
+    })
+}
+
+pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) {
+    let StartArgs {
+        assignee,
+        capacity_override,
+    } = a;
+    let to = match assignee {
+        StartAssignee::Human => Assignee::Human,
+        StartAssignee::Agent(s) => {
+            let actor = intern_agent(item, &s.actor);
+            let index = u16::try_from(item.assignments.len()).unwrap_or(u16::MAX);
+            item.assignments.push(AssignmentRecord {
+                dispatch: s.dispatch,
+                task: s.task,
+                worktree: s.worktree,
+                actor,
+                started: st.at,
+                end: None,
+                last_pushed: None,
+                pause: None,
+                worktree_fate: None,
+            });
+            st.push(item, Op::AssignmentStarted { index });
+            Assignee::Agent(actor)
+        }
+    };
+    st.push(
+        item,
+        Op::Assignee {
+            from: item.assignee,
+            to,
+        },
+    );
+    item.assignee = to;
+    if let Some(reason) = capacity_override.filter(|_| plan.overridden) {
+        st.push(
+            item,
+            Op::Override {
+                of: OverrideOf::Capacity,
+                reason,
+            },
+        );
+    }
+    enter(item, plan.row, plan.to, None, None, None, None, st);
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct OverridePlan {
+    stage: Stage,
+}
+
+/// `Override` on a held round cap (R5.5, design D11). H and FM.
+pub fn check_override(item: &Item, reason: &str, by: &By<'_>) -> Result<OverridePlan, RuleError> {
+    if !by.roles.contains(Role::FM) {
+        return Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action: Action::Override,
+        });
+    }
+    let stage = match item.status {
+        Status::CodeReview if item.review.held_since.is_some() => Stage::CodeReview,
+        Status::Qa if item.qa.held_since.is_some() => Stage::Qa,
+        _ => return Err(RuleError::NothingHeld),
+    };
+    check_reason(reason)?;
+    Ok(OverridePlan { stage })
+}
+
+/// Records the override, allows one more round and applies the held backward move.
+pub fn commit_override(item: &mut Item, plan: OverridePlan, reason: Box<str>, st: &Stamp) {
+    st.push(
+        item,
+        Op::Override {
+            of: OverrideOf::RoundCap(plan.stage),
+            reason,
+        },
+    );
+    let row = if plan.stage == Stage::Qa {
+        item.qa.overrides = item.qa.overrides.saturating_add(1);
+        item.qa.held_since = None;
+        RowId::T10
+    } else {
+        item.review.overrides = item.review.overrides.saturating_add(1);
+        item.review.held_since = None;
+        RowId::T8
+    };
+    enter(item, row, Status::InProgress, None, None, None, None, st);
+}
+
+/// Status change and its effects (R3.4, R12.3, R9.1, R10.1, R11.1, R18.2).
+#[allow(clippy::too_many_arguments)] // one call per move kind; a struct would only rename these
+fn enter(
+    item: &mut Item,
+    row: RowId,
+    to: Status,
+    reason: Option<Box<str>>,
+    quote: Option<Box<str>>,
+    pr: Option<u32>,
+    outcome: Option<Outcome>,
+    st: &Stamp,
+) {
+    let from = item.status;
+    item.status = to;
+    item.status_since = st.at;
+    st.push(
+        item,
+        Op::Status {
+            from,
+            to,
+            reason,
+            quote,
+        },
+    );
+    if row == RowId::T3 {
+        item.human_go = true;
+    }
+    if matches!(row, RowId::T16 | RowId::T17 | RowId::T18)
+        && let Some(i) = open_assignment(item)
+        && let Some(rec) = item.assignments.get_mut(i)
+    {
+        rec.end = Some(AssignmentEnd {
+            at: st.at,
+            reason: EndReason::Dropped,
+            cause: None,
+        });
+        let index = u16::try_from(i).unwrap_or(u16::MAX);
+        st.push(
+            item,
+            Op::AssignmentEnded {
+                index,
+                reason: EndReason::Dropped,
+            },
+        );
+    }
+    if row == RowId::T16 && item.assignee != Assignee::None {
+        st.push(
+            item,
+            Op::Assignee {
+                from: item.assignee,
+                to: Assignee::None,
+            },
+        );
+        item.assignee = Assignee::None;
+    }
+    match (to, item.head) {
+        (Status::CodeReview, Some(head)) => {
+            let n = u16::try_from(item.review.rounds.len() + 1).unwrap_or(u16::MAX);
+            item.review.rounds.push(ReviewRound {
+                n,
+                from: item.review.last_reviewed,
+                to: head,
+                report: None,
+                reviewer: None,
+                verdict: None,
+            });
+            st.push(item, Op::ReviewOpened { round: n });
+        }
+        (Status::Qa, _) => item.qa.phase = QaPhase::Cases,
+        (Status::Pr, Some(head)) => {
+            if let Some(number) = pr {
+                item.pr = Some(PrState {
+                    number,
+                    head,
+                    ci: Ci::Pending,
+                    ci_at: st.at,
+                    conflict: false,
+                    verdict: PrVerdict::Pending,
+                    verdict_at: None,
+                    permission: None,
+                    merged: None,
+                    cleanup_done: false,
+                });
+                st.push(item, Op::PrOpened { number, head });
+            }
+        }
+        _ => {}
+    }
+    if let Some(o) = outcome {
+        item.outcome = Some(o);
+        st.push(item, Op::Outcome(o));
+    }
+}

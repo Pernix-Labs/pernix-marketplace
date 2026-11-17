@@ -295,10 +295,18 @@ pub enum Pre {
     AssignmentEndedDone,
     AllStagesSkipped,
     SupersededBy,
+    /// PR number given when a move enters PR (R11.1).
+    PrRef,
+    /// Merge readiness (R11.5).
+    CiGreen,
+    NoConflict,
+    VerdictApproved,
+    MergePermission,
+    MergeEdges,
 }
 
 impl Pre {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 35] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -328,12 +336,18 @@ impl Pre {
         Self::AssignmentEndedDone,
         Self::AllStagesSkipped,
         Self::SupersededBy,
+        Self::PrRef,
+        Self::CiGreen,
+        Self::NoConflict,
+        Self::VerdictApproved,
+        Self::MergePermission,
+        Self::MergeEdges,
     ];
 }
 
-/// `u32` bitset of `Pre`.
+/// `u64` bitset of `Pre`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct PreSet(u32);
+pub struct PreSet(u64);
 
 impl PreSet {
     pub const EMPTY: Self = Self(0);
@@ -407,6 +421,11 @@ pub enum PreFailure {
     AssignmentNotDone,
     StagesNotSkipped,
     SupersededByInvalid,
+    PrRefMissing,
+    CiNotGreen,
+    Conflict,
+    VerdictNotApproved,
+    MergePermissionMissing,
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.
@@ -438,7 +457,7 @@ mod tests {
 
     #[test]
     fn pre_set_fits_and_iterates() {
-        assert!(Pre::ALL.len() <= 32);
+        assert!(Pre::ALL.len() <= 64);
         for (i, p) in Pre::ALL.into_iter().enumerate() {
             assert_eq!(p as usize, i);
         }

@@ -1,0 +1,432 @@
+//! Idempotency (R19.2, design D9). The fingerprint depends only on the command's own
+//! field values: explicit field-by-field writes into FNV-1a 64, a fixed `u8` tag per enum
+//! variant, little-endian integers, `u32` length + bytes for text and slices, a tag
+//! byte for `Option`. Never `derive(Hash)` or `mem::discriminant`.
+
+use pernix_model::{
+    AgentActor, AssignmentStart, CaseOutcome, CaseResult, Ci, CommandKind, ContentHash, CreateItem,
+    DocKind, DocSet, Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr,
+    ItemType, LineRange, MediaType, MoveArgs, NewAttachment, NewPost, PrVerdict, RedCause,
+    RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Until, Verdict, Via, Waiver,
+    WorktreeFate,
+};
+
+use crate::Applied;
+
+/// FNV-1a 64-bit hasher.
+#[derive(Clone, Copy, Debug)]
+pub struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Fnv {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    pub const fn new() -> Self {
+        Self(Self::OFFSET)
+    }
+
+    pub fn bytes(&mut self, b: &[u8]) -> &mut Self {
+        for x in b {
+            self.0 ^= u64::from(*x);
+            self.0 = self.0.wrapping_mul(Self::PRIME);
+        }
+        self
+    }
+
+    pub fn tag(&mut self, t: u8) -> &mut Self {
+        self.bytes(&[t])
+    }
+
+    /// Length prefix for text and slices.
+    pub fn count(&mut self, n: usize) -> &mut Self {
+        self.bytes(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes())
+    }
+
+    pub fn put<T: Fingerprint + ?Sized>(&mut self, v: &T) -> &mut Self {
+        v.write(self);
+        self
+    }
+
+    pub const fn finish(self) -> u64 {
+        self.0
+    }
+}
+
+/// Writes a value's fields into `h` in a fixed, layout-independent encoding.
+pub trait Fingerprint {
+    fn write(&self, h: &mut Fnv);
+}
+
+/// Fingerprint of a command or creation payload.
+pub fn fingerprint<T: Fingerprint + ?Sized>(v: &T) -> u64 {
+    Fnv::new().put(v).finish()
+}
+
+/// Backward scan for `key`. Same fingerprint: the original events, replayed. Other: conflict.
+pub fn replay(history: &History, key: &IdemKey, fp: u64) -> Result<Option<Applied>, RuleError> {
+    let events = history.as_slice();
+    let Some(last) = events.iter().rposition(|e| e.key == *key) else {
+        return Ok(None);
+    };
+    let block = events.get(..=last).unwrap_or_default();
+    let first = block
+        .iter()
+        .rposition(|e| e.key != *key)
+        .map_or(0, |i| i + 1);
+    let run = block.get(first..).unwrap_or_default();
+    if run.iter().any(|e| e.fingerprint != fp) {
+        return Err(RuleError::IdempotencyConflict);
+    }
+    Ok(run.first().map(|e| Applied {
+        first_seq: e.seq,
+        count: u16::try_from(run.len()).unwrap_or(u16::MAX),
+        replayed: true,
+    }))
+}
+
+impl Fingerprint for bool {
+    fn write(&self, h: &mut Fnv) {
+        h.tag(u8::from(*self));
+    }
+}
+impl Fingerprint for u8 {
+    fn write(&self, h: &mut Fnv) {
+        h.tag(*self);
+    }
+}
+impl Fingerprint for u16 {
+    fn write(&self, h: &mut Fnv) {
+        h.bytes(&self.to_le_bytes());
+    }
+}
+impl Fingerprint for u32 {
+    fn write(&self, h: &mut Fnv) {
+        h.bytes(&self.to_le_bytes());
+    }
+}
+impl Fingerprint for u64 {
+    fn write(&self, h: &mut Fnv) {
+        h.bytes(&self.to_le_bytes());
+    }
+}
+impl Fingerprint for str {
+    fn write(&self, h: &mut Fnv) {
+        h.count(self.len()).bytes(self.as_bytes());
+    }
+}
+impl<T: Fingerprint + ?Sized> Fingerprint for Box<T> {
+    fn write(&self, h: &mut Fnv) {
+        (**self).write(h);
+    }
+}
+impl<T: Fingerprint> Fingerprint for [T] {
+    fn write(&self, h: &mut Fnv) {
+        h.count(self.len());
+        self.iter().for_each(|x| x.write(h));
+    }
+}
+impl<T: Fingerprint> Fingerprint for Option<T> {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            None => h.tag(0),
+            Some(v) => h.tag(1).put(v),
+        };
+    }
+}
+impl<K> Fingerprint for Id<K> {
+    fn write(&self, h: &mut Fnv) {
+        h.bytes(&self.raw());
+    }
+}
+impl<const N: usize> Fingerprint for InlineStr<N> {
+    fn write(&self, h: &mut Fnv) {
+        self.as_str().write(h);
+    }
+}
+impl Fingerprint for GitSha {
+    fn write(&self, h: &mut Fnv) {
+        h.count(self.as_bytes().len()).bytes(self.as_bytes());
+    }
+}
+impl Fingerprint for ContentHash {
+    fn write(&self, h: &mut Fnv) {
+        h.bytes(&self.0);
+    }
+}
+
+/// Fixed tags for field-less enums.
+macro_rules! tags {
+    ($($ty:ty { $($v:path = $t:literal),* $(,)? })*) => {$(
+        impl Fingerprint for $ty {
+            fn write(&self, h: &mut Fnv) {
+                h.tag(match self { $($v => $t),* });
+            }
+        }
+    )*};
+}
+
+tags! {
+    ItemType { ItemType::OneOff = 0, ItemType::Spec = 1 }
+    Status {
+        Status::Draft = 0, Status::Planned = 1, Status::Specifying = 2, Status::InProgress = 3,
+        Status::CodeReview = 4, Status::Qa = 5, Status::Pr = 6, Status::Done = 7, Status::Abandoned = 8,
+    }
+    Effort { Effort::Low = 0, Effort::Medium = 1, Effort::High = 2 }
+    Until { Until::Start = 0, Until::Implement = 1, Until::Merge = 2 }
+    DocKind { DocKind::Requirements = 0, DocKind::Design = 1, DocKind::Tasks = 2 }
+    Via { Via::Ui = 0, Via::Cli = 1, Via::Verbal = 2, Via::AutoApprove = 3 }
+    Verdict { Verdict::Pass = 0, Verdict::ChangesRequested = 1 }
+    PrVerdict { PrVerdict::Pending = 0, PrVerdict::Changes = 1, PrVerdict::Approved = 2 }
+    RedCause { RedCause::Own = 0, RedCause::Infra = 1, RedCause::Flake = 2 }
+    EndReason { EndReason::Done = 0, EndReason::Dropped = 1, EndReason::Failed = 2, EndReason::Superseded = 3 }
+    FailClass { FailClass::Code = 0, FailClass::Case = 1, FailClass::Env = 2 }
+}
+
+impl Fingerprint for Skips {
+    fn write(&self, h: &mut Fnv) {
+        let bits = Stage::ALL
+            .into_iter()
+            .enumerate()
+            .fold(0u8, |b, (i, s)| b | u8::from(self.contains(s)) << i);
+        h.tag(bits);
+    }
+}
+impl Fingerprint for DocSet {
+    fn write(&self, h: &mut Fnv) {
+        let bits = DocKind::ALL
+            .into_iter()
+            .enumerate()
+            .fold(0u8, |b, (i, d)| b | u8::from(self.contains(d)) << i);
+        h.tag(bits);
+    }
+}
+impl Fingerprint for Ci {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            Self::Pending => h.tag(0),
+            Self::Green => h.tag(1),
+            Self::Red(c) => h.tag(2).put(c),
+        };
+    }
+}
+impl Fingerprint for MediaType {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            Self::Png => h.tag(0),
+            Self::Jpeg => h.tag(1),
+            Self::Gif => h.tag(2),
+            Self::Webp => h.tag(3),
+            Self::Markdown => h.tag(4),
+            Self::Other(s) => h.tag(5).put(s),
+        };
+    }
+}
+impl Fingerprint for WorktreeFate {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            Self::Removed => h.tag(0),
+            Self::Kept(r) => h.tag(1).put(r),
+        };
+    }
+}
+impl Fingerprint for CaseOutcome {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            Self::Pass => h.tag(0),
+            Self::Fail(c) => h.tag(1).put(c),
+            Self::Blocked => h.tag(2),
+        };
+    }
+}
+impl Fingerprint for Waiver {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.reason).put(&self.follow_up);
+    }
+}
+impl Fingerprint for CaseResult {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.case).put(&self.outcome).put(&self.waiver);
+    }
+}
+impl Fingerprint for LineRange {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.start).put(&self.end);
+    }
+}
+impl Fingerprint for AgentActor {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.handle)
+            .put(&self.agent)
+            .put(&self.model)
+            .put(&self.foreman);
+    }
+}
+impl Fingerprint for AssignmentStart {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.dispatch)
+            .put(&self.task)
+            .put(&self.worktree)
+            .put(&self.actor);
+    }
+}
+impl Fingerprint for StartAssignee {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            Self::Agent(a) => h.tag(0).put(a),
+            Self::Human => h.tag(1),
+        };
+    }
+}
+impl Fingerprint for StartArgs {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.assignee).put(&self.capacity_override);
+    }
+}
+impl Fingerprint for MoveArgs {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.to)
+            .put(&self.reason)
+            .put(&self.quote)
+            .put(&self.superseded_by)
+            .put(&self.pr);
+    }
+}
+impl Fingerprint for NewAttachment {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.name)
+            .put(&self.media)
+            .put(&self.size)
+            .put(&self.hash)
+            .put(&self.lines);
+    }
+}
+impl Fingerprint for NewPost {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.body)
+            .put(&self.needs_reply)
+            .put(&self.images)
+            .put(&self.cites);
+    }
+}
+impl Fingerprint for CreateItem {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.ty)
+            .put(&self.status)
+            .put(&self.title)
+            .put(&self.description)
+            .put(&self.project)
+            .put(&self.repo)
+            .put(&self.agent)
+            .put(&self.model)
+            .put(&self.effort)
+            .put(&self.auto_approve)
+            .put(&self.auto_merge)
+            .put(&self.relates_to)
+            .put(&self.quote);
+    }
+}
+
+impl Fingerprint for CommandKind {
+    fn write(&self, h: &mut Fnv) {
+        use CommandKind as C;
+        match self {
+            C::Move(a) => h.tag(0).put(a),
+            C::Start(a) => h.tag(1).put(a),
+            C::Override { reason } => h.tag(2).put(reason),
+            C::EditTitle { title } => h.tag(3).put(title),
+            C::EditDescription { description } => h.tag(4).put(description),
+            C::EditAgentModel { agent, model } => h.tag(5).put(agent).put(model),
+            C::EditEffort { effort } => h.tag(6).put(effort),
+            C::EditType { ty } => h.tag(7).put(ty),
+            C::AddDependency { target, until } => h.tag(8).put(target).put(until),
+            C::RemoveDependency { target } => h.tag(9).put(target),
+            C::SetSkips { skips, reason } => h.tag(10).put(skips).put(reason),
+            C::SetAutoApprove { set } => h.tag(11).put(set),
+            C::SetAutoMerge { on } => h.tag(12).put(on),
+            C::GrantMerge => h.tag(13),
+            C::RevokeMerge => h.tag(14),
+            C::AddAttachment(a) => h.tag(15).put(a),
+            C::UploadDoc { doc, file } => h.tag(16).put(doc).put(file),
+            C::SubmitDoc { doc } => h.tag(17).put(doc),
+            C::ApproveDoc {
+                doc,
+                hash,
+                via,
+                quote,
+            } => h.tag(18).put(doc).put(hash).put(via).put(quote),
+            C::AddNote {
+                target,
+                lines,
+                body,
+            } => h.tag(19).put(target).put(lines).put(body),
+            C::EditNote { note, body } => h.tag(20).put(note).put(body),
+            C::DeleteNote { note } => h.tag(21).put(note),
+            C::RequestChanges { target } => h.tag(22).put(target),
+            C::OpenThread(p) => h.tag(23).put(p),
+            C::Reply { thread, post } => h.tag(24).put(thread).put(post),
+            C::ResolveThread { thread, note } => h.tag(25).put(thread).put(note),
+            C::ReopenThread { thread } => h.tag(26).put(thread),
+            C::RecordBranch { branch } => h.tag(27).put(branch),
+            C::RecordPush { sha } => h.tag(28).put(sha),
+            C::RecordReview { report, verdict } => h.tag(29).put(report).put(verdict),
+            C::RecordQaCases { file, paths } => h.tag(30).put(file).put(paths),
+            C::RecordCaseReview { report, verdict } => h.tag(31).put(report).put(verdict),
+            C::RecordRun {
+                report,
+                head,
+                cases,
+            } => h.tag(32).put(report).put(head).put(cases),
+            C::WaiveCase { run, case, waiver } => h.tag(33).put(run).put(case).put(waiver),
+            C::RecordCi { head, ci } => h.tag(34).put(head).put(ci),
+            C::RecordConflict { conflict } => h.tag(35).put(conflict),
+            C::RecordMerged { sha } => h.tag(36).put(sha),
+            C::RecordVerdict { verdict } => h.tag(37).put(verdict),
+            C::RecordCleanup { fates } => h.tag(38).put(fates),
+            C::EndAssignment { reason, cause } => h.tag(39).put(reason).put(cause),
+            C::Pause { sha, note } => h.tag(40).put(sha).put(note),
+            C::Resume => h.tag(41),
+            C::RecordRuling { quote } => h.tag(42).put(quote),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_model::ItemId;
+
+    #[test]
+    fn fnv1a64_known_vectors() {
+        assert_eq!(Fnv::new().finish(), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(Fnv::new().bytes(b"a").finish(), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(Fnv::new().bytes(b"foobar").finish(), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn option_and_text_are_prefixed() {
+        let a = fingerprint(&(Some(Box::<str>::from("ab")), None::<Box<str>>));
+        let b = fingerprint(&(Some(Box::<str>::from("a")), Some(Box::<str>::from("b"))));
+        assert_ne!(a, b);
+    }
+
+    impl<A: Fingerprint, B: Fingerprint> Fingerprint for (A, B) {
+        fn write(&self, h: &mut Fnv) {
+            h.put(&self.0).put(&self.1);
+        }
+    }
+
+    #[test]
+    fn item_id_uses_raw_bytes() {
+        let id = ItemId::from_raw([1, 2, 3, 4, 5]);
+        assert_eq!(
+            fingerprint(&id),
+            Fnv::new().bytes(&[1, 2, 3, 4, 5]).finish()
+        );
+    }
+}
