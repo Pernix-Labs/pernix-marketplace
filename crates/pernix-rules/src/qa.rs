@@ -4,8 +4,8 @@
 //! A FAIL always carries a `FailClass` by type, so `FailUnclassified` cannot arise here.
 
 use pernix_model::{
-    Action, AttachmentId, AttachmentKind, CaseOutcome, CommandKind, DocGate, DocKind, FailClass,
-    Item, ItemType, Op, QaPhase, Role, RuleError, RunReport, Status, Verdict, Waiver,
+    Action, AttachmentId, AttachmentKind, CaseOutcome, CaseResult, CommandKind, DocGate, DocKind,
+    FailClass, Item, ItemType, Op, QaPhase, Role, RuleError, RunReport, Status, Verdict, Waiver,
     text::{check_qa_case_path, check_reason},
 };
 
@@ -88,15 +88,18 @@ pub fn check<B: Board>(
             }
             check_waiver(item, waiver, ctx)?;
             let run = usize::from(*run);
-            let ix = qa
-                .runs
-                .get(run)
-                .and_then(|r| {
-                    r.cases
-                        .iter()
-                        .position(|c| *c.case == **case && c.outcome != CaseOutcome::Pass)
-                })
-                .ok_or(RuleError::WaiverInvalid)?;
+            let cases = qa.runs.get(run).map_or(&[][..], |r| &r.cases[..]);
+            let named = |c: &CaseResult| *c.case == **case;
+            let ix = cases
+                .iter()
+                .position(|c| named(c) && c.outcome != CaseOutcome::Pass)
+                .ok_or_else(|| {
+                    if cases.iter().any(named) {
+                        RuleError::CasePassed
+                    } else {
+                        RuleError::UnknownCase
+                    }
+                })?;
             Ok(Plan::Waive { run, case: ix })
         }
         _ => Err(wrong(Action::RecordRun, item)),

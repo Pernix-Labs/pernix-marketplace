@@ -289,17 +289,15 @@ fn one_off_has_no_auto_fields() {
         let mut i = fixture(ItemType::OneOff, Status::Planned);
         assert_eq!(
             try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &actor),
-            Err(RuleError::FieldLocked {
-                field: Field::AutoMerge,
-                status: Status::Planned
+            Err(RuleError::SpecOnly {
+                action: Action::SetAutoMerge
             })
         );
         let set = DocSet::NONE.with(DocKind::Design);
         assert_eq!(
             try_apply(&mut i, CommandKind::SetAutoApprove { set }, &actor),
-            Err(RuleError::FieldLocked {
-                field: Field::AutoApprove(DocKind::Design),
-                status: Status::Planned
+            Err(RuleError::SpecOnly {
+                action: Action::SetAutoApprove
             })
         );
     }

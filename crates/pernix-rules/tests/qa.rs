@@ -319,19 +319,26 @@ fn waiver_rules() {
         waive(0, CASE, waiver("  ", id(2))),
         waive(0, CASE, waiver("r", id(9))),
         waive(0, CASE, waiver("r", it.id)),
-        waive(0, "docs/test-cases/feature/zz.md", good()),
-        waive(5, CASE, good()),
     ] {
         assert_eq!(
             run(&mut it.clone(), 1, k, &H, &b).unwrap_err(),
             RuleError::WaiverInvalid
         );
     }
+    for k in [
+        waive(0, "docs/test-cases/feature/zz.md", good()),
+        waive(5, CASE, good()),
+    ] {
+        assert_eq!(
+            run(&mut it.clone(), 1, k, &H, &b).unwrap_err(),
+            RuleError::UnknownCase
+        );
+    }
     // A passed case cannot be waived.
     let (mut passed, _) = setup();
     assert_eq!(
         run(&mut passed, 1, waive(0, CASE, good()), &H, &b).unwrap_err(),
-        RuleError::WaiverInvalid
+        RuleError::CasePassed
     );
     // A waiver inside a run report follows the same rules.
     let mut bad = result(CaseOutcome::Fail(FailClass::Code));

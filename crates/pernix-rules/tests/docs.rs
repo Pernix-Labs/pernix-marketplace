@@ -331,14 +331,19 @@ fn upload_shape() {
         run(&mut i, CommandKind::UploadDoc { doc: R, file: f }, &H),
         Err(RuleError::NotMarkdown)
     );
-    let mut one_off = fixture(ItemType::OneOff, Status::InProgress);
-    assert_eq!(
-        upload(&mut one_off, R, 1, &H),
-        Err(RuleError::WrongStage {
-            action: Action::UploadDoc,
-            status: Status::InProgress
-        })
-    );
+}
+
+/// Doc commands are Spec-only for every actor, before the actor rules (R2.1, R19.5).
+#[test]
+fn doc_commands_are_spec_only() {
+    for (_, actor) in role_pool() {
+        let mut one_off = fixture(ItemType::OneOff, Status::InProgress);
+        let only = |action| Err(RuleError::SpecOnly { action });
+        assert_eq!(upload(&mut one_off, R, 1, &actor), only(Action::UploadDoc));
+        assert_eq!(submit(&mut one_off, R, &actor), only(Action::SubmitDoc));
+        let r = approve_via(&mut one_off, R, 1, Via::Ui, None, &actor);
+        assert_eq!(r, only(Action::ApproveDoc));
+    }
 }
 
 #[test]

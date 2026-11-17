@@ -75,25 +75,19 @@ pub fn check<B: Board>(
             check_reason(reason)?;
         }
         C::SetAutoApprove { set } => {
+            spec_only(item, Action::SetAutoApprove)?;
             let changed = |d: &&DocKind| set.contains(**d) != item.auto_approve.contains(**d);
-            // Spec only (R2.1): a One-Off names its first changed entry.
-            let lock = if item.ty == ItemType::OneOff {
-                DocKind::ALL.iter().find(changed).or(DocKind::ALL.first())
-            } else {
-                DocKind::ALL
-                    .iter()
-                    .filter(changed)
-                    .find(|&&d| approved(item, d))
-            };
+            let lock = DocKind::ALL
+                .iter()
+                .filter(changed)
+                .find(|&&d| approved(item, d));
             if let Some(&d) = lock {
                 return Err(locked(item, Field::AutoApprove(d)));
             }
             human_only(human, Action::SetAutoApprove)?;
         }
         C::SetAutoMerge { .. } => {
-            if item.ty == ItemType::OneOff {
-                return Err(locked(item, Field::AutoMerge));
-            }
+            spec_only(item, Action::SetAutoMerge)?;
             human_only(human, Action::SetAutoMerge)?;
         }
         C::RecordRuling { quote } => {
@@ -103,6 +97,15 @@ pub fn check<B: Board>(
         _ => return Err(RuleError::NothingHeld),
     }
     Ok(Plan::Edit)
+}
+
+/// Spec-only fields reject a One-Off for every actor, before the H-only rule (R2.1).
+fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
+    if item.ty == ItemType::Spec {
+        Ok(())
+    } else {
+        Err(RuleError::SpecOnly { action })
+    }
 }
 
 /// Applies a checked plan. Infallible: no `?`, no early return (design D1).

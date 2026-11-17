@@ -117,6 +117,14 @@ pub enum RuleError {
     QuoteNotAllowed,
     /// Markdown attachment without its line count (R15.3, R16).
     LineCountRequired,
+    /// Waiver names a run or case the item does not have (R10.7).
+    UnknownCase,
+    /// Waiver for a case that passed (R10.7).
+    CasePassed,
+    /// Spec-only command on a One-Off: doc commands, Auto Approve, Auto Merge (R2.1).
+    SpecOnly {
+        action: Action,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -220,6 +228,9 @@ impl fmt::Display for RuleError {
             Self::QuoteRequired => f.write_str("verbal approval needs the human's quote"),
             Self::QuoteNotAllowed => f.write_str("auto-approve takes no quote"),
             Self::LineCountRequired => f.write_str("markdown attachment needs its line count"),
+            Self::UnknownCase => f.write_str("no such QA run or case"),
+            Self::CasePassed => f.write_str("a passed case cannot be waived"),
+            Self::SpecOnly { action } => write!(f, "{action:?} applies to Spec items only"),
         }
     }
 }

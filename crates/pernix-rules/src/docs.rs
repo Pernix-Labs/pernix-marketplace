@@ -4,7 +4,7 @@
 
 use pernix_model::{
     Action, Approval, Approver, AttachmentId, AttachmentKind, CommandKind, DocGate, DocKind,
-    DocState, Item, MediaType, Op, Role, RuleError, Via, text::check_quote,
+    DocState, Item, ItemType, MediaType, Op, Role, RuleError, Via, text::check_quote,
 };
 
 use crate::attachments::check_new;
@@ -26,6 +26,14 @@ pub fn check<B: Board>(
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
     use CommandKind as C;
+    if item.ty != ItemType::Spec {
+        let action = match kind {
+            C::UploadDoc { .. } => Action::UploadDoc,
+            C::SubmitDoc { .. } => Action::SubmitDoc,
+            _ => Action::ApproveDoc,
+        };
+        return Err(RuleError::SpecOnly { action });
+    }
     let author = by.roles.contains(Role::AS) || by.roles.contains(Role::FM);
     Ok(match kind {
         C::UploadDoc { doc, file } => {
