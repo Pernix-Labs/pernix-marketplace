@@ -65,16 +65,17 @@ impl BitOr for Sections {
     }
 }
 
-/// One section: rows from the last good read, when and how they were read.
+/// One section: rows from the last good read that changed it, when and how they were read.
 #[derive(Debug)]
 pub struct Section<T: ?Sized> {
     pub rows: Arc<T>,
-    /// Caller clock (`now_ms`) of the last good read; `None` = never read.
+    /// Caller clock (`now_ms`) of the read these rows came from; `None` = never read.
+    /// Freshness of unchanged sections is `Reader::ages`.
     pub read_at: Option<u64>,
     pub path: Path,
     pub partial: Option<Partial>,
     /// Sorted kept-field row hashes of `rows` (DD3).
-    pub(crate) hashes: Box<[u64]>,
+    pub(crate) hashes: Arc<[u64]>,
 }
 
 // Manual: a derive would require `T: Clone`, but cloning only bumps the `Arc`.
@@ -85,7 +86,7 @@ impl<T: ?Sized> Clone for Section<T> {
             read_at: self.read_at,
             path: self.path,
             partial: self.partial,
-            hashes: self.hashes.clone(),
+            hashes: Arc::clone(&self.hashes),
         }
     }
 }
@@ -97,7 +98,7 @@ impl<T: ?Sized> Section<T> {
             read_at: None,
             path: Path::Socket,
             partial: None,
-            hashes: Box::new([]),
+            hashes: Arc::new([]),
         }
     }
 }
@@ -243,38 +244,6 @@ impl Snapshot {
             projects: Section::new(Arc::new([])),
         }
     }
-
-    /// Per section: its bit, path and age in ms at `now_ms` (`None` = never read). No allocation.
-    pub fn ages(&self, now_ms: u64) -> [(Sections, Path, Option<u64>); 9] {
-        let age = |read_at: Option<u64>| read_at.map(|t| now_ms.saturating_sub(t));
-        [
-            (Sections::STATUS, self.status.path, age(self.status.read_at)),
-            (
-                Sections::TERMINALS,
-                self.terminals.path,
-                age(self.terminals.read_at),
-            ),
-            (Sections::INBOX, self.inbox.path, age(self.inbox.read_at)),
-            (
-                Sections::WORKTREES,
-                self.worktrees.path,
-                age(self.worktrees.read_at),
-            ),
-            (Sections::AGENTS, self.agents.path, age(self.agents.read_at)),
-            (
-                Sections::WORKERS,
-                self.workers.path,
-                age(self.workers.read_at),
-            ),
-            (Sections::RUNS, self.runs.path, age(self.runs.read_at)),
-            (Sections::REPOS, self.repos.path, age(self.repos.read_at)),
-            (
-                Sections::PROJECTS,
-                self.projects.path,
-                age(self.projects.read_at),
-            ),
-        ]
-    }
 }
 
 #[cfg(test)]
@@ -293,32 +262,10 @@ mod tests {
     }
 
     #[test]
-    fn empty_snapshot_has_no_rows_and_no_ages() {
+    fn empty_snapshot_has_no_rows() {
         let s = Snapshot::empty();
         assert!(s.terminals.rows.is_empty() && s.projects.rows.is_empty());
-        assert!(s.terminals.hashes.is_empty());
-        let ages = s.ages(1_000);
-        assert!(
-            ages.iter()
-                .all(|(_, p, a)| *p == Path::Socket && a.is_none())
-        );
-        let mut all = Sections::EMPTY;
-        for (bit, _, _) in ages {
-            assert!(!all.contains(bit));
-            all.insert(bit);
-        }
-        assert_eq!(all, Sections::ALL);
-    }
-
-    #[test]
-    fn ages_measure_from_read_at_and_saturate() {
-        let mut s = Snapshot::empty();
-        s.runs.read_at = Some(400);
-        s.runs.path = Path::Cli;
-        s.repos.read_at = Some(2_000);
-        let ages = s.ages(1_000);
-        assert_eq!(ages[6], (Sections::RUNS, Path::Cli, Some(600)));
-        assert_eq!(ages[7], (Sections::REPOS, Path::Socket, Some(0)));
+        assert!(s.terminals.hashes.is_empty() && s.terminals.read_at.is_none());
     }
 
     #[test]
@@ -326,5 +273,6 @@ mod tests {
         let s = Snapshot::empty();
         let t = s.clone();
         assert!(Arc::ptr_eq(&s.terminals.rows, &t.terminals.rows));
+        assert!(Arc::ptr_eq(&s.terminals.hashes, &t.terminals.hashes));
     }
 }

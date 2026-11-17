@@ -106,13 +106,13 @@ struct Io {
     timeouts: Timeouts,
     /// User-data dir could not be resolved: every socket read is `DiscoveryMissing`.
     no_dir: Option<Reason>,
+    stats: Stats,
 }
 
 struct Got<'a> {
     result: &'a [u8],
     runtime_changed: bool,
     rejected_full: bool,
-    wall_ms: Option<u32>,
 }
 
 impl Io {
@@ -142,7 +142,6 @@ impl Io {
                     result: r.result,
                     runtime_changed: r.runtime_changed,
                     rejected_full: false,
-                    wall_ms: None,
                 })
             }
             Path::Cli => {
@@ -156,22 +155,32 @@ impl Io {
                     Param::Cursor(c) => Some(c),
                     _ => None,
                 };
-                let r = self
-                    .cli
-                    .run(cm, full, cursor)
-                    .map_err(|e| ReadError { method: m, ..e })?;
-                Ok(Got {
-                    result: r.result,
-                    runtime_changed: false,
-                    rejected_full: r.rejected_full,
-                    wall_ms: Some(r.wall_ms),
-                })
+                // Every CLI spawn is counted here, once (P14 footer).
+                let st = &mut self.stats;
+                match self.cli.run(cm, full, cursor) {
+                    Ok(r) => {
+                        st.cli_spawns += 1 + u64::from(r.rejected_full);
+                        st.cli_wall_ms_total += u64::from(r.wall_ms);
+                        st.cli_last[m.index()] = Some(r.wall_ms);
+                        Ok(Got {
+                            result: r.result,
+                            runtime_changed: false,
+                            rejected_full: r.rejected_full,
+                        })
+                    }
+                    Err(e) => {
+                        if !matches!(e.kind, ErrorKind::CliNotFound) {
+                            st.cli_spawns += 1;
+                        }
+                        Err(ReadError { method: m, ..e })
+                    }
+                }
             }
         }
     }
 }
 
-/// Section index (`Snapshot::ages` order) per section bit.
+/// Section index (`Reader::ages` order) per section bit.
 const SECTION_BITS: [Sections; 9] = [
     Sections::STATUS,
     Sections::TERMINALS,
@@ -220,9 +229,11 @@ fn put<T: ?Sized>(
     hashes: &[u64],
     path: Path,
     partial: Option<Partial>,
+    now_ms: u64,
 ) {
     sec.rows = rows;
     sec.hashes = hashes.into();
+    sec.read_at = Some(now_ms);
     sec.path = path;
     sec.partial = partial;
 }
@@ -271,7 +282,6 @@ pub struct Reader {
     errors: [Option<ReadError>; Method::COUNT],
     snapshot: Arc<Snapshot>,
     state: OrcaState,
-    stats: Stats,
     scratch: Scratch,
     /// `[workerList, runList]`.
     paging: [Paging; 2],
@@ -285,8 +295,8 @@ pub struct Reader {
     /// Unavailable reason and since (R8.1).
     down: Option<(Reason, u64)>,
     last_read: Option<u64>,
-    /// Last good read per section (`SECTION_BITS` order), synced into the snapshot's `read_at`.
-    fresh: [Option<u64>; 9],
+    /// Path and time of the last good read per section (`SECTION_BITS` order), changed or not.
+    fresh: [(Path, Option<u64>); 9],
     /// Sections changed outside the tier reads this tick (CLI status probe).
     side: Sections,
     derived: bool,
@@ -308,6 +318,7 @@ impl Reader {
                 cli: Cli::new(cfg.orca_cli, cfg.cli_env, cfg.timeouts.cli),
                 timeouts: cfg.timeouts,
                 no_dir,
+                stats: Stats::default(),
             },
             sched: Schedule::new(0),
             routes: std::array::from_fn(|_| Route::new()),
@@ -318,7 +329,6 @@ impl Reader {
                 since: 0,
                 last_good_read: None,
             },
-            stats: Stats::default(),
             scratch: Scratch {
                 a: Vec::with_capacity(ROWS_HINT),
                 b: Vec::with_capacity(ROWS_HINT),
@@ -330,7 +340,7 @@ impl Reader {
             cli_status: None,
             down: None,
             last_read: None,
-            fresh: [None; 9],
+            fresh: [(Path::Socket, None); 9],
             side: Sections::EMPTY,
             derived: false,
         }
@@ -393,12 +403,6 @@ impl Reader {
         }
         changed.insert(self.side);
 
-        // Read times of unchanged sections: free while no caller holds the snapshot.
-        // shortcut: a shared snapshot keeps older `read_at`s until its next change, upgrade if P5 needs exact ages while holding it.
-        if let Some(s) = Arc::get_mut(&mut self.snapshot) {
-            sync_read_at(s, &self.fresh);
-        }
-
         // `derive` allocates: only when an input moved (R9).
         let mut state_changed = false;
         let inputs_moved = !self.derived
@@ -437,6 +441,15 @@ impl Reader {
         }
     }
 
+    /// Per section: its bit, path and age in ms of its last good read at `now_ms` (`None` = never
+    /// read). Advances on unchanged reads too. No allocation.
+    pub fn ages(&self, now_ms: u64) -> [(Sections, Path, Option<u64>); 9] {
+        std::array::from_fn(|i| {
+            let (path, at) = self.fresh[i];
+            (SECTION_BITS[i], path, at.map(|t| now_ms.saturating_sub(t)))
+        })
+    }
+
     pub fn snapshot(&self) -> &Arc<Snapshot> {
         &self.snapshot
     }
@@ -446,7 +459,7 @@ impl Reader {
     }
 
     pub fn stats(&self) -> &Stats {
-        &self.stats
+        &self.io.stats
     }
 
     /// Last failed read of `method`, for logs.
@@ -456,19 +469,11 @@ impl Reader {
 
     // ---- reads ----
 
-    fn cli_stats(&mut self, rejected_full: bool, wall_ms: Option<u32>, m: Method) {
-        if let Some(w) = wall_ms {
-            self.stats.cli_spawns += 1 + u64::from(rejected_full);
-            self.stats.cli_wall_ms_total += u64::from(w);
-            self.stats.cli_last[m.index()] = Some(w);
-        }
-    }
-
-    fn mark_read(&mut self, m: Method, now_ms: u64) {
+    fn mark_read(&mut self, m: Method, path: Path, now_ms: u64) {
         self.last_read = Some(now_ms);
         for (i, bit) in SECTION_BITS.iter().enumerate() {
             if sections_of(m).contains(*bit) {
-                self.fresh[i] = Some(now_ms);
+                self.fresh[i] = (path, Some(now_ms));
             }
         }
     }
@@ -485,7 +490,7 @@ impl Reader {
         let full = r.full(m);
         if m == Method::StatusGet && path == Path::Cli {
             let (s, reachable) = self.read_cli_status(now_ms, false);
-            if reachable == Some(false) {
+            if reachable != Some(true) {
                 self.unavailable(Reason::NotRunning, now_ms);
             }
             return s;
@@ -508,8 +513,7 @@ impl Reader {
     ) -> Result<Sections, ReadError> {
         let (meta_path, meta_at) = section_meta(&self.snapshot, m);
         let g = self.io.fetch(m, path, full, Param::None)?;
-        let (runtime_changed, rejected_full, wall_ms) =
-            (g.runtime_changed, g.rejected_full, g.wall_ms);
+        let (runtime_changed, rejected_full) = (g.runtime_changed, g.rejected_full);
         let res =
             schema::check(m, path, g.result, &mut self.scratch, &self.snapshot).and_then(|c| {
                 if c.changed.is_empty() && meta_path == path && meta_at.is_some() {
@@ -518,10 +522,9 @@ impl Reader {
                     schema::build(m, path, g.result).map(|b| (c, Some(b)))
                 }
             });
-        self.cli_stats(rejected_full, wall_ms, m);
         let (c, built) = res?;
         self.ok(m, path, rejected_full, now_ms);
-        self.stats.dropped[m.index()] += u64::from(c.dropped);
+        self.io.stats.dropped[m.index()] += u64::from(c.dropped);
         let changed = match built {
             None => Sections::EMPTY,
             Some(b) => self.store(m, path, c, b, now_ms),
@@ -543,7 +546,7 @@ impl Reader {
                 }
             }
         }
-        self.mark_read(m, now_ms);
+        self.mark_read(m, path, now_ms);
     }
 
     /// Writes a changed read into the snapshot; T0/T1 side effects (gate, re-probe, hot).
@@ -568,10 +571,10 @@ impl Reader {
                         &old_status.runtime_id,
                         old_status.protocol,
                     ) != (&st.app_version, &st.runtime_id, st.protocol);
-                put(&mut s.status, Arc::new(st), a, path, None);
+                put(&mut s.status, Arc::new(st), a, path, None, now_ms);
             }
             Built::Terminals(t) => {
-                put(&mut s.terminals, Arc::from(t), a, path, c.partial);
+                put(&mut s.terminals, Arc::from(t), a, path, c.partial, now_ms);
                 let terms = &s.terminals.rows;
                 self.shows.retain(|e| {
                     terms
@@ -584,7 +587,7 @@ impl Reader {
                 if old_newest.is_some_and(|n| n != i.newest) {
                     self.sched.t0_changed(now_ms, true);
                 }
-                put(&mut s.inbox, Arc::new(i), a, path, None);
+                put(&mut s.inbox, Arc::new(i), a, path, None, now_ms);
             }
             Built::Ps { worktrees, agents } => {
                 let mut agents = agents.into_vec();
@@ -594,15 +597,21 @@ impl Reader {
                     }
                 }
                 self.sched.set_hot(is_hot(&agents));
-                put(&mut s.worktrees, Arc::from(worktrees), a, path, c.partial);
-                put(&mut s.agents, Arc::from(agents), b, path, None);
+                put(
+                    &mut s.worktrees,
+                    Arc::from(worktrees),
+                    a,
+                    path,
+                    c.partial,
+                    now_ms,
+                );
+                put(&mut s.agents, Arc::from(agents), b, path, None, now_ms);
             }
-            Built::Repos(r) => put(&mut s.repos, Arc::from(r), a, path, None),
-            Built::Projects(p) => put(&mut s.projects, Arc::from(p), a, path, None),
+            Built::Repos(r) => put(&mut s.repos, Arc::from(r), a, path, None, now_ms),
+            Built::Projects(p) => put(&mut s.projects, Arc::from(p), a, path, None, now_ms),
             // Paged and CLI status results are stored by their own readers.
             Built::Workers(_) | Built::Runs(_) | Built::Show { .. } | Built::CliStatus { .. } => {}
         }
-        sync_read_at(s, &self.fresh);
         if reprobe {
             self.reprobe();
         }
@@ -617,7 +626,6 @@ impl Reader {
             .io
             .fetch(m, Path::Cli, false, Param::None)
             .and_then(|g| {
-                let wall = g.wall_ms;
                 let c = schema::check(
                     Method::CliStatus,
                     Path::Cli,
@@ -626,7 +634,7 @@ impl Reader {
                     &self.snapshot,
                 )?;
                 match self.cli_status {
-                    Some((h, reachable)) if h == c.hash => Ok((wall, c.hash, reachable, None)),
+                    Some((h, reachable)) if h == c.hash => Ok((c.hash, reachable, None)),
                     _ => {
                         let b = schema::build(Method::CliStatus, Path::Cli, g.result)?;
                         let reachable = matches!(
@@ -636,16 +644,13 @@ impl Reader {
                                 ..
                             }
                         );
-                        Ok((wall, c.hash, reachable, Some(b)))
+                        Ok((c.hash, reachable, Some(b)))
                     }
                 }
             });
-        let (wall, hash, reachable, built) = match res {
+        let (hash, reachable, built) = match res {
             Ok(x) => x,
             Err(e) if probe => {
-                if !matches!(e.kind, ErrorKind::CliNotFound) {
-                    self.stats.cli_spawns += 1;
-                }
                 self.errors[Method::CliStatus.index()] = Some(e);
                 return (Sections::EMPTY, None);
             }
@@ -654,13 +659,15 @@ impl Reader {
                 return (Sections::EMPTY, None);
             }
         };
-        self.cli_stats(false, wall, m);
         self.cli_status = Some((hash, reachable));
         self.routes[m.index()].cli_ok(now_ms);
         if !reachable {
             return (Sections::EMPTY, Some(false));
         }
-        self.mark_read(m, now_ms);
+        self.mark_read(m, Path::Cli, now_ms);
+        if built.is_none() && self.snapshot.status.path == Path::Cli {
+            return (Sections::EMPTY, Some(true));
+        }
         let s = Arc::make_mut(&mut self.snapshot);
         if let Some(Built::CliStatus {
             runtime_id,
@@ -674,14 +681,18 @@ impl Reader {
                 runtime_id: runtime_id.unwrap_or_else(|| old.runtime_id.clone()),
                 protocol: old.protocol,
             };
-            put(&mut s.status, Arc::new(st), &[hash], Path::Cli, None);
-        } else if s.status.path == Path::Cli {
-            sync_read_at(s, &self.fresh);
-            return (Sections::EMPTY, Some(true));
+            put(
+                &mut s.status,
+                Arc::new(st),
+                &[hash],
+                Path::Cli,
+                None,
+                now_ms,
+            );
         } else {
             s.status.path = Path::Cli;
+            s.status.read_at = Some(now_ms);
         }
-        sync_read_at(s, &self.fresh);
         (Sections::STATUS, Some(true))
     }
 
@@ -738,16 +749,18 @@ impl Reader {
         let reason = e.kind.reason();
         let r = &mut self.routes[m.index()];
         match e.path {
-            Path::Socket if socket_down(&e.kind) && r.path() == Path::Socket => {
+            // Orca closed (no endpoint): Unavailable whatever the route (R8.1, DD8).
+            Path::Socket if socket_down(&e.kind) && !route::should_probe_cli(reason) => {
+                self.unavailable(reason, now_ms);
+            }
+            // Only CLI-capable methods probe the CLI; `terminal.show` just goes off (R8.2).
+            Path::Socket
+                if socket_down(&e.kind) && m.cli_args().is_some() && r.path() == Path::Socket =>
+            {
                 self.socket_gone(reason, now_ms);
             }
             Path::Socket => r.socket_failed(m, reason, now_ms),
-            Path::Cli => {
-                r.cli_failed(reason, now_ms);
-                if !matches!(e.kind, ErrorKind::CliNotFound) {
-                    self.stats.cli_spawns += 1;
-                }
-            }
+            Path::Cli => r.cli_failed(reason, now_ms),
         }
         self.errors[m.index()] = Some(e);
     }
@@ -791,7 +804,8 @@ impl Reader {
                 }
             };
             let e = self.shows[i];
-            let agent_wait = agent.blocked_source == Some(BlockedSource::AgentWait);
+            // Same rule as `show_overlay`: `ps` already decided it.
+            let agent_wait = !matches!(agent.blocked_source, None | Some(BlockedSource::Show));
             if !schedule::show_due(
                 agent_wait,
                 e.out != t.last_output_at,
@@ -877,7 +891,7 @@ impl Reader {
             };
             let res = match self.io.fetch(m, path, full, param) {
                 Ok(g) => {
-                    let info = (g.runtime_changed, g.rejected_full, g.wall_ms);
+                    let runtime_changed = g.runtime_changed;
                     let ids_from = p.scratch.b.len();
                     let c = schema::check_page(m, path, g.result, &mut p.scratch);
                     if let Ok(c) = &c {
@@ -888,11 +902,11 @@ impl Reader {
                             p.cursor.extend_from_slice(cur.bytes(g.result));
                         }
                     }
-                    Ok((info, ids_from, c))
+                    Ok((runtime_changed, ids_from, c))
                 }
                 Err(e) => Err(e),
             };
-            let ((runtime_changed, rejected_full, wall_ms), ids_from, c) = match res {
+            let (runtime_changed, ids_from, c) = match res {
                 Ok(x) => x,
                 Err(e) => {
                     self.paging[i].n = 0;
@@ -900,7 +914,6 @@ impl Reader {
                     return Sections::EMPTY;
                 }
             };
-            self.cli_stats(rejected_full, wall_ms, m);
             let c = match c {
                 Ok(c) => c,
                 Err(e) => {
@@ -912,7 +925,7 @@ impl Reader {
             if runtime_changed {
                 self.reprobe();
             }
-            self.stats.dropped[m.index()] += u64::from(c.dropped);
+            self.io.stats.dropped[m.index()] += u64::from(c.dropped);
             let p = &mut self.paging[i];
             p.n += 1;
             let more = match m {
@@ -983,8 +996,8 @@ impl Reader {
             &self.paging[0].scratch.a,
             path,
             None,
+            now_ms,
         );
-        sync_read_at(s, &self.fresh);
         Sections::WORKERS
     }
 
@@ -1041,20 +1054,7 @@ impl Reader {
         self.run_ids.sort_unstable();
         self.run_meta = meta;
         let s = Arc::make_mut(&mut self.snapshot);
-        put(&mut s.runs, Arc::from(rows), &hashes, path, None);
-        sync_read_at(s, &self.fresh);
+        put(&mut s.runs, Arc::from(rows), &hashes, path, None, now_ms);
         Sections::RUNS
     }
-}
-
-fn sync_read_at(s: &mut Snapshot, fresh: &[Option<u64>; 9]) {
-    s.status.read_at = fresh[0];
-    s.terminals.read_at = fresh[1];
-    s.inbox.read_at = fresh[2];
-    s.worktrees.read_at = fresh[3];
-    s.agents.read_at = fresh[4];
-    s.workers.read_at = fresh[5];
-    s.runs.read_at = fresh[6];
-    s.repos.read_at = fresh[7];
-    s.projects.read_at = fresh[8];
 }

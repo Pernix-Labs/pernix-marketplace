@@ -215,7 +215,7 @@ fn first_tick_fills_every_section() {
     assert_eq!(s.runs.rows[0].coordinator_handle.as_deref(), Some(H2));
     assert_eq!(s.repos.rows.len(), 2);
     assert_eq!(&*s.projects.rows[0].repo_ids[1], "r2");
-    for (bit, path, age) in s.ages(0) {
+    for (bit, path, age) in r.ages(0) {
         assert_eq!((path, age), (Path::Socket, Some(0)), "{bit:?}");
     }
     // Healthy: zero processes (R5.8); `ps` carries `agentWait`, so no `terminal.show`.
@@ -353,6 +353,37 @@ fn terminal_show_only_when_ps_lacks_agent_wait() {
 }
 
 #[test]
+fn terminal_show_skips_permission_rows() {
+    let env = Env::new("rd-show-perm", false);
+    env.set(
+        "worktree.ps",
+        &PS_NO_WAIT.replacen(
+            r#""state":"idle"}"#,
+            r#""state":"idle","programStatus":{"kind":"permission"}}"#,
+            1,
+        ),
+    );
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(
+        r.snapshot().agents.rows[0].blocked_source,
+        Some(BlockedSource::Permission)
+    );
+    let shown: Vec<_> = env
+        .fake
+        .calls()
+        .into_iter()
+        .filter(|(m, _)| &**m == "terminal.show")
+        .map(|(_, p)| String::from_utf8(p.into()).unwrap())
+        .collect();
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert!(shown[0].contains(H2));
+    // Past the 60 s show age: still only the undecided row.
+    r.tick(70 * S);
+    assert_eq!(env.calls("terminal.show"), 2);
+}
+
+#[test]
 fn orca_closed_is_unavailable_with_zero_spawns() {
     let scratch = support::Scratch::new("rd-closed");
     let cli = fake_cli(scratch.path(), &[]);
@@ -470,6 +501,12 @@ fn cli_also_drifted_is_unsupported() {
     };
     assert_eq!(app_version.as_deref(), Some("1.4.259"));
     assert_eq!(&reasons[..], [(Method::WorktreePs, Reason::Shape)]);
+    assert!(spawned_total(&cli) > 0);
+    assert_eq!(
+        r.stats().cli_spawns,
+        spawned_total(&cli) as u64,
+        "each spawn once"
+    );
 }
 
 #[test]
@@ -522,22 +559,99 @@ fn read_now_marks_all_due_at_most_every_2s() {
 }
 
 #[test]
-fn snapshot_ages_track_reads() {
+fn reader_ages_advance_while_snapshot_is_held() {
     let env = Env::new("rd-ages", false);
     let mut r = env.reader();
     r.tick(0);
-    let ages = r.snapshot().ages(4 * S);
+    let ages = r.ages(4 * S);
     assert!(
         ages.iter()
             .all(|(_, p, a)| *p == Path::Socket && *a == Some(4 * S))
     );
-    // An unchanged T0 refreshes its sections' read time; T2b sections keep theirs.
-    r.tick(10 * S);
-    let ages = r.snapshot().ages(10 * S);
+    let mut all = Sections::EMPTY;
+    for (bit, _, _) in ages {
+        assert!(!all.contains(bit));
+        all.insert(bit);
+    }
+    assert_eq!(all, Sections::ALL);
+    // P5 holds the published snapshot: an unchanged T0 still refreshes its sections' age.
+    let held = Arc::clone(r.snapshot());
+    assert_eq!(r.tick(10 * S).changed, Sections::EMPTY);
+    let ages = r.ages(10 * S);
     let age = |bit: Sections| ages.iter().find(|(b, _, _)| *b == bit).unwrap().2;
     assert_eq!(age(Sections::TERMINALS), Some(0));
     assert_eq!(age(Sections::INBOX), Some(0));
     assert_eq!(age(Sections::REPOS), Some(10 * S));
+    // The snapshot's `read_at` is when its data was read.
+    assert_eq!(held.terminals.read_at, Some(0));
+    assert_eq!(r.snapshot().terminals.read_at, Some(0));
+}
+
+#[test]
+fn orca_closed_while_all_cli_is_unavailable() {
+    let env = Env::new("rd-close-cli", true);
+    env.fake.stop();
+    let mut r = env.reader();
+    r.tick(0);
+    assert!(matches!(r.state(), OrcaState::Degraded { .. }));
+    fs::remove_file(env.fake.user_data_dir().join("orca-runtime.json")).unwrap();
+    let before = spawned_total(&env.cli);
+    let mut now = 0;
+    while now < 600 * S {
+        now = r.next_due(now).max(now + 1);
+        r.tick(now);
+    }
+    assert!(
+        matches!(
+            r.state(),
+            OrcaState::Unavailable {
+                reason: Reason::DiscoveryMissing,
+                ..
+            }
+        ),
+        "{:?}",
+        r.state()
+    );
+    // At most the CLI slots due before the 60 s status socket retry.
+    let at_close = spawned_total(&env.cli);
+    assert!(at_close - before <= 1, "{before} -> {at_close}");
+    let mut now2 = now;
+    while now2 < now + 600 * S {
+        now2 = r.next_due(now2).max(now2 + 1);
+        r.tick(now2);
+    }
+    assert_eq!(
+        spawned_total(&env.cli),
+        at_close,
+        "no spawns while Unavailable"
+    );
+}
+
+#[test]
+fn show_failures_while_all_cli_spawn_no_status() {
+    let env = Env::new("rd-show-cli", false);
+    let cli = fake_cli(env.scratch.path(), &[("worktree.ps", PS_NO_WAIT)]);
+    env.fake.stop();
+    let mut r = Reader::new(config(env.fake.user_data_dir(), &cli));
+    r.tick(0);
+    assert!(matches!(r.state(), OrcaState::Degraded { .. }));
+    assert!(
+        r.snapshot()
+            .agents
+            .rows
+            .iter()
+            .all(|a| a.blocked_source.is_none())
+    );
+    let mut now = 0;
+    while now < 300 * S {
+        now = r.next_due(now).max(now + 1);
+        r.tick(now);
+    }
+    assert_eq!(spawned(&cli, "status"), 1);
+    assert!(
+        r.last_error(Method::TerminalShow).is_some(),
+        "show was retried"
+    );
 }
 
 #[test]
