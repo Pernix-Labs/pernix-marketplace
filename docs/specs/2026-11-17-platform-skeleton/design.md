@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-17T07:57:50Z
-updatedAt: 2026-11-17T08:08:37Z
+updatedAt: 2026-11-17T08:25:00Z
 approvedAt: 2026-11-17T08:02:00Z
 ---
 
@@ -272,9 +272,9 @@ xtask = "run --quiet --locked --package xtask --"
 |---|---|
 | `package.json` | `"private": true`, `"type": "module"`, exact-pinned deps, scripts below |
 | `.nvmrc` | `22.18.0` |
-| `tsconfig.json` | `strict`, `noEmit`, `jsx: "react-jsx"`, `jsxImportSource: "preact"`, `moduleResolution: "bundler"`, `target`/`lib` ES2022 + DOM |
-| `vite.config.ts` | `defineConfig` from `vitest/config`; `build.outDir = "dist"`, `test.environment = "node"`. No plugins. |
-| `biome.json` | recommended rules, formatter on, `lineEnding: "lf"`, `vcs.useIgnoreFile` |
+| `tsconfig.json` | `strict`, `noEmit`, `jsx: "react-jsx"`, `jsxImportSource: "preact"`, `module: "ESNext"`, `moduleResolution: "bundler"`, `target`/`lib` ES2022 + DOM, `skipLibCheck`; `include: ["src", "vite.config.ts"]` |
+| `vite.config.ts` | `defineConfig` from `vitest/config`; `build.outDir = "dist"`, `test.environment = "node"`, `test.include = ["src/**/*.test.tsx", "scripts/**/*.test.mjs"]`. No plugins. |
+| `biome.json` | `linter.rules.preset: "recommended"` (Biome 2.6.8 key), formatter on (space indent, `lineWidth: 100`, `lineEnding: "lf"`), `vcs` git with `useIgnoreFile` and `root: ".."` (repo-root `.gitignore`) |
 | `index.html` | `<div id="app">`, module script `/src/main.tsx`. No external link, no font URL. |
 | `src/app.tsx` | `export function App()` -> `<main><h1>Pernix</h1><p>Agent Mission Control</p></main>` (placeholder only, R7.7) |
 | `src/main.tsx` | `render(<App />, document.getElementById("app")!)` |
@@ -319,9 +319,10 @@ Both matrix jobs: `strategy.fail-fast: false` (R8.4), `defaults.run.shell: bash`
 8. `cargo deny` (R8.2, R1.5):
    ```sh
    cargo deny --locked check advisories licenses bans
-   cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml check --config deny-pure.toml bans
-   cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml check --config deny-pure.toml bans
+   cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans
+   cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans
    ```
+   cargo-deny 0.20.2 takes `--config` as a top-level flag, before the `check` subcommand.
 
 `web` steps: `actions/checkout@v4`; `actions/setup-node@v4` with `node-version-file: web/.nvmrc`, `cache: npm`, `cache-dependency-path: web/package-lock.json`; then in `working-directory: web`: `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` (R7.2, R8.3).
 
@@ -396,13 +397,13 @@ With `--manifest-path` pointing at a member, cargo-deny roots the graph at that 
 
 ### C2 Library stubs (7)
 - **Purpose:** fixed name, path, edges for `pernix-model`, `-rules`, `-store`, `-orca`, `-svc`, `-engine`, `-api`.
-- **Interfaces:** none. `src/lib.rs` = crate doc line + one test module. No placeholder API (NFR).
-- **Dependencies:** path deps per graph.
+- **Interfaces:** none. `src/lib.rs` = crate doc line + `use pernix_x as _;` per graph edge + one test module. No placeholder API (NFR).
+- **Dependencies:** path deps per graph. Each edge referenced as `use pernix_x as _;` so `cargo::unused_dependencies` stays on.
 
 ### C3 Binaries `pernixd`, `pernix`
 - **Purpose:** version probe for install/bootstrap specs (R4).
 - **Interfaces:** argv `--version` | `-V` -> stdout `<name> 0.0.1\n`, exit 0. Else stderr usage line, exit 2.
-- **Dependencies:** path deps per graph, unused in code yet.
+- **Dependencies:** path deps per graph, referenced only as `use pernix_x as _;` at top of `main.rs`.
 
 ### C4 xtask
 - **Purpose:** home for P5/P9 build commands (R6).

@@ -36,3 +36,15 @@ node scripts/build.mjs
 node scripts/build.mjs --check
 node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs
 ```
+
+The Pernix app lives in the Cargo workspace (`crates/`, `xtask/`, toolchain pinned
+in `rust-toolchain.toml`) and `web/` (Node version in `web/.nvmrc`). CI also runs
+these on Linux, macOS and Windows:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo deny --locked check advisories licenses bans
+cd web && npm ci && npm run typecheck && npm run lint && npm test && npm run build
+```
