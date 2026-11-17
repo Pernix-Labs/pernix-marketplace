@@ -7,7 +7,7 @@ use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
 use crate::item::Until;
 use crate::status::{ItemType, Stage, Status};
-use crate::text::{GitSha, TextError};
+use crate::text::{DispatchId, GitSha, TextError};
 
 /// Every rule failure. Data only; `Display` renders one English line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +125,10 @@ pub enum RuleError {
     SpecOnly {
         action: Action,
     },
+    /// `Start` reuses a dispatch id already on the item: the store keys assignments by it.
+    DuplicateDispatch {
+        dispatch: DispatchId,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -231,6 +235,9 @@ impl fmt::Display for RuleError {
             Self::UnknownCase => f.write_str("no such QA run or case"),
             Self::CasePassed => f.write_str("a passed case cannot be waived"),
             Self::SpecOnly { action } => write!(f, "{action:?} applies to Spec items only"),
+            Self::DuplicateDispatch { dispatch } => {
+                write!(f, "dispatch {dispatch} already has an assignment record")
+            }
         }
     }
 }
