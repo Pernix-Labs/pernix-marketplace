@@ -284,7 +284,7 @@ fn cleanup_records_fate_per_assignment() {
     )
     .unwrap();
     assert_eq!(it.assignments[0].worktree_fate, Some(WorktreeFate::Removed));
-    assert_eq!(it.assignments[1].worktree_fate, Some(kept));
+    assert_eq!(it.assignments[1].worktree_fate, Some(kept.clone()));
     assert!(it.pr.as_ref().unwrap().cleanup_done);
     assert_eq!(*last_op(&it), Op::Cleanup);
 
@@ -292,11 +292,23 @@ fn cleanup_records_fate_per_assignment() {
     let wrong = RuleError::CleanupRecorded;
     let again = || fates(vec![WorktreeFate::Removed, WorktreeFate::Removed]);
     assert_eq!(run(&mut it, 3, again(), &SYS, &b).unwrap_err(), wrong);
-    // A fate already on a record blocks cleanup even before cleanup_done is set.
+    // Before cleanup_done is set, only records without a fate take one; old fates stay.
     let mut partial = pr_item();
     partial.assignments.push(partial.assignments[0].clone());
     partial.assignments[1].worktree_fate = Some(WorktreeFate::Removed);
-    assert_eq!(run(&mut partial, 4, again(), &SYS, &b).unwrap_err(), wrong);
+    assert_eq!(
+        run(&mut partial, 4, again(), &SYS, &b).unwrap_err(),
+        RuleError::FatesMismatch {
+            expected: 1,
+            got: 2
+        }
+    );
+    run(&mut partial, 5, fates(vec![kept.clone()]), &SYS, &b).unwrap();
+    assert_eq!(partial.assignments[0].worktree_fate, Some(kept));
+    assert_eq!(
+        partial.assignments[1].worktree_fate,
+        Some(WorktreeFate::Removed)
+    );
 
     // Report-only item without a PR (T15).
     let mut ro = fixture(ItemType::OneOff, Status::InProgress);
@@ -304,4 +316,51 @@ fn cleanup_records_fate_per_assignment() {
     ro.assignments[0].worktree_fate = None;
     run(&mut ro, 2, fates(vec![WorktreeFate::Removed]), &fm(), &b).unwrap();
     assert_eq!(ro.assignments[0].worktree_fate, Some(WorktreeFate::Removed));
+}
+
+#[test]
+fn cleanup_after_rework_reaches_done() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let fates = |f: Vec<WorktreeFate>| CommandKind::RecordCleanup { fates: f.into() };
+    run(&mut it, 1, fates(vec![WorktreeFate::Removed]), &SYS, &b).unwrap();
+    // T13 rework, a second assignment, then back to PR (fresh PR state).
+    let back = CommandKind::Move(MoveArgs {
+        to: Status::InProgress,
+        reason: Some("rework".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    run(&mut it, 2, back, &fm(), &b).unwrap();
+    let mut rec = it.assignments[0].clone();
+    rec.worktree_fate = None;
+    it.assignments.push(rec);
+    it.skips = Skips::NONE.with(Stage::CodeReview).with(Stage::Qa);
+    run(&mut it, 3, support::mv(Status::Pr), &fm(), &b).unwrap();
+    assert!(!it.pr.as_ref().unwrap().cleanup_done);
+    // Only the new record takes a fate; the old one stays (R12.5).
+    run(
+        &mut it,
+        4,
+        fates(vec![WorktreeFate::Kept("notes".into())]),
+        &SYS,
+        &b,
+    )
+    .unwrap();
+    assert_eq!(it.assignments[0].worktree_fate, Some(WorktreeFate::Removed));
+    assert_eq!(
+        it.assignments[1].worktree_fate,
+        Some(WorktreeFate::Kept("notes".into()))
+    );
+    run(
+        &mut it,
+        5,
+        CommandKind::RecordMerged { sha: sha(2) },
+        &SYS,
+        &b,
+    )
+    .unwrap();
+    run(&mut it, 6, support::mv(Status::Done), &SYS, &b).unwrap();
+    assert_eq!(it.status, Status::Done);
 }

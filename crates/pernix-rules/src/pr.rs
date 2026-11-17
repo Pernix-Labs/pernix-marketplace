@@ -9,6 +9,7 @@ use pernix_model::{
 use crate::board::{Board, Ctx, Stamp};
 use crate::review::wrong;
 use crate::roles::{By, primary};
+use crate::table::cleanup_done;
 
 pub struct Plan;
 
@@ -44,16 +45,20 @@ pub fn check<B: Board>(
     }
     if let C::RecordCleanup { fates } = kind {
         // Report-only items reach Done without a PR, so cleanup needs no PR state (T15).
-        // R12.5: fates are append-only, so a second cleanup is rejected.
-        let done = item.pr.as_ref().is_some_and(|p| p.cleanup_done)
-            || item.assignments.iter().any(|r| r.worktree_fate.is_some());
-        if done {
+        // Same "done" as T14/T15 reads. R12.5: fates are append-only, so only records
+        // without one take a fate (a re-entered PR adds records after an earlier cleanup).
+        if cleanup_done(item) {
             return Err(RuleError::CleanupRecorded);
         }
-        if fates.len() != item.assignments.len() {
+        let open = item
+            .assignments
+            .iter()
+            .filter(|r| r.worktree_fate.is_none())
+            .count();
+        if fates.len() != open {
             let n = |l: usize| u32::try_from(l).unwrap_or(u32::MAX);
             return Err(RuleError::FatesMismatch {
-                expected: n(item.assignments.len()),
+                expected: n(open),
                 got: n(fates.len()),
             });
         }
@@ -83,7 +88,11 @@ pub fn check<B: Board>(
 
 pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
     if let CommandKind::RecordCleanup { fates } = kind {
-        for (rec, fate) in item.assignments.iter_mut().zip(fates) {
+        let open = item
+            .assignments
+            .iter_mut()
+            .filter(|r| r.worktree_fate.is_none());
+        for (rec, fate) in open.zip(fates) {
             rec.worktree_fate = Some(fate);
         }
         if let Some(pr) = item.pr.as_mut() {
