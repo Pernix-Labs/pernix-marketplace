@@ -530,3 +530,30 @@ fn seal_excludes_untracked_files_in_item_dir() {
         SealCheck::Match
     );
 }
+
+/// Review 2 F2: a frontmatter over the 64 KiB read cap is refused before anything is written.
+#[test]
+fn oversized_frontmatter_is_refused_before_any_write() {
+    let s = Scratch::new();
+    let (main, mut repo, a, _b) = setup(&s);
+    let before = fs::read(md(&repo, &a)).unwrap();
+    let mut big = a.clone();
+    big.relates_to = vec![rules::id(2); 5_000].into();
+    let err = repo.save(&big, Millis(20)).unwrap_err();
+    assert!(
+        matches!(err, StoreError::FrontmatterTooLarge { item, limit: 65_536, size } if item == a.id && size > 65_536),
+        "{err:?}"
+    );
+    let mut new = big.clone();
+    new.id = rules::id(3);
+    assert!(matches!(
+        repo.create(&new, Millis(20)),
+        Err(StoreError::FrontmatterTooLarge { .. })
+    ));
+    assert_eq!(fs::read(md(&repo, &a)).unwrap(), before);
+    assert!(repo.item_dir(new.id).is_none());
+    assert!(!main.join(".git/pernix/intent").exists());
+    let st = ["status", "--porcelain", "--untracked-files=all"];
+    assert_eq!(s.ok(repo.data_dir(), &st), "");
+    assert_eq!(repo.load(a.id).unwrap(), a);
+}

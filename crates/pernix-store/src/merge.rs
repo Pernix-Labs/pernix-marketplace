@@ -706,28 +706,33 @@ fn write_tree(
     Ok(tree)
 }
 
-/// D16: finishes a merge a kill interrupted. `true` when an intent was found.
-pub(crate) fn finish_intent(git: &Git, paths: &Paths) -> Result<bool, StoreError> {
+/// D16: finishes a merge a kill interrupted. `Some(new)` when worktree edits blocked the
+/// read-tree (review 2 F1): the ref is back on `old`, the intent is gone, and the caller
+/// quarantines the edits and merges `new` again.
+pub(crate) fn finish_intent(git: &Git, paths: &Paths) -> Result<Option<String>, StoreError> {
     let f = intent_path(paths);
     let body = match fs::read_to_string(&f) {
         Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_err(&f)(e)),
     };
     let dir = paths.data.as_path();
+    let mut redo = None;
     // A torn intent was written before update-ref, so the ref never moved: drop it.
     if let [old, new] = body.split_whitespace().collect::<Vec<_>>()[..] {
         let head = text(&git.run(GitOp::Merge, dir, &["rev-parse", BRANCH])?);
         if head == old {
             git.run(GitOp::Merge, dir, &["update-ref", BRANCH, new, old])?;
-            git.run(GitOp::Merge, dir, &["read-tree", "-m", "-u", old, new])?;
-        } else if head == new {
-            // Two-way, not `--reset`: index entries staged since the ref moved stay.
-            git.run(GitOp::Merge, dir, &["read-tree", "-m", "-u", old, new])?;
+        }
+        // Two-way, not `--reset`: index entries staged since the ref moved stay.
+        let args = ["read-tree", "-m", "-u", old, new];
+        if (head == old || head == new) && git.run(GitOp::Merge, dir, &args).is_err() {
+            git.run(GitOp::Merge, dir, &["update-ref", BRANCH, old, new])?;
+            redo = Some(new.to_owned());
         }
     }
     fs::remove_file(&f).map_err(io_err(&f))?;
-    Ok(true)
+    Ok(redo)
 }
 
 #[cfg(test)]
@@ -1315,17 +1320,17 @@ mod tests {
             // Killed after update-ref: HEAD == new, worktree still old.
             fs::write(&intent, format!("{old} {new}\n")).unwrap();
             f.sh(&d, &["update-ref", BRANCH, &new, &old]);
-            assert!(finish_intent(&f.git, &f.paths).unwrap());
+            assert_eq!(finish_intent(&f.git, &f.paths).unwrap(), None);
             assert_eq!(fs::read_to_string(d.join("x")).unwrap(), "1");
             f.assert_clean();
             // Killed before update-ref: HEAD == old.
             let newer = f.commit(&wt, &[("x", "2")], true);
             fs::write(&intent, format!("{new} {newer}\n")).unwrap();
-            assert!(finish_intent(&f.git, &f.paths).unwrap());
+            assert_eq!(finish_intent(&f.git, &f.paths).unwrap(), None);
             assert_eq!(f.sh(&d, &["rev-parse", "HEAD"]), newer);
             assert_eq!(fs::read_to_string(d.join("x")).unwrap(), "2");
             f.assert_clean();
-            assert!(!finish_intent(&f.git, &f.paths).unwrap());
+            assert_eq!(finish_intent(&f.git, &f.paths).unwrap(), None);
         }
 
         /// F1: saves staged after the ref moved survive finishing the intent.
@@ -1342,7 +1347,7 @@ mod tests {
             f.sh(&d, &["update-ref", BRANCH, &new, &old]);
             Fx::write(&d, &[("y", "saved")]);
             f.sh(&d, &["add", "y"]);
-            assert!(finish_intent(&f.git, &f.paths).unwrap());
+            assert_eq!(finish_intent(&f.git, &f.paths).unwrap(), None);
             assert_eq!(fs::read_to_string(d.join("x")).unwrap(), "1");
             assert_eq!(fs::read_to_string(d.join("y")).unwrap(), "saved");
             assert_eq!(f.sh(&d, &["ls-files", "y"]), "y");

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use pernix_model::{Item, ItemId, ItemType, Millis, Status};
-use pernix_store::{CrashPoint, GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
+use pernix_store::{CrashPoint, GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
 use support::testutil::Scratch;
 
 const ENV_POINT: &str = "PERNIX_TEST_CRASH_POINT";
@@ -30,6 +30,15 @@ impl PushPolicy for Push {
 }
 
 fn open(s: &Scratch, path: &Path, crash_at: Option<CrashPoint>, now: i64) -> Repo {
+    open_reports(s, path, crash_at, now).0
+}
+
+fn open_reports(
+    s: &Scratch,
+    path: &Path,
+    crash_at: Option<CrashPoint>,
+    now: i64,
+) -> (Repo, Vec<StoreError>) {
     let (clear, set) = s.env();
     let o = RepoOpts {
         path,
@@ -43,7 +52,7 @@ fn open(s: &Scratch, path: &Path, crash_at: Option<CrashPoint>, now: i64) -> Rep
         },
         crash_at,
     };
-    Repo::open(&o, Millis(now)).unwrap().0
+    Repo::open(&o, Millis(now)).unwrap()
 }
 
 fn item(n: u8) -> Item {
@@ -120,6 +129,30 @@ fn names(dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// Re-runs this test binary as `crash_child`, which must abort at `p`.
+fn kill(s: &Scratch, p: CrashPoint) {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "crash_child", "--nocapture"])
+        .env(ENV_POINT, format!("{p:?}"))
+        .env(ENV_ROOT, &s.root)
+        .output()
+        .unwrap();
+    assert!(
+        !status.status.success(),
+        "{p:?}: child did not abort: {}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(
+            status.status.signal(),
+            Some(6),
+            "{p:?}: not SIGABRT: {status:?}"
+        );
+    }
+}
+
 /// Item 1 committed and pushed by A; item 3 pushed by B (so A's next sync merges); item 2 a
 /// completed, uncommitted store write on A. Then the child crashes at `p`; R8.2 is asserted.
 fn crash(p: CrashPoint) {
@@ -143,26 +176,7 @@ fn crash(p: CrashPoint) {
     drop(a);
     let remote_before = tip(&s, &bare, "pernix");
 
-    let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "crash_child", "--nocapture"])
-        .env(ENV_POINT, format!("{p:?}"))
-        .env(ENV_ROOT, &s.root)
-        .output()
-        .unwrap();
-    assert!(
-        !status.status.success(),
-        "{p:?}: child did not abort: {}",
-        String::from_utf8_lossy(&status.stdout)
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        assert_eq!(
-            status.status.signal(),
-            Some(6),
-            "{p:?}: not SIGABRT: {status:?}"
-        );
-    }
+    kill(&s, p);
 
     let mut a = open(&s, &a_main, None, 200);
     let data = a.data_dir().to_path_buf();
@@ -282,4 +296,76 @@ fn before_worktree_read_tree() {
 #[test]
 fn push_spawned() {
     crash(CrashPoint::PushSpawned);
+}
+
+/// Review 2 F1: killed after the merge moved the ref, then a hand edit to a file the merge
+/// changes. The reopen quarantines the edit and still lands the merge, with no git conflict state.
+#[test]
+fn after_merge_update_ref_then_hand_edit() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = s.repo("a");
+    s.ok(
+        &a_main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    s.ok(&a_main, &["push", "-q", "origin", "main"]);
+    let mut a = open(&s, &a_main, None, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, None, 3);
+    let mut theirs = b.load(rules::id(1)).unwrap();
+    theirs.title = "from b".into();
+    b.save(&theirs, Millis(4)).unwrap();
+    b.sync(Millis(5)).unwrap();
+    a.create(&item(2), Millis(6)).unwrap();
+    let md = a.item_dir(rules::id(1)).unwrap().join("item.md");
+    drop(a);
+    kill(&s, CrashPoint::AfterMergeUpdateRef);
+    fs::write(&md, "hand edit\n").unwrap();
+
+    let (mut a, reports) = open_reports(&s, &a_main, None, 200);
+    assert!(
+        reports.iter().any(
+            |r| matches!(r, StoreError::ForeignEdit { item: Some(i), .. } if *i == rules::id(1))
+        ),
+        "{reports:?}"
+    );
+    assert_eq!(a.load(rules::id(1)).unwrap().title, "from b".into());
+    assert_eq!(a.load(rules::id(2)).unwrap(), item(2));
+    let data = a.data_dir().to_path_buf();
+    let man = fs::read_to_string(data.join("alice/quarantine.jsonl")).unwrap();
+    assert!(man.contains("foreign-edit"), "{man}");
+    let kept = fs::read_dir(data.join("alice/quarantine"))
+        .unwrap()
+        .any(|e| fs::read(e.unwrap().path()).unwrap() == b"hand edit\n");
+    assert!(kept, "hand edit bytes not quarantined");
+    assert!(!a_main.join(".git/pernix/merge-intent").exists());
+    for which in ["--git-dir", "--git-common-dir"] {
+        let g = PathBuf::from(
+            s.ok(&data, &["rev-parse", "--path-format=absolute", which])
+                .trim(),
+        );
+        assert!(
+            !g.join("MERGE_HEAD").exists(),
+            "{} has MERGE_HEAD",
+            g.display()
+        );
+    }
+    assert_eq!(s.ok(&data, &["ls-files", "-u"]), "");
+    a.commit(Millis(210)).unwrap();
+    assert_eq!(
+        s.ok(&data, &["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+    a.sync(Millis(220)).unwrap();
+    b.sync(Millis(230)).unwrap();
+    let remote = tip(&s, &bare, "pernix");
+    assert_eq!(tip(&s, &data, "pernix"), remote);
+    assert_eq!(tip(&s, b.data_dir(), "pernix"), remote);
+    for n in 1..=2 {
+        let id: ItemId = rules::id(n);
+        assert_eq!(a.load(id).unwrap(), b.load(id).unwrap(), "item {n}");
+    }
 }

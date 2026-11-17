@@ -130,7 +130,7 @@ impl Repo {
             own.push(boot.login.clone());
         }
         let mut reports = boot.reports;
-        merge::finish_intent(&git, &paths)?;
+        let redo = merge::finish_intent(&git, &paths)?;
         let head = text(&git.run(GitOp::Bootstrap, &paths.data, &["rev-parse", BRANCH])?);
         let origin = boot.config.origin.is_some();
         let push_verdicts = if origin {
@@ -182,6 +182,11 @@ impl Repo {
         attach::sweep(&repo.staging(), SystemTime::now())?;
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
+        if let Some(new) = redo {
+            // Hand edits are quarantined now; land the interrupted merge (review 2 F1).
+            let mut out = repo.merge_in(&new, now)?;
+            repo.reports.append(&mut out.reports);
+        }
         reports.append(&mut repo.reports);
         let diff = repo.git.run(
             GitOp::Bootstrap,
@@ -225,6 +230,7 @@ impl Repo {
     /// Writes a new item under the own dir (R7.4).
     pub fn create(&mut self, item: &Item, now: Millis) -> Result<(), StoreError> {
         self.writable()?;
+        item_io::check_md(item, &mut self.buf)?;
         let rel = item_dir(&self.login, item.id);
         let dir = self.paths.data.join(&rel);
         let staging = self.staging();
@@ -248,6 +254,7 @@ impl Repo {
         if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
             return Err(StoreError::Sealed { item: item.id }); // before the intent (R12.3)
         }
+        item_io::check_md(item, &mut self.buf)?;
         let cached = match self.persisted.remove(&item.id) {
             Some((l, p)) if l == login => Some(p),
             _ => None,
@@ -380,6 +387,11 @@ impl Repo {
         };
         self.writable()?;
         self.remote_tip = Some(theirs.clone());
+        self.merge_in(&theirs, now)
+    }
+
+    /// Commit pending, foreign scan, store-side merge of `theirs`, worktree fast-forward.
+    fn merge_in(&mut self, theirs: &str, now: Millis) -> Result<Outcome, StoreError> {
         if self.pending {
             self.commit_pending(now)?;
         } else {
@@ -394,7 +406,7 @@ impl Repo {
             &self.paths,
             &self.login,
             &ours,
-            &theirs,
+            theirs,
             now,
             self.crash,
         )?;

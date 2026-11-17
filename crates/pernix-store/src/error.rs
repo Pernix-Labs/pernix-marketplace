@@ -52,6 +52,12 @@ pub enum StoreError {
         limit: u64,
         size: u64,
     },
+    /// `item.md` head block over the 64 KiB the reader accepts (K18).
+    FrontmatterTooLarge {
+        item: ItemId,
+        limit: u64,
+        size: u64,
+    },
     IdentityUnset,
     NotFound {
         item: ItemId,
@@ -279,6 +285,10 @@ impl fmt::Display for StoreError {
             Self::TooLarge { limit, size } => write!(
                 f,
                 "attachment of {size} bytes exceeds the {limit} byte limit — shrink or split it"
+            ),
+            Self::FrontmatterTooLarge { item, limit, size } => write!(
+                f,
+                "item {item} frontmatter of {size} bytes exceeds the {limit} byte limit — shorten its lists"
             ),
             Self::IdentityUnset => f.write_str(
                 "git user.name or user.email is unset — set both, pending writes are kept",

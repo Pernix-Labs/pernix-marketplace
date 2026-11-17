@@ -17,7 +17,7 @@ use pernix_model::{
 use crate::attach::{self, io_err};
 use crate::crash::{self, CrashPoint};
 use crate::error::{Corruption, StoreError};
-use crate::frontmatter::{self, FmError, Reader, Value, Writer};
+use crate::frontmatter::{self, FM_MAX, FmError, Reader, Value, Writer};
 use crate::layout::{
     ACTORS, ASSIGNMENTS, ATTACHMENT_DIR, ATTACHMENTS, HISTORY, ITEM_MD, NOTES, QA, REVIEWS, SEAL,
     STATE_JSON, THREAD_DIR, TMP_PREFIX, media_ext,
@@ -209,6 +209,25 @@ pub(crate) fn render_md(item: &Item, rev: u32, wrote: Millis, out: &mut Vec<u8>)
     w.tokens("wrote", &TimeText(wrote).to_string());
     w.finish();
     out.extend_from_slice(item.description.as_bytes());
+    Ok(())
+}
+
+/// Review 2 F2: `FrontmatterTooLarge` when the `item.md` head block would exceed what the
+/// reader accepts. Rendered at the widest `rev`, so later bumps stay under the cap. A render
+/// failure passes here and is reported by the save itself.
+pub(crate) fn check_md(item: &Item, buf: &mut Vec<u8>) -> Result<(), StoreError> {
+    buf.clear();
+    let size = match render_md(item, u32::MAX, Millis(0), buf) {
+        Ok(()) => buf.len() - item.description.len(),
+        Err(_) => 0,
+    };
+    if size > FM_MAX {
+        return Err(StoreError::FrontmatterTooLarge {
+            item: item.id,
+            limit: FM_MAX as u64,
+            size: size as u64,
+        });
+    }
     Ok(())
 }
 
