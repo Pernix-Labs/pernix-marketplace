@@ -525,7 +525,6 @@ fn status_shape_with_cli_missing_stays_unsupported() {
         now = r.next_due(now).max(now + 1);
         r.tick(now);
     }
-    eprintln!("unsupported at {now}");
     while now < 4000 * S {
         now = r.next_due(now).max(now + 1);
         r.tick(now);

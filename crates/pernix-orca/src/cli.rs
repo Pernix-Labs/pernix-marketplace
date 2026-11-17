@@ -169,17 +169,29 @@ impl Cli {
             return Err(ErrorKind::NotAllowed);
         };
         let exe = self.resolve()?;
-        let mut child = match self.command(&exe, args, full, cursor).spawn() {
-            Ok(c) => {
-                self.spawns += 1;
-                c
-            }
-            Err(e) => {
-                self.resolved = None; // re-resolve next call
-                return Err(ErrorKind::CliSpawn(e.kind()));
+        let deadline = Instant::now() + self.timeout;
+        let mut tries = 0;
+        let mut child = loop {
+            match self.command(&exe, args, full, cursor).spawn() {
+                Ok(c) => {
+                    self.spawns += 1;
+                    break c;
+                }
+                // ETXTBSY: another fork still holds a write fd on the binary (copy or upgrade in flight).
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                        && tries < 5
+                        && Instant::now() + POLL < deadline =>
+                {
+                    tries += 1;
+                    thread::sleep(POLL);
+                }
+                Err(e) => {
+                    self.resolved = None; // re-resolve next call
+                    return Err(ErrorKind::CliSpawn(e.kind()));
+                }
             }
         };
-        let deadline = Instant::now() + self.timeout;
         let Some(stdout) = child.stdout.take() else {
             kill(&mut child);
             return Err(ErrorKind::CliSpawn(std::io::ErrorKind::Other));
