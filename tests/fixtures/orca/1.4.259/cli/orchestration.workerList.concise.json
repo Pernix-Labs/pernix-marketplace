@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "result": {
+    "scope": {
+      "source": "all"
+    },
+    "workers": [
+      {
+        "agent": "claude/claude-opus-5-5",
+        "dispatchId": "ctx_0ad72c61d21d",
+        "host": "local",
+        "liveness": "live",
+        "outcome": "in_progress",
+        "state": "ready",
+        "taskId": "task_4e3429a34723",
+        "terminal": "term_00000000-0000-4000-8000-00000000005c",
+        "terminalState": "active",
+        "workspace": "repo-id-1::/h/u/seg-1/seg-2/seg-3/seg-4"
+      },
+      {
+        "agent": "claude/claude-opus-5-5",
+        "dispatchId": "ctx_ff07bf105220",
+        "host": "local",
+        "liveness": "live",
+        "outcome": "in_progress",
+        "state": "ready",
+        "taskId": "task_c5106087796e",
+        "terminal": "term_00000000-0000-4000-8000-00000000005d",
+        "terminalState": "active",
+        "workspace": "repo-id-2::/h/u/seg-1/seg-2/seg-5/seg-6"
+      },
+      {
+        "agent": "claude/claude-opus-5-5",
+        "dispatchId": "ctx_28843b52a093",
+        "host": "local",
+        "liveness": "unverifiable",
+        "outcome": "in_progress",
+        "state": "ready",
+        "taskId": "task_36ebbb886807",
+        "terminal": "term_00000000-0000-4000-8000-00000000005e",
+        "terminalState": "active",
+        "workspace": "repo-id-2::/h/u/seg-1/seg-2/seg-5/seg-7"
+      }
+    ]
+  }
+}

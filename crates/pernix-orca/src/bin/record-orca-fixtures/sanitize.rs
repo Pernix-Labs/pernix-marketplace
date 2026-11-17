@@ -8,10 +8,11 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 /// Recorded in `manifest.json`; bump when a rule changes.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Free text: replaced wholesale.
-const FREE_TEXT: [&str; 16] = [
+const FREE_TEXT: [&str; 17] = [
+    "conversationName",
     "preview",
     "title",
     "prompt",
@@ -186,6 +187,13 @@ impl Sanitizer {
     // --- pass 1: structural walk. `key` holds `v`; `ctx` = key of the nearest enclosing array.
 
     fn walk(&mut self, v: &mut Value, key: &str, ctx: &str) {
+        // design "Not relied on": `capabilities[]`; public names whose pieces collide with real words
+        if key == "capabilities"
+            && let Value::Array(a) = v
+        {
+            a.clear();
+            return;
+        }
         let named = key == "displayName" && matches!(ctx, "repos" | "projects");
         if FREE_TEXT.contains(&key) && !named {
             if let Value::String(s) = v {
@@ -253,6 +261,10 @@ impl Sanitizer {
             ("machineName", _) => {
                 self.deny(s);
                 self.map("host", s, |n| format!("host-{n}"))
+            }
+            ("url", _) => {
+                self.deny_parts(s);
+                self.map("url", s, |n| format!("url-{n}"))
             }
             ("cursor" | "nextCursor", _) => {
                 self.deny(s);
@@ -419,7 +431,10 @@ impl Sanitizer {
             }
             Value::String(s) if !s.is_empty() && !GENERIC_LEAVES.contains(&leaf) => {
                 self.deny_parts(s.trim_end_matches(".git"));
-                let fake = self.map("ident", s, |n| format!("{field}-{leaf}-{n}"));
+                // lowercase so the placeholder passes the strict token rule of the fixture check
+                let fake = self.map("ident", s, |n| {
+                    format!("{field}-{leaf}-{n}").to_ascii_lowercase()
+                });
                 *s = fake;
             }
             Value::Number(n) => {
@@ -850,7 +865,7 @@ mod tests {
     fn user_name_replaced_only_as_whole_piece() {
         let mut s = Sanitizer::new("/Users/aps", "aps");
         let mut v = json!({
-            "capabilities": ["orchestration.federation-fleet-snapshot.v1"],
+            "methods": ["orchestration.federation-fleet-snapshot.v1"],
             "elapsedMs": 3,
             "note": "owner aps at host:aps/x",
             "hostId": "aps-MacBook-Pro.local",
@@ -858,7 +873,7 @@ mod tests {
         });
         s.sanitize(&mut v);
         assert_eq!(
-            v["capabilities"][0],
+            v["methods"][0],
             "orchestration.federation-fleet-snapshot.v1"
         );
         assert_eq!(v["elapsedMs"], 3);
@@ -984,5 +999,76 @@ mod tests {
             leaks(&v, "salt", &hashes),
             [".cli.<key>", ".socket.status.get.extra"]
         );
+    }
+
+    /// Deny `secret-repo` first, as a real run does, then sanitize `v` and check for leaks.
+    fn leak_free(mut v: Value) -> Value {
+        let mut s = Sanitizer::new(HOME, "alice");
+        let mut all = json!({ "socket": { "repo.list": {"repos": [{"displayName": "secret-repo"}]}, "x": v.take() } });
+        s.sanitize(&mut all);
+        let hashes: BTreeSet<_> = s.denylist("salt").into_iter().collect();
+        assert_eq!(leaks(&all, "salt", &hashes), Vec::<String>::new(), "{all}");
+        all["socket"]["x"].take()
+    }
+
+    #[test]
+    fn capabilities_are_emptied() {
+        let v = leak_free(json!({
+            "status.get": {"capabilities": ["terminal.list", "secret-repo.open"]},
+            "status": {"result": {"runtime": {"capabilities": ["x"]}}}
+        }));
+        assert_eq!(v["status.get"]["capabilities"], json!([]));
+        assert_eq!(v["status"]["result"]["runtime"]["capabilities"], json!([]));
+    }
+
+    #[test]
+    fn conversation_name_is_free_text() {
+        let v =
+            leak_free(json!({"agents": [{"conversationName": "alice fixes secret-repo billing"}]}));
+        assert_eq!(
+            v["agents"][0]["conversationName"],
+            "<redacted:conversationName>"
+        );
+    }
+
+    #[test]
+    fn linked_items_pane_key_joins_and_url_is_mapped() {
+        let tab =
+            "pty:11111111-2222-4333-8444-555555555555::/Users/alice/code/secret-repo@@a1b2c3d4";
+        let leaf = "0f0e0d0c-0b0a-4908-8706-050403020100";
+        let pane = format!("{tab}:{leaf}");
+        let v = leak_free(json!({
+            "terminals": [{"tabId": tab, "leafId": leaf, "recordedPaneKey": pane}],
+            "linkedItems": [{"paneKey": pane, "url": "https://github.com/acme-corp/secret-repo/pull/7", "type": "pr"}],
+            "elsewhere": {"url": "https://example.com/acme-corp/secret-repo"}
+        }));
+        let li = &v["linkedItems"][0];
+        assert_eq!(li["paneKey"], v["terminals"][0]["recordedPaneKey"]);
+        assert_eq!(v["terminals"][0]["leafId"], leaf);
+        assert_eq!(li["url"], "url-2"); // keys walk in sorted order
+        assert_eq!(li["type"], "pr");
+        assert_eq!(v["elsewhere"]["url"], "url-1");
+        assert!(!v.to_string().contains("acme-corp"));
+    }
+
+    /// The fixture check runs `token_like` over sanitized output: placeholders must pass it.
+    #[test]
+    fn placeholders_are_not_token_like() {
+        fn strs(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::String(s) => out.push(s.clone()),
+                Value::Array(a) => a.iter().for_each(|x| strs(x, out)),
+                Value::Object(m) => m.iter().for_each(|(k, x)| {
+                    out.push(k.clone());
+                    strs(x, out);
+                }),
+                _ => {}
+            }
+        }
+        let (_, v) = sanitized();
+        let mut all = Vec::new();
+        strs(&v, &mut all);
+        let bad: Vec<_> = all.iter().filter(|s| token_like(s)).collect();
+        assert!(bad.is_empty(), "{bad:?}");
     }
 }

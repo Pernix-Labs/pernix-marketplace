@@ -1,0 +1,33 @@
+{
+  "_meta": {
+    "runtimeId": "6a498133-b3df-4e9f-8cff-e18e4a84d8b6"
+  },
+  "id": "local-status",
+  "ok": true,
+  "result": {
+    "app": {
+      "desktopWindowStatus": "available",
+      "pid": 7349,
+      "running": true
+    },
+    "graph": {
+      "state": "ready"
+    },
+    "runtime": {
+      "appVersion": "1.4.259",
+      "capabilities": [],
+      "connectionState": "connected",
+      "reachable": true,
+      "remoteUpdateSupport": {
+        "automatic": true,
+        "installMode": "interactive",
+        "reason": "available"
+      },
+      "runtimeId": "6a498133-b3df-4e9f-8cff-e18e4a84d8b6",
+      "state": "ready"
+    },
+    "target": {
+      "kind": "local"
+    }
+  }
+}

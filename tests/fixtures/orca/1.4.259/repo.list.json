@@ -1,0 +1,265 @@
+{
+  "repos": [
+    {
+      "addedAt": 1785565471746,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-1",
+      "gitRemoteIdentity": {
+        "canonicalKey": "gitremoteidentity-canonicalkey-1",
+        "remoteName": "gitremoteidentity-remotename-2",
+        "remoteUrl": "gitremoteidentity-remoteurl-3"
+      },
+      "gitUsername": "user-1",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-2",
+      "kind": "git",
+      "path": "/h/u/seg-8/seg-5",
+      "projectHostSetupMethod": "imported-existing-folder",
+      "repoIcon": {
+        "label": "repoicon-label-6",
+        "source": "github",
+        "src": "repoicon-src-7",
+        "type": "image"
+      },
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    },
+    {
+      "addedAt": 1786218151330,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-2",
+      "gitRemoteIdentity": {
+        "canonicalKey": "gitremoteidentity-canonicalkey-8",
+        "remoteName": "gitremoteidentity-remotename-2",
+        "remoteUrl": "gitremoteidentity-remoteurl-9"
+      },
+      "gitUsername": "user-1",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-3",
+      "kind": "git",
+      "path": "/h/u/seg-8/seg-9",
+      "projectHostSetupMethod": "imported-existing-folder",
+      "repoIcon": {
+        "label": "repoicon-label-12",
+        "source": "github",
+        "src": "repoicon-src-13",
+        "type": "image"
+      },
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    },
+    {
+      "addedAt": 1792158529742,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-3",
+      "gitRemoteIdentity": {
+        "canonicalKey": "gitremoteidentity-canonicalkey-14",
+        "remoteName": "gitremoteidentity-remotename-2",
+        "remoteUrl": "gitremoteidentity-remoteurl-15"
+      },
+      "gitUsername": "user-1",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-4",
+      "kind": "git",
+      "path": "/h/u/seg-8/seg-10",
+      "projectHostSetupMethod": "cloned",
+      "repoIcon": {
+        "label": "repoicon-label-18",
+        "source": "github",
+        "src": "repoicon-src-19",
+        "type": "image"
+      },
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    },
+    {
+      "addedAt": 1785566365270,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-4",
+      "gitRemoteIdentity": {
+        "canonicalKey": "gitremoteidentity-canonicalkey-20",
+        "remoteName": "gitremoteidentity-remotename-2",
+        "remoteUrl": "gitremoteidentity-remoteurl-21"
+      },
+      "gitUsername": "user-1",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-5",
+      "kind": "git",
+      "path": "/h/u/seg-8/seg-11",
+      "projectHostSetupMethod": "imported-existing-folder",
+      "repoIcon": {
+        "label": "repoicon-label-23",
+        "source": "github",
+        "src": "repoicon-src-13",
+        "type": "image"
+      },
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    },
+    {
+      "addedAt": 1794858098579,
+      "badgeColor": "#737373",
+      "displayName": "repo-5",
+      "gitRemoteIdentity": {
+        "canonicalKey": "gitremoteidentity-canonicalkey-24",
+        "remoteName": "gitremoteidentity-remotename-2",
+        "remoteUrl": "gitremoteidentity-remoteurl-25"
+      },
+      "gitUsername": "user-1",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-1",
+      "kind": "git",
+      "path": "/h/u/seg-8/seg-3",
+      "repoIcon": {
+        "label": "repoicon-label-28",
+        "source": "github",
+        "src": "repoicon-src-29",
+        "type": "image"
+      },
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    },
+    {
+      "addedAt": 1791632061370,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-6",
+      "gitUsername": "",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-6",
+      "kind": "folder",
+      "path": "/h/u/seg-12/seg-13/seg-14/seg-15"
+    },
+    {
+      "addedAt": 1791727024213,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-7",
+      "gitUsername": "",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-7",
+      "kind": "folder",
+      "path": "/h/u/seg-12/seg-13/seg-14/seg-16"
+    },
+    {
+      "addedAt": 1793564389904,
+      "agentWorkspaceTrust": "pre-trust",
+      "badgeColor": "#737373",
+      "displayName": "repo-8",
+      "gitRemoteIdentity": {
+        "canonicalKey": "gitremoteidentity-canonicalkey-30",
+        "remoteName": "gitremoteidentity-remotename-2",
+        "remoteUrl": "gitremoteidentity-remoteurl-31"
+      },
+      "gitUsername": "user-1",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-8",
+      "kind": "git",
+      "path": "/h/u/seg-8/seg-17",
+      "repoIcon": {
+        "label": "repoicon-label-34",
+        "source": "github",
+        "src": "repoicon-src-35",
+        "type": "image"
+      },
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    },
+    {
+      "addedAt": 1794763984336,
+      "badgeColor": "#737373",
+      "displayName": "repo-9",
+      "gitRemoteIdentity": null,
+      "gitUsername": "user-2",
+      "hookSettings": {
+        "mode": "auto",
+        "scripts": {
+          "archive": "",
+          "setup": ""
+        },
+        "setupAgentStartupPolicy": "start-immediately",
+        "setupRunPolicy": "run-by-default"
+      },
+      "id": "repo-id-9",
+      "kind": "git",
+      "path": "/seg-18/seg-19/seg-20/seg-21/seg-22/seg-23/seg-24",
+      "token-1": "hide",
+      "token-2": false,
+      "upstream": null
+    }
+  ]
+}

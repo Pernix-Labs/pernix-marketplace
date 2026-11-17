@@ -1,6 +1,8 @@
 //! One-shot live fixture recorder (R10.5). Only the fixture-recording task runs it.
 //!
-//! `record-orca-fixtures --out <repo>/crates/pernix-orca/tests/fixtures/orca [--dry-run]`
+//! `record-orca-fixtures --out <repo>/tests/fixtures/orca [--dry-run]`
+//! `record-orca-fixtures --session <n>`: one live read-only `Reader` session, report only.
+//! `record-orca-fixtures --time-cli`: wall ms of each CLI-capable table argv, report only.
 //!
 //! Read-only by construction: every call goes through `Method::from_name` (DD9). Raw output lives
 //! only under `$TMPDIR/pernix-orca-raw-<pid>/` and is removed at exit. Everything is sanitized in
@@ -15,12 +17,12 @@ use std::fs;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pernix_orca::cli::Cli;
 use pernix_orca::client::Client;
 use pernix_orca::discovery::{self, Os};
-use pernix_orca::{CliEnv, Method};
+use pernix_orca::{CliEnv, Config, Method, OrcaState, Reader};
 use serde_json::{Map, Value, json};
 
 use sanitize::Sanitizer;
@@ -40,22 +42,103 @@ fn main() -> ExitCode {
     }
 }
 
-struct Args {
-    out: PathBuf,
-    dry_run: bool,
+#[derive(Debug, PartialEq, Eq)]
+enum Args {
+    Record { out: PathBuf, dry_run: bool },
+    Session(u32),
+    TimeCli,
 }
 
+const USAGE: &str =
+    "usage: record-orca-fixtures --out <fixtures dir> [--dry-run] | --session <n> | --time-cli";
+
 fn parse_args(mut it: impl Iterator<Item = OsString>) -> Result<Args, String> {
-    let (mut out, mut dry_run) = (None, false);
+    let (mut out, mut dry_run, mut mode) = (None, false, None);
     while let Some(a) = it.next() {
         match a.to_str() {
             Some("--out") => out = it.next().map(PathBuf::from),
             Some("--dry-run") => dry_run = true,
+            Some("--session") => {
+                let n = it.next().and_then(|n| n.to_str()?.parse().ok());
+                mode = Some(Args::Session(n.filter(|&n| n > 0).ok_or(USAGE)?));
+            }
+            Some("--time-cli") => mode = Some(Args::TimeCli),
             _ => return Err(format!("unknown argument {a:?}")),
         }
     }
-    let out = out.ok_or("usage: record-orca-fixtures --out <fixtures dir> [--dry-run]")?;
-    Ok(Args { out, dry_run })
+    match (mode, out) {
+        (Some(m), None) if !dry_run => Ok(m),
+        (None, Some(out)) => Ok(Args::Record { out, dry_run }),
+        _ => Err(USAGE.into()),
+    }
+}
+
+/// `n` live ticks, every tier forced due (`read_now` on a 2 s synthetic clock); report only.
+fn session(n: u32) -> Result<(), String> {
+    let mut r = Reader::new(Config::from_env());
+    r.set_watched(true);
+    let mut ms = Vec::with_capacity(n as usize);
+    for i in 0..u64::from(n) {
+        let now = 1 + i * 2_000;
+        r.read_now(now);
+        let t = Instant::now();
+        r.tick(now);
+        ms.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    ms.sort_by(f64::total_cmp);
+    let state = match r.state() {
+        OrcaState::Connected { app_version, .. } => format!("Connected {app_version}"),
+        OrcaState::Degraded {
+            app_version,
+            cli,
+            off,
+            ..
+        } => {
+            format!("Degraded {app_version} cli={cli:?} off={off:?}")
+        }
+        OrcaState::Unsupported { reasons, .. } => format!("Unsupported {reasons:?}"),
+        OrcaState::Unavailable { reason, .. } => format!("Unavailable {reason:?}"),
+    };
+    let s = r.stats();
+    println!(
+        "session: {n} ticks, state {state}, cli spawns {}, dropped {:?}, tick ms median {:.3} min {:.3} max {:.3}",
+        s.cli_spawns,
+        s.dropped,
+        ms[ms.len() / 2],
+        ms[0],
+        ms[ms.len() - 1]
+    );
+    Ok(())
+}
+
+/// Each CLI-capable table argv once (with `--full` where the table passes it); report only.
+fn time_cli() -> Result<(), String> {
+    let via_env = std::env::var_os("ORCA_USER_DATA_PATH").is_some();
+    let mut cli = Cli::new(None, cli_env(via_env), Duration::from_secs(15));
+    for m in Method::ALL.into_iter().chain([Method::CliStatus]) {
+        let (Some(a), false) = (m.cli_args(), m == Method::StatusGet) else {
+            continue;
+        };
+        let full = if m.cli_full() { " --full" } else { "" };
+        let t = Instant::now();
+        let r = cli.run_raw(m, m.cli_full());
+        let ms = t.elapsed().as_millis();
+        match r {
+            Ok(b) => println!(
+                "cli {}: orca {} --json{full}: {ms} ms, {} bytes",
+                m.name(),
+                a.join(" "),
+                b.len()
+            ),
+            Err(e) => println!(
+                "cli {}: orca {} --json{full}: {ms} ms, failed {:?}",
+                m.name(),
+                a.join(" "),
+                e.kind
+            ),
+        }
+    }
+    Ok(())
 }
 
 /// Removes the raw dir on every exit path.
@@ -93,7 +176,11 @@ fn parse(name: &str, bytes: &[u8]) -> Result<Value, String> {
 }
 
 fn run() -> Result<(), String> {
-    let args = parse_args(std::env::args_os().skip(1))?;
+    let (out, dry_run) = match parse_args(std::env::args_os().skip(1))? {
+        Args::Record { out, dry_run } => (out, dry_run),
+        Args::Session(n) => return session(n),
+        Args::TimeCli => return time_cli(),
+    };
     let (dir, via_env) = discovery::user_data_dir(None, Os::CURRENT, &|k| std::env::var_os(k))
         .map_err(|r| format!("discovery: {r:?}"))?;
     let home = std::env::var("HOME")
@@ -231,7 +318,7 @@ fn run() -> Result<(), String> {
     let mut s = Sanitizer::new(&home, &user);
     s.sanitize(&mut all);
 
-    let deny_path = args.out.join("denylist.json");
+    let deny_path = out.join("denylist.json");
     let (salt, mut hashes) = read_denylist(&deny_path)?;
     hashes.extend(s.denylist(&salt));
     let leaks = sanitize::leaks(&all, &salt, &hashes);
@@ -246,7 +333,7 @@ fn run() -> Result<(), String> {
         .filter(|v| valid_version(v))
         .ok_or("status.get appVersion missing or not a version")?
         .to_owned();
-    if args.dry_run {
+    if dry_run {
         println!(
             "dry run: {version} sanitized and checked, {} denylist hashes, nothing written",
             hashes.len()
@@ -254,7 +341,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    let vdir = args.out.join(&version);
+    let vdir = out.join(&version);
     fs::create_dir_all(vdir.join("cli")).map_err(|e| format!("{}: {e}", vdir.display()))?;
     for (sub, set) in [("", &all["socket"]), ("cli", &all["cli"])] {
         for (name, v) in set.as_object().into_iter().flatten() {
@@ -389,9 +476,16 @@ mod tests {
     #[test]
     fn args() {
         let a = |v: &[&str]| parse_args(v.iter().map(OsString::from));
-        let ok = a(&["--out", "x", "--dry-run"]).map(|a| (a.out, a.dry_run));
-        assert_eq!(ok, Ok((PathBuf::from("x"), true)));
+        let rec = Args::Record {
+            out: PathBuf::from("x"),
+            dry_run: true,
+        };
+        assert_eq!(a(&["--out", "x", "--dry-run"]), Ok(rec));
+        assert_eq!(a(&["--session", "100"]), Ok(Args::Session(100)));
+        assert_eq!(a(&["--time-cli"]), Ok(Args::TimeCli));
         assert!(a(&[]).is_err());
+        assert!(a(&["--session", "0"]).is_err());
+        assert!(a(&["--session", "5", "--out", "x"]).is_err());
         assert!(a(&["--out", "x", "--method", "orchestration.check"]).is_err());
     }
 

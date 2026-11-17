@@ -1,0 +1,11 @@
+{
+  "id": "p1",
+  "ok": false,
+  "error": {
+    "code": "method_not_found",
+    "message": "Unknown method: terminal.list"
+  },
+  "_meta": {
+    "runtimeId": "6a498133-b3df-4e9f-8cff-e18e4a84d8b6"
+  }
+}

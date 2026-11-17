@@ -1,0 +1,11 @@
+{
+  "id": "p1",
+  "ok": false,
+  "error": {
+    "code": "terminal_handle_stale",
+    "message": "Terminal handle is stale"
+  },
+  "_meta": {
+    "runtimeId": "6a498133-b3df-4e9f-8cff-e18e4a84d8b6"
+  }
+}
