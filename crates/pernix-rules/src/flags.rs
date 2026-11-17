@@ -1,0 +1,174 @@
+//! Derived flags (R13, design "Flags"). Pure, no heap allocation (design D7).
+
+use pernix_model::{
+    ActorRef, CaseOutcome, Ci, DispatchHealth, DocGate, DocKind, FailClass, Flag, FlagKind,
+    FlagReason, FlagSet, Item, ItemType, Liveness, Millis, Observations, PrVerdict, SealCheck,
+    Stage, Status, ThreadState, Until,
+};
+
+use crate::board::Board;
+use crate::deps::{EdgeState, edge_state};
+use crate::table::{live_pr, open_assignment};
+use crate::threads::{Turn, turn};
+
+/// No heartbeat this long after the open assignment started raises Attention (R13.5).
+const HEARTBEAT_GRACE: i64 = 300_000;
+
+/// Flags of `item` from the board, observations, running cap and `now` (R13.1).
+/// One flag per kind; when several reasons hold, the oldest `raised_at` wins.
+pub fn flags<B: Board>(
+    item: &Item,
+    board: &B,
+    obs: &Observations,
+    cap: u16,
+    now: Millis,
+) -> FlagSet {
+    let mut set = FlagSet::EMPTY;
+    let mut raise = |kind, reason, raised_at| {
+        set.insert(Flag {
+            kind,
+            reason,
+            raised_at,
+        });
+    };
+    use FlagKind as K;
+    use FlagReason as R;
+
+    if item.status.is_terminal() {
+        if let Some((SealCheck::Mismatch, at)) = obs.seal {
+            raise(K::Tampered, R::SealMismatch, at);
+        }
+        return set;
+    }
+
+    // Blocked: unresolved edges gating the next gated move (R13.2, D8).
+    for d in item.deps.iter().filter(|d| gates_next(item, d.until)) {
+        let state = edge_state(board, d.target);
+        if state != EdgeState::Resolved {
+            let reason = R::Dependency {
+                target: d.target,
+                until: d.until,
+                abandoned: state == EdgeState::Abandoned,
+            };
+            raise(K::Blocked, reason, item.status_since.max(d.added_at));
+        }
+    }
+    if item.status == Status::Planned && board.running(&item.repo) >= cap {
+        raise(K::Blocked, R::Capacity, item.status_since);
+    }
+
+    // Doc approvals: Auto Approve routes to the foreman (R13.3, R13.4).
+    for (doc, state) in DocKind::ALL
+        .iter()
+        .zip(item.docs.iter().flat_map(|d| d.iter()))
+    {
+        if state.gate == DocGate::PendingReview {
+            let kind = if item.auto_approve.contains(*doc) {
+                K::WaitingForeman
+            } else {
+                K::WaitingHuman
+            };
+            raise(
+                kind,
+                R::DocApproval(*doc),
+                state.submitted_at.unwrap_or(item.status_since),
+            );
+        }
+    }
+
+    for t in item.threads.iter().filter(|t| t.state == ThreadState::Open) {
+        if turn(t) == Turn::Human
+            && let Some(last) = t.posts.last()
+        {
+            raise(K::WaitingHuman, R::ThreadTurn(t.id), last.at);
+        }
+    }
+
+    if let Some(pr) = live_pr(item)
+        && pr.ci == Ci::Green
+    {
+        match pr.verdict {
+            PrVerdict::Approved if !item.auto_merge && pr.permission.is_none() && qa_ok(item) => {
+                let at = pr.verdict_at.map_or(pr.ci_at, |v| v.max(pr.ci_at));
+                raise(K::WaitingHuman, R::MergePermission, at);
+            }
+            PrVerdict::Pending => raise(K::WaitingForeman, R::PrVerdict, pr.ci_at),
+            _ => {}
+        }
+    }
+
+    // FM-created Draft without a human go; Draft is never re-entered, so status_since = creation.
+    if item.status == Status::Draft
+        && !item.human_go
+        && let ActorRef::Agent(i) = item.created_by
+        && item.actors.get(usize::from(i)).is_some_and(|a| a.foreman)
+    {
+        raise(K::WaitingHuman, R::Proposal, item.status_since);
+    }
+
+    match obs.liveness {
+        Some((Liveness::BlockedOnInput, at)) => raise(K::WaitingHuman, R::AgentBlocked, at),
+        Some((Liveness::TerminalGone, at)) => raise(K::Attention, R::TerminalGone, at),
+        _ => {}
+    }
+
+    if let Some(at) = item.review.held_since {
+        raise(K::WaitingForeman, R::RoundCap(Stage::CodeReview), at);
+    }
+    if let Some(at) = item.qa.held_since {
+        raise(K::WaitingForeman, R::RoundCap(Stage::Qa), at);
+    }
+    if item.status == Status::Qa
+        && let Some(run) = item.qa.runs.last()
+        && run
+            .cases
+            .iter()
+            .any(|c| c.outcome == CaseOutcome::Fail(FailClass::Env) && c.waiver.is_none())
+    {
+        raise(K::WaitingForeman, R::QaEnv, run.at);
+    }
+
+    match obs.dispatch {
+        Some((DispatchHealth::Failed, at)) => {
+            raise(K::Attention, R::DispatchFailed, at);
+        }
+        Some((DispatchHealth::Lost, at)) => raise(K::Attention, R::DispatchLost, at),
+        _ => {}
+    }
+
+    if let Some(rec) = open_assignment(item).and_then(|i| item.assignments.get(i)) {
+        let due = Millis(rec.started.0.saturating_add(HEARTBEAT_GRACE));
+        if now >= due && obs.last_heartbeat.is_none_or(|h| h < rec.started) {
+            raise(K::Attention, R::NoHeartbeat, due);
+        }
+        if let Some(p) = &rec.pause {
+            raise(K::Paused, R::Paused, p.at);
+        }
+    }
+
+    set
+}
+
+/// `until` gates the item's next gated move: start (incl. One-Off T5's implement
+/// edges) before work starts, implement while Specifying, merge after.
+fn gates_next(item: &Item, until: Until) -> bool {
+    use Status::{CodeReview, Draft, InProgress, Planned, Pr, Qa, Specifying};
+    match item.status {
+        Draft | Planned => {
+            until == Until::Start || (until == Until::Implement && item.ty == ItemType::OneOff)
+        }
+        Specifying => until == Until::Implement,
+        InProgress | CodeReview | Qa | Pr => until == Until::Merge,
+        _ => false,
+    }
+}
+
+/// QA passed (last run all PASS or waived) or skipped.
+fn qa_ok(item: &Item) -> bool {
+    item.skips.contains(Stage::Qa)
+        || item.qa.runs.last().is_some_and(|r| {
+            r.cases
+                .iter()
+                .all(|c| c.outcome == CaseOutcome::Pass || c.waiver.is_some())
+        })
+}

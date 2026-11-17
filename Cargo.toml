@@ -10,8 +10,8 @@ license = "LicenseRef-Proprietary" # see OQ1
 repository = "https://github.com/Pernix-Labs/pernix-marketplace"
 publish = false
 
-# [workspace.dependencies] absent in P1: no member uses a third-party crate (R2.3, R2.6).
-# First spec that adds one creates the table, entry `name = { version = "=x.y.z", default-features = false }`.
+[workspace.dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] } # shrinking property tests in pure crates, dev only
 
 [workspace.lints.rust]
 unsafe_code = "deny"

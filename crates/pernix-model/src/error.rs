@@ -1,0 +1,562 @@
+//! Typed rule errors and precondition reports (R19.5, design D8, "Error Handling").
+
+use core::fmt;
+
+use crate::actor::Role;
+use crate::docs::{DocGate, DocKind};
+use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
+use crate::item::Until;
+use crate::status::{ItemType, Stage, Status};
+use crate::text::{GitSha, TextError};
+
+/// Every rule failure. Data only; `Display` renders one English line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuleError {
+    ItemTerminal,
+    InvalidTransition {
+        ty: ItemType,
+        from: Status,
+        to: Status,
+    },
+    ActorNotAllowed {
+        role: Role,
+        action: Action,
+    },
+    HumanOnly {
+        action: Action,
+    },
+    FieldLocked {
+        field: Field,
+        status: Status,
+    },
+    Preconditions(PreconditionReport),
+    NotIndependent {
+        role: IndependenceRole,
+    },
+    /// Only heap-carrying variant.
+    DependencyCycle {
+        path: Box<[ItemId]>,
+    },
+    DocHashMismatch {
+        doc: DocKind,
+    },
+    DocOrder {
+        doc: DocKind,
+        needs: DocKind,
+    },
+    ReportExists {
+        round: u16,
+    },
+    CasePathInvalid,
+    FailUnclassified,
+    WaiverInvalid,
+    AssignmentOpen,
+    ThreadResolved,
+    NoteSent,
+    NoNotes,
+    LineRangeInvalid,
+    NotMarkdown,
+    NothingHeld,
+    BodyTooLarge {
+        limit: u32,
+    },
+    ImageRejected {
+        reason: ImageReject,
+    },
+    AttachmentTooLarge {
+        limit: u32,
+    },
+    Text(TextError),
+    Id(IdError),
+    UnknownItem(ItemId),
+    UnknownThread(ThreadId),
+    UnknownNote(NoteId),
+    UnknownAttachment(AttachmentId),
+    IdempotencyConflict,
+    IdCollision,
+    EntropyExhausted,
+    /// QA cases on a Spec item before `doc` is approved (R8.12).
+    DocNotApproved {
+        doc: DocKind,
+    },
+    /// Stage-bound command outside its stage or without the round/PR state it needs.
+    WrongStage {
+        action: Action,
+        status: Status,
+    },
+    NoOpenAssignment {
+        action: Action,
+    },
+    /// CI result for a head other than the item's (R11.2).
+    StaleHead {
+        head: GitSha,
+    },
+    /// Worktree fates are already recorded (R12.5).
+    CleanupRecorded,
+    /// One fate per assignment record without one (R11.7, AM10).
+    FatesMismatch {
+        expected: u32,
+        got: u32,
+    },
+    /// No edge to this target (R7.6).
+    UnknownDependency(ItemId),
+    AlreadyPaused,
+    NotPaused,
+    /// Merge permission after the PR merged.
+    AlreadyMerged {
+        action: Action,
+    },
+    /// Submit or approve in a doc gate that does not allow it (R8).
+    DocGateInvalid {
+        doc: DocKind,
+        gate: DocGate,
+    },
+    /// Verbal approval without the human's quote (R8.7).
+    QuoteRequired,
+    /// Auto-approve carries no quote (R8.7).
+    QuoteNotAllowed,
+    /// Markdown attachment without its line count (R15.3, R16).
+    LineCountRequired,
+    /// Waiver names a run or case the item does not have (R10.7).
+    UnknownCase,
+    /// Waiver for a case that passed (R10.7).
+    CasePassed,
+    /// Spec-only command on a One-Off: doc commands, Auto Approve, Auto Merge (R2.1).
+    SpecOnly {
+        action: Action,
+    },
+}
+
+impl From<TextError> for RuleError {
+    fn from(e: TextError) -> Self {
+        Self::Text(e)
+    }
+}
+
+impl From<IdError> for RuleError {
+    fn from(e: IdError) -> Self {
+        Self::Id(e)
+    }
+}
+
+impl fmt::Display for RuleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ItemTerminal => f.write_str("item is Done or Abandoned and cannot change"),
+            Self::InvalidTransition { ty, from, to } => {
+                write!(f, "{ty:?} item cannot move from {from:?} to {to:?}")
+            }
+            Self::ActorNotAllowed { role, action } => {
+                write!(f, "role {role:?} may not perform {action:?}")
+            }
+            Self::HumanOnly { action } => write!(f, "only the human may perform {action:?}"),
+            Self::FieldLocked { field, status } => {
+                write!(f, "field {field:?} is locked in {status:?}")
+            }
+            Self::Preconditions(r) => write!(
+                f,
+                "{:?} preconditions failed ({} of {}): {:?}",
+                r.row,
+                r.failed.len(),
+                r.checked.len(),
+                r.primary
+            ),
+            Self::NotIndependent { role } => {
+                write!(f, "actor is not independent: same agent as the {role:?}")
+            }
+            Self::DependencyCycle { path } => {
+                f.write_str("dependency would create a cycle:")?;
+                path.iter().try_for_each(|id| write!(f, " {id}"))
+            }
+            Self::DocHashMismatch { doc } => {
+                write!(f, "{doc:?} changed since it was reviewed (hash mismatch)")
+            }
+            Self::DocOrder { doc, needs } => {
+                write!(f, "{doc:?} cannot be approved before {needs:?}")
+            }
+            Self::ReportExists { round } => write!(f, "round {round} already has a report"),
+            Self::CasePathInvalid => f.write_str(
+                "QA case path must be under docs/test-cases/product/ or docs/test-cases/feature/",
+            ),
+            Self::FailUnclassified => f.write_str("every FAIL needs a class: code, case or env"),
+            Self::WaiverInvalid => {
+                f.write_str("waiver needs a reason and an existing follow-up item")
+            }
+            Self::AssignmentOpen => f.write_str("an assignment is already open"),
+            Self::ThreadResolved => f.write_str("thread is resolved"),
+            Self::NoteSent => f.write_str("note was already sent"),
+            Self::NoNotes => f.write_str("no draft notes to send"),
+            Self::LineRangeInvalid => f.write_str("line range is outside the file"),
+            Self::NotMarkdown => f.write_str("attachment is not markdown"),
+            Self::NothingHeld => f.write_str("no round cap is held"),
+            Self::BodyTooLarge { limit } => write!(f, "body exceeds {limit} bytes"),
+            Self::ImageRejected { reason } => write!(f, "image rejected: {reason:?}"),
+            Self::AttachmentTooLarge { limit } => write!(f, "attachment exceeds {limit} bytes"),
+            Self::Text(e) => write!(f, "invalid text: {e:?}"),
+            Self::Id(e) => write!(f, "invalid id: {e:?}"),
+            Self::UnknownItem(id) => write!(f, "unknown item {id}"),
+            Self::UnknownThread(id) => write!(f, "unknown thread {id}"),
+            Self::UnknownNote(id) => write!(f, "unknown note {id}"),
+            Self::UnknownAttachment(id) => write!(f, "unknown attachment {id}"),
+            Self::IdempotencyConflict => {
+                f.write_str("idempotency key was already used for a different command")
+            }
+            Self::IdCollision => f.write_str("generated id collides with an existing id"),
+            Self::EntropyExhausted => f.write_str("not enough random bytes to mint ids"),
+            Self::DocNotApproved { doc } => write!(f, "{doc:?} is not approved"),
+            Self::WrongStage { action, status } => {
+                write!(
+                    f,
+                    "{action:?} is not possible in {status:?} in the item's current state"
+                )
+            }
+            Self::NoOpenAssignment { action } => {
+                write!(f, "{action:?} needs an open assignment")
+            }
+            Self::StaleHead { head } => write!(f, "CI result for {head} is for a stale head"),
+            Self::CleanupRecorded => f.write_str("worktree cleanup is already recorded"),
+            Self::FatesMismatch { expected, got } => {
+                write!(f, "cleanup needs {expected} worktree fates, got {got}")
+            }
+            Self::UnknownDependency(id) => write!(f, "no dependency on {id}"),
+            Self::AlreadyPaused => f.write_str("assignment is already paused"),
+            Self::NotPaused => f.write_str("assignment is not paused"),
+            Self::AlreadyMerged { action } => {
+                write!(f, "{action:?} is not possible after the PR merged")
+            }
+            Self::DocGateInvalid { doc, gate } => write!(f, "{doc:?} is {gate:?}"),
+            Self::QuoteRequired => f.write_str("verbal approval needs the human's quote"),
+            Self::QuoteNotAllowed => f.write_str("auto-approve takes no quote"),
+            Self::LineCountRequired => f.write_str("markdown attachment needs its line count"),
+            Self::UnknownCase => f.write_str("no such QA run or case"),
+            Self::CasePassed => f.write_str("a passed case cannot be waived"),
+            Self::SpecOnly { action } => write!(f, "{action:?} applies to Spec items only"),
+        }
+    }
+}
+
+impl std::error::Error for RuleError {}
+
+/// The command or move an actor attempted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Action {
+    Create,
+    Move(Status),
+    Start,
+    Override,
+    EditTitle,
+    EditDescription,
+    EditAgentModel,
+    EditEffort,
+    EditType,
+    AddDependency,
+    RemoveDependency,
+    SetSkips,
+    SetAutoApprove,
+    SetAutoMerge,
+    GrantMerge,
+    RevokeMerge,
+    AddAttachment,
+    UploadDoc,
+    SubmitDoc,
+    ApproveDoc,
+    AddNote,
+    EditNote,
+    DeleteNote,
+    RequestChanges,
+    OpenThread,
+    Reply,
+    ResolveThread,
+    ReopenThread,
+    RecordBranch,
+    RecordPush,
+    RecordReview,
+    RecordQaCases,
+    RecordCaseReview,
+    RecordRun,
+    WaiveCase,
+    RecordCi,
+    RecordConflict,
+    RecordMerged,
+    RecordVerdict,
+    RecordCleanup,
+    EndAssignment,
+    Pause,
+    Resume,
+    RecordRuling,
+}
+
+/// Field named by the lock table (R2.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Field {
+    Type,
+    Project,
+    Repo,
+    Agent,
+    Model,
+    Effort,
+    Assignee,
+    Title,
+    Description,
+    Dependency,
+    Skip(Stage),
+    AutoApprove(DocKind),
+    AutoMerge,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IndependenceRole {
+    Implementer,
+    CaseAuthor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageReject {
+    MediaType,
+    TooLarge,
+}
+
+/// Transition table row (requirements R3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum RowId {
+    T1 = 1,
+    T2,
+    T3,
+    T4,
+    T5,
+    T6,
+    T7,
+    T8,
+    T9,
+    T10,
+    T11,
+    T12,
+    T13,
+    T14,
+    T15,
+    T16,
+    T17,
+    T18,
+}
+
+/// One precondition of a row (R3 table, R5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Pre {
+    TitleValid,
+    DescriptionSet,
+    AgentSet,
+    ModelSet,
+    HumanQuote,
+    AssigneeResolved,
+    StartEdges,
+    ImplementEdges,
+    Capacity,
+    DocsApproved,
+    BranchRecorded,
+    HeadRecorded,
+    RoundCap,
+    ReportPresent,
+    VerdictChangesRequested,
+    VerdictPass,
+    CodeFail,
+    CodeReviewNotSkipped,
+    HeadChanged,
+    CasesReviewedPass,
+    RunOnHead,
+    CasesPassOrWaived,
+    Reason,
+    MergedRecorded,
+    CleanupDone,
+    AssignmentEnded,
+    AssignmentEndedDone,
+    AllStagesSkipped,
+    SupersededBy,
+    /// PR number given when a move enters PR (R11.1).
+    PrRef,
+    /// Merge readiness (R11.5).
+    CiGreen,
+    NoConflict,
+    VerdictApproved,
+    MergePermission,
+    MergeEdges,
+}
+
+impl Pre {
+    pub const ALL: [Self; 35] = [
+        Self::TitleValid,
+        Self::DescriptionSet,
+        Self::AgentSet,
+        Self::ModelSet,
+        Self::HumanQuote,
+        Self::AssigneeResolved,
+        Self::StartEdges,
+        Self::ImplementEdges,
+        Self::Capacity,
+        Self::DocsApproved,
+        Self::BranchRecorded,
+        Self::HeadRecorded,
+        Self::RoundCap,
+        Self::ReportPresent,
+        Self::VerdictChangesRequested,
+        Self::VerdictPass,
+        Self::CodeFail,
+        Self::CodeReviewNotSkipped,
+        Self::HeadChanged,
+        Self::CasesReviewedPass,
+        Self::RunOnHead,
+        Self::CasesPassOrWaived,
+        Self::Reason,
+        Self::MergedRecorded,
+        Self::CleanupDone,
+        Self::AssignmentEnded,
+        Self::AssignmentEndedDone,
+        Self::AllStagesSkipped,
+        Self::SupersededBy,
+        Self::PrRef,
+        Self::CiGreen,
+        Self::NoConflict,
+        Self::VerdictApproved,
+        Self::MergePermission,
+        Self::MergeEdges,
+    ];
+}
+
+/// `u64` bitset of `Pre`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PreSet(u64);
+
+impl PreSet {
+    pub const EMPTY: Self = Self(0);
+
+    pub const fn of(p: Pre) -> Self {
+        Self(1 << p as u8)
+    }
+
+    #[must_use]
+    pub const fn with(self, p: Pre) -> Self {
+        Self(self.0 | Self::of(p).0)
+    }
+
+    pub const fn contains(self, p: Pre) -> bool {
+        self.0 & Self::of(p).0 != 0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub const fn len(self) -> u32 {
+        self.0.count_ones()
+    }
+
+    /// Members in declaration order.
+    pub fn iter(self) -> impl Iterator<Item = Pre> {
+        Pre::ALL.into_iter().filter(move |p| self.contains(*p))
+    }
+}
+
+/// The specific failure shown first (design D8). `Copy`, no heap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PreFailure {
+    TitleInvalid,
+    DescriptionMissing,
+    AgentMissing,
+    ModelMissing,
+    QuoteRequired,
+    AssigneeRequired,
+    DependencyUnresolved {
+        target: ItemId,
+        until: Until,
+    },
+    /// Repo is the item's own `repo` (a `RepoKey` would push the report past 32 B).
+    CapacityFull {
+        running: u16,
+        cap: u16,
+    },
+    DocNotApproved {
+        doc: DocKind,
+    },
+    BranchMissing,
+    HeadMissing,
+    RoundCapReached {
+        stage: Stage,
+    },
+    ReportMissing,
+    VerdictNotChangesRequested,
+    VerdictNotPass,
+    NoCodeFail,
+    CodeReviewSkipped,
+    HeadUnchanged,
+    CasesNotReviewed,
+    RunNotOnHead,
+    CaseNotPassed,
+    ReasonRequired,
+    NotMerged,
+    CleanupPending,
+    AssignmentNotEnded,
+    AssignmentNotDone,
+    StagesNotSkipped,
+    SupersededByInvalid,
+    PrRefMissing,
+    CiNotGreen,
+    Conflict,
+    VerdictNotApproved,
+    MergePermissionMissing,
+}
+
+/// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PreconditionReport {
+    pub row: RowId,
+    pub checked: PreSet,
+    pub failed: PreSet,
+    pub primary: PreFailure,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert!(
+            size_of::<PreconditionReport>() <= 32,
+            "PreconditionReport {}",
+            size_of::<PreconditionReport>()
+        );
+        assert!(
+            size_of::<RuleError>() <= 40,
+            "RuleError {}",
+            size_of::<RuleError>()
+        );
+    }
+
+    #[test]
+    fn pre_set_fits_and_iterates() {
+        assert!(Pre::ALL.len() <= 64);
+        for (i, p) in Pre::ALL.into_iter().enumerate() {
+            assert_eq!(p as usize, i);
+        }
+        let s = PreSet::of(Pre::Capacity).with(Pre::StartEdges);
+        assert_eq!(s.len(), 2);
+        assert_eq!(
+            s.iter().collect::<Vec<_>>(),
+            [Pre::StartEdges, Pre::Capacity]
+        );
+    }
+
+    #[test]
+    fn display_one_line() {
+        let e = RuleError::Preconditions(PreconditionReport {
+            row: RowId::T4,
+            checked: PreSet::of(Pre::AssigneeResolved).with(Pre::Capacity),
+            failed: PreSet::of(Pre::AssigneeResolved),
+            primary: PreFailure::AssigneeRequired,
+        });
+        let s = e.to_string();
+        assert_eq!(s, "T4 preconditions failed (1 of 2): AssigneeRequired");
+        assert!(!RuleError::ItemTerminal.to_string().contains('\n'));
+    }
+}

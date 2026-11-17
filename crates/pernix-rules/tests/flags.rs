@@ -1,0 +1,450 @@
+//! Derived flags: each reason with its raise time, oldest reason, severity order,
+//! terminal items, heartbeat boundary, determinism (R13).
+
+mod support;
+
+use pernix_model::*;
+use pernix_rules::flags;
+use support::*;
+
+/// Observations with a fresh heartbeat, so active fixtures raise nothing from liveness.
+fn quiet() -> Observations {
+    Observations {
+        last_heartbeat: Some(Millis(20)),
+        ..Observations::default()
+    }
+}
+
+fn run(item: &Item, board: &VecBoard, obs: &Observations) -> FlagSet {
+    flags(item, board, obs, CAP, NOW)
+}
+
+/// The flag of `kind` raised on `item` with an empty board and quiet observations.
+fn get(item: &Item, kind: FlagKind) -> Option<(FlagReason, Millis)> {
+    run(item, &VecBoard::of(&[item]), &quiet())
+        .get(kind)
+        .map(|f| (f.reason, f.raised_at))
+}
+
+fn edge(n: u8, until: Until, at: i64) -> Dependency {
+    Dependency {
+        target: id(n),
+        until,
+        added_at: Millis(at),
+    }
+}
+
+fn thread(n: u8, author: ActorRef, at: i64) -> Thread {
+    Thread {
+        id: ThreadId::from_raw([7, 7, 7, 7, n]),
+        opened_by: author,
+        at: Millis(at),
+        state: ThreadState::Open,
+        posts: vec![Post {
+            id: PostId::from_raw([8, 8, 8, 8, n]),
+            author,
+            at: Millis(at),
+            body: "question".into(),
+            needs_reply: true,
+            images: Box::new([]),
+            cites: Box::new([]),
+        }],
+    }
+}
+
+fn pending_doc(item: &mut Item, doc: DocKind, at: i64) {
+    let d = &mut item.docs.as_mut().unwrap()[doc as usize];
+    d.gate = DocGate::PendingReview;
+    d.submitted_at = Some(Millis(at));
+}
+
+fn blocked_by(
+    status: Status,
+    target: Status,
+    until: Until,
+    added: i64,
+) -> Option<(FlagReason, Millis)> {
+    let mut item = fixture(ItemType::Spec, status);
+    item.deps.push(edge(2, until, added));
+    let mut board = VecBoard::of(&[&item]);
+    board.add(2, target);
+    run(&item, &board, &quiet())
+        .get(FlagKind::Blocked)
+        .map(|f| (f.reason, f.raised_at))
+}
+
+#[test]
+fn blocked_dependency_raised_at_later_of_status_and_edge() {
+    let reason = |abandoned| FlagReason::Dependency {
+        target: id(2),
+        until: Until::Start,
+        abandoned,
+    };
+    assert_eq!(
+        blocked_by(Status::Planned, Status::InProgress, Until::Start, 150),
+        Some((reason(false), Millis(150)))
+    );
+    assert_eq!(
+        blocked_by(Status::Planned, Status::InProgress, Until::Start, 50),
+        Some((reason(false), Millis(100)))
+    );
+    // D8: abandoned target stays unresolved and is named.
+    assert_eq!(
+        blocked_by(Status::Planned, Status::Abandoned, Until::Start, 50),
+        Some((reason(true), Millis(100)))
+    );
+    assert_eq!(
+        blocked_by(Status::Planned, Status::Done, Until::Start, 50),
+        None
+    );
+}
+
+#[test]
+fn blocked_dependency_only_on_next_gated_move() {
+    use Status::*;
+    assert_eq!(blocked_by(Planned, InProgress, Until::Merge, 50), None);
+    assert_eq!(blocked_by(Planned, InProgress, Until::Implement, 50), None);
+    assert!(blocked_by(Specifying, InProgress, Until::Implement, 50).is_some());
+    assert_eq!(blocked_by(Specifying, InProgress, Until::Merge, 50), None);
+    assert!(blocked_by(Pr, InProgress, Until::Merge, 50).is_some());
+    // One-Off T5 checks implement edges at start.
+    let mut item = fixture(ItemType::OneOff, Planned);
+    item.deps.push(edge(2, Until::Implement, 50));
+    let mut board = VecBoard::of(&[&item]);
+    board.add(2, InProgress);
+    assert!(
+        run(&item, &board, &quiet())
+            .get(FlagKind::Blocked)
+            .is_some()
+    );
+}
+
+#[test]
+fn blocked_capacity_at_planned() {
+    let item = fixture(ItemType::OneOff, Status::Planned);
+    let mut board = VecBoard::of(&[&item]);
+    board.add(2, Status::InProgress);
+    assert_eq!(run(&item, &board, &quiet()).get(FlagKind::Blocked), None);
+    board.add(3, Status::Qa);
+    let f = run(&item, &board, &quiet()).get(FlagKind::Blocked).unwrap();
+    assert_eq!((f.reason, f.raised_at), (FlagReason::Capacity, Millis(100)));
+    // Not raised outside Planned.
+    let draft = fixture(ItemType::OneOff, Status::Draft);
+    assert_eq!(run(&draft, &board, &quiet()).get(FlagKind::Blocked), None);
+}
+
+#[test]
+fn doc_approval_routes_by_auto_approve() {
+    let mut item = fixture(ItemType::Spec, Status::Specifying);
+    pending_doc(&mut item, DocKind::Design, 400);
+    let foreman = Some((FlagReason::DocApproval(DocKind::Design), Millis(400)));
+    assert_eq!(get(&item, FlagKind::WaitingForeman), foreman);
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+    item.auto_approve = DocSet::NONE;
+    assert_eq!(get(&item, FlagKind::WaitingHuman), foreman);
+    assert_eq!(get(&item, FlagKind::WaitingForeman), None);
+}
+
+#[test]
+fn thread_turn_human_on_open_threads_only() {
+    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    item.threads.push(thread(1, ActorRef::Agent(0), 400));
+    let th = item.threads[0].id;
+    assert_eq!(
+        get(&item, FlagKind::WaitingHuman),
+        Some((FlagReason::ThreadTurn(th), Millis(400)))
+    );
+    item.threads[0].state = ThreadState::Resolved {
+        by: ActorRef::Human,
+        at: Millis(500),
+        note: None,
+    };
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+    // Human asked: agents' turn, not the human's.
+    item.threads[0] = thread(1, ActorRef::Human, 400);
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+}
+
+#[test]
+fn merge_permission_waits_on_human() {
+    let mut item = fixture(ItemType::OneOff, Status::Pr);
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None); // permission granted
+    item.pr.as_mut().unwrap().permission = None;
+    let want = Some((FlagReason::MergePermission, Millis(61)));
+    assert_eq!(get(&item, FlagKind::WaitingHuman), want);
+    item.auto_merge = true;
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+    item.auto_merge = false;
+    code_fail(&mut item);
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None); // QA not passed
+    item.skips = Skips::NONE.with(Stage::Qa);
+    assert_eq!(get(&item, FlagKind::WaitingHuman), want); // QA skipped
+    item.pr.as_mut().unwrap().ci = Ci::Pending;
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+}
+
+#[test]
+fn proposal_for_fm_draft_without_human_go() {
+    let mut item = fixture(ItemType::OneOff, Status::Draft);
+    item.actors.push(fm_agent());
+    item.created_by = ActorRef::Agent(3);
+    assert_eq!(
+        get(&item, FlagKind::WaitingHuman),
+        Some((FlagReason::Proposal, Millis(100)))
+    );
+    item.human_go = true;
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+    item.human_go = false;
+    item.created_by = ActorRef::Human;
+    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+}
+
+#[test]
+fn agent_blocked_from_liveness() {
+    let item = fixture(ItemType::OneOff, Status::InProgress);
+    let obs = Observations {
+        liveness: Some((Liveness::BlockedOnInput, Millis(700))),
+        ..quiet()
+    };
+    let f = run(&item, &VecBoard::of(&[&item]), &obs)
+        .get(FlagKind::WaitingHuman)
+        .unwrap();
+    assert_eq!(
+        (f.reason, f.raised_at),
+        (FlagReason::AgentBlocked, Millis(700))
+    );
+}
+
+#[test]
+fn pr_verdict_pending_waits_on_foreman() {
+    let mut item = fixture(ItemType::OneOff, Status::Pr);
+    let pr = item.pr.as_mut().unwrap();
+    pr.verdict = PrVerdict::Pending;
+    pr.verdict_at = None;
+    assert_eq!(
+        get(&item, FlagKind::WaitingForeman),
+        Some((FlagReason::PrVerdict, Millis(60)))
+    );
+    item.pr.as_mut().unwrap().ci = Ci::Red(RedCause::Own);
+    assert_eq!(get(&item, FlagKind::WaitingForeman), None);
+}
+
+#[test]
+fn round_cap_held() {
+    let mut item = fixture(ItemType::OneOff, Status::CodeReview);
+    item.review.held_since = Some(Millis(300));
+    assert_eq!(
+        get(&item, FlagKind::WaitingForeman),
+        Some((FlagReason::RoundCap(Stage::CodeReview), Millis(300)))
+    );
+    let mut item = fixture(ItemType::OneOff, Status::Qa);
+    item.qa.held_since = Some(Millis(310));
+    assert_eq!(
+        get(&item, FlagKind::WaitingForeman),
+        Some((FlagReason::RoundCap(Stage::Qa), Millis(310)))
+    );
+}
+
+#[test]
+fn qa_env_fail_on_current_run() {
+    let mut item = fixture(ItemType::OneOff, Status::Qa);
+    item.qa.runs[0].cases = Box::new([CaseResult {
+        case: "docs/test-cases/feature/a.md".into(),
+        outcome: CaseOutcome::Fail(FailClass::Env),
+        waiver: None,
+    }]);
+    assert_eq!(
+        get(&item, FlagKind::WaitingForeman),
+        Some((FlagReason::QaEnv, Millis(50)))
+    );
+    // A later passing run clears it.
+    let mut pass = item.qa.runs[0].clone();
+    pass.at = Millis(80);
+    pass.cases = Box::new([CaseResult {
+        case: "docs/test-cases/feature/a.md".into(),
+        outcome: CaseOutcome::Pass,
+        waiver: None,
+    }]);
+    item.qa.runs.push(pass);
+    assert_eq!(get(&item, FlagKind::WaitingForeman), None);
+}
+
+#[test]
+fn attention_from_observations() {
+    let item = fixture(ItemType::OneOff, Status::InProgress);
+    let board = VecBoard::of(&[&item]);
+    let cases = [
+        (
+            Observations {
+                dispatch: Some((DispatchHealth::Failed, Millis(800))),
+                ..quiet()
+            },
+            FlagReason::DispatchFailed,
+        ),
+        (
+            Observations {
+                dispatch: Some((DispatchHealth::Lost, Millis(800))),
+                ..quiet()
+            },
+            FlagReason::DispatchLost,
+        ),
+        (
+            Observations {
+                liveness: Some((Liveness::TerminalGone, Millis(800))),
+                ..quiet()
+            },
+            FlagReason::TerminalGone,
+        ),
+    ];
+    for (obs, reason) in cases {
+        let f = run(&item, &board, &obs).get(FlagKind::Attention).unwrap();
+        assert_eq!((f.reason, f.raised_at), (reason, Millis(800)));
+    }
+    assert!(run(&item, &board, &quiet()).is_empty());
+}
+
+#[test]
+fn no_heartbeat_boundary() {
+    let item = fixture(ItemType::OneOff, Status::InProgress); // assignment started at 10
+    let board = VecBoard::of(&[&item]);
+    let obs = Observations::default();
+    let at = |now| flags(&item, &board, &obs, CAP, Millis(now)).get(FlagKind::Attention);
+    assert_eq!(at(10 + 299_999), None);
+    let f = at(10 + 300_000).unwrap();
+    assert_eq!(
+        (f.reason, f.raised_at),
+        (FlagReason::NoHeartbeat, Millis(300_010))
+    );
+    // A heartbeat from before this assignment does not count.
+    let stale = Observations {
+        last_heartbeat: Some(Millis(5)),
+        ..obs
+    };
+    assert!(
+        flags(&item, &board, &stale, CAP, NOW)
+            .get(FlagKind::Attention)
+            .is_some()
+    );
+    // No open assignment, no flag.
+    let pr = fixture(ItemType::OneOff, Status::Pr);
+    assert_eq!(
+        flags(&pr, &board, &obs, CAP, NOW).get(FlagKind::Attention),
+        None
+    );
+}
+
+#[test]
+fn paused_open_assignment() {
+    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    item.assignments[0].pause = Some(Pause {
+        at: Millis(500),
+        sha: None,
+        note: None,
+    });
+    assert_eq!(
+        get(&item, FlagKind::Paused),
+        Some((FlagReason::Paused, Millis(500)))
+    );
+}
+
+#[test]
+fn terminal_item_yields_only_tampered() {
+    let mut item = fixture(ItemType::OneOff, Status::Done);
+    item.pr.as_mut().unwrap().permission = None;
+    item.review.held_since = Some(Millis(300));
+    item.threads.push(thread(1, ActorRef::Agent(0), 400));
+    let obs = Observations {
+        liveness: Some((Liveness::TerminalGone, Millis(800))),
+        dispatch: Some((DispatchHealth::Lost, Millis(800))),
+        last_heartbeat: None,
+        seal: Some((SealCheck::Mismatch, Millis(900))),
+    };
+    let board = VecBoard::of(&[&item]);
+    let got: Vec<_> = run(&item, &board, &obs).iter().collect();
+    assert_eq!(
+        got,
+        [Flag {
+            kind: FlagKind::Tampered,
+            reason: FlagReason::SealMismatch,
+            raised_at: Millis(900),
+        }]
+    );
+    let clean = Observations {
+        seal: Some((SealCheck::Match, Millis(900))),
+        ..obs
+    };
+    assert!(run(&item, &board, &clean).is_empty());
+    // Mismatch on a non-terminal item is not Tampered.
+    let live = fixture(ItemType::OneOff, Status::InProgress);
+    let seal = Observations {
+        seal: Some((SealCheck::Mismatch, Millis(900))),
+        ..quiet()
+    };
+    assert!(run(&live, &board, &seal).get(FlagKind::Tampered).is_none());
+}
+
+#[test]
+fn oldest_reason_wins() {
+    let mut item = fixture(ItemType::OneOff, Status::Planned);
+    item.deps.push(edge(2, Until::Start, 300));
+    item.deps.push(edge(3, Until::Start, 200));
+    let mut board = VecBoard::of(&[&item]);
+    board.add(2, Status::Draft);
+    board.add(3, Status::Draft);
+    let f = run(&item, &board, &quiet()).get(FlagKind::Blocked).unwrap();
+    assert_eq!(f.raised_at, Millis(200));
+    assert!(matches!(f.reason, FlagReason::Dependency { target, .. } if target == id(3)));
+    // Capacity at status_since (100) is older than both edges.
+    board.add(4, Status::InProgress);
+    board.add(5, Status::InProgress);
+    let f = run(&item, &board, &quiet()).get(FlagKind::Blocked).unwrap();
+    assert_eq!((f.reason, f.raised_at), (FlagReason::Capacity, Millis(100)));
+
+    let mut spec = fixture(ItemType::Spec, Status::Specifying);
+    spec.auto_approve = DocSet::NONE;
+    pending_doc(&mut spec, DocKind::Requirements, 900);
+    spec.threads.push(thread(1, ActorRef::Agent(0), 400));
+    assert_eq!(
+        get(&spec, FlagKind::WaitingHuman),
+        Some((FlagReason::ThreadTurn(spec.threads[0].id), Millis(400)))
+    );
+}
+
+/// A Specifying Spec raising every non-terminal kind at once.
+fn busy() -> (Item, VecBoard, Observations) {
+    let mut item = fixture(ItemType::Spec, Status::Specifying);
+    item.deps.push(edge(2, Until::Implement, 150));
+    item.auto_approve = DocSet::NONE.with(DocKind::Tasks);
+    pending_doc(&mut item, DocKind::Design, 400);
+    pending_doc(&mut item, DocKind::Tasks, 450);
+    item.assignments[0].pause = Some(Pause {
+        at: Millis(500),
+        sha: None,
+        note: None,
+    });
+    let mut board = VecBoard::of(&[&item]);
+    board.add(2, Status::InProgress);
+    (item, board, Observations::default())
+}
+
+#[test]
+fn severity_order() {
+    let (item, board, obs) = busy();
+    let kinds: Vec<_> = run(&item, &board, &obs).iter().map(|f| f.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            FlagKind::Attention,
+            FlagKind::WaitingHuman,
+            FlagKind::WaitingForeman,
+            FlagKind::Blocked,
+            FlagKind::Paused,
+        ]
+    );
+}
+
+#[test]
+fn deterministic() {
+    let (item, board, obs) = busy();
+    assert_eq!(run(&item, &board, &obs), run(&item, &board, &obs));
+}

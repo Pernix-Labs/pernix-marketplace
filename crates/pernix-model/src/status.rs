@@ -1,0 +1,153 @@
+//! Statuses, item types, stages and skips (R3, R6).
+
+/// Item status (R3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Status {
+    Draft,
+    Planned,
+    Specifying,
+    InProgress,
+    CodeReview,
+    Qa,
+    Pr,
+    Done,
+    Abandoned,
+}
+
+impl Status {
+    pub const ALL: [Self; 9] = [
+        Self::Draft,
+        Self::Planned,
+        Self::Specifying,
+        Self::InProgress,
+        Self::CodeReview,
+        Self::Qa,
+        Self::Pr,
+        Self::Done,
+        Self::Abandoned,
+    ];
+
+    /// Done or Abandoned.
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Done | Self::Abandoned)
+    }
+
+    /// Work is running: Specifying through PR (counts toward capacity, R5.8).
+    pub const fn is_active(self) -> bool {
+        matches!(
+            self,
+            Self::Specifying | Self::InProgress | Self::CodeReview | Self::Qa | Self::Pr
+        )
+    }
+}
+
+/// `u16` bitset of statuses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct StatusSet(u16);
+
+impl StatusSet {
+    pub const EMPTY: Self = Self(0);
+
+    pub const fn of(s: Status) -> Self {
+        Self(1 << s as u8)
+    }
+
+    #[must_use]
+    pub const fn with(self, s: Status) -> Self {
+        Self(self.0 | Self::of(s).0)
+    }
+
+    pub const fn contains(self, s: Status) -> bool {
+        self.0 & Self::of(s).0 != 0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// Item type. 1 B.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum ItemType {
+    OneOff,
+    Spec,
+}
+
+/// Skippable stage, in stage order (R6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Stage {
+    CodeReview,
+    Qa,
+    Pr,
+}
+
+impl Stage {
+    pub const ALL: [Self; 3] = [Self::CodeReview, Self::Qa, Self::Pr];
+}
+
+/// `u8` bitset over code-review, qa, pr.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Skips(u8);
+
+impl Skips {
+    pub const NONE: Self = Self(0);
+    pub const ALL: Self = Self(0b111);
+
+    #[must_use]
+    pub const fn with(self, s: Stage) -> Self {
+        Self(self.0 | 1 << s as u8)
+    }
+
+    pub const fn contains(self, s: Stage) -> bool {
+        self.0 & 1 << s as u8 != 0
+    }
+
+    /// All three stages skipped: report-only.
+    pub const fn is_all(self) -> bool {
+        self.0 == Self::ALL.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(size_of::<Status>(), 1);
+        assert_eq!(size_of::<StatusSet>(), 2);
+        assert_eq!(size_of::<Skips>(), 1);
+    }
+
+    #[test]
+    fn predicates() {
+        let terminal: Vec<_> = Status::ALL
+            .into_iter()
+            .filter(|s| s.is_terminal())
+            .collect();
+        assert_eq!(terminal, [Status::Done, Status::Abandoned]);
+        let active = Status::ALL.into_iter().filter(|s| s.is_active()).count();
+        assert_eq!(active, 5);
+        assert!(!Status::Draft.is_active() && !Status::Planned.is_active());
+    }
+
+    #[test]
+    fn status_set() {
+        let set = StatusSet::of(Status::Draft).with(Status::Abandoned);
+        assert!(set.contains(Status::Draft) && set.contains(Status::Abandoned));
+        assert!(!set.contains(Status::Pr));
+        assert!(StatusSet::EMPTY.is_empty());
+    }
+
+    #[test]
+    fn skips() {
+        let s = Skips::NONE.with(Stage::Qa);
+        assert!(s.contains(Stage::Qa) && !s.contains(Stage::Pr) && !s.is_all());
+        let all = Stage::ALL.into_iter().fold(Skips::NONE, Skips::with);
+        assert_eq!(all, Skips::ALL);
+        assert!(all.is_all());
+    }
+}

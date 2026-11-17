@@ -1,0 +1,34 @@
+//! Code Review rounds (R9).
+
+use crate::actor::ActorRef;
+use crate::id::AttachmentId;
+use crate::text::GitSha;
+use crate::time::Millis;
+
+/// Report verdict for a review round or a QA case review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Verdict {
+    Pass,
+    ChangesRequested,
+}
+
+/// Code Review sub-state. `rejections`/`overrides` drive the round cap (design D11).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewState {
+    pub rounds: Vec<ReviewRound>,
+    pub rejections: u8,
+    pub overrides: u8,
+    pub held_since: Option<Millis>,
+    pub last_reviewed: Option<GitSha>,
+}
+
+/// Round `n` reviews `from..to` (`from` = None means branch base).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewRound {
+    pub n: u16,
+    pub from: Option<GitSha>,
+    pub to: GitSha,
+    pub report: Option<AttachmentId>,
+    pub reviewer: Option<ActorRef>,
+    pub verdict: Option<Verdict>,
+}

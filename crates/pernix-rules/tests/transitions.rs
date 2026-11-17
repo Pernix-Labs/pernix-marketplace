@@ -1,0 +1,382 @@
+//! Exhaustive transition table test (R3, R4, R20.1): 2 x 9 x 9 pairs plus creation rows,
+//! against a matrix written by hand from requirements R3, independent of `TRANSITIONS`.
+
+mod support;
+
+use pernix_model::{Action, CommandKind, ItemType, Role, RowId, RuleError, Status};
+use pernix_rules::{Applied, apply, create};
+use support::*;
+
+type E = Option<RowId>;
+const __: E = None;
+const T3: E = Some(RowId::T3);
+const T4: E = Some(RowId::T4);
+const T5: E = Some(RowId::T5);
+const T6: E = Some(RowId::T6);
+const T7: E = Some(RowId::T7);
+const T8: E = Some(RowId::T8);
+const T9: E = Some(RowId::T9);
+const T10: E = Some(RowId::T10);
+const T11: E = Some(RowId::T11);
+const T12: E = Some(RowId::T12);
+const T13: E = Some(RowId::T13);
+const T14: E = Some(RowId::T14);
+const T15: E = Some(RowId::T15);
+const T16: E = Some(RowId::T16);
+const T17: E = Some(RowId::T17);
+const T18: E = Some(RowId::T18);
+
+/// `EXPECTED[ty][from][to]`, no skips. Columns: Draft, Planned, Specifying, In Progress,
+/// Code Review, QA, PR, Done, Abandoned.
+#[rustfmt::skip]
+const EXPECTED: [[[E; 9]; 9]; 2] = [
+    // One-Off
+    [
+        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
+        /* Planned     */ [T17, __,  __, T5,  __,  __,  __,  __,  T18],
+        /* Specifying  */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
+        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  T15, T18],
+        /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  __,  T18],
+        /* QA          */ [T17, T16, __, T10, T11, __,  T12, __,  T18],
+        /* PR          */ [T17, T16, __, T13, __,  __,  __,  T14, T18],
+        /* Done        */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
+        /* Abandoned   */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
+    ],
+    // Spec
+    [
+        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
+        /* Planned     */ [T17, __,  T4, __,  __,  __,  __,  __,  T18],
+        /* Specifying  */ [T17, T16, __, T6,  __,  __,  __,  __,  T18],
+        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  T15, T18],
+        /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  __,  T18],
+        /* QA          */ [T17, T16, __, T10, T11, __,  T12, __,  T18],
+        /* PR          */ [T17, T16, __, T13, __,  __,  __,  T14, T18],
+        /* Done        */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
+        /* Abandoned   */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
+    ],
+];
+
+/// Actors per row from requirements R3 (T18's FM is conditional; fixtures are H-created).
+fn row_actors(row: RowId) -> &'static [Role] {
+    use Role::*;
+    match row {
+        RowId::T1 => &[H, FM, AG],
+        RowId::T2 | RowId::T3 | RowId::T4 | RowId::T5 => &[H, FM],
+        RowId::T6 | RowId::T7 | RowId::T15 => &[AS, FM, H],
+        RowId::T8 | RowId::T9 => &[RV, FM, H],
+        RowId::T10 | RowId::T12 => &[QA, FM, H],
+        RowId::T11 => &[AS, FM],
+        RowId::T13 | RowId::T16 | RowId::T17 => &[FM, H],
+        RowId::T14 => &[SYS, FM],
+        RowId::T18 => &[H],
+    }
+}
+
+/// H inherits every FM permission (R4.3).
+fn allowed(row: RowId, role: Role) -> bool {
+    let actors = row_actors(row);
+    actors.contains(&role) || (role == Role::H && actors.contains(&Role::FM))
+}
+
+const TYPES: [ItemType; 2] = [ItemType::OneOff, ItemType::Spec];
+
+#[test]
+fn every_pair_every_role() {
+    let board = VecBoard::default();
+    let mut pairs = 0;
+    for (ti, ty) in TYPES.into_iter().enumerate() {
+        for (fi, from) in Status::ALL.into_iter().enumerate() {
+            for (si, to) in Status::ALL.into_iter().enumerate() {
+                pairs += 1;
+                let expected = EXPECTED[ti][fi][si];
+                for (role, actor) in role_pool() {
+                    let mut item = fixture(ty, from);
+                    if let Some(row) = expected {
+                        prepare(row, &mut item);
+                    }
+                    let before = item.clone();
+                    let start = matches!(expected, Some(RowId::T4 | RowId::T5));
+                    let kind = if start {
+                        CommandKind::Start(start_args())
+                    } else {
+                        mv(to)
+                    };
+                    let got = apply(&mut item, cmd("k1", kind), &actor, &ctx(&board));
+                    let label = format!("{ty:?} {from:?} -> {to:?} by {role:?}");
+                    match expected {
+                        _ if from.is_terminal() => {
+                            assert_eq!(got, Err(RuleError::ItemTerminal), "{label}");
+                            assert_eq!(item, before, "{label}");
+                        }
+                        None => {
+                            assert_eq!(
+                                got,
+                                Err(RuleError::InvalidTransition { ty, from, to }),
+                                "{label}"
+                            );
+                            assert_eq!(item, before, "{label}");
+                        }
+                        Some(row) if allowed(row, role) => {
+                            let applied = got.unwrap_or_else(|e| panic!("{label}: {e:?}"));
+                            assert_eq!(item.status, to, "{label}");
+                            assert_eq!(item.status_since, NOW, "{label}");
+                            assert_eq!(applied.first_seq, 1, "{label}");
+                            assert!(applied.count >= 1, "{label}");
+                            assert_eq!(item.history.len(), usize::from(applied.count));
+                        }
+                        Some(_) => {
+                            let action = if start {
+                                Action::Start
+                            } else {
+                                Action::Move(to)
+                            };
+                            assert!(
+                                matches!(got, Err(RuleError::ActorNotAllowed { action: a, .. }) if a == action),
+                                "{label}: {got:?}"
+                            );
+                            assert_eq!(item, before, "{label}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(pairs, 162);
+}
+
+/// Retries of the move that made the item terminal (T14, T15, T18), per AM11: same key and
+/// command replays, same key with another command conflicts, a new key is `ItemTerminal`.
+#[test]
+fn terminal_move_retries() {
+    let board = VecBoard::default();
+    let rows = [
+        (RowId::T14, Status::Pr, Status::Done, SYS),
+        (RowId::T15, Status::InProgress, Status::Done, as_()),
+        (RowId::T18, Status::Draft, Status::Abandoned, H),
+    ];
+    for ty in TYPES {
+        for (row, from, to, actor) in &rows {
+            let label = format!("{ty:?} {row:?}");
+            let mut item = fixture(ty, *from);
+            prepare(*row, &mut item);
+            let done = apply(&mut item, cmd("k1", mv(*to)), actor, &ctx(&board))
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            let before = item.clone();
+            let again = apply(&mut item, cmd("k1", mv(*to)), actor, &ctx(&board));
+            assert_eq!(
+                again,
+                Ok(Applied {
+                    replayed: true,
+                    ..done
+                }),
+                "{label}"
+            );
+            assert_eq!(item, before, "{label}");
+            let other = apply(&mut item, cmd("k1", mv(Status::Draft)), actor, &ctx(&board));
+            assert_eq!(other, Err(RuleError::IdempotencyConflict), "{label}");
+            assert_eq!(item, before, "{label}");
+            for (role, a) in role_pool() {
+                let fresh = apply(&mut item, cmd("k2", mv(*to)), &a, &ctx(&board));
+                assert_eq!(fresh, Err(RuleError::ItemTerminal), "{label} by {role:?}");
+                assert_eq!(item, before, "{label} by {role:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn one_off_never_enters_specifying() {
+    let board = VecBoard::default();
+    for from in Status::ALL {
+        for (_, actor) in role_pool() {
+            let mut item = fixture(ItemType::OneOff, from);
+            let before = item.clone();
+            let got = apply(
+                &mut item,
+                cmd("k1", mv(Status::Specifying)),
+                &actor,
+                &ctx(&board),
+            );
+            assert!(got.is_err(), "{from:?}");
+            assert_eq!(item, before);
+        }
+    }
+    let mut item = fixture(ItemType::OneOff, Status::Planned);
+    apply(
+        &mut item,
+        cmd("k1", CommandKind::Start(start_args())),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert_eq!(item.status, Status::InProgress);
+}
+
+#[test]
+fn creation_rows() {
+    let board = VecBoard::default();
+    for ty in TYPES {
+        for status in Status::ALL {
+            let row = match status {
+                Status::Draft => Some(RowId::T1),
+                Status::Planned => Some(RowId::T2),
+                _ => None,
+            };
+            for (role, actor) in role_pool() {
+                let got = create(create_args(ty, status), key("c1"), &actor, &ctx(&board));
+                let label = format!("{ty:?} create {status:?} by {role:?}");
+                // AS, RV and QA are plain agents before an item exists.
+                let role = if matches!(role, Role::AS | Role::RV | Role::QA) {
+                    Role::AG
+                } else {
+                    role
+                };
+                match row {
+                    None => assert_eq!(
+                        got.err(),
+                        Some(RuleError::InvalidTransition {
+                            ty,
+                            from: status,
+                            to: status
+                        }),
+                        "{label}"
+                    ),
+                    Some(r) if allowed(r, role) => {
+                        let item = got.unwrap_or_else(|e| panic!("{label}: {e:?}"));
+                        assert_eq!(item.status, status);
+                        assert_eq!(item.ty, ty);
+                        assert_eq!(item.history.len(), 1);
+                        assert_eq!(item.history.as_slice()[0].seq, 1);
+                        assert_eq!(item.human_go, status == Status::Planned);
+                    }
+                    Some(_) => assert!(
+                        matches!(
+                            got,
+                            Err(RuleError::ActorNotAllowed {
+                                action: Action::Create,
+                                ..
+                            })
+                        ),
+                        "{label}: {got:?}"
+                    ),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn spec_defaults_auto_approve_all_and_auto_merge_off() {
+    let board = VecBoard::default();
+    let item = create(
+        create_args(ItemType::Spec, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert_eq!(item.auto_approve, pernix_model::DocSet::ALL);
+    assert!(!item.auto_merge);
+    assert!(item.docs.is_some());
+    let one = create(
+        create_args(ItemType::OneOff, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert!(one.docs.is_none());
+    assert_eq!(
+        one.id,
+        pernix_model::ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14])
+    );
+}
+
+#[test]
+fn create_rejects_colliding_id_and_short_entropy() {
+    let mut board = VecBoard::default();
+    let mut taken = fixture(ItemType::OneOff, Status::Draft);
+    taken.id = pernix_model::ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14]);
+    board.put(&taken);
+    let got = create(
+        create_args(ItemType::OneOff, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    );
+    assert_eq!(got.err(), Some(RuleError::IdCollision));
+    let short = pernix_rules::Ctx {
+        entropy: &[1, 2, 3],
+        ..ctx(&board)
+    };
+    let got = create(
+        create_args(ItemType::OneOff, Status::Draft),
+        key("c1"),
+        &H,
+        &short,
+    );
+    assert_eq!(got.err(), Some(RuleError::EntropyExhausted));
+}
+
+#[test]
+fn human_assignee_blocks_agent_as_moves() {
+    let board = VecBoard::default();
+    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    item.assignee = pernix_model::Assignee::Human;
+    let before = item.clone();
+    let got = apply(
+        &mut item,
+        cmd("k1", mv(Status::CodeReview)),
+        &as_(),
+        &ctx(&board),
+    );
+    assert!(
+        matches!(got, Err(RuleError::ActorNotAllowed { role: Role::AG, .. })),
+        "{got:?}"
+    );
+    assert_eq!(item, before);
+}
+
+#[test]
+fn moves_query_matches_apply() {
+    let board = VecBoard::default();
+    for ty in TYPES {
+        for from in Status::ALL {
+            for (role, actor) in role_pool() {
+                let item = fixture(ty, from);
+                let opts = pernix_rules::moves(&item, &actor, &board, CAP);
+                for opt in opts {
+                    let mut probe = item.clone();
+                    let kind = if matches!(
+                        pernix_rules::TRANSITIONS
+                            .iter()
+                            .find(|r| r.from.contains(from)
+                                && r.applies(ty)
+                                && r.target(from, item.skips) == Some(opt.to))
+                            .map(|r| r.id),
+                        Some(RowId::T4 | RowId::T5)
+                    ) {
+                        CommandKind::Start(start_args())
+                    } else {
+                        mv(opt.to)
+                    };
+                    let got = apply(&mut probe, cmd("k1", kind), &actor, &ctx(&board));
+                    let label = format!("{ty:?} {from:?} -> {:?} by {role:?}", opt.to);
+                    match opt.verdict {
+                        pernix_rules::MoveVerdict::Allowed { .. } => {
+                            assert!(got.is_ok(), "{label}: {got:?}")
+                        }
+                        pernix_rules::MoveVerdict::Rejected { error, .. } => {
+                            assert_eq!(got, Err(error), "{label}");
+                            assert_eq!(probe, item, "{label}");
+                        }
+                        pernix_rules::MoveVerdict::Unreachable => {
+                            assert!(got.is_err(), "{label}");
+                            assert_eq!(probe, item, "{label}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

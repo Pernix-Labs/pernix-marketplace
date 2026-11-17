@@ -1,9 +1,80 @@
-//! Pernix domain model: ids, items, statuses, events and wire DTOs.
+//! Pernix domain model: ids, items, statuses, commands, events, errors and flags (the wire vocabulary).
+//!
+//! Pure value types. No I/O, no clock, no RNG, no third-party normal dependency.
+
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)
+)]
+
+pub mod actor;
+pub mod assignment;
+pub mod attachment;
+pub mod command;
+pub mod docs;
+pub mod error;
+pub mod flag;
+pub mod history;
+pub mod id;
+pub mod item;
+pub mod note;
+pub mod pr;
+pub mod qa;
+pub mod review;
+pub mod status;
+pub mod text;
+pub mod thread;
+pub mod time;
+
+pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};
+pub use assignment::{AssignmentEnd, AssignmentRecord, EndReason, Pause, WorktreeFate};
+pub use attachment::{Attachment, AttachmentKind, FILE_MAX, IMAGE_MAX, MediaType, Origin};
+pub use command::{
+    AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewPost, StartArgs,
+    StartAssignee,
+};
+pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
+pub use error::{
+    Action, Field, ImageReject, IndependenceRole, Pre, PreFailure, PreSet, PreconditionReport,
+    RowId, RuleError,
+};
+pub use flag::{
+    DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
+};
+pub use history::{AgentModelChange, Event, History, HistoryError, Op, OverrideOf};
+pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
+pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
+pub use note::{LineRange, Note, Submission};
+pub use pr::{Ci, PrState, PrVerdict, RedCause};
+pub use qa::{CaseOutcome, CaseResult, FailClass, QaPhase, QaState, RunReport, Waiver};
+pub use review::{ReviewRound, ReviewState, Verdict};
+pub use status::{ItemType, Skips, Stage, Status, StatusSet};
+pub use text::{
+    AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, InlineStr, ModelName, ProjectKey,
+    RepoKey, TaskId, TextError, TextField,
+};
+pub use thread::{Post, Thread, ThreadState};
+pub use time::Millis;
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn crate_name() {
         assert_eq!(env!("CARGO_PKG_NAME"), "pernix-model");
+    }
+
+    /// Reported in review; `Event`, `Flag`, `PreconditionReport`, `RuleError` are bounded in their modules.
+    #[test]
+    fn sizes() {
+        for (name, size) in [
+            ("Item", size_of::<Item>()),
+            ("Event", size_of::<Event>()),
+            ("Command", size_of::<Command>()),
+            ("RuleError", size_of::<RuleError>()),
+        ] {
+            println!("size_of {name} = {size}");
+        }
     }
 }

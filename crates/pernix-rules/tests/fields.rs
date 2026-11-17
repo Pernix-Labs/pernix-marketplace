@@ -1,0 +1,534 @@
+//! Field edits: lock table (R2.3), actors (design "Command actors", DD1), skips (R6),
+//! Auto Approve / Auto Merge (R2.4), rulings (R17.4), `from`/`to` events (D3).
+
+mod support;
+
+use pernix_model::*;
+use pernix_rules::{apply, roles};
+use support::*;
+
+const NON_TERMINAL: [Status; 7] = [
+    Status::Draft,
+    Status::Planned,
+    Status::Specifying,
+    Status::InProgress,
+    Status::CodeReview,
+    Status::Qa,
+    Status::Pr,
+];
+
+fn try_apply(item: &mut Item, kind: CommandKind, actor: &Actor) -> Result<(), RuleError> {
+    let b = VecBoard::of(&[&*item]);
+    let before = item.clone();
+    let k = format!("k{}", item.history.len());
+    let r = apply(item, cmd(&k, kind), actor, &ctx(&b)).map(|_| ());
+    if r.is_err() {
+        assert_eq!(*item, before);
+    }
+    r
+}
+
+fn last_op(item: &Item) -> &Op {
+    &item.history.as_slice().last().unwrap().op
+}
+
+fn ty_for(status: Status) -> ItemType {
+    if status == Status::Specifying {
+        ItemType::Spec
+    } else {
+        ItemType::OneOff
+    }
+}
+
+fn title() -> CommandKind {
+    CommandKind::EditTitle {
+        title: "  New title ".into(),
+    }
+}
+fn description() -> CommandKind {
+    CommandKind::EditDescription {
+        description: "New body".into(),
+    }
+}
+fn agent_model() -> CommandKind {
+    CommandKind::EditAgentModel {
+        agent: Some(text::parse_agent_name("codex").unwrap()),
+        model: Some(text::parse_model_name("gpt-6").unwrap()),
+    }
+}
+fn effort() -> CommandKind {
+    CommandKind::EditEffort {
+        effort: Some(Effort::High),
+    }
+}
+fn edit_type() -> CommandKind {
+    CommandKind::EditType { ty: ItemType::Spec }
+}
+fn skips(s: Skips) -> CommandKind {
+    CommandKind::SetSkips {
+        skips: s,
+        reason: "docs only".into(),
+    }
+}
+fn ruling() -> CommandKind {
+    CommandKind::RecordRuling {
+        quote: "ship it".into(),
+    }
+}
+
+/// Planning fields: allowed in Draft and Planned, first locked status Specifying.
+#[test]
+fn lock_table_planning_fields() {
+    let rows: [(fn() -> CommandKind, Field); 3] = [
+        (agent_model, Field::Agent),
+        (effort, Field::Effort),
+        (edit_type, Field::Type),
+    ];
+    for (kind, field) in rows {
+        for status in NON_TERMINAL {
+            let mut i = fixture(ty_for(status), status);
+            let r = try_apply(&mut i, kind(), &H);
+            if matches!(status, Status::Draft | Status::Planned) {
+                assert_eq!(r, Ok(()), "{field:?} in {status:?}");
+            } else {
+                assert_eq!(r, Err(RuleError::FieldLocked { field, status }));
+            }
+        }
+    }
+}
+
+/// Changing only the model names `Model` in the lock error.
+#[test]
+fn lock_names_model_when_agent_unchanged() {
+    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let kind = CommandKind::EditAgentModel {
+        agent: i.agent,
+        model: Some(text::parse_model_name("gpt-6").unwrap()),
+    };
+    assert_eq!(
+        try_apply(&mut i, kind, &H),
+        Err(RuleError::FieldLocked {
+            field: Field::Model,
+            status: Status::InProgress
+        })
+    );
+}
+
+/// Title, description: every non-terminal status. Auto Merge: same, Spec only.
+#[test]
+fn lock_table_open_fields() {
+    for status in NON_TERMINAL {
+        for kind in [title(), description()] {
+            let mut i = fixture(ty_for(status), status);
+            assert_eq!(try_apply(&mut i, kind, &H), Ok(()), "{status:?}");
+        }
+        let mut spec = fixture(ItemType::Spec, status);
+        let on = CommandKind::SetAutoMerge { on: true };
+        assert_eq!(try_apply(&mut spec, on, &H), Ok(()), "{status:?}");
+    }
+    let mut done = fixture(ItemType::OneOff, Status::Done);
+    assert_eq!(
+        try_apply(&mut done, title(), &H),
+        Err(RuleError::ItemTerminal)
+    );
+}
+
+/// A skip entry locks once its stage started: allowed before, locked from the stage on.
+#[test]
+fn lock_table_skip_entries() {
+    let first_locked = [
+        (Stage::CodeReview, Status::CodeReview),
+        (Stage::Qa, Status::Qa),
+        (Stage::Pr, Status::Pr),
+    ];
+    for (stage, lock_at) in first_locked {
+        for status in NON_TERMINAL {
+            let mut i = fixture(ty_for(status), status);
+            let r = try_apply(&mut i, skips(Skips::NONE.with(stage)), &H);
+            if status < lock_at {
+                assert_eq!(r, Ok(()), "{stage:?} in {status:?}");
+                assert_eq!(i.skips, Skips::NONE.with(stage));
+            } else {
+                assert_eq!(
+                    r,
+                    Err(RuleError::FieldLocked {
+                        field: Field::Skip(stage),
+                        status
+                    })
+                );
+            }
+        }
+    }
+    // Unchanged entries of started stages do not lock the edit.
+    let mut i = fixture(ItemType::OneOff, Status::CodeReview);
+    i.skips = Skips::NONE.with(Stage::CodeReview);
+    let to = Skips::NONE.with(Stage::CodeReview).with(Stage::Pr);
+    assert_eq!(try_apply(&mut i, skips(to), &H), Ok(()));
+}
+
+/// An Auto Approve entry locks once that doc is approved; other entries stay open.
+#[test]
+fn lock_table_auto_approve() {
+    let mut i = fixture(ItemType::Spec, Status::Specifying);
+    let docs = i.docs.as_mut().unwrap();
+    docs[DocKind::Design as usize].gate = DocGate::Draft;
+    docs[DocKind::Tasks as usize].gate = DocGate::PendingReview;
+    let without = |d| CommandKind::SetAutoApprove {
+        set: DocSet::ALL.without(d),
+    };
+    assert_eq!(
+        try_apply(&mut i, without(DocKind::Requirements), &H),
+        Err(RuleError::FieldLocked {
+            field: Field::AutoApprove(DocKind::Requirements),
+            status: Status::Specifying
+        })
+    );
+    assert_eq!(try_apply(&mut i, without(DocKind::Design), &H), Ok(()));
+    assert_eq!(i.auto_approve, DocSet::ALL.without(DocKind::Design));
+    assert_eq!(
+        *last_op(&i),
+        Op::AutoApprove {
+            from: DocSet::ALL,
+            to: DocSet::ALL.without(DocKind::Design)
+        }
+    );
+    // Lock wins over the actor rule (DD1).
+    let mut j = fixture(ItemType::Spec, Status::Specifying);
+    assert!(matches!(
+        try_apply(&mut j, without(DocKind::Tasks), &fm()),
+        Err(RuleError::FieldLocked { .. })
+    ));
+}
+
+/// The lock table is checked before actors: a locked field is `FieldLocked` for anyone.
+#[test]
+fn lock_before_actor() {
+    for (_, actor) in role_pool() {
+        let mut i = fixture(ItemType::OneOff, Status::InProgress);
+        assert_eq!(
+            try_apply(&mut i, edit_type(), &actor),
+            Err(RuleError::FieldLocked {
+                field: Field::Type,
+                status: Status::InProgress
+            })
+        );
+    }
+}
+
+/// Each command against every role; `allowed` roles pass, the rest get `want(role)`.
+/// A pool agent whose role is not held on the item acts as plain AG.
+fn actor_rule(
+    status: Status,
+    kind: fn() -> CommandKind,
+    allowed: &[Role],
+    want: impl Fn(Role) -> RuleError,
+) {
+    for (role, actor) in role_pool() {
+        let mut i = fixture(ItemType::OneOff, status);
+        let role = if roles(&i, &actor).contains(role) {
+            role
+        } else {
+            Role::AG
+        };
+        let r = try_apply(&mut i, kind(), &actor);
+        if allowed.contains(&role) {
+            assert_eq!(r, Ok(()), "{role:?}");
+        } else {
+            assert_eq!(r, Err(want(role)), "{role:?}");
+        }
+    }
+}
+
+#[test]
+fn actors_per_command() {
+    let not_allowed = |action| move |role| RuleError::ActorNotAllowed { role, action };
+    use Role::*;
+    actor_rule(
+        Status::Qa,
+        title,
+        &[H, FM, AS],
+        not_allowed(Action::EditTitle),
+    );
+    actor_rule(
+        Status::Qa,
+        description,
+        &[H, FM, AS],
+        not_allowed(Action::EditDescription),
+    );
+    actor_rule(
+        Status::Draft,
+        agent_model,
+        &[H, FM],
+        not_allowed(Action::EditAgentModel),
+    );
+    actor_rule(
+        Status::Draft,
+        effort,
+        &[H, FM],
+        not_allowed(Action::EditEffort),
+    );
+    actor_rule(
+        Status::Draft,
+        edit_type,
+        &[H, FM],
+        not_allowed(Action::EditType),
+    );
+    actor_rule(
+        Status::Draft,
+        ruling,
+        &[H, FM],
+        not_allowed(Action::RecordRuling),
+    );
+}
+
+/// Auto Approve and Auto Merge are Spec only (R2.1): `FieldLocked` on a One-Off for
+/// every actor, before the H-only rule (DD1).
+#[test]
+fn one_off_has_no_auto_fields() {
+    for (_, actor) in role_pool() {
+        let mut i = fixture(ItemType::OneOff, Status::Planned);
+        assert_eq!(
+            try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &actor),
+            Err(RuleError::SpecOnly {
+                action: Action::SetAutoMerge
+            })
+        );
+        let set = DocSet::NONE.with(DocKind::Design);
+        assert_eq!(
+            try_apply(&mut i, CommandKind::SetAutoApprove { set }, &actor),
+            Err(RuleError::SpecOnly {
+                action: Action::SetAutoApprove
+            })
+        );
+    }
+}
+
+#[test]
+fn auto_merge_is_human_only() {
+    for (role, actor) in role_pool() {
+        let mut i = fixture(ItemType::Spec, Status::Draft);
+        let r = try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &actor);
+        if role == Role::H {
+            assert_eq!(r, Ok(()));
+        } else {
+            assert_eq!(
+                r,
+                Err(RuleError::HumanOnly {
+                    action: Action::SetAutoMerge
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn auto_approve_is_human_only() {
+    for (role, actor) in role_pool() {
+        let mut i = fixture(ItemType::Spec, Status::Draft);
+        i.docs = Some(Box::default());
+        let r = try_apply(
+            &mut i,
+            CommandKind::SetAutoApprove { set: DocSet::NONE },
+            &actor,
+        );
+        if role == Role::H {
+            assert_eq!(r, Ok(()));
+        } else {
+            assert_eq!(
+                r,
+                Err(RuleError::HumanOnly {
+                    action: Action::SetAutoApprove
+                })
+            );
+        }
+    }
+}
+
+/// FM sets skips only on a One-Off and only all three (R6.2); H any subset.
+#[test]
+fn skips_actor_rules() {
+    let partial = Skips::NONE.with(Stage::Qa);
+    let human_only = Err(RuleError::HumanOnly {
+        action: Action::SetSkips,
+    });
+    let mut one_off = fixture(ItemType::OneOff, Status::Planned);
+    assert_eq!(try_apply(&mut one_off, skips(partial), &fm()), human_only);
+    assert_eq!(try_apply(&mut one_off, skips(Skips::ALL), &fm()), Ok(()));
+    assert_eq!(one_off.skips, Skips::ALL);
+
+    let mut spec = fixture(ItemType::Spec, Status::Planned);
+    assert_eq!(try_apply(&mut spec, skips(Skips::ALL), &fm()), human_only);
+    assert_eq!(try_apply(&mut spec, skips(partial), &H), Ok(()));
+
+    for actor in [as_(), rv(), qa(), ag(), SYS] {
+        let mut i = fixture(ItemType::OneOff, Status::Planned);
+        assert!(matches!(
+            try_apply(&mut i, skips(Skips::ALL), &actor),
+            Err(RuleError::ActorNotAllowed {
+                action: Action::SetSkips,
+                ..
+            })
+        ));
+    }
+    let mut i = fixture(ItemType::OneOff, Status::Planned);
+    let blank = CommandKind::SetSkips {
+        skips: Skips::ALL,
+        reason: " ".into(),
+    };
+    assert!(matches!(
+        try_apply(&mut i, blank, &H),
+        Err(RuleError::Text(_))
+    ));
+}
+
+/// Edits move the old value into the event (D3).
+#[test]
+fn events_carry_from_and_to() {
+    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    try_apply(&mut i, title(), &H).unwrap();
+    assert_eq!(&*i.title, "New title");
+    assert_eq!(
+        *last_op(&i),
+        Op::Title {
+            from: "Fixture item".into(),
+            to: "New title".into()
+        }
+    );
+    try_apply(&mut i, description(), &fm()).unwrap();
+    assert_eq!(
+        *last_op(&i),
+        Op::Description {
+            from: "Fixture description".into(),
+            to: "New body".into()
+        }
+    );
+    let (a0, m0) = (i.agent, i.model);
+    try_apply(&mut i, agent_model(), &H).unwrap();
+    assert_eq!(
+        *last_op(&i),
+        Op::AgentModel(Box::new(AgentModelChange {
+            from: (a0, m0),
+            to: (i.agent, i.model)
+        }))
+    );
+    try_apply(&mut i, effort(), &H).unwrap();
+    assert_eq!(
+        *last_op(&i),
+        Op::Effort {
+            from: Some(Effort::Medium),
+            to: Some(Effort::High)
+        }
+    );
+    try_apply(&mut i, skips(Skips::ALL), &H).unwrap();
+    assert_eq!(
+        *last_op(&i),
+        Op::Skips {
+            from: Skips::NONE,
+            to: Skips::ALL,
+            reason: "docs only".into()
+        }
+    );
+    try_apply(&mut i, edit_type(), &H).unwrap();
+    let h = i.history.as_slice();
+    assert_eq!(
+        [&h[h.len() - 2].op, &h[h.len() - 1].op],
+        [
+            &Op::Type {
+                from: ItemType::OneOff,
+                to: ItemType::Spec,
+                docs: None,
+            },
+            &Op::AutoApprove {
+                from: DocSet::NONE,
+                to: DocSet::ALL,
+            },
+        ]
+    );
+    assert_eq!(i.ty, ItemType::Spec);
+    assert_eq!(i.docs, Some(Box::default()));
+    assert_eq!(i.auto_approve, DocSet::ALL);
+    try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &H).unwrap();
+    assert_eq!(
+        *last_op(&i),
+        Op::AutoMerge {
+            from: false,
+            to: true
+        }
+    );
+    assert_eq!(i.history.len(), 8);
+}
+
+#[test]
+fn title_and_description_shapes() {
+    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let blank = CommandKind::EditTitle { title: "  ".into() };
+    assert!(matches!(
+        try_apply(&mut i, blank, &H),
+        Err(RuleError::Text(_))
+    ));
+    let long = CommandKind::EditDescription {
+        description: "x".repeat(65_537).into(),
+    };
+    assert_eq!(
+        try_apply(&mut i, long, &H),
+        Err(RuleError::BodyTooLarge { limit: 65_536 })
+    );
+}
+
+/// H's ruling and FM's relayed ruling both carry the verbatim quote (R17.4).
+#[test]
+fn ruling_carries_quote() {
+    for actor in [H, fm()] {
+        let mut i = fixture(ItemType::OneOff, Status::InProgress);
+        try_apply(&mut i, ruling(), &actor).unwrap();
+        assert_eq!(
+            *last_op(&i),
+            Op::Ruling {
+                quote: "ship it".into()
+            }
+        );
+    }
+    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let empty = CommandKind::RecordRuling { quote: "".into() };
+    assert!(matches!(
+        try_apply(&mut i, empty, &fm()),
+        Err(RuleError::Text(_))
+    ));
+}
+
+/// R17.1: EditType resets the Spec-only fields, so their old values reach the history.
+#[test]
+fn edit_type_events_carry_reset_fields() {
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    i.auto_approve = DocSet::NONE.with(DocKind::Design);
+    i.auto_merge = true;
+    let docs = i.docs.clone();
+    assert!(docs.is_some());
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            ty: ItemType::OneOff,
+        },
+        &H,
+    )
+    .unwrap();
+    let ops: Vec<_> = i.history.as_slice().iter().map(|e| e.op.clone()).collect();
+    assert_eq!(
+        ops,
+        [
+            Op::Type {
+                from: ItemType::Spec,
+                to: ItemType::OneOff,
+                docs,
+            },
+            Op::AutoApprove {
+                from: DocSet::NONE.with(DocKind::Design),
+                to: DocSet::NONE,
+            },
+            Op::AutoMerge {
+                from: true,
+                to: false,
+            },
+        ]
+    );
+}

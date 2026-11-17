@@ -1,0 +1,264 @@
+//! Assignment records: branch, push, end once, pause, resume, append-only (R12).
+
+mod support;
+
+use pernix_model::*;
+use pernix_rules::{Applied, Ctx, apply};
+use support::*;
+
+fn run(
+    item: &mut Item,
+    n: u8,
+    kind: CommandKind,
+    actor: &Actor,
+    b: &VecBoard,
+) -> Result<Applied, RuleError> {
+    let e = [n; 5];
+    let c = Ctx {
+        now: NOW,
+        entropy: &e,
+        board: b,
+        cap: CAP,
+    };
+    let before = item.clone();
+    let r = apply(item, cmd(&format!("k{n}"), kind), actor, &c);
+    if r.is_err() {
+        assert_eq!(*item, before);
+    }
+    r
+}
+
+fn last_op(it: &Item) -> &Op {
+    &it.history.as_slice().last().unwrap().op
+}
+
+fn branch(s: &str) -> CommandKind {
+    CommandKind::RecordBranch { branch: s.into() }
+}
+
+fn end(reason: EndReason, cause: Option<&str>) -> CommandKind {
+    CommandKind::EndAssignment {
+        reason,
+        cause: cause.map(Box::from),
+    }
+}
+
+fn pause() -> CommandKind {
+    CommandKind::Pause {
+        sha: Some(sha(3)),
+        note: Some("wip in scratch".into()),
+    }
+}
+
+fn setup() -> (Item, VecBoard) {
+    let it = fixture(ItemType::OneOff, Status::InProgress);
+    let b = VecBoard::of(&[&it]);
+    (it, b)
+}
+
+#[test]
+fn actor_table() {
+    let (it, b) = setup();
+    let table: [(CommandKind, &[Role]); 5] = [
+        (branch("feat/x"), &[Role::H, Role::FM, Role::AS]),
+        (
+            CommandKind::RecordPush { sha: sha(3) },
+            &[Role::H, Role::FM, Role::AS],
+        ),
+        (end(EndReason::Done, None), &[Role::H, Role::FM, Role::SYS]),
+        (pause(), &[Role::H, Role::FM]),
+        (CommandKind::Resume, &[Role::H, Role::FM]),
+    ];
+    for (k, allowed) in table {
+        for (role, a) in role_pool() {
+            let mut x = it.clone();
+            if k == CommandKind::Resume {
+                x.assignments[0].pause = Some(Pause {
+                    at: Millis(1),
+                    sha: None,
+                    note: None,
+                });
+            }
+            let r = run(&mut x, 1, k.clone(), &a, &b);
+            if allowed.contains(&role) {
+                r.unwrap();
+            } else {
+                let e = r.unwrap_err();
+                assert!(
+                    matches!(e, RuleError::ActorNotAllowed { .. }),
+                    "{role:?} {e:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn branch_and_push() {
+    let (mut it, b) = setup();
+    run(&mut it, 1, branch("feat/new"), &as_(), &b).unwrap();
+    assert_eq!(it.branch.as_deref(), Some("feat/new"));
+    assert_eq!(
+        *last_op(&it),
+        Op::Branch {
+            from: Some("feat/fixture".into()),
+            to: "feat/new".into()
+        }
+    );
+    let e = run(&mut it, 2, branch("a..b"), &as_(), &b).unwrap_err();
+    assert!(matches!(e, RuleError::Text(_)), "{e:?}");
+
+    run(
+        &mut it,
+        3,
+        CommandKind::RecordPush { sha: sha(5) },
+        &as_(),
+        &b,
+    )
+    .unwrap();
+    assert_eq!(it.head, Some(sha(5)));
+    assert_eq!(it.assignments[0].last_pushed, Some(sha(5)));
+    assert_eq!(*last_op(&it), Op::Push(sha(5)));
+}
+
+#[test]
+fn end_once_with_reason() {
+    let (it, b) = setup();
+    let mut x = it.clone();
+    run(&mut x, 1, end(EndReason::Done, Some("ignored")), &fm(), &b).unwrap();
+    let rec = &x.assignments[0];
+    assert_eq!(
+        rec.end,
+        Some(AssignmentEnd {
+            at: NOW,
+            reason: EndReason::Done,
+            cause: None
+        })
+    );
+    assert_eq!(
+        *last_op(&x),
+        Op::AssignmentEnded {
+            index: 0,
+            reason: EndReason::Done
+        }
+    );
+    assert_eq!(
+        run(&mut x, 2, end(EndReason::Dropped, None), &H, &b).unwrap_err(),
+        RuleError::NoOpenAssignment {
+            action: Action::EndAssignment
+        }
+    );
+
+    let e = run(&mut it.clone(), 1, end(EndReason::Failed, None), &SYS, &b).unwrap_err();
+    assert!(matches!(e, RuleError::Text(_)), "{e:?}");
+    let mut f = it.clone();
+    run(&mut f, 1, end(EndReason::Failed, Some("oom")), &SYS, &b).unwrap();
+    assert_eq!(
+        f.assignments[0].end.as_ref().unwrap().cause.as_deref(),
+        Some("oom")
+    );
+
+    for r in [EndReason::Dropped, EndReason::Superseded] {
+        let mut y = it.clone();
+        run(&mut y, 1, end(r, None), &H, &b).unwrap();
+        assert_eq!(y.assignments[0].end.as_ref().unwrap().reason, r);
+    }
+}
+
+#[test]
+fn records_append_only() {
+    let (mut it, b) = setup();
+    let before = it.assignments[0].clone();
+    run(
+        &mut it,
+        1,
+        CommandKind::RecordPush { sha: sha(5) },
+        &as_(),
+        &b,
+    )
+    .unwrap();
+    run(&mut it, 2, end(EndReason::Done, None), &fm(), &b).unwrap();
+    assert_eq!(it.assignments.len(), 1);
+    let after = &it.assignments[0];
+    assert_eq!(
+        (
+            &after.dispatch,
+            &after.task,
+            &after.worktree,
+            after.actor,
+            after.started
+        ),
+        (
+            &before.dispatch,
+            &before.task,
+            &before.worktree,
+            before.actor,
+            before.started
+        )
+    );
+}
+
+#[test]
+fn pause_and_resume() {
+    let (mut it, b) = setup();
+    run(&mut it, 1, pause(), &fm(), &b).unwrap();
+    assert_eq!(
+        it.assignments[0].pause,
+        Some(Pause {
+            at: NOW,
+            sha: Some(sha(3)),
+            note: Some("wip in scratch".into())
+        })
+    );
+    assert!(matches!(*last_op(&it), Op::Paused { index: 0, .. }));
+    assert_eq!(
+        run(&mut it, 2, pause(), &H, &b).unwrap_err(),
+        RuleError::AlreadyPaused
+    );
+    run(&mut it, 3, CommandKind::Resume, &H, &b).unwrap();
+    assert_eq!(it.assignments[0].pause, None);
+    assert_eq!(*last_op(&it), Op::Resumed { index: 0 });
+    assert_eq!(
+        run(&mut it, 4, CommandKind::Resume, &H, &b).unwrap_err(),
+        RuleError::NotPaused
+    );
+}
+
+#[test]
+fn no_open_assignment() {
+    let mut it = fixture(ItemType::OneOff, Status::Planned);
+    let b = VecBoard::of(&[&it]);
+    for (n, k, action) in [
+        (1, branch("feat/x"), Action::RecordBranch),
+        (
+            2,
+            CommandKind::RecordPush { sha: sha(3) },
+            Action::RecordPush,
+        ),
+        (3, end(EndReason::Done, None), Action::EndAssignment),
+        (4, pause(), Action::Pause),
+        (5, CommandKind::Resume, Action::Resume),
+    ] {
+        assert_eq!(
+            run(&mut it, n, k, &H, &b).unwrap_err(),
+            RuleError::NoOpenAssignment { action }
+        );
+    }
+}
+
+/// R17.1: resume clears the pause record, so the pause event carries its sha and note.
+#[test]
+fn pause_event_carries_sha_and_note() {
+    let (mut it, b) = setup();
+    run(&mut it, 1, pause(), &fm(), &b).unwrap();
+    assert_eq!(
+        *last_op(&it),
+        Op::Paused {
+            index: 0,
+            sha: Some(sha(3)),
+            note: Some("wip in scratch".into())
+        }
+    );
+    run(&mut it, 2, CommandKind::Resume, &H, &b).unwrap();
+    assert_eq!(it.assignments[0].pause, None);
+}

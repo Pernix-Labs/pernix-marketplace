@@ -1,0 +1,747 @@
+//! The transition table T1-T18 (requirements R3, design D2), precondition evaluation
+//! (R5.7) and the move query (R19.4).
+
+use pernix_model::{
+    Action, Actor, ActorRef, CaseOutcome, DocGate, DocKind, FailClass, Item, ItemId, ItemType,
+    PrState, Pre, PreFailure, PreSet, PreconditionReport, Role, RoleSet, RowId, RuleError, Skips,
+    Stage, Status, StatusSet, Until, Verdict, text::check_title,
+};
+
+use crate::board::Board;
+use crate::deps;
+use crate::roles::{self, primary};
+
+/// Where a row moves the item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Fixed(Status),
+    /// First stage after `from` not in the item's skips (R6.3).
+    NextStage,
+}
+
+/// Inputs the caller must supply for a move (design 01, 09). `u8` bitset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Inputs(u8);
+
+impl Inputs {
+    pub const NONE: Self = Self(0);
+    pub const REASON: Self = Self(1);
+    pub const QUOTE: Self = Self(1 << 1);
+    pub const OVERRIDE: Self = Self(1 << 2);
+    pub const CONFIRM_DROP: Self = Self(1 << 3);
+    pub const SUPERSEDED_BY: Self = Self(1 << 4);
+    pub const PR_REF: Self = Self(1 << 5);
+
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+const ONE_OFF: u8 = 1;
+const SPEC: u8 = 2;
+const BOTH: u8 = ONE_OFF | SPEC;
+
+/// One row of requirements R3.
+#[derive(Clone, Copy, Debug)]
+pub struct Row {
+    pub id: RowId,
+    /// Empty for creation rows T1/T2.
+    pub from: StatusSet,
+    pub to: Target,
+    types: u8,
+    /// Listed actors. T18's FM is conditional (see `actor_allowed`).
+    pub actors: RoleSet,
+    pub pres: &'static [Pre],
+    pub needs: Inputs,
+}
+
+impl Row {
+    pub const fn applies(&self, ty: ItemType) -> bool {
+        self.types & (1 << ty as u8) != 0
+    }
+
+    /// Target status from `from` under `skips`.
+    pub fn target(&self, from: Status, skips: Skips) -> Option<Status> {
+        match self.to {
+            Target::Fixed(s) => Some(s),
+            Target::NextStage => next_stage(from, skips),
+        }
+    }
+}
+
+const fn set(list: &[Status]) -> StatusSet {
+    let (mut s, mut rest) = (StatusSet::EMPTY, list);
+    while let [x, tail @ ..] = rest {
+        s = s.with(*x);
+        rest = tail;
+    }
+    s
+}
+
+const fn roles_of(list: &[Role]) -> RoleSet {
+    let (mut s, mut rest) = (RoleSet::EMPTY, list);
+    while let [x, tail @ ..] = rest {
+        s = s.with(*x);
+        rest = tail;
+    }
+    s
+}
+
+use Pre as P;
+use Role::{AG, AS, FM, H, QA, RV, SYS};
+use Status::{Abandoned, CodeReview, Done, Draft, InProgress, Planned, Pr, Qa, Specifying};
+
+const ACTIVE: &[Status] = &[Specifying, InProgress, CodeReview, Qa, Pr];
+const fn active() -> StatusSet {
+    set(ACTIVE)
+}
+
+const PLANNED_PRES: &[Pre] = &[
+    P::TitleValid,
+    P::DescriptionSet,
+    P::AgentSet,
+    P::ModelSet,
+    P::HumanQuote,
+];
+
+const fn row(
+    id: RowId,
+    from: StatusSet,
+    to: Target,
+    types: u8,
+    actors: &[Role],
+    pres: &'static [Pre],
+    needs: Inputs,
+) -> Row {
+    Row {
+        id,
+        from,
+        to,
+        types,
+        actors: roles_of(actors),
+        pres,
+        needs,
+    }
+}
+
+/// Requirements R3, rows T1-T18 in order.
+pub const TRANSITIONS: [Row; 18] = [
+    row(
+        RowId::T1,
+        StatusSet::EMPTY,
+        Target::Fixed(Draft),
+        BOTH,
+        &[H, FM, AG],
+        &[P::TitleValid],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T2,
+        StatusSet::EMPTY,
+        Target::Fixed(Planned),
+        BOTH,
+        &[H, FM],
+        PLANNED_PRES,
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T3,
+        set(&[Draft]),
+        Target::Fixed(Planned),
+        BOTH,
+        &[H, FM],
+        PLANNED_PRES,
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T4,
+        set(&[Planned]),
+        Target::Fixed(Specifying),
+        SPEC,
+        &[H, FM],
+        &[
+            P::AssigneeResolved,
+            P::AgentSet,
+            P::ModelSet,
+            P::StartEdges,
+            P::Capacity,
+        ],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T5,
+        set(&[Planned]),
+        Target::Fixed(InProgress),
+        ONE_OFF,
+        &[H, FM],
+        &[
+            P::AssigneeResolved,
+            P::AgentSet,
+            P::ModelSet,
+            P::StartEdges,
+            P::ImplementEdges,
+            P::Capacity,
+        ],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T6,
+        set(&[Specifying]),
+        Target::Fixed(InProgress),
+        SPEC,
+        &[AS, FM, H],
+        &[P::DocsApproved, P::ImplementEdges],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T7,
+        set(&[InProgress]),
+        Target::NextStage,
+        BOTH,
+        &[AS, FM, H],
+        &[
+            P::BranchRecorded,
+            P::HeadRecorded,
+            P::DocsApproved,
+            P::RoundCap,
+        ],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T8,
+        set(&[CodeReview]),
+        Target::Fixed(InProgress),
+        BOTH,
+        &[RV, FM, H],
+        &[P::ReportPresent, P::VerdictChangesRequested, P::RoundCap],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T9,
+        set(&[CodeReview]),
+        Target::NextStage,
+        BOTH,
+        &[RV, FM, H],
+        &[
+            P::ReportPresent,
+            P::VerdictPass,
+            P::DocsApproved,
+            P::RoundCap,
+        ],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T10,
+        set(&[Qa]),
+        Target::Fixed(InProgress),
+        BOTH,
+        &[QA, FM, H],
+        &[P::CodeFail, P::RoundCap],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T11,
+        set(&[Qa]),
+        Target::Fixed(CodeReview),
+        BOTH,
+        &[AS, FM],
+        &[P::CodeReviewNotSkipped, P::HeadChanged],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T12,
+        set(&[Qa]),
+        Target::NextStage,
+        BOTH,
+        &[QA, FM, H],
+        &[
+            P::CasesReviewedPass,
+            P::RunOnHead,
+            P::CasesPassOrWaived,
+            P::DocsApproved,
+        ],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T13,
+        set(&[Pr]),
+        Target::Fixed(InProgress),
+        BOTH,
+        &[FM, H],
+        &[P::Reason],
+        Inputs::REASON,
+    ),
+    row(
+        RowId::T14,
+        set(&[Pr]),
+        Target::Fixed(Done),
+        BOTH,
+        &[SYS, FM],
+        &[
+            P::MergedRecorded,
+            P::CleanupDone,
+            P::AssignmentEnded,
+            P::DocsApproved,
+        ],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T15,
+        set(&[InProgress]),
+        Target::Fixed(Done),
+        BOTH,
+        &[AS, FM, H],
+        &[P::AllStagesSkipped, P::CleanupDone, P::AssignmentEndedDone],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T16,
+        active(),
+        Target::Fixed(Planned),
+        BOTH,
+        &[FM, H],
+        &[],
+        Inputs::NONE,
+    ),
+    row(
+        RowId::T17,
+        active().with(Planned),
+        Target::Fixed(Draft),
+        BOTH,
+        &[FM, H],
+        &[P::Reason],
+        Inputs::REASON,
+    ),
+    row(
+        RowId::T18,
+        active().with(Draft).with(Planned),
+        Target::Fixed(Abandoned),
+        BOTH,
+        &[H, FM],
+        &[P::Reason, P::SupersededBy],
+        Inputs::REASON.union(Inputs::SUPERSEDED_BY),
+    ),
+];
+
+/// First stage after `from` in stage order not in `skips` (R6.3). `InProgress` never
+/// yields Done (T15 is that move); Code Review and QA may (design D12, DD3).
+pub fn next_stage(from: Status, skips: Skips) -> Option<Status> {
+    let after: &[(Status, Option<Stage>)] = match from {
+        InProgress => &[
+            (CodeReview, Some(Stage::CodeReview)),
+            (Qa, Some(Stage::Qa)),
+            (Pr, Some(Stage::Pr)),
+        ],
+        CodeReview => &[(Qa, Some(Stage::Qa)), (Pr, Some(Stage::Pr)), (Done, None)],
+        Qa => &[(Pr, Some(Stage::Pr)), (Done, None)],
+        _ => &[],
+    };
+    after
+        .iter()
+        .find(|(_, st)| st.is_none_or(|s| !skips.contains(s)))
+        .map(|(s, _)| *s)
+}
+
+pub fn row_by_id(id: RowId) -> Option<&'static Row> {
+    TRANSITIONS.iter().find(|r| r.id == id)
+}
+
+/// The row moving an item of `ty` from `from` to `to`, if any (R3.3).
+pub fn find_row(ty: ItemType, from: Status, to: Status, skips: Skips) -> Option<&'static Row> {
+    TRANSITIONS
+        .iter()
+        .find(|r| r.applies(ty) && r.from.contains(from) && r.target(from, skips) == Some(to))
+}
+
+/// Row actor rule. H holds FM (R4.3). T18: FM only on an FM-created item never given a human go.
+pub fn actor_allowed(
+    row: &Row,
+    item: &Item,
+    roles: RoleSet,
+    action: Action,
+) -> Result<(), RuleError> {
+    let ok = if row.id == RowId::T18 {
+        roles.contains(H) || (roles.contains(FM) && fm_created(item) && !item.human_go)
+    } else {
+        row.actors.intersects(roles)
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action,
+        })
+    }
+}
+
+fn fm_created(item: &Item) -> bool {
+    match item.created_by {
+        ActorRef::Agent(i) => item.actors.get(usize::from(i)).is_some_and(|a| a.foreman),
+        ActorRef::Human | ActorRef::System => false,
+    }
+}
+
+/// Who a start assigns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssigneeKind {
+    Human,
+    Agent,
+}
+
+/// Command inputs a row's preconditions read.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MoveInput<'a> {
+    pub reason: Option<&'a str>,
+    pub quote: Option<&'a str>,
+    pub superseded_by: Option<ItemId>,
+    pub pr: Option<u32>,
+    /// Set only by `Start` (R5.1).
+    pub assignee: Option<AssigneeKind>,
+    pub capacity_override: bool,
+}
+
+/// Collects `(pre, result)` pairs into a report. `None` results are not applicable and
+/// are left out of `checked`. The first failure is the primary (design D8).
+pub fn report(
+    row: RowId,
+    results: impl Iterator<Item = (Pre, Option<Result<(), PreFailure>>)>,
+) -> Result<(), PreconditionReport> {
+    let (mut checked, mut failed, mut first) = (PreSet::EMPTY, PreSet::EMPTY, None);
+    for (p, r) in results {
+        match r {
+            None => {}
+            Some(Ok(())) => checked = checked.with(p),
+            Some(Err(f)) => {
+                checked = checked.with(p);
+                failed = failed.with(p);
+                first.get_or_insert(f);
+            }
+        }
+    }
+    match first {
+        None => Ok(()),
+        Some(primary) => Err(PreconditionReport {
+            row,
+            checked,
+            failed,
+            primary,
+        }),
+    }
+}
+
+pub const fn pass(ok: bool, f: PreFailure) -> Option<Result<(), PreFailure>> {
+    Some(if ok { Ok(()) } else { Err(f) })
+}
+
+/// Evaluates every precondition of `row` for moving `item` to `to` (R5.7).
+pub fn evaluate<B: Board>(
+    row: &Row,
+    item: &Item,
+    to: Status,
+    roles: RoleSet,
+    input: &MoveInput<'_>,
+    board: &B,
+    cap: u16,
+) -> Result<(), PreconditionReport> {
+    let done_extra: &[Pre] = if matches!(row.id, RowId::T9 | RowId::T12) && to == Done {
+        &[P::CleanupDone, P::AssignmentEndedDone] // DD3
+    } else if to == Pr {
+        &[P::PrRef]
+    } else {
+        &[]
+    };
+    let pres = row.pres.iter().chain(done_extra).copied();
+    report(
+        row.id,
+        pres.map(|p| (p, check_pre(p, row.id, to, item, roles, input, board, cap))),
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // `evaluate`'s inputs, unpacked per precondition
+fn check_pre<B: Board>(
+    p: Pre,
+    row: RowId,
+    to: Status,
+    item: &Item,
+    roles: RoleSet,
+    input: &MoveInput<'_>,
+    board: &B,
+    cap: u16,
+) -> Option<Result<(), PreFailure>> {
+    use PreFailure as F;
+    let last_round = item.review.rounds.last();
+    let last_run = item.qa.runs.last();
+    let edges = |until| match deps::first_unresolved(item, board, until) {
+        None => Some(Ok(())),
+        Some(target) => Some(Err(F::DependencyUnresolved { target, until })),
+    };
+    match p {
+        P::TitleValid => pass(check_title(&item.title).is_ok(), F::TitleInvalid),
+        P::DescriptionSet => pass(!item.description.trim().is_empty(), F::DescriptionMissing),
+        P::AgentSet => pass(item.agent.is_some(), F::AgentMissing),
+        P::ModelSet => pass(item.model.is_some(), F::ModelMissing),
+        P::HumanQuote => pass(roles.contains(H) || input.quote.is_some(), F::QuoteRequired),
+        P::AssigneeResolved => pass(input.assignee.is_some(), F::AssigneeRequired),
+        P::StartEdges => edges(Until::Start),
+        P::ImplementEdges => edges(Until::Implement),
+        P::Capacity => {
+            let running = board.running(&item.repo);
+            let ok = input.assignee == Some(AssigneeKind::Human)
+                || running < cap
+                || input.capacity_override;
+            pass(ok, F::CapacityFull { running, cap })
+        }
+        P::DocsApproved => {
+            let docs = item.docs.as_deref()?;
+            let missing = DocKind::ALL
+                .into_iter()
+                .zip(docs.iter())
+                .find(|(_, d)| d.gate != DocGate::Approved);
+            Some(missing.map_or(Ok(()), |(doc, _)| Err(F::DocNotApproved { doc })))
+        }
+        P::BranchRecorded => pass(item.branch.is_some(), F::BranchMissing),
+        P::HeadRecorded => pass(item.head.is_some(), F::HeadMissing),
+        P::RoundCap => {
+            // T8/T10 leave the held stage, T7/T9 check the stage they enter.
+            let stage = match (row, to) {
+                (RowId::T8, _) | (_, CodeReview) => Stage::CodeReview,
+                (RowId::T10, _) | (_, Qa) => Stage::Qa,
+                _ => return None,
+            };
+            let held = match stage {
+                Stage::Qa => item.qa.held_since,
+                _ => item.review.held_since,
+            };
+            pass(held.is_none(), F::RoundCapReached { stage })
+        }
+        P::ReportPresent => pass(
+            last_round.is_some_and(|r| r.report.is_some()),
+            F::ReportMissing,
+        ),
+        P::VerdictChangesRequested => pass(
+            last_round.is_some_and(|r| r.verdict == Some(Verdict::ChangesRequested)),
+            F::VerdictNotChangesRequested,
+        ),
+        P::VerdictPass => pass(
+            last_round.is_some_and(|r| r.verdict == Some(Verdict::Pass)),
+            F::VerdictNotPass,
+        ),
+        P::CodeFail => pass(
+            last_run.is_some_and(|r| {
+                r.cases
+                    .iter()
+                    .any(|c| c.outcome == CaseOutcome::Fail(FailClass::Code))
+            }),
+            F::NoCodeFail,
+        ),
+        P::CodeReviewNotSkipped => pass(
+            !item.skips.contains(Stage::CodeReview),
+            F::CodeReviewSkipped,
+        ),
+        P::HeadChanged => pass(
+            item.head.is_some() && item.head != item.review.last_reviewed,
+            F::HeadUnchanged,
+        ),
+        P::CasesReviewedPass => pass(
+            matches!(item.qa.case_review, Some((_, Verdict::Pass))),
+            F::CasesNotReviewed,
+        ),
+        P::RunOnHead => pass(
+            last_run.is_some_and(|r| Some(r.head) == item.head),
+            F::RunNotOnHead,
+        ),
+        P::CasesPassOrWaived => pass(
+            last_run.is_some_and(|r| {
+                r.cases
+                    .iter()
+                    .all(|c| c.outcome == CaseOutcome::Pass || c.waiver.is_some())
+            }),
+            F::CaseNotPassed,
+        ),
+        P::Reason => pass(input.reason.is_some(), F::ReasonRequired),
+        P::MergedRecorded => pass(
+            item.pr.as_ref().is_some_and(|p| p.merged.is_some()),
+            F::NotMerged,
+        ),
+        P::CleanupDone => pass(cleanup_done(item), F::CleanupPending),
+        P::AssignmentEnded => pass(open_assignment(item).is_none(), F::AssignmentNotEnded),
+        P::AssignmentEndedDone => pass(
+            open_assignment(item).is_none()
+                && item.assignments.last().is_none_or(|r| {
+                    r.end
+                        .as_ref()
+                        .is_some_and(|e| e.reason == pernix_model::EndReason::Done)
+                }),
+            F::AssignmentNotDone,
+        ),
+        P::AllStagesSkipped => pass(item.skips.is_all(), F::StagesNotSkipped),
+        P::SupersededBy => pass(
+            input
+                .superseded_by
+                .is_none_or(|id| id != item.id && board.index(id).is_some()),
+            F::SupersededByInvalid,
+        ),
+        P::PrRef => pass(input.pr.is_some(), F::PrRefMissing),
+        P::CiGreen | P::NoConflict | P::VerdictApproved | P::MergePermission | P::MergeEdges => {
+            None // merge readiness only, see `deps::merge_ready`
+        }
+    }
+}
+
+/// Index of the open assignment record, if any.
+pub fn open_assignment(item: &Item) -> Option<usize> {
+    item.assignments.iter().position(|r| r.end.is_none())
+}
+
+/// The PR state while the item is in PR. After the item leaves PR it is history only.
+pub fn live_pr(item: &Item) -> Option<&PrState> {
+    item.pr.as_ref().filter(|_| item.status == Status::Pr)
+}
+
+/// Mutable `live_pr`.
+pub fn live_pr_mut(item: &mut Item) -> Option<&mut PrState> {
+    if item.status == Status::Pr {
+        item.pr.as_mut()
+    } else {
+        None
+    }
+}
+
+/// PR cleanup flag while in PR, else every worktree has a recorded fate (R11.7).
+pub fn cleanup_done(item: &Item) -> bool {
+    live_pr(item).map_or_else(
+        || item.assignments.iter().all(|r| r.worktree_fate.is_some()),
+        |p| p.cleanup_done,
+    )
+}
+
+/// A move option for one target status.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MoveVerdict {
+    /// No row for this (type, from, to), or the item is terminal.
+    Unreachable,
+    Allowed {
+        needs: Inputs,
+    },
+    Rejected {
+        error: RuleError,
+        needs: Inputs,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MoveOption {
+    pub to: Status,
+    pub verdict: MoveVerdict,
+}
+
+/// One option per status (R19.4). Inputs the caller supplies (reason, quote, assignee,
+/// PR number, override) are assumed given, so only item facts can reject.
+pub fn moves<B: Board>(item: &Item, actor: &Actor, board: &B, cap: u16) -> [MoveOption; 9] {
+    let roles = roles::roles(item, actor);
+    Status::ALL.map(|to| MoveOption {
+        to,
+        verdict: verdict(item, to, roles, board, cap),
+    })
+}
+
+fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u16) -> MoveVerdict {
+    if item.status.is_terminal() {
+        return MoveVerdict::Unreachable;
+    }
+    let Some(row) = find_row(item.ty, item.status, to, item.skips) else {
+        return MoveVerdict::Unreachable;
+    };
+    let mut needs = row.needs;
+    if matches!(row.id, RowId::T3) && !roles.contains(H) {
+        needs = needs.union(Inputs::QUOTE);
+    }
+    if to == Pr {
+        needs = needs.union(Inputs::PR_REF);
+    }
+    if matches!(row.id, RowId::T16 | RowId::T17 | RowId::T18) && open_assignment(item).is_some() {
+        needs = needs.union(Inputs::CONFIRM_DROP);
+    }
+    let start = matches!(row.id, RowId::T4 | RowId::T5);
+    let action = if start {
+        Action::Start
+    } else {
+        Action::Move(to)
+    };
+    if let Err(error) = actor_allowed(row, item, roles, action) {
+        return MoveVerdict::Rejected { error, needs };
+    }
+    let input = MoveInput {
+        reason: Some(""),
+        quote: Some(""),
+        superseded_by: None,
+        pr: Some(0),
+        assignee: start.then_some(AssigneeKind::Agent),
+        capacity_override: false,
+    };
+    match evaluate(row, item, to, roles, &input, board, cap) {
+        Ok(()) => MoveVerdict::Allowed { needs },
+        Err(r) => {
+            if matches!(
+                r.primary,
+                PreFailure::CapacityFull { .. } | PreFailure::RoundCapReached { .. }
+            ) {
+                needs = needs.union(Inputs::OVERRIDE);
+            }
+            MoveVerdict::Rejected {
+                error: RuleError::Preconditions(r),
+                needs,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_in_order() {
+        for (i, r) in TRANSITIONS.iter().enumerate() {
+            assert_eq!(r.id as usize, i + 1);
+        }
+    }
+
+    #[test]
+    fn next_stage_all_skip_sets() {
+        let skips = |cr, qa, pr| {
+            let mut s = Skips::NONE;
+            for (on, st) in [(cr, Stage::CodeReview), (qa, Stage::Qa), (pr, Stage::Pr)] {
+                if on {
+                    s = s.with(st);
+                }
+            }
+            s
+        };
+        for bits in 0u8..8 {
+            let (cr, qa, pr) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            let s = skips(cr, qa, pr);
+            let from_ip = [(cr, CodeReview), (qa, Qa), (pr, Pr)]
+                .into_iter()
+                .find(|(skip, _)| !skip)
+                .map(|(_, st)| st);
+            assert_eq!(next_stage(InProgress, s), from_ip, "bits {bits}");
+            let from_cr = if !qa {
+                Qa
+            } else if !pr {
+                Pr
+            } else {
+                Done
+            };
+            assert_eq!(next_stage(CodeReview, s), Some(from_cr), "bits {bits}");
+            assert_eq!(next_stage(Qa, s), Some(if pr { Done } else { Pr }));
+            assert_eq!(next_stage(Planned, s), None);
+        }
+    }
+}

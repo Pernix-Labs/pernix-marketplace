@@ -1,0 +1,66 @@
+//! QA phases, run reports and waivers (R10).
+
+use crate::actor::ActorRef;
+use crate::id::{AttachmentId, ItemId};
+use crate::review::Verdict;
+use crate::text::GitSha;
+use crate::time::Millis;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum QaPhase {
+    #[default]
+    Cases,
+    Execution,
+}
+
+/// QA sub-state. `rejections`/`overrides` drive the round cap (design D11).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QaState {
+    pub phase: QaPhase,
+    pub case_author: Option<ActorRef>,
+    pub cases: Option<AttachmentId>,
+    pub case_review: Option<(ActorRef, Verdict)>,
+    pub runs: Vec<RunReport>,
+    pub rejections: u8,
+    pub overrides: u8,
+    pub held_since: Option<Millis>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunReport {
+    pub attachment: AttachmentId,
+    pub by: ActorRef,
+    pub head: GitSha,
+    pub at: Millis,
+    pub cases: Box<[CaseResult]>,
+}
+
+/// One case of a run. `case` is the case path or name.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CaseResult {
+    pub case: Box<str>,
+    pub outcome: CaseOutcome,
+    pub waiver: Option<Waiver>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CaseOutcome {
+    Pass,
+    Fail(FailClass),
+    Blocked,
+}
+
+/// Where a FAIL routes (R10.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FailClass {
+    Code,
+    Case,
+    Env,
+}
+
+/// Waiver needs a reason and an existing follow-up item (R10.7).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Waiver {
+    pub reason: Box<str>,
+    pub follow_up: ItemId,
+}

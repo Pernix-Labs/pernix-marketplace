@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 pernix-model = { path = "../pernix-model" }
+
+[dev-dependencies]
+proptest = { workspace = true }

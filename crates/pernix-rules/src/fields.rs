@@ -1,0 +1,243 @@
+//! Field edits under the lock table (R2, R6, R17.4).
+//!
+//! Commands: EditTitle, EditDescription, EditAgentModel, EditEffort, EditType, SetSkips, SetAutoApprove, SetAutoMerge, RecordRuling.
+//! Locks are checked before actors and win (DD1). Old values move into the event (D3).
+
+use pernix_model::{
+    Action, AgentModelChange, CommandKind, DocGate, DocKind, DocSet, Field, Item, ItemType, Op,
+    Role, RoleSet, RuleError, Skips, Stage, Status,
+    text::{check_body, check_quote, check_reason, check_title},
+};
+
+use crate::board::{Board, Ctx, Stamp};
+use crate::body_error;
+use crate::roles::{By, primary};
+
+/// Checks carry everything commit needs; the command supplies the new values.
+#[derive(Clone, Copy, Debug)]
+pub enum Plan {
+    Edit,
+}
+
+const H_FM: RoleSet = RoleSet::of(Role::H).with(Role::FM);
+const H_FM_AS: RoleSet = H_FM.with(Role::AS);
+
+/// Checks one of this module's commands against `item` without mutating it.
+pub fn check<B: Board>(
+    item: &Item,
+    kind: &CommandKind,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+) -> Result<Plan, RuleError> {
+    let _ = ctx;
+    use CommandKind as C;
+    let human = by.roles.contains(Role::H);
+    match kind {
+        C::EditTitle { title } => {
+            allow(by, H_FM_AS, Action::EditTitle)?;
+            check_title(title)?;
+        }
+        C::EditDescription { description } => {
+            allow(by, H_FM_AS, Action::EditDescription)?;
+            check_body(description).map_err(body_error)?;
+        }
+        C::EditAgentModel { agent, .. } => {
+            let field = if *agent == item.agent {
+                Field::Model
+            } else {
+                Field::Agent
+            };
+            planning_only(item, field)?;
+            allow(by, H_FM, Action::EditAgentModel)?;
+        }
+        C::EditEffort { .. } => {
+            planning_only(item, Field::Effort)?;
+            allow(by, H_FM, Action::EditEffort)?;
+        }
+        C::EditType { .. } => {
+            planning_only(item, Field::Type)?;
+            allow(by, H_FM, Action::EditType)?;
+        }
+        C::SetSkips { skips, reason } => {
+            if let Some(&s) = Stage::ALL
+                .iter()
+                .find(|&&s| skips.contains(s) != item.skips.contains(s) && started(item, s))
+            {
+                return Err(locked(item, Field::Skip(s)));
+            }
+            allow(by, H_FM, Action::SetSkips)?;
+            // FM may only make a One-Off report-only (R6.2).
+            if !human && !(item.ty == ItemType::OneOff && *skips == Skips::ALL) {
+                return Err(RuleError::HumanOnly {
+                    action: Action::SetSkips,
+                });
+            }
+            check_reason(reason)?;
+        }
+        C::SetAutoApprove { set } => {
+            spec_only(item, Action::SetAutoApprove)?;
+            let changed = |d: &&DocKind| set.contains(**d) != item.auto_approve.contains(**d);
+            let lock = DocKind::ALL
+                .iter()
+                .filter(changed)
+                .find(|&&d| approved(item, d));
+            if let Some(&d) = lock {
+                return Err(locked(item, Field::AutoApprove(d)));
+            }
+            human_only(human, Action::SetAutoApprove)?;
+        }
+        C::SetAutoMerge { .. } => {
+            spec_only(item, Action::SetAutoMerge)?;
+            human_only(human, Action::SetAutoMerge)?;
+        }
+        C::RecordRuling { quote } => {
+            allow(by, H_FM, Action::RecordRuling)?;
+            check_quote(quote)?;
+        }
+        _ => return Err(RuleError::NothingHeld),
+    }
+    Ok(Plan::Edit)
+}
+
+/// Spec-only fields reject a One-Off for every actor, before the H-only rule (R2.1).
+fn spec_only(item: &Item, action: Action) -> Result<(), RuleError> {
+    if item.ty == ItemType::Spec {
+        Ok(())
+    } else {
+        Err(RuleError::SpecOnly { action })
+    }
+}
+
+/// Applies a checked plan. Infallible: no `?`, no early return (design D1).
+pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
+    let Plan::Edit = plan;
+    use CommandKind as C;
+    let op = match kind {
+        C::EditTitle { title } => {
+            let to = if title.trim().len() == title.len() {
+                title
+            } else {
+                Box::from(title.trim())
+            };
+            let from = core::mem::replace(&mut item.title, to.clone());
+            Op::Title { from, to }
+        }
+        C::EditDescription { description } => {
+            let from = core::mem::replace(&mut item.description, description.clone());
+            Op::Description {
+                from,
+                to: description,
+            }
+        }
+        C::EditAgentModel { agent, model } => {
+            let from = (
+                core::mem::replace(&mut item.agent, agent),
+                core::mem::replace(&mut item.model, model),
+            );
+            Op::AgentModel(Box::new(AgentModelChange {
+                from,
+                to: (agent, model),
+            }))
+        }
+        C::EditEffort { effort } => Op::Effort {
+            from: core::mem::replace(&mut item.effort, effort),
+            to: effort,
+        },
+        C::EditType { ty } => {
+            let from = core::mem::replace(&mut item.ty, ty);
+            let changed = from != ty;
+            // Spec-only fields take their create defaults (R2.2); old values go to history.
+            let spec = ty == ItemType::Spec;
+            let docs = changed
+                .then(|| core::mem::replace(&mut item.docs, spec.then(Box::default)))
+                .flatten();
+            st.push(item, Op::Type { from, to: ty, docs });
+            let set = if spec { DocSet::ALL } else { DocSet::NONE };
+            if changed {
+                let from = core::mem::replace(&mut item.auto_approve, set);
+                if from != set {
+                    st.push(item, Op::AutoApprove { from, to: set });
+                }
+                if core::mem::replace(&mut item.auto_merge, false) {
+                    st.push(
+                        item,
+                        Op::AutoMerge {
+                            from: true,
+                            to: false,
+                        },
+                    );
+                }
+            }
+            return;
+        }
+        C::SetSkips { skips, reason } => Op::Skips {
+            from: core::mem::replace(&mut item.skips, skips),
+            to: skips,
+            reason,
+        },
+        C::SetAutoApprove { set } => Op::AutoApprove {
+            from: core::mem::replace(&mut item.auto_approve, set),
+            to: set,
+        },
+        C::SetAutoMerge { on } => Op::AutoMerge {
+            from: core::mem::replace(&mut item.auto_merge, on),
+            to: on,
+        },
+        C::RecordRuling { quote } => Op::Ruling { quote },
+        // `check` accepts only the kinds above.
+        _ => return,
+    };
+    st.push(item, op);
+}
+
+fn allow(by: &By<'_>, roles: RoleSet, action: Action) -> Result<(), RuleError> {
+    if by.roles.intersects(roles) {
+        Ok(())
+    } else {
+        Err(RuleError::ActorNotAllowed {
+            role: primary(by.roles),
+            action,
+        })
+    }
+}
+
+fn human_only(human: bool, action: Action) -> Result<(), RuleError> {
+    if human {
+        Ok(())
+    } else {
+        Err(RuleError::HumanOnly { action })
+    }
+}
+
+fn locked(item: &Item, field: Field) -> RuleError {
+    RuleError::FieldLocked {
+        field,
+        status: item.status,
+    }
+}
+
+/// Type, agent, model, effort: Draft and Planned only (R2.3).
+fn planning_only(item: &Item, field: Field) -> Result<(), RuleError> {
+    if matches!(item.status, Status::Draft | Status::Planned) {
+        Ok(())
+    } else {
+        Err(locked(item, field))
+    }
+}
+
+/// The stage has started or passed (R6.4). Statuses are in stage order.
+fn started(item: &Item, s: Stage) -> bool {
+    let at = match s {
+        Stage::CodeReview => Status::CodeReview,
+        Stage::Qa => Status::Qa,
+        Stage::Pr => Status::Pr,
+    };
+    item.status >= at
+}
+
+fn approved(item: &Item, d: DocKind) -> bool {
+    item.docs
+        .as_ref()
+        .and_then(|docs| docs.get(d as usize))
+        .is_some_and(|s| s.gate == DocGate::Approved)
+}
