@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-17T16:19:58Z
-updatedAt: 2026-11-17T16:26:32Z
+updatedAt: 2026-11-17T20:00:39Z
 approvedAt: 2026-11-17T16:26:32Z
 ---
 
@@ -106,6 +106,7 @@ impl Reader {
     pub fn snapshot(&self) -> &Arc<Snapshot>;             // R7.2
     pub fn state(&self) -> &OrcaState;                    // R8
     pub fn stats(&self) -> &Stats;                        // P14 footer
+    pub fn ages(&self, now_ms: u64) -> [(Sections, Path, Option<u64>); 9]; // screen 12 data age, no alloc
 }
 #[derive(Clone, Copy)] pub struct Tick { pub changed: Sections, pub state_changed: bool }
 #[derive(Clone, Copy)] pub struct Sections(u16);          // bitset: STATUS TERMINALS INBOX WORKTREES AGENTS WORKERS RUNS REPOS PROJECTS
@@ -180,7 +181,7 @@ Evidence: `tests/fixtures/orca/1.4.259/<method>.json` (recorded by the fixture-r
 
 Unknown keys skipped. Duplicate kept key in one object -> row drop (W) or `Shape` (R). Blocked flag: `agentWait` non-null, else `programStatus.kind == "permission"`, else `terminal.show` `agentWait` non-null, else `None` (unknown), with `BlockedSource`.
 
-String caps (R4.7, bytes of escaped span): ids, keys, enums 256; handle 64; path, worktree id, pty id 4096; version 64; cursor 1024; remote code 128, message 1024 (truncated, not rejected). Over cap -> row drop (W/O-in-row) or `Shape` (R). Top arrays capped at 10,000 rows, number tokens at 32 bytes, nesting at depth 64 (beyond any -> `Shape`, DD2).
+String caps (R4.7, bytes of escaped span): ids, keys, enums 256; handle 64; path, worktree id, pty id, `tabId`, `paneKey`, `parentPaneKey`, `recordedPaneKey` 4096 (a placeholder `tabId` embeds a path); version 64; cursor 1024; remote code 128, message 1024 (truncated, not rejected). Over cap -> row drop (W/O-in-row) or `Shape` (R). Top arrays capped at 10,000 rows, number tokens at 32 bytes, nesting at depth 64 (beyond any -> `Shape`, DD2).
 
 ### Snapshot (`snapshot.rs`)
 
@@ -190,8 +191,8 @@ pub struct Snapshot {
     pub worktrees: Section<[Worktree]>, pub agents: Section<[Agent]>,   pub workers: Section<[Worker]>,
     pub runs: Section<[Run]>,     pub repos: Section<[Repo]>,           pub projects: Section<[Project]>,
 }
-pub struct Section<T: ?Sized> { pub rows: Arc<T>, pub read_at: Option<u64>, pub path: Path,
-                                pub partial: Option<Partial>, hashes: Box<[u64]> /* sorted */ }
+pub struct Section<T: ?Sized> { pub rows: Arc<T>, pub read_at: Option<u64> /* read time of the data held */, pub path: Path,
+                                pub partial: Option<Partial>, hashes: Arc<[u64]> /* sorted */ }
 pub struct Partial { pub shown: u32, pub total: Option<u32>, pub omitted_hosts: u32 }
 pub enum Path { Socket, Cli }
 
@@ -283,7 +284,7 @@ Foreman decision (design gate): a fully CLI-routed reader (every user lands ther
 
 Accepted staleness while CLI-routed: terminals, agent state (blocked/working) and dispatches up to 5 min old, inbox and runs up to 10 min, repos and projects up to 30 min. Liveness on the board shows that age (screen 8 notes "shows its age"); screen 12 shows it per section (below).
 
-Data age for screen 12: every `Section` already carries `read_at` (caller clock) and `path`. `Snapshot::ages(&self, now_ms) -> [(Sections, Path, Option<u64>); 9]` (a `Copy` array, no allocation) gives per-section age and path; P5 serves it beside `OrcaState`, W4 renders "data age" per section on the Orca card when any section is CLI-routed or older than twice its tier cadence. `OrcaState::Degraded.cli` lists each routed method with its reason and floor (`(Method, Reason, floor_s)`), so the card can say "CLI fallback: updates every 5 min".
+Data age for screen 12: every `Section` carries `read_at` (caller clock of the read its rows came from) and `path`. `Reader::ages(&self, now_ms) -> [(Sections, Path, Option<u64>); 9]` (a `Copy` array, no allocation) gives per-section path and age in ms since the last successful read, unchanged reads included (`None` = never read); P5 serves it beside `OrcaState`, W4 renders "data age" per section on the Orca card when any section is CLI-routed or older than twice its tier cadence. `OrcaState::Degraded.cli` lists each routed method with its reason and floor (`(Method, Reason, floor_s)`), so the card can say "CLI fallback: updates every 5 min".
 
 Measurement: these figures multiply architecture §7 per-read CPU by spawns/min. The implementation measures the real figure on this host (`tests/perf.rs` counts spawns/min of a fully CLI-routed reader against the fake CLI over a scripted clock; the fixture-recording task times the CPU of one real `orca` read per CLI-capable method) and records both as a record-only amendment here. Still far above the 0.15 % daemon budget: degraded mode is visible, never silent. Reported via `OrcaState::Degraded.cli` (screen 12) and `Stats { cli_spawns, cli_wall_ms_total, cli_last: [(Method, wall_ms)] }` (P14 footer). Single-flight is structural: one thread, sequential calls.
 
@@ -291,7 +292,7 @@ CLI child: `Command::new(resolved).args(table argv).env_clear().envs(cli_env).st
 
 ## Performance and allocations (K18, R9)
 
-Unchanged healthy tick, per call: connect (stack `sockaddr_un` / cached UTF-16 + reused event), request into reused `Vec`, read into reused `Vec`, scanner on spans, `DefaultHasher` on spans, hashes into reused `Vec<u64>`, `sort_unstable`, slice compare, schedule arithmetic: **0 heap allocations**. Changed tick: allocations = new rows of changed sections (one `Box<str>` per kept string, one `Arc<[T]>` per section, one `Arc<Snapshot>`), plus `OrcaState` rebuild only when the state changes. Bound: `<= 2 + Σ_changed (rows × kept string fields + 1)`; asserted in `tests/alloc.rs` for one changed terminal row (exact count).
+Unchanged healthy tick, per call: connect (stack `sockaddr_un` / cached UTF-16 + reused event), request into reused `Vec`, read into reused `Vec`, scanner on spans, `DefaultHasher` on spans, hashes into reused `Vec<u64>`, `sort_unstable`, slice compare, schedule arithmetic: **0 heap allocations**. Changed tick: allocations = new rows of changed sections (one `Box<str>` per kept string, one `Arc<[T]>` and one sorted-hash `Arc<[u64]>` per section, one `Arc<Snapshot>`), plus `OrcaState` rebuild only when the state changes. Bound: `<= 2 + Σ_changed (rows × kept string fields + 1 + 1)`; asserted in `tests/alloc.rs` for one changed terminal row (exact count).
 
 Not zero (documented, not per unchanged tick): `Reader::new`, discovery (file read, token, endpoint), response buffer growth past high-water mark (<= 4 per process), CLI calls, error paths (`ReadError` messages), `Remote` code/message copies.
 
@@ -348,14 +349,15 @@ denylist.json                      {salt, hashes: hex(sha256(salt+value))} of ev
 Recorder `record-orca-fixtures` (fixture-recording task only, human's Mac): resolves discovery like the reader, calls each table method via `Method::from_name` (read-only by DD9; `terminal.show` for up to 5 handles from `terminal.list`; `workerList` all pages; `runList` first page), runs the table CLI argv with and without `--full`, writes raw output only under `$TMPDIR/pernix-orca-raw-<pid>/` (outside repo), sanitizes in memory with `serde_json::Value` (feature `record`), writes sanitized files, deletes the raw dir. Aborts writing if any real value's salted hash survives.
 
 Sanitizer (stable placeholders, one mapping table per run so joins hold):
-- Free text replaced wholesale: `preview title prompt toolName toolInput lastAssistantMessage taskTitle displayName comment objective subject body payload message`.
+- Free text replaced wholesale: `conversationName preview title prompt toolName toolInput lastAssistantMessage taskTitle displayName comment objective subject body payload message`.
 - Home prefix -> `/h/u` (Windows `X:\h\u`), then each path segment below it -> `seg-N`; repo display names -> `repo-N`; branches -> `refs/heads/branch-N`; composite ids (`<repoId>::<path>`, `<...>@@<hash>`, `endpointIncarnation`) mapped part by part, opaque hash kept.
 - Handles (`handle from_handle to_handle agentTerminalHandle terminalHandle coordinator_handle`) -> `term_00000000-0000-4000-8000-<12-hex counter>` (UUID-shaped, passes R3.4).
-- Identifying objects (`gitRemoteIdentity linkedPR linkedIssue linkedLinearIssue linkedGitLabMR linkedGitLabIssue upstream repoIcon providerIdentity`) leaf-mapped; `gitUsername machineName` -> `user-N`, `host-N`; cursors -> `cursor-N` (fake hands them back verbatim).
-- Token-like: any remaining string >= 24 chars of `[A-Za-z0-9_+/=-]` not matching an allowed id shape (UUID, `run_`/`ctx_`/`task_`/`msg_`/`wtr_` + hex) -> `token-N`.
+- Identifying objects (`gitRemoteIdentity linkedPR linkedIssue linkedLinearIssue linkedGitLabMR linkedGitLabIssue upstream repoIcon providerIdentity`) leaf-mapped; `linkedItems` takes the normal walk (it holds `paneKey`); `url` leaves anywhere -> `url-N`; `gitUsername machineName` -> `user-N`, `host-N`; cursors -> `cursor-N` (fake hands them back verbatim).
+- `capabilities` arrays emptied (not relied on).
+- Token-like (`sanitize::token_like`, one fn shared by recorder and fixture check): any remaining string >= 24 chars of `[A-Za-z0-9_+/=-]` that is not an allowed id shape (UUID, `term_` + UUID, `run_`/`ctx_`/`task_`/`msg_`/`wtr_` + hex), not a lowercase identifier (at least one `_ . -` separator, every piece lowercase letters, `v` + digits, or <= 3 digits) and not a sanitizer placeholder -> `token-N`.
 - Kept: random ids (run, dispatch, task, msg, tab/leaf UUIDs), enums, numbers, booleans.
 
-Fixture check `tests/fixtures.rs` (every CI run, R10.7): fails on `/Users/`, `/home/`, `C:\Users\` (case-insensitive), `authToken`, the current `USER`/`USERNAME` (when >= 3 chars), any token-like string per the rule above, or any string whose salted hash is in `denylist.json` (dev-dep `sha2`).
+Fixture check `tests/fixtures.rs` (every CI run, R10.7): fails on `/Users/`, `/home/`, `C:\Users\` (case-insensitive), `authToken`, the current `USER`/`USERNAME` (when >= 3 chars) at non-alphanumeric boundaries (`sanitize::user_hits`), any token-like string per `sanitize::token_like` (included via `#[path]`), or any string whose salted hash is in `denylist.json` (dev-dep `sha2`).
 
 ## Fake runtime and fake CLI (R10.1-R10.3)
 
@@ -409,6 +411,15 @@ Root `Cargo.toml` `[workspace.dependencies]` gains `windows-sys` with its one-li
 - **Requirements R5.6** (foreman decision, design gate): CLI-routed methods use per-method floors of 300 s (`terminal.list`, `worktree.ps`, `workerList`), 600 s (`inbox`, `runList`) and 1800 s (`repo.list`, `project.list`, CLI `status`), watched and unwatched alike, replacing 20 s watched / 60 s unwatched, so a fully CLI-routed reader costs <= 0.5 % of a core (CLI fallback cost). "At most every" still holds; the R6.3/R6.4 cadences do not apply to `Cli`-routed methods.
 - **Requirements R9.6 / P1 informative table**: tick path uses own scanner, not serde (DD2); serde_json only in `record` feature and dev.
 - **P1 design D4**: unchanged; `pernix-orca` spawns from `cli.rs` only.
+- **Record-only (closeout, shipped contract; no requirement changes):**
+  - **R4.7 string caps**: `tabId`, `paneKey`, `parentPaneKey`, `recordedPaneKey` use the 4096 path cap, not 256, because a placeholder `tabId` embeds a path.
+  - **R10 sanitizer v2** (`sanitize::VERSION = 2`): token-like = >= 24 chars of `[A-Za-z0-9_+/=-]`, not an allowed id shape, not a lowercase identifier (at least one `_ . -` separator, every piece lowercase letters, `v` + digits, or <= 3 digits), not a sanitizer placeholder; one shared fn `sanitize::token_like` used by the recorder and `tests/fixtures.rs`. The user name matches only at non-alphanumeric boundaries (`sanitize::user_hits`). `capabilities` arrays emptied (not relied on); `conversationName` is free text; `url` leaves are identifying anywhere; `linkedItems` takes the normal walk.
+  - **Data age**: `Snapshot::ages` removed. `Reader::ages(now_ms)` returns, per section, its path and its age in ms since the last successful read (advances on unchanged reads, `None` = never read) as a `Copy` array. `Section.read_at` = read time of the data the section holds. `Section.hashes` is `Arc<[u64]>`.
+  - **R9 changed-tick bound**: + 1 allocation per changed section for the sorted-hash `Arc`. Measured 164 allocations for one changed terminal row with 22 rows (= bound), plus 4 reallocations from row `Vec` growth.
+  - **Measured figures**: unchanged tick 0 allocations, 0 reallocations over 100 ticks covering every tier and the gated `terminal.show`. Release median unchanged tick on the fake 191-262 us (p90 ~1.1-1.4 ms). Fully CLI-routed reader 0.900 spawns/min (54/h). Live Orca 1.4.259 session: `Degraded` (partial: one omitted SSH host), 0 CLI spawns, 0 dropped rows, median forced tick 89.6 ms. Real `orca` CLI per read on this Mac, wall ms / CPU s: `terminal list` 250/0.11, inbox 196/0.10, `worktree ps` 221/0.11, `worker-list` 641/0.11, `run-list` 222/0.09, `repo list` 189/0.10, `project list` 182/0.10, `status` 184/0.21. Fully CLI-routed on macOS: ~0.9 spawns/min x ~0.11 s = ~0.17 % of a core. The Windows estimate (0.48 %) is unchanged and not measured.
+  - **CLI spawn**: `Command::spawn` is retried on `ExecutableFileBusy` (Linux ETXTBSY) up to 5 times, 10 ms apart, inside the call deadline. CI runs `cargo test -p pernix-orca --all-features`.
+  - **R5.3 socket retry mid CLI cursor**: the 60 s socket retry runs while a paged method is mid CLI cursor. Failure keeps the CLI cursor; success rereads from page 1 on the socket.
+  - **R1.3 discovery**: a transport kind for the other platform -> `NoLocalTransport`.
 
 ## Links
 
