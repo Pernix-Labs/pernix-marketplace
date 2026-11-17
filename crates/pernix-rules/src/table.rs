@@ -2,9 +2,9 @@
 //! (R5.7) and the move query (R19.4).
 
 use pernix_model::{
-    Action, Actor, ActorRef, CaseOutcome, DocGate, DocKind, FailClass, Item, ItemId, ItemType, Pre,
-    PreFailure, PreSet, PreconditionReport, Role, RoleSet, RowId, RuleError, Skips, Stage, Status,
-    StatusSet, Until, Verdict, text::check_title,
+    Action, Actor, ActorRef, CaseOutcome, DocGate, DocKind, FailClass, Item, ItemId, ItemType,
+    PrState, Pre, PreFailure, PreSet, PreconditionReport, Role, RoleSet, RowId, RuleError, Skips,
+    Stage, Status, StatusSet, Until, Verdict, text::check_title,
 };
 
 use crate::board::Board;
@@ -599,9 +599,23 @@ pub fn open_assignment(item: &Item) -> Option<usize> {
     item.assignments.iter().position(|r| r.end.is_none())
 }
 
-/// PR cleanup flag when a PR exists, else every worktree has a recorded fate (R11.7).
+/// The PR state while the item is in PR. After the item leaves PR it is history only.
+pub fn live_pr(item: &Item) -> Option<&PrState> {
+    item.pr.as_ref().filter(|_| item.status == Status::Pr)
+}
+
+/// Mutable `live_pr`.
+pub fn live_pr_mut(item: &mut Item) -> Option<&mut PrState> {
+    if item.status == Status::Pr {
+        item.pr.as_mut()
+    } else {
+        None
+    }
+}
+
+/// PR cleanup flag while in PR, else every worktree has a recorded fate (R11.7).
 pub fn cleanup_done(item: &Item) -> bool {
-    item.pr.as_ref().map_or_else(
+    live_pr(item).map_or_else(
         || item.assignments.iter().all(|r| r.worktree_fate.is_some()),
         |p| p.cleanup_done,
     )

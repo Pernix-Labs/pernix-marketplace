@@ -8,7 +8,7 @@ use pernix_model::{
 
 use crate::board::Board;
 use crate::deps::{EdgeState, edge_state};
-use crate::table::open_assignment;
+use crate::table::{live_pr, open_assignment};
 use crate::threads::{Turn, turn};
 
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
@@ -84,7 +84,7 @@ pub fn flags<B: Board>(
         }
     }
 
-    if let Some(pr) = &item.pr
+    if let Some(pr) = live_pr(item)
         && pr.ci == Ci::Green
     {
         match pr.verdict {

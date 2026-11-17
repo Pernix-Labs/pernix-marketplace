@@ -3,7 +3,7 @@
 mod support;
 
 use pernix_model::*;
-use pernix_rules::{Applied, Ctx, apply};
+use pernix_rules::{Applied, Ctx, apply, flags};
 use support::*;
 
 fn run(
@@ -324,7 +324,7 @@ fn cleanup_after_rework_reaches_done() {
     let b = VecBoard::of(&[&it]);
     let fates = |f: Vec<WorktreeFate>| CommandKind::RecordCleanup { fates: f.into() };
     run(&mut it, 1, fates(vec![WorktreeFate::Removed]), &SYS, &b).unwrap();
-    // T13 rework, a second assignment, then back to PR (fresh PR state).
+    // T13 rework, T16 replan, a second assignment, then back to PR (fresh PR state).
     let back = CommandKind::Move(MoveArgs {
         to: Status::InProgress,
         reason: Some("rework".into()),
@@ -333,9 +333,13 @@ fn cleanup_after_rework_reaches_done() {
         pr: None,
     });
     run(&mut it, 2, back, &fm(), &b).unwrap();
-    let mut rec = it.assignments[0].clone();
-    rec.worktree_fate = None;
-    it.assignments.push(rec);
+    run(&mut it, 9, support::mv(Status::Planned), &fm(), &b).unwrap();
+    run(&mut it, 7, CommandKind::Start(start_args()), &fm(), &b).unwrap();
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Done,
+        cause: None,
+    };
+    run(&mut it, 8, end, &fm(), &b).unwrap();
     it.skips = Skips::NONE.with(Stage::CodeReview).with(Stage::Qa);
     run(&mut it, 3, support::mv(Status::Pr), &fm(), &b).unwrap();
     assert!(!it.pr.as_ref().unwrap().cleanup_done);
@@ -363,4 +367,52 @@ fn cleanup_after_rework_reaches_done() {
     .unwrap();
     run(&mut it, 6, support::mv(Status::Done), &SYS, &b).unwrap();
     assert_eq!(it.status, Status::Done);
+}
+
+#[test]
+fn cleanup_after_replan_reaches_done() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let fates = |f: Vec<WorktreeFate>| CommandKind::RecordCleanup { fates: f.into() };
+    run(&mut it, 1, fates(vec![WorktreeFate::Removed]), &SYS, &b).unwrap();
+    // T16 back to Planned, then a report-only restart in a new worktree.
+    run(&mut it, 2, support::mv(Status::Planned), &fm(), &b).unwrap();
+    let all = CommandKind::SetSkips {
+        skips: Skips::ALL,
+        reason: "report only".into(),
+    };
+    run(&mut it, 3, all, &fm(), &b).unwrap();
+    run(&mut it, 4, CommandKind::Start(start_args()), &fm(), &b).unwrap();
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Done,
+        cause: None,
+    };
+    run(&mut it, 5, end, &fm(), &b).unwrap();
+    // The old PR's cleanup flag must not stand in for the new worktree (R11.7).
+    run(&mut it, 6, fates(vec![WorktreeFate::Removed]), &SYS, &b).unwrap();
+    run(&mut it, 7, support::mv(Status::Done), &fm(), &b).unwrap();
+    assert_eq!(it.status, Status::Done);
+    assert!(it.assignments.iter().all(|r| r.worktree_fate.is_some()));
+}
+
+#[test]
+fn rework_drops_pr_flags() {
+    let mut it = pr_item();
+    let pr = it.pr.as_mut().unwrap();
+    (pr.ci, pr.verdict, pr.verdict_at) = (Ci::Green, PrVerdict::Pending, None);
+    let b = VecBoard::of(&[&it]);
+    let back = CommandKind::Move(MoveArgs {
+        to: Status::InProgress,
+        reason: Some("rework".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    run(&mut it, 1, back, &fm(), &b).unwrap();
+    let obs = Observations {
+        last_heartbeat: Some(NOW),
+        ..Observations::default()
+    };
+    let f = flags(&it, &b, &obs, CAP, NOW).get(FlagKind::WaitingForeman);
+    assert_ne!(f.map(|f| f.reason), Some(FlagReason::PrVerdict));
 }

@@ -3,13 +3,13 @@
 //! Commands: RecordCi, RecordConflict, RecordMerged, RecordVerdict, GrantMerge, RevokeMerge, RecordCleanup.
 
 use pernix_model::{
-    Action, CommandKind, Item, Op, Role, RuleError, Status, WorktreeFate, text::check_reason,
+    Action, CommandKind, Item, Op, Role, RuleError, WorktreeFate, text::check_reason,
 };
 
 use crate::board::{Board, Ctx, Stamp};
 use crate::review::wrong;
 use crate::roles::{By, primary};
-use crate::table::cleanup_done;
+use crate::table::{cleanup_done, live_pr, live_pr_mut};
 
 pub struct Plan;
 
@@ -69,11 +69,7 @@ pub fn check<B: Board>(
         }
         return Ok(Plan);
     }
-    let pr = item
-        .pr
-        .as_ref()
-        .filter(|_| item.status == Status::Pr)
-        .ok_or_else(|| wrong(action, item))?;
+    let pr = live_pr(item).ok_or_else(|| wrong(action, item))?;
     // R11.2: CI is recorded per head, so a result for any other head than the item's is stale.
     if let C::RecordCi { head, .. } = kind
         && item.head != Some(*head)
@@ -95,13 +91,13 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         for (rec, fate) in open.zip(fates) {
             rec.worktree_fate = Some(fate);
         }
-        if let Some(pr) = item.pr.as_mut() {
+        if let Some(pr) = live_pr_mut(item) {
             pr.cleanup_done = true;
         }
         st.push(item, Op::Cleanup);
         return;
     }
-    let Some(pr) = item.pr.as_mut() else {
+    let Some(pr) = live_pr_mut(item) else {
         return;
     };
     let op = match kind {
