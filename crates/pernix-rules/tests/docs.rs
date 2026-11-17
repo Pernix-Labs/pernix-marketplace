@@ -1,0 +1,357 @@
+//! Spec doc gates: upload, submit, ordered hash-bound approval, reset on edit (R8).
+
+mod support;
+
+use pernix_model::*;
+use pernix_rules::{Ctx, apply};
+use support::*;
+
+use DocKind::{Design as D, Requirements as R, Tasks as T};
+
+/// Spec item in Specifying with three missing docs and an empty Auto Approve set.
+fn spec() -> Item {
+    let mut i = fixture(ItemType::Spec, Status::Specifying);
+    i.docs = Some(Box::default());
+    i.auto_approve = DocSet::NONE;
+    i
+}
+
+/// Applies with fresh entropy per event; asserts a reject leaves the item untouched.
+fn run(item: &mut Item, kind: CommandKind, actor: &Actor) -> Result<(), RuleError> {
+    let b = VecBoard::of(&[&*item]);
+    let before = item.clone();
+    let n = item.history.len() as u8;
+    let entropy = [0xA0, n, 0, 0, 0];
+    let c = Ctx {
+        now: NOW,
+        entropy: &entropy,
+        board: &b,
+        cap: CAP,
+    };
+    let r = apply(item, cmd(&format!("k{n}"), kind), actor, &c).map(|_| ());
+    if r.is_err() {
+        assert_eq!(*item, before);
+    }
+    r
+}
+
+fn md(h: u8) -> NewAttachment {
+    NewAttachment {
+        name: "doc.md".into(),
+        media: MediaType::Markdown,
+        size: 100,
+        hash: ContentHash([h; 32]),
+        lines: Some(10),
+    }
+}
+
+fn upload(item: &mut Item, doc: DocKind, h: u8, actor: &Actor) -> Result<(), RuleError> {
+    run(item, CommandKind::UploadDoc { doc, file: md(h) }, actor)
+}
+
+fn submit(item: &mut Item, doc: DocKind, actor: &Actor) -> Result<(), RuleError> {
+    run(item, CommandKind::SubmitDoc { doc }, actor)
+}
+
+fn approve_via(
+    item: &mut Item,
+    doc: DocKind,
+    h: u8,
+    via: Via,
+    quote: Option<&str>,
+    actor: &Actor,
+) -> Result<(), RuleError> {
+    let kind = CommandKind::ApproveDoc {
+        doc,
+        hash: ContentHash([h; 32]),
+        via,
+        quote: quote.map(Into::into),
+    };
+    run(item, kind, actor)
+}
+
+fn approve(item: &mut Item, doc: DocKind, h: u8) -> Result<(), RuleError> {
+    approve_via(item, doc, h, Via::Ui, None, &H)
+}
+
+fn st(item: &Item, doc: DocKind) -> &DocState {
+    &item.docs.as_ref().unwrap()[doc as usize]
+}
+
+fn last_op(item: &Item) -> &Op {
+    &item.history.as_slice().last().unwrap().op
+}
+
+/// Uploads, submits and approves `doc` (hash byte `h`) as H.
+fn pass(item: &mut Item, doc: DocKind, h: u8) {
+    upload(item, doc, h, &H).unwrap();
+    submit(item, doc, &H).unwrap();
+    approve(item, doc, h).unwrap();
+}
+
+fn wrong(action: Action) -> Result<(), RuleError> {
+    Err(RuleError::WrongStage {
+        action,
+        status: Status::Specifying,
+    })
+}
+
+#[test]
+fn full_state_machine() {
+    let mut i = spec();
+    assert_eq!(st(&i, R).gate, DocGate::Missing);
+
+    upload(&mut i, R, 1, &as_()).unwrap();
+    let a = i.attachments.last().unwrap().clone();
+    assert_eq!(a.kind, AttachmentKind::SpecDoc(R));
+    assert_eq!((a.origin, a.by), (Origin::Item, ActorRef::Agent(0)));
+    assert_eq!(st(&i, R).gate, DocGate::Draft);
+    assert_eq!(st(&i, R).current, Some(a.id));
+    assert_eq!(
+        *last_op(&i),
+        Op::DocUploaded {
+            doc: R,
+            attachment: a.id
+        }
+    );
+
+    submit(&mut i, R, &fm()).unwrap();
+    assert_eq!(st(&i, R).gate, DocGate::PendingReview);
+    assert_eq!(st(&i, R).submitted_at, Some(NOW));
+    assert_eq!(*last_op(&i), Op::DocSubmitted(R));
+
+    approve(&mut i, R, 1).unwrap();
+    let want = Approval {
+        by: Approver::Human,
+        via: Via::Ui,
+        quote: None,
+        at: NOW,
+        hash: ContentHash([1; 32]),
+    };
+    assert_eq!(st(&i, R).gate, DocGate::Approved);
+    assert_eq!(st(&i, R).approval, Some(want.clone()));
+    assert_eq!(
+        *last_op(&i),
+        Op::DocApproved {
+            doc: R,
+            approval: Box::new(want)
+        }
+    );
+
+    pass(&mut i, D, 2);
+    pass(&mut i, T, 3);
+    assert!(
+        DocKind::ALL
+            .iter()
+            .all(|d| st(&i, *d).gate == DocGate::Approved)
+    );
+    assert_eq!(i.status, Status::Specifying);
+}
+
+#[test]
+fn submit_needs_draft_or_new_version() {
+    let mut i = spec();
+    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    upload(&mut i, R, 1, &H).unwrap();
+    submit(&mut i, R, &H).unwrap();
+    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    approve(&mut i, R, 1).unwrap();
+    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    // changes-requested on the current version: no new version yet.
+    let s = &mut i.docs.as_mut().unwrap()[R as usize];
+    s.gate = DocGate::ChangesRequested;
+    s.changes_on = s.current;
+    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    // A version newer than the request may be submitted.
+    i.docs.as_mut().unwrap()[R as usize].changes_on = Some(att(99));
+    submit(&mut i, R, &H).unwrap();
+    assert_eq!(st(&i, R).gate, DocGate::PendingReview);
+}
+
+#[test]
+fn approve_needs_pending_review() {
+    let mut i = spec();
+    assert_eq!(approve(&mut i, R, 1), wrong(Action::ApproveDoc));
+    upload(&mut i, R, 1, &H).unwrap();
+    assert_eq!(approve(&mut i, R, 1), wrong(Action::ApproveDoc));
+}
+
+#[test]
+fn order_r_then_d_then_t() {
+    let mut i = spec();
+    for (d, h) in [(R, 1), (D, 2), (T, 3)] {
+        upload(&mut i, d, h, &H).unwrap();
+        submit(&mut i, d, &H).unwrap();
+    }
+    assert_eq!(
+        approve(&mut i, D, 2),
+        Err(RuleError::DocOrder { doc: D, needs: R })
+    );
+    assert_eq!(
+        approve(&mut i, T, 3),
+        Err(RuleError::DocOrder { doc: T, needs: D })
+    );
+    approve(&mut i, R, 1).unwrap();
+    assert_eq!(
+        approve(&mut i, T, 3),
+        Err(RuleError::DocOrder { doc: T, needs: D })
+    );
+    approve(&mut i, D, 2).unwrap();
+    approve(&mut i, T, 3).unwrap();
+}
+
+#[test]
+fn hash_must_match_current() {
+    let mut i = spec();
+    upload(&mut i, R, 1, &H).unwrap();
+    submit(&mut i, R, &H).unwrap();
+    assert_eq!(
+        approve(&mut i, R, 2),
+        Err(RuleError::DocHashMismatch { doc: R })
+    );
+    approve(&mut i, R, 1).unwrap();
+}
+
+#[test]
+fn foreman_approves_auto_approve_docs_only() {
+    let mut i = spec();
+    upload(&mut i, R, 1, &fm()).unwrap();
+    submit(&mut i, R, &fm()).unwrap();
+    let human_only = Err(RuleError::HumanOnly {
+        action: Action::ApproveDoc,
+    });
+    assert_eq!(
+        approve_via(&mut i, R, 1, Via::AutoApprove, None, &fm()),
+        human_only
+    );
+    for via in [Via::Ui, Via::Cli, Via::Verbal] {
+        assert_eq!(approve_via(&mut i, R, 1, via, None, &fm()), human_only);
+    }
+    i.auto_approve = DocSet::NONE.with(R);
+    approve_via(&mut i, R, 1, Via::AutoApprove, None, &fm()).unwrap();
+    let a = st(&i, R).approval.clone().unwrap();
+    assert_eq!(
+        (a.by, a.via, a.quote),
+        (Approver::Foreman, Via::AutoApprove, None)
+    );
+}
+
+#[test]
+fn verbal_approval_records_quote() {
+    let mut i = spec();
+    upload(&mut i, R, 1, &H).unwrap();
+    submit(&mut i, R, &H).unwrap();
+    approve_via(&mut i, R, 1, Via::Verbal, Some("ship it"), &fm()).unwrap();
+    let a = st(&i, R).approval.clone().unwrap();
+    assert_eq!((a.by, a.via), (Approver::Human, Via::Verbal));
+    assert_eq!(a.quote.as_deref(), Some("ship it"));
+    assert_eq!(a.hash, ContentHash([1; 32]));
+}
+
+#[test]
+fn human_vias_and_other_actors() {
+    let mut i = spec();
+    for actor in [as_(), rv(), qa(), ag(), SYS] {
+        assert!(matches!(
+            approve(&mut i, R, 1),
+            Err(RuleError::WrongStage { .. })
+        ));
+        upload(&mut i, R, 1, &H).unwrap();
+        submit(&mut i, R, &H).unwrap();
+        assert!(matches!(
+            approve_via(&mut i, R, 1, Via::Ui, None, &actor),
+            Err(RuleError::ActorNotAllowed {
+                action: Action::ApproveDoc,
+                ..
+            })
+        ));
+        // Reset R for the next actor.
+        i = spec();
+    }
+    for via in [Via::Ui, Via::Cli, Via::Verbal] {
+        let mut i = spec();
+        upload(&mut i, R, 1, &H).unwrap();
+        submit(&mut i, R, &H).unwrap();
+        approve_via(&mut i, R, 1, via, None, &H).unwrap();
+        assert_eq!(st(&i, R).approval.as_ref().unwrap().via, via);
+    }
+    let mut i = spec();
+    upload(&mut i, R, 1, &H).unwrap();
+    submit(&mut i, R, &H).unwrap();
+    assert!(matches!(
+        approve_via(&mut i, R, 1, Via::AutoApprove, None, &H),
+        Err(RuleError::ActorNotAllowed { .. })
+    ));
+}
+
+#[test]
+fn upload_and_submit_actors() {
+    let mut i = spec();
+    for actor in [rv(), qa(), ag(), SYS] {
+        assert!(matches!(
+            upload(&mut i, R, 1, &actor),
+            Err(RuleError::ActorNotAllowed {
+                action: Action::UploadDoc,
+                ..
+            })
+        ));
+    }
+    upload(&mut i, R, 1, &as_()).unwrap();
+    assert!(matches!(
+        submit(&mut i, R, &rv()),
+        Err(RuleError::ActorNotAllowed {
+            action: Action::SubmitDoc,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn upload_shape() {
+    let mut i = spec();
+    let mut f = md(1);
+    f.media = MediaType::Other("text/plain".into());
+    f.lines = None;
+    assert_eq!(
+        run(&mut i, CommandKind::UploadDoc { doc: R, file: f }, &H),
+        Err(RuleError::NotMarkdown)
+    );
+    let mut one_off = fixture(ItemType::OneOff, Status::InProgress);
+    assert_eq!(
+        upload(&mut one_off, R, 1, &H),
+        Err(RuleError::WrongStage {
+            action: Action::UploadDoc,
+            status: Status::InProgress
+        })
+    );
+}
+
+#[test]
+fn edit_after_approval_resets() {
+    let mut i = spec();
+    pass(&mut i, R, 1);
+    let old = st(&i, R).current.unwrap();
+    let previous = st(&i, R).approval.clone().unwrap();
+    upload(&mut i, R, 2, &as_()).unwrap();
+    let s = st(&i, R);
+    assert_eq!(s.gate, DocGate::Draft);
+    assert_eq!(s.approval, None);
+    assert_ne!(s.current, Some(old));
+    assert_eq!(
+        *last_op(&i),
+        Op::DocReset {
+            doc: R,
+            previous: Box::new(previous)
+        }
+    );
+    assert_eq!(i.status, Status::Specifying);
+    // Both versions stay as attachments.
+    assert_eq!(i.attachments.len(), 2);
+    // Old hash no longer approves.
+    submit(&mut i, R, &H).unwrap();
+    assert_eq!(
+        approve(&mut i, R, 1),
+        Err(RuleError::DocHashMismatch { doc: R })
+    );
+    approve(&mut i, R, 2).unwrap();
+}
