@@ -209,6 +209,19 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// `new` with a caller-owned scratch buffer, so a scan over many items allocates it once (K18).
+    pub(crate) fn with_scratch(frontmatter: &'a [u8], scratch: Vec<u8>) -> Self {
+        Self {
+            scratch,
+            ..Self::new(frontmatter)
+        }
+    }
+
+    /// Hands the scratch buffer back for the next `with_scratch`.
+    pub(crate) fn into_scratch(self) -> Vec<u8> {
+        self.scratch
+    }
+
     fn field(&mut self, raw: &'a [u8]) -> Result<Field<'a>, FmError> {
         if raw.iter().any(|&b| b == b'\r' || b == b'\t') || raw.windows(3).any(|w| w == BOM) {
             return Err(FmError::BadByte);
@@ -518,6 +531,19 @@ fn scalar(buf: &mut Vec<u8>, v: &str, plain: bool) {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn scratch_is_reused_across_readers() {
+        let (fm, _) = split(EXAMPLE.as_bytes()).unwrap();
+        let mut scratch = Vec::with_capacity(4096);
+        let ptr = scratch.as_ptr();
+        for _ in 0..2 {
+            let mut r = Reader::with_scratch(fm, scratch);
+            assert_eq!(r.by_ref().count(), Reader::new(fm).count());
+            scratch = r.into_scratch();
+            assert_eq!(scratch.as_ptr(), ptr);
+        }
+    }
 
     const EXAMPLE: &str = "---
 id: it_3f9a01c2d4
