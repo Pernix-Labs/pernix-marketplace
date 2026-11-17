@@ -12,3 +12,5 @@ run: run_f30379978ca6
 - 2026-11-17T12:07:16Z gate — ask gate_60ab4344fb4b on task_37250bdc5070 (status completed): approve design.md? incl. rulings O1 (per-clone seq), O2 (dev-only store->rules edge)
 - 2026-11-17T12:08:01Z gate — design.md approve (foreman msg_465977d020b6); O1 yes: seq per-clone position from file order, never written to files, model doc comment on seq, byte-identical dirs test; later specs key cursors on event identity, display order by at then file order; O2 yes dev-only store->rules edge; D1 spawn accepted as P1 spawn-rule amendment (pernix-orca, pernix-svc, pernix-store/git.rs)
 - 2026-11-17T12:08:50Z note — design.md record edits applied (D17, D18, DC6), status flipped to approved
+- 2026-11-17T12:14:16Z gate — ask gate_47750588a76a on task_6a3bae054acb (status completed): approve tasks.md?
+- 2026-11-17T12:14:39Z gate — tasks.md approve (foreman msg_ca7219269baa); foreman asked for 3 parallel where disjoint, held at the plugin hard cap ORCA_SPEC_MAX_WORKERS=2
