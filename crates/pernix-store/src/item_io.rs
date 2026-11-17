@@ -25,9 +25,9 @@ use crate::layout::{
 use crate::lines::{self, ActorTable, NotesRec, ThreadRec};
 use crate::seal;
 use crate::text::{
-    ActorText, OutcomeText, TimeText, doc_kind_name, effort_name, fnv1a, item_type_name,
-    parse_doc_kind, parse_effort, parse_item_type, parse_outcome, parse_stage, parse_status,
-    parse_time, parse_until, stage_name, status_name, until_name,
+    ActorText, OutcomeText, TimeText, doc_kind_name, effort_name, fnv1a, fnv1a_from,
+    item_type_name, parse_doc_kind, parse_effort, parse_item_type, parse_outcome, parse_stage,
+    parse_status, parse_time, parse_until, stage_name, status_name, until_name,
 };
 
 type R<T> = Result<T, Corruption>;
@@ -54,6 +54,61 @@ pub struct Persisted {
     /// Hash 0 = deleted (a `del` line is the latest).
     notes: Vec<Snap<NoteId>>,
     threads: Vec<ThreadSnap>,
+    /// FNV-1a of each `JSONL` file as last read or written; 0 = missing.
+    jsonl: [u64; 7],
+}
+
+/// Append-only files with a hash in `Persisted::jsonl`, in slot order.
+const JSONL: [&str; 7] = [
+    ACTORS,
+    ATTACHMENTS,
+    ASSIGNMENTS,
+    NOTES,
+    REVIEWS,
+    QA,
+    HISTORY,
+];
+
+impl Persisted {
+    fn h(&mut self, rel: &str) -> &mut u64 {
+        let i = JSONL.iter().position(|j| *j == rel).expect("a JSONL file");
+        &mut self.jsonl[i]
+    }
+}
+
+/// `false` when a file the store wrote no longer has the bytes it wrote (a hand edit).
+pub(crate) fn verify(dir: &Path, p: &Persisted) -> Result<bool, StoreError> {
+    let mut chunk = [0u8; 8192];
+    let fixed = JSONL.iter().zip(p.jsonl);
+    for (rel, want) in fixed.chain([(&ITEM_MD, p.unit), (&STATE_JSON, p.state)]) {
+        if file_hash(&dir.join(rel), &mut chunk)? != want {
+            return Ok(false);
+        }
+    }
+    for t in &p.threads {
+        let path = dir.join(format!("{THREAD_DIR}/{}.jsonl", t.id));
+        if file_hash(&path, &mut chunk)? != t.hash {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Streamed FNV-1a of the file at `path`; 0 when it does not exist.
+fn file_hash(path: &Path, chunk: &mut [u8]) -> Result<u64, StoreError> {
+    let mut f = match File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        r => r.map_err(io_err(path))?,
+    };
+    let mut h = fnv1a(&[]);
+    loop {
+        match io::Read::read(&mut f, chunk) {
+            Ok(0) => return Ok(h),
+            Ok(n) => h = fnv1a_from(h, &chunk[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_err(path)(e)),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -62,6 +117,8 @@ struct ThreadSnap {
     posts: usize,
     /// Latest state line; `None` = only the implicit open state of the `open` line.
     state: Option<(u64, Millis)>,
+    /// FNV-1a of the file; 0 = missing.
+    hash: u64,
 }
 
 /// Files a save wrote (full paths), for `update-index`.
@@ -383,6 +440,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(ACTORS);
     if read_opt(&path, buf)? {
+        *p.h(ACTORS) = fnv1a(buf);
         jsonl(&path, buf, |l| lines::read_actor(l, &mut actors))?;
     }
     p.actors = actors.actors().len();
@@ -401,6 +459,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(ATTACHMENTS);
     if read_opt(&path, buf)? {
+        *p.h(ATTACHMENTS) = fnv1a(buf);
         jsonl(&path, buf, |l| {
             item.attachments
                 .push(lines::read_attachment(l, &mut actors)?);
@@ -411,6 +470,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(ASSIGNMENTS);
     if read_opt(&path, buf)? {
+        *p.h(ASSIGNMENTS) = fnv1a(buf);
         let mut rows = Vec::new();
         jsonl(&path, buf, |l| {
             let (r, w) = lines::read_assignment(l, &mut actors)?;
@@ -437,6 +497,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(NOTES);
     if read_opt(&path, buf)? {
+        *p.h(NOTES) = fnv1a(buf);
         let mut rows = Vec::new();
         jsonl(&path, buf, |l| {
             match lines::read_notes_line(l, &mut actors)? {
@@ -455,6 +516,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(REVIEWS);
     if read_opt(&path, buf)? {
+        *p.h(REVIEWS) = fnv1a(buf);
         let mut rows = Vec::new();
         jsonl(&path, buf, |l| {
             let (r, w) = lines::read_review(l, &mut actors)?;
@@ -469,6 +531,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(QA);
     if read_opt(&path, buf)? {
+        *p.h(QA) = fnv1a(buf);
         let mut rows = Vec::new();
         jsonl(&path, buf, |l| {
             let (r, w) = lines::read_qa_run(l, &mut actors)?;
@@ -483,6 +546,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     let path = dir.join(HISTORY);
     if read_opt(&path, buf)? {
+        *p.h(HISTORY) = fnv1a(buf);
         let mut events = Vec::new();
         jsonl(&path, buf, |l| {
             events.push(lines::read_event(
@@ -530,6 +594,7 @@ fn read_thread(
         .and_then(|n| Id::parse(n).map_err(|e: IdError| Corruption::Id(e)))
         .map_err(|r| corrupt(path, 0, r))?;
     read(path, buf)?;
+    let hash = fnv1a(buf);
     let mut open = None;
     let mut posts = Vec::new();
     let mut states = Vec::new();
@@ -548,6 +613,7 @@ fn read_thread(
         id,
         posts: posts.len(),
         state: state.as_ref().map(|s| (s.1, s.2)),
+        hash,
     };
     let t = Thread {
         id,
@@ -565,7 +631,7 @@ fn read_thread(
 struct Out<'a> {
     dir: &'a Path,
     crash: Option<CrashPoint>,
-    touched: Vec<PathBuf>,
+    touched: &'a mut Vec<PathBuf>,
 }
 
 impl Out<'_> {
@@ -592,7 +658,8 @@ impl Out<'_> {
     }
 
     /// JSONL append: `fs::copy` + append + rename, so the file is replaced atomically (R8.1).
-    fn append(&mut self, rel: &str, bytes: &[u8]) -> Result<(), StoreError> {
+    /// `h` is the file's hash slot, carried over the appended bytes.
+    fn append(&mut self, rel: &str, bytes: &[u8], h: &mut u64) -> Result<(), StoreError> {
         if bytes.is_empty() {
             return Ok(());
         }
@@ -611,7 +678,9 @@ impl Out<'_> {
         .map_err(io_err(&tmp))?;
         f.write_all(bytes).map_err(io_err(&tmp))?;
         drop(f);
-        self.commit(&tmp, path)
+        self.commit(&tmp, path)?;
+        *h = fnv1a_from(if *h == 0 { fnv1a(&[]) } else { *h }, bytes);
+        Ok(())
     }
 }
 
@@ -650,7 +719,6 @@ fn snap<K: PartialEq + Copy>(
 /// `staging`; `buf` is the reused render buffer; `crash` arms the R17.6 abort points.
 /// A sealed item (`seal` exists) writes nothing and returns `Sealed` (R12.3); a terminal
 /// item without `seal` gets it written last (D9).
-#[allow(clippy::too_many_lines)] // one block per file of the layout
 pub fn save_dir(
     dir: &Path,
     item: &Item,
@@ -660,6 +728,24 @@ pub fn save_dir(
     buf: &mut Vec<u8>,
     crash: Option<CrashPoint>,
 ) -> Result<Touched, StoreError> {
+    let mut paths = Vec::new();
+    save_into(dir, item, p, staging, now, buf, crash, &mut paths)?;
+    Ok(Touched { paths })
+}
+
+/// `save_dir` recording each file in `touched` as it lands, so a failed save still tells
+/// the caller what it renamed.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)] // one block per file of the layout
+pub(crate) fn save_into(
+    dir: &Path,
+    item: &Item,
+    p: &mut Persisted,
+    staging: &Path,
+    now: Millis,
+    buf: &mut Vec<u8>,
+    crash: Option<CrashPoint>,
+    touched: &mut Vec<PathBuf>,
+) -> Result<(), StoreError> {
     let seal_path = dir.join(SEAL);
     if fs::symlink_metadata(&seal_path).is_ok() {
         return Err(StoreError::Sealed { item: item.id });
@@ -668,7 +754,7 @@ pub fn save_dir(
     let mut out = Out {
         dir,
         crash,
-        touched: Vec::new(),
+        touched,
     };
     let actors = &item.actors[..];
     let bad = |rel: &str| {
@@ -701,14 +787,14 @@ pub fn save_dir(
     for a in &actors[p.actors.min(actors.len())..] {
         lines::write_actor(a, buf).map_err(bad(ACTORS))?;
     }
-    out.append(ACTORS, buf)?;
+    out.append(ACTORS, buf, np.h(ACTORS))?;
     np.actors = actors.len();
 
     buf.clear();
     for a in item.attachments.iter().skip(p.attachments) {
         lines::write_attachment(a, actors, buf).map_err(bad(ATTACHMENTS))?;
     }
-    out.append(ATTACHMENTS, buf)?;
+    out.append(ATTACHMENTS, buf, np.h(ATTACHMENTS))?;
     np.attachments = item.attachments.len();
 
     buf.clear();
@@ -718,7 +804,7 @@ pub fn save_dir(
         })
         .map_err(bad(ASSIGNMENTS))?;
     }
-    out.append(ASSIGNMENTS, buf)?;
+    out.append(ASSIGNMENTS, buf, np.h(ASSIGNMENTS))?;
 
     for t in &item.threads {
         let rel = format!("{THREAD_DIR}/{}.jsonl", t.id);
@@ -728,6 +814,7 @@ pub fn save_dir(
                 id: t.id,
                 posts: 0,
                 state: None,
+                hash: 0,
             },
             |i| np.threads[i].clone(),
         );
@@ -754,7 +841,7 @@ pub fn save_dir(
             lines::write_thread_state(&t.state, actors, w, buf).map_err(bad(&rel))?;
             s.state = Some((fnv1a(&buf[start..buf.len() - 1]), w));
         }
-        out.append(&rel, buf)?;
+        out.append(&rel, buf, &mut s.hash)?;
         match slot {
             Some(i) => np.threads[i] = s,
             None => np.threads.push(s),
@@ -779,7 +866,7 @@ pub fn save_dir(
         lines::write_submission(s, actors, buf).map_err(bad(NOTES))?;
     }
     np.submissions = item.submissions.len();
-    out.append(NOTES, buf)?;
+    out.append(NOTES, buf, np.h(NOTES))?;
 
     buf.clear();
     for r in &item.review.rounds {
@@ -788,7 +875,7 @@ pub fn save_dir(
         })
         .map_err(bad(REVIEWS))?;
     }
-    out.append(REVIEWS, buf)?;
+    out.append(REVIEWS, buf, np.h(REVIEWS))?;
 
     buf.clear();
     for r in &item.qa.runs {
@@ -797,14 +884,14 @@ pub fn save_dir(
         })
         .map_err(bad(QA))?;
     }
-    out.append(QA, buf)?;
+    out.append(QA, buf, np.h(QA))?;
 
     buf.clear();
     for e in item.history.as_slice().iter().skip(p.history) {
         lines::write_event(e, actors, &item.assignments, &item.qa.runs, buf)
             .map_err(bad(HISTORY))?;
     }
-    out.append(HISTORY, buf)?;
+    out.append(HISTORY, buf, np.h(HISTORY))?;
     np.history = item.history.len();
 
     // LWW unit (D8): `rev` +1 and `wrote = now` only when `item.md` or `state.json` changed.
@@ -832,10 +919,10 @@ pub fn save_dir(
         out.touched.push(seal_path);
     }
     *p = np;
-    Ok(Touched { paths: out.touched })
+    Ok(())
 }
 
-/// Creates the dir of a new item and writes all of it.
+/// Creates the dir of a new item and writes all of it, recording files in `touched`.
 pub fn create_dir(
     dir: &Path,
     item: &Item,
@@ -843,12 +930,13 @@ pub fn create_dir(
     now: Millis,
     buf: &mut Vec<u8>,
     crash: Option<CrashPoint>,
-) -> Result<(Persisted, Touched), StoreError> {
+    touched: &mut Vec<PathBuf>,
+) -> Result<Persisted, StoreError> {
     if let Some(d) = dir.parent() {
         fs::create_dir_all(d).map_err(io_err(d))?;
     }
     fs::create_dir(dir).map_err(io_err(dir))?;
     let mut p = Persisted::default();
-    let t = save_dir(dir, item, &mut p, staging, now, buf, crash)?;
-    Ok((p, t))
+    save_into(dir, item, &mut p, staging, now, buf, crash, touched)?;
+    Ok(p)
 }

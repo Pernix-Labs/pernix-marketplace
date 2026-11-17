@@ -75,6 +75,8 @@ pub struct Repo {
     /// What the store last wrote per item, with the login dir holding it (D6).
     persisted: HashMap<ItemId, (Box<str>, Persisted)>,
     buf: Vec<u8>,
+    /// Scan reports not yet returned; drained into the next `Ok` outcome.
+    reports: Vec<StoreError>,
 }
 
 /// Attachment bytes staged by `Repo::stage`; feeds `NewAttachment`.
@@ -175,10 +177,12 @@ impl Repo {
             remote_tip,
             persisted: HashMap::new(),
             buf: Vec::new(),
+            reports: Vec::new(),
         };
         attach::sweep(&repo.staging(), SystemTime::now())?;
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
-        reports.extend(repo.scan(now)?);
+        repo.scan(now)?;
+        reports.append(&mut repo.reports);
         let diff = repo.git.run(
             GitOp::Bootstrap,
             &repo.paths.data,
@@ -225,8 +229,8 @@ impl Repo {
         let dir = self.paths.data.join(&rel);
         let staging = self.staging();
         let crash = self.crash;
-        let p = self.journal(&[&rel], now, Some(item.id), |buf| {
-            item_io::create_dir(&dir, item, &staging, now, buf, crash).map(|(p, t)| (p, t.paths))
+        let p = self.journal(&[&rel], now, Some(item.id), |buf, touched| {
+            item_io::create_dir(&dir, item, &staging, now, buf, crash, touched)
         })?;
         self.persisted.insert(item.id, (self.login.clone(), p));
         Ok(())
@@ -241,16 +245,28 @@ impl Repo {
         if !self.own.contains(&login) {
             return Err(StoreError::NotOwnItem { login });
         }
-        let mut p = match self.persisted.remove(&item.id) {
-            Some((l, p)) if l == login => p,
-            _ => item_io::load_dir(&dir, &mut self.buf)?.1, // missing cache: one load (D6)
+        if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
+            return Err(StoreError::Sealed { item: item.id }); // before the intent (R12.3)
+        }
+        let cached = match self.persisted.remove(&item.id) {
+            Some((l, p)) if l == login => Some(p),
+            _ => None,
+        };
+        // Hand edits go to quarantine before an append copies them, and every foreign file
+        // before a seal hashes the dir (D6, D9); then one load.
+        let mut p = match cached {
+            Some(p) if !item.status.is_terminal() && item_io::verify(&dir, &p)? => p,
+            _ => {
+                self.scan(now)?;
+                item_io::load_dir(&dir, &mut self.buf)?.1
+            }
         };
         let rel = item_dir(&login, item.id);
         let staging = self.staging();
         let crash = self.crash;
         // On error `p` is dropped, so the next save rebuilds it from disk.
-        self.journal(&[&rel], now, Some(item.id), |buf| {
-            item_io::save_dir(&dir, item, &mut p, &staging, now, buf, crash).map(|t| ((), t.paths))
+        self.journal(&[&rel], now, Some(item.id), |buf, touched| {
+            item_io::save_into(&dir, item, &mut p, &staging, now, buf, crash, touched)
         })?;
         self.persisted.insert(item.id, (login, p));
         Ok(())
@@ -300,10 +316,19 @@ impl Repo {
     /// R9: one commit of every pending store write; no process and no file touched when
     /// nothing is pending (R9.6).
     pub fn commit(&mut self, now: Millis) -> Result<Outcome, StoreError> {
+        self.commit_pending(now)?;
+        Ok(Outcome {
+            changed: Vec::new(),
+            reports: std::mem::take(&mut self.reports),
+        })
+    }
+
+    /// `commit` without draining the buffered reports.
+    fn commit_pending(&mut self, now: Millis) -> Result<(), StoreError> {
         if !self.pending {
-            return Ok(Outcome::default());
+            return Ok(());
         }
-        let reports = self.scan(now)?;
+        self.scan(now)?;
         let data = self.paths.data.clone();
         let tree = text(&self.git.run(GitOp::Commit, &data, &["write-tree"])?);
         let msg = format!("pernix: {} [skip ci]", self.summary());
@@ -335,10 +360,7 @@ impl Repo {
         self.dirty.clear();
         self.due.commit = None;
         self.push_soon(now);
-        Ok(Outcome {
-            changed: Vec::new(),
-            reports,
-        })
+        Ok(())
     }
 
     /// `None`: no `origin` (R10.11).
@@ -358,13 +380,13 @@ impl Repo {
         };
         self.writable()?;
         self.remote_tip = Some(theirs.clone());
-        let mut reports = if self.pending {
-            self.commit(now)?.reports
-        } else {
-            self.scan(now)?
-        };
         if self.pending {
-            reports.extend(self.commit(now)?.reports); // quarantine written by the scan
+            self.commit_pending(now)?;
+        } else {
+            self.scan(now)?;
+        }
+        if self.pending {
+            self.commit_pending(now)?; // quarantine written by the scan
         }
         let ours = self.head.clone();
         let mut out = merge::apply(
@@ -388,6 +410,9 @@ impl Repo {
                 self.push_soon(now);
             }
         }
+        // The merge may bring a newer schema marker (R1.6); a broken one stops writes too.
+        self.too_new = worktree::too_new(&self.paths.data).unwrap_or_else(Some);
+        let mut reports = std::mem::take(&mut self.reports);
         reports.append(&mut out.reports);
         out.reports = reports;
         Ok(out)
@@ -413,7 +438,10 @@ impl Repo {
                     self.push_soon(now); // committed while the push ran
                 }
                 self.remote_tip = Some(r.tip);
-                Ok(Outcome::default())
+                Ok(Outcome {
+                    changed: Vec::new(),
+                    reports: std::mem::take(&mut self.reports),
+                })
             }
             Err(fail) => {
                 self.due.push = Some(Millis(now.0.saturating_add(PUSH_DELAY)));
@@ -493,25 +521,35 @@ impl Repo {
     /// Login dir holding `id`: own login first, then every login dir (R7.7).
     fn holder(&self, id: ItemId) -> Option<(Box<str>, PathBuf)> {
         let at = |login: &str| self.paths.data.join(item_dir(login, id));
-        if at(&self.login).is_dir() {
+        // Every step a real dir: a symlink never leads reads or writes out of the worktree.
+        let real = |login: &str| {
+            let mut p = self.paths.data.clone();
+            item_dir(login, id).split('/').all(|c| {
+                p.push(c);
+                fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir())
+            })
+        };
+        if real(&self.login) {
             return Some((self.login.clone(), at(&self.login)));
         }
         fs::read_dir(&self.paths.data)
             .ok()?
             .filter_map(Result::ok)
             .filter_map(|e| e.file_name().into_string().ok())
-            .find(|l| validate_login(l).as_deref() == Ok(l.as_str()) && at(l).is_dir())
+            .find(|l| validate_login(l).as_deref() == Ok(l.as_str()) && real(l))
             .map(|l| (l.as_str().into(), at(&l)))
     }
 
-    /// D3 write: save intent naming `rels` → `write` → `update-index` → intent removed; commit
-    /// due `now + 2 s`. A failed `write` leaves the intent, so the next scan completes it.
+    /// D3 write: save intent naming `rels` → `write` (recording each file it renames) →
+    /// `update-index` → intent removed; commit due `now + 2 s`. A `write` failing after a
+    /// rename leaves the intent, so the next scan completes it; failing before any rename
+    /// removes it, so it never stages hand edits.
     fn journal<T>(
         &mut self,
         rels: &[&str],
         now: Millis,
         id: Option<ItemId>,
-        write: impl FnOnce(&mut Vec<u8>) -> Result<(T, Vec<PathBuf>), StoreError>,
+        write: impl FnOnce(&mut Vec<u8>, &mut Vec<PathBuf>) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
         let intent = self.intent();
         let body: Vec<u8> = rels
@@ -525,9 +563,18 @@ impl Repo {
         }
         fs::write(&intent, body).map_err(io_err(&intent))?;
         let mut buf = std::mem::take(&mut self.buf);
-        let r = write(&mut buf);
+        let mut touched = Vec::new();
+        let r = write(&mut buf, &mut touched);
         self.buf = buf;
-        let (out, touched) = r?;
+        let out = match r {
+            Ok(out) => out,
+            Err(e) => {
+                if touched.is_empty() {
+                    remove(&intent)?;
+                }
+                return Err(e);
+            }
+        };
         if !touched.is_empty() {
             let mut input = Vec::new();
             for p in &touched {
@@ -553,9 +600,10 @@ impl Repo {
 
     /// One `status` of the data worktree (D3, D16, R13): paths under a save intent are completed
     /// writes (`update-index`), `.~px*` temp files are deleted, sealed item paths are left alone
-    /// (`Tampered`), every other foreign path goes to quarantine and is restored from the index
-    /// (or deleted when untracked) with a `ForeignEdit` report.
-    fn scan(&mut self, now: Millis) -> Result<Vec<StoreError>, StoreError> {
+    /// (`Tampered`), every other foreign path goes to quarantine and is then restored from the
+    /// index (or deleted when untracked) with a `ForeignEdit` report. Reports land in
+    /// `self.reports`.
+    fn scan(&mut self, now: Millis) -> Result<(), StoreError> {
         let data = self.paths.data.clone();
         let args = [
             "status",
@@ -580,11 +628,8 @@ impl Repo {
             })
         };
         let mut complete: Vec<u8> = Vec::new();
-        let mut restore: Vec<u8> = Vec::new();
-        // (item, rel path, bytes or None when deleted)
-        let mut foreign: Vec<(Option<ItemId>, String, Option<Vec<u8>>)> = Vec::new();
+        let mut foreign: Vec<Foreign> = Vec::new();
         let mut tampered: Vec<ItemId> = Vec::new();
-        let mut reports = Vec::new();
         for rec in out.split(|&b| b == 0).filter(|r| r.len() > 3) {
             let (x, y, rel) = (rec[0], rec[1], &rec[3..]);
             let untracked = x == b'?';
@@ -617,13 +662,12 @@ impl Repo {
                 Ok(m) if m.is_file() => Some(fs::read(&full).map_err(io_err(&full))?),
                 _ => None,
             };
-            if untracked {
-                remove(&full)?;
-            } else {
-                restore.extend_from_slice(rel.as_bytes());
-                restore.push(0);
-            }
-            foreign.push((item, rel, bytes));
+            foreign.push(Foreign {
+                item,
+                rel,
+                bytes,
+                untracked,
+            });
         }
         if !complete.is_empty() {
             self.git.run_input(
@@ -637,52 +681,72 @@ impl Repo {
         if intent.is_some() {
             remove(&intent_path)?;
         }
-        if !restore.is_empty() {
-            self.git.run_input(
-                GitOp::Commit,
-                &data,
-                &["checkout-index", "-f", "-z", "--stdin"],
-                &restore,
-            )?;
-        }
         if !foreign.is_empty() {
             let q = format!("{}/{QUARANTINE_DIR}", self.login);
             let m = format!("{}/{QUARANTINE_MANIFEST}", self.login);
+            // The quarantine rewrites its manifest, so foreign bytes there leave first (held
+            // in memory); everything else stays on disk until its quarantine copy landed.
+            let (man, rest): (Vec<&Foreign>, Vec<&Foreign>) =
+                foreign.iter().partition(|f| f.rel == m);
+            self.undo(&man)?;
             let login = self.login.clone();
-            self.journal(&[&q, &m], now, None, |_| {
-                let mut touched = Vec::new();
-                for (item, rel, bytes) in &foreign {
-                    if let Some(b) = bytes {
+            self.journal(&[&q, &m], now, None, |_, touched| {
+                for f in &foreign {
+                    if let Some(b) = &f.bytes {
                         let (why, src) = (Why::ForeignEdit, "worktree");
-                        let paths = quarantine::add(&data, &login, why, *item, rel, b, src, now)?;
+                        let paths =
+                            quarantine::add(&data, &login, why, f.item, &f.rel, b, src, now)?;
                         touched.extend(paths.into_iter().map(|p| data.join(p)));
                     }
                 }
                 touched.sort();
                 touched.dedup();
-                Ok(((), touched))
+                Ok(())
             })?;
+            self.undo(&rest)?;
             let mut items: Vec<Option<ItemId>> = Vec::new();
             for f in &foreign {
-                if !items.contains(&f.0) {
-                    items.push(f.0);
+                if !items.contains(&f.item) {
+                    items.push(f.item);
                 }
             }
             for item in items {
                 let paths = foreign
                     .iter()
-                    .filter(|f| f.0 == item)
-                    .map(|f| PathBuf::from(&f.1))
+                    .filter(|f| f.item == item)
+                    .map(|f| PathBuf::from(&f.rel))
                     .collect();
-                reports.push(StoreError::ForeignEdit { item, paths });
+                self.reports.push(StoreError::ForeignEdit { item, paths });
             }
         }
-        reports.extend(
+        self.reports.extend(
             tampered
                 .into_iter()
                 .map(|item| StoreError::Tampered { item }),
         );
-        Ok(reports)
+        Ok(())
+    }
+
+    /// Deletes untracked foreign files and restores tracked ones from the index.
+    fn undo(&self, found: &[&Foreign]) -> Result<(), StoreError> {
+        let mut restore: Vec<u8> = Vec::new();
+        for f in found {
+            if f.untracked {
+                remove(&self.paths.data.join(&f.rel))?;
+            } else {
+                restore.extend_from_slice(f.rel.as_bytes());
+                restore.push(0);
+            }
+        }
+        if !restore.is_empty() {
+            self.git.run_input(
+                GitOp::Commit,
+                &self.paths.data,
+                &["checkout-index", "-f", "-z", "--stdin"],
+                &restore,
+            )?;
+        }
+        Ok(())
     }
 
     fn summary(&self) -> String {
@@ -692,6 +756,14 @@ impl Repo {
             n => format!("save {} and {} more", self.dirty[0], n - 1),
         }
     }
+}
+
+/// One foreign path found by `scan`; `bytes` is `None` when it is gone or not a file.
+struct Foreign {
+    item: Option<ItemId>,
+    rel: String,
+    bytes: Option<Vec<u8>>,
+    untracked: bool,
 }
 
 /// Takes `<common>/pernix/lock` (D11); `Locked { holder }` when another live handle has it.

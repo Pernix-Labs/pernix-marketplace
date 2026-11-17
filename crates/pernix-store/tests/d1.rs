@@ -1112,3 +1112,39 @@ fn s11_own_logins_share_items_outside_login_read_only() {
         })
     );
 }
+
+/// F2: a hand edit of a JSONL file is quarantined and the store lines restored before an append.
+#[test]
+fn hand_edit_of_jsonl_before_append_is_quarantined() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main, 0);
+    let mut rng = Rng(SEEDS[0]);
+    let id = item_id(1, 1);
+    repo.create(&item(id, ItemType::Spec, Status::Planned), Millis(1))
+        .unwrap();
+    let mut it = repo.load(id).unwrap();
+    edit_title(&mut it, "k1", &mut rng, 10);
+    repo.save(&it, Millis(10)).unwrap();
+    repo.commit(Millis(20)).unwrap();
+    let hist = repo.item_dir(id).unwrap().join("history.jsonl");
+    let store = fs::read_to_string(&hist).unwrap();
+    let mut lines: Vec<&str> = store.lines().collect();
+    lines.pop();
+    let hand = format!("{}\n{{\"foreign\":1}}\n", lines.join("\n"));
+    fs::write(&hist, &hand).unwrap();
+    edit_title(&mut it, "k2", &mut rng, 30);
+    repo.save(&it, Millis(30)).unwrap();
+    let out = repo.commit(Millis(40)).unwrap();
+    assert!(
+        out.reports.iter().any(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), paths } if *i == id && paths.iter().any(|p| p.ends_with("history.jsonl")))),
+        "{:?}",
+        out.reports
+    );
+    let committed = fs::read_to_string(&hist).unwrap();
+    assert!(committed.starts_with(&store), "store lines kept");
+    assert!(!committed.contains("foreign"));
+    assert_eq!(repo.load(id).unwrap(), it);
+    let manifest = fs::read_to_string(repo.data_dir().join("alice/quarantine.jsonl")).unwrap();
+    assert!(manifest.contains("history.jsonl"));
+}

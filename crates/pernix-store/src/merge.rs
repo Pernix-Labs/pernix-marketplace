@@ -2,6 +2,7 @@
 //! Only plumbing runs; git's own merge machinery never does, so `.pernix/` never holds
 //! conflict state (R10.2).
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -27,6 +28,8 @@ use crate::worktree::{BRANCH, Paths};
 
 const LOCAL: Duration = Duration::from_secs(30);
 const MODE: &str = "100644";
+/// A submodule pointer: no blob to quarantine.
+const GITLINK: &str = "160000";
 
 /// One `ls-tree` entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -342,6 +345,24 @@ pub(crate) fn plan<'b>(
     theirs: &Tree,
     blobs: &dyn Fn(&str) -> &'b [u8],
 ) -> Plan {
+    // Only regular files merge: theirs' symlinks, exec bits and gitlinks never reach ours.
+    let mut odd = Vec::new();
+    let theirs: Cow<'_, Tree> = if theirs.values().all(|e| &*e.mode == MODE) {
+        Cow::Borrowed(theirs)
+    } else {
+        let mut t = theirs.clone();
+        for (p, e) in theirs.iter().filter(|(_, e)| &*e.mode != MODE) {
+            match ours.get(p) {
+                Some(o) => t.insert(p.clone(), o.clone()),
+                None => t.remove(p),
+            };
+            if ours.get(p) != Some(e) && base.get(p) != Some(e) && &*e.mode != GITLINK {
+                odd.push((p.clone(), e.clone()));
+            }
+        }
+        Cow::Owned(t)
+    };
+    let theirs = &*theirs;
     let mut m = Merger {
         base,
         ours,
@@ -349,6 +370,18 @@ pub(crate) fn plan<'b>(
         blobs,
         plan: Plan::default(),
     };
+    for (p, e) in &odd {
+        m.quar(
+            Why::KeptBoth,
+            item_dir(p).map(|(_, id)| id),
+            p,
+            e,
+            Side::Theirs,
+        );
+        m.plan
+            .reports
+            .push(StoreError::MergeKeptBoth { path: rel(p) });
+    }
     let all: BTreeSet<&[u8]> = base
         .keys()
         .chain(ours.keys())
@@ -453,17 +486,22 @@ pub(crate) fn apply(
         return Ok(out);
     }
     out.reports = foreign(git, dir, ours, theirs)?;
-    let new = if base.as_deref() == Some(ours) {
-        let names = git.run(
-            GitOp::Merge,
-            dir,
-            &["diff-tree", "-r", "-z", "--name-only", ours, theirs],
-        )?;
-        let ids: BTreeSet<ItemId> = names
-            .split(|&b| b == 0)
-            .filter_map(|p| item_dir(p).map(|(_, id)| id))
-            .collect();
-        out.changed = ids.into_iter().collect();
+    let ff = if base.as_deref() == Some(ours) {
+        // `:<old mode> <new mode> <old oid> <new oid> <status>\0<path>\0` records.
+        let raw = git.run(GitOp::Merge, dir, &["diff-tree", "-r", "-z", ours, theirs])?;
+        let mut recs = raw.split(|&b| b == 0);
+        let mut ids = BTreeSet::new();
+        let mut regular = true;
+        while let (Some(meta), Some(p)) = (recs.next(), recs.next()) {
+            regular &= matches!(meta.get(8..14), Some(b"100644" | b"000000"));
+            ids.extend(item_dir(p).map(|(_, id)| id));
+        }
+        regular.then(|| ids.into_iter().collect())
+    } else {
+        None
+    };
+    let new = if let Some(changed) = ff {
+        out.changed = changed;
         theirs.to_owned()
     } else {
         let bt = match &base {
@@ -542,7 +580,16 @@ pub(crate) fn apply(
     git.run(GitOp::Merge, dir, &["update-ref", BRANCH, &new, ours])?;
     crash::hit(crash_at, CrashPoint::AfterMergeUpdateRef);
     crash::hit(crash_at, CrashPoint::BeforeWorktreeReadTree);
-    git.run(GitOp::Merge, dir, &["read-tree", "-m", "-u", ours, &new])?;
+    if let Err(e) = git.run(GitOp::Merge, dir, &["read-tree", "-m", "-u", ours, &new]) {
+        // Ref back to ours, so the caller's head stays true; if that fails too, open finishes.
+        if git
+            .run(GitOp::Merge, dir, &["update-ref", BRANCH, ours, &new])
+            .is_ok()
+        {
+            fs::remove_file(&intent).map_err(io_err(&intent))?;
+        }
+        return Err(e);
+    }
     fs::remove_file(&intent).map_err(io_err(&intent))?;
     Ok(out)
 }
@@ -675,7 +722,8 @@ pub(crate) fn finish_intent(git: &Git, paths: &Paths) -> Result<bool, StoreError
             git.run(GitOp::Merge, dir, &["update-ref", BRANCH, new, old])?;
             git.run(GitOp::Merge, dir, &["read-tree", "-m", "-u", old, new])?;
         } else if head == new {
-            git.run(GitOp::Merge, dir, &["read-tree", "--reset", "-u", new])?;
+            // Two-way, not `--reset`: index entries staged since the ref moved stay.
+            git.run(GitOp::Merge, dir, &["read-tree", "-m", "-u", old, new])?;
         }
     }
     fs::remove_file(&f).map_err(io_err(&f))?;
@@ -1279,5 +1327,68 @@ mod tests {
             f.assert_clean();
             assert!(!finish_intent(&f.git, &f.paths).unwrap());
         }
+
+        /// F1: saves staged after the ref moved survive finishing the intent.
+        #[test]
+        fn finish_intent_keeps_saves_staged_after_the_ref_moved() {
+            let f = fx();
+            let d = f.paths.data.clone();
+            let old = f.sh(&d, &["rev-parse", "HEAD"]);
+            let wt = f.other(&old);
+            let new = f.commit(&wt, &[("x", "1")], true);
+            let intent = f.paths.common.join("pernix").join("merge-intent");
+            fs::create_dir_all(intent.parent().unwrap()).unwrap();
+            fs::write(&intent, format!("{old} {new}\n")).unwrap();
+            f.sh(&d, &["update-ref", BRANCH, &new, &old]);
+            Fx::write(&d, &[("y", "saved")]);
+            f.sh(&d, &["add", "y"]);
+            assert!(finish_intent(&f.git, &f.paths).unwrap());
+            assert_eq!(fs::read_to_string(d.join("x")).unwrap(), "1");
+            assert_eq!(fs::read_to_string(d.join("y")).unwrap(), "saved");
+            assert_eq!(f.sh(&d, &["ls-files", "y"]), "y");
+        }
+
+        /// F4: a symlink in theirs never lands in the data worktree, even on fast-forward.
+        #[cfg(unix)]
+        #[test]
+        fn symlink_from_theirs_is_quarantined() {
+            let f = fx();
+            let d = f.paths.data.clone();
+            let ours = f.sh(&d, &["rev-parse", "HEAD"]);
+            let wt = f.other(&ours);
+            let link = "cd/items/it_0000000002";
+            fs::create_dir_all(wt.join("cd/items")).unwrap();
+            std::os::unix::fs::symlink(&f.s.root, wt.join(link)).unwrap();
+            let theirs = f.commit(&wt, &[], true);
+            let out = apply(&f.git, &f.paths, "ab", &ours, &theirs, Millis(0), None).unwrap();
+            assert!(fs::symlink_metadata(d.join(link)).is_err());
+            let man = fs::read_to_string(d.join("ab/quarantine.jsonl")).unwrap();
+            assert!(man.contains(link), "{man}");
+            assert!(!out.reports.is_empty());
+            f.assert_clean();
+        }
+    }
+
+    /// F4: theirs entries that are not regular files are quarantined, never merged.
+    #[test]
+    fn foreign_modes_from_theirs_are_quarantined() {
+        let (m, x) = (p("item.md"), "ab/run.sh".to_owned());
+        let b = tree(&[(&m, "m0")]);
+        let o = b.clone();
+        let mut t = b.clone();
+        let ent = |mode: &str, oid: &str| Ent {
+            mode: mode.into(),
+            oid: oid.into(),
+        };
+        t.insert(m.clone().into_bytes(), ent("120000", "/etc"));
+        t.insert(x.clone().into_bytes(), ent("100755", "sh"));
+        let pl = run(&b, &o, &t);
+        assert!(pl.changes.is_empty(), "{:?}", pl.changes);
+        let q: Vec<_> = pl
+            .quarantine
+            .iter()
+            .map(|q| (String::from_utf8_lossy(&q.path).into_owned(), q.side))
+            .collect();
+        assert_eq!(q, [(m, Side::Theirs), (x, Side::Theirs)]);
     }
 }

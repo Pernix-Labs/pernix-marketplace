@@ -229,17 +229,22 @@ pub(crate) fn bootstrap(
         )?;
     }
     paths.data_admin = admin_of(&paths.common, &paths.data);
-    let found = schema(&paths.data)?;
     Ok(Boot {
         login,
         how,
         reports,
-        too_new: (found > SCHEMA).then_some(StoreError::SchemaTooNew {
-            found,
-            supported: SCHEMA,
-        }),
+        too_new: too_new(&paths.data)?,
         config,
     })
+}
+
+/// `SchemaTooNew` when the worktree's marker is newer than `SCHEMA` (R1.6).
+pub(crate) fn too_new(data: &Path) -> Result<Option<StoreError>, StoreError> {
+    let found = schema(data)?;
+    Ok((found > SCHEMA).then_some(StoreError::SchemaTooNew {
+        found,
+        supported: SCHEMA,
+    }))
 }
 
 /// Appends `.pernix/` to `<common>/info/exclude` once, keeping prior bytes and line endings (R6.5).

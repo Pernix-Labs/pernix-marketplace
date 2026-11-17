@@ -277,3 +277,63 @@ fn injected_race_converges_with_fast_forwards_only() {
         );
     }
 }
+
+/// F1: a worktree update failing after the ref moved must not strand the in-memory head.
+#[test]
+fn merge_failing_after_ref_move_keeps_commits_working() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let mut a = open(&s, &a_main, true, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(10)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, true, 20);
+    let mut it = b.load(item(1).id).unwrap();
+    it.title = "from b".into();
+    b.save(&it, Millis(30)).unwrap();
+    b.sync(Millis(40)).unwrap();
+
+    let data = a.data_dir().to_path_buf();
+    let lock = data.join(
+        s.ok(&data, &["rev-parse", "--git-path", "index.lock"])
+            .trim(),
+    );
+    fs::write(&lock, "").unwrap();
+    let job = a.fetch_job().unwrap();
+    assert!(a.merge_fetched(job.run(), Millis(50)).is_err());
+    fs::remove_file(&lock).unwrap();
+
+    a.create(&item(2), Millis(60)).unwrap();
+    a.commit(Millis(70)).unwrap();
+    a.sync(Millis(80)).unwrap();
+    assert_eq!(a.load(item(1).id).unwrap().title, it.title);
+    drop(a);
+    let mut a = open(&s, &a_main, true, 90);
+    assert_eq!(a.load(item(1).id).unwrap().title, it.title);
+    assert!(a.load(item(2).id).is_ok());
+}
+
+/// F5: a merge that brings a newer schema marker stops writes (R1.6).
+#[test]
+fn merge_bringing_newer_schema_stops_writes() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let mut a = open(&s, &a_main, true, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(10)).unwrap();
+    let c = s.clone(&bare, "c");
+    s.ok(&c, &["checkout", "-q", "pernix"]);
+    fs::write(c.join("pernix.toml"), "schema = 2\n").unwrap();
+    s.ok(&c, &["commit", "-q", "-am", "up", "-m", "Pernix-Store: 1"]);
+    s.ok(&c, &["push", "-q", "origin", "pernix"]);
+    a.sync(Millis(20)).unwrap();
+    assert!(
+        matches!(
+            a.create(&item(2), Millis(30)),
+            Err(StoreError::SchemaTooNew { found: 2, .. })
+        ),
+        "writes must stop after the merge"
+    );
+}

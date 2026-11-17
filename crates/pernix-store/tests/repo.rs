@@ -401,3 +401,132 @@ fn leftover_save_intent_is_completed_not_quarantined() {
     assert_eq!(repo.load(a.id).unwrap(), a);
     assert!(!tree(&s, &main).contains("quarantine"));
 }
+
+/// F3: a save refused as `Sealed` leaves no intent that would stage hand edits.
+#[test]
+fn sealed_save_leaves_no_intent_for_hand_edits() {
+    let s = Scratch::new();
+    let (main, mut repo, mut a, _b) = setup(&s);
+    a.status = Status::Done;
+    repo.save(&a, Millis(20)).unwrap();
+    repo.commit(Millis(2_020)).unwrap();
+    let dir = repo.item_dir(a.id).unwrap();
+    fs::write(dir.join("extra.txt"), "x").unwrap();
+    a.title = "late".into();
+    assert_eq!(
+        repo.save(&a, Millis(30)),
+        Err(StoreError::Sealed { item: a.id })
+    );
+    drop(repo);
+    let (mut repo, _) = open(&s, &main);
+    repo.create(&item(3), Millis(40)).unwrap();
+    repo.commit(Millis(2_040)).unwrap();
+    assert!(!tree(&s, &main).contains("extra.txt"));
+}
+
+/// F3: a save failing before any rename removes its intent.
+#[test]
+fn failed_save_before_rename_leaves_no_intent() {
+    let s = Scratch::new();
+    let (main, mut repo, a, _b) = setup(&s);
+    let mut bad = repo.load(a.id).unwrap();
+    bad.assignee = pernix_model::Assignee::Agent(99); // no such actor: render fails
+    let dir = repo.item_dir(a.id).unwrap();
+    fs::write(dir.join("notes.txt"), "hand\n").unwrap();
+    assert!(matches!(
+        repo.save(&bad, Millis(20)),
+        Err(StoreError::Corrupt { .. })
+    ));
+    drop(repo);
+    let (mut repo, reports) = open(&s, &main);
+    assert!(
+        reports
+            .iter()
+            .any(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), .. } if *i == a.id)),
+        "{reports:?}"
+    );
+    repo.commit(Millis(100)).unwrap();
+    assert!(!tree(&s, &main).contains(&format!("{}/notes.txt", a.id)));
+}
+
+/// F4: a symlinked item dir is never followed out of the data worktree.
+#[cfg(unix)]
+#[test]
+fn symlinked_item_dir_is_not_followed() {
+    let s = Scratch::new();
+    let (_main, repo, a, _b) = setup(&s);
+    let outside = s.root.join("outside");
+    let src = repo.item_dir(a.id).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    for e in fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        if e.path().is_file() {
+            fs::copy(e.path(), outside.join(e.file_name())).unwrap();
+        }
+    }
+    let id = rules::id(9);
+    let link = repo.data_dir().join(format!("bob/items/{id}"));
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    assert_eq!(repo.item_dir(id), None);
+}
+
+/// F6: scan reports survive a commit that fails afterwards.
+#[test]
+fn scan_reports_survive_a_failed_commit() {
+    let s = Scratch::new();
+    let (main, mut repo, a, mut b) = setup(&s);
+    fs::write(md(&repo, &a), "hand edit\n").unwrap();
+    touch(&mut repo, &mut b, "b2", 20);
+    s.ok(&main, &["config", "--unset", "user.email"]);
+    assert_eq!(repo.commit(Millis(2_020)), Err(StoreError::IdentityUnset));
+    s.ok(&main, &["config", "user.email", "scratch@example.invalid"]);
+    let out = repo.commit(Millis(3_000)).unwrap();
+    assert!(
+        out.reports
+            .iter()
+            .any(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), .. } if *i == a.id)),
+        "{:?}",
+        out.reports
+    );
+}
+
+/// F7: foreign bytes stay in place when writing them to quarantine fails.
+#[test]
+fn quarantine_failure_leaves_foreign_files_in_place() {
+    let s = Scratch::new();
+    let (_main, mut repo, a, mut b) = setup(&s);
+    fs::write(md(&repo, &a), "hand edit\n").unwrap();
+    let blocker = repo.data_dir().join("alice/quarantine.jsonl");
+    fs::create_dir_all(&blocker).unwrap();
+    fs::write(blocker.join("x"), "x").unwrap();
+    touch(&mut repo, &mut b, "b2", 20);
+    assert!(repo.commit(Millis(2_020)).is_err());
+    assert_eq!(fs::read_to_string(md(&repo, &a)).unwrap(), "hand edit\n");
+    assert!(blocker.join("x").exists());
+}
+
+/// F8: the seal covers the store's files only; an untracked file is quarantined first.
+#[test]
+fn seal_excludes_untracked_files_in_item_dir() {
+    let s = Scratch::new();
+    let (main, mut repo, mut a, _b) = setup(&s);
+    let dir = repo.item_dir(a.id).unwrap();
+    fs::write(dir.join("extra.txt"), "x").unwrap();
+    a.status = Status::Done;
+    repo.save(&a, Millis(20)).unwrap();
+    let out = repo.commit(Millis(2_020)).unwrap();
+    assert!(
+        out.reports
+            .iter()
+            .any(|r| matches!(r, StoreError::ForeignEdit { item: Some(i), .. } if *i == a.id)),
+        "{:?}",
+        out.reports
+    );
+    assert!(!dir.join("extra.txt").exists());
+    assert!(!tree(&s, &main).contains(&format!("{}/extra.txt", a.id)));
+    assert_eq!(
+        repo.seal_check(a.id, Millis(1)).unwrap().0,
+        SealCheck::Match
+    );
+}
