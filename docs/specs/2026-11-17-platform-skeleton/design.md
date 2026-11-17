@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-17T07:57:50Z
-updatedAt: 2026-11-17T08:02:00Z
+updatedAt: 2026-11-17T08:08:37Z
 approvedAt: 2026-11-17T08:02:00Z
 ---
 
@@ -188,7 +188,7 @@ Bin crates add `[[bin]] name = "pernixd"` / `name = "pernix"`, `path = "src/main
 | `stable_sort_primitive` | pedantic | `sort()` on primitives allocates merge buffer, `sort_unstable` does not |
 | `unnecessary_join` | pedantic | `collect::<Vec<String>>().join("")`: intermediate Vec |
 | `format_collect` | pedantic | `map(format!).collect::<String>()`: one String per item |
-| `format_push_string` | restriction | `s += &format!(..)`: temp String, use `write!` |
+| `format_push_string` | pedantic | `s += &format!(..)`: temp String, use `write!` |
 | `needless_collect` | nursery | `collect()` then iterate or `len()`: needless Vec |
 | `or_fun_call` | nursery | `unwrap_or(String::new())`/`unwrap_or(vec![])` evaluates eagerly |
 | `rc_buffer` | restriction | `Arc<String>`/`Arc<Vec<T>>`: double indirection, use `Arc<str>`/`Arc<[T]>` (interner, arch §9.4) |
@@ -312,7 +312,7 @@ Both matrix jobs: `strategy.fail-fast: false` (R8.4), `defaults.run.shell: bash`
 1. `actions/checkout@v4`
 2. `rustup toolchain install` — no argument: installs channel + components from `rust-toolchain.toml` (rustup ≥ 1.28, preinstalled on all three images) (R8.5).
 3. `Swatinem/rust-cache@v2` — key includes `rustc -vV` and `Cargo.lock` hash (NFR cache). After step 2 so it hashes the pinned rustc.
-4. `taiki-e/install-action@v2` with `tool: cargo-deny@0.21.0` — prebuilt binary, seconds. Rejected: `cargo install cargo-deny` (minutes per leg), `EmbarkStudios/cargo-deny-action` (Docker, Linux only).
+4. `taiki-e/install-action@v2` with `tool: cargo-deny@0.20.2` — prebuilt binary, seconds. Rejected: `cargo install cargo-deny` (minutes per leg), `EmbarkStudios/cargo-deny-action` (Docker, Linux only).
 5. `cargo fmt --all --check`
 6. `cargo clippy --workspace --all-targets --locked -- -D warnings`
 7. `cargo test --workspace --locked`
@@ -433,7 +433,7 @@ Web (`web/package.json`, exact pins = versions current on 2026-11-17; implemente
 | `vitest` | `5.1.0` | dev | test runner sharing Vite config/transform, so JSX setup is written once. | Jest (separate transform config), node:test (no TSX transform) |
 | `preact-render-to-string` | `6.8.3` | dev | R7.4 render without browser and without DOM emulation. | `@testing-library/preact` + `happy-dom`/`jsdom` (DOM emulation, W1 adds when it tests interaction) |
 
-CI tools: `cargo-deny 0.21.0` (prebuilt via `taiki-e/install-action@v2`), `Swatinem/rust-cache@v2`. Reasons in CI section. Fallback if 0.21.0 misbehaves: `0.20.2` (2026-07-09).
+CI tools: `cargo-deny 0.20.2` (2026-07-09, prebuilt via `taiki-e/install-action@v2`), `Swatinem/rust-cache@v2`. Reasons in CI section. `0.21.0` (2026-11-16) not used yet: absent from install-action's prebuilt manifest and ships no `x86_64-apple-darwin` asset. Move to it once the manifest lists it.
 
 ### P2-P14 planned set (informative, not binding on versions or final choice)
 

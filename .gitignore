@@ -2,3 +2,6 @@
 .orca-spec-foreman/
 .claude/orca-spec/runs/
 .claude/orca-notes/
+/target/
+/web/node_modules/
+/web/dist/
