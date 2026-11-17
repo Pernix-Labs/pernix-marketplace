@@ -15,6 +15,8 @@ jobs:
       - run: sh -n scripts/install.sh
   cargo:
     name: cargo (${{ matrix.os }})
+    permissions:
+      contents: read
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -39,6 +41,8 @@ jobs:
           cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans
   web:
     name: web (${{ matrix.os }})
+    permissions:
+      contents: read
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-17T07:57:50Z
-updatedAt: 2026-11-17T08:25:00Z
+updatedAt: 2026-11-17T08:27:03Z
 approvedAt: 2026-11-17T08:02:00Z
 ---
 
@@ -358,6 +358,7 @@ allow-wildcard-paths = true        # internal path deps carry no version
 
 ```toml
 [graph]
+all-features = true                # feature-gated optional deps count too
 exclude-dev = true                 # R1.5 covers normal deps only; proptest etc. stay allowed
 
 [bans]
@@ -536,8 +537,8 @@ CI itself: all 7 legs (`check` + 3 `cargo` + 3 `web`) green on the P1 PR alone (
 
 ## Open questions
 
-1. [ ] **OQ1 license.** R1.3 needs `license`. Repo is private with no LICENSE file, so design sets `LicenseRef-Proprietary` + `publish = false` (matches today). Non-blocking. Human may name a real license any time; one-line change in `[workspace.package]`.
-2. [ ] **OQ2 git spawning (for P3, non-blocking for P1).** NFR allows only `pernix-orca`/`pernix-svc` to spawn. If P3 picks the `git` CLI (user credential helpers, hooks off), `pernix-store` becomes a spawner. P3's design either picks a library or amends this rule with a ruling.
+1. [x] **OQ1 license.** R1.3 needs `license`. Repo is private with no LICENSE file, so design sets `LicenseRef-Proprietary` + `publish = false` (matches today). Non-blocking. Human may name a real license any time; one-line change in `[workspace.package]`. OQ1 foreman: LicenseRef-Proprietary + publish=false stands (private repo).
+2. [x] **OQ2 git spawning (for P3, non-blocking for P1).** NFR allows only `pernix-orca`/`pernix-svc` to spawn. If P3 picks the `git` CLI (user credential helpers, hooks off), `pernix-store` becomes a spawner. P3's design either picks a library or amends this rule with a ruling. OQ2 foreman: left to the store spec (P3).
 
 ## Links
 
