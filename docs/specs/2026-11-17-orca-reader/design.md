@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-17T16:19:58Z
-updatedAt: 2026-11-17T20:01:11Z
+updatedAt: 2026-11-17T23:30:00Z
 approvedAt: 2026-11-17T20:01:11Z
 ---
 
@@ -141,7 +141,7 @@ Crate stays L0 (no internal dep). Spawning only in `cli.rs` (P1 D4 as amended by
 1. `schedule` lists due tiers. Unavailable -> only discovery + `status.get` (+ CLI probe per DD8).
 2. T0: `terminal.list`, `inbox`, every 5th T0 `status.get`. Gate = terminals section changed or newest inbox `sequence` moved.
 3. T1 when gated or due: `worktree.ps`; if any agent row lacks `agentWait`, `terminal.show` per agent terminal whose `lastOutputAt` moved, `ps` state changed, or 60 s since last show (R6.5). Show results live in `Vec<ShowEntry { handle_hash, blocked: Option<bool>, at }>`, rebuilt only when terminals changed.
-4. T2 `workerList` pages (`cursor` from `page.nextCursor`) until `hasMore:false`, cap 20 pages. T2r `runList` newest first; rows hashed until the first id whose hash is in the runs section's sorted id-hash vec (`binary_search`), cap 20 pages at start, 1 page after.
+4. T2 `workerList` pages (`cursor` from `page.nextCursor`) until `hasMore:false`, cap 20 pages (cap hit with `hasMore` still true -> `Partial`). T2r `runList` newest first; rows hashed until the first id whose hash is in the runs section's sorted id-hash vec (`binary_search`), cap 20 pages for a full re-read (start, re-probe), 1 page after; the cap is checked per page, so a re-probe on a page turns that read into a full one. A full re-read that reaches the last page replaces the section; one the cap stops merges.
 5. T2b `repo.list`, `project.list`.
 6. Each read: route `Socket` -> `client::call`; `Cli` -> `cli::run` if its floor allows (else section keeps last good). Result -> `schema` pass 1 -> unchanged or pass 2.
 7. `status.get` change of `appVersion`, `runtimeId` or `runtimeProtocolVersion` -> re-probe (R6.7).
@@ -258,8 +258,8 @@ Detection and resulting state:
 | `status.get` `Shape` on socket and CLI `status` unusable | `schema.rs` | Orca liveness unknown | `Unsupported` |
 | `appVersion`, `runtimeId` or `runtimeProtocolVersion` changed | T0 `status.get` compare | re-probe: clear `Cli` shape routes and `no_full`, read all once on socket | recomputed |
 | `_meta.runtimeId` changed mid-call | `client.rs` | rediscover, retry once, schedule re-probe | — |
-| row-level drift | `schema.rs` | drop row, `Stats.dropped[method]` +1 (first per method/field logged by caller) | unchanged |
-| `truncated` / omitted hosts | `schema.rs` | `Partial` | `Degraded` (partial list) |
+| row-level drift | `schema.rs` | drop row, `Stats.dropped[method]` +1, `Stats.first_drop[method]` = first `RowDrop { key, expected, got }` (logged by caller) | unchanged |
+| `truncated` / omitted hosts; `workerList` page cap | `schema.rs`; `reader.rs` | `Partial` | `Degraded` (partial list) |
 
 Screen 12 mapping (W4 renders, P5 serves): `Connected` -> card "Connected"; `Degraded` -> "Connected" + warning banner listing CLI-routed/off methods and partial sections; `Unsupported` -> "Not supported" with app version and methods; `Unavailable` -> "Not reachable", "No answer since <since>", last good read age, rows from last snapshot (frame `12 System status · Orca disconnected`).
 
@@ -288,7 +288,7 @@ Data age for screen 12: every `Section` carries `read_at` (caller clock of the r
 
 Measurement: these figures multiply architecture §7 per-read CPU by spawns/min. The implementation measures the real figure on this host (`tests/perf.rs` counts spawns/min of a fully CLI-routed reader against the fake CLI over a scripted clock; the fixture-recording task times the CPU of one real `orca` read per CLI-capable method) and records both as a record-only amendment here. Still far above the 0.15 % daemon budget: degraded mode is visible, never silent. Reported via `OrcaState::Degraded.cli` (screen 12) and `Stats { cli_spawns, cli_wall_ms_total, cli_last: [(Method, wall_ms)] }` (P14 footer). Single-flight is structural: one thread, sequential calls.
 
-CLI child: `Command::new(resolved).args(table argv).env_clear().envs(cli_env).stdin(null).stdout(piped).stderr(null)`, Windows `creation_flags(CREATE_NO_WINDOW)` (`std::os::windows::process::CommandExt`, no windows-sys). `cli_env` default: unix `PATH HOME TMPDIR`; Windows `PATH APPDATA LOCALAPPDATA USERPROFILE SystemRoot TEMP TMP`; plus `ORCA_USER_DATA_PATH` when the reader resolved discovery through it. No caller-identity vars, so `worker-list` never narrows to one run (dashboard AR-7). Stdout read on a `std::thread::scope` thread into a buffer capped at 16 MiB; parent polls `try_wait` every 10 ms to the 15 s deadline, then `kill` + `wait`. Envelope parsed by `json.rs`. Exit status ignored when an envelope parses. `rejectsFull` -> rerun without `--full`, set `no_full` until re-probe. The fixture-recording task verifies `cli_env` suffices for the real macOS CLI.
+CLI child: `Command::new(resolved).args(table argv).env_clear().envs(cli_env).stdin(null).stdout(piped).stderr(null)`, Windows `creation_flags(CREATE_NO_WINDOW)` (`std::os::windows::process::CommandExt`, no windows-sys). `cli_env` default: unix `PATH HOME TMPDIR`; Windows `PATH APPDATA LOCALAPPDATA USERPROFILE SystemRoot TEMP TMP`; plus `ORCA_USER_DATA_PATH` = the user-data dir the reader resolved, always. No caller-identity vars, so `worker-list` never narrows to one run (dashboard AR-7). Stdout read on a `std::thread::scope` thread into a buffer capped at 16 MiB; parent polls `try_wait` every 10 ms to the 15 s deadline, then `kill` + `wait`. Envelope parsed by `json.rs`. Exit status ignored when an envelope parses. `rejectsFull` -> rerun without `--full`, set `no_full` until re-probe. The fixture-recording task verifies `cli_env` suffices for the real macOS CLI.
 
 ## Performance and allocations (K18, R9)
 
@@ -420,6 +420,14 @@ Root `Cargo.toml` `[workspace.dependencies]` gains `windows-sys` with its one-li
   - **CLI spawn**: `Command::spawn` is retried on `ExecutableFileBusy` (Linux ETXTBSY) up to 5 times, 10 ms apart, inside the call deadline. CI runs `cargo test -p pernix-orca --all-features`.
   - **R5.3 socket retry mid CLI cursor**: the 60 s socket retry runs while a paged method is mid CLI cursor. Failure keeps the CLI cursor; success rereads from page 1 on the socket.
   - **R1.3 discovery**: a transport kind for the other platform -> `NoLocalTransport`.
+  - **R5.9 CLI child env**: the CLI child always gets `ORCA_USER_DATA_PATH` = the dir the reader resolved, so it reads the same runtime as the socket. `Discovery.via_env` is removed.
+  - **R4.2 row drops**: `Stats.first_drop: [Option<RowDrop>; Method::COUNT]` beside `Stats.dropped` holds the first drop per method (`RowDrop { key, expected, got }`: innermost field key, expected and actual JSON type) for the caller's log.
+  - **Module visibility**: `cli`, `client` and `discovery` are `pub` only with the `fake` or `record` feature, private otherwise. CI runs `cargo clippy -p pernix-orca --all-targets --all-features` and `cargo clippy -p pernix-orca --lib` (no features, no dev targets) with `-D warnings`.
+  - **Tick flow step 4 `runList`**: a full re-read (start, re-probe) replaces the runs section only when it reached the last page, so runs deleted in Orca go; one the 20-page cap stops merges like an incremental read. The page cap is checked per page, so a re-probe raised by a page finishes that read as a full one.
+  - **R8.4 `workerList` page cap**: the 20-page cap hit with `hasMore` still true sets `Partial { shown, total: None, omitted_hosts: 0 }` on the workers section, listed in `OrcaState::Degraded.partial` like `terminal.list` and `worktree.ps`.
+  - **R3.4 `terminal.show`**: an agent terminal whose handle is not sendable is skipped, like a miss; the method stays on.
+  - **R8.2 off methods**: a method switched off is listed in `Degraded.off` only until `off_until`; the expiry raises `state_changed`.
+  - **CLI error scrub**: the client keeps the token of the last good discovery, so CLI `Remote` messages stay scrubbed after a failed rediscovery.
 
 ## Links
 
