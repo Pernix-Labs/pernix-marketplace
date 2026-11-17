@@ -9,3 +9,29 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+fake = []                                  # FakeRuntime and the fake-orca bin, for tests
+record = ["dep:serde_json", "dep:sha2"]    # live fixture recorder and sanitizer
+
+[dependencies]
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+pernix-orca = { path = ".", features = ["fake"] } # builds the fake-orca bin for integration tests
+
+[[bin]]
+name = "fake-orca"
+required-features = ["fake"]
+
+[[bin]]
+name = "record-orca-fixtures"
+path = "src/bin/record-orca-fixtures/main.rs"
+required-features = ["record"]
