@@ -16,7 +16,7 @@ use pernix_model::{
     Status,
 };
 use pernix_rules::Ctx;
-use pernix_store::{GitEnv, Index, PushPolicy, RemoteInfo, Repo, RepoOpts};
+use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
 use support::testutil::{Rng, Scratch};
 
 struct Never;
@@ -112,6 +112,7 @@ fn earlier_doc_version_stays_readable_through_open_attachment() {
 #[cfg(unix)]
 #[test]
 fn reads_spawn_no_git() {
+    use pernix_store::Index;
     use std::os::unix::fs::PermissionsExt;
 
     let s = Scratch::new();
