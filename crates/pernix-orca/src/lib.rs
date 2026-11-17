@@ -43,7 +43,39 @@ pub struct Config {
 impl Config {
     /// Reads the process env once. Tests never use it.
     pub fn from_env() -> Config {
-        todo!() // task 10
+        Config::from_vars(&|k| std::env::var_os(k))
+    }
+
+    /// `from_env` over any env lookup. Empty variables count as unset.
+    fn from_vars(var: &dyn Fn(&str) -> Option<OsString>) -> Config {
+        const CHILD: &[&str] = if cfg!(windows) {
+            &[
+                "PATH",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "USERPROFILE",
+                "SystemRoot",
+                "TEMP",
+                "TMP",
+            ]
+        } else {
+            &["PATH", "HOME", "TMPDIR"]
+        };
+        let get = |k: &str| var(k).filter(|v| !v.is_empty());
+        let cli_env = CHILD
+            .iter()
+            .chain(&["ORCA_USER_DATA_PATH"])
+            .filter_map(|&k| Some((OsString::from(k), get(k)?)))
+            .collect();
+        let user_data_dir = discovery::user_data_dir(None, discovery::Os::CURRENT, &get)
+            .ok()
+            .map(|(dir, _)| dir);
+        Config {
+            user_data_dir,
+            orca_cli: None,
+            cli_env: CliEnv(cli_env),
+            timeouts: Timeouts::default(),
+        }
     }
 }
 
@@ -78,5 +110,40 @@ mod tests {
         assert_eq!(t.socket, Duration::from_secs(5));
         assert_eq!(t.worker_list, Duration::from_secs(10));
         assert_eq!(t.cli, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn from_vars_fixed_child_env_and_dir() {
+        let vars = |k: &str| -> Option<OsString> {
+            match k {
+                "PATH" => Some("/bin".into()),
+                "HOME" | "APPDATA" | "USERPROFILE" => Some("/h/u".into()),
+                "TMPDIR" | "TEMP" => Some("".into()),
+                "ORCA_USER_DATA_PATH" => Some("/o".into()),
+                "CLAUDE_CONFIG_DIR" => Some("/c".into()),
+                _ => None,
+            }
+        };
+        let c = Config::from_vars(&vars);
+        assert_eq!(c.user_data_dir.as_deref(), Some(std::path::Path::new("/o")));
+        assert_eq!(c.orca_cli, None);
+        let names: Vec<_> = c
+            .cli_env
+            .0
+            .iter()
+            .map(|(k, _)| k.to_str().unwrap())
+            .collect();
+        if cfg!(windows) {
+            assert_eq!(
+                names,
+                ["PATH", "APPDATA", "USERPROFILE", "ORCA_USER_DATA_PATH"]
+            );
+        } else {
+            assert_eq!(names, ["PATH", "HOME", "ORCA_USER_DATA_PATH"]);
+        }
+        // Without the override: the platform default under HOME / APPDATA.
+        let c = Config::from_vars(&|k| (k != "ORCA_USER_DATA_PATH").then(|| vars(k)).flatten());
+        assert!(c.user_data_dir.unwrap().ends_with("orca"));
+        assert!(!c.cli_env.0.iter().any(|(k, _)| k == "ORCA_USER_DATA_PATH"));
     }
 }
