@@ -92,3 +92,5 @@ run: run_f30379978ca6
 - 2026-11-17T14:09:24Z worker_done — coord 11, sha 747d949, rework 1: per-file JSONL line sets, concurrent attachment union, both git dirs checked, merges>0 guard, quarantine and oid checks; no src defects exposed
 - 2026-11-17T14:09:25Z verify-minted — coord 11 round 2, task task_d0e177d2c3ca
 - 2026-11-17T14:12:02Z verdict — coord 11 APPROVE
+- 2026-11-17T14:12:25Z note — one-off closeout fix batch F1-F6 dispatched before task 12 (FEFF, rev width, single ForeignCommit, put guard, comment, dead_code)
+- 2026-11-17T14:18:27Z note — one-off fixes done cbc33ef (F1-F6). Record-only for verdict ask: D10 'foreign-delete' quarantine why removed (deletions reported as ForeignCommit); index Entry.rev stays u32 (rev > u32::MAX indexes as Corrupt; unreachable in practice, keeps Entry at 112 B)
