@@ -1,0 +1,76 @@
+{"a":"term_8ca9cfc5-1b2c claude claude-opus-5-5"}
+{"a":"term_77aa claude claude-opus-5-5 foreman"}
+{"d":"ctx_90fa7b91e66a","t":"task_1c3106905ce2","wt":"/tmp/wt 1","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","started":"2026-11-17T08:40:02.113Z","end":{"at":"2026-11-17T08:40:02.113Z","reason":"failed","cause":"boom"},"pushed":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","pause":{"at":"2026-11-17T08:40:02.113Z","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","note":"brb\n"},"fate":{"kept":"dirty tree"},"w":"2026-11-17T08:40:02.113Z"}
+{"d":"ctx_aaaaaaaaaaaa","t":"task_bbbbbbbbbbbb","wt":"wt","a":"term_77aa claude claude-opus-5-5 foreman","started":"2026-11-17T08:40:02.113Z","fate":"removed","w":"-62167219200001"}
+{"id":"at_0000000001","name":"shot: \"1\" é.png","media":"png","size":10,"hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","kind":"image","origin":{"thread":"th_0000000001","post":"po_0000000001"},"by":"human","at":"2026-11-17T08:40:02.113Z"}
+{"id":"at_0000000002","name":"design.md","media":"markdown","size":2048,"hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","lines":40,"kind":"spec-doc-design","origin":"item","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2026-11-17T08:40:02.113Z"}
+{"id":"at_0000000003","name":"log.txt","media":{"other":"text/plain"},"size":0,"hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","kind":"review-report-2","origin":"item","by":"system","at":"2026-11-17T08:40:02.113Z"}
+{"t":"open","by":"human","at":"2026-11-17T08:40:02.113Z"}
+{"t":"post","id":"po_0000000001","by":"human","at":"2026-11-17T08:40:02.113Z","body":"line1\nline2 \"q\" é\\ \u0001","needsReply":true,"images":["at_0000000001"],"cites":["it_3f9a01c2d4"]}
+{"t":"post","id":"po_0000000002","by":"term_77aa claude claude-opus-5-5 foreman","at":"2026-11-17T08:40:02.113Z","body":"","needsReply":false,"images":[],"cites":[]}
+{"t":"state","open":true,"w":"2026-11-17T08:40:02.113Z"}
+{"t":"state","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2026-11-17T08:40:02.113Z","note":"done","w":"2026-11-17T08:40:02.113Z"}
+{"t":"state","by":"human","at":"2026-11-17T08:40:02.113Z","w":"2026-11-17T08:40:02.113Z"}
+{"t":"note","id":"nt_0000000001","target":"at_0000000002","n":3,"from":12,"to":18,"body":"fix this","by":"human","at":"2026-11-17T08:40:02.113Z","sent":"rc_0000000001","w":"2026-11-17T08:40:02.113Z"}
+{"t":"note","id":"nt_0000000002","target":"at_0000000002","n":4,"from":1,"to":1,"body":"draft","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2026-11-17T08:40:02.113Z","w":"2026-11-17T08:40:02.113Z"}
+{"t":"del","id":"nt_0000000002","w":"2026-11-17T08:40:02.113Z"}
+{"t":"sub","id":"rc_0000000001","by":"human","at":"2026-11-17T08:40:02.113Z","target":"at_0000000002","notes":["nt_0000000001"]}
+{"n":2,"from":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","to":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","report":"at_0000000003","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","verdict":"changes-requested","w":"2026-11-17T08:40:02.113Z"}
+{"n":1,"to":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","w":"2026-11-17T08:40:02.113Z"}
+{"run":"at_0000000004","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","at":"2026-11-17T08:40:02.113Z","cases":[{"case":"docs/test-cases/product/a.md","outcome":"fail-code","waiver":{"reason":"flaky","followUp":"it_3f9a01c2d4"}},{"case":"b","outcome":"pass"},{"case":"c","outcome":"blocked"}],"w":"2026-11-17T08:40:02.113Z"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"created","status":"draft","quote":"go"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"status","from":"draft","to":"planned","reason":"why","quote":"q"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"outcome","outcome":"superseded it_3f9a01c2d4"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"assignee","to":"term_8ca9cfc5-1b2c claude claude-opus-5-5"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"assignee","from":"human"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"title","from":"Old: \"x\"","to":"New #1"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"description","from":"","to":"# D\n\ntext\n"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"agent-model","toAgent":"claude","toModel":"claude-opus-5-5"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"agent-model","fromAgent":"claude","fromModel":"claude-opus-5-5","toAgent":"codex"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"effort","from":"low","to":"high"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"effort"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"type","from":"spec","to":"one-off","docs":[{"kind":"requirements","gate":"approved","current":"at_0000000002","submittedAt":"2026-11-17T08:40:02.113Z","approval":{"by":"human","via":"ui","quote":"ok","at":"2026-11-17T08:40:02.113Z","hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"changesOn":"at_0000000002"},{"kind":"design","gate":"missing"},{"kind":"tasks","gate":"pending-review"}]}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"type","from":"one-off","to":"spec"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"dependency-added","target":"it_3f9a01c2d4","until":"start","addedAt":"2026-11-17T08:40:02.113Z"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"dependency-removed","target":"it_3f9a01c2d4","until":"merge","addedAt":"2026-11-17T08:40:02.113Z"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"skips","from":[],"to":["code-review","qa"],"reason":"tiny"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"auto-approve","from":["design"],"to":["requirements","design","tasks"]}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"auto-merge","from":false,"to":true}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"merge-granted"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"merge-revoked"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"attachment-added","attachment":"at_0000000001"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"doc-uploaded","doc":"design","attachment":"at_0000000002"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"doc-submitted","doc":"tasks"}
+{"k":"k3","fp":"0000000000000000","at":"1969-12-31T23:59:59.999Z","a":"term_77aa claude claude-opus-5-5 foreman","op":"doc-approved","doc":"design","approval":{"by":"foreman","via":"verbal","quote":"lgtm","at":"2026-11-17T08:40:02.113Z","hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"doc-reset","doc":"design","previous":{"by":"human","via":"auto-approve","at":"2026-11-17T08:40:02.113Z","hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"changes-requested","submission":"rc_0000000001","doc":"design"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"changes-requested","submission":"rc_0000000001"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"note-added","note":"nt_0000000001"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"note-edited","note":"nt_0000000001","from":"a","to":"b\n"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"note-deleted","note":{"id":"nt_0000000002","target":"at_0000000002","n":4,"from":1,"to":1,"body":"draft","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2026-11-17T08:40:02.113Z"}}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"thread-opened","thread":"th_0000000001","post":"po_0000000001"}
+{"k":"k3","fp":"0000000000000000","at":"1969-12-31T23:59:59.999Z","a":"term_77aa claude claude-opus-5-5 foreman","op":"post","thread":"th_0000000001","post":"po_0000000002"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"thread-resolved","thread":"th_0000000001","note":"done"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"thread-reopened","thread":"th_0000000001"}
+{"k":"k3","fp":"0000000000000000","at":"1969-12-31T23:59:59.999Z","a":"term_77aa claude claude-opus-5-5 foreman","op":"assignment-started","d":"ctx_90fa7b91e66a"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"assignment-ended","d":"ctx_90fa7b91e66a","reason":"failed"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"paused","d":"ctx_aaaaaaaaaaaa","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","note":"brb"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"resumed","d":"ctx_aaaaaaaaaaaa"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"branch","from":"a/b","to":"avataraps/spec-x"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"push","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"review-opened","round":1}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"review-report","round":2,"verdict":"pass"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"qa-cases","attachment":"at_0000000005","paths":["docs/test-cases/product/a.md","docs/test-cases/feature/b.md"]}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"qa-case-review","verdict":"changes-requested"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"qa-run","run":"at_0000000004"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"waiver","run":"at_0000000004","case":0,"previous":{"reason":"old","followUp":"it_3f9a01c2d4"}}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"waiver","run":"at_0000000004","case":2}
+{"k":"k3","fp":"0000000000000000","at":"1969-12-31T23:59:59.999Z","a":"term_77aa claude claude-opus-5-5 foreman","op":"pr-opened","number":12,"head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"pr-ci","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","ci":"red-flake"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"pr-conflict","conflict":true}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"pr-verdict","verdict":"approved"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"merged","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d"}
+{"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"cleanup"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"override","of":"round-cap-qa","reason":"human said so"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"ruling","quote":"do it"}
+{"k":"lww-0123456789abcdef","fp":"0000000000000000","at":"2026-11-17T08:40:02.113Z","a":"system","op":"lww","wonAt":"2026-11-17T08:40:02.113Z","lostAt":"2026-11-17T08:40:01.000Z","itemMd":"---\nid: it_3f9a01c2d4\n---\n","state":"{}\n"}
