@@ -85,7 +85,7 @@ fn edit(repo: &mut Repo, id: ItemId, k: &str, rng: &mut Rng, now: i64, exp: &mut
     let mut it = repo.load(id).unwrap();
     edit_title(&mut it, k, rng, now);
     repo.save(&it, Millis(now)).unwrap();
-    exp.entry(id).or_default().insert(k.into());
+    record(repo, id, exp);
 }
 
 fn tip(s: &Scratch, dir: &Path, r: &str) -> Option<String> {
@@ -154,8 +154,39 @@ fn identities(it: &Item) -> Vec<(String, usize, Op)> {
         .collect()
 }
 
-/// Idem keys each item must hold (every store write of every side).
-type Expected = BTreeMap<ItemId, BTreeSet<String>>;
+/// (path in item dir, line) per JSONL line each item must hold (every store write of every side).
+type Expected = BTreeMap<ItemId, BTreeSet<(String, Vec<u8>)>>;
+
+/// Every JSONL line under the item dir `dir`, keyed by its relative path.
+fn jsonl_lines(dir: &Path) -> BTreeSet<(String, Vec<u8>)> {
+    let mut out = BTreeSet::new();
+    for (path, bytes) in files(dir)
+        .into_iter()
+        .filter(|(p, _)| p.ends_with(".jsonl"))
+    {
+        for l in bytes.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+            out.insert((path.clone(), l.to_vec()));
+        }
+    }
+    out
+}
+
+/// Records `id`'s JSONL lines on `repo` after its writes as expected on every clone.
+fn record(repo: &Repo, id: ItemId, exp: &mut Expected) {
+    let lines = jsonl_lines(&repo.item_dir(id).unwrap());
+    exp.entry(id).or_default().extend(lines);
+}
+
+/// Merge commits on the data branch: proves a merge ran.
+fn merges(s: &Scratch, repo: &Repo) -> u32 {
+    s.ok(
+        repo.data_dir(),
+        &["rev-list", "--merges", "--count", "pernix"],
+    )
+    .trim()
+    .parse()
+    .unwrap()
+}
 
 /// Design "D1 proof": clean status except allowed sealed foreign paths, no merge or rebase state,
 /// no unmerged entry, no conflict marker, every expected write present, only expected reports.
@@ -209,16 +240,13 @@ fn assert_converged(
                 assert_eq!(set.len(), lines.len(), "duplicate line in {path}");
             }
         }
-        for (id, keys) in exp {
-            let it = repo.load(*id).unwrap();
-            let have: BTreeSet<String> = it
-                .history
-                .as_slice()
-                .iter()
-                .map(|e| e.key.to_string())
+        for (id, want) in exp {
+            let have = jsonl_lines(&repo.item_dir(*id).unwrap());
+            let missing: Vec<_> = want
+                .difference(&have)
+                .map(|(p, l)| format!("{p}: {}", String::from_utf8_lossy(l)))
                 .collect();
-            let missing: Vec<_> = keys.difference(&have).collect();
-            assert!(missing.is_empty(), "{id} lost writes {missing:?}");
+            assert!(missing.is_empty(), "{id} lost lines {missing:?}");
         }
     }
 }
@@ -327,6 +355,7 @@ fn s01_disjoint_items_never_lww() {
             }
         }
         settle(&s, &bare, &mut [&mut a, &mut b], now + 10, &mut reports);
+        assert!(merges(&s, &a) > 0, "seed {seed}: no merge ran");
         let lww = reports
             .iter()
             .filter(|r| matches!(r, StoreError::Lww { .. }))
@@ -388,20 +417,18 @@ fn b_writes(
     let att = stage_attachment(b, "from b\n");
     apply(&mut it, "b2", CommandKind::AddAttachment(att), rng, now);
     b.save(&it, Millis(now)).unwrap();
-    exp.entry(id)
-        .or_default()
-        .extend(["b1".into(), "b2".into()]);
+    record(b, id, exp);
     (it, k1)
 }
 
 fn a_writes(a: &mut Repo, id: ItemId, rng: &mut Rng, now: i64, exp: &mut Expected) {
     let mut it = a.load(id).unwrap();
-    edit_title(&mut it, "a1", rng, now);
+    // Both sides add an attachment: concurrent lines in a non-history union file.
+    let att = stage_attachment(a, "from a\n");
+    apply(&mut it, "a1", CommandKind::AddAttachment(att), rng, now);
     edit_title(&mut it, "a2", rng, now);
     a.save(&it, Millis(now)).unwrap();
-    exp.entry(id)
-        .or_default()
-        .extend(["a1".into(), "a2".into()]);
+    record(a, id, exp);
 }
 
 fn is_lww(r: &StoreError) -> bool {
@@ -593,7 +620,8 @@ fn s03_late_edits_for_sealed_item_go_to_quarantine() {
         // B's bytes are kept in quarantine on both clones.
         let q = r.data_dir().join("alice").join("quarantine");
         let kept: Vec<u8> = files(&q).into_iter().flat_map(|(_, b)| b).collect();
-        for k in ["late-title", "late-post", "late-att"] {
+        let pushed = rules::sha(9).to_string();
+        for k in ["late-title", "late-post", "late-att", pushed.as_str()] {
             assert!(
                 kept.windows(k.len()).any(|w| w == k.as_bytes()),
                 "{k} not quarantined"
@@ -887,6 +915,7 @@ fn s08_hand_edits_and_foreign_commits_lose_nothing() {
     fs::write(fdir.join("item.md"), "---\ntitle: [\n").unwrap();
     fs::write(fdir.join("history.jsonl"), &fhist[..fhist.len() - 3]).unwrap();
     fs::write(attachment_path(&fdir), "foreign bytes").unwrap();
+    oids.push(hash_object(&s, a.data_dir(), b"foreign bytes"));
     s.ok(&f, &["commit", "-q", "-am", "hand edit"]);
     s.ok(&f, &["push", "-q", "origin", "pernix"]);
     let sha = s.ok(&f, &["rev-parse", "HEAD"]).trim().to_owned();
@@ -1020,6 +1049,7 @@ fn s10_two_logins_one_remote_never_lww() {
         }
     }
     settle(&s, &bare, &mut [&mut a, &mut b], 10_000, &mut reports);
+    assert!(merges(&s, &a) > 0, "no merge ran");
     for (side, login) in [(0, "alice"), (1, "bob")] {
         for id in &owned[side] {
             for r in [&mut a, &mut b] {

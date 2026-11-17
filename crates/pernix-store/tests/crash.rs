@@ -174,8 +174,18 @@ fn crash(p: CrashPoint) {
         "{p:?}: temp file left"
     );
     let common = a_main.join(".git");
-    for f in ["pernix/intent", "pernix/merge-intent", "MERGE_HEAD"] {
+    for f in ["pernix/intent", "pernix/merge-intent"] {
         assert!(!common.join(f).exists(), "{p:?}: {f} left");
+    }
+    // The data worktree's MERGE_HEAD lives in its own git-dir.
+    for which in ["--git-dir", "--git-common-dir"] {
+        let g = PathBuf::from(
+            s.ok(&data, &["rev-parse", "--path-format=absolute", which])
+                .trim(),
+        );
+        for f in ["MERGE_HEAD", "rebase-merge", "rebase-apply"] {
+            assert!(!g.join(f).exists(), "{p:?}: {} has {f}", g.display());
+        }
     }
     assert_eq!(s.ok(&data, &["ls-files", "-u"]), "");
     // Every completed store write is present.
