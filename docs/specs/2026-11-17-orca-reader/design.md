@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-11-17T16:19:58Z
-updatedAt: 2026-11-17T23:30:00Z
-approvedAt: 2026-11-17T20:01:11Z
+updatedAt: 2026-11-17T20:37:01Z
+approvedAt: 2026-11-17T20:37:01Z
 ---
 
 # Design: Orca reader
