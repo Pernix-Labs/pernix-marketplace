@@ -100,10 +100,10 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 t.state = ThreadState::Resolved {
                     by: st.actor,
                     at: st.at,
-                    note,
+                    note: note.clone(),
                 };
             }
-            st.push(item, Op::ThreadResolved(thread));
+            st.push(item, Op::ThreadResolved { thread, note });
         }
         (Plan::Reopen(i), C::ReopenThread { thread }) => {
             if let Some(t) = item.threads.get_mut(i) {

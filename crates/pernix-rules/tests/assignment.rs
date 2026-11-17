@@ -210,7 +210,7 @@ fn pause_and_resume() {
             note: Some("wip in scratch".into())
         })
     );
-    assert_eq!(*last_op(&it), Op::Paused { index: 0 });
+    assert!(matches!(*last_op(&it), Op::Paused { index: 0, .. }));
     assert_eq!(
         run(&mut it, 2, pause(), &H, &b).unwrap_err(),
         RuleError::WrongStage {
@@ -250,4 +250,21 @@ fn no_open_assignment() {
             RuleError::NoOpenAssignment { action }
         );
     }
+}
+
+/// R17.1: resume clears the pause record, so the pause event carries its sha and note.
+#[test]
+fn pause_event_carries_sha_and_note() {
+    let (mut it, b) = setup();
+    run(&mut it, 1, pause(), &fm(), &b).unwrap();
+    assert_eq!(
+        *last_op(&it),
+        Op::Paused {
+            index: 0,
+            sha: Some(sha(3)),
+            note: Some("wip in scratch".into())
+        }
+    );
+    run(&mut it, 2, CommandKind::Resume, &H, &b).unwrap();
+    assert_eq!(it.assignments[0].pause, None);
 }

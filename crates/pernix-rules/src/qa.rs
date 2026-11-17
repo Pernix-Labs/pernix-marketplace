@@ -164,19 +164,19 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             st.push(item, Op::QaRun { index });
         }
         (Plan::Waive { run, case }, CommandKind::WaiveCase { waiver, .. }) => {
-            if let Some(c) = item
+            let previous = item
                 .qa
                 .runs
                 .get_mut(run)
                 .and_then(|r| r.cases.get_mut(case))
-            {
-                c.waiver = Some(waiver);
-            }
+                .and_then(|c| c.waiver.replace(waiver))
+                .map(Box::new);
             st.push(
                 item,
                 Op::Waiver {
                     run: u16::try_from(run).unwrap_or(u16::MAX),
                     case: u16::try_from(case).unwrap_or(u16::MAX),
+                    previous,
                 },
             );
         }

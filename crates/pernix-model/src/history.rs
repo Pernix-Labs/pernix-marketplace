@@ -2,11 +2,12 @@
 
 use crate::actor::ActorRef;
 use crate::assignment::EndReason;
-use crate::docs::{Approval, DocKind, DocSet};
+use crate::docs::{Approval, DocKind, DocSet, DocState};
 use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
 use crate::item::{Assignee, Dependency, Effort, Outcome};
 use crate::note::Note;
 use crate::pr::{Ci, PrVerdict};
+use crate::qa::Waiver;
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Stage, Status};
 use crate::text::{AgentName, GitSha, IdemKey, ModelName};
@@ -56,9 +57,11 @@ pub enum Op {
         from: Option<Effort>,
         to: Option<Effort>,
     },
+    /// `docs` holds the Spec docs a change to One-Off drops (R2.2).
     Type {
         from: ItemType,
         to: ItemType,
+        docs: Option<Box<[DocState; 3]>>,
     },
     DependencyAdded(Dependency),
     DependencyRemoved(Dependency),
@@ -112,7 +115,10 @@ pub enum Op {
         thread: ThreadId,
         post: PostId,
     },
-    ThreadResolved(ThreadId),
+    ThreadResolved {
+        thread: ThreadId,
+        note: Option<Box<str>>,
+    },
     ThreadReopened(ThreadId),
     /// Index into `Item.assignments`.
     AssignmentStarted {
@@ -124,6 +130,8 @@ pub enum Op {
     },
     Paused {
         index: u16,
+        sha: Option<GitSha>,
+        note: Option<Box<str>>,
     },
     Resumed {
         index: u16,
@@ -146,9 +154,11 @@ pub enum Op {
     QaRun {
         index: u16,
     },
+    /// `previous` is the waiver this one replaced.
     Waiver {
         run: u16,
         case: u16,
+        previous: Option<Box<Waiver>>,
     },
     PrOpened {
         number: u32,

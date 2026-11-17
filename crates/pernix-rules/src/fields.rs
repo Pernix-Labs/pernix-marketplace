@@ -142,14 +142,30 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         },
         C::EditType { ty } => {
             let from = core::mem::replace(&mut item.ty, ty);
-            if from != ty {
-                // Spec-only fields take their create defaults (R2.2).
-                let spec = ty == ItemType::Spec;
-                item.docs = spec.then(Box::default);
-                item.auto_approve = if spec { DocSet::ALL } else { DocSet::NONE };
-                item.auto_merge = false;
+            let changed = from != ty;
+            // Spec-only fields take their create defaults (R2.2); old values go to history.
+            let spec = ty == ItemType::Spec;
+            let docs = changed
+                .then(|| core::mem::replace(&mut item.docs, spec.then(Box::default)))
+                .flatten();
+            st.push(item, Op::Type { from, to: ty, docs });
+            let set = if spec { DocSet::ALL } else { DocSet::NONE };
+            if changed {
+                let from = core::mem::replace(&mut item.auto_approve, set);
+                if from != set {
+                    st.push(item, Op::AutoApprove { from, to: set });
+                }
+                if core::mem::replace(&mut item.auto_merge, false) {
+                    st.push(
+                        item,
+                        Op::AutoMerge {
+                            from: true,
+                            to: false,
+                        },
+                    );
+                }
             }
-            Op::Type { from, to: ty }
+            return;
         }
         C::SetSkips { skips, reason } => Op::Skips {
             from: core::mem::replace(&mut item.skips, skips),

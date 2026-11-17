@@ -235,7 +235,7 @@ fn resolve_and_reopen_actors() {
             note: Some("fixed in abc".into())
         }
     );
-    assert_eq!(*last_op(&i), Op::ThreadResolved(th));
+    assert!(matches!(*last_op(&i), Op::ThreadResolved { thread, .. } if thread == th));
     assert_eq!(
         run(&mut i, resolve(th, None), &H, 2),
         Err(RuleError::ThreadResolved)
@@ -271,4 +271,20 @@ fn turn_table_through_apply() {
         run(&mut i, reply(th, post("ci red", !needs_reply)), &SYS, 2).unwrap();
         assert_eq!(turn(&i.threads[0]), want);
     }
+}
+
+/// R17.1: reopen clears the resolve note, so the resolve event carries it.
+#[test]
+fn resolve_event_carries_note() {
+    let mut i = fixture(ItemType::OneOff, Status::InProgress);
+    let th = open(&mut i, &as_());
+    let note = Some(Box::from("fixed in abc"));
+    let resolve = CommandKind::ResolveThread {
+        thread: th,
+        note: note.clone(),
+    };
+    run(&mut i, resolve, &H, 1).unwrap();
+    assert_eq!(*last_op(&i), Op::ThreadResolved { thread: th, note });
+    run(&mut i, CommandKind::ReopenThread { thread: th }, &H, 2).unwrap();
+    assert_eq!(i.threads[0].state, ThreadState::Open);
 }

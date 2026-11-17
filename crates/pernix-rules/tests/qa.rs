@@ -303,7 +303,11 @@ fn waiver_rules() {
         assert_eq!(x.qa.runs[0].cases[0].waiver, Some(good()));
         assert_eq!(
             x.history.as_slice().last().unwrap().op,
-            Op::Waiver { run: 0, case: 0 }
+            Op::Waiver {
+                run: 0,
+                case: 0,
+                previous: None
+            }
         );
     }
     for a in [as_(), rv(), ag(), SYS] {
@@ -335,5 +339,25 @@ fn waiver_rules() {
     assert_eq!(
         run(&mut it.clone(), 1, run_report(vec![bad]), &rv(), &b).unwrap_err(),
         RuleError::WaiverInvalid
+    );
+}
+
+/// R17.1: a second waiver replaces the first, so its event carries the old one.
+#[test]
+fn rewaive_event_carries_previous_waiver() {
+    let (mut it, b) = setup();
+    code_fail(&mut it);
+    let first = waiver("tracked separately", id(2));
+    let second = waiver("tracked elsewhere", id(2));
+    run(&mut it, 1, waive(0, CASE, first.clone()), &qa(), &b).unwrap();
+    run(&mut it, 2, waive(0, CASE, second.clone()), &qa(), &b).unwrap();
+    assert_eq!(it.qa.runs[0].cases[0].waiver, Some(second));
+    assert_eq!(
+        it.history.as_slice().last().unwrap().op,
+        Op::Waiver {
+            run: 0,
+            case: 0,
+            previous: Some(Box::new(first))
+        }
     );
 }

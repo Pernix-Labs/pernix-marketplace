@@ -431,12 +431,20 @@ fn events_carry_from_and_to() {
         }
     );
     try_apply(&mut i, edit_type(), &H).unwrap();
+    let h = i.history.as_slice();
     assert_eq!(
-        *last_op(&i),
-        Op::Type {
-            from: ItemType::OneOff,
-            to: ItemType::Spec
-        }
+        [&h[h.len() - 2].op, &h[h.len() - 1].op],
+        [
+            &Op::Type {
+                from: ItemType::OneOff,
+                to: ItemType::Spec,
+                docs: None,
+            },
+            &Op::AutoApprove {
+                from: DocSet::NONE,
+                to: DocSet::ALL,
+            },
+        ]
     );
     assert_eq!(i.ty, ItemType::Spec);
     assert_eq!(i.docs, Some(Box::default()));
@@ -449,7 +457,7 @@ fn events_carry_from_and_to() {
             to: true
         }
     );
-    assert_eq!(i.history.len(), 7);
+    assert_eq!(i.history.len(), 8);
 }
 
 #[test]
@@ -488,4 +496,41 @@ fn ruling_carries_quote() {
         try_apply(&mut i, empty, &fm()),
         Err(RuleError::Text(_))
     ));
+}
+
+/// R17.1: EditType resets the Spec-only fields, so their old values reach the history.
+#[test]
+fn edit_type_events_carry_reset_fields() {
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    i.auto_approve = DocSet::NONE.with(DocKind::Design);
+    i.auto_merge = true;
+    let docs = i.docs.clone();
+    assert!(docs.is_some());
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            ty: ItemType::OneOff,
+        },
+        &H,
+    )
+    .unwrap();
+    let ops: Vec<_> = i.history.as_slice().iter().map(|e| e.op.clone()).collect();
+    assert_eq!(
+        ops,
+        [
+            Op::Type {
+                from: ItemType::Spec,
+                to: ItemType::OneOff,
+                docs,
+            },
+            Op::AutoApprove {
+                from: DocSet::NONE.with(DocKind::Design),
+                to: DocSet::NONE,
+            },
+            Op::AutoMerge {
+                from: true,
+                to: false,
+            },
+        ]
+    );
 }

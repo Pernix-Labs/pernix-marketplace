@@ -107,9 +107,9 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             rec.pause = Some(Pause {
                 at: st.at,
                 sha,
-                note,
+                note: note.clone(),
             });
-            Op::Paused { index }
+            Op::Paused { index, sha, note }
         }
         CommandKind::Resume => {
             rec.pause = None;
