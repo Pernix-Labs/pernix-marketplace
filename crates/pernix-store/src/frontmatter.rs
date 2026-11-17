@@ -1,8 +1,8 @@
 //! `item.md` frontmatter: flat YAML subset reader (borrowed slices) and writer (R2).
 //!
 //! Grammar: design.md "`item.md` (R2)". The writer emits exactly it; the reader accepts
-//! exactly it (plus quoting of values the writer would leave plain) and reports anything
-//! else as `(line, FmError)`, which the caller wraps into `StoreError::Corrupt`.
+//! exactly it and reports anything else as `(line, FmError)`, which the caller wraps into
+//! `StoreError::Corrupt`.
 
 use std::borrow::Cow;
 use std::io::{self, Read, Write as _};
@@ -226,6 +226,9 @@ impl<'a> Reader<'a> {
             return Err(FmError::KeyOrder);
         }
         let value = parse_value(value)?;
+        if !canonical(KEYS[i], &value) {
+            return Err(FmError::BadScalar);
+        }
         self.seen |= 1 << i;
         self.next = i + 1;
         Ok(Field {
@@ -257,6 +260,28 @@ impl<'a> Iterator for Reader<'a> {
             self.rest = &[];
         }
         Some(r)
+    }
+}
+
+/// True when the writer would emit `value` for `key` in exactly this form: quoted only
+/// when plain is not allowed, plain `true`/`false` only on the bool keys.
+fn canonical(key: &str, value: &Value<'_>) -> bool {
+    let bool_key = matches!(key, "autoMerge" | "humanGo");
+    let plain = |s: &str| {
+        if key == "title" {
+            plain_token(s)
+        } else {
+            plain_tokens(s)
+        }
+    };
+    let ok = |v: &Value<'_>| match v {
+        Value::Plain(s) => plain(s) || (bool_key && matches!(*s, "true" | "false")),
+        Value::Quoted(s) => !plain(s),
+        Value::List(_) => false,
+    };
+    match value {
+        Value::List(l) => l.iter().all(|v| ok(&v)),
+        v => ok(v),
     }
 }
 
@@ -628,10 +653,10 @@ Description markdown, verbatim to EOF.
 
     #[test]
     fn escapes_borrow_only_without_backslash() {
-        let f = read(b"---\ntitle: \"a\\nb\"\nrev: \"x\"\n---\n").unwrap();
+        let f = read(b"---\ntitle: \"a\\nb\"\nrev: \"a  b\"\n---\n").unwrap();
         assert_eq!(f[0].value, Value::Quoted(Cow::Owned("a\nb".into())));
         assert!(matches!(f[0].value, Value::Quoted(Cow::Owned(_))));
-        assert!(matches!(f[1].value, Value::Quoted(Cow::Borrowed("x"))));
+        assert!(matches!(f[1].value, Value::Quoted(Cow::Borrowed("a  b"))));
     }
 
     fn err(src: &str) -> Fail {
@@ -679,6 +704,17 @@ Description markdown, verbatim to EOF.
             ("---\nskips: [a\n---\n", (2, BadScalar)),
             ("---\nskips: [a] \n---\n", (2, BadScalar)),
             ("---\nskips: [[a]]\n---\n", (2, BadScalar)),
+            // Non-canonical forms the writer never emits.
+            ("---\ntitle: \"plain\"\n---\n", (2, BadScalar)),
+            ("---\nrev: \"x\"\n---\n", (2, BadScalar)),
+            ("---\noutcome: \"superseded it_x\"\n---\n", (2, BadScalar)),
+            ("---\ntitle: a b\n---\n", (2, BadScalar)),
+            ("---\ntitle: true\n---\n", (2, BadScalar)),
+            ("---\nagent: false\n---\n", (2, BadScalar)),
+            ("---\noutcome: x true\n---\n", (2, BadScalar)),
+            ("---\nskips: [a, \"b\"]\n---\n", (2, BadScalar)),
+            ("---\nskips: [true]\n---\n", (2, BadScalar)),
+            ("---\nautoMerge: \"x\"\n---\n", (2, BadScalar)),
         ] {
             assert_eq!(err(src), want, "{src:?}");
         }

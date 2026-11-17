@@ -73,9 +73,9 @@ pub(crate) fn take(staging: &Path, hash: &ContentHash, dest: &Path) -> Result<()
     }
     match fs::rename(&src, dest) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            let mut tmp = dest.as_os_str().to_owned();
-            tmp.push(".~px");
-            let tmp = PathBuf::from(tmp);
+            let mut name = std::ffi::OsString::from(TMP_PREFIX);
+            name.push(dest.file_name().unwrap_or_default());
+            let tmp = dest.with_file_name(name);
             fs::copy(&src, &tmp).map_err(io_err(&tmp))?;
             fs::rename(&tmp, dest).map_err(io_err(dest))?;
             fs::remove_file(&src).map_err(io_err(&src))
