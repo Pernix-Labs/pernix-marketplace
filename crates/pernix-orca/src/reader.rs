@@ -878,10 +878,9 @@ impl Reader {
             MAX_PAGES
         };
         let p = &mut self.paging[i];
-        // A CLI pass keeps its cursor between floor slots: the 60 s socket retry waits for its end.
-        if path == Path::Socket && p.n > 0 && p.path == Some(Path::Cli) {
-            return Sections::EMPTY;
-        }
+        // 60 s socket retry mid CLI pass: set the pass aside, restored if the socket read fails (R5.3).
+        let mut saved = (path == Path::Socket && p.n > 0 && p.path == Some(Path::Cli))
+            .then(|| std::mem::replace(p, Paging::with_capacity()));
         if path == Path::Socket || p.n == 0 || p.path != Some(path) {
             p.reset(path);
         }
@@ -912,7 +911,10 @@ impl Reader {
             let (runtime_changed, ids_from, c) = match res {
                 Ok(x) => x,
                 Err(e) => {
-                    self.paging[i].n = 0;
+                    match saved.take() {
+                        Some(cli) => self.paging[i] = cli,
+                        None => self.paging[i].n = 0,
+                    }
                     self.failed(e, now_ms);
                     return Sections::EMPTY;
                 }
@@ -920,7 +922,10 @@ impl Reader {
             let c = match c {
                 Ok(c) => c,
                 Err(e) => {
-                    self.paging[i].n = 0;
+                    match saved.take() {
+                        Some(cli) => self.paging[i] = cli,
+                        None => self.paging[i].n = 0,
+                    }
                     self.failed(e, now_ms);
                     return Sections::EMPTY;
                 }

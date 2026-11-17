@@ -233,13 +233,18 @@ fn rejected_full_reruns_without_it_until_reprobe() {
             )
         })
         .collect();
-    let mut extra = vec!["reject-full".to_owned()];
-    extra.extend(full_as_concise);
+    let inbox = "orchestration inbox --limit 10 --json";
+    let mut extra = full_as_concise;
+    extra.push(format!(
+        "{inbox} --full\t{}\t1",
+        support::fixtures_dir()
+            .join("drift/cli-rejects-full.txt")
+            .display()
+    ));
     let env = Env::new("cr-reject", &extra);
     env.set("orchestration.inbox", "[]");
     let mut r = env.reader();
     r.tick(0);
-    let inbox = "orchestration inbox --limit 10 --json";
     run_until(&mut r, 0, 10 * S);
     assert_eq!(env.log(), [format!("{inbox} --full"), inbox.to_owned()]);
     assert_eq!(r.snapshot().inbox.path, Path::Cli);
@@ -299,6 +304,49 @@ fn socket_down_cli_reachable_is_all_cli_at_the_floors() {
     let s = r.snapshot();
     assert_eq!((s.terminals.path, s.runs.path), (Path::Cli, Path::Cli));
     assert!(!s.runs.rows.is_empty());
+}
+
+#[test]
+fn socket_retry_mid_cli_cursor_keeps_the_cursor_until_the_socket_answers() {
+    // CLI `worker-list` pages: base -> w-1 -> w-2 (more after each).
+    let workers = "orchestration worker-list --terminal-state active --json --full";
+    let scratch = support::Scratch::new("cr-retry-pages");
+    let mut extra = Vec::new();
+    for (argv, next) in [
+        (workers.to_owned(), "w-1"),
+        (format!("{workers} --cursor=w-1"), "w-2"),
+    ] {
+        let mut v = json(&recorded("cli/orchestration.workerList.json"));
+        v["result"]["page"]["hasMore"] = Value::Bool(true);
+        v["result"]["page"]["nextCursor"] = Value::from(next);
+        let p = scratch.path().join(format!("{next}.json"));
+        fs::write(&p, v.to_string()).unwrap();
+        extra.push(format!("{argv}\t{}\t0", p.display()));
+    }
+    let env = Env::new("cr-retry", &extra);
+    env.fake.stop();
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(env.spawned(workers), 1);
+    // Socket retries at 60 s steps fail; the 300 s CLI slot continues from the saved cursor.
+    run_until(&mut r, 0, 300 * S);
+    assert_eq!(env.spawned(&format!("{workers} --cursor=w-1")), 1);
+    // Socket back: the next retry reads from page 1 on the socket and drops the CLI cursor.
+    env.fake.resume();
+    run_until(&mut r, 300 * S, 361 * S);
+    assert_eq!(r.snapshot().workers.path, Path::Socket);
+    assert!(
+        env.fake
+            .calls()
+            .iter()
+            .any(|(m, _)| &**m == "orchestration.workerList")
+    );
+    assert_eq!(env.spawned(&format!("{workers} --cursor=w-2")), 0);
+    assert!(
+        !r.state().to_string().contains("workerList"),
+        "{}",
+        r.state()
+    );
 }
 
 #[test]
