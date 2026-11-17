@@ -97,3 +97,10 @@ run: run_ac2ace5e938d
 - 2026-11-17T19:24:35Z verdict — coord 13 APPROVE
 - 2026-11-17T19:24:35Z note — task 13 approved; closeout amendment: changed-tick bound +1 per changed section (sorted-hash Arc), measured 164 for 22 rows; follow-ups not required: 4 reallocs from row Vec growth; stale terminal show miss 8 allocs in client.rs:237 scrub
 - 2026-11-17T19:35:46Z note — CI red ubuntu (cli_spawn cursor_arg ETXTBSY race); one-off fix task task_2697af1dc14e: spawn retry on ExecutableFileBusy, drop eprintln, CI runs --all-features pernix-orca tests
+- 2026-11-17T19:51:36Z worker_done — coord 14, sha c9b8e32, gate green, 75/75 mapped, CI run 44161109668 7/7 green
+- 2026-11-17T19:51:36Z verify-minted — coord 14 round 1, task task_8e8244fa18e4
+- 2026-11-17T19:56:30Z verdict — coord 14 APPROVE
+- 2026-11-17T19:56:56Z note — all coords approved; record-only design amendments task task_7836c47b4ef7 before closeout worker
+- 2026-11-17T19:59:42Z note — design.md hook frozen: amendment worker flips draft -> edit -> pending-review; C flips approved under brief rule (record-only amendment needs no gate, listed in verdict ask)
+- 2026-11-17T20:01:11Z note — design.md record-only amendments d21f593 (8 items), re-flipped approved by C under brief rule; listed in PR verdict ask
+- 2026-11-17T20:02:14Z closeout — closeout worker aea5b2e (README CI list); tasks.md completedAt set
