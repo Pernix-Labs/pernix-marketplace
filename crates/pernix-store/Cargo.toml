@@ -12,3 +12,10 @@ workspace = true
 
 [dependencies]
 pernix-model = { path = "../pernix-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+pernix-rules = { path = "../pernix-rules" } # dev only, ruled D18

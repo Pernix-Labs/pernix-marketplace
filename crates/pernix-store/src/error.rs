@@ -1,0 +1,437 @@
+//! `StoreError`: every store failure and report as one typed enum (R15).
+
+use core::fmt;
+use std::path::{Path, PathBuf};
+
+use pernix_model::{GitSha, HistoryError, IdError, ItemId, Millis, TextError};
+
+use crate::frontmatter::FmError;
+use crate::text::TimeText;
+
+/// Every failure and every report a store operation returns (R15.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoreError {
+    // setup (R6, R7, R16)
+    NotARepo {
+        path: PathBuf,
+    },
+    BareRepo {
+        path: PathBuf,
+    },
+    GitMissing,
+    GitUnsupported {
+        found: Box<str>,
+        need: &'static str,
+    },
+    PathOccupied {
+        path: PathBuf,
+    },
+    ForeignBranch,
+    BranchCheckedOutElsewhere {
+        path: PathBuf,
+    },
+    SchemaTooNew {
+        found: u32,
+        supported: u32,
+    },
+    UserUnset,
+    BadLogin {
+        login: Box<str>,
+    },
+    // writes (R4, R7, R8, R9, R12)
+    Locked {
+        holder: Box<str>,
+    },
+    NotOwnItem {
+        login: Box<str>,
+    },
+    Sealed {
+        item: ItemId,
+    },
+    TooLarge {
+        limit: u64,
+        size: u64,
+    },
+    /// `item.md` head block over the 64 KiB the reader accepts (K18).
+    FrontmatterTooLarge {
+        item: ItemId,
+        limit: u64,
+        size: u64,
+    },
+    IdentityUnset,
+    NotFound {
+        item: ItemId,
+    },
+    // data (R2, R3, R13, R14)
+    Corrupt {
+        path: PathBuf,
+        line: u32,
+        reason: Corruption,
+    },
+    DuplicateItem {
+        id: ItemId,
+        repos: Box<[u16]>,
+    },
+    // reports inside Outcome (operation succeeded)
+    ForeignEdit {
+        item: Option<ItemId>,
+        paths: Box<[PathBuf]>,
+    },
+    LateForSealed {
+        item: ItemId,
+        paths: Box<[PathBuf]>,
+    },
+    ForeignCommit {
+        sha: GitSha,
+        paths: Box<[PathBuf]>,
+    },
+    MergeKeptBoth {
+        path: PathBuf,
+    },
+    Lww {
+        item: ItemId,
+        won_at: Millis,
+        lost_at: Millis,
+    },
+    WorktreeRepaired {
+        restored: u32,
+        lost_pending: bool,
+    },
+    Tampered {
+        item: ItemId,
+    },
+    // git and network (R10-R11, R15, R16)
+    GitBusy {
+        op: GitOp,
+    },
+    GitTimeout {
+        op: GitOp,
+    },
+    /// `stderr`: first 512 B.
+    Git {
+        op: GitOp,
+        code: Option<i32>,
+        stderr: Box<str>,
+    },
+    AuthFailed {
+        remote: Box<str>,
+    },
+    Network {
+        remote: Box<str>,
+        detail: Box<str>,
+    },
+    PushRaced {
+        tries: u8,
+    },
+    PushRejected {
+        remote: Box<str>,
+        reason: Box<str>,
+    },
+    Io {
+        path: PathBuf,
+        kind: std::io::ErrorKind,
+    },
+}
+
+/// Why a file failed to parse (`StoreError::Corrupt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corruption {
+    Frontmatter(FmError),
+    Json,
+    Value(TextError),
+    Id(IdError),
+    Time,
+    /// Unknown enum or op name.
+    Name,
+    Seq(HistoryError),
+    Schema,
+}
+
+/// The git step that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GitOp {
+    Bootstrap,
+    Save,
+    Commit,
+    Fetch,
+    Merge,
+    Push,
+    Config,
+}
+
+impl fmt::Display for GitOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Bootstrap => "bootstrap",
+            Self::Save => "save",
+            Self::Commit => "commit",
+            Self::Fetch => "fetch",
+            Self::Merge => "merge",
+            Self::Push => "push",
+            Self::Config => "config",
+        })
+    }
+}
+
+impl fmt::Display for Corruption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Frontmatter(k) => write!(f, "bad frontmatter ({k:?})"),
+            Self::Json => f.write_str("bad JSON line"),
+            Self::Value(e) => write!(f, "bad value ({e:?})"),
+            Self::Id(e) => write!(f, "bad id ({e:?})"),
+            Self::Time => f.write_str("bad time"),
+            Self::Name => f.write_str("unknown name"),
+            Self::Seq(e) => write!(f, "bad history order ({e:?})"),
+            Self::Schema => f.write_str("bad schema marker"),
+        }
+    }
+}
+
+/// Text on one line: CR and LF become spaces (R15.2).
+struct OneLine<'a>(&'a str);
+
+impl fmt::Display for OneLine<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for part in self
+            .0
+            .split(['\n', '\r'])
+            .filter(|p| !p.is_empty())
+            .enumerate()
+        {
+            if part.0 > 0 {
+                f.write_str(" ")?;
+            }
+            f.write_str(part.1)?;
+        }
+        Ok(())
+    }
+}
+
+struct Paths<'a>(&'a [PathBuf]);
+
+impl fmt::Display for Paths<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, p) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            show(f, p)?;
+        }
+        Ok(())
+    }
+}
+
+fn show(f: &mut fmt::Formatter<'_>, p: &Path) -> fmt::Result {
+    write!(f, "{}", OneLine(&p.to_string_lossy()))
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotARepo { path } => {
+                f.write_str("not a git repository: ")?;
+                show(f, path)?;
+                f.write_str(" — run inside a git checkout")
+            }
+            Self::BareRepo { path } => {
+                f.write_str("bare repository: ")?;
+                show(f, path)?;
+                f.write_str(" — use a repository with a working tree")
+            }
+            Self::GitMissing => f.write_str("git not found — install git 2.31 or newer on PATH"),
+            Self::GitUnsupported { found, need } => write!(
+                f,
+                "git {} is too old — install git {need} or newer",
+                OneLine(found)
+            ),
+            Self::PathOccupied { path } => {
+                show(f, path)?;
+                f.write_str(" exists and is not the pernix data worktree — move it away and retry")
+            }
+            Self::ForeignBranch => f.write_str(
+                "branch pernix has no pernix.toml at its root — rename that branch and retry",
+            ),
+            Self::BranchCheckedOutElsewhere { path } => {
+                f.write_str("branch pernix is checked out at ")?;
+                show(f, path)?;
+                f.write_str(" — switch that worktree to another branch and retry")
+            }
+            Self::SchemaTooNew { found, supported } => write!(
+                f,
+                "pernix.toml schema {found} is newer than supported {supported} — upgrade pernix, reads continue"
+            ),
+            Self::UserUnset => f.write_str(
+                "git config pernix.user is unset — pass a login or set pernix.user in this repo",
+            ),
+            Self::BadLogin { login } => write!(
+                f,
+                "invalid GitHub login \"{}\" — use 1-39 chars of a-z, 0-9 and inner -",
+                OneLine(login)
+            ),
+            Self::Locked { holder } => write!(
+                f,
+                "data branch locked by {} — stop that process or wait for it",
+                OneLine(holder)
+            ),
+            Self::NotOwnItem { login } => write!(
+                f,
+                "item belongs to login {}, outside your logins — it is read only here",
+                OneLine(login)
+            ),
+            Self::Sealed { item } => {
+                write!(f, "item {item} is sealed — terminal items are read only")
+            }
+            Self::TooLarge { limit, size } => write!(
+                f,
+                "attachment of {size} bytes exceeds the {limit} byte limit — shrink or split it"
+            ),
+            Self::FrontmatterTooLarge { item, limit, size } => write!(
+                f,
+                "item {item} frontmatter of {size} bytes exceeds the {limit} byte limit — shorten its lists"
+            ),
+            Self::IdentityUnset => f.write_str(
+                "git user.name or user.email is unset — set both, pending writes are kept",
+            ),
+            Self::NotFound { item } => write!(f, "item {item} not found — refresh the board"),
+            Self::Corrupt { path, line, reason } => {
+                show(f, path)?;
+                write!(
+                    f,
+                    ":{line}: {reason} — fix the file or restore it from the pernix branch history"
+                )
+            }
+            Self::DuplicateItem { id, repos } => write!(
+                f,
+                "item {id} found in repos {repos:?} — using the first, remove the other clone from the project"
+            ),
+            Self::ForeignEdit { item, paths } => {
+                match item {
+                    Some(i) => write!(f, "foreign edit of item {i}: ")?,
+                    None => f.write_str("foreign edit in the data worktree: ")?,
+                }
+                write!(
+                    f,
+                    "{} — bytes kept in quarantine, store version restored",
+                    Paths(paths)
+                )
+            }
+            Self::LateForSealed { item, paths } => write!(
+                f,
+                "late data for sealed item {item}: {} — bytes kept in quarantine, item unchanged",
+                Paths(paths)
+            ),
+            Self::ForeignCommit { sha, paths } => write!(
+                f,
+                "commit {sha} not made by pernix changed {} — check the named items",
+                Paths(paths)
+            ),
+            Self::MergeKeptBoth { path } => {
+                f.write_str("both sides changed ")?;
+                show(f, path)?;
+                f.write_str(" — kept ours, theirs is in quarantine")
+            }
+            Self::Lww {
+                item,
+                won_at,
+                lost_at,
+            } => write!(
+                f,
+                "item {item} edited on two clones — kept the write of {}, the write of {} is in its history",
+                TimeText(*won_at),
+                TimeText(*lost_at)
+            ),
+            Self::WorktreeRepaired {
+                restored,
+                lost_pending,
+            } => {
+                write!(
+                    f,
+                    "data worktree repaired, {restored} pending writes restored"
+                )?;
+                if *lost_pending {
+                    f.write_str(" — uncommitted writes were lost with it, recheck recent changes")
+                } else {
+                    f.write_str(" — nothing to do")
+                }
+            }
+            Self::Tampered { item } => write!(
+                f,
+                "sealed item {item} changed on disk — inspect its files and the pernix branch history"
+            ),
+            Self::GitBusy { op } => write!(
+                f,
+                "git {op} busy: another git process holds a lock — data kept, retry shortly"
+            ),
+            Self::GitTimeout { op } => {
+                write!(f, "git {op} timed out — check the remote and retry")
+            }
+            Self::Git { op, code, stderr } => {
+                write!(f, "git {op} failed")?;
+                if let Some(c) = code {
+                    write!(f, " (exit {c})")?;
+                }
+                write!(f, ": {} — read the git message above", OneLine(stderr))
+            }
+            Self::AuthFailed { remote } => write!(
+                f,
+                "authentication to {} failed — check your git credentials",
+                OneLine(remote)
+            ),
+            Self::Network { remote, detail } => write!(
+                f,
+                "cannot reach {}: {} — retried at the next sync",
+                OneLine(remote),
+                OneLine(detail)
+            ),
+            Self::PushRaced { tries } => write!(
+                f,
+                "push lost the race {tries} times — local commits kept, retried at the next sync"
+            ),
+            Self::PushRejected { remote, reason } => write!(
+                f,
+                "push rejected by {} ({}) — local commits kept, allow the branch or set pernix.push=false",
+                OneLine(remote),
+                OneLine(reason)
+            ),
+            Self::Io { path, kind } => {
+                show(f, path)?;
+                write!(f, ": {kind} — check permissions and free disk space")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_is_one_line() {
+        let e = StoreError::Git {
+            op: GitOp::Push,
+            code: Some(1),
+            stderr: "fatal: x\r\nhint: y\n".into(),
+        };
+        assert_eq!(
+            e.to_string(),
+            "git push failed (exit 1): fatal: x hint: y — read the git message above"
+        );
+        let e = StoreError::ForeignEdit {
+            item: None,
+            paths: [PathBuf::from("a/b"), PathBuf::from("c")].into(),
+        };
+        assert!(
+            e.to_string()
+                .starts_with("foreign edit in the data worktree: a/b, c — ")
+        );
+        let e = StoreError::Corrupt {
+            path: "u/items/it_0000000001/item.md".into(),
+            line: 3,
+            reason: Corruption::Json,
+        };
+        assert!(!e.to_string().contains('\n'));
+    }
+}

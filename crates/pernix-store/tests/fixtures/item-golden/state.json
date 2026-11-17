@@ -1,0 +1,58 @@
+{
+  "docs": [
+    {
+      "kind": "requirements",
+      "gate": "approved",
+      "current": "at_3f9a01c201",
+      "submittedAt": "2025-11-17T08:40:02.113Z",
+      "approval": {
+        "by": "human",
+        "via": "ui",
+        "quote": "ship it: \"yes\"",
+        "at": "2025-11-17T08:40:02.113Z",
+        "hash": "sha256:0101010101010101010101010101010101010101010101010101010101010101"
+      }
+    },
+    {
+      "kind": "design",
+      "gate": "pending-review",
+      "current": "at_3f9a01c202",
+      "submittedAt": "2025-11-17T08:40:02.113Z"
+    },
+    {
+      "kind": "tasks",
+      "gate": "changes-requested",
+      "current": "at_3f9a01c203",
+      "submittedAt": "2025-11-17T08:40:02.113Z",
+      "changesOn": "at_3f9a01c203"
+    }
+  ],
+  "review": {
+    "rejections": 1,
+    "overrides": 1,
+    "heldSince": "2025-11-17T08:40:02.113Z",
+    "lastReviewed": "0101010101010101010101010101010101010101"
+  },
+  "qa": {
+    "phase": "execution",
+    "caseAuthor": "term_8ca9cfc5-1b2c claude claude-opus-5-5",
+    "cases": "at_3f9a01c206",
+    "caseReview": [
+      "term_77bb claude claude-opus-5-5",
+      "pass"
+    ],
+    "rejections": 2,
+    "overrides": 0
+  },
+  "pr": {
+    "number": 12,
+    "head": "0202020202020202020202020202020202020202",
+    "ci": "red-flake",
+    "ciAt": "2025-11-17T08:40:02.113Z",
+    "conflict": false,
+    "verdict": "approved",
+    "verdictAt": "2025-11-17T08:40:02.113Z",
+    "permission": "2025-11-17T08:40:02.113Z",
+    "cleanupDone": false
+  }
+}

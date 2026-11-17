@@ -1,0 +1,371 @@
+//! R17.6 crash recovery: the test binary re-execs itself as `crash_child`, which aborts at one
+//! `CrashPoint`; the parent reopens and asserts R8.2.
+
+#[allow(dead_code)]
+mod support;
+
+/// The rules crate's test fixtures (dev-dependency, D18).
+#[allow(dead_code, clippy::all)]
+#[path = "../../pernix-rules/tests/support/mod.rs"]
+mod rules;
+
+use std::fs;
+use std::mem::ManuallyDrop;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use pernix_model::{Item, ItemId, ItemType, Millis, Status};
+use pernix_store::{CrashPoint, GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
+use support::testutil::Scratch;
+
+const ENV_POINT: &str = "PERNIX_TEST_CRASH_POINT";
+const ENV_ROOT: &str = "PERNIX_TEST_CRASH_ROOT";
+const CRASHED: &str = "written by the crashed save";
+
+struct Push;
+impl PushPolicy for Push {
+    fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
+        true
+    }
+}
+
+fn open(s: &Scratch, path: &Path, crash_at: Option<CrashPoint>, now: i64) -> Repo {
+    open_reports(s, path, crash_at, now).0
+}
+
+fn open_reports(
+    s: &Scratch,
+    path: &Path,
+    crash_at: Option<CrashPoint>,
+    now: i64,
+) -> (Repo, Vec<StoreError>) {
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Push,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+        },
+        crash_at,
+    };
+    Repo::open(&o, Millis(now)).unwrap()
+}
+
+fn item(n: u8) -> Item {
+    let mut i = rules::fixture(ItemType::Spec, Status::Planned);
+    i.id = rules::id(n);
+    i
+}
+
+fn point(name: &str) -> CrashPoint {
+    use CrashPoint::*;
+    [
+        AfterTmpWrite,
+        AfterRename,
+        AfterUpdateIndex,
+        AfterCommitTree,
+        AfterMergeUpdateRef,
+        BeforeWorktreeReadTree,
+        PushSpawned,
+    ]
+    .into_iter()
+    .find(|p| format!("{p:?}") == name)
+    .unwrap()
+}
+
+fn tip(s: &Scratch, dir: &Path, r: &str) -> Option<String> {
+    let out = s.git(dir, &["rev-parse", "-q", "--verify", r]);
+    out.status
+        .success()
+        .then(|| String::from_utf8(out.stdout).unwrap().trim().to_owned())
+}
+
+/// The child half: runs the operation that hits the armed point. A no-op in a normal test run.
+#[test]
+fn crash_child() {
+    let (Ok(name), Some(root)) = (std::env::var(ENV_POINT), std::env::var_os(ENV_ROOT)) else {
+        return;
+    };
+    // The parent owns the scratch dir; never remove it here.
+    let s = ManuallyDrop::new(Scratch {
+        root: PathBuf::from(root),
+    });
+    let p = point(&name);
+    let mut repo = open(&s, &s.root.join("a"), Some(p), 100);
+    match p {
+        CrashPoint::AfterTmpWrite | CrashPoint::AfterRename | CrashPoint::AfterUpdateIndex => {
+            let mut it = repo.load(rules::id(1)).unwrap();
+            it.title = CRASHED.into();
+            repo.save(&it, Millis(100)).unwrap();
+        }
+        CrashPoint::AfterCommitTree => {
+            repo.commit(Millis(100)).unwrap();
+        }
+        CrashPoint::AfterMergeUpdateRef
+        | CrashPoint::BeforeWorktreeReadTree
+        | CrashPoint::PushSpawned => {
+            repo.sync(Millis(100)).unwrap();
+        }
+    }
+    panic!("{p:?} was never reached");
+}
+
+/// Every file name under `dir`, `.git` excluded.
+fn names(dir: &Path, out: &mut Vec<String>) {
+    for e in fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        if name == ".git" {
+            continue;
+        }
+        if p.is_dir() {
+            names(&p, out);
+        }
+        out.push(name);
+    }
+}
+
+/// Re-runs this test binary as `crash_child`, which must abort at `p`.
+fn kill(s: &Scratch, p: CrashPoint) {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "crash_child", "--nocapture"])
+        .env(ENV_POINT, format!("{p:?}"))
+        .env(ENV_ROOT, &s.root)
+        .output()
+        .unwrap();
+    assert!(
+        !status.status.success(),
+        "{p:?}: child did not abort: {}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(
+            status.status.signal(),
+            Some(6),
+            "{p:?}: not SIGABRT: {status:?}"
+        );
+    }
+}
+
+/// Item 1 committed and pushed by A; item 3 pushed by B (so A's next sync merges); item 2 a
+/// completed, uncommitted store write on A. Then the child crashes at `p`; R8.2 is asserted.
+fn crash(p: CrashPoint) {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    s.ok(&bare, &["config", "core.logAllRefUpdates", "always"]);
+    let a_main = s.repo("a");
+    s.ok(
+        &a_main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    s.ok(&a_main, &["push", "-q", "origin", "main"]);
+    let mut a = open(&s, &a_main, None, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, None, 3);
+    b.create(&item(3), Millis(4)).unwrap();
+    b.sync(Millis(5)).unwrap();
+    a.create(&item(2), Millis(6)).unwrap();
+    drop(a);
+    let remote_before = tip(&s, &bare, "pernix");
+
+    kill(&s, p);
+
+    let mut a = open(&s, &a_main, None, 200);
+    let data = a.data_dir().to_path_buf();
+    // No temp files, no leftover intents, no git conflict state.
+    let mut all = Vec::new();
+    names(&data, &mut all);
+    assert!(
+        !all.iter().any(|n| n.starts_with(".~px")),
+        "{p:?}: temp file left"
+    );
+    let common = a_main.join(".git");
+    for f in ["pernix/intent", "pernix/merge-intent"] {
+        assert!(!common.join(f).exists(), "{p:?}: {f} left");
+    }
+    // The data worktree's MERGE_HEAD lives in its own git-dir.
+    for which in ["--git-dir", "--git-common-dir"] {
+        let g = PathBuf::from(
+            s.ok(&data, &["rev-parse", "--path-format=absolute", which])
+                .trim(),
+        );
+        for f in ["MERGE_HEAD", "rebase-merge", "rebase-apply"] {
+            assert!(!g.join(f).exists(), "{p:?}: {} has {f}", g.display());
+        }
+    }
+    assert_eq!(s.ok(&data, &["ls-files", "-u"]), "");
+    // Every completed store write is present.
+    assert_eq!(a.load(rules::id(2)).unwrap(), item(2), "{p:?}");
+    let one = a.load(rules::id(1)).unwrap();
+    let want = match p {
+        CrashPoint::AfterTmpWrite => item(1).title,
+        CrashPoint::AfterRename | CrashPoint::AfterUpdateIndex => CRASHED.into(),
+        _ => item(1).title,
+    };
+    assert_eq!(one.title, want, "{p:?}");
+    if matches!(
+        p,
+        CrashPoint::AfterMergeUpdateRef | CrashPoint::BeforeWorktreeReadTree
+    ) {
+        assert_eq!(
+            a.load(rules::id(3)).unwrap(),
+            item(3),
+            "{p:?}: merge not finished"
+        );
+    }
+    if p == CrashPoint::PushSpawned {
+        assert_eq!(
+            tip(&s, &bare, "pernix"),
+            remote_before,
+            "push not killed mid-flight"
+        );
+    }
+    // Pending is committed by the next commit; the next sync converges.
+    a.commit(Millis(210)).unwrap();
+    assert_eq!(
+        s.ok(&data, &["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+    assert_eq!(
+        s.ok(&data, &["diff-index", "--cached", "--name-only", "HEAD"]),
+        ""
+    );
+    let tree = s.ok(&data, &["ls-tree", "-r", "--name-only", "pernix"]);
+    assert!(
+        tree.contains(&format!("alice/items/{}/item.md", rules::id(2))),
+        "{p:?}"
+    );
+    a.sync(Millis(220)).unwrap();
+    b.sync(Millis(230)).unwrap();
+    let remote = tip(&s, &bare, "pernix");
+    assert_eq!(tip(&s, &data, "pernix"), remote, "{p:?}");
+    assert_eq!(tip(&s, b.data_dir(), "pernix"), remote, "{p:?}");
+    for n in 1..=3 {
+        let id: ItemId = rules::id(n);
+        assert_eq!(a.load(id).unwrap(), b.load(id).unwrap(), "{p:?}: item {n}");
+    }
+    let log = s.ok(
+        &bare,
+        &["reflog", "show", "--format=%H", "refs/heads/pernix"],
+    );
+    let shas: Vec<&str> = log.lines().collect();
+    for pair in shas.windows(2) {
+        let ff = s.git(&bare, &["merge-base", "--is-ancestor", pair[1], pair[0]]);
+        assert!(ff.status.success(), "{p:?}: forced update on the remote");
+    }
+}
+
+#[test]
+fn after_tmp_write() {
+    crash(CrashPoint::AfterTmpWrite);
+}
+
+#[test]
+fn after_rename() {
+    crash(CrashPoint::AfterRename);
+}
+
+#[test]
+fn after_update_index() {
+    crash(CrashPoint::AfterUpdateIndex);
+}
+
+#[test]
+fn after_commit_tree() {
+    crash(CrashPoint::AfterCommitTree);
+}
+
+#[test]
+fn after_merge_update_ref() {
+    crash(CrashPoint::AfterMergeUpdateRef);
+}
+
+#[test]
+fn before_worktree_read_tree() {
+    crash(CrashPoint::BeforeWorktreeReadTree);
+}
+
+#[test]
+fn push_spawned() {
+    crash(CrashPoint::PushSpawned);
+}
+
+/// Review 2 F1: killed after the merge moved the ref, then a hand edit to a file the merge
+/// changes. The reopen quarantines the edit and still lands the merge, with no git conflict state.
+#[test]
+fn after_merge_update_ref_then_hand_edit() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = s.repo("a");
+    s.ok(
+        &a_main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    s.ok(&a_main, &["push", "-q", "origin", "main"]);
+    let mut a = open(&s, &a_main, None, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, None, 3);
+    let mut theirs = b.load(rules::id(1)).unwrap();
+    theirs.title = "from b".into();
+    b.save(&theirs, Millis(4)).unwrap();
+    b.sync(Millis(5)).unwrap();
+    a.create(&item(2), Millis(6)).unwrap();
+    let md = a.item_dir(rules::id(1)).unwrap().join("item.md");
+    drop(a);
+    kill(&s, CrashPoint::AfterMergeUpdateRef);
+    fs::write(&md, "hand edit\n").unwrap();
+
+    let (mut a, reports) = open_reports(&s, &a_main, None, 200);
+    assert!(
+        reports.iter().any(
+            |r| matches!(r, StoreError::ForeignEdit { item: Some(i), .. } if *i == rules::id(1))
+        ),
+        "{reports:?}"
+    );
+    assert_eq!(a.load(rules::id(1)).unwrap().title, "from b".into());
+    assert_eq!(a.load(rules::id(2)).unwrap(), item(2));
+    let data = a.data_dir().to_path_buf();
+    let man = fs::read_to_string(data.join("alice/quarantine.jsonl")).unwrap();
+    assert!(man.contains("foreign-edit"), "{man}");
+    let kept = fs::read_dir(data.join("alice/quarantine"))
+        .unwrap()
+        .any(|e| fs::read(e.unwrap().path()).unwrap() == b"hand edit\n");
+    assert!(kept, "hand edit bytes not quarantined");
+    assert!(!a_main.join(".git/pernix/merge-intent").exists());
+    for which in ["--git-dir", "--git-common-dir"] {
+        let g = PathBuf::from(
+            s.ok(&data, &["rev-parse", "--path-format=absolute", which])
+                .trim(),
+        );
+        assert!(
+            !g.join("MERGE_HEAD").exists(),
+            "{} has MERGE_HEAD",
+            g.display()
+        );
+    }
+    assert_eq!(s.ok(&data, &["ls-files", "-u"]), "");
+    a.commit(Millis(210)).unwrap();
+    assert_eq!(
+        s.ok(&data, &["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+    a.sync(Millis(220)).unwrap();
+    b.sync(Millis(230)).unwrap();
+    let remote = tip(&s, &bare, "pernix");
+    assert_eq!(tip(&s, &data, "pernix"), remote);
+    assert_eq!(tip(&s, b.data_dir(), "pernix"), remote);
+    for n in 1..=2 {
+        let id: ItemId = rules::id(n);
+        assert_eq!(a.load(id).unwrap(), b.load(id).unwrap(), "item {n}");
+    }
+}

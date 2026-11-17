@@ -1,0 +1,1 @@
+{"run":"at_3f9a01c207","by":"term_77bb claude claude-opus-5-5","head":"0202020202020202020202020202020202020202","at":"2025-11-17T08:40:02.113Z","cases":[{"case":"docs/test-cases/feature/a.md","outcome":"fail-env","waiver":{"reason":"flaky runner","followUp":"it_3f9a01c212"}},{"case":"docs/test-cases/product/b.md","outcome":"pass"}],"w":"2025-11-17T08:40:02.113Z"}

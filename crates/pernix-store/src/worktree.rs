@@ -1,0 +1,1099 @@
+//! Data worktree: resolve main checkout and common dir, bootstrap, adopt, repair,
+//! `info/exclude` (R6, R1.2, R1.6, R7.1-R7.3, R13.6, D16 worktree part).
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use crate::error::{Corruption, GitOp, StoreError};
+use crate::git::Git;
+use crate::layout::{ATTRIBUTES_FILE, SCHEMA_FILE, TMP_PREFIX, validate_login};
+
+pub(crate) const DATA_DIR: &str = ".pernix";
+pub(crate) const BRANCH: &str = "refs/heads/pernix";
+pub(crate) const REMOTE_BRANCH: &str = "refs/remotes/origin/pernix";
+pub(crate) const SCHEMA: u32 = 1;
+const SCHEMA_TOML: &str = "schema = 1\n";
+const ATTRIBUTES: &str = "* -text -filter -ident -working-tree-encoding\n*.jsonl merge=union\n";
+const EXCLUDE_LINE: &[u8] = b".pernix/";
+const LOCAL: Duration = Duration::from_secs(30);
+
+/// Where one repo lives on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Paths {
+    /// Main checkout: first entry of `worktree list`.
+    pub(crate) main: PathBuf,
+    /// `<common>`: the shared `.git` dir.
+    pub(crate) common: PathBuf,
+    /// `<main>/.pernix`.
+    pub(crate) data: PathBuf,
+    /// `<common>/worktrees/<id>` of the data worktree, once it exists.
+    pub(crate) data_admin: Option<PathBuf>,
+}
+
+/// What bootstrap had to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum How {
+    /// Branch and worktree were already in place.
+    Present,
+    Created,
+    Adopted,
+    Repaired,
+}
+
+/// Config values bootstrap reads once (one `config --get-regexp`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Config {
+    pub(crate) user: Option<Box<str>>,
+    pub(crate) push: Option<Box<str>>,
+    pub(crate) name: Option<Box<str>>,
+    pub(crate) email: Option<Box<str>>,
+    pub(crate) ssh: Option<Box<str>>,
+    pub(crate) origin: Option<Box<str>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Boot {
+    /// Lowercased `pernix.user`.
+    pub(crate) login: Box<str>,
+    pub(crate) how: How,
+    /// `WorktreeRepaired` when the data worktree was re-added.
+    pub(crate) reports: Vec<StoreError>,
+    /// `SchemaTooNew` when the marker is newer than `SCHEMA`: refuse writes, allow reads (R1.6).
+    pub(crate) too_new: Option<StoreError>,
+    pub(crate) config: Config,
+}
+
+/// One `worktree list --porcelain -z` record.
+#[derive(Debug, Default)]
+struct Wt {
+    path: PathBuf,
+    pernix: bool,
+    bare: bool,
+    prunable: bool,
+}
+
+/// Resolves main checkout, common dir and data dir from any path in any worktree (R6.2, R6.9).
+pub(crate) fn locate(git: &Git, path: &Path) -> Result<Paths, StoreError> {
+    let not_repo = || StoreError::NotARepo {
+        path: path.to_path_buf(),
+    };
+    if !path.is_dir() {
+        return Err(not_repo());
+    }
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        "--is-bare-repository",
+    ];
+    let out = match git.run(GitOp::Bootstrap, path, &args) {
+        Err(StoreError::Git { stderr, .. }) if stderr.contains("not a git repository") => {
+            return Err(not_repo());
+        }
+        r => r?,
+    };
+    let mut lines = out.split(|&b| b == b'\n');
+    let common = os_path(lines.next().unwrap_or_default());
+    let list = worktrees(git, path)?;
+    let bare = lines.next() == Some(b"true".as_slice());
+    let Some(first) = list.first().filter(|w| !w.bare && !bare) else {
+        return Err(StoreError::BareRepo {
+            path: path.to_path_buf(),
+        });
+    };
+    let data = first.path.join(DATA_DIR);
+    Ok(Paths {
+        main: first.path.clone(),
+        data_admin: admin_of(&common, &data),
+        common,
+        data,
+    })
+}
+
+/// Sets up, adopts or repairs the data branch and worktree; idempotent (R6, R7.1-R7.3).
+pub(crate) fn bootstrap(
+    git: &Git,
+    paths: &mut Paths,
+    login: Option<&str>,
+) -> Result<Boot, StoreError> {
+    let main = paths.main.clone();
+    let config = read_config(git, &main)?;
+    let login = match (&config.user, login) {
+        (Some(u), _) => validate_login(u)?,
+        (None, Some(l)) => validate_login(l)?,
+        (None, None) => return Err(StoreError::UserUnset),
+    };
+
+    // Refusals first, so a refused bootstrap writes nothing.
+    let list = worktrees(git, &main)?;
+    let live = list.iter().find(|w| w.pernix && !w.prunable);
+    if let Some(w) = live.filter(|w| w.path != paths.data) {
+        return Err(StoreError::BranchCheckedOutElsewhere {
+            path: w.path.clone(),
+        });
+    }
+    let exists = paths.data.symlink_metadata().is_ok();
+    let ours = admin_of(&paths.common, &paths.data).is_some();
+    if exists && live.is_none() && !ours {
+        return Err(StoreError::PathOccupied {
+            path: paths.data.clone(),
+        });
+    }
+
+    let mut how = How::Present;
+    if let Some(tip) = rev(git, &main, BRANCH)? {
+        marker(git, &main, &tip)?;
+    } else {
+        if config.origin.is_some() {
+            // Best effort: no remote branch or no network just means create (R6.1).
+            let _ = git.run(
+                GitOp::Fetch,
+                &main,
+                &[
+                    "fetch",
+                    "--quiet",
+                    "--no-tags",
+                    "origin",
+                    "+refs/heads/pernix:refs/remotes/origin/pernix",
+                ],
+            );
+        }
+        let tip = if let Some(tip) = rev(git, &main, REMOTE_BRANCH)? {
+            marker(git, &main, &tip)?;
+            how = How::Adopted;
+            tip
+        } else {
+            if config.name.is_none() || config.email.is_none() {
+                return Err(StoreError::IdentityUnset);
+            }
+            how = How::Created;
+            orphan(
+                git,
+                &main,
+                &[(ATTRIBUTES_FILE, ATTRIBUTES), (SCHEMA_FILE, SCHEMA_TOML)],
+            )?
+        };
+        git.run(GitOp::Bootstrap, &main, &["update-ref", BRANCH, &tip, ""])?;
+    }
+
+    let mut reports = Vec::new();
+    if exists {
+        if live.is_none() {
+            // Ours by admin dir but registered at another path: the repo moved (R6.4).
+            git.run(
+                GitOp::Bootstrap,
+                &main,
+                &[
+                    OsStr::new("worktree"),
+                    "repair".as_ref(),
+                    paths.data.as_os_str(),
+                ],
+            )?;
+            how = How::Repaired;
+        }
+    } else {
+        // No `.pernix/` exclude line: this clone never had a data worktree, so nothing was lost.
+        let had = has_exclude(&read_exclude(&paths.common)?);
+        let stale = list.iter().find(|w| w.pernix && w.prunable);
+        let pending = match stale {
+            Some(w) => pending(git, paths, &w.path)?,
+            None => None,
+        };
+        let mut args: Vec<&OsStr> = vec!["worktree".as_ref(), "add".as_ref(), "--quiet".as_ref()];
+        if stale.is_some() {
+            args.push("--force".as_ref()); // missing-but-registered needs it (measured)
+        }
+        args.extend([paths.data.as_os_str(), "pernix".as_ref()]);
+        git.run(GitOp::Bootstrap, &main, &args)?;
+        if how == How::Present {
+            let restored = match &pending {
+                Some(entries) => put_back(git, &paths.data, entries)?,
+                None => 0,
+            };
+            reports.push(StoreError::WorktreeRepaired {
+                restored,
+                lost_pending: pending.is_none() && had,
+            });
+            how = How::Repaired;
+        }
+    }
+
+    ensure_exclude(&paths.common)?;
+    if config.user.is_none() {
+        git.run(
+            GitOp::Config,
+            &main,
+            &["config", "--local", "pernix.user", &login],
+        )?;
+    }
+    paths.data_admin = admin_of(&paths.common, &paths.data);
+    Ok(Boot {
+        login,
+        how,
+        reports,
+        too_new: too_new(&paths.data)?,
+        config,
+    })
+}
+
+/// `SchemaTooNew` when the worktree's marker is newer than `SCHEMA` (R1.6).
+pub(crate) fn too_new(data: &Path) -> Result<Option<StoreError>, StoreError> {
+    let found = schema(data)?;
+    Ok((found > SCHEMA).then_some(StoreError::SchemaTooNew {
+        found,
+        supported: SCHEMA,
+    }))
+}
+
+/// Appends `.pernix/` to `<common>/info/exclude` once, keeping prior bytes and line endings (R6.5).
+pub(crate) fn ensure_exclude(common: &Path) -> Result<(), StoreError> {
+    let info = common.join("info");
+    let path = info.join("exclude");
+    let mut bytes = read_exclude(common)?;
+    if has_exclude(&bytes) {
+        return Ok(());
+    }
+    let eol: &[u8] = if bytes.windows(2).any(|w| w == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+        bytes.extend_from_slice(eol);
+    }
+    bytes.extend_from_slice(EXCLUDE_LINE);
+    bytes.extend_from_slice(eol);
+    fs::create_dir_all(&info).map_err(|e| io(&info, &e))?;
+    let tmp = info.join(format!("{TMP_PREFIX}exclude"));
+    fs::write(&tmp, &bytes).map_err(|e| io(&tmp, &e))?;
+    fs::rename(&tmp, &path).map_err(|e| io(&path, &e))
+}
+
+/// Bytes of `<common>/info/exclude`, empty when missing.
+fn read_exclude(common: &Path) -> Result<Vec<u8>, StoreError> {
+    let path = common.join("info").join("exclude");
+    match fs::read(&path) {
+        Ok(b) => Ok(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(io(&path, &e)),
+    }
+}
+
+fn has_exclude(bytes: &[u8]) -> bool {
+    bytes
+        .split(|&b| b == b'\n')
+        .any(|l| l.strip_suffix(b"\r").unwrap_or(l) == EXCLUDE_LINE)
+}
+
+/// Orphan commit holding `files` (root blobs), message and trailer of the store; returns its oid.
+fn orphan(git: &Git, dir: &Path, files: &[(&str, &str)]) -> Result<String, StoreError> {
+    let mut tree = String::new();
+    for (name, body) in files {
+        let oid = git.run_input(
+            GitOp::Bootstrap,
+            dir,
+            &["hash-object", "-w", "--stdin"],
+            body.as_bytes(),
+        )?;
+        tree.extend(["100644 blob ", &text(&oid), "\t", name, "\n"]);
+    }
+    let tree = git.run_input(GitOp::Bootstrap, dir, &["mktree"], tree.as_bytes())?;
+    let commit = git.run(
+        GitOp::Bootstrap,
+        dir,
+        &[
+            "commit-tree",
+            "--no-gpg-sign",
+            "-m",
+            "pernix: init [skip ci]",
+            "-m",
+            "Pernix-Store: 1",
+            &text(&tree),
+        ],
+    )?;
+    Ok(text(&commit))
+}
+
+/// Tip of `r`, `None` when the ref does not exist.
+fn rev(git: &Git, dir: &Path, r: &str) -> Result<Option<String>, StoreError> {
+    match git.run(GitOp::Bootstrap, dir, &["rev-parse", "-q", "--verify", r]) {
+        Ok(out) => Ok(Some(text(&out))),
+        Err(StoreError::Git { code: Some(1), .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A `pernix` branch without `pernix.toml` at its root is not ours (R6.7).
+fn marker(git: &Git, dir: &Path, tip: &str) -> Result<(), StoreError> {
+    let spec = format!("{tip}:{SCHEMA_FILE}");
+    git.run(GitOp::Bootstrap, dir, &["cat-file", "-e", &spec])
+        .map(drop)
+        .map_err(|_| StoreError::ForeignBranch)
+}
+
+/// `pernix.toml` must be exactly `schema = <u32>\n` (design "Branch layout").
+fn schema(data: &Path) -> Result<u32, StoreError> {
+    let path = data.join(SCHEMA_FILE);
+    let bytes = fs::read(&path).map_err(|e| io(&path, &e))?;
+    std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|s| s.strip_prefix("schema = ")?.strip_suffix('\n'))
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| StoreError::Corrupt {
+            path: SCHEMA_FILE.into(),
+            line: 1,
+            reason: Corruption::Schema,
+        })
+}
+
+fn read_config(git: &Git, dir: &Path) -> Result<Config, StoreError> {
+    let re = r"^(pernix\.(user|push)|user\.(name|email)|core\.sshcommand|remote\.origin\.url)$";
+    let out = match git.run(GitOp::Config, dir, &["config", "-z", "--get-regexp", re]) {
+        Err(StoreError::Git { code: Some(1), .. }) => return Ok(Config::default()),
+        r => r?,
+    };
+    let mut c = Config::default();
+    for rec in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+        let (key, value) = match rec.iter().position(|&b| b == b'\n') {
+            Some(i) => (&rec[..i], &rec[i + 1..]),
+            None => (rec, &b""[..]),
+        };
+        let slot = match key {
+            b"pernix.user" => &mut c.user,
+            b"pernix.push" => &mut c.push,
+            b"user.name" => &mut c.name,
+            b"user.email" => &mut c.email,
+            b"core.sshcommand" => &mut c.ssh,
+            b"remote.origin.url" => &mut c.origin,
+            _ => continue,
+        };
+        *slot = Some(String::from_utf8_lossy(value).into()); // last value wins, as in git
+    }
+    Ok(c)
+}
+
+fn worktrees(git: &Git, dir: &Path) -> Result<Vec<Wt>, StoreError> {
+    let out = git.run(
+        GitOp::Bootstrap,
+        dir,
+        &["worktree", "list", "--porcelain", "-z"],
+    )?;
+    let mut list: Vec<Wt> = Vec::new();
+    for field in out.split(|&b| b == 0) {
+        if let Some(p) = field.strip_prefix(b"worktree ") {
+            list.push(Wt {
+                path: os_path(p),
+                ..Wt::default()
+            });
+        } else if let Some(w) = list.last_mut() {
+            w.pernix |= field == b"branch refs/heads/pernix";
+            w.bare |= field == b"bare";
+            w.prunable |= field.starts_with(b"prunable");
+        }
+    }
+    Ok(list)
+}
+
+/// `<common>/worktrees/<id>` named by `<data>/.git`, if it exists and has `pernix` checked out.
+/// Matched by id, so it also finds the admin dir after the repo moved.
+fn admin_of(common: &Path, data: &Path) -> Option<PathBuf> {
+    let link = fs::read(data.join(".git")).ok()?;
+    let target = os_path(link.strip_prefix(b"gitdir: ")?.trim_ascii_end());
+    let admin = common.join("worktrees").join(target.file_name()?);
+    let head = fs::read(admin.join("HEAD")).ok()?;
+    (head.trim_ascii_end() == b"ref: refs/heads/pernix").then_some(admin)
+}
+
+/// Admin dir whose `gitdir` points at `<wt>/.git` (a registered worktree whose dir is gone).
+/// `gitdir` is relative to the admin dir under `worktree.useRelativePaths` (git 2.48+).
+fn admin_for(common: &Path, wt: &Path) -> Option<PathBuf> {
+    let want = norm(&wt.join(".git"));
+    fs::read_dir(common.join("worktrees"))
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|a| {
+            fs::read(a.join("gitdir"))
+                .is_ok_and(|g| norm(&a.join(os_path(g.trim_ascii_end()))) == want)
+        })
+}
+
+/// Lexically resolves `.`/`..`, then canonicalizes the longest existing ancestor (the tail may be gone).
+fn norm(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    let mut tail = Vec::new();
+    let mut base = out.as_path();
+    while let Some(name) = base.file_name() {
+        if let Ok(real) = canonical(base) {
+            return tail.iter().rev().fold(real, |a: PathBuf, n| a.join(n));
+        }
+        tail.push(name);
+        let Some(parent) = base.parent() else { break };
+        base = parent;
+    }
+    out
+}
+
+/// One `--index-info -z` record and whether it deletes the path.
+type Pending = (Vec<u8>, bool);
+
+/// Index entries ≠ `pernix` HEAD in the orphaned index of a deleted data worktree (D16), as
+/// `Pending` records. `None`: the admin dir is gone.
+fn pending(git: &Git, paths: &Paths, wt: &Path) -> Result<Option<Vec<Pending>>, StoreError> {
+    let Some(admin) = admin_for(&paths.common, wt) else {
+        return Ok(None);
+    };
+    let index = admin.join("index");
+    if !index.is_file() {
+        return Ok(Some(Vec::new()));
+    }
+    let out = git.exec(
+        GitOp::Bootstrap,
+        &paths.main,
+        &["diff-index", "--cached", "-z", "--no-renames", BRANCH],
+        None,
+        Some(&index),
+        LOCAL,
+    )?;
+    let mut entries = Vec::new();
+    let mut fields = out.split(|&b| b == 0);
+    while let (Some(meta), Some(path)) = (fields.next(), fields.next()) {
+        // `:<old mode> <new mode> <old oid> <new oid> <status>`
+        let parts: Vec<&[u8]> = meta.split(|&b| b == b' ').collect();
+        let (Some(mode), Some(oid)) = (parts.get(1), parts.get(3)) else {
+            continue;
+        };
+        let mut rec = [*mode, b" ", *oid, b"\t", path].concat();
+        rec.push(0);
+        entries.push((rec, mode.iter().all(|&b| b == b'0')));
+    }
+    Ok(Some(entries))
+}
+
+/// Writes `pending` entries into the fresh data worktree's index and files; returns the count.
+fn put_back(git: &Git, data: &Path, entries: &[Pending]) -> Result<u32, StoreError> {
+    if entries.is_empty() {
+        return Ok(0);
+    }
+    let info: Vec<u8> = entries
+        .iter()
+        .flat_map(|(r, _)| r.iter().copied())
+        .collect();
+    git.run_input(
+        GitOp::Bootstrap,
+        data,
+        &["update-index", "-z", "--index-info"],
+        &info,
+    )?;
+    let mut checkout = Vec::new();
+    for (rec, deleted) in entries {
+        let tab = rec.iter().position(|&b| b == b'\t').unwrap_or(0);
+        let path = &rec[tab + 1..rec.len() - 1];
+        if *deleted {
+            let file = data.join(os_path(path));
+            match fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&file, &e)),
+                _ => {}
+            }
+        } else {
+            checkout.extend_from_slice(path);
+            checkout.push(0);
+        }
+    }
+    if !checkout.is_empty() {
+        git.run_input(
+            GitOp::Bootstrap,
+            data,
+            &["checkout-index", "-f", "-z", "--stdin"],
+            &checkout,
+        )?;
+    }
+    Ok(u32::try_from(entries.len()).unwrap_or(u32::MAX))
+}
+
+fn text(out: &[u8]) -> String {
+    String::from_utf8_lossy(out.trim_ascii_end()).into_owned()
+}
+
+fn os_path(b: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(OsStr::from_bytes(b))
+    }
+    #[cfg(not(unix))]
+    {
+        // git prints `C:/x/y`; native separators so returned paths read like the OS's own.
+        PathBuf::from(String::from_utf8_lossy(b).replace('/', "\\"))
+    }
+}
+
+/// `canonicalize` without Windows' `\\?\` verbatim prefix, so it compares equal to the
+/// `C:\...` paths git reports (a verbatim prefix never equals a plain drive prefix).
+fn canonical(p: &Path) -> std::io::Result<PathBuf> {
+    let c = p.canonicalize()?;
+    #[cfg(windows)]
+    if let Some(s) = c.to_str() {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return Ok(PathBuf::from(format!(r"\\{rest}")));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return Ok(PathBuf::from(rest));
+        }
+    }
+    Ok(c)
+}
+
+fn io(path: &Path, e: &std::io::Error) -> StoreError {
+    StoreError::Io {
+        path: path.to_path_buf(),
+        kind: e.kind(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::GitEnv;
+    use crate::testutil::Scratch;
+    use std::time::SystemTime;
+
+    fn git(s: &Scratch) -> Git {
+        let (clear, set) = s.env();
+        let env = GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+        };
+        Git::resolve(&env, None).expect("resolve git")
+    }
+
+    fn boot(s: &Scratch, dir: &Path, login: Option<&str>) -> Result<(Paths, Boot), StoreError> {
+        let mut g = git(s);
+        let mut p = locate(&g, dir)?;
+        g.common = Some(p.common.clone());
+        let b = bootstrap(&g, &mut p, login)?;
+        Ok((p, b))
+    }
+
+    fn real(p: &Path) -> PathBuf {
+        canonical(p).expect("canonicalize")
+    }
+
+    fn sh(s: &Scratch, dir: &Path, args: &[&str]) -> String {
+        s.ok(dir, args)
+    }
+
+    /// Main status clean, data worktree clean on a marker, `.pernix/` excluded once.
+    fn assert_set_up(s: &Scratch, p: &Paths) {
+        assert_eq!(sh(s, &p.main, &["status", "--porcelain"]), "");
+        assert_eq!(
+            fs::read_to_string(p.data.join(SCHEMA_FILE)).expect("marker"),
+            SCHEMA_TOML
+        );
+        assert_eq!(
+            sh(s, &p.data, &["rev-parse", "--abbrev-ref", "HEAD"]),
+            "pernix\n"
+        );
+        let ex = fs::read(p.common.join("info").join("exclude")).expect("exclude");
+        let n = ex
+            .split(|&b| b == b'\n')
+            .filter(|l| l.strip_suffix(b"\r").unwrap_or(l) == EXCLUDE_LINE)
+            .count();
+        assert_eq!(n, 1);
+        assert!(p.data_admin.as_ref().is_some_and(|a| a.is_dir()));
+    }
+
+    /// Stages one new file and one deletion in the data worktree (uncommitted store writes).
+    fn stage_pending(s: &Scratch, p: &Paths) {
+        fs::create_dir_all(p.data.join("u")).expect("dir");
+        fs::write(p.data.join("u/x.txt"), "pending\n").expect("file");
+        sh(s, &p.data, &["update-index", "--add", "u/x.txt"]);
+        sh(
+            s,
+            &p.data,
+            &["update-index", "--force-remove", ".gitattributes"],
+        );
+        fs::remove_file(p.data.join(".gitattributes")).expect("rm");
+    }
+
+    fn assert_pending_back(s: &Scratch, p: &Paths) {
+        assert_eq!(
+            sh(s, &p.data, &["status", "--porcelain"]),
+            "D  .gitattributes\nA  u/x.txt\n"
+        );
+        assert_eq!(
+            fs::read_to_string(p.data.join("u/x.txt")).expect("x"),
+            "pending\n"
+        );
+        assert!(!p.data.join(".gitattributes").exists());
+    }
+
+    /// Orphan `pernix` branch with the given root files (test fixture).
+    fn branch_with(s: &Scratch, repo: &Path, files: &[(&str, &str)]) -> String {
+        let tip = orphan(&git(s), repo, files).expect("orphan");
+        sh(s, repo, &["update-ref", BRANCH, &tip]);
+        tip
+    }
+
+    /// (path, len, mtime) of every file under `dirs`.
+    fn snapshot(dirs: &[&Path]) -> Vec<(PathBuf, u64, SystemTime)> {
+        fn walk(d: &Path, out: &mut Vec<(PathBuf, u64, SystemTime)>) {
+            for e in fs::read_dir(d).expect("read_dir").map(Result::unwrap) {
+                let m = e.metadata().expect("meta");
+                if m.is_dir() {
+                    walk(&e.path(), out);
+                } else {
+                    out.push((e.path(), m.len(), m.modified().expect("mtime")));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for d in dirs {
+            walk(d, &mut out);
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn fresh_creates_orphan_worktree_exclude_and_user() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, b) = boot(&s, &repo, Some("AvatarAps")).expect("boot");
+        assert_eq!(b.how, How::Created);
+        assert_eq!(&*b.login, "avataraps");
+        assert!(b.reports.is_empty() && b.too_new.is_none());
+        assert_eq!(p.main, real(&repo));
+        assert_eq!(p.common, real(&repo).join(".git"));
+        assert_eq!(p.data, real(&repo).join(DATA_DIR));
+        assert_eq!(sh(&s, &repo, &["config", "pernix.user"]), "avataraps\n");
+        assert_set_up(&s, &p);
+        assert_eq!(
+            fs::read_to_string(p.data.join(ATTRIBUTES_FILE)).expect("attrs"),
+            ATTRIBUTES
+        );
+        assert_eq!(
+            sh(&s, &repo, &["log", "--format=%P|%B", "pernix"]),
+            "|pernix: init [skip ci]\n\nPernix-Store: 1\n\n"
+        );
+        assert_eq!(
+            sh(&s, &repo, &["ls-tree", "--name-only", "pernix"]),
+            ".gitattributes\npernix.toml\n"
+        );
+        // R6.10: main tracks nothing under .pernix even after `add -A`.
+        sh(&s, &repo, &["add", "-A"]);
+        sh(&s, &repo, &["commit", "-q", "--allow-empty", "-m", "all"]);
+        assert!(!sh(&s, &repo, &["ls-tree", "-r", "--name-only", "main"]).contains(".pernix"));
+    }
+
+    #[test]
+    fn pernix_user_wins_and_unset_writes_nothing() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        assert_eq!(boot(&s, &repo, None).unwrap_err(), StoreError::UserUnset);
+        assert!(!repo.join(DATA_DIR).exists());
+        assert!(
+            !s.git(&repo, &["rev-parse", "-q", "--verify", BRANCH])
+                .status
+                .success()
+        );
+        assert_eq!(
+            boot(&s, &repo, Some("bad_login")).unwrap_err(),
+            StoreError::BadLogin {
+                login: "bad_login".into()
+            }
+        );
+        sh(&s, &repo, &["config", "pernix.user", "Bob"]);
+        let (_, b) = boot(&s, &repo, Some("other")).expect("boot");
+        assert_eq!(&*b.login, "bob");
+        assert_eq!(sh(&s, &repo, &["config", "pernix.user"]), "Bob\n");
+    }
+
+    #[test]
+    fn identity_unset_on_create() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        sh(&s, &repo, &["config", "--unset", "user.email"]);
+        assert_eq!(
+            boot(&s, &repo, Some("u")).unwrap_err(),
+            StoreError::IdentityUnset
+        );
+        assert!(!repo.join(DATA_DIR).exists());
+    }
+
+    #[test]
+    fn remote_only_branch_is_adopted() {
+        let s = Scratch::new();
+        let bare = s.bare("remote.git");
+        let a = s.clone(&bare, "a");
+        boot(&s, &a, Some("u")).expect("boot a");
+        sh(&s, &a, &["push", "-q", "origin", "pernix"]);
+        let tip = sh(&s, &a, &["rev-parse", "pernix"]);
+        let b = s.clone(&bare, "b");
+        let (p, boot_b) = boot(&s, &b, Some("u")).expect("boot b");
+        assert_eq!(boot_b.how, How::Adopted);
+        assert_eq!(sh(&s, &b, &["rev-parse", "pernix"]), tip);
+        assert_set_up(&s, &p);
+    }
+
+    #[test]
+    fn foreign_branch_is_refused_untouched() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        sh(&s, &repo, &["branch", "pernix"]);
+        let tip = sh(&s, &repo, &["rev-parse", "pernix"]);
+        assert_eq!(
+            boot(&s, &repo, Some("u")).unwrap_err(),
+            StoreError::ForeignBranch
+        );
+        assert_eq!(sh(&s, &repo, &["rev-parse", "pernix"]), tip);
+        assert!(!repo.join(DATA_DIR).exists());
+        // Remote-only foreign branch: not adopted.
+        let bare = s.bare("remote.git");
+        sh(
+            &s,
+            &repo,
+            &["remote", "add", "origin", &bare.to_string_lossy()],
+        );
+        sh(&s, &repo, &["push", "-q", "origin", "pernix"]);
+        sh(&s, &repo, &["branch", "-D", "pernix"]);
+        assert_eq!(
+            boot(&s, &repo, Some("u")).unwrap_err(),
+            StoreError::ForeignBranch
+        );
+        assert!(
+            !s.git(&repo, &["rev-parse", "-q", "--verify", BRANCH])
+                .status
+                .success()
+        );
+    }
+
+    #[test]
+    fn branch_without_worktree_is_re_added() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        let tip = sh(&s, &repo, &["rev-parse", "pernix"]);
+        sh(&s, &repo, &["worktree", "remove", "--force", ".pernix"]);
+        assert!(has_exclude(&read_exclude(&p.common).expect("exclude")));
+        let (p2, b) = boot(&s, &repo, None).expect("reboot");
+        assert_eq!(b.how, How::Repaired);
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 0,
+                lost_pending: true
+            }]
+        );
+        assert_eq!(sh(&s, &repo, &["rev-parse", "pernix"]), tip);
+        assert_eq!(p2.data, p.data);
+        assert_set_up(&s, &p2);
+    }
+
+    #[test]
+    fn branch_without_worktree_in_clone_that_never_had_one_loses_nothing() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        branch_with(
+            &s,
+            &repo,
+            &[(ATTRIBUTES_FILE, ATTRIBUTES), (SCHEMA_FILE, SCHEMA_TOML)],
+        );
+        let (p, b) = boot(&s, &repo, Some("u")).expect("boot");
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 0,
+                lost_pending: false
+            }]
+        );
+        assert_set_up(&s, &p);
+    }
+
+    #[test]
+    fn relative_gitdir_restores_pending() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let v = sh(&s, &repo, &["--version"]);
+        let mut n = v
+            .split_whitespace()
+            .nth(2)
+            .unwrap_or_default()
+            .split('.')
+            .map(|x| x.parse::<u32>().unwrap_or(0));
+        if (n.next().unwrap_or(0), n.next().unwrap_or(0)) < (2, 48) {
+            eprintln!("skip: {v}");
+            return;
+        }
+        sh(&s, &repo, &["config", "worktree.useRelativePaths", "true"]);
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        let admin = p.data_admin.clone().expect("admin");
+        let gitdir = fs::read(admin.join("gitdir")).expect("gitdir");
+        assert!(!os_path(gitdir.trim_ascii_end()).is_absolute());
+        stage_pending(&s, &p);
+        fs::remove_dir_all(&p.data).expect("rm -rf");
+        let (p2, b) = boot(&s, &repo, None).expect("reboot");
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 2,
+                lost_pending: false
+            }]
+        );
+        assert_pending_back(&s, &p2);
+    }
+
+    #[test]
+    fn rm_rf_restores_pending_from_orphaned_index() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        stage_pending(&s, &p);
+        fs::remove_dir_all(&p.data).expect("rm -rf");
+        let (p2, b) = boot(&s, &repo, None).expect("reboot");
+        assert_eq!(b.how, How::Repaired);
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 2,
+                lost_pending: false
+            }]
+        );
+        assert_pending_back(&s, &p2);
+        assert_eq!(sh(&s, &repo, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn clean_ffdx_is_repaired() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        stage_pending(&s, &p);
+        sh(&s, &repo, &["clean", "-q", "-fdx"]);
+        assert!(p.data.exists(), "clean -fdx keeps the nested worktree");
+        sh(&s, &repo, &["clean", "-q", "-ffdx"]);
+        assert!(!p.data.exists());
+        let (p2, b) = boot(&s, &repo, None).expect("reboot");
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 2,
+                lost_pending: false
+            }]
+        );
+        assert_pending_back(&s, &p2);
+    }
+
+    #[test]
+    fn admin_dir_gone_reports_lost_pending() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        stage_pending(&s, &p);
+        fs::remove_dir_all(&p.data).expect("rm data");
+        fs::remove_dir_all(p.data_admin.as_ref().expect("admin")).expect("rm admin");
+        let (p2, b) = boot(&s, &repo, None).expect("reboot");
+        assert_eq!(
+            b.reports,
+            [StoreError::WorktreeRepaired {
+                restored: 0,
+                lost_pending: true
+            }]
+        );
+        assert_set_up(&s, &p2);
+        assert_eq!(sh(&s, &p2.data, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn moved_repo_is_repaired() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        fs::write(p.data.join("keep"), "x").expect("file");
+        sh(&s, &p.data, &["update-index", "--add", "keep"]);
+        let moved = s.root.join("moved");
+        fs::rename(&repo, &moved).expect("mv");
+        let (p2, b) = boot(&s, &moved, None).expect("reboot");
+        assert_eq!(b.how, How::Repaired);
+        assert!(b.reports.is_empty());
+        assert_eq!(p2.data, real(&moved).join(DATA_DIR));
+        assert_eq!(sh(&s, &p2.data, &["status", "--porcelain"]), "A  keep\n");
+        let list = sh(&s, &moved, &["worktree", "list", "--porcelain"]);
+        assert!(!list.contains("prunable"), "{list}");
+        assert_eq!(boot(&s, &moved, None).expect("again").1.how, How::Present);
+    }
+
+    #[test]
+    fn occupied_path_is_left_alone() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        fs::create_dir(repo.join(DATA_DIR)).expect("dir");
+        fs::write(repo.join(DATA_DIR).join("mine"), "x").expect("file");
+        assert_eq!(
+            boot(&s, &repo, Some("u")).unwrap_err(),
+            StoreError::PathOccupied {
+                path: real(&repo).join(DATA_DIR)
+            }
+        );
+        assert_eq!(
+            fs::read_to_string(repo.join(DATA_DIR).join("mine")).expect("kept"),
+            "x"
+        );
+        assert!(
+            !s.git(&repo, &["rev-parse", "-q", "--verify", BRANCH])
+                .status
+                .success()
+        );
+    }
+
+    #[test]
+    fn checked_out_elsewhere_is_refused() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        boot(&s, &repo, Some("u")).expect("boot");
+        sh(&s, &repo, &["worktree", "remove", "--force", ".pernix"]);
+        let other = s.root.join("other");
+        sh(
+            &s,
+            &repo,
+            &["worktree", "add", "-q", &other.to_string_lossy(), "pernix"],
+        );
+        assert_eq!(
+            boot(&s, &repo, None).unwrap_err(),
+            StoreError::BranchCheckedOutElsewhere { path: real(&other) }
+        );
+        assert!(!repo.join(DATA_DIR).exists());
+    }
+
+    #[test]
+    fn bare_and_not_a_repo() {
+        let s = Scratch::new();
+        let bare = s.bare("b.git");
+        assert_eq!(
+            boot(&s, &bare, Some("u")).unwrap_err(),
+            StoreError::BareRepo { path: bare.clone() }
+        );
+        let plain = s.root.join("plain");
+        fs::create_dir(&plain).expect("dir");
+        assert_eq!(
+            boot(&s, &plain, Some("u")).unwrap_err(),
+            StoreError::NotARepo {
+                path: plain.clone()
+            }
+        );
+        let missing = s.root.join("missing");
+        assert_eq!(
+            boot(&s, &missing, Some("u")).unwrap_err(),
+            StoreError::NotARepo { path: missing }
+        );
+    }
+
+    #[test]
+    fn linked_worktree_caller_acts_on_main() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let lw = s.root.join("lw");
+        sh(
+            &s,
+            &repo,
+            &["worktree", "add", "-q", "-b", "feat", &lw.to_string_lossy()],
+        );
+        let (p, b) = boot(&s, &lw, Some("u")).expect("boot");
+        assert_eq!(b.how, How::Created);
+        assert_eq!(p.main, real(&repo));
+        assert!(!lw.join(DATA_DIR).exists());
+        assert_set_up(&s, &p);
+        assert_eq!(sh(&s, &lw, &["status", "--porcelain"]), "");
+        sh(&s, &lw, &["add", "-A"]);
+        sh(&s, &lw, &["commit", "-q", "--allow-empty", "-m", "f"]);
+        assert!(!sh(&s, &repo, &["ls-tree", "-r", "--name-only", "feat"]).contains(".pernix"));
+        // From inside the data worktree too.
+        assert_eq!(
+            boot(&s, &p.data, None).expect("from data").1.how,
+            How::Present
+        );
+    }
+
+    #[test]
+    fn idempotent_rerun_changes_nothing() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let (p, _) = boot(&s, &repo, Some("u")).expect("boot");
+        let refs = sh(&s, &repo, &["for-each-ref"]);
+        let before = snapshot(&[&p.common, &p.data]);
+        let (p2, b) = boot(&s, &repo, Some("someone-else")).expect("rerun");
+        assert_eq!(snapshot(&[&p.common, &p.data]), before);
+        assert_eq!(sh(&s, &repo, &["for-each-ref"]), refs);
+        assert_eq!((b.how, b.reports.len(), &*b.login), (How::Present, 0, "u"));
+        assert_eq!(p2, p);
+        assert_set_up(&s, &p);
+    }
+
+    #[test]
+    fn schema_marker_newer_or_malformed() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        branch_with(&s, &repo, &[(SCHEMA_FILE, "schema = 2\n")]);
+        let (_, b) = boot(&s, &repo, Some("u")).expect("reads allowed");
+        assert_eq!(
+            b.too_new,
+            Some(StoreError::SchemaTooNew {
+                found: 2,
+                supported: 1
+            })
+        );
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        branch_with(&s, &repo, &[(SCHEMA_FILE, "schema=1\n")]);
+        assert_eq!(
+            boot(&s, &repo, Some("u")).unwrap_err(),
+            StoreError::Corrupt {
+                path: SCHEMA_FILE.into(),
+                line: 1,
+                reason: Corruption::Schema
+            }
+        );
+    }
+
+    #[test]
+    fn exclude_keeps_bytes_and_line_style() {
+        let s = Scratch::new();
+        let cases: [(&[u8], &[u8]); 6] = [
+            (b"", b".pernix/\n"),
+            (b"a\nb\n", b"a\nb\n.pernix/\n"),
+            (b"a\nb", b"a\nb\n.pernix/\n"),
+            (b"a\r\nb\r\n", b"a\r\nb\r\n.pernix/\r\n"),
+            (b"a\r\nb", b"a\r\nb\r\n.pernix/\r\n"),
+            (b"x\r\n.pernix/\r\ny", b"x\r\n.pernix/\r\ny"),
+        ];
+        for (i, (old, new)) in cases.iter().enumerate() {
+            let common = s.root.join(format!("c{i}"));
+            fs::create_dir_all(common.join("info")).expect("info");
+            let path = common.join("info").join("exclude");
+            fs::write(&path, old).expect("seed");
+            ensure_exclude(&common).expect("exclude");
+            ensure_exclude(&common).expect("rerun");
+            assert_eq!(fs::read(&path).expect("read"), *new, "case {i}");
+            assert_eq!(fs::read_dir(common.join("info")).expect("ls").count(), 1);
+        }
+        let fresh = s.root.join("fresh");
+        ensure_exclude(&fresh).expect("missing info dir");
+        assert_eq!(
+            fs::read(fresh.join("info").join("exclude")).expect("read"),
+            b".pernix/\n"
+        );
+    }
+}
