@@ -100,3 +100,7 @@ run: run_f30379978ca6
 - 2026-11-17T14:54:06Z verify-minted — coord 12 round 1, task task_117d3b1d96ac
 - 2026-11-17T14:55:19Z verdict — coord 12 APPROVE
 - 2026-11-17T14:57:41Z closeout — closeout worker 8526a6b (stale comments, no doc changes); tasks.md completedAt set
+- 2026-11-17T14:58:01Z note — closeout step 3: independent assisted-review worker dispatched (round 1 of max 2)
+- 2026-11-17T15:04:56Z note — review round 1: 8 findings (F1, F2 high data loss; F3-F5 medium; F6-F8 low), all sent to one rework worker test-first, then push + CI
+- 2026-11-17T15:28:23Z note — review round 1 fixed: d2852b8, 13 regression tests, CI 44112554041 green 7/7; review round 2 dispatched
+- 2026-11-17T15:34:10Z note — review round 2 (final): 2 findings (F1 medium stuck merge intent after hand edit, F2 low frontmatter >64 KiB), round-1 fixes verified; fix worker dispatched; no third review round
