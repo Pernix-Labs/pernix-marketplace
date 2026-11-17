@@ -10,7 +10,6 @@ use pernix_model::{
 
 use crate::board::{Board, Ctx, Stamp};
 use crate::body_error;
-use crate::review::wrong;
 use crate::roles::{By, primary};
 use crate::table::open_assignment;
 
@@ -52,13 +51,13 @@ pub fn check<B: Board>(
         }
         C::Pause { note, .. } => {
             if paused {
-                return Err(wrong(action, item));
+                return Err(RuleError::AlreadyPaused);
             }
             if let Some(n) = note {
                 check_body(n).map_err(body_error)?;
             }
         }
-        C::Resume if !paused => return Err(wrong(action, item)),
+        C::Resume if !paused => return Err(RuleError::NotPaused),
         _ => {}
     }
     Ok(Plan(i))

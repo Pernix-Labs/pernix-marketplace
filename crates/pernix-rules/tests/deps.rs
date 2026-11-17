@@ -107,7 +107,7 @@ fn self_edge_and_unknown_target() {
             &H,
             &b
         ),
-        RuleError::UnknownItem(id(9))
+        RuleError::UnknownDependency(id(9))
     );
 }
 

@@ -134,7 +134,7 @@ pub fn check_remove(item: &Item, target: ItemId, by: &By<'_>) -> Result<RemovePl
         .iter()
         .enumerate()
         .find(|(_, d)| d.target == target)
-        .ok_or(RuleError::UnknownItem(target))?;
+        .ok_or(RuleError::UnknownDependency(target))?;
     lock_check(item, edge.until)?;
     actor_check(by, Action::RemoveDependency)?;
     Ok(RemovePlan { index })

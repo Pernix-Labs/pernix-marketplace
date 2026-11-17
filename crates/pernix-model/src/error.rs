@@ -3,11 +3,11 @@
 use core::fmt;
 
 use crate::actor::Role;
-use crate::docs::DocKind;
+use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
 use crate::item::Until;
 use crate::status::{ItemType, Stage, Status};
-use crate::text::TextError;
+use crate::text::{GitSha, TextError};
 
 /// Every rule failure. Data only; `Display` renders one English line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +86,30 @@ pub enum RuleError {
     },
     NoOpenAssignment {
         action: Action,
+    },
+    /// CI result for a head other than the item's (R11.2).
+    StaleHead {
+        head: GitSha,
+    },
+    /// Worktree fates are already recorded (R12.5).
+    CleanupRecorded,
+    /// One fate per assignment record (R11.7).
+    FatesMismatch {
+        expected: u32,
+        got: u32,
+    },
+    /// No edge to this target (R7.6).
+    UnknownDependency(ItemId),
+    AlreadyPaused,
+    NotPaused,
+    /// Merge permission after the PR merged.
+    AlreadyMerged {
+        action: Action,
+    },
+    /// Submit or approve in a doc gate that does not allow it (R8).
+    DocGateInvalid {
+        doc: DocKind,
+        gate: DocGate,
     },
 }
 
@@ -175,6 +199,18 @@ impl fmt::Display for RuleError {
             Self::NoOpenAssignment { action } => {
                 write!(f, "{action:?} needs an open assignment")
             }
+            Self::StaleHead { head } => write!(f, "CI result for {head} is for a stale head"),
+            Self::CleanupRecorded => f.write_str("worktree cleanup is already recorded"),
+            Self::FatesMismatch { expected, got } => {
+                write!(f, "cleanup needs {expected} worktree fates, got {got}")
+            }
+            Self::UnknownDependency(id) => write!(f, "no dependency on {id}"),
+            Self::AlreadyPaused => f.write_str("assignment is already paused"),
+            Self::NotPaused => f.write_str("assignment is not paused"),
+            Self::AlreadyMerged { action } => {
+                write!(f, "{action:?} is not possible after the PR merged")
+            }
+            Self::DocGateInvalid { doc, gate } => write!(f, "{doc:?} is {gate:?}"),
         }
     }
 }

@@ -171,10 +171,7 @@ fn ci_per_head_and_reset_on_new_head() {
     };
     assert_eq!(
         run(&mut it, 3, late, &SYS, &b).unwrap_err(),
-        RuleError::WrongStage {
-            action: Action::RecordCi,
-            status: Status::Pr
-        }
+        RuleError::StaleHead { head: sha(2) }
     );
 
     let red = Ci::Red(RedCause::Own);
@@ -219,10 +216,7 @@ fn merge_permission_grant_and_revoke() {
     ] {
         assert_eq!(
             run(&mut it, n, k, &H, &b).unwrap_err(),
-            RuleError::WrongStage {
-                action,
-                status: Status::Pr
-            }
+            RuleError::AlreadyMerged { action }
         );
     }
 }
@@ -265,9 +259,9 @@ fn cleanup_records_fate_per_assignment() {
     let fates = |f: Vec<WorktreeFate>| CommandKind::RecordCleanup { fates: f.into() };
     assert_eq!(
         run(&mut it, 1, fates(vec![WorktreeFate::Removed]), &SYS, &b).unwrap_err(),
-        RuleError::WrongStage {
-            action: Action::RecordCleanup,
-            status: Status::Pr
+        RuleError::FatesMismatch {
+            expected: 2,
+            got: 1
         }
     );
     let e = run(
@@ -295,10 +289,7 @@ fn cleanup_records_fate_per_assignment() {
     assert_eq!(*last_op(&it), Op::Cleanup);
 
     // A second cleanup would overwrite fates (R12.5).
-    let wrong = RuleError::WrongStage {
-        action: Action::RecordCleanup,
-        status: Status::Pr,
-    };
+    let wrong = RuleError::CleanupRecorded;
     let again = || fates(vec![WorktreeFate::Removed, WorktreeFate::Removed]);
     assert_eq!(run(&mut it, 3, again(), &SYS, &b).unwrap_err(), wrong);
     // A fate already on a record blocks cleanup even before cleanup_done is set.

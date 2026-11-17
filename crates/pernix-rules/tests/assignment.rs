@@ -213,20 +213,14 @@ fn pause_and_resume() {
     assert!(matches!(*last_op(&it), Op::Paused { index: 0, .. }));
     assert_eq!(
         run(&mut it, 2, pause(), &H, &b).unwrap_err(),
-        RuleError::WrongStage {
-            action: Action::Pause,
-            status: Status::InProgress
-        }
+        RuleError::AlreadyPaused
     );
     run(&mut it, 3, CommandKind::Resume, &H, &b).unwrap();
     assert_eq!(it.assignments[0].pause, None);
     assert_eq!(*last_op(&it), Op::Resumed { index: 0 });
     assert_eq!(
         run(&mut it, 4, CommandKind::Resume, &H, &b).unwrap_err(),
-        RuleError::WrongStage {
-            action: Action::Resume,
-            status: Status::InProgress
-        }
+        RuleError::NotPaused
     );
 }
 

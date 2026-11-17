@@ -46,7 +46,10 @@ pub fn check<B: Board>(
                 _ => false,
             };
             if !ready {
-                return Err(wrong(Action::SubmitDoc, item));
+                return Err(RuleError::DocGateInvalid {
+                    doc: *doc,
+                    gate: s.gate,
+                });
             }
             Plan::Submit
         }
@@ -59,7 +62,10 @@ pub fn check<B: Board>(
             let by = approver(item, *doc, *via, quote.as_deref(), by)?;
             let s = state(item, *doc, Action::ApproveDoc)?;
             if s.gate != DocGate::PendingReview {
-                return Err(wrong(Action::ApproveDoc, item));
+                return Err(RuleError::DocGateInvalid {
+                    doc: *doc,
+                    gate: s.gate,
+                });
             }
             if let Some(needs) = before(*doc)
                 && state(item, needs, Action::ApproveDoc)?.gate != DocGate::Approved

@@ -89,11 +89,8 @@ fn pass(item: &mut Item, doc: DocKind, h: u8) {
     approve(item, doc, h).unwrap();
 }
 
-fn wrong(action: Action) -> Result<(), RuleError> {
-    Err(RuleError::WrongStage {
-        action,
-        status: Status::Specifying,
-    })
+fn bad_gate(gate: DocGate) -> Result<(), RuleError> {
+    Err(RuleError::DocGateInvalid { doc: R, gate })
 }
 
 #[test]
@@ -151,17 +148,17 @@ fn full_state_machine() {
 #[test]
 fn submit_needs_draft_or_new_version() {
     let mut i = spec();
-    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    assert_eq!(submit(&mut i, R, &H), bad_gate(DocGate::Missing));
     upload(&mut i, R, 1, &H).unwrap();
     submit(&mut i, R, &H).unwrap();
-    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    assert_eq!(submit(&mut i, R, &H), bad_gate(DocGate::PendingReview));
     approve(&mut i, R, 1).unwrap();
-    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    assert_eq!(submit(&mut i, R, &H), bad_gate(DocGate::Approved));
     // changes-requested on the current version: no new version yet.
     let s = &mut i.docs.as_mut().unwrap()[R as usize];
     s.gate = DocGate::ChangesRequested;
     s.changes_on = s.current;
-    assert_eq!(submit(&mut i, R, &H), wrong(Action::SubmitDoc));
+    assert_eq!(submit(&mut i, R, &H), bad_gate(DocGate::ChangesRequested));
     // A version newer than the request may be submitted.
     i.docs.as_mut().unwrap()[R as usize].changes_on = Some(att(99));
     submit(&mut i, R, &H).unwrap();
@@ -171,9 +168,9 @@ fn submit_needs_draft_or_new_version() {
 #[test]
 fn approve_needs_pending_review() {
     let mut i = spec();
-    assert_eq!(approve(&mut i, R, 1), wrong(Action::ApproveDoc));
+    assert_eq!(approve(&mut i, R, 1), bad_gate(DocGate::Missing));
     upload(&mut i, R, 1, &H).unwrap();
-    assert_eq!(approve(&mut i, R, 1), wrong(Action::ApproveDoc));
+    assert_eq!(approve(&mut i, R, 1), bad_gate(DocGate::Draft));
 }
 
 #[test]
@@ -254,7 +251,7 @@ fn human_vias_and_other_actors() {
     for actor in [as_(), rv(), qa(), ag(), SYS] {
         assert!(matches!(
             approve(&mut i, R, 1),
-            Err(RuleError::WrongStage { .. })
+            Err(RuleError::DocGateInvalid { .. })
         ));
         upload(&mut i, R, 1, &H).unwrap();
         submit(&mut i, R, &H).unwrap();

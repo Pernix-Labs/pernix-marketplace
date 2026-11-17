@@ -272,7 +272,10 @@ fn request_changes_on_pending_review_doc() {
     // No new version yet: cannot resubmit.
     assert!(matches!(
         run(&mut i, CommandKind::SubmitDoc { doc: R }, &H),
-        Err(RuleError::WrongStage { .. })
+        Err(RuleError::DocGateInvalid {
+            gate: DocGate::ChangesRequested,
+            ..
+        })
     ));
     doc(&mut i, 2);
     run(&mut i, CommandKind::SubmitDoc { doc: R }, &H).unwrap();
