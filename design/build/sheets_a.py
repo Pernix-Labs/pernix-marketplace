@@ -94,6 +94,20 @@ ICONS = {
     "seal": ("M8 1.8 L13 4 L13 8 C13 11 10.8 13.2 8 14.2 C5.2 13.2 3 11 3 8 L3 4 Z M5.8 8 L7.4 9.6 L10.4 6.4", False),
     "arrow-right": ("M3 8 L13 8 M9 4 L13 8 L9 12", False),
     "play": ("M5 3.5 L12 8 L5 12.5 Z", False),
+    "heading": ("M3 3.5 L3 12.5 M9 3.5 L9 12.5 M3 8 L9 8 M11.5 8.5 L13 7.5 L13 12.5", False),
+    "bold": ("M4.5 3 L8.8 3 A2.5 2.5 0 0 1 8.8 8 L4.5 8 Z M4.5 8 L9.6 8 A2.5 2.5 0 0 1 9.6 13 L4.5 13 Z", False),
+    "italic": ("M7 3 L12 3 M4 13 L9 13 M9.5 3 L6.5 13", False),
+    "code": ("M5.5 4.5 L2 8 L5.5 11.5 M10.5 4.5 L14 8 L10.5 11.5", False),
+    "list": ("M6 4 L13.5 4 M6 8 L13.5 8 M6 12 L13.5 12 M2.5 4 L3 4 M2.5 8 L3 8 M2.5 12 L3 12", False),
+    "task": ("M2.5 3 L6.5 3 L6.5 7 L2.5 7 Z M3.5 5 L4.3 5.8 L5.7 4.2 M9 5 L13.5 5 M2.5 9.5 L6.5 9.5 L6.5 13.5 "
+             "L2.5 13.5 Z M9 11.5 L13.5 11.5", False),
+    "quote": ("M3 3.5 L3 12.5 M6 5 L13 5 M6 8 L13 8 M6 11 L11 11", False),
+    "image": ("M2.5 3.5 L13.5 3.5 L13.5 12.5 L2.5 12.5 Z M2.5 10.5 L6 7.5 L9 10 L11 8.5 L13.5 10.5 "
+              "M10.3 6 L10.31 6", False),
+    "note": ("M3 2.5 L10 2.5 L13 5.5 L13 13.5 L3 13.5 Z M10 2.5 L10 5.5 L13 5.5 M5.5 8 L10.5 8 M5.5 10.5 L9 10.5", False),
+    "edit": ("M10.5 2.5 L13.5 5.5 L6 13 L3 13 L3 10 Z M9 4 L12 7", False),
+    "trash": ("M3 4.5 L13 4.5 M6.5 4.5 L6.5 2.5 L9.5 2.5 L9.5 4.5 M4.5 4.5 L5 13.5 L11 13.5 L11.5 4.5", False),
+    "upload": ("M8 11 L8 2.5 M4.5 6 L8 2.5 L11.5 6 M2.5 11 L2.5 13.5 L13.5 13.5 L13.5 11", False),
 }
 
 
@@ -112,7 +126,7 @@ def icon_sheet():
     notes("Icons", [
         ("Usage", ["Use only icons from this set. Need a new one? Add it here with the same grid and stroke.",
                    "Every icon-only button carries a text tooltip and an accessible name.",
-                   "Icons never carry meaning alone: status and flags always pair a dot with a word."]),
+                   "Icons never carry meaning alone: a status is a square-cornered chip with its word, a flag a pill with a dot and its word."]),
     ])
 
 
@@ -153,7 +167,8 @@ def foundations():
             T(row, COLOR[t][1], "mono-12", "ink-2", w=110)
             T(row, COLOR[t][2], "caption-12", "ink-2", fill=True)
     body = section(s, "Agent identity tiles", d="h", gap=12,
-                   note="Each Orca agent gets a tile colour, used only on its avatar tile. Fixed in both modes.")
+                   note="Each Orca agent gets a tile colour, used only on its letter avatar. claude, opencode and antigravity "
+                        "show their logo instead (sheet 03.2), so their colour is a fallback only. Fixed in both modes.")
     for a, hx in AGENT.items():
         f = F(body, a, d="h", gap=8, pad=[6, 10, 6, 6], fill="surface", stroke="border", r=8, cross="center")
         tile = F(f, "Tile", d="h", w=20, h=20, r=5, fill=hx, main="center", cross="center")
@@ -164,7 +179,7 @@ def foundations():
                    "accent-solid is the only fill for primary actions; accent-ink is the only accent text colour.",
                    "One primary button per view. Accent is for interaction, never for status.",
                    "A wash (*-50, status/*-wash) carries its own *-600 or status/*-ink text. Never put ink on a wash.",
-                   "Status and flags never rely on colour alone: a dot plus a word, and flags add their age.",
+                   "Status and flags never rely on colour alone. A status is a square-cornered chip (or square mark) with its word and no dot. A flag is a pill with a dot, its word and its age.",
                    "ink-3 is for placeholders and chip ages only. Readable meta uses ink-2."]),
         ("Status palette", ["Nine statuses, nine hues, in lifecycle order: Draft grey, Planned slate, Specifying "
                             "orchid, In Progress blue, Code Review amber, QA olive, PR cyan, Done green, Abandoned rose.",
@@ -442,6 +457,11 @@ def select_field(state, size, multi=False):
         I(LIB["Token"][("No", tz)], toks, {"Token": "+2"})
         val = None
     else:
+        av = None
+        if not multi:
+            av = I(LIB["Avatar"][("claude", "Sm")], fld, name="Avatar")
+            if empty:
+                setp(av, visible=False)
         txt = ("All projects" if multi else "Choose an agent") if empty else "claude"
         val = T(fld, txt, vst, "ink-3" if empty and state != "Disabled" else
                 ("ink-disabled" if state == "Disabled" else "ink"), fill=True, maxl=1)
@@ -459,6 +479,9 @@ def select_field(state, size, multi=False):
     bprop(c, "Show helper", hp, True)
     if toks:
         slot(toks, "Tokens")
+    if not multi:
+        bprop(c, "Show avatar", av, not empty)
+        swap(c, "Avatar", av)
     return c
 
 
@@ -480,21 +503,28 @@ def menu_item(kind, state, size="Md"):
     f = F(None, f"Kind={kind}, State={state}, Size={size}", d="h", gap=8, pad=[0, 8, 0, 8], w=240 if size == "Md" else 300,
           h=h, fill=fill, r=6, cross="center")
     ink = "ink-disabled" if state == "Disabled" else "ink"
+    if kind == "Agent":
+        av = I(LIB["Avatar"][("claude", "Sm" if size == "Md" else "Md")], f, name="Avatar")
+        if state == "Disabled":
+            setp(av, opacity=0.45)
     if kind == "Multi":
         box = F(f, "Checkbox", d="h", w=16, h=16, r=3, main="center", cross="center",
                 fill="accent-solid" if state == "Selected" else ("sunken" if state == "Disabled" else "surface"),
                 stroke=None if state == "Selected" else "control")
         if state == "Selected":
             V(box, ICONS["check"][0], "on-solid", sw=1.75)
-    lab = T(f, "pernix-marketplace", "label-13" if size == "Md" else "touch-16", ink, fill=True, maxl=1)
-    meta = T(f, "12", "mono-12", "ink-disabled" if state == "Disabled" else "ink-2")
-    if kind == "Single":
+    lab = T(f, "claude" if kind == "Agent" else "pernix-marketplace", "label-13" if size == "Md" else "touch-16", ink,
+            fill=True, maxl=1)
+    meta = T(f, "4 models" if kind == "Agent" else "12", "mono-12", "ink-disabled" if state == "Disabled" else "ink-2")
+    if kind in ("Single", "Agent"):
         chk = I(ICON["check"], f)
         if state != "Selected":
             setp(chk, visible=False)
     c = comp(f)
     tprop(c, "Label", lab)
     tprop(c, "Meta", meta)
+    if kind == "Agent":
+        swap(c, "Avatar", av)
     return c
 
 
@@ -528,7 +558,10 @@ def menu(parent, title=None, items=(), search=True, footer=True, w=264, kind="Mu
         I(ICON["search"], sf)
         T(sf, f"Filter {title}" if title else "Filter", "label-13", "ink-3", fill=True)
     for lab, meta, st in items:
-        I(LIB["Menu item"][(kind, st, "Md")], m, {"Label": lab, "Meta": meta}, fillw=True)
+        p = {"Label": lab, "Meta": meta}
+        if kind == "Agent":
+            p["Avatar"] = LIB["Avatar"][(lab, "Sm")]
+        I(LIB["Menu item"][(kind, st, "Md")], m, p, fillw=True)
     if footer:
         ft = F(m, "Footer", d="h", gap=8, pad=[6, 2, 0, 2], sh="fill", stroke="hairline", sides=[1, 0, 0, 0],
                main="spaceBetween", cross="center")
@@ -542,7 +575,12 @@ def selects():
     s = sheet(pg, "02.3", "Selects and menus", "Select and Multi-select · State × Size, the Menu item they open, and "
               "the assembled menu popover. Multi-select shows chosen values as tokens and collapses the rest into +n.")
     states = ("Default", "Hover", "Open", "Filled", "Error", "Disabled", "Read-only")
-    body = section(s, "Select · State × Size", d="v")
+    # avatars come before the pickers that show them; sheet 03.2 combines them into its Avatar set later
+    from sheets_b import avatar
+    LIB["Avatar"] = {(k, z): avatar(k, z) for z in ("Sm", "Md")
+                     for k in ("claude", "opencode", "antigravity", "codex", "Other", "Human", "Unassigned")}
+    body = section(s, "Select · State × Size", d="v", note="Show avatar puts the agent's Avatar (instance swap "
+                    "Avatar) before the value: used by the Agent and Assignee pickers.")
     comps = {(st, sz): select_field(st, sz) for sz in ("Md", "Touch") for st in states}
     LIB["Select"] = comps
     combine(list(comps.values()), "Select", body, cols=3, gap=24)
@@ -556,8 +594,9 @@ def selects():
              for st in ("Default", "Open", "Filled", "Disabled", "Read-only")}
     LIB["Multi-select"] = comps
     combine(list(comps.values()), "Multi-select", body, cols=3, gap=24)
-    body = section(s, "Menu item · Kind × State × Size", d="v")
-    comps = {(k, st, sz): menu_item(k, st, sz) for sz in ("Md", "Touch") for k in ("Single", "Multi")
+    body = section(s, "Menu item · Kind × State × Size", d="v", note="Kind Agent leads with the agent's Avatar "
+                    "(instance swap Avatar) and names the agent; Meta counts its models.")
+    comps = {(k, st, sz): menu_item(k, st, sz) for sz in ("Md", "Touch") for k in ("Single", "Multi", "Agent")
              for st in ("Default", "Hover", "Selected", "Disabled")}
     LIB["Menu item"] = comps
     combine(list(comps.values()), "Menu item", body, cols=4, gap=12)
@@ -569,8 +608,9 @@ def selects():
     body = section(s, "Assembled · select open, multi-select open", d="h", gap=48)
     a = F(body, "Select open", d="v", gap=4)
     I(LIB["Select"][("Open", "Md")], a, {"Value": "claude", "Helper": "From the Pernix agent matrix."})
-    menu(a, None, [("claude", "", "Selected"), ("opencode", "", "Default"), ("antigravity", "", "Hover"),
-                   ("codex", "", "Default")], search=False, footer=False, w=280, kind="Single")
+    menu(a, None, [("claude", "4 models", "Selected"), ("opencode", "3 models", "Default"),
+                   ("antigravity", "2 models", "Hover"), ("codex", "2 models", "Default")], search=False, footer=False,
+         w=280, kind="Agent")
     b = F(body, "Multi-select open", d="v", gap=4)
     I(LIB["Multi-select"][("Open", "Md")], b)
     menu(b, "projects", [("pernix-marketplace", "12", "Selected"), ("claude-marketplace", "21", "Selected"),
@@ -581,6 +621,9 @@ def selects():
                    "Menus with more than 7 options get a filter field at the top.",
                    "Multi menus apply on Done; Clear empties the set. Single menus apply on click and close.",
                    "Options that exist but cannot be chosen show Disabled with a reason in the Meta slot or a tooltip.",
+                   "Agent and Assignee pickers show the agent's Avatar: its logo for claude, opencode and antigravity, "
+                   "its initial otherwise. The Agent picker keeps the agent's name, because the name is the value; "
+                   "the model is its own field.",
                    "Model options depend on the chosen agent; changing the agent clears an incompatible model and "
                    "shows the error helper until a model is chosen.",
                    "Mobile opens every select and menu as a bottom sheet (sheet 07.2), never a floating popover."]),

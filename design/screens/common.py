@@ -21,6 +21,13 @@ VAR = {}    # set name -> {frozenset(variant props): variant id}
 NEEDS = "7"          # items waiting on you on the sample data, the same on every screen
 DW, DH, MW, MH = 1440, 900, 393, 852
 AGENTS = ("claude", "opencode", "antigravity", "codex")
+LOGO = ("claude", "opencode", "antigravity")   # agents whose Avatar shows a logo
+
+
+def agent_label(label):
+    """'claude · opus-5.5' -> 'opus-5.5' when the avatar shows claude's logo; letter avatars keep the agent name."""
+    agent, _, rest = label.partition(" · ")
+    return rest if agent in LOGO and rest else label
 
 
 def load():
@@ -103,6 +110,8 @@ def assignee_props(label="claude · opus-5.5", density="Compact", detail=None, l
             p["Liveness"] = ("Liveness", {"State": liveness})
     else:
         p = {"Kind": "Human" if label == "You" else "Unassigned", "Density": density}
+    if agent in AGENTS:
+        label = agent_label(label)
     if density == "Compact":
         p["Label"] = label
     else:

@@ -501,8 +501,7 @@ def project_desktop(pg, state):
         return fr
     if state == "Editing charter":
         c, hd = card(main, "Charter", meta="Markdown. Saving keeps the previous version in the project history.")
-        I("Segmented", hd, {"Options": "Write | Preview"})
-        ta = I("Textarea", c, {"State": "Focus", "Size": "Md", "Label": "Charter", "Helper": "22 points",
+        ta = I("Markdown editor", c, {"State": "Focus", "Size": "Tall", "Label": "Charter", "Show label": False, "Helper": "22 points",
                                "Value": "## Goal\nShip Pernix: Agent Mission Control as one plugin and one platform "
                                         "on Orca.\n### Charter points\n- K1 One board with one item per planned "
                                         "piece of work…"}, fillw=True)
@@ -551,8 +550,7 @@ def project_mobile(pg, state):
         context_card(b, mobile=True)
         about_cards(b)
     elif state == "Editing charter":
-        I("Segmented", b, {"Options": "Write | Preview"})
-        I("Textarea", b, {"State": "Focus", "Size": "Touch", "Label": "Charter", "Helper": "Markdown",
+        I("Markdown editor", b, {"State": "Focus", "Size": "Touch tall", "Label": "Charter", "Helper": "Markdown",
                           "Value": "## Goal\nShip Pernix as one plugin and one platform on Orca.\n### Charter "
                                    "points"}, fillw=True)
         I("Button", b, {"Variant": "Primary", "State": "Default", "Size": "Touch", "Label": "Save charter"},

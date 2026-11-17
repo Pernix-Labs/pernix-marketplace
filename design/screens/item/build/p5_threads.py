@@ -19,14 +19,19 @@ def thread_rows(parent, rows_, active=None, unread=None):
             slot(r, "Flags", "Flag chip", {"Flag": fl[0], "Age": fl[1]})
 
 
-def post_(parent, kind, author, meta, body, state="Default", agent=None, no_reply=False):
+def post_(parent, kind, author, meta, body, state="Default", agent=None, no_reply=False, image=None):
     p = {"Kind": kind, "State": state, "Meta": meta, "Body": body}
     if kind != "System":
-        p["Author"] = author
+        p["Show attachments"] = bool(image)
+    if kind != "System":
+        p["Author"] = common.agent_label(author) if kind == "Agent" else author
     if kind == "Agent":
         p["No reply needed"] = no_reply
         p["Avatar"] = common.post_avatar(agent or "claude")
-    return I("Thread post", parent, p, fillw=True)
+    t = I("Thread post", parent, p, fillw=True)
+    if image:
+        slot(t, "Attachments", "Image thumb", {"Size": "Post", "Caption": image})
+    return t
 
 
 def cite_(parent, iid):
@@ -36,9 +41,16 @@ def cite_(parent, iid):
 
 def composer(parent, state, mobile, text=None, button=None):
     p = {"State": state, "Size": "Mobile" if mobile else "Desktop"}
+    if state in ("Uploading", "Upload failed"):
+        p["Show attachments"] = True
     if text:
         p["Draft"] = text
     c = I("Composer", parent, p, fillw=True)
+    if state in ("Uploading", "Upload failed"):
+        fail = state == "Upload failed"
+        slot(c, "Attachments", "Image upload", {"State": "Failed" if fail else "Uploading",
+                                                "Size": "Touch" if mobile else "Md", "Name": "replay-after-restart.png",
+                                                "Meta": "11.8 MB · limit is 10 MB" if fail else "Pasted · 64% of 212 KB"})
     if button:
         slot(c, "Actions", "Button", {"Variant": "Primary", "Size": "Touch" if mobile else "Md",
                                       "State": "Default" if state == "Focus" else "Disabled", "Label": button})
@@ -53,6 +65,15 @@ def head(c, mobile, state, title, count, turn=None, frozen=False):
     return I("Thread header", c, p, fillw=True)
 
 
+# composer state and draft per thread state; the draft is markdown source, or its rendered text in Preview
+COMPOSE = {"waiting": ("Default", None),
+           "format": ("Focus", "Inherit it. A re-armed watch on a **new handle** keeps the cursor of the pane key."),
+           "preview": ("Preview", "Inherit it. A re-armed watch on a new handle keeps the cursor of the pane key."),
+           "uploading": ("Uploading", "Inherit it. This is what a fresh cursor does after a restart today:\n\n"
+                                      "![replay-after-restart.png](uploading…)"),
+           "uploadfail": ("Upload failed", "Inherit it. This is what a fresh cursor does after a restart today:")}
+
+
 def thread_card(parent, kind, mobile):
     c = F(parent, "Thread", d="v", gap=0, fill="surface", stroke="border", r=8, sh="fill", clip=True)
     P = {}
@@ -62,16 +83,18 @@ def thread_card(parent, kind, mobile):
             P["p"] = col(c, 4, "Posts", pad=[8, 8 if not mobile else 4, 8, 8 if not mobile else 4])
         return P["p"]
 
-    def post(parent, kind, author, meta, body, state="Default", agent=None, no_reply=False):
+    def post(parent, kind, author, meta, body, state="Default", agent=None, no_reply=False, image=None):
         if mobile and kind == "Agent":
             meta = meta.split(" · ")[-1]
-            author = author.split(" · ")[0]
-        return post_(parent(), kind, author, meta, body, state, agent, no_reply)
+            if author.split(" · ")[0] not in common.LOGO:
+                author = author.split(" · ")[0]
+        return post_(parent(), kind, author, meta, body, state, agent, no_reply, image)
 
     def cite(parent, iid):
         cite_(parent(), iid)
-    if kind == "waiting":
-        head(c, mobile, "Your turn", "Where does the watch cursor live?", "4 posts")
+    if kind in COMPOSE or kind == "image":
+        head(c, mobile, "Your turn" if kind != "image" else "Agent's turn", "Where does the watch cursor live?",
+             "5 posts" if kind == "image" else "4 posts", "claude's turn" if kind == "image" else None)
         post(posts, "Human", "You", "14:05", "Where should the watch cursor live: state.db or the item files?")
         post(posts, "Agent", "claude · opus-5.5", "term_8ca9cf · 14:12",
              "Cursor offsets live in state.db per watcher. A restart replays from the last acknowledged event. "
@@ -79,9 +102,15 @@ def thread_card(parent, kind, mobile):
         post(posts, "System", None, "14:20 · daemon", "claude moved it_c41d9e2b07 from Specifying to In Progress.")
         post(posts, "Agent", "claude · opus-5.5", "term_8ca9cf · 14:31",
              "One open point: should a re-armed watch on a new handle inherit the old cursor? The store spec touches it.",
-             state="Unread")
+             state="Unread" if kind != "image" else "Default")
         cite(posts, "it_92fd3a6b18")
-        composer(c, "Default", mobile)
+        if kind == "image":
+            post(posts, "Human", "You", "14:40", "Inherit it. This is what a fresh cursor does after a restart today:",
+                 image="replay-after-restart.png · 212 KB")
+            composer(c, "Default", mobile)
+        else:
+            st, draft = COMPOSE[kind]
+            composer(c, st, mobile, draft)
     elif kind in ("agent", "failed"):
         head(c, mobile, "Your turn" if kind == "failed" else "Agent's turn", "Should --agy forward mail lines too?",
              "3 posts", "antigravity's turn" if kind == "agent" else None)
@@ -133,6 +162,10 @@ def notes_threads():
             "Sending shows until the daemon accepts the post. A failed post stays in place with Retry.",
             "Every post carries an idempotency key, so Retry or a double tap never posts twice.",
             "Agents read and post through pernix and get each new post on their watch."]),
+        ("Markdown and images", [
+            "Posts and replies are markdown, written with the composer's editor (06.4): Write shows the source, Preview renders it. The CLI posts the same markdown (pernix thread reply --body-file).",
+            "Attach image, paste or drop adds an image. It uploads at once with progress; Reply waits until it ends. A failed upload says why and offers Retry; the text stays.",
+            "A posted image shows under the message that posted it and also in the item's Attachments, which names that thread and post. Agents attach images with --attach <path>."]),
         ("Who may do what", [
             "You and every agent on the item post, reply and resolve. Done and Abandoned freeze every thread: read-only, and a follow-up item continues the topic."]),
         ("Mobile", [
@@ -156,6 +189,11 @@ def build_page():
                                      banner=("Sealed", "Done · sealed 15 Nov", "This item is read-only. Start a follow-up item to continue.", "New follow-up")),
          "resolved", False),
         ("No threads yet", item(base, flags=[], threads=None), "empty", False),
+        ("Reply with formatting", base, "format", False),
+        ("Reply preview", base, "preview", False),
+        ("Image pasted, uploading", base, "uploading", False),
+        ("Image upload failed", base, "uploadfail", False),
+        ("Reply posted with an image", item(base, flags=[]), "image", False),
     ]
     rows_done = [(t, e, n, None) for t, e, n, _ in ROWS]
     for i, (label, it, kind, main_state) in enumerate(states):
@@ -170,7 +208,7 @@ def build_page():
             left = col(cols, 12, "List", w=440)
             right = col(cols, 12, "Open")
             rows_ = rows_done if kind == "resolved" else ROWS
-            active = {"waiting": 0, "agent": 1, "failed": 1, "resolved": 2}.get(kind)
+            active = {"agent": 1, "failed": 1, "resolved": 2, "list": None, "new": None}.get(kind, 0)
             list_card(left, rows_, active, unread=0 if kind in ("list", "new") else None, new=kind != "resolved")
             if kind == "list":
                 e = I("Empty state", right, {"Size": "Page", "Title": "Pick a thread",

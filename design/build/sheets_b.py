@@ -1,4 +1,6 @@
 """Pages: item atoms (chips, pips, badges, avatars, assignee), cards and columns, navigation, tabs, filter bar."""
+import os
+
 from core import *  # noqa: F403
 from sheets_a import ICON, ICONS, LIB, page, sheet, section, notes
 
@@ -7,8 +9,8 @@ SKEY = {s: s.lower().replace(" ", "-") for s in STATUS}
 
 def status_chip(st):
     k = SKEY[st]
-    f = F(None, f"Status={st}", d="h", gap=5, pad=[3, 8, 3, 7], r=999, fill=f"status/{k}-wash", cross="center")
-    dot(f, f"status/{k}-ink", 6)
+    # r-xs corners and no dot, so a status never reads as a flag (flags are pills with a dot)
+    f = F(None, f"Status={st}", d="h", pad=[3, 7, 3, 7], r=3, fill=f"status/{k}-wash", cross="center")
     T(f, st, "micro-11", f"status/{k}-ink")
     return comp(f)
 
@@ -80,17 +82,40 @@ def health(tone, size):
     return c
 
 
+ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "agents")
+LOGO = ("claude", "opencode", "antigravity")   # agents with a logo; any other agent gets its initial
+OPENCODE = "M16 6H8v12h8V6zm4 16H4V2h16v20z"     # design/assets/agents/opencode.svg, 24 px box
+
+
 def avatar(kind, size):
     d = 20 if size == "Sm" else 28
+    rad = 5 if size == "Sm" else 7
+    t = None
     if kind == "Human":
         f = F(None, f"Kind={kind}, Size={size}", d="h", w=d, h=d, r=999, fill="accent-50", main="center", cross="center")
         t = T(f, "A", "micro-11", "accent-ink")
     elif kind == "Unassigned":
         f = F(None, f"Kind={kind}, Size={size}", d="h", w=d, h=d, r=999, stroke="control", dash=[2, 2],
               main="center", cross="center")
-        t = None
+    elif kind == "opencode":
+        # monochrome mark: drawn as a vector so it follows ink in both modes
+        f = F(None, f"Kind={kind}, Size={size}", d="h", w=d, h=d, r=rad, fill="surface", stroke="border",
+              main="center", cross="center", clip=True)
+        gh = round(d * 0.6)   # the mark is 16 x 20 inside its 24 box
+        v = cmd("vector.create", {"path": OPENCODE, "x": 0, "y": 0, "width": round(gh * 0.8), "height": gh, "parent": f,
+                                  "name": "opencode", "props": {"fill": col("ink"), "stroke": None}})
+        bind(v, "fill", "ink")
+    elif kind in LOGO:
+        # brand logo image, the one raw-colour exception besides notes paper
+        f = F(None, f"Kind={kind}, Size={size}", w=d, h=d, r=rad, clip=True)
+        cmd("image.place", {"path": os.path.join(ASSETS, kind + ".png"), "x": 0, "y": 0, "width": d, "height": d,
+                            "parent": f, "mode": "fill"})
+    elif kind == "Other":
+        f = F(None, f"Kind={kind}, Size={size}", d="h", w=d, h=d, r=rad, fill="sunken", stroke="control",
+              main="center", cross="center")
+        t = T(f, "G", "micro-11", "ink-2")
     else:
-        f = F(None, f"Kind={kind}, Size={size}", d="h", w=d, h=d, r=5 if size == "Sm" else 7, fill=AGENT[kind],
+        f = F(None, f"Kind={kind}, Size={size}", d="h", w=d, h=d, r=rad, fill=AGENT[kind],
               main="center", cross="center")
         t = T(f, kind[0].upper(), "micro-11", "#FFFFFF")
     c = comp(f)
@@ -111,7 +136,7 @@ def assignee(kind, density):
     av_kind = {"Agent": "claude", "Human": "Human", "Unassigned": "Unassigned"}[kind]
     if density == "Compact":
         a = I(LIB["Avatar"][(av_kind, "Sm")], f, name="Avatar")
-        lab = {"Agent": "claude · opus-5.5", "Human": "You", "Unassigned": "Unassigned"}[kind]
+        lab = {"Agent": "opus-5.5", "Human": "You", "Unassigned": "Unassigned"}[kind]
         t = T(f, lab, "caption-12", "ink-2" if kind != "Unassigned" else "ink-3")
         c = comp(f)
         tprop(c, "Label", t)
@@ -125,7 +150,7 @@ def assignee(kind, density):
         lv = I(LIB["Liveness"]["Working"], av, name="Liveness")
         setp(lv, x=20, y=20)
     tx = F(f, "Text", d="v", gap=1)
-    name = {"Agent": "claude · opus-5.5", "Human": "You", "Unassigned": "Unassigned"}[kind]
+    name = {"Agent": "opus-5.5", "Human": "You", "Unassigned": "Unassigned"}[kind]
     det = {"Agent": "term_8ca9cf · working · 2m", "Human": "avataraps, aps-forvox",
            "Unassigned": "Next start: claude · opus-5.5"}[kind]
     n = T(tx, name, "label-13-strong", "ink")
@@ -151,9 +176,11 @@ def count_badge(tone):
 
 def atoms():
     pg = page("03.1 Status, flags, pips")
-    s = sheet(pg, "03.1", "Status, flags, pips", "The item vocabulary. Status chips are filled washes; flag chips are "
-              "outlined and carry their age; doc pips show the state of each Spec doc. Type badge and count badge.")
-    body = section(s, "Status chip · Status", d="v", note="Lifecycle order. A One-Off never shows Specifying.")
+    s = sheet(pg, "03.1", "Status, flags, pips", "The item vocabulary. Status chips are square-cornered washes with no "
+              "dot; flag chips are pills with a dot and carry their age; doc pips show the state of each Spec doc. Type badge and count badge.")
+    body = section(s, "Status chip · Status", d="v", note="Lifecycle order. A One-Off never shows Specifying. r-xs corners, no dot: "
+                    "the shape tells a status from a flag before the colour does. Where a status labels a column, a "
+                    "rail segment or a move target, it uses the same square mark (8 px, 2 px corners).")
     LIB["Status chip"] = {st: status_chip(st) for st in STATUS}
     combine(list(LIB["Status chip"].values()), "Status chip", body, cols=9, gap=12)
     body = section(s, "Flag chip · Flag (text property Age)", d="v",
@@ -215,6 +242,9 @@ def atoms():
             "Tampered: a sealed item's files changed after Done."]),
         ("Doc pips", ["Missing (dashed), Draft, Pending review, Approved (solid), Changes requested.",
                       "An edit to an approved doc resets it to Draft. Approval is sequential: R, then D, then T."]),
+        ("Status versus flag", ["Status: one per item, square-cornered wash chip, word only. Columns, the board "
+                                "rail, the status switcher and move targets use the square status mark.",
+                                "Flag: zero or more, pill with a round dot, word and age. Never square."]),
         ("Rules", ["Show at most 3 flags on a card; the rest collapse to +n with all of them in the tooltip.",
                    "Never show a flag's internal name. Labels are the words above.",
                    "Result is for outcomes inside a report (PASS, FAIL, BLOCKED, WAIVED, Running, Approved, "
@@ -223,11 +253,12 @@ def atoms():
 
     pg = page("03.2 Assignee and avatars")
     s = sheet(pg, "03.2", "Assignee and avatars", "Who holds an item: an agent (with its model and terminal handle), "
-              "you, or nobody. Agents are rounded squares in their agent colour, the human is a circle.")
-    body = section(s, "Avatar · Kind × Size", d="v")
-    LIB["Avatar"] = {(k, z): avatar(k, z) for z in ("Sm", "Md")
-                     for k in ("claude", "opencode", "antigravity", "codex", "Human", "Unassigned")}
-    combine(list(LIB["Avatar"].values()), "Avatar", body, cols=6, gap=16)
+              "you, or nobody. Agents are rounded squares showing their logo (claude, opencode, antigravity) or, without a logo, "
+              "their initial. The human is a circle.")
+    body = section(s, "Avatar · Kind × Size", d="v", note="claude, opencode and antigravity show their logo "
+                    "(design/assets/agents/). codex and Other are the letter fallback: codex in its agent colour, Other "
+                    "for any agent the system does not know yet, on a neutral tile (text property Initial).")
+    combine(list(LIB["Avatar"].values()), "Avatar", body, cols=7, gap=16)
     body = section(s, "Liveness · State", d="v", note="Overlaid on the agent avatar's bottom-right corner.")
     LIB["Liveness"] = {st: liveness(st) for st in ("Working", "Idle", "Blocked", "Gone")}
     combine(list(LIB["Liveness"].values()), "Liveness", body, cols=4, gap=16)
@@ -238,7 +269,10 @@ def atoms():
     LIB["Assignee"] = {(k, dn): assignee(k, dn) for dn in ("Compact", "Full") for k in ("Agent", "Human", "Unassigned")}
     combine(list(LIB["Assignee"].values()), "Assignee", body, cols=3, gap=24)
     notes("Assignee and avatars", [
-        ("Rules", ["Agent label is always <agent> · <model>. The handle shows only in Full density, in mono.",
+        ("Rules", ["When the avatar shows an agent's logo, the label is the model only (opus-5.5): the logo already "
+                   "names the agent. A letter avatar keeps <agent> · <model> (codex · gpt-5.5). Prose, such as a "
+                   "banner sentence, always names the agent.",
+                   "The handle shows only in Full density, in mono.",
                    "The human appears as You on every board. Both GitHub logins map to You on the one merged board.",
                    "Unassigned in Full density names what the next start will use.",
                    "An item may be assigned to you; then no liveness dot shows.",
@@ -299,7 +333,7 @@ def card(typ, state, size):
 def column_header(st):
     k = SKEY[st]
     f = F(None, f"Status={st}", d="h", gap=6, pad=[4, 4, 4, 4], w=256, cross="center")
-    dot(f, f"status/{k}-ink", 8)
+    swatch(f, f"status/{k}-ink", 8)
     T(f, st, "eyebrow-10", "ink")
     n = T(f, "5", "mono-12", "ink-2")
     F(f, "Spacer", d="h", sh="fill", h=1)
@@ -349,7 +383,7 @@ def board_rail(pos):
         on = i in view
         seg = F(rail, st, d="h", gap=5, pad=[0, 8, 0, 8], h=24, r=6, cross="center",
                 fill="surface" if on else None, stroke="border" if on else None)
-        dot(seg, f"status/{SKEY[st]}-ink", 6)
+        swatch(seg, f"status/{SKEY[st]}-ink", 6)
         T(seg, st, "caption-12", "ink" if on else "ink-2")
         counts[st] = T(seg, n, "mono-12", "ink-2")
     F(f, "Spacer", d="h", sh="fill", h=1)
@@ -372,7 +406,7 @@ def switcher(st):
     for_btn = F(f, "Previous", d="h", w=44, h=44, r=6, main="center", cross="center")
     I(ICON["chevron-left"], for_btn)
     mid = F(f, "Current", d="h", gap=8, sh="fill", main="center", cross="center")
-    dot(mid, f"status/{k}-ink", 8)
+    swatch(mid, f"status/{k}-ink", 8)
     T(mid, st, "touch-15-strong", "ink")
     n = T(mid, "5", "mono-12", "ink-2")
     I(ICON["chevron-down"], mid)

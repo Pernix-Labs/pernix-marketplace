@@ -1,14 +1,14 @@
 # Pernix item screens
 
-Screens 3, 4, 5, 6 and 8 of proposal section 3: Item detail, Spec docs, Threads, Review and QA reports, Assignment and start. Each state exists for Desktop (1440) and Mobile (393, iPhone 16) in the light theme. The main state of each screen also has a Dark copy in variable mode `dark`.
+Screens 3, 4, 5, 6 and 8 of proposal section 3: Item detail, Spec docs, Threads, Review and QA reports, Assignment and start, plus 14 Markdown annotation from the first human review. Each state exists for Desktop (1440) and Mobile (393, iPhone 16) in the light theme. The main state of each screen also has a Dark copy in variable mode `dark`.
 
 ## Files
 
 | Path | What |
 |---|---|
-| `design/screens/item/item.figcraft` | The screens. It starts as a copy of `design/pernix.figcraft`, so it also carries the design system pages. The screen pages are `03 Item detail`, `04 Spec docs`, `05 Threads`, `06 Review and QA reports`, `08 Assignment and start`. |
-| `design/screens/item/exports/<page>/<frame>.png` | A PNG of every screen frame and notes frame (95). |
-| `design/screens/item/build/` | The generator. `kit.py` holds the instance helpers and the build driver, `shell.py` the item page frame, `p3_*.py` to `p8_*.py` one page each. |
+| `design/screens/item/item.figcraft` | The screens. It starts as a copy of `design/pernix.figcraft`, so it also carries the design system pages. The screen pages are `03 Item detail`, `04 Spec docs`, `05 Threads`, `06 Review and QA reports`, `08 Assignment and start`, `14 Markdown annotation`. |
+| `design/screens/item/exports/<page>/<frame>.png` | A PNG of every screen frame and notes frame. |
+| `design/screens/item/build/` | The generator. `kit.py` holds the instance helpers and the build driver, `shell.py` the item page frame, `p3_*.py` to `p8_*.py` and `p14_annotate.py` one page each. |
 
 Rebuild: `python3 design/screens/item/build/build.py && design/screens/item/build/export.sh`. The generator reads `design/pernix.figcraft` and reuses `design/build/core.py` without changing either. It overwrites `item.figcraft`.
 
@@ -24,11 +24,11 @@ Draft · Planned · blocked · Specifying · In Progress · Code Review · round
 
 ### 04 Spec docs (main state: Design waits for you)
 
-Design waits for you · Requirements approved in the UI · Design approved verbally · Requirements edited after approval · Tasks waits for Design · Tasks live progress · Request changes (dialog, bottom sheet on mobile) · Editing Auto Approve (menu, bottom sheet on mobile).
+Design waits for you · Requirements approved in the UI · Design approved verbally · Requirements edited after approval · Tasks waits for Design · Tasks live progress · Changes requested with notes (Request changes now opens page 14 instead of a reason dialog) · Editing Auto Approve (menu, bottom sheet on mobile).
 
 ### 05 Threads (main state: Open thread, your turn)
 
-Thread list · Open thread, your turn · New thread · Agent's turn, reply sending · Reply failed · Resolved, item Done · No threads yet.
+Thread list · Open thread, your turn · New thread · Agent's turn, reply sending · Reply failed · Resolved, item Done · No threads yet · Reply with formatting · Reply preview · Image pasted, uploading · Image upload failed · Reply posted with an image.
 
 ### 06 Review and QA reports (main state: Code Review rounds)
 
@@ -37,6 +37,10 @@ Code Review rounds · QA phase 1, cases in review · QA phase 2, run report · R
 ### 08 Assignment and start (main state: Ready to start)
 
 Ready to start · Start requested · Working · Agent blocked on you · Terminal gone · Assigned to you.
+
+### 14 Markdown annotation (main state: With notes)
+
+Empty · Selecting a passage · Adding a note · With notes · Editing a note · Note deleted · Sending · Sent · Custom markdown file · Read-only, item Done.
 
 Totals: 40 Desktop and 40 Mobile light frames, 10 Dark frames, 5 notes frames.
 

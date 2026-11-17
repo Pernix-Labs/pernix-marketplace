@@ -105,9 +105,15 @@ def filter_bar():
 def create_edit():
     notes("07 Create and edit item", [
         ("Fields", [
-            "Type: One-Off or Spec. Title: required, up to 120 characters. Description: markdown.",
+            "Type: One-Off or Spec. Title: required, up to 120 characters.",
+            "Description: the markdown editor (06.4). Write shows the source, Preview renders it. Images are "
+            "attached with the image button, by paste or by drop; they upload at once, show progress, and must "
+            "finish before Create. A failed upload keeps the text and offers Retry. The CLI takes the same markdown "
+            "(--description-file) and images (--attach).",
             "Project and repo: where the item lives (the repo's .pernix board). Prefilled from the board filter.",
-            "Agent and model: from the Pernix agent matrix shipped with the plugin. Effort: low, medium, high.",
+            "Agent and model: from the Pernix agent matrix shipped with the plugin. Effort: low, medium, high. The "
+            "Agent and Assignee pickers show the agent's logo; an assignee beside a logo shows only its model or "
+            "handle.",
             "Assignee: empty until the foreman starts the item. You may assign yourself for work only you can do.",
             "Dependencies: other items, each with a gate point. Start: this item may start once the other has "
             "started. Implement: In Progress waits until the other is implemented. Merge: waits until it merged.",
@@ -136,6 +142,8 @@ def create_edit():
             "Errors show under their field after the first Create; the banner counts them.",
             "The daemon rejects an agent and model pair outside the matrix and a dependency that makes a cycle.",
             "Ids are assigned on create, random like it_3f9a01c2d4.",
+            "Images over 10 MB or not PNG, JPG, GIF or WebP fail in the editor's strip with the reason; nothing else "
+            "in the form changes.",
         ]),
     ])
 
