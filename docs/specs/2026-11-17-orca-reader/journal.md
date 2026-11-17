@@ -106,3 +106,6 @@ run: run_ac2ace5e938d
 - 2026-11-17T20:02:14Z closeout — closeout worker aea5b2e (README CI list); tasks.md completedAt set
 - 2026-11-17T20:02:29Z note — review round 1: independent assisted-review task task_5e15ea27d872
 - 2026-11-17T20:11:32Z note — review round 1: no blockers; fixing F1-F6, F8-F11 test-first (task task_e5a21201a9a4); F7, F12 and slice findings advisory, not fixed
+- 2026-11-17T20:22:32Z note — review round 1 fixes 2fc6f94 (6 new tests failed before fix); review round 2 task task_33e908b239e2
+- 2026-11-17T20:29:33Z note — review round 2: no blockers; fixing F1-F3, F5, F6 (record amendments), F7 + README (task task_95e74a1106f1); F4, F8, F9 advisory. Review cap reached (2 rounds): next is PR verdict ask
+- 2026-11-17T20:37:18Z note — review round 2 fixes beb0ad1, amendments 818e003, design re-approved by C (record-only). Pushing for PR
