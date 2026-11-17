@@ -198,14 +198,19 @@ fn approver(
     by: &By<'_>,
 ) -> Result<Approver, RuleError> {
     let action = Action::ApproveDoc;
-    match (by.roles.contains(Role::H), by.roles.contains(Role::FM), via) {
-        (true, _, Via::Ui | Via::Cli | Via::Verbal) => Ok(Approver::Human),
-        (false, true, Via::Verbal) if quote.is_some() => Ok(Approver::Human),
+    let approver = match (by.roles.contains(Role::H), by.roles.contains(Role::FM), via) {
+        (true, _, Via::Ui | Via::Cli | Via::Verbal) | (false, true, Via::Verbal) => Approver::Human,
         (false, true, Via::AutoApprove) => {
-            may_approve(item, doc, by, action).map(|()| Approver::Foreman)
+            may_approve(item, doc, by, action)?;
+            Approver::Foreman
         }
-        (false, true, _) => Err(RuleError::HumanOnly { action }),
-        _ => Err(not_allowed(by, action)),
+        (false, true, _) => return Err(RuleError::HumanOnly { action }),
+        _ => return Err(not_allowed(by, action)),
+    };
+    match (via, quote) {
+        (Via::Verbal, None) => Err(RuleError::QuoteRequired),
+        (Via::AutoApprove, Some(_)) => Err(RuleError::QuoteNotAllowed),
+        _ => Ok(approver),
     }
 }
 

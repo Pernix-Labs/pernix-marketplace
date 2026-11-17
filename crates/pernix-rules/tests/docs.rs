@@ -221,9 +221,13 @@ fn foreman_approves_auto_approve_docs_only() {
         approve_via(&mut i, R, 1, Via::AutoApprove, None, &fm()),
         human_only
     );
-    for via in [Via::Ui, Via::Cli, Via::Verbal] {
+    for via in [Via::Ui, Via::Cli] {
         assert_eq!(approve_via(&mut i, R, 1, via, None, &fm()), human_only);
     }
+    assert_eq!(
+        approve_via(&mut i, R, 1, Via::Verbal, None, &fm()),
+        Err(RuleError::QuoteRequired)
+    );
     i.auto_approve = DocSet::NONE.with(R);
     approve_via(&mut i, R, 1, Via::AutoApprove, None, &fm()).unwrap();
     let a = st(&i, R).approval.clone().unwrap();
@@ -265,16 +269,30 @@ fn human_vias_and_other_actors() {
         // Reset R for the next actor.
         i = spec();
     }
-    for via in [Via::Ui, Via::Cli, Via::Verbal] {
+    for (via, quote) in [
+        (Via::Ui, None),
+        (Via::Cli, None),
+        (Via::Verbal, Some("ship it")),
+    ] {
         let mut i = spec();
         upload(&mut i, R, 1, &H).unwrap();
         submit(&mut i, R, &H).unwrap();
-        approve_via(&mut i, R, 1, via, None, &H).unwrap();
+        approve_via(&mut i, R, 1, via, quote, &H).unwrap();
         assert_eq!(st(&i, R).approval.as_ref().unwrap().via, via);
     }
     let mut i = spec();
     upload(&mut i, R, 1, &H).unwrap();
     submit(&mut i, R, &H).unwrap();
+    // R8.7: verbal needs the quote, auto-approve takes none.
+    assert_eq!(
+        approve_via(&mut i, R, 1, Via::Verbal, None, &H),
+        Err(RuleError::QuoteRequired)
+    );
+    i.auto_approve = DocSet::NONE.with(R);
+    assert_eq!(
+        approve_via(&mut i, R, 1, Via::AutoApprove, Some("ok"), &fm()),
+        Err(RuleError::QuoteNotAllowed)
+    );
     assert!(matches!(
         approve_via(&mut i, R, 1, Via::AutoApprove, None, &H),
         Err(RuleError::ActorNotAllowed { .. })

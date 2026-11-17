@@ -111,6 +111,10 @@ pub enum RuleError {
         doc: DocKind,
         gate: DocGate,
     },
+    /// Verbal approval without the human's quote (R8.7).
+    QuoteRequired,
+    /// Auto-approve carries no quote (R8.7).
+    QuoteNotAllowed,
 }
 
 impl From<TextError> for RuleError {
@@ -211,6 +215,8 @@ impl fmt::Display for RuleError {
                 write!(f, "{action:?} is not possible after the PR merged")
             }
             Self::DocGateInvalid { doc, gate } => write!(f, "{doc:?} is {gate:?}"),
+            Self::QuoteRequired => f.write_str("verbal approval needs the human's quote"),
+            Self::QuoteNotAllowed => f.write_str("auto-approve takes no quote"),
         }
     }
 }
