@@ -236,7 +236,7 @@ impl Sanitizer {
                 self.deny(s);
                 self.map("project_id", s, |n| format!("project-id-{n}"))
             }
-            ("ptyId", _) => self.pty(s),
+            ("ptyId", _) => self.pty_id(s),
             ("branch", _) => self.branch(s),
             ("displayName", "repos") | ("repo", "worktrees") => {
                 self.deny_parts(s);
@@ -297,6 +297,15 @@ impl Sanitizer {
         fake
     }
 
+    /// Orca's ptyId is `<repoId>::<path>@@<hash>`; older/other shapes are opaque.
+    fn pty_id(&mut self, real: &str) -> String {
+        if real.contains("::") {
+            self.composite(real)
+        } else {
+            self.pty(real)
+        }
+    }
+
     fn pty(&mut self, real: &str) -> String {
         let fake = self.map("pty", real, |n| format!("pty-{n}"));
         self.deny(real);
@@ -325,13 +334,19 @@ impl Sanitizer {
     /// `<repoId>::<path>`, `pty:<id>::<path>@@<hash>`, `endpointIncarnation`: part by part,
     /// the opaque hash (and anything after it) kept.
     fn composite(&mut self, real: &str) -> String {
+        // `pty:<ptyId>` placeholder tab: same mapping as the terminal's ptyId.
+        if let Some(id) = real.strip_prefix("pty:") {
+            let out = format!("pty:{}", self.pty_id(id));
+            self.fakes.insert(out.clone());
+            return out;
+        }
         let Some((head, tail)) = real.split_once("::") else {
             return self.generic(real);
         };
-        let head = match head.strip_prefix("pty:") {
-            Some(id) => format!("pty:{}", self.pty(id)),
-            None if head.is_empty() => String::new(),
-            None => self.repo_id(head),
+        let head = if head.is_empty() {
+            String::new()
+        } else {
+            self.repo_id(head)
         };
         let (p, hash) = match tail.split_once("@@") {
             Some((p, h)) => (p, Some(h)),
@@ -455,7 +470,18 @@ impl Sanitizer {
             out = out.replace(&self.home.replace('\\', "/"), "/h/u");
         }
         if self.user.len() >= 3 {
-            out = out.replace(&self.user, "u");
+            // whole pieces only: `aps` must not hit `snapshot` or `elapsedMs`
+            out = out
+                .split_inclusive(SEPS)
+                .map(|p| {
+                    let body = p.trim_end_matches(SEPS);
+                    if body == self.user {
+                        format!("u{}", &p[body.len()..])
+                    } else {
+                        p.to_owned()
+                    }
+                })
+                .collect();
         }
         out
     }
@@ -540,14 +566,40 @@ fn allowed_id(s: &str) -> bool {
             .any(|p| s.strip_prefix(p).is_some_and(is_hex))
 }
 
-/// At least 24 chars of `[A-Za-z0-9_+/=-]`, not an allowed id shape, with a digit: the digit
-/// keeps long enum words (`orchestration_migration_required`) as the design's "Kept: enums" says.
+/// Lowercase identifier (enum, capability name): starts with `[a-z]`, only `[a-z0-9]` and
+/// `_ . -`, with at least one separator (so a bare hex sha stays token-like).
+fn lower_ident(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
+        && s.contains(['_', '.', '-'])
+}
+
+/// Sanitizer output: `/`-separated pieces each `h`, `u`, `<word>-<n>` (`seg-3`, `repo-id-2`,
+/// `token-1`, `cursor-4`) or an allowed id (placeholder handles).
+fn placeholder(s: &str) -> bool {
+    s.split('/').filter(|p| !p.is_empty()).all(|p| {
+        matches!(p, "h" | "u")
+            || allowed_id(p)
+            || p.rsplit_once('-').is_some_and(|(w, n)| {
+                !w.is_empty()
+                    && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                    && !n.is_empty()
+                    && n.bytes().all(|b| b.is_ascii_digit())
+            })
+    })
+}
+
+/// Token-like (design Sanitizer, amended by the coordinator; the fixture check uses this
+/// exact rule): >= 24 chars of `[A-Za-z0-9_+/=-]`, not an allowed id shape, not a lowercase
+/// identifier, not a sanitizer placeholder.
 pub fn token_like(s: &str) -> bool {
     s.len() >= 24
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_+/=-".contains(&b))
-        && s.bytes().any(|b| b.is_ascii_digit())
         && !allowed_id(s)
+        && !lower_ident(s)
+        && !placeholder(s)
 }
 
 #[cfg(test)]
@@ -561,7 +613,9 @@ mod tests {
 
     fn planted() -> Value {
         let wt = "11111111-2222-4333-8444-555555555555::/Users/alice/code/secret-repo/wt/feature-x";
-        let tab = "pty:pty-777::/Users/alice/code/secret-repo/wt/feature-x@@a1b2c3d4";
+        // real Orca shape: ptyId = <repoId>::<path>@@<hash>, placeholder tabId = pty:<ptyId>
+        let pty = "11111111-2222-4333-8444-555555555555::/Users/alice/code/secret-repo/wt/feature-x@@a1b2c3d4";
+        let tab = format!("pty:{pty}");
         let leaf = "0f0e0d0c-0b0a-4908-8706-050403020100";
         let h = "term_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
         json!({
@@ -578,7 +632,7 @@ mod tests {
                     "sourceRepoIds": ["11111111-2222-4333-8444-555555555555"]
                 }]},
                 "terminal.list": {"terminals": [{
-                    "handle": h, "tabId": tab, "leafId": leaf, "worktreeId": wt, "ptyId": "pty-777",
+                    "handle": h, "tabId": tab, "leafId": leaf, "worktreeId": wt, "ptyId": pty,
                     "title": "alice: fix the billing outage", "connected": true, "writable": true,
                     "orphaned": false, "recordedPaneKey": format!("{tab}:{leaf}"), "lastOutputAt": 1_700_000_000_000_i64
                 }]},
@@ -637,7 +691,6 @@ mod tests {
             "secret body",
             TOKEN,
             CURSOR,
-            "pty-777",
             "aaaaaaaa-bbbb",
             "11111111-2222",
             "0123456789abcdef0123",
@@ -756,14 +809,11 @@ mod tests {
         );
         assert_eq!(t["recordedPaneKey"], json!(pane));
         let tab = t["tabId"].as_str().unwrap_or_default();
-        assert!(
-            tab.starts_with(&format!(
-                "pty:{}::",
-                t["ptyId"].as_str().unwrap_or_default()
-            )),
-            "{tab}"
-        );
+        // pty id == tabId minus `pty:`; its repo id and path match the worktree id
         assert!(tab.ends_with("@@a1b2c3d4"), "{tab}");
+        let pty = t["ptyId"].as_str().unwrap_or_default();
+        assert_eq!(tab, format!("pty:{pty}"));
+        assert_eq!(pty, format!("{wt}@@a1b2c3d4"));
         // handle everywhere, including the terminal.show map key
         let h = &t["handle"];
         assert_eq!(
@@ -785,6 +835,23 @@ mod tests {
             at(&v, "/socket/orchestration.inbox/messages/0/to_handle"),
             &Value::Null
         );
+    }
+
+    #[test]
+    fn user_name_replaced_only_as_whole_piece() {
+        let mut s = Sanitizer::new("/Users/aps", "aps");
+        let mut v = json!({
+            "capabilities": ["orchestration.federation-fleet-snapshot.v1"],
+            "elapsedMs": 3,
+            "note": "owner aps at host:aps/x"
+        });
+        s.sanitize(&mut v);
+        assert_eq!(
+            v["capabilities"][0],
+            "orchestration.federation-fleet-snapshot.v1"
+        );
+        assert_eq!(v["elapsedMs"], 3);
+        assert_eq!(v["note"], "owner u at host:u/x");
     }
 
     #[test]
@@ -832,6 +899,17 @@ mod tests {
         assert!(!token_like("term_00000000-0000-4000-8000-000000000001"));
         assert!(!token_like("run_0123456789abcdef0123456789"));
         assert!(!token_like("orchestration_migration_required"));
+        assert!(!token_like("orchestration.federation-fleet-snapshot.v1"));
+        assert!(!token_like("terminal_handle_stale_reattach_required"));
+        // long all-letter strings are token-like (no digit needed)
+        assert!(token_like("AbcdefGhijklMnopqrStuvwxYz"));
+        assert!(token_like("abcdefghijklmnopqrstuvwxyz"));
+        assert!(token_like("0123456789abcdef0123456789abcdef01234567"));
+        // sanitizer placeholders are not
+        assert!(!token_like("/h/u/seg-1/seg-2/seg-3/seg-4"));
+        assert!(!token_like("/seg-10/seg-11/seg-12/seg-13"));
+        assert!(!token_like("repo-id-1/cursor-12/token-3"));
+        assert!(token_like("/h/u/seg-1/RealSecretName01/seg-2"));
         assert!(!token_like("short1"));
         assert!(!token_like("2026-11-17T16:19:58.000Z-with-more-chars"));
     }
