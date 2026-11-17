@@ -78,3 +78,6 @@ run: run_ac2ace5e938d
 - 2026-11-17T18:17:35Z verify-minted — coord 10 round 3, task task_11bdd2a897f4
 - 2026-11-17T18:23:09Z verdict — coord 10 APPROVE
 - 2026-11-17T18:23:09Z note — task 10 approved; advisories for task 12: Reader.status_why duplicates Route.why (reader.rs:288 vs route.rs:190); leftover eprintln! tests/reader.rs:526
+- 2026-11-17T18:25:14Z note — task 11 dry run aborted fail-closed (capabilities, conversationName, linkedItems.url); C allowed sanitize.rs edit: empty capabilities (not relied on), conversationName free text, linkedItems + url leaves identifying, VERSION 2
+- 2026-11-17T18:27:03Z note — task 11: linkedItems removed from IDENT_OBJECTS (holds paneKey); url leaves stay identifying
+- 2026-11-17T18:34:19Z note — task 11 live figures: Orca 1.4.259; live session Degraded (partial: one omitted SSH host), CLI spawns 0, dropped 0, median forced tick 89.6 ms; CLI wall ms / CPU s: terminal list 250/0.11, inbox 196/0.10, worktree ps 221/0.11, worker-list 641/0.11, run-list 222/0.09, repo 189/0.10, project 182/0.10, status 184/0.21. C spot-check of fixtures: no home path, user, email, URL, host name. Leftover for task 12: token rule maps long camelCase keys to token-N
