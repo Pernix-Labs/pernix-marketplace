@@ -96,3 +96,4 @@ run: run_ac2ace5e938d
 - 2026-11-17T19:19:14Z verify-minted — coord 13 round 1, task task_64266080a502
 - 2026-11-17T19:24:35Z verdict — coord 13 APPROVE
 - 2026-11-17T19:24:35Z note — task 13 approved; closeout amendment: changed-tick bound +1 per changed section (sorted-hash Arc), measured 164 for 22 rows; follow-ups not required: 4 reallocs from row Vec growth; stale terminal show miss 8 allocs in client.rs:237 scrub
+- 2026-11-17T19:35:46Z note — CI red ubuntu (cli_spawn cursor_arg ETXTBSY race); one-off fix task task_2697af1dc14e: spawn retry on ExecutableFileBusy, drop eprintln, CI runs --all-features pernix-orca tests
