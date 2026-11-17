@@ -70,3 +70,25 @@ run: run_f30379978ca6
 - 2026-11-17T13:29:21Z note — record-only design amendment for verdict ask: D11 lock holder text in sidecar <common>/pernix/lock.holder (Windows mandatory lock blocks reading the lock file)
 - 2026-11-17T13:30:38Z worker_done — coord 8, sha 8c2b1f4, rework 1: lock.holder sidecar, sweep before foreign scan
 - 2026-11-17T13:30:38Z verify-minted — coord 8 round 2, task task_66d9b890f4fa
+- 2026-11-17T13:30:56Z note — coord 8 rework SHA correction: real commit 7e1a3a3 (impl-done recorded 8c2b1f4 by implementer error, msg_eb397a821be1)
+- 2026-11-17T13:32:26Z verdict — coord 8 APPROVE
+- 2026-11-17T13:32:26Z note — closeout fix list: repo.rs:151 comment placement above attach::sweep
+- 2026-11-17T13:40:00Z worker_done — coord 9, sha 9dfc369, verifier: check set_push effective only at next open (task 8 deferred this to 9), lib.rs allow(dead_code) still present (task 1 said task 9 removes), PushSpawned crash point fires after push child exits
+- 2026-11-17T13:40:01Z verify-minted — coord 9 round 1, task task_fe836feb9394
+- 2026-11-17T13:40:33Z note — task 10 allowed to edit frontmatter.rs (Reader scratch reuse) to meet <=4 allocs/item; measured 8.62 before
+- 2026-11-17T13:43:33Z worker_done — coord 10, sha 5d28c47, release: cold scan 300 items 11.3 ms, seal verify 8.0 ms, 3.87 allocs/item, Entry 112 B (agent/model Option<u16>); frontmatter.rs scratch reuse approved by coordinator; based before task 9 merge - verify on merged HEAD
+- 2026-11-17T13:43:33Z verify-minted — coord 10 round 1, task task_96475a002193
+- 2026-11-17T13:43:48Z rework-minted — coord 9 round 1, task task_819853e387be
+- 2026-11-17T13:43:48Z note — closeout fix list: remove remaining lib.rs allow(dead_code) once dead items are used or deleted; task 11 owns PushSpawned mid-push hook in git.rs
+- 2026-11-17T13:46:15Z verdict — coord 10 APPROVE
+- 2026-11-17T13:46:15Z note — closeout fix list: index.rs:403 put() lacks refresh's other-repo guard (R14.5 duplicate id). Record-only design amendment: Entry agent/model Option<u16>, Index::project/name accessors
+- 2026-11-17T13:46:23Z worker_done — coord 9, sha 7b480d4, rework 1: set_push effective immediately; set_push(true) does not schedule push due (waits for next commit/sync)
+- 2026-11-17T13:46:23Z verify-minted — coord 9 round 2, task task_0fc86a860f28
+- 2026-11-17T13:48:00Z verdict — coord 9 APPROVE
+- 2026-11-17T13:59:56Z worker_done — coord 11, sha 83919a4, all scenarios passed with one src fix (remote.rs PushSpawned). Verifier: adversarially check each scenario is non-vacuous - conflicts actually occur (both sides changed same files before sync, merge actually runs, LWW count asserted exactly), assert_converged checks every listed condition, crash points actually abort at the named step; mutate one store behaviour mentally (e.g. drop union lines, skip quarantine) and confirm a test would fail
+- 2026-11-17T13:59:57Z verify-minted — coord 11 round 1, task task_3e680ad6136f
+- 2026-11-17T14:04:47Z rework-minted — coord 11 round 1, task task_cc25a8c38e3f
+- 2026-11-17T14:04:47Z note — record-only: crash points AfterMergeUpdateRef and BeforeWorktreeReadTree are adjacent in merge.rs (same observable state)
+- 2026-11-17T14:09:24Z worker_done — coord 11, sha 747d949, rework 1: per-file JSONL line sets, concurrent attachment union, both git dirs checked, merges>0 guard, quarantine and oid checks; no src defects exposed
+- 2026-11-17T14:09:25Z verify-minted — coord 11 round 2, task task_d0e177d2c3ca
+- 2026-11-17T14:12:02Z verdict — coord 11 APPROVE
