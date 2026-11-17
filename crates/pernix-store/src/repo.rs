@@ -1,15 +1,29 @@
 //! `Repo`: open, store lock, intents, recovery, foreign scan, save, commit, due times,
-//! fetch/merge/push folding (R6-R13, D2, D3, D11, D16). Implemented by tasks 8 and 9.
+//! fetch/merge/push folding (R6-R13, D2, D3, D11, D16). Fetch, merge and push: task 9.
 
-use std::fs::File;
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use pernix_model::{AttachmentId, ContentHash, Item, ItemId, MediaType, Millis, SealCheck};
 
-use crate::crash::CrashPoint;
-use crate::error::StoreError;
-use crate::git::GitEnv;
-use crate::remote::{FetchJob, FetchResult, PushJob, PushPolicy, PushResult};
+use crate::attach::{self, io_err};
+use crate::crash::{self, CrashPoint};
+use crate::error::{GitOp, StoreError};
+use crate::frontmatter;
+use crate::git::{Git, GitEnv};
+use crate::item_io::{self, Persisted};
+use crate::layout::{
+    ATTACHMENT_DIR, ITEM_MD, ITEMS_DIR, QUARANTINE_DIR, QUARANTINE_MANIFEST, SEAL, TMP_PREFIX,
+    item_dir, validate_login,
+};
+use crate::merge;
+use crate::quarantine::{self, Why};
+use crate::remote::{FetchJob, FetchResult, PushJob, PushPolicy, PushResult, RemoteInfo};
+use crate::text::{TimeText, parse_status};
+use crate::worktree::{self, BRANCH, Paths};
 
 /// How to open one repo.
 pub struct RepoOpts<'a> {
@@ -29,7 +43,30 @@ pub struct RepoOpts<'a> {
 
 /// One opened repo; holds the store lock for its lifetime (D11).
 #[derive(Debug)]
-pub struct Repo {}
+pub struct Repo {
+    git: Git,
+    paths: Paths,
+    login: Box<str>,
+    /// Validated, lowercased own logins; `login` included (R7.6).
+    own: Vec<Box<str>>,
+    /// `SchemaTooNew`: every write refused, reads served (R1.6).
+    too_new: Option<StoreError>,
+    crash: Option<CrashPoint>,
+    /// Held for the lifetime; the OS drops it when the process dies (R8.4).
+    _lock: File,
+    /// Tip of `refs/heads/pernix`.
+    head: String,
+    /// Index ≠ HEAD (D3).
+    pending: bool,
+    /// Items saved since the last commit, for the commit summary.
+    dirty: Vec<ItemId>,
+    due: Due,
+    /// Push policy verdict for `origin` at open (D15); `false` without `origin`.
+    push_ok: bool,
+    /// What the store last wrote per item, with the login dir holding it (D6).
+    persisted: HashMap<ItemId, (Box<str>, Persisted)>,
+    buf: Vec<u8>,
+}
 
 /// Attachment bytes staged by `Repo::stage`; feeds `NewAttachment`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,77 +91,249 @@ pub struct Outcome {
     pub reports: Vec<StoreError>,
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::unused_self)] // shortcut: stub signatures, task 8 and 9 fill them
+const COMMIT_DELAY: i64 = 2_000;
+const PUSH_DELAY: i64 = 60_000;
+
 impl Repo {
-    /// R6, R7, D16.
-    pub fn open(_o: &RepoOpts<'_>, _now: Millis) -> Result<(Self, Vec<StoreError>), StoreError> {
-        todo!("task 8")
+    /// R6, R7, D16, in the D16 order.
+    pub fn open(o: &RepoOpts<'_>, now: Millis) -> Result<(Self, Vec<StoreError>), StoreError> {
+        let probe = Git::resolve(&o.git, None)?;
+        let mut paths = worktree::locate(&probe, o.path)?;
+        let lock = take_lock(&paths.common, now)?;
+        let mut git = Git::resolve(&o.git, Some(&paths.common))?;
+        let mut own = o
+            .own_logins
+            .iter()
+            .map(|l| validate_login(l))
+            .collect::<Result<Vec<_>, _>>()?;
+        let boot = worktree::bootstrap(&git, &mut paths, o.login)?;
+        git.data_wt = paths
+            .data_admin
+            .as_ref()
+            .and_then(|a| a.file_name())
+            .map(Into::into);
+        if !own.contains(&boot.login) {
+            own.push(boot.login.clone());
+        }
+        let mut reports = boot.reports;
+        merge::finish_intent(&git, &paths)?;
+        let head = text(&git.run(GitOp::Bootstrap, &paths.data, &["rev-parse", BRANCH])?);
+        let push_ok = boot.config.origin.as_deref().is_some_and(|url| {
+            // shortcut: host/owner parsing and `remote get-url` (insteadOf) are task 9's remote.rs.
+            o.policy.allows(&RemoteInfo {
+                url,
+                host: None,
+                owner: None,
+                login: &boot.login,
+                push_flag: boot.config.push.as_deref() == Some("true"),
+            })
+        });
+        let mut repo = Self {
+            git,
+            paths,
+            login: boot.login,
+            own,
+            too_new: boot.too_new,
+            crash: o.crash_at,
+            _lock: lock,
+            head,
+            pending: false,
+            dirty: Vec::new(),
+            due: Due {
+                commit: None,
+                push: None,
+                fetch: now,
+            },
+            push_ok,
+            persisted: HashMap::new(),
+            buf: Vec::new(),
+        };
+        // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
+        reports.extend(repo.scan(now)?);
+        attach::sweep(&repo.staging(), SystemTime::now())?;
+        let diff = repo.git.run(
+            GitOp::Bootstrap,
+            &repo.paths.data,
+            &["diff-index", "--cached", "--name-only", "-z", "HEAD"],
+        )?;
+        if !diff.is_empty() {
+            repo.pending = true;
+            repo.due.commit = Some(now);
+        }
+        Ok((repo, reports))
     }
 
     pub fn login(&self) -> &str {
-        todo!("task 8")
+        &self.login
     }
 
     /// `<main checkout>/.pernix`.
     pub fn data_dir(&self) -> &Path {
-        todo!("task 8")
+        &self.paths.data
     }
 
-    pub fn item_dir(&self, _id: ItemId) -> Option<PathBuf> {
-        todo!("task 8")
+    /// The dir of `id` in whichever login dir holds it.
+    pub fn item_dir(&self, id: ItemId) -> Option<PathBuf> {
+        self.holder(id).map(|(_, dir)| dir)
     }
 
     /// R5; fills the `Persisted` cache.
-    pub fn load(&mut self, _id: ItemId) -> Result<Item, StoreError> {
-        todo!("task 8")
+    pub fn load(&mut self, id: ItemId) -> Result<Item, StoreError> {
+        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        let (item, p) = item_io::load_dir(&dir, &mut self.buf)?;
+        self.persisted.insert(id, (login, p));
+        Ok(item)
     }
 
     /// R4.1-4.2.
-    pub fn stage(&mut self, _bytes: &[u8], _media: &MediaType) -> Result<Staged, StoreError> {
-        todo!("task 8")
+    pub fn stage(&mut self, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
+        attach::stage(&self.staging(), bytes, media)
     }
 
     /// Writes a new item under the own dir (R7.4).
-    pub fn create(&mut self, _item: &Item, _now: Millis) -> Result<(), StoreError> {
-        todo!("task 8")
+    pub fn create(&mut self, item: &Item, now: Millis) -> Result<(), StoreError> {
+        self.writable()?;
+        let rel = item_dir(&self.login, item.id);
+        let dir = self.paths.data.join(&rel);
+        let staging = self.staging();
+        let crash = self.crash;
+        let p = self.journal(&[&rel], now, Some(item.id), |buf| {
+            item_io::create_dir(&dir, item, &staging, now, buf, crash).map(|(p, t)| (p, t.paths))
+        })?;
+        self.persisted.insert(item.id, (self.login.clone(), p));
+        Ok(())
     }
 
-    /// R7.5, R8, R12.3.
-    pub fn save(&mut self, _item: &Item, _now: Millis) -> Result<(), StoreError> {
-        todo!("task 8")
+    /// R7.5, R8, R12.3: writes in the dir of the holding login, which must be an own login.
+    pub fn save(&mut self, item: &Item, now: Millis) -> Result<(), StoreError> {
+        self.writable()?;
+        let (login, dir) = self
+            .holder(item.id)
+            .ok_or(StoreError::NotFound { item: item.id })?;
+        if !self.own.contains(&login) {
+            return Err(StoreError::NotOwnItem { login });
+        }
+        let mut p = match self.persisted.remove(&item.id) {
+            Some((l, p)) if l == login => p,
+            _ => item_io::load_dir(&dir, &mut self.buf)?.1, // missing cache: one load (D6)
+        };
+        let rel = item_dir(&login, item.id);
+        let staging = self.staging();
+        let crash = self.crash;
+        // On error `p` is dropped, so the next save rebuilds it from disk.
+        self.journal(&[&rel], now, Some(item.id), |buf| {
+            item_io::save_dir(&dir, item, &mut p, &staging, now, buf, crash).map(|t| ((), t.paths))
+        })?;
+        self.persisted.insert(item.id, (login, p));
+        Ok(())
     }
 
-    /// R4.6.
-    pub fn open_attachment(&self, _item: ItemId, _at: AttachmentId) -> Result<File, StoreError> {
-        todo!("task 8")
+    /// R4.6: the open file, streamed by the caller.
+    pub fn open_attachment(&self, item: ItemId, at: AttachmentId) -> Result<File, StoreError> {
+        let dir = self
+            .item_dir(item)
+            .ok_or(StoreError::NotFound { item })?
+            .join(ATTACHMENT_DIR);
+        let stem = format!("{at}.");
+        let found = fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&stem))
+            })
+            .ok_or(StoreError::NotFound { item })?;
+        File::open(&found).map_err(io_err(&found))
     }
 
-    pub fn seal_check(&self, _id: ItemId, _now: Millis) -> Result<(SealCheck, Millis), StoreError> {
-        todo!("task 8")
+    /// D9 check of the item's dir as it stands, with the check time.
+    pub fn seal_check(&self, id: ItemId, now: Millis) -> Result<(SealCheck, Millis), StoreError> {
+        let dir = self.item_dir(id).ok_or(StoreError::NotFound { item: id })?;
+        let mut buf = Vec::new();
+        let terminal = File::open(dir.join(ITEM_MD))
+            .and_then(|mut f| frontmatter::scan_head(&mut f, &mut buf))
+            .is_ok()
+            && frontmatter::split(&buf).is_ok_and(|(fm, _)| {
+                fm.split(|&b| b == b'\n')
+                    .filter_map(|l| l.strip_prefix(b"status: "))
+                    .filter_map(|s| std::str::from_utf8(s).ok())
+                    .any(|s| parse_status(s).is_some_and(|s| s.is_terminal()))
+            });
+        Ok((crate::seal::check(&dir, terminal, &mut buf)?, now))
     }
 
     pub fn due(&self) -> Due {
-        todo!("task 8")
+        self.due
     }
 
-    pub fn commit(&mut self, _now: Millis) -> Result<Outcome, StoreError> {
-        todo!("task 8")
+    /// R9: one commit of every pending store write; no process and no file touched when
+    /// nothing is pending (R9.6).
+    pub fn commit(&mut self, now: Millis) -> Result<Outcome, StoreError> {
+        if !self.pending {
+            return Ok(Outcome::default());
+        }
+        let reports = self.scan(now)?;
+        let data = self.paths.data.clone();
+        let tree = text(&self.git.run(GitOp::Commit, &data, &["write-tree"])?);
+        let msg = format!("pernix: {} [skip ci]", self.summary());
+        let args = [
+            "commit-tree",
+            "--no-gpg-sign",
+            "-p",
+            &self.head,
+            "-m",
+            &msg,
+            "-m",
+            "Pernix-Store: 1",
+            &tree,
+        ];
+        let new = match self.git.run(GitOp::Commit, &data, &args) {
+            Err(StoreError::Git { stderr, .. }) if no_identity(&stderr) => {
+                return Err(StoreError::IdentityUnset);
+            }
+            r => text(&r?),
+        };
+        crash::hit(self.crash, CrashPoint::AfterCommitTree);
+        self.git.run(
+            GitOp::Commit,
+            &data,
+            &["update-ref", BRANCH, &new, &self.head],
+        )?;
+        self.head = new;
+        self.pending = false;
+        self.dirty.clear();
+        self.due.commit = None;
+        if self.push_ok {
+            let at = Millis(now.0.saturating_add(PUSH_DELAY));
+            self.due.push = Some(self.due.push.map_or(at, |p| p.min(at)));
+        }
+        Ok(Outcome {
+            changed: Vec::new(),
+            reports,
+        })
     }
 
     /// `None`: no `origin`.
+    #[allow(clippy::unused_self)] // shortcut: stub, task 9 fills it
     pub fn fetch_job(&self) -> Option<FetchJob> {
         todo!("task 9")
     }
 
+    #[allow(clippy::needless_pass_by_value)] // shortcut: stub, task 9 fills it
     pub fn merge_fetched(&mut self, _r: FetchResult, _now: Millis) -> Result<Outcome, StoreError> {
         todo!("task 9")
     }
 
     /// `None`: policy forbids or nothing ahead.
+    #[allow(clippy::unused_self)] // shortcut: stub, task 9 fills it
     pub fn push_job(&self) -> Option<PushJob> {
         todo!("task 9")
     }
 
+    #[allow(clippy::needless_pass_by_value)] // shortcut: stub, task 9 fills it
     pub fn record_push(&mut self, _r: PushResult, _now: Millis) -> Result<Outcome, StoreError> {
         todo!("task 9")
     }
@@ -134,8 +343,356 @@ impl Repo {
         todo!("task 9")
     }
 
-    /// Writes `pernix.push` to local git config (DC2).
-    pub fn set_push(&mut self, _on: bool) -> Result<(), StoreError> {
-        todo!("task 9")
+    /// Writes `pernix.push` to local git config (DC2). Takes effect on push due times at the
+    /// next open, where the policy is evaluated.
+    pub fn set_push(&mut self, on: bool) -> Result<(), StoreError> {
+        let v = if on { "true" } else { "false" };
+        let args = ["config", "--local", "pernix.push", v];
+        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ internals
+
+    fn staging(&self) -> PathBuf {
+        self.paths.common.join("pernix").join("staging")
+    }
+
+    fn intent(&self) -> PathBuf {
+        self.paths.common.join("pernix").join("intent")
+    }
+
+    fn writable(&self) -> Result<(), StoreError> {
+        self.too_new.clone().map_or(Ok(()), Err)
+    }
+
+    /// Login dir holding `id`: own login first, then every login dir (R7.7).
+    fn holder(&self, id: ItemId) -> Option<(Box<str>, PathBuf)> {
+        let at = |login: &str| self.paths.data.join(item_dir(login, id));
+        if at(&self.login).is_dir() {
+            return Some((self.login.clone(), at(&self.login)));
+        }
+        fs::read_dir(&self.paths.data)
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .find(|l| validate_login(l).as_deref() == Ok(l.as_str()) && at(l).is_dir())
+            .map(|l| (l.as_str().into(), at(&l)))
+    }
+
+    /// D3 write: save intent naming `rels` → `write` → `update-index` → intent removed; commit
+    /// due `now + 2 s`. A failed `write` leaves the intent, so the next scan completes it.
+    fn journal<T>(
+        &mut self,
+        rels: &[&str],
+        now: Millis,
+        id: Option<ItemId>,
+        write: impl FnOnce(&mut Vec<u8>) -> Result<(T, Vec<PathBuf>), StoreError>,
+    ) -> Result<T, StoreError> {
+        let intent = self.intent();
+        let body: Vec<u8> = rels
+            .iter()
+            .flat_map(|r| [r.as_bytes(), b"\0"])
+            .flatten()
+            .copied()
+            .collect();
+        if let Some(d) = intent.parent() {
+            fs::create_dir_all(d).map_err(io_err(d))?;
+        }
+        fs::write(&intent, body).map_err(io_err(&intent))?;
+        let mut buf = std::mem::take(&mut self.buf);
+        let r = write(&mut buf);
+        self.buf = buf;
+        let (out, touched) = r?;
+        if !touched.is_empty() {
+            let mut input = Vec::new();
+            for p in &touched {
+                input.extend(rel_bytes(&self.paths.data, p));
+                input.push(0);
+            }
+            self.git.run_input(
+                GitOp::Save,
+                &self.paths.data,
+                &["update-index", "--add", "-z", "--stdin"],
+                &input,
+            )?;
+            crash::hit(self.crash, CrashPoint::AfterUpdateIndex);
+            self.pending = true;
+            if let Some(id) = id.filter(|id| !self.dirty.contains(id)) {
+                self.dirty.push(id);
+            }
+            self.due.commit = Some(Millis(now.0.saturating_add(COMMIT_DELAY)));
+        }
+        fs::remove_file(&intent).map_err(io_err(&intent))?;
+        Ok(out)
+    }
+
+    /// One `status` of the data worktree (D3, D16, R13): paths under a save intent are completed
+    /// writes (`update-index`), `.~px*` temp files are deleted, sealed item paths are left alone
+    /// (`Tampered`), every other foreign path goes to quarantine and is restored from the index
+    /// (or deleted when untracked) with a `ForeignEdit` report.
+    fn scan(&mut self, now: Millis) -> Result<Vec<StoreError>, StoreError> {
+        let data = self.paths.data.clone();
+        let args = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignored=no",
+        ];
+        let out = self.git.run(GitOp::Commit, &data, &args)?;
+        let intent_path = self.intent();
+        let intent = match fs::read(&intent_path) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(io_err(&intent_path)(e)),
+        };
+        let listed = |p: &[u8]| {
+            intent.as_deref().is_some_and(|i| {
+                i.split(|&b| b == 0)
+                    .filter(|r| !r.is_empty())
+                    .any(|r| p == r || p.strip_prefix(r).is_some_and(|t| t.first() == Some(&b'/')))
+            })
+        };
+        let mut complete: Vec<u8> = Vec::new();
+        let mut restore: Vec<u8> = Vec::new();
+        // (item, rel path, bytes or None when deleted)
+        let mut foreign: Vec<(Option<ItemId>, String, Option<Vec<u8>>)> = Vec::new();
+        let mut tampered: Vec<ItemId> = Vec::new();
+        let mut reports = Vec::new();
+        for rec in out.split(|&b| b == 0).filter(|r| r.len() > 3) {
+            let (x, y, rel) = (rec[0], rec[1], &rec[3..]);
+            let untracked = x == b'?';
+            if !untracked && y == b' ' {
+                continue; // staged store write
+            }
+            let full = data.join(os_path(rel));
+            let name = rel.rsplit(|&b| b == b'/').next().unwrap_or(rel);
+            if untracked && name.starts_with(TMP_PREFIX.as_bytes()) {
+                remove(&full)?;
+                continue;
+            }
+            if listed(rel) {
+                complete.extend_from_slice(rel);
+                complete.push(0);
+                continue;
+            }
+            let rel = String::from_utf8_lossy(rel).into_owned();
+            let item = item_of(&rel);
+            if let Some((id, dir)) = item.and_then(|id| Some((id, sealed_dir(&rel)?))) {
+                let seal_gone = y == b'D' && rel == format!("{dir}/{SEAL}");
+                if data.join(dir).join(SEAL).exists() || seal_gone {
+                    if !tampered.contains(&id) {
+                        tampered.push(id);
+                    }
+                    continue;
+                }
+            }
+            let bytes = match fs::symlink_metadata(&full) {
+                Ok(m) if m.is_file() => Some(fs::read(&full).map_err(io_err(&full))?),
+                _ => None,
+            };
+            if untracked {
+                remove(&full)?;
+            } else {
+                restore.extend_from_slice(rel.as_bytes());
+                restore.push(0);
+            }
+            foreign.push((item, rel, bytes));
+        }
+        if !complete.is_empty() {
+            self.git.run_input(
+                GitOp::Save,
+                &data,
+                &["update-index", "--add", "--remove", "-z", "--stdin"],
+                &complete,
+            )?;
+            self.pending = true;
+        }
+        if intent.is_some() {
+            remove(&intent_path)?;
+        }
+        if !restore.is_empty() {
+            self.git.run_input(
+                GitOp::Commit,
+                &data,
+                &["checkout-index", "-f", "-z", "--stdin"],
+                &restore,
+            )?;
+        }
+        if !foreign.is_empty() {
+            let q = format!("{}/{QUARANTINE_DIR}", self.login);
+            let m = format!("{}/{QUARANTINE_MANIFEST}", self.login);
+            let login = self.login.clone();
+            self.journal(&[&q, &m], now, None, |_| {
+                let mut touched = Vec::new();
+                for (item, rel, bytes) in &foreign {
+                    if let Some(b) = bytes {
+                        let (why, src) = (Why::ForeignEdit, "worktree");
+                        let paths = quarantine::add(&data, &login, why, *item, rel, b, src, now)?;
+                        touched.extend(paths.into_iter().map(|p| data.join(p)));
+                    }
+                }
+                touched.sort();
+                touched.dedup();
+                Ok(((), touched))
+            })?;
+            let mut items: Vec<Option<ItemId>> = Vec::new();
+            for f in &foreign {
+                if !items.contains(&f.0) {
+                    items.push(f.0);
+                }
+            }
+            for item in items {
+                let paths = foreign
+                    .iter()
+                    .filter(|f| f.0 == item)
+                    .map(|f| PathBuf::from(&f.1))
+                    .collect();
+                reports.push(StoreError::ForeignEdit { item, paths });
+            }
+        }
+        reports.extend(
+            tampered
+                .into_iter()
+                .map(|item| StoreError::Tampered { item }),
+        );
+        Ok(reports)
+    }
+
+    fn summary(&self) -> String {
+        match self.dirty.len() {
+            0 => "recover pending writes".into(),
+            1 => format!("save {}", self.dirty[0]),
+            n => format!("save {} and {} more", self.dirty[0], n - 1),
+        }
+    }
+}
+
+/// Takes `<common>/pernix/lock` (D11); `Locked { holder }` when another live handle has it.
+fn take_lock(common: &Path, now: Millis) -> Result<File, StoreError> {
+    let dir = common.join("pernix");
+    fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+    let path = dir.join("lock");
+    let mut f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(io_err(&path))?;
+    match f.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            let mut holder = String::new();
+            let _ = f.read_to_string(&mut holder);
+            return Err(StoreError::Locked {
+                holder: holder.trim().into(),
+            });
+        }
+        Err(TryLockError::Error(e)) => return Err(io_err(&path)(e)),
+    }
+    f.set_len(0).map_err(io_err(&path))?;
+    write!(f, "pid={} at={}", std::process::id(), TimeText(now)).map_err(io_err(&path))?;
+    Ok(f)
+}
+
+/// `<login>/items/<id>/...` → the item id.
+fn item_of(rel: &str) -> Option<ItemId> {
+    let mut parts = rel.split('/');
+    let (_, items, id) = (parts.next()?, parts.next()?, parts.next()?);
+    (items == ITEMS_DIR && parts.next().is_some())
+        .then(|| ItemId::parse(id).ok())
+        .flatten()
+}
+
+/// `<login>/items/<id>` prefix of an item path.
+fn sealed_dir(rel: &str) -> Option<&str> {
+    let end = rel.match_indices('/').nth(2)?.0;
+    Some(&rel[..end])
+}
+
+/// `update-index` path: relative to the data worktree, `/` separators.
+fn rel_bytes(data: &Path, full: &Path) -> Vec<u8> {
+    let rel = full.strip_prefix(data).unwrap_or(full);
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts.join("/").into_bytes()
+}
+
+fn no_identity(stderr: &str) -> bool {
+    [
+        "tell me who you are",
+        "auto-detection is disabled",
+        "empty ident",
+    ]
+    .iter()
+    .any(|m| stderr.contains(m))
+}
+
+fn remove(path: &Path) -> Result<(), StoreError> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err(path)(e)),
+        _ => Ok(()),
+    }
+}
+
+fn text(out: &[u8]) -> String {
+    String::from_utf8_lossy(out.trim_ascii_end()).into_owned()
+}
+
+fn os_path(b: &[u8]) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(b).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote::RemoteInfo;
+    use crate::testutil::Scratch;
+
+    struct Never;
+    impl PushPolicy for Never {
+        fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn commit_with_nothing_pending_spawns_nothing() {
+        let s = Scratch::new();
+        let dir = s.repo("r");
+        let (clear, set) = s.env();
+        let o = RepoOpts {
+            path: &dir,
+            login: Some("alice"),
+            own_logins: &[],
+            policy: &Never,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+            },
+            crash_at: None,
+        };
+        let (mut repo, _) = Repo::open(&o, Millis(1)).unwrap();
+        // Any spawn would now fail with `GitMissing`; the global counter races with other tests.
+        repo.git.bin = s.root.join("no-such-git");
+        let data = repo.data_dir().to_path_buf();
+        let before = fs::read_dir(&data).unwrap().count();
+        assert_eq!(repo.commit(Millis(2)), Ok(Outcome::default()));
+        assert_eq!(fs::read_dir(&data).unwrap().count(), before);
+        assert_eq!(
+            item_of("a/items/it_0000000001/item.md"),
+            ItemId::parse("it_0000000001").ok()
+        );
+        assert_eq!(item_of("a/quarantine.jsonl"), None);
+        assert_eq!(
+            sealed_dir("a/items/it_0000000001/x/y"),
+            Some("a/items/it_0000000001")
+        );
     }
 }
