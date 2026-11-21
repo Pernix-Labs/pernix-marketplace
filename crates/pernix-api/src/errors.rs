@@ -50,14 +50,36 @@ fn rule_status(e: &RuleError) -> StatusCode {
     }
 }
 
+/// Every `StoreError` code (no store edge here, so by name). Only transient ones say retry.
 fn store_status(code: &str) -> StatusCode {
     match code {
-        "sealed" | "not-own-item" => StatusCode::CONFLICT,
-        "corrupt" => StatusCode::INTERNAL_SERVER_ERROR,
+        // Retry later.
+        "locked" | "git-busy" | "io" | "git-timeout" | "git" | "network" | "push-raced" => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
+        // Repo state or setup the human must change first.
+        "sealed"
+        | "not-own-item"
+        | "tampered"
+        | "late-for-sealed"
+        | "not-a-repo"
+        | "bare-repo"
+        | "git-missing"
+        | "git-unsupported"
+        | "path-occupied"
+        | "foreign-branch"
+        | "branch-checked-out-elsewhere"
+        | "schema-too-new"
+        | "user-unset"
+        | "identity-unset"
+        | "auth-failed"
+        | "credentials-needed"
+        | "push-rejected" => StatusCode::CONFLICT,
+        "bad-login" => StatusCode::UNPROCESSABLE_ENTITY,
         "not-found" => StatusCode::NOT_FOUND,
         "too-large" | "frontmatter-too-large" => StatusCode::PAYLOAD_TOO_LARGE,
-        // `locked`, `git-busy`, `io`, and every git or network failure: retry later.
-        _ => StatusCode::SERVICE_UNAVAILABLE,
+        // `corrupt`, `duplicate-item`, a report variant, or a code added without a row here.
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -297,6 +319,24 @@ mod tests {
         assert_eq!(store_status("git-busy"), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(store_status("io"), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(store_status("corrupt"), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(store_status("network"), StatusCode::SERVICE_UNAVAILABLE);
+        // Permanent until the human acts: never "retry later".
+        for c in [
+            "user-unset",
+            "identity-unset",
+            "schema-too-new",
+            "not-a-repo",
+            "git-missing",
+            "credentials-needed",
+            "push-rejected",
+        ] {
+            assert_eq!(store_status(c), StatusCode::CONFLICT, "{c}");
+        }
+        assert_eq!(store_status("bad-login"), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            store_status("no-such-code"),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 
     #[test]

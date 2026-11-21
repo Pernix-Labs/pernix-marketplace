@@ -29,14 +29,12 @@ impl FetchJob {
             ORIGIN,
             "+refs/heads/pernix:refs/remotes/origin/pernix",
         ];
-        let (helpers, filtered) = match helper_args(&self.git, &self.dir) {
+        let (git, filtered) = match helper_args(&self.git, &self.dir) {
             Ok(h) => h,
             Err(e) => return FetchResult(Err(e)),
         };
-        let argv: Vec<&str> = helpers.iter().map(String::as_str).chain(args).collect();
-        let r = match self.git.run(GitOp::Fetch, &self.dir, &argv) {
-            Ok(_) => self
-                .git
+        let r = match git.run(GitOp::Fetch, &self.dir, &args) {
+            Ok(_) => git
                 .run(GitOp::Fetch, &self.dir, &["rev-parse", REMOTE_BRANCH])
                 .map(|out| Some(String::from_utf8_lossy(out.trim_ascii()).into_owned())),
             Err(StoreError::Git { stderr, .. }) if stderr.contains("couldn't find remote ref") => {
@@ -78,7 +76,7 @@ impl PushJob {
             ORIGIN,
             "refs/heads/pernix:refs/heads/pernix",
         ];
-        let (helpers, filtered) = match helper_args(&self.git, &self.dir) {
+        let (git, filtered) = match helper_args(&self.git, &self.dir) {
             Ok(h) => h,
             Err(e) => {
                 return PushResult {
@@ -87,13 +85,11 @@ impl PushJob {
                 };
             }
         };
-        let args: Vec<&str> = helpers.iter().map(String::as_str).chain(args).collect();
         let r = if self.crash == Some(CrashPoint::PushSpawned) {
             // R17.6: a zero time limit kills the child git right after spawn, mid-push.
-            self.git
-                .exec(GitOp::Push, &self.dir, &args, None, None, Duration::ZERO)
+            git.exec(GitOp::Push, &self.dir, &args, None, None, Duration::ZERO)
         } else {
-            self.git.run(GitOp::Push, &self.dir, &args)
+            git.run(GitOp::Push, &self.dir, &args)
         };
         crash::hit(self.crash, CrashPoint::PushSpawned);
         PushResult {
@@ -171,12 +167,13 @@ fn prompting(value: &str) -> Option<&'static str> {
     PROMPTING.iter().find(|p| (p.matches)(&h)).map(|p| p.name)
 }
 
-/// DE10 argv: `-c credential.helper=` (clears every configured helper, URL-scoped included),
-/// then each configured helper not in `PROMPTING`, same key and config order. Also returns the
-/// names that filtered something. Empty when the filter is off.
-fn helper_args(git: &Git, dir: &Path) -> Result<(Vec<String>, Vec<Box<str>>), StoreError> {
+/// DE10 config, as env so a helper value never reaches argv: `credential.helper=` (clears every
+/// configured helper, URL-scoped included), then each configured helper not in `PROMPTING`, same
+/// key and config order. Also returns the names that filtered something. `git` unchanged when
+/// the filter is off.
+fn helper_args(git: &Git, dir: &Path) -> Result<(Git, Vec<Box<str>>), StoreError> {
     if !git.credential_filter {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((git.clone(), Vec::new()));
     }
     let args = [
         "config",
@@ -189,23 +186,23 @@ fn helper_args(git: &Git, dir: &Path) -> Result<(Vec<String>, Vec<Box<str>>), St
         Err(StoreError::Git { code: Some(1), .. }) => Vec::new(), // no helper configured
         Err(e) => return Err(e),
     };
-    // shortcut: lossy UTF-8 and a URL context holding `=` would mangle one re-added helper
-    // (it then fails, never prompts); upgrade if a user reports one.
+    // shortcut: lossy UTF-8 would mangle one re-added helper (it then fails, never prompts);
+    // upgrade if a user reports one.
     let out = String::from_utf8_lossy(&out);
-    let mut argv = vec!["-c".to_owned(), "credential.helper=".to_owned()];
+    let mut kv = vec![("credential.helper".to_owned(), String::new())];
     let mut filtered: Vec<Box<str>> = Vec::new();
     for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        // A valueless helper key is a git config error either way; it is dropped.
         let Some((key, value)) = entry.split_once('\n') else {
-            argv.extend(["-c".to_owned(), entry.to_owned()]); // valueless key = boolean true
             continue;
         };
         match prompting(value) {
             Some(name) if !filtered.iter().any(|f| &**f == name) => filtered.push(name.into()),
             Some(_) => {}
-            None => argv.extend(["-c".to_owned(), format!("{key}={value}")]),
+            None => kv.push((key.to_owned(), value.to_owned())),
         }
     }
-    Ok((argv, filtered))
+    Ok((git.with_config(&kv), filtered))
 }
 
 /// `AuthFailed` after helpers were filtered becomes `CredentialsNeeded` (R13.3).
@@ -376,6 +373,31 @@ mod tests {
             code: Some(1),
             stderr: stderr.into(),
         }
+    }
+
+    /// A re-added helper can embed a token; it must never reach the git argv (visible in `ps`).
+    #[test]
+    fn re_added_helpers_stay_off_argv() {
+        let s = crate::testutil::Scratch::new();
+        let dir = s.repo("r");
+        let helper = "!f() { echo password=tok-5ecret; }; f";
+        s.ok(&dir, &["config", "credential.helper", helper]);
+        let (clear, set) = s.env();
+        let env = crate::GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: true,
+        };
+        let git = Git::resolve(&env, None).unwrap();
+        let (git, _) = helper_args(&git, &dir).unwrap();
+        let cmd = git.command(&dir, &["fetch"], None);
+        let has = |s: &std::ffi::OsStr| s.to_string_lossy().contains("tok-5ecret");
+        assert!(!cmd.get_args().any(has), "{cmd:?}");
+        assert!(
+            cmd.get_envs().any(|(_, v)| v.is_some_and(has)),
+            "helper not re-added"
+        );
     }
 
     #[test]

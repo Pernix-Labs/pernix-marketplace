@@ -4,6 +4,7 @@
 mod support;
 
 use std::path::Path;
+use std::time::Duration;
 
 use bytes::Bytes;
 use serde_json::{Value, json};
@@ -288,6 +289,28 @@ async fn status_on(s: &mut tokio::net::TcpStream, req: &str) -> u16 {
     let mut body = vec![0u8; len];
     s.read_exact(&mut body).await.expect("body");
     head[9..12].parse().expect("status")
+}
+
+/// R5.11: a JSON body over its route cap is refused once the cap is passed, not buffered up to
+/// axum's 2 MiB default first.
+#[tokio::test(flavor = "current_thread")]
+async fn render_over_cap_refused_at_the_cap() {
+    let mut d = Daemon::new("render-cap");
+    let session = support::world::seed_session(&d);
+    d.start();
+    let addr = d.running.as_ref().expect("running").ui_addr;
+    let mut s = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let cap = usize::try_from(pernix_api::routes::RENDER_MAX).expect("cap");
+    // Declares 1 MiB, sends one byte past the cap, then waits.
+    let req = format!(
+        "POST /api/render HTTP/1.1\r\nHost: {addr}\r\nCookie: pernix_session={session}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        1 << 20,
+        "x".repeat(cap + 1)
+    );
+    let got = tokio::time::timeout(Duration::from_secs(5), status_on(&mut s, &req)).await;
+    assert_eq!(got.expect("buffered past the cap"), 413);
+    d.stop();
 }
 
 /// R12.7: once shutdown starts, a kept-alive connection gets 503 while the drain waits.

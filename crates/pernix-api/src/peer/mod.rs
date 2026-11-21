@@ -154,8 +154,14 @@ impl Rules<'_> {
             if !self.windows() {
                 match self.procs.uid(p) {
                     Ok(u) if u == me => {}
-                    // `p` is evidence of neither side; macOS reads every ppid, so the walk goes on.
+                    // `p` (foreign or `EPERM` uid) is evidence of neither side; macOS reads every
+                    // ppid, so the walk goes on.
                     Ok(_) if self.os == Plat::Mac => continue,
+                    Err(e)
+                        if e.kind() == io::ErrorKind::PermissionDenied && self.os == Plat::Mac =>
+                    {
+                        continue;
+                    }
                     Ok(_) => {
                         end = End::Boundary;
                         break;
@@ -642,7 +648,9 @@ mod tests {
             (101, odd),
             (103, with_env(p(ME, 1, "zsh"))),
         ]);
-        assert_eq!(unix(&t), PeerClass::Outside);
+        assert_eq!(linux(&t), PeerClass::Outside);
+        // design.md: macOS skips `p` and walks on, so the Orca ancestor above it still counts.
+        assert_eq!(mac(&t), INSIDE);
     }
 
     #[test]

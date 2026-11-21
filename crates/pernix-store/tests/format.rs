@@ -126,8 +126,8 @@ fn first() -> Item {
         title: " Agents declare: when a thread needs the human # \"null\" ".into(),
         description: "## Goal\n\nDescription markdown, verbatim to EOF.\n---\nnot: frontmatter\n"
             .into(),
-        project: parse_project_key("github:avataraps/claude-marketplace").unwrap(),
-        repo: parse_repo_key("github:avataraps/claude-marketplace").unwrap(),
+        project: parse_project_key("github:alice/claude-marketplace").unwrap(),
+        repo: parse_repo_key("github:alice/claude-marketplace").unwrap(),
         agent: Some(parse_agent_name("claude").unwrap()),
         model: Some(parse_model_name("claude-opus-5-5").unwrap()),
         effort: Some(Effort::Medium),
@@ -150,7 +150,7 @@ fn first() -> Item {
             .with(DocKind::Tasks),
         auto_merge: true,
         docs: Some(Box::new(docs)),
-        branch: Some("avataraps/spec-x".into()),
+        branch: Some("alice/spec-x".into()),
         head: Some(sha(0x9f)),
         review: ReviewState {
             rounds: vec![

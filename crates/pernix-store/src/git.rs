@@ -201,8 +201,22 @@ impl Git {
         }
     }
 
+    /// A copy whose children also get `kv` as `GIT_CONFIG_COUNT` pairs, in order: command scope
+    /// like `-c`, but off the argv other local users can read.
+    pub(crate) fn with_config(&self, kv: &[(String, String)]) -> Git {
+        let mut g = self.clone();
+        g.env
+            .insert("GIT_CONFIG_COUNT".into(), kv.len().to_string().into());
+        for (i, (k, v)) in kv.iter().enumerate() {
+            g.env.insert(format!("GIT_CONFIG_KEY_{i}").into(), k.into());
+            g.env
+                .insert(format!("GIT_CONFIG_VALUE_{i}").into(), v.into());
+        }
+        g
+    }
+
     /// Builds the child: fixed `-c` prefix and env of D1, stdio, window flag.
-    fn command(
+    pub(crate) fn command(
         &self,
         dir: &Path,
         args: &[impl AsRef<OsStr>],

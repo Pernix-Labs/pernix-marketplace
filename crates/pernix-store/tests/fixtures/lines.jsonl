@@ -56,7 +56,7 @@
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","ch":"ui","op":"assignment-ended","d":"ctx_90fa7b91e66a","reason":"failed"}
 {"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","ch":"cli-human","op":"paused","d":"ctx_aaaaaaaaaaaa","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","note":"brb"}
 {"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","ch":"cli-terminal","op":"resumed","d":"ctx_aaaaaaaaaaaa"}
-{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","ch":"system","op":"branch","from":"a/b","to":"avataraps/spec-x"}
+{"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","ch":"system","op":"branch","from":"a/b","to":"alice/spec-x"}
 {"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","op":"push","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d"}
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","ch":"ui","op":"review-opened","round":1}
 {"k":"cmd_2-x","fp":"ffffffffffffffff","at":"2026-11-17T08:40:02.113Z","a":"term_8ca9cfc5-1b2c claude claude-opus-5-5","ch":"cli-human","op":"review-report","round":2,"verdict":"pass"}

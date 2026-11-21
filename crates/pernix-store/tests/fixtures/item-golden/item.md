@@ -4,8 +4,8 @@ type: spec
 status: pr
 statusSince: 2025-11-17T08:40:02.113Z
 title: "Agents declare: when a thread needs the human"
-project: github:avataraps/claude-marketplace
-repo: github:avataraps/claude-marketplace
+project: github:alice/claude-marketplace
+repo: github:alice/claude-marketplace
 agent: claude
 model: claude-opus-5-5
 effort: medium
@@ -14,7 +14,7 @@ blockedBy: [it_3f9a01c210 start 2025-11-17T08:40:02.113Z, it_3f9a01c211 merge 19
 skips: [qa]
 autoApprove: [requirements, tasks]
 autoMerge: true
-branch: avataraps/spec-x
+branch: alice/spec-x
 head: 9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f
 createdBy: human
 humanGo: true

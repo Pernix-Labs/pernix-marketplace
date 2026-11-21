@@ -29,14 +29,16 @@ pub fn for_ui(a: Audience) -> bool {
 }
 
 /// `replay` frames first (or `resync` when `None`), then live frames for a `Human` UI stream.
-/// `guard` lives as long as the stream (subscriber count, R14.2).
+/// `guard` lives as long as the stream (subscriber count, R14.2). `alive` is asked before each
+/// live frame and keepalive; `false` (session revoked or expired, R5.8) closes the stream.
 pub fn body<G: Send + Unpin + 'static>(
     replay: Option<Vec<Bytes>>,
     rx: broadcast::Receiver<Ev>,
     guard: G,
+    alive: impl Fn() -> bool + Send + 'static,
 ) -> Body {
     let (tx, out) = mpsc::channel(BUFFER);
-    tokio::spawn(forward(replay, rx, tx));
+    tokio::spawn(forward(replay, rx, tx, alive));
     Body::new(Stream {
         rx: out,
         _guard: guard,
@@ -47,6 +49,7 @@ async fn forward(
     replay: Option<Vec<Bytes>>,
     mut rx: broadcast::Receiver<Ev>,
     tx: mpsc::Sender<Bytes>,
+    alive: impl Fn() -> bool,
 ) {
     let first = match replay {
         Some(frames) => frames,
@@ -57,6 +60,9 @@ async fn forward(
             return;
         }
     }
+    // One timer, reset only on a send: filtered frames must not postpone the keepalive (R3.8).
+    let keepalive = tokio::time::sleep(KEEPALIVE);
+    tokio::pin!(keepalive);
     loop {
         let frame = tokio::select! {
             r = rx.recv() => match r {
@@ -69,12 +75,15 @@ async fn forward(
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
             },
-            () = tokio::time::sleep(KEEPALIVE) => Bytes::from_static(KEEPALIVE_FRAME),
+            () = &mut keepalive => Bytes::from_static(KEEPALIVE_FRAME),
             () = tx.closed() => return,
         };
-        if tx.send(frame).await.is_err() {
+        if !alive() || tx.send(frame).await.is_err() {
             return;
         }
+        keepalive
+            .as_mut()
+            .reset(tokio::time::Instant::now() + KEEPALIVE);
     }
 }
 
@@ -125,7 +134,7 @@ mod tests {
     #[tokio::test]
     async fn replay_then_live_filtered_by_audience() {
         let (tx, rx) = broadcast::channel(8);
-        let mut b = body(Some(vec![Bytes::from_static(b"r\n\n")]), rx, ());
+        let mut b = body(Some(vec![Bytes::from_static(b"r\n\n")]), rx, (), || true);
         assert_eq!(next(&mut b).await, "r\n\n");
         let agent = pernix_model::text::parse_handle("term_a1").unwrap();
         tx.send(ev(1, Audience::Author(ActorKey::Agent(agent))))
@@ -139,8 +148,43 @@ mod tests {
     #[tokio::test]
     async fn no_cursor_sends_resync_first() {
         let (_tx, rx) = broadcast::channel::<Ev>(8);
-        let mut b = body(None, rx, ());
+        let mut b = body(None, rx, (), || true);
         assert_eq!(next(&mut b).await, RESYNC_FRAME);
+    }
+
+    #[tokio::test]
+    async fn dead_session_closes_the_stream() {
+        let (tx, rx) = broadcast::channel(8);
+        let live = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let l = std::sync::Arc::clone(&live);
+        let mut b = body(Some(Vec::new()), rx, (), move || {
+            l.load(std::sync::atomic::Ordering::Relaxed)
+        });
+        tx.send(ev(1, Audience::All)).unwrap();
+        assert_eq!(next(&mut b).await, "id: 0-1\n\n");
+        live.store(false, std::sync::atomic::Ordering::Relaxed);
+        tx.send(ev(2, Audience::All)).unwrap();
+        assert!(b.frame().await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn filtered_frames_do_not_postpone_keepalive() {
+        let (tx, rx) = broadcast::channel(8);
+        let mut b = body(Some(Vec::new()), rx, (), || true);
+        let agent = pernix_model::text::parse_handle("term_a1").unwrap();
+        tokio::spawn(async move {
+            for p in 0.. {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                if tx
+                    .send(ev(p, Audience::Author(ActorKey::Agent(agent))))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        let f = tokio::time::timeout(KEEPALIVE + Duration::from_secs(1), next(&mut b)).await;
+        assert_eq!(f.expect("no keepalive"), KEEPALIVE_FRAME);
     }
 
     #[tokio::test]
@@ -149,7 +193,7 @@ mod tests {
         for p in 0..5 {
             tx.send(ev(p, Audience::All)).unwrap();
         }
-        let mut b = body(Some(Vec::new()), rx, ());
+        let mut b = body(Some(Vec::new()), rx, (), || true);
         assert_eq!(next(&mut b).await, RESYNC_FRAME);
         assert!(b.frame().await.is_none());
     }

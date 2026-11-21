@@ -46,9 +46,16 @@ pub struct EventsQuery {
 
 /// `POST /api/session`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct SessionExchange {
     pub token: Box<str>,
+}
+
+/// Redacted: the token is live (R5.12).
+impl std::fmt::Debug for SessionExchange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionExchange(..)")
+    }
 }
 
 /// `POST /api/render`.
@@ -118,11 +125,21 @@ pub enum UiState {
 
 /// `POST /api/session/token`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionToken<'a> {
     pub url: &'a str,
     pub expires_at: Millis,
+}
+
+/// Redacted: `url` carries the live open token (R5.12).
+impl std::fmt::Debug for SessionToken<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionToken")
+            .field("url", &"..")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// `DELETE /api/session`.
@@ -935,6 +952,21 @@ mod tests {
     use super::*;
     use crate::command::{MoveArgs, NewPost};
     use crate::text::parse_handle;
+
+    /// R5.12: no live token in `{:?}`.
+    #[test]
+    fn token_bodies_redact_debug() {
+        let x = SessionExchange {
+            token: "tok-0pen".into(),
+        };
+        let t = SessionToken {
+            url: "http://127.0.0.1:4417/#t=tok-0pen",
+            expires_at: Millis(1),
+        };
+        for s in [format!("{x:?}"), format!("{t:?}")] {
+            assert!(!s.contains("tok-0pen"), "{s}");
+        }
+    }
 
     #[test]
     fn cmd_tag_count() {

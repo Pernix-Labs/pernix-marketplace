@@ -207,6 +207,8 @@ async fn human_cli_revokes_every_session() {
     let s2 = seed_session(&d);
     d.start();
     assert_eq!(human(&d, &s1).get("/api/board").await.status, 200);
+    let mut sse = Sse::open(&d, &s1, None).await;
+    sse.drain(SHORT).await;
     let r = d.cli().send("DELETE", "/api/session", Bytes::new()).await;
     assert_eq!(r.status, 200, "{}", text(&r));
     assert_eq!(r.json(), json!({"revoked": 2}));
@@ -214,6 +216,9 @@ async fn human_cli_revokes_every_session() {
         let r = human(&d, s).get("/api/board").await;
         assert_eq!(err(&r, 401)["detail"]["auth"], "no-session");
     }
+    // An open stream of a revoked session gets no further event.
+    create(&d.cli(), "c1", "one-off", "After revoke").await;
+    assert_eq!(sse.event(SHORT).await, None, "revoked stream still open");
     d.stop();
 }
 
