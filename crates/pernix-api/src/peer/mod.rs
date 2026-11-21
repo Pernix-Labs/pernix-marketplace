@@ -40,7 +40,7 @@ const ORCA_COMMS: [&str; 2] = ["Orca", "Orca Agents"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
-    /// Exe basename; macOS: `p_comm` (first 16 bytes of the exec name).
+    /// Exe basename; macOS: file name of the `proc_pidpath` path, else `p_comm` (first 16 bytes).
     pub basename: Box<str>,
     pub path: Option<Box<str>>,
 }

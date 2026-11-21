@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-21T15:47:16Z
-updatedAt: 2026-11-21T19:10:01Z
+updatedAt: 2026-11-21T19:37:45Z
 approvedAt: 2026-11-21T15:57:33Z
 ---
 
@@ -132,7 +132,7 @@ sequenceDiagram
 - `Serialize`/`Deserialize` on command and value types (`Command*`, `CreateItem`, `MoveArgs`, `StartArgs`, `NewAttachment`, `NewPost`, enums, `LineRange`, `Waiver`, `CaseResult`, `Via`, `DocKind`, `Status`, ...). Hand impls (string form via existing `Display`/`parse`): `Id<K>`, `InlineStr<N>`, `GitSha`, `ContentHash` (`sha256:<hex>`), `Millis` (i64 ms number). Deserialize validates through P2 parsers; failures are `bad-request` with the `TextError`/`IdError`.
 - `Serialize` on `RuleError`, `PreconditionReport`, `PreFailure`, `Pre`, `PreSet` (as list of names), `FlagSet` (array), `MoveOption`.
 - `history.rs`: `pub enum Channel { Ui, CliHuman, CliTerminal, System, Unknown }` (1 B, kebab names `ui cli-human cli-terminal system unknown`); `Event.channel: Channel`; `History::append(at, actor, channel, key, fp, op)`. `size_of::<Event>() <= 128` stays asserted.
-- `wire.rs` (new): DTOs below. All `#[derive(Serialize)]` (responses) or `Deserialize` (requests), `#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]`. Views borrow (`&'a str`, `&'a [T]`) so responses serialize without copies.
+- `wire.rs` (new): DTOs below. All `#[derive(Serialize)]` (responses) or `Deserialize` (requests), `#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]`. Views borrow (`&'a str`, `&'a [T]`) so responses serialize without copies.
 
 ### `pernix-rules` (P5 amendment)
 
@@ -168,7 +168,7 @@ Re-add keeps URL scoping: each configured entry `credential.<ctx>.helper=<h>` is
 |---|---|
 | `core.rs` | `Core { repos: Vec<Slot>, index: Index, derived: HashMap<ItemId, Derived>, creates, log: EventLog, logins: Logins, cfg: Config }`; `Slot { repo: Option<Repo>, orca_id: Box<str>, path: PathBuf, state: RepoState, last: LastOps, reports: Ring<StoreError, 16> }`; `command`, `create`, `board`, `item`, `notes`, `stage`, `attachment`, `bind_login`, `set_logins`, `set_push`, `due`, `fold_fetch`, `fold_push`, `commit_due`, `sweep` |
 | `board.rs` | `IndexBoard<'a> { index: &'a Index }` impl `pernix_rules::Board`; `running(repo)` counts entries with `repo == *repo && counts(e)` where `counts(e)` = active status, not report-only skips, `Who != Human` (same predicate as `counts_toward_cap`, checked by a property test against it on random items) |
-| `verify.rs` | `TermIndex` (built once per terminals-section `Arc` change: handle -> row, pane key -> row or dup, recorded key -> row or dup); `verify_claim(&Claim, &Published) -> Result<AgentActor, NotVerified>`; `roots: Box<[u64]>` = sorted hashes of run `coordinator_handle`s minus worker `agentTerminalHandle`s (per runs/workers change) |
+| `verify.rs` | `TermIndex` (built once per terminals-section `Arc` change: handle -> row, pane key -> row or dup, recorded key -> row or dup); `verify_claim(&Claim, &Published, now: u64) -> Result<AgentActor, NotVerified>`; `roots: Box<[u64]>` = sorted hashes of run `coordinator_handle`s minus worker `agentTerminalHandle`s (per runs/workers change) |
 | `channels.rs` | `CmdTag` (one per `CommandKind` variant + `Create`, exhaustive `fn tag(&CommandKind)`), `ChannelSet(u8)`, `pub const CHANNELS: [ChannelSet; CmdTag::COUNT] = [ChannelSet::ALL; ..]`; `check(table: &[ChannelSet], tag, ch) -> Result<(), ChannelNotAllowed>` |
 | `events.rs` | `EventLog { boot: u64, next: u64, ring: VecDeque<Ev> (cap 2048), tx: broadcast::Sender<Ev> }`, `Ev { pos: u64, frame: Bytes, audience: Audience }` (`Audience::All | Author(ActorKey)`); `append(&Item, &Event, &Actor)`; `since(boot, pos) -> Replay | Resync` |
 | `kind.rs` | `Op -> EventKind` table (below), summary writer (≤ 200 chars, CR/LF/TAB -> space, written into the frame) |
@@ -176,8 +176,8 @@ Re-add keeps URL scoping: each configured entry `credential.<ctx>.helper=<h>` is
 | `sched.rs` | pure: `next(&[Slot], now) -> Option<(Millis, SlotIx, Op)>` over `Repo::due` + staging sweep hourly (`older_than = now - 24 h`); single-flight flags per slot |
 | `status.rs` | `SystemStatus` builder from `Core` + `Published` + daemon info (R15) |
 | `logins.rs` | own-login set = union of open repos' `login()` + `<data>/logins` (one lowercase login per line, tmp + rename) |
-| `roots.rs` | `<data>/repos`: last known `(orca repo id, path)` lines; used when Orca is not answering at start (R12.2) |
-| `orca.rs` | `Published { snap: Arc<Snapshot>, state: OrcaState, ages: [(Sections, Path, Option<u64>); 9], at: u64 }`; `Shared { cur: RwLock<Arc<Published>>, watched: AtomicBool, read_now: AtomicBool, thread: Thread }`; `step(&mut Reader, &Shared, now) -> u64` (next wake) |
+| `roots.rs` | `<data>/repos`: last known `(orca repo id, path, kind)` lines (missing kind = `git`); used when Orca is not answering at start (R12.2) |
+| `orca.rs` | `Published { snap: Arc<Snapshot>, state: OrcaState, paths: [(Sections, Path); 9], fresh: Arc<[AtomicU64; 9]>, terms: Arc<TermIndex>, at: u64 }`; `Shared { cur: RwLock<Arc<Published>>, watched: AtomicBool, read_now: AtomicBool, thread: Thread }`; `step(&mut Reader, &Shared, now) -> u64` (next wake) |
 | `clock.rs` | `trait Clock { fn now(&self) -> Millis; fn mono_ms(&self) -> u64 }`, `trait Entropy { fn fill(&self, &mut [u8]) }`; real impls use `SystemTime`/`Instant` and `getrandom` |
 
 Engine never spawns (P1 D4): no `std::process` import; enforced by a `grep`-style test over `crates/pernix-engine/src` and `crates/pernix-api/src` (fails on `std::process::Command`).
@@ -203,16 +203,16 @@ Peer pid: unix `tokio::net::UnixStream::peer_cred()?.pid()` (Linux `SO_PEERCRED`
 Let `me` = the daemon's uid (Windows: the pipe's owner-only DACL already limits clients to the user). `classify(pid)`:
 
 1. **Peer.** `uid(peer)` must equal `me` (tokio `peer_cred().uid()`; a root peer, e.g. `sudo pernix`, is refused), and the peer's own record and environment must be readable. Any failure on the peer itself -> `Unknown`.
-2. **Walk.** `p = parent(peer), parent(p), ...`, at most 64 hops, stop at `p <= 1`. For each `p`: read `uid(p)` first (readable for every process: macOS `proc_pidinfo(PROC_PIDTBSDINFO)` `pbi_uid`, Linux `metadata("/proc/p").uid()`).
-   - `uid(p) != me`, or `uid(p)` itself unreadable (`EPERM`) -> **boundary**: the walk ends; `p` is not evidence of either side. Typical: `/usr/bin/login` (root, setuid) between a Terminal.app / iTerm / Ghostty shell and the app.
+2. **Walk.** `p = parent(peer), parent(p), ...`, at most 64 hops, stop at `p <= 1`. For each `p`: read `uid(p)` first (readable for every process: macOS `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, p}` (`kinfo_proc`), Linux real uid from `/proc/p/status`).
+   - `uid(p) != me`, or `uid(p)` itself unreadable (`EPERM`) -> **boundary**: `p` is not evidence of either side. Linux: the walk ends. macOS: `p` is skipped (env never read) and the walk goes on. Typical: `/usr/bin/login` (root, setuid) between a Terminal.app / iTerm / Ghostty shell and the app.
    - `uid(p) == me` -> apply the Inside rules below to `p`. A same-uid `p` whose environment cannot be read (`EPERM` on a same-uid process) or vanishes mid-walk (`ESRCH`) -> `Unknown` (fail closed: same-uid processes are normally readable, so an unreadable one is not explained by the chain shape).
 3. **Session leader** (unix, only when the walk ended at `p <= 1` without a match, i.e. re-parented): `s = getsid(peer)` (macOS `getsid`, Linux `/proc/peer/stat` field 6). `uid(s) != me` -> skip (boundary, same rule; `login` is often the leader); `uid(s) == me` -> Inside rules on `s`, read failures -> `Unknown`.
 4. No Inside match -> `Outside`.
 
 | OS | Inside rule for a same-uid `p` | Reads (no spawn) |
 |---|---|---|
-| macOS | `ORCA_TERMINAL_HANDLE` in its environment, or its executable path inside an `Orca.app` bundle | `proc_pidinfo(PROC_PIDTBSDINFO)` (ppid, uid); `sysctl {CTL_KERN, KERN_PROCARGS2, p}` (exec path + env) |
-| Linux | same env rule, or `/proc/p/exe` inside the Orca install dir when one is known (below); env rule alone decides otherwise | `/proc/p/stat` (ppid, session), `metadata(/proc/p)` (uid), `/proc/p/environ`, `/proc/p/exe` |
+| macOS | `ORCA_TERMINAL_HANDLE` in its environment, or its executable path inside an `Orca.app` or `Orca Agents.app` bundle, or (path unreadable) `p_comm` exactly `Orca` or `Orca Agents` | `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, p}` (ppid, uid, `p_comm`); `proc_pidpath` (exec path); `sysctl {CTL_KERN, KERN_PROCARGS2, p}` (env); `getsid` |
+| Linux | same env rule, or `/proc/p/exe` inside the Orca install dir when one is known (below); env rule alone decides otherwise | `/proc/p/stat` (ppid, session), `/proc/p/status` (real uid), `/proc/p/environ`, `/proc/p/exe` |
 | Windows | image basename `Orca.exe` (case-insensitive; Electron helpers and Orca's pty host run under the same image), or image path under the Orca install dir | `CreateToolhelp32Snapshot` + `Process32*W` (ppid, exe basename, for every process, no open needed), `QueryFullProcessImageNameW` (full path; failure = path unknown, basename rule still applies); env of other processes is not read (PEB read rejected as invasive) |
 
 Windows has no uid walk: the basename rule applies to every Toolhelp entry up the ppid chain, so a foreign-owned ancestor never hides an `Orca.exe` above it; a failed full-path read only disables the install-dir rule for that entry.
@@ -242,9 +242,9 @@ Claim verification (`verify.rs`): row by handle; (a) `row.pane_key == claim.pane
 | Method, path | Body -> response | Notes |
 |---|---|---|
 | `GET /healthz` | `{app, version, protocol, pid, boot, ui}` | no auth; `ui` = `ok` or typed listener error; pre-encoded `Bytes` |
-| `POST /api/session/token` | — -> `{url, expiresAt}` | CLI only |
+| `POST /api/session/token` | — -> `{url, expiresAt}` | CLI only, Human only |
 | `POST /api/session` | `{token}` -> 204 + `Set-Cookie` | UI only; any failure = one `auth` error `link-invalid` |
-| `DELETE /api/session` | — -> `{revoked: n}` | CLI only, revokes all |
+| `DELETE /api/session` | — -> `{revoked: n}` | CLI only, Human only, revokes all |
 | `GET /api/board?project=&repo=` | -> `wire::Board` | R2.5, R2.6 |
 | `POST /api/items` | `CreateItem` -> `wire::Applied` | `Idempotency-Key` |
 | `POST /api/items/{id}/commands` | `CommandKind` -> `wire::Applied` | every kind, `Idempotency-Key` (DE9) |
@@ -276,7 +276,7 @@ Scheduler task (`sched.rs`): sleeps until the earliest of every slot's `Repo::du
 
 `RepoState` (screen 12 row, R15.2): `in-sync | local-commits-only | push-failing{reason} | push-needs-credentials{command} | fetch-failing{reason} | fetch-needs-credentials{command} | needs-login | skipped-not-git | unreadable{reason}`, from the last `StoreError` of the slot's push/fetch/open. `command` = `git -C <main checkout>/.pernix push origin pernix` (fetch: `git -C <main checkout>/.pernix fetch origin pernix`), run by the human in a terminal where helpers may prompt.
 
-Orca thread (`orca.rs::step`): `if watched changed -> set_watched`; `if read_now flag -> read_now(now)`; `t = reader.tick(now)`; `if t.changed != empty || t.state_changed -> publish Arc<Published>`; return `reader.next_due(now)`. Unchanged: no publish, no allocation (`ages` is a `Copy` array computed only when publishing). `watched` = SSE subscriber count > 0 (R14.2).
+Orca thread (`orca.rs::step`): `if watched changed -> set_watched`; `if read_now flag -> read_now(now)`; `t = reader.tick(now)`; `if t.changed != empty || t.state_changed -> publish Arc<Published>`; return `reader.next_due(now)`. Unchanged: no publish, no allocation; every `step` still writes the section read times into the shared `fresh` array, so ages advance without a republish (R14.5). `watched` = SSE subscriber count > 0 (R14.2).
 
 ## Data Models
 
@@ -457,7 +457,7 @@ Pinned `=x.y.z`, `default-features = false`, in `[workspace.dependencies]` with 
 | `http-body-util` | — | normal (api) | `StreamBody` for SSE frames | axum `Sse` (allocates per event) |
 | `pulldown-cmark` | `html` | normal (api) | renderer (P1 row) | `comrak` |
 | `getrandom` | `std` | normal (engine, api) | entropy for ids, tokens, session ids, boot id | `rand` (larger) |
-| `libc` | — | normal (api, macOS only) | `proc_pidinfo`, `sysctl` | hand FFI decls |
+| `libc` | — | normal (api, macOS only) | `sysctl` (`KERN_PROC_PID`, `KERN_PROCARGS2`), `proc_pidpath`, `getsid` | hand FFI decls |
 | `windows-sys` | add `Win32_System_Diagnostics_ToolHelp`, `Win32_System_ProcessStatus`, `Win32_Security_Authorization` | normal (api, Windows only) | pipe client pid, ancestry, DACL | `windows` crate |
 | `serde`, `serde_json` | existing pins | normal (model gains `serde`) | wire DTOs (P1 D1) | — |
 | `sha2` | existing pin | normal (api) | session hashes, render cache keys | — |
@@ -476,7 +476,7 @@ Pinned `=x.y.z`, `default-features = false`, in `[workspace.dependencies]` with 
 Shipped-contract amendments (record-only, 2026-11-21, task 14). None changes a requirement.
 
 - **A1 Credential helpers**: human ruling th_45d54511f7 = O2. `PROMPTING` is `osxkeychain`, `libsecret`, `gnome-keyring`; `gh auth git-credential` is not prompting and the daemon uses it; no `Bypass` / `EnvSet`; residual keychain-dialog risk accepted by the human. Applied in the `PROMPTING` table, the `credentials.rs` test paragraph and the O1 ruling.
-- **A2 Peer classification as shipped** (commit b878244): macOS reads ppid, uid and `p_comm` via `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, p}` (`kinfo_proc`), not `proc_pidinfo`. The macOS walk passes foreign-uid ancestors (never reads their env) instead of ending at them. Inside also when an ancestor's path is inside `Orca.app` or `Orca Agents.app` (Orca's terminal host), or its `p_comm` is `Orca` or `Orca Agents`. Linux reads the real uid from `/proc/p/status`. Residual: `KERN_PROCARGS2` hides the env of Apple platform binaries.
+- **A2 Peer classification as shipped** (commit b878244): macOS reads ppid, uid and `p_comm` via `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, p}` (`kinfo_proc`), not `proc_pidinfo`. The macOS walk passes foreign-uid ancestors (never reads their env) instead of ending at them. Inside also when an ancestor's path is inside `Orca.app` or `Orca Agents.app` (Orca's terminal host), or, only when that path is unreadable, its `p_comm` is `Orca` or `Orca Agents`. Linux reads the real uid from `/proc/p/status`. Residual: `KERN_PROCARGS2` hides the env of Apple platform binaries.
 - **A3 `CmdTag`** lives in `pernix-model::wire`; `pernix-engine` re-exports it.
 - **A4 Store `Repo::ahead()`**: unpushed commit count, recounted at open, commit, merge and push, feeds `commitsWaiting`. `Published.fresh` carries per-section read times.
 - **A5 Uploads**: a staged upload naming a swept hash -> 400 `upload-expired`.

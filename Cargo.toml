@@ -17,7 +17,7 @@ getrandom = { version = "=0.4.3", default-features = false, features = ["std"] }
 http-body-util = { version = "=0.1.5", default-features = false } # StreamBody for SSE frames without per-event alloc (P5)
 hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"] } # HTTP/1.1 conns on own accept loops, TCP, unix, pipe (P5 DE8)
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] } # TokioIo adaptor (P5)
-libc = { version = "=0.2.191", default-features = false } # macOS proc_pidinfo, sysctl for peer ancestry (P5 peer/)
+libc = { version = "=0.2.191", default-features = false } # macOS sysctl, proc_pidpath, getsid for peer ancestry (P5 peer/)
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] } # shrinking property tests in pure crates, dev only
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] } # markdown renderer, raw HTML as text (P5 DE11)
 serde = { version = "=1.0.229", default-features = false, features = ["std", "derive"] } # borrowed DTOs for store JSONL and state.json (P3 D13)
