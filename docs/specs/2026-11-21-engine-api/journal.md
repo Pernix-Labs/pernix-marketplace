@@ -122,3 +122,5 @@ run: run_4d5bc8320744
 - 2026-11-21T20:28:27Z note — review round 2 (final): task_6d69b91d9baa
 - 2026-11-21T20:44:15Z note — review round 2: 25/25 round-1 fixed; 7 new (N1-N7, 0 blocking) accepted; fix C task_8157db57de88; no round 3, then PR + verdict ask
 - 2026-11-21T21:10:35Z note — fix C merged (1d8ef65): N1-N7 fixed; wire: ErrorDetail.badRequest.reason, Action gains 5 human-only route actions, AuthReason::HumanOnly removed
+- 2026-11-21T21:11:58Z note — PR https://github.com/Pernix-Labs/pernix-marketplace/pull/12 opened at a852e7b; local macOS jobs running (script in scratchpad macos-ci/run.sh, record macos-ci/record.md)
+- 2026-11-21T21:21:08Z gate — ask gate_957b43bd2922 on task_b2e17c92d3a8 (status completed): PR #12 verdict; all 7 GitHub jobs refused for billing, macOS jobs run locally on a852e7b all exit 0, Linux and Windows cross clippy exit 0
