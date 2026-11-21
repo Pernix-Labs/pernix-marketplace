@@ -53,10 +53,14 @@ pub fn save(data: &DataDir, roots: &[Root]) -> io::Result<()> {
     write_atomic(data, FILE, &text)
 }
 
-/// Writes `<data>/<name>` through `<name>.tmp` + rename.
+/// Writes `<data>/<name>` through `<name>.tmp` + fsync + rename: a crash never leaves it empty.
 pub(crate) fn write_atomic(data: &DataDir, name: &str, text: &str) -> io::Result<()> {
+    use std::io::Write as _;
     let tmp = data.0.join(format!("{name}.tmp"));
-    std::fs::write(&tmp, text)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
     std::fs::rename(&tmp, data.0.join(name))
 }
 

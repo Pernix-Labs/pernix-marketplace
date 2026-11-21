@@ -34,11 +34,18 @@ pub fn build<'a>(
         }
     }
     let snap = &orca.snap;
+    // Orca read times are monotonic ms; the wire carries epoch ms like `lastPush`.
+    let (now, mono) = (core.cfg().clock.now().0, core.cfg().clock.mono_ms());
+    let epoch = move |m: u64| {
+        let ago = i64::try_from(mono.saturating_sub(m)).unwrap_or(i64::MAX);
+        u64::try_from(now.saturating_sub(ago)).unwrap_or(0)
+    };
     let repos = slots
         .iter()
         .zip(&pos)
         .map(|(s, p)| RepoRow {
-            repo: snap
+            repo: &s.orca_id,
+            name: snap
                 .repos
                 .rows
                 .iter()
@@ -70,14 +77,15 @@ pub fn build<'a>(
     SystemStatus {
         daemon,
         orca: OrcaView {
-            state: state_view(&orca.state),
+            state: state_view(&orca.state, epoch),
             last_good_read: match &orca.state {
                 OrcaState::Connected { last_read, .. } | OrcaState::Degraded { last_read, .. } => {
                     Some(*last_read)
                 }
                 OrcaState::Unavailable { last_good_read, .. } => *last_good_read,
                 OrcaState::Unsupported { .. } => None,
-            },
+            }
+            .map(epoch),
             terminals: len(snap.terminals.rows.len()),
             projects: len(snap.projects.rows.len()),
             sections: orca
@@ -118,7 +126,7 @@ fn repo_state(s: &RepoState) -> RepoStateView<'_> {
     }
 }
 
-fn state_view(s: &OrcaState) -> OrcaStateView<'_> {
+fn state_view(s: &OrcaState, epoch: impl Fn(u64) -> u64) -> OrcaStateView<'_> {
     let mr = |&(m, r): &(Method, Reason)| MethodReason {
         method: method_word(m),
         reason: reason_word(r),
@@ -133,7 +141,7 @@ fn state_view(s: &OrcaState) -> OrcaStateView<'_> {
             app_version,
             runtime_id,
             protocol: *protocol,
-            last_read: *last_read,
+            last_read: epoch(*last_read),
         },
         OrcaState::Degraded {
             app_version,
@@ -161,7 +169,7 @@ fn state_view(s: &OrcaState) -> OrcaStateView<'_> {
                     reason: "partial",
                 })
                 .collect(),
-            last_read: *last_read,
+            last_read: epoch(*last_read),
         },
         OrcaState::Unsupported {
             app_version,
@@ -172,7 +180,7 @@ fn state_view(s: &OrcaState) -> OrcaStateView<'_> {
         },
         OrcaState::Unavailable { reason, since, .. } => OrcaStateView::Unavailable {
             reason: reason_word(*reason),
-            since: *since,
+            since: epoch(*since),
         },
     }
 }

@@ -108,7 +108,7 @@ async fn ui_host_auth_and_listener_split() {
     // UI API without a session: typed 401.
     let r = d.ui().get("/api/board").await;
     assert_eq!(r.status, 401);
-    assert_eq!(r.json()["detail"], json!({"auth": "no-session"}));
+    assert_eq!(r.json()["detail"], json!({"auth": "session-ended"}));
     // CLI without token: 401.
     let mut anon = d.cli();
     anon.headers.retain(|(k, _)| k != "x-pernix-token");

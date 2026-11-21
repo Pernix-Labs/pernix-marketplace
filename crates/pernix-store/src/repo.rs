@@ -182,8 +182,10 @@ impl Repo {
             buf: Vec::new(),
             reports: Vec::new(),
         };
-        repo.count_ahead()?;
-        attach::sweep(&repo.staging(), SystemTime::now())?;
+        repo.count_ahead();
+        // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
+        let ttl = std::time::Duration::from_secs(24 * 3600);
+        attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
         if let Some(new) = redo {
@@ -229,6 +231,11 @@ impl Repo {
     /// R4.1-4.2.
     pub fn stage(&mut self, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
         attach::stage(&self.staging(), bytes, media)
+    }
+
+    /// Media, size and lines recorded by `stage` for `hash`; `None` if unreadable.
+    pub fn staged(&self, hash: &ContentHash) -> Result<Option<(MediaType, Staged)>, StoreError> {
+        attach::staged(&self.staging(), hash)
     }
 
     /// Deletes staged uploads last modified before `older_than` (R9.4 periodic sweep).
@@ -376,7 +383,8 @@ impl Repo {
         self.dirty.clear();
         self.due.commit = None;
         self.push_soon(now);
-        self.count_ahead()
+        self.count_ahead();
+        Ok(())
     }
 
     /// `None`: no `origin` (R10.11).
@@ -431,7 +439,7 @@ impl Repo {
                 self.push_soon(now);
             }
         }
-        self.count_ahead()?;
+        self.count_ahead();
         // The merge may bring a newer schema marker (R1.6); a broken one stops writes too.
         self.too_new = worktree::too_new(&self.paths.data).unwrap_or_else(Some);
         let mut reports = std::mem::take(&mut self.reports);
@@ -465,7 +473,7 @@ impl Repo {
                     self.push_soon(now); // committed while the push ran
                 }
                 self.remote_tip = Some(r.tip);
-                self.count_ahead()?;
+                self.count_ahead();
                 Ok(Outcome {
                     changed: Vec::new(),
                     reports: std::mem::take(&mut self.reports),
@@ -512,6 +520,11 @@ impl Repo {
         Ok(out)
     }
 
+    /// Whether the push policy allows pushing now (R6.3 effective policy).
+    pub fn push_ok(&self) -> bool {
+        self.push_ok
+    }
+
     /// Writes `pernix.push` to local git config (DC2) and applies the policy verdict for it.
     pub fn set_push(&mut self, on: bool) -> Result<(), StoreError> {
         let v = if on { "true" } else { "false" };
@@ -527,13 +540,16 @@ impl Repo {
     // ------------------------------------------------------------ internals
 
     /// Recounts `ahead` from git; run where `head` or `remote_tip` moves, never on read.
-    fn count_ahead(&mut self) -> Result<(), StoreError> {
+    /// Status counter only (A4): runs after the write landed, so a failure keeps the last
+    /// value and becomes a report instead of failing the write.
+    fn count_ahead(&mut self) {
         let not = self.remote_tip.as_ref().map(|t| format!("^{t}"));
         let mut args = vec!["rev-list", "--count", BRANCH];
         args.extend(not.as_deref());
-        let out = self.git.run(GitOp::Commit, &self.paths.data, &args)?;
-        self.ahead = text(&out).parse().unwrap_or(u32::MAX);
-        Ok(())
+        match self.git.run(GitOp::Commit, &self.paths.data, &args) {
+            Ok(out) => self.ahead = text(&out).parse().unwrap_or(u32::MAX),
+            Err(e) => self.reports.push(e),
+        }
     }
 
     /// Push due `now + 60 s` unless due earlier (R11.1); never for a commit-only remote.
@@ -940,5 +956,34 @@ mod tests {
             sealed_dir("a/items/it_0000000001/x/y"),
             Some("a/items/it_0000000001")
         );
+    }
+
+    #[test]
+    fn count_failure_after_commit_is_a_report() {
+        let s = Scratch::new();
+        let dir = s.repo("r");
+        let (clear, set) = s.env();
+        let o = RepoOpts {
+            path: &dir,
+            login: Some("alice"),
+            own_logins: &[],
+            policy: &Never,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            crash_at: None,
+        };
+        let (mut repo, _) = Repo::open(&o, Millis(1)).unwrap();
+        repo.pending = true;
+        // `rev-list` fails on an unknown remote tip, after `update-ref` landed.
+        repo.remote_tip = Some("1".repeat(40));
+        let before = repo.head.clone();
+        let out = repo.commit(Millis(2)).unwrap();
+        assert_ne!(repo.head, before);
+        assert!(!repo.pending);
+        assert_eq!(out.reports.len(), 1, "{out:?}");
     }
 }

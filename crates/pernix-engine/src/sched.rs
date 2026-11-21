@@ -28,20 +28,30 @@ pub struct Flight {
     pub push: bool,
 }
 
-/// Earliest due operation over every slot.
-pub fn next(slots: &[Slot], now: Millis) -> Option<(Millis, SlotIx, Op)> {
+/// Earliest due operation over every slot, skipping `parked` ones (a no-job or failed op at an
+/// unchanged due time); ties go to the lower slot, then commit, push, fetch, sweep.
+pub fn next(
+    slots: &[Slot],
+    now: Millis,
+    parked: &[(Millis, SlotIx, Op)],
+) -> Option<(Millis, SlotIx, Op)> {
     (0..)
         .zip(slots)
-        .filter_map(|(ix, s)| {
-            let due = s.repo.as_ref()?.due();
-            let (at, op) = earliest(due, s.flight, s.last.sweep, now)?;
-            Some((at, ix, op))
+        .filter_map(|(ix, s)| Some((ix, s, s.repo.as_ref()?.due())))
+        .flat_map(|(ix, s, due)| {
+            ops(due, s.flight, s.last.sweep, now).map(move |(t, op)| (t, ix, op))
         })
+        .filter(|e| !parked.contains(e))
         .min_by_key(|&(at, ix, _)| (at, ix))
 }
 
-/// One slot's earliest operation; a net op in flight is skipped, a never-swept slot sweeps now.
-fn earliest(due: Due, f: Flight, swept: Option<Millis>, now: Millis) -> Option<(Millis, Op)> {
+/// One slot's due operations; a net op in flight is skipped, a never-swept slot sweeps now.
+fn ops(
+    due: Due,
+    f: Flight,
+    swept: Option<Millis>,
+    now: Millis,
+) -> impl Iterator<Item = (Millis, Op)> {
     let sweep = swept.map_or(now, |t| Millis(t.0.saturating_add(SWEEP_EVERY_MS)));
     [
         due.commit.map(|t| (t, Op::Commit)),
@@ -51,7 +61,6 @@ fn earliest(due: Due, f: Flight, swept: Option<Millis>, now: Millis) -> Option<(
     ]
     .into_iter()
     .flatten()
-    .min_by_key(|&(t, _)| t)
 }
 
 #[cfg(test)]
@@ -60,6 +69,10 @@ mod tests {
     use crate::core::{LastOps, RepoState, Ring};
 
     const NOW: Millis = Millis(10_000_000);
+
+    fn earliest(due: Due, f: Flight, swept: Option<Millis>, now: Millis) -> Option<(Millis, Op)> {
+        ops(due, f, swept, now).min_by_key(|&(t, _)| t)
+    }
 
     fn due(commit: Option<i64>, push: Option<i64>, fetch: i64) -> Due {
         Due {
@@ -134,7 +147,7 @@ mod tests {
             reports: Ring::new(),
             flight: Flight::default(),
         };
-        assert_eq!(next(&[slot], NOW), None);
-        assert_eq!(next(&[], NOW), None);
+        assert_eq!(next(&[slot], NOW, &[]), None);
+        assert_eq!(next(&[], NOW, &[]), None);
     }
 }

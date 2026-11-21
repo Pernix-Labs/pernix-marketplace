@@ -143,6 +143,9 @@ pub struct Slot {
     pub flight: Flight,
 }
 
+/// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
+pub type SlotKey = (Box<str>, PathBuf);
+
 /// Errors of the command and read paths; `pernix-api` maps them to `wire::Error`.
 #[derive(Debug)]
 pub enum CoreError {
@@ -168,6 +171,8 @@ pub struct Core {
     log: EventLog,
     logins: Logins,
     cfg: Config,
+    /// Set by the first `verify_seals`; later rescans verify again (P3 NFR: not before listeners).
+    seals: bool,
 }
 
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
@@ -274,6 +279,7 @@ impl Core {
             log: EventLog::new(boot),
             logins,
             cfg,
+            seals: false,
         };
         core.set_roots(roots);
         core
@@ -336,6 +342,10 @@ impl Core {
             .collect();
         self.derived.retain(|id, _| self.index.index(*id).is_some());
         self.rederive(&ids, true);
+        // A fresh index has unchecked seals.
+        if self.seals {
+            self.verify_seals();
+        }
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
@@ -396,6 +406,7 @@ impl Core {
 
     /// `verify_seals` after listeners are up (P3 NFR).
     pub fn verify_seals(&mut self) {
+        self.seals = true;
         let now = self.cfg.clock.now();
         let refs: Vec<&Repo> = self.repos.iter().filter_map(|s| s.repo.as_ref()).collect();
         self.index.verify_seals(&refs, now);
@@ -449,6 +460,7 @@ impl Core {
         let (slot, mut item) = self.load(id)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
+        let attached = item.attachments.len();
         let (status, counted) = (item.status, counts_toward_cap(&item));
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
@@ -482,6 +494,13 @@ impl Core {
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
+        // New attachments must declare what the upload checks saw (R9.1, R9.2).
+        for a in &item.attachments[attached..] {
+            match repo.staged(&a.hash).map_err(save_error)? {
+                Some((m, s)) if m == a.media && s.size == a.size && s.lines == a.lines => {}
+                _ => return Err(CoreError::BadRequest("attachment")),
+            }
+        }
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
@@ -805,8 +824,15 @@ impl Core {
         let av = |r| actor_view(item, r);
         let entry = self.index.index(item.id).map(|ix| self.index.get(ix));
         let mut posts = t.posts.iter();
-        let mut order: Vec<usize> = (0..item.history.len()).collect();
         let h = item.history.as_slice();
+        let me = viewer_key(viewer);
+        // Draft note events reach their author only, as on SSE (R3.9, R10.2).
+        let mut order: Vec<usize> = (0..h.len())
+            .filter(|&i| match crate::events::audience(item, &h[i]) {
+                crate::events::Audience::All => true,
+                crate::events::Audience::Author(k) => Some(k) == me,
+            })
+            .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
         ItemView {
             id: item.id,
@@ -1104,8 +1130,13 @@ impl Core {
                 folder: s.folder,
             })
             .collect();
+        let flights: Vec<Flight> = self.repos.iter().map(|s| s.flight).collect();
         self.repos.clear(); // releases every store lock before reopening
         self.set_roots(&roots);
+        // A net job still running keeps its slot single-flight after the reopen.
+        for (s, f) in self.repos.iter_mut().zip(flights) {
+            s.flight = f;
+        }
         Ok(())
     }
 
@@ -1119,8 +1150,7 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         r.set_push(on).map_err(CoreError::Store)?;
-        // `DefaultPolicy` allows any remote once `pernix.push` is on; no `origin`, no push.
-        Ok(on && r.fetch_job().is_some())
+        Ok(r.push_ok())
     }
 
     pub fn slot_ix(&self, repo: &str) -> Option<SlotIx> {
@@ -1138,34 +1168,39 @@ impl Core {
             .map(Repo::due)
     }
 
-    /// Marks the slot's fetch in flight.
-    pub fn fetch_job(&mut self, ix: SlotIx) -> Option<FetchJob> {
+    /// Marks the slot's fetch in flight; the key routes the fold back to this repo.
+    pub fn fetch_job(&mut self, ix: SlotIx) -> Option<(FetchJob, SlotKey)> {
         let s = self.repos.get_mut(usize::from(ix))?;
         if s.flight.fetch {
             return None;
         }
         let job = s.repo.as_ref()?.fetch_job()?;
         s.flight.fetch = true;
-        Some(job)
+        Some((job, (s.orca_id.clone(), s.path.clone())))
     }
 
-    /// Marks the slot's push in flight.
-    pub fn push_job(&mut self, ix: SlotIx) -> Option<PushJob> {
+    /// Marks the slot's push in flight; the key routes the fold back to this repo.
+    pub fn push_job(&mut self, ix: SlotIx) -> Option<(PushJob, SlotKey)> {
         let s = self.repos.get_mut(usize::from(ix))?;
         if s.flight.push {
             return None;
         }
         let job = s.repo.as_ref()?.push_job()?;
         s.flight.push = true;
-        Some(job)
+        Some((job, (s.orca_id.clone(), s.path.clone())))
+    }
+
+    /// Current position of the slot `key` names; `None` once the repo was removed.
+    fn slot_at(&self, key: &SlotKey) -> Option<usize> {
+        self.repos
+            .iter()
+            .position(|s| s.orca_id == key.0 && s.path == key.1)
     }
 
     /// `merge_fetched` -> index refresh -> derived + events (DE5) -> slot state.
-    pub fn fold_fetch(&mut self, ix: SlotIx, r: FetchResult, now: Millis) {
-        let i = usize::from(ix);
-        let Some(s) = self.repos.get_mut(i) else {
-            return;
-        };
+    pub fn fold_fetch(&mut self, key: &SlotKey, r: FetchResult, now: Millis) {
+        let Some(i) = self.slot_at(key) else { return };
+        let s = &mut self.repos[i];
         s.flight.fetch = false;
         let Some(repo) = s.repo.as_mut() else { return };
         match repo.merge_fetched(r, now) {
@@ -1245,10 +1280,9 @@ impl Core {
     }
 
     /// `record_push` -> slot state.
-    pub fn fold_push(&mut self, ix: SlotIx, r: PushResult, now: Millis) {
-        let Some(s) = self.repos.get_mut(usize::from(ix)) else {
-            return;
-        };
+    pub fn fold_push(&mut self, key: &SlotKey, r: PushResult, now: Millis) {
+        let Some(i) = self.slot_at(key) else { return };
+        let s = &mut self.repos[i];
         s.flight.push = false;
         let Some(repo) = s.repo.as_mut() else { return };
         match repo.record_push(r, now) {

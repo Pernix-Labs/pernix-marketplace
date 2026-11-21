@@ -25,6 +25,7 @@ pub use error::{Corruption, GitOp, StoreError};
 pub use frontmatter::FmError;
 pub use git::GitEnv;
 pub use index::{Entry, Index, SealState, Who};
+pub use layout::validate_login;
 pub use remote::{
     DefaultPolicy, FetchJob, FetchResult, HelperCmd, PROMPTING, Prompting, PushJob, PushPolicy,
     PushResult, RemoteInfo,

@@ -428,13 +428,13 @@ fn sync(env: &Env, a: &mut Core, b: &mut Core) -> Vec<String> {
     env.tick();
     let now = env.clock.now();
     a.commit_due(now, true);
-    if let Some(job) = a.push_job(0) {
-        a.fold_push(0, job.run(), now);
+    if let Some((job, key)) = a.push_job(0) {
+        a.fold_push(&key, job.run(), now);
     }
     assert_eq!(a.slots()[0].state, RepoState::InSync);
-    let job = b.fetch_job(0).unwrap();
+    let (job, key) = b.fetch_job(0).unwrap();
     assert!(b.fetch_job(0).is_none(), "single flight");
-    b.fold_fetch(0, job.run(), now);
+    b.fold_fetch(&key, job.run(), now);
     log_frames(b).split_off(before)
 }
 
@@ -933,4 +933,227 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
     assert_eq!(status(&core)["orca"]["sections"][1]["ageMs"], Value::Null);
     orca.fresh[1].store(0, Ordering::Relaxed);
     assert_eq!(status(&core)["orca"]["sections"][1]["ageMs"], 0);
+}
+
+#[test]
+fn item_history_hides_other_authors_drafts() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
+    let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    let v1 = last_attachment(&human(&mut core, id, "u1", up).unwrap());
+    let submit = CommandKind::SubmitDoc {
+        doc: DocKind::Requirements,
+    };
+    human(&mut core, id, "s1", submit).unwrap();
+    let bot = agent("term_a1");
+    run(
+        &mut core,
+        id,
+        "n1",
+        note(v1, 1, 1, "secret one"),
+        &bot,
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let n = notes(&mut core, id, v1, &bot)["notes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let n = pernix_model::NoteId::parse(&n).unwrap();
+    let edit = CommandKind::EditNote {
+        note: n,
+        body: "secret two".into(),
+    };
+    run(&mut core, id, "e1", edit, &bot, Channel::CliTerminal).unwrap();
+    let theirs = item(&mut core, id, &bot)["history"].to_string();
+    assert!(theirs.contains("secret two"), "{theirs}");
+    run(
+        &mut core,
+        id,
+        "d1",
+        CommandKind::DeleteNote { note: n },
+        &bot,
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let mine = item(&mut core, id, &Actor::Human)["history"].to_string();
+    assert!(!mine.contains("secret"), "{mine}");
+    assert!(!mine.contains("note-"), "{mine}");
+    assert!(
+        item(&mut core, id, &bot)["history"]
+            .to_string()
+            .contains("note-deleted")
+    );
+}
+
+#[test]
+fn attachment_must_match_its_staged_upload() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Att"));
+    let bin = MediaType::Other("application/octet-stream".into());
+    let s = core.stage(id, b"<svg/>", &bin).unwrap();
+    let add = |media, size, lines| {
+        CommandKind::AddAttachment(NewAttachment {
+            name: "x".into(),
+            media,
+            size,
+            hash: s.hash,
+            lines,
+        })
+    };
+    let md = core.stage(id, b"a\nb\n", &MediaType::Markdown).unwrap();
+    let add_md = |size, lines| {
+        CommandKind::AddAttachment(NewAttachment {
+            name: "m.md".into(),
+            media: MediaType::Markdown,
+            size,
+            hash: md.hash,
+            lines,
+        })
+    };
+    for (k, kind) in [
+        ("a1", add(MediaType::Png, s.size, None)),
+        ("a2", add(bin.clone(), 1, None)),
+        ("a3", add_md(md.size, Some(9))),
+        ("a4", add_md(1, md.lines)),
+    ] {
+        let e = human(&mut core, id, k, kind).unwrap_err();
+        assert!(
+            matches!(e, CoreError::BadRequest("attachment")),
+            "{k}: {e:?}"
+        );
+    }
+    human(&mut core, id, "a5", add(bin, s.size, None)).unwrap();
+    human(&mut core, id, "a6", add_md(md.size, md.lines)).unwrap();
+}
+
+#[test]
+fn set_logins_keeps_staged_uploads() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Up"));
+    let file = staged_md(&mut core, id, "a.md", "a\n");
+    core.set_logins(&["bob".into()]).unwrap();
+    human(&mut core, id, "a1", CommandKind::AddAttachment(file)).unwrap();
+}
+
+#[test]
+fn net_folds_follow_their_repo_across_reorder_and_reopen() {
+    let env = Env::new();
+    let mk = |n: &str| {
+        let bare = env.s.bare(&format!("{n}.git"));
+        let m = env.s.repo(n);
+        env.s
+            .ok(&m, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        env.s.ok(&m, &["push", "-q", "origin", "main"]);
+        Root {
+            orca_id: n.into(),
+            path: m,
+            folder: false,
+        }
+    };
+    let (ra, rb) = (mk("ra"), mk("rb"));
+    let roots = [ra.clone(), rb.clone()];
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &roots, 7);
+    for r in &roots {
+        core.bind_login(&r.orca_id, "alice").unwrap();
+    }
+    let (job, key) = core.fetch_job(0).unwrap();
+    core.set_logins(&["bob".into()]).unwrap();
+    assert!(core.fetch_job(0).is_none(), "single flight across reopen");
+    core.set_roots(&[rb, ra]);
+    core.fold_fetch(&key, job.run(), env.clock.now());
+    let s = core.slots();
+    assert_eq!(&*s[1].orca_id, "ra");
+    assert!(s[1].last.fetch.is_some() && s[0].last.fetch.is_none());
+    assert!(core.fetch_job(1).is_some(), "flight cleared on ra");
+}
+
+#[test]
+fn rescan_keeps_seals_verified() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Gone"));
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("not needed".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    human(&mut core, id, "m1", abandon).unwrap();
+    core.commit_due(env.clock.now(), true);
+    core.verify_seals();
+    assert_eq!(item(&mut core, id, &Actor::Human)["seal"], "match");
+    core.set_logins(&["bob".into()]).unwrap();
+    assert_eq!(item(&mut core, id, &Actor::Human)["seal"], "match");
+}
+
+#[test]
+fn set_push_reports_effective_policy() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let url = "https://github.com/alice/r.git";
+    env.s.ok(&main, &["remote", "add", "origin", url]);
+    let mut core = env.core(&main, "data", "alice");
+    // DefaultPolicy: a GitHub remote the login owns pushes with the flag off (R6.3).
+    assert!(core.set_push(REPO, false).unwrap());
+}
+
+#[test]
+fn status_orca_times_are_epoch_ms() {
+    use pernix_engine::orca::Published;
+    use pernix_model::wire::{DaemonInfo, UiState};
+
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let core = env.core(&main, "data", "alice");
+    let reader = pernix_orca::Reader::new(env.config(&env.s.root.join("data")).orca);
+    let mut orca = Published::of(&reader, pernix_orca::Sections::EMPTY, None, 0);
+    // TestClock: mono 0 is now.
+    orca.state = pernix_orca::OrcaState::Unavailable {
+        reason: pernix_orca::Reason::Unreachable,
+        since: 0,
+        last_good_read: Some(0),
+    };
+    let daemon = DaemonInfo {
+        version: "0",
+        build: "dev",
+        uptime_ms: 0,
+        ui_addr: "127.0.0.1:0",
+        ui: UiState::Ok,
+        cli_socket: "s",
+        starts_at_login: None,
+        orca_install_dir: None,
+    };
+    let mut buf = String::new();
+    let v =
+        serde_json::to_value(pernix_engine::status::build(&core, &orca, daemon, &mut buf)).unwrap();
+    let now = env.clock.now().0;
+    assert_eq!(v["orca"]["lastGoodRead"], now, "{v}");
+    assert_eq!(v["orca"]["state"]["unavailable"]["since"], now, "{v}");
+}
+
+#[test]
+fn sched_next_skips_parked_ops() {
+    use pernix_engine::sched::next;
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let core = env.core(&main, "data", "alice");
+    let now = env.clock.now();
+    let first = next(core.slots(), now, &[]).unwrap();
+    let second = next(core.slots(), now, &[first]).unwrap();
+    assert_ne!(first, second);
+    // No origin, nothing to commit: fetch and sweep were all that was due.
+    assert_eq!(next(core.slots(), now, &[first, second]), None);
 }
