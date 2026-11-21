@@ -828,7 +828,7 @@ impl Core {
         let me = viewer_key(viewer);
         // Draft note events reach their author only, as on SSE (R3.9, R10.2).
         let mut order: Vec<usize> = (0..h.len())
-            .filter(|&i| match crate::events::audience(item, &h[i]) {
+            .filter(|&i| match crate::events::audience(item, i) {
                 crate::events::Audience::All => true,
                 crate::events::Audience::Author(k) => Some(k) == me,
             })

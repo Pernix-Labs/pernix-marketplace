@@ -993,6 +993,41 @@ fn item_history_hides_other_authors_drafts() {
 }
 
 #[test]
+fn sent_note_keeps_its_draft_edits_private() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
+    let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    let v1 = last_attachment(&human(&mut core, id, "u1", up).unwrap());
+    let submit = CommandKind::SubmitDoc {
+        doc: DocKind::Requirements,
+    };
+    human(&mut core, id, "s1", submit).unwrap();
+    human(&mut core, id, "n1", note(v1, 1, 1, "secret one")).unwrap();
+    let me = Actor::Human;
+    let n = notes(&mut core, id, v1, &me)["notes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let n = pernix_model::NoteId::parse(&n).unwrap();
+    let edit = CommandKind::EditNote {
+        note: n,
+        body: "final".into(),
+    };
+    human(&mut core, id, "e1", edit).unwrap();
+    let rc = CommandKind::RequestChanges { target: v1 };
+    human(&mut core, id, "r1", rc).unwrap();
+    let h = item(&mut core, id, &agent("term_a1"))["history"].to_string();
+    assert!(!h.contains("secret one"), "{h}");
+    assert!(h.contains("changes-requested"), "{h}");
+}
+
+#[test]
 fn attachment_must_match_its_staged_upload() {
     let env = Env::new();
     let main = env.s.repo("r");

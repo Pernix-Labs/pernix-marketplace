@@ -6,7 +6,7 @@ use std::io::Write as _;
 
 use bytes::Bytes;
 use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, StoreErrorView};
-use pernix_model::{ActorRef, Channel, Event, Handle, Item, ItemId, Millis, Op};
+use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -101,13 +101,20 @@ pub fn group(item: &Item, ix: usize) -> u16 {
 }
 
 /// Draft note changes reach their author only (R3.9).
-pub fn audience(item: &Item, ev: &Event) -> Audience {
+pub fn audience(item: &Item, ix: usize) -> Audience {
+    let h = item.history.as_slice();
+    let ev = &h[ix];
+    // A note was a draft at `ix` unless its ChangesRequested came earlier.
+    let sent_before = |s| {
+        h[..ix]
+            .iter()
+            .any(|e| matches!(e.op, Op::ChangesRequested { submission, .. } if submission == s))
+    };
     // A note missing from `item.notes` was a draft deleted later (only drafts can be deleted).
     let draft = |id| match item.notes.iter().find(|n| n.id == id) {
-        Some(n) => n
-            .sent
-            .is_none()
-            .then(|| Audience::Author(actor_key(item, n.author))),
+        Some(n) => {
+            (!n.sent.is_some_and(sent_before)).then(|| Audience::Author(actor_key(item, n.author)))
+        }
         None => Some(Audience::Author(actor_key(item, ev.actor))),
     };
     match &ev.op {
@@ -212,7 +219,7 @@ impl EventLog {
     /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns its `pos`.
     pub fn append(&mut self, item: &Item, ix: usize) -> u64 {
         let pos = self.next;
-        let audience = audience(item, &item.history.as_slice()[ix]);
+        let audience = audience(item, ix);
         let v = view(item, ix, pos, self.boot, &mut self.parts);
         let frame = encode(self.boot, pos, &v);
         self.push(Ev {
