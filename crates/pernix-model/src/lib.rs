@@ -1,6 +1,7 @@
 //! Pernix domain model: ids, items, statuses, commands, events, errors and flags (the wire vocabulary).
 //!
-//! Pure value types. No I/O, no clock, no RNG, no third-party normal dependency.
+//! Pure value types. No I/O, no clock, no RNG. Only third-party normal dependency: `serde`
+//! (wire DTOs, P1 D1, P5).
 
 #![cfg_attr(
     not(test),
@@ -25,6 +26,7 @@ pub mod status;
 pub mod text;
 pub mod thread;
 pub mod time;
+pub mod wire;
 
 pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};
 pub use assignment::{AssignmentEnd, AssignmentRecord, EndReason, Pause, WorktreeFate};
@@ -41,7 +43,9 @@ pub use error::{
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };
-pub use history::{AgentModelChange, Event, History, HistoryError, LwwLoss, Op, OverrideOf};
+pub use history::{
+    AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
+};
 pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
 pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
 pub use note::{LineRange, Note, Submission};

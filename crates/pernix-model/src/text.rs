@@ -1,11 +1,14 @@
 //! Bounded text: `InlineStr<N>`, shape and limit validators, hashes (R1.4-1.6, R15.1, design D4).
 
+use serde::Serialize;
+
 use core::fmt;
 
 use crate::id::decode_hex;
 
 /// Text field a validator checks. Named in every `TextError`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum TextField {
     Title,
     Reason,
@@ -24,10 +27,12 @@ pub enum TextField {
     ProjectKey,
     IdemKey,
     GitSha,
+    ContentHash,
 }
 
 /// Which limit the input broke.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum TextError {
     /// Shorter than `min` (bytes, or chars for a title).
     TooShort { field: TextField, min: usize },
@@ -309,6 +314,97 @@ impl fmt::Display for ContentHash {
     }
 }
 
+/// Visits one string and validates it with `F`; the `String` error becomes the serde error.
+pub(crate) struct StrVisitor<F>(pub(crate) F);
+
+impl<T, F: FnOnce(&str) -> Result<T, String>> serde::de::Visitor<'_> for StrVisitor<F> {
+    type Value = T;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a string")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<T, E> {
+        (self.0)(v).map_err(E::custom)
+    }
+}
+
+impl<const N: usize> Serialize for InlineStr<N> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+/// Validates through the parser of the alias with this `N`; each alias has its own `N`
+/// (`RepoKey` and `ProjectKey` share one shape). Other `N`: ASCII and length only.
+impl<'de, const N: usize> serde::Deserialize<'de> for InlineStr<N> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_str(StrVisitor(|s: &str| {
+            let parsed = match N {
+                48 => parse_handle(s).map(|v| v.as_str().len()),
+                24 => parse_agent_name(s).map(|v| v.as_str().len()),
+                32 => parse_model_name(s).map(|v| v.as_str().len()),
+                16 => parse_dispatch_id(s).map(|v| v.as_str().len()),
+                17 => parse_task_id(s).map(|v| v.as_str().len()),
+                64 => parse_repo_key(s).map(|v| v.as_str().len()),
+                36 => parse_idem_key(s).map(|v| v.as_str().len()),
+                _ => Ok(s.len()),
+            };
+            parsed.map_err(|e| format!("invalid text: {e:?}"))?;
+            Self::new(s).ok_or_else(|| format!("invalid text: not ASCII or over {N} bytes"))
+        }))
+    }
+}
+
+impl Serialize for GitSha {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for GitSha {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_str(StrVisitor(|s: &str| {
+            Self::parse(s).map_err(|e| format!("invalid git sha: {e:?}"))
+        }))
+    }
+}
+
+impl ContentHash {
+    /// Wire form `sha256:<64 lowercase hex>`.
+    pub fn parse(s: &str) -> Result<Self, TextError> {
+        let mut raw = [0u8; 32];
+        match s.strip_prefix("sha256:") {
+            Some(hex) if decode_hex(hex.as_bytes(), &mut raw) => Ok(Self(raw)),
+            _ => Err(TextError::Shape {
+                field: TextField::ContentHash,
+            }),
+        }
+    }
+}
+
+/// `sha256:<64 lowercase hex>` (the 7-char `Display` is for humans).
+impl Serialize for ContentHash {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        struct Full<'a>(&'a [u8; 32]);
+        impl fmt::Display for Full<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("sha256:")?;
+                self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+            }
+        }
+        s.collect_str(&Full(&self.0))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ContentHash {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_str(StrVisitor(|s: &str| {
+            Self::parse(s).map_err(|e| format!("invalid content hash: {e:?}"))
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,5 +663,33 @@ mod tests {
         let mut h = [0u8; 32];
         h[..4].copy_from_slice(&[0xab, 0xcd, 0xef, 0x12]);
         assert_eq!(ContentHash(h).to_string(), "abcdef1");
+    }
+
+    #[test]
+    fn serde_forms() {
+        let mut h = [0u8; 32];
+        h[0] = 0xab;
+        let json = serde_json::to_string(&ContentHash(h)).unwrap();
+        assert_eq!(json, format!("\"sha256:ab{}\"", "0".repeat(62)));
+        assert_eq!(
+            serde_json::from_str::<ContentHash>(&json).unwrap(),
+            ContentHash(h)
+        );
+        assert!(serde_json::from_str::<ContentHash>("\"ab00\"").is_err());
+
+        let sha = "0123456789abcdef".repeat(4);
+        let g: GitSha = serde_json::from_str(&format!("\"{sha}\"")).unwrap();
+        assert_eq!(serde_json::to_string(&g).unwrap(), format!("\"{sha}\""));
+        assert!(serde_json::from_str::<GitSha>("\"xyz\"").is_err());
+
+        let m: ModelName = serde_json::from_str("\"claude-opus-5.5\"").unwrap();
+        assert_eq!(serde_json::to_string(&m).unwrap(), "\"claude-opus-5.5\"");
+        assert!(serde_json::from_str::<ModelName>("\"Opus\"").is_err());
+        assert!(serde_json::from_str::<Handle>("\"tty_1\"").is_err());
+        assert!(serde_json::from_str::<IdemKey>("\"a.b\"").is_err());
+        assert!(serde_json::from_str::<RepoKey>("\"a b\"").is_err());
+        assert!(serde_json::from_str::<DispatchId>("\"ctx_9988bce1defc\"").is_ok());
+        assert!(serde_json::from_str::<TaskId>("\"task_1\"").is_err());
+        assert!(serde_json::from_str::<AgentName>("\"Claude\"").is_err());
     }
 }

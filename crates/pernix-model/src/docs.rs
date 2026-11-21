@@ -1,11 +1,14 @@
 //! Spec doc gates and approvals (R8).
 
+use serde::{Deserialize, Serialize};
+
 use crate::id::AttachmentId;
 use crate::text::ContentHash;
 use crate::time::Millis;
 
 /// One of the three Spec docs, in gate order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum DocKind {
     Requirements,
@@ -40,8 +43,24 @@ impl DocSet {
     }
 }
 
+/// Wire form: list of doc names in gate order.
+impl Serialize for DocSet {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(DocKind::ALL.iter().filter(|d| self.contains(**d)))
+    }
+}
+
+impl<'de> Deserialize<'de> for DocSet {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Vec::<DocKind>::deserialize(d)?
+            .into_iter()
+            .fold(Self::NONE, Self::with))
+    }
+}
+
 /// Doc gate state (R8.1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum DocGate {
     #[default]
     Missing,
@@ -52,7 +71,8 @@ pub enum DocGate {
 }
 
 /// One doc's gate, current version and approval.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DocState {
     pub gate: DocGate,
     pub current: Option<AttachmentId>,
@@ -62,7 +82,8 @@ pub struct DocState {
 }
 
 /// Hash-bound approval record (R8.8).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Approval {
     pub by: Approver,
     pub via: Via,
@@ -71,14 +92,16 @@ pub struct Approval {
     pub hash: ContentHash,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Approver {
     Human,
     Foreman,
 }
 
 /// How an approval arrived. `Verbal` = human quote recorded by the foreman.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Via {
     Ui,
     Cli,

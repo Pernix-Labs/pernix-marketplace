@@ -1,5 +1,7 @@
 //! Typed 5-byte ids rendered as `<prefix>_<10 lowercase hex>` (R1.1, R1.2, design D5).
 
+use serde::Serialize;
+
 use core::fmt;
 use core::marker::PhantomData;
 
@@ -67,7 +69,8 @@ impl<K> core::hash::Hash for Id<K> {
 }
 
 /// Why an id string was rejected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum IdError {
     /// Missing or wrong `<prefix>_`.
     Prefix,
@@ -121,6 +124,22 @@ impl<K: Kind> fmt::Display for Id<K> {
 impl<K: Kind> fmt::Debug for Id<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
+    }
+}
+
+/// Wire form: the `Display` text.
+impl<K: Kind> serde::Serialize for Id<K> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+/// Validates through `Id::parse`; the error names the `IdError`.
+impl<'de, K: Kind> serde::Deserialize<'de> for Id<K> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_str(crate::text::StrVisitor(|s: &str| {
+            Self::parse(s).map_err(|e| format!("invalid {} id: {e:?}", K::PREFIX))
+        }))
     }
 }
 

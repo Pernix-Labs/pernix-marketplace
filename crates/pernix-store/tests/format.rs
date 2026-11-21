@@ -85,8 +85,14 @@ fn note(n: u8, sent: Option<SubmissionId>) -> Note {
 
 fn ev(item: &mut Item, key: &str, actor: ActorRef, op: Op) {
     let fp = item.history.len() as u64 * 0x0101_0101;
-    item.history
-        .append(T1, actor, parse_idem_key(key).unwrap(), fp, op);
+    item.history.append(
+        T1,
+        actor,
+        Channel::Unknown,
+        parse_idem_key(key).unwrap(),
+        fp,
+        op,
+    );
 }
 
 /// The fixture before its second save: one note not yet deleted, assignment 0 still

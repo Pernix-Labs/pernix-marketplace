@@ -20,6 +20,7 @@ fn run(
         entropy: &e,
         board: b,
         cap: CAP,
+        channel: Channel::Ui,
     };
     let before = item.clone();
     let r = apply(item, cmd(&format!("k{n}"), kind), actor, &c);

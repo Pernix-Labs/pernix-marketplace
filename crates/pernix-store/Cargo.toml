@@ -10,6 +10,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+fake = [] # fake-credential-helper bin, for tests (P5)
+
 [dependencies]
 pernix-model = { path = "../pernix-model" }
 serde = { workspace = true }
@@ -19,3 +22,8 @@ sha2 = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 pernix-rules = { path = "../pernix-rules" } # dev only, ruled D18
+pernix-store = { path = ".", features = ["fake"] } # builds the fake-credential-helper bin for integration tests
+
+[[bin]]
+name = "fake-credential-helper"
+required-features = ["fake"]

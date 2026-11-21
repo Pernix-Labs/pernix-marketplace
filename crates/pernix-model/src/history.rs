@@ -1,5 +1,7 @@
 //! Append-only item history (R17). Append-only holds by type: no remove, truncate or `&mut` access.
 
+use serde::{Deserialize, Serialize};
+
 use crate::actor::ActorRef;
 use crate::assignment::EndReason;
 use crate::docs::{Approval, DocKind, DocSet, DocState};
@@ -13,13 +15,29 @@ use crate::status::{ItemType, Skips, Stage, Status};
 use crate::text::{AgentName, GitSha, IdemKey, ModelName};
 use crate::time::Millis;
 
+/// How the actor reached the daemon (P5 R4.12). `System` = store-made events. 1 B.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum Channel {
+    Ui,
+    CliHuman,
+    CliTerminal,
+    System,
+    /// History written before P5 (no channel recorded).
+    Unknown,
+}
+
 /// One accepted mutation. `key` and `fingerprint` identify the command (design D9).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `channel` is not part of the fingerprint, so a retry from another channel replays (P5 DE7).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Event {
     /// Per-clone position derived from file order at load (1, 2, 3, ...); never an identity and never persisted. Key on the idempotency key and group index instead (P3 D17).
     pub seq: u32,
     pub at: Millis,
     pub actor: ActorRef,
+    pub channel: Channel,
     pub key: IdemKey,
     pub fingerprint: u64,
     pub op: Op,
@@ -27,7 +45,8 @@ pub struct Event {
 
 /// One variant per command effect (R17.3). Edits carry `from` and `to`. Added
 /// records are referenced by id or index into the item; removed data moves in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Op {
     Created {
         status: Status,
@@ -189,7 +208,8 @@ pub enum Op {
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LwwLoss {
     pub won_at: Millis,
     pub lost_at: Millis,
@@ -197,14 +217,15 @@ pub struct LwwLoss {
     pub state: Box<str>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AgentModelChange {
     pub from: (Option<AgentName>, Option<ModelName>),
     pub to: (Option<AgentName>, Option<ModelName>),
 }
 
 /// What an override lifted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum OverrideOf {
     RoundCap(Stage),
     Capacity,
@@ -233,6 +254,7 @@ impl History {
         &mut self,
         at: Millis,
         actor: ActorRef,
+        channel: Channel,
         key: IdemKey,
         fingerprint: u64,
         op: Op,
@@ -242,6 +264,7 @@ impl History {
             seq,
             at,
             actor,
+            channel,
             key,
             fingerprint,
             op,
@@ -296,6 +319,7 @@ mod tests {
             seq,
             at: Millis(0),
             actor: ActorRef::Human,
+            channel: Channel::Ui,
             key: key(),
             fingerprint: 0,
             op: Op::Cleanup,
@@ -307,11 +331,25 @@ mod tests {
         let mut h = History::new();
         assert!(h.is_empty());
         assert_eq!(
-            h.append(Millis(1), ActorRef::System, key(), 7, Op::Cleanup),
+            h.append(
+                Millis(1),
+                ActorRef::System,
+                Channel::System,
+                key(),
+                7,
+                Op::Cleanup
+            ),
             1
         );
         assert_eq!(
-            h.append(Millis(2), ActorRef::Human, key(), 7, Op::MergeGranted),
+            h.append(
+                Millis(2),
+                ActorRef::Human,
+                Channel::Ui,
+                key(),
+                7,
+                Op::MergeGranted
+            ),
             2
         );
         let seqs: Vec<_> = h.as_slice().iter().map(|e| e.seq).collect();
@@ -337,7 +375,14 @@ mod tests {
         );
         let mut h = ok;
         assert_eq!(
-            h.append(Millis(9), ActorRef::Human, key(), 0, Op::Cleanup),
+            h.append(
+                Millis(9),
+                ActorRef::Human,
+                Channel::CliHuman,
+                key(),
+                0,
+                Op::Cleanup
+            ),
             4
         );
     }
@@ -345,5 +390,20 @@ mod tests {
     #[test]
     fn sizes() {
         assert!(size_of::<Event>() <= 128, "Event {}", size_of::<Event>());
+        assert_eq!(size_of::<Channel>(), 1);
+    }
+
+    #[test]
+    fn channel_kebab() {
+        for (c, s) in [
+            (Channel::Ui, "\"ui\""),
+            (Channel::CliHuman, "\"cli-human\""),
+            (Channel::CliTerminal, "\"cli-terminal\""),
+            (Channel::System, "\"system\""),
+            (Channel::Unknown, "\"unknown\""),
+        ] {
+            assert_eq!(serde_json::to_string(&c).unwrap(), s);
+            assert_eq!(serde_json::from_str::<Channel>(s).unwrap(), c);
+        }
     }
 }

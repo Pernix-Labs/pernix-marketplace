@@ -14,8 +14,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pernix_model::{
-    CommandKind, Item, ItemId, ItemType, MediaType, Millis, NewAttachment, NewPost, Op, SealCheck,
-    Status,
+    Channel, CommandKind, Item, ItemId, ItemType, MediaType, Millis, NewAttachment, NewPost, Op,
+    SealCheck, Status,
 };
 use pernix_rules::{Applied, Ctx};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
@@ -71,6 +71,7 @@ fn apply(it: &mut Item, k: &str, kind: CommandKind, rng: &mut Rng, now: i64) -> 
         entropy: &entropy,
         board: &board,
         cap: rules::CAP,
+        channel: Channel::Unknown,
     };
     pernix_rules::apply(it, rules::cmd(k, kind), &rules::H, &ctx).unwrap()
 }

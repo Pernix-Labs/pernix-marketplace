@@ -87,6 +87,7 @@ pub fn apply<B: Board>(
     let stamp = Stamp {
         at: ctx.now,
         actor: roles::intern(item, actor),
+        channel: ctx.channel,
         key,
         fp,
     };

@@ -19,10 +19,10 @@ use pernix_model::text::{
 };
 use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
-    AssignmentRecord, Attachment, CaseResult, ContentHash, Dependency, DocKind, DocSet, DocState,
-    Event, GitSha, History, Id, Item, LineRange, LwwLoss, MediaType, Millis, Note, NoteId, Op,
-    Origin, Pause, Post, PrState, ReviewRound, RunReport, Skips, Stage, Submission, TextError,
-    ThreadState, Waiver, WorktreeFate,
+    AssignmentRecord, Attachment, CaseResult, Channel, ContentHash, Dependency, DocKind, DocSet,
+    DocState, Event, GitSha, History, Id, Item, LineRange, LwwLoss, MediaType, Millis, Note,
+    NoteId, Op, Origin, Pause, Post, PrState, ReviewRound, RunReport, Skips, Stage, Submission,
+    TextError, ThreadState, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -908,6 +908,8 @@ pub(crate) fn read_event(
         seq: 0,
         at: h.at.time()?,
         actor: actors.resolve(&h.a.0)?,
+        // shortcut: no `ch` field on disk yet, task 2 (P5) adds the codec.
+        channel: Channel::Unknown,
         key: h.k.val(parse_idem_key)?,
         fingerprint: u64::from_be_bytes(fp),
         op: op_model(h.op, actors, assignments, runs)?,
@@ -1153,6 +1155,7 @@ pub(crate) fn lww_event(won_at: Millis, lost_at: Millis, item_md: &str, state: &
         seq: 0,
         at: won_at.max(lost_at),
         actor: ActorRef::System,
+        channel: Channel::Unknown,
         key: parse_idem_key(&key).expect("lww key is 20 key-safe chars"),
         fingerprint: 0,
         op: Op::Lww(Box::new(LwwLoss {

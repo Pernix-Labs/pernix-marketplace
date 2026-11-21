@@ -1,0 +1,958 @@
+//! P5 API wire DTOs (P1 D1): requests `Deserialize`, responses `Serialize`.
+//! Views borrow from engine state, so responses serialize without copies.
+//! `CreateItem` and `CommandKind` are the bodies of the item routes (P5 DE9).
+
+use serde::{Deserialize, Serialize, Serializer};
+
+use crate::assignment::{AssignmentEnd, Pause, WorktreeFate};
+use crate::attachment::{AttachmentKind, MediaType, Origin};
+use crate::command::CommandKind;
+use crate::docs::{DocGate, DocSet, DocState};
+use crate::error::RuleError;
+use crate::flag::FlagSet;
+use crate::history::{Channel, Op};
+use crate::id::{AttachmentId, ItemId, NoteId, PostId, SubmissionId, ThreadId};
+use crate::item::{Dependency, Effort, Outcome};
+use crate::note::LineRange;
+use crate::pr::PrState;
+use crate::qa::{CaseResult, QaPhase};
+use crate::review::Verdict;
+use crate::status::{ItemType, Skips, Status};
+use crate::text::{ContentHash, DispatchId, GitSha, Handle, ProjectKey, RepoKey, TaskId};
+use crate::time::Millis;
+
+/// Boot ids are random `u64`: hex text, since JSON numbers lose bits past 2^53.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde `serialize_with` signature
+fn hex_u64<S: Serializer>(v: &u64, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_str(&format_args!("{v:016x}"))
+}
+
+// ---- requests ----
+
+/// `GET /api/board?project=&repo=` (R2.6).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct BoardQuery {
+    pub project: Option<ProjectKey>,
+    pub repo: Option<RepoKey>,
+}
+
+/// `GET /api/events?since=<boot hex>-<pos>` (R3.5).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct EventsQuery {
+    pub since: Option<Box<str>>,
+}
+
+/// `POST /api/session`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SessionExchange {
+    pub token: Box<str>,
+}
+
+/// `POST /api/render`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RenderRequest {
+    pub markdown: Box<str>,
+    pub item: Option<ItemId>,
+}
+
+/// `POST /api/repos/push-policy`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PushPolicyRequest {
+    pub repo: RepoKey,
+    pub on: bool,
+}
+
+/// `POST /api/repos/sync`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RepoRequest {
+    pub repo: RepoKey,
+}
+
+/// `POST /api/repos/login`; the engine validates and lowercases the login (R6.7).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LoginRequest {
+    pub repo: RepoKey,
+    pub login: Box<str>,
+}
+
+/// `PUT /api/logins`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LoginsRequest {
+    pub logins: Box<[Box<str>]>,
+}
+
+// ---- small responses ----
+
+/// `GET /healthz` (R7).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Health<'a> {
+    pub app: &'a str,
+    pub version: &'a str,
+    pub protocol: u32,
+    pub pid: u32,
+    #[serde(serialize_with = "hex_u64")]
+    pub boot: u64,
+    pub ui: UiState,
+}
+
+/// UI listener state: `ok` or the typed bind error (R5.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiState {
+    Ok,
+    AddrInUse,
+    PermissionDenied,
+    BindFailed,
+}
+
+/// `POST /api/session/token`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionToken<'a> {
+    pub url: &'a str,
+    pub expires_at: Millis,
+}
+
+/// `DELETE /api/session`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Revoked {
+    pub revoked: u32,
+}
+
+/// `.../rendered` (`lines` = source line count) and `POST /api/render` (`lines` absent).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Rendered<'a> {
+    pub html: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u32>,
+}
+
+/// `POST /api/repos/push-policy` response: effective policy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PushPolicy<'a> {
+    pub repo: &'a str,
+    pub push: bool,
+}
+
+/// `POST /api/repos/login` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginBound<'a> {
+    pub repo: &'a str,
+    pub login: &'a str,
+    pub own_logins: &'a [Box<str>],
+}
+
+/// `PUT /api/logins` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnLogins<'a> {
+    pub own_logins: &'a [Box<str>],
+}
+
+/// `POST /api/items/{id}/uploads` response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Staged {
+    pub hash: ContentHash,
+    pub size: u64,
+    pub lines: Option<u32>,
+    pub media: MediaType,
+}
+
+// ---- actors ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ActorView<'a> {
+    Human,
+    System,
+    Agent {
+        handle: &'a str,
+        agent: &'a str,
+        model: &'a str,
+        foreman: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum AssigneeView<'a> {
+    None,
+    Human,
+    Agent {
+        handle: &'a str,
+        agent: &'a str,
+        model: &'a str,
+    },
+}
+
+// ---- commands ----
+
+/// Result of a create or command route.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Applied<'a> {
+    pub item: ItemId,
+    pub replayed: bool,
+    pub events: &'a [EventView<'a>],
+    pub item_view: Option<ItemView<'a>>,
+}
+
+/// One tag per `CommandKind` variant plus `Create`; indexes the engine channel table (P5 R4.13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+#[repr(u8)]
+pub enum CmdTag {
+    Create,
+    Move,
+    Start,
+    Override,
+    EditTitle,
+    EditDescription,
+    EditAgentModel,
+    EditEffort,
+    EditType,
+    AddDependency,
+    RemoveDependency,
+    SetSkips,
+    SetAutoApprove,
+    SetAutoMerge,
+    GrantMerge,
+    RevokeMerge,
+    AddAttachment,
+    UploadDoc,
+    SubmitDoc,
+    ApproveDoc,
+    AddNote,
+    EditNote,
+    DeleteNote,
+    RequestChanges,
+    OpenThread,
+    Reply,
+    ResolveThread,
+    ReopenThread,
+    RecordBranch,
+    RecordPush,
+    RecordReview,
+    RecordQaCases,
+    RecordCaseReview,
+    RecordRun,
+    WaiveCase,
+    RecordCi,
+    RecordConflict,
+    RecordMerged,
+    RecordVerdict,
+    RecordCleanup,
+    EndAssignment,
+    Pause,
+    Resume,
+    RecordRuling,
+}
+
+impl CmdTag {
+    pub const COUNT: usize = Self::RecordRuling as usize + 1;
+
+    /// Exhaustive: a new `CommandKind` variant fails to compile here.
+    pub const fn of(kind: &CommandKind) -> Self {
+        use CommandKind as K;
+        match kind {
+            K::Move(_) => Self::Move,
+            K::Start(_) => Self::Start,
+            K::Override { .. } => Self::Override,
+            K::EditTitle { .. } => Self::EditTitle,
+            K::EditDescription { .. } => Self::EditDescription,
+            K::EditAgentModel { .. } => Self::EditAgentModel,
+            K::EditEffort { .. } => Self::EditEffort,
+            K::EditType { .. } => Self::EditType,
+            K::AddDependency { .. } => Self::AddDependency,
+            K::RemoveDependency { .. } => Self::RemoveDependency,
+            K::SetSkips { .. } => Self::SetSkips,
+            K::SetAutoApprove { .. } => Self::SetAutoApprove,
+            K::SetAutoMerge { .. } => Self::SetAutoMerge,
+            K::GrantMerge => Self::GrantMerge,
+            K::RevokeMerge => Self::RevokeMerge,
+            K::AddAttachment(_) => Self::AddAttachment,
+            K::UploadDoc { .. } => Self::UploadDoc,
+            K::SubmitDoc { .. } => Self::SubmitDoc,
+            K::ApproveDoc { .. } => Self::ApproveDoc,
+            K::AddNote { .. } => Self::AddNote,
+            K::EditNote { .. } => Self::EditNote,
+            K::DeleteNote { .. } => Self::DeleteNote,
+            K::RequestChanges { .. } => Self::RequestChanges,
+            K::OpenThread(_) => Self::OpenThread,
+            K::Reply { .. } => Self::Reply,
+            K::ResolveThread { .. } => Self::ResolveThread,
+            K::ReopenThread { .. } => Self::ReopenThread,
+            K::RecordBranch { .. } => Self::RecordBranch,
+            K::RecordPush { .. } => Self::RecordPush,
+            K::RecordReview { .. } => Self::RecordReview,
+            K::RecordQaCases { .. } => Self::RecordQaCases,
+            K::RecordCaseReview { .. } => Self::RecordCaseReview,
+            K::RecordRun { .. } => Self::RecordRun,
+            K::WaiveCase { .. } => Self::WaiveCase,
+            K::RecordCi { .. } => Self::RecordCi,
+            K::RecordConflict { .. } => Self::RecordConflict,
+            K::RecordMerged { .. } => Self::RecordMerged,
+            K::RecordVerdict { .. } => Self::RecordVerdict,
+            K::RecordCleanup { .. } => Self::RecordCleanup,
+            K::EndAssignment { .. } => Self::EndAssignment,
+            K::Pause { .. } => Self::Pause,
+            K::Resume => Self::Resume,
+            K::RecordRuling { .. } => Self::RecordRuling,
+        }
+    }
+}
+
+// ---- board ----
+
+/// `GET /api/board`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Board<'a> {
+    pub entries: Vec<BoardEntry<'a>>,
+    pub at: Millis,
+}
+
+/// One board card (R2.5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardEntry<'a> {
+    pub id: ItemId,
+    #[serde(rename = "type")]
+    pub ty: ItemType,
+    pub title: &'a str,
+    pub status: Status,
+    pub status_since: Millis,
+    pub assignee: AssigneeView<'a>,
+    pub agent: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub repo: &'a str,
+    pub project: &'a str,
+    pub login: &'a str,
+    pub gates: Option<[DocGate; 3]>,
+    pub seal: SealView,
+    pub flags: FlagSet,
+    pub writable: bool,
+    pub error: Option<&'a str>,
+}
+
+/// Seal state of the item's committed files (P3 seals).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SealView {
+    Unchecked,
+    Match,
+    Mismatch,
+}
+
+// ---- item ----
+
+/// `GET /api/items/{id}` (R6.2). `ActorRef`s are resolved; `Op` details keep raw
+/// actor indices, resolvable through `actors`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemView<'a> {
+    pub id: ItemId,
+    #[serde(rename = "type")]
+    pub ty: ItemType,
+    pub status: Status,
+    pub status_since: Millis,
+    pub title: &'a str,
+    pub description: &'a str,
+    pub description_html: &'a str,
+    pub project: &'a str,
+    pub repo: &'a str,
+    pub login: &'a str,
+    pub agent: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub effort: Option<Effort>,
+    pub assignee: AssigneeView<'a>,
+    pub deps: &'a [Dependency],
+    pub skips: Skips,
+    pub auto_approve: DocSet,
+    pub auto_merge: bool,
+    pub docs: Option<&'a [DocState; 3]>,
+    pub branch: Option<&'a str>,
+    pub head: Option<GitSha>,
+    pub review: ReviewView<'a>,
+    pub qa: QaView<'a>,
+    pub pr: Option<&'a PrState>,
+    pub assignments: Vec<AssignmentView<'a>>,
+    pub attachments: Vec<AttachmentView<'a>>,
+    pub threads: Vec<ThreadView<'a>>,
+    pub notes: Vec<NoteView<'a>>,
+    pub submissions: Vec<SubmissionView<'a>>,
+    pub actors: Vec<ActorView<'a>>,
+    pub created_by: ActorView<'a>,
+    pub human_go: bool,
+    pub relates_to: &'a [ItemId],
+    pub outcome: Option<Outcome>,
+    pub history: Vec<HistoryView<'a>>,
+    pub moves: [MoveView<'a>; 9],
+    pub flags: FlagSet,
+    pub seal: SealView,
+    pub writable: bool,
+}
+
+/// One history event, ordered by `(at, file order)` (R3.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HistoryView<'a> {
+    pub id: EventId<'a>,
+    pub at: Millis,
+    pub actor: ActorView<'a>,
+    pub channel: Channel,
+    pub op: &'a Op,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentView<'a> {
+    pub id: AttachmentId,
+    pub name: &'a str,
+    pub media: &'a MediaType,
+    pub size: u64,
+    pub hash: ContentHash,
+    pub lines: Option<u32>,
+    pub kind: AttachmentKind,
+    pub origin: Origin,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadView<'a> {
+    pub id: ThreadId,
+    pub opened_by: ActorView<'a>,
+    pub at: Millis,
+    pub state: ThreadStateView<'a>,
+    pub posts: Vec<PostView<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ThreadStateView<'a> {
+    Open,
+    Resolved {
+        by: ActorView<'a>,
+        at: Millis,
+        note: Option<&'a str>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostView<'a> {
+    pub id: PostId,
+    pub author: ActorView<'a>,
+    pub at: Millis,
+    pub body: &'a str,
+    pub body_html: &'a str,
+    pub needs_reply: bool,
+    pub images: &'a [AttachmentId],
+    pub cites: &'a [ItemId],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SubmissionView<'a> {
+    pub id: SubmissionId,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+    pub target: AttachmentId,
+    pub notes: &'a [NoteId],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewView<'a> {
+    pub rounds: Vec<RoundView<'a>>,
+    pub rejections: u8,
+    pub overrides: u8,
+    pub held_since: Option<Millis>,
+    pub last_reviewed: Option<GitSha>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RoundView<'a> {
+    pub n: u16,
+    pub from: Option<GitSha>,
+    pub to: GitSha,
+    pub report: Option<AttachmentId>,
+    pub reviewer: Option<ActorView<'a>>,
+    pub verdict: Option<Verdict>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QaView<'a> {
+    pub phase: QaPhase,
+    pub case_author: Option<ActorView<'a>>,
+    pub cases: Option<AttachmentId>,
+    pub case_reviewer: Option<ActorView<'a>>,
+    pub case_verdict: Option<Verdict>,
+    pub runs: Vec<RunView<'a>>,
+    pub rejections: u8,
+    pub overrides: u8,
+    pub held_since: Option<Millis>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunView<'a> {
+    pub attachment: AttachmentId,
+    pub by: ActorView<'a>,
+    pub head: GitSha,
+    pub at: Millis,
+    pub cases: &'a [CaseResult],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignmentView<'a> {
+    pub dispatch: DispatchId,
+    pub task: TaskId,
+    pub worktree: &'a str,
+    pub actor: ActorView<'a>,
+    pub started: Millis,
+    pub end: Option<&'a AssignmentEnd>,
+    pub last_pushed: Option<GitSha>,
+    pub pause: Option<&'a Pause>,
+    pub worktree_fate: Option<&'a WorktreeFate>,
+}
+
+/// `pernix_rules::MoveOption` as data (model cannot depend on rules).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MoveView<'a> {
+    pub to: Status,
+    pub verdict: MoveVerdictView<'a>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum MoveVerdictView<'a> {
+    Unreachable,
+    Allowed { needs: Needs },
+    Rejected { error: &'a RuleError, needs: Needs },
+}
+
+/// `pernix_rules::Inputs` as data: inputs the caller must supply for the move.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Needs {
+    pub reason: bool,
+    pub quote: bool,
+    #[serde(rename = "override")]
+    pub override_: bool,
+    pub confirm_drop: bool,
+    pub superseded_by: bool,
+    pub pr_ref: bool,
+}
+
+// ---- notes ----
+
+/// `GET /api/items/{id}/attachments/{at}/notes` (R10.2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Notes<'a> {
+    pub attachment: AttachmentId,
+    pub file: &'a str,
+    pub notes: Vec<NoteView<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteView<'a> {
+    pub id: NoteId,
+    pub number: u16,
+    pub file: &'a str,
+    pub lines: LineRange,
+    pub excerpt: &'a str,
+    pub author: ActorView<'a>,
+    pub at: Millis,
+    pub body: &'a str,
+    pub body_html: &'a str,
+    pub state: NoteState,
+    pub submission: Option<SubmissionId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoteState {
+    Draft,
+    Sent,
+}
+
+// ---- events ----
+
+/// Event identity; no `seq` anywhere (R3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct EventId<'a> {
+    pub item: ItemId,
+    pub key: &'a str,
+    pub group: u16,
+}
+
+/// One live event (SSE `data:`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EventView<'a> {
+    pub id: EventId<'a>,
+    pub pos: u64,
+    #[serde(serialize_with = "hex_u64")]
+    pub boot: u64,
+    pub at: Millis,
+    pub actor: ActorView<'a>,
+    pub channel: Channel,
+    pub kind: EventKind,
+    pub summary: &'a str,
+    pub detail: EventDetail<'a>,
+}
+
+/// Event kind, mapped from `Op` by the engine (design "Event kinds").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EventKind {
+    Created,
+    Status,
+    Field,
+    Assign,
+    Attach,
+    Doc,
+    ChangesRequested,
+    Note,
+    ThreadOpen,
+    ThreadPost,
+    ThreadState,
+    Review,
+    Qa,
+    Pr,
+    Override,
+    Ruling,
+    Lww,
+    Report,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum EventDetail<'a> {
+    Op(&'a Op),
+    /// `read` = `pernix item notes <item id> <file name>`.
+    ChangesRequested {
+        op: &'a Op,
+        attachment: AttachmentId,
+        file: &'a str,
+        submission: SubmissionId,
+        notes: u16,
+        read: &'a str,
+    },
+    /// Item-scoped store report (R12.5), not history.
+    Report(StoreErrorView<'a>),
+}
+
+// ---- system status (R15) ----
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SystemStatus<'a> {
+    pub daemon: DaemonInfo<'a>,
+    pub orca: OrcaView<'a>,
+    pub sync: SyncView<'a>,
+    pub repos: Vec<RepoRow<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DaemonInfo<'a> {
+    pub version: &'a str,
+    pub build: &'a str,
+    pub uptime_ms: u64,
+    pub ui_addr: &'a str,
+    pub ui: UiState,
+    pub cli_socket: &'a str,
+    /// Always `null` until P8.
+    pub starts_at_login: Option<bool>,
+    pub orca_install_dir: Option<&'a str>,
+}
+
+/// `OrcaState` + ages + counts (model cannot depend on orca, R14.5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcaView<'a> {
+    pub state: OrcaStateView<'a>,
+    pub last_good_read: Option<u64>,
+    pub terminals: u32,
+    pub projects: u32,
+    pub sections: [SectionAge<'a>; 9],
+}
+
+/// Method, reason and partial names are the orca enums' kebab names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum OrcaStateView<'a> {
+    Connected {
+        app_version: &'a str,
+        runtime_id: &'a str,
+        protocol: Option<u32>,
+        last_read: u64,
+    },
+    Degraded {
+        app_version: &'a str,
+        protocol: Option<u32>,
+        cli: Vec<CliRouted<'a>>,
+        off: Vec<MethodReason<'a>>,
+        partial: Vec<MethodReason<'a>>,
+        last_read: u64,
+    },
+    Unsupported {
+        app_version: Option<&'a str>,
+        reasons: Vec<MethodReason<'a>>,
+    },
+    Unavailable {
+        reason: &'a str,
+        since: u64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliRouted<'a> {
+    pub method: &'a str,
+    pub reason: &'a str,
+    pub floor_s: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct MethodReason<'a> {
+    pub method: &'a str,
+    pub reason: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionAge<'a> {
+    pub section: &'a str,
+    pub path: ReadPath,
+    pub age_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReadPath {
+    Socket,
+    Cli,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncView<'a> {
+    pub repos_scanned: u32,
+    pub last_push: Option<Millis>,
+    pub last_fetch: Option<Millis>,
+    pub commits_waiting: u32,
+    pub own_logins: &'a [Box<str>],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoRow<'a> {
+    pub repo: &'a str,
+    pub project: Option<&'a str>,
+    pub login: Option<&'a str>,
+    pub last_push: Option<Millis>,
+    pub last_fetch: Option<Millis>,
+    pub items: u32,
+    pub state: RepoState<'a>,
+}
+
+/// Screen 12 repo state (R15.2). `command` = the git command the human runs where helpers may prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum RepoState<'a> {
+    InSync,
+    LocalCommitsOnly,
+    PushFailing { reason: &'a str },
+    PushNeedsCredentials { command: &'a str },
+    FetchFailing { reason: &'a str },
+    FetchNeedsCredentials { command: &'a str },
+    NeedsLogin,
+    SkippedNotGit,
+    Unreadable { reason: &'a str },
+}
+
+// ---- errors (R6.5) ----
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Error<'a> {
+    pub kind: ErrorKind,
+    pub detail: ErrorDetail<'a>,
+    pub message: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorKind {
+    Rule,
+    Store,
+    Auth,
+    NotVerified,
+    ChannelNotAllowed,
+    BadRequest,
+    NotFound,
+    TooLarge,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ErrorDetail<'a> {
+    Rule(&'a RuleError),
+    Store(StoreErrorView<'a>),
+    NotVerified {
+        reason: VerifyReason,
+        data_age_ms: Option<u64>,
+    },
+    ChannelNotAllowed {
+        kind: CmdTag,
+        channel: Channel,
+    },
+    BadRequest {
+        field: &'a str,
+    },
+    NotFound {
+        id: &'a str,
+    },
+    TooLarge {
+        limit: u64,
+    },
+    Auth(AuthReason),
+    Unavailable {
+        reason: &'a str,
+    },
+}
+
+/// `pernix_store::StoreError` as data (model cannot depend on store): `code` = kebab variant name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct StoreErrorView<'a> {
+    pub code: &'a str,
+    pub item: Option<ItemId>,
+    pub path: Option<&'a str>,
+}
+
+/// Why a CLI actor was not verified (R4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum VerifyReason {
+    NoRow,
+    PaneMismatch,
+    AmbiguousKey,
+    /// Placeholder tab id.
+    TabNotOpen,
+    WorktreeMismatch,
+    OrcaUnavailable,
+    /// Terminals section is CLI-routed (R4.4).
+    Stale,
+    /// Peer is inside an Orca terminal but sent no complete claim; `handle` when known.
+    InOrcaTerminalWithoutClaim {
+        handle: Option<Handle>,
+    },
+    PeerUnknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AuthReason {
+    MissingToken,
+    BadToken,
+    NoSession,
+    LinkInvalid,
+    BadOrigin,
+    HumanOnly,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::{MoveArgs, NewPost};
+    use crate::text::parse_handle;
+
+    #[test]
+    fn cmd_tag_count() {
+        assert_eq!(CmdTag::COUNT, 44);
+        let k = CommandKind::OpenThread(NewPost {
+            body: "x".into(),
+            needs_reply: false,
+            images: Box::new([]),
+            cites: Box::new([]),
+        });
+        assert_eq!(CmdTag::of(&k), CmdTag::OpenThread);
+        assert_eq!(CmdTag::of(&CommandKind::Resume), CmdTag::Resume);
+    }
+
+    #[test]
+    fn command_kind_is_internally_tagged() {
+        let k: CommandKind = serde_json::from_str(
+            r#"{"kind":"move","to":"in-progress","reason":null,"quote":null,"supersededBy":null,"pr":null}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            k,
+            CommandKind::Move(MoveArgs {
+                to: Status::InProgress,
+                reason: None,
+                quote: None,
+                superseded_by: None,
+                pr: None,
+            })
+        );
+        let k: CommandKind = serde_json::from_str(r#"{"kind":"resume"}"#).unwrap();
+        assert_eq!(k, CommandKind::Resume);
+        let k: CommandKind =
+            serde_json::from_str(r#"{"kind":"set-skips","skips":["qa","pr"],"reason":"r"}"#)
+                .unwrap();
+        let CommandKind::SetSkips { skips, .. } = k else {
+            panic!("{k:?}")
+        };
+        assert_eq!(serde_json::to_string(&skips).unwrap(), r#"["qa","pr"]"#);
+        assert!(
+            serde_json::from_str::<CommandKind>(r#"{"kind":"reopen-thread","thread":"th_xyz"}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn error_shape() {
+        let e = Error {
+            kind: ErrorKind::NotVerified,
+            detail: ErrorDetail::NotVerified {
+                reason: VerifyReason::InOrcaTerminalWithoutClaim {
+                    handle: parse_handle("term_ab").ok(),
+                },
+                data_age_ms: None,
+            },
+            message: "m",
+        };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            r#"{"kind":"not-verified","detail":{"not-verified":{"reason":{"in-orca-terminal-without-claim":{"handle":"term_ab"}},"dataAgeMs":null}},"message":"m"}"#
+        );
+        let e = ErrorDetail::ChannelNotAllowed {
+            kind: CmdTag::ApproveDoc,
+            channel: Channel::CliTerminal,
+        };
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            r#"{"channel-not-allowed":{"kind":"approve-doc","channel":"cli-terminal"}}"#
+        );
+    }
+
+    #[test]
+    fn boot_is_hex() {
+        let h = Health {
+            app: "pernix",
+            version: "0.0.1",
+            protocol: 1,
+            pid: 7,
+            boot: u64::MAX,
+            ui: UiState::Ok,
+        };
+        assert_eq!(
+            serde_json::to_string(&h).unwrap(),
+            r#"{"app":"pernix","version":"0.0.1","protocol":1,"pid":7,"boot":"ffffffffffffffff","ui":"ok"}"#
+        );
+    }
+}

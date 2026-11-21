@@ -1,8 +1,8 @@
 //! Read-only board view, apply context and id minting (design D5, D10).
 
 use pernix_model::{
-    ActorRef, Dependency, Id, IdemKey, Item, ItemId, ItemType, Millis, Op, RepoKey, RuleError,
-    Status,
+    ActorRef, Channel, Dependency, Id, IdemKey, Item, ItemId, ItemType, Millis, Op, RepoKey,
+    RuleError, Status,
 };
 
 /// What rules read about another item on the board. `Copy`.
@@ -37,6 +37,8 @@ pub struct Ctx<'a, B: Board> {
     pub board: &'a B,
     /// Running cap per repo (configuration, default 2).
     pub cap: u16,
+    /// Recorded on every event; no rule reads it (P5 DE7).
+    pub channel: Channel,
 }
 
 /// Event metadata for one accepted command. Commit handlers append through it.
@@ -44,6 +46,7 @@ pub struct Ctx<'a, B: Board> {
 pub struct Stamp {
     pub at: Millis,
     pub actor: ActorRef,
+    pub channel: Channel,
     pub key: IdemKey,
     pub fp: u64,
 }
@@ -52,7 +55,7 @@ impl Stamp {
     /// Appends one event for this command.
     pub fn push(&self, item: &mut Item, op: Op) {
         item.history
-            .append(self.at, self.actor, self.key, self.fp, op);
+            .append(self.at, self.actor, self.channel, self.key, self.fp, op);
     }
 }
 

@@ -20,3 +20,12 @@ pernix-engine = { path = "../pernix-engine" }
 pernix-store = { path = "../pernix-store" }
 pernix-orca = { path = "../pernix-orca" }
 pernix-svc = { path = "../pernix-svc" }
+tokio = { workspace = true, features = ["rt", "net", "io-util", "time", "sync", "macros", "signal"] }
+
+[dev-dependencies]
+bytes = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true, features = ["client"] }
+hyper-util = { workspace = true }
+pernix-orca = { path = "../pernix-orca", features = ["fake"] } # FakeRuntime and fake-orca bin for tests/support
+serde_json = { workspace = true }

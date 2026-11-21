@@ -1,9 +1,12 @@
 //! PR sub-states (R11).
 
+use serde::{Deserialize, Serialize};
+
 use crate::text::GitSha;
 use crate::time::Millis;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrState {
     pub number: u32,
     pub head: GitSha,
@@ -18,21 +21,24 @@ pub struct PrState {
     pub cleanup_done: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Ci {
     Pending,
     Green,
     Red(RedCause),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum RedCause {
     Own,
     Infra,
     Flake,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum PrVerdict {
     Pending,
     Changes,

@@ -13,3 +13,23 @@ workspace = true
 [dependencies]
 pernix-model = { path = "../pernix-model" }
 pernix-engine = { path = "../pernix-engine" }
+axum = { workspace = true }
+bytes = { workspace = true }
+getrandom = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+pulldown-cmark = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["rt", "net", "io-util", "time", "sync", "macros", "signal"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+hyper = { workspace = true, features = ["client"] }

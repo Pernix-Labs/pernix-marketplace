@@ -1,5 +1,7 @@
 //! Typed rule errors and precondition reports (R19.5, design D8, "Error Handling").
 
+use serde::Serialize;
+
 use core::fmt;
 
 use crate::actor::Role;
@@ -10,7 +12,8 @@ use crate::status::{ItemType, Stage, Status};
 use crate::text::{DispatchId, GitSha, TextError};
 
 /// Every rule failure. Data only; `Display` renders one English line.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum RuleError {
     ItemTerminal,
     InvalidTransition {
@@ -245,7 +248,8 @@ impl fmt::Display for RuleError {
 impl std::error::Error for RuleError {}
 
 /// The command or move an actor attempted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Action {
     Create,
     Move(Status),
@@ -294,7 +298,8 @@ pub enum Action {
 }
 
 /// Field named by the lock table (R2.3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Field {
     Type,
     Project,
@@ -311,20 +316,22 @@ pub enum Field {
     AutoMerge,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum IndependenceRole {
     Implementer,
     CaseAuthor,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ImageReject {
     MediaType,
     TooLarge,
 }
 
 /// Transition table row (requirements R3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[repr(u8)]
 pub enum RowId {
     T1 = 1,
@@ -348,7 +355,8 @@ pub enum RowId {
 }
 
 /// One precondition of a row (R3 table, R5).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum Pre {
     TitleValid,
@@ -465,7 +473,8 @@ impl PreSet {
 }
 
 /// The specific failure shown first (design D8). `Copy`, no heap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum PreFailure {
     TitleInvalid,
     DescriptionMissing,
@@ -514,12 +523,20 @@ pub enum PreFailure {
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PreconditionReport {
     pub row: RowId,
     pub checked: PreSet,
     pub failed: PreSet,
     pub primary: PreFailure,
+}
+
+/// Wire form: list of precondition names.
+impl Serialize for PreSet {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.iter())
+    }
 }
 
 #[cfg(test)]

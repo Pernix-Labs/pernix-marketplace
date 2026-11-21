@@ -1,7 +1,10 @@
 //! Caller-supplied UTC timestamps (R1.3). Rules never read a clock.
 
-/// UTC milliseconds since the Unix epoch. 8 B.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+use serde::{Deserialize, Serialize};
+
+/// UTC milliseconds since the Unix epoch. 8 B. Wire form: the `i64` number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Millis(pub i64);
 
 impl Millis {
