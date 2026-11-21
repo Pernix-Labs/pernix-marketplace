@@ -102,3 +102,12 @@ run: run_4d5bc8320744
 - 2026-11-21T19:09:01Z note — closeout: design.md:279 ages-on-publish text, :171/:180 verify_claim signature/ages field stale vs A4; store repo.rs:530 rev-list errors labelled GitOp::Commit; no-origin repos count whole branch in commitsWaiting
 - 2026-11-21T19:10:00Z worker_done — coord 12, sha bc15ca5, rework 1: board presized (0 reallocs), append 0.75 us, healthz 13 ns timed
 - 2026-11-21T19:10:01Z verify-minted — coord 12 round 2, task task_4c418ab65139
+- 2026-11-21T19:14:13Z rework-minted — coord 11 round 1, task task_19e64f9e7232
+- 2026-11-21T19:14:58Z verdict — coord 13 APPROVE
+- 2026-11-21T19:22:11Z verdict — coord 14 APPROVE
+- 2026-11-21T19:22:11Z note — closeout doc fixes saved: 9 stale design.md lines (coord 14 verifier) + peer/mod.rs:43 Image doc + design.md :279 ages + store repo.rs:530 GitOp label; tasks.md:66/68 gh bypass text stays (frozen plan, superseded by A1)
+- 2026-11-21T19:27:08Z worker_done — coord 11, sha 1d264f9, rework 1: peer-unknown HTTP case, push/fetch-failing + unreadable + commitsWaiting/lastFetch asserts, TAGS tied to CmdTag::COUNT
+- 2026-11-21T19:27:09Z verify-minted — coord 11 round 2, task task_b94966f834eb
+- 2026-11-21T19:32:20Z verdict — coord 12 APPROVE
+- 2026-11-21T19:35:00Z verdict — coord 8 APPROVE
+- 2026-11-21T19:35:10Z note — STATE (resume): coords 1-10,12-14 approved; coord 11 round-2 verify running ctx_6b5e991f636d (task_b94966f834eb). Next: on its APPROVE -> dag-event status exit 0 -> closeout worker with .claude/orca-spec/runs/run_4d5bc8320744/closeout-docfixes.md (9 design.md fixes) + peer/mod.rs:43 Image doc + store repo.rs:530 GitOp label; then completedAt, independent review (assisted-review by an agent that wrote no code, max 2 rounds), sweep --worktrees, gh pr create (body: P2/P3 amendments A1-A8 + store ahead, K18 figures, MT-PEER-2 record, MT-PEER-1 manual for human, pins), run both macOS CI jobs locally on PR head in clean checkout (per-step record), other GitHub jobs green, PR-verdict ask to foreman. Human ruling th_45d54511f7 O2 applied. Record-only amendments listed in verdict ask: A1-A8, Repo::ahead, measured figures.
