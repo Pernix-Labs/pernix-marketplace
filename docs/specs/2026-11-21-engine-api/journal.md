@@ -84,3 +84,21 @@ run: run_4d5bc8320744
 - 2026-11-21T18:32:28Z worker_done — coord 14, sha 545b588, record-only amendments A1-A8 + measured K18 figures; worker outcome 'failed' only for pre-existing Gate red (coord 10 rework fixes); design re-flipped approved
 - 2026-11-21T18:32:29Z verify-minted — coord 14 round 1, task task_d53baa68d9e6
 - 2026-11-21T18:32:29Z note — candidate: pernix-orca drift.rs too_large_line_fails_typed_and_the_next_read_works flaked once (passed on rerun)
+- 2026-11-21T18:40:11Z verdict — coord 4 APPROVE
+- 2026-11-21T18:40:11Z note — flaky watch: pernix-api listen::tests::cli_socket_modes_peer_pid_and_stale_handling failed once under full parallel run (passed alone)
+- 2026-11-21T18:42:14Z worker_done — coord 10, sha 165893f, rework 1: D2, procs seam, 503 drain, basename via proc_pidpath, procargs test moved; gate green
+- 2026-11-21T18:42:14Z verify-minted — coord 10 round 2, task task_18e7d14159da
+- 2026-11-21T18:42:17Z note — closeout sweep: peer/mod.rs Image doc still says macOS basename is p_comm
+- 2026-11-21T18:45:05Z rework-minted — coord 8 round 1, task task_ead1eb74e2d6
+- 2026-11-21T18:45:17Z note — coord 8 REJECT: socket test flake (child inherits listener fd, cause also removed by procargs move) + Windows build broken at HEAD (peer::Os unit value vs Windows struct), C confirmed via cross clippy; rework task_ead1eb74e2d6. Future verifiers: add Windows + Linux cross clippy to their Gate
+- 2026-11-21T18:47:02Z verdict — coord 10 APPROVE
+- 2026-11-21T18:52:18Z verdict — coord 9 APPROVE
+- 2026-11-21T18:52:38Z note — one-off task_4e01bb0afbaf: CI cargo job gains --all-features clippy and test (ts drift test + store fake feature never ran in CI). closeout: design.md:135 still says ts(export) (dropped to avoid ./bindings writes)
+- 2026-11-21T18:55:47Z worker_done — coord 8, sha d3e448e, rework 1: socket test retry 10 s; Windows build fixed (Os::default), actors.rs cfg(unix) gates; win+linux cross clippy green
+- 2026-11-21T18:55:47Z verify-minted — coord 8 round 2, task task_24af76f14a5e
+- 2026-11-21T19:02:11Z rework-minted — coord 12 round 1, task task_fa809664b08a
+- 2026-11-21T19:04:33Z verdict — coord 7 APPROVE
+- 2026-11-21T19:09:01Z verdict — coord 6 APPROVE
+- 2026-11-21T19:09:01Z note — closeout: design.md:279 ages-on-publish text, :171/:180 verify_claim signature/ages field stale vs A4; store repo.rs:530 rev-list errors labelled GitOp::Commit; no-origin repos count whole branch in commitsWaiting
+- 2026-11-21T19:10:00Z worker_done — coord 12, sha bc15ca5, rework 1: board presized (0 reallocs), append 0.75 us, healthz 13 ns timed
+- 2026-11-21T19:10:01Z verify-minted — coord 12 round 2, task task_4c418ab65139
