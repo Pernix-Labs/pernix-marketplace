@@ -283,7 +283,7 @@ fn fanout(item: &Item, n: usize) -> (usize, usize) {
         let mut log = EventLog::new(1);
         let last = item.history.len() - 1;
         let mut bodies: Vec<_> = (0..n)
-            .map(|_| pernix_api::sse::body(Some(Vec::new()), log.subscribe(), ()))
+            .map(|_| pernix_api::sse::body(Some(Vec::new()), log.subscribe(), (), || true))
             .collect();
         for _ in 0..4 {
             round(item, last, &mut log, &mut bodies).await;
