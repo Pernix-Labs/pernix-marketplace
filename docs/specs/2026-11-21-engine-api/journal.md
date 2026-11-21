@@ -114,3 +114,6 @@ run: run_4d5bc8320744
 - 2026-11-21T19:36:33Z verdict — coord 11 APPROVE
 - 2026-11-21T19:36:50Z note — all 14 coords approved; closeout worker task_b2e17c92d3a8 dispatched
 - 2026-11-21T19:43:05Z closeout — closeout e6f54e9: design.md stale text fixed, peer/mod.rs doc, Cargo.toml libc comment, README CI list; store repo.rs:530 label kept (no rev-list GitOp variant); design re-approved
+- 2026-11-21T19:43:25Z note — independent review round 1: task_b16ba34de46d (assisted-review, read-only)
+- 2026-11-21T19:58:39Z note — review round 1: 3 blocking, 14 should-fix, 8 nits (all accepted); fix A (1-4,6-8,11-13,15,21,22,24,25) and fix B (5,9,10,14,16-20,23) dispatched in parallel worktrees
+- 2026-11-21T19:58:50Z note — slip: review worker ctx_11cbbf60a6a0 disposed after the two fix workers started (briefly 3 live, cap 2); its work was already done
