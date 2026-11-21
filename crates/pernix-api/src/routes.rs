@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::{BytesRejection, QueryRejection};
-use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -156,7 +156,10 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/attachments/{at}", get(attachment))
         .route("/api/items/{id}/attachments/{at}/rendered", get(rendered))
         .route("/api/items/{id}/attachments/{at}/notes", get(notes))
-        .route("/api/render", post(render))
+        .route(
+            "/api/render",
+            post(render).layer(DefaultBodyLimit::max(cap(RENDER_MAX))),
+        )
         .route("/api/events", get(events))
         .route("/api/system", get(system))
         .route("/api/repos/push-policy", post(push_policy))
@@ -165,7 +168,14 @@ pub fn router() -> Router<Conn> {
         .route("/api/repos/login", post(login))
         .route("/api/logins", put(logins))
         .fallback(fallback)
+        // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
+        // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
+        .layer(DefaultBodyLimit::max(cap(JSON_MAX)))
         .layer(axum::middleware::map_response(secure))
+}
+
+fn cap(n: u64) -> usize {
+    usize::try_from(n).unwrap_or(usize::MAX)
 }
 
 async fn secure(mut r: Response) -> Response {
