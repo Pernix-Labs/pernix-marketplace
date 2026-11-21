@@ -183,6 +183,9 @@ impl Repo {
             reports: Vec::new(),
         };
         repo.count_ahead();
+        if repo.ahead > 0 {
+            repo.push_soon(now); // commits left unpushed by a reopen or restart (R12.3)
+        }
         // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
         let ttl = std::time::Duration::from_secs(24 * 3600);
         attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;

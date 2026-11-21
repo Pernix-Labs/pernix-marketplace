@@ -108,10 +108,11 @@ fn push_due_after_commit_when_policy_allows() {
     let mut it = item(1);
     repo.create(&it, Millis(10)).unwrap();
     repo.commit(Millis(2_010)).unwrap();
-    assert_eq!(repo.due().push, Some(Millis(62_010)));
+    // The unpushed bootstrap commit set it at open (now 0 + 60 s); commits keep the earlier time.
+    assert_eq!(repo.due().push, Some(Millis(60_000)));
     touch(&mut repo, &mut it, "later", 3_000);
     repo.commit(Millis(5_000)).unwrap();
-    assert_eq!(repo.due().push, Some(Millis(62_010)));
+    assert_eq!(repo.due().push, Some(Millis(60_000)));
     drop(repo);
     let (mut denied, _) = open_with(&s, &main, false, 0);
     touch(&mut denied, &mut it, "denied", 10);

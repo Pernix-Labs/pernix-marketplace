@@ -1111,6 +1111,9 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
     assert_eq!(&*s[1].orca_id, "ra");
     assert!(s[1].last.fetch.is_some() && s[0].last.fetch.is_none());
     assert!(core.fetch_job(1).is_some(), "flight cleared on ra");
+    // Sync state and last times survive a logins save (review N2).
+    core.set_logins(&["carol".into()]).unwrap();
+    assert!(core.slots()[1].last.fetch.is_some());
 }
 
 #[test]

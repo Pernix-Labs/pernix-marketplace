@@ -1130,12 +1130,19 @@ impl Core {
                 folder: s.folder,
             })
             .collect();
-        let flights: Vec<Flight> = self.repos.iter().map(|s| s.flight).collect();
-        self.repos.clear(); // releases every store lock before reopening
+        let kept: Vec<_> = std::mem::take(&mut self.repos) // releases every store lock before reopening
+            .into_iter()
+            .map(|s| (s.flight, s.repo.is_some().then_some((s.state, s.last))))
+            .collect();
         self.set_roots(&roots);
-        // A net job still running keeps its slot single-flight after the reopen.
-        for (s, f) in self.repos.iter_mut().zip(flights) {
+        // A net job still running keeps its slot single-flight after the reopen; an open repo
+        // keeps its sync state and last times.
+        for (s, (f, old)) in self.repos.iter_mut().zip(kept) {
             s.flight = f;
+            if let (Some((state, last)), Some(_)) = (old, &s.repo) {
+                s.state = state;
+                s.last = last;
+            }
         }
         Ok(())
     }

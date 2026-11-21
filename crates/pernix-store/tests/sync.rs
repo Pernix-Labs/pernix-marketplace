@@ -134,8 +134,24 @@ fn unreachable_remote_is_network_and_keeps_local_data() {
     assert_eq!(s.ok(repo.data_dir(), &["status", "--porcelain"]), "");
     assert_eq!(tip(&s, &main, "refs/remotes/origin/pernix"), None);
     assert_eq!(repo.due().fetch, Millis(302_100));
-    assert_eq!(repo.due().push, Some(Millis(62_100)));
+    // Open saw commits ahead and set it to now 0 + 60 s; the commit keeps the earlier time.
+    assert_eq!(repo.due().push, Some(Millis(60_000)));
     assert!(repo.fetch_job().is_some());
+}
+
+#[test]
+fn reopen_schedules_push_for_commits_ahead() {
+    let s = Scratch::new();
+    let main = branch_then_origin(&s, "https://github.com/Alice/board.git");
+    let mut repo = open_policy(&s, &main, &DefaultPolicy, 0);
+    let mut it = repo.load(item(1).id).unwrap();
+    it.title = "own".into();
+    repo.save(&it, Millis(10)).unwrap();
+    repo.commit(Millis(10)).unwrap();
+    drop(repo);
+    let repo = open_policy(&s, &main, &DefaultPolicy, 0);
+    assert!(repo.ahead() > 0);
+    assert!(repo.due().push.is_some(), "{:?}", repo.due());
 }
 
 #[test]
@@ -148,7 +164,7 @@ fn default_policy_decides_push() {
     it.title = "own".into();
     repo.save(&it, Millis(10)).unwrap();
     repo.commit(Millis(10)).unwrap();
-    assert_eq!(repo.due().push, Some(Millis(60_010)));
+    assert_eq!(repo.due().push, Some(Millis(60_000))); // set at open: commits ahead
     assert!(repo.push_job().is_some());
     drop(repo);
 
