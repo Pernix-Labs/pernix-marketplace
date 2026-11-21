@@ -1143,3 +1143,17 @@ fn status_orca_times_are_epoch_ms() {
     assert_eq!(v["orca"]["lastGoodRead"], now, "{v}");
     assert_eq!(v["orca"]["state"]["unavailable"]["since"], now, "{v}");
 }
+
+#[test]
+fn sched_next_skips_parked_ops() {
+    use pernix_engine::sched::next;
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let core = env.core(&main, "data", "alice");
+    let now = env.clock.now();
+    let first = next(core.slots(), now, &[]).unwrap();
+    let second = next(core.slots(), now, &[first]).unwrap();
+    assert_ne!(first, second);
+    // No origin, nothing to commit: fetch and sweep were all that was due.
+    assert_eq!(next(core.slots(), now, &[first, second]), None);
+}

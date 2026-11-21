@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use pernix_engine::orca::{Published, Shared, step};
 use pernix_engine::pernix_orca::{OrcaState, Reader, Sections};
 use pernix_engine::roots::{self, Root};
-use pernix_engine::sched::{Op, SWEEP_EVERY_MS, SlotIx};
+use pernix_engine::sched::{self, Op, SlotIx};
 use pernix_engine::{Clock, Core, DataDir, Entropy};
 use pernix_model::Millis;
 use pernix_model::wire::UiState;
@@ -481,34 +481,6 @@ async fn pool<R: Send + 'static>(
         .ok()
 }
 
-/// Earliest due operation, skipping `parked` ones (a no-job or failed op at an unchanged due time).
-fn next_op(
-    core: &Core,
-    now: Millis,
-    parked: &[(Millis, SlotIx, Op)],
-) -> Option<(Millis, SlotIx, Op)> {
-    (0..)
-        .zip(core.slots())
-        .filter_map(|(ix, s)| Some((ix, s, core.due(ix)?)))
-        .flat_map(|(ix, s, due)| {
-            let sweep = s
-                .last
-                .sweep
-                .map_or(now, |t| Millis(t.0.saturating_add(SWEEP_EVERY_MS)));
-            [
-                due.commit.map(|t| (t, Op::Commit)),
-                due.push.filter(|_| !s.flight.push).map(|t| (t, Op::Push)),
-                (!s.flight.fetch).then_some((due.fetch, Op::Fetch)),
-                Some((sweep, Op::Sweep)),
-            ]
-            .into_iter()
-            .flatten()
-            .map(move |(t, op)| (t, ix, op))
-        })
-        .filter(|e| !parked.contains(e))
-        .min_by_key(|&(t, ix, _)| (t, ix))
-}
-
 /// Sleeps until the earliest `Repo::due` or sweep (R12.3, R12.6); net jobs on the net thread.
 async fn scheduler(
     core: Arc<Mutex<Core>>,
@@ -537,7 +509,7 @@ async fn scheduler(
     loop {
         let now = clock.now();
         let pk = parked.clone();
-        let Some(next) = pool(&core, move |c| next_op(c, now, &pk)).await else {
+        let Some(next) = pool(&core, move |c| sched::next(c.slots(), now, &pk)).await else {
             return;
         };
         let sleep = next.map(|(at, _, _)| {
