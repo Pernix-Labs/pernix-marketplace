@@ -117,3 +117,8 @@ run: run_4d5bc8320744
 - 2026-11-21T19:43:25Z note — independent review round 1: task_b16ba34de46d (assisted-review, read-only)
 - 2026-11-21T19:58:39Z note — review round 1: 3 blocking, 14 should-fix, 8 nits (all accepted); fix A (1-4,6-8,11-13,15,21,22,24,25) and fix B (5,9,10,14,16-20,23) dispatched in parallel worktrees
 - 2026-11-21T19:58:50Z note — slip: review worker ctx_11cbbf60a6a0 disposed after the two fix workers started (briefly 3 live, cap 2); its work was already done
+- 2026-11-21T20:19:47Z note — fix B merged (ea7eff5): findings 5,9,10,14,16-20,23 fixed test-first, gate green. Diff vs main adds no real login; remaining occurrences in store/model/design are pre-existing on main (candidate for foreman)
+- 2026-11-21T20:28:11Z note — fix A merged (bbe8b4b): findings 1-4,6-8,11-13,15,21,22,24,25 fixed; C ran merged-tree gate: fmt, all-features clippy host/linux/windows, scrubbed workspace test 0 failures, web ok
+- 2026-11-21T20:28:27Z note — review round 2 (final): task_6d69b91d9baa
+- 2026-11-21T20:44:15Z note — review round 2: 25/25 round-1 fixed; 7 new (N1-N7, 0 blocking) accepted; fix C task_8157db57de88; no round 3, then PR + verdict ask
+- 2026-11-21T21:10:35Z note — fix C merged (1d8ef65): N1-N7 fixed; wire: ErrorDetail.badRequest.reason, Action gains 5 human-only route actions, AuthReason::HumanOnly removed
