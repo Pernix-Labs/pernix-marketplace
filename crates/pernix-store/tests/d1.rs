@@ -39,6 +39,7 @@ fn open_as(s: &Scratch, path: &Path, login: &str, own: &[&str], now: i64) -> Rep
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };

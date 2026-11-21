@@ -49,6 +49,7 @@ fn open_reports(
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at,
     };

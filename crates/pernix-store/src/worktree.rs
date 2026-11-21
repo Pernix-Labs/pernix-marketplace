@@ -576,6 +576,7 @@ mod tests {
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         };
         Git::resolve(&env, None).expect("resolve git")
     }

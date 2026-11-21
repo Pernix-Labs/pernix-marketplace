@@ -21,6 +21,8 @@ pub struct GitEnv {
     pub clear: bool,
     pub set: Vec<(OsString, OsString)>,
     pub remove: Vec<OsString>,
+    /// Network jobs drop credential helpers that can raise an OS dialog (P5 DE10, R13.2).
+    pub credential_filter: bool,
 }
 
 /// Every git child ever spawned by this process (R9.6 zero-spawn assertions).
@@ -50,6 +52,8 @@ pub(crate) struct Git {
     pub(crate) version: Box<str>,
     /// Final child env (D1 edits, then the caller's `GitEnv`).
     env: BTreeMap<OsString, OsString>,
+    /// `GitEnv::credential_filter`.
+    pub(crate) credential_filter: bool,
     /// `<common>`: hooks path root and stale-lock scope.
     pub(crate) common: Option<PathBuf>,
     /// Admin dir name of the data worktree under `<common>/worktrees/`.
@@ -70,6 +74,7 @@ impl Git {
             bin: PathBuf::from("git"),
             version: "".into(),
             env: child_env(env),
+            credential_filter: env.credential_filter,
             common: common_dir.map(Path::to_path_buf),
             data_wt: None,
         };
@@ -473,6 +478,7 @@ mod tests {
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         };
         Git::resolve(&env, common).expect("resolve git")
     }
@@ -486,6 +492,7 @@ mod tests {
             clear: false,
             set: vec![("KEEP_ME".into(), "1".into())],
             remove: vec!["LANGUAGE".into()],
+            credential_filter: false,
         };
         let mut env = child_env(&leaky);
         for k in ["GIT_DIR", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_INDEX_FILE"] {
@@ -501,6 +508,7 @@ mod tests {
             clear: true,
             set: vec![("GIT_SSH_VARIANT".into(), "ssh".into())],
             remove: Vec::new(),
+            credential_filter: false,
         });
         assert!(env.contains_key(OsStr::new("GIT_SSH_VARIANT")));
 
@@ -570,6 +578,7 @@ mod tests {
                 clear,
                 set,
                 remove: Vec::new(),
+                credential_filter: false,
             },
             None,
         )
@@ -718,6 +727,7 @@ mod tests {
             clear: true,
             set: vec![("PATH".into(), "/nonexistent-pernix".into())],
             remove: Vec::new(),
+            credential_filter: false,
         };
         assert_eq!(
             Git::resolve(&env, None).unwrap_err(),

@@ -34,6 +34,7 @@ fn open_with(s: &Scratch, main: &Path, push: bool, now: i64) -> (Repo, Vec<Store
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };

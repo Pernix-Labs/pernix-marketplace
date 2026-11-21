@@ -40,6 +40,7 @@ fn opts<'a>(
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     }

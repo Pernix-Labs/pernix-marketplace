@@ -36,6 +36,7 @@ fn open(main: &Path, env: (bool, Vec<(OsString, OsString)>)) -> Repo {
             clear: env.0,
             set: env.1,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };

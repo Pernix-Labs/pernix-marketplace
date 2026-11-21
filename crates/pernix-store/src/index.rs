@@ -118,7 +118,7 @@ impl Index {
             scratch: Vec::with_capacity(512),
         };
         for repo in repos {
-            let src = ix.source(repo);
+            let src = ix.slot(repo);
             s.path.clear();
             s.path.push(repo.data_dir());
             let logins = match fs::read_dir(&s.path) {
@@ -328,7 +328,7 @@ impl Index {
     }
 
     /// Scan position of `repo`, added when new.
-    fn source(&mut self, repo: &Repo) -> u16 {
+    fn slot(&mut self, repo: &Repo) -> u16 {
         let d = repo.data_dir();
         let i = self.dirs.iter().position(|x| x == d).unwrap_or_else(|| {
             self.dirs.push(d.to_path_buf());
@@ -381,7 +381,7 @@ impl Index {
     /// R14.6: re-reads `ids` of `repo` from disk; a deleted item leaves the index.
     /// Ids another repo holds (duplicates) are skipped.
     pub fn refresh(&mut self, repo: &Repo, ids: &[ItemId]) {
-        let src = self.source(repo);
+        let src = self.slot(repo);
         let mut s = Scan {
             path: PathBuf::new(),
             buf: Vec::new(),
@@ -414,7 +414,7 @@ impl Index {
     /// `Item`: they stay at the previous entry's values (0 for a new one) until `refresh`.
     /// An id another repo holds (duplicate) is skipped.
     pub fn put(&mut self, repo: &Repo, item: &Item) {
-        let src = self.source(repo);
+        let src = self.slot(repo);
         let held = self.by_id.get(&item.id).copied();
         if held.is_some_and(|ix| self.src[ix as usize] != src) {
             return;
@@ -481,6 +481,11 @@ impl Index {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Scan position of the repo holding entry `ix` (the engine's `Repo` slot); `ix` in `0..len`.
+    pub fn source(&self, ix: u32) -> u16 {
+        self.src[ix as usize]
     }
 
     /// `ix` in `0..len`.

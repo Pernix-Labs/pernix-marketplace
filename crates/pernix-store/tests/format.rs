@@ -85,14 +85,15 @@ fn note(n: u8, sent: Option<SubmissionId>) -> Note {
 
 fn ev(item: &mut Item, key: &str, actor: ActorRef, op: Op) {
     let fp = item.history.len() as u64 * 0x0101_0101;
-    item.history.append(
-        T1,
-        actor,
-        Channel::Unknown,
-        parse_idem_key(key).unwrap(),
-        fp,
-        op,
-    );
+    // Every written channel reaches the golden `history.jsonl` (R4.12).
+    let channel = match actor {
+        ActorRef::System => Channel::System,
+        ActorRef::Human if item.history.len().is_multiple_of(2) => Channel::Ui,
+        ActorRef::Human => Channel::CliHuman,
+        ActorRef::Agent(_) => Channel::CliTerminal,
+    };
+    item.history
+        .append(T1, actor, channel, parse_idem_key(key).unwrap(), fp, op);
 }
 
 /// The fixture before its second save: one note not yet deleted, assignment 0 still

@@ -41,6 +41,7 @@ fn open(s: &Scratch, main: &Path) -> Repo {
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };

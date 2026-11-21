@@ -1089,6 +1089,7 @@ mod tests {
                 clear,
                 set,
                 remove: Vec::new(),
+                credential_filter: false,
             };
             let mut git = Git::resolve(&env, None).expect("git");
             let mut paths = locate(&git, &repo).expect("locate");

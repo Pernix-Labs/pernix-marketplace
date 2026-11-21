@@ -33,6 +33,7 @@ fn open_policy(s: &Scratch, main: &Path, policy: &dyn PushPolicy, now: i64) -> R
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };

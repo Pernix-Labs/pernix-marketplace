@@ -455,8 +455,20 @@ struct HistLine<'a> {
     fp: S<'a>,
     at: S<'a>,
     a: S<'a>,
+    /// Absent on pre-P5 lines (loads as `Unknown`); `Unknown` is never written (R4.12).
+    #[serde(default = "unknown", skip_serializing_if = "is_unknown")]
+    ch: Channel,
     #[serde(flatten)]
     op: OpDto<'a>,
+}
+
+fn unknown() -> Channel {
+    Channel::Unknown
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes `&T`
+fn is_unknown(c: &Channel) -> bool {
+    *c == Channel::Unknown
 }
 
 /// `op` payloads: kebab variant names (= `text::OP_NAMES`), camelCase fields,
@@ -683,6 +695,7 @@ pub(crate) fn write_event(
         fp: S(Cow::Owned(format!("{:016x}", e.fingerprint))),
         at: t(e.at),
         a: actor_text(actors, e.actor)?,
+        ch: e.channel,
         op: op_dto(&e.op, actors, assignments, runs)?,
     };
     line(&h, out)
@@ -908,8 +921,7 @@ pub(crate) fn read_event(
         seq: 0,
         at: h.at.time()?,
         actor: actors.resolve(&h.a.0)?,
-        // shortcut: no `ch` field on disk yet, task 2 (P5) adds the codec.
-        channel: Channel::Unknown,
+        channel: h.ch,
         key: h.k.val(parse_idem_key)?,
         fingerprint: u64::from_be_bytes(fp),
         op: op_model(h.op, actors, assignments, runs)?,
@@ -1155,7 +1167,7 @@ pub(crate) fn lww_event(won_at: Millis, lost_at: Millis, item_md: &str, state: &
         seq: 0,
         at: won_at.max(lost_at),
         actor: ActorRef::System,
-        channel: Channel::Unknown,
+        channel: Channel::System,
         key: parse_idem_key(&key).expect("lww key is 20 key-safe chars"),
         fingerprint: 0,
         op: Op::Lww(Box::new(LwwLoss {
@@ -2096,6 +2108,39 @@ mod tests {
         let mut item = sample_item();
         let e = read_state(b"{\"zz\":0}\n", &mut item, &mut ActorTable::default());
         assert_eq!(e, Err(Corruption::Json));
+    }
+
+    /// `ch` after `a`; missing loads as `Unknown`, which is never written (R4.12).
+    #[test]
+    fn channel_codec() {
+        let base = r#"{"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"cleanup"}"#;
+        let read = |l: &str| read_event(l.as_bytes(), &mut ActorTable::default(), &[], &[]);
+        let e = read(base).unwrap();
+        assert_eq!(e.channel, Channel::Unknown);
+        let mut out = Vec::new();
+        write_event(&e, &[], &[], &[], &mut out).unwrap();
+        assert_eq!(out, format!("{base}\n").into_bytes());
+        for (name, ch) in [
+            ("ui", Channel::Ui),
+            ("cli-human", Channel::CliHuman),
+            ("cli-terminal", Channel::CliTerminal),
+            ("system", Channel::System),
+        ] {
+            let l = base.replacen(r#""op""#, &format!(r#""ch":"{name}","op""#), 1);
+            let e = read(&l).unwrap();
+            assert_eq!(e.channel, ch, "{l}");
+            out.clear();
+            write_event(&e, &[], &[], &[], &mut out).unwrap();
+            assert_eq!(out, format!("{l}\n").into_bytes());
+        }
+        for bad in [r#""ch":"unknown","#, r#""ch":"tty","#] {
+            let l = base.replacen(r#""op""#, &format!(r#"{bad}"op""#), 1);
+            assert!(read(&l).is_err(), "{l}");
+        }
+        assert_eq!(
+            lww_event(Millis(2), Millis(1), "a", "b").channel,
+            Channel::System
+        );
     }
 
     #[test]

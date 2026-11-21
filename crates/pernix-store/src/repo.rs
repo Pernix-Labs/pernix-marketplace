@@ -227,6 +227,11 @@ impl Repo {
         attach::stage(&self.staging(), bytes, media)
     }
 
+    /// Deletes staged uploads last modified before `older_than` (R9.4 periodic sweep).
+    pub fn sweep_staging(&self, older_than: SystemTime) -> Result<usize, StoreError> {
+        attach::sweep(&self.staging(), older_than)
+    }
+
     /// Writes a new item under the own dir (R7.4).
     pub fn create(&mut self, item: &Item, now: Millis) -> Result<(), StoreError> {
         self.writable()?;
@@ -894,6 +899,7 @@ mod tests {
                 clear,
                 set,
                 remove: Vec::new(),
+                credential_filter: false,
             },
             crash_at: None,
         };
