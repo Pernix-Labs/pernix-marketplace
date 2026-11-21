@@ -26,7 +26,7 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
-    MediaType, Millis, RuleError,
+    MediaType, Millis, RuleError, StartArgs, StartAssignee,
 };
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
@@ -582,7 +582,15 @@ async fn command(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let id = item_id(&id)?;
-    let kind: CommandKind = parse(body, JSON_MAX)?;
+    let mut kind: CommandKind = parse(body, JSON_MAX)?;
+    // A claimed foreman bit is ignored; the runs roots decide (R4.6).
+    if let CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(a),
+        ..
+    }) = &mut kind
+    {
+        a.actor.foreman = c.app.published().terms.is_foreman(a.actor.handle.as_str());
+    }
     let r = with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
         let cmd = Command { key, kind };

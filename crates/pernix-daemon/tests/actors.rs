@@ -75,6 +75,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
         workers.to_string(),
     )
     .expect("workers");
+    let session = seed_session(&d);
     d.start();
 
     let id = create(&agent(&d, A), "c1", "one-off", "Who").await;
@@ -156,6 +157,30 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     d.clock.advance(3_000);
     let (late, _) = who(&agent(&d, "77"), "t6").await;
     assert_eq!(late["agent"]["handle"], handle("77"));
+
+    // Start's assignee foreman bit comes from the runs roots, never the request (R4.6).
+    let h = human(&d, &session);
+    for (k, n, claimed, want) in [("s1", A, true, false), ("s2", "00", false, true)] {
+        let x = create(&h, k, "one-off", "Assigned").await;
+        let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"});
+        ok(&cmd(&h, &x, "m0", &am).await);
+        ok(&cmd(&h, &x, "m1", &mv("planned")).await);
+        let mut a = actor(n);
+        a["foreman"] = json!(claimed);
+        let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+            "dispatch": "ctx_000000000001", "task": "task_000000000001", "worktree": "/wt/a1",
+            "actor": a}}});
+        let r = ok(&cmd(&h, &x, "m2", &start).await);
+        let actors = r["itemView"]["actors"].to_string();
+        let row = r["itemView"]["actors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["agent"]["handle"] == handle(n))
+            .cloned()
+            .unwrap_or_else(|| panic!("{actors}"));
+        assert_eq!(row["agent"]["foreman"], want, "{n}: {actors}");
+    }
     d.stop();
 }
 
