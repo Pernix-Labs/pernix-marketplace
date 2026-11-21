@@ -26,31 +26,29 @@ fn fake_cli_copies_bin_and_cfg() {
 fn fake_cli_runs_at_once_while_other_threads_fork() {
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::process::CommandExt;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     let uid = std::fs::metadata(support::Scratch::new("smoke-uid").path())
         .unwrap()
         .uid();
-    let stop = Arc::new(AtomicBool::new(false));
-    let forkers: Vec<_> = (0..4)
-        .map(|_| {
-            let stop = Arc::clone(&stop);
-            std::thread::spawn(move || {
+    let stop = AtomicBool::new(false);
+    let result = std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
                 while !stop.load(Ordering::Relaxed) {
                     let _ = std::process::Command::new("/bin/true").uid(uid).status();
                 }
-            })
-        })
-        .collect();
-    let result = (0..200).try_for_each(|i| {
-        let s = support::Scratch::new("smoke-etxtbsy");
-        let exe = support::fake_cli(s.path(), &[]);
-        std::process::Command::new(&exe)
-            .output()
-            .map(drop)
-            .map_err(|e| format!("run {i}: {e}"))
+            });
+        }
+        let result = (0..200).try_for_each(|i| {
+            let s = support::Scratch::new("smoke-etxtbsy");
+            let exe = support::fake_cli(s.path(), &[]);
+            std::process::Command::new(&exe)
+                .output()
+                .map(drop)
+                .map_err(|e| format!("run {i}: {e}"))
+        });
+        stop.store(true, Ordering::Relaxed);
+        result
     });
-    stop.store(true, Ordering::Relaxed);
-    forkers.into_iter().for_each(|t| t.join().unwrap());
     result.unwrap();
 }
