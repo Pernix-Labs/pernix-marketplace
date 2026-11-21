@@ -1186,6 +1186,13 @@ impl Core {
         Some((job, (s.orca_id.clone(), s.path.clone())))
     }
 
+    /// Retry push (R6.4): commits everything due, then `fetch_job` for `repo` at its current
+    /// position, so a reorder after the request still retries the asked repo.
+    pub fn sync_job(&mut self, repo: &str, now: Millis) -> Option<(FetchJob, SlotKey)> {
+        self.commit_due(now, true);
+        self.fetch_job(self.slot_ix(repo)?)
+    }
+
     /// Marks the slot's push in flight; the key routes the fold back to this repo.
     pub fn push_job(&mut self, ix: SlotIx) -> Option<(PushJob, SlotKey)> {
         let s = self.repos.get_mut(usize::from(ix))?;

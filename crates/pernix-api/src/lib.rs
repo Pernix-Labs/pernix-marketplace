@@ -207,7 +207,7 @@ struct Parts {
     me: u32,
     procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>,
     install_dir: Option<PathBuf>,
-    sync: mpsc::UnboundedSender<SlotIx>,
+    sync: mpsc::UnboundedSender<Box<str>>,
     minter: routes::Minter,
 }
 
@@ -305,7 +305,7 @@ fn run(
     ui_addr: SocketAddr,
     data: &DataDir,
     signals: bool,
-    sync_rx: mpsc::UnboundedReceiver<SlotIx>,
+    sync_rx: mpsc::UnboundedReceiver<Box<str>>,
     repos_changed: Arc<Notify>,
     stop_rx: oneshot::Receiver<()>,
     ready: std::sync::mpsc::Sender<io::Result<(SocketAddr, PathBuf)>>,
@@ -338,7 +338,7 @@ async fn serve(
     ui_addr: SocketAddr,
     data: &DataDir,
     signals: bool,
-    sync_rx: mpsc::UnboundedReceiver<SlotIx>,
+    sync_rx: mpsc::UnboundedReceiver<Box<str>>,
     repos_changed: Arc<Notify>,
     stop_rx: oneshot::Receiver<()>,
     ready: std::sync::mpsc::Sender<io::Result<(SocketAddr, PathBuf)>>,
@@ -488,7 +488,7 @@ async fn scheduler(
     shared: Arc<Shared>,
     repos_changed: Arc<Notify>,
     wake: Arc<Notify>,
-    mut sync_rx: mpsc::UnboundedReceiver<SlotIx>,
+    mut sync_rx: mpsc::UnboundedReceiver<Box<str>>,
 ) {
     let (job_tx, job_rx) = std::sync::mpsc::channel::<NetJob>();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Fold>();
@@ -542,11 +542,10 @@ async fn scheduler(
                 pool(&core, move |c| fold(c, now)).await;
                 parked.clear();
             }
-            Some(ix) = sync_rx.recv() => {
+            Some(repo) = sync_rx.recv() => {
                 let now = clock.now();
                 let job = pool(&core, move |c| -> Option<NetJob> {
-                    c.commit_due(now, true);
-                    c.fetch_job(ix).map(|(j, k)| -> NetJob {
+                    c.sync_job(&repo, now).map(|(j, k)| -> NetJob {
                         Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_fetch(&k, r, now)) })
                     })
                 }).await.flatten();

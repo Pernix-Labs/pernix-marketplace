@@ -1149,6 +1149,38 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
 }
 
 #[test]
+fn sync_job_finds_its_repo_after_reorder() {
+    let env = Env::new();
+    let mk = |name: &str| {
+        let m = env.s.repo(name);
+        let bare = env.s.bare(&format!("{name}.git"));
+        env.s
+            .ok(&m, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        Root {
+            orca_id: name.into(),
+            path: m,
+            folder: false,
+        }
+    };
+    let (ra, rb) = (mk("ra"), mk("rb"));
+    let mut core = Core::open(
+        env.config(&env.s.root.join("data")),
+        &[ra.clone(), rb.clone()],
+        7,
+    );
+    for r in ["ra", "rb"] {
+        core.bind_login(r, "alice").unwrap();
+    }
+    // Retry asked for rb at position 1; Orca reorders before the scheduler reads it (review N6).
+    core.set_roots(&[rb, ra]);
+    let (_, key) = core.sync_job("rb", env.clock.now()).unwrap();
+    assert_eq!(&*key.0, "rb");
+    assert!(core.fetch_job(0).is_none(), "rb in flight");
+    assert!(core.fetch_job(1).is_some(), "ra untouched");
+    assert!(core.sync_job("gone", env.clock.now()).is_none());
+}
+
+#[test]
 fn rescan_keeps_seals_verified() {
     let env = Env::new();
     let main = env.s.repo("r");

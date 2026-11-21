@@ -17,7 +17,6 @@ use axum::routing::{get, post, put};
 use bytes::Bytes;
 use pernix_engine::events::Since;
 use pernix_engine::orca::{Published, Shared};
-use pernix_engine::sched::SlotIx;
 use pernix_engine::verify::{Claim, NotVerified, verify_claim};
 use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
@@ -80,7 +79,7 @@ pub struct App {
     /// Wakes the scheduler after a write moved a due time.
     pub wake: Arc<Notify>,
     /// `POST /api/repos/sync` to the scheduler.
-    pub sync: mpsc::UnboundedSender<SlotIx>,
+    pub sync: mpsc::UnboundedSender<Box<str>>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -847,14 +846,16 @@ async fn repo_sync(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let req: RepoRequest = parse(body, JSON_MAX)?;
-    let ix = with_core(&c.app, move |core, _| {
-        core.slot_ix(req.repo.as_str())
-            .ok_or_else(|| ApiError::NotFound(req.repo.as_str().into()))
+    let repo: Box<str> = req.repo.as_str().into();
+    let id = repo.clone();
+    with_core(&c.app, move |core, _| {
+        core.slot_ix(&id).ok_or(ApiError::NotFound(id))
     })
     .await?;
+    // The repo id, not its position: the scheduler resolves it when it handles the message.
     c.app
         .sync
-        .send(ix)
+        .send(repo)
         .map_err(|_| ApiError::Unavailable("scheduler"))?;
     Ok(StatusCode::ACCEPTED.into_response())
 }
