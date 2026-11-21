@@ -887,3 +887,49 @@ fn logins_files_and_routes() {
     );
     assert!(!core.set_push(REPO, true).unwrap(), "no origin: no push");
 }
+
+#[test]
+fn status_counts_commits_waiting_and_reads_fresh_ages() {
+    use pernix_engine::orca::Published;
+    use pernix_model::wire::{DaemonInfo, UiState};
+
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let main = env.s.repo("r");
+    env.s
+        .ok(&main, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    let mut core = env.core(&main, "data", "alice");
+    let reader = pernix_orca::Reader::new(env.config(&env.s.root.join("data")).orca);
+    let orca = Published::of(&reader, pernix_orca::Sections::EMPTY, None, 0);
+    let status = |core: &Core| {
+        let daemon = DaemonInfo {
+            version: "0",
+            build: "dev",
+            uptime_ms: 0,
+            ui_addr: "127.0.0.1:0",
+            ui: UiState::Ok,
+            cli_socket: "s",
+            starts_at_login: None,
+            orca_install_dir: None,
+        };
+        let mut buf = String::new();
+        serde_json::to_value(pernix_engine::status::build(core, &orca, daemon, &mut buf)).unwrap()
+    };
+    let waiting = |v: &Value| v["sync"]["commitsWaiting"].as_u64().unwrap();
+    let before = waiting(&status(&core));
+    assert_eq!(
+        before,
+        u64::from(core.slots()[0].repo.as_ref().unwrap().ahead())
+    );
+    // Push off by default: commits still count as waiting (R15.1).
+    create(&mut core, "c1", new_item(ItemType::OneOff, "One"));
+    env.tick();
+    core.commit_due(env.clock.now(), true);
+    assert!(core.push_job(0).is_none());
+    assert_eq!(waiting(&status(&core)), before + 1);
+
+    // Section ages come from the shared last-read times, not the publish.
+    assert_eq!(status(&core)["orca"]["sections"][1]["ageMs"], Value::Null);
+    orca.fresh[1].store(0, Ordering::Relaxed);
+    assert_eq!(status(&core)["orca"]["sections"][1]["ageMs"], 0);
+}

@@ -105,11 +105,14 @@ pub fn roots(runs: &[Run], workers: &[Worker]) -> Box<[u64]> {
 }
 
 /// Rules a/b, worktree match, agent and model resolution (R4.5).
-pub fn verify_claim(claim: &Claim, published: &Published) -> Result<AgentActor, NotVerified> {
-    let terms = published
-        .ages
-        .iter()
-        .find(|(s, _, _)| *s == Sections::TERMINALS);
+/// `now`: monotonic ms, for the terminals data age.
+pub fn verify_claim(
+    claim: &Claim,
+    published: &Published,
+    now: u64,
+) -> Result<AgentActor, NotVerified> {
+    let ages = published.ages(now);
+    let terms = ages.iter().find(|(s, _, _)| *s == Sections::TERMINALS);
     let data_age_ms = terms.and_then(|t| t.2);
     let fail = |reason| {
         Err(NotVerified {
@@ -185,6 +188,9 @@ mod tests {
     use super::*;
     use pernix_model::text::parse_handle;
     use pernix_orca::Snapshot;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const NOW: u64 = 10_000;
 
     fn term(handle: &str, pane: &str, recorded: Option<&str>, wt: &str) -> Terminal {
         let (tab, leaf) = pane.rsplit_once(':').unwrap_or((pane, ""));
@@ -241,12 +247,15 @@ mod tests {
         let rows: Arc<[Terminal]> = rows.into();
         let mut snap = Snapshot::empty();
         snap.terminals.rows = Arc::clone(&rows);
-        let mut ages = [(Sections::STATUS, Path::Socket, Some(5)); 9];
-        ages[1] = (Sections::TERMINALS, path, Some(1_500));
+        let mut paths = [(Sections::STATUS, Path::Socket); 9];
+        paths[1] = (Sections::TERMINALS, path);
+        // Terminals last read 1.5 s before `NOW`.
+        let fresh = std::array::from_fn(|i| AtomicU64::new(if i == 1 { NOW - 1_500 } else { 0 }));
         Published {
             snap: Arc::new(snap),
             state: connected(),
-            ages,
+            paths,
+            fresh: Arc::new(fresh),
             terms: Arc::new(TermIndex::build(&rows, runs, workers)),
             at: 0,
         }
@@ -272,7 +281,7 @@ mod tests {
     #[test]
     fn rule_a_unique_pane_key() {
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
-        let a = verify_claim(&claim(H1, "t1:l1", "w1"), &p).unwrap();
+        let a = verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW).unwrap();
         assert_eq!(a.handle.as_str(), H1);
         assert_eq!(a.agent.as_str(), "unknown");
         assert_eq!(a.model.as_str(), "unknown");
@@ -287,7 +296,7 @@ mod tests {
             &[],
             Path::Socket,
         );
-        assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p).is_ok());
+        assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW).is_ok());
     }
 
     #[test]
@@ -299,7 +308,7 @@ mod tests {
             Path::Socket,
         );
         assert_eq!(
-            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p)),
+            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW)),
             VerifyReason::AmbiguousKey
         );
         // Rule b still passes when the recorded key is unique.
@@ -312,19 +321,22 @@ mod tests {
             &[],
             Path::Socket,
         );
-        assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p).is_ok());
+        assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW).is_ok());
     }
 
     #[test]
     fn pane_mismatch_and_no_row() {
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
         assert_eq!(
-            reason(verify_claim(&claim(H1, "t2:l2", "w1"), &p)),
+            reason(verify_claim(&claim(H1, "t2:l2", "w1"), &p, NOW)),
             VerifyReason::PaneMismatch
         );
-        let r = verify_claim(&claim(H2, "t1:l1", "w1"), &p).unwrap_err();
+        let r = verify_claim(&claim(H2, "t1:l1", "w1"), &p, NOW).unwrap_err();
         assert_eq!(r.reason, VerifyReason::NoRow);
         assert_eq!(r.data_age_ms, Some(1_500));
+        // Age at the time of the check, not at publish.
+        let r = verify_claim(&claim(H2, "t1:l1", "w1"), &p, NOW + 1_000).unwrap_err();
+        assert_eq!(r.data_age_ms, Some(2_500));
     }
 
     #[test]
@@ -336,7 +348,7 @@ mod tests {
             Path::Socket,
         );
         assert_eq!(
-            reason(verify_claim(&claim(H1, "pty:7:l1", "w1"), &p)),
+            reason(verify_claim(&claim(H1, "pty:7:l1", "w1"), &p, NOW)),
             VerifyReason::TabNotOpen
         );
     }
@@ -345,7 +357,7 @@ mod tests {
     fn worktree_mismatch() {
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
         assert_eq!(
-            reason(verify_claim(&claim(H1, "t1:l1", "w2"), &p)),
+            reason(verify_claim(&claim(H1, "t1:l1", "w2"), &p, NOW)),
             VerifyReason::WorktreeMismatch
         );
     }
@@ -353,7 +365,7 @@ mod tests {
     #[test]
     fn stale_cli_routed_section() {
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Cli);
-        let r = verify_claim(&claim(H2, "t1:l1", "w1"), &p).unwrap_err();
+        let r = verify_claim(&claim(H2, "t1:l1", "w1"), &p, NOW).unwrap_err();
         assert_eq!(r.reason, VerifyReason::Stale);
         assert_eq!(r.data_age_ms, Some(1_500));
     }
@@ -367,13 +379,13 @@ mod tests {
             last_good_read: None,
         };
         assert_eq!(
-            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p)),
+            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW)),
             VerifyReason::OrcaUnavailable
         );
-        let mut p = published(vec![], &[], &[], Path::Socket);
-        p.ages[1].2 = None; // never read
+        let p = published(vec![], &[], &[], Path::Socket);
+        p.fresh[1].store(crate::orca::NEVER, Ordering::Relaxed); // never read
         assert_eq!(
-            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p)),
+            reason(verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW)),
             VerifyReason::OrcaUnavailable
         );
     }
@@ -386,10 +398,10 @@ mod tests {
         let mut c = claim(H1, "t1:l1", "w1");
         c.agent = AgentName::new("codex");
         c.model = ModelName::new("opus-5");
-        let a = verify_claim(&c, &p).unwrap();
+        let a = verify_claim(&c, &p, NOW).unwrap();
         assert_eq!((a.agent.as_str(), a.model.as_str()), ("claude", "opus-5"));
         let p = published(vec![term(H1, "t1:l1", None, "w1")], &[], &[], Path::Socket);
-        assert_eq!(verify_claim(&c, &p).unwrap().agent.as_str(), "codex");
+        assert_eq!(verify_claim(&c, &p, NOW).unwrap().agent.as_str(), "codex");
     }
 
     #[test]
@@ -397,8 +409,16 @@ mod tests {
         let rows = vec![term(H1, "t1:l1", None, "w1"), term(H2, "t2:l2", None, "w1")];
         // H1 coordinates a run; H2 coordinates one but is itself a dispatched worker.
         let p = published(rows, &[run(H1), run(H2)], &[worker(H2)], Path::Socket);
-        assert!(verify_claim(&claim(H1, "t1:l1", "w1"), &p).unwrap().foreman);
-        assert!(!verify_claim(&claim(H2, "t2:l2", "w1"), &p).unwrap().foreman);
+        assert!(
+            verify_claim(&claim(H1, "t1:l1", "w1"), &p, NOW)
+                .unwrap()
+                .foreman
+        );
+        assert!(
+            !verify_claim(&claim(H2, "t2:l2", "w1"), &p, NOW)
+                .unwrap()
+                .foreman
+        );
         assert!(p.terms.is_foreman(H1));
         assert!(!p.terms.is_foreman(H2));
         assert_eq!(roots(&[run(H1), run(H1)], &[]).len(), 1);

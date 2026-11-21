@@ -338,3 +338,32 @@ fn merge_bringing_newer_schema_stops_writes() {
         "writes must stop after the merge"
     );
 }
+
+#[test]
+fn ahead_counts_unpushed_commits_also_when_push_is_forbidden() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let main = with_origin(&s, "a", &bare);
+    let mut repo = open(&s, &main, true, 0);
+    repo.sync(Millis(1)).unwrap();
+    assert_eq!(repo.ahead(), 0);
+    repo.create(&item(1), Millis(2)).unwrap();
+    repo.commit(Millis(2)).unwrap();
+    assert_eq!(repo.ahead(), 1);
+    let mut i = item(1);
+    i.title = "renamed".into();
+    repo.save(&i, Millis(3)).unwrap();
+    repo.commit(Millis(3)).unwrap();
+    assert_eq!(repo.ahead(), 2);
+    repo.sync(Millis(4)).unwrap();
+    assert_eq!(repo.ahead(), 0);
+    drop(repo);
+
+    let mut repo = open(&s, &main, false, 5);
+    repo.create(&item(2), Millis(6)).unwrap();
+    repo.commit(Millis(6)).unwrap();
+    assert!(repo.push_job().is_none());
+    assert_eq!(repo.ahead(), 1);
+    drop(repo);
+    assert_eq!(open(&s, &main, false, 7).ahead(), 1, "recounted at open");
+}

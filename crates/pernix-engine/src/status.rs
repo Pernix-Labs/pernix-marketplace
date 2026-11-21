@@ -61,19 +61,12 @@ pub fn build<'a>(
         repos_scanned: u32::try_from(open).unwrap_or(u32::MAX),
         last_push: slots.iter().filter_map(|s| s.last.push).max(),
         last_fetch: slots.iter().filter_map(|s| s.last.fetch).max(),
-        // shortcut: counts repos with unpushed commits, not commits; the store exposes no count.
-        commits_waiting: u32::try_from(
-            slots
-                .iter()
-                .filter_map(|s| s.repo.as_ref())
-                .filter(|r| r.push_job().is_some())
-                .count(),
-        )
-        .unwrap_or(u32::MAX),
+        commits_waiting: slots
+            .iter()
+            .filter_map(|s| s.repo.as_ref())
+            .fold(0u32, |n, r| n.saturating_add(r.ahead())),
         own_logins: core.own_logins(),
     };
-    // Ages were taken at publish; unchanged ticks do not republish, so age them to now.
-    let since = core.cfg().clock.mono_ms().saturating_sub(orca.at);
     SystemStatus {
         daemon,
         orca: OrcaView {
@@ -87,14 +80,16 @@ pub fn build<'a>(
             },
             terminals: len(snap.terminals.rows.len()),
             projects: len(snap.projects.rows.len()),
-            sections: orca.ages.map(|(s, path, age)| SectionAge {
-                section: section_name(s),
-                path: match path {
-                    Path::Socket => ReadPath::Socket,
-                    Path::Cli => ReadPath::Cli,
-                },
-                age_ms: age.map(|a| a.saturating_add(since)),
-            }),
+            sections: orca
+                .ages(core.cfg().clock.mono_ms())
+                .map(|(s, path, age)| SectionAge {
+                    section: section_name(s),
+                    path: match path {
+                        Path::Socket => ReadPath::Socket,
+                        Path::Cli => ReadPath::Cli,
+                    },
+                    age_ms: age,
+                }),
         },
         sync,
         repos,

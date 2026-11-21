@@ -277,7 +277,7 @@ fn claim(h: &HeaderMap) -> Option<Claim> {
 /// Rules a/b; a miss asks for one fresh read and re-checks once (design "Claim verification").
 async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiError> {
     let first = app.published();
-    match verify_claim(c, &first) {
+    match verify_claim(c, &first, app.clock.mono_ms()) {
         Ok(a) => return Ok(a),
         Err(NotVerified {
             reason: VerifyReason::OrcaUnavailable,
@@ -292,7 +292,7 @@ async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiE
             }
         }
     }
-    verify_claim(c, &app.published()).map_err(ApiError::NotVerified)
+    verify_claim(c, &app.published(), app.clock.mono_ms()).map_err(ApiError::NotVerified)
 }
 
 /// Claim-less CLI request: peer ancestry decides `Human` or a refusal (R4.7-R4.10).

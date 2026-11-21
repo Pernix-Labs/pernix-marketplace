@@ -1,6 +1,6 @@
 //! Orca thread state: the reader's snapshot published on change only (R14).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread::Thread;
 
@@ -13,7 +13,11 @@ use crate::verify::TermIndex;
 pub struct Published {
     pub snap: Arc<Snapshot>,
     pub state: OrcaState,
-    pub ages: [(Sections, Path, Option<u64>); 9],
+    /// Per section: its bit and read path at publish.
+    pub paths: [(Sections, Path); 9],
+    /// Monotonic ms of each section's last good read (`NEVER` = never read). One array shared by
+    /// every publish and written by every `step`, so unchanged reads advance it (R14.5).
+    pub fresh: Arc<[AtomicU64; 9]>,
     /// Rebuilt when the terminals, runs or workers section changes.
     pub terms: Arc<TermIndex>,
     /// Monotonic ms of the publish.
@@ -33,13 +37,43 @@ impl Published {
                 &snap.workers.rows,
             )),
         };
+        let fresh = prev.map_or_else(
+            || Arc::new(std::array::from_fn(|_| AtomicU64::new(NEVER))),
+            |p| Arc::clone(&p.fresh),
+        );
+        record(&fresh, reader, now);
         Published {
             state: reader.state().clone(),
-            ages: reader.ages(now),
+            paths: reader.ages(now).map(|(s, path, _)| (s, path)),
+            fresh,
             terms,
             at: now,
             snap,
         }
+    }
+}
+
+impl Published {
+    /// Per section: its bit, path and age in ms of its last good read at `now` (`None` = never).
+    pub fn ages(&self, now: u64) -> [(Sections, Path, Option<u64>); 9] {
+        std::array::from_fn(|i| {
+            let (s, path) = self.paths[i];
+            let t = self.fresh[i].load(Ordering::Relaxed);
+            (s, path, (t != NEVER).then(|| now.saturating_sub(t)))
+        })
+    }
+}
+
+/// `Published::fresh` value of a never-read section.
+pub const NEVER: u64 = u64::MAX;
+
+/// Stores the reader's last-good-read times into `fresh`. No allocation.
+fn record(fresh: &[AtomicU64; 9], reader: &Reader, now: u64) {
+    for (f, (_, _, age)) in fresh.iter().zip(reader.ages(now)) {
+        f.store(
+            age.map_or(NEVER, |a| now.saturating_sub(a)),
+            Ordering::Relaxed,
+        );
     }
 }
 
@@ -61,6 +95,12 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
         reader.read_now(now);
     }
     let t = reader.tick(now);
+    // Unchanged reads do not republish but still refresh the ages.
+    record(
+        &shared.cur.read().unwrap_or_else(|e| e.into_inner()).fresh,
+        reader,
+        now,
+    );
     if !t.changed.is_empty() || t.state_changed {
         // A poisoned lock still holds a whole `Arc`: keep publishing.
         let prev = Arc::clone(&*shared.cur.read().unwrap_or_else(|e| e.into_inner()));
@@ -126,6 +166,11 @@ mod tests {
         step(&mut reader, &shared, 1_002);
         assert!(!shared.read_now.load(Ordering::Acquire));
         assert!(Arc::ptr_eq(&first, &cur()));
+        // ...but its ages restart from that read.
+        let terms = |p: &Published, now| p.ages(now)[1];
+        assert_eq!(terms(&first, 1_002).0, Sections::TERMINALS);
+        assert_eq!(terms(&first, 1_002).2, Some(0));
+        assert_eq!(terms(&first, 5_002).2, Some(4_000));
 
         // Orca goes away: state change publishes, terminal index reused.
         fake.stop();
