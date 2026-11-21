@@ -114,7 +114,7 @@ async fn cli_token_host_origin_and_headers() {
     // No session: typed 401 (R5.9); security headers on every UI response (R5.10).
     for c in [d.ui(), d.ui().header("cookie", "pernix_session=nope")] {
         let r = c.get("/api/board").await;
-        assert_eq!(err(&r, 401)["detail"]["auth"], "no-session");
+        assert_eq!(err(&r, 401)["detail"]["auth"], "session-ended");
         assert_eq!(r.headers["content-security-policy"], "default-src 'self'");
         assert_eq!(r.headers["x-content-type-options"], "nosniff");
         assert_eq!(r.headers["x-frame-options"], "DENY");
@@ -212,7 +212,7 @@ async fn human_cli_revokes_every_session() {
     assert_eq!(r.json(), json!({"revoked": 2}));
     for s in [&s1, &s2] {
         let r = human(&d, s).get("/api/board").await;
-        assert_eq!(err(&r, 401)["detail"]["auth"], "no-session");
+        assert_eq!(err(&r, 401)["detail"]["auth"], "session-ended");
     }
     d.stop();
 }
@@ -241,14 +241,14 @@ async fn sessions_restart_idle_and_key_replacement() {
         assert_eq!(human(&d, &s1).get("/api/board").await.status, 200);
     }
     let r = human(&d, &s2).get("/api/board").await;
-    assert_eq!(err(&r, 401)["detail"]["auth"], "no-session");
+    assert_eq!(err(&r, 401)["detail"]["auth"], "session-ended");
 
     // A replaced session key ends every session.
     d.stop();
     std::fs::remove_file(d.data.join("session.key")).expect("key");
     d.start();
     let r = human(&d, &s1).get("/api/board").await;
-    assert_eq!(err(&r, 401)["detail"]["auth"], "no-session");
+    assert_eq!(err(&r, 401)["detail"]["auth"], "session-ended");
     d.stop();
 }
 

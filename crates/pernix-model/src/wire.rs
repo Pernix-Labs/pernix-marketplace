@@ -927,6 +927,8 @@ pub enum VerifyReason {
 pub enum AuthReason {
     MissingToken,
     BadToken,
+    /// design.md 401 `session-ended`.
+    #[serde(rename = "session-ended")]
     NoSession,
     LinkInvalid,
     BadOrigin,
