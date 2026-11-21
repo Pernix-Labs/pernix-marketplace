@@ -15,14 +15,9 @@ pub struct Logins {
 
 const FILE: &str = "logins";
 
-/// GitHub login rule: 1-39 ASCII alphanumerics or single inner hyphens. Returns it lowercased.
+/// The store's login rule (`pernix_store::validate_login`), lowercased.
 pub fn valid_login(s: &str) -> Option<Box<str>> {
-    let ok = (1..=39).contains(&s.len())
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        && !s.starts_with('-')
-        && !s.ends_with('-')
-        && !s.contains("--");
-    ok.then(|| s.to_ascii_lowercase().into())
+    pernix_store::validate_login(s).ok()
 }
 
 impl Logins {
@@ -77,9 +72,11 @@ mod tests {
     #[test]
     fn login_rule() {
         assert_eq!(valid_login("Alice-B").as_deref(), Some("alice-b"));
-        for bad in ["", "-a", "a-", "a--b", "a_b", &"x".repeat(40)] {
+        for bad in ["", "-a", "a-", "a_b", &"x".repeat(40)] {
             assert_eq!(valid_login(bad), None, "{bad}");
         }
+        // Same rule as the store: a login it opens with is an own login here.
+        assert_eq!(valid_login("a--b").as_deref(), Some("a--b"));
     }
 
     #[test]

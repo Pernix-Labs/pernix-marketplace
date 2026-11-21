@@ -36,7 +36,7 @@ pub(crate) const TMP_PREFIX: &str = ".~px";
 pub(crate) const LONGEST_REL_PATH: usize = 90;
 
 /// Lowercases `login` and checks GitHub's shape: `[a-z0-9-]{1,39}`, no leading or trailing `-`.
-pub(crate) fn validate_login(login: &str) -> Result<Box<str>, StoreError> {
+pub fn validate_login(login: &str) -> Result<Box<str>, StoreError> {
     let lower = login.to_ascii_lowercase();
     let ok = (1..=39).contains(&lower.len())
         && lower
