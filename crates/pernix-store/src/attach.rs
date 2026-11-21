@@ -57,6 +57,13 @@ pub(crate) fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<S
         let tmp = staging.join(format!("{TMP_PREFIX}{}", Hex(&hash.0)));
         fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
         fs::rename(&tmp, &dest).map_err(io_err(&dest))?;
+    } else {
+        // A fresh upload restarts the sweep clock of kept bytes.
+        fs::File::options()
+            .write(true)
+            .open(&dest)
+            .and_then(|f| f.set_modified(SystemTime::now()))
+            .map_err(io_err(&dest))?;
     }
     let staged = Staged {
         size,
@@ -225,5 +232,24 @@ mod tests {
         let future = SystemTime::now() + Duration::from_secs(3600);
         assert_eq!(sweep(&dir, future), Ok(2)); // bytes and their `.media` record
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn restage_refreshes_mtime() {
+        let s = Scratch::new();
+        let dir = s.root.join("staging");
+        let a = stage(&dir, b"a", &MediaType::Markdown).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(48 * 3600);
+        for p in [staged_path(&dir, &a.hash), meta_path(&dir, &a.hash)] {
+            fs::File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        stage(&dir, b"a", &MediaType::Markdown).unwrap();
+        let day_ago = SystemTime::now() - Duration::from_secs(24 * 3600);
+        assert_eq!(sweep(&dir, day_ago), Ok(0));
     }
 }
