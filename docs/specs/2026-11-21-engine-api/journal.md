@@ -111,3 +111,6 @@ run: run_4d5bc8320744
 - 2026-11-21T19:32:20Z verdict — coord 12 APPROVE
 - 2026-11-21T19:35:00Z verdict — coord 8 APPROVE
 - 2026-11-21T19:35:10Z note — STATE (resume): coords 1-10,12-14 approved; coord 11 round-2 verify running ctx_6b5e991f636d (task_b94966f834eb). Next: on its APPROVE -> dag-event status exit 0 -> closeout worker with .claude/orca-spec/runs/run_4d5bc8320744/closeout-docfixes.md (9 design.md fixes) + peer/mod.rs:43 Image doc + store repo.rs:530 GitOp label; then completedAt, independent review (assisted-review by an agent that wrote no code, max 2 rounds), sweep --worktrees, gh pr create (body: P2/P3 amendments A1-A8 + store ahead, K18 figures, MT-PEER-2 record, MT-PEER-1 manual for human, pins), run both macOS CI jobs locally on PR head in clean checkout (per-step record), other GitHub jobs green, PR-verdict ask to foreman. Human ruling th_45d54511f7 O2 applied. Record-only amendments listed in verdict ask: A1-A8, Repo::ahead, measured figures.
+- 2026-11-21T19:36:33Z verdict — coord 11 APPROVE
+- 2026-11-21T19:36:50Z note — all 14 coords approved; closeout worker task_b2e17c92d3a8 dispatched
+- 2026-11-21T19:43:05Z closeout — closeout e6f54e9: design.md stale text fixed, peer/mod.rs doc, Cargo.toml libc comment, README CI list; store repo.rs:530 label kept (no rev-list GitOp variant); design re-approved
