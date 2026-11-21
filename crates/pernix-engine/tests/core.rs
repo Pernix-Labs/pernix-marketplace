@@ -1098,3 +1098,14 @@ fn rescan_keeps_seals_verified() {
     core.set_logins(&["bob".into()]).unwrap();
     assert_eq!(item(&mut core, id, &Actor::Human)["seal"], "match");
 }
+
+#[test]
+fn set_push_reports_effective_policy() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let url = "https://github.com/alice/r.git";
+    env.s.ok(&main, &["remote", "add", "origin", url]);
+    let mut core = env.core(&main, "data", "alice");
+    // DefaultPolicy: a GitHub remote the login owns pushes with the flag off (R6.3).
+    assert!(core.set_push(REPO, false).unwrap());
+}

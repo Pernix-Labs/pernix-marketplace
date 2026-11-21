@@ -519,6 +519,11 @@ impl Repo {
         Ok(out)
     }
 
+    /// Whether the push policy allows pushing now (R6.3 effective policy).
+    pub fn push_ok(&self) -> bool {
+        self.push_ok
+    }
+
     /// Writes `pernix.push` to local git config (DC2) and applies the policy verdict for it.
     pub fn set_push(&mut self, on: bool) -> Result<(), StoreError> {
         let v = if on { "true" } else { "false" };

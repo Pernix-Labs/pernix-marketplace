@@ -1150,8 +1150,7 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         r.set_push(on).map_err(CoreError::Store)?;
-        // `DefaultPolicy` allows any remote once `pernix.push` is on; no `origin`, no push.
-        Ok(on && r.fetch_job().is_some())
+        Ok(r.push_ok())
     }
 
     pub fn slot_ix(&self, repo: &str) -> Option<SlotIx> {
