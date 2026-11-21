@@ -1,17 +1,13 @@
 //! `ApiError` -> status + `wire::Error` (R6.5).
-#![allow(
-    unused_variables,
-    clippy::needless_pass_by_value,
-    clippy::ptr_arg,
-    reason = "stub: bodies land in task 8"
-)]
 
 use axum::http::StatusCode;
+use axum::http::header::{CONTENT_TYPE, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use pernix_engine::CoreError;
+use pernix_engine::events::store_code;
 use pernix_engine::verify::NotVerified;
-use pernix_model::ImageReject;
-use pernix_model::wire::AuthReason;
+use pernix_model::wire::{AuthReason, Error, ErrorDetail, ErrorKind, StoreErrorView};
+use pernix_model::{ImageReject, RuleError};
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -27,9 +23,160 @@ pub enum ApiError {
     Misdirected,
 }
 
+/// Unknown ids named by a rule error are `not-found` with the id (R6.6).
+fn unknown_id(e: &RuleError) -> Option<String> {
+    match e {
+        RuleError::UnknownItem(id) => Some(id.to_string()),
+        RuleError::UnknownThread(id) => Some(id.to_string()),
+        RuleError::UnknownNote(id) => Some(id.to_string()),
+        RuleError::UnknownAttachment(id) => Some(id.to_string()),
+        _ => None,
+    }
+}
+
+fn rule_status(e: &RuleError) -> StatusCode {
+    match e {
+        RuleError::ActorNotAllowed { .. }
+        | RuleError::HumanOnly { .. }
+        | RuleError::NotIndependent { .. } => StatusCode::FORBIDDEN,
+        RuleError::Text(_)
+        | RuleError::Id(_)
+        | RuleError::BodyTooLarge { .. }
+        | RuleError::ImageRejected { .. }
+        | RuleError::AttachmentTooLarge { .. }
+        | RuleError::LineRangeInvalid => StatusCode::UNPROCESSABLE_ENTITY,
+        _ if unknown_id(e).is_some() => StatusCode::NOT_FOUND,
+        _ => StatusCode::CONFLICT,
+    }
+}
+
+fn store_status(code: &str) -> StatusCode {
+    match code {
+        "sealed" | "not-own-item" => StatusCode::CONFLICT,
+        "corrupt" => StatusCode::INTERNAL_SERVER_ERROR,
+        "not-found" => StatusCode::NOT_FOUND,
+        "too-large" | "frontmatter-too-large" => StatusCode::PAYLOAD_TOO_LARGE,
+        // `locked`, `git-busy`, `io`, and every git or network failure: retry later.
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
 impl ApiError {
     pub fn status(&self) -> StatusCode {
-        todo!()
+        match self {
+            ApiError::Core(CoreError::Rule(e)) => rule_status(e),
+            ApiError::Core(CoreError::Store(e)) => store_status(&store_code(e)),
+            ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
+                StatusCode::FORBIDDEN
+            }
+            ApiError::Core(CoreError::BadRequest(_)) | ApiError::BadRequest(_) => {
+                StatusCode::BAD_REQUEST
+            }
+            ApiError::Core(CoreError::NotFound(_) | CoreError::NoRepo(_))
+            | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
+            ApiError::Core(CoreError::Unavailable(_)) | ApiError::Unavailable(_) => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+            ApiError::Auth(AuthReason::BadOrigin | AuthReason::HumanOnly) => StatusCode::FORBIDDEN,
+            ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
+            ApiError::Image(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            ApiError::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            ApiError::Misdirected => StatusCode::MISDIRECTED_REQUEST,
+        }
+    }
+
+    /// The JSON body; `None` for `Misdirected`.
+    pub fn body(&self) -> Option<Vec<u8>> {
+        let image;
+        let code;
+        let id;
+        let msg;
+        let (kind, detail, message): (ErrorKind, ErrorDetail<'_>, &str) = match self {
+            ApiError::Misdirected => return None,
+            ApiError::Core(CoreError::Rule(e)) => {
+                msg = e.to_string();
+                match unknown_id(e) {
+                    Some(i) => {
+                        id = i;
+                        (ErrorKind::NotFound, ErrorDetail::NotFound { id: &id }, &msg)
+                    }
+                    None => (ErrorKind::Rule, ErrorDetail::Rule(e), &msg),
+                }
+            }
+            ApiError::Image(reason) => {
+                image = RuleError::ImageRejected { reason: *reason };
+                msg = image.to_string();
+                (ErrorKind::Rule, ErrorDetail::Rule(&image), &msg)
+            }
+            ApiError::Core(CoreError::Store(e)) => {
+                code = store_code(e);
+                let view = StoreErrorView {
+                    code: &code,
+                    item: None,
+                    path: None,
+                };
+                (ErrorKind::Store, ErrorDetail::Store(view), &code)
+            }
+            ApiError::Core(CoreError::ChannelNotAllowed(c)) => (
+                ErrorKind::ChannelNotAllowed,
+                ErrorDetail::ChannelNotAllowed {
+                    kind: c.kind,
+                    channel: c.channel,
+                },
+                "command not allowed on this channel",
+            ),
+            ApiError::NotVerified(n) => (
+                ErrorKind::NotVerified,
+                ErrorDetail::NotVerified {
+                    reason: n.reason,
+                    data_age_ms: n.data_age_ms,
+                },
+                "actor not verified",
+            ),
+            ApiError::Core(CoreError::BadRequest(f)) | ApiError::BadRequest(f) => (
+                ErrorKind::BadRequest,
+                ErrorDetail::BadRequest { field: f },
+                "bad request",
+            ),
+            ApiError::Core(CoreError::NotFound(i)) => {
+                id = i.to_string();
+                (
+                    ErrorKind::NotFound,
+                    ErrorDetail::NotFound { id: &id },
+                    "not found",
+                )
+            }
+            ApiError::Core(CoreError::NoRepo(i)) | ApiError::NotFound(i) => (
+                ErrorKind::NotFound,
+                ErrorDetail::NotFound { id: i },
+                "not found",
+            ),
+            ApiError::Core(CoreError::Unavailable(r)) | ApiError::Unavailable(r) => (
+                ErrorKind::Unavailable,
+                ErrorDetail::Unavailable { reason: r },
+                "unavailable",
+            ),
+            ApiError::Auth(r) => (
+                ErrorKind::Auth,
+                ErrorDetail::Auth(*r),
+                match r {
+                    AuthReason::LinkInvalid => "this link no longer works",
+                    AuthReason::NoSession => "session ended",
+                    _ => "not authorized",
+                },
+            ),
+            ApiError::TooLarge(limit) => (
+                ErrorKind::TooLarge,
+                ErrorDetail::TooLarge { limit: *limit },
+                "body too large",
+            ),
+        };
+        let e = Error {
+            kind,
+            detail,
+            message,
+        };
+        Some(serde_json::to_vec(&e).unwrap_or_default())
     }
 }
 
@@ -41,6 +188,120 @@ impl From<CoreError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        todo!()
+        let status = self.status();
+        match self.body() {
+            None => status.into_response(),
+            Some(b) => {
+                let mut r = (status, b).into_response();
+                r.headers_mut()
+                    .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                r
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pernix_engine::channels::ChannelNotAllowed;
+    use pernix_model::text::TextField;
+    use pernix_model::wire::{CmdTag, VerifyReason};
+    use pernix_model::{Channel, ItemId, TextError};
+
+    use super::*;
+
+    fn json(e: &ApiError) -> serde_json::Value {
+        serde_json::from_slice(&e.body().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn status_table() {
+        let cases: Vec<(ApiError, u16, &str)> = vec![
+            (
+                ApiError::Core(CoreError::Rule(RuleError::ItemTerminal)),
+                409,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::IdempotencyConflict)),
+                409,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::LineRangeInvalid)),
+                422,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Text(TextError::Shape {
+                    field: TextField::Title,
+                }))),
+                422,
+                "rule",
+            ),
+            (ApiError::Image(ImageReject::MediaType), 422, "rule"),
+            (
+                ApiError::Core(CoreError::ChannelNotAllowed(ChannelNotAllowed {
+                    kind: CmdTag::Override,
+                    channel: Channel::CliTerminal,
+                })),
+                403,
+                "channel-not-allowed",
+            ),
+            (
+                ApiError::NotVerified(NotVerified {
+                    reason: VerifyReason::PeerUnknown,
+                    data_age_ms: None,
+                }),
+                403,
+                "not-verified",
+            ),
+            (ApiError::Auth(AuthReason::BadToken), 401, "auth"),
+            (ApiError::Auth(AuthReason::NoSession), 401, "auth"),
+            (ApiError::Auth(AuthReason::BadOrigin), 403, "auth"),
+            (ApiError::BadRequest("via"), 400, "bad-request"),
+            (ApiError::NotFound("it_x".into()), 404, "not-found"),
+            (
+                ApiError::Core(CoreError::NoRepo("r".into())),
+                404,
+                "not-found",
+            ),
+            (ApiError::TooLarge(64), 413, "too-large"),
+            (ApiError::Unavailable("orca"), 503, "unavailable"),
+        ];
+        for (e, status, kind) in cases {
+            assert_eq!(e.status().as_u16(), status, "{e:?}");
+            assert_eq!(json(&e)["kind"], kind, "{e:?}");
+            assert!(json(&e)["message"].is_string());
+        }
+    }
+
+    #[test]
+    fn unknown_id_is_not_found_with_id() {
+        let id = ItemId::from_raw([1; 5]);
+        let e = ApiError::Core(CoreError::Rule(RuleError::UnknownItem(id)));
+        assert_eq!(e.status(), StatusCode::NOT_FOUND);
+        let v = json(&e);
+        assert_eq!(v["kind"], "not-found");
+        assert_eq!(v["detail"]["not-found"]["id"], id.to_string());
+        let e = ApiError::Core(CoreError::NotFound(id));
+        assert_eq!(json(&e)["detail"]["not-found"]["id"], id.to_string());
+    }
+
+    #[test]
+    fn store_codes() {
+        assert_eq!(store_status("sealed"), StatusCode::CONFLICT);
+        assert_eq!(store_status("not-own-item"), StatusCode::CONFLICT);
+        assert_eq!(store_status("locked"), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(store_status("git-busy"), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(store_status("io"), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(store_status("corrupt"), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn misdirected_has_no_body() {
+        let r = ApiError::Misdirected.into_response();
+        assert_eq!(r.status(), StatusCode::MISDIRECTED_REQUEST);
+        assert!(ApiError::Misdirected.body().is_none());
     }
 }
