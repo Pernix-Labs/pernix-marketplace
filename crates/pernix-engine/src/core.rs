@@ -1295,7 +1295,15 @@ impl Core {
         match repo.record_push(r, now) {
             Ok(out) => {
                 s.last.push = Some(now);
-                s.state = RepoState::InSync;
+                // A fetch failure stands until a fetch succeeds (design.md: last StoreError).
+                if matches!(
+                    s.state,
+                    RepoState::PushFailing { .. }
+                        | RepoState::PushNeedsCredentials { .. }
+                        | RepoState::LocalCommitsOnly
+                ) {
+                    s.state = RepoState::InSync;
+                }
                 out.reports.into_iter().for_each(|e| s.reports.push(e));
             }
             Err(e) => {

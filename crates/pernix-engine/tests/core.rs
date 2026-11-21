@@ -439,6 +439,38 @@ fn sync(env: &Env, a: &mut Core, b: &mut Core) -> Vec<String> {
 }
 
 #[test]
+fn push_success_keeps_a_fetch_failure() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let main = env.s.repo("r");
+    env.s
+        .ok(&main, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    let mut core = env.core(&main, "data", "alice");
+    assert!(core.set_push(REPO, true).unwrap());
+    create(&mut core, "c1", new_item(ItemType::OneOff, "Once"));
+    let now = env.clock.now();
+    core.commit_due(now, true);
+    let (fetch, fk) = core.fetch_job(0).unwrap();
+    let gone = env.s.root.join("gone.git");
+    std::fs::rename(&bare, &gone).unwrap();
+    core.fold_fetch(&fk, fetch.run(), now);
+    std::fs::rename(&gone, &bare).unwrap();
+    assert!(
+        matches!(core.slots()[0].state, RepoState::FetchFailing { .. }),
+        "{:?}",
+        core.slots()[0].state
+    );
+    let (push, pk) = core.push_job(0).unwrap();
+    core.fold_push(&pk, push.run(), now);
+    assert!(core.slots()[0].last.push.is_some());
+    assert!(
+        matches!(core.slots()[0].state, RepoState::FetchFailing { .. }),
+        "{:?}",
+        core.slots()[0].state
+    );
+}
+
+#[test]
 fn merge_arrived_events_once_per_identity() {
     let env = Env::new();
     let bare = env.s.bare("remote.git");
