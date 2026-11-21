@@ -5,7 +5,6 @@ mod support;
 use support::Daemon;
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "pernix_api::start lands in task 10"]
 async fn daemon_starts_and_answers_healthz() {
     let mut d = Daemon::new("smoke");
     d.start();

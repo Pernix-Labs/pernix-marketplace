@@ -110,10 +110,11 @@ impl ApiError {
             }
             ApiError::Core(CoreError::Store(e)) => {
                 code = store_code(e);
+                let (item, path) = pernix_engine::store_error_at(e);
                 let view = StoreErrorView {
                     code: &code,
-                    item: None,
-                    path: None,
+                    item,
+                    path: path.and_then(std::path::Path::to_str),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &code)
             }

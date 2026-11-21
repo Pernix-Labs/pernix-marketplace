@@ -16,9 +16,50 @@ pub mod verify;
 
 pub use pernix_model as model;
 pub use pernix_model::wire::CmdTag;
+/// The daemon wiring reads the reader and the repos section without its own `pernix-orca` edge.
+pub use pernix_orca;
 
 pub use crate::clock::{Clock, Entropy};
 pub use crate::core::{Config, Core, CoreError, DataDir};
+
+use std::path::Path;
+
+use pernix_model::ItemId;
+use pernix_orca::{OrcaState, Reason};
+use pernix_store::StoreError;
+
+/// Item and path a store error names, for `wire::StoreErrorView` (`pernix-api` has no store edge).
+pub fn store_error_at(e: &StoreError) -> (Option<ItemId>, Option<&Path>) {
+    match e {
+        StoreError::Sealed { item }
+        | StoreError::FrontmatterTooLarge { item, .. }
+        | StoreError::NotFound { item }
+        | StoreError::LateForSealed { item, .. }
+        | StoreError::Lww { item, .. }
+        | StoreError::Tampered { item }
+        | StoreError::DuplicateItem { id: item, .. } => (Some(*item), None),
+        StoreError::ForeignEdit { item, .. } => (*item, None),
+        StoreError::NotARepo { path }
+        | StoreError::BareRepo { path }
+        | StoreError::PathOccupied { path }
+        | StoreError::BranchCheckedOutElsewhere { path }
+        | StoreError::Corrupt { path, .. }
+        | StoreError::MergeKeptBoth { path }
+        | StoreError::Io { path, .. } => (None, Some(path)),
+        _ => (None, None),
+    }
+}
+
+/// Orca counts as running unless discovery found no runtime (peer `OrcaHint.running`).
+pub fn orca_running(state: &OrcaState) -> bool {
+    !matches!(
+        state,
+        OrcaState::Unavailable {
+            reason: Reason::DiscoveryMissing | Reason::DiscoveryInvalid,
+            ..
+        }
+    )
+}
 
 #[cfg(test)]
 mod tests {

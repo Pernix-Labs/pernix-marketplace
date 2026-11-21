@@ -24,7 +24,9 @@ use pernix_store::GitEnv;
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// Temp dir `pernix-daemon-<pid>-<tag>-<n>` with a scratch HOME and empty git config files; removed on drop.
+/// Temp dir `pnx-<pid>-<n>` with a scratch HOME and empty git config files; removed on drop.
+/// The tag stays out of the path: `<root>/data/run/pernixd.sock` must fit macOS `sun_path`
+/// (103 B) under a default `TMPDIR`; it is written to `<root>/tag` instead.
 pub struct Scratch {
     pub root: PathBuf,
 }
@@ -32,10 +34,10 @@ pub struct Scratch {
 impl Scratch {
     pub fn new(tag: &str) -> Scratch {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root =
-            std::env::temp_dir().join(format!("pernix-daemon-{}-{tag}-{n}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("pnx-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("home")).expect("scratch home");
+        std::fs::write(root.join("tag"), tag).expect("scratch tag");
         std::fs::write(root.join("gitconfig-global"), "").expect("scratch global config");
         std::fs::write(root.join("gitconfig-system"), "").expect("scratch system config");
         Scratch { root }
@@ -275,6 +277,7 @@ impl Daemon {
                 entropy: Arc::clone(&self.entropy) as Arc<dyn Entropy>,
             },
             ui_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            signals: false,
         }
     }
 
