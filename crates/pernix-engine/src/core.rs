@@ -476,7 +476,7 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         // A failed save drops `item`: memory equals disk (R1.5).
-        repo.save(&item, now).map_err(CoreError::Store)?;
+        repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
         self.after_write(&item, status, counted, now);
         let poss = self.publish(&item, before);
@@ -1273,7 +1273,11 @@ impl Core {
             }
             match repo.commit(now) {
                 Ok(out) => {
-                    if s.state == RepoState::InSync && repo.push_job().is_some() {
+                    // Push forbidden by policy (no push scheduled after the commit) with a remote (R15.2).
+                    if s.state == RepoState::InSync
+                        && repo.due().push.is_none()
+                        && repo.fetch_job().is_some()
+                    {
                         s.state = RepoState::LocalCommitsOnly;
                     }
                     out.reports.into_iter().for_each(|e| s.reports.push(e));
@@ -1293,6 +1297,19 @@ impl Core {
             Ok(_) => s.last.sweep = Some(now),
             Err(e) => s.reports.push(e),
         }
+    }
+}
+
+/// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
+fn save_error(e: StoreError) -> CoreError {
+    match &e {
+        StoreError::Io {
+            path,
+            kind: std::io::ErrorKind::NotFound,
+        } if path.parent().is_some_and(|d| d.ends_with("pernix/staging")) => {
+            CoreError::BadRequest("upload-expired")
+        }
+        _ => CoreError::Store(e),
     }
 }
 

@@ -52,7 +52,7 @@ pub struct App {
     pub core: Arc<Mutex<Core>>,
     pub orca: Arc<Shared>,
     pub cli_token: CliToken,
-    pub open: Mutex<OpenTokens>,
+    pub open: Minter,
     pub sessions: Mutex<Sessions>,
     pub markdown: Cache,
     /// Pre-encoded `/healthz` body, rebuilt when the `ui` state changes.
@@ -77,6 +77,26 @@ pub struct App {
     pub wake: Arc<Notify>,
     /// `POST /api/repos/sync` to the scheduler.
     pub sync: mpsc::UnboundedSender<SlotIx>,
+}
+
+/// Open-token issuer shared by the mint route and `Running::issue_open_token`.
+#[derive(Clone)]
+pub struct Minter {
+    pub tokens: Arc<Mutex<OpenTokens>>,
+    pub clock: Arc<dyn Clock>,
+    pub entropy: Arc<dyn Entropy>,
+}
+
+impl std::fmt::Debug for Minter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Minter(..)")
+    }
+}
+
+impl Minter {
+    pub fn issue(&self) -> Box<str> {
+        lock(&self.tokens).issue(self.clock.mono_ms(), &*self.entropy)
+    }
 }
 
 impl App {
@@ -436,7 +456,7 @@ async fn session_token(
     only(&c, Listener::Cli)?;
     who?.human_only()?;
     let app = &c.app;
-    let token = lock(&app.open).issue(app.clock.mono_ms(), &*app.entropy);
+    let token = app.open.issue();
     let url = format!("http://127.0.0.1:{}/open#t={token}", app.ui_port);
     let ttl = i64::try_from(OPEN_TTL_MS).unwrap_or(i64::MAX);
     Ok(to_json(&wire::SessionToken {
@@ -456,7 +476,7 @@ async fn session_exchange(
     let req: SessionExchange =
         parse(body, JSON_MAX).map_err(|_| ApiError::Auth(AuthReason::LinkInvalid))?;
     let app = &c.app;
-    if !lock(&app.open).redeem(&req.token, app.clock.mono_ms()) {
+    if !lock(&app.open.tokens).redeem(&req.token, app.clock.mono_ms()) {
         return Err(invalid);
     }
     let id = lock(&app.sessions)

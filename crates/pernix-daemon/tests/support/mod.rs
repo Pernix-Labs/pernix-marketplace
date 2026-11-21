@@ -5,6 +5,8 @@
 //! unix socket or named pipe. Never the real orca, gh, claude, agy or opencode.
 #![allow(dead_code)] // each test binary uses a subset
 
+pub mod world;
+
 use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
