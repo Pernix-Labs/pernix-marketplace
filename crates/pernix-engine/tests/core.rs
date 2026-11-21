@@ -934,3 +934,60 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
     orca.fresh[1].store(0, Ordering::Relaxed);
     assert_eq!(status(&core)["orca"]["sections"][1]["ageMs"], 0);
 }
+
+#[test]
+fn item_history_hides_other_authors_drafts() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
+    let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\n");
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    let v1 = last_attachment(&human(&mut core, id, "u1", up).unwrap());
+    let submit = CommandKind::SubmitDoc {
+        doc: DocKind::Requirements,
+    };
+    human(&mut core, id, "s1", submit).unwrap();
+    let bot = agent("term_a1");
+    run(
+        &mut core,
+        id,
+        "n1",
+        note(v1, 1, 1, "secret one"),
+        &bot,
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let n = notes(&mut core, id, v1, &bot)["notes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let n = pernix_model::NoteId::parse(&n).unwrap();
+    let edit = CommandKind::EditNote {
+        note: n,
+        body: "secret two".into(),
+    };
+    run(&mut core, id, "e1", edit, &bot, Channel::CliTerminal).unwrap();
+    let theirs = item(&mut core, id, &bot)["history"].to_string();
+    assert!(theirs.contains("secret two"), "{theirs}");
+    run(
+        &mut core,
+        id,
+        "d1",
+        CommandKind::DeleteNote { note: n },
+        &bot,
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let mine = item(&mut core, id, &Actor::Human)["history"].to_string();
+    assert!(!mine.contains("secret"), "{mine}");
+    assert!(!mine.contains("note-"), "{mine}");
+    assert!(
+        item(&mut core, id, &bot)["history"]
+            .to_string()
+            .contains("note-deleted")
+    );
+}

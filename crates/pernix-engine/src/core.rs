@@ -805,8 +805,15 @@ impl Core {
         let av = |r| actor_view(item, r);
         let entry = self.index.index(item.id).map(|ix| self.index.get(ix));
         let mut posts = t.posts.iter();
-        let mut order: Vec<usize> = (0..item.history.len()).collect();
         let h = item.history.as_slice();
+        let me = viewer_key(viewer);
+        // Draft note events reach their author only, as on SSE (R3.9, R10.2).
+        let mut order: Vec<usize> = (0..h.len())
+            .filter(|&i| match crate::events::audience(item, &h[i]) {
+                crate::events::Audience::All => true,
+                crate::events::Audience::Author(k) => Some(k) == me,
+            })
+            .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
         ItemView {
             id: item.id,
