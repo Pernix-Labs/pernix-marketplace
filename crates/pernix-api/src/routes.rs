@@ -19,15 +19,15 @@ use pernix_engine::events::Since;
 use pernix_engine::orca::{Published, Shared};
 use pernix_engine::sched::SlotIx;
 use pernix_engine::verify::{Claim, NotVerified, verify_claim};
-use pernix_engine::{Clock, Core, Entropy};
+use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
     self, AuthReason, BoardQuery, EventsQuery, LoginRequest, LoginsRequest, PushPolicyRequest,
     RenderRequest, RepoRequest, SessionExchange, UiState, VerifyReason,
 };
 use pernix_model::{
-    Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId, MediaType,
-    Millis,
+    Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
+    MediaType, Millis, RuleError,
 };
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
@@ -234,11 +234,14 @@ pub struct Who {
 }
 
 impl Who {
-    fn human_only(self) -> Result<(), ApiError> {
+    /// Same refusal shape as a human-only command: `rule` 403 (design.md error mapping).
+    fn human_only(self, action: Action) -> Result<(), ApiError> {
         if self.actor == Actor::Human {
             Ok(())
         } else {
-            Err(ApiError::Auth(AuthReason::HumanOnly))
+            Err(ApiError::Core(CoreError::Rule(RuleError::HumanOnly {
+                action,
+            })))
         }
     }
 }
@@ -478,7 +481,7 @@ async fn session_token(
     who: Result<Who, ApiError>,
 ) -> Result<Response, ApiError> {
     only(&c, Listener::Cli)?;
-    who?.human_only()?;
+    who?.human_only(Action::MintSession)?;
     let app = &c.app;
     let token = app.open.issue();
     let url = format!("http://127.0.0.1:{}/open#t={token}", app.ui_port);
@@ -522,7 +525,7 @@ async fn session_revoke(
     who: Result<Who, ApiError>,
 ) -> Result<Response, ApiError> {
     only(&c, Listener::Cli)?;
-    who?.human_only()?;
+    who?.human_only(Action::RevokeSession)?;
     let n = lock(&c.app.sessions)
         .revoke_all()
         .map_err(|_| ApiError::Unavailable("sessions"))?;
@@ -822,7 +825,7 @@ async fn push_policy(
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only()?;
+    who.human_only(Action::SetPushPolicy)?;
     let req: PushPolicyRequest = parse(body, JSON_MAX)?;
     let r = with_core(&c.app, move |core, _| {
         let push = core.set_push(req.repo.as_str(), req.on)?;
@@ -869,7 +872,7 @@ async fn login(
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only()?;
+    who.human_only(Action::BindLogin)?;
     let req: LoginRequest = parse(body, JSON_MAX)?;
     let r = with_core(&c.app, move |core, _| {
         let repo = req.repo.as_str();
@@ -898,7 +901,7 @@ async fn logins(
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    who.human_only()?;
+    who.human_only(Action::SetLogins)?;
     let req: LoginsRequest = parse(body, JSON_MAX)?;
     let lower: Vec<Box<str>> = req
         .logins

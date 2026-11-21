@@ -297,6 +297,12 @@ pub enum Action {
     Pause,
     Resume,
     RecordRuling,
+    // Human-only routes outside the command table (R5, R6.3, R6.7).
+    MintSession,
+    RevokeSession,
+    SetPushPolicy,
+    BindLogin,
+    SetLogins,
 }
 
 /// Field named by the lock table (R2.3).

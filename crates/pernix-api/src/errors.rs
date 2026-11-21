@@ -101,7 +101,7 @@ impl ApiError {
             ApiError::Core(CoreError::Unavailable(_)) | ApiError::Unavailable(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
-            ApiError::Auth(AuthReason::BadOrigin | AuthReason::HumanOnly) => StatusCode::FORBIDDEN,
+            ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
             ApiError::Image(_) => StatusCode::UNPROCESSABLE_ENTITY,
             ApiError::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,

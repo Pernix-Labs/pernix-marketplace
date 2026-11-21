@@ -115,7 +115,12 @@ async fn two_daemons_one_remote() {
     let r = agent(&da, "a1")
         .post_json("/api/repos/push-policy", &json!({"repo": REPO, "on": true}))
         .await;
-    assert_eq!(err(&r, 403)["detail"]["auth"], "human-only");
+    let e = err(&r, 403);
+    assert_eq!(e["kind"], "rule");
+    assert_eq!(
+        e["detail"]["rule"]["human-only"]["action"],
+        "set-push-policy"
+    );
     let r = ok(&ha
         .post_json("/api/repos/push-policy", &json!({"repo": REPO, "on": true}))
         .await);
@@ -190,7 +195,14 @@ async fn two_daemons_one_remote() {
     let r = agent(&db, "a1")
         .put_json("/api/logins", &json!({"logins": []}))
         .await;
-    assert_eq!(err(&r, 403)["detail"]["auth"], "human-only");
+    let e = err(&r, 403);
+    assert_eq!(e["kind"], "rule");
+    assert_eq!(e["detail"]["rule"]["human-only"]["action"], "set-logins");
+    let r = agent(&db, "a1")
+        .post_json("/api/repos/login", &json!({"repo": REPO, "login": "bob"}))
+        .await;
+    let e = err(&r, 403);
+    assert_eq!(e["detail"]["rule"]["human-only"]["action"], "bind-login");
 
     // A bound clone keeps its `pernix.user` (P3 R7.1).
     let r = ok(&ha

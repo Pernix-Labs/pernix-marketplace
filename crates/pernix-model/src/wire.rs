@@ -953,7 +953,6 @@ pub enum AuthReason {
     NoSession,
     LinkInvalid,
     BadOrigin,
-    HumanOnly,
 }
 
 #[cfg(test)]

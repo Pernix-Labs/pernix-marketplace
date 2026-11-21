@@ -187,9 +187,14 @@ async fn listener_split_and_human_only_routes() {
         assert_eq!(r.status, 404, "{m} {p}");
     }
     // An agent claim cannot mint a UI session or revoke the human's.
-    for (m, p) in [("POST", "/api/session/token"), ("DELETE", "/api/session")] {
+    for (m, p, act) in [
+        ("POST", "/api/session/token", "mint-session"),
+        ("DELETE", "/api/session", "revoke-session"),
+    ] {
         let r = a.send(m, p, Bytes::new()).await;
-        assert_eq!(err(&r, 403)["detail"]["auth"], "human-only", "{m} {p}");
+        let e = err(&r, 403);
+        assert_eq!(e["kind"], "rule", "{m} {p}");
+        assert_eq!(e["detail"]["rule"]["human-only"]["action"], act, "{m} {p}");
     }
     assert_eq!(h.get("/api/board").await.status, 200, "session survives");
     // Events stream is UI only in P5.
