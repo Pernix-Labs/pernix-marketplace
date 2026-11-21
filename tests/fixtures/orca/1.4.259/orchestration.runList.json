@@ -1,0 +1,905 @@
+{
+  "nextCursor": "cursor-1",
+  "runs": [
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000005",
+      "created_at": "2026-11-17T17:22:13Z",
+      "id": "run_ef4146b6df13",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T17:22:13Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000000b",
+      "created_at": "2026-11-17T16:57:55Z",
+      "id": "run_6051e18af376",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T16:57:55Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000003",
+      "created_at": "2026-11-17T16:05:38Z",
+      "id": "run_ac2ace5e938d",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T16:05:38Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000000c",
+      "created_at": "2026-11-17T12:53:40Z",
+      "id": "run_cb6e5b7a64c0",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T12:53:40Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000000d",
+      "created_at": "2026-11-17T11:48:10Z",
+      "id": "run_72653ed27bf2",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T11:48:10Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000000e",
+      "created_at": "2026-11-17T11:37:56Z",
+      "id": "run_f30379978ca6",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T11:37:56Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000000f",
+      "created_at": "2026-11-17T10:12:27Z",
+      "id": "run_2eef884dae3d",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T10:12:27Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000010",
+      "created_at": "2026-11-17T08:42:29Z",
+      "id": "run_0bc22af10bab",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T08:42:29Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000011",
+      "created_at": "2026-11-17T08:33:40Z",
+      "id": "run_6c3cc0ca3ae4",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T08:33:40Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000012",
+      "created_at": "2026-11-17T07:47:20Z",
+      "id": "run_de8e5211e869",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T07:47:20Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000013",
+      "created_at": "2026-11-17T07:18:36Z",
+      "id": "run_94d655dbb59b",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T07:18:36Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000014",
+      "created_at": "2026-11-17T05:09:56Z",
+      "id": "run_f28ebb243207",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T05:09:56Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000015",
+      "created_at": "2026-11-17T04:33:59Z",
+      "id": "run_65b08f2dc1fc",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T04:33:59Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000016",
+      "created_at": "2026-11-17T01:53:13Z",
+      "id": "run_a48aea8576f6",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-17T01:53:13Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000017",
+      "created_at": "2026-11-16T23:22:35Z",
+      "id": "run_1ff62466f5f5",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T23:22:35Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000018",
+      "created_at": "2026-11-16T21:09:40Z",
+      "id": "run_37adae33da79",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T21:09:40Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000019",
+      "created_at": "2026-11-16T15:58:15Z",
+      "id": "run_b79d015eedb7",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T15:58:15Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000001a",
+      "created_at": "2026-11-16T12:11:36Z",
+      "id": "run_46345b1d541c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T12:11:36Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000001b",
+      "created_at": "2026-11-16T12:11:22Z",
+      "id": "run_bc4484019a15",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T12:11:22Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000001c",
+      "created_at": "2026-11-16T09:49:24Z",
+      "id": "run_9c9d678a0067",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T09:49:24Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000001d",
+      "created_at": "2026-11-16T09:49:20Z",
+      "id": "run_4929199c0a1a",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T09:49:20Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000001e",
+      "created_at": "2026-11-16T06:12:02Z",
+      "id": "run_1ed7f3354bb5",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T06:12:02Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000001f",
+      "created_at": "2026-11-16T04:25:35Z",
+      "id": "run_3bc65ae31911",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-16T04:25:35Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000020",
+      "created_at": "2026-11-15T23:35:56Z",
+      "id": "run_941d02f71ad1",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T23:35:56Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000021",
+      "created_at": "2026-11-15T23:35:54Z",
+      "id": "run_f7596d898395",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T23:35:54Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000022",
+      "created_at": "2026-11-15T17:44:54Z",
+      "id": "run_592c5cb08ed0",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T17:44:54Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-15T17:44:06Z",
+      "id": "run_80628f999ceb",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T17:44:54Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-15T17:43:18Z",
+      "id": "run_63054ff9a785",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T17:44:06Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-15T17:33:23Z",
+      "id": "run_6a3b7d653e72",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T17:43:18Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000023",
+      "created_at": "2026-11-15T17:16:51Z",
+      "id": "run_f00ac3e5dfaf",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T18:52:25Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000024",
+      "created_at": "2026-11-15T17:05:09Z",
+      "id": "run_9501c3381fed",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T18:52:27Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000025",
+      "created_at": "2026-11-15T16:25:55Z",
+      "id": "run_0f0a57eb30c6",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T16:25:55Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000025",
+      "created_at": "2026-11-15T16:25:52Z",
+      "id": "run_b091b674c44c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T16:25:52Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000026",
+      "created_at": "2026-11-15T16:25:11Z",
+      "id": "run_d807b3f7da9c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T16:25:11Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000027",
+      "created_at": "2026-11-15T16:23:43Z",
+      "id": "run_592a7521349e",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T16:23:43Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000027",
+      "created_at": "2026-11-15T16:23:40Z",
+      "id": "run_a711f6a18597",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T16:23:40Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000028",
+      "created_at": "2026-11-15T13:11:39Z",
+      "id": "run_0bdba0fdc384",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T13:11:39Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000029",
+      "created_at": "2026-11-15T10:52:45Z",
+      "id": "run_52bb9e12e293",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T10:52:45Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000002a",
+      "created_at": "2026-11-15T07:49:14Z",
+      "id": "run_a4f8cb31227b",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T07:49:14Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000002b",
+      "created_at": "2026-11-15T07:48:12Z",
+      "id": "run_d73ae65d050c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T07:48:12Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000002c",
+      "created_at": "2026-11-15T00:17:18Z",
+      "id": "run_73f66eba5dc9",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-15T00:17:18Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000002d",
+      "created_at": "2026-11-14T20:59:42Z",
+      "id": "run_09c1b9daef16",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T20:59:42Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000002e",
+      "created_at": "2026-11-14T17:26:38Z",
+      "id": "run_9ea10a357b4a",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T17:26:38Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000002f",
+      "created_at": "2026-11-14T14:38:11Z",
+      "id": "run_bd28a6205215",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T14:38:11Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000030",
+      "created_at": "2026-11-14T10:26:50Z",
+      "id": "run_e812aa5bd032",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T10:26:50Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000031",
+      "created_at": "2026-11-14T09:50:16Z",
+      "id": "run_48d19366545f",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T09:50:16Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000032",
+      "created_at": "2026-11-14T09:09:27Z",
+      "id": "run_f137da404851",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T09:09:27Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000033",
+      "created_at": "2026-11-14T09:03:28Z",
+      "id": "run_f4611889fa5e",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T09:03:28Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000034",
+      "created_at": "2026-11-14T08:10:30Z",
+      "id": "run_143c704e172d",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T08:10:30Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000035",
+      "created_at": "2026-11-14T07:52:25Z",
+      "id": "run_1777108da20d",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T08:06:56Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000036",
+      "created_at": "2026-11-14T07:47:14Z",
+      "id": "run_1c4fcb3bbb15",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T07:47:14Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000037",
+      "created_at": "2026-11-14T06:17:18Z",
+      "id": "run_76d1535882dd",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T06:17:18Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000038",
+      "created_at": "2026-11-14T06:09:56Z",
+      "id": "run_711384b7775c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T06:09:56Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000039",
+      "created_at": "2026-11-14T05:55:45Z",
+      "id": "run_775cf83cb127",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T05:55:45Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000003a",
+      "created_at": "2026-11-14T05:06:01Z",
+      "id": "run_c06842b30d58",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T05:06:01Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000003b",
+      "created_at": "2026-11-14T05:01:52Z",
+      "id": "run_4cab3c0da0a9",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T05:01:52Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000003c",
+      "created_at": "2026-11-14T01:56:47Z",
+      "id": "run_d6f6898e1241",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T01:56:47Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000003d",
+      "created_at": "2026-11-14T00:37:24Z",
+      "id": "run_b8f661586a13",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-14T00:37:24Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000003e",
+      "created_at": "2026-11-13T22:50:47Z",
+      "id": "run_7018a716e701",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T22:50:47Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000003f",
+      "created_at": "2026-11-13T22:30:32Z",
+      "id": "run_88c8098a6ef4",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T22:30:32Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000040",
+      "created_at": "2026-11-13T20:31:12Z",
+      "id": "run_955a7838994a",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T20:31:12Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000041",
+      "created_at": "2026-11-13T19:04:15Z",
+      "id": "run_0aceef717bb6",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T19:04:15Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000042",
+      "created_at": "2026-11-13T18:43:46Z",
+      "id": "run_22773dbd5246",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T18:43:46Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000043",
+      "created_at": "2026-11-13T14:25:48Z",
+      "id": "run_5204140c7ba9",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T14:25:48Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000044",
+      "created_at": "2026-11-13T12:12:30Z",
+      "id": "run_c893b629ef34",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T12:12:30Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000045",
+      "created_at": "2026-11-13T11:01:44Z",
+      "id": "run_aebee63b87d7",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T11:01:44Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000046",
+      "created_at": "2026-11-13T08:32:58Z",
+      "id": "run_fde309f762f5",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T08:32:58Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000047",
+      "created_at": "2026-11-13T07:34:52Z",
+      "id": "run_df4591d51f01",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T07:34:52Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000048",
+      "created_at": "2026-11-13T04:31:42Z",
+      "id": "run_a89d65c86726",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T04:31:42Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000049",
+      "created_at": "2026-11-12T19:38:01Z",
+      "id": "run_d17de2919a96",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T19:38:01Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004a",
+      "created_at": "2026-11-12T18:23:19Z",
+      "id": "run_be3e2e7dd57f",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T19:46:12Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004b",
+      "created_at": "2026-11-12T18:23:11Z",
+      "id": "run_7291fae7f6c4",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T19:46:05Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004c",
+      "created_at": "2026-11-12T16:38:38Z",
+      "id": "run_dddd27d5e91e",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T16:38:38Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004c",
+      "created_at": "2026-11-12T16:07:45Z",
+      "id": "run_79312369a1ce",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T16:07:45Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004d",
+      "created_at": "2026-11-12T15:24:27Z",
+      "id": "run_8d8e58468c0a",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T15:24:27Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004e",
+      "created_at": "2026-11-12T15:23:03Z",
+      "id": "run_308d81289e7a",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T15:23:03Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004f",
+      "created_at": "2026-11-12T14:28:47Z",
+      "id": "run_d7f4bf374fb6",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T14:28:47Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000050",
+      "created_at": "2026-11-12T13:59:00Z",
+      "id": "run_7be3484acb8c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:59:00Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000051",
+      "created_at": "2026-11-12T13:55:41Z",
+      "id": "run_46717c5137e7",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:55:41Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000052",
+      "created_at": "2026-11-12T13:53:02Z",
+      "id": "run_48a6927519cb",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:53:02Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000053",
+      "created_at": "2026-11-12T13:47:03Z",
+      "id": "run_25be58c106ed",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:47:03Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000054",
+      "created_at": "2026-11-12T13:42:35Z",
+      "id": "run_b1eb76fec19e",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:42:35Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000055",
+      "created_at": "2026-11-12T13:39:45Z",
+      "id": "run_093888513ebe",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:39:45Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000056",
+      "created_at": "2026-11-12T13:36:10Z",
+      "id": "run_224ed0d0026c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:36:10Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000004c",
+      "created_at": "2026-11-12T13:33:24Z",
+      "id": "run_7d7800c38090",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:33:24Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000057",
+      "created_at": "2026-11-12T13:20:03Z",
+      "id": "run_07ba67bc53f5",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T13:20:03Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000058",
+      "created_at": "2026-11-12T10:58:59Z",
+      "id": "run_fbc07cabcbef",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T10:58:59Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": "term_00000000-0000-4000-8000-000000000059",
+      "created_at": "2026-11-12T10:57:16Z",
+      "id": "run_c74b8fab0e52",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-13T17:49:10Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000005a",
+      "created_at": "2026-11-12T08:07:16Z",
+      "id": "run_aff3290c3704",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T08:07:16Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T07:53:02Z",
+      "id": "run_e9cebeaf5f30",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T08:07:16Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T07:37:51Z",
+      "id": "run_f59ef7e32c0c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T07:53:02Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T07:08:03Z",
+      "id": "run_9ce9ecd3803c",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T07:37:51Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T06:45:58Z",
+      "id": "run_c1910046bcda",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T07:08:03Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T06:26:14Z",
+      "id": "run_96f9e39dede0",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T06:45:58Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T06:09:22Z",
+      "id": "run_acc1d10f03c3",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T06:26:14Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T05:55:20Z",
+      "id": "run_b47f3c672577",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T06:09:22Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-12T05:38:34Z",
+      "id": "run_c1d49b1174b4",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T05:55:20Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-11T20:04:01Z",
+      "id": "run_6263435a1378",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-12T05:38:34Z"
+    },
+    {
+      "consumer_generation": 2,
+      "coordinator_handle": null,
+      "created_at": "2026-11-11T18:21:29Z",
+      "id": "run_9c9340cc0505",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-11T20:04:01Z"
+    },
+    {
+      "consumer_generation": 1,
+      "coordinator_handle": "term_00000000-0000-4000-8000-00000000005b",
+      "created_at": "2026-11-10T23:58:25Z",
+      "id": "run_543adf36412d",
+      "legacy": 0,
+      "objective": "<redacted:objective>",
+      "updated_at": "2026-11-10T23:58:25Z"
+    }
+  ]
+}

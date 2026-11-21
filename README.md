@@ -45,7 +45,10 @@ CI also runs these on Linux, macOS and Windows:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
+cargo clippy -p pernix-orca --lib --locked -- -D warnings
 cargo test --workspace --locked
+cargo test -p pernix-orca --all-features --locked
 cargo deny --locked check advisories licenses bans
 cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans
 cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans

@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "result": {
+    "messages": [
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000001",
+        "handled": true,
+        "id": "msg_615ae97b95a8",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000002",
+        "type": "status"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "ctx_0ad72c61d21d",
+        "handled": true,
+        "id": "msg_6edce14566a3",
+        "payload": "<redacted:payload>",
+        "to": "term_00000000-0000-4000-8000-000000000001",
+        "type": "question"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000001",
+        "handled": true,
+        "id": "msg_a35863617aa8",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000002",
+        "type": "status"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "ctx_0ad72c61d21d",
+        "handled": true,
+        "id": "msg_48519510b324",
+        "payload": "<redacted:payload>",
+        "to": "term_00000000-0000-4000-8000-000000000001",
+        "type": "question"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000003",
+        "handled": true,
+        "id": "msg_c9c3cbf2e93b",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000002",
+        "type": "status"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000004",
+        "handled": true,
+        "id": "msg_bd2ba300710a",
+        "payload": "<redacted:payload>",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000001",
+        "type": "worker_done"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000005",
+        "handled": false,
+        "id": "msg_8e403c946021",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000006",
+        "type": "status"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000007",
+        "handled": true,
+        "id": "msg_d3fc0ac20713",
+        "payload": "<redacted:payload>",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000008",
+        "type": "worker_done"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-000000000005",
+        "handled": true,
+        "id": "msg_b71f4801a5d8",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000009",
+        "type": "status"
+      },
+      {
+        "body": "<redacted:body>",
+        "from": "term_00000000-0000-4000-8000-00000000000a",
+        "handled": true,
+        "id": "msg_65286b28f9c5",
+        "payload": "<redacted:payload>",
+        "subject": "<redacted:subject>",
+        "to": "term_00000000-0000-4000-8000-000000000008",
+        "type": "worker_done"
+      }
+    ]
+  }
+}

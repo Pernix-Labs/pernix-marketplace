@@ -1,0 +1,43 @@
+{
+  "appVersion": "1.4.259",
+  "cli": {
+    "orchestration.inbox": "orca orchestration inbox --limit 10 --json --full",
+    "orchestration.inbox.concise": "orca orchestration inbox --limit 10 --json",
+    "orchestration.runList": "orca orchestration run-list --limit 100 --json --full",
+    "orchestration.runList.concise": "orca orchestration run-list --limit 100 --json",
+    "orchestration.workerList": "orca orchestration worker-list --terminal-state active --json --full",
+    "orchestration.workerList.concise": "orca orchestration worker-list --terminal-state active --json",
+    "project.list": "orca project list --json",
+    "repo.list": "orca repo list --json",
+    "status": "orca status --json",
+    "terminal.list": "orca terminal list --json",
+    "worktree.ps": "orca worktree ps --json"
+  },
+  "host_os": "macos",
+  "params": {
+    "orchestration.inbox": "{\"limit\":10}",
+    "orchestration.runList": "{\"limit\":100}",
+    "orchestration.workerList": "{\"terminalState\":\"active\"} pages=1",
+    "project.list": "{}",
+    "repo.list": "{}",
+    "status.get": "{}",
+    "terminal.list": "{\"includeVisualLayouts\":false}",
+    "terminal.show": "{\"terminal\":<handle>} x5",
+    "worktree.ps": "{}"
+  },
+  "recordedAt": "2026-11-17T18:30:55Z",
+  "sanitizerVersion": 2,
+  "drift": {
+    "ps-no-agentwait.json": "1.4.259 worktree.ps with agents[].agentWait and agents[].programStatus removed (1.4.224 shape)",
+    "worker-null-dispatch.json": "1.4.259 orchestration.workerList, workers[0].dispatchId set to null",
+    "worker-after-restart.json": "1.4.259 orchestration.workerList, workers[0].terminalState, agentTerminalHandle and resource set to null",
+    "terminal-placeholder.json": "1.4.259 terminal.list reduced to its recorded placeholder rows (tabId pty:<ptyId>, orphaned true, recordedPaneKey)",
+    "truncated.json": "1.4.259 terminal.list with truncated true and totalCount raised by 40; hostScope.omittedHostIds as recorded",
+    "wrong-type.json": "per method: 1.4.259 terminal.list with terminals[0].connected as a string, repo.list with repos as an object",
+    "error-method_not_found.json": "socket failure envelope ok:false code method_not_found, runtimeId from 1.4.259 status.get",
+    "error-unauthorized.json": "socket failure envelope ok:false code unauthorized, runtimeId from 1.4.259 status.get",
+    "error-terminal_handle_stale.json": "socket failure envelope ok:false code terminal_handle_stale, runtimeId from 1.4.259 status.get",
+    "keepalive.ndjson": "two keepalive frames then the 1.4.259 status.get ok:true envelope, one line each",
+    "cli-rejects-full.txt": "CLI stdout failure envelope invalid_argument naming --full (pre-1.4.257 CLI), envelope shape of 1.4.259 cli/status.json"
+  }
+}
