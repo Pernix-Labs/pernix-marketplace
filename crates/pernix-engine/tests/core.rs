@@ -1077,3 +1077,24 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
     assert!(s[1].last.fetch.is_some() && s[0].last.fetch.is_none());
     assert!(core.fetch_job(1).is_some(), "flight cleared on ra");
 }
+
+#[test]
+fn rescan_keeps_seals_verified() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Gone"));
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("not needed".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    human(&mut core, id, "m1", abandon).unwrap();
+    core.commit_due(env.clock.now(), true);
+    core.verify_seals();
+    assert_eq!(item(&mut core, id, &Actor::Human)["seal"], "match");
+    core.set_logins(&["bob".into()]).unwrap();
+    assert_eq!(item(&mut core, id, &Actor::Human)["seal"], "match");
+}

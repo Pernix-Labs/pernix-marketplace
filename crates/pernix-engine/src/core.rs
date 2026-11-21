@@ -171,6 +171,8 @@ pub struct Core {
     log: EventLog,
     logins: Logins,
     cfg: Config,
+    /// Set by the first `verify_seals`; later rescans verify again (P3 NFR: not before listeners).
+    seals: bool,
 }
 
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
@@ -277,6 +279,7 @@ impl Core {
             log: EventLog::new(boot),
             logins,
             cfg,
+            seals: false,
         };
         core.set_roots(roots);
         core
@@ -339,6 +342,10 @@ impl Core {
             .collect();
         self.derived.retain(|id, _| self.index.index(*id).is_some());
         self.rederive(&ids, true);
+        // A fresh index has unchecked seals.
+        if self.seals {
+            self.verify_seals();
+        }
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
@@ -399,6 +406,7 @@ impl Core {
 
     /// `verify_seals` after listeners are up (P3 NFR).
     pub fn verify_seals(&mut self) {
+        self.seals = true;
         let now = self.cfg.clock.now();
         let refs: Vec<&Repo> = self.repos.iter().filter_map(|s| s.repo.as_ref()).collect();
         self.index.verify_seals(&refs, now);
