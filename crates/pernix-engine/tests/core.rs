@@ -21,6 +21,7 @@ use pernix_model::wire::BoardQuery;
 use pernix_model::{
     Actor, AgentActor, AttachmentId, Channel, Command, CommandKind, CreateItem, DocKind, ItemId,
     ItemType, LineRange, MediaType, Millis, MoveArgs, NewAttachment, NewPost, RuleError, Status,
+    Until, Via,
 };
 use pernix_store::GitEnv;
 use serde_json::Value;
@@ -469,6 +470,133 @@ fn merge_arrived_events_once_per_identity() {
     // Foreign login: reads work, writes refused (R2.7).
     let e = human(&mut b, id, "t3", title("Mine"));
     assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+}
+
+#[test]
+fn merged_status_change_refreshes_dependents() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let mut a = env.core(&ma, "data-a", "alice");
+    let mut b = env.core(&mb, "data-b", "bob");
+    assert!(a.set_push(REPO, true).unwrap());
+    let (x, _) = create(&mut a, "c1", new_item(ItemType::OneOff, "Dep"));
+    let (y, _) = create(&mut a, "c2", new_item(ItemType::OneOff, "Waits"));
+    let dep = CommandKind::AddDependency {
+        target: x,
+        until: Until::Start,
+    };
+    human(&mut a, y, "d1", dep).unwrap();
+    sync(&env, &mut a, &mut b);
+    let flags = |core: &mut Core| item(core, y, &Actor::Human)["flags"].to_string();
+    assert!(!flags(&mut b).contains("true"), "{}", flags(&mut b));
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("gone".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    human(&mut a, x, "m1", abandon).unwrap();
+    sync(&env, &mut a, &mut b);
+    // Y was not in the merge; only the dependent refresh can update its flag.
+    assert_eq!(flags(&mut b), flags(&mut a));
+    assert!(flags(&mut b).contains("true"), "{}", flags(&mut b));
+}
+
+#[test]
+fn merged_deleted_draft_events_reach_author_only() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let mut a = env.core(&ma, "data-a", "alice");
+    let mut b = env.core(&mb, "data-b", "bob");
+    assert!(a.set_push(REPO, true).unwrap());
+    let (id, _) = create(&mut a, "c1", new_item(ItemType::Spec, "Spec"));
+    let file = staged_md(&mut a, id, "requirements.md", "l1\nl2\n");
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    let v1 = last_attachment(&human(&mut a, id, "u1", up).unwrap());
+    let submit = CommandKind::SubmitDoc {
+        doc: DocKind::Requirements,
+    };
+    human(&mut a, id, "s1", submit).unwrap();
+    let bot = agent("term_a1");
+    let ch = Channel::CliTerminal;
+    run(&mut a, id, "n1", note(v1, 1, 1, "draft"), &bot, ch).unwrap();
+    let n = notes(&mut a, id, v1, &bot)["notes"][0]["id"].clone();
+    let n = pernix_model::NoteId::parse(n.as_str().unwrap()).unwrap();
+    let edit = CommandKind::EditNote {
+        note: n,
+        body: "draft 2".into(),
+    };
+    run(&mut a, id, "e1", edit, &bot, ch).unwrap();
+    run(
+        &mut a,
+        id,
+        "d1",
+        CommandKind::DeleteNote { note: n },
+        &bot,
+        ch,
+    )
+    .unwrap();
+
+    let mut rx = b.log().subscribe();
+    let got = sync(&env, &mut a, &mut b);
+    let evs = drain(&mut rx);
+    let author = Audience::Author(ActorKey::Agent(parse_handle("term_a1").unwrap()));
+    let note_evs: Vec<_> = got
+        .iter()
+        .zip(&evs)
+        .filter(|(f, _)| {
+            f.contains(r#""key":"n1""#)
+                || f.contains(r#""key":"e1""#)
+                || f.contains(r#""key":"d1""#)
+        })
+        .map(|(_, e)| &e.audience)
+        .collect();
+    assert_eq!(note_evs, [&author, &author, &author], "{got:?}");
+}
+
+#[test]
+fn approve_via_must_match_channel() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
+    let file = staged_md(&mut core, id, "requirements.md", "l1\n");
+    let hash = file.hash;
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    human(&mut core, id, "u1", up).unwrap();
+    let submit = CommandKind::SubmitDoc {
+        doc: DocKind::Requirements,
+    };
+    human(&mut core, id, "s1", submit).unwrap();
+    let approve = |via| CommandKind::ApproveDoc {
+        doc: DocKind::Requirements,
+        hash,
+        via,
+        quote: None,
+    };
+    let before = log_len(&core);
+    let e = human(&mut core, id, "a1", approve(Via::Cli)).unwrap_err();
+    assert!(matches!(e, CoreError::BadRequest("via")), "{e:?}");
+    assert_eq!(log_len(&core), before);
+    let a = human(&mut core, id, "a2", approve(Via::Ui)).unwrap();
+    assert!(!kinds(&a).is_empty());
 }
 
 fn staged_md(core: &mut Core, id: ItemId, name: &str, text: &str) -> NewAttachment {

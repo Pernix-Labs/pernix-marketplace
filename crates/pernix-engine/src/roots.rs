@@ -11,7 +11,7 @@ pub struct Root {
     pub path: PathBuf,
 }
 
-const FILE: &str = "repos";
+pub(crate) const FILE: &str = "repos";
 
 /// Missing file -> empty. One `<orca id>\t<path>` per line; malformed lines are skipped.
 pub fn load(data: &DataDir) -> io::Result<Vec<Root>> {

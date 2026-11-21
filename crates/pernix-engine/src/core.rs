@@ -23,7 +23,7 @@ use pernix_store::{
     RepoOpts, SealState, StoreError, Who,
 };
 
-use crate::board::IndexBoard;
+use crate::board::{self, IndexBoard};
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
@@ -53,7 +53,7 @@ impl DataDir {
             use std::os::unix::fs::PermissionsExt as _;
             std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700))?;
         }
-        // shortcut: Windows keeps the inherited ACL of the user profile dir (owner + admins), P8 sets an explicit DACL.
+        // Windows: the owner-only DACL is set by task 8 through a pernix-api helper the daemon calls right after this.
         Ok(())
     }
 }
@@ -288,7 +288,15 @@ impl Core {
             }
         }
         drop(old); // releases the store locks of removed repos
-        let _ = roots::save(&self.cfg.data, roots);
+        if let Err(e) = roots::save(&self.cfg.data, roots) {
+            // The file lists every repo, so each slot reports it.
+            for s in &mut self.repos {
+                s.reports.push(StoreError::Io {
+                    path: self.cfg.data.0.join(roots::FILE),
+                    kind: e.kind(),
+                });
+            }
+        }
         self.rescan();
     }
 
@@ -426,6 +434,11 @@ impl Core {
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         check(&CHANNELS, tag(&cmd.kind), channel).map_err(CoreError::ChannelNotAllowed)?;
+        if let pernix_model::CommandKind::ApproveDoc { via, .. } = &cmd.kind
+            && !crate::verify::via_ok(*via, channel)
+        {
+            return Err(CoreError::BadRequest("via"));
+        }
         let (slot, mut item) = self.load(id)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
@@ -493,7 +506,7 @@ impl Core {
         let e = self.index.index(item.id).map(|ix| obs(self.index.get(ix)));
         let d = derive(item, &board, &e.unwrap_or_default(), self.cfg.cap, now);
         self.derived.insert(item.id, d);
-        if item.status == status {
+        if item.status == status && counted == counts_toward_cap(item) {
             return;
         }
         let mut ixs = Vec::new();
@@ -1152,6 +1165,17 @@ impl Core {
                 ) {
                     s.state = RepoState::InSync;
                 }
+                // Pre-merge (status, counted) per changed id; a new item counts as not counted.
+                let prev: Vec<_> = out
+                    .changed
+                    .iter()
+                    .map(|&id| {
+                        self.index.index(id).map(|ix| {
+                            let e = self.index.get(ix);
+                            (e.status, board::counts(e))
+                        })
+                    })
+                    .collect();
                 self.index.refresh(repo, &out.changed);
                 for e in out.reports {
                     if let Some(item) = report_item(&e) {
@@ -1159,7 +1183,7 @@ impl Core {
                     }
                     s.reports.push(e);
                 }
-                self.merged(i, &out.changed);
+                self.merged(i, &out.changed, &prev);
             }
             Err(e) => {
                 s.state = match &e {
@@ -1176,10 +1200,15 @@ impl Core {
     }
 
     /// Events for history identities a merge brought in, once each (R3.1, DE5); derived refresh.
-    fn merged(&mut self, slot: usize, changed: &[ItemId]) {
+    fn merged(
+        &mut self,
+        slot: usize,
+        changed: &[ItemId],
+        prev: &[Option<(pernix_model::Status, bool)>],
+    ) {
         let now = self.cfg.clock.now();
         let mut fresh = Vec::new();
-        for &id in changed {
+        for (&id, &prev) in changed.iter().zip(prev) {
             let Some(repo) = self.repos[slot].repo.as_mut() else {
                 return;
             };
@@ -1189,14 +1218,9 @@ impl Core {
             for &(ix, _) in &fresh {
                 self.log.append(&item, ix);
             }
-            let status = self.derived.contains_key(&id).then_some(item.status);
             // A merged status change refreshes dependents and capacity like a local one.
-            self.after_write(
-                &item,
-                status.unwrap_or(item.status),
-                counts_toward_cap(&item),
-                now,
-            );
+            let (status, counted) = prev.unwrap_or((item.status, false));
+            self.after_write(&item, status, counted, now);
             if let Some(d) = self.derived.get_mut(&id) {
                 d.seen = seen(&item);
             }

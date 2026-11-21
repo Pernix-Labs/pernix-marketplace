@@ -6,7 +6,7 @@ use std::io::Write as _;
 
 use bytes::Bytes;
 use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, StoreErrorView};
-use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op};
+use pernix_model::{ActorRef, Channel, Event, Handle, Item, ItemId, Millis, Op};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -101,15 +101,16 @@ pub fn group(item: &Item, ix: usize) -> u16 {
 }
 
 /// Draft note changes reach their author only (R3.9).
-pub fn audience(item: &Item, op: &Op) -> Audience {
-    let draft = |id| {
-        item.notes
-            .iter()
-            .find(|n| n.id == id)
-            .filter(|n| n.sent.is_none())
-            .map(|n| Audience::Author(actor_key(item, n.author)))
+pub fn audience(item: &Item, ev: &Event) -> Audience {
+    // A note missing from `item.notes` was a draft deleted later (only drafts can be deleted).
+    let draft = |id| match item.notes.iter().find(|n| n.id == id) {
+        Some(n) => n
+            .sent
+            .is_none()
+            .then(|| Audience::Author(actor_key(item, n.author))),
+        None => Some(Audience::Author(actor_key(item, ev.actor))),
     };
-    match op {
+    match &ev.op {
         Op::NoteAdded(id) | Op::NoteEdited { note: id, .. } => draft(*id),
         // Only drafts can be deleted.
         Op::NoteDeleted(n) => Some(Audience::Author(actor_key(item, n.author))),
@@ -211,7 +212,7 @@ impl EventLog {
     /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns its `pos`.
     pub fn append(&mut self, item: &Item, ix: usize) -> u64 {
         let pos = self.next;
-        let audience = audience(item, &item.history.as_slice()[ix].op);
+        let audience = audience(item, &item.history.as_slice()[ix]);
         let v = view(item, ix, pos, self.boot, &mut self.parts);
         let frame = encode(self.boot, pos, &v);
         self.push(Ev {
