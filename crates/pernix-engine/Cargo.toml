@@ -21,4 +21,5 @@ serde_json = { workspace = true } # encode wire DTOs and SSE frames once (P5 per
 tokio = { workspace = true }      # sync only (broadcast)
 
 [dev-dependencies]
+pernix-orca = { path = "../pernix-orca", features = ["fake"] } # FakeRuntime for orca::step tests
 proptest = { workspace = true }
