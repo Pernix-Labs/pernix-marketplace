@@ -183,7 +183,9 @@ impl Repo {
             reports: Vec::new(),
         };
         repo.count_ahead()?;
-        attach::sweep(&repo.staging(), SystemTime::now())?;
+        // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
+        let ttl = std::time::Duration::from_secs(24 * 3600);
+        attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
         if let Some(new) = redo {

@@ -1034,3 +1034,14 @@ fn attachment_must_match_its_staged_upload() {
     human(&mut core, id, "a5", add(bin, s.size, None)).unwrap();
     human(&mut core, id, "a6", add_md(md.size, md.lines)).unwrap();
 }
+
+#[test]
+fn set_logins_keeps_staged_uploads() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Up"));
+    let file = staged_md(&mut core, id, "a.md", "a\n");
+    core.set_logins(&["bob".into()]).unwrap();
+    human(&mut core, id, "a1", CommandKind::AddAttachment(file)).unwrap();
+}
