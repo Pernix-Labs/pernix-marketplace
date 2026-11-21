@@ -809,7 +809,10 @@ pub struct SyncView<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRow<'a> {
+    /// Orca repo id: what route bodies name as `repo`.
     pub repo: &'a str,
+    /// Orca display name (the id when Orca does not list the repo).
+    pub name: &'a str,
     pub project: Option<&'a str>,
     pub login: Option<&'a str>,
     pub last_push: Option<Millis>,

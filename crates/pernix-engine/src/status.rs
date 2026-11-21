@@ -44,7 +44,8 @@ pub fn build<'a>(
         .iter()
         .zip(&pos)
         .map(|(s, p)| RepoRow {
-            repo: snap
+            repo: &s.orca_id,
+            name: snap
                 .repos
                 .rows
                 .iter()

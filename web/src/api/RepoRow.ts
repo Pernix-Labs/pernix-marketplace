@@ -2,4 +2,12 @@
 import type { Millis } from "./Millis";
 import type { RepoState } from "./RepoState";
 
-export type RepoRow = { repo: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, };
+export type RepoRow = { 
+/**
+ * Orca repo id: what route bodies name as `repo`.
+ */
+repo: string, 
+/**
+ * Orca display name (the id when Orca does not list the repo).
+ */
+name: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, };
