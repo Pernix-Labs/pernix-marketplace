@@ -236,6 +236,18 @@ async fn channel_on_history_lines_and_events() {
     d.stop();
 }
 
+/// Unreadable peer (EPERM on every read): a claim-less CLI request is `NotVerified`
+/// `peer-unknown`, never `Human` (R4.10, R17.4).
+#[tokio::test(flavor = "current_thread")]
+async fn unreadable_peer_is_not_verified() {
+    let mut d = Daemon::new("actors-eperm");
+    d.procs = Some(support::unreadable_peer());
+    d.start();
+    let v = reason(&d.cli().get("/api/board").await);
+    assert_eq!(v["reason"], "peer-unknown", "{v}");
+    d.stop();
+}
+
 /// The real readers agree with what the test process knows about itself.
 #[cfg(unix)]
 #[test]

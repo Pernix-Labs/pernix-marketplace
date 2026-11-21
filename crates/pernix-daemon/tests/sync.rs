@@ -232,6 +232,8 @@ async fn two_daemons_one_remote() {
         "{r}"
     );
     assert_eq!(s["sync"]["reposScanned"], 1);
+    assert!(s["sync"]["lastFetch"].is_number(), "{s}");
+    assert_eq!(s["sync"]["commitsWaiting"], 0, "{s}");
     assert_eq!(s["sync"]["ownLogins"], json!(["alice"]));
     assert!(s["sync"]["lastPush"].is_number());
     let d = &s["daemon"];
@@ -273,6 +275,8 @@ async fn two_daemons_one_remote() {
         state == "local-commits-only"
     })
     .await;
+    let waiting = system(&hb).await["sync"]["commitsWaiting"].as_u64();
+    assert!(waiting.is_some_and(|n| n >= 1), "{waiting:?}");
 
     // Retry route: unknown repo is `not-found`; Orca retry answers 202 (R6.4).
     let r = hb
@@ -309,5 +313,79 @@ async fn folder_kind_on_git_checkout_is_skipped() {
     let s = system(&human(&d, &session)).await;
     assert_eq!(main_row(&s)["state"], "skipped-not-git", "{s}");
     assert_eq!(main_row(&s)["login"], Value::Null, "{s}");
+    d.stop();
+}
+
+/// R15.2 failure states from scratch-only means: a bare remote whose pre-receive hook exits 1
+/// (`push-failing`), a removed bare remote (`fetch-failing`), a corrupt clone (`unreadable`).
+#[tokio::test(flavor = "current_thread")]
+async fn push_fetch_and_open_failures() {
+    let mut d = Daemon::new("sync-fail");
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    let hook = bare.join("hooks").join("pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").expect("hook");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let gone_bare = d.scratch.bare("gone.git");
+    let gone = d.scratch.clone(&gone_bare, "gone");
+    std::fs::remove_dir_all(&gone_bare).expect("remove remote");
+    let bad = d.scratch.clone(&d.scratch.bare("bad.git"), "bad");
+    for dir in [&main, &gone, &bad] {
+        d.scratch
+            .ok(dir, &["config", "--local", "pernix.user", "alice"]);
+    }
+    std::fs::write(bad.join(".git").join("config"), "[[[ not git config\n").expect("corrupt");
+    world(
+        &d,
+        &[
+            RepoRow {
+                id: REPO,
+                path: &main,
+                kind: "git",
+            },
+            RepoRow {
+                id: "r-gone",
+                path: &gone,
+                kind: "git",
+            },
+            RepoRow {
+                id: "r-bad",
+                path: &bad,
+                kind: "git",
+            },
+        ],
+    );
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    ok(&h
+        .post_json("/api/repos/push-policy", &json!({"repo": REPO, "on": true}))
+        .await);
+    create(&h, "c1", "one-off", "Refused").await;
+    let mut s = Value::Null;
+    until("failure states", async || {
+        sync_now(&d, &h).await;
+        let r = h
+            .post_json("/api/repos/sync", &json!({"repo": "r-gone"}))
+            .await;
+        assert_eq!(r.status, 202, "{}", text(&r));
+        s = system(&h).await;
+        s["repos"][0]["state"]["push-failing"]["reason"].is_string()
+            && s["repos"][1]["state"]["fetch-failing"]["reason"].is_string()
+    })
+    .await;
+    assert!(
+        s["repos"][2]["state"]["unreadable"]["reason"].is_string(),
+        "{s}"
+    );
+    assert_eq!(s["repos"][0]["lastPush"], Value::Null, "{s}");
+    assert!(
+        s["sync"]["commitsWaiting"].as_u64().is_some_and(|n| n >= 1),
+        "{s}"
+    );
     d.stop();
 }

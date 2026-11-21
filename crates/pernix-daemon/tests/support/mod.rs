@@ -370,6 +370,37 @@ impl ProcInfo for OutsidePeer {
     }
 }
 
+/// Scripted process table that reads nothing: every call is EPERM, so `classify` fails closed
+/// (`Unknown`, `peer-unknown`).
+#[derive(Debug)]
+pub struct UnreadablePeer;
+
+pub fn unreadable_peer() -> Arc<dyn ProcInfo + Send + Sync> {
+    Arc::new(UnreadablePeer)
+}
+
+fn eperm<T>() -> std::io::Result<T> {
+    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+}
+
+impl ProcInfo for UnreadablePeer {
+    fn uid(&self, _: u32) -> std::io::Result<u32> {
+        eperm()
+    }
+    fn parent(&self, _: u32) -> std::io::Result<Option<u32>> {
+        eperm()
+    }
+    fn orca_env(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+        eperm()
+    }
+    fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {
+        eperm()
+    }
+    fn image(&self, _: u32) -> std::io::Result<Image> {
+        eperm()
+    }
+}
+
 impl Drop for Daemon {
     fn drop(&mut self) {
         if let Some(r) = self.running.take() {

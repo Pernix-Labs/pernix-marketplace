@@ -306,6 +306,8 @@ async fn every_command_kind_happy_path_and_rejection() {
     )
     .await;
 
+    // A new tag fails here until `TAGS` lists it (`Create` is the one `CmdTag` not listed).
+    assert_eq!(TAGS.len() + 1, pernix_engine::CmdTag::COUNT);
     let expected: BTreeSet<String> = TAGS
         .iter()
         .filter(|t| !SYSTEM_ONLY.contains(t))
