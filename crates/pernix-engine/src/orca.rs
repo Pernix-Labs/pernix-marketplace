@@ -1,12 +1,6 @@
 //! Orca thread state: the reader's snapshot published on change only (R14).
-#![allow(
-    unused_variables,
-    clippy::needless_pass_by_value,
-    clippy::ptr_arg,
-    reason = "stub: bodies land in task 6"
-)]
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread::Thread;
 
@@ -26,6 +20,29 @@ pub struct Published {
     pub at: u64,
 }
 
+impl Published {
+    /// The reader's current view; `prev` lends its `TermIndex` when no input section changed.
+    pub fn of(reader: &Reader, changed: Sections, prev: Option<&Published>, now: u64) -> Published {
+        let snap = Arc::clone(reader.snapshot());
+        let inputs = [Sections::TERMINALS, Sections::RUNS, Sections::WORKERS];
+        let terms = match prev {
+            Some(p) if !inputs.iter().any(|&s| changed.contains(s)) => Arc::clone(&p.terms),
+            _ => Arc::new(TermIndex::build(
+                &snap.terminals.rows,
+                &snap.runs.rows,
+                &snap.workers.rows,
+            )),
+        };
+        Published {
+            state: reader.state().clone(),
+            ages: reader.ages(now),
+            terms,
+            at: now,
+            snap,
+        }
+    }
+}
+
 /// Shared between the Orca thread and the runtime.
 #[derive(Debug)]
 pub struct Shared {
@@ -39,5 +56,85 @@ pub struct Shared {
 
 /// One loop turn: apply `watched` / `read_now`, tick, publish on change; returns the next wake (ms).
 pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
-    todo!()
+    reader.set_watched(shared.watched.load(Ordering::Acquire));
+    if shared.read_now.swap(false, Ordering::AcqRel) {
+        reader.read_now(now);
+    }
+    let t = reader.tick(now);
+    if !t.changed.is_empty() || t.state_changed {
+        // A poisoned lock still holds a whole `Arc`: keep publishing.
+        let prev = Arc::clone(&*shared.cur.read().unwrap_or_else(|e| e.into_inner()));
+        let next = Arc::new(Published::of(reader, t.changed, Some(&prev), now));
+        *shared.cur.write().unwrap_or_else(|e| e.into_inner()) = next;
+    }
+    reader.next_due(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_orca::fake::FakeRuntime;
+    use pernix_orca::{CliEnv, Config, Timeouts};
+    use std::time::Duration;
+
+    #[test]
+    fn step_publishes_only_on_change() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/orca/1.4.259");
+        let fake = FakeRuntime::start(&fixtures);
+        let mut reader = Reader::new(Config {
+            user_data_dir: Some(fake.user_data_dir().to_owned()),
+            // Missing CLI: the socket path only, nothing spawned.
+            orca_cli: Some(fake.user_data_dir().join("no-orca")),
+            cli_env: CliEnv::default(),
+            timeouts: Timeouts {
+                socket: Duration::from_secs(2),
+                worker_list: Duration::from_secs(2),
+                cli: Duration::from_secs(2),
+            },
+        });
+        let shared = Shared {
+            cur: RwLock::new(Arc::new(Published::of(&reader, Sections::EMPTY, None, 0))),
+            watched: AtomicBool::new(false),
+            read_now: AtomicBool::new(false),
+            thread: std::thread::current(),
+        };
+        let cur = || Arc::clone(&*shared.cur.read().unwrap());
+
+        let before = cur();
+        let next = step(&mut reader, &shared, 1_000);
+        let first = cur();
+        assert!(!Arc::ptr_eq(&before, &first), "first read publishes");
+        // The recorded fixtures carry partial sections (omitted hosts).
+        assert!(
+            matches!(first.state, OrcaState::Degraded { .. }),
+            "{:?}",
+            first.state
+        );
+        assert_eq!(first.at, 1_000);
+        assert!(next > 1_000);
+        let rows = &first.snap.terminals.rows;
+        assert!(!rows.is_empty());
+        assert!(first.terms.row(&rows[0].handle).is_some());
+
+        // Nothing due: no tick work, no publish.
+        step(&mut reader, &shared, 1_001);
+        assert!(Arc::ptr_eq(&first, &cur()));
+
+        // Forced re-read of identical data: unchanged, no publish.
+        shared.read_now.store(true, Ordering::Release);
+        step(&mut reader, &shared, 1_002);
+        assert!(!shared.read_now.load(Ordering::Acquire));
+        assert!(Arc::ptr_eq(&first, &cur()));
+
+        // Orca goes away: state change publishes, terminal index reused.
+        fake.stop();
+        let mut now = 1_002;
+        while Arc::ptr_eq(&first, &cur()) && now < 600_000 {
+            now = step(&mut reader, &shared, now).max(now + 1);
+        }
+        let down = cur();
+        assert!(!Arc::ptr_eq(&first, &down));
+        assert!(Arc::ptr_eq(&first.terms, &down.terms));
+    }
 }
