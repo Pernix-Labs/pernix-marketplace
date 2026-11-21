@@ -1,10 +1,24 @@
 //! Pernix engine: commands, event log, subscriptions, liveness.
 
-// Graph edges fixed by design.md; used by later specs.
-use pernix_model as _;
-use pernix_orca as _;
-use pernix_rules as _;
-use pernix_store as _;
+pub mod board;
+pub mod channels;
+pub mod clock;
+pub mod core;
+pub mod derived;
+pub mod events;
+pub mod kind;
+pub mod logins;
+pub mod orca;
+pub mod roots;
+pub mod sched;
+pub mod status;
+pub mod verify;
+
+pub use pernix_model as model;
+pub use pernix_model::wire::CmdTag;
+
+pub use crate::clock::{Clock, Entropy};
+pub use crate::core::{Config, Core, CoreError, DataDir};
 
 #[cfg(test)]
 mod tests {
