@@ -286,10 +286,49 @@ const TOKEN: &str = "PNX_PEER_TOKEN";
 #[cfg(unix)]
 const CLAIM: &str = "PNX_PEER_CLAIM";
 
+/// This test binary on `test`, env scrubbed to PATH, a scratch HOME and this process's
+/// `PNX_PEER_*` vars; callers add the role vars.
 fn reexec(test: &str) -> std::process::Command {
     let mut c = std::process::Command::new(std::env::current_exe().expect("exe"));
-    c.args(["--exact", test, "--nocapture", "--test-threads=1"]);
+    c.args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env_clear();
+    let home = std::env::temp_dir().join("pnx-peer-home");
+    c.env("HOME", &home).env("USERPROFILE", &home);
+    for (k, v) in std::env::vars_os() {
+        if k == "PATH" || k.to_string_lossy().starts_with("PNX_PEER_") {
+            c.env(k, v);
+        }
+    }
     c
+}
+
+/// Re-exec role `env`: prints its env var names.
+#[test]
+fn peer_env() {
+    if std::env::var(ROLE).as_deref() != Ok("env") {
+        return;
+    }
+    for (k, _) in std::env::vars_os() {
+        println!("PEER_ENV {}", k.to_string_lossy());
+    }
+}
+
+/// A re-exec sees only PATH, a scratch HOME and the `PNX_PEER_*` vars (standing test-env rule).
+#[test]
+fn reexec_env_is_scrubbed() {
+    let out = reexec("peer_env").env(ROLE, "env").output().expect("env");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let keys: Vec<&str> = stdout
+        .lines()
+        .filter_map(|l| l.strip_prefix("PEER_ENV "))
+        .collect();
+    assert!(keys.contains(&ROLE), "{stdout}");
+    for k in keys {
+        assert!(
+            ["PATH", "HOME", "USERPROFILE"].contains(&k) || k.starts_with("PNX_PEER_"),
+            "{k} leaked into the re-exec"
+        );
+    }
 }
 
 /// Intermediate parent: carries `ORCA_TERMINAL_HANDLE`, starts the client with it stripped.
