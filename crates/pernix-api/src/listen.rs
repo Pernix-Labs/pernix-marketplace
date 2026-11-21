@@ -115,12 +115,13 @@ pub fn owner_only_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Loopback only (R5.1): any other address is refused before binding.
+/// `127.0.0.1` only (R5.1), the one loopback `host_ok` and the open URL accept: any other
+/// address is refused before binding.
 pub fn bind_ui(addr: SocketAddr) -> io::Result<TcpListener> {
-    if !addr.ip().is_loopback() {
+    if addr.ip() != std::net::Ipv4Addr::LOCALHOST {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "UI listener binds loopback only",
+            "UI listener binds 127.0.0.1 only",
         ));
     }
     let l = std::net::TcpListener::bind(addr)?;
@@ -592,8 +593,11 @@ mod tests {
 
     #[test]
     fn ui_refuses_non_loopback() {
-        let e = bind_ui("0.0.0.0:0".parse().unwrap()).unwrap_err();
-        assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+        // Other loopback addresses too: `host_ok` and the open URL accept only 127.0.0.1.
+        for a in ["0.0.0.0:0", "[::1]:0", "127.0.0.2:0"] {
+            let e = bind_ui(a.parse().unwrap()).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{a}");
+        }
     }
 
     #[tokio::test]
