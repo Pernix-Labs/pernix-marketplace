@@ -159,19 +159,21 @@ async fn post_images_serving_headers_and_foreign_reads() {
     d.stop();
 }
 
-/// Staged file of `hash` (`sha256:<hex>`) under the clone's git dir.
-fn staged_file(main: &Path, hash: &Value) -> PathBuf {
+/// Staged files of `hash` (`sha256:<hex>`: bytes and `.media` record) under the clone's git dir.
+fn staged_files(main: &Path, hash: &Value) -> Vec<PathBuf> {
     let hex = hash.as_str().expect("hash").trim_start_matches("sha256:");
     let dir = main.join(".git").join("pernix").join("staging");
-    std::fs::read_dir(&dir)
+    let files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .expect("staging dir")
         .map(|e| e.expect("entry").path())
-        .find(|p| {
+        .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.contains(hex))
         })
-        .expect("staged file")
+        .collect();
+    assert!(!files.is_empty(), "staged file");
+    files
 }
 
 /// Uploads stay usable for 24 h: the hourly sweep keeps a 23 h old file and removes a 25 h one,
@@ -192,12 +194,14 @@ async fn staging_expiry_23h_kept_25h_expired() {
     let now = UNIX_EPOCH
         + Duration::from_millis(u64::try_from(pernix_engine::Clock::now(&*d.clock).0).expect("ms"));
     for (f, hours) in [(&young, 23), (&old, 25)] {
-        let file = std::fs::File::options()
-            .write(true)
-            .open(staged_file(&main, &f["hash"]))
-            .expect("staged");
-        file.set_modified(now - Duration::from_secs(hours * 3_600))
-            .expect("mtime");
+        for path in staged_files(&main, &f["hash"]) {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(path)
+                .expect("staged");
+            file.set_modified(now - Duration::from_secs(hours * 3_600))
+                .expect("mtime");
+        }
     }
     // Any write wakes the scheduler, which runs the due sweep.
     ok(&cmd(

@@ -449,6 +449,7 @@ impl Core {
         let (slot, mut item) = self.load(id)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
+        let attached = item.attachments.len();
         let (status, counted) = (item.status, counts_toward_cap(&item));
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
@@ -482,6 +483,13 @@ impl Core {
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
+        // New attachments must declare what the upload checks saw (R9.1, R9.2).
+        for a in &item.attachments[attached..] {
+            match repo.staged(&a.hash).map_err(save_error)? {
+                Some((m, s)) if m == a.media && s.size == a.size && s.lines == a.lines => {}
+                _ => return Err(CoreError::BadRequest("attachment")),
+            }
+        }
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);

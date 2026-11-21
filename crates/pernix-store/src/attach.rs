@@ -58,11 +58,44 @@ pub(crate) fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<S
         fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
         fs::rename(&tmp, &dest).map_err(io_err(&dest))?;
     }
-    Ok(Staged {
+    let staged = Staged {
         size,
         lines: matches!(media, MediaType::Markdown).then(|| line_count(bytes)),
         hash,
-    })
+    };
+    // What the upload checks saw; a command's `NewAttachment` must match it (R9.1, R9.2).
+    let meta = meta_path(staging, &hash);
+    let json = serde_json::to_vec(&(media, staged.size, staged.lines)).unwrap_or_default();
+    fs::write(&meta, json).map_err(io_err(&meta))?;
+    Ok(staged)
+}
+
+/// `<staging>/<sha256 hex>.media`: media, size and lines of the last upload of those bytes.
+fn meta_path(staging: &Path, hash: &ContentHash) -> PathBuf {
+    staging.join(format!("{}.media", Hex(&hash.0)))
+}
+
+/// Media and shape recorded when `hash` was staged; `None` if the record is unreadable.
+pub(crate) fn staged(
+    staging: &Path,
+    hash: &ContentHash,
+) -> Result<Option<(MediaType, Staged)>, StoreError> {
+    let meta = meta_path(staging, hash);
+    let json = fs::read(&meta).map_err(io_err(&meta))?;
+    Ok(
+        serde_json::from_slice::<(MediaType, u64, Option<u32>)>(&json)
+            .ok()
+            .map(|(media, size, lines)| {
+                (
+                    media,
+                    Staged {
+                        size,
+                        hash: *hash,
+                        lines,
+                    },
+                )
+            }),
+    )
 }
 
 /// Moves staged bytes to `dest` (rename; copy + rename + remove across devices).
@@ -148,8 +181,8 @@ mod tests {
                 })
             );
         }
-        // Only the two distinct at-limit contents were written; no temp files left.
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        // Only the two distinct at-limit contents and their records were written; no temp files.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
     }
 
     #[test]
@@ -190,7 +223,7 @@ mod tests {
         assert_eq!(sweep(&dir, past), Ok(0));
         assert!(staged_path(&dir, &a.hash).exists());
         let future = SystemTime::now() + Duration::from_secs(3600);
-        assert_eq!(sweep(&dir, future), Ok(1));
+        assert_eq!(sweep(&dir, future), Ok(2)); // bytes and their `.media` record
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     }
 }

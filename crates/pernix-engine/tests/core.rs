@@ -991,3 +991,46 @@ fn item_history_hides_other_authors_drafts() {
             .contains("note-deleted")
     );
 }
+
+#[test]
+fn attachment_must_match_its_staged_upload() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Att"));
+    let bin = MediaType::Other("application/octet-stream".into());
+    let s = core.stage(id, b"<svg/>", &bin).unwrap();
+    let add = |media, size, lines| {
+        CommandKind::AddAttachment(NewAttachment {
+            name: "x".into(),
+            media,
+            size,
+            hash: s.hash,
+            lines,
+        })
+    };
+    let md = core.stage(id, b"a\nb\n", &MediaType::Markdown).unwrap();
+    let add_md = |size, lines| {
+        CommandKind::AddAttachment(NewAttachment {
+            name: "m.md".into(),
+            media: MediaType::Markdown,
+            size,
+            hash: md.hash,
+            lines,
+        })
+    };
+    for (k, kind) in [
+        ("a1", add(MediaType::Png, s.size, None)),
+        ("a2", add(bin.clone(), 1, None)),
+        ("a3", add_md(md.size, Some(9))),
+        ("a4", add_md(1, md.lines)),
+    ] {
+        let e = human(&mut core, id, k, kind).unwrap_err();
+        assert!(
+            matches!(e, CoreError::BadRequest("attachment")),
+            "{k}: {e:?}"
+        );
+    }
+    human(&mut core, id, "a5", add(bin, s.size, None)).unwrap();
+    human(&mut core, id, "a6", add_md(md.size, md.lines)).unwrap();
+}

@@ -231,6 +231,11 @@ impl Repo {
         attach::stage(&self.staging(), bytes, media)
     }
 
+    /// Media, size and lines recorded by `stage` for `hash`; `None` if unreadable.
+    pub fn staged(&self, hash: &ContentHash) -> Result<Option<(MediaType, Staged)>, StoreError> {
+        attach::staged(&self.staging(), hash)
+    }
+
     /// Deletes staged uploads last modified before `older_than` (R9.4 periodic sweep).
     pub fn sweep_staging(&self, older_than: SystemTime) -> Result<usize, StoreError> {
         attach::sweep(&self.staging(), older_than)
