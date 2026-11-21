@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-21T15:47:16Z
-updatedAt: 2026-11-21T15:57:33Z
+updatedAt: 2026-11-21T18:31:49Z
 approvedAt: 2026-11-21T15:57:33Z
 ---
 
@@ -150,16 +150,15 @@ sequenceDiagram
 | `FetchJob::run` / `PushJob::run`: when the filter is on, first `git config --null --get-regexp '^credential\.(.+\.)?helper$'` (one spawn in the job thread), then the network command with the reset + re-add argv | DE10 |
 | `StoreError::CredentialsNeeded { remote: Box<str>, op: GitOp, filtered: Box<[Box<str>]> }` returned instead of `AuthFailed` when auth failed and ≥ 1 helper was filtered | R13.3 typed state |
 
-`PROMPTING` (`remote.rs`): one constant table, `pub const PROMPTING: &[Prompting]` with `struct Prompting { name: &'static str, matches: fn(&HelperCmd) -> bool, bypass: Option<Bypass> }` and `enum Bypass { EnvSet(&'static [&'static str]) }`. `HelperCmd` = the configured value parsed once: program basename (after stripping `git-credential-` and `.exe`; for `!` shell helpers the first shell word, quotes removed, basename taken) plus the remaining words. A helper matching an entry is dropped from the re-add list unless the entry's bypass holds. Entries:
+`PROMPTING` (`remote.rs`): one constant table, `pub const PROMPTING: &[Prompting]` with `struct Prompting { name: &'static str, matches: fn(&HelperCmd) -> bool }` (no `Bypass`, no `EnvSet`: human ruling th_45d54511f7 = O2, see Rulings). `HelperCmd` = the configured value parsed once: program basename (after stripping `git-credential-` and `.exe`; for `!` shell helpers the first shell word, quotes removed, basename taken) plus the remaining words. A helper matching an entry is dropped from the re-add list. Entries:
 
-| `name` | Matches | Bypass | Why |
-|---|---|---|---|
-| `osxkeychain` | basename `osxkeychain` | none | macOS Keychain access-control prompt when the item's ACL lacks the calling binary (e.g. after a git update) |
-| `libsecret` | basename `libsecret` | none | keyring unlock dialog on Linux desktops |
-| `gnome-keyring` | basename `gnome-keyring` | none | same |
-| `gh` | `!` helper whose first word has basename `gh` or `gh.exe` (`!gh auth git-credential`, `!/opt/homebrew/bin/gh auth git-credential`, `!'C:\Program Files\GitHub CLI\gh.exe' auth git-credential`) and next words `auth git-credential` | `EnvSet(["GH_TOKEN", "GITHUB_TOKEN"])`: either var non-empty in the job's effective env (daemon process env plus `GitEnv` overrides) | `gh` reads its token from the macOS Keychain unless a token var is set (ruling on O1, option c) |
+| `name` | Matches | Why |
+|---|---|---|
+| `osxkeychain` | basename `osxkeychain` | macOS Keychain access-control prompt when the item's ACL lacks the calling binary (e.g. after a git update) |
+| `libsecret` | basename `libsecret` | keyring unlock dialog on Linux desktops |
+| `gnome-keyring` | basename `gnome-keyring` | same |
 
-The bypass reads the daemon's own environment only: no keychain access, no `gh` spawn, no gh config read (P3 R7.8). Not prompting under P3 env, so never listed: `store`, `cache`, `wincred` (no UI), `manager` / `manager-core` / `git-credential-manager` (honour `GCM_INTERACTIVE=never`). Unknown helpers are re-added (ruling Q3: disable helpers *known* to prompt); residual risk stated in Security. Changing the human's O1 answer (thread th_45d54511f7) = editing the `gh` row and its test row, nothing else.
+`gh auth git-credential` is not prompting and is not listed: the daemon re-adds and uses it (human ruling th_45d54511f7 = O2). The residual risk that `gh` reading its token from the macOS Keychain raises a keychain dialog is accepted by the human. The filter reads the daemon's own environment only: no keychain access, no `gh` spawn, no gh config read (P3 R7.8). Not prompting under P3 env, so never listed: `store`, `cache`, `wincred` (no UI), `manager` / `manager-core` / `git-credential-manager` (honour `GCM_INTERACTIVE=never`). Unknown helpers are re-added (ruling Q3: disable helpers *known* to prompt); residual risk stated in Security.
 
 Re-add keeps URL scoping: each configured entry `credential.<ctx>.helper=<h>` is re-emitted with the same `<ctx>` (empty ctx = `credential.helper`), so git's own urlmatch decides applicability; the store does not reimplement urlmatch. A config test on the CI git proves `-c credential.helper=` clears a URL-scoped helper set in a scratch global config (evidence for DE10); if a git version does not clear it, the job instead emits `-c credential.<ctx>.helper=` for every configured `<ctx>` before re-adding (same test covers both forms).
 
@@ -364,6 +363,21 @@ Counted = heap allocations made by our code in the operation (counting `GlobalAl
 
 Measured inputs now: P3 cold scan 5.8 ms / 300 items (P3 PR), P3 git spawn 7.1 ms. Implementation measures each row on this host (`cargo test --release -p pernix-daemon --test perf -- --nocapture`), records the figures as a record-only amendment here and in the PR body, as P4 did. CI asserts debug ceilings at 10x.
 
+### Measured figures (record-only, 2026-11-21)
+
+This host: dev Mac, release, `cargo test --release -p pernix-daemon --test perf -- --nocapture` and `--test alloc`. Changes no requirement.
+
+| Operation | Allocations (measured) | Time (measured) |
+|---|---|---|
+| Event append (per history event) | 2.00 / event (128 allocs, 0 reallocs over 64 events; same with ring full) | not timed by `perf.rs` |
+| SSE fan-out to N subscribers | 192 allocs, 0 reallocs for 64 events at N = 1, 8, 32 (flat) | — |
+| Board read, 300 items | 2 allocs, 7 reallocs (body 83910 B) | 0.12 ms |
+| Item read (warm cache) | 830 allocs, 25 reallocs, 203 events (bound 838 = load 836 + 2) | 0.34 ms (201 events) |
+| `/healthz` | 0 allocs, 0 reallocs over 100 bodies | not timed by `perf.rs` |
+| Unchanged Orca tick, daemon side | 0 allocs, 0 reallocs over 100 `orca::step` | — |
+| Command (apply + save, no commit) | 1010 allocs, 100 reallocs (printed) | 12.2 ms (mean of 200) |
+| Warm pass, 300 items | — | 190 ms (`Core::open` incl. repo open and scan) |
+
 Idle (R16.4): runtime parks on the scheduler sleep (earliest due), accept futures and SSE keepalive timers (only while a stream is open); Orca thread parks on `next_due`. No polling of repos or files.
 
 ## Error Handling
@@ -418,7 +432,7 @@ All integration tests use a `support::Daemon` helper: scratch dir under `std::en
 - `attachments.rs`: upload at and over caps, post with images -> attachments with origin, serving headers, foreign-login read.
 - `notes.rs`: add/edit/delete, drafts author-only, excerpt lines, Request Changes on Spec doc (gate change) and custom file (no change), `changes-requested` event detail with read command, terminal item refusal.
 - `sync.rs`: two clones, two daemons (scratch HOMEs) on one bare remote: write on A appears on B with one event per merged history event (no duplicates on fast-forward shift), `needs-login` then bind route, own-login route, push-policy route, retry route.
-- `credentials.rs` (R13.4): scratch PATH prepends a dir holding the `fake-credential-helper` bin (pernix-store `[[bin]]`, `required-features = ["fake"]`) copied as `git-credential-osxkeychain[.exe]` and `git-credential-pernixtest[.exe]`; scratch global config sets both helpers (one URL-scoped) for an `http://127.0.0.1:<port>/` remote served by a test HTTP stub answering 401. Asserts: osxkeychain copy never invoked (no record file), pernixtest invoked with `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`; job ends before the git timeout; slot reaches `push-needs-credentials` with the manual command. A git-behaviour test proves `-c credential.helper=` clears the URL-scoped helper (DE10 evidence). Table-driven `prompting_table` test, one row per `PROMPTING` entry plus one control row (`pernixtest`, not listed), each through the fake helper copied under the matching name (`git-credential-osxkeychain`, `git-credential-libsecret`, `git-credential-gnome-keyring`, `gh[.exe]` configured as `!gh auth git-credential` and as `!<abs path>/gh auth git-credential`): listed entry -> never invoked, slot `push-needs-credentials`; `gh` with `GH_TOKEN` set via `GitEnv` -> invoked; with `GITHUB_TOKEN` -> invoked; with neither -> not invoked; control -> invoked. A unit test asserts every `PROMPTING` entry has a test row (names compared), so a new entry without a test fails.
+- `credentials.rs` (R13.4): scratch PATH prepends a dir holding the `fake-credential-helper` bin (pernix-store `[[bin]]`, `required-features = ["fake"]`) copied as `git-credential-osxkeychain[.exe]` and `git-credential-pernixtest[.exe]`; scratch global config sets both helpers (one URL-scoped) for an `http://127.0.0.1:<port>/` remote served by a test HTTP stub answering 401. Asserts: osxkeychain copy never invoked (no record file), pernixtest invoked with `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`; job ends before the git timeout; slot reaches `push-needs-credentials` with the manual command. A git-behaviour test proves `-c credential.helper=` clears the URL-scoped helper (DE10 evidence). Table-driven `prompting_table` test, one row per `PROMPTING` entry plus control rows not listed (`pernixtest`, and `gh[.exe]` configured as `!gh auth git-credential` and as `!'<abs path>/gh' auth git-credential`), each through the fake helper copied under the matching name (`git-credential-osxkeychain`, `git-credential-libsecret`, `git-credential-gnome-keyring`): listed entry -> never invoked, slot `push-needs-credentials`; control rows, `gh` included, -> invoked (ruling th_45d54511f7 = O2). A unit test asserts every `PROMPTING` entry has a test row (names compared), so a new entry without a test fails.
 - `ts.rs` (`pernix-model`, feature `ts`): generates every wire type into a temp dir and compares with `web/src/api/`; diff -> fail naming the file (R11.2). `#[ignore] write_ts` writes them; `cargo xtask gen-ts` runs it. Web CI job type-checks the files (R11.3).
 - `nospawn.rs`: no `std::process` in engine/api sources.
 
@@ -459,11 +473,22 @@ Pinned `=x.y.z`, `default-features = false`, in `[workspace.dependencies]` with 
 - P2 and P3 amendments accepted by the foreman at design approval; the PR body lists each one.
 - **K18 figures**: the measured numbers of the Performance table (`perf.rs`, `alloc.rs`, this host, release) are recorded here as a record-only amendment at implementation and in the PR body (accepted at design approval).
 
+Shipped-contract amendments (record-only, 2026-11-21, task 14). None changes a requirement.
+
+- **A1 Credential helpers**: human ruling th_45d54511f7 = O2. `PROMPTING` is `osxkeychain`, `libsecret`, `gnome-keyring`; `gh auth git-credential` is not prompting and the daemon uses it; no `Bypass` / `EnvSet`; residual keychain-dialog risk accepted by the human. Applied in the `PROMPTING` table, the `credentials.rs` test paragraph and the O1 ruling.
+- **A2 Peer classification as shipped** (commit b878244): macOS reads ppid, uid and `p_comm` via `sysctl {CTL_KERN, KERN_PROC, KERN_PROC_PID, p}` (`kinfo_proc`), not `proc_pidinfo`. The macOS walk passes foreign-uid ancestors (never reads their env) instead of ending at them. Inside also when an ancestor's path is inside `Orca.app` or `Orca Agents.app` (Orca's terminal host), or its `p_comm` is `Orca` or `Orca Agents`. Linux reads the real uid from `/proc/p/status`. Residual: `KERN_PROCARGS2` hides the env of Apple platform binaries.
+- **A3 `CmdTag`** lives in `pernix-model::wire`; `pernix-engine` re-exports it.
+- **A4 Store `Repo::ahead()`**: unpushed commit count, recounted at open, commit, merge and push, feeds `commitsWaiting`. `Published.fresh` carries per-section read times.
+- **A5 Uploads**: a staged upload naming a swept hash -> 400 `upload-expired`.
+- **A6 Session tokens**: mint and revoke are Human-only in addition to CLI-listener-only (the Routes table said CLI only). An agent cannot mint itself a Human UI session.
+- **A7 `Running::issue_open_token`** is a `#[doc(hidden)]` in-process test hook.
+- **A8 Repos file**: gains a third `kind` column (missing = `git`). Folder-kind Orca repos are recorded with their kind and never opened.
+
 ## Rulings
 
 Foreman, design approval 2026-11-21.
 
-- **O1 -> option c, built now.** `gh auth git-credential` is a `PROMPTING` entry bypassed when `GH_TOKEN` or `GITHUB_TOKEN` is set in the daemon env. Human thread th_45d54511f7 (options a/b/c) is pending; its answer changes the `gh` row of `PROMPTING` and its test row only. An answer after the PR is a listed follow-up.
+- **O1 -> human ruling th_45d54511f7 = O2 (record-only amendment, changes no requirement).** `PROMPTING` is `osxkeychain`, `libsecret`, `gnome-keyring`. `gh auth git-credential` is not prompting and the daemon uses it. No `Bypass` / `EnvSet`. The residual keychain-dialog risk is accepted by the human. Supersedes the foreman's interim option c.
 - **MT-PEER-1** is a manual product case for the human at first daemon run, neither waived nor run by workers; the ancestry walk is covered by injected-table unit cases; MT-PEER-2 is run for real by the implementing worker and recorded.
 - P2/P3 amendments accepted as listed; K18 measured figures as a record-only amendment accepted.
 
