@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-21T15:47:16Z
-updatedAt: 2026-11-21T18:32:28Z
+updatedAt: 2026-11-21T19:04:54Z
 approvedAt: 2026-11-21T15:57:33Z
 ---
 
@@ -369,11 +369,11 @@ This host: dev Mac, release, `cargo test --release -p pernix-daemon --test perf 
 
 | Operation | Allocations (measured) | Time (measured) |
 |---|---|---|
-| Event append (per history event) | 2.00 / event (128 allocs, 0 reallocs over 64 events; same with ring full) | not timed by `perf.rs` |
+| Event append (per history event) | 2.00 / event (128 allocs, 0 reallocs over 64 events; same with ring full) | 0.75 µs (mean of 1000, 201-event item) |
 | SSE fan-out to N subscribers | 192 allocs, 0 reallocs for 64 events at N = 1, 8, 32 (flat) | — |
-| Board read, 300 items | 2 allocs, 7 reallocs (body 83910 B) | 0.12 ms |
+| Board read, 300 items | 2 allocs, 0 reallocs (body 83910 B; entries `Vec` presized) | 0.12 ms |
 | Item read (warm cache) | 830 allocs, 25 reallocs, 203 events (bound 838 = load 836 + 2) | 0.34 ms (201 events) |
-| `/healthz` | 0 allocs, 0 reallocs over 100 bodies | not timed by `perf.rs` |
+| `/healthz` | 0 allocs, 0 reallocs over 100 bodies | 13 ns (mean of 1000, lock + clone) |
 | Unchanged Orca tick, daemon side | 0 allocs, 0 reallocs over 100 `orca::step` | — |
 | Command (apply + save, no commit) | 1010 allocs, 100 reallocs (printed) | 12.2 ms (mean of 200) |
 | Warm pass, 300 items | — | 190 ms (`Core::open` incl. repo open and scan) |

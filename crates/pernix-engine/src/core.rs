@@ -667,41 +667,44 @@ impl Core {
         let codes: Vec<Option<String>> = (0..self.index.len())
             .map(|ix| self.index.get(ix).error.as_deref().map(store_code))
             .collect();
-        let entries = (0..self.index.len())
-            .map(|ix| (ix, self.index.get(ix)))
-            .filter(|(_, e)| q.project.is_none_or(|p| *self.index.project(e) == p))
-            .filter(|(_, e)| q.repo.is_none_or(|r| *self.index.repo_key(e) == r))
-            .map(|(ix, e)| {
-                let d = self.derived.get(&e.id);
-                let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
-                wire::BoardEntry {
-                    id: e.id,
-                    ty: e.ty,
-                    title: &e.title,
-                    status: e.status,
-                    status_since: e.status_since,
-                    assignee: match e.assignee {
-                        Who::None => AssigneeView::None,
-                        Who::Human => AssigneeView::Human,
-                        Who::Agent(h) => AssigneeView::Agent {
-                            handle: self.index.name(h),
-                            agent: name(e.agent).unwrap_or("unknown"),
-                            model: name(e.model).unwrap_or("unknown"),
+        // Presized: a filtered iterator's `collect` grows from 4 (one realloc per doubling).
+        let mut entries = Vec::with_capacity(self.index.len() as usize);
+        entries.extend(
+            (0..self.index.len())
+                .map(|ix| (ix, self.index.get(ix)))
+                .filter(|(_, e)| q.project.is_none_or(|p| *self.index.project(e) == p))
+                .filter(|(_, e)| q.repo.is_none_or(|r| *self.index.repo_key(e) == r))
+                .map(|(ix, e)| {
+                    let d = self.derived.get(&e.id);
+                    let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
+                    wire::BoardEntry {
+                        id: e.id,
+                        ty: e.ty,
+                        title: &e.title,
+                        status: e.status,
+                        status_since: e.status_since,
+                        assignee: match e.assignee {
+                            Who::None => AssigneeView::None,
+                            Who::Human => AssigneeView::Human,
+                            Who::Agent(h) => AssigneeView::Agent {
+                                handle: self.index.name(h),
+                                agent: name(e.agent).unwrap_or("unknown"),
+                                model: name(e.model).unwrap_or("unknown"),
+                            },
                         },
-                    },
-                    agent: name(e.agent),
-                    model: name(e.model),
-                    repo: self.index.repo_key(e).as_str(),
-                    project: self.index.project(e).as_str(),
-                    login: self.index.name(u32::from(e.login)),
-                    gates: d.and_then(|d| d.gates),
-                    seal: seal_view(e.seal),
-                    flags: d.map(|d| d.flags).unwrap_or_default(),
-                    writable: self.writable(e),
-                    error: codes[ix as usize].as_deref(),
-                }
-            })
-            .collect();
+                        agent: name(e.agent),
+                        model: name(e.model),
+                        repo: self.index.repo_key(e).as_str(),
+                        project: self.index.project(e).as_str(),
+                        login: self.index.name(u32::from(e.login)),
+                        gates: d.and_then(|d| d.gates),
+                        seal: seal_view(e.seal),
+                        flags: d.map(|d| d.flags).unwrap_or_default(),
+                        writable: self.writable(e),
+                        error: codes[ix as usize].as_deref(),
+                    }
+                }),
+        );
         json!(
             wire::Board {
                 entries,

@@ -5,18 +5,20 @@
 mod support;
 
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pernix_engine::core::RepoState;
+use pernix_engine::events::EventLog;
 use pernix_engine::model::text::{parse_idem_key, parse_project_key, parse_repo_key};
-use pernix_engine::model::wire::BoardQuery;
+use pernix_engine::model::wire::{BoardQuery, UiState};
 use pernix_engine::model::{
-    Actor, Channel, Command, CommandKind, CreateItem, ItemId, ItemType, Status,
+    Actor, Channel, Command, CommandKind, CreateItem, ItemId, ItemType, Millis, Status,
 };
 use pernix_engine::pernix_orca::{CliEnv, Timeouts};
 use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_store::{DefaultPolicy, Repo, RepoOpts};
 use support::{Scratch, SeqEntropy, TestClock};
 
 const REPO: &str = "r1";
@@ -161,7 +163,7 @@ fn budgets_over_300_items() {
     core.commit_due(clock.now(), true);
     drop(core);
     let t = Instant::now();
-    let core = Core::open(config(&s, &clock), &roots, 8);
+    let mut core = Core::open(config(&s, &clock), &roots, 8);
     let took = t.elapsed();
     let mut board = Vec::new();
     core.board(&q, &mut board).expect("board");
@@ -175,4 +177,40 @@ fn budgets_over_300_items() {
         took,
         Duration::from_millis(300),
     );
+
+    // Event append over the 200-event item, loaded by the store's own `Repo` once `Core` is gone.
+    core.commit_due(clock.now(), true);
+    drop(core);
+    let o = RepoOpts {
+        path: &roots[0].path,
+        login: None,
+        own_logins: &[],
+        policy: &DefaultPolicy,
+        git: s.git_env(),
+        crash_at: None,
+    };
+    let item = Repo::open(&o, Millis(0))
+        .expect("open repo")
+        .0
+        .load(long)
+        .expect("load");
+    let mut log = EventLog::new(1);
+    let last = item.history.len() - 1;
+    log.append(&item, last);
+    let took = mean(1000, || {
+        log.append(&item, last);
+    });
+    check(
+        &format!(
+            "event append ({} events item, mean of 1000)",
+            item.history.len()
+        ),
+        took,
+        Duration::from_micros(20),
+    );
+
+    // `/healthz` handler: lock + clone of the pre-encoded body.
+    let health = Mutex::new(pernix_api::routes::health(1, UiState::Ok));
+    let took = mean(1000, || drop(health.lock().expect("health").clone()));
+    check("/healthz (mean of 1000)", took, Duration::from_micros(50));
 }

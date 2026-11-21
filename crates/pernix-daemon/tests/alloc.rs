@@ -184,7 +184,9 @@ fn engine_rows_meet_their_bounds() {
     let s = Scratch::new("alloc");
     let (mut core, main, clock, long) = world(&s);
 
-    // Board read, 300 items: body reserved at the last length; bound 2.
+    // Board read, 300 items: body reserved at the last length, entries presized; bound 2 allocs
+    // (entries `Vec` + `codes` `Vec`) and 1 realloc (body growth). Holds with no errored entries:
+    // each errored entry adds one code `String`.
     let q = BoardQuery::default();
     let mut body = Vec::new();
     core.board(&q, &mut body).expect("board");
@@ -194,11 +196,12 @@ fn engine_rows_meet_their_bounds() {
         .expect("entries")
         .len();
     eprintln!(
-        "board read ({len} items, {} B): {a} allocs, {r} reallocs (bound 2)",
+        "board read ({len} items, {} B): {a} allocs, {r} reallocs (bound 2 allocs, 1 realloc)",
         body.len()
     );
     assert_eq!(len, ITEMS);
     assert!(a <= 2, "board read allocs {a}");
+    assert!(r <= 1, "board read reallocs {r}");
 
     // Item read, warm cache: bound = store load + 1 body + 1 `Vec<HistoryView>` (+0 cache misses).
     let viewer = Actor::Human;
