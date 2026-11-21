@@ -1109,3 +1109,37 @@ fn set_push_reports_effective_policy() {
     // DefaultPolicy: a GitHub remote the login owns pushes with the flag off (R6.3).
     assert!(core.set_push(REPO, false).unwrap());
 }
+
+#[test]
+fn status_orca_times_are_epoch_ms() {
+    use pernix_engine::orca::Published;
+    use pernix_model::wire::{DaemonInfo, UiState};
+
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let core = env.core(&main, "data", "alice");
+    let reader = pernix_orca::Reader::new(env.config(&env.s.root.join("data")).orca);
+    let mut orca = Published::of(&reader, pernix_orca::Sections::EMPTY, None, 0);
+    // TestClock: mono 0 is now.
+    orca.state = pernix_orca::OrcaState::Unavailable {
+        reason: pernix_orca::Reason::Unreachable,
+        since: 0,
+        last_good_read: Some(0),
+    };
+    let daemon = DaemonInfo {
+        version: "0",
+        build: "dev",
+        uptime_ms: 0,
+        ui_addr: "127.0.0.1:0",
+        ui: UiState::Ok,
+        cli_socket: "s",
+        starts_at_login: None,
+        orca_install_dir: None,
+    };
+    let mut buf = String::new();
+    let v =
+        serde_json::to_value(pernix_engine::status::build(&core, &orca, daemon, &mut buf)).unwrap();
+    let now = env.clock.now().0;
+    assert_eq!(v["orca"]["lastGoodRead"], now, "{v}");
+    assert_eq!(v["orca"]["state"]["unavailable"]["since"], now, "{v}");
+}
