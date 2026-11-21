@@ -1,0 +1,761 @@
+//! `Core` over scratch git repos: command path order, failures, idempotency, merge events,
+//! notes and Request Changes (R1, R2, R3.1-R3.4, R3.9, R4.12, R9.3, R9.5, R10).
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use pernix_engine::core::{CoreError, RepoState};
+use pernix_engine::events::{ActorKey, Audience, Ev, Since};
+use pernix_engine::roots::Root;
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{
+    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+    parse_repo_key,
+};
+use pernix_model::wire::BoardQuery;
+use pernix_model::{
+    Actor, AgentActor, AttachmentId, Channel, Command, CommandKind, CreateItem, DocKind, ItemId,
+    ItemType, LineRange, MediaType, Millis, MoveArgs, NewAttachment, NewPost, RuleError, Status,
+};
+use pernix_store::GitEnv;
+use serde_json::Value;
+use testutil::Scratch;
+
+const REPO: &str = "pernix";
+
+struct TestClock(AtomicI64);
+impl Clock for TestClock {
+    fn now(&self) -> Millis {
+        Millis(self.0.load(Ordering::Relaxed))
+    }
+    fn mono_ms(&self) -> u64 {
+        0
+    }
+}
+
+/// Scripted first 5 bytes per fill (item ids), then a counter (unique scoped ids).
+#[derive(Default)]
+struct TestEntropy {
+    script: Mutex<VecDeque<[u8; 5]>>,
+    n: AtomicU64,
+}
+impl Entropy for TestEntropy {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(5) {
+            let n = self.n.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x77][..chunk.len()]);
+        }
+        if let Some(first) = self.script.lock().unwrap().pop_front() {
+            buf[..5].copy_from_slice(&first);
+        }
+    }
+}
+
+struct Env {
+    s: Scratch,
+    clock: Arc<TestClock>,
+    ent: Arc<TestEntropy>,
+}
+
+impl Env {
+    fn new() -> Env {
+        Env {
+            s: Scratch::new(),
+            clock: Arc::new(TestClock(AtomicI64::new(1_000_000))),
+            ent: Arc::new(TestEntropy::default()),
+        }
+    }
+
+    fn config(&self, data: &Path) -> Config {
+        std::fs::create_dir_all(data).unwrap();
+        let (clear, set) = self.s.env();
+        Config {
+            data: DataDir(data.to_path_buf()),
+            cap: 2,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            orca: pernix_orca::Config {
+                user_data_dir: Some(self.s.root.join("orca")),
+                orca_cli: None,
+                cli_env: pernix_orca::CliEnv(Box::new([])),
+                timeouts: pernix_orca::Timeouts::default(),
+            },
+            orca_install_dir: None,
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            entropy: Arc::clone(&self.ent) as Arc<dyn Entropy>,
+        }
+    }
+
+    /// Core over `main` with data dir `<root>/<data>`, bound to `login`.
+    fn core(&self, main: &Path, data: &str, login: &str) -> Core {
+        let root = Root {
+            orca_id: REPO.into(),
+            path: main.to_path_buf(),
+        };
+        let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
+        if core.slots()[0].state == RepoState::NeedsLogin {
+            core.bind_login(REPO, login).unwrap();
+        }
+        assert!(
+            core.slots()[0].repo.is_some(),
+            "{:?}",
+            core.slots()[0].state
+        );
+        core
+    }
+
+    fn tick(&self) {
+        self.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    }
+}
+
+fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
+    |s: &str, _| Arc::from(format!("<p>{s}</p>"))
+}
+
+fn key(s: &str) -> pernix_model::IdemKey {
+    parse_idem_key(s).unwrap()
+}
+
+fn agent(h: &str) -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle(h).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: false,
+    })
+}
+
+fn new_item(ty: ItemType, title: &str) -> CreateItem {
+    CreateItem {
+        ty,
+        status: Status::Draft,
+        title: title.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: false,
+        relates_to: Box::new([]),
+        quote: None,
+    }
+}
+
+fn create(core: &mut Core, k: &str, c: CreateItem) -> (ItemId, Value) {
+    let mut out = Vec::new();
+    let id = core
+        .create(
+            c,
+            key(k),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    (id, serde_json::from_slice(&out).unwrap())
+}
+
+fn run(
+    core: &mut Core,
+    id: ItemId,
+    k: &str,
+    kind: CommandKind,
+    actor: &Actor,
+    ch: Channel,
+) -> Result<Value, CoreError> {
+    let mut out = Vec::new();
+    core.command(
+        id,
+        Command { key: key(k), kind },
+        actor,
+        ch,
+        &mut render(),
+        &mut out,
+    )?;
+    Ok(serde_json::from_slice(&out).unwrap())
+}
+
+fn human(core: &mut Core, id: ItemId, k: &str, kind: CommandKind) -> Result<Value, CoreError> {
+    run(core, id, k, kind, &Actor::Human, Channel::Ui)
+}
+
+fn log_len(core: &Core) -> usize {
+    match core.log().since(core.log().boot(), 0) {
+        Since::Replay(it) => it.count(),
+        Since::Resync => 0,
+    }
+}
+
+fn log_frames(core: &Core) -> Vec<String> {
+    match core.log().since(core.log().boot(), 0) {
+        Since::Replay(it) => it
+            .map(|e| String::from_utf8(e.frame.to_vec()).unwrap())
+            .collect(),
+        Since::Resync => Vec::new(),
+    }
+}
+
+fn board(core: &Core) -> Value {
+    let mut out = Vec::new();
+    core.board(&BoardQuery::default(), &mut out).unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn item(core: &mut Core, id: ItemId, viewer: &Actor) -> Value {
+    let mut out = Vec::new();
+    core.item(id, viewer, &mut render(), &mut out).unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn kinds(applied: &Value) -> Vec<String> {
+    applied["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn title(k: &str) -> CommandKind {
+    CommandKind::EditTitle { title: k.into() }
+}
+
+#[test]
+fn apply_save_then_events_in_order() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, a) = create(&mut core, "c1", new_item(ItemType::OneOff, "First"));
+    assert_eq!(a["replayed"], false);
+    assert_eq!(kinds(&a), ["created"]);
+    assert_eq!(a["events"][0]["pos"], 1);
+    assert_eq!(log_len(&core), 1);
+
+    env.tick();
+    let a = run(
+        &mut core,
+        id,
+        "t1",
+        title("Second"),
+        &Actor::Human,
+        Channel::CliHuman,
+    )
+    .unwrap();
+    assert_eq!(kinds(&a), ["field"]);
+    assert_eq!(a["events"][0]["pos"], 2);
+    assert_eq!(a["events"][0]["channel"], "cli-human");
+    assert_eq!(a["events"][0]["id"]["key"], "t1");
+    assert_eq!(a["events"][0]["id"]["group"], 0);
+    assert!(
+        a["events"][0]["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("Second: ")
+    );
+    assert_eq!(a["itemView"]["title"], "Second");
+    // Saved before published: the history line on disk carries the channel (R4.12).
+    let dir = core.slots()[0].repo.as_ref().unwrap().item_dir(id).unwrap();
+    let hist = std::fs::read_to_string(dir.join("history.jsonl")).unwrap();
+    assert!(hist.contains(r#""ch":"cli-human""#), "{hist}");
+    assert!(hist.contains(r#""ch":"ui""#), "{hist}");
+    let frames = log_frames(&core);
+    assert_eq!(frames.len(), 2);
+    assert!(frames[1].starts_with("id: 0000000000000007-2\nevent: ev\ndata: "));
+    assert_eq!(board(&core)["entries"][0]["title"], "Second");
+    assert_eq!(board(&core)["entries"][0]["writable"], true);
+
+    // Same key and command: replay, no event (R1.6, R1.8).
+    let a = run(
+        &mut core,
+        id,
+        "t1",
+        title("Second"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    assert_eq!(a["replayed"], true);
+    assert_eq!(kinds(&a), ["field"]);
+    assert_eq!(log_len(&core), 2);
+    // Same key, other command.
+    let e = human(&mut core, id, "t1", title("Third")).unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::IdempotencyConflict)),
+        "{e:?}"
+    );
+
+    // History view is ordered by `at`.
+    let v = item(&mut core, id, &Actor::Human);
+    let ats: Vec<i64> = v["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["at"].as_i64().unwrap())
+        .collect();
+    assert!(ats.is_sorted() && ats.len() == 2, "{ats:?}");
+    assert_eq!(v["login"], "alice");
+}
+
+#[test]
+fn rejected_and_unknown_leave_state_unchanged() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Keep"));
+    let before = board(&core);
+    let e = human(&mut core, id, "t1", title("")).unwrap_err();
+    assert!(matches!(e, CoreError::Rule(_)), "{e:?}");
+    assert_eq!(board(&core), before);
+    assert_eq!(log_len(&core), 1);
+    let ghost = ItemId::from_raw([9; 5]);
+    let e = human(&mut core, ghost, "t2", title("x")).unwrap_err();
+    assert!(matches!(e, CoreError::NotFound(i) if i == ghost));
+    let mut c = new_item(ItemType::OneOff, "Elsewhere");
+    c.repo = parse_repo_key("other").unwrap();
+    let e = core
+        .create(
+            c,
+            key("c9"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+    assert!(matches!(e, CoreError::NoRepo(_)));
+}
+
+#[cfg(unix)]
+#[test]
+fn save_failure_publishes_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Keep"));
+    let dir = core.slots()[0].repo.as_ref().unwrap().item_dir(id).unwrap();
+    let set = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
+    set(0o500).unwrap();
+    let before = board(&core);
+    let e = human(&mut core, id, "t1", title("Changed"));
+    set(0o755).unwrap();
+    assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+    assert_eq!(board(&core), before);
+    assert_eq!(log_len(&core), 1);
+    assert_eq!(item(&mut core, id, &Actor::Human)["title"], "Keep");
+}
+
+#[test]
+fn id_collision_retries_then_fails() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let x = [1, 2, 3, 4, 5];
+    env.ent.script.lock().unwrap().push_back(x);
+    let (a, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "A"));
+    assert_eq!(a, ItemId::from_raw(x));
+    env.ent
+        .script
+        .lock()
+        .unwrap()
+        .extend([x, x, [6, 7, 8, 9, 10]]);
+    let (b, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "B"));
+    assert_eq!(b, ItemId::from_raw([6, 7, 8, 9, 10]));
+    env.ent.script.lock().unwrap().extend([x; 4]);
+    let e = core
+        .create(
+            new_item(ItemType::OneOff, "C"),
+            key("c3"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::IdCollision)),
+        "{e:?}"
+    );
+    assert_eq!(core.index().len(), 2);
+}
+
+#[test]
+fn create_replays_after_restart() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Once"));
+    drop(core);
+    let mut core = env.core(&main, "data", "alice");
+    assert_eq!(core.slots()[0].repo.as_ref().unwrap().login(), "alice");
+    let (again, a) = create(&mut core, "c1", new_item(ItemType::OneOff, "Once"));
+    assert_eq!(again, id);
+    assert_eq!(a["replayed"], true);
+    assert_eq!(kinds(&a), ["created"]);
+    assert_eq!(core.index().len(), 1);
+    assert_eq!(log_len(&core), 0);
+    let e = core
+        .create(
+            new_item(ItemType::OneOff, "Other"),
+            key("c1"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+    assert!(matches!(e, CoreError::Rule(RuleError::IdempotencyConflict)));
+}
+
+/// Pushes A's commits and fetches them into B; returns B's new log frames.
+fn sync(env: &Env, a: &mut Core, b: &mut Core) -> Vec<String> {
+    let before = log_len(b);
+    env.tick();
+    let now = env.clock.now();
+    a.commit_due(now, true);
+    if let Some(job) = a.push_job(0) {
+        a.fold_push(0, job.run(), now);
+    }
+    assert_eq!(a.slots()[0].state, RepoState::InSync);
+    let job = b.fetch_job(0).unwrap();
+    assert!(b.fetch_job(0).is_none(), "single flight");
+    b.fold_fetch(0, job.run(), now);
+    log_frames(b).split_off(before)
+}
+
+#[test]
+fn merge_arrived_events_once_per_identity() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let mut a = env.core(&ma, "data-a", "alice");
+    let mut b = env.core(&mb, "data-b", "bob");
+    assert!(a.set_push(REPO, true).unwrap());
+    let (id, _) = create(&mut a, "c1", new_item(ItemType::OneOff, "Shared"));
+    human(&mut a, id, "t1", title("Shared 2")).unwrap();
+
+    let got = sync(&env, &mut a, &mut b);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[0].contains(r#""kind":"created""#) && got[1].contains(r#""kind":"field""#));
+    let e = &board(&b)["entries"][0];
+    assert_eq!(e["title"], "Shared 2");
+    assert_eq!(e["login"], "alice");
+    assert_eq!(e["writable"], false);
+    // Nothing new: no duplicate.
+    assert!(sync(&env, &mut a, &mut b).is_empty());
+    // A fast-forward that appends one event to a known history: exactly that one.
+    human(&mut a, id, "t2", title("Shared 3")).unwrap();
+    let got = sync(&env, &mut a, &mut b);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains(r#""key":"t2""#));
+    assert!(sync(&env, &mut a, &mut b).is_empty());
+    // Foreign login: reads work, writes refused (R2.7).
+    let e = human(&mut b, id, "t3", title("Mine"));
+    assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+}
+
+fn staged_md(core: &mut Core, id: ItemId, name: &str, text: &str) -> NewAttachment {
+    let s = core
+        .stage(id, text.as_bytes(), &MediaType::Markdown)
+        .unwrap();
+    NewAttachment {
+        name: name.into(),
+        media: MediaType::Markdown,
+        size: s.size,
+        hash: s.hash,
+        lines: s.lines,
+    }
+}
+
+fn last_attachment(v: &Value) -> AttachmentId {
+    let list = v["itemView"]["attachments"].as_array().unwrap();
+    AttachmentId::parse(list.last().unwrap()["id"].as_str().unwrap()).unwrap()
+}
+
+fn notes(core: &mut Core, id: ItemId, at: AttachmentId, viewer: &Actor) -> Value {
+    let mut out = Vec::new();
+    core.notes(id, at, viewer, &mut render(), &mut out).unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn note(target: AttachmentId, start: u32, end: u32, body: &str) -> CommandKind {
+    CommandKind::AddNote {
+        target,
+        lines: LineRange { start, end },
+        body: body.into(),
+    }
+}
+
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<Ev>) -> Vec<Ev> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+#[test]
+fn notes_and_request_changes() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::Spec, "Spec"));
+    let file = staged_md(&mut core, id, "requirements.md", "l1\nl2\nl3\nl4\n");
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    let v1 = last_attachment(&human(&mut core, id, "u1", up).unwrap());
+    human(
+        &mut core,
+        id,
+        "s1",
+        CommandKind::SubmitDoc {
+            doc: DocKind::Requirements,
+        },
+    )
+    .unwrap();
+
+    let mut rx = core.log().subscribe();
+    let bot = agent("term_a1");
+    human(&mut core, id, "n1", note(v1, 2, 3, "fix")).unwrap();
+    run(
+        &mut core,
+        id,
+        "n2",
+        note(v1, 1, 1, "agent"),
+        &bot,
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let evs = drain(&mut rx);
+    assert_eq!(evs.len(), 2);
+    assert_eq!(evs[0].audience, Audience::Author(ActorKey::Human));
+    assert_eq!(
+        evs[1].audience,
+        Audience::Author(ActorKey::Agent(parse_handle("term_a1").unwrap()))
+    );
+
+    // Drafts only to their author (R10.2).
+    let mine = notes(&mut core, id, v1, &Actor::Human);
+    assert_eq!(mine["file"], "requirements.md");
+    let list = mine["notes"].as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    let n = &list[0];
+    assert_eq!(
+        (n["number"].as_u64(), n["excerpt"].as_str()),
+        (Some(1), Some("l2\nl3"))
+    );
+    assert_eq!(n["lines"]["start"], 2);
+    assert_eq!(n["author"], "human");
+    assert_eq!(n["body"], "fix");
+    assert_eq!(n["bodyHtml"], "<p>fix</p>");
+    assert_eq!(n["state"], "draft");
+    assert_eq!(n["submission"], Value::Null);
+    let theirs = notes(&mut core, id, v1, &bot);
+    assert_eq!(theirs["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(theirs["notes"][0]["body"], "agent");
+
+    // Edit and delete drafts through the command path.
+    let agent_note = theirs["notes"][0]["id"].as_str().unwrap();
+    let agent_note = pernix_model::NoteId::parse(agent_note).unwrap();
+    let edit = CommandKind::EditNote {
+        note: agent_note,
+        body: "agent 2".into(),
+    };
+    run(&mut core, id, "e1", edit, &bot, Channel::CliTerminal).unwrap();
+    assert_eq!(
+        notes(&mut core, id, v1, &bot)["notes"][0]["body"],
+        "agent 2"
+    );
+    let del = CommandKind::DeleteNote { note: agent_note };
+    run(&mut core, id, "d1", del, &bot, Channel::CliTerminal).unwrap();
+    assert!(
+        notes(&mut core, id, v1, &bot)["notes"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let evs = drain(&mut rx);
+    assert!(
+        evs.iter()
+            .all(|e| matches!(e.audience, Audience::Author(ActorKey::Agent(_))))
+    );
+
+    // Request Changes on a Spec doc: one changes-requested event, gate change in the same Applied.
+    let a = human(
+        &mut core,
+        id,
+        "r1",
+        CommandKind::RequestChanges { target: v1 },
+    )
+    .unwrap();
+    let cr: Vec<&Value> = a["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "changes-requested")
+        .collect();
+    assert_eq!(cr.len(), 1, "{a}");
+    let d = &cr[0]["detail"]["changes-requested"];
+    assert_eq!(d["file"], "requirements.md");
+    assert_eq!(d["attachment"], v1.to_string());
+    assert_eq!(d["notes"], 1);
+    assert_eq!(d["read"], format!("pernix item notes {id} requirements.md"));
+    assert!(d["submission"].is_string());
+    assert_eq!(cr[0]["id"]["item"], id.to_string());
+    assert_eq!(a["itemView"]["docs"][0]["gate"], "changes-requested");
+    let evs = drain(&mut rx);
+    assert!(evs.iter().all(|e| e.audience == Audience::All));
+    let frame = String::from_utf8(evs.last().unwrap().frame.to_vec()).unwrap();
+    assert!(frame.contains("pernix item notes"), "{frame}");
+    // Sent notes are visible to everyone.
+    let sent = notes(&mut core, id, v1, &bot);
+    assert_eq!(sent["notes"][0]["state"], "sent");
+    assert!(sent["notes"][0]["submission"].is_string());
+
+    // Custom markdown file: notes sent, no gate change (R10.4).
+    let custom = staged_md(&mut core, id, "notes.md", "a\nb\n");
+    let f =
+        last_attachment(&human(&mut core, id, "f1", CommandKind::AddAttachment(custom)).unwrap());
+    human(&mut core, id, "n3", note(f, 1, 2, "both")).unwrap();
+    let a = human(
+        &mut core,
+        id,
+        "r2",
+        CommandKind::RequestChanges { target: f },
+    )
+    .unwrap();
+    assert_eq!(kinds(&a), ["changes-requested"]);
+    assert_eq!(
+        a["events"][0]["detail"]["changes-requested"]["op"]["changes-requested"]["doc"],
+        Value::Null
+    );
+    assert_eq!(a["itemView"]["docs"][0]["gate"], "changes-requested");
+
+    // New version: notes of the old version stay readable by its id (R10.5).
+    let file = staged_md(&mut core, id, "requirements.md", "new\n");
+    let up = CommandKind::UploadDoc {
+        doc: DocKind::Requirements,
+        file,
+    };
+    let v2 = last_attachment(&human(&mut core, id, "u2", up).unwrap());
+    assert_ne!(v1, v2);
+    assert_eq!(
+        notes(&mut core, id, v1, &Actor::Human)["notes"][0]["excerpt"],
+        "l2\nl3"
+    );
+
+    // Terminal item: note routes refused, reads work (R10.6).
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("done here".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    human(&mut core, id, "m1", abandon).unwrap();
+    let e = human(&mut core, id, "n4", note(v2, 1, 1, "late")).unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::ItemTerminal)),
+        "{e:?}"
+    );
+    let e = human(
+        &mut core,
+        id,
+        "r3",
+        CommandKind::RequestChanges { target: v2 },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::ItemTerminal)),
+        "{e:?}"
+    );
+    assert_eq!(
+        notes(&mut core, id, v1, &Actor::Human)["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn post_images_and_files_share_one_list() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Pics"));
+    let png = b"\x89PNG\r\n\x1a\n0000";
+    let s = core.stage(id, png, &MediaType::Png).unwrap();
+    let img = NewAttachment {
+        name: "shot.png".into(),
+        media: MediaType::Png,
+        size: s.size,
+        hash: s.hash,
+        lines: None,
+    };
+    let post = NewPost {
+        body: "see".into(),
+        needs_reply: false,
+        images: Box::new([img]),
+        cites: Box::new([]),
+    };
+    let a = human(&mut core, id, "p1", CommandKind::OpenThread(post)).unwrap();
+    let thread = a["itemView"]["threads"][0].clone();
+    let file = staged_md(&mut core, id, "readme.md", "x\n");
+    let a = human(&mut core, id, "f1", CommandKind::AddAttachment(file)).unwrap();
+    let list = a["itemView"]["attachments"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{list:?}");
+    let origin = &list[0]["origin"]["post"];
+    assert_eq!(origin["thread"], thread["id"]);
+    assert_eq!(origin["post"], thread["posts"][0]["id"]);
+    assert_eq!(thread["posts"][0]["images"][0], list[0]["id"]);
+    assert_eq!(thread["posts"][0]["bodyHtml"], "<p>see</p>");
+    assert_eq!(list[1]["origin"], "item");
+    let at = AttachmentId::parse(list[0]["id"].as_str().unwrap()).unwrap();
+    let (mut f, media) = core.attachment(id, at).unwrap();
+    assert_eq!(media, MediaType::Png);
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut f, &mut bytes).unwrap();
+    assert_eq!(bytes, png);
+}
+
+#[test]
+fn logins_files_and_routes() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    assert_eq!(core.own_logins(), [Box::from("alice")]);
+    core.set_logins(&["Bob".into()]).unwrap();
+    assert_eq!(core.own_logins(), [Box::from("alice"), Box::from("bob")]);
+    assert!(matches!(
+        core.set_logins(&["bad login".into()]),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(core.slots()[0].repo.is_some());
+    let data: PathBuf = env.s.root.join("data");
+    assert_eq!(
+        std::fs::read_to_string(data.join("logins")).unwrap(),
+        "bob\n"
+    );
+    assert!(
+        std::fs::read_to_string(data.join("repos"))
+            .unwrap()
+            .starts_with("pernix\t")
+    );
+    assert!(!core.set_push(REPO, true).unwrap(), "no origin: no push");
+}

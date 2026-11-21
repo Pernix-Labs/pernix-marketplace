@@ -1,19 +1,16 @@
 //! Event log: ring of encoded frames plus broadcast (R3, arch §9.5).
-#![allow(
-    dead_code,
-    unused_variables,
-    clippy::needless_pass_by_value,
-    clippy::ptr_arg,
-    reason = "stub: bodies land in task 4"
-)]
 
 use std::collections::VecDeque;
 use std::collections::vec_deque;
+use std::io::Write as _;
 
 use bytes::Bytes;
-use pernix_model::{Actor, Event, Handle, Item, ItemId};
+use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, StoreErrorView};
+use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
+
+use crate::kind::{kind, summary};
 
 /// Ring and broadcast capacity.
 pub const RING_CAP: usize = 2048;
@@ -46,6 +43,7 @@ pub struct EventLog {
     next: u64,
     ring: VecDeque<Ev>,
     tx: broadcast::Sender<Ev>,
+    parts: Parts,
 }
 
 /// Result of a resume request (R3.5, R3.6).
@@ -54,30 +52,298 @@ pub enum Since<'a> {
     Resync,
 }
 
+/// Owned texts an `EventView` borrows.
+#[derive(Debug, Default)]
+pub struct Parts {
+    pub summary: String,
+    pub read: String,
+}
+
+/// `ActorRef` resolved through the item's intern table.
+pub fn actor_view(item: &Item, r: ActorRef) -> ActorView<'_> {
+    match r {
+        ActorRef::Human => ActorView::Human,
+        ActorRef::System => ActorView::System,
+        ActorRef::Agent(i) => item.actors.get(usize::from(i)).map_or(
+            ActorView::Agent {
+                handle: "",
+                agent: "unknown",
+                model: "unknown",
+                foreman: false,
+            },
+            |a| ActorView::Agent {
+                handle: a.handle.as_str(),
+                agent: a.agent.as_str(),
+                model: a.model.as_str(),
+                foreman: a.foreman,
+            },
+        ),
+    }
+}
+
+pub fn actor_key(item: &Item, r: ActorRef) -> ActorKey {
+    match r {
+        ActorRef::Human => ActorKey::Human,
+        ActorRef::System => ActorKey::System,
+        ActorRef::Agent(i) => item
+            .actors
+            .get(usize::from(i))
+            .map_or(ActorKey::System, |a| ActorKey::Agent(a.handle)),
+    }
+}
+
+/// Index of history event `ix` within its idempotency key's group, file order (identity, P3 D17).
+pub fn group(item: &Item, ix: usize) -> u16 {
+    let h = item.history.as_slice();
+    let Some(ev) = h.get(ix) else { return 0 };
+    let n = h.iter().take(ix).filter(|e| e.key == ev.key).count();
+    u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+/// Draft note changes reach their author only (R3.9).
+pub fn audience(item: &Item, op: &Op) -> Audience {
+    let draft = |id| {
+        item.notes
+            .iter()
+            .find(|n| n.id == id)
+            .filter(|n| n.sent.is_none())
+            .map(|n| Audience::Author(actor_key(item, n.author)))
+    };
+    match op {
+        Op::NoteAdded(id) | Op::NoteEdited { note: id, .. } => draft(*id),
+        // Only drafts can be deleted.
+        Op::NoteDeleted(n) => Some(Audience::Author(actor_key(item, n.author))),
+        _ => None,
+    }
+    .unwrap_or(Audience::All)
+}
+
+/// View of history event `ix` of `item`; `parts` holds the texts it borrows.
+pub fn view<'a>(
+    item: &'a Item,
+    ix: usize,
+    pos: u64,
+    boot: u64,
+    parts: &'a mut Parts,
+) -> EventView<'a> {
+    let ev = &item.history.as_slice()[ix];
+    summary(item, &ev.op, &mut parts.summary);
+    parts.read.clear();
+    let cr = match &ev.op {
+        Op::ChangesRequested { submission, .. } => item
+            .submissions
+            .iter()
+            .find(|s| s.id == *submission)
+            .and_then(|s| {
+                let a = item.attachments.iter().find(|a| a.id == s.target)?;
+                Some((s, a))
+            }),
+        _ => None,
+    };
+    if let Some((_, a)) = cr {
+        parts.read = format!("pernix item notes {} {}", item.id, a.name);
+    }
+    let parts = &*parts;
+    let detail = match cr {
+        Some((s, a)) => EventDetail::ChangesRequested {
+            op: &ev.op,
+            attachment: a.id,
+            file: &a.name,
+            submission: s.id,
+            notes: u16::try_from(s.notes.len()).unwrap_or(u16::MAX),
+            read: &parts.read,
+        },
+        None => EventDetail::Op(&ev.op),
+    };
+    EventView {
+        id: EventId {
+            item: item.id,
+            key: ev.key.as_str(),
+            group: group(item, ix),
+        },
+        pos,
+        boot,
+        at: ev.at,
+        actor: actor_view(item, ev.actor),
+        channel: ev.channel,
+        kind: kind(&ev.op),
+        summary: &parts.summary,
+        detail,
+    }
+}
+
+/// `StoreError` variant name in kebab case (`wire::StoreErrorView.code`).
+pub fn store_code(e: &StoreError) -> String {
+    let dbg = format!("{e:?}");
+    let name = dbg
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or("");
+    let mut out = String::with_capacity(name.len() + 4);
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('-');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 impl EventLog {
     pub fn new(boot: u64) -> EventLog {
-        todo!()
+        EventLog {
+            boot,
+            next: 1,
+            ring: VecDeque::with_capacity(RING_CAP),
+            tx: broadcast::channel(RING_CAP).0,
+            parts: Parts::default(),
+        }
     }
 
     pub fn boot(&self) -> u64 {
-        todo!()
+        self.boot
     }
 
-    /// Encodes `ev` of `item` once, pushes it to the ring and broadcasts it; returns its `pos`.
-    pub fn append(&mut self, item: &Item, ev: &Event, actor: &Actor) -> u64 {
-        todo!()
+    /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns its `pos`.
+    pub fn append(&mut self, item: &Item, ix: usize) -> u64 {
+        let pos = self.next;
+        let audience = audience(item, &item.history.as_slice()[ix].op);
+        let v = view(item, ix, pos, self.boot, &mut self.parts);
+        let frame = encode(self.boot, pos, &v);
+        self.push(Ev {
+            pos,
+            frame,
+            audience,
+        })
     }
 
     /// Item-scoped store report (`report` kind, R12.5); not history.
-    pub fn report(&mut self, item: ItemId, err: &StoreError) -> u64 {
-        todo!()
+    pub fn report(&mut self, item: ItemId, err: &StoreError, at: Millis) -> u64 {
+        let pos = self.next;
+        let code = store_code(err);
+        let v = EventView {
+            id: EventId {
+                item,
+                key: "",
+                group: 0,
+            },
+            pos,
+            boot: self.boot,
+            at,
+            actor: ActorView::System,
+            channel: Channel::System,
+            kind: EventKind::Report,
+            summary: &code,
+            detail: EventDetail::Report(StoreErrorView {
+                code: &code,
+                item: Some(item),
+                path: None,
+            }),
+        };
+        let frame = encode(self.boot, pos, &v);
+        self.push(Ev {
+            pos,
+            frame,
+            audience: Audience::All,
+        })
     }
 
+    fn push(&mut self, ev: Ev) -> u64 {
+        let pos = ev.pos;
+        self.next += 1;
+        if self.ring.len() == RING_CAP {
+            self.ring.pop_front();
+        }
+        // No subscriber is not an error.
+        let _ = self.tx.send(ev.clone());
+        self.ring.push_back(ev);
+        pos
+    }
+
+    /// Events after `pos` of `boot`, or `Resync` when `pos` is from another boot, ahead of the
+    /// log, or older than the ring (R3.5, R3.6).
     pub fn since(&self, boot: u64, pos: u64) -> Since<'_> {
-        todo!()
+        let oldest = self.ring.front().map_or(self.next, |e| e.pos);
+        if boot != self.boot || pos >= self.next || pos.saturating_add(1) < oldest {
+            return Since::Resync;
+        }
+        let skip = usize::try_from(pos + 1 - oldest).unwrap_or(usize::MAX);
+        Since::Replay(self.ring.range(skip.min(self.ring.len())..))
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Ev> {
-        todo!()
+        self.tx.subscribe()
+    }
+}
+
+/// `id: <boot hex>-<pos>\nevent: ev\ndata: <EventView JSON>\n\n` (design "SSE frame").
+fn encode(boot: u64, pos: u64, v: &EventView<'_>) -> Bytes {
+    let mut buf = Vec::with_capacity(512);
+    // Writes into a `Vec` cannot fail; serializing borrowed wire views cannot fail.
+    let _ = write!(buf, "id: {boot:016x}-{pos}\nevent: ev\ndata: ");
+    let _ = serde_json::to_writer(&mut buf, v);
+    buf.extend_from_slice(b"\n\n");
+    Bytes::from(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame_pos(ev: &Ev) -> u64 {
+        ev.pos
+    }
+
+    fn count(s: Since<'_>) -> Option<usize> {
+        match s {
+            Since::Replay(it) => Some(it.count()),
+            Since::Resync => None,
+        }
+    }
+
+    #[test]
+    fn store_code_is_kebab() {
+        assert_eq!(store_code(&StoreError::UserUnset), "user-unset");
+        assert_eq!(
+            store_code(&StoreError::NotOwnItem { login: "x".into() }),
+            "not-own-item"
+        );
+    }
+
+    #[test]
+    fn ring_since_and_broadcast() {
+        let mut log = EventLog::new(7);
+        let mut rx = log.subscribe();
+        let id = ItemId::from_raw([1; 5]);
+        assert_eq!(count(log.since(7, 0)), Some(0));
+        for _ in 0..3 {
+            log.report(id, &StoreError::UserUnset, Millis(5));
+        }
+        let got = rx.try_recv().unwrap();
+        assert_eq!(got.pos, 1);
+        let text = std::str::from_utf8(&got.frame).unwrap();
+        assert!(
+            text.starts_with("id: 0000000000000007-1\nevent: ev\ndata: {"),
+            "{text}"
+        );
+        assert!(text.ends_with("}\n\n"));
+        assert!(text.contains(r#""kind":"report""#));
+        let Since::Replay(it) = log.since(7, 1) else {
+            panic!()
+        };
+        assert_eq!(it.map(frame_pos).collect::<Vec<_>>(), [2, 3]);
+        assert!(matches!(log.since(8, 1), Since::Resync));
+        assert_eq!(count(log.since(7, 3)), Some(0));
+        assert!(matches!(log.since(7, 4), Since::Resync));
+        for _ in 0..RING_CAP {
+            log.report(id, &StoreError::UserUnset, Millis(5));
+        }
+        // Ring holds 4..=2051; pos 3 is still contiguous, pos 2 is not.
+        assert_eq!(count(log.since(7, 3)), Some(RING_CAP));
+        assert!(matches!(log.since(7, 2), Since::Resync));
     }
 }

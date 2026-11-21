@@ -390,6 +390,7 @@ dependencies = [
  "pernix-rules",
  "pernix-store",
  "proptest",
+ "serde_json",
  "tokio",
 ]
 

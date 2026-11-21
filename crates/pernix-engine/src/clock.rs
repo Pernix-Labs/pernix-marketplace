@@ -1,14 +1,6 @@
 //! Injected time and entropy: real impls over `SystemTime`/`Instant` and `getrandom`.
-#![allow(
-    unused_variables,
-    clippy::needless_pass_by_value,
-    clippy::ptr_arg,
-    reason = "stub: bodies land in task 4"
-)]
 
-use std::time::Instant;
-
-use getrandom as _; // `OsEntropy` (task 4)
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use pernix_model::Millis;
 
@@ -31,7 +23,9 @@ pub struct SystemClock {
 
 impl SystemClock {
     pub fn new() -> SystemClock {
-        todo!()
+        SystemClock {
+            start: Instant::now(),
+        }
     }
 }
 
@@ -43,10 +37,13 @@ impl Default for SystemClock {
 
 impl Clock for SystemClock {
     fn now(&self) -> Millis {
-        todo!()
+        let ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        Millis(i64::try_from(ms).unwrap_or(i64::MAX))
     }
     fn mono_ms(&self) -> u64 {
-        todo!()
+        u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 }
 
@@ -56,6 +53,27 @@ pub struct OsEntropy;
 
 impl Entropy for OsEntropy {
     fn fill(&self, buf: &mut [u8]) {
-        todo!()
+        // An OS without a working entropy source cannot mint ids safely: stop.
+        #[allow(
+            clippy::expect_used,
+            reason = "no safe fallback for missing OS entropy"
+        )]
+        getrandom::fill(buf).expect("OS entropy source");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_clock_and_entropy() {
+        let c = SystemClock::new();
+        assert!(c.now().0 > 1_600_000_000_000);
+        assert!(c.mono_ms() < 60_000);
+        let (mut a, mut b) = ([0u8; 16], [0u8; 16]);
+        OsEntropy.fill(&mut a);
+        OsEntropy.fill(&mut b);
+        assert_ne!(a, b);
     }
 }

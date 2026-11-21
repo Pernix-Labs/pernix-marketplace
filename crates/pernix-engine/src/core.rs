@@ -1,34 +1,36 @@
 //! `Core`: open repos, the index, derived data, event log, logins, config. Every write =
 //! verify actor -> channel table -> load -> rules -> save -> index -> events (design "Overview").
-#![allow(
-    dead_code,
-    unused_variables,
-    clippy::needless_pass_by_value,
-    clippy::ptr_arg,
-    reason = "stub: bodies land in task 4"
-)]
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use pernix_model::wire::{BoardQuery, Staged};
+use pernix_model::wire::{
+    self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
+    HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
+    ReviewView, RoundView, RunView, SealView, Staged, SubmissionView, ThreadStateView, ThreadView,
+};
 use pernix_model::{
-    Actor, AttachmentId, Channel, Command, CreateItem, IdemKey, ItemId, MediaType, Millis,
-    RuleError,
+    Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
+    MediaType, Millis, Observations, Op, RuleError, SealCheck, ThreadState,
 };
+use pernix_rules::{Inputs, MoveVerdict, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
-    Due, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo, StoreError,
+    DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
+    RepoOpts, SealState, StoreError, Who,
 };
 
-use crate::channels::ChannelNotAllowed;
+use crate::board::IndexBoard;
+use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
 use crate::clock::{Clock, Entropy};
-use crate::derived::Derived;
-use crate::events::EventLog;
-use crate::logins::Logins;
-use crate::roots::Root;
-use crate::sched::{Flight, SlotIx};
+use crate::derived::{Derived, dependents, derive, seen, unseen};
+use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
+use crate::logins::{Logins, valid_login};
+use crate::roots::{self, Root};
+use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
 
 /// The daemon data dir (`$HOME/.pernix`, `%USERPROFILE%\.pernix`); P8 may move it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,12 +39,22 @@ pub struct DataDir(pub PathBuf);
 impl DataDir {
     /// `$HOME/.pernix` (`%USERPROFILE%\.pernix`).
     pub fn from_home() -> Option<DataDir> {
-        todo!()
+        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        std::env::var_os(var)
+            .filter(|h| !h.is_empty())
+            .map(|h| DataDir(PathBuf::from(h).join(".pernix")))
     }
 
     /// Creates the dir owner-only (0700; owner-only DACL on Windows).
     pub fn create(&self) -> std::io::Result<()> {
-        todo!()
+        std::fs::create_dir_all(&self.0)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700))?;
+        }
+        // shortcut: Windows keeps the inherited ACL of the user profile dir (owner + admins), P8 sets an explicit DACL.
+        Ok(())
     }
 }
 
@@ -68,15 +80,24 @@ pub struct Ring<T, const N: usize> {
 
 impl<T, const N: usize> Ring<T, N> {
     pub fn new() -> Self {
-        todo!()
+        Ring {
+            buf: std::collections::VecDeque::with_capacity(N),
+        }
     }
 
     pub fn push(&mut self, v: T) {
-        todo!()
+        if self.buf.len() == N {
+            self.buf.pop_front();
+        }
+        self.buf.push_back(v);
     }
 
     pub fn last(&self) -> Option<&T> {
-        todo!()
+        self.buf.back()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.buf.iter()
     }
 }
 
@@ -137,6 +158,8 @@ pub enum CoreError {
 pub struct Core {
     repos: Vec<Slot>,
     index: Index,
+    /// Slot of each index scan position (`Index::source`).
+    src: Vec<usize>,
     derived: HashMap<ItemId, Derived>,
     /// Key of each item's `Created` event (DE3, R1.6).
     creates: HashMap<IdemKey, ItemId>,
@@ -148,43 +171,251 @@ pub struct Core {
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
 pub type Render<'r> = &'r mut dyn FnMut(&str, ItemId) -> Arc<str>;
 
+/// `IdCollision` retries with fresh entropy (R1.2).
+const TRIES: usize = 4;
+/// Entropy per attempt: 64 ids of 5 bytes.
+// shortcut: a post with more than 62 images gets `EntropyExhausted`; raise if P2 ever allows that many.
+const ENTROPY: usize = 5 * 64;
+
+fn obs(e: &Entry) -> Observations {
+    Observations {
+        seal: match e.seal {
+            SealState::Checked(c, at) => Some((c, at)),
+            SealState::Open | SealState::Unchecked => None,
+        },
+        ..Observations::default()
+    }
+}
+
+fn seal_view(s: SealState) -> SealView {
+    match s {
+        SealState::Open | SealState::Unchecked => SealView::Unchecked,
+        SealState::Checked(SealCheck::Match, _) => SealView::Match,
+        SealState::Checked(SealCheck::Mismatch, _) => SealView::Mismatch,
+    }
+}
+
+fn millis_time(m: Millis) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(u64::try_from(m.0).unwrap_or(0))
+}
+
+/// Serializes a wire view into `out` (cleared first). A macro: the engine names no `serde` trait.
+macro_rules! json {
+    ($v:expr, $out:expr $(,)?) => {{
+        let out: &mut Vec<u8> = $out;
+        out.clear();
+        // Wire views hold only serializable data and a `Vec` writer cannot fail.
+        let _ = serde_json::to_writer(out, &$v);
+    }};
+}
+
+/// Opens one root. Failures become the slot state (R12, R15.2).
+fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -> Slot {
+    let own: Vec<&str> = own.iter().map(|l| &**l).collect();
+    let o = RepoOpts {
+        path: &root.path,
+        login,
+        own_logins: &own,
+        policy: &DefaultPolicy,
+        git: cfg.git.clone(),
+        crash_at: None,
+    };
+    let mut slot = Slot {
+        repo: None,
+        orca_id: root.orca_id.clone(),
+        path: root.path.clone(),
+        state: RepoState::InSync,
+        last: LastOps::default(),
+        reports: Ring::new(),
+        flight: Flight::default(),
+    };
+    match Repo::open(&o, cfg.clock.now()) {
+        Ok((repo, reports)) => {
+            slot.repo = Some(repo);
+            reports.into_iter().for_each(|r| slot.reports.push(r));
+        }
+        Err(e) => {
+            slot.state = match &e {
+                StoreError::UserUnset => RepoState::NeedsLogin,
+                StoreError::NotARepo { .. } | StoreError::BareRepo { .. } => {
+                    RepoState::SkippedNotGit
+                }
+                e => RepoState::Unreadable {
+                    reason: store_code(e).into(),
+                },
+            };
+            slot.reports.push(e);
+        }
+    }
+    slot
+}
+
+fn net_command(repo: &Repo, op: &str) -> Box<str> {
+    format!("git -C {} {op} origin pernix", repo.data_dir().display()).into()
+}
+
 impl Core {
     /// Opens every root, scans the index and runs the warm pass (DE3). Open and scan errors land in slots.
     pub fn open(cfg: Config, roots: &[Root], boot: u64) -> Core {
-        todo!()
+        let logins = Logins::load(&cfg.data).unwrap_or_default();
+        let mut core = Core {
+            repos: Vec::new(),
+            index: Index::default(),
+            src: Vec::new(),
+            derived: HashMap::new(),
+            creates: HashMap::new(),
+            log: EventLog::new(boot),
+            logins,
+            cfg,
+        };
+        core.set_roots(roots);
+        core
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.
     pub fn set_roots(&mut self, roots: &[Root]) {
-        todo!()
+        let mut old = std::mem::take(&mut self.repos);
+        for r in roots {
+            match old
+                .iter()
+                .position(|s| s.orca_id == r.orca_id && s.path == r.path)
+            {
+                Some(i) => self.repos.push(old.swap_remove(i)),
+                None => {
+                    let s = open_slot(&self.cfg, r, self.logins.own(), None);
+                    self.repos.push(s);
+                }
+            }
+        }
+        drop(old); // releases the store locks of removed repos
+        let _ = roots::save(&self.cfg.data, roots);
+        self.rescan();
+    }
+
+    /// Own logins, index scan and warm pass for items without derived data.
+    fn rescan(&mut self) {
+        let logins: Vec<&str> = self
+            .repos
+            .iter()
+            .filter_map(|s| s.repo.as_ref().map(Repo::login))
+            .collect();
+        self.logins.union(&logins);
+        let open: Vec<(usize, &Repo)> = self
+            .repos
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.repo.as_ref().map(|r| (i, r)))
+            .collect();
+        let refs: Vec<&Repo> = open.iter().map(|(_, r)| *r).collect();
+        let (index, errors) = Index::scan(&refs);
+        self.src = open.iter().map(|(i, _)| *i).collect();
+        self.index = index;
+        for e in errors {
+            if let Some(s) = self.repos.first_mut() {
+                s.reports.push(e);
+            }
+        }
+        let ids: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix).id)
+            .filter(|id| !self.derived.contains_key(id))
+            .collect();
+        self.derived.retain(|id, _| self.index.index(*id).is_some());
+        self.rederive(&ids, true);
+    }
+
+    /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
+    fn rederive(&mut self, ids: &[ItemId], seen_too: bool) {
+        let now = self.cfg.clock.now();
+        let board = IndexBoard { index: &self.index };
+        for &id in ids {
+            let Some(ix) = self.index.index(id) else {
+                continue;
+            };
+            let e = self.index.get(ix);
+            if e.error.is_some() {
+                continue;
+            }
+            let slot = self.src[usize::from(self.index.source(ix))];
+            let Some(repo) = self.repos[slot].repo.as_mut() else {
+                continue;
+            };
+            let Ok(item) = repo.load(id) else {
+                continue;
+            };
+            let mut d = derive(&item, &board, &obs(e), self.cfg.cap, now);
+            if !seen_too && let Some(old) = self.derived.get_mut(&id) {
+                d.seen = std::mem::take(&mut old.seen);
+            }
+            if let Some(ev) = item.history.as_slice().first()
+                && matches!(ev.op, Op::Created { .. })
+            {
+                self.creates.insert(ev.key, id);
+            }
+            self.derived.insert(id, d);
+        }
     }
 
     pub fn slots(&self) -> &[Slot] {
-        todo!()
+        &self.repos
     }
 
     pub fn index(&self) -> &Index {
-        todo!()
+        &self.index
     }
 
     pub fn log(&self) -> &EventLog {
-        todo!()
+        &self.log
     }
 
     pub fn own_logins(&self) -> &[Box<str>] {
-        todo!()
+        self.logins.own()
     }
 
     pub fn cfg(&self) -> &Config {
-        todo!()
+        &self.cfg
+    }
+
+    pub fn derived(&self, id: ItemId) -> Option<&Derived> {
+        self.derived.get(&id)
     }
 
     /// `verify_seals` after listeners are up (P3 NFR).
     pub fn verify_seals(&mut self) {
-        todo!()
+        let now = self.cfg.clock.now();
+        let refs: Vec<&Repo> = self.repos.iter().filter_map(|s| s.repo.as_ref()).collect();
+        self.index.verify_seals(&refs, now);
+        let sealed: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix))
+            .filter(|e| matches!(e.seal, SealState::Checked(..)))
+            .map(|e| e.id)
+            .collect();
+        self.rederive(&sealed, false);
+    }
+
+    /// Slot holding index entry `id`.
+    fn slot_of(&self, id: ItemId) -> Result<usize, CoreError> {
+        let ix = self.index.index(id).ok_or(CoreError::NotFound(id))?;
+        let slot = self.src[usize::from(self.index.source(ix))];
+        if self.repos[slot].repo.is_none() {
+            return Err(CoreError::Unavailable("repo"));
+        }
+        Ok(slot)
+    }
+
+    fn load(&mut self, id: ItemId) -> Result<(usize, Item), CoreError> {
+        let slot = self.slot_of(id)?;
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        Ok((slot, repo.load(id).map_err(CoreError::Store)?))
     }
 
     /// Writes `wire::Applied` JSON into `out`.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "owned API; rules consume one clone per IdCollision try"
+    )]
     pub fn command(
         &mut self,
         id: ItemId,
@@ -194,10 +425,145 @@ impl Core {
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
-        todo!()
+        check(&CHANNELS, tag(&cmd.kind), channel).map_err(CoreError::ChannelNotAllowed)?;
+        let (slot, mut item) = self.load(id)?;
+        let now = self.cfg.clock.now();
+        let before = item.history.len();
+        let (status, counted) = (item.status, counts_toward_cap(&item));
+        let mut entropy = [0u8; ENTROPY];
+        let mut result = Err(RuleError::IdCollision);
+        {
+            let board = IndexBoard { index: &self.index };
+            for _ in 0..TRIES {
+                self.cfg.entropy.fill(&mut entropy);
+                let ctx = pernix_rules::Ctx {
+                    now,
+                    entropy: &entropy,
+                    board: &board,
+                    cap: self.cfg.cap,
+                    channel,
+                };
+                result = pernix_rules::apply(&mut item, cmd.clone(), actor, &ctx);
+                if result != Err(RuleError::IdCollision) {
+                    break;
+                }
+            }
+        }
+        let applied = result.map_err(CoreError::Rule)?;
+        if applied.replayed {
+            let range = usize::try_from(applied.first_seq.saturating_sub(1)).unwrap_or(0)
+                ..usize::try_from(applied.first_seq.saturating_sub(1))
+                    .unwrap_or(0)
+                    .saturating_add(usize::from(applied.count));
+            self.write_applied(slot, &item, range, None, true, actor, render, out);
+            return Ok(());
+        }
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        // A failed save drops `item`: memory equals disk (R1.5).
+        repo.save(&item, now).map_err(CoreError::Store)?;
+        self.index.put(repo, &item);
+        self.after_write(&item, status, counted, now);
+        let poss = self.publish(&item, before);
+        let len = item.history.len();
+        self.write_applied(
+            slot,
+            &item,
+            before..len,
+            Some(&poss),
+            false,
+            actor,
+            render,
+            out,
+        );
+        Ok(())
+    }
+
+    /// Derived refresh after a save of `item` (DE4).
+    fn after_write(
+        &mut self,
+        item: &Item,
+        status: pernix_model::Status,
+        counted: bool,
+        now: Millis,
+    ) {
+        let board = IndexBoard { index: &self.index };
+        let e = self.index.index(item.id).map(|ix| obs(self.index.get(ix)));
+        let d = derive(item, &board, &e.unwrap_or_default(), self.cfg.cap, now);
+        self.derived.insert(item.id, d);
+        if item.status == status {
+            return;
+        }
+        let mut ixs = Vec::new();
+        dependents(&self.index, item.id, &mut ixs);
+        if counted != counts_toward_cap(item) {
+            ixs.extend((0..self.index.len()).filter(|&ix| {
+                let e = self.index.get(ix);
+                e.status == pernix_model::Status::Planned && *self.index.repo_key(e) == item.repo
+            }));
+        }
+        let ids: Vec<ItemId> = ixs
+            .into_iter()
+            .map(|ix| self.index.get(ix).id)
+            .filter(|id| *id != item.id)
+            .collect();
+        self.rederive(&ids, false);
+    }
+
+    /// Appends history events `from..` of `item` to the log; returns their positions.
+    fn publish(&mut self, item: &Item, from: usize) -> Vec<u64> {
+        (from..item.history.len())
+            .map(|ix| self.log.append(item, ix))
+            .collect()
+    }
+
+    /// `wire::Applied` for history events `range`; `poss` = log positions (0 on replay).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one internal writer shared by command and create"
+    )]
+    fn write_applied(
+        &mut self,
+        slot: usize,
+        item: &Item,
+        range: std::ops::Range<usize>,
+        poss: Option<&[u64]>,
+        replayed: bool,
+        viewer: &Actor,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) {
+        let boot = self.log.boot();
+        let mut parts: Vec<Parts> = range.clone().map(|_| Parts::default()).collect();
+        let events: Vec<EventView<'_>> = parts
+            .iter_mut()
+            .zip(range)
+            .enumerate()
+            .map(|(n, (p, ix))| {
+                let pos = poss.and_then(|v| v.get(n)).copied().unwrap_or(0);
+                view(item, ix, pos, boot, p)
+            })
+            .collect();
+        let texts = self.texts(slot, item, viewer, render);
+        let v = self.item_view(item, viewer, &texts);
+        json!(
+            wire::Applied {
+                item: item.id,
+                replayed,
+                events: &events,
+                item_view: Some(v),
+            },
+            out,
+        );
     }
 
     /// `IdCollision` retried 4 times (R1.2); a known key replays (R1.6). Writes `wire::Applied` JSON.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "owned API; rules consume one clone per IdCollision try"
+    )]
     pub fn create(
         &mut self,
         cmd: CreateItem,
@@ -207,12 +573,123 @@ impl Core {
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<ItemId, CoreError> {
-        todo!()
+        check(&CHANNELS, crate::CmdTag::Create, channel).map_err(CoreError::ChannelNotAllowed)?;
+        if let Some(&id) = self.creates.get(&key) {
+            let (slot, item) = self.load(id)?;
+            let first = item.history.as_slice().first();
+            if first.is_none_or(|e| e.fingerprint != fingerprint(&cmd)) {
+                return Err(CoreError::Rule(RuleError::IdempotencyConflict));
+            }
+            let n = item
+                .history
+                .as_slice()
+                .iter()
+                .take_while(|e| e.key == key)
+                .count();
+            self.write_applied(slot, &item, 0..n, None, true, actor, render, out);
+            return Ok(id);
+        }
+        let slot = self
+            .repos
+            .iter()
+            .position(|s| *s.orca_id == *cmd.repo.as_str())
+            .ok_or_else(|| CoreError::NoRepo(cmd.repo.as_str().into()))?;
+        if self.repos[slot].repo.is_none() {
+            return Err(CoreError::Unavailable("repo"));
+        }
+        let now = self.cfg.clock.now();
+        let mut entropy = [0u8; ENTROPY];
+        let mut result = Err(RuleError::IdCollision);
+        {
+            let board = IndexBoard { index: &self.index };
+            for _ in 0..TRIES {
+                self.cfg.entropy.fill(&mut entropy);
+                let ctx = pernix_rules::Ctx {
+                    now,
+                    entropy: &entropy,
+                    board: &board,
+                    cap: self.cfg.cap,
+                    channel,
+                };
+                result = pernix_rules::create(cmd.clone(), key, actor, &ctx);
+                if !matches!(result, Err(RuleError::IdCollision)) {
+                    break;
+                }
+            }
+        }
+        let item = result.map_err(CoreError::Rule)?;
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        repo.create(&item, now).map_err(CoreError::Store)?;
+        self.index.put(repo, &item);
+        self.creates.insert(key, item.id);
+        self.after_write(&item, item.status, false, now);
+        let poss = self.publish(&item, 0);
+        let len = item.history.len();
+        self.write_applied(slot, &item, 0..len, Some(&poss), false, actor, render, out);
+        Ok(item.id)
+    }
+
+    fn writable(&self, e: &Entry) -> bool {
+        e.error.is_none()
+            && !e.status.is_terminal()
+            && self
+                .logins
+                .own()
+                .iter()
+                .any(|l| **l == *self.index.name(u32::from(e.login)))
     }
 
     /// Writes `wire::Board` JSON from the index (R2.5, R2.6).
     pub fn board(&self, q: &BoardQuery, out: &mut Vec<u8>) -> Result<(), CoreError> {
-        todo!()
+        let codes: Vec<Option<String>> = (0..self.index.len())
+            .map(|ix| self.index.get(ix).error.as_deref().map(store_code))
+            .collect();
+        let entries = (0..self.index.len())
+            .map(|ix| (ix, self.index.get(ix)))
+            .filter(|(_, e)| q.project.is_none_or(|p| *self.index.project(e) == p))
+            .filter(|(_, e)| q.repo.is_none_or(|r| *self.index.repo_key(e) == r))
+            .map(|(ix, e)| {
+                let d = self.derived.get(&e.id);
+                let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
+                wire::BoardEntry {
+                    id: e.id,
+                    ty: e.ty,
+                    title: &e.title,
+                    status: e.status,
+                    status_since: e.status_since,
+                    assignee: match e.assignee {
+                        Who::None => AssigneeView::None,
+                        Who::Human => AssigneeView::Human,
+                        Who::Agent(h) => AssigneeView::Agent {
+                            handle: self.index.name(h),
+                            agent: name(e.agent).unwrap_or("unknown"),
+                            model: name(e.model).unwrap_or("unknown"),
+                        },
+                    },
+                    agent: name(e.agent),
+                    model: name(e.model),
+                    repo: self.index.repo_key(e).as_str(),
+                    project: self.index.project(e).as_str(),
+                    login: self.index.name(u32::from(e.login)),
+                    gates: d.and_then(|d| d.gates),
+                    seal: seal_view(e.seal),
+                    flags: d.map(|d| d.flags).unwrap_or_default(),
+                    writable: self.writable(e),
+                    error: codes[ix as usize].as_deref(),
+                }
+            })
+            .collect();
+        json!(
+            wire::Board {
+                entries,
+                at: self.cfg.clock.now(),
+            },
+            out,
+        );
+        Ok(())
     }
 
     /// Writes `wire::ItemView` JSON; notes filtered for `viewer` (R6.2).
@@ -223,7 +700,11 @@ impl Core {
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
-        todo!()
+        let (slot, item) = self.load(id)?;
+        let texts = self.texts(slot, &item, viewer, render);
+        let v = self.item_view(&item, viewer, &texts);
+        json!(v, out);
+        Ok(())
     }
 
     /// Writes `wire::Notes` JSON for one attachment version; drafts only to their author (R10.2).
@@ -235,7 +716,278 @@ impl Core {
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
-        todo!()
+        let (slot, item) = self.load(id)?;
+        let a = item
+            .attachments
+            .iter()
+            .find(|a| a.id == at)
+            .ok_or(CoreError::Rule(RuleError::UnknownAttachment(at)))?;
+        let texts = self.texts(slot, &item, viewer, render);
+        let notes = note_views(&item, viewer, &texts)
+            .into_iter()
+            .filter(|(target, _)| *target == at)
+            .map(|(_, v)| v)
+            .collect();
+        json!(
+            wire::Notes {
+                attachment: at,
+                file: &a.name,
+                notes,
+            },
+            out,
+        );
+        Ok(())
+    }
+
+    /// Rendered markdown and note excerpts an `ItemView` borrows.
+    fn texts(&mut self, slot: usize, item: &Item, viewer: &Actor, render: Render<'_>) -> Texts {
+        let description = render(&item.description, item.id);
+        let posts = item
+            .threads
+            .iter()
+            .flat_map(|t| &t.posts)
+            .map(|p| render(&p.body, item.id))
+            .collect();
+        let me = viewer_key(viewer);
+        let visible: Vec<&pernix_model::Note> = item
+            .notes
+            .iter()
+            .filter(|n| n.sent.is_some() || Some(actor_key(item, n.author)) == me)
+            .collect();
+        let notes = visible.iter().map(|n| render(&n.body, item.id)).collect();
+        let mut files: Vec<(AttachmentId, String)> = Vec::new();
+        if let Some(repo) = self.repos[slot].repo.as_ref() {
+            for n in &visible {
+                if files.iter().any(|(a, _)| *a == n.target) {
+                    continue;
+                }
+                let mut text = String::new();
+                if let Ok(mut f) = repo.open_attachment(item.id, n.target) {
+                    let _ = f.read_to_string(&mut text);
+                }
+                files.push((n.target, text));
+            }
+        }
+        let board = IndexBoard { index: &self.index };
+        Texts {
+            description,
+            posts,
+            notes,
+            files,
+            moves: moves(item, viewer, &board, self.cfg.cap),
+        }
+    }
+
+    fn item_view<'a>(&'a self, item: &'a Item, viewer: &Actor, t: &'a Texts) -> ItemView<'a> {
+        let av = |r| actor_view(item, r);
+        let entry = self.index.index(item.id).map(|ix| self.index.get(ix));
+        let mut posts = t.posts.iter();
+        let mut order: Vec<usize> = (0..item.history.len()).collect();
+        let h = item.history.as_slice();
+        order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
+        ItemView {
+            id: item.id,
+            ty: item.ty,
+            status: item.status,
+            status_since: item.status_since,
+            title: &item.title,
+            description: &item.description,
+            description_html: &t.description,
+            project: item.project.as_str(),
+            repo: item.repo.as_str(),
+            login: entry.map_or("", |e| self.index.name(u32::from(e.login))),
+            agent: item.agent.as_ref().map(|a| a.as_str()),
+            model: item.model.as_ref().map(|m| m.as_str()),
+            effort: item.effort,
+            assignee: match item.assignee {
+                Assignee::None => AssigneeView::None,
+                Assignee::Human => AssigneeView::Human,
+                Assignee::Agent(i) => match av(pernix_model::ActorRef::Agent(i)) {
+                    ActorView::Agent {
+                        handle,
+                        agent,
+                        model,
+                        ..
+                    } => AssigneeView::Agent {
+                        handle,
+                        agent,
+                        model,
+                    },
+                    _ => AssigneeView::None,
+                },
+            },
+            deps: &item.deps,
+            skips: item.skips,
+            auto_approve: item.auto_approve,
+            auto_merge: item.auto_merge,
+            docs: item.docs.as_deref(),
+            branch: item.branch.as_deref(),
+            head: item.head,
+            review: ReviewView {
+                rounds: item
+                    .review
+                    .rounds
+                    .iter()
+                    .map(|r| RoundView {
+                        n: r.n,
+                        from: r.from,
+                        to: r.to,
+                        report: r.report,
+                        reviewer: r.reviewer.map(av),
+                        verdict: r.verdict,
+                    })
+                    .collect(),
+                rejections: item.review.rejections,
+                overrides: item.review.overrides,
+                held_since: item.review.held_since,
+                last_reviewed: item.review.last_reviewed,
+            },
+            qa: QaView {
+                phase: item.qa.phase,
+                case_author: item.qa.case_author.map(av),
+                cases: item.qa.cases,
+                case_reviewer: item.qa.case_review.map(|(r, _)| av(r)),
+                case_verdict: item.qa.case_review.map(|(_, v)| v),
+                runs: item
+                    .qa
+                    .runs
+                    .iter()
+                    .map(|r| RunView {
+                        attachment: r.attachment,
+                        by: av(r.by),
+                        head: r.head,
+                        at: r.at,
+                        cases: &r.cases,
+                    })
+                    .collect(),
+                rejections: item.qa.rejections,
+                overrides: item.qa.overrides,
+                held_since: item.qa.held_since,
+            },
+            pr: item.pr.as_ref(),
+            assignments: item
+                .assignments
+                .iter()
+                .map(|a| AssignmentView {
+                    dispatch: a.dispatch,
+                    task: a.task,
+                    worktree: &a.worktree,
+                    actor: av(pernix_model::ActorRef::Agent(a.actor)),
+                    started: a.started,
+                    end: a.end.as_ref(),
+                    last_pushed: a.last_pushed,
+                    pause: a.pause.as_ref(),
+                    worktree_fate: a.worktree_fate.as_ref(),
+                })
+                .collect(),
+            attachments: item
+                .attachments
+                .iter()
+                .map(|a| AttachmentView {
+                    id: a.id,
+                    name: &a.name,
+                    media: &a.media,
+                    size: a.size,
+                    hash: a.hash,
+                    lines: a.lines,
+                    kind: a.kind,
+                    origin: a.origin,
+                    by: av(a.by),
+                    at: a.at,
+                })
+                .collect(),
+            threads: item
+                .threads
+                .iter()
+                .map(|th| ThreadView {
+                    id: th.id,
+                    opened_by: av(th.opened_by),
+                    at: th.at,
+                    state: match &th.state {
+                        ThreadState::Open => ThreadStateView::Open,
+                        ThreadState::Resolved { by, at, note } => ThreadStateView::Resolved {
+                            by: av(*by),
+                            at: *at,
+                            note: note.as_deref(),
+                        },
+                    },
+                    posts: th
+                        .posts
+                        .iter()
+                        .map(|p| PostView {
+                            id: p.id,
+                            author: av(p.author),
+                            at: p.at,
+                            body: &p.body,
+                            body_html: posts.next().map_or("", |h| h),
+                            needs_reply: p.needs_reply,
+                            images: &p.images,
+                            cites: &p.cites,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            notes: note_views(item, viewer, t)
+                .into_iter()
+                .map(|(_, v)| v)
+                .collect(),
+            submissions: item
+                .submissions
+                .iter()
+                .map(|s| SubmissionView {
+                    id: s.id,
+                    by: av(s.by),
+                    at: s.at,
+                    target: s.target,
+                    notes: &s.notes,
+                })
+                .collect(),
+            actors: (0..item.actors.len())
+                .map(|i| {
+                    av(pernix_model::ActorRef::Agent(
+                        u16::try_from(i).unwrap_or(u16::MAX),
+                    ))
+                })
+                .collect(),
+            created_by: av(item.created_by),
+            human_go: item.human_go,
+            relates_to: &item.relates_to,
+            outcome: item.outcome,
+            history: order
+                .into_iter()
+                .map(|i| HistoryView {
+                    id: wire::EventId {
+                        item: item.id,
+                        key: h[i].key.as_str(),
+                        group: crate::events::group(item, i),
+                    },
+                    at: h[i].at,
+                    actor: av(h[i].actor),
+                    channel: h[i].channel,
+                    op: &h[i].op,
+                })
+                .collect(),
+            moves: t.moves.each_ref().map(|m| MoveView {
+                to: m.to,
+                verdict: match &m.verdict {
+                    MoveVerdict::Unreachable => MoveVerdictView::Unreachable,
+                    MoveVerdict::Allowed { needs } => MoveVerdictView::Allowed {
+                        needs: needs_view(*needs),
+                    },
+                    MoveVerdict::Rejected { error, needs } => MoveVerdictView::Rejected {
+                        error,
+                        needs: needs_view(*needs),
+                    },
+                },
+            }),
+            flags: self
+                .derived
+                .get(&item.id)
+                .map(|d| d.flags)
+                .unwrap_or_default(),
+            seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
+            writable: entry.is_some_and(|e| self.writable(e)),
+        }
     }
 
     /// Stages upload bytes in the item's repo (R9.1, R9.2).
@@ -245,64 +997,378 @@ impl Core {
         bytes: &[u8],
         media: &MediaType,
     ) -> Result<Staged, CoreError> {
-        todo!()
+        let slot = self.slot_of(id)?;
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let s = repo.stage(bytes, media).map_err(CoreError::Store)?;
+        Ok(Staged {
+            hash: s.hash,
+            size: s.size,
+            lines: s.lines,
+            media: media.clone(),
+        })
     }
 
     /// Attachment bytes and media type (R9.6).
-    pub fn attachment(&self, id: ItemId, at: AttachmentId) -> Result<(File, MediaType), CoreError> {
-        todo!()
+    pub fn attachment(
+        &mut self,
+        id: ItemId,
+        at: AttachmentId,
+    ) -> Result<(File, MediaType), CoreError> {
+        let (slot, item) = self.load(id)?;
+        let media = item
+            .attachments
+            .into_iter()
+            .find(|a| a.id == at)
+            .ok_or(CoreError::Rule(RuleError::UnknownAttachment(at)))?
+            .media;
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let f = repo.open_attachment(id, at).map_err(CoreError::Store)?;
+        Ok((f, media))
     }
 
-    /// Binds an unbound clone to `login` (R6.7).
+    /// Binds an unbound clone to `login` (R6.7); a bound clone keeps its `pernix.user`.
     pub fn bind_login(&mut self, repo: &str, login: &str) -> Result<(), CoreError> {
-        todo!()
+        let login = valid_login(login).ok_or(CoreError::BadRequest("login"))?;
+        let ix = self
+            .repos
+            .iter()
+            .position(|s| *s.orca_id == *repo)
+            .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
+        if self.repos[ix].repo.is_some() {
+            return Ok(());
+        }
+        let root = Root {
+            orca_id: self.repos[ix].orca_id.clone(),
+            path: self.repos[ix].path.clone(),
+        };
+        let slot = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
+        let err = slot.repo.is_none().then(|| slot.reports.last().cloned());
+        self.repos[ix] = slot;
+        if let Some(e) = err {
+            return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
+        }
+        self.rescan();
+        Ok(())
     }
 
-    /// Replaces `<data>/logins` (R6.7).
+    /// Replaces `<data>/logins` (R6.7) and reopens the repos so writes see the new set.
     pub fn set_logins(&mut self, logins: &[Box<str>]) -> Result<(), CoreError> {
-        todo!()
+        if logins.iter().any(|l| valid_login(l).is_none()) {
+            return Err(CoreError::BadRequest("logins"));
+        }
+        let repos: Vec<Box<str>> = self
+            .repos
+            .iter()
+            .filter_map(|s| s.repo.as_ref().map(|r| r.login().into()))
+            .collect();
+        let repos: Vec<&str> = repos.iter().map(|l| &**l).collect();
+        self.logins
+            .set(&self.cfg.data, logins, &repos)
+            .map_err(|_| CoreError::Unavailable("logins"))?;
+        let roots: Vec<Root> = self
+            .repos
+            .iter()
+            .map(|s| Root {
+                orca_id: s.orca_id.clone(),
+                path: s.path.clone(),
+            })
+            .collect();
+        self.repos.clear(); // releases every store lock before reopening
+        self.set_roots(&roots);
+        Ok(())
     }
 
     /// `Repo::set_push` (R6.3); returns the effective push state.
     pub fn set_push(&mut self, repo: &str, on: bool) -> Result<bool, CoreError> {
-        todo!()
+        let ix = self
+            .slot_ix(repo)
+            .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
+        let r = self.repos[usize::from(ix)]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        r.set_push(on).map_err(CoreError::Store)?;
+        // `DefaultPolicy` allows any remote once `pernix.push` is on; no `origin`, no push.
+        Ok(on && r.fetch_job().is_some())
     }
 
     pub fn slot_ix(&self, repo: &str) -> Option<SlotIx> {
-        todo!()
+        self.repos
+            .iter()
+            .position(|s| *s.orca_id == *repo)
+            .and_then(|i| SlotIx::try_from(i).ok())
     }
 
     pub fn due(&self, ix: SlotIx) -> Option<Due> {
-        todo!()
+        self.repos
+            .get(usize::from(ix))?
+            .repo
+            .as_ref()
+            .map(Repo::due)
     }
 
     /// Marks the slot's fetch in flight.
     pub fn fetch_job(&mut self, ix: SlotIx) -> Option<FetchJob> {
-        todo!()
+        let s = self.repos.get_mut(usize::from(ix))?;
+        if s.flight.fetch {
+            return None;
+        }
+        let job = s.repo.as_ref()?.fetch_job()?;
+        s.flight.fetch = true;
+        Some(job)
     }
 
     /// Marks the slot's push in flight.
     pub fn push_job(&mut self, ix: SlotIx) -> Option<PushJob> {
-        todo!()
+        let s = self.repos.get_mut(usize::from(ix))?;
+        if s.flight.push {
+            return None;
+        }
+        let job = s.repo.as_ref()?.push_job()?;
+        s.flight.push = true;
+        Some(job)
     }
 
     /// `merge_fetched` -> index refresh -> derived + events (DE5) -> slot state.
     pub fn fold_fetch(&mut self, ix: SlotIx, r: FetchResult, now: Millis) {
-        todo!()
+        let i = usize::from(ix);
+        let Some(s) = self.repos.get_mut(i) else {
+            return;
+        };
+        s.flight.fetch = false;
+        let Some(repo) = s.repo.as_mut() else { return };
+        match repo.merge_fetched(r, now) {
+            Ok(out) => {
+                s.last.fetch = Some(now);
+                if matches!(
+                    s.state,
+                    RepoState::FetchFailing { .. } | RepoState::FetchNeedsCredentials { .. }
+                ) {
+                    s.state = RepoState::InSync;
+                }
+                self.index.refresh(repo, &out.changed);
+                for e in out.reports {
+                    if let Some(item) = report_item(&e) {
+                        self.log.report(item, &e, now);
+                    }
+                    s.reports.push(e);
+                }
+                self.merged(i, &out.changed);
+            }
+            Err(e) => {
+                s.state = match &e {
+                    StoreError::CredentialsNeeded { .. } => RepoState::FetchNeedsCredentials {
+                        command: net_command(repo, "fetch"),
+                    },
+                    e => RepoState::FetchFailing {
+                        reason: store_code(e).into(),
+                    },
+                };
+                s.reports.push(e);
+            }
+        }
+    }
+
+    /// Events for history identities a merge brought in, once each (R3.1, DE5); derived refresh.
+    fn merged(&mut self, slot: usize, changed: &[ItemId]) {
+        let now = self.cfg.clock.now();
+        let mut fresh = Vec::new();
+        for &id in changed {
+            let Some(repo) = self.repos[slot].repo.as_mut() else {
+                return;
+            };
+            let Ok(item) = repo.load(id) else { continue };
+            let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
+            unseen(&item, known, &mut fresh);
+            for &(ix, _) in &fresh {
+                self.log.append(&item, ix);
+            }
+            let status = self.derived.contains_key(&id).then_some(item.status);
+            // A merged status change refreshes dependents and capacity like a local one.
+            self.after_write(
+                &item,
+                status.unwrap_or(item.status),
+                counts_toward_cap(&item),
+                now,
+            );
+            if let Some(d) = self.derived.get_mut(&id) {
+                d.seen = seen(&item);
+            }
+            if let Some(ev) = item.history.as_slice().first()
+                && matches!(ev.op, Op::Created { .. })
+            {
+                self.creates.insert(ev.key, id);
+            }
+        }
     }
 
     /// `record_push` -> slot state.
     pub fn fold_push(&mut self, ix: SlotIx, r: PushResult, now: Millis) {
-        todo!()
+        let Some(s) = self.repos.get_mut(usize::from(ix)) else {
+            return;
+        };
+        s.flight.push = false;
+        let Some(repo) = s.repo.as_mut() else { return };
+        match repo.record_push(r, now) {
+            Ok(out) => {
+                s.last.push = Some(now);
+                s.state = RepoState::InSync;
+                out.reports.into_iter().for_each(|e| s.reports.push(e));
+            }
+            Err(e) => {
+                s.state = match &e {
+                    StoreError::CredentialsNeeded { .. } => RepoState::PushNeedsCredentials {
+                        command: net_command(repo, "push"),
+                    },
+                    e => RepoState::PushFailing {
+                        reason: store_code(e).into(),
+                    },
+                };
+                s.reports.push(e);
+            }
+        }
     }
 
     /// Commits every slot whose commit is due (all slots at shutdown with `force`).
     pub fn commit_due(&mut self, now: Millis, force: bool) {
-        todo!()
+        for s in &mut self.repos {
+            let Some(repo) = s.repo.as_mut() else {
+                continue;
+            };
+            let Some(at) = repo.due().commit else {
+                continue;
+            };
+            if !force && at > now {
+                continue;
+            }
+            match repo.commit(now) {
+                Ok(out) => {
+                    if s.state == RepoState::InSync && repo.push_job().is_some() {
+                        s.state = RepoState::LocalCommitsOnly;
+                    }
+                    out.reports.into_iter().for_each(|e| s.reports.push(e));
+                }
+                Err(e) => s.reports.push(e),
+            }
+        }
     }
 
     /// Staging sweep of one slot, `older_than = now - 24 h` (R9.4).
     pub fn sweep(&mut self, ix: SlotIx, now: Millis) {
-        todo!()
+        let Some(s) = self.repos.get_mut(usize::from(ix)) else {
+            return;
+        };
+        let Some(repo) = s.repo.as_ref() else { return };
+        match repo.sweep_staging(millis_time(Millis(now.0.saturating_sub(STAGING_TTL_MS)))) {
+            Ok(_) => s.last.sweep = Some(now),
+            Err(e) => s.reports.push(e),
+        }
+    }
+}
+
+/// Owned texts an `ItemView` borrows.
+struct Texts {
+    description: Arc<str>,
+    /// Post html in thread then post order.
+    posts: Vec<Arc<str>>,
+    /// Html of each note visible to the viewer, in `item.notes` order.
+    notes: Vec<Arc<str>>,
+    /// Source text of each attachment version a visible note targets.
+    files: Vec<(AttachmentId, String)>,
+    /// `pernix_rules::moves` for the viewer; views borrow their errors.
+    moves: [pernix_rules::MoveOption; 9],
+}
+
+fn viewer_key(a: &Actor) -> Option<ActorKey> {
+    match a {
+        Actor::Human => Some(ActorKey::Human),
+        Actor::System => Some(ActorKey::System),
+        Actor::Agent(a) => Some(ActorKey::Agent(a.handle)),
+    }
+}
+
+/// Notes visible to `viewer` (sent, or own drafts) with their attachment (R10.2).
+fn note_views<'a>(
+    item: &'a Item,
+    viewer: &Actor,
+    t: &'a Texts,
+) -> Vec<(AttachmentId, NoteView<'a>)> {
+    let me = viewer_key(viewer);
+    item.notes
+        .iter()
+        .filter(|n| n.sent.is_some() || Some(actor_key(item, n.author)) == me)
+        .zip(&t.notes)
+        .map(|(n, html)| {
+            let file = item
+                .attachments
+                .iter()
+                .find(|a| a.id == n.target)
+                .map_or("", |a| &a.name);
+            let src = t
+                .files
+                .iter()
+                .find(|(a, _)| *a == n.target)
+                .map_or("", |(_, s)| s.as_str());
+            (
+                n.target,
+                NoteView {
+                    id: n.id,
+                    number: n.number,
+                    file,
+                    lines: n.lines,
+                    excerpt: excerpt(src, n.lines),
+                    author: actor_view(item, n.author),
+                    at: n.at,
+                    body: &n.body,
+                    body_html: html,
+                    state: if n.sent.is_some() {
+                        NoteState::Sent
+                    } else {
+                        NoteState::Draft
+                    },
+                    submission: n.sent,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Source lines `start..=end` (1-based) of `src`, without the final newline.
+pub fn excerpt(src: &str, r: LineRange) -> &str {
+    let starts = || std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1));
+    let at = |n: u32| {
+        starts()
+            .nth(usize::try_from(n.saturating_sub(1)).unwrap_or(usize::MAX))
+            .unwrap_or(src.len())
+    };
+    let (a, b) = (at(r.start), at(r.end.saturating_add(1)).min(src.len()));
+    src.get(a..b.max(a))
+        .unwrap_or("")
+        .trim_end_matches(['\n', '\r'])
+}
+
+fn needs_view(i: Inputs) -> Needs {
+    Needs {
+        reason: i.contains(Inputs::REASON),
+        quote: i.contains(Inputs::QUOTE),
+        override_: i.contains(Inputs::OVERRIDE),
+        confirm_drop: i.contains(Inputs::CONFIRM_DROP),
+        superseded_by: i.contains(Inputs::SUPERSEDED_BY),
+        pr_ref: i.contains(Inputs::PR_REF),
+    }
+}
+
+/// Item a store report is about, when it names one (R12.5 `report` events).
+fn report_item(e: &StoreError) -> Option<ItemId> {
+    match e {
+        StoreError::ForeignEdit { item, .. } => *item,
+        StoreError::LateForSealed { item, .. } | StoreError::Tampered { item } => Some(*item),
+        _ => None,
     }
 }
