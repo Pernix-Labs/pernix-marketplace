@@ -8,6 +8,7 @@ use crate::review::Verdict;
 use crate::text::GitSha;
 use crate::time::Millis;
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum QaPhase {
@@ -17,6 +18,7 @@ pub enum QaPhase {
 }
 
 /// QA sub-state. `rejections`/`overrides` drive the round cap (design D11).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QaState {
@@ -30,6 +32,7 @@ pub struct QaState {
     pub held_since: Option<Millis>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunReport {
@@ -41,6 +44,7 @@ pub struct RunReport {
 }
 
 /// One case of a run. `case` is the case path or name.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaseResult {
@@ -49,6 +53,7 @@ pub struct CaseResult {
     pub waiver: Option<Waiver>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CaseOutcome {
@@ -58,6 +63,7 @@ pub enum CaseOutcome {
 }
 
 /// Where a FAIL routes (R10.4).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FailClass {
@@ -67,6 +73,7 @@ pub enum FailClass {
 }
 
 /// Waiver needs a reason and an existing follow-up item (R10.7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Waiver {

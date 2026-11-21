@@ -8,6 +8,7 @@ use crate::text::GitSha;
 use crate::time::Millis;
 
 /// Report verdict for a review round or a QA case review.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
@@ -16,6 +17,7 @@ pub enum Verdict {
 }
 
 /// Code Review sub-state. `rejections`/`overrides` drive the round cap (design D11).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewState {
@@ -27,6 +29,7 @@ pub struct ReviewState {
 }
 
 /// Round `n` reviews `from..to` (`from` = None means branch base).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewRound {

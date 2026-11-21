@@ -1,7 +1,7 @@
 use std::io::Write;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
-const USAGE: &[u8] = b"usage: cargo xtask <command>\ncommands: (none yet)\n";
+const USAGE: &[u8] = b"usage: cargo xtask <command>\ncommands:\n  gen-ts  regenerate web/src/api from the pernix-model wire types\n";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -12,9 +12,40 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::FAILURE,
             }
         }
+        (Some(a), None) if a == "gen-ts" => gen_ts(),
         _ => {
             let _ = std::io::stderr().write_all(USAGE);
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Runs the ignored `write_ts` test of `crates/pernix-model/tests/ts.rs`.
+fn gen_ts() -> ExitCode {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = Command::new(cargo)
+        .args([
+            "test",
+            "--quiet",
+            "--locked",
+            "--package",
+            "pernix-model",
+            "--features",
+            "ts",
+            "--test",
+            "ts",
+            "--",
+            "--ignored",
+            "--exact",
+            "write_ts",
+        ])
+        .status();
+    match status {
+        Ok(s) if s.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "xtask: cannot run cargo: {e}");
+            ExitCode::FAILURE
         }
     }
 }

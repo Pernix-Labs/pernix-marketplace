@@ -69,6 +69,7 @@ impl<K> core::hash::Hash for Id<K> {
 }
 
 /// Why an id string was rejected.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IdError {
@@ -133,6 +134,8 @@ impl<K: Kind> serde::Serialize for Id<K> {
         s.collect_str(self)
     }
 }
+
+crate::ts_as!([K: Kind] Id<K> => String);
 
 /// Validates through `Id::parse`; the error names the `IdError`.
 impl<'de, K: Kind> serde::Deserialize<'de> for Id<K> {

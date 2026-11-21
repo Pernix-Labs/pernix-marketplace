@@ -7,6 +7,7 @@ use crate::text::ContentHash;
 use crate::time::Millis;
 
 /// One of the three Spec docs, in gate order.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -50,6 +51,8 @@ impl Serialize for DocSet {
     }
 }
 
+crate::ts_as!(DocSet => Vec<DocKind>);
+
 impl<'de> Deserialize<'de> for DocSet {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Ok(Vec::<DocKind>::deserialize(d)?
@@ -59,6 +62,7 @@ impl<'de> Deserialize<'de> for DocSet {
 }
 
 /// Doc gate state (R8.1).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DocGate {
@@ -71,6 +75,7 @@ pub enum DocGate {
 }
 
 /// One doc's gate, current version and approval.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocState {
@@ -82,6 +87,7 @@ pub struct DocState {
 }
 
 /// Hash-bound approval record (R8.8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Approval {
@@ -92,6 +98,7 @@ pub struct Approval {
     pub hash: ContentHash,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Approver {
@@ -100,6 +107,7 @@ pub enum Approver {
 }
 
 /// How an approval arrived. `Verbal` = human quote recorded by the foreman.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Via {

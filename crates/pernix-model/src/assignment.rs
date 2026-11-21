@@ -6,6 +6,7 @@ use crate::text::{DispatchId, GitSha, TaskId};
 use crate::time::Millis;
 
 /// Append-only; only `end`, `last_pushed`, `pause` and `worktree_fate` change (R12.5).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignmentRecord {
@@ -21,6 +22,7 @@ pub struct AssignmentRecord {
     pub worktree_fate: Option<WorktreeFate>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignmentEnd {
@@ -30,6 +32,7 @@ pub struct AssignmentEnd {
     pub cause: Option<Box<str>>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EndReason {
@@ -39,6 +42,7 @@ pub enum EndReason {
     Superseded,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pause {
@@ -48,6 +52,7 @@ pub struct Pause {
 }
 
 /// Cleanup result for one worktree (R11.7). `Kept` carries the reason.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorktreeFate {

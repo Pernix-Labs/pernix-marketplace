@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Item status (R3.1).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -71,6 +72,7 @@ impl StatusSet {
 }
 
 /// Item type. 1 B.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -80,6 +82,7 @@ pub enum ItemType {
 }
 
 /// Skippable stage, in stage order (R6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -122,6 +125,8 @@ impl Serialize for Skips {
         s.collect_seq(Stage::ALL.iter().filter(|st| self.contains(**st)))
     }
 }
+
+crate::ts_as!(Skips => Vec<Stage>);
 
 impl<'de> Deserialize<'de> for Skips {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {

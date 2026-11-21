@@ -7,6 +7,7 @@ use core::fmt;
 use crate::id::decode_hex;
 
 /// Text field a validator checks. Named in every `TextError`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextField {
@@ -31,6 +32,7 @@ pub enum TextField {
 }
 
 /// Which limit the input broke.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum TextError {
@@ -334,6 +336,10 @@ impl<const N: usize> Serialize for InlineStr<N> {
         s.serialize_str(self.as_str())
     }
 }
+
+crate::ts_as!([const N: usize] InlineStr<N> => String);
+crate::ts_as!(GitSha => String);
+crate::ts_as!(ContentHash => String);
 
 /// Validates through the parser of the alias with this `N`; each alias has its own `N`
 /// (`RepoKey` and `ProjectKey` share one shape). Other `N`: ASCII and length only.
