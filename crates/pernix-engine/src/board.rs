@@ -1,14 +1,8 @@
 //! `pernix_rules::Board` over the store `Index`.
-#![allow(
-    unused_variables,
-    clippy::needless_pass_by_value,
-    clippy::ptr_arg,
-    reason = "stub: bodies land in task 4"
-)]
 
 use pernix_model::{Dependency, ItemId, RepoKey};
 use pernix_rules::{Board, Summary};
-use pernix_store::{Entry, Index};
+use pernix_store::{Entry, Index, Who};
 
 pub struct IndexBoard<'a> {
     pub index: &'a Index,
@@ -16,23 +10,34 @@ pub struct IndexBoard<'a> {
 
 /// Same predicate as `pernix_rules::counts_toward_cap`: active, not report-only, not human.
 pub fn counts(e: &Entry) -> bool {
-    todo!()
+    e.status.is_active() && !e.skips.is_all() && e.assignee != Who::Human
 }
 
 impl Board for IndexBoard<'_> {
     fn len(&self) -> u32 {
-        todo!()
+        self.index.len()
     }
     fn index(&self, id: ItemId) -> Option<u32> {
-        todo!()
+        self.index.index(id)
     }
     fn summary(&self, ix: u32) -> Summary {
-        todo!()
+        let e = self.index.get(ix);
+        Summary {
+            id: e.id,
+            ty: e.ty,
+            status: e.status,
+            repo: *self.index.repo_key(e),
+            counts_toward_cap: counts(e),
+        }
     }
     fn deps(&self, ix: u32) -> &[Dependency] {
-        todo!()
+        &self.index.get(ix).deps
     }
     fn running(&self, repo: &RepoKey) -> u16 {
-        todo!()
+        let n = (0..self.index.len())
+            .map(|ix| self.index.get(ix))
+            .filter(|e| counts(e) && self.index.repo_key(e) == repo)
+            .count();
+        u16::try_from(n).unwrap_or(u16::MAX)
     }
 }
