@@ -774,7 +774,10 @@ async fn events(
         Ok((replay, rx))
     })
     .await?;
-    let mut r = sse::body(replay, rx, Watch::new(&c.app)).into_response();
+    let cookie = session_cookie(&headers).unwrap_or_default().to_owned();
+    let app = Arc::clone(&c.app);
+    let alive = move || lock(&app.sessions).check(&cookie, app.clock.now());
+    let mut r = sse::body(replay, rx, Watch::new(&c.app), alive).into_response();
     r.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
     Ok(r)
