@@ -6,6 +6,7 @@ use crate::actor::ActorRef;
 use crate::id::{AttachmentId, ItemId, PostId, ThreadId};
 use crate::time::Millis;
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
@@ -16,6 +17,7 @@ pub struct Thread {
     pub posts: Vec<Post>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ThreadState {
@@ -27,6 +29,7 @@ pub enum ThreadState {
     },
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Post {

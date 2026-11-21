@@ -19,6 +19,7 @@ use crate::text::{
 };
 
 /// A command on an existing item. Every command carries an idempotency key (R19.3).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Command {
@@ -27,6 +28,7 @@ pub struct Command {
 }
 
 /// Item creation, rows T1/T2.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateItem {
@@ -50,6 +52,7 @@ pub struct CreateItem {
 }
 
 /// One variant per command in design "Command actors", plus moves.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -203,6 +206,7 @@ pub enum CommandKind {
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveArgs {
@@ -215,6 +219,7 @@ pub struct MoveArgs {
 }
 
 /// T4/T5 start.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartArgs {
@@ -223,6 +228,7 @@ pub struct StartArgs {
     pub capacity_override: Option<Box<str>>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StartAssignee {
@@ -231,6 +237,7 @@ pub enum StartAssignee {
 }
 
 /// Assignment record input (R12.1). Start time is `Ctx.now`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignmentStart {
@@ -241,6 +248,7 @@ pub struct AssignmentStart {
 }
 
 /// Attachment metadata from the caller. Rules mint the id and set kind, origin, by, at.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewAttachment {
@@ -251,6 +259,7 @@ pub struct NewAttachment {
     pub lines: Option<u32>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewPost {

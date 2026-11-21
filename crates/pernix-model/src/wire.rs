@@ -30,6 +30,7 @@ fn hex_u64<S: Serializer>(v: &u64, s: S) -> Result<S::Ok, S::Error> {
 // ---- requests ----
 
 /// `GET /api/board?project=&repo=` (R2.6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct BoardQuery {
     pub project: Option<ProjectKey>,
@@ -37,18 +38,21 @@ pub struct BoardQuery {
 }
 
 /// `GET /api/events?since=<boot hex>-<pos>` (R3.5).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct EventsQuery {
     pub since: Option<Box<str>>,
 }
 
 /// `POST /api/session`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SessionExchange {
     pub token: Box<str>,
 }
 
 /// `POST /api/render`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct RenderRequest {
     pub markdown: Box<str>,
@@ -56,6 +60,7 @@ pub struct RenderRequest {
 }
 
 /// `POST /api/repos/push-policy`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct PushPolicyRequest {
     pub repo: RepoKey,
@@ -63,12 +68,14 @@ pub struct PushPolicyRequest {
 }
 
 /// `POST /api/repos/sync`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct RepoRequest {
     pub repo: RepoKey,
 }
 
 /// `POST /api/repos/login`; the engine validates and lowercases the login (R6.7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LoginRequest {
     pub repo: RepoKey,
@@ -76,6 +83,7 @@ pub struct LoginRequest {
 }
 
 /// `PUT /api/logins`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LoginsRequest {
     pub logins: Box<[Box<str>]>,
@@ -84,6 +92,7 @@ pub struct LoginsRequest {
 // ---- small responses ----
 
 /// `GET /healthz` (R7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Health<'a> {
     pub app: &'a str,
@@ -91,11 +100,13 @@ pub struct Health<'a> {
     pub protocol: u32,
     pub pid: u32,
     #[serde(serialize_with = "hex_u64")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub boot: u64,
     pub ui: UiState,
 }
 
 /// UI listener state: `ok` or the typed bind error (R5.2).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UiState {
@@ -106,6 +117,7 @@ pub enum UiState {
 }
 
 /// `POST /api/session/token`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionToken<'a> {
@@ -114,20 +126,24 @@ pub struct SessionToken<'a> {
 }
 
 /// `DELETE /api/session`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Revoked {
     pub revoked: u32,
 }
 
 /// `.../rendered` (`lines` = source line count) and `POST /api/render` (`lines` absent).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Rendered<'a> {
     pub html: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub lines: Option<u32>,
 }
 
 /// `POST /api/repos/push-policy` response: effective policy.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PushPolicy<'a> {
     pub repo: &'a str,
@@ -135,6 +151,7 @@ pub struct PushPolicy<'a> {
 }
 
 /// `POST /api/repos/login` response.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginBound<'a> {
@@ -144,6 +161,7 @@ pub struct LoginBound<'a> {
 }
 
 /// `PUT /api/logins` response.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OwnLogins<'a> {
@@ -151,6 +169,7 @@ pub struct OwnLogins<'a> {
 }
 
 /// `POST /api/items/{id}/uploads` response.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Staged {
     pub hash: ContentHash,
@@ -161,6 +180,7 @@ pub struct Staged {
 
 // ---- actors ----
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ActorView<'a> {
@@ -174,6 +194,7 @@ pub enum ActorView<'a> {
     },
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum AssigneeView<'a> {
@@ -189,6 +210,7 @@ pub enum AssigneeView<'a> {
 // ---- commands ----
 
 /// Result of a create or command route.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Applied<'a> {
@@ -199,6 +221,7 @@ pub struct Applied<'a> {
 }
 
 /// One tag per `CommandKind` variant plus `Create`; indexes the engine channel table (P5 R4.13).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -306,6 +329,7 @@ impl CmdTag {
 // ---- board ----
 
 /// `GET /api/board`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Board<'a> {
     pub entries: Vec<BoardEntry<'a>>,
@@ -313,6 +337,7 @@ pub struct Board<'a> {
 }
 
 /// One board card (R2.5).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardEntry<'a> {
@@ -336,6 +361,7 @@ pub struct BoardEntry<'a> {
 }
 
 /// Seal state of the item's committed files (P3 seals).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SealView {
@@ -348,6 +374,7 @@ pub enum SealView {
 
 /// `GET /api/items/{id}` (R6.2). `ActorRef`s are resolved; `Op` details keep raw
 /// actor indices, resolvable through `actors`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemView<'a> {
@@ -394,6 +421,7 @@ pub struct ItemView<'a> {
 }
 
 /// One history event, ordered by `(at, file order)` (R3.3).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HistoryView<'a> {
     pub id: EventId<'a>,
@@ -403,6 +431,7 @@ pub struct HistoryView<'a> {
     pub op: &'a Op,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentView<'a> {
@@ -418,6 +447,7 @@ pub struct AttachmentView<'a> {
     pub at: Millis,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadView<'a> {
@@ -428,6 +458,7 @@ pub struct ThreadView<'a> {
     pub posts: Vec<PostView<'a>>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ThreadStateView<'a> {
@@ -439,6 +470,7 @@ pub enum ThreadStateView<'a> {
     },
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PostView<'a> {
@@ -452,6 +484,7 @@ pub struct PostView<'a> {
     pub cites: &'a [ItemId],
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SubmissionView<'a> {
     pub id: SubmissionId,
@@ -461,6 +494,7 @@ pub struct SubmissionView<'a> {
     pub notes: &'a [NoteId],
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewView<'a> {
@@ -471,6 +505,7 @@ pub struct ReviewView<'a> {
     pub last_reviewed: Option<GitSha>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RoundView<'a> {
     pub n: u16,
@@ -481,6 +516,7 @@ pub struct RoundView<'a> {
     pub verdict: Option<Verdict>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QaView<'a> {
@@ -495,6 +531,7 @@ pub struct QaView<'a> {
     pub held_since: Option<Millis>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RunView<'a> {
     pub attachment: AttachmentId,
@@ -504,6 +541,7 @@ pub struct RunView<'a> {
     pub cases: &'a [CaseResult],
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignmentView<'a> {
@@ -519,12 +557,14 @@ pub struct AssignmentView<'a> {
 }
 
 /// `pernix_rules::MoveOption` as data (model cannot depend on rules).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MoveView<'a> {
     pub to: Status,
     pub verdict: MoveVerdictView<'a>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum MoveVerdictView<'a> {
@@ -534,6 +574,7 @@ pub enum MoveVerdictView<'a> {
 }
 
 /// `pernix_rules::Inputs` as data: inputs the caller must supply for the move.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Needs {
@@ -549,6 +590,7 @@ pub struct Needs {
 // ---- notes ----
 
 /// `GET /api/items/{id}/attachments/{at}/notes` (R10.2).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Notes<'a> {
     pub attachment: AttachmentId,
@@ -556,6 +598,7 @@ pub struct Notes<'a> {
     pub notes: Vec<NoteView<'a>>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteView<'a> {
@@ -572,6 +615,7 @@ pub struct NoteView<'a> {
     pub submission: Option<SubmissionId>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NoteState {
@@ -582,6 +626,7 @@ pub enum NoteState {
 // ---- events ----
 
 /// Event identity; no `seq` anywhere (R3.2).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct EventId<'a> {
     pub item: ItemId,
@@ -590,11 +635,13 @@ pub struct EventId<'a> {
 }
 
 /// One live event (SSE `data:`).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EventView<'a> {
     pub id: EventId<'a>,
     pub pos: u64,
     #[serde(serialize_with = "hex_u64")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub boot: u64,
     pub at: Millis,
     pub actor: ActorView<'a>,
@@ -605,6 +652,7 @@ pub struct EventView<'a> {
 }
 
 /// Event kind, mapped from `Op` by the engine (design "Event kinds").
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EventKind {
@@ -628,6 +676,7 @@ pub enum EventKind {
     Report,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum EventDetail<'a> {
@@ -647,6 +696,7 @@ pub enum EventDetail<'a> {
 
 // ---- system status (R15) ----
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SystemStatus<'a> {
     pub daemon: DaemonInfo<'a>,
@@ -655,6 +705,7 @@ pub struct SystemStatus<'a> {
     pub repos: Vec<RepoRow<'a>>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaemonInfo<'a> {
@@ -670,6 +721,7 @@ pub struct DaemonInfo<'a> {
 }
 
 /// `OrcaState` + ages + counts (model cannot depend on orca, R14.5).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OrcaView<'a> {
@@ -681,6 +733,7 @@ pub struct OrcaView<'a> {
 }
 
 /// Method, reason and partial names are the orca enums' kebab names.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum OrcaStateView<'a> {
@@ -708,6 +761,7 @@ pub enum OrcaStateView<'a> {
     },
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliRouted<'a> {
@@ -716,12 +770,14 @@ pub struct CliRouted<'a> {
     pub floor_s: u32,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct MethodReason<'a> {
     pub method: &'a str,
     pub reason: &'a str,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SectionAge<'a> {
@@ -730,6 +786,7 @@ pub struct SectionAge<'a> {
     pub age_ms: Option<u64>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ReadPath {
@@ -737,6 +794,7 @@ pub enum ReadPath {
     Cli,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncView<'a> {
@@ -747,6 +805,7 @@ pub struct SyncView<'a> {
     pub own_logins: &'a [Box<str>],
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRow<'a> {
@@ -760,6 +819,7 @@ pub struct RepoRow<'a> {
 }
 
 /// Screen 12 repo state (R15.2). `command` = the git command the human runs where helpers may prompt.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum RepoState<'a> {
@@ -776,6 +836,7 @@ pub enum RepoState<'a> {
 
 // ---- errors (R6.5) ----
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Error<'a> {
     pub kind: ErrorKind,
@@ -783,6 +844,7 @@ pub struct Error<'a> {
     pub message: &'a str,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorKind {
@@ -797,6 +859,7 @@ pub enum ErrorKind {
     Unavailable,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ErrorDetail<'a> {
@@ -826,6 +889,7 @@ pub enum ErrorDetail<'a> {
 }
 
 /// `pernix_store::StoreError` as data (model cannot depend on store): `code` = kebab variant name.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct StoreErrorView<'a> {
     pub code: &'a str,
@@ -834,6 +898,7 @@ pub struct StoreErrorView<'a> {
 }
 
 /// Why a CLI actor was not verified (R4).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum VerifyReason {
@@ -853,6 +918,7 @@ pub enum VerifyReason {
     PeerUnknown,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AuthReason {

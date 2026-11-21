@@ -8,6 +8,33 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)
 )]
 
+/// `TS` for a type with a hand-written serde impl: same TS as `$as`, the serde wire form.
+macro_rules! ts_as {
+    ([$($g:tt)*] $ty:ty => $as:ty) => {
+        #[cfg(feature = "ts")]
+        impl<$($g)*> ts_rs::TS for $ty {
+            type WithoutGenerics = Self;
+            type OptionInnerType = Self;
+            fn name(cfg: &ts_rs::Config) -> String {
+                <$as as ts_rs::TS>::name(cfg)
+            }
+            fn inline(cfg: &ts_rs::Config) -> String {
+                <$as as ts_rs::TS>::inline(cfg)
+            }
+            fn visit_generics(v: &mut impl ts_rs::TypeVisitor)
+            where
+                Self: 'static,
+            {
+                <$as as ts_rs::TS>::visit_generics(v);
+            }
+        }
+    };
+    ($ty:ty => $as:ty) => {
+        $crate::ts_as!([] $ty => $as);
+    };
+}
+pub(crate) use ts_as;
+
 pub mod actor;
 pub mod assignment;
 pub mod attachment;

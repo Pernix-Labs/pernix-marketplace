@@ -16,6 +16,7 @@ use crate::text::{AgentName, GitSha, IdemKey, ModelName};
 use crate::time::Millis;
 
 /// How the actor reached the daemon (P5 R4.12). `System` = store-made events. 1 B.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
@@ -30,6 +31,7 @@ pub enum Channel {
 
 /// One accepted mutation. `key` and `fingerprint` identify the command (design D9).
 /// `channel` is not part of the fingerprint, so a retry from another channel replays (P5 DE7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
@@ -45,6 +47,7 @@ pub struct Event {
 
 /// One variant per command effect (R17.3). Edits carry `from` and `to`. Added
 /// records are referenced by id or index into the item; removed data moves in.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Op {
@@ -208,6 +211,7 @@ pub enum Op {
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LwwLoss {
@@ -217,6 +221,7 @@ pub struct LwwLoss {
     pub state: Box<str>,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AgentModelChange {
     pub from: (Option<AgentName>, Option<ModelName>),
@@ -224,6 +229,7 @@ pub struct AgentModelChange {
 }
 
 /// What an override lifted.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OverrideOf {
