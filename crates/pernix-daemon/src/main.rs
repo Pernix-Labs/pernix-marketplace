@@ -96,6 +96,7 @@ fn run(f: Flags) -> Result<(), String> {
             .ui_addr
             .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 4417))),
         signals: true,
+        procs: None,
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
     running.wait().map_err(|e| e.to_string())

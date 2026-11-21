@@ -69,8 +69,12 @@ pub struct App {
     pub started: u64,
     /// The daemon's own uid (peer step 1).
     pub me: u32,
+    /// Test seam (`Opts::procs`); `None` reads the OS.
+    pub procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>,
     /// Requests between extraction and response (shutdown drain).
     pub inflight: AtomicUsize,
+    /// Set before the shutdown drain: new requests get 503 so no write lands after the final commit (R12.7).
+    pub stopping: AtomicBool,
     /// Open SSE streams (R14.2).
     pub watchers: AtomicUsize,
     /// Wakes the scheduler after a write moved a due time.
@@ -200,10 +204,15 @@ impl FromRequestParts<Conn> for Gate {
 
     async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Gate, ApiError> {
         gate_check(parts, state)?;
-        state.app.inflight.fetch_add(1, Ordering::AcqRel);
-        Ok(Gate {
+        // Count first, then read the flag: the drain either sees this request or it sees the flag.
+        state.app.inflight.fetch_add(1, Ordering::SeqCst);
+        let g = Gate {
             app: Arc::clone(&state.app),
-        })
+        };
+        if g.app.stopping.load(Ordering::SeqCst) {
+            return Err(ApiError::Unavailable("stopping"));
+        }
+        Ok(g)
     }
 }
 
@@ -331,7 +340,11 @@ fn peer_who(app: &App, peer: Option<u32>) -> Result<Who, ApiError> {
         install_dir: app.install_dir.as_deref(),
         running: pernix_engine::orca_running(&p.state),
     };
-    match peer::classify(pid, app.me, &peer::Os, &hint, &p.terms) {
+    let procs: &dyn peer::ProcInfo = match &app.procs {
+        Some(p) => &**p,
+        None => &peer::Os,
+    };
+    match peer::classify(pid, app.me, procs, &hint, &p.terms) {
         PeerClass::Outside => Ok(Who {
             actor: Actor::Human,
             channel: Channel::CliHuman,

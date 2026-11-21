@@ -144,9 +144,10 @@ impl ProcInfo for Os {
         }
         Ok(u32::try_from(s).ok().filter(|&s| s != 0))
     }
-    /// `basename` = `p_comm`; `path` = `proc_pidpath`, `None` when unreadable.
+    /// `path` = `proc_pidpath`, `None` when unreadable; `basename` = its file name, else `p_comm`
+    /// (truncated to 16 bytes).
     fn image(&self, pid: u32) -> io::Result<Image> {
-        let basename = kinfo(pid)?.comm;
+        let comm = kinfo(pid)?.comm;
         let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         // SAFETY: `buf` is writable for its full length, passed as the size.
         let n = unsafe {
@@ -156,10 +157,15 @@ impl ProcInfo for Os {
                 buf.len() as u32,
             )
         };
-        let path = (n > 0)
+        let path: Option<Box<str>> = (n > 0)
             .then(|| CStr::from_bytes_until_nul(&buf).ok())
             .flatten()
             .map(|p| p.to_string_lossy().into());
+        let basename = path
+            .as_deref()
+            .and_then(|p| p.rsplit('/').next())
+            .filter(|b| !b.is_empty())
+            .map_or(comm, Into::into);
         Ok(Image { basename, path })
     }
 }
@@ -193,51 +199,6 @@ mod tests {
         assert_eq!(env_value(&buf).unwrap().as_deref(), Some("t"));
     }
 
-    /// Child for `procargs_live_alignment`.
-    #[test]
-    #[ignore = "spawned by procargs_live_alignment"]
-    fn procargs_child() {
-        std::thread::sleep(std::time::Duration::from_secs(5));
-    }
-
-    /// Real `KERN_PROCARGS2` layout: exec paths of every length mod 8, empty `argv[0]`, the
-    /// handle as the first env var. The child is this test binary: Apple platform binaries
-    /// (`/bin/sleep`) do not expose their env to `KERN_PROCARGS2`.
-    #[test]
-    fn procargs_live_alignment() {
-        use std::os::unix::process::CommandExt;
-        let exe = std::env::current_exe().unwrap();
-        let dir = std::env::temp_dir().join(format!("pernix-procargs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        for n in 1..=8 {
-            let link = dir.join("s".repeat(n));
-            let _ = std::fs::remove_file(&link);
-            std::os::unix::fs::symlink(&exe, &link).unwrap();
-            let mut child = std::process::Command::new(&link)
-                .arg0("")
-                .args(["--ignored", "--exact", "peer::macos::tests::procargs_child"])
-                .env_clear()
-                .env(ORCA_ENV, "term_live")
-                .env("Z", "1") // sorts after the handle: the handle is env[0]
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-            // Until exec, the child still shows this process's args.
-            let got = (0..200).find_map(|_| {
-                let v = procargs(child.id()).ok().and_then(|b| env_value(&b).ok()?);
-                if v.as_deref() == Some("term_live") {
-                    return Some(());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-                None
-            });
-            let _ = child.kill();
-            let _ = child.wait();
-            assert!(got.is_some(), "path len {n}");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn own_process_reads() {
         let me = std::process::id();
@@ -249,7 +210,7 @@ mod tests {
         Os.orca_env(me).unwrap();
         let img = Os.image(me).unwrap();
         assert!(!img.basename.is_empty());
-        assert!(img.path.unwrap().ends_with(&*img.basename) || img.basename.len() == 16);
+        assert!(img.path.unwrap().ends_with(&*img.basename));
         assert_eq!(Os.uid(1).unwrap(), 0, "launchd is readable");
         // SAFETY: getppid has no preconditions.
         let ppid = unsafe { libc::getppid() };

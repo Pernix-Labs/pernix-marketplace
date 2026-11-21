@@ -197,6 +197,26 @@ async fn listener_split_and_human_only_routes() {
     d.stop();
 }
 
+/// `DELETE /api/session` from the human's CLI ends every UI session (R5.8).
+#[tokio::test(flavor = "current_thread")]
+async fn human_cli_revokes_every_session() {
+    let mut d = Daemon::new("auth-revoke");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    let s1 = seed_session(&d);
+    let s2 = seed_session(&d);
+    d.start();
+    assert_eq!(human(&d, &s1).get("/api/board").await.status, 200);
+    let r = d.cli().send("DELETE", "/api/session", Bytes::new()).await;
+    assert_eq!(r.status, 200, "{}", text(&r));
+    assert_eq!(r.json(), json!({"revoked": 2}));
+    for s in [&s1, &s2] {
+        let r = human(&d, s).get("/api/board").await;
+        assert_eq!(err(&r, 401)["detail"]["auth"], "no-session");
+    }
+    d.stop();
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn sessions_restart_idle_and_key_replacement() {
     let mut d = Daemon::new("auth-sessions");

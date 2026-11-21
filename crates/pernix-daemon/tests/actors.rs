@@ -3,7 +3,8 @@
 //! derivation, channel on history lines and events, and peer classification on the real OS.
 //!
 //! No real-OS case expects `Human`: workers run the suite inside Orca terminals, where the true
-//! verdict is Inside; Outside is covered by the injected-table unit cases and MT-PEER-1.
+//! verdict is Inside. Outside over HTTP runs the real `classify` on a scripted table
+//! (`support::outside_peer`); on the real OS it is MT-PEER-1.
 
 mod support;
 
@@ -190,6 +191,7 @@ async fn cli_routed_terminals_are_stale() {
 #[tokio::test(flavor = "current_thread")]
 async fn channel_on_history_lines_and_events() {
     let mut d = Daemon::new("actors-ch");
+    d.procs = Some(support::outside_peer());
     let main = one_repo(&d, "alice", &[A]);
     let session = seed_session(&d);
     d.start();
@@ -199,15 +201,22 @@ async fn channel_on_history_lines_and_events() {
     let id = create(&h, "c1", "one-off", "Ch").await;
     let post = json!({"kind": "open-thread", "body": "hi", "needsReply": false, "images": [], "cites": []});
     ok(&cmd(&agent(&d, A), &id, "t1", &post).await);
+    // Claim-less CLI request from outside Orca: `Human` on `cli-human` (R4.7).
+    ok(&cmd(&d.cli(), &id, "t2", &post).await);
     let evs = sse.drain(SHORT).await;
     let chans: Vec<&Value> = evs.iter().map(|(_, e)| &e["channel"]).collect();
-    assert_eq!(chans, [&json!("ui"), &json!("cli-terminal")], "{evs:?}");
+    assert_eq!(
+        chans,
+        [&json!("ui"), &json!("cli-terminal"), &json!("cli-human")],
+        "{evs:?}"
+    );
     let hist = std::fs::read_to_string(find_dir(&main, &id).expect("dir").join("history.jsonl"))
         .expect("history");
     let lines: Vec<&str> = hist.lines().collect();
-    assert_eq!(lines.len(), 2, "{hist}");
+    assert_eq!(lines.len(), 3, "{hist}");
     assert!(lines[0].contains(r#""ch":"ui""#), "{hist}");
     assert!(lines[1].contains(r#""ch":"cli-terminal""#), "{hist}");
+    assert!(lines[2].contains(r#""ch":"cli-human""#), "{hist}");
     // Round trip through the store: the item view after a restart keeps both.
     d.stop();
     d.start();
@@ -218,7 +227,10 @@ async fn channel_on_history_lines_and_events() {
         .iter()
         .map(|e| &e["channel"])
         .collect();
-    assert_eq!(chans, [&json!("ui"), &json!("cli-terminal")]);
+    assert_eq!(
+        chans,
+        [&json!("ui"), &json!("cli-terminal"), &json!("cli-human")]
+    );
     d.stop();
 }
 
