@@ -113,3 +113,4 @@ run: run_ac2ace5e938d
 - 2026-11-17T21:13:34Z gate — PR #11 review-comments (foreman): real home path/user name in sanitize.rs tests; leak check must cover crates/pernix-orca src+tests; ghp_-shaped test token built at runtime
 - 2026-11-17T21:18:27Z gate — ask gate_5c7ba18cbb25 on task_4cabd950c752 (status completed): PR #11 updated (419a2d1) verdict
 - 2026-11-21T14:12:34Z gate — PR #11 review-comments (foreman, human ruling): no paid GitHub minutes; run both macOS CI jobs (cargo, web) locally on 003fab5 per workflow, record each step, then force merge
+- 2026-11-21T14:13:15Z note — PR #11 local macOS checks: worker task task_0095ec3082b5 on 003fab5
