@@ -8,8 +8,10 @@
 
 mod support;
 
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use pernix_api::peer::{Os, ProcInfo};
 use serde_json::{Value, json};
 use support::world::*;
@@ -265,8 +267,11 @@ fn real_readers_consistent_for_own_pid() {
 // ---- peer classification on the real OS (re-exec of this test binary) ----
 
 const ROLE: &str = "PNX_PEER_ROLE";
+#[cfg(unix)]
 const SOCK: &str = "PNX_PEER_SOCK";
+#[cfg(unix)]
 const TOKEN: &str = "PNX_PEER_TOKEN";
+#[cfg(unix)]
 const CLAIM: &str = "PNX_PEER_CLAIM";
 
 fn reexec(test: &str) -> std::process::Command {

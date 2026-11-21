@@ -87,7 +87,8 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     let mut b = [0u8; 8];
     entropy.fill(&mut b);
     let boot = u64::from_le_bytes(b);
-    let me = peer::ProcInfo::uid(&peer::Os, std::process::id())?;
+    #[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
+    let me = peer::ProcInfo::uid(&peer::Os::default(), std::process::id())?;
     let install_dir = peer::install_dir(
         cfg.orca_install_dir.as_deref(),
         cfg.orca.orca_cli.as_deref(),

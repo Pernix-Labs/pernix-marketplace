@@ -340,9 +340,10 @@ fn peer_who(app: &App, peer: Option<u32>) -> Result<Who, ApiError> {
         install_dir: app.install_dir.as_deref(),
         running: pernix_engine::orca_running(&p.state),
     };
+    #[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
     let procs: &dyn peer::ProcInfo = match &app.procs {
         Some(p) => &**p,
-        None => &peer::Os,
+        None => &peer::Os::default(),
     };
     match peer::classify(pid, app.me, procs, &hint, &p.terms) {
         PeerClass::Outside => Ok(Who {

@@ -647,7 +647,19 @@ mod tests {
         serve.abort();
         let _ = serve.await;
         assert!(path.exists());
-        let l = bind_cli(&d).unwrap();
+        // A child spawned by a concurrent test can inherit the listener fd (macOS sets CLOEXEC non-atomically) and keep it live for up to ~5 s.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let l = loop {
+            match bind_cli(&d) {
+                Err(e)
+                    if e.kind() == io::ErrorKind::AddrInUse
+                        && std::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                r => break r.unwrap(),
+            }
+        };
         assert_eq!(mode(&path), 0o600);
         drop(l);
         let _ = std::fs::remove_dir_all(&d.0);
