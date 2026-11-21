@@ -101,6 +101,7 @@ impl Env {
         let root = Root {
             orca_id: REPO.into(),
             path: main.to_path_buf(),
+            folder: false,
         };
         let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
         if core.slots()[0].state == RepoState::NeedsLogin {

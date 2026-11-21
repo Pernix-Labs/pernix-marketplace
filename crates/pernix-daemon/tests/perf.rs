@@ -92,6 +92,7 @@ fn budgets_over_300_items() {
     let roots = [Root {
         orca_id: REPO.into(),
         path: main,
+        folder: false,
     }];
     let mut core = Core::open(config(&s, &clock), &roots, 7);
     if core.slots()[0].state == RepoState::NeedsLogin {

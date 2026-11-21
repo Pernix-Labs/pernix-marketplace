@@ -128,6 +128,7 @@ mod tests {
             repo: None,
             orca_id: "r1".into(),
             path: "r1".into(),
+            folder: false,
             state: RepoState::NeedsLogin,
             last: LastOps::default(),
             reports: Ring::new(),

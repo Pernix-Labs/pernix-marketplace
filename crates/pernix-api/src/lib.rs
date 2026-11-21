@@ -45,6 +45,9 @@ pub struct Opts {
     pub ui_addr: SocketAddr,
     /// SIGINT/SIGTERM (Windows ctrl handler) trigger shutdown; off for in-process tests.
     pub signals: bool,
+    /// Test seam: scripted process table for CLI peer classification; `None` reads the OS.
+    #[doc(hidden)]
+    pub procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>,
 }
 
 /// A started daemon: own thread, `current_thread` runtime, blocking pool of 2.
@@ -71,6 +74,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         engine: cfg,
         ui_addr,
         signals,
+        procs,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -117,6 +121,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         entropy,
         boot,
         me,
+        procs,
         install_dir,
         sync: wake_tx,
         minter: minter.clone(),
@@ -199,6 +204,7 @@ struct Parts {
     entropy: Arc<dyn Entropy>,
     boot: u64,
     me: u32,
+    procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>,
     install_dir: Option<PathBuf>,
     sync: mpsc::UnboundedSender<SlotIx>,
     minter: routes::Minter,
@@ -249,7 +255,6 @@ fn repos_rows(shared: &Shared) -> Arc<[pernix_engine::pernix_orca::Repo]> {
 }
 
 fn roots_of(p: &Published) -> Vec<Root> {
-    // shortcut: every Orca repo is opened; a folder repo lands in `skipped-not-git` only when its path is not a git checkout. Filter on `kind` if folder repos inside checkouts show up.
     p.snap
         .repos
         .rows
@@ -257,6 +262,8 @@ fn roots_of(p: &Published) -> Vec<Root> {
         .map(|r| Root {
             orca_id: r.id.clone(),
             path: PathBuf::from(&*r.path),
+            // Older Orca sends no kind: git.
+            folder: r.kind.as_deref().is_some_and(|k| k != "git"),
         })
         .collect()
 }
@@ -375,7 +382,9 @@ async fn serve(
         entropy: p.entropy,
         boot: p.boot,
         me: p.me,
+        procs: p.procs,
         inflight: AtomicUsize::new(0),
+        stopping: AtomicBool::new(false),
         watchers: AtomicUsize::new(0),
         wake: Arc::clone(&wake),
         sync: p.sync,
@@ -421,8 +430,9 @@ async fn serve(
     ui_task.abort();
     cli_task.abort();
     sched.abort();
+    app.stopping.store(true, Ordering::SeqCst);
     let t0 = Instant::now();
-    while app.inflight.load(Ordering::Acquire) > 0 && t0.elapsed() < DRAIN {
+    while app.inflight.load(Ordering::SeqCst) > 0 && t0.elapsed() < DRAIN {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let _ = seals.await;

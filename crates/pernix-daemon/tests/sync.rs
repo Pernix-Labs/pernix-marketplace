@@ -290,7 +290,6 @@ async fn two_daemons_one_remote() {
 /// R12.1: an Orca repo of kind `folder` is `skipped-not-git` without `Repo::open`, also when its
 /// path is a git checkout.
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "defect D2: roots_of opens every Orca repo; a folder-kind repo on a git checkout is opened"]
 async fn folder_kind_on_git_checkout_is_skipped() {
     let mut d = Daemon::new("sync-folder");
     let bare = d.scratch.bare("remote.git");

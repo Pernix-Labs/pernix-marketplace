@@ -18,6 +18,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::http::HeaderMap;
 use hyper_util::rt::TokioIo;
+use pernix_api::peer::{Image, ProcInfo};
 use pernix_api::{Opts, Running};
 use pernix_engine::model::Millis;
 use pernix_engine::{Clock, Config, DataDir, Entropy};
@@ -232,6 +233,8 @@ pub struct Daemon {
     pub orca_cli: PathBuf,
     pub data: PathBuf,
     pub running: Option<Running>,
+    /// `Opts::procs`: `None` classifies CLI peers on the real OS; `outside_peer()` makes them `Human`.
+    pub procs: Option<Arc<dyn ProcInfo + Send + Sync>>,
     /// Last field: removed after the fake runtime and daemon are gone.
     pub scratch: Scratch,
 }
@@ -252,6 +255,7 @@ impl Daemon {
             orca_cli,
             data,
             running: None,
+            procs: None,
             scratch,
         }
     }
@@ -280,6 +284,7 @@ impl Daemon {
             },
             ui_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             signals: false,
+            procs: self.procs.clone(),
         }
     }
 
@@ -324,6 +329,44 @@ impl Daemon {
                 ("x-pernix-token".into(), token.trim().into()),
             ],
         }
+    }
+}
+
+/// Scripted process table: every pid is a same-uid root process with no Orca env or image, so
+/// the real `classify` answers `Outside` (`Human` + `cli-human`) for this in-process client.
+#[derive(Debug)]
+pub struct OutsidePeer {
+    me: u32,
+}
+
+pub fn outside_peer() -> Arc<dyn ProcInfo + Send + Sync> {
+    #[allow(
+        clippy::default_constructed_unit_structs,
+        reason = "a unit struct except on Windows"
+    )]
+    let os = pernix_api::peer::Os::default();
+    let me = os.uid(std::process::id()).expect("own uid");
+    Arc::new(OutsidePeer { me })
+}
+
+impl ProcInfo for OutsidePeer {
+    fn uid(&self, _: u32) -> std::io::Result<u32> {
+        Ok(self.me)
+    }
+    fn parent(&self, _: u32) -> std::io::Result<Option<u32>> {
+        Ok(None)
+    }
+    fn orca_env(&self, _: u32) -> std::io::Result<Option<Box<str>>> {
+        Ok(None)
+    }
+    fn session_leader(&self, _: u32) -> std::io::Result<Option<u32>> {
+        Ok(None)
+    }
+    fn image(&self, _: u32) -> std::io::Result<Image> {
+        Ok(Image {
+            basename: "pnx-test".into(),
+            path: None,
+        })
     }
 }
 

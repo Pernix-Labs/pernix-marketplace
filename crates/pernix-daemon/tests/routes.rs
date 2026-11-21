@@ -269,3 +269,60 @@ async fn upload_over_cap_is_413() {
     assert_eq!(r.json()["kind"], "too-large");
     d.stop();
 }
+
+/// Status of the next response on a keep-alive connection; reads its `content-length` body.
+async fn status_on(s: &mut tokio::net::TcpStream, req: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    s.write_all(req.as_bytes()).await.expect("write");
+    let mut buf = Vec::new();
+    let mut b = [0u8; 1];
+    while !buf.ends_with(b"\r\n\r\n") {
+        assert_eq!(s.read(&mut b).await.expect("read"), 1, "eof in head");
+        buf.push(b[0]);
+    }
+    let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
+    let len: usize = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:"))
+        .map_or(0, |v| v.trim().parse().expect("length"));
+    let mut body = vec![0u8; len];
+    s.read_exact(&mut body).await.expect("body");
+    head[9..12].parse().expect("status")
+}
+
+/// R12.7: once shutdown starts, a kept-alive connection gets 503 while the drain waits.
+#[tokio::test(flavor = "current_thread")]
+async fn shutdown_drain_answers_503_on_kept_alive_connections() {
+    use tokio::io::AsyncWriteExt;
+    let mut d = Daemon::new("stopping");
+    d.start();
+    let addr = d.running.as_ref().expect("running").ui_addr;
+    let get = format!("GET /healthz HTTP/1.1\r\nHost: {addr}\r\n\r\n");
+    let mut kept = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    assert_eq!(status_on(&mut kept, &get).await, 200);
+    // In flight: headers sent, body short, so the drain waits on it.
+    let mut held = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    held.write_all(
+        format!(
+            "POST /api/session HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\n\
+             Content-Type: application/json\r\nContent-Length: 64\r\n\r\n{{"
+        )
+        .as_bytes(),
+    )
+    .await
+    .expect("write");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let running = d.running.take().expect("running");
+    let stop = std::thread::spawn(move || running.shutdown());
+    let mut got = 0;
+    for _ in 0..100 {
+        got = status_on(&mut kept, &get).await;
+        if got != 200 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(got, 503);
+    drop(held);
+    stop.join().expect("join").expect("shutdown");
+}

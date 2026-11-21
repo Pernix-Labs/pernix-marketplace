@@ -135,6 +135,8 @@ pub struct Slot {
     pub repo: Option<Repo>,
     pub orca_id: Box<str>,
     pub path: PathBuf,
+    /// Non-git Orca repo kind: `skipped-not-git`, never opened (R12.1).
+    pub folder: bool,
     pub state: RepoState,
     pub last: LastOps,
     pub reports: Ring<StoreError, 16>,
@@ -224,11 +226,16 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         repo: None,
         orca_id: root.orca_id.clone(),
         path: root.path.clone(),
+        folder: root.folder,
         state: RepoState::InSync,
         last: LastOps::default(),
         reports: Ring::new(),
         flight: Flight::default(),
     };
+    if root.folder {
+        slot.state = RepoState::SkippedNotGit;
+        return slot;
+    }
     match Repo::open(&o, cfg.clock.now()) {
         Ok((repo, reports)) => {
             slot.repo = Some(repo);
@@ -278,7 +285,7 @@ impl Core {
         for r in roots {
             match old
                 .iter()
-                .position(|s| s.orca_id == r.orca_id && s.path == r.path)
+                .position(|s| s.orca_id == r.orca_id && s.path == r.path && s.folder == r.folder)
             {
                 Some(i) => self.repos.push(old.swap_remove(i)),
                 None => {
@@ -1059,6 +1066,7 @@ impl Core {
         let root = Root {
             orca_id: self.repos[ix].orca_id.clone(),
             path: self.repos[ix].path.clone(),
+            folder: self.repos[ix].folder,
         };
         let slot = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
         let err = slot.repo.is_none().then(|| slot.reports.last().cloned());
@@ -1090,6 +1098,7 @@ impl Core {
             .map(|s| Root {
                 orca_id: s.orca_id.clone(),
                 path: s.path.clone(),
+                folder: s.folder,
             })
             .collect();
         self.repos.clear(); // releases every store lock before reopening
