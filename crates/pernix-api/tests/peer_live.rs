@@ -10,7 +10,11 @@ use pernix_engine::verify::TermIndex;
 #[test]
 #[ignore = "manual: verdict depends on the terminal it runs in"]
 fn peer_live_chain() {
-    let os = peer::Os;
+    #[allow(
+        clippy::default_constructed_unit_structs,
+        reason = "a unit struct except on Windows"
+    )]
+    let os = peer::Os::default();
     let me_pid = std::process::id();
     let me = os.uid(me_pid).expect("own uid");
     let known = peer::known_dirs(|k| std::env::var_os(k));

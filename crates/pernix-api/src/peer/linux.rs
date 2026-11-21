@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 
 use super::{Image, ORCA_ENV, ProcInfo};
 
@@ -20,6 +19,16 @@ fn stat_field(pid: u32, ix: usize) -> io::Result<u32> {
         .ok_or_else(bad)
 }
 
+/// Real uid from a `/proc/<pid>/status` text. Not `metadata(/proc/<pid>)`: that is root for
+/// a non-dumpable process, which an unprivileged process can make itself.
+fn status_uid(status: &str) -> io::Result<u32> {
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))
+        .and_then(|v| v.split_whitespace().next()?.parse().ok())
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
 fn env_value(environ: &[u8]) -> Option<Box<str>> {
     environ
         .split(|&b| b == 0)
@@ -29,7 +38,7 @@ fn env_value(environ: &[u8]) -> Option<Box<str>> {
 
 impl ProcInfo for Os {
     fn uid(&self, pid: u32) -> io::Result<u32> {
-        Ok(fs::metadata(format!("/proc/{pid}"))?.uid())
+        status_uid(&fs::read_to_string(format!("/proc/{pid}/status"))?)
     }
     fn parent(&self, pid: u32) -> io::Result<Option<u32>> {
         Ok(Some(stat_field(pid, 1)?).filter(|&p| p != 0))
@@ -62,12 +71,18 @@ mod tests {
     }
 
     #[test]
+    fn status_uid_is_real() {
+        let s = "Name:\tx\nUmask:\t0022\nUid:\t1000\t0\t0\t0\nGid:\t1000\t1000\t1000\t1000\n";
+        assert_eq!(status_uid(s).unwrap(), 1000);
+        assert!(status_uid("Name:\tx\n").is_err());
+    }
+
+    #[test]
     fn own_process_reads() {
         let me = std::process::id();
-        assert_eq!(
-            Os.uid(me).unwrap(),
-            fs::metadata("/proc/self").unwrap().uid()
-        );
+        // This process is dumpable, so the `/proc/self` owner is its uid.
+        let owner = std::os::unix::fs::MetadataExt::uid(&fs::metadata("/proc/self").unwrap());
+        assert_eq!(Os.uid(me).unwrap(), owner);
         assert!(Os.parent(me).unwrap().is_some());
         assert!(Os.session_leader(me).unwrap().is_some());
         Os.orca_env(me).unwrap();

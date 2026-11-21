@@ -7,6 +7,7 @@
     reason = "Win32 FFI: Toolhelp snapshot, OpenProcess, QueryFullProcessImageNameW"
 )]
 
+use std::cell::OnceCell;
 use std::io;
 use std::mem::size_of;
 
@@ -20,8 +21,11 @@ use windows_sys::Win32::System::Threading::{
 
 use super::{Image, ProcInfo};
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Os;
+/// Build one per `classify` walk: the first read takes the one Toolhelp snapshot it uses.
+#[derive(Debug, Default)]
+pub struct Os {
+    snap: OnceCell<Box<[Row]>>,
+}
 
 struct Owned(HANDLE);
 
@@ -32,14 +36,14 @@ impl Drop for Owned {
     }
 }
 
-struct Entry {
+#[derive(Debug)]
+struct Row {
+    pid: u32,
     ppid: u32,
     name: Box<str>,
-    parent_alive: bool,
 }
 
-/// One snapshot: the entry for `pid` and whether its ppid is still in the table.
-fn entry(pid: u32) -> io::Result<Entry> {
+fn snapshot() -> io::Result<Box<[Row]>> {
     // SAFETY: no pointers passed; the result is checked against INVALID_HANDLE_VALUE.
     let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snap == INVALID_HANDLE_VALUE {
@@ -50,32 +54,41 @@ fn entry(pid: u32) -> io::Result<Entry> {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
-    let mut pids = Vec::new();
-    let mut found = None;
+    let mut rows = Vec::new();
     // SAFETY: `snap` is a live snapshot handle; `e` is a writable entry with `dwSize` set.
     let mut ok = unsafe { Process32FirstW(snap.0, &raw mut e) } != 0;
     while ok {
-        pids.push(e.th32ProcessID);
-        if e.th32ProcessID == pid {
-            let len = e
-                .szExeFile
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(e.szExeFile.len());
-            found = Some((
-                e.th32ParentProcessID,
-                String::from_utf16_lossy(&e.szExeFile[..len]),
-            ));
-        }
+        let len = e
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(e.szExeFile.len());
+        rows.push(Row {
+            pid: e.th32ProcessID,
+            ppid: e.th32ParentProcessID,
+            name: String::from_utf16_lossy(&e.szExeFile[..len]).into(),
+        });
         // SAFETY: as above.
         ok = unsafe { Process32NextW(snap.0, &raw mut e) } != 0;
     }
-    let (ppid, name) = found.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    Ok(Entry {
-        ppid,
-        name: name.into(),
-        parent_alive: ppid != pid && pids.contains(&ppid),
-    })
+    Ok(rows.into())
+}
+
+impl Os {
+    fn rows(&self) -> io::Result<&[Row]> {
+        if let Some(r) = self.snap.get() {
+            return Ok(r);
+        }
+        let rows = snapshot()?;
+        Ok(self.snap.get_or_init(|| rows))
+    }
+
+    fn entry(&self, pid: u32) -> io::Result<&Row> {
+        self.rows()?
+            .iter()
+            .find(|r| r.pid == pid)
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
 }
 
 /// Full image path; `None` when the process cannot be opened (basename rule still applies).
@@ -98,12 +111,13 @@ fn full_path(pid: u32) -> Option<Box<str>> {
 impl ProcInfo for Os {
     /// Windows has no uid walk; `classify` never reads it.
     fn uid(&self, pid: u32) -> io::Result<u32> {
-        entry(pid).map(|_| 0)
+        self.entry(pid).map(|_| 0)
     }
     /// `None` when the parent exited: the chain ends there instead of failing closed.
     fn parent(&self, pid: u32) -> io::Result<Option<u32>> {
-        let e = entry(pid)?;
-        Ok(e.parent_alive.then_some(e.ppid))
+        let e = self.entry(pid)?;
+        let alive = e.ppid != pid && self.rows()?.iter().any(|r| r.pid == e.ppid);
+        Ok(alive.then_some(e.ppid))
     }
     fn orca_env(&self, _pid: u32) -> io::Result<Option<Box<str>>> {
         Ok(None)
@@ -113,7 +127,7 @@ impl ProcInfo for Os {
     }
     fn image(&self, pid: u32) -> io::Result<Image> {
         Ok(Image {
-            basename: entry(pid)?.name,
+            basename: self.entry(pid)?.name.clone(),
             path: full_path(pid),
         })
     }
@@ -126,8 +140,9 @@ mod tests {
     #[test]
     fn own_process_reads() {
         let me = std::process::id();
-        assert!(Os.parent(me).unwrap().is_some());
-        let img = Os.image(me).unwrap();
+        let os = Os::default();
+        assert!(os.parent(me).unwrap().is_some());
+        let img = os.image(me).unwrap();
         assert!(
             img.path
                 .unwrap()

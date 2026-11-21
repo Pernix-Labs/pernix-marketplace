@@ -33,9 +33,14 @@ pub const ORCA_ENV: &str = "ORCA_TERMINAL_HANDLE";
 /// The Orca app executable an install dir holds (Windows, Linux).
 const ORCA_APP: &str = if cfg!(windows) { "Orca.exe" } else { "orca" };
 const ORCA_CLI: &str = if cfg!(windows) { "orca.exe" } else { "orca" };
+/// macOS: Orca's app bundle and its terminal host's bundle (the shell's ancestor via `login`).
+const ORCA_BUNDLES: [&str; 2] = ["/Orca.app/", "/Orca Agents.app/"];
+/// macOS `p_comm` of those bundles' main executables, matched exactly when the path is unreadable.
+const ORCA_COMMS: [&str; 2] = ["Orca", "Orca Agents"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
+    /// Exe basename; macOS: `p_comm` (first 16 bytes of the exec name).
     pub basename: Box<str>,
     pub path: Option<Box<str>>,
 }
@@ -67,7 +72,11 @@ pub enum PeerClass {
     Unknown,
 }
 
-/// Peer, walk (boundary at a foreign or unreadable uid), session leader, else `Outside`.
+/// Peer, walk, session leader, else `Outside`. Linux: the walk ends at a foreign or unreadable
+/// uid. macOS: a foreign-uid ancestor (`/usr/bin/login`) is skipped, not env-read and not
+/// evidence; the walk goes on to launchd. Orca ancestor on macOS: exe path containing
+/// `/Orca.app/` or `/Orca Agents.app/`, else (path unreadable) `p_comm` exactly `Orca` or
+/// `Orca Agents`.
 ///
 /// Residual risk (R4.11): a process that detaches from its terminal (double fork + `setsid`,
 /// env cleared), or that an agent has another service start outside its chain (launchd,
@@ -85,7 +94,13 @@ pub fn classify(
         procs,
         hint,
         terms,
-        windows: cfg!(windows),
+        os: if cfg!(windows) {
+            Plat::Windows
+        } else if cfg!(target_os = "macos") {
+            Plat::Mac
+        } else {
+            Plat::Linux
+        },
     };
     rules.classify(pid, me).unwrap_or(PeerClass::Unknown)
 }
@@ -99,17 +114,28 @@ enum End {
     Cap,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Plat {
+    Linux,
+    Mac,
+    /// No uid walk, no env, no session leader; basename and install-dir rules.
+    Windows,
+}
+
 struct Rules<'a> {
     procs: &'a dyn ProcInfo,
     hint: &'a OrcaHint<'a>,
     terms: &'a TermIndex,
-    /// Windows: no uid walk, no env, no session leader; basename and install-dir rules.
-    windows: bool,
+    os: Plat,
 }
 
 impl Rules<'_> {
+    fn windows(&self) -> bool {
+        self.os == Plat::Windows
+    }
+
     fn classify(&self, pid: u32, me: u32) -> Verdict {
-        if !self.windows && self.procs.uid(pid).map_err(drop)? != me {
+        if !self.windows() && self.procs.uid(pid).map_err(drop)? != me {
             return Err(());
         }
         if let Some(c) = self.inside(pid)? {
@@ -125,9 +151,21 @@ impl Rules<'_> {
                     break;
                 }
             }
-            if !self.windows && !self.same_uid(p, me)? {
-                end = End::Boundary; // `p` is evidence of neither side
-                break;
+            if !self.windows() {
+                match self.procs.uid(p) {
+                    Ok(u) if u == me => {}
+                    // `p` is evidence of neither side; macOS reads every ppid, so the walk goes on.
+                    Ok(_) if self.os == Plat::Mac => continue,
+                    Ok(_) => {
+                        end = End::Boundary;
+                        break;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                        end = End::Boundary;
+                        break;
+                    }
+                    Err(_) => return Err(()),
+                }
             }
             if let Some(c) = self.inside(p)? {
                 return Ok(c);
@@ -136,7 +174,7 @@ impl Rules<'_> {
         match end {
             End::Cap => Err(()), // a chain this long (or a ppid cycle) is not explained
             End::Boundary => Ok(PeerClass::Outside),
-            End::Root if self.windows => {
+            End::Root if self.windows() => {
                 let blind = self.hint.install_dir.is_none() && self.hint.running;
                 if blind {
                     Err(())
@@ -167,7 +205,7 @@ impl Rules<'_> {
 
     /// Inside rules on one process; any read failure fails closed.
     fn inside(&self, p: u32) -> Result<Option<PeerClass>, ()> {
-        if !self.windows
+        if !self.windows()
             && let Some(v) = self.procs.orca_env(p).map_err(drop)?
         {
             return Ok(Some(PeerClass::Inside {
@@ -176,11 +214,16 @@ impl Rules<'_> {
         }
         let img = self.procs.image(p).map_err(drop)?;
         let path = img.path.as_deref();
-        let hit = if self.windows {
-            img.basename.eq_ignore_ascii_case("Orca.exe")
-                || path.is_some_and(|x| self.under_install_dir(x))
-        } else {
-            path.is_some_and(|x| x.contains("/Orca.app/") || self.under_install_dir(x))
+        let hit = match self.os {
+            Plat::Windows => {
+                img.basename.eq_ignore_ascii_case("Orca.exe")
+                    || path.is_some_and(|x| self.under_install_dir(x))
+            }
+            Plat::Mac => match path {
+                Some(x) => ORCA_BUNDLES.iter().any(|b| x.contains(b)) || self.under_install_dir(x),
+                None => ORCA_COMMS.contains(&&*img.basename),
+            },
+            Plat::Linux => path.is_some_and(|x| self.under_install_dir(x)),
         };
         Ok(hit.then_some(PeerClass::Inside { handle: None }))
     }
@@ -191,7 +234,7 @@ impl Rules<'_> {
         };
         let dir = dir.trim_end_matches(['/', '\\']);
         let head = path.get(..dir.len());
-        let same = if self.windows {
+        let same = if self.windows() {
             head.is_some_and(|h| h.eq_ignore_ascii_case(dir))
         } else {
             head == Some(dir)
@@ -340,19 +383,30 @@ mod tests {
     /// Not shaped like a `Handle`, so `TermIndex` is never consulted.
     const ENV: &str = "set-by-orca";
 
-    fn run(t: &Table, windows: bool, hint: &OrcaHint<'_>) -> PeerClass {
+    fn run(t: &Table, os: Plat, hint: &OrcaHint<'_>) -> PeerClass {
         let terms = TermIndex::default();
         let rules = Rules {
             procs: t,
             hint,
             terms: &terms,
-            windows,
+            os,
         };
         rules.classify(100, ME).unwrap_or(PeerClass::Unknown)
     }
 
+    fn linux(t: &Table) -> PeerClass {
+        run(t, Plat::Linux, &HINT)
+    }
+
+    fn mac(t: &Table) -> PeerClass {
+        run(t, Plat::Mac, &HINT)
+    }
+
+    /// Same verdict on Linux and macOS.
     fn unix(t: &Table) -> PeerClass {
-        run(t, false, &HINT)
+        let v = linux(t);
+        assert_eq!(mac(t), v, "macOS differs from Linux");
+        v
     }
 
     const INSIDE: PeerClass = PeerClass::Inside { handle: None };
@@ -362,13 +416,22 @@ mod tests {
         r
     }
 
+    /// Root `login`; its env is `EPERM`, so an env read on it would fail closed.
+    fn login(ppid: u32) -> P {
+        let mut r = p(0, ppid, "login");
+        r.env = eperm();
+        r
+    }
+
     /// `pernix(100) -> zsh(101) -> login(102, uid 0) -> Terminal(103) -> launchd(1)`.
     fn mac_chain() -> Vec<(u32, P)> {
+        let mut term = p(ME, 1, "Terminal");
+        term.path = Some("/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal");
         vec![
             (100, p(ME, 101, "pernix")),
             (101, p(ME, 102, "zsh")),
-            (102, p(0, 103, "login")),
-            (103, p(ME, 1, "Terminal")),
+            (102, login(103)),
+            (103, term),
         ]
     }
 
@@ -391,7 +454,29 @@ mod tests {
             (101, p(ME, 102, "zsh")),
             (102, orca),
         ]);
-        assert_eq!(unix(&t), INSIDE);
+        assert_eq!(mac(&t), INSIDE);
+        assert_eq!(
+            linux(&t),
+            PeerClass::Outside,
+            "Linux: install-dir rule only"
+        );
+    }
+
+    #[test]
+    fn mac_comm_rule_only_when_path_unreadable() {
+        for (comm, want) in [
+            ("Orca", INSIDE),
+            ("Orca Agents", INSIDE),
+            ("Orca Helper", PeerClass::Outside),
+            ("orca", PeerClass::Outside),
+        ] {
+            let t = Table::new([(100, p(ME, 101, "pernix")), (101, p(ME, 1, comm))]);
+            assert_eq!(mac(&t), want, "{comm}");
+        }
+        let mut other = p(ME, 1, "Orca");
+        other.path = Some("/usr/local/bin/Orca");
+        let t = Table::new([(100, p(ME, 101, "pernix")), (101, other)]);
+        assert_eq!(mac(&t), PeerClass::Outside, "a readable path decides");
     }
 
     #[test]
@@ -403,19 +488,41 @@ mod tests {
             install_dir: Some(Path::new("/opt/Orca")),
             running: true,
         };
-        assert_eq!(run(&t, false, &hint), INSIDE);
+        assert_eq!(run(&t, Plat::Linux, &hint), INSIDE);
         let sibling = OrcaHint {
             install_dir: Some(Path::new("/opt/Orc")),
             running: true,
         };
-        assert_eq!(run(&t, false, &sibling), PeerClass::Outside);
+        assert_eq!(run(&t, Plat::Linux, &sibling), PeerClass::Outside);
     }
 
     #[test]
-    fn mac_terminal_chain_is_outside_and_stops_at_login() {
+    fn mac_terminal_chain_through_root_login_is_outside() {
         let t = Table::new(mac_chain());
-        assert_eq!(unix(&t), PeerClass::Outside);
+        assert_eq!(mac(&t), PeerClass::Outside);
+        assert!(t.was_read(103), "the walk passes login to Terminal");
+    }
+
+    #[test]
+    fn linux_terminal_chain_stops_at_login() {
+        let t = Table::new(mac_chain());
+        assert_eq!(linux(&t), PeerClass::Outside);
         assert!(!t.was_read(103), "Terminal is above the boundary");
+    }
+
+    /// `pernix -> zsh -> login (root) -> Orca Agents` (Orca's terminal host) `-> launchd`.
+    #[test]
+    fn mac_bare_orca_shell_through_root_login_is_inside() {
+        let mut host = p(ME, 1, "Orca Agents");
+        host.path = Some("/h/orca/daemon-host/Orca Agents.app/Contents/MacOS/Orca Agents");
+        let t = Table::new([
+            (100, p(ME, 101, "pernix")),
+            (101, p(ME, 102, "zsh")),
+            (102, login(103)),
+            (103, host),
+        ]);
+        assert_eq!(mac(&t), INSIDE);
+        assert_eq!(linux(&t), PeerClass::Outside);
     }
 
     #[test]
@@ -427,15 +534,13 @@ mod tests {
 
     #[test]
     fn plain_shell_root_login_unreadable_is_human() {
-        let mut login = p(0, 103, "login");
-        login.env = eperm();
         let mut above = p(ME, 1, "Terminal");
         above.uid = eperm();
         above.env = eperm();
         let t = Table::new([
             (100, p(ME, 101, "pernix")),
             (101, p(ME, 102, "zsh")),
-            (102, login),
+            (102, login(103)),
             (103, above),
         ]);
         assert_eq!(unix(&t), PeerClass::Outside);
@@ -452,19 +557,43 @@ mod tests {
         assert!(matches!(unix(&t), PeerClass::Inside { .. }));
     }
 
-    #[test]
-    fn foreign_uid_boundary_ends_walk() {
-        let t = Table::new([
+    fn above_login_with_env() -> Table {
+        Table::new([
             (100, p(ME, 101, "pernix")),
             (101, p(ME, 102, "zsh")),
-            (102, p(0, 103, "login")),
+            (102, login(103)),
             (103, with_env(p(ME, 1, "zsh"))),
-        ]);
-        assert_eq!(unix(&t), PeerClass::Outside);
+        ])
+    }
+
+    /// Linux.
+    #[test]
+    fn foreign_uid_boundary_ends_walk() {
+        let t = above_login_with_env();
+        assert_eq!(linux(&t), PeerClass::Outside);
         assert!(
             !t.was_read(103),
             "the process above the boundary is never read"
         );
+    }
+
+    #[test]
+    fn mac_foreign_uid_is_skipped_and_not_env_read() {
+        // `login`'s env is EPERM: reading it would give Unknown.
+        assert_eq!(mac(&above_login_with_env()), INSIDE);
+    }
+
+    #[test]
+    fn linux_non_dumpable_same_uid_ancestor_is_unknown() {
+        // Non-dumpable: `/proc/p/status` Uid is still `me`, `environ` is EPERM.
+        let mut nd = p(ME, 102, "x");
+        nd.env = eperm();
+        let t = Table::new([
+            (100, p(ME, 101, "pernix")),
+            (101, nd),
+            (102, p(ME, 1, "zsh")),
+        ]);
+        assert_eq!(linux(&t), PeerClass::Unknown);
     }
 
     #[test]
@@ -559,7 +688,7 @@ mod tests {
     fn win(t: &Table, install_dir: Option<&Path>, running: bool) -> PeerClass {
         run(
             t,
-            true,
+            Plat::Windows,
             &OrcaHint {
                 install_dir,
                 running,
