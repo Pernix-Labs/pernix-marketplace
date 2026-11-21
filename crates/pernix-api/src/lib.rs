@@ -55,6 +55,7 @@ pub struct Running {
     /// Unix socket path or pipe name.
     pub cli: PathBuf,
     pub boot: u64,
+    minter: routes::Minter,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<io::Result<()>>>,
 }
@@ -98,6 +99,11 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         Arc::clone(&orca_stop),
         Arc::clone(&repos_changed),
     )?;
+    let minter = routes::Minter {
+        tokens: Arc::new(Mutex::new(OpenTokens::default())),
+        clock: Arc::clone(&clock),
+        entropy: Arc::clone(&entropy),
+    };
     let roots = first_roots(&shared, &data);
     let core = Arc::new(Mutex::new(Core::open(cfg, &roots, boot)));
 
@@ -113,6 +119,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         me,
         install_dir,
         sync: wake_tx,
+        minter: minter.clone(),
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -138,6 +145,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             ui_addr,
             cli,
             boot,
+            minter,
             stop: Some(stop_tx),
             thread: Some(thread),
         }),
@@ -153,6 +161,12 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 }
 
 impl Running {
+    /// Test hook: issues an open token through the mint route's code path, in process only.
+    #[doc(hidden)]
+    pub fn issue_open_token(&self) -> Box<str> {
+        self.minter.issue()
+    }
+
     /// Blocks until the daemon exits (signal or `shutdown`).
     pub fn wait(mut self) -> io::Result<()> {
         self.join()
@@ -187,6 +201,7 @@ struct Parts {
     me: u32,
     install_dir: Option<PathBuf>,
     sync: mpsc::UnboundedSender<SlotIx>,
+    minter: routes::Minter,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -346,7 +361,7 @@ async fn serve(
         core: Arc::clone(&p.core),
         orca: Arc::clone(&p.shared),
         cli_token: p.cli_token,
-        open: Mutex::new(OpenTokens::default()),
+        open: p.minter,
         sessions: Mutex::new(p.sessions),
         markdown: Cache::default(),
         health: Mutex::new(routes::health(p.boot, ui0)),

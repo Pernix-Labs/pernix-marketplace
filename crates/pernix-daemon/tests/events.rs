@@ -1,0 +1,195 @@
+//! SSE over the UI listener (R3.5-R3.9): replay by `Last-Event-ID`, `resync` for another boot,
+//! ring overflow and a stalled subscriber, draft-note audience.
+
+mod support;
+
+use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+use pernix_engine::events::RING_CAP;
+use serde_json::json;
+use support::Daemon;
+use support::world::*;
+
+const A: &str = "a1";
+
+fn title(t: &str) -> serde_json::Value {
+    json!({"kind": "edit-title", "title": t})
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn replay_by_last_event_id_and_other_boot_resyncs() {
+    let mut d = Daemon::new("ev-replay");
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    let boot = format!("{:016x}", d.running.as_ref().expect("up").boot);
+
+    let mut live = Sse::open(&d, &session, None).await;
+    assert_eq!(live.event(SHORT).await.expect("resync").0, "resync");
+    let id = create(&h, "c1", "one-off", "T0").await;
+    for i in 1..=3 {
+        ok(&cmd(&h, &id, &format!("t{i}"), &title(&format!("T{i}"))).await);
+    }
+    let seen = live.drain(SHORT).await;
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert!(seen.iter().all(|(fid, _)| fid.starts_with(&boot)));
+    assert_eq!(seen[0].1["kind"], "created");
+    assert_eq!(seen[0].1["channel"], "ui");
+    assert_eq!(
+        seen[3].1["summary"].as_str().map(|s| s.starts_with("T3")),
+        Some(true)
+    );
+
+    // Resume after the second frame: exactly the later two, in order, then live.
+    let mut again = Sse::open(&d, &session, Some(&seen[1].0)).await;
+    let replay = again.drain(SHORT).await;
+    let ids: Vec<&str> = replay.iter().map(|(i, _)| i.as_str()).collect();
+    assert_eq!(ids, [seen[2].0.as_str(), seen[3].0.as_str()]);
+    ok(&cmd(&h, &id, "t4", &title("T4")).await);
+    let next = again.event(SHORT).await.expect("live frame");
+    assert_eq!(next.1["id"]["key"], "t4");
+    assert_eq!(next.1["pos"], 5);
+
+    // Another boot id, or garbage: resync first.
+    for cursor in ["00000000000000aa-2", "zz"] {
+        let mut s = Sse::open(&d, &session, Some(cursor)).await;
+        assert_eq!(s.event(SHORT).await.expect("frame").0, "resync", "{cursor}");
+    }
+    // After a restart the old boot's cursor resyncs (D4).
+    d.stop();
+    d.start();
+    let mut s = Sse::open(&d, &session, Some(&seen[3].0)).await;
+    assert_eq!(s.event(SHORT).await.expect("frame").0, "resync");
+    d.stop();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn draft_note_audience_on_ui_streams() {
+    let mut d = Daemon::new("ev-drafts");
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    d.start();
+    let (h, a) = (human(&d, &session), agent(&d, A));
+    let id = create(&h, "c1", "one-off", "Doc").await;
+    let mut add = md(&h, &id, "x.md", "1\n2\n").await;
+    add["kind"] = json!("add-attachment");
+    let at = attachment_id(&ok(&cmd(&h, &id, "f1", &add).await), "x.md");
+    let note = |b: &str| json!({"kind": "add-note", "target": at, "lines": {"start": 1, "end": 1}, "body": b});
+    let mut s = Sse::open(&d, &session, None).await;
+    s.drain(SHORT).await;
+    ok(&cmd(&a, &id, "n1", &note("agent draft")).await);
+    assert!(
+        s.drain(SHORT).await.is_empty(),
+        "agent draft reached a UI stream"
+    );
+    ok(&cmd(&h, &id, "n2", &note("human draft")).await);
+    let evs = s.drain(SHORT).await;
+    assert_eq!(evs.len(), 1, "{evs:?}");
+    assert_eq!(evs[0].1["kind"], "note");
+    assert_eq!(evs[0].1["actor"], "human");
+    d.stop();
+}
+
+/// A stalled reader never delays commands; it gets `resync` once it falls behind, and a cursor
+/// older than the ring resyncs (R3.6, R3.7).
+#[tokio::test(flavor = "current_thread")]
+async fn ring_overflow_and_stalled_subscriber() {
+    let mut d = Daemon::new("ev-ring");
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    let mut ids = Vec::new();
+    for i in 0..40 {
+        ids.push(create(&h, &format!("c{i}"), "one-off", &format!("Ring {i}")).await);
+    }
+    let first = format!("{:016x}-1", d.running.as_ref().expect("up").boot);
+    let mut stalled = stalled_stream(&d, &session).await;
+
+    let mut events = ids.len();
+    let t_all = Instant::now();
+    let mut worst = Duration::ZERO;
+    let mut timed = async |id: &str, k: String, body: serde_json::Value| {
+        let t0 = Instant::now();
+        let r = ok(&cmd(&h, id, &k, &body).await);
+        worst = worst.max(t0.elapsed());
+        r["events"].as_array().expect("events").len()
+    };
+    // ~120 KiB frames fill the socket and connection buffers whatever their size.
+    let big = "x".repeat(60_000);
+    for (i, id) in ids.iter().enumerate() {
+        let body = json!({"kind": "edit-description", "description": format!("{big}{i}")});
+        events += timed(id, format!("b{i}"), body).await;
+    }
+    // Then enough small events to overrun the per-stream buffer (64) and the ring.
+    let mut n = 0usize;
+    while events < ids.len() * 2 + RING_CAP + 64 + 64 {
+        n += 1;
+        // Short histories: each item toggles its type back and forth.
+        let id = &ids[((n - 1) / 2) % ids.len()];
+        let ty = if n % 2 == 1 { "spec" } else { "one-off" };
+        events += timed(
+            id,
+            format!("k{n}"),
+            json!({"kind": "edit-type", "type": ty}),
+        )
+        .await;
+    }
+    eprintln!("{events} events in {:?}", t_all.elapsed());
+    // Bounded latency with a reader that never read (debug build, shared CI host).
+    assert!(worst < Duration::from_secs(2), "worst command {worst:?}");
+
+    // The stalled reader: whatever was buffered, then one `resync`, then the end of the body.
+    let mut raw = Vec::new();
+    let mut buf = vec![0u8; 1 << 16];
+    while let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(2), stalled.read(&mut buf)).await
+    {
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+        if raw.ends_with(b"\r\n0\r\n\r\n") {
+            break;
+        }
+    }
+    let raw = String::from_utf8_lossy(&raw);
+    // No cursor: one `resync` first; falling behind: one more, last.
+    assert_eq!(
+        raw.matches("event: resync").count(),
+        2,
+        "{}",
+        &raw[raw.len().saturating_sub(300)..]
+    );
+    let resync = raw
+        .rfind("event: resync\ndata: {}\n\n")
+        .expect("resync frame");
+    assert_eq!(
+        raw[resync..].matches("event: ").count(),
+        1,
+        "frames after resync"
+    );
+    assert!(raw.ends_with("\r\n0\r\n\r\n"), "stream not closed");
+    let delivered = raw[..resync].matches("event: ev").count();
+    assert!(delivered < events, "{delivered} of {events} delivered");
+
+    // Position 1 fell out of the ring.
+    let mut s = Sse::open(&d, &session, Some(&first)).await;
+    assert_eq!(s.event(SHORT).await.expect("frame").0, "resync");
+    d.stop();
+}
+
+/// Raw `GET /api/events` on a socket with a tiny receive buffer that is never read.
+async fn stalled_stream(d: &Daemon, session: &str) -> tokio::net::TcpStream {
+    let addr = d.running.as_ref().expect("up").ui_addr;
+    let sock = tokio::net::TcpSocket::new_v4().expect("socket");
+    sock.set_recv_buffer_size(1024).expect("rcvbuf");
+    let mut s = sock.connect(addr).await.expect("connect");
+    let req = format!(
+        "GET /api/events HTTP/1.1\r\nhost: {addr}\r\ncookie: pernix_session={session}\r\n\r\n"
+    );
+    s.write_all(req.as_bytes()).await.expect("request");
+    s
+}
