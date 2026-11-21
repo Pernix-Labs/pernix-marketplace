@@ -6,4 +6,8 @@ import type { RuleError } from "./RuleError";
 import type { StoreErrorView } from "./StoreErrorView";
 import type { VerifyReason } from "./VerifyReason";
 
-export type ErrorDetail = { "rule": RuleError } | { "store": StoreErrorView } | { "not-verified": { reason: VerifyReason, dataAgeMs: number | null, } } | { "channel-not-allowed": { kind: CmdTag, channel: Channel, } } | { "bad-request": { field: string, } } | { "not-found": { id: string, } } | { "too-large": { limit: number, } } | { "auth": AuthReason } | { "unavailable": { reason: string, } };
+export type ErrorDetail = { "rule": RuleError } | { "store": StoreErrorView } | { "not-verified": { reason: VerifyReason, dataAgeMs: number | null, } } | { "channel-not-allowed": { kind: CmdTag, channel: Channel, } } | { "bad-request": { field: string, 
+/**
+ * The parser error of a body that failed to deserialize (TextError/IdError).
+ */
+reason?: string, } } | { "not-found": { id: string, } } | { "too-large": { limit: number, } } | { "auth": AuthReason } | { "unavailable": { reason: string, } };

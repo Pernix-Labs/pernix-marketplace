@@ -412,7 +412,7 @@ fn parse<T: DeserializeOwned>(
     body: Result<Bytes, BytesRejection>,
     cap: u64,
 ) -> Result<T, ApiError> {
-    serde_json::from_slice(&json_body(body, cap)?).map_err(|_| ApiError::BadRequest("body"))
+    serde_json::from_slice(&json_body(body, cap)?).map_err(|e| ApiError::Body(e.to_string().into()))
 }
 
 fn json(body: Vec<u8>) -> Response {

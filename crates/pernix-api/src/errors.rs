@@ -15,6 +15,8 @@ pub enum ApiError {
     Auth(AuthReason),
     NotVerified(NotVerified),
     BadRequest(&'static str),
+    /// Request body that failed to deserialize; carries the serde error (P2 parser error).
+    Body(Box<str>),
     Image(ImageReject),
     NotFound(Box<str>),
     TooLarge(u64),
@@ -91,9 +93,9 @@ impl ApiError {
             ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
                 StatusCode::FORBIDDEN
             }
-            ApiError::Core(CoreError::BadRequest(_)) | ApiError::BadRequest(_) => {
-                StatusCode::BAD_REQUEST
-            }
+            ApiError::Core(CoreError::BadRequest(_))
+            | ApiError::BadRequest(_)
+            | ApiError::Body(_) => StatusCode::BAD_REQUEST,
             ApiError::Core(CoreError::NotFound(_) | CoreError::NoRepo(_))
             | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
             ApiError::Core(CoreError::Unavailable(_)) | ApiError::Unavailable(_) => {
@@ -158,7 +160,18 @@ impl ApiError {
             ),
             ApiError::Core(CoreError::BadRequest(f)) | ApiError::BadRequest(f) => (
                 ErrorKind::BadRequest,
-                ErrorDetail::BadRequest { field: f },
+                ErrorDetail::BadRequest {
+                    field: f,
+                    reason: None,
+                },
+                "bad request",
+            ),
+            ApiError::Body(e) => (
+                ErrorKind::BadRequest,
+                ErrorDetail::BadRequest {
+                    field: "body",
+                    reason: Some(e),
+                },
                 "bad request",
             ),
             ApiError::Core(CoreError::NotFound(i)) => {

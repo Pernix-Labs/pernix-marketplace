@@ -332,6 +332,23 @@ async fn every_command_kind_happy_path_and_rejection() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn body_parse_error_carries_the_parser_error() {
+    let mut d = Daemon::new("body-err");
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    let id = create(&h, "c1", "one-off", "Once").await;
+    let bad = json!({"kind": "delete-note", "note": "bogus"});
+    let e = err(&cmd(&h, &id, "b1", &bad).await, 400);
+    let detail = &e["detail"]["bad-request"];
+    assert_eq!(detail["field"], "body", "{e}");
+    let reason = detail["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("invalid") && reason.contains("id"), "{e}");
+    d.stop();
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn idempotent_retry_conflict_and_create_across_restart() {
     let mut d = Daemon::new("idem");
     one_repo(&d, "alice", &[A]);

@@ -895,6 +895,10 @@ pub enum ErrorDetail<'a> {
     },
     BadRequest {
         field: &'a str,
+        /// The parser error of a body that failed to deserialize (TextError/IdError).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reason: Option<&'a str>,
     },
     NotFound {
         id: &'a str,
