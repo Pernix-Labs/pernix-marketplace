@@ -143,6 +143,9 @@ pub struct Slot {
     pub flight: Flight,
 }
 
+/// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
+pub type SlotKey = (Box<str>, PathBuf);
+
 /// Errors of the command and read paths; `pernix-api` maps them to `wire::Error`.
 #[derive(Debug)]
 pub enum CoreError {
@@ -1119,8 +1122,13 @@ impl Core {
                 folder: s.folder,
             })
             .collect();
+        let flights: Vec<Flight> = self.repos.iter().map(|s| s.flight).collect();
         self.repos.clear(); // releases every store lock before reopening
         self.set_roots(&roots);
+        // A net job still running keeps its slot single-flight after the reopen.
+        for (s, f) in self.repos.iter_mut().zip(flights) {
+            s.flight = f;
+        }
         Ok(())
     }
 
@@ -1153,34 +1161,39 @@ impl Core {
             .map(Repo::due)
     }
 
-    /// Marks the slot's fetch in flight.
-    pub fn fetch_job(&mut self, ix: SlotIx) -> Option<FetchJob> {
+    /// Marks the slot's fetch in flight; the key routes the fold back to this repo.
+    pub fn fetch_job(&mut self, ix: SlotIx) -> Option<(FetchJob, SlotKey)> {
         let s = self.repos.get_mut(usize::from(ix))?;
         if s.flight.fetch {
             return None;
         }
         let job = s.repo.as_ref()?.fetch_job()?;
         s.flight.fetch = true;
-        Some(job)
+        Some((job, (s.orca_id.clone(), s.path.clone())))
     }
 
-    /// Marks the slot's push in flight.
-    pub fn push_job(&mut self, ix: SlotIx) -> Option<PushJob> {
+    /// Marks the slot's push in flight; the key routes the fold back to this repo.
+    pub fn push_job(&mut self, ix: SlotIx) -> Option<(PushJob, SlotKey)> {
         let s = self.repos.get_mut(usize::from(ix))?;
         if s.flight.push {
             return None;
         }
         let job = s.repo.as_ref()?.push_job()?;
         s.flight.push = true;
-        Some(job)
+        Some((job, (s.orca_id.clone(), s.path.clone())))
+    }
+
+    /// Current position of the slot `key` names; `None` once the repo was removed.
+    fn slot_at(&self, key: &SlotKey) -> Option<usize> {
+        self.repos
+            .iter()
+            .position(|s| s.orca_id == key.0 && s.path == key.1)
     }
 
     /// `merge_fetched` -> index refresh -> derived + events (DE5) -> slot state.
-    pub fn fold_fetch(&mut self, ix: SlotIx, r: FetchResult, now: Millis) {
-        let i = usize::from(ix);
-        let Some(s) = self.repos.get_mut(i) else {
-            return;
-        };
+    pub fn fold_fetch(&mut self, key: &SlotKey, r: FetchResult, now: Millis) {
+        let Some(i) = self.slot_at(key) else { return };
+        let s = &mut self.repos[i];
         s.flight.fetch = false;
         let Some(repo) = s.repo.as_mut() else { return };
         match repo.merge_fetched(r, now) {
@@ -1260,10 +1273,9 @@ impl Core {
     }
 
     /// `record_push` -> slot state.
-    pub fn fold_push(&mut self, ix: SlotIx, r: PushResult, now: Millis) {
-        let Some(s) = self.repos.get_mut(usize::from(ix)) else {
-            return;
-        };
+    pub fn fold_push(&mut self, key: &SlotKey, r: PushResult, now: Millis) {
+        let Some(i) = self.slot_at(key) else { return };
+        let s = &mut self.repos[i];
         s.flight.push = false;
         let Some(repo) = s.repo.as_mut() else { return };
         match repo.record_push(r, now) {

@@ -428,13 +428,13 @@ fn sync(env: &Env, a: &mut Core, b: &mut Core) -> Vec<String> {
     env.tick();
     let now = env.clock.now();
     a.commit_due(now, true);
-    if let Some(job) = a.push_job(0) {
-        a.fold_push(0, job.run(), now);
+    if let Some((job, key)) = a.push_job(0) {
+        a.fold_push(&key, job.run(), now);
     }
     assert_eq!(a.slots()[0].state, RepoState::InSync);
-    let job = b.fetch_job(0).unwrap();
+    let (job, key) = b.fetch_job(0).unwrap();
     assert!(b.fetch_job(0).is_none(), "single flight");
-    b.fold_fetch(0, job.run(), now);
+    b.fold_fetch(&key, job.run(), now);
     log_frames(b).split_off(before)
 }
 
@@ -1044,4 +1044,36 @@ fn set_logins_keeps_staged_uploads() {
     let file = staged_md(&mut core, id, "a.md", "a\n");
     core.set_logins(&["bob".into()]).unwrap();
     human(&mut core, id, "a1", CommandKind::AddAttachment(file)).unwrap();
+}
+
+#[test]
+fn net_folds_follow_their_repo_across_reorder_and_reopen() {
+    let env = Env::new();
+    let mk = |n: &str| {
+        let bare = env.s.bare(&format!("{n}.git"));
+        let m = env.s.repo(n);
+        env.s
+            .ok(&m, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        env.s.ok(&m, &["push", "-q", "origin", "main"]);
+        Root {
+            orca_id: n.into(),
+            path: m,
+            folder: false,
+        }
+    };
+    let (ra, rb) = (mk("ra"), mk("rb"));
+    let roots = [ra.clone(), rb.clone()];
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &roots, 7);
+    for r in &roots {
+        core.bind_login(&r.orca_id, "alice").unwrap();
+    }
+    let (job, key) = core.fetch_job(0).unwrap();
+    core.set_logins(&["bob".into()]).unwrap();
+    assert!(core.fetch_job(0).is_none(), "single flight across reopen");
+    core.set_roots(&[rb, ra]);
+    core.fold_fetch(&key, job.run(), env.clock.now());
+    let s = core.slots();
+    assert_eq!(&*s[1].orca_id, "ra");
+    assert!(s[1].last.fetch.is_some() && s[0].last.fetch.is_none());
+    assert!(core.fetch_job(1).is_some(), "flight cleared on ra");
 }

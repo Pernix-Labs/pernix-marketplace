@@ -551,11 +551,11 @@ async fn scheduler(
                     match op {
                         Op::Commit => { c.commit_due(now, false); None }
                         Op::Sweep => { c.sweep(ix, now); None }
-                        Op::Fetch => c.fetch_job(ix).map(|j| -> NetJob {
-                            Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_fetch(ix, r, now)) })
+                        Op::Fetch => c.fetch_job(ix).map(|(j, k)| -> NetJob {
+                            Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_fetch(&k, r, now)) })
                         }),
-                        Op::Push => c.push_job(ix).map(|j| -> NetJob {
-                            Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_push(ix, r, now)) })
+                        Op::Push => c.push_job(ix).map(|(j, k)| -> NetJob {
+                            Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_push(&k, r, now)) })
                         }),
                     }
                 }).await.flatten();
@@ -574,8 +574,8 @@ async fn scheduler(
                 let now = clock.now();
                 let job = pool(&core, move |c| -> Option<NetJob> {
                     c.commit_due(now, true);
-                    c.fetch_job(ix).map(|j| -> NetJob {
-                        Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_fetch(ix, r, now)) })
+                    c.fetch_job(ix).map(|(j, k)| -> NetJob {
+                        Box::new(move || { let r = j.run(); Box::new(move |c: &mut Core, now| c.fold_fetch(&k, r, now)) })
                     })
                 }).await.flatten();
                 if let Some(j) = job && job_tx.send(j).is_err() {
