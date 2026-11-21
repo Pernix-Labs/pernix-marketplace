@@ -83,11 +83,7 @@ fn run(f: Flags) -> Result<(), String> {
                 credential_filter: true,
                 ..GitEnv::default()
             },
-            orca: pernix_orca::Config {
-                user_data_dir: f.orca_user_data,
-                orca_cli: f.orca_cli,
-                ..Default::default()
-            },
+            orca: orca_config(f.orca_user_data, f.orca_cli),
             orca_install_dir: f.orca_install_dir,
             clock: Arc::new(SystemClock::new()),
             entropy: Arc::new(OsEntropy),
@@ -100,4 +96,30 @@ fn run(f: Flags) -> Result<(), String> {
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
     running.wait().map_err(|e| e.to_string())
+}
+
+/// Orca config: child env and discovered user data from the process env, flags override.
+fn orca_config(user_data: Option<PathBuf>, cli: Option<PathBuf>) -> pernix_orca::Config {
+    let env = pernix_orca::Config::from_env();
+    pernix_orca::Config {
+        user_data_dir: user_data.or(env.user_data_dir),
+        orca_cli: cli,
+        ..env
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orca_config_keeps_process_env_without_flags() {
+        let c = orca_config(None, None);
+        assert!(c.cli_env.0.iter().any(|(k, _)| k == "PATH"));
+        assert!(c.user_data_dir.is_some());
+        let flagged = orca_config(Some("/u".into()), Some("/c".into()));
+        assert_eq!(flagged.user_data_dir, Some(PathBuf::from("/u")));
+        assert_eq!(flagged.orca_cli, Some(PathBuf::from("/c")));
+        assert!(flagged.cli_env.0.iter().any(|(k, _)| k == "PATH"));
+    }
 }
