@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { canon, match, navigate } from "./router";
+import { type Params, routes } from "./routes";
+
+const ID = "it_0123456789";
+const AT = "at_abcdef0123";
+
+describe("match", () => {
+  test.each<[string, string, Params]>([
+    ["/", "root", {}],
+    ["/open", "open", {}],
+    ["/board", "board", {}],
+    ["/needs-you", "needs-you", {}],
+    ["/project", "project", {}],
+    ["/system", "system", {}],
+    ["/items/new", "item-new", {}],
+    [`/items/${ID}`, "item", { id: ID }],
+    [`/items/${ID}/edit`, "item-edit", { id: ID }],
+    [`/items/${ID}/attachments/${AT}`, "annotate", { id: ID, at: AT }],
+    ...["docs", "threads", "reports", "history", "assignments"].map(
+      (tab): [string, string, Params] => [`/items/${ID}/${tab}`, "item-tab", { id: ID, tab }],
+    ),
+  ])("%s -> %s", (path, key, params) => {
+    const m = match(path);
+    expect(m.route.key).toBe(key);
+    expect(m.params).toEqual(params);
+  });
+
+  test.each([
+    "/nope",
+    "/items",
+    "/items/it_012345678",
+    "/items/it_01234567890",
+    "/items/it_0123456789A",
+    "/items/IT_0123456789",
+    `/items/${ID}/overview`,
+    `/items/${ID}/Docs`,
+    `/items/${ID}/attachments/at_123`,
+    `/items/${ID}/attachments/${ID}`,
+    `/items/${ID}/attachments`,
+    `/items/${ID}/edit/x`,
+    "/board/x",
+  ])("%s -> not-found", (path) => {
+    expect(match(path).route.key).toBe("not-found");
+  });
+
+  test("new and edit match before :id", () => {
+    const keys = routes.map((r) => r.key);
+    expect(keys.indexOf("item-new")).toBeLessThan(keys.indexOf("item"));
+    expect(keys.indexOf("item-edit")).toBeLessThan(keys.indexOf("item-tab"));
+    expect(match("/items/new").route.key).toBe("item-new");
+  });
+
+  test("nav and header per design table", () => {
+    const by = (p: string) => match(p).route;
+    expect(by("/board")).toMatchObject({ nav: "board", header: "root" });
+    expect(by("/needs-you")).toMatchObject({ nav: "needs-you", header: "root" });
+    expect(by("/project")).toMatchObject({ nav: "project", header: "root" });
+    expect(by("/system")).toMatchObject({ nav: "system", header: "root" });
+    expect(by("/open")).toMatchObject({ nav: null, header: "none" });
+    expect(by("/items/new")).toMatchObject({ nav: "board", header: "form" });
+    expect(by(`/items/${ID}/edit`)).toMatchObject({ nav: "board", header: "form" });
+    expect(by(`/items/${ID}`)).toMatchObject({ nav: "board", header: "detail" });
+    expect(by(`/items/${ID}/docs`)).toMatchObject({ nav: "board", header: "detail" });
+    expect(by(`/items/${ID}/attachments/${AT}`)).toMatchObject({ nav: "board", header: "detail" });
+  });
+});
+
+describe("titles", () => {
+  test.each([
+    ["/board", "Board · Pernix"],
+    ["/needs-you", "Needs you · Pernix"],
+    ["/project", "Project · Pernix"],
+    ["/system", "System status · Pernix"],
+    ["/items/new", "New item · Pernix"],
+    [`/items/${ID}`, `${ID} · Pernix`],
+    [`/items/${ID}/history`, `${ID} · Pernix`],
+    [`/items/${ID}/edit`, `${ID} · Pernix`],
+    [`/items/${ID}/attachments/${AT}`, `${ID} · Pernix`],
+    ["/x", "Page not found · Pernix"],
+  ])("%s", (path, title) => {
+    const m = match(path);
+    expect(m.route.title(m.params)).toBe(title);
+  });
+});
+
+test("canon strips trailing slashes and maps / to /board", () => {
+  expect(canon("/")).toBe("/board");
+  expect(canon("/board/")).toBe("/board");
+  expect(canon("/system//")).toBe("/system");
+  expect(canon(`/items/${ID}`)).toBe(`/items/${ID}`);
+});
+
+describe("navigate", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const stub = () => {
+    const h = { pushState: vi.fn(), replaceState: vi.fn() };
+    const scroll = vi.fn();
+    vi.stubGlobal("location", { href: "http://127.0.0.1:7878/board" });
+    vi.stubGlobal("history", h);
+    vi.stubGlobal("scrollTo", scroll);
+    return { h, scroll };
+  };
+
+  test("push with px state and scroll to top", () => {
+    const { h, scroll } = stub();
+    navigate("/project?p=a");
+    expect(h.pushState).toHaveBeenCalledWith({ px: true }, "", "/project?p=a");
+    expect(h.replaceState).not.toHaveBeenCalled();
+    expect(scroll).toHaveBeenCalledWith(0, 0);
+  });
+
+  test("replace and canonical path", () => {
+    const { h } = stub();
+    navigate("/system/", { replace: true });
+    navigate("/", { replace: true });
+    expect(h.replaceState.mock.calls).toEqual([
+      [{ px: true }, "", "/system"],
+      [{ px: true }, "", "/board"],
+    ]);
+  });
+});

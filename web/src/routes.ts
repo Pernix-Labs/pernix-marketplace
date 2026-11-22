@@ -1,0 +1,125 @@
+import type { ComponentType } from "preact";
+import { NotFound } from "./pages/NotFound";
+import { Open } from "./pages/Open";
+import { placeholder } from "./pages/Placeholder";
+
+export type Params = Record<string, string>;
+export type RouteKey =
+  | "root"
+  | "open"
+  | "board"
+  | "needs-you"
+  | "project"
+  | "system"
+  | "item-new"
+  | "item"
+  | "item-tab"
+  | "item-edit"
+  | "annotate"
+  | "not-found";
+export type Route = {
+  key: RouteKey;
+  path: string;
+  title: (p: Params) => string;
+  nav: "board" | "needs-you" | "project" | "system" | null;
+  header: "root" | "detail" | "form" | "none";
+  page: ComponentType<{ params: Params }>;
+};
+
+/** Every `:name` segment must pass its check, else the path is not found (R2.3). */
+export const PARAM: Record<string, RegExp> = {
+  id: /^it_[0-9a-f]{10}$/,
+  at: /^at_[0-9a-f]{10}$/,
+  tab: /^(docs|threads|reports|history|assignments)$/,
+};
+
+const named = (name: string) => () => `${name} · Pernix`;
+const byId = (p: Params) => `${p.id} · Pernix`;
+const none = () => null;
+
+/** W2-W4 replace a `placeholder(...)` with their page (R2.7). Order is match precedence. */
+export const routes: Route[] = [
+  { key: "root", path: "/", title: named("Board"), nav: null, header: "none", page: none },
+  { key: "open", path: "/open", title: named("Open"), nav: null, header: "none", page: Open },
+  {
+    key: "board",
+    path: "/board",
+    title: named("Board"),
+    nav: "board",
+    header: "root",
+    page: placeholder("Board"),
+  },
+  {
+    key: "needs-you",
+    path: "/needs-you",
+    title: named("Needs you"),
+    nav: "needs-you",
+    header: "root",
+    page: placeholder("Needs you"),
+  },
+  {
+    key: "project",
+    path: "/project",
+    title: named("Project"),
+    nav: "project",
+    header: "root",
+    page: placeholder("Project"),
+  },
+  {
+    key: "system",
+    path: "/system",
+    title: named("System status"),
+    nav: "system",
+    header: "root",
+    page: placeholder("System status"),
+  },
+  {
+    key: "item-new",
+    path: "/items/new",
+    title: named("New item"),
+    nav: "board",
+    header: "form",
+    page: placeholder("New item"),
+  },
+  {
+    key: "item-edit",
+    path: "/items/:id/edit",
+    title: byId,
+    nav: "board",
+    header: "form",
+    page: placeholder("Edit item"),
+  },
+  {
+    key: "annotate",
+    path: "/items/:id/attachments/:at",
+    title: byId,
+    nav: "board",
+    header: "detail",
+    page: placeholder("Markdown annotation"),
+  },
+  {
+    key: "item",
+    path: "/items/:id",
+    title: byId,
+    nav: "board",
+    header: "detail",
+    page: placeholder("Item"),
+  },
+  {
+    key: "item-tab",
+    path: "/items/:id/:tab",
+    title: byId,
+    nav: "board",
+    header: "detail",
+    page: placeholder("Item"),
+  },
+];
+
+export const notFound: Route = {
+  key: "not-found",
+  path: "",
+  title: named("Page not found"),
+  nav: null,
+  header: "root",
+  page: NotFound,
+};
