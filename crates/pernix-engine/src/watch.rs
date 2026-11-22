@@ -16,6 +16,7 @@ use pernix_orca::{Message, Snapshot};
 use pernix_store::{Entry, Index};
 use tokio::sync::mpsc;
 
+use crate::Entropy;
 use crate::board;
 use crate::core::CoreError;
 use crate::events::{self, ActorKey, Audience, Meta, Parts};
@@ -73,6 +74,8 @@ pub struct ArmCtx<'a> {
     pub now: Millis,
     /// The request's Orca state (`Published.{snap, terms}`); `arm_begin` reads it, slices do not.
     pub orca: Option<(&'a Snapshot, &'a TermIndex)>,
+    /// `Config.entropy`: stream ids (`arm_begin`).
+    pub entropy: &'a dyn Entropy,
 }
 
 /// `arm_begin` result: the stream id and its first frames (hello, state lines).
@@ -117,6 +120,8 @@ pub struct Watch {
     damage: Option<Damage>,
     /// Journal size after the last compaction.
     base: u64,
+    /// The last journal write failed: the next flush rewrites the fold.
+    dirty: bool,
     /// Reused `board_hits` op buffer (no allocation per dispatch once grown).
     hit_ops: Vec<Op<'static>>,
     /// Newest inbox `sequence` seen this boot (not persisted).
@@ -336,7 +341,7 @@ fn resolve<'a>(
                 };
                 put(state, ops, op);
             } else if new_handle {
-                put(state, ops, Op::Handle { w, h });
+                put(state, ops, Op::Handle { w, h, at });
             }
             w
         }
@@ -357,11 +362,10 @@ fn resolve<'a>(
     }
 }
 
-/// 64 bits from the OS random source: a stream id is the ack capability.
-fn random_sid() -> u64 {
+/// 64 random bits: a stream id is the ack capability. `None` = no entropy.
+fn random_sid(e: &dyn Entropy) -> Option<u64> {
     let mut b = [0u8; 8];
-    getrandom::fill(&mut b).expect("OS entropy source");
-    u64::from_le_bytes(b)
+    e.try_fill(&mut b).then(|| u64::from_le_bytes(b))
 }
 
 impl Watch {
@@ -396,6 +400,11 @@ impl Watch {
                 path.display(),
                 d.bytes
             );
+        }
+        // A key whose stream was open when the daemon stopped was in use until then (F16).
+        for k in state.keys.values_mut().filter(|k| k.live) {
+            k.used = Some(now);
+            k.live = false;
         }
         state.compact(now, keep);
         let mut base = 0;
@@ -440,13 +449,20 @@ impl Watch {
         self.sids.get(&sid).copied()
     }
 
+    /// Journals `ops` (already in the fold). After a failed write the next flush rewrites the
+    /// whole fold instead, so what the failed one held reaches disk.
     fn flush(&mut self, ops: &[Op<'_>]) {
-        if ops.is_empty() {
+        if ops.is_empty() && !self.dirty {
             return;
         }
-        if let Some(j) = &mut self.journal
-            && let Err(e) = j.append(ops)
-        {
+        let Some(j) = &mut self.journal else { return };
+        let r = if self.dirty {
+            j.rewrite(&self.state).map(|n| self.base = n)
+        } else {
+            j.append(ops)
+        };
+        self.dirty = r.is_err();
+        if let Err(e) = r {
             eprintln!("pernix: watch journal {}: {e}", self.path.display());
         }
     }
@@ -468,15 +484,22 @@ impl Watch {
     fn held(&mut self, _t0: Instant) {}
 
     /// Design "Replay" step 1: resolve the key, apply args, journal, register the stream
-    /// `Replaying` over the sorted candidates. Returns hello and state frames.
+    /// `Replaying` over the sorted candidates. Returns hello and state frames, or
+    /// `Unavailable("entropy")` (nothing changed) when no stream id can be drawn.
     pub fn arm_begin(
         &mut self,
         k: KeyRef<'_>,
         a: &WatchArgs,
         ctx: &ArmCtx<'_>,
         tx: mpsc::Sender<Bytes>,
-    ) -> Armed {
+    ) -> Result<Armed, CoreError> {
         let t0 = Instant::now();
+        let sid = loop {
+            let s = random_sid(ctx.entropy).ok_or(CoreError::Unavailable("entropy"))?;
+            if !self.sids.contains_key(&s) {
+                break s;
+            }
+        };
         let now = ctx.now;
         let none = TermIndex::default();
         let (snap, terms) = ctx.orca.map_or((None, &none), |(s, t)| (Some(s), t));
@@ -484,12 +507,6 @@ impl Watch {
         let h = handle_of(k.actor);
         let w = resolve(&mut self.state, h, k.pane, k.pty, k.wt, now, &mut ops);
         let mut first = Vec::with_capacity(4);
-        let sid = loop {
-            let s = random_sid();
-            if !self.sids.contains_key(&s) {
-                break s;
-            }
-        };
         first.push(frame!("hello", WatchHello { watch: sid }));
 
         // One live stream per key (R2.4): the reserved slot always takes `Replaced`.
@@ -597,7 +614,11 @@ impl Watch {
                 types: types.as_deref(),
             });
         }
-        add.push(Op::Used { w, at: now });
+        add.push(Op::Used {
+            w,
+            at: now,
+            live: true,
+        });
         for op in add {
             put(&mut self.state, &mut ops, op);
         }
@@ -683,7 +704,7 @@ impl Watch {
             },
         });
         self.held(t0);
-        Armed { sid, first }
+        Ok(Armed { sid, first })
     }
 
     /// Design "Replay" step 2: loads whole candidates until `budget` has passed; `true` = more left.
@@ -723,8 +744,12 @@ impl Watch {
                         got.push((m.at, id, u32::try_from(ix).unwrap_or(u32::MAX), m.id, f));
                     }
                 }
-                // Terminal items take no writes (P2): nothing left to deliver, ever.
-                if item.status.is_terminal() && got.len() == n {
+                // Terminal items take no writes (P2): nothing left to deliver, ever. Held
+                // events of it (a close during replay) are still to deliver.
+                if item.status.is_terminal()
+                    && got.len() == n
+                    && !held.iter().any(|x| x.1.item == id)
+                {
                     done.push(id);
                 }
             }
@@ -932,33 +957,31 @@ impl Watch {
         self.hit_ops = ops;
     }
 
-    /// Merge brought history events `fresh` (`(ix, group)`, ascending) into `item`: a key holding
-    /// it `Complete` gets the older identities as acks so only the new ones replay (R5.4).
+    /// Merge brought history events `fresh` (`(ix, group)`) into `item`: a key holding it
+    /// `Complete` gets them as `Fresh`, so only they replay (R5.4); O(fresh) per key.
     pub fn reopen(&mut self, item: &Item, fresh: &[(usize, u16)]) {
         let id = item.id;
-        let keys: Vec<u32> = self
-            .state
-            .keys
-            .iter()
-            .filter(|(_, k)| matches!(k.delivered.get(&id), Some(Delivered::Complete)))
-            .map(|(&w, _)| w)
-            .collect();
-        if keys.is_empty() || fresh.is_empty() {
-            return;
-        }
         let h = item.history.as_slice();
-        let old: Vec<(pernix_model::IdemKey, u16)> = events::groups(item)
-            .into_iter()
-            .enumerate()
-            .filter(|(ix, _)| fresh.binary_search_by_key(ix, |f| f.0).is_err())
-            .map(|(ix, g)| (h[ix].key, g))
-            .collect();
         let mut ops = Vec::new();
-        for w in keys {
-            put(&mut self.state, &mut ops, Op::Open { w, item: id });
-            for &(k, g) in &old {
-                put(&mut self.state, &mut ops, Op::Ack { w, item: id, k, g });
+        for (&w, k) in &self.state.keys {
+            if matches!(
+                k.delivered.get(&id),
+                Some(Delivered::Complete | Delivered::Reopened(_))
+            ) {
+                for &(ix, g) in fresh {
+                    if let Some(ev) = h.get(ix) {
+                        ops.push(Op::Fresh {
+                            w,
+                            item: id,
+                            k: ev.key,
+                            g,
+                        });
+                    }
+                }
             }
+        }
+        for op in &ops {
+            self.state.apply(op);
         }
         self.flush(&ops);
     }
@@ -1091,6 +1114,14 @@ impl Watch {
         Ok(())
     }
 
+    /// Test seam: the next journal append fails mid-line.
+    #[cfg(feature = "seams")]
+    pub fn fail_next_append(&mut self) {
+        if let Some(j) = &mut self.journal {
+            j.fail_next_append();
+        }
+    }
+
     /// Retention and rewrite; a key with a live stream is used now, so never dropped (F16).
     #[cfg(feature = "seams")]
     pub fn compact_now(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
@@ -1098,14 +1129,28 @@ impl Watch {
     }
 
     fn compact(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
+        for k in self.state.keys.values_mut() {
+            k.live = false;
+        }
         for l in &self.live {
-            self.state.apply(&Op::Used { w: l.key, at: now });
+            let op = Op::Used {
+                w: l.key,
+                at: now,
+                live: true,
+            };
+            self.state.apply(&op);
         }
         self.state.compact(now, keep);
         if let Some(j) = &mut self.journal {
             match j.rewrite(&self.state) {
-                Ok(n) => self.base = n,
-                Err(e) => eprintln!("pernix: watch journal {}: {e}", self.path.display()),
+                Ok(n) => {
+                    self.base = n;
+                    self.dirty = false;
+                }
+                Err(e) => {
+                    self.dirty = true;
+                    eprintln!("pernix: watch journal {}: {e}", self.path.display());
+                }
             }
         }
     }

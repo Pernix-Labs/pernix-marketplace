@@ -388,7 +388,9 @@ fn begin_at(
     p: &Pub,
 ) -> Stream {
     let (tx, rx) = mpsc::channel(CHANNEL);
-    let armed = core.watch_arm_begin(kref(actor, row), &a, &p.0, &p.1, tx);
+    let armed = core
+        .watch_arm_begin(kref(actor, row), &a, &p.0, &p.1, tx)
+        .unwrap();
     Stream {
         sid: armed.sid,
         rx,
@@ -536,6 +538,7 @@ fn matches_table() {
         Op::Handle {
             w: 0,
             h: h("term_a2"),
+            at: Millis(0),
         },
         Op::Item {
             w: 0,
@@ -1154,9 +1157,12 @@ fn identity_once_across_clones() {
         boot: 7,
         now: Millis(0),
         orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
     };
     let (tx, mut rx) = mpsc::channel(CHANNEL);
-    let armed = w.arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ctx, tx);
+    let armed = w
+        .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ctx, tx)
+        .unwrap();
     while w.arm_slice(armed.sid, &ctx, &mut |_| None, SLICE) {}
     assert!(w.arm_finish(armed.sid).is_empty());
     let e = index.get(index.index(id).unwrap());
@@ -1646,14 +1652,17 @@ fn unreadable_journal_resets() {
         boot: 7,
         now: Millis(5),
         orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
     };
     let (tx, _rx) = mpsc::channel(CHANNEL);
-    let armed = w.arm_begin(
-        kref(&agent("term_fa"), None),
-        &WatchArgs::default(),
-        &ctx,
-        tx,
-    );
+    let armed = w
+        .arm_begin(
+            kref(&agent("term_fa"), None),
+            &WatchArgs::default(),
+            &ctx,
+            tx,
+        )
+        .unwrap();
     let first: Vec<_> = armed.first.iter().map(parse).collect();
     assert_eq!(states(&first), vec![Value::from("state-reset")]);
     assert!(s.root.join("watch.jsonl.bad-5").exists(), "moved aside");
@@ -1743,21 +1752,26 @@ fn live_key_kept_at_compaction() {
         boot: 7,
         now: Millis(0),
         orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
     };
     let (tx, _rx) = mpsc::channel(CHANNEL);
-    let live = w.arm_begin(
-        kref(&agent("term_fa"), None),
-        &WatchArgs::default(),
-        &ctx,
-        tx,
-    );
+    let live = w
+        .arm_begin(
+            kref(&agent("term_fa"), None),
+            &WatchArgs::default(),
+            &ctx,
+            tx,
+        )
+        .unwrap();
     let (tx, rx) = mpsc::channel(CHANNEL);
-    let gone = w.arm_begin(
-        kref(&agent("term_fb"), None),
-        &WatchArgs::default(),
-        &ctx,
-        tx,
-    );
+    let gone = w
+        .arm_begin(
+            kref(&agent("term_fb"), None),
+            &WatchArgs::default(),
+            &ctx,
+            tx,
+        )
+        .unwrap();
     drop(rx);
     let (lw, gw) = (w.key_of(live.sid).unwrap(), w.key_of(gone.sid).unwrap());
     assert!(w.arm_slice(gone.sid, &ctx, &mut |_| None, SLICE) || !w.is_live(gone.sid));
@@ -1805,9 +1819,12 @@ fn long_item_replay_linear() {
         boot: 7,
         now: Millis(0),
         orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
     };
     let (tx, _rx) = mpsc::channel(CHANNEL);
-    let armed = w.arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ictx, tx);
+    let armed = w
+        .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ictx, tx)
+        .unwrap();
     w.max_hold = Duration::ZERO;
     assert!(!w.arm_slice(armed.sid, &ictx, &mut |_| Some(item.clone()), SLICE));
     let hold = w.max_hold;
@@ -1866,4 +1883,333 @@ fn board_unacked_live_replays() {
 #[test]
 fn board_unacked_live_replays_after_restart() {
     board_unacked_replays(true);
+}
+
+// --- review round 2 fixes -------------------------------------------------------------------
+
+/// R2-F1 (R5.1, gate C2): a board-start candidate closed during its replay still delivers the
+/// held close events (the slice must not mark it `Complete`).
+#[test]
+fn board_start_closed_during_replay_delivered() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let x = create(&mut core, "c1");
+    env.tick();
+    let mut s = begin(&mut core, &agent("term_fa"), None, board("proj"));
+    env.tick();
+    abandon(&mut core, x, "close1");
+    while core.watch_arm_slice(s.sid, SLICE) {}
+    finish(&mut core, &mut s);
+    assert_eq!(keys(&s.replay), ["close1", "close1"]);
+}
+
+/// R2-F3: a key whose stream was live when the daemon stopped survives the load compaction
+/// past `KEY_TTL`, with its subscriptions.
+#[test]
+fn live_key_kept_across_restart() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    let w = core_key(&core, s.sid);
+    drop(core); // daemon stops, the stream still live
+    env.clock
+        .0
+        .fetch_add(pernix_engine::journal::KEY_TTL.0 + 1, Ordering::Relaxed);
+    let mut core = env.core(&main, "data", "alice");
+    let again = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert_eq!(core_key(&core, again.sid), w);
+    assert_eq!(key_items(&core, w), [id]);
+    assert!(states(&again.first).is_empty(), "{:?}", again.first);
+    drop(s);
+}
+
+/// R2-F5: a failed hit append reaches disk with the next journal write, so a restart replays it.
+#[test]
+fn failed_append_rewritten_at_next_write() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let x = create(&mut core, "c1");
+    env.tick();
+    let s = arm(&mut core, &agent("term_fa"), None, board("proj"));
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    core.watch_mut().fail_next_append();
+    env.tick();
+    title(&mut core, x, "e1", &Actor::Human); // its hit append fails
+    env.tick();
+    title(&mut core, x, "e2", &Actor::Human);
+    drop(core);
+    let mut core = env.core(&main, "data", "alice");
+    let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert_eq!(keys(&s.replay), ["e1", "e2"]);
+}
+
+/// R2-F6: a handle that joins key B owns B's events only from its join time: B replays the
+/// handle's earlier post (made as A's handle).
+#[test]
+fn joined_handle_owns_from_join() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let ta = term("term_c1", "tab1:leaf1", "pty1", "W");
+    let tb = term("term_b2", "tab2:leaf2", "pty2", "W");
+    orca(
+        &mut core,
+        vec![ta.clone(), tb.clone()],
+        vec![],
+        vec![],
+        vec![],
+    );
+    let sb = arm(&mut core, &agent("term_b2"), Some(&tb), items(&[id]));
+    let wb = core_key(&core, sb.sid);
+    ack(&mut core, sb.sid, &idents(&sb.replay), &[]);
+    drop(sb);
+    drop(arm(
+        &mut core,
+        &agent("term_c1"),
+        Some(&ta),
+        WatchArgs::default(),
+    ));
+    env.tick();
+    post(&mut core, id, "p1", &agent("term_c1")); // t1: A's handle
+    env.tick();
+    // t2: the handle now names a terminal on B's pane.
+    let moved = term("term_c1", "tab2:leaf2", "pty2", "W");
+    orca(&mut core, vec![moved.clone()], vec![], vec![], vec![]);
+    let s = arm(
+        &mut core,
+        &agent("term_c1"),
+        Some(&moved),
+        WatchArgs::default(),
+    );
+    assert_eq!(core_key(&core, s.sid), wb);
+    let k = keys(&s.replay);
+    assert!(!k.is_empty() && k.iter().all(|k| k == "p1"), "{k:?}");
+}
+
+/// R2-F4: retention that drops undelivered pending mail reports `mail-gap` on the next arm.
+#[test]
+fn pending_ttl_drop_reports_gap() {
+    use pernix_engine::journal::{Journal, MAIL_TTL};
+    use pernix_model::wire::MailView;
+    let s = Scratch::new();
+    let path = s.root.join("watch.jsonl");
+    let mut j = Journal::open(&path).unwrap();
+    let m = MailView {
+        id: "msg_1".into(),
+        kind: "status".into(),
+        from: None,
+        to: "term_fa".into(),
+        subject: "s".into(),
+        sequence: 1,
+    };
+    j.append(&[
+        Op::Key {
+            w: 0,
+            pane: None,
+            pty: None,
+            h: Some(h("term_fa")),
+            wt: None,
+            human: false,
+            at: Millis(0),
+        },
+        Op::Mail { w: 0, types: None },
+        Op::Pend {
+            w: 0,
+            m,
+            at: Millis(0),
+        },
+        Op::Used {
+            w: 0,
+            at: Millis(0),
+            live: false,
+        },
+    ])
+    .unwrap();
+    drop(j);
+    let now = Millis(MAIL_TTL.0 + 1);
+    let mut w = Watch::load(&path, now, |_| true);
+    assert!(w.state().keys[&0].pending.is_empty(), "past MAIL_TTL");
+    let index = Index::default();
+    let ctx = ArmCtx {
+        index: &index,
+        boot: 7,
+        now,
+        orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
+    };
+    let (tx, _rx) = mpsc::channel(CHANNEL);
+    let armed = w
+        .arm_begin(
+            kref(&agent("term_fa"), None),
+            &mail_args(MailFilter::Default),
+            &ctx,
+            tx,
+        )
+        .unwrap();
+    assert!(!w.arm_slice(armed.sid, &ctx, &mut |_| None, SLICE));
+    let got: Vec<_> = w.arm_finish(armed.sid).iter().map(parse).collect();
+    assert_eq!(states(&got), vec![Value::from("mail-gap")]);
+}
+
+/// R2-F9: a merge into a `Complete` item held by 20 keys costs O(new events) per key, and
+/// only the merged event is delivered, once.
+#[test]
+fn merge_into_complete_cost_new_only() {
+    use pernix_engine::journal::Journal;
+    const KEYS: u32 = 20;
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let index = Index::default();
+    let board = IndexBoard { index: &index };
+    let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
+    let ctx = pernix_rules::Ctx {
+        now: Millis(10),
+        entropy: &e,
+        board: &board,
+        cap: 2,
+        channel: Channel::Ui,
+    };
+    let mut item =
+        pernix_rules::create(new_item(Status::Draft, "x"), key("c1"), &Actor::Human, &ctx).unwrap();
+    item.id = id;
+    let op = item.history.as_slice()[0].op.clone();
+    for n in 0..2000_i64 {
+        let k = key(&format!("k{n}"));
+        item.history.append(
+            Millis(20 + n),
+            ActorRef::Human,
+            Channel::Ui,
+            k,
+            0,
+            op.clone(),
+        );
+    }
+    let path = env.s.root.join("w.jsonl");
+    let hs: Vec<String> = (0..KEYS).map(|n| format!("term_d{n:02x}")).collect();
+    let mut ops = Vec::new();
+    for (w, hd) in (0..KEYS).zip(&hs) {
+        ops.push(Op::Key {
+            w,
+            pane: None,
+            pty: None,
+            h: Some(h(hd)),
+            wt: None,
+            human: false,
+            at: Millis(0),
+        });
+        ops.push(Op::Item {
+            w,
+            item: id,
+            at: Millis(0),
+        });
+        ops.push(Op::Done { w, item: id });
+    }
+    Journal::open(&path).unwrap().append(&ops).unwrap();
+    let mut w = Watch::load(&path, Millis(0), |_| true);
+    item.history
+        .append(Millis(9000), ActorRef::Human, Channel::Ui, key("p1"), 0, op);
+    let ix = item.history.len() - 1;
+    let g = pernix_engine::events::group(&item, ix);
+    let t = std::time::Instant::now();
+    w.reopen(&item, &[(ix, g)]);
+    let hold = t.elapsed();
+    let bound = if cfg!(debug_assertions) {
+        Duration::from_millis(50)
+    } else {
+        Duration::from_millis(5)
+    };
+    assert!(hold <= bound, "{hold:?}");
+    let ictx = ArmCtx {
+        index: core.index(),
+        boot: 7,
+        now: Millis(9001),
+        orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
+    };
+    let replay = |w: &mut Watch| {
+        let (tx, _rx) = mpsc::channel(CHANNEL);
+        let a = w
+            .arm_begin(
+                kref(&agent("term_d00"), None),
+                &WatchArgs::default(),
+                &ictx,
+                tx,
+            )
+            .unwrap();
+        while w.arm_slice(a.sid, &ictx, &mut |_| Some(item.clone()), SLICE) {}
+        let got: Vec<_> = w.arm_finish(a.sid).iter().map(parse).collect();
+        (a.sid, got)
+    };
+    let (sid, got) = replay(&mut w);
+    assert_eq!(keys(&got), ["p1"]);
+    let ids = idents(&got);
+    let a = WatchAck {
+        watch: sid,
+        events: ids.as_slice().into(),
+        mail: (&[][..]).into(),
+    };
+    w.ack(0, &a, Millis(9002), |_| true).unwrap();
+    assert!(replay(&mut w).1.is_empty(), "once");
+}
+
+/// R2-F13: the stream id comes from the injected entropy; a failed source is `Unavailable`
+/// with nothing changed, not a panic under the core lock.
+#[test]
+fn arm_without_entropy_unavailable() {
+    struct Broken;
+    impl Entropy for Broken {
+        fn fill(&self, _: &mut [u8]) {
+            unreachable!("try_fill only")
+        }
+        fn try_fill(&self, _: &mut [u8]) -> bool {
+            false
+        }
+    }
+    struct Fixed;
+    impl Entropy for Fixed {
+        fn fill(&self, buf: &mut [u8]) {
+            buf.fill(0x5a);
+        }
+    }
+    let s = Scratch::new();
+    let mut w = Watch::load(&s.root.join("watch.jsonl"), Millis(0), |_| true);
+    let index = Index::default();
+    let mut ctx = ArmCtx {
+        index: &index,
+        boot: 7,
+        now: Millis(0),
+        orca: None,
+        entropy: &Broken,
+    };
+    let (tx, _rx) = mpsc::channel(CHANNEL);
+    let r = w.arm_begin(
+        kref(&agent("term_fa"), None),
+        &WatchArgs::default(),
+        &ctx,
+        tx,
+    );
+    assert!(matches!(
+        r,
+        Err(pernix_engine::core::CoreError::Unavailable("entropy"))
+    ));
+    assert!(w.state().keys.is_empty(), "nothing changed");
+    ctx.entropy = &Fixed;
+    let (tx, _rx) = mpsc::channel(CHANNEL);
+    let a = w
+        .arm_begin(
+            kref(&agent("term_fa"), None),
+            &WatchArgs::default(),
+            &ctx,
+            tx,
+        )
+        .unwrap();
+    assert_eq!(a.sid, u64::from_le_bytes([0x5a; 8]), "injected source");
 }

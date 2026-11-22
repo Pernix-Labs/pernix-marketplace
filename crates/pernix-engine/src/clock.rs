@@ -13,6 +13,11 @@ pub trait Clock: Send + Sync {
 
 pub trait Entropy: Send + Sync {
     fn fill(&self, buf: &mut [u8]);
+    /// `fill` that reports a failed source instead of stopping; `false` = `buf` unusable.
+    fn try_fill(&self, buf: &mut [u8]) -> bool {
+        self.fill(buf);
+        true
+    }
 }
 
 /// `SystemTime` wall clock and `Instant` monotonic clock.
@@ -59,6 +64,9 @@ impl Entropy for OsEntropy {
             reason = "no safe fallback for missing OS entropy"
         )]
         getrandom::fill(buf).expect("OS entropy source");
+    }
+    fn try_fill(&self, buf: &mut [u8]) -> bool {
+        getrandom::fill(buf).is_ok()
     }
 }
 

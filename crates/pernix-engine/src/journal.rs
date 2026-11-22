@@ -79,6 +79,8 @@ impl Mail {
 pub enum Delivered {
     Ids(Vec<(IdemKey, u16)>),
     Complete,
+    /// `Complete` except these identities a merge brought in (sorted as `Ids`), not yet acked.
+    Reopened(Vec<(IdemKey, u16)>),
 }
 
 /// One watcher key (design "Engine state"; live streams stay in `watch`).
@@ -88,8 +90,10 @@ pub struct Key {
     pub pty: Option<Box<str>>,
     /// Handles this key owns now.
     pub handles: Vec<Handle>,
-    /// Handles seen on another terminal, with the time they left this key (owner interval end).
-    pub closed: Vec<(Handle, Millis)>,
+    /// Join time of each handle in `handles` (owner interval start).
+    pub joined: Vec<(Handle, Millis)>,
+    /// Past owner intervals `[since, until)`: handles seen on another terminal at `until`.
+    pub closed: Vec<(Handle, Millis, Millis)>,
     pub human: bool,
     pub wt: Option<Box<str>>,
     /// Predecessor this key resumed after (gate C6).
@@ -114,6 +118,8 @@ pub struct Key {
     pub created: Millis,
     /// Last `used` op time (last arm).
     pub used: Option<Millis>,
+    /// The last `used` op came with a live stream: the key was in use until the daemon stopped.
+    pub live: bool,
 }
 
 impl Key {
@@ -122,6 +128,7 @@ impl Key {
             pane: None,
             pty: None,
             handles: Vec::new(),
+            joined: Vec::new(),
             closed: Vec::new(),
             human: false,
             wt: None,
@@ -139,6 +146,7 @@ impl Key {
             reset,
             created: at,
             used: None,
+            live: false,
         }
     }
 
@@ -147,6 +155,7 @@ impl Key {
         match self.delivered.get(&item) {
             Some(Delivered::Complete) => true,
             Some(Delivered::Ids(ids)) => ids.binary_search_by(|e| cmp_id(e, k, g)).is_ok(),
+            Some(Delivered::Reopened(v)) => v.binary_search_by(|e| cmp_id(e, k, g)).is_err(),
             None => false,
         }
     }
@@ -160,7 +169,11 @@ impl Key {
 
     /// Whether `h` was this key's handle at `at`.
     pub fn owned(&self, h: Handle, at: Millis) -> bool {
-        self.handles.contains(&h) || self.closed.iter().any(|c| c.0 == h && at < c.1)
+        self.joined.iter().any(|j| j.0 == h && j.1 <= at)
+            || self
+                .closed
+                .iter()
+                .any(|c| c.0 == h && c.1 <= at && at < c.2)
     }
 }
 
@@ -193,9 +206,11 @@ pub enum Op<'a> {
         w: u32,
         prev: u32,
     },
+    /// Handle `h` joins the key at `at` (owner interval start).
     Handle {
         w: u32,
         h: Handle,
+        at: Millis,
     },
     Item {
         w: u32,
@@ -239,10 +254,18 @@ pub enum Op<'a> {
         w: u32,
         item: ItemId,
     },
-    /// `Complete` item got new history by merge: its delivered set becomes ids again (acks follow).
+    /// `Complete` item got new history by merge: its delivered set becomes ids again (acks
+    /// follow). Read for older journals; `Fresh` replaced it.
     Open {
         w: u32,
         item: ItemId,
+    },
+    /// Merge brought identity `(k, g)` into a `Complete` item: only it becomes deliverable.
+    Fresh {
+        w: u32,
+        item: ItemId,
+        k: IdemKey,
+        g: u16,
     },
     /// Board match of an event while the key had no stream.
     Hit {
@@ -257,9 +280,11 @@ pub enum Op<'a> {
         h: Handle,
         at: Millis,
     },
+    /// `live`: a stream of the key is open (arm, compaction).
     Used {
         w: u32,
         at: Millis,
+        live: bool,
     },
 }
 
@@ -288,7 +313,7 @@ impl State {
             key.wt = wt.map(Into::into);
             key.human = *human;
             if let Some(h) = h {
-                add_handle(key, *h);
+                add_handle(key, *h, *at);
             }
             return;
         }
@@ -313,7 +338,7 @@ impl State {
         };
         match op {
             Op::Key { .. } | Op::Succ { .. } => {}
-            Op::Handle { h, .. } => add_handle(key, *h),
+            Op::Handle { h, at, .. } => add_handle(key, *h, *at),
             Op::Item { item, at, .. } => {
                 key.items.entry(*item).or_insert(*at);
             }
@@ -345,10 +370,21 @@ impl State {
                     .delivered
                     .entry(*item)
                     .or_insert_with(|| Delivered::Ids(Vec::new()));
-                if let Delivered::Ids(ids) = d
-                    && let Err(at) = ids.binary_search_by(|e| cmp_id(e, k, *g))
-                {
-                    ids.insert(at, (*k, *g));
+                match d {
+                    Delivered::Ids(ids) => {
+                        if let Err(at) = ids.binary_search_by(|e| cmp_id(e, k, *g)) {
+                            ids.insert(at, (*k, *g));
+                        }
+                    }
+                    Delivered::Reopened(v) => {
+                        if let Ok(i) = v.binary_search_by(|e| cmp_id(e, k, *g)) {
+                            v.remove(i);
+                        }
+                        if v.is_empty() {
+                            *d = Delivered::Complete;
+                        }
+                    }
+                    Delivered::Complete => {}
                 }
                 if let Some(v) = key.hits.get_mut(item)
                     && let Ok(i) = v.binary_search_by(|e| cmp_id(e, k, *g))
@@ -369,6 +405,15 @@ impl State {
                     *d = Delivered::Ids(Vec::new());
                 }
             }
+            Op::Fresh { item, k, g, .. } => match key.delivered.get_mut(item) {
+                Some(d @ Delivered::Complete) => *d = Delivered::Reopened(vec![(*k, *g)]),
+                Some(Delivered::Reopened(v)) => {
+                    if let Err(at) = v.binary_search_by(|e| cmp_id(e, k, *g)) {
+                        v.insert(at, (*k, *g));
+                    }
+                }
+                Some(Delivered::Ids(_)) | None => {}
+            },
             Op::Hit { item, k, g, .. } => {
                 if !key.is_delivered(*item, k, *g) {
                     let v = key.hits.entry(*item).or_default();
@@ -380,11 +425,15 @@ impl State {
             Op::Close { h, at, .. } => {
                 if let Some(i) = key.handles.iter().position(|x| x == h) {
                     key.handles.remove(i);
-                    key.closed.retain(|c| c.0 != *h);
-                    key.closed.push((*h, *at));
+                    let since = key.joined.iter().position(|j| j.0 == *h);
+                    let since = since.map_or(Millis(0), |j| key.joined.remove(j).1);
+                    key.closed.push((*h, since, *at));
                 }
             }
-            Op::Used { at, .. } => key.used = Some(*at),
+            Op::Used { at, live, .. } => {
+                key.used = Some(*at);
+                key.live = *live;
+            }
         }
     }
 
@@ -404,7 +453,10 @@ impl State {
             k.delivered.retain(|item, _| keep(*item));
             k.hits.retain(|item, v| !v.is_empty() && keep(*item));
             k.mail_done.retain(|_, at| *at >= mail_cut);
+            let n = k.pending.len();
             k.pending.retain(|m| m.at >= mail_cut);
+            // Undelivered mail dropped: the key's next mail arm says `MailGap`.
+            k.gap |= k.pending.len() < n;
         }
     }
 
@@ -417,19 +469,19 @@ impl State {
                     w,
                     pane: k.pane.as_deref(),
                     pty: k.pty.as_deref(),
-                    h: k.handles.first().copied(),
+                    h: None,
                     wt: k.wt.as_deref(),
                     human: k.human,
                     at: k.created,
                 },
             );
-            for &h in k.handles.iter().skip(1) {
-                encode(buf, &Op::Handle { w, h });
+            // A past interval: added at its start, then closed; current handles after.
+            for &(h, since, until) in &k.closed {
+                encode(buf, &Op::Handle { w, h, at: since });
+                encode(buf, &Op::Close { w, h, at: until });
             }
-            // A closed handle: added, then closed (the fold keeps only the close time).
-            for &(h, at) in &k.closed {
-                encode(buf, &Op::Handle { w, h });
-                encode(buf, &Op::Close { w, h, at });
+            for &(h, at) in &k.joined {
+                encode(buf, &Op::Handle { w, h, at });
             }
         }
         for (&w, k) in &self.keys {
@@ -440,7 +492,14 @@ impl State {
                 encode(buf, &Op::Succ { w, prev: w });
             }
             if let Some(at) = k.used {
-                encode(buf, &Op::Used { w, at });
+                encode(
+                    buf,
+                    &Op::Used {
+                        w,
+                        at,
+                        live: k.live,
+                    },
+                );
             }
             for (&item, &at) in &k.items {
                 encode(buf, &Op::Item { w, item, at });
@@ -484,6 +543,12 @@ impl State {
             for (&item, d) in &k.delivered {
                 match d {
                     Delivered::Complete => encode(buf, &Op::Done { w, item }),
+                    Delivered::Reopened(v) => {
+                        encode(buf, &Op::Done { w, item });
+                        for &(k, g) in v {
+                            encode(buf, &Op::Fresh { w, item, k, g });
+                        }
+                    }
                     Delivered::Ids(ids) => {
                         for &(ik, g) in ids {
                             encode(buf, &Op::Ack { w, item, k: ik, g });
@@ -537,6 +602,8 @@ impl State {
             "handle" => self.apply(&Op::Handle {
                 w,
                 h: Handle::new(v.get("h")?.as_str()?)?,
+                // Lines before owner intervals had no time: owned from the start.
+                at: at().unwrap_or(Millis(0)),
             }),
             "item" => self.apply(&Op::Item {
                 w,
@@ -594,7 +661,7 @@ impl State {
                         subject: s("subject")?.into(),
                         sequence: m.get("sequence")?.as_i64()?,
                     },
-                    // Lines before retention had no time: kept until the next compaction.
+                    // Lines before retention had no time: dropped by the next compaction (gap set).
                     at: at().unwrap_or(Millis(0)),
                 });
             }
@@ -611,6 +678,12 @@ impl State {
             }),
             "done" => self.apply(&Op::Done { w, item: item()? }),
             "open" => self.apply(&Op::Open { w, item: item()? }),
+            "fresh" => self.apply(&Op::Fresh {
+                w,
+                item: item()?,
+                k: IdemKey::new(v.get("k")?.as_str()?)?,
+                g: u16::try_from(v.get("g")?.as_u64()?).ok()?,
+            }),
             "hit" => self.apply(&Op::Hit {
                 w,
                 item: item()?,
@@ -622,8 +695,13 @@ impl State {
                 h: Handle::new(v.get("h")?.as_str()?)?,
                 at: at()?,
             }),
-            "used" => self.apply(&Op::Used { w, at: at()? }),
-            _ => return None,
+            "used" => self.apply(&Op::Used {
+                w,
+                at: at()?,
+                live: v.get("live").and_then(Value::as_bool) == Some(true),
+            }),
+            // A later daemon's op (downgrade): skipped, not damage (dropped at rewrite).
+            _ => {}
         }
         Some(())
     }
@@ -644,6 +722,7 @@ impl Op<'_> {
             | Op::Mack { w, .. }
             | Op::Done { w, .. }
             | Op::Open { w, .. }
+            | Op::Fresh { w, .. }
             | Op::Hit { w, .. }
             | Op::Close { w, .. }
             | Op::Used { w, .. } => *w,
@@ -651,10 +730,11 @@ impl Op<'_> {
     }
 }
 
-fn add_handle(key: &mut Key, h: Handle) {
-    key.closed.retain(|c| c.0 != h);
+/// `h` joins `key` at `at` (kept: an earlier join of a current handle).
+fn add_handle(key: &mut Key, h: Handle, at: Millis) {
     if !key.handles.contains(&h) {
         key.handles.push(h);
+        key.joined.push((h, at));
     }
 }
 
@@ -690,6 +770,7 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Mack { .. } => "mack",
         Op::Done { .. } => "done",
         Op::Open { .. } => "open",
+        Op::Fresh { .. } => "fresh",
         Op::Hit { .. } => "hit",
         Op::Close { .. } => "hclose",
         Op::Used { .. } => "used",
@@ -713,7 +794,10 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "at", at);
         }
         Op::Succ { prev, .. } => put!(buf, "prev", prev),
-        Op::Handle { h, .. } => put!(buf, "h", h),
+        Op::Handle { h, at, .. } => {
+            put!(buf, "h", h);
+            put!(buf, "at", at);
+        }
         Op::Item { item, at, .. } => {
             put!(buf, "item", item);
             put!(buf, "at", at);
@@ -734,7 +818,7 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "m", m);
             put!(buf, "at", at);
         }
-        Op::Ack { item, k, g, .. } | Op::Hit { item, k, g, .. } => {
+        Op::Ack { item, k, g, .. } | Op::Hit { item, k, g, .. } | Op::Fresh { item, k, g, .. } => {
             put!(buf, "item", item);
             put!(buf, "k", k);
             put!(buf, "g", g);
@@ -748,7 +832,10 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "h", h);
             put!(buf, "at", at);
         }
-        Op::Used { at, .. } => put!(buf, "at", at),
+        Op::Used { at, live, .. } => {
+            put!(buf, "at", at);
+            put!(buf, "live", live);
+        }
     }
     buf.extend_from_slice(b"}\n");
 }
@@ -767,6 +854,9 @@ pub struct Journal {
     path: PathBuf,
     file: File,
     buf: Vec<u8>,
+    /// Test seam: the next append writes half its bytes, then fails.
+    #[cfg(feature = "seams")]
+    fail_next: bool,
 }
 
 impl Journal {
@@ -830,7 +920,25 @@ impl Journal {
             path: path.to_path_buf(),
             file: open_mode(path, OpenOptions::new().append(true))?,
             buf: Vec::new(),
+            #[cfg(feature = "seams")]
+            fail_next: false,
         })
+    }
+
+    /// Test seam: the next `append` fails after writing half its line bytes.
+    #[cfg(feature = "seams")]
+    pub fn fail_next_append(&mut self) {
+        self.fail_next = true;
+    }
+
+    fn write_buf(&mut self) -> io::Result<()> {
+        #[cfg(feature = "seams")]
+        if std::mem::take(&mut self.fail_next) {
+            let half = self.buf.get(..self.buf.len() / 2).unwrap_or_default();
+            self.file.write_all(half)?;
+            return Err(io::Error::other("seam: short write"));
+        }
+        self.file.write_all(&self.buf)
     }
 
     /// Writes `ops` as complete lines in one `write` from the reused buffer; a failed write is
@@ -841,7 +949,7 @@ impl Journal {
             encode(&mut self.buf, op);
         }
         let len = self.file.metadata()?.len();
-        self.file.write_all(&self.buf).inspect_err(|_| {
+        self.write_buf().inspect_err(|_| {
             // Best effort: a fragment left anyway is skipped at load (`fold_glued`).
             let _ = self.file.set_len(len);
         })

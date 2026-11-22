@@ -106,8 +106,13 @@ fn history(d: &Dir) {
             Op::Handle {
                 w: 0,
                 h: h("term_a2"),
+                at: Millis(10),
             },
-            Op::Used { w: 0, at: NOW },
+            Op::Used {
+                w: 0,
+                at: NOW,
+                live: false,
+            },
             Op::Item {
                 w: 0,
                 item: item(1),
@@ -207,7 +212,11 @@ fn history(d: &Dir) {
                 q: None,
                 at: Millis(0),
             },
-            Op::Used { w: 1, at: NOW },
+            Op::Used {
+                w: 1,
+                at: NOW,
+                live: false,
+            },
             key(2, "term_c", NOW),
             Op::Succ { w: 2, prev: 0 },
             Op::Ack {
@@ -330,12 +339,17 @@ fn retention() {
         &d,
         &[
             key(0, "term_old_used", Millis(0)),
-            Op::Used { w: 0, at: old },
+            Op::Used {
+                w: 0,
+                at: old,
+                live: false,
+            },
             key(1, "term_never_armed", old),
             key(2, "term_recent", Millis(0)),
             Op::Used {
                 w: 2,
                 at: Millis(NOW.0 - DAY),
+                live: false,
             },
             Op::Succ { w: 2, prev: 0 },
             key(3, "term_new", NOW),
@@ -407,6 +421,7 @@ fn compaction_round_trip_equal() {
     j.append(&[Op::Used {
         w: 1,
         at: Millis(NOW.0 + 1),
+        live: false,
     }])
     .expect("append after rewrite");
     assert_eq!(load(&d).keys[&1].used, Some(Millis(NOW.0 + 1)));
@@ -536,9 +551,14 @@ fn orphaned_survives_successor_drop() {
             Op::Used {
                 w: 0,
                 at: Millis(NOW.0 - DAY),
+                live: false,
             },
             key(1, "term_succ", Millis(0)),
-            Op::Used { w: 1, at: old },
+            Op::Used {
+                w: 1,
+                at: old,
+                live: false,
+            },
             Op::Succ { w: 1, prev: 0 },
         ],
     );
@@ -608,6 +628,7 @@ fn hits_open_close_round_trip() {
             Op::Handle {
                 w: 0,
                 h: h("term_a2"),
+                at: NOW,
             },
             Op::Hit {
                 w: 0,
@@ -644,7 +665,7 @@ fn hits_open_close_round_trip() {
             Op::Close {
                 w: 0,
                 h: h("term_a"),
-                at: Millis(50),
+                at: Millis(NOW.0 + 50),
             },
         ],
     );
@@ -657,9 +678,62 @@ fn hits_open_close_round_trip() {
         "reopened: ids again"
     );
     assert_eq!(a.handles, vec![h("term_a2")]);
-    assert_eq!(a.closed, vec![(h("term_a"), Millis(50))]);
-    assert!(a.owned(h("term_a"), Millis(49)) && !a.owned(h("term_a"), Millis(50)));
+    let until = Millis(NOW.0 + 50);
+    assert_eq!(a.closed, vec![(h("term_a"), NOW, until)]);
+    assert!(a.owned(h("term_a"), Millis(until.0 - 1)) && !a.owned(h("term_a"), until));
+    assert!(
+        !a.owned(h("term_a"), Millis(NOW.0 - 1)),
+        "not before it joined"
+    );
     let mut j = Journal::open(&d.file()).expect("open");
     j.rewrite(&s).expect("rewrite");
     assert_eq!(load(&d), s);
+}
+
+/// R2-F11 (F1): an append that fails mid-line is cut back to the last good length.
+#[test]
+fn failed_append_cut_back() {
+    let d = Dir::new();
+    let mut j = Journal::open(&d.file()).expect("open");
+    j.append(&[key(0, "term_a", NOW)]).expect("append");
+    let len = fs::metadata(d.file()).expect("meta").len();
+    j.fail_next_append();
+    assert!(
+        j.append(&[Op::Used {
+            w: 0,
+            at: NOW,
+            live: false
+        }])
+        .is_err()
+    );
+    assert_eq!(fs::metadata(d.file()).expect("meta").len(), len);
+    j.append(&[Op::Used {
+        w: 0,
+        at: NOW,
+        live: false,
+    }])
+    .expect("append");
+    assert_eq!(load(&d).keys[&0].used, Some(NOW));
+}
+
+/// R2-F14: a well-formed line with an unknown op (a later daemon's) is skipped, not damage.
+#[test]
+fn unknown_op_skipped() {
+    let d = Dir::new();
+    write(&d, &[key(0, "term_a", NOW)]);
+    let mut f = fs::OpenOptions::new()
+        .append(true)
+        .open(d.file())
+        .expect("open");
+    std::io::Write::write_all(&mut f, b"{\"op\":\"future\",\"w\":0,\"x\":[1]}\n").expect("write");
+    write(
+        &d,
+        &[Op::Used {
+            w: 0,
+            at: NOW,
+            live: false,
+        }],
+    );
+    let s = load(&d);
+    assert_eq!(s.keys[&0].used, Some(NOW));
 }

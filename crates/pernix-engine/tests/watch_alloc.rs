@@ -160,6 +160,7 @@ fn run(n: usize) -> (usize, u64) {
         boot: 7,
         now: Millis(0),
         orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
     };
     let args = WatchArgs {
         board: BoardArg::Set(BoardQuery::default()),
@@ -175,7 +176,7 @@ fn run(n: usize) -> (usize, u64) {
                 pty: None,
                 wt: None,
             };
-            let a = w.arm_begin(k, &args, &ctx, tx);
+            let a = w.arm_begin(k, &args, &ctx, tx).unwrap();
             while w.arm_slice(a.sid, &ctx, &mut |_| None, SLICE) {}
             w.arm_finish(a.sid);
             rx
