@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { exchange } from "../client/routes";
 import { live } from "../live";
 import { navigate } from "../router";
+import { store } from "../store";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorPage } from "../ui/ErrorPage";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { Toast, ToastHost, type ToastTone } from "../ui/Toast";
+import type { ToastTone } from "../ui/Toast";
 
 export type Phase =
   | { kind: "opening" }
@@ -115,15 +116,28 @@ export function OpenView({
     </div>
   );
 }
+/** One copy toast for Open, AvatarMenu and SessionEnded; the shell's single ToastHost renders it (R1.9, DV4). */
+export const copyStore = store<{ tone: ToastTone; text: string } | null>(null);
+let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-type Note = { tone: ToastTone; text: string };
+export function copyPernixOpen(): Promise<void> {
+  const show = (tone: ToastTone, text: string, ms: number) => {
+    clearTimeout(copyTimer);
+    copyStore.set({ tone, text });
+    copyTimer = setTimeout(() => copyStore.set(null), ms);
+  };
+  return Promise.resolve()
+    .then(() => navigator.clipboard.writeText("pernix open"))
+    .then(
+      () => show("success", "Copied pernix open", 4000),
+      () => show("error", "Couldn't copy. Run pernix open in a terminal.", 6000),
+    );
+}
 
 export function Open() {
   const [phase, setPhase] = useState<Phase>({ kind: "opening" });
-  const [note, setNote] = useState<Note | null>(null);
   const [, tick] = useState(0);
   const ctl = useRef<OpenControl | null>(null);
-  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const c = openSession(location.hash, setPhase, () => {
@@ -131,10 +145,7 @@ export function Open() {
       live.start();
     });
     ctl.current = c;
-    return () => {
-      c.stop();
-      clearTimeout(noteTimer.current);
-    };
+    return () => c.stop();
   }, []);
 
   useEffect(() => {
@@ -143,23 +154,5 @@ export function Open() {
     return () => clearInterval(t);
   }, [phase]);
 
-  const show = (tone: ToastTone, text: string, ms: number) => {
-    clearTimeout(noteTimer.current);
-    setNote({ tone, text });
-    noteTimer.current = setTimeout(() => setNote(null), ms);
-  };
-  const copy = () =>
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText("pernix open"))
-      .then(
-        () => show("success", "Copied pernix open", 4000),
-        () => show("error", "Couldn't copy. Run pernix open in a terminal.", 6000),
-      );
-
-  return (
-    <>
-      <OpenView phase={phase} onRetry={() => ctl.current?.retryNow()} onCopy={copy} />
-      <ToastHost>{note && <Toast tone={note.tone}>{note.text}</Toast>}</ToastHost>
-    </>
-  );
+  return <OpenView phase={phase} onRetry={() => ctl.current?.retryNow()} onCopy={copyPernixOpen} />;
 }

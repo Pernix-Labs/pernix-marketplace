@@ -2,7 +2,7 @@ import { renderToString } from "preact-render-to-string";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { match } from "../router";
 import { NotFound } from "./NotFound";
-import { OpenView, openSession, type Phase } from "./Open";
+import { copyPernixOpen, copyStore, OpenView, openSession, type Phase } from "./Open";
 import { Placeholder } from "./Placeholder";
 
 const TOKEN = "tok-secret-0123";
@@ -156,5 +156,42 @@ describe("openSession", () => {
     expect(done).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("copyPernixOpen", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    copyStore.set(null);
+  });
+  const stubClipboard = (writeText: () => Promise<void>) =>
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(writeText) } });
+
+  test("success text, clears after 4 s", async () => {
+    stubClipboard(async () => {});
+    await copyPernixOpen();
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("pernix open");
+    expect(copyStore.get()).toEqual({ tone: "success", text: "Copied pernix open" });
+    vi.advanceTimersByTime(3999);
+    expect(copyStore.get()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(copyStore.get()).toBeNull();
+  });
+
+  test("error text, clears after 6 s", async () => {
+    stubClipboard(async () => {
+      throw new Error("denied");
+    });
+    await copyPernixOpen();
+    expect(copyStore.get()).toEqual({
+      tone: "error",
+      text: "Couldn't copy. Run pernix open in a terminal.",
+    });
+    vi.advanceTimersByTime(5999);
+    expect(copyStore.get()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(copyStore.get()).toBeNull();
   });
 });
