@@ -1,7 +1,15 @@
 import type { ComponentChildren } from "preact";
 import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 export type BannerTone = "info" | "warning" | "error" | "success";
+
+const ICON: Record<BannerTone, IconName> = {
+  info: "info",
+  warning: "alert",
+  error: "alert",
+  success: "check",
+};
 
 export function Banner({
   tone,
@@ -21,7 +29,7 @@ export function Banner({
   return (
     <div class={`px-banner px-banner--${tone} px-banner--${size}`} role={role}>
       <span class="px-banner__icon">
-        <Icon name={tone === "success" ? "check" : "alert"} />
+        <Icon name={ICON[tone]} />
       </span>
       <div class="px-banner__text">
         <p class="px-banner__title">{title}</p>

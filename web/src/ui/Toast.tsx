@@ -4,8 +4,7 @@ import type { IconName } from "./icons";
 
 export type ToastTone = "success" | "error" | "info";
 
-// shortcut: Info uses `alert` because the shell's icon set has no `info`; add it to icons.ts when a page needs it.
-const ICON: Record<ToastTone, IconName> = { success: "check", error: "alert", info: "alert" };
+const ICON: Record<ToastTone, IconName> = { success: "check", error: "alert", info: "info" };
 
 export function Toast({
   tone,

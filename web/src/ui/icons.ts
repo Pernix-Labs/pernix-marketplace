@@ -16,6 +16,7 @@ export const ICONS = {
   },
   close: { d: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5", filled: false },
   alert: { d: "M8 2.5 L14 13 L2 13 Z M8 6.5 L8 9.3 M8 11.3 L8 11.4", filled: false },
+  info: { d: "M14 8 A6 6 0 1 1 2 8 A6 6 0 1 1 14 8 Z M8 7.5 L8 11 M8 5.2 L8 5.3", filled: false },
   link: {
     d: "M6.5 9.5 L9.5 6.5 M7.2 4.3 L8.6 2.9 A2.6 2.6 0 0 1 13.1 7.4 L11.7 8.8 M8.8 11.7 L7.4 13.1 A2.6 2.6 0 0 1 2.9 8.6 L4.3 7.2",
     filled: false,

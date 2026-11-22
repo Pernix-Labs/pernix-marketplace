@@ -92,6 +92,8 @@ describe("icons.ts matches design/build/sheets_a.py ICONS", () => {
       { d: [...m[2].matchAll(/"([^"]*)"/g)].map((p) => p[1]).join(""), filled: m[3] === "True" },
     ]),
   );
+  test("covers the info icon Toast and Banner use", () =>
+    expect(Object.keys(ICONS)).toContain("info"));
   test.each(Object.entries(ICONS))("icon %s", (name, icon) => {
     expect(design.get(name), `icon ${name}`).toEqual(icon);
   });

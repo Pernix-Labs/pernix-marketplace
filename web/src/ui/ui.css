@@ -356,7 +356,8 @@
 }
 .px-sheet__foot {
   display: flex;
-  flex-direction: column;
+  /* footers pass Cancel then Primary for Dialog; the sheet stacks Primary on top */
+  flex-direction: column-reverse;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) 0;
   border-top: 1px solid var(--border);
@@ -416,6 +417,9 @@
   flex-direction: column;
   gap: var(--space-0-5);
   min-width: 0;
+}
+.px-banner--mobile .px-banner__text {
+  gap: var(--space-2);
 }
 .px-banner__title {
   font: var(--type-label-13-strong);
