@@ -64,7 +64,7 @@ test("BottomSheet stacks the Dialog footer with the primary action on top", () =
     css.indexOf(".px-sheet__foot {"),
     css.indexOf("}", css.indexOf(".px-sheet__foot {")),
   );
-  expect(foot).toContain("flex-direction: column-reverse");
+  expect(foot).toContain("flex-direction: column;");
   const html = renderToString(
     <BottomSheet
       title="Delete"
@@ -72,7 +72,7 @@ test("BottomSheet stacks the Dialog footer with the primary action on top", () =
       footer={[<span>Cancel</span>, <span>Delete</span>]}
     />,
   );
-  expect(html.indexOf("Cancel")).toBeLessThan(html.indexOf(">Delete</span>"));
+  expect(html.indexOf(">Delete</span>")).toBeLessThan(html.indexOf("Cancel"));
 });
 
 test("Toast Info and Banner Info use the info icon", () => {

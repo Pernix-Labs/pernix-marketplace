@@ -1,3 +1,4 @@
+import { toChildArray } from "preact";
 import { useId, useRef } from "preact/hooks";
 import { type ModalProps, useModal } from "./Dialog";
 import { IconButton } from "./IconButton";
@@ -20,7 +21,10 @@ export function BottomSheet({ title, summary, children, footer, onClose }: Modal
           <IconButton icon="close" label="Close" size="touch" onClick={onClose} />
         </div>
         {children && <div class="px-sheet__body">{children}</div>}
-        {footer && <div class="px-sheet__foot">{footer}</div>}
+        {footer && (
+          // footers pass Cancel then Primary for Dialog; the sheet stacks Primary on top in DOM order
+          <div class="px-sheet__foot">{toChildArray(footer).reverse()}</div>
+        )}
       </div>
     </div>
   );
