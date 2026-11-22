@@ -330,10 +330,26 @@ test("Escape cancels a drag", async ({ fake, page }) => {
   await expect(page.locator("html")).not.toHaveClass(/px-drag/);
   await expect(page.locator(".px-col--accept")).toHaveCount(0);
   await expect(inCol(page, "in-progress", e.id)).toBeVisible();
-  // Not asserted after release: the click is not suppressed past Escape and can open the item (defect).
   await page.mouse.up();
   await page.waitForTimeout(300);
   expect(commands(fake, e.id)).toBe(0);
+});
+
+test("release after Escape does not open the item", async ({ fake, page }) => {
+  // Product defect: the click is not suppressed past Escape, so a release on the card opens the item.
+  test.fail();
+  const { e } = setup(fake);
+  await ready(page, fake);
+  await lift(page, e);
+  await over(page, "code-review");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  // Release on the card itself, where an unsuppressed click would open the item.
+  const b = await box(inCol(page, "in-progress", e.id));
+  await page.mouse.move(b.x + 20, b.y + 20, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/\/board$/, { timeout: 1000 });
 });
 
 async function expectNoDrag(page: Page, fake: Fake, e: BoardEntry) {
@@ -345,7 +361,10 @@ async function expectNoDrag(page: Page, fake: Fake, e: BoardEntry) {
   await expect(page.locator(".px-card--ghost")).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveClass(/px-drag/);
   expect(reads(fake, `GET /api/items/${e.id}`)).toBe(n);
+  // Release back on the card: a plain press on a link that cannot drag opens the item.
+  await page.mouse.move(b.x + 20, b.y + 20, { steps: 5 });
   await page.mouse.up();
+  await expect(page).toHaveURL(new RegExp(`/items/${e.id}$`));
 }
 
 test("not draggable when offline", async ({ fake, page }) => {
@@ -368,7 +387,8 @@ test("not draggable when the entry is not writable, or Done", async ({ fake, pag
   await ready(page, fake);
   await expect(inCol(page, "in-progress", locked.id)).not.toHaveClass(/px-card--movable/);
   await expectNoDrag(page, fake, locked);
-  if (!page.url().endsWith("/board")) await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/board$/);
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   await scrollEnd(page);
   await expect(inCol(page, "done", done.id)).toHaveClass(/px-card--readonly/);

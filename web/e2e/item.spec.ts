@@ -11,11 +11,12 @@ const test = shared.extend<{ allowed: string[] }>({
     const page = await context.newPage();
     const errors = await collectErrors(page);
     await use(page);
-    for (const x of allowed) expect(errors, "expected console error").toContain(x);
-    expect(
-      errors.filter((x) => !allowed.includes(x)),
-      "console errors, page errors or CSP violations",
-    ).toEqual([]);
+    for (const x of allowed) {
+      const i = errors.indexOf(x);
+      expect(i, `expected console error: ${x}`).toBeGreaterThanOrEqual(0);
+      errors.splice(i, 1);
+    }
+    expect(errors, "console errors, page errors or CSP violations").toEqual([]);
   },
 });
 
@@ -327,7 +328,11 @@ test("lazy route: chunk error shows Can't load this item, Retry renders the page
   page,
   allowed,
 }) => {
-  allowed.push("Failed to load resource: net::ERR_FAILED");
+  // One failed load: Vite's preload helper fetches the chunk by <link rel=modulepreload> and import().
+  allowed.push(
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: net::ERR_FAILED",
+  );
   fake.setItem(view({}));
   await page.route(ITEM_CHUNK, (r) => r.abort());
   await ready(page, fake, "/items/it_0000000001");
