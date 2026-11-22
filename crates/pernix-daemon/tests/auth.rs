@@ -306,3 +306,32 @@ async fn healthz_without_store() {
     }
     d.stop();
 }
+
+/// R7.7: the human key has no mailbox, so a claim-less watch arm with `mail=1` is
+/// `bad-request` naming `mail`; an agent's arm with `mail=1` streams.
+#[tokio::test(flavor = "current_thread")]
+async fn human_watch_arm_with_mail_is_bad_request() {
+    let mut d = Daemon::new("auth-human-mail");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    d.start();
+    let r = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        d.cli().get("/api/events?mail=1"),
+    )
+    .await
+    .expect("human mail arm answers at once");
+    let e = err(&r, 400);
+    assert_eq!(e["detail"]["bad-request"]["field"], "mail", "{e}");
+    let open = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        agent(&d, A).get("/api/events?mail=1"),
+    )
+    .await;
+    assert!(
+        open.is_err(),
+        "agent mail arm closed: {:?}",
+        open.map(|r| r.status)
+    );
+    d.stop();
+}

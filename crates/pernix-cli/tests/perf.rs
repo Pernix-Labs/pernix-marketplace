@@ -262,16 +262,17 @@ fn clap_parse_time() {
 
 // ---- pernix watch (P7, R11.4) ----
 
-/// `(cpu, resident bytes)` of process `pid`: user + system time and resident size.
+/// `(cpu, peak bytes)` of process `pid`: user + system time and the lifetime max physical
+/// footprint (the macOS peak; `ri_resident_size` is only the current size).
 #[cfg(target_os = "macos")]
 fn usage(pid: u32) -> (Duration, u64) {
-    let mut ri: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let mut ri: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
     let pid = i32::try_from(pid).expect("pid");
-    // SAFETY: `ri` is a zeroed `rusage_info_v2`, the flavor `proc_pid_rusage` fills.
+    // SAFETY: `ri` is a zeroed `rusage_info_v4`, the flavor `proc_pid_rusage` fills.
     let rc = unsafe {
         libc::proc_pid_rusage(
             pid,
-            libc::RUSAGE_INFO_V2,
+            libc::RUSAGE_INFO_V4,
             (&raw mut ri).cast::<libc::rusage_info_t>(),
         )
     };
@@ -297,7 +298,7 @@ fn usage(pid: u32) -> (Duration, u64) {
     let ns = ticks * u128::from(numer) / u128::from(denom.max(1));
     (
         Duration::from_nanos(u64::try_from(ns).expect("ns")),
-        ri.ri_resident_size,
+        ri.ri_lifetime_max_phys_footprint,
     )
 }
 

@@ -133,6 +133,10 @@ async fn pool<R: Send + 'static>(
 /// and live frames follow on the stream task, each step its own lock hold (DW11).
 pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Response, ApiError> {
     let args = parse(query)?;
+    // R7.7: only a terminal has a mailbox; the CLI refuses this too, the daemon backs it.
+    if args.mail.is_some() && !matches!(who.actor, Actor::Agent(_)) {
+        return Err(ApiError::BadRequest("mail"));
+    }
     let p = app.published();
     let (tx, rx) = mpsc::channel(watch::CHANNEL);
     let armed = pool(&app.core, move |core| {
