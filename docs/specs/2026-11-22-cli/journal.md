@@ -70,3 +70,5 @@ run: run_4b7aeb1b9976
 - 2026-11-22T12:37:36Z closeout — all 10 coords approved; closeout 9509608 (2 stale comments)
 - 2026-11-22T12:37:53Z note — review round 1 dispatched (assisted-review, independent worker)
 - 2026-11-22T12:50:20Z note — review 1: 11 findings (F1-F11), all accepted; rework with journaled nits
+- 2026-11-22T13:13:10Z note — review 1 rework merged 338d588 (F1-F11, N1-N8); 903/925 tests pass; alloc 9/13
+- 2026-11-22T13:13:50Z note — W1 merged to main as 7834ff3; no shared files; P6 rebases onto origin/main and reruns xtask gen-ts (foreman ruling Q2)
