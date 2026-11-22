@@ -1,5 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
+const desktop = { viewport: { width: 1440, height: 900 } };
+// Perf budgets flake under parallel load, so perf.spec runs alone after every other spec.
+const perf = "perf.spec.ts";
+
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: !!process.env.CI,
@@ -10,9 +14,10 @@ export default defineConfig({
     permissions: ["clipboard-read", "clipboard-write"],
   },
   projects: [
-    { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
+    { name: "desktop", use: desktop, testIgnore: perf },
     {
       name: "mobile",
+      testIgnore: perf,
       use: {
         viewport: { width: 393, height: 852 },
         isMobile: true,
@@ -20,5 +25,6 @@ export default defineConfig({
         deviceScaleFactor: 3,
       },
     },
+    { name: "perf", use: desktop, testMatch: perf, dependencies: ["desktop", "mobile"], workers: 1 },
   ],
 });
