@@ -1,6 +1,6 @@
 import { event } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
-import { expect, test } from "./test";
+import { collectErrors, expect, test } from "./test";
 
 async function session(fake: Fake): Promise<string> {
   const res = await fetch(`${fake.url}/api/session`, {
@@ -104,9 +104,8 @@ test("SSE: resync first, since replay, newBoot resync, keepalive", async ({ fake
   const s2 = await stream(fake, cookie, id1);
   expect((await s2.frames(1))[0]).toMatch(/-2\nevent: ev\n/);
 
-  fake.dropStreams();
-  expect(fake.streams()).toBe(0);
   fake.newBoot();
+  expect(fake.streams()).toBe(0);
   const s3 = await stream(fake, cookie, id1);
   expect(await s3.frames(1)).toEqual(["event: resync\ndata: {}"]);
   fake.emit(event());
@@ -114,4 +113,31 @@ test("SSE: resync first, since replay, newBoot resync, keepalive", async ({ fake
   s1.close();
   s2.close();
   s3.close();
+});
+
+test("resync() writes the frame and then ends the stream", async ({ fake }) => {
+  const s = await stream(fake, await session(fake));
+  await s.frames(1);
+  fake.resync();
+  expect(await s.frames(1)).toEqual(["event: resync\ndata: {}"]);
+  await expect(s.frames(1)).rejects.toThrow("stream ended");
+  expect(fake.streams()).toBe(0);
+});
+
+test("collector fails on a missing static asset, ignores API 401", async ({ context }) => {
+  const page = await context.newPage();
+  const errors = await collectErrors(page);
+  await page.goto("/theme-boot.js");
+  await page.evaluate(async () => {
+    await fetch("/api/board");
+    await new Promise((done) => {
+      const s = document.createElement("script");
+      s.src = "/assets/missing.js";
+      s.onerror = done;
+      document.head.append(s);
+    });
+  });
+  await expect.poll(() => errors).toContainEqual(expect.stringContaining("status of 404"));
+  expect(errors.join("\n")).not.toContain("401");
+  await page.close();
 });

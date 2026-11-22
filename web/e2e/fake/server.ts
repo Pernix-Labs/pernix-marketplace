@@ -243,14 +243,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       if (ring.length > RING) ring.shift();
       void writeAll(frame);
     },
+    // Lagged: resync frame, then a clean end (engine-api closes the stream).
     resync() {
-      void writeAll("event: resync\ndata: {}\n\n");
+      for (const res of open) res.end("event: resync\ndata: {}\n\n");
+      open.clear();
     },
-    // Restarted daemon: old cursors resync on reconnect; later `ev` ids carry the new boot.
+    // Restarted daemon: open streams die; old cursors resync on reconnect; later ids carry the new boot.
     newBoot() {
       boot = hex();
       next = 1;
       ring = [];
+      dropStreams();
     },
     dropStreams,
     keepalive,
