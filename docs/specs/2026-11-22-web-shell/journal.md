@@ -16,3 +16,82 @@ run: run_dd8af7f0a242
 - 2026-11-22T07:46:24Z gate — ask gate_0404ad499672 on task_49c85e36ae3d (status completed): approve tasks.md?
 - 2026-11-22T07:46:43Z gate — tasks.md approve (foreman); AM1 accepted; closeout one-off for local CI evidence accepted
 - 2026-11-22T07:46:46Z dag-materialized — 8 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_dd8af7f0a242/dag-map.json)
+- 2026-11-22T07:47:08Z note — impl 1 dispatched ctx_c9f1311bca15
+- 2026-11-22T07:49:00Z worker_done — coord 1, sha 32d3959, deps + e2e runner + check-size; e2e fails with no specs until task 8
+- 2026-11-22T07:49:01Z verify-minted — coord 1 round 1, task task_0c0c4e6c5e00
+- 2026-11-22T07:49:17Z note — verify 1 dispatched ctx_42743c41366c; impl 2 dispatched
+- 2026-11-22T07:50:48Z rework-minted — coord 1 round 1, task task_eb8be7ab0673
+- 2026-11-22T07:50:56Z note — amendment (record-only, design.md e2e runner): spawn process.execPath + @playwright/test/cli.js on every OS instead of .bin/playwright(.cmd) shell:false (Node 22 Windows EINVAL); lint excludes web/.cache via web/biome.json
+- 2026-11-22T07:52:13Z worker_done — coord 1, sha cbbd799, rework: biome excludes .cache; e2e spawns node cli.js
+- 2026-11-22T07:52:13Z verify-minted — coord 1 round 2, task task_3c84bb98c19a
+- 2026-11-22T07:52:35Z worker_done — coord 2, sha fdc632b, client+SSE; exchange 401 link-invalid fires onAuth -> task 4 must ignore onAuth before start()
+- 2026-11-22T07:52:35Z verify-minted — coord 2 round 1, task task_393363f5b350
+- 2026-11-22T07:52:43Z note — verify 1 round 2 ctx_6e2e8f494a77 (clean checkout note); verify 2 dispatched; carry to task 4: ignore onAuth while not started (/open exchange 401)
+- 2026-11-22T07:53:38Z verdict — coord 1 APPROVE
+- 2026-11-22T07:53:50Z note — impl 4 dispatched ctx_91377aa3e0b8 with task-2 onAuth note
+- 2026-11-22T07:54:14Z rework-minted — coord 2 round 1, task task_634211e9e06d
+- 2026-11-22T07:54:21Z note — rework 2 dispatched (api-guard Windows path normalize)
+- 2026-11-22T07:54:54Z worker_done — coord 2, sha e777755, rework: api-guard path normalize
+- 2026-11-22T07:54:54Z verify-minted — coord 2 round 2, task task_9e73ac3a34b4
+- 2026-11-22T07:56:18Z verdict — coord 2 APPROVE
+- 2026-11-22T07:56:22Z note — impl 3 dispatched ctx_3d6f701f7bb4
+- 2026-11-22T07:57:20Z worker_done — coord 4, sha d51955e, live/store/theme; lastDataAt via fetch wrapper in live.ts
+- 2026-11-22T07:57:20Z verify-minted — coord 4 round 1, task task_134625e84cca
+- 2026-11-22T07:59:36Z rework-minted — coord 4 round 1, task task_afa34fd78427
+- 2026-11-22T07:59:46Z note — rework 4 dispatched (onOpen race; lastDataAt not published per chunk)
+- 2026-11-22T08:00:57Z worker_done — coord 4, sha 6046a54, rework: opened flag; lastDataAt not per chunk
+- 2026-11-22T08:00:58Z verify-minted — coord 4 round 2, task task_5c1426dfb569
+- 2026-11-22T08:02:31Z verdict — coord 4 APPROVE
+- 2026-11-22T08:02:44Z note — impl 7 dispatched ctx_3f58359329f8; nit for later: offline lastDataAt copy untested (live.ts:148)
+- 2026-11-22T08:03:39Z worker_done — coord 3, sha bdfa627, UI kit; main.tsx must import ui/ui.css (task 6); BottomSheet footer order + Info toast icon to check
+- 2026-11-22T08:03:39Z verify-minted — coord 3 round 1, task task_653dcb83bfab
+- 2026-11-22T08:06:12Z worker_done — coord 7, sha eae24d5, fake + harness; console filter ignores 'Failed to load resource'
+- 2026-11-22T08:06:13Z verify-minted — coord 7 round 1, task task_84a99b4b4e40
+- 2026-11-22T08:06:29Z rework-minted — coord 3 round 1, task task_55b423591c96
+- 2026-11-22T08:06:44Z note — rework 3 + verify 7 dispatched; carry to task 6: main.tsx imports ui/ui.css only (it @imports base+tokens) and references vite/client types for TS 7 css import
+- 2026-11-22T08:07:50Z worker_done — coord 3, sha 17004a3, rework: sheet footer order, info icon, banner gap
+- 2026-11-22T08:07:50Z verify-minted — coord 3 round 2, task task_4445709bb49c
+- 2026-11-22T08:08:18Z rework-minted — coord 7 round 1, task task_26e4a57e2aed
+- 2026-11-22T08:08:28Z note — verify 3 round 2 ctx_920479685ca8; rework 7 dispatched (console filter scope, newBoot drops streams, resync closes)
+- 2026-11-22T08:09:33Z rework-minted — coord 3 round 2, task task_1fa2c137af73
+- 2026-11-22T08:09:41Z note — task 3 reject round 2 (sheet footer DOM order); rework dispatched, next reject escalates
+- 2026-11-22T08:09:59Z worker_done — coord 7, sha aaa63ea, rework: collector scope, newBoot drops, resync closes
+- 2026-11-22T08:10:00Z verify-minted — coord 7 round 2, task task_2b9adcc8bbe1
+- 2026-11-22T08:10:31Z worker_done — coord 3, sha 33b12a8, rework 2: sheet footer DOM reversed
+- 2026-11-22T08:10:31Z verify-minted — coord 3 round 3, task task_d9f6286b4fe0
+- 2026-11-22T08:11:26Z verdict — coord 7 APPROVE
+- 2026-11-22T08:11:43Z note — task 7 approved (aaa63ea); impl 5 dispatched ctx_8e9a20596f02
+- 2026-11-22T08:13:44Z verdict — coord 3 APPROVE
+- 2026-11-22T08:16:16Z worker_done — coord 5, sha 6ad2767, router/routes/pages; Open has own ToastHost
+- 2026-11-22T08:16:17Z verify-minted — coord 5 round 1, task task_0d410ed1ed63
+- 2026-11-22T08:18:08Z rework-minted — coord 5 round 1, task task_42064d907ff5
+- 2026-11-22T08:18:13Z note — task 5 reject 1 (single toast region; copyPernixOpen store); rework dispatched; carry to task 6: Toasts renders copyStore, AvatarMenu/SessionEnded use copyPernixOpen, app.tsx RouteView, main.tsx imports ui/ui.css + pages/pages.css + vite/client types
+- 2026-11-22T08:19:13Z worker_done — coord 5, sha 9e7e24b, rework: copyStore + copyPernixOpen
+- 2026-11-22T08:19:14Z verify-minted — coord 5 round 2, task task_eb897329ced8
+- 2026-11-22T08:20:04Z verdict — coord 5 APPROVE
+- 2026-11-22T08:20:17Z note — task 5 approved (9e7e24b); impl 6 dispatched ctx_a75a0be14927 with handover notes (css imports, RouteView, single toast host, footer children, start())
+- 2026-11-22T08:25:43Z worker_done — coord 6, sha cb71cdc, shell; toast inert under modal; nav labels hidden 640-960
+- 2026-11-22T08:25:44Z verify-minted — coord 6 round 1, task task_986696db8e4b
+- 2026-11-22T08:31:58Z rework-minted — coord 6 round 1, task task_f39c10bb7155
+- 2026-11-22T08:32:03Z note — task 6 reject 1: setTimeout illegal invocation (live.ts), toast inerted under modal, mobile header sizes, page 13 card/centring, banner corners, heading focus ring; C rulings: DV5 nav icon-only 640-960 accepted; desktop toasts bottom-left per 00 PNG (record-only amendment of design.md); rework files widened to live.ts, ui/Dialog, ui.css, pages.css, Open.tsx; carry to task 8: one real-clock e2e path
+- 2026-11-22T08:37:30Z worker_done — coord 6, sha 12b6d68, rework 1: timers wrapped, toast not inert, header/page13/banner/focus fixes
+- 2026-11-22T08:37:31Z verify-minted — coord 6 round 2, task task_28e36cbdf482
+- 2026-11-22T08:46:16Z rework-minted — coord 6 round 2, task task_edc862c316d0
+- 2026-11-22T08:46:21Z note — task 6 reject 2 (9 visual mismatches; blockers verified fixed); last rework dispatched with full self-compare instruction; design.md 'Pernix label-13-strong' superseded by design heading-14 (record-only)
+- 2026-11-22T08:58:27Z worker_done — coord 6, sha 9ecd695, rework 2: 8 visual fixes + logo mark, header 52, tab bar badge
+- 2026-11-22T08:58:27Z verify-minted — coord 6 round 3, task task_33d6dc21aa15
+- 2026-11-22T09:06:27Z escalation — coord 6: 3rd REJECT — human gate required
+- 2026-11-22T09:06:37Z gate — ask gate_7e6139662cb5 on task_8ae5105f2fa6 (status completed): task 6 third reject escalation
+- 2026-11-22T09:07:01Z gate — task 6 escalation: foreman ruled rework (O1), one round limited to mobile Session ended Copy button width, verify scoped + gates; task 8 after it passes
+- 2026-11-22T09:07:20Z note — task 6 extra rework (foreman-authorized) task task_64f1b436cb72 dispatched
+- 2026-11-22T09:09:05Z worker_done — coord 6, sha 539a6e0, foreman-authorized rework: sheet Copy intrinsic width
+- 2026-11-22T09:09:05Z verify-minted — coord 6 round 4, task task_404b8900a77e
+- 2026-11-22T09:10:28Z verdict — coord 6 APPROVE
+- 2026-11-22T09:10:42Z note — task 6 approved (539a6e0); impl 8 dispatched ctx_2fb805ac0646 with binding notes (real-clock path, fake semantics, rulings)
+- 2026-11-22T09:17:52Z worker_done — coord 8, sha 1d38abf, 8 smoke specs, 64 pass/4 skipped, first render median 44.0/35.6 ms
+- 2026-11-22T09:17:53Z verify-minted — coord 8 round 1, task task_003a4e0f07e3
+- 2026-11-22T09:19:33Z rework-minted — coord 8 round 1, task task_565121f8d4a5
+- 2026-11-22T09:19:38Z note — task 8 reject 1 (badge accessible name, bounded offline recovery); rework dispatched with NavItem.tsx + ui.test.tsx added
+- 2026-11-22T09:21:16Z worker_done — coord 8, sha 527c9d6, rework: exact badge name, bounded offline recovery
+- 2026-11-22T09:21:16Z verify-minted — coord 8 round 2, task task_7fa0cfe1cd4f
+- 2026-11-22T09:22:52Z verdict — coord 8 APPROVE
