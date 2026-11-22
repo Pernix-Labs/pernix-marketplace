@@ -106,6 +106,10 @@ run: run_dd8af7f0a242
 - **AM5 copy toast**: one shared copy store + `copyPernixOpen()` exported from `pages/Open.tsx`, rendered by the single shell `Toasts` host; `AvatarMenu` and `SessionEnded` reuse it.
 - **AM6 `lastDataAt`**: last-chunk time kept outside the reactive store, published on offline, session-ended and board 200 only.
 - **AM7 first render** measured on this Mac: median 28.8-46.2 ms across verify runs (target 250 ms, CI ceiling 1500 ms); bundle 20112 B gzip of 40960 B.
+- **AM9 pnpm only** (PR #13 human ruling): `web/` uses pnpm 12.18.0 (`packageManager` in `web/package.json`), `web/pnpm-lock.yaml` replaces `web/package-lock.json` with the same 106 resolved versions, and `web/scripts/check-pm.test.mjs` fails on any `package-lock.json` or npm/npx invocation in `web/` or `.github/workflows/`. The frozen docs read with these replacements: `npm ci` -> `pnpm install --frozen-lockfile`; `npm install` -> `pnpm install`; `npm run <x>` -> `pnpm run <x>`; `npm test` -> `pnpm test`; `npx playwright install-deps chromium` -> `pnpm exec playwright install-deps chromium`; `web/package-lock.json` -> `web/pnpm-lock.yaml`. Where they occur:
+  - design.md:22, 286, 329 `npm run build`; 325 `npm run e2e`; 326 `npm test`; 329 `npm run e2e:install`, `npm run e2e`, `npx playwright install-deps chromium`.
+  - tasks.md:26, 47, 58, 71, 82, 93 `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`; 31 `web/package-lock.json`; 32 `npm ci` plus the same four and `npm run e2e:install`; 34 `npm install`; 42 `npm run build`, `npm run e2e:install`, `npm run e2e`, `npx playwright install-deps chromium`; 109 `npm run typecheck`, `npm run lint`, `npm run build`, `npm run e2e`; 114 `npm run build`; 121 `npm run build`, `npm run e2e`.
+  - requirements.md:34 `npm test`, `npm run e2e`; 128 `npm test`; 207 `npm run e2e`; 219 `npm run build`; 221 `npm ci`, `npm run e2e`.
 - **DV5** (deviation from designs): between 640 and 960 px the desktop nav is icon-only and 'Mission Control' is hidden (kept for screen readers); designs show only 1440 and 393 frames.
 - **DV6** none: the mobile Session ended Copy button matches design 13 (intrinsic width).
 - 2026-11-22T09:25:13Z closeout — all 8 coords approved; closeout docs 6747af6; completedAt set
@@ -120,3 +124,5 @@ run: run_dd8af7f0a242
 - 2026-11-22T10:04:01Z note — macOS CI evidence at bc6f63d: all steps exit 0; cargo 1856 passed/0 failed/5 ignored; web vitest 273 + playwright 75 passed/5 skipped; windows-msvc cross-clippy clean (run 1 cargo tests failed only on SocketPathTooLong from a long scratch TMPDIR, rerun with short TMPDIR)
 - 2026-11-22T10:14:31Z note — Linux CI evidence (ubuntu:24.04 aarch64) at bc6f63d: all steps exit 0; check 232 pass; cargo 1857 passed/0 failed/3 ignored; web vitest 273 + playwright 75 passed/5 skipped; install-deps needed in container
 - 2026-11-22T10:14:31Z gate — ask gate_55c6a371c3e4 on task_c2a8a3ee57ea (status completed): PR #13 verdict
+- 2026-11-22T10:28:11Z gate — PR #13 review-comments (human ruling via foreman): switch web/ to pnpm only; rework dispatched
+- 2026-11-22T10:28:16Z note — pnpm rework task task_b2bee4f84eb1 dispatched
