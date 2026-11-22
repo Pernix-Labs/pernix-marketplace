@@ -112,3 +112,6 @@ run: run_dd8af7f0a242
 - 2026-11-22T09:25:31Z note — independent review round 1 (assisted-review) task task_484a7c5b9b04
 - 2026-11-22T09:35:49Z note — review round 1: fix worker task_8e76711271b1 for BUG-1..5, A11Y-1, API-1/2, PORT-1, TEST-1..3; skipped API-3/4 and lows; AM8 board re-read max wait 2 s
 - 2026-11-22T09:40:42Z note — AM8 (record-only): Needs you board re-read debounce 500 ms trailing with 2 s max wait (design DS9 said trailing only). Review round 1 fixes 8a3f789; A11Y-1 adds sr-only 'Connected to pernixd' polite announcement on recovery (no visible change)
+- 2026-11-22T09:40:47Z note — independent review round 2 task task_725e35371e85
+- 2026-11-22T09:44:32Z note — review round 2: 1 high regression F1 (reconnect window after bare reopen); other fixes verified; 5 skips all desktop-only; fix worker task_beaa553e4cd2
+- 2026-11-22T09:45:53Z note — F1 fixed 5893ae0 (test live.test.ts:207); review rounds done (2 of 2)
