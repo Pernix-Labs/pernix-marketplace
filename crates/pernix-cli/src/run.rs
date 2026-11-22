@@ -563,7 +563,7 @@ fn transport(e: Local) -> End {
         Local::Unreachable => End::Lost,
         Local::Local => local(5, "local: file changed while uploading"),
         Local::Protocol => local(4, "protocol mismatch"),
-        Local::Usage | Local::Internal => bad_response(),
+        Local::Usage | Local::Internal | Local::Replaced => bad_response(),
     }
 }
 

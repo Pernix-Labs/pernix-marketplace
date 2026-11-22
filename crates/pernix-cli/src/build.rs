@@ -266,14 +266,14 @@ fn set(v: Option<&OsString>) -> Option<&str> {
 }
 
 /// `<handle> <paneKey> <worktreeId>` when all three are set and well formed; else none (R2.2).
-fn claim(env: &Env) -> Option<Box<str>> {
+pub(crate) fn claim(env: &Env) -> Option<Box<str>> {
     let h = set(env.orca_terminal_handle.as_ref())?;
     let p = set(env.orca_pane_key.as_ref())?;
     let w = set(env.orca_worktree_id.as_ref())?;
     Some(format!("{h} {p} {w}").into())
 }
 
-fn agent(env: &Env) -> Option<Box<str>> {
+pub(crate) fn agent(env: &Env) -> Option<Box<str>> {
     let a = set(env.pernix_agent.as_ref())?;
     let m = set(env.pernix_model.as_ref())?;
     Some(format!("{a} {m}").into())

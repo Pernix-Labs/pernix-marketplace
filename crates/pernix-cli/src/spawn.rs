@@ -1,4 +1,4 @@
-//! The only `std::process` user (AM3, DC7): `gh`, `git config --local --get`, URL opener.
+//! The only `std::process` user (AM3, DC7): `gh`, `git config --local --get`, URL opener, `agy`.
 
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -18,10 +18,12 @@ pub enum Prog {
     Git,
     /// `open` (macOS), `xdg-open` (Linux), `rundll32` (Windows).
     Opener,
+    /// Antigravity CLI, `pernix watch --agy` (R8.2).
+    Agy,
 }
 
 impl Prog {
-    pub const ALL: [Prog; 3] = [Prog::Gh, Prog::Git, Prog::Opener];
+    pub const ALL: [Prog; 4] = [Prog::Gh, Prog::Git, Prog::Opener, Prog::Agy];
 
     fn name(self) -> &'static str {
         match self {
@@ -30,6 +32,7 @@ impl Prog {
             Prog::Opener if cfg!(target_os = "macos") => "open",
             Prog::Opener if cfg!(windows) => "rundll32",
             Prog::Opener => "xdg-open",
+            Prog::Agy => "agy",
         }
     }
 
@@ -38,6 +41,7 @@ impl Prog {
         match self {
             Prog::Gh => Duration::from_secs(15),
             Prog::Git | Prog::Opener => Duration::from_secs(5),
+            Prog::Agy => Duration::from_secs(10),
         }
     }
 }
@@ -230,7 +234,13 @@ mod tests {
             }
         }
         assert_eq!(news, 1, "exactly one {new}");
-        assert_eq!(Prog::ALL.len(), 3);
+        assert_eq!(Prog::ALL.len(), 4);
+    }
+
+    #[test]
+    fn agy_is_path_only_with_a_10s_deadline() {
+        assert_eq!(Prog::Agy.name(), "agy");
+        assert_eq!(Prog::Agy.timeout(), Duration::from_secs(10));
     }
 
     #[test]

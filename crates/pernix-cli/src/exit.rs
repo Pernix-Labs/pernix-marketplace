@@ -14,6 +14,8 @@ pub enum Local {
     Protocol,
     Local,
     Internal,
+    /// `pernix watch` replaced by another watch of the same key.
+    Replaced,
 }
 
 impl Local {
@@ -24,6 +26,7 @@ impl Local {
             Local::Protocol => 4,
             Local::Local => 5,
             Local::Internal => 1,
+            Local::Replaced => 6,
         }
     }
 }
@@ -72,6 +75,7 @@ mod tests {
             (Local::Unreachable, 3),
             (Local::Protocol, 4),
             (Local::Local, 5),
+            (Local::Replaced, 6),
         ] {
             assert_eq!(l.code(), want, "{l:?}");
         }
