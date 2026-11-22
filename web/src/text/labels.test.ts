@@ -1,0 +1,156 @@
+import { expect, test } from "vitest";
+import { system } from "../../e2e/fake/fixtures";
+import type {
+  Ci,
+  DocGate,
+  DocKind,
+  Effort,
+  FlagKind,
+  ItemType,
+  PrVerdict,
+  RedCause,
+  Stage,
+  Status,
+  Until,
+  Verdict,
+} from "../api";
+import {
+  ciLabel,
+  docLabel,
+  effortLabel,
+  flagLabel,
+  gateLabel,
+  projectLabel,
+  prVerdictLabel,
+  redCauseText,
+  repoLabel,
+  stageLabel,
+  statusLabel,
+  typeLabel,
+  untilLabel,
+  verdictLabel,
+} from "./labels";
+
+type Tag<T> = T extends string ? T : keyof T;
+type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
+  ? true
+  : false;
+// Covers fails tsc on a missing variant; the tuple keeps object variants typed (satisfies widens them).
+const variants =
+  <T>() =>
+  <A extends T[]>(...a: A) =>
+    a;
+
+const statuses = variants<Status>()(
+  "draft",
+  "planned",
+  "specifying",
+  "in-progress",
+  "code-review",
+  "qa",
+  "pr",
+  "done",
+  "abandoned",
+);
+const flags = variants<FlagKind>()(
+  "tampered",
+  "attention",
+  "waiting-human",
+  "waiting-foreman",
+  "blocked",
+  "paused",
+);
+const types = variants<ItemType>()("one-off", "spec");
+const docs = variants<DocKind>()("requirements", "design", "tasks");
+const gates = variants<DocGate>()(
+  "missing",
+  "draft",
+  "pending-review",
+  "approved",
+  "changes-requested",
+);
+const stages = variants<Stage>()("code-review", "qa", "pr");
+const efforts = variants<Effort>()("low", "medium", "high");
+const untils = variants<Until>()("start", "implement", "merge");
+const verdicts = variants<Verdict>()("pass", "changes-requested");
+const prVerdicts = variants<PrVerdict>()("pending", "changes", "approved");
+const cis = variants<Ci>()("pending", "green", { red: "own" });
+const causes = variants<RedCause>()("own", "infra", "flake");
+
+true satisfies Covers<Status, typeof statuses>;
+true satisfies Covers<FlagKind, typeof flags>;
+true satisfies Covers<ItemType, typeof types>;
+true satisfies Covers<DocKind, typeof docs>;
+true satisfies Covers<DocGate, typeof gates>;
+true satisfies Covers<Stage, typeof stages>;
+true satisfies Covers<Effort, typeof efforts>;
+true satisfies Covers<Until, typeof untils>;
+true satisfies Covers<Verdict, typeof verdicts>;
+true satisfies Covers<PrVerdict, typeof prVerdicts>;
+true satisfies Covers<Ci, typeof cis>;
+true satisfies Covers<RedCause, typeof causes>;
+
+test("every variant maps to non-empty text", () => {
+  const all = [
+    ...statuses.map(statusLabel),
+    ...flags.map(flagLabel),
+    ...types.map(typeLabel),
+    ...docs.map(docLabel),
+    ...gates.map(gateLabel),
+    ...stages.map(stageLabel),
+    ...efforts.map(effortLabel),
+    ...untils.map(untilLabel),
+    ...verdicts.map(verdictLabel),
+    ...prVerdicts.map(prVerdictLabel),
+    ...cis.map(ciLabel),
+    ...causes.map(redCauseText),
+  ];
+  for (const t of all) expect(t).not.toBe("");
+});
+
+test("design strings", () => {
+  expect(statuses.map(statusLabel)).toEqual([
+    "Draft",
+    "Planned",
+    "Specifying",
+    "In Progress",
+    "Code Review",
+    "QA",
+    "PR",
+    "Done",
+    "Abandoned",
+  ]);
+  expect(flags.map(flagLabel)).toEqual([
+    "Tampered",
+    "Needs attention",
+    "Waiting on you",
+    "Waiting on foreman",
+    "Blocked",
+    "Paused",
+  ]);
+  expect(types.map(typeLabel)).toEqual(["One-Off", "Spec"]);
+  expect(gates.map(gateLabel)).toEqual([
+    "Missing",
+    "Draft",
+    "Pending review",
+    "Approved",
+    "Changes requested",
+  ]);
+  expect(cis.map(ciLabel)).toEqual(["Running", "PASS", "FAIL"]);
+});
+
+test("unknown variant at runtime returns the raw value", () => {
+  expect(statusLabel("later" as Status)).toBe("later");
+});
+
+test("projectLabel is the key today (DV2 seam)", () => {
+  expect(projectLabel("pernix-marketplace", system)).toBe("pernix-marketplace");
+  expect(projectLabel("p", null)).toBe("p");
+});
+
+test("repoLabel uses the Orca name, else the id", () => {
+  const s = { ...system, repos: [{ ...system.repos[0], repo: "r-1", name: "Org/one" }] };
+  expect(repoLabel("r-1", s)).toBe("Org/one");
+  expect(repoLabel("r-2", s)).toBe("r-2");
+  expect(repoLabel("r-1", null)).toBe("r-1");
+});

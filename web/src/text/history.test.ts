@@ -1,0 +1,133 @@
+import { expect, test } from "vitest";
+import { item } from "../../e2e/fake/fixtures";
+import type { ActorView, Approval, Channel, ItemView, Op } from "../api";
+import { actorText, channelText, opText } from "./history";
+
+type Tag<T> = T extends string ? T : keyof T;
+type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
+  ? true
+  : false;
+// Covers fails tsc on a missing variant; the tuple keeps object variants typed (satisfies widens them).
+const variants =
+  <T>() =>
+  <A extends T[]>(...a: A) =>
+    a;
+
+const opencode: ActorView = {
+  agent: { handle: "term_0b7a11", agent: "opencode", model: "gpt-5.5", foreman: false },
+};
+const view: ItemView = {
+  ...item("it_92fd3a6b18"),
+  actors: ["human", opencode],
+  assignments: [
+    {
+      dispatch: "ctx_1",
+      task: "task_1",
+      worktree: "wt",
+      actor: opencode,
+      started: 0,
+      end: null,
+      lastPushed: null,
+      pause: null,
+      worktreeFate: null,
+    },
+  ],
+};
+const approval: Approval = { by: "human", via: "ui", quote: null, at: 0, hash: "h" };
+const dep = { target: "it_e2d94a0c6b", until: "implement", addedAt: 0 } as const;
+
+const ops = variants<Op>()(
+  { created: { status: "draft", quote: null } },
+  { status: { from: "draft", to: "planned", reason: null, quote: null } },
+  { outcome: { superseded: "it_c41d9e2b07" } },
+  { assignee: { from: "none", to: { agent: 1 } } },
+  { title: { from: "a", to: "b" } },
+  { description: { from: "a", to: "b" } },
+  { "agent-model": { from: [null, null], to: ["claude", "opus-5.5"] } },
+  { effort: { from: null, to: "high" } },
+  { type: { from: "one-off", to: "spec", docs: null } },
+  { "dependency-added": dep },
+  { "dependency-removed": dep },
+  { skips: { from: [], to: ["qa"], reason: "docs only" } },
+  { "auto-approve": { from: [], to: ["design"] } },
+  { "auto-merge": { from: false, to: true } },
+  "merge-granted",
+  "merge-revoked",
+  { "attachment-added": "at_1" },
+  { "doc-uploaded": { doc: "design", attachment: "at_1" } },
+  { "doc-submitted": "design" },
+  { "doc-approved": { doc: "requirements", approval } },
+  { "doc-reset": { doc: "design", previous: approval } },
+  { "changes-requested": { submission: "s1", doc: null } },
+  { "note-added": "nt_1" },
+  { "note-edited": { note: "nt_1", from: "a", to: "b" } },
+  {
+    "note-deleted": {
+      id: "nt_1",
+      target: "v1",
+      number: 1,
+      lines: { start: 1, end: 1 },
+      body: "b",
+      author: "human",
+      at: 0,
+      sent: null,
+    },
+  },
+  { "thread-opened": { thread: "th_1", post: "p1" } },
+  { post: { thread: "th_1", post: "p2" } },
+  { "thread-resolved": { thread: "th_1", note: null } },
+  { "thread-reopened": "th_1" },
+  { "assignment-started": { index: 0 } },
+  { "assignment-ended": { index: 0, reason: "dropped" } },
+  { paused: { index: 0, sha: "4e1b9c0aa", note: null } },
+  { resumed: { index: 0 } },
+  { branch: { from: null, to: "feat/x" } },
+  { push: "4e1b9c0aa" },
+  { "review-opened": { round: 1 } },
+  { "review-report": { round: 1, verdict: "pass" } },
+  { "qa-cases": { attachment: "at_1", paths: ["a.md"] } },
+  { "qa-case-review": "pass" },
+  { "qa-run": { index: 0 } },
+  { waiver: { run: 0, case: 0, previous: null } },
+  { "pr-opened": { number: 7, head: "abc" } },
+  { "pr-ci": { head: "abc", ci: "green" } },
+  { "pr-conflict": true },
+  { "pr-verdict": "approved" },
+  { merged: "a91c3e2ff" },
+  "cleanup",
+  { override: { of: { "round-cap": "code-review" }, reason: "r" } },
+  { ruling: { quote: "go" } },
+  { lww: { wonAt: 1, lostAt: 0, itemMd: "", state: "" } },
+);
+true satisfies Covers<Op, typeof ops>;
+
+const actors = variants<ActorView>()("human", "system", {
+  agent: { handle: "term_0b7a11", agent: "claude", model: "opus-5.5", foreman: true },
+});
+true satisfies Covers<ActorView, typeof actors>;
+
+const channels = variants<Channel>()("ui", "cli-human", "cli-terminal", "system", "unknown");
+true satisfies Covers<Channel, typeof channels>;
+
+test("every op and actor maps to non-empty text", () => {
+  for (const op of ops) expect(opText(op, view)).not.toBe("");
+  for (const a of actors) expect(actorText(a)).not.toBe("");
+});
+
+test("design strings (03 History)", () => {
+  expect(opText(ops[0], view)).toBe("Created as Draft");
+  expect(opText(ops[1], view)).toBe("Draft → Planned");
+  expect(
+    opText({ status: { from: "qa", to: "in-progress", reason: "code FAIL", quote: null } }, view),
+  ).toBe("QA → In Progress: code FAIL");
+  expect(opText(ops[2], view)).toBe("Abandoned: superseded by it_c41d9e2b07");
+  expect(opText(ops[3], view)).toBe("Assigned opencode · gpt-5.5");
+  expect(opText({ "assignment-ended": { index: 0, reason: "dropped" } }, view)).toBe(
+    "Assignment of opencode ended: dropped",
+  );
+  expect(actorText("human")).toBe("you");
+  expect(actorText("system")).toBe("pernixd");
+  expect(actorText(actors[2])).toBe("foreman · term_0b7a11");
+  expect(actorText(opencode)).toBe("opencode · gpt-5.5 · term_0b7a11");
+  expect(channels.map(channelText)).toEqual(["in the UI", "in the CLI", "in the CLI", "", ""]);
+});
