@@ -1,0 +1,67 @@
+//! Fake `gh`, `git` and URL opener for tests (P6 DC8): never a real program.
+//!
+//! The persona is the `argv[0]` basename (`gh`, `git`, `open`, `xdg-open`, `rundll32`). Every run
+//! appends `{"prog", "args", "env"}` to `calls.jsonl` beside the executable; `env` holds
+//! `GH_TOKEN: true` when set (never its value) and `GH_PROMPT_DISABLED` when set. The answer
+//! comes from `<prog>.script` beside the executable, one rule per line:
+//! `<args joined by spaces>\t<exit code>\t<stdout>`. Unknown persona or argv exits 2.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitCode;
+use std::{env, fs};
+
+const PERSONAS: [&str; 5] = ["gh", "git", "open", "xdg-open", "rundll32"];
+
+fn main() -> ExitCode {
+    let mut argv = env::args_os();
+    let prog = argv
+        .next()
+        .as_deref()
+        .map(Path::new)
+        .and_then(Path::file_stem)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let args: Vec<String> = argv.map(|a| a.to_string_lossy().into_owned()).collect();
+    let Some(dir) = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    else {
+        return ExitCode::from(2);
+    };
+
+    let mut seen = serde_json::Map::new();
+    if env::var_os("GH_TOKEN").is_some() {
+        seen.insert("GH_TOKEN".into(), true.into());
+    }
+    if let Some(v) = env::var_os("GH_PROMPT_DISABLED") {
+        seen.insert("GH_PROMPT_DISABLED".into(), v.to_string_lossy().into());
+    }
+    let call = serde_json::json!({ "prog": prog, "args": args, "env": seen });
+    if let Ok(mut log) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("calls.jsonl"))
+    {
+        let _ = writeln!(log, "{call}");
+    }
+
+    if !PERSONAS.contains(&prog.as_str()) {
+        eprintln!("fake-tool: unknown persona {prog:?}");
+        return ExitCode::from(2);
+    }
+    let joined = args.join(" ");
+    let script = fs::read_to_string(dir.join(format!("{prog}.script"))).unwrap_or_default();
+    let rule = script.lines().find_map(|line| {
+        let (a, rest) = line.split_once('\t')?;
+        (a == joined).then(|| rest.split_once('\t').unwrap_or((rest, "")))
+    });
+    let Some((code, stdout)) = rule else {
+        eprintln!("fake-tool: {prog}: unknown argv: {joined}");
+        return ExitCode::from(2);
+    };
+    if !stdout.is_empty() {
+        println!("{stdout}");
+    }
+    ExitCode::from(code.trim().parse::<u8>().unwrap_or(2))
+}
