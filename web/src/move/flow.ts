@@ -1,4 +1,4 @@
-import type { CommandKind, Needs, PreconditionReport, Status } from "../api";
+import type { CommandKind, ItemView, Needs, PreconditionReport, Status } from "../api";
 import * as client from "../client/routes";
 import { subscribe } from "../live";
 import { store } from "../store";
@@ -15,6 +15,8 @@ export type Gesture = {
   id: string;
   from: Status;
   targets: Target[] | null;
+  /** The item from the same read; Override and Failed reuse it instead of a second GET. */
+  item: ItemView | null;
   /** The moves read failed; the gesture should end (toast already shown). */
   failed: boolean;
   sub(fn: () => void): () => void;
@@ -25,11 +27,14 @@ export type Gesture = {
 export const announcement = store("");
 
 /** Only code that obtains `moves` (DS2 seam: when `BoardEntry` carries `moves`, only this changes). */
-export async function loadTargets(id: string, _from: Status): Promise<Target[] | null> {
+export async function loadTargets(
+  id: string,
+  _from: Status,
+): Promise<{ item: ItemView; targets: Target[] } | null> {
   const r = await client.item(id);
   if (!r.ok) return null;
   const item = r.value;
-  return item.moves.flatMap((m): Target[] => {
+  const targets = item.moves.flatMap((m): Target[] => {
     const v = m.verdict;
     if (v === "unreachable") return [];
     if ("allowed" in v)
@@ -43,6 +48,7 @@ export async function loadTargets(id: string, _from: Status): Promise<Target[] |
       ];
     return [{ to: m.to, kind: "rejected", text: ruleText(v.rejected.error, { item }) }];
   });
+  return { item, targets };
 }
 
 type Inner = {
@@ -57,6 +63,7 @@ export function beginMove(id: string, from: Status): Gesture {
     id,
     from,
     targets: null,
+    item: null,
     failed: false,
     sub(fn) {
       subs.add(fn);
@@ -73,7 +80,8 @@ export function beginMove(id: string, from: Status): Gesture {
   const read = () => {
     const p: Promise<void> = loadTargets(id, from).then((t) => {
       if (p !== s.reading || g.failed) return;
-      g.targets = t;
+      g.targets = t?.targets ?? null;
+      g.item = t?.item ?? null;
       if (t === null) {
         g.failed = true;
         say(`Couldn't check where ${id} can move. Nothing changed.`);

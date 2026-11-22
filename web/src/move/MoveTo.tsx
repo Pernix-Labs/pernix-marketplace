@@ -1,8 +1,7 @@
 import "./move.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ItemView, Needs, PreconditionReport, Status } from "../api";
+import type { Needs, PreconditionReport, Status } from "../api";
 import { STATUSES } from "../board/order";
-import * as client from "../client/routes";
 import { useBoard } from "../live";
 import { statusLabel, typeLabel } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
@@ -50,7 +49,6 @@ export function MoveTo({
 }) {
   const [, tick] = useState(0);
   const [step, setStep] = useState<Step>({ kind: "pick" });
-  const [item, setItem] = useState<ItemView | null>(null);
   const type = useBoard()?.entries.find((e) => e.id === g.id)?.type;
   const done = useRef(onDone);
   done.current = onDone;
@@ -59,10 +57,6 @@ export function MoveTo({
   useEffect(() => {
     if (g.failed) done.current();
   });
-  const wantsItem = step.kind === "override" || step.kind === "failed";
-  useEffect(() => {
-    if (wantsItem && !item) void client.item(g.id).then((r) => r.ok && setItem(r.value));
-  }, [wantsItem, item, g]);
 
   const run = async (to: Status, input?: MoveInput) => {
     setStep({ kind: "sending" });
@@ -80,7 +74,7 @@ export function MoveTo({
   if (step.kind === "sending") return null;
   if (step.kind === "failed")
     return (
-      <FailedDialog id={g.id} to={step.to} report={step.report} item={item} onClose={onDone} />
+      <FailedDialog id={g.id} to={step.to} report={step.report} item={g.item} onClose={onDone} />
     );
   if (step.kind !== "pick")
     return (
@@ -89,7 +83,7 @@ export function MoveTo({
         id={g.id}
         to={step.to}
         needs={step.needs}
-        item={item}
+        item={g.item}
         onConfirm={(input) => void run(step.to, input)}
         onClose={onDone}
       />

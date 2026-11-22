@@ -5,7 +5,13 @@ import type { ItemView, Needs, PreconditionReport } from "../api";
 
 vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
-  useBoard: () => ({ entries: [{ id: "it_1", type: "one-off" }], at: 0 }),
+  useBoard: () => ({
+    entries: [
+      { id: "it_1", type: "one-off", title: "Self" },
+      { id: "it_2", type: "one-off", title: "Auto-watch on create" },
+    ],
+    at: 0,
+  }),
 }));
 
 const { FailedDialog, InputDialog, failedRows, ready } = await import("./dialogs");
@@ -24,6 +30,7 @@ const gesture = (targets: Gesture["targets"]): Gesture => ({
   id: "it_1",
   from: "planned",
   targets,
+  item: null,
   failed: false,
   sub: () => () => {},
   close: () => {},
@@ -116,6 +123,10 @@ test("dialog strings and disabled danger until a reason", () => {
   expect(ab).toContain("Abandon it_1?");
   expect(ab).toContain("It becomes read-only. Threads freeze and the assignment ends.");
   expect(ab).toContain("Superseded by (optional)");
+  expect(ab).toContain('placeholder="Why drop it?"');
+  expect(ab).toContain(">Choose an item</option>");
+  expect(ab).toContain(">it_2 · Auto-watch on create</option>");
+  expect(ab).not.toContain("it_1 · Self");
   expect(ab).toMatch(/px-btn--danger[^>]*disabled[^>]*>Abandon item</);
   const item = { review: { rejections: 3 }, qa: { rejections: 0 } } as ItemView;
   const ov = input("override", { ...none, override: true }, item);
@@ -130,6 +141,15 @@ test("dialog strings and disabled danger until a reason", () => {
   expect(back).not.toContain("Reason");
   expect(back).not.toContain("px-dialog__body");
   expect(back).toMatch(/px-btn--primary[^>]*>Move to Planned</);
+  const agent = {
+    assignee: { agent: { agent: "claude", model: "opus-5.5", handle: "term_8ca9cf" } },
+  } as ItemView;
+  const drop = input("move-back", { ...none, confirmDrop: true }, agent);
+  expect(drop).toContain("px-assignee--full");
+  expect(drop).toContain(
+    "claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
+  );
+  expect(input("move-back", none, agent)).not.toContain("assignment ends");
   const more = input("move-back", { ...none, reason: true, prRef: true });
   expect(more).not.toContain("This drops");
   expect(more).toContain("Reason");

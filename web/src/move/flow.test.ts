@@ -111,6 +111,7 @@ test("reads once; unreachable dropped, allowed with hint, rejected with rule tex
     { to: "qa", kind: "rejected", text: ruleText(rejected, { item: item(allowedIP) }) },
   ]);
   expect(f.reads).toHaveLength(1); // no second read
+  expect(g.item).toEqual(item(allowedIP)); // dialogs reuse this item
 });
 
 test("re-reads on an event for this item only; close unsubscribes", async () => {

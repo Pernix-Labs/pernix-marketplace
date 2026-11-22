@@ -135,3 +135,20 @@
 .mv-check--fail .px-icon {
   color: var(--negative-600);
 }
+.mv-drop {
+  color: var(--ink-2);
+  font: var(--type-body-14);
+}
+.mv-drop--label {
+  font: var(--type-label-13);
+}
+.mv-select {
+  appearance: none;
+  background: none;
+  border: 0;
+  outline: none;
+  cursor: pointer;
+}
+.mv-select--empty {
+  color: var(--ink-3);
+}

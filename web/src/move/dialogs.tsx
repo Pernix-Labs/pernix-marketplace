@@ -1,7 +1,9 @@
-import { useState } from "preact/hooks";
+import { useId, useState } from "preact/hooks";
 import type { ItemView, Needs, PreconditionReport, Status } from "../api";
+import { useBoard } from "../live";
 import { statusLabel } from "../text/labels";
 import { docsApprovedRows, preText } from "../text/rules";
+import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -9,8 +11,10 @@ import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Skeleton } from "../ui/Skeleton";
 import { Textarea } from "../ui/Textarea";
-import { TextField } from "../ui/TextField";
+import { FieldShell, helpAttrs, TextField } from "../ui/TextField";
 import type { DialogKind, MoveInput } from "./needs";
+
+const sup = { label: "Superseded by (optional)", helper: "Links the two items." };
 
 export type InputKind = Exclude<DialogKind, "none">;
 
@@ -43,20 +47,29 @@ export function InputDialog({
   id: string;
   to: Status;
   needs: Needs;
-  /** Override needs it for the round number; shows Skeleton until it arrives. */
+  /** Override needs it for the round number, Move back for the assignee; Skeleton until it arrives. */
   item?: ItemView | null;
   onConfirm: (input: MoveInput) => void;
   onClose: () => void;
 }) {
   const mobile = useMobile();
   const size = mobile ? "touch" : "md";
+  const entries = useBoard()?.entries ?? [];
+  const selId = useId();
   const [input, setInput] = useState<MoveInput>({});
   const set = (k: keyof MoveInput) => (e: Event) => {
     const v = (e.currentTarget as HTMLInputElement).value;
     setInput((i) => ({ ...i, [k]: k === "pr" ? (/^\d+$/.test(v) ? Number(v) : undefined) : v }));
   };
-  const reason = (helper: string) => (
-    <Textarea label="Reason" helper={helper} size={size} required onInput={set("reason")} />
+  const reason = (helper: string, placeholder?: string) => (
+    <Textarea
+      label="Reason"
+      helper={helper}
+      placeholder={placeholder}
+      size={size}
+      required
+      onInput={set("reason")}
+    />
   );
   const footer = (variant: "danger" | "primary", label: string) => [
     <Button key="c" size={size} onClick={onClose}>
@@ -83,13 +96,22 @@ export function InputDialog({
         footer={footer("danger", "Abandon item")}
         onClose={onClose}
       >
-        {reason("Required. Kept in history.")}
-        <TextField
-          label="Superseded by (optional)"
-          helper="Links the two items."
-          size={size}
-          onInput={set("supersededBy")}
-        />
+        {reason("Required. Kept in history.", "Why drop it?")}
+        <FieldShell id={selId} {...sup} size={size}>
+          <select
+            class={`px-field__input mv-select${input.supersededBy ? "" : " mv-select--empty"}`}
+            {...helpAttrs(selId, sup)}
+            onChange={set("supersededBy")}
+          >
+            <option value="">Choose an item</option>
+            {entries
+              .filter((e) => e.id !== id)
+              .map((e) => (
+                <option key={e.id} value={e.id}>{`${e.id} · ${e.title}`}</option>
+              ))}
+          </select>
+          <Icon name="chevron-down" />
+        </FieldShell>
       </Overlay>
     );
 
@@ -113,6 +135,7 @@ export function InputDialog({
     );
   }
 
+  const a = needs.confirmDrop && item && typeof item.assignee === "object" ? item.assignee : null;
   return (
     <Overlay
       title={`Move ${id} back to ${st}?`}
@@ -120,7 +143,13 @@ export function InputDialog({
       footer={footer("primary", `Move to ${st}`)}
       onClose={onClose}
     >
-      {(needs.reason || needs.quote || needs.prRef) && [
+      {(a || needs.reason || needs.quote || needs.prRef) && [
+        a && <Assignee key="a" assignee={a} full />,
+        a && (
+          <p key="p" class={mobile ? "mv-drop" : "mv-drop mv-drop--label"}>
+            {`${a.agent.agent}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
+          </p>
+        ),
         needs.reason && reason("Required. Kept in history."),
         needs.quote && <Textarea label="Quote" size={size} required onInput={set("quote")} />,
         needs.prRef && (
