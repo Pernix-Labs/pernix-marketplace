@@ -1312,17 +1312,21 @@ impl Core {
         &self.watch
     }
 
-    /// Replay step 1 (design "Replay", one core-lock hold).
+    /// Replay step 1 (design "Replay", one core-lock hold). `snap`, `terms`: the request's
+    /// `Published`, the one its claim was verified against.
     pub fn watch_arm_begin(
         &mut self,
         k: KeyRef<'_>,
         a: &WatchArgs,
+        snap: &pernix_orca::Snapshot,
+        terms: &TermIndex,
         tx: tokio::sync::mpsc::Sender<bytes::Bytes>,
     ) -> Armed {
         let ctx = ArmCtx {
             index: &self.index,
             boot: self.log.boot(),
             now: self.cfg.clock.now(),
+            orca: Some((snap, terms)),
         };
         self.watch.arm_begin(k, a, &ctx, tx)
     }
@@ -1334,6 +1338,7 @@ impl Core {
             index: &self.index,
             boot: self.log.boot(),
             now: self.cfg.clock.now(),
+            orca: None,
         };
         let (repos, src) = (&mut self.repos, &self.src);
         let mut load = |id| load_from(repos, ctx.index, src, id).ok().map(|(_, i)| i);
