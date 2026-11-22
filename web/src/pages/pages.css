@@ -1,0 +1,99 @@
+.px-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-4);
+}
+/* Design 13 body top padding under the 52 px header, desktop then mobile (build.py session_page). */
+.px-page--opening {
+  padding-top: 200px;
+}
+.px-page--card {
+  padding-top: 180px;
+}
+.px-page--error {
+  padding-top: 96px;
+}
+@media (max-width: 639.98px) {
+  .px-page--opening {
+    padding-top: 120px;
+  }
+  .px-page--card {
+    padding-top: 96px;
+  }
+  .px-page--error {
+    padding-top: 48px;
+  }
+}
+@media (min-width: 640px) {
+  .px-page--card > .px-empty--page {
+    box-sizing: border-box;
+    max-width: 560px;
+    padding: 72px 88px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+  }
+}
+.px-page__title {
+  align-self: stretch;
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-title-20);
+}
+
+.px-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 440px;
+  box-sizing: border-box;
+  padding: var(--space-8);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  text-align: center;
+}
+@media (max-width: 639.98px) {
+  .px-open {
+    max-width: none;
+    padding: var(--space-6);
+  }
+}
+.px-open__progress {
+  align-self: stretch;
+  padding: var(--space-2) var(--space-6) 0;
+}
+.px-open__progress .px-skel {
+  width: 100%;
+  height: 6px;
+}
+.px-open__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-md);
+  background: var(--accent-solid);
+  color: var(--on-solid);
+  font: var(--type-heading-16);
+}
+.px-open__title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-heading-16);
+}
+.px-open__body {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-body-14);
+}
+.px-open__host {
+  margin: 0;
+  color: var(--ink-3);
+  font: var(--type-mono-12);
+}

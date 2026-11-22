@@ -59,13 +59,20 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      # pnpm version comes from the packageManager field.
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
           node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm test
+      - run: pnpm run build
+      # Linux leg may need `pnpm exec playwright install-deps chromium` (runner only) if the headless shell fails to launch; add it only if CI proves it.
+      - run: pnpm run e2e:install
+      - run: pnpm run e2e

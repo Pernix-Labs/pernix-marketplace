@@ -1,0 +1,44 @@
+import { Link } from "../router";
+import type { Route } from "../routes";
+import { CountBadge } from "../ui/CountBadge";
+import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
+
+type Dest = { nav: NonNullable<Route["nav"]>; href: string; label: string; icon: IconName };
+
+export const DESTS: Dest[] = [
+  { nav: "board", href: "/board", label: "Board", icon: "board" },
+  { nav: "needs-you", href: "/needs-you", label: "Needs you", icon: "inbox" },
+  { nav: "project", href: "/project", label: "Project", icon: "folder" },
+  { nav: "system", href: "/system", label: "System", icon: "pulse" },
+];
+
+export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: number }) {
+  return (
+    <nav class="px-tabbar" aria-label="Main">
+      {DESTS.map((d) => {
+        const on = d.nav === active;
+        const count = d.nav === "needs-you" && needsYou > 0 ? needsYou : 0;
+        return (
+          <Link
+            key={d.nav}
+            href={d.href}
+            class={on ? "px-tab px-tab--active" : "px-tab"}
+            aria-current={on ? "page" : undefined}
+            aria-label={count > 0 ? `${d.label}, ${count} waiting` : undefined}
+          >
+            <span class="px-tab__icon">
+              <Icon name={d.icon} />
+              {count > 0 && (
+                <span class="px-tab__badge" aria-hidden="true">
+                  <CountBadge count={count} tone="alert" />
+                </span>
+              )}
+            </span>
+            <span>{d.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

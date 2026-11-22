@@ -1,0 +1,29 @@
+import { useEffect, useState } from "preact/hooks";
+
+export type Store<T> = { get(): T; set(next: T): void; sub(fn: () => void): () => void };
+
+export function store<T>(init: T): Store<T> {
+  let value = init;
+  const subs = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next) {
+      if (Object.is(next, value)) return;
+      value = next;
+      for (const fn of [...subs]) fn();
+    },
+    sub(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+  };
+}
+
+export function useStore<T>(s: Store<T>): T {
+  const [value, setValue] = useState(() => s.get());
+  useEffect(() => {
+    setValue(() => s.get());
+    return s.sub(() => setValue(() => s.get()));
+  }, [s]);
+  return value;
+}

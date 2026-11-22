@@ -1,8 +1,10 @@
+import { RouteView } from "./router";
+import { Shell } from "./shell/Shell";
+
 export function App() {
   return (
-    <main>
-      <h1>Pernix</h1>
-      <p>Agent Mission Control</p>
-    </main>
+    <Shell>
+      <RouteView />
+    </Shell>
   );
 }

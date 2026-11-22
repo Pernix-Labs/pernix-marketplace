@@ -1,0 +1,280 @@
+import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join, normalize, sep } from "node:path";
+import type { Error as ApiError, AuthReason, Board, EventView, SystemStatus } from "../../src/api";
+import * as fx from "./fixtures";
+
+export type Fake = {
+  url: string;
+  requests: string[];
+  issueToken(): string;
+  endSessions(): void;
+  setBoard(b: Board): void;
+  setSystem(s: SystemStatus): void;
+  emit(e: EventView): void;
+  resync(): void;
+  newBoot(): void;
+  dropStreams(): void;
+  keepalive(): Promise<void>;
+  streams(): number;
+  down(on: boolean): void;
+  close(): Promise<void>;
+};
+
+const SECURITY = {
+  "Content-Security-Policy": "default-src 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+};
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+const RING = 2048;
+const hex = () => randomBytes(8).toString("hex");
+
+export async function startFake(opts: { dist: string; keepaliveMs?: number }): Promise<Fake> {
+  const dist = normalize(opts.dist);
+  const tokens = new Set<string>();
+  const sessions = new Set<string>();
+  const open = new Set<ServerResponse>();
+  const requests: string[] = [];
+  let board: Board = fx.board;
+  let system: SystemStatus = fx.system;
+  let boot = hex();
+  let next = 1;
+  let ring: { pos: number; frame: string }[] = [];
+  let isDown = false;
+
+  const writeAll = (frame: string) =>
+    Promise.all(
+      [...open].map((res) => new Promise<void>((ok) => res.write(frame, () => ok()))),
+    ).then(() => undefined);
+  const dropStreams = () => {
+    for (const res of open) res.socket?.destroy();
+    open.clear();
+  };
+
+  const send = (res: ServerResponse, status: number, body?: unknown, headers = {}) => {
+    res.writeHead(status, {
+      ...SECURITY,
+      "Cache-Control": "no-store",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...headers,
+    });
+    res.end(body === undefined ? undefined : JSON.stringify(body));
+  };
+  const authError = (auth: AuthReason): ApiError => ({
+    kind: "auth",
+    detail: { auth },
+    message: auth === "link-invalid" ? "This link no longer works." : "Session ended.",
+  });
+  const notFound = (id: string): ApiError => ({
+    kind: "not-found",
+    detail: { "not-found": { id } },
+    message: `Not found: ${id}`,
+  });
+
+  const cookie = (req: IncomingMessage) =>
+    /(?:^|;\s*)pernix_session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
+
+  const readBody = (req: IncomingMessage) =>
+    new Promise<string>((ok, fail) => {
+      let s = "";
+      req.setEncoding("utf8");
+      req.on("data", (c) => {
+        s += c;
+      });
+      req.on("end", () => ok(s));
+      req.on("error", fail);
+    });
+
+  async function serveStatic(path: string, res: ServerResponse) {
+    const file = normalize(join(dist, decodeURIComponent(path)));
+    const asset = extname(path) !== "";
+    if (asset && file.startsWith(dist + sep)) {
+      try {
+        const body = await readFile(file);
+        res.writeHead(200, {
+          ...SECURITY,
+          "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
+        });
+        return res.end(body);
+      } catch {}
+    }
+    if (asset) {
+      res.writeHead(404, SECURITY);
+      return res.end();
+    }
+    res.writeHead(200, { ...SECURITY, "Content-Type": TYPES[".html"] });
+    res.end(await readFile(join(dist, "index.html")));
+  }
+
+  function events(url: URL, res: ServerResponse) {
+    res.writeHead(200, {
+      ...SECURITY,
+      "Cache-Control": "no-store",
+      "Content-Type": "text/event-stream",
+    });
+    const since = url.searchParams.get("since");
+    const m = since ? /^([0-9a-f]+)-(\d+)$/.exec(since) : null;
+    const pos = m ? Number(m[2]) : -1;
+    // engine-api: same boot and pos >= ring.front().pos - 1 -> replay, else resync first.
+    const replay = m !== null && m[1] === boot && pos >= (ring[0]?.pos ?? next) - 1;
+    res.write(
+      replay
+        ? ring
+            .filter((f) => f.pos > pos)
+            .map((f) => f.frame)
+            .join("")
+        : "event: resync\ndata: {}\n\n",
+    );
+    open.add(res);
+    res.on("close", () => open.delete(res));
+  }
+
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const { pathname: p } = url;
+    const method = req.method ?? "GET";
+    const body = method === "GET" ? "" : await readBody(req);
+    if (method === "GET" && p === "/healthz") return send(res, 200, fx.health(boot));
+    if (method === "POST" && p === "/api/session") {
+      let token: unknown;
+      try {
+        token = JSON.parse(body).token;
+      } catch {}
+      if (typeof token !== "string" || !tokens.delete(token)) {
+        return send(res, 401, authError("link-invalid"));
+      }
+      const id = hex();
+      sessions.add(id);
+      return send(res, 204, undefined, {
+        "Set-Cookie": `pernix_session=${id}; HttpOnly; SameSite=Strict; Path=/`,
+      });
+    }
+    const session = cookie(req);
+    if (session === undefined || !sessions.has(session)) {
+      return send(res, 401, authError("session-ended"));
+    }
+    const json = () => JSON.parse(body || "{}") as { repo?: string };
+    const r = `${method} ${p}`;
+    const isMutation = r === "POST /api/items" || /^POST \/api\/items\/[^/]+\/commands$/.test(r);
+    if (isMutation && !req.headers["idempotency-key"]) {
+      return send(res, 400, {
+        kind: "bad-request",
+        detail: { "bad-request": { field: "idempotency-key" } },
+        message: "bad request",
+      } satisfies ApiError);
+    }
+    if (r === "GET /api/events") return events(url, res);
+    if (r === "GET /api/board") return send(res, 200, board);
+    if (r === "GET /api/system") return send(res, 200, system);
+    if (r === "POST /api/items") return send(res, 200, fx.applied("item-new"));
+    if (r === "POST /api/render") return send(res, 200, fx.renderedPreview);
+    if (r === "POST /api/repos/push-policy")
+      return send(res, 200, fx.pushPolicy(json().repo ?? ""));
+    if (r === "POST /api/repos/sync" || r === "POST /api/orca/read-now") return send(res, 202);
+    if (r === "POST /api/repos/login") return send(res, 200, fx.loginBound(json().repo ?? ""));
+    if (r === "PUT /api/logins") return send(res, 200, fx.ownLogins);
+    const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
+    if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
+      const [, , id, sub, at, leaf] = seg;
+      if (method === "GET" && sub === undefined) return send(res, 200, fx.item(id));
+      if (method === "POST" && sub === "commands" && !at) return send(res, 200, fx.applied(id));
+      if (method === "POST" && sub === "uploads" && !at) return send(res, 200, fx.staged);
+      if (method === "GET" && sub === "attachments" && at) {
+        if (leaf === "rendered") return send(res, 200, fx.rendered);
+        if (leaf === "notes") return send(res, 200, fx.notes(at));
+        if (leaf === undefined) {
+          res.writeHead(200, {
+            ...SECURITY,
+            "Cache-Control": "no-store",
+            "Content-Type": "text/markdown",
+          });
+          return res.end("fixture\n");
+        }
+      }
+    }
+    send(res, 404, notFound(p));
+  }
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const isApi = url.pathname === "/healthz" || url.pathname.startsWith("/api/");
+    if (!isApi) {
+      serveStatic(url.pathname, res).catch(() => res.destroy());
+      return;
+    }
+    requests.push(`${req.method} ${req.url}`);
+    if (isDown) return req.socket.destroy();
+    api(req, res, url).catch(() => send(res, 500));
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const { port } = server.address() as AddressInfo;
+
+  const keepalive = () => writeAll(":\n\n");
+  const timer = opts.keepaliveMs ? setInterval(keepalive, opts.keepaliveMs) : undefined;
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    requests,
+    issueToken() {
+      const t = hex();
+      tokens.add(t);
+      return t;
+    },
+    endSessions() {
+      sessions.clear();
+      dropStreams();
+    },
+    setBoard(b) {
+      board = b;
+    },
+    setSystem(s) {
+      system = s;
+    },
+    emit(e) {
+      const pos = next++;
+      const frame = `id: ${boot}-${pos}\nevent: ev\ndata: ${JSON.stringify({ ...e, pos, boot })}\n\n`;
+      ring.push({ pos, frame });
+      if (ring.length > RING) ring.shift();
+      void writeAll(frame);
+    },
+    // Lagged: resync frame, then a clean end (engine-api closes the stream).
+    resync() {
+      for (const res of open) res.end("event: resync\ndata: {}\n\n");
+      open.clear();
+    },
+    // Restarted daemon: open streams die; old cursors resync on reconnect; later ids carry the new boot.
+    newBoot() {
+      boot = hex();
+      next = 1;
+      ring = [];
+      dropStreams();
+    },
+    dropStreams,
+    keepalive,
+    streams: () => open.size,
+    down(on) {
+      isDown = on;
+      if (on) dropStreams();
+    },
+    async close() {
+      clearInterval(timer);
+      dropStreams();
+      server.closeAllConnections();
+      await new Promise<void>((ok) => server.close(() => ok()));
+    },
+  };
+}

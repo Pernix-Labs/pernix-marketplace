@@ -1,0 +1,214 @@
+.px-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.px-shell > main {
+  flex: 1;
+  min-width: 0;
+}
+.px-shell--tabs > main {
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+}
+
+.px-skip {
+  position: absolute;
+  top: var(--space-2);
+  left: -10000px;
+  z-index: 60;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  font: var(--type-label-13-strong);
+}
+.px-skip:focus {
+  left: var(--space-2);
+}
+
+.px-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface);
+}
+
+.px-topbar,
+.px-mhead {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  border-bottom: 1px solid var(--border);
+}
+.px-topbar {
+  gap: var(--space-6);
+  padding: 0 var(--space-6);
+}
+.px-topbar__nav {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.px-topbar__end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin-left: auto;
+}
+
+.px-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.px-brand__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  background: var(--accent-solid);
+  color: var(--on-solid);
+  font: var(--type-label-13-strong);
+}
+.px-brand__name {
+  color: var(--ink);
+  font: var(--type-heading-14);
+}
+.px-brand__sub {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+
+.px-avatarmenu {
+  position: relative;
+}
+.px-avatarmenu__btn {
+  display: flex;
+  border-radius: var(--r-full);
+}
+.px-avatarmenu .px-menu {
+  top: calc(100% + var(--space-1));
+  right: 0;
+}
+
+/* Narrow desktop: drop the subtitle and nav words (kept for screen readers) so nothing scrolls sideways. */
+@media (max-width: 959.98px) {
+  .px-brand__sub {
+    display: none;
+  }
+  .px-topbar__nav .px-nav > span:not([aria-hidden]):not(.px-sr-only) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+.px-mhead {
+  gap: var(--space-2);
+  height: calc(52px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--space-2) 0 var(--space-4);
+}
+.px-mhead--back {
+  padding-left: var(--space-1);
+}
+.px-mhead__end,
+.px-mhead__slot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.px-mhead__id {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: var(--type-mono-12);
+  text-overflow: ellipsis;
+}
+.px-mhead__title {
+  color: var(--ink);
+  font: var(--type-touch-15-strong);
+}
+
+.px-tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: 56px;
+  box-sizing: content-box;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.px-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  color: var(--ink-2);
+  font: var(--type-micro-11);
+  text-decoration: none;
+}
+.px-tab--active {
+  color: var(--accent-ink);
+}
+.px-tab__icon {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.px-tab__badge {
+  display: flex;
+}
+
+.px-ended {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.px-ended__title {
+  color: var(--ink);
+  font: var(--type-heading-16);
+}
+.px-ended__summary {
+  color: var(--ink-2);
+  font: var(--type-body-14);
+}
+.px-ended__title,
+.px-ended__summary {
+  margin: 0;
+  text-align: center;
+}
+.px-ended .px-code {
+  align-self: stretch;
+}
+/* Design 13 mobile sheet: Copy stays at intrinsic width, left-aligned. */
+.px-sheet__foot .px-btn.px-ended__copy {
+  width: auto;
+  align-self: flex-start;
+}
+
+/* Copy toast must show over the Session ended scrim. */
+.px-toasts {
+  z-index: 50;
+}
