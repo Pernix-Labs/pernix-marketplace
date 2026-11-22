@@ -12,8 +12,8 @@ use std::time::Duration;
 use common::support::Daemon;
 use common::support::world::{self as sw, fixture, handle};
 use common::{Watcher, claim_env, env_ref, expect, pernix, world};
+use pernix_api::watch::AckAt;
 use pernix_model::wire::WatchLine;
-use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 const A: &str = "a1";
@@ -141,13 +141,29 @@ const SIGKILL: i32 = 9;
 #[cfg(unix)]
 const SIGTERM: i32 = 15;
 
-/// `agy` that SIGKILLs its parent: the watch dies after its stdout write, before the ack.
+/// `fake-tool` `agy` persona that answers after 30 s: the watch has written its burst and waits
+/// on the send, before the ack, so a SIGKILL from the test lands between write and ack.
 #[cfg(unix)]
-fn killing_agy(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let p = dir.join("agy");
-    std::fs::write(&p, "#!/bin/sh\nkill -9 $PPID\n").expect("agy");
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+fn slow_agy(dir: &Path) {
+    common::fakes(dir, &["agy"]);
+    std::fs::write(
+        dir.join("agy.script"),
+        "agentapi send-message\t0\t\t30000\n",
+    )
+    .expect("script");
+}
+
+/// Reads the burst a `slow_agy` watch wrote, then SIGKILLs it before its ack.
+#[cfg(unix)]
+fn kill_after_write(w: &mut common::Watcher, fakes: &Path) -> Vec<String> {
+    let first = w.quiet(QUIET);
+    assert!(!common::calls(fakes).is_empty(), "agy send started");
+    let st = w.signal(SIGKILL);
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&st),
+        Some(SIGKILL)
+    );
+    first
 }
 
 // ---- usage, help, verification ----
@@ -388,19 +404,14 @@ fn replay_after_sigkill_repeats_same_identity_sigterm_does_not() {
     // SIGKILL between write and ack (the agy hook kills the watch after its stdout write).
     let kfakes = d.scratch.root.join("kfakes");
     std::fs::create_dir_all(&kfakes).expect("kfakes");
-    killing_agy(&kfakes);
+    slow_agy(&kfakes);
     let mut w = Watcher::spawn(
         &d,
         &kfakes,
         &["--item", &it, "--agy"],
         &[("ANTIGRAVITY_CONVERSATION_ID", "conv-1")],
     );
-    let first: Vec<String> = std::iter::from_fn(|| w.line(QUIET)).collect();
-    let st = w.wait();
-    assert_eq!(
-        std::os::unix::process::ExitStatusExt::signal(&st),
-        Some(SIGKILL)
-    );
+    let first = kill_after_write(&mut w, &kfakes);
     assert!(!first.is_empty());
     // Re-arm: the same identities again.
     let mut w = Watcher::spawn(&d, &fakes, &["--item", &it], &[]);
@@ -411,7 +422,8 @@ fn replay_after_sigkill_repeats_same_identity_sigterm_does_not() {
     );
     // SIGTERM sends the acks: no repeat after it, nor after a daemon restart.
     assert_eq!(w.signal(SIGTERM).code(), Some(143));
-    assert!(w.stderr().is_empty() || !w.stderr().contains("internal"));
+    let e = w.stderr();
+    assert!(!e.contains("internal"), "{e}");
     let w = Watcher::spawn(&d, &fakes, &["--item", &it], &[]);
     assert_eq!(w.quiet(QUIET), Vec::<String>::new());
     drop(w);
@@ -434,20 +446,20 @@ fn daemon_restart_replays_unacked_only() {
     open_thread(&d, &fakes, Some(A), &it, "unacked");
     let kfakes = d.scratch.root.join("kfakes");
     std::fs::create_dir_all(&kfakes).expect("kfakes");
-    killing_agy(&kfakes);
+    slow_agy(&kfakes);
     let mut w = Watcher::spawn(
         &d,
         &kfakes,
         &["--item", &it, "--agy"],
         &[("ANTIGRAVITY_CONVERSATION_ID", "conv-1")],
     );
-    let unacked = w.expect("unacked");
-    w.wait();
+    let unacked = kill_after_write(&mut w, &kfakes);
+    assert_eq!(unacked.len(), 1, "{unacked:?}");
     d.stop();
     d.start();
     let w = Watcher::spawn(&d, &fakes, &["--item", &it], &[]);
     let l = w.quiet(QUIET);
-    assert_eq!(l, vec![unacked], "acked before: {acked:?}");
+    assert_eq!(l, unacked, "acked before: {acked:?}");
 }
 
 #[test]
@@ -480,7 +492,9 @@ fn ack_lost_after_journal_before_204_is_resent_and_never_doubles() {
     d.procs = Some(common::support::outside_peer());
     let stall = Arc::new(AtomicBool::new(false));
     let s = Arc::clone(&stall);
-    d.ack_hook = Some(Arc::new(move || s.load(Ordering::SeqCst)));
+    d.ack_hook = Some(Arc::new(move |at| {
+        at == AckAt::Journaled && s.load(Ordering::SeqCst)
+    }));
     sw::one_repo(&d, "alice", &[A]);
     d.start();
     let fakes = d.scratch.root.join("fakes");
@@ -502,6 +516,50 @@ fn ack_lost_after_journal_before_204_is_resent_and_never_doubles() {
     assert_eq!(l.len(), 1, "{l:?}");
     drop(w);
     // A new CLI process: nothing repeats, nothing is missing.
+    let w = Watcher::spawn(&d, &fakes, &["--item", &it], &[]);
+    assert_eq!(w.quiet(QUIET), Vec::<String>::new());
+}
+
+/// F25: the daemon dies before journaling the ack. The CLI resends it (404 on the new daemon),
+/// the event replays on re-arm, the dedupe ring keeps it off stdout and acks it again.
+#[test]
+fn ack_lost_before_journal_replays_into_the_ring_and_never_doubles() {
+    let mut d = Daemon::new("watch-acklost-pre");
+    d.procs = Some(common::support::outside_peer());
+    let stall = Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (s, n) = (Arc::clone(&stall), Arc::clone(&seen));
+    d.ack_hook = Some(Arc::new(move |at| {
+        if at == AckAt::Received {
+            n.fetch_add(1, Ordering::SeqCst);
+        }
+        at == AckAt::Received && s.load(Ordering::SeqCst)
+    }));
+    sw::one_repo(&d, "alice", &[A]);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes");
+    let it = create(&d, &fakes, None, "AckPre");
+    stall.store(true, Ordering::SeqCst);
+    let w = Watcher::spawn(&d, &fakes, &["--item", &it, "--timeout", "60"], &[]);
+    open_thread(&d, &fakes, Some(A), &it, "one");
+    let one = w.expect("one");
+    settle();
+    assert_eq!(seen.load(Ordering::SeqCst), 1, "the ack reached the daemon");
+    // Nothing journaled: the daemon dies holding the ack.
+    d.stop();
+    stall.store(false, Ordering::SeqCst);
+    d.start();
+    let l = w.quiet(Duration::from_secs(6));
+    assert!(!l.contains(&one), "replay printed again: {l:?}");
+    // Resend of the held batch, then the ack of the replayed (suppressed) identity.
+    assert!(
+        seen.load(Ordering::SeqCst) >= 3,
+        "{}",
+        seen.load(Ordering::SeqCst)
+    );
+    drop(w);
+    // A new CLI process has no ring: an unacked replay would print here.
     let w = Watcher::spawn(&d, &fakes, &["--item", &it], &[]);
     assert_eq!(w.quiet(QUIET), Vec::<String>::new());
 }
@@ -828,6 +886,29 @@ fn mail_lines_by_mailbox_type_filter_once_per_id_and_gap() {
         "{l:?}"
     );
     drop(wa);
+    // Every row A was sent, now unread: a restart re-pends unread rows, so only the journaled
+    // `mack` ops keep them from printing again.
+    set_inbox(
+        &d,
+        &[
+            (
+                "msg_0000000000a1",
+                "worker_done",
+                "run:run_00000000000a",
+                false,
+                102,
+            ),
+            (
+                "msg_0000000000a2",
+                "question",
+                "dispatch:ctx_00000000000a",
+                false,
+                103,
+            ),
+            ("msg_0000000000a3", "status", &ha, false, 104),
+            ("msg_0000000000a7", "worker_done", &ha, false, 108),
+        ],
+    );
     d.stop();
     d.start();
     read_now(&d, &fakes);
@@ -890,8 +971,7 @@ fn json_lines_decode_to_watch_line() {
     lines.push(w.expect("state"));
     assert_eq!(lines.len(), 2, "{lines:?}");
     for l in &lines {
-        let v: Value = serde_json::from_str(l).expect("json line");
-        WatchLine::deserialize(&v).unwrap_or_else(|e| panic!("{l}: {e}"));
+        serde_json::from_str::<WatchLine<'_>>(l).unwrap_or_else(|e| panic!("{l}: {e}"));
     }
     let last: Value = serde_json::from_str(&lines[1]).expect("json");
     assert_eq!(last["type"], "state", "{last}");

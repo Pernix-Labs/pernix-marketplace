@@ -203,6 +203,8 @@ pub struct Watcher {
     pub child: std::process::Child,
     lines: std::sync::mpsc::Receiver<String>,
     err: Option<std::thread::JoinHandle<Vec<u8>>>,
+    /// stderr once joined: every [`Watcher::stderr`] call returns it.
+    err_text: String,
 }
 
 impl Watcher {
@@ -252,7 +254,12 @@ impl Watcher {
             }
         });
         let err = Some(drain(child.stderr.take()));
-        Watcher { child, lines, err }
+        Watcher {
+            child,
+            lines,
+            err,
+            err_text: String::new(),
+        }
     }
 
     /// Next stdout line within `wait`.
@@ -306,14 +313,12 @@ impl Watcher {
         }
     }
 
-    /// stderr after the exit.
+    /// stderr after the exit; the same text on every call.
     pub fn stderr(&mut self) -> String {
-        let e = self
-            .err
-            .take()
-            .map(|t| t.join().expect("stderr"))
-            .unwrap_or_default();
-        String::from_utf8_lossy(&e).into_owned()
+        if let Some(t) = self.err.take() {
+            self.err_text = String::from_utf8_lossy(&t.join().expect("stderr")).into_owned();
+        }
+        self.err_text.clone()
     }
 }
 

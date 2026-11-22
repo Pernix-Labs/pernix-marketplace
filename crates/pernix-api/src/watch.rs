@@ -27,9 +27,18 @@ pub const KEEPALIVE: Duration = Duration::from_secs(60);
 /// `item` + `thread` per arm (design "CLI usage").
 const SUBS_MAX: usize = 64;
 
-/// Test seam (`Opts::ack_hook`): called after the ack is journaled, before the 204; `true`
-/// leaves the request unanswered, as if the daemon died there (gate C3).
-pub type AckHook = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Test seam (`Opts::ack_hook`): called at each [`AckAt`]; `true` leaves the request
+/// unanswered, as if the daemon died there (gate C3).
+pub type AckHook = Arc<dyn Fn(AckAt) -> bool + Send + Sync>;
+
+/// Where [`AckHook`] runs in `POST /api/watch/acks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AckAt {
+    /// Request read, nothing journaled: the CLI must resend.
+    Received,
+    /// Journaled, before the 204.
+    Journaled,
+}
 
 fn mail_name(s: &str) -> bool {
     (1..=32).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c == b'_')
@@ -169,6 +178,10 @@ pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Respon
 
 /// `POST /api/watch/acks`: journal write, then 204 (gate C3). `Err(None)` = leave unanswered.
 pub async fn ack(app: &Arc<App>, body: Bytes) -> Result<Response, Option<ApiError>> {
+    let hook = |at| app.ack_hook.as_ref().is_some_and(|h| h(at));
+    if hook(AckAt::Received) {
+        return Err(None);
+    }
     let r = pool(&app.core, move |core| {
         let a: WatchAck<'_> =
             serde_json::from_slice(&body).map_err(|e| ApiError::Body(e.to_string().into()))?;
@@ -177,7 +190,7 @@ pub async fn ack(app: &Arc<App>, body: Bytes) -> Result<Response, Option<ApiErro
     .await
     .ok_or(Some(ApiError::Unavailable("core")))?;
     r.map_err(Some)?;
-    if app.ack_hook.as_ref().is_some_and(|h| h()) {
+    if hook(AckAt::Journaled) {
         return Err(None);
     }
     Ok(StatusCode::NO_CONTENT.into_response())
