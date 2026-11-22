@@ -45,14 +45,10 @@ function setup(fake: Fake) {
   return { b, of, latest, change };
 }
 
-/** Holds the moves read until Move to has mounted: MoveTo subscribes in useEffect and misses a read that lands first. */
 async function openMoveTo(page: Page, fake: Fake, id: string) {
-  const release = fake.hold(`/api/items/${id}`);
   await card(page, id).press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
-  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok))));
-  release();
   return menu;
 }
 

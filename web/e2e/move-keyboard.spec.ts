@@ -34,14 +34,10 @@ async function tabToCard(page: Page, id: string) {
   expect(await focusedId(page)).toBe(id);
 }
 
-/** Holds the moves read until Move to has mounted: MoveTo subscribes in useEffect and misses a read that lands first. */
 async function openMoveTo(page: Page, fake: Fake, id: string) {
-  const release = fake.hold(`/api/items/${id}`);
   await page.locator(`.px-col .px-card[data-id="${id}"]`).press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
-  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok))));
-  release();
   await expect(menu.locator('[data-state="allowed"]').first()).toBeFocused();
   return menu;
 }
@@ -97,8 +93,6 @@ test("Tab to a card, m opens Move to, arrows and Enter choose, locked rows skip"
 });
 
 test("Escape returns focus to the card", async ({ fake, page }) => {
-  // Product defect: MoveMenu saves activeElement after MoveList's effect has focused the menu.
-  test.fail();
   const e = setup(fake);
   await ready(page, fake);
   await tabToCard(page, e.id);

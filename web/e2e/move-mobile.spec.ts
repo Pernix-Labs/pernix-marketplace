@@ -52,15 +52,11 @@ test("long-press on a card opens the Move to sheet with rejected rows", async ({
   await ready(page, fake, "/board");
   const box = await card(page, e.id).boundingBox();
   if (!box) throw new Error("no box");
-  // MoveTo subscribes in useEffect and misses a moves read that lands first: hold it until mount.
-  const release = fake.hold(`/api/items/${e.id}`);
   await page.mouse.move(box.x + 20, box.y + 20);
   await page.mouse.down();
   const sheet = page.getByRole("dialog", { name: "Move to…" });
   await expect(sheet).toBeVisible();
   await page.mouse.up();
-  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok))));
-  release();
   await expect(sheet.locator(".mv-sub")).toHaveText(new RegExp(`^${e.id} · .+ · In Progress$`));
   await expectRows(sheet);
   await expect(page).toHaveURL(/\/board$/);

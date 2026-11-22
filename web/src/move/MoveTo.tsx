@@ -53,7 +53,13 @@ export function MoveTo({
   const done = useRef(onDone);
   done.current = onDone;
 
-  useEffect(() => g.sub(() => tick((n) => n + 1)), [g]);
+  const seen = g.targets;
+  // Layout effect: a moves read resolving between render and a passive effect would be missed.
+  useLayoutEffect(() => {
+    const off = g.sub(() => tick((n) => n + 1));
+    if (g.targets !== seen || g.failed) tick((n) => n + 1);
+    return off;
+  }, [g]);
   useEffect(() => {
     if (g.failed) done.current();
   });
@@ -128,7 +134,8 @@ function MoveMenu({
       root.style.left = `${Math.max(8, Math.min(a.left, innerWidth - root.offsetWidth - 8))}px`;
     }
   });
-  useEffect(() => {
+  // Layout effect: runs before MoveList's passive effect moves focus into the menu (R8.4).
+  useLayoutEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     const outside = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) close.current();
