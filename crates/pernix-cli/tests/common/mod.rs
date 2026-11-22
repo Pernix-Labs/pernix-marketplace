@@ -5,8 +5,10 @@
 #[path = "../../../pernix-daemon/tests/support/mod.rs"]
 pub mod support;
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use support::Daemon;
 
@@ -31,18 +33,19 @@ pub fn fakes(dir: &Path, personas: &[&str]) {
 /// Runs `pernix --data-dir <d.data> <args>` with `env_clear()`, scratch `HOME`/`USERPROFILE`,
 /// `PATH` = `fakes` only, plus `extra_env`. Asserts the CLI token is in neither stdout nor stderr.
 pub fn pernix(d: &Daemon, fakes: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+    pernix_stdin(d, fakes, args, extra_env, b"")
+}
+
+/// [`pernix`] with `stdin` piped in.
+pub fn pernix_stdin(
+    d: &Daemon,
+    fakes: &Path,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+    stdin: &[u8],
+) -> Output {
     let home: PathBuf = d.scratch.root.join("home");
-    let out = Command::new(env!("CARGO_BIN_EXE_pernix"))
-        .arg("--data-dir")
-        .arg(&d.data)
-        .args(args)
-        .env_clear()
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("PATH", fakes)
-        .envs(extra_env.iter().copied())
-        .output()
-        .expect("spawn pernix");
+    let out = run_pernix(&d.data, &home, fakes, args, extra_env, stdin);
     if let Ok(token) = std::fs::read_to_string(d.data.join("cli.token")) {
         let token = token.trim();
         assert!(!token.is_empty(), "empty cli.token");
@@ -56,6 +59,67 @@ pub fn pernix(d: &Daemon, fakes: &Path, args: &[&str], extra_env: &[(&str, &str)
     out
 }
 
+/// `pernix --data-dir <data> <args>` for any data dir (stub listeners included), cleared env.
+/// A parent-side deadline kills a hung child.
+pub fn run_pernix(
+    data: &Path,
+    home: &Path,
+    fakes: &Path,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+    stdin: &[u8],
+) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pernix"))
+        .arg("--data-dir")
+        .arg(data)
+        .args(args)
+        .env_clear()
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("PATH", fakes)
+        .envs(extra_env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn pernix");
+    let mut input = child.stdin.take().expect("stdin");
+    let _ = input.write_all(stdin); // the child may exit without reading
+    drop(input);
+    let so = drain(child.stdout.take());
+    let se = drain(child.stderr.take());
+    let deadline = Instant::now() + DEADLINE;
+    let status = loop {
+        if let Some(s) = child.try_wait().expect("wait pernix") {
+            break s;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("pernix {args:?} hung past {DEADLINE:?}");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    Output {
+        status,
+        stdout: so.join().expect("stdout"),
+        stderr: se.join().expect("stderr"),
+    }
+}
+
+fn drain<R: Read + Send + 'static>(p: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(mut p) = p {
+            let _ = p.read_to_end(&mut b);
+        }
+        b
+    })
+}
+
+/// Parent-side kill deadline of every `pernix` child (its own `--timeout` default is 30 s).
+pub const DEADLINE: Duration = Duration::from_secs(90);
+
 /// Lines of `<fakes>/calls.jsonl`, empty when nothing ran.
 pub fn calls(fakes: &Path) -> Vec<serde_json::Value> {
     std::fs::read_to_string(fakes.join("calls.jsonl"))
@@ -63,4 +127,64 @@ pub fn calls(fakes: &Path) -> Vec<serde_json::Value> {
         .lines()
         .map(|l| serde_json::from_str(l).expect("calls.jsonl line"))
         .collect()
+}
+
+// ---- CLI world (P6 task 7 tests) ----
+
+/// Claim env of fake terminal `n` of `support::world::orca_world`, plus agent and model (D7).
+pub fn claim_env(n: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("ORCA_TERMINAL_HANDLE", support::world::handle(n)),
+        ("ORCA_PANE_KEY", format!("tab-{n}:leaf-{n}")),
+        ("ORCA_WORKTREE_ID", format!("wt-{n}")),
+        ("PERNIX_AGENT", "claude".into()),
+        ("PERNIX_MODEL", "opus-5".into()),
+    ]
+}
+
+pub fn env_ref<'a>(v: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+    v.iter().map(|(k, x)| (*k, x.as_str())).collect()
+}
+
+/// Started daemon over one repo `r1` bound to `alice` with fake terminals `terms`; claim-less
+/// CLI callers are `Human` (`outside_peer`). Returns the daemon and an empty fakes dir.
+pub fn world(tag: &str, terms: &[&str]) -> (Daemon, PathBuf) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    support::world::one_repo(&d, "alice", terms);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes dir");
+    (d, fakes)
+}
+
+/// Runs `pernix`, asserts exit `code`, returns stdout as text.
+pub fn expect(d: &Daemon, fakes: &Path, env: &[(&str, &str)], args: &[&str], code: i32) -> String {
+    let o = pernix(d, fakes, args, env);
+    assert_eq!(
+        o.status.code(),
+        Some(code),
+        "pernix {args:?}\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8(o.stdout).expect("utf-8 stdout")
+}
+
+/// `--json` output decoded into `T` and re-encoded: equal bytes (R14.2).
+#[macro_export]
+macro_rules! roundtrip {
+    ($ty:ty, $out:expr) => {{
+        let text: &str = &$out;
+        let body = text.strip_suffix('\n').expect("--json ends with LF");
+        let v: serde_json::Value = serde_json::from_str(body).expect("json body");
+        let typed = <$ty as serde::Deserialize>::deserialize(&v).expect(stringify!($ty));
+        assert_eq!(
+            serde_json::to_string(&typed).expect("encode"),
+            body,
+            "{} round trip",
+            stringify!($ty)
+        );
+        v
+    }};
 }

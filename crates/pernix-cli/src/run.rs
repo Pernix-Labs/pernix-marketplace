@@ -1,12 +1,31 @@
 //! Executes a `Plan`: key derivation (DC10), file refs (DC11), composite failure report (R5.2).
+//!
+//! Steps run in order over one connection; values fed forward live as `serde_json::Value`
+//! (created id, staged bodies, the item read, the system read). All output waits until the
+//! last body is read and the watchdog is disarmed (DC4, DC6).
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use getrandom as _; // base keys (DC10)
+use pernix_model::text::check_body;
+use serde_json::Value;
 
 use crate::Env;
-use crate::build::Plan;
+use crate::build::{BodyT, Fill, Hole, Pick, Plan, Route, Step, step_key};
 use crate::cli::Global;
+use crate::conn::{self, Conn, Watchdog};
+use crate::exit::Local;
+use crate::forms;
+use crate::http::{self, Body, Head, Headers, Method};
+use crate::login;
+use crate::media::{self, Refused};
+use crate::out::{self, Shape};
+use crate::spawn;
+
+/// P2 body limit (`check_body`): descriptions, posts, notes (R7.5).
+const BODY_MAX: usize = 65536;
 
 /// Runs every step in order; returns the exit code.
 pub fn execute(
@@ -16,6 +35,673 @@ pub fn execute(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let _ = (plan, global, env, out, err);
-    todo!("task 7")
+    let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
+        let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
+        return Local::Unreachable.code();
+    };
+    let listener = conn::listener(&data).unwrap_or_else(|_| data.join("run").join("pipe"));
+    let texts = match read_texts(plan) {
+        Ok(t) => t,
+        Err((code, line)) => {
+            let _ = writeln!(err, "{line}");
+            return code;
+        }
+    };
+    let token = match conn::token(&data) {
+        Ok(t) => t,
+        Err(e) => {
+            conn::unreachable(err, &listener, &e);
+            return Local::Unreachable.code();
+        }
+    };
+    let base = match &global.key {
+        Some(k) => k.clone(),
+        None => match random_key() {
+            Some(k) => k,
+            None => {
+                let _ = writeln!(err, "no entropy for an idempotency key; pass --key");
+                return Local::Local.code();
+            }
+        },
+    };
+    let timeout = Duration::from_secs(global.timeout);
+    let keyed = plan.keyed();
+    let line = if keyed > 0 {
+        format!(
+            "no answer within {}s; rerun with --key {base}",
+            global.timeout
+        )
+    } else {
+        format!("no answer within {}s", global.timeout)
+    };
+    let wd = Watchdog::arm(timeout, line.into());
+    let conn = match conn::connect(&listener, timeout) {
+        Ok(c) => c,
+        Err(e) => {
+            wd.disarm();
+            conn::unreachable(err, &listener, &e);
+            return Local::Unreachable.code();
+        }
+    };
+    let mut r = Runner {
+        plan,
+        env,
+        conn,
+        token: &token,
+        base: &base,
+        keyed,
+        n: 0,
+        sent: false,
+        texts,
+        created: None,
+        staged: Vec::new(),
+        at: None,
+        item: None,
+        system: None,
+    };
+    let end = r.steps();
+    wd.disarm();
+    let code = finish(&r, end, global, out, err, &listener);
+    if code != 0 {
+        r.report(err);
+    }
+    code
+}
+
+/// How the step loop stopped.
+enum End {
+    /// Last body read (success or `wire::Error`).
+    Body(Head, Vec<u8>, &'static str),
+    /// Local failure: code and its one stderr line.
+    Local(u8, String),
+    /// Transport failed; `sent` = a keyed mutation was written.
+    Lost,
+    /// `repo login`: the clone is bound already, nothing sent (R12.2 step 1).
+    Bound(String),
+}
+
+struct Runner<'a> {
+    plan: &'a Plan,
+    env: &'a Env,
+    conn: Conn,
+    token: &'a [u8],
+    base: &'a str,
+    keyed: usize,
+    /// Keyed mutations sent so far.
+    n: usize,
+    /// A keyed mutation was written (transport loss names the key, R3.3).
+    sent: bool,
+    texts: Vec<(PathBuf, String)>,
+    created: Option<String>,
+    staged: Vec<Value>,
+    at: Option<String>,
+    item: Option<Value>,
+    system: Option<Value>,
+}
+
+fn local(code: u8, line: impl Into<String>) -> End {
+    End::Local(code, line.into())
+}
+
+impl Runner<'_> {
+    fn steps(&mut self) -> End {
+        let plan = self.plan;
+        let h = Headers {
+            token: self.token,
+            terminal: plan.terminal.as_deref(),
+            agent: plan.agent.as_deref(),
+            key: None,
+        };
+        let mut sink = Vec::new();
+        match http::healthz(&mut self.conn, &h, &mut sink) {
+            Ok(()) => {}
+            Err(Local::Protocol) => {
+                let line = String::from_utf8_lossy(&sink).trim_end().to_owned();
+                return local(Local::Protocol.code(), line);
+            }
+            Err(e) => return transport(e),
+        }
+        let last = self.plan.steps.len().saturating_sub(1);
+        for (i, step) in self.plan.steps.iter().enumerate() {
+            let (head, body, path) = match step {
+                Step::Read(route) => match self.read(route) {
+                    Ok(x) => x,
+                    Err(e) => return e,
+                },
+                Step::Upload { item, path, image } => match self.upload(*item, path, *image) {
+                    Ok(x) => x,
+                    Err(e) => return e,
+                },
+                Step::Mutate { route, body } => match self.mutate(route, body) {
+                    Ok(x) => x,
+                    Err(e) => return e,
+                },
+            };
+            if i == last || head.status >= 300 {
+                return End::Body(head, body, path);
+            }
+            if let Err(e) = self.feed(step, &body) {
+                return e;
+            }
+        }
+        local(Local::Internal.code(), "internal: empty plan")
+    }
+
+    /// Records what later steps need from a non-final response.
+    fn feed(&mut self, step: &Step, body: &[u8]) -> Result<(), End> {
+        let v: Value = serde_json::from_slice(body).map_err(|_| bad_response())?;
+        match step {
+            Step::Read(r) if r.path == forms::ITEM.1 => {
+                self.item = Some(v);
+                self.resolve_file()?;
+            }
+            Step::Read(r) if r.path == forms::SYSTEM.1 => self.system = Some(v),
+            Step::Read(_) => {}
+            Step::Upload { .. } => self.staged.push(v),
+            Step::Mutate { route, .. } => {
+                if route.path == forms::CREATE.1 {
+                    self.created = v["item"].as_str().map(str::to_owned);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `Pick::Name`: newest attachment of that name (max `at`, then list order), DC11.
+    fn resolve_file(&mut self) -> Result<(), End> {
+        let Some(f) = &self.plan.file else {
+            return Ok(());
+        };
+        let Pick::Name(name) = &f.pick else {
+            return Ok(());
+        };
+        let item = self.item.as_ref().ok_or_else(bad_response)?;
+        let newest = item["attachments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["name"].as_str() == Some(name))
+            .max_by_key(|a| a["at"].as_i64().unwrap_or(i64::MIN));
+        let Some(a) = newest else {
+            let id = item["id"].as_str().unwrap_or("?");
+            return Err(local(
+                16,
+                format!("not-found: no attachment named {name} on {id}"),
+            ));
+        };
+        if f.markdown && a["media"] != "markdown" {
+            return Err(local(2, format!("{name} is not a markdown attachment")));
+        }
+        self.at = a["id"].as_str().map(str::to_owned);
+        Ok(())
+    }
+
+    fn path(&self, route: &Route, item: Option<crate::build::Ref>) -> Result<String, End> {
+        let mut p = route.path.to_owned();
+        if p.contains("{id}") {
+            let id = match item.or(route.id) {
+                Some(crate::build::Ref::Id(id)) => id.to_string(),
+                Some(crate::build::Ref::Created) => {
+                    self.created.clone().ok_or_else(bad_response)?
+                }
+                None => return Err(local(1, "internal: route needs an item id")),
+            };
+            p = p.replace("{id}", &id);
+        }
+        if p.contains("{at}") {
+            let at = match self.plan.file.as_ref().map(|f| &f.pick) {
+                Some(Pick::Id(at)) => at.to_string(),
+                _ => self.at.clone().ok_or_else(bad_response)?,
+            };
+            p = p.replace("{at}", &at);
+        }
+        if let Some(q) = &route.query {
+            p.push('?');
+            p.push_str(q);
+        }
+        Ok(p)
+    }
+
+    fn exchange(
+        &mut self,
+        method: Method,
+        path: &str,
+        key: Option<&str>,
+        body: Body<'_>,
+    ) -> Result<(Head, Vec<u8>), End> {
+        let plan = self.plan;
+        let h = Headers {
+            token: self.token,
+            terminal: plan.terminal.as_deref(),
+            agent: plan.agent.as_deref(),
+            key,
+        };
+        let head = http::request(&mut self.conn, method, path, &h, body).map_err(transport)?;
+        let body = http::read_body(&mut self.conn, &head).map_err(transport)?;
+        Ok((head, body))
+    }
+
+    fn read(&mut self, route: &Route) -> Result<(Head, Vec<u8>, &'static str), End> {
+        let path = self.path(route, None)?;
+        let (h, b) = self.exchange(method(route.method), &path, None, Body::Empty)?;
+        Ok((h, b, route.path))
+    }
+
+    fn upload(
+        &mut self,
+        item: crate::build::Ref,
+        path: &Path,
+        image: bool,
+    ) -> Result<(Head, Vec<u8>, &'static str), End> {
+        let shown = path.display();
+        let mut f = File::open(path).map_err(|e| local(5, format!("{shown}: {e}")))?;
+        let len = f
+            .metadata()
+            .map_err(|e| local(5, format!("{shown}: {e}")))?
+            .len();
+        let mut head = [0u8; media::HEAD];
+        let n = read_head(&mut f, &mut head).map_err(|e| local(5, format!("{shown}: {e}")))?;
+        let sniff = if image { media::image } else { media::sniff };
+        let m = match sniff(path, &head[..n], len) {
+            Ok(m) => m,
+            Err(Refused::Svg) => return Err(local(2, format!("{shown}: SVG is not accepted"))),
+            Err(Refused::NotImage) => {
+                return Err(local(
+                    2,
+                    format!("{shown}: not a PNG, JPEG, GIF or WebP image"),
+                ));
+            }
+            Err(Refused::TooLarge { limit }) => {
+                return Err(local(
+                    17,
+                    format!("too-large: {shown} is {len} bytes, limit {limit}"),
+                ));
+            }
+        };
+        f.seek(io::SeekFrom::Start(0))
+            .map_err(|e| local(5, format!("{shown}: {e}")))?;
+        let route = Route {
+            method: forms::UPLOADS.0,
+            path: forms::UPLOADS.1,
+            id: Some(item),
+            query: None,
+        };
+        let p = self.path(&route, None)?;
+        let ct = media::content_type(&m).to_owned();
+        let (h, b) = self.exchange(Method::Post, &p, None, Body::File(&mut f, len, &ct))?;
+        Ok((h, b, forms::UPLOADS.1))
+    }
+
+    fn mutate(
+        &mut self,
+        route: &Route,
+        body: &BodyT,
+    ) -> Result<(Head, Vec<u8>, &'static str), End> {
+        let path = self.path(route, None)?;
+        let json = if body.holes.is_empty() && body.json.len() <= BODY_MAX {
+            None
+        } else {
+            Some(self.fill(body)?)
+        };
+        let bytes = json.as_deref().unwrap_or(&body.json);
+        let key = if route.keyed() {
+            self.n += 1;
+            let k = step_key(self.base, self.n, self.keyed).map_err(|u| local(2, u.0))?;
+            Some(k)
+        } else {
+            None
+        };
+        let b = if bytes.is_empty() {
+            Body::Empty
+        } else {
+            Body::Json(bytes)
+        };
+        if key.is_some() {
+            self.sent = true;
+        }
+        let k = key.as_ref().map(|k| k.as_str().to_owned());
+        let (h, b) = self.exchange(method(route.method), &path, k.as_deref(), b)?;
+        Ok((h, b, route.path))
+    }
+
+    /// Body with every hole filled; text fields checked against the P2 body limit (R7.5).
+    fn fill(&mut self, body: &BodyT) -> Result<Vec<u8>, End> {
+        let mut v: Value = serde_json::from_slice(&body.json).map_err(|_| bad_response())?;
+        for f in &body.holes {
+            let value = self.hole(f, &v)?;
+            match value {
+                Fillv::Set(x) => *slot(&mut v, &f.at)? = x,
+                Fillv::Merge(fields) => {
+                    let o = slot(&mut v, &f.at)?;
+                    for k in ["hash", "size", "lines", "media"] {
+                        o[k] = fields[k].clone();
+                    }
+                }
+            }
+        }
+        for p in ["/body", "/post/body", "/description"] {
+            if let Some(s) = v.pointer(p).and_then(Value::as_str)
+                && check_body(s).is_err()
+            {
+                return Err(local(
+                    17,
+                    format!("too-large: {} over {BODY_MAX} bytes", &p[1..]),
+                ));
+            }
+        }
+        serde_json::to_vec(&v).map_err(|_| bad_response())
+    }
+
+    fn hole(&mut self, f: &Fill, body: &Value) -> Result<Fillv, End> {
+        let item = || self.item.as_ref().ok_or_else(bad_response);
+        Ok(match &f.hole {
+            Hole::Staged(n) => Fillv::Merge(
+                self.staged
+                    .get(usize::from(*n))
+                    .ok_or_else(bad_response)?
+                    .clone(),
+            ),
+            Hole::Text(p) => {
+                let t = self
+                    .texts
+                    .iter()
+                    .find(|(q, _)| q == p)
+                    .ok_or_else(bad_response)?;
+                Fillv::Set(Value::String(t.1.clone()))
+            }
+            Hole::At => Fillv::Set(Value::String(self.at.clone().ok_or_else(bad_response)?)),
+            Hole::DocHash(doc) => {
+                let it = item()?;
+                let i = *doc as usize;
+                let cur = it["docs"][i]["current"].as_str().ok_or_else(|| {
+                    local(
+                        16,
+                        format!("not-found: {} has no current version", out::name(doc)),
+                    )
+                })?;
+                let a = it["attachments"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|a| a["id"] == cur)
+                    .ok_or_else(bad_response)?;
+                Fillv::Set(a["hash"].clone())
+            }
+            Hole::Agent => Fillv::Set(item()?["agent"].clone()),
+            Hole::Model => Fillv::Set(item()?["model"].clone()),
+            Hole::Login => {
+                let repo = body["repo"].as_str().unwrap_or_default().to_owned();
+                let sys = self.system.as_ref().ok_or_else(bad_response)?;
+                let row = sys["repos"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|r| r["repo"] == repo.as_str())
+                    .ok_or_else(|| {
+                        local(
+                            16,
+                            format!("not-found: repo {repo} is not in pernix system"),
+                        )
+                    })?;
+                if let Some(l) = row["login"].as_str() {
+                    return Err(End::Bound(l.to_owned()));
+                }
+                let clone = PathBuf::from(row["path"].as_str().unwrap_or_default());
+                let l = login::resolve(&mut spawn::Os(self.env), &clone).map_err(|_| {
+                    local(
+                        5,
+                        format!("gh: cannot resolve a login; pass pernix repo login {repo} --login <login>"),
+                    )
+                })?;
+                Fillv::Set(Value::String(l.into()))
+            }
+            Hole::Logins => {
+                let accts = login::accounts(&mut spawn::Os(self.env)).map_err(|_| {
+                    local(
+                        5,
+                        "gh: cannot list accounts; pass pernix logins set <login>...",
+                    )
+                })?;
+                Fillv::Set(
+                    accts
+                        .iter()
+                        .map(|a| Value::String(a.login.to_string()))
+                        .collect(),
+                )
+            }
+        })
+    }
+
+    /// Composite failure: what is done stays; rerun with the same key replays it (R5.2).
+    fn report(&self, err: &mut dyn Write) {
+        let mut done = Vec::new();
+        if let Some(c) = &self.created {
+            done.push(format!("created {c}"));
+        }
+        for s in &self.staged {
+            done.push(format!("staged {}", s["hash"].as_str().unwrap_or("?")));
+        }
+        if !done.is_empty() && self.keyed > 1 {
+            let _ = writeln!(
+                err,
+                "done before the failure: {}; rerun with --key {}",
+                done.join(", "),
+                self.base
+            );
+        }
+    }
+}
+
+enum Fillv {
+    Set(Value),
+    /// `Staged` fields onto the object at the pointer.
+    Merge(Value),
+}
+
+fn transport(e: Local) -> End {
+    match e {
+        Local::Unreachable => End::Lost,
+        Local::Local => local(5, "local: file changed while uploading"),
+        Local::Protocol => local(4, "protocol mismatch"),
+        Local::Usage | Local::Internal => bad_response(),
+    }
+}
+
+fn slot<'v>(v: &'v mut Value, at: &str) -> Result<&'v mut Value, End> {
+    v.pointer_mut(at).ok_or_else(bad_response)
+}
+
+fn bad_response() -> End {
+    local(1, "internal: unexpected response from pernixd")
+}
+
+fn method(m: &str) -> Method {
+    match m {
+        "POST" => Method::Post,
+        "PUT" => Method::Put,
+        "DELETE" => Method::Delete,
+        _ => Method::Get,
+    }
+}
+
+/// First bytes of `f` (up to `buf.len()`).
+fn read_head(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+/// Every `Hole::Text` file (`-` = stdin) read before connecting: UTF-8, P2 body limit.
+fn read_texts(plan: &Plan) -> Result<Vec<(PathBuf, String)>, (u8, String)> {
+    let mut out: Vec<(PathBuf, String)> = Vec::new();
+    for s in &plan.steps {
+        let Step::Mutate { body, .. } = s else {
+            continue;
+        };
+        for f in &body.holes {
+            let Hole::Text(p) = &f.hole else { continue };
+            if out.iter().any(|(q, _)| q == p) {
+                continue;
+            }
+            let shown = p.display();
+            let mut bytes = Vec::new();
+            let r = if p.as_os_str() == "-" {
+                io::stdin().lock().read_to_end(&mut bytes)
+            } else {
+                File::open(p).and_then(|mut f| f.read_to_end(&mut bytes))
+            };
+            r.map_err(|e| (5, format!("{shown}: {e}")))?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| (2, format!("{shown}: not UTF-8 text")))?;
+            if check_body(&text).is_err() {
+                return Err((17, format!("too-large: {shown} over {BODY_MAX} bytes")));
+            }
+            out.push((p.clone(), text));
+        }
+    }
+    Ok(out)
+}
+
+/// 16 random bytes, base64url without padding: 22 chars (DC10).
+fn random_key() -> Option<String> {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).ok()?;
+    let mut bits = 0u32;
+    let mut n = 0;
+    let mut s = String::with_capacity(22);
+    for x in b {
+        bits = (bits << 8) | u32::from(x);
+        n += 8;
+        while n >= 6 {
+            n -= 6;
+            s.push(char::from(A[((bits >> n) & 63) as usize]));
+        }
+    }
+    if n > 0 {
+        s.push(char::from(A[((bits << (6 - n)) & 63) as usize]));
+    }
+    Some(s)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+fn finish(
+    r: &Runner<'_>,
+    end: End,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    listener: &Path,
+) -> u8 {
+    let (head, body, path) = match end {
+        End::Body(h, b, p) => (h, b, p),
+        End::Local(code, line) => {
+            let _ = writeln!(err, "{line}");
+            return code;
+        }
+        End::Lost => {
+            if r.sent {
+                let _ = writeln!(
+                    err,
+                    "connection to pernixd lost; rerun with --key {}",
+                    r.base
+                );
+            } else {
+                conn::unreachable(err, listener, &io::Error::other("lost"));
+            }
+            return Local::Unreachable.code();
+        }
+        End::Bound(l) => {
+            let _ = writeln!(out, "bound: {l}");
+            return 0;
+        }
+    };
+    if head.status >= 400 {
+        if !head.json {
+            let _ = writeln!(err, "internal: HTTP {} from pernixd", head.status);
+            return Local::Internal.code();
+        }
+        if global.json {
+            let code = out::error(&mut io::sink(), &body);
+            let _ = out::json(out, &body);
+            return code.unwrap_or_else(|l| l.code());
+        }
+        return match out::error(err, &body) {
+            Ok(c) => c,
+            Err(l) => {
+                let _ = writeln!(err, "internal: undecodable error body from pernixd");
+                l.code()
+            }
+        };
+    }
+    if !(200..300).contains(&head.status) {
+        let _ = writeln!(err, "internal: HTTP {} from pernixd", head.status);
+        return Local::Internal.code();
+    }
+    let p = r.plan;
+    if path == forms::ATTACHMENT.1 {
+        return match &p.output {
+            Some(o) => match std::fs::write(o, &body) {
+                Ok(()) => 0,
+                Err(e) => {
+                    let _ = writeln!(err, "{}: {e}", o.display());
+                    Local::Local.code()
+                }
+            },
+            None => match out.write_all(&body) {
+                Ok(()) => 0,
+                Err(_) => Local::Local.code(),
+            },
+        };
+    }
+    let printed = if global.json {
+        out::json(out, &body).map_err(|_| Local::Local)
+    } else {
+        let o = out::Opts {
+            html: p.html,
+            created: r.created.is_some() || path == forms::CREATE.1,
+            now: now_ms(),
+        };
+        out::human(out, p.shape, &body, o)
+    };
+    if let Err(l) = printed {
+        let _ = writeln!(err, "internal: cannot print the response");
+        return l.code();
+    }
+    if p.browser
+        && p.shape == Shape::Other
+        && let Ok(v) = serde_json::from_slice::<Value>(&body)
+        && let Some(url) = v["url"].as_str()
+    {
+        let _ = out.flush();
+        let _ = spawn::open_url(url, r.env); // a failed opener does not fail `open` (R13.1)
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_keys_are_valid_and_fresh() {
+        let a = random_key().unwrap();
+        let b = random_key().unwrap();
+        assert_eq!(a.len(), 22);
+        assert_ne!(a, b);
+        assert!(crate::cli::key(&a).is_ok());
+        assert_eq!(step_key(&a, 2, 3).unwrap().as_str(), format!("{a}-2"));
+    }
 }

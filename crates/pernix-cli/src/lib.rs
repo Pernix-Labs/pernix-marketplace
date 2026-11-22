@@ -50,6 +50,24 @@ pub fn run<I>(args: I, env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> u
 where
     I: IntoIterator<Item = OsString>,
 {
-    let _ = (args.into_iter(), env, out, err);
-    todo!("task 7")
+    let cli = match cli::parse(args) {
+        Ok(c) => c,
+        Err(cli::Stop::Help(h)) => {
+            return match out.write_all(h.as_bytes()) {
+                Ok(()) => 0,
+                Err(_) => exit::Local::Local.code(),
+            };
+        }
+        Err(cli::Stop::Usage(u)) => {
+            let _ = writeln!(err, "{}", u.0);
+            return exit::Local::Usage.code();
+        }
+    };
+    match build::plan(&cli.cmd, &cli.global, env) {
+        Ok(plan) => run::execute(&plan, &cli.global, env, out, err),
+        Err(u) => {
+            let _ = writeln!(err, "{}", u.0);
+            exit::Local::Usage.code()
+        }
+    }
 }
