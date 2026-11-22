@@ -1,0 +1,341 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Board, EventView, SystemStatus } from "./api";
+import type { Result } from "./client/http";
+import type { StreamDeps, StreamHandlers } from "./client/stream";
+
+type Opened = { since: string | null; h: StreamHandlers; d: StreamDeps; closed: boolean };
+const f = vi.hoisted(() => ({
+  opened: [] as Opened[],
+  board: [] as Array<(r: Result<Board>) => void>,
+  system: vi.fn(),
+  config: {} as { writable?: () => boolean; onAuth?: () => void },
+}));
+
+vi.mock("./client/stream", () => ({
+  openStream: (since: string | null, h: StreamHandlers, d: StreamDeps) => {
+    const o: Opened = { since, h, d, closed: false };
+    f.opened.push(o);
+    return { close: () => (o.closed = true) };
+  },
+}));
+vi.mock("./client/routes", () => ({
+  board: () => new Promise((res) => f.board.push(res)),
+  system: f.system,
+}));
+vi.mock("./client/http", () => ({
+  configureClient: (c: typeof f.config) => Object.assign(f.config, c),
+}));
+
+const entry = (waiting: boolean) => ({
+  flags: waiting ? [{ kind: "waiting-human" }, { kind: "blocked" }] : [{ kind: "blocked" }],
+});
+const boardOf = (...w: boolean[]) => ({ entries: w.map(entry), at: 0 }) as unknown as Board;
+const ok = <T>(value: T): Result<T> => ({ ok: true, value, status: 200 });
+const net: Result<never> = { ok: false, fail: { type: "network" } };
+const ev = (kind = "item-created") => ({ kind }) as unknown as EventView;
+const flush = () => vi.advanceTimersByTimeAsync(0);
+
+let L: typeof import("./live");
+const s = () => L.live.state.get();
+const last = () => f.opened[f.opened.length - 1];
+const answerBoard = async (r: Result<Board>) => {
+  f.board.shift()?.(r);
+  await flush();
+};
+
+/** starting -> stream 200 -> resync -> board 200 -> ready */
+async function toReady(board = boardOf(true, false)) {
+  L.live.start();
+  last().h.onOpen();
+  last().h.onResync();
+  await answerBoard(ok(board));
+  expect(s().conn).toBe("ready");
+}
+async function toReconnecting() {
+  await toReady();
+  last().h.onDown("end");
+  expect(s().conn).toBe("reconnecting");
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  f.opened.length = 0;
+  f.board.length = 0;
+  f.system
+    .mockReset()
+    .mockResolvedValue(ok({ sync: { ownLogins: ["octo", "b"] } } as unknown as SystemStatus));
+  vi.resetModules();
+  L = await import("./live");
+});
+afterEach(() => vi.useRealTimers());
+
+test("start is idempotent and opens without since", () => {
+  L.live.start();
+  L.live.start();
+  expect(f.opened).toHaveLength(1);
+  expect(last().since).toBeNull();
+  expect(s()).toMatchObject({ conn: "starting", writable: false });
+});
+
+test("starting -> ready needs board 200 after the first resync", async () => {
+  L.live.start();
+  last().h.onOpen();
+  expect(s().conn).toBe("starting");
+  expect(f.board).toHaveLength(0);
+  last().h.onResync();
+  expect(s().conn).toBe("starting");
+  await answerBoard(ok(boardOf(true, true, false)));
+  expect(s()).toMatchObject({ conn: "ready", writable: true, needsYou: 2, retryAt: null });
+  expect(s().lastDataAt).toBe(Date.now());
+  expect(f.config.writable?.()).toBe(true);
+});
+
+test("login from system once after first ready, fallback null", async () => {
+  await toReady();
+  await flush();
+  expect(s().login).toBe("octo");
+  last().h.onDown("end");
+  vi.advanceTimersByTime(1000);
+  last().h.onOpen();
+  expect(f.system).toHaveBeenCalledTimes(1);
+
+  vi.resetModules();
+  L = await import("./live");
+  f.system.mockResolvedValue(ok({ sync: { ownLogins: [] } } as unknown as SystemStatus));
+  await toReady();
+  await flush();
+  expect(s().login).toBeNull();
+  f.system.mockResolvedValue(net);
+  vi.resetModules();
+  L = await import("./live");
+  await toReady();
+  await flush();
+  expect(s().login).toBeNull();
+});
+
+test("starting -> no-data on network, retries at 5 s, 10 s, then every 30 s", async () => {
+  L.live.start();
+  last().h.onDown("network");
+  expect(s()).toMatchObject({ conn: "no-data", writable: false, retryAt: Date.now() + 5000 });
+  for (const ms of [5000, 10000, 30000, 30000]) {
+    const n = f.opened.length;
+    vi.advanceTimersByTime(ms - 1);
+    expect(f.opened).toHaveLength(n);
+    vi.advanceTimersByTime(1);
+    expect(f.opened).toHaveLength(n + 1);
+    expect(last().since).toBeNull();
+    last().h.onDown("status");
+    expect(s().conn).toBe("no-data");
+  }
+});
+
+test("no-data -> ready on retry ok; board failure keeps no-data", async () => {
+  L.live.start();
+  last().h.onDown("network");
+  vi.advanceTimersByTime(5000);
+  last().h.onOpen();
+  last().h.onResync();
+  await answerBoard(net);
+  expect(s().conn).toBe("no-data");
+  expect(last().closed).toBe(true);
+  vi.advanceTimersByTime(10000);
+  last().h.onOpen();
+  last().h.onResync();
+  await answerBoard(ok(boardOf()));
+  expect(s().conn).toBe("ready");
+});
+
+test("starting and no-data -> session-ended on 401, no dialog without data", async () => {
+  L.live.start();
+  last().h.onAuth({} as never);
+  expect(s()).toMatchObject({ conn: "session-ended", sessionDialog: false, writable: false });
+
+  vi.resetModules();
+  L = await import("./live");
+  L.live.start();
+  last().h.onDown("network");
+  vi.advanceTimersByTime(5000);
+  last().h.onAuth({} as never);
+  expect(s()).toMatchObject({ conn: "session-ended", sessionDialog: false });
+});
+
+test("ready -> reconnecting every 1 s -> offline after 10 s, then every 5 s", async () => {
+  await toReconnecting();
+  expect(s()).toMatchObject({ writable: false, retryAt: Date.now() + 1000 });
+  for (let i = 1; i <= 10; i++) {
+    const n = f.opened.length;
+    vi.advanceTimersByTime(1000);
+    expect(f.opened).toHaveLength(n + 1);
+    expect(s().conn).toBe("reconnecting");
+    last().h.onDown("network");
+  }
+  expect(s()).toMatchObject({ conn: "offline", writable: false, retryAt: Date.now() + 5000 });
+  for (let i = 0; i < 3; i++) {
+    const n = f.opened.length;
+    vi.advanceTimersByTime(4999);
+    expect(f.opened).toHaveLength(n);
+    vi.advanceTimersByTime(1);
+    expect(f.opened).toHaveLength(n + 1);
+    last().h.onDown("network");
+    expect(s().conn).toBe("offline");
+  }
+});
+
+test("reconnecting -> ready on reopen; since = last id, null after resync", async () => {
+  await toReady();
+  last().h.onEvent(ev(), "b1-7");
+  last().h.onDown("silent");
+  vi.advanceTimersByTime(1000);
+  expect(last().since).toBe("b1-7");
+  last().h.onOpen();
+  expect(s()).toMatchObject({ conn: "ready", writable: true, retryAt: null });
+  last().h.onResync();
+  last().h.onDown("end");
+  vi.advanceTimersByTime(1000);
+  expect(last().since).toBeNull();
+});
+
+test("offline -> ready on reopen; retryNow runs the next attempt at once", async () => {
+  await toReconnecting();
+  for (let i = 0; i < 10; i++) {
+    vi.advanceTimersByTime(1000);
+    last().h.onDown("network");
+  }
+  expect(s().conn).toBe("offline");
+  const n = f.opened.length;
+  L.live.retryNow();
+  expect(f.opened).toHaveLength(n + 1);
+  last().h.onOpen();
+  expect(s().conn).toBe("ready");
+  L.live.retryNow();
+  expect(f.opened).toHaveLength(n + 1);
+});
+
+test("ready, reconnecting, offline -> session-ended on 401; dialog with data", async () => {
+  await toReady();
+  L.live.sessionEnded();
+  expect(s()).toMatchObject({ conn: "session-ended", sessionDialog: true, writable: false });
+  expect(last().closed).toBe(true);
+
+  for (const goOffline of [false, true]) {
+    vi.resetModules();
+    L = await import("./live");
+    await toReconnecting();
+    if (goOffline) {
+      for (let i = 0; i < 10; i++) {
+        vi.advanceTimersByTime(1000);
+        last().h.onDown("network");
+      }
+      expect(s().conn).toBe("offline");
+    }
+    vi.advanceTimersByTime(goOffline ? 5000 : 1000);
+    last().h.onAuth({} as never);
+    expect(s()).toMatchObject({ conn: "session-ended", sessionDialog: true });
+  }
+});
+
+test("session-ended retries every 5 s -> ready; dismissed dialog not reopened", async () => {
+  await toReady();
+  L.live.sessionEnded();
+  L.live.dismissSessionDialog();
+  expect(s().sessionDialog).toBe(false);
+  for (let i = 0; i < 2; i++) {
+    const n = f.opened.length;
+    vi.advanceTimersByTime(4999);
+    expect(f.opened).toHaveLength(n);
+    vi.advanceTimersByTime(1);
+    expect(f.opened).toHaveLength(n + 1);
+    last().h.onAuth({} as never);
+    expect(s()).toMatchObject({ conn: "session-ended", sessionDialog: false });
+  }
+  L.live.sessionEnded();
+  expect(s().sessionDialog).toBe(false);
+  vi.advanceTimersByTime(5000);
+  last().h.onOpen();
+  expect(s()).toMatchObject({ conn: "ready", writable: true, sessionDialog: false });
+  L.live.sessionEnded();
+  expect(s().sessionDialog).toBe(true);
+});
+
+test("sessionEnded before start is ignored (/open exchange 401)", () => {
+  L.live.sessionEnded();
+  f.config.onAuth?.();
+  expect(s().conn).toBe("starting");
+  expect(f.opened).toHaveLength(0);
+});
+
+test("no timer runs in ready", async () => {
+  await toReady();
+  await flush();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("badge: ev debounced 500 ms trailing, one read in flight, pending coalesces", async () => {
+  await toReady(boardOf(true));
+  expect(s().needsYou).toBe(1);
+  last().h.onEvent(ev(), "b-1");
+  vi.advanceTimersByTime(400);
+  last().h.onEvent(ev(), "b-2");
+  vi.advanceTimersByTime(499);
+  expect(f.board).toHaveLength(0);
+  vi.advanceTimersByTime(1);
+  expect(f.board).toHaveLength(1);
+  last().h.onResync();
+  last().h.onResync();
+  last().h.onEvent(ev(), "b-3");
+  vi.advanceTimersByTime(500);
+  expect(f.board).toHaveLength(1);
+  await answerBoard(ok(boardOf(true, true, true)));
+  expect(s().needsYou).toBe(3);
+  expect(f.board).toHaveLength(1);
+  await answerBoard(ok(boardOf()));
+  expect(s().needsYou).toBe(0);
+  expect(f.board).toHaveLength(0);
+});
+
+test("subscribe: kind filter, order, throwing subscriber isolated and logged once", async () => {
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const got: string[] = [];
+  L.subscribe(() => {
+    throw new Error("boom");
+  });
+  L.subscribe((e) => got.push(`all ${e.kind}`));
+  const off = L.subscribe((e) => got.push(`only ${e.kind}`), ["item-created" as never]);
+  let resyncs = 0;
+  L.onResync(() => resyncs++);
+  await toReady();
+  last().h.onEvent(ev("item-created"), "b-1");
+  last().h.onEvent(ev("other"), "b-2");
+  off();
+  last().h.onEvent(ev("item-created"), "b-3");
+  expect(got).toEqual(["all item-created", "only item-created", "all other", "all item-created"]);
+  expect(err).toHaveBeenCalledTimes(1);
+  expect(resyncs).toBe(1);
+  err.mockRestore();
+});
+
+test("handlers of a closed stream are ignored", async () => {
+  await toReady();
+  const old = last();
+  old.h.onDown("end");
+  old.h.onDown("end");
+  old.h.onOpen();
+  expect(s().conn).toBe("reconnecting");
+  expect(vi.getTimerCount()).toBe(1);
+});
+
+test("lastDataAt stamps every stream chunk, keepalives included", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => {
+      c.enqueue(new TextEncoder().encode(":\n\n"));
+      c.close();
+    },
+  });
+  vi.stubGlobal("fetch", async () => new Response(body, { status: 200 }));
+  L.live.start();
+  vi.setSystemTime(12_345);
+  const res = await last().d.fetch("/api/events");
+  expect(await res.text()).toBe(":\n\n");
+  expect(s().lastDataAt).toBe(12_345);
+  vi.unstubAllGlobals();
+});

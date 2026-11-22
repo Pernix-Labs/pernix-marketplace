@@ -1,0 +1,256 @@
+import type { Board, EventKind, EventView } from "./api";
+import { configureClient } from "./client/http";
+import * as client from "./client/routes";
+import { openStream } from "./client/stream";
+import { type Store, store, useStore } from "./store";
+
+export type Conn = "starting" | "ready" | "reconnecting" | "offline" | "session-ended" | "no-data";
+export type LiveState = {
+  conn: Conn;
+  writable: boolean;
+  lastDataAt: number | null;
+  board: Board | null;
+  needsYou: number;
+  login: string | null;
+  sessionDialog: boolean;
+  retryAt: number | null;
+};
+
+// DS8 retry timing.
+const RECONNECT_MS = 1_000;
+const RECONNECT_WINDOW_MS = 10_000;
+const OFFLINE_MS = 5_000;
+const SESSION_MS = 5_000;
+const NO_DATA_MS = [5_000, 10_000, 30_000];
+const DEBOUNCE_MS = 500;
+
+const state = store<LiveState>({
+  conn: "starting",
+  writable: false,
+  lastDataAt: null,
+  board: null,
+  needsYou: 0,
+  login: null,
+  sessionDialog: false,
+  retryAt: null,
+});
+const patch = (p: Partial<LiveState>) => {
+  const next = { ...state.get(), ...p };
+  next.writable = next.conn === "ready";
+  state.set(next);
+};
+const conn = () => state.get().conn;
+
+let started = false;
+let stream: { close(): void } | null = null;
+let gen = 0; // bumps on close so a dead stream's handlers are ignored
+let lastId: string | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let reconnectSince = 0;
+let noDataFails = 0;
+let dismissed = false;
+let loginAsked = false;
+let reading = false;
+let readPending = false;
+let debounce: ReturnType<typeof setTimeout> | undefined;
+
+type Sub<A> = { fn: (a: A) => void; kinds?: EventKind[]; failed: boolean };
+const evSubs = new Set<Sub<EventView>>();
+const resyncSubs = new Set<Sub<void>>();
+
+function deliver<A>(subs: Set<Sub<A>>, a: A, kind?: EventKind) {
+  for (const s of [...subs]) {
+    if (kind && s.kinds && !s.kinds.includes(kind)) continue;
+    try {
+      s.fn(a);
+    } catch (err) {
+      if (!s.failed) console.error("pernix: subscriber failed", err);
+      s.failed = true;
+    }
+  }
+}
+
+export function subscribe(fn: (e: EventView) => void, kinds?: EventKind[]): () => void {
+  const s: Sub<EventView> = { fn, kinds, failed: false };
+  evSubs.add(s);
+  return () => evSubs.delete(s);
+}
+
+export function onResync(fn: () => void): () => void {
+  const s: Sub<void> = { fn, failed: false };
+  resyncSubs.add(s);
+  return () => resyncSubs.delete(s);
+}
+
+const stamp = () => patch({ lastDataAt: Date.now() });
+
+// lastDataAt counts keepalive chunks too, which stream.ts does not surface.
+const stampedFetch: typeof fetch = async (input, init) => {
+  const res = await fetch(input, init);
+  if (res.status !== 200 || !res.body) return res;
+  const body = res.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, ctl) {
+        stamp();
+        ctl.enqueue(chunk);
+      },
+    }),
+  );
+  return new Response(body, { status: res.status, headers: res.headers });
+};
+
+function closeStream() {
+  gen++;
+  stream?.close();
+  stream = null;
+}
+
+function schedule(ms: number) {
+  clearTimeout(retryTimer);
+  patch({ retryAt: Date.now() + ms });
+  retryTimer = setTimeout(attempt, ms);
+}
+
+function becomeReady() {
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  dismissed = false;
+  noDataFails = 0;
+  patch({ conn: "ready", sessionDialog: false, retryAt: null });
+  if (!loginAsked) {
+    loginAsked = true;
+    void client.system().then((r) => {
+      if (r.ok) patch({ login: r.value.sync.ownLogins[0] ?? null });
+    });
+  }
+}
+
+/** Stream or board read failed (not 401). */
+function fail() {
+  closeStream();
+  switch (conn()) {
+    case "starting":
+    case "no-data":
+      patch({ conn: "no-data" });
+      schedule(NO_DATA_MS[Math.min(noDataFails++, NO_DATA_MS.length - 1)]);
+      return;
+    case "ready":
+      reconnectSince = Date.now();
+      patch({ conn: "reconnecting" });
+      schedule(RECONNECT_MS);
+      return;
+    case "reconnecting":
+      if (Date.now() - reconnectSince >= RECONNECT_WINDOW_MS) {
+        patch({ conn: "offline" });
+        schedule(OFFLINE_MS);
+      } else schedule(RECONNECT_MS);
+      return;
+    case "offline":
+      schedule(OFFLINE_MS);
+      return;
+    case "session-ended":
+      schedule(SESSION_MS);
+  }
+}
+
+function sessionEnded() {
+  if (!started) return; // /open exchange 401 (link-invalid) is not a session loss
+  closeStream();
+  if (conn() !== "session-ended") {
+    patch({ conn: "session-ended", sessionDialog: state.get().board !== null && !dismissed });
+  }
+  schedule(SESSION_MS);
+}
+
+const needsBoard = () =>
+  state.get().board === null || conn() === "starting" || conn() === "no-data";
+
+async function readBoard() {
+  if (reading) {
+    readPending = true;
+    return;
+  }
+  reading = true;
+  const g = gen;
+  const r = await client.board();
+  reading = false;
+  if (r.ok) {
+    const board = r.value;
+    const needsYou = board.entries.filter((e) =>
+      e.flags.some((f) => f.kind === "waiting-human"),
+    ).length;
+    patch({ board, needsYou, lastDataAt: Date.now() });
+    if (g === gen && stream && conn() !== "ready") becomeReady();
+  } else if (g === gen && stream && conn() !== "ready") fail(); // a 401 already closed the stream via onAuth
+  if (readPending) {
+    readPending = false;
+    void readBoard();
+  }
+}
+
+function attempt() {
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  closeStream();
+  const g = gen;
+  const mine = () => g === gen;
+  stream = openStream(
+    needsBoard() ? null : lastId, // no board yet: force a resync so the read happens
+    {
+      onOpen() {
+        if (!mine()) return;
+        if (!needsBoard()) becomeReady();
+      },
+      onEvent(e, id) {
+        if (!mine()) return;
+        lastId = id;
+        deliver(evSubs, e, e.kind);
+        clearTimeout(debounce);
+        debounce = setTimeout(() => void readBoard(), DEBOUNCE_MS);
+      },
+      onResync() {
+        if (!mine()) return;
+        lastId = null;
+        deliver(resyncSubs, undefined);
+        void readBoard();
+      },
+      onAuth() {
+        if (mine()) sessionEnded();
+      },
+      onDown() {
+        if (mine()) fail();
+      },
+    },
+    { fetch: stampedFetch, now: Date.now, setTimeout, clearTimeout },
+  );
+}
+
+export const live: {
+  state: Store<LiveState>;
+  start(): void;
+  retryNow(): void;
+  sessionEnded(): void;
+  dismissSessionDialog(): void;
+  writable(): boolean;
+} = {
+  state,
+  start() {
+    if (started) return;
+    started = true;
+    attempt();
+  },
+  retryNow() {
+    if (started && retryTimer !== undefined) attempt();
+  },
+  sessionEnded,
+  dismissSessionDialog() {
+    dismissed = true;
+    patch({ sessionDialog: false });
+  },
+  writable: () => state.get().writable,
+};
+
+configureClient({ writable: live.writable, onAuth: () => live.sessionEnded() });
+
+export const useLive = (): LiveState => useStore(state);
+export const useBoard = (): Board | null => useStore(state).board;
