@@ -36,3 +36,51 @@ run: run_0bd6664bdd9d
 - 2026-11-22T15:35:33Z verdict — coord 2 APPROVE
 - 2026-11-22T15:35:33Z note — coord 2 verifier note: human avatar letter is Y (from You) vs 03.2 login initial; Full assignee density omits human logins / next start (DV8). Not a change request.
 - 2026-11-22T15:37:09Z verdict — coord 3 APPROVE
+- 2026-11-22T15:37:45Z worker_done — coord 5, sha 00f3598, prune keeps types/flags by enum validity (Flag menu lists six kinds)
+- 2026-11-22T15:37:46Z verify-minted — coord 5 round 1, task task_2418cde4e6d0
+- 2026-11-22T15:39:16Z verdict — coord 5 APPROVE
+- 2026-11-22T15:41:21Z worker_done — coord 6, sha d756cce, Gesture gained failed+sub(); own announcement wording; no onResync re-read; no per-event coalescing
+- 2026-11-22T15:41:22Z verify-minted — coord 6 round 1, task task_199b493d6637
+- 2026-11-22T15:43:52Z verdict — coord 6 APPROVE
+- 2026-11-22T15:43:52Z note — coord 6 open nits for final review: flow.ts re-reads after g.failed until close(); one announcement lacks trailing period; no onResync re-read of moves during a gesture (R6.3 covers item events only)
+- 2026-11-22T15:46:01Z worker_done — coord 7, sha e16e278, self-reported design divergences: mobile Flag as select row, badge counts text (4 vs PNG 3), reset keeps search text, project rows by name vs PNG by count
+- 2026-11-22T15:46:01Z verify-minted — coord 7 round 1, task task_94f46c6cd1cf
+- 2026-11-22T15:49:32Z rework-minted — coord 7 round 1, task task_e95a4de95979
+- 2026-11-22T15:49:32Z note — C ruling coord 7: mobile Filters badge excludes search text (PNG 3); No match count includes it (PNG 4). Within R3.11 'applied dimensions' and design 02 PNGs.
+- 2026-11-22T15:49:59Z worker_done — coord 9, sha c261d91, self-reported divergences: current row shown (DS6), Superseded by as TextField, Move back omits assignee block, quote/prRef labels own; extra item read in Override/Failed
+- 2026-11-22T15:49:59Z verify-minted — coord 9 round 1, task task_010657c320a2
+- 2026-11-22T15:51:28Z worker_done — coord 7, sha 91f88b0, rework: count sort, search clear, sheet tags, badge excludes text
+- 2026-11-22T15:51:29Z verify-minted — coord 7 round 2, task task_c635b03613e6
+- 2026-11-22T15:53:49Z verdict — coord 7 APPROVE
+- 2026-11-22T15:55:12Z rework-minted — coord 9 round 1, task task_7c867863e4aa
+- 2026-11-22T15:55:20Z note — C ruling coord 9: rework may edit move/flow.ts + flow.test.ts to keep the loaded ItemView on Gesture (removes 2nd item read; DS2 one GET per gesture). Amendment to list in verdict ask: task 9 Files extended.
+- 2026-11-22T15:58:03Z worker_done — coord 9, sha f2bcd71, rework: superseded select, move-back assignee, placeholder, Gesture.item (flow.ts authorized)
+- 2026-11-22T15:58:04Z verify-minted — coord 9 round 2, task task_48c0acc9d4de
+- 2026-11-22T16:00:45Z verdict — coord 9 APPROVE
+- 2026-11-22T16:00:45Z note — coord 9 nits for final review: move.css .mv-select repeats .px-field__input props; Move back assignee shows handle only (shared Assignee.tsx). Size watch: build with task 8 board page wired (uncommitted) measured 30140 B of 40960; item page, drag still to come (RK1).
+- 2026-11-22T16:01:13Z note — stray Orca 'New messages' dispatch ctx_3c7bcd79f77d (task task_9a35376c3c8a) on finished coord 9 verifier terminal, from C's scope note arriving after its worker_done; stopped, disposed, task closed
+- 2026-11-22T16:01:55Z note — C ruling coord 8: W1 a11y.spec.ts mobile tab-order test now ignores focus stops inside <main> (board page has focusables); task 8 Files extended with web/e2e/a11y.spec.ts (amendment to list in verdict ask)
+- 2026-11-22T16:05:33Z worker_done — coord 4, sha 0c915bd, pnpm 12 passes literal --: use 'pnpm run e2e fake.spec.ts'
+- 2026-11-22T16:05:33Z verify-minted — coord 4 round 1, task task_0dde2da5d335
+- 2026-11-22T16:07:53Z verdict — coord 4 APPROVE
+- 2026-11-22T16:07:53Z note — coord 4 nit for final review: fake.spec.ts:217 static-never-held test should hold('/') to prove it
+- 2026-11-22T16:08:55Z note — C ruling coord 8: W1 connection.spec.ts watchdog test was racy once /board renders after connect; fix = dedupe consecutive class entries + seed; task 8 Files extended with web/e2e/connection.spec.ts (amendment to list in verdict ask)
+- 2026-11-22T16:11:00Z worker_done — coord 8, sha 7caefa8, Files +a11y.spec.ts +connection.spec.ts (C rulings); board.css overrides filter-bar styles and hides .fb-count during Loading
+- 2026-11-22T16:11:00Z verify-minted — coord 8 round 1, task task_bc276c89f1c2
+- 2026-11-22T16:11:00Z worker_done — coord 11, sha 0bc3f48, SealView type exported as SealNotice (api-guard forbids generated name)
+- 2026-11-22T16:11:00Z verify-minted — coord 11 round 1, task task_203d9e456802
+- 2026-11-22T16:11:00Z note — amendment (record-only, list in verdict ask): item/seal.ts exports SealNotice, not SealView (design.md Key interfaces), since the R5.2 api-guard test forbids reusing the generated api SealView name
+- 2026-11-22T16:13:21Z verdict — coord 11 APPROVE
+- 2026-11-22T16:17:18Z rework-minted — coord 8 round 1, task task_39a0963cb141
+- 2026-11-22T16:17:33Z note — C ruling coord 8 rework: may edit FilterBar.tsx, filterbar.css, filterbar.test.tsx (task 7) for a Loading count prop and moving filter-bar overrides (amendment to list in verdict ask). Task 12 dispatched beside rework 8: its shared files with 8 (routes.ts, router.test.ts, routes.spec.ts) are not touched by the rework; task 10 held until 8 approved (shares Card/Column/BoardPage/board.css).
+- 2026-11-22T16:22:30Z worker_done — coord 8, sha 6a767b0, rework: rail re-observe, FilterBar count prop, gutter, centring; +routes.spec rail test
+- 2026-11-22T16:22:30Z verify-minted — coord 8 round 2, task task_c0e707adcfca
+- 2026-11-22T16:26:20Z verdict — coord 8 APPROVE
+- 2026-11-22T16:26:20Z gate — ask null on task_8f295b39ab58 (status dispatched): B1 bundle 43896 B > 40960 with task 12 (item page +7170 B, move UI first bundled +6542 B); DS16 re-gate?
+- 2026-11-22T16:26:33Z gate — ask (no gate row: Orca refuses a gate while task 12 worker is live) on task_8f295b39ab58 (status dispatched): B1 43896 B > 40960; DS16 re-gate?
+- 2026-11-22T16:27:33Z gate — B1 ruling (foreman) O1: entry chunk <= 40960 B gzip, total <= 57344 B, item page behind import(), check-size.mjs enforces and prints both; lazy item page shows designed loading state while chunk loads and retryable error state if chunk fails (offline), both e2e-tested; prefetch item chunk on card hover/focus or board idle with a stated budget; before/after numbers + ruling go in the verdict ask. design.md + tasks.md flipped to draft for revision; task 12 settling as WIP.
+- 2026-11-22T16:28:07Z note — revision: A task task_c1a5baffd9fa dispatch ctx_c54c66c9bc13 (design DS16/B1/B9 + lazy route + prefetch; tasks 10, 12-16 amended, new check-size coord). Task 10 held until revision approved.
+- 2026-11-22T16:28:38Z note — coord 12 WIP commit 7b7f1e2 (outcome failed, over B1 43896 B); disposed; coord to be replaced by revised spec
+- 2026-11-22T16:36:17Z gate — ask gate_6c83535d57cf on task_c1a5baffd9fa (status completed): approve design.md + tasks.md B1 O1 revision?
+- 2026-11-22T16:36:40Z gate — B1 revision approve (foreman). DV18 accepted. RK1: if entry passes 40960 B, apply fallback (transition dialogs behind import() at drop time, prefetched with item chunk, drop feedback visible while loading) without a new ask; record it + numbers in verdict ask. Ask again only if total would pass 57344 B.
+- 2026-11-22T16:36:45Z dag-materialized — 1 created, 6 replaced, 0 orphaned, 10 unchanged (map: .claude/orca-spec/runs/run_0bd6664bdd9d/dag-map.json)
