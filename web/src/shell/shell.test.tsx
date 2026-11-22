@@ -1,0 +1,202 @@
+import { renderToString } from "preact-render-to-string";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Board } from "../api";
+import { type LiveState, live } from "../live";
+import { match } from "../router";
+import { hhmm } from "./OfflineBanner";
+import { ShellView } from "./Shell";
+
+const board = { entries: [] } as unknown as Board;
+const base: LiveState = {
+  conn: "ready",
+  writable: true,
+  lastDataAt: null,
+  board,
+  needsYou: 7,
+  login: "aps",
+  sessionDialog: false,
+  retryAt: null,
+};
+
+function render(p: Partial<LiveState>, path = "/board", mobile = false) {
+  live.state.set({ ...base, ...p });
+  if (mobile)
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  return renderToString(
+    <ShellView m={match(path)}>
+      <p>PAGE</p>
+    </ShellView>,
+  );
+}
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const INTERNAL =
+  /\b(starting|ready|no-data|session-ended|waiting-human|needs-you|item-new|item-tab|item-edit|not-found|annotate|root)\b/;
+
+afterEach(() => vi.unstubAllGlobals());
+
+const CASES: [string, Partial<LiveState>, string][] = [
+  ["starting", { conn: "starting", board: null, needsYou: 0 }, "/board"],
+  ["ready", {}, "/board"],
+  ["reconnecting", { conn: "reconnecting" }, "/board"],
+  ["offline", { conn: "offline", lastDataAt: new Date(2026, 0, 1, 14, 2).getTime() }, "/board"],
+  ["no-data", { conn: "no-data", board: null, needsYou: 0, retryAt: Date.now() + 5000 }, "/board"],
+  ["session-ended", { conn: "session-ended", sessionDialog: true }, "/board"],
+  ["session-ended, no data", { conn: "session-ended", board: null, needsYou: 0 }, "/board"],
+  ["open", { conn: "starting", board: null }, "/open"],
+  ["item", {}, "/items/it_0123456789"],
+  ["item-new", {}, "/items/new"],
+  ["not-found", {}, "/nope"],
+];
+
+describe.each([false, true])("mobile=%s", (mobile) => {
+  test.each(CASES)("%s: no internal names, landmarks present", (_, p, path) => {
+    const html = render(p, path, mobile);
+    expect(text(html)).not.toMatch(INTERNAL);
+    expect(html).toContain('<main id="main" tabindex="-1"');
+    expect(html).toContain("<header");
+    expect(html.indexOf("Skip to content")).toBeLessThan(html.indexOf("<header"));
+  });
+});
+
+describe("desktop", () => {
+  test("ready: destinations, badge folded into link name, New item enabled, avatar", () => {
+    const html = render({});
+    expect(html).toContain('aria-label="Main"');
+    for (const w of ["Pernix", "Mission Control", "Board", "Needs you", "Project", "System"])
+      expect(html).toContain(w);
+    expect(text(html)).toContain("Needs you 7 , 7 waiting");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toMatch(
+      /<button type="button" class="px-btn px-btn--secondary px-btn--md">New item/,
+    );
+    expect(html).toContain(">pernixd<");
+    expect(html).toContain('aria-label="A"');
+    expect(html).toContain("PAGE");
+  });
+
+  test("badge hidden at 0, avatar falls back to Y", () => {
+    const html = render({ needsYou: 0, login: null });
+    expect(html).not.toContain("waiting");
+    expect(html).toContain('aria-label="Y"');
+  });
+
+  test("starting: logo only, busy empty main", () => {
+    const html = render({ conn: "starting", board: null });
+    expect(html).toContain("Mission Control");
+    expect(html).not.toContain('aria-label="Main"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).not.toContain("PAGE");
+  });
+
+  test("reconnecting: connection word, toast, New item disabled", () => {
+    const html = render({ conn: "reconnecting" });
+    expect(html).toContain("Reconnecting…");
+    expect(html).toContain("Connection dropped. Reconnecting to pernixd…");
+    expect(html).toMatch(/disabled[^>]*>New item/);
+    expect(html).toContain("PAGE");
+  });
+
+  test("offline: banner with data time and Retry", () => {
+    const at = new Date(2026, 0, 1, 14, 2).getTime();
+    const html = render({ conn: "offline", lastDataAt: at });
+    expect(hhmm(at)).toBe("14:02");
+    expect(html).toContain("pernixd offline");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Can't reach pernixd");
+    expect(html).toContain("Showing data from 14:02. Changes are off until it reconnects.");
+    expect(html).toContain(">Retry<");
+    expect(html).toMatch(/disabled[^>]*>New item/);
+  });
+
+  test("no-data: error page with countdown, destinations, no page", () => {
+    const html = render({ conn: "no-data", board: null, needsYou: 0, retryAt: Date.now() + 5000 });
+    expect(html).toContain('aria-label="Main"');
+    expect(html).toContain("The Pernix daemon is not answering on this machine.");
+    expect(html).toContain("pernix daemon status");
+    expect(html).toContain("Retry now");
+    expect(html).toContain("Retrying in 5 s");
+    expect(html).not.toContain("PAGE");
+  });
+
+  test("session ended with data: dialog over stale page", () => {
+    const html = render({ conn: "session-ended", sessionDialog: true });
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain("Your session ended");
+    expect(html).toContain(
+      "This browser session has ended. Your items are safe. Run <code>pernix open</code> in a terminal to continue.",
+    );
+    expect(html).toContain("$ pernix open");
+    expect(html).toContain("Copy pernix open");
+    expect(html).toContain('aria-label="Close"');
+    expect(html).toContain("PAGE");
+  });
+
+  test("session ended, dialog dismissed: no dialog", () => {
+    expect(render({ conn: "session-ended", sessionDialog: false })).not.toContain('role="dialog"');
+  });
+
+  test("session ended without data: card under logo-only top bar", () => {
+    const html = render({ conn: "session-ended", board: null });
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('aria-label="Main"');
+    expect(html).toContain("Your session ended");
+    expect(html).toContain("Copy pernix open");
+    expect(html).not.toContain('aria-label="Close"');
+    expect(html).not.toContain("PAGE");
+  });
+});
+
+describe("mobile", () => {
+  test("ready root: header with New icon button, tab bar with badge", () => {
+    const html = render({}, "/needs-you", true);
+    expect(html).not.toContain("Mission Control");
+    expect(html).toContain('aria-label="New item"');
+    expect(html).toContain('class="px-tabbar" aria-label="Main"');
+    expect(text(html)).toContain("Needs you , 7 waiting");
+    expect(html).not.toContain("Account menu");
+  });
+
+  test("reconnecting: short toast", () => {
+    const html = render({ conn: "reconnecting" }, "/board", true);
+    expect(html).toContain("Reconnecting to pernixd…");
+    expect(html).not.toContain("Connection dropped");
+    expect(html).toMatch(/aria-label="New item"[^>]*disabled/);
+  });
+
+  test("offline: banner without Retry button", () => {
+    const html = render({ conn: "offline", lastDataAt: Date.now() }, "/board", true);
+    expect(html).toContain("Can't reach pernixd");
+    expect(html).not.toContain(">Retry<");
+  });
+
+  test("item: detail header with back and id, no tab bar", () => {
+    const html = render({}, "/items/it_0123456789", true);
+    expect(html).toContain('aria-label="Back"');
+    expect(html).toContain("it_0123456789");
+    expect(html).toContain('id="px-header-slot"');
+    expect(html).not.toContain("px-tabbar");
+  });
+
+  test("create: form header with title", () => {
+    const html = render({}, "/items/new", true);
+    expect(html).toContain('aria-label="Back"');
+    expect(html).toContain("New item");
+    expect(html).not.toContain("px-tabbar");
+  });
+
+  test("session ended with data: bottom sheet", () => {
+    const html = render({ conn: "session-ended", sessionDialog: true }, "/board", true);
+    expect(html).toContain("px-sheet");
+    expect(html).toContain("Your session ended");
+  });
+
+  test("no-data: root header, tab bar, error page", () => {
+    const html = render({ conn: "no-data", board: null, needsYou: 0 }, "/items/new", true);
+    expect(html).toContain("px-tabbar");
+    expect(html).toContain("Retry now");
+  });
+});

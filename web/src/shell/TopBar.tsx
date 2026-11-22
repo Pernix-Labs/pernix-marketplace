@@ -1,0 +1,69 @@
+import { navigate } from "../router";
+import type { Route } from "../routes";
+import { Button } from "../ui/Button";
+import { Connection, type ConnectionState } from "../ui/Connection";
+import { NavItem } from "../ui/NavItem";
+import { AvatarMenu } from "./AvatarMenu";
+import { DESTS } from "./TabBar";
+
+export function Brand({ sub = true }: { sub?: boolean }) {
+  return (
+    <div class="px-brand">
+      <span class="px-brand__mark" aria-hidden="true">
+        P
+      </span>
+      <span class="px-brand__name">Pernix</span>
+      {sub && <span class="px-brand__sub">Mission Control</span>}
+    </div>
+  );
+}
+
+function follow(e: MouseEvent) {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  navigate((e.currentTarget as HTMLAnchorElement).getAttribute("href") ?? "/board");
+}
+
+export type TopBarProps = {
+  connection: ConnectionState;
+  active: Route["nav"];
+  needsYou: number;
+  ready: boolean;
+  login: string | null;
+};
+
+export function TopBar(props: TopBarProps | { bare: true }) {
+  if ("bare" in props) {
+    return (
+      <div class="px-topbar">
+        <Brand />
+      </div>
+    );
+  }
+  const { connection, active, needsYou, ready, login } = props;
+  return (
+    <div class="px-topbar">
+      <Brand />
+      <nav class="px-topbar__nav" aria-label="Main">
+        {DESTS.map((d) => (
+          <NavItem
+            key={d.nav}
+            href={d.href}
+            onClick={follow}
+            icon={d.icon}
+            label={d.label}
+            active={d.nav === active}
+            count={d.nav === "needs-you" && needsYou > 0 ? needsYou : undefined}
+          />
+        ))}
+      </nav>
+      <div class="px-topbar__end">
+        <Connection state={connection} />
+        <Button disabled={!ready} onClick={() => navigate("/items/new")}>
+          New item
+        </Button>
+        <AvatarMenu login={login} />
+      </div>
+    </div>
+  );
+}
