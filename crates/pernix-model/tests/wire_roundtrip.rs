@@ -503,6 +503,7 @@ fn system_status() {
             RepoRow {
                 repo: "r",
                 name: TRICKY,
+                path: "/scratch/clones/r",
                 project: Some("p"),
                 login: None,
                 last_push: None,
@@ -515,6 +516,7 @@ fn system_status() {
             RepoRow {
                 repo: "r2",
                 name: "n",
+                path: "/scratch/clones/r2",
                 project: None,
                 login: Some("octo"),
                 last_push: None,
