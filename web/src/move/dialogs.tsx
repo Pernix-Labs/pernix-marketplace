@@ -1,0 +1,184 @@
+import { useState } from "preact/hooks";
+import type { ItemView, Needs, PreconditionReport, Status } from "../api";
+import { statusLabel } from "../text/labels";
+import { docsApprovedRows, preText } from "../text/rules";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { Icon } from "../ui/Icon";
+import { useMobile } from "../ui/media";
+import { Overlay } from "../ui/Overlay";
+import { Skeleton } from "../ui/Skeleton";
+import { Textarea } from "../ui/Textarea";
+import { TextField } from "../ui/TextField";
+import type { DialogKind, MoveInput } from "./needs";
+
+export type InputKind = Exclude<DialogKind, "none">;
+
+const filled = (s?: string) => !!s?.trim();
+
+/** Whether the dialog's primary button is enabled for `input`. */
+export function ready(kind: InputKind, needs: Needs, input: MoveInput): boolean {
+  if (kind !== "move-back") return filled(input.reason);
+  return (
+    (!needs.reason || filled(input.reason)) &&
+    (!needs.quote || filled(input.quote)) &&
+    (!needs.prRef || input.pr !== undefined)
+  );
+}
+
+/** Rejections so far at the stage `to` enters; the next round is this + 1. */
+const rejections = (item: ItemView, to: Status) =>
+  to === "qa" ? item.qa.rejections : item.review.rejections;
+
+export function InputDialog({
+  kind,
+  id,
+  to,
+  needs,
+  item,
+  onConfirm,
+  onClose,
+}: {
+  kind: InputKind;
+  id: string;
+  to: Status;
+  needs: Needs;
+  /** Override needs it for the round number; shows Skeleton until it arrives. */
+  item?: ItemView | null;
+  onConfirm: (input: MoveInput) => void;
+  onClose: () => void;
+}) {
+  const mobile = useMobile();
+  const size = mobile ? "touch" : "md";
+  const [input, setInput] = useState<MoveInput>({});
+  const set = (k: keyof MoveInput) => (e: Event) => {
+    const v = (e.currentTarget as HTMLInputElement).value;
+    setInput((i) => ({ ...i, [k]: k === "pr" ? (/^\d+$/.test(v) ? Number(v) : undefined) : v }));
+  };
+  const reason = (helper: string) => (
+    <Textarea label="Reason" helper={helper} size={size} required onInput={set("reason")} />
+  );
+  const footer = (variant: "danger" | "primary", label: string) => [
+    <Button key="c" size={size} onClick={onClose}>
+      Cancel
+    </Button>,
+    <Button
+      key="p"
+      variant={variant}
+      size={size}
+      disabled={!ready(kind, needs, input)}
+      onClick={() => onConfirm(input)}
+    >
+      {label}
+    </Button>,
+  ];
+  const st = statusLabel(to);
+
+  if (kind === "abandon")
+    return (
+      <Overlay
+        size="md"
+        title={`Abandon ${id}?`}
+        summary="It becomes read-only. Threads freeze and the assignment ends."
+        footer={footer("danger", "Abandon item")}
+        onClose={onClose}
+      >
+        {reason("Required. Kept in history.")}
+        <TextField
+          label="Superseded by (optional)"
+          helper="Links the two items."
+          size={size}
+          onInput={set("supersededBy")}
+        />
+      </Overlay>
+    );
+
+  if (kind === "override") {
+    const n = item ? rejections(item, to) : null;
+    return (
+      <Overlay
+        size="md"
+        title="Override the round cap"
+        summary={n === null ? <Skeleton /> : `Lets ${id} enter ${st} round ${n + 1}.`}
+        footer={footer("danger", "Override")}
+        onClose={onClose}
+      >
+        {n !== null && (
+          <Banner tone="warning" title="Round cap reached" size={mobile ? "mobile" : "desktop"}>
+            {`${st} rejected it ${n} times. It now waits on the foreman.`}
+          </Banner>
+        )}
+        {reason("Required. Shown in history with your name.")}
+      </Overlay>
+    );
+  }
+
+  return (
+    <Overlay
+      title={`Move ${id} back to ${st}?`}
+      summary={needs.confirmDrop ? "This drops the current assignment." : undefined}
+      footer={footer("primary", `Move to ${st}`)}
+      onClose={onClose}
+    >
+      {(needs.reason || needs.quote || needs.prRef) && [
+        needs.reason && reason("Required. Kept in history."),
+        needs.quote && <Textarea label="Quote" size={size} required onInput={set("quote")} />,
+        needs.prRef && (
+          <TextField label="PR number" size={size} inputMode="numeric" onInput={set("pr")} />
+        ),
+      ]}
+    </Overlay>
+  );
+}
+
+/** Every checked precondition with pass/fail; `docs-approved` splits per gate when the item is known. */
+export function failedRows(r: PreconditionReport, item?: ItemView | null) {
+  return r.checked.flatMap((p) => {
+    const pass = !r.failed.includes(p);
+    if (p === "docs-approved" && item?.docs)
+      return docsApprovedRows({ item }).map((x) => ({ text: x.text, pass: pass || x.pass }));
+    return [{ text: preText(p, { item }), pass }];
+  });
+}
+
+export function FailedDialog({
+  id,
+  to,
+  report,
+  item,
+  onClose,
+}: {
+  id: string;
+  to: Status;
+  report: PreconditionReport;
+  item?: ItemView | null;
+  onClose: () => void;
+}) {
+  const mobile = useMobile();
+  const st = statusLabel(to);
+  return (
+    <Overlay
+      title={`Can't move to ${st}`}
+      summary="The daemon rejected the move. Nothing changed."
+      footer={
+        <Button variant="primary" size={mobile ? "touch" : "md"} onClick={onClose}>
+          Got it
+        </Button>
+      }
+      onClose={onClose}
+    >
+      <p class="mv-needs">{`Moving ${id} to ${st} needs:`}</p>
+      <ul class={`mv-checks${mobile ? " mv-checks--touch" : ""}`}>
+        {failedRows(report, item).map((x) => (
+          <li key={x.text} class={x.pass ? "mv-check" : "mv-check mv-check--fail"}>
+            <Icon name={x.pass ? "check" : "close"} />
+            <span>
+              <span class="px-sr-only">{x.pass ? "Pass: " : "Fail: "}</span>
+              {x.text}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Overlay>
+  );
+}
