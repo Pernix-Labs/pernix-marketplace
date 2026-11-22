@@ -116,3 +116,7 @@ run: run_dd8af7f0a242
 - 2026-11-22T09:44:32Z note — review round 2: 1 high regression F1 (reconnect window after bare reopen); other fixes verified; 5 skips all desktop-only; fix worker task_beaa553e4cd2
 - 2026-11-22T09:45:53Z note — F1 fixed 5893ae0 (test live.test.ts:207); review rounds done (2 of 2)
 - 2026-11-22T09:46:19Z note — pre-PR literal scan: fixture login matching a real handle in shell.test.tsx; one-off task_41c7d264a3b9 replaces it
+- 2026-11-22T09:47:59Z note — PR #13 opened at bc6f63d; local CI evidence workers dispatched (macOS host, ubuntu:24.04 container)
+- 2026-11-22T10:04:01Z note — macOS CI evidence at bc6f63d: all steps exit 0; cargo 1856 passed/0 failed/5 ignored; web vitest 273 + playwright 75 passed/5 skipped; windows-msvc cross-clippy clean (run 1 cargo tests failed only on SocketPathTooLong from a long scratch TMPDIR, rerun with short TMPDIR)
+- 2026-11-22T10:14:31Z note — Linux CI evidence (ubuntu:24.04 aarch64) at bc6f63d: all steps exit 0; check 232 pass; cargo 1857 passed/0 failed/3 ignored; web vitest 273 + playwright 75 passed/5 skipped; install-deps needed in container
+- 2026-11-22T10:14:31Z gate — ask gate_55c6a371c3e4 on task_c2a8a3ee57ea (status completed): PR #13 verdict
