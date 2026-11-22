@@ -1,3 +1,4 @@
+import type { BoardEntry, Status } from "../src/api";
 import { boardOf, event, itemOf, movesFor, ruleError, withEvents } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
@@ -185,6 +186,38 @@ test("setItem is served by GET /api/items/:id; other ids stay the default", asyn
     body: "{}",
   });
   expect((await cmd.json()).itemView).toEqual(v);
+});
+
+test("override lifts the hold; only in the held stage does it also move back (engine T8)", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const b = boardOf(24);
+  fake.setBoard(b);
+  const at = (s: Status) => b.entries.find((x) => x.status === s) as BoardEntry;
+  const ip = itemOf(at("in-progress"), { moves: movesFor("in-progress", "override") });
+  const cr = itemOf(at("code-review"), { moves: movesFor("code-review", "override") });
+  expect([ip.review.heldSince, cr.review.heldSince]).not.toContain(null);
+  fake.setItem(ip);
+  fake.setItem(cr);
+  const post = (id: string) =>
+    fetch(`${fake.url}/api/items/${id}/commands`, {
+      method: "POST",
+      headers: keyed(cookie),
+      body: JSON.stringify({ kind: "override", reason: "r" }),
+    });
+  const lifted = { heldSince: null, overrides: 1 };
+  expect((await (await post(ip.id)).json()).itemView).toMatchObject({
+    status: "in-progress",
+    review: lifted,
+  });
+  expect((await (await post(cr.id)).json()).itemView).toMatchObject({
+    status: "in-progress",
+    review: lifted,
+  });
+  const again = await post(ip.id);
+  expect(again.status).toBe(409);
+  expect(await again.json()).toEqual(ruleError("nothing-held"));
 });
 
 test("onCommand responds with status/body, 409 rule error, or destroys the socket", async ({

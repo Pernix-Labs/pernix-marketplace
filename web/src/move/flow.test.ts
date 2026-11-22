@@ -23,6 +23,7 @@ const f = vi.hoisted(() => ({
   resyncs: new Set<() => void>(),
   toast: vi.fn(),
   opt: { sending: vi.fn(), sent: vi.fn(), rollback: vi.fn() },
+  entry: { to: "in-progress" },
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
@@ -68,8 +69,17 @@ const moves = (over: Partial<Record<Status, MoveView["verdict"]>> = {}) =>
       "abandoned",
     ] as Status[]
   ).map((to) => ({ to, verdict: over[to] ?? "unreachable" }));
-const item = (over?: Parameters<typeof moves>[0]) =>
-  ({ id: "it_1", deps: [], moves: moves(over) }) as unknown as ItemView;
+const item = (over?: Parameters<typeof moves>[0], o: object = {}) =>
+  ({
+    id: "it_1",
+    status: "planned",
+    deps: [],
+    skips: [],
+    review: { heldSince: null },
+    qa: { heldSince: null },
+    moves: moves(over),
+    ...o,
+  }) as unknown as ItemView;
 const ok = <T>(value: T): Result<T> => ({ ok: true, value, status: 200 });
 type Verdicts = Partial<Record<Status, MoveView["verdict"]>>;
 const allowedIP: Verdicts = {
@@ -100,6 +110,7 @@ beforeEach(() => {
   f.resyncs.clear();
   f.toast.mockReset();
   for (const m of Object.values(f.opt)) m.mockReset();
+  f.opt.sending.mockReturnValue(f.entry);
   announcement.set("");
 });
 
@@ -185,7 +196,7 @@ test("allowed: overlay, command with body, 200 -> sent and announced", async () 
   expect(f.sent[0].key).toMatch(/^[0-9a-f-]{36}$/);
   f.sent[0].res(ok({} as Applied));
   expect(await done).toBeUndefined();
-  expect(f.opt.sent).toHaveBeenCalledWith("it_1");
+  expect(f.opt.sent).toHaveBeenCalledWith(f.entry);
   expect(f.opt.rollback).not.toHaveBeenCalled();
   expect(announcement.get()).toBe("Moved it_1 to In Progress.");
 });
@@ -213,6 +224,86 @@ test("engine shape: a held round cap (rejected + round-cap-reached + override) o
   void choose(g, "in-progress", { reason: "cap" });
   await flush();
   expect(f.sent[0].body).toEqual({ kind: "override", reason: "cap" });
+});
+
+test("Override outside the held stage only lifts the hold: no paint, then the move is sent", async () => {
+  const g = beginMove("it_1", "in-progress");
+  const at = { status: "in-progress", review: { heldSince: 1 } };
+  f.reads.shift()?.(
+    ok(
+      item({ "code-review": held({ "round-cap-reached": { stage: "code-review" } }) as never }, at),
+    ),
+  );
+  await flush();
+  const done = choose(g, "code-review", { reason: "cap" });
+  await flush();
+  expect(f.sent[0].body).toEqual({ kind: "override", reason: "cap" });
+  expect(f.opt.sending).not.toHaveBeenCalled();
+  f.sent[0].res(ok({} as Applied));
+  await flush();
+  expect(announcement.get()).toBe("");
+  expect(f.opt.sending).toHaveBeenCalledWith("it_1", "code-review");
+  expect(f.sent[1].body).toEqual({
+    kind: "move",
+    to: "code-review",
+    reason: null,
+    quote: null,
+    supersededBy: null,
+    pr: null,
+  });
+  expect(f.sent[1].key).not.toBe(f.sent[0].key);
+  f.sent[1].res(ok({} as Applied));
+  expect(await done).toBeUndefined();
+  expect(announcement.get()).toBe("Moved it_1 to Code Review.");
+});
+
+test("Override in the held stage is the move (T8): one command, painted and announced", async () => {
+  const g = beginMove("it_1", "code-review");
+  const at = { status: "code-review", review: { heldSince: 1 } };
+  f.reads.shift()?.(
+    ok(
+      item({ "in-progress": held({ "round-cap-reached": { stage: "code-review" } }) as never }, at),
+    ),
+  );
+  await flush();
+  const done = choose(g, "in-progress", { reason: "cap" });
+  await flush();
+  expect(f.opt.sending).toHaveBeenCalledWith("it_1", "in-progress");
+  f.sent[0].res(ok({} as Applied));
+  expect(await done).toBeUndefined();
+  expect(f.sent).toHaveLength(1);
+  expect(f.opt.sent).toHaveBeenCalledWith(f.entry);
+  expect(announcement.get()).toBe("Moved it_1 to In Progress.");
+});
+
+test("Override refused: nothing painted, no move sent", async () => {
+  const g = beginMove("it_1", "in-progress");
+  const at = { status: "in-progress", review: { heldSince: 1 } };
+  f.reads.shift()?.(
+    ok(
+      item({ "code-review": held({ "round-cap-reached": { stage: "code-review" } }) as never }, at),
+    ),
+  );
+  await flush();
+  const done = choose(g, "code-review", { reason: "cap" });
+  await flush();
+  f.sent[0].res(apiErr("rule", { rule: "nothing-held" }));
+  await done;
+  expect(f.sent).toHaveLength(1);
+  expect(f.opt.sending).not.toHaveBeenCalled();
+  expect(f.opt.rollback).not.toHaveBeenCalled();
+  expect(f.toast).toHaveBeenCalledWith("error", ruleText("nothing-held"));
+});
+
+test("a refusal's rule text uses the gesture's item (skipped stages)", async () => {
+  const g = beginMove("it_1", "planned");
+  f.reads.shift()?.(ok(item(allowedIP, { skips: ["code-review"] })));
+  await flush();
+  const done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res(apiErr("rule", { rule: rejected }));
+  await done;
+  expect(f.toast).toHaveBeenCalledWith("error", "Only after In Progress");
 });
 
 test("capacity-full stays a locked row and never sends override", async () => {
@@ -271,7 +362,7 @@ async function failWith(r: Result<never>) {
   await flush();
   f.sent[0].res(r);
   const out = await done;
-  expect(f.opt.rollback).toHaveBeenCalledWith("it_1");
+  expect(f.opt.rollback).toHaveBeenCalledWith("it_1", f.entry);
   expect(f.opt.sent).not.toHaveBeenCalled();
   return out;
 }
@@ -359,7 +450,7 @@ test("network failure retries once with the same key; a 200 on retry keeps the m
   f.sent[1].res(ok({ replayed: true, events: [], itemView: null } as unknown as Applied));
   expect(await done).toBeUndefined();
   expect(f.opt.rollback).not.toHaveBeenCalled();
-  expect(f.opt.sent).toHaveBeenCalledWith("it_1");
+  expect(f.opt.sent).toHaveBeenCalledWith(f.entry);
 });
 
 test("network failure twice rolls back and says the move was not confirmed", async () => {
@@ -370,7 +461,7 @@ test("network failure twice rolls back and says the move was not confirmed", asy
   await flush();
   f.sent[1].res({ ok: false, fail: { type: "network" } });
   await done;
-  expect(f.opt.rollback).toHaveBeenCalledWith("it_1");
+  expect(f.opt.rollback).toHaveBeenCalledWith("it_1", f.entry);
   expect(f.toast).toHaveBeenCalledWith("error", "Couldn't confirm the move of it_1.");
 });
 

@@ -207,6 +207,7 @@ export function blockClick(t: EventTarget) {
 
 export function attach(root: HTMLElement, mobile: boolean, drop: Env["drop"]): () => void {
   let s: Session | null = null;
+  let cursor: Env | null = null;
   let stopSession = () => {};
 
   const suppressClick = () => blockClick(window);
@@ -271,6 +272,7 @@ export function attach(root: HTMLElement, mobile: boolean, drop: Env["drop"]): (
         document.body.append(ghost);
         card.classList.add("px-card--lifted");
         html.classList.add("px-drag");
+        cursor = env;
       },
       rects: () =>
         [...root.querySelectorAll<HTMLElement>(".px-col[data-status]")].map((c) => {
@@ -290,7 +292,8 @@ export function attach(root: HTMLElement, mobile: boolean, drop: Env["drop"]): (
         cancelAnimationFrame(frame);
         ghost?.remove();
         card.classList.remove("px-card--lifted");
-        html.classList.remove("px-drag", "px-drag--wait");
+        // A later drag owns the page classes; a pending drop ending must not strip them.
+        if (cursor === env) html.classList.remove("px-drag", "px-drag--wait");
       },
       suppressClick,
       drop,

@@ -88,8 +88,34 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     setTimeout(() => emit(ev), 0);
     return { status: 200, body: { ...fx.applied(id), events: [ev], itemView: moved } };
   };
+  // Engine check_override/commit_override: lift the hold; only in the held stage also move back (T8/T10).
+  const override = (id: string): CommandReply => {
+    const v = items.get(id) ?? fx.item(id);
+    const { status, review, qa } = v;
+    const stage =
+      status === "qa" && qa.heldSince !== null
+        ? "qa"
+        : review.heldSince !== null
+          ? "code-review"
+          : qa.heldSince !== null
+            ? "qa"
+            : null;
+    if (!stage) return { status: 409, body: fx.ruleError("nothing-held") };
+    const lifted = {
+      heldSince: null,
+      overrides: v[stage === "qa" ? "qa" : "review"].overrides + 1,
+    };
+    items.set(
+      id,
+      stage === "qa"
+        ? { ...v, qa: { ...qa, ...lifted } }
+        : { ...v, review: { ...review, ...lifted } },
+    );
+    return stage === status ? move(id, "in-progress") : { status: 200, body: applied(id) };
+  };
   let onCommand = (id: string, body: unknown): CommandReply => {
     const b = body as { kind?: string; to?: Status } | null;
+    if (b?.kind === "override") return override(id);
     return b?.kind === "move" && b.to ? move(id, b.to) : { status: 200, body: applied(id) };
   };
   const holds = new Set<{ prefix: string; gate: Promise<void> }>();

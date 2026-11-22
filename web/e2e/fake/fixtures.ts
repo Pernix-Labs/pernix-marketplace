@@ -28,6 +28,7 @@ import type {
   RowId,
   RuleError,
   SectionAge,
+  Stage,
   Staged,
   Status,
   SystemStatus,
@@ -358,21 +359,27 @@ export function movesFor(from: Status, scenario: MoveScenario = "allowed"): Item
       case "confirm-drop":
         return allowed({ confirmDrop: true });
       case "override":
-        return {
-          rejected: {
-            error: report(
-              { "round-cap-reached": { stage: "code-review" } },
-              ["round-cap"],
-              ["round-cap"],
-              "T8",
-            ),
-            needs: { ...NO_NEEDS, override: true, reason: true },
-          },
-        };
+        return allowed();
     }
   };
+  // Engine: a code review hold rejects T7 (into Code Review) and T8 (back from it) with round-cap.
+  const held = (row: RowId): MoveVerdictView => ({
+    rejected: {
+      error: report(
+        { "round-cap-reached": { stage: "code-review" } },
+        ["round-cap"],
+        ["round-cap"],
+        row,
+      ),
+      needs: { ...NO_NEEDS, override: true, reason: true },
+    },
+  });
   const verdict = (to: Status, i: number): MoveVerdictView => {
     if (to === from || from === "abandoned" || from === "done") return "unreachable";
+    if (scenario === "override" && from === "in-progress" && to === "code-review")
+      return held("T7");
+    if (scenario === "override" && from === "code-review" && to === "in-progress")
+      return held("T8");
     if (to === "abandoned")
       return allowed({ reason: true, supersededBy: scenario === "superseded-by" });
     if (i === at + 1) return forward();
@@ -399,12 +406,23 @@ export const withEvents = (n: number, item = "item-1") =>
 const doc = (gate: DocGate) =>
   ({ gate, current: null, submittedAt: null, approval: null, changesOn: null }) satisfies DocState;
 
+const heldOn = (moves: ItemView["moves"], stage: Stage) =>
+  moves.some((m) =>
+    JSON.stringify(m.verdict).includes(`{"round-cap-reached":{"stage":"${stage}"}}`),
+  )
+    ? T0
+    : null;
+
 export function itemOf(
   e: BoardEntry,
   o: { moves?: ItemView["moves"]; history?: HistoryView[]; pr?: PrState | null } = {},
 ): ItemView {
+  const base = item(e.id);
+  const moves = o.moves ?? movesFor(e.status);
   return {
-    ...item(e.id),
+    ...base,
+    review: { ...base.review, heldSince: heldOn(moves, "code-review") },
+    qa: { ...base.qa, heldSince: heldOn(moves, "qa") },
     type: e.type,
     status: e.status,
     statusSince: e.statusSince,
@@ -419,7 +437,7 @@ export function itemOf(
     flags: e.flags,
     seal: e.seal,
     writable: e.writable,
-    moves: o.moves ?? movesFor(e.status),
+    moves,
     history: o.history ?? [],
     pr: o.pr ?? null,
   } satisfies ItemView;

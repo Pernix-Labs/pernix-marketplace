@@ -175,36 +175,56 @@ export async function choose(
   await current(g);
   const t = g.targets?.find((x) => x.to === to);
   if (g.failed || to === g.from || t?.kind !== "allowed") return;
-  const body = commandFor(to, t.needs, input, t.hold);
-  const k = JSON.stringify(body);
-  const send = s.sends.get(k) ?? client.action(client.command);
-  s.sends.set(k, send);
-  optimistic.sending(g.id, to);
-  let r = await send(g.id, body);
-  // Unknown outcome: one retry with the same Idempotency-Key is safe (the daemon replays it).
-  const lost = !r.ok && r.fail.type === "network";
-  if (lost) r = await send(g.id, body);
-  if (r.ok) {
-    optimistic.sent(g.id);
-    if (s.seed && r.value.itemView) s.seed.onApplied(r.value.itemView, r.value.events);
-    announcement.set(`Moved ${g.id} to ${statusLabel(to)}.`);
-    return;
+  const bodies = [commandFor(to, t.needs, input, t.hold)];
+  // Engine commit_override: only in the held stage does it apply the backward move itself (T8/T10).
+  if (t.hold) {
+    const by = g.item && overrideMoves(g.item);
+    if (by) to = by;
+    else bodies.push(commandFor(to, t.needs, {}));
   }
-  optimistic.rollback(g.id);
-  const f = r.fail;
-  if (f.type === "api" && f.status === 401) return; // shell shows Session ended
-  if (f.type === "api" && "rule" in f.error.detail) {
-    const rule = f.error.detail.rule;
-    if (typeof rule === "object" && "preconditions" in rule) {
-      announcement.set(`Can't move to ${statusLabel(to)}.`);
-      return { failed: rule.preconditions };
+  for (const [i, body] of bodies.entries()) {
+    const paint = i === bodies.length - 1;
+    const k = JSON.stringify(body);
+    const send = s.sends.get(k) ?? client.action(client.command);
+    s.sends.set(k, send);
+    const p = paint && optimistic.sending(g.id, to);
+    let r = await send(g.id, body);
+    // Unknown outcome: one retry with the same Idempotency-Key is safe (the daemon replays it).
+    const lost = !r.ok && r.fail.type === "network";
+    if (lost) r = await send(g.id, body);
+    if (r.ok) {
+      if (p) optimistic.sent(p);
+      if (s.seed && r.value.itemView) s.seed.onApplied(r.value.itemView, r.value.events);
+      continue;
     }
-    say(ruleText(rule, {}, f.error.message));
+    if (p) optimistic.rollback(g.id, p);
+    const f = r.fail;
+    if (f.type === "api" && f.status === 401) return; // shell shows Session ended
+    if (f.type === "api" && "rule" in f.error.detail) {
+      const rule = f.error.detail.rule;
+      if (typeof rule === "object" && "preconditions" in rule) {
+        announcement.set(`Can't move to ${statusLabel(to)}.`);
+        return { failed: rule.preconditions };
+      }
+      say(ruleText(rule, { item: g.item }, f.error.message));
+      return;
+    }
+    say(
+      lost && f.type === "network"
+        ? `Couldn't confirm the move of ${g.id}.`
+        : `Couldn't move ${g.id}. Nothing changed.`,
+    );
     return;
   }
-  say(
-    lost && f.type === "network"
-      ? `Couldn't confirm the move of ${g.id}.`
-      : `Couldn't move ${g.id}. Nothing changed.`,
-  );
+  announcement.set(`Moved ${g.id} to ${statusLabel(to)}.`);
+}
+
+function overrideMoves({ status, review, qa }: ItemView): Status | null {
+  const stage =
+    status === "qa" && qa.heldSince !== null
+      ? "qa"
+      : review.heldSince !== null
+        ? "code-review"
+        : qa.heldSince !== null && "qa";
+  return stage === status ? "in-progress" : null;
 }

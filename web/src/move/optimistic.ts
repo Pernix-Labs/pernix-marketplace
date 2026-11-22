@@ -22,18 +22,22 @@ export function apply(entries: BoardEntry[]): BoardEntry[] {
 
 const confirmed = (p: Pending) => p.after !== null && live.state.get().boardSeq > p.after;
 
-export const sending = (id: string, to: Status) =>
-  edit((m) => m.set(id, { to, after: null, prev: m.get(id) }));
-export const rollback = (id: string) =>
+export function sending(id: string, to: Status): Pending {
+  const p: Pending = { to, after: null, prev: overlay.get().get(id) };
+  edit((m) => m.set(id, p));
+  return p;
+}
+export const rollback = (id: string, p: Pending) =>
   edit((m) => {
-    const prev = m.get(id)?.prev;
-    if (prev && !confirmed(prev)) m.set(id, prev);
+    const top = m.get(id);
+    if (top !== p) {
+      for (let q = top; q; q = q.prev) if (q.prev === p) q.prev = p.prev;
+    } else if (p.prev && !confirmed(p.prev)) m.set(id, p.prev);
     else m.delete(id);
   });
-export function sent(id: string): void {
-  const p = overlay.get().get(id);
-  if (p) edit((m) => m.set(id, { ...p, after: live.boardReads() }));
-}
+export const sent = (p: Pending) => {
+  p.after = live.boardReads();
+};
 
 // Snapshot wins once a read started after the daemon applied the move. Client sequence only, never Board.at.
 live.state.sub(() => {

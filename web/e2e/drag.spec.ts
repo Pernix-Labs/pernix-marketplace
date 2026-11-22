@@ -331,7 +331,13 @@ test("Move back asks to confirm with a reason", async ({ fake, page, posts }) =>
   });
 });
 
-test("Override sends an override command with its reason", async ({ fake, page, posts }) => {
+const said = (page: Page) => page.locator(".px-sr-only[role=status]");
+
+test("Override outside the held stage (T7) only lifts the hold, then sends the move", async ({
+  fake,
+  page,
+  posts,
+}) => {
   const { e } = setup(fake, "in-progress", "override");
   await ready(page, fake);
   await drop(page, e, "code-review");
@@ -341,9 +347,93 @@ test("Override sends an override command with its reason", async ({ fake, page, 
   const primary = dialog.getByRole("button", { name: "Override" });
   await expect(primary).toBeDisabled();
   await dialog.getByLabel("Reason").fill("Reviewer is wrong");
+  const release = fake.hold(`/api/items/${e.id}/commands`);
   await primary.click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0].body).toEqual({ kind: "override", reason: "Reviewer is wrong" });
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  release();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[1].body).toEqual({
+    kind: "move",
+    to: "code-review",
+    reason: null,
+    quote: null,
+    supersededBy: null,
+    pr: null,
+  });
+  await expect(said(page)).toHaveText(`Moved ${e.id} to Code Review.`);
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+});
+
+test("Override in the held stage (T8) is the move back: one command", async ({
+  fake,
+  page,
+  posts,
+}) => {
+  const { e } = setup(fake, "code-review", "override");
+  await ready(page, fake);
+  await drop(page, e, "in-progress");
+  const dialog = page.getByRole("dialog", { name: "Override the round cap" });
+  await dialog.getByLabel("Reason").fill("Reviewer is wrong");
+  await dialog.getByRole("button", { name: "Override" }).click();
+  await expect(said(page)).toHaveText(`Moved ${e.id} to In Progress.`);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(posts.map((p) => p.body)).toEqual([{ kind: "override", reason: "Reviewer is wrong" }]);
+});
+
+test("going offline closes an open board dialog and sends nothing", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  await drop(page, e, "specifying");
+  const dialog = page.getByRole("dialog", { name: `Move ${e.id} back to Specifying?` });
+  await expect(dialog).toBeVisible();
+  fake.down(true);
+  await expect(dialog).toHaveCount(0);
+  expect(commands(fake, e.id)).toBe(0);
+});
+
+test("going offline while the dialog chunk loads opens no dialog", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  let requested = () => {};
+  const asked = new Promise<void>((ok) => (requested = ok));
+  let release = () => {};
+  const gate = new Promise<void>((ok) => (release = ok));
+  await page.route(/\/assets\/dialogs-[^/]+\.js$/, async (route) => {
+    requested();
+    await gate;
+    await route.continue();
+  });
+  await ready(page, fake);
+  await drop(page, e, "specifying");
+  await asked;
+  fake.down(true);
+  await expect(page.locator(".px-conn--connected")).toHaveCount(0);
+  release();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(commands(fake, e.id)).toBe(0);
+});
+
+test("a pending drop ending does not clear a second drag's classes", async ({ fake, page }) => {
+  const { b, e } = setup(fake);
+  const other = b.entries.find((x) => x.status === "planned") as BoardEntry;
+  await ready(page, fake);
+  const release = fake.hold(`/api/items/${e.id}`);
+  await drop(page, e, "code-review");
+  await expect(page.locator("html")).toHaveClass(/px-drag--wait/);
+  const o = await box(inCol(page, other.status, other.id));
+  await page.mouse.move(o.x + 20, o.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(o.x + 30, o.y + 30, { steps: 2 });
+  await expect(page.locator(".px-card--ghost")).toHaveCount(2);
+  release();
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  await expect(page.locator(".px-card--ghost")).toHaveCount(1);
+  await expect(page.locator("html")).toHaveClass(/(^| )px-drag( |$)/);
+  await page.mouse.up();
+  await expect(page.locator("html")).not.toHaveClass(/px-drag/);
 });
 
 test("Cancel and Escape in a dialog change nothing", async ({ fake, page }) => {

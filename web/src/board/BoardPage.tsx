@@ -111,7 +111,9 @@ export function BoardPage() {
       if (g.failed || t?.kind !== "allowed" || !live.writable()) return g.close();
       const kind = dialogFor(to, t.needs, t.hold);
       if (kind === "none") void run(g, to);
-      else if (await withUi(g)) setDialog({ g, kind, to, needs: t.needs, hold: t.hold });
+      else if ((await withUi(g)) && live.writable())
+        setDialog({ g, kind, to, needs: t.needs, hold: t.hold });
+      else g.close();
     });
     const offReq = moveRequest.sub(() => {
       const r = moveRequest.get();

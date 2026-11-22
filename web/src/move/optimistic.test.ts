@@ -37,8 +37,8 @@ test("apply overlays status; untouched entries and empty overlay keep identity",
 });
 
 test("rollback drops the overlay at once", () => {
-  O.sending("a", "qa");
-  O.rollback("a");
+  const p = O.sending("a", "qa");
+  O.rollback("a", p);
   expect(status("a")).toBe("planned");
 });
 
@@ -51,9 +51,9 @@ test("kept while after is null, whatever snapshots arrive", () => {
 
 test("snapshot from a read started before the response keeps it; first later read removes it", () => {
   f.reads = 3;
-  O.sending("a", "qa");
+  const p = O.sending("a", "qa");
   f.reads = 4; // read 4 starts while the command is in flight
-  O.sent("a");
+  O.sent(p);
   expect(O.overlay.get().get("a")?.after).toBe(4);
   snapshot(4, Date.now());
   expect(status("a")).toBe("qa");
@@ -65,8 +65,7 @@ test("skewed daemon Board.at ahead or behind has no effect", () => {
   for (const at of [Date.now() + 3_600_000, Date.now() - 3_600_000, 0]) {
     O.overlay.set(new Map());
     f.reads = 10;
-    O.sending("a", "pr");
-    O.sent("a");
+    O.sent(O.sending("a", "pr"));
     snapshot(10, at);
     expect(status("a")).toBe("pr");
     snapshot(11, at);
@@ -76,29 +75,50 @@ test("skewed daemon Board.at ahead or behind has no effect", () => {
 });
 
 test("sent after rollback does nothing", () => {
-  O.sending("a", "qa");
-  O.rollback("a");
-  O.sent("a");
+  const p = O.sending("a", "qa");
+  O.rollback("a", p);
+  O.sent(p);
   expect(O.overlay.get().size).toBe(0);
 });
 
 test("rollback of a second move restores the first move's pending status", () => {
-  O.sending("a", "in-progress");
+  const p = O.sending("a", "in-progress");
   f.reads = 3;
-  O.sent("a");
-  O.sending("a", "code-review");
-  O.rollback("a");
+  O.sent(p);
+  O.rollback("a", O.sending("a", "code-review"));
   expect(status("a")).toBe("in-progress");
   snapshot(4, 0); // a read started after the first 200: snapshot wins
   expect(status("a")).toBe("planned");
 });
 
 test("rollback does not restore a first move that a snapshot already confirmed", () => {
-  O.sending("a", "in-progress");
+  const p = O.sending("a", "in-progress");
   f.reads = 3;
-  O.sent("a");
-  O.sending("a", "code-review");
+  O.sent(p);
+  const q = O.sending("a", "code-review");
   snapshot(4, 0);
-  O.rollback("a");
+  O.rollback("a", q);
+  expect(status("a")).toBe("planned");
+});
+
+test("a later move's success, then an earlier move's refusal, keeps the later target", () => {
+  const p = O.sending("a", "in-progress");
+  const q = O.sending("a", "code-review");
+  f.reads = 3;
+  O.sent(q);
+  O.rollback("a", p);
+  expect(status("a")).toBe("code-review");
+  snapshot(4, 0);
+  expect(status("a")).toBe("planned");
+});
+
+test("an earlier move's success stamps that move, not the later pending one", () => {
+  const p = O.sending("a", "in-progress");
+  const q = O.sending("a", "code-review");
+  f.reads = 3;
+  O.sent(p);
+  snapshot(4, 0);
+  expect(status("a")).toBe("code-review");
+  O.rollback("a", q);
   expect(status("a")).toBe("planned");
 });
