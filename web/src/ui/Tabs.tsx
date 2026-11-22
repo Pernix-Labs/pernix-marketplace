@@ -1,3 +1,5 @@
+import { Link } from "../router";
+
 export type Tab = { href: string; label: string; count?: number; active?: boolean };
 
 export function Tabs({
@@ -12,7 +14,7 @@ export function Tabs({
   return (
     <nav class={`px-tabs px-tabs--${size}`} aria-label={label}>
       {tabs.map((t) => (
-        <a
+        <Link
           key={t.href}
           class="px-tabs__tab"
           href={t.href}
@@ -22,7 +24,7 @@ export function Tabs({
             {t.label}
             {t.count !== undefined && <span class="px-tabs__count">{t.count}</span>}
           </span>
-        </a>
+        </Link>
       ))}
     </nav>
   );

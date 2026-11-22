@@ -43,7 +43,9 @@ const none = () => null;
 const itemPlaceholder = placeholder("Item");
 /** Only the History tab is built; Docs, Threads, Reports, Assignments keep the placeholder (DV7a, DV7b). */
 export const ItemTab = ({ params }: { params: Params }) =>
-  params.tab === "history" ? h(ItemRoute, { params }) : h(itemPlaceholder, null);
+  params.tab === undefined || params.tab === "history"
+    ? h(ItemRoute, { params })
+    : h(itemPlaceholder, null);
 
 /** W2-W4 replace a `placeholder(...)` with their page (R2.7). Order is match precedence. */
 export const routes: Route[] = [
@@ -112,7 +114,7 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: ItemRoute,
+    page: ItemTab,
     loads: true,
   },
   {
