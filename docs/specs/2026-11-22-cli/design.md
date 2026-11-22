@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 createdAt: 2026-11-22T07:48:22Z
 updatedAt: 2026-11-22T12:01:34Z
 approvedAt: 2026-11-22T12:01:34Z
