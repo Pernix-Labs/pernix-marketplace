@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { render } from "preact";
 import "./ui/ui.css";
+import "./ui/atoms.css";
 import "./pages/pages.css";
 import "./shell/shell.css";
 import { App } from "./app";

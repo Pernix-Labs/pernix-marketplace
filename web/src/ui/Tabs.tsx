@@ -1,0 +1,24 @@
+export type Tab = { href: string; label: string; count?: number; active?: boolean };
+
+export function Tabs({
+  label,
+  tabs,
+  size = "md",
+}: {
+  label: string;
+  tabs: Tab[];
+  size?: "md" | "touch";
+}) {
+  return (
+    <nav class={`px-tabs px-tabs--${size}`} aria-label={label}>
+      {tabs.map((t) => (
+        <a key={t.href} class="px-tab" href={t.href} aria-current={t.active ? "page" : undefined}>
+          <span class="px-tab__label">
+            {t.label}
+            {t.count !== undefined && <span class="px-tab__count">{t.count}</span>}
+          </span>
+        </a>
+      ))}
+    </nav>
+  );
+}
