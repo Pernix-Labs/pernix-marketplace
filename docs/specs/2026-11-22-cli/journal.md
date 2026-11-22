@@ -72,3 +72,11 @@ run: run_4b7aeb1b9976
 - 2026-11-22T12:50:20Z note — review 1: 11 findings (F1-F11), all accepted; rework with journaled nits
 - 2026-11-22T13:13:10Z note — review 1 rework merged 338d588 (F1-F11, N1-N8); 903/925 tests pass; alloc 9/13
 - 2026-11-22T13:13:50Z note — W1 merged to main as 7834ff3; no shared files; P6 rebases onto origin/main and reruns xtask gen-ts (foreman ruling Q2)
+- 2026-11-22T13:30:00Z note — review 2: 4 findings G1-G4 (1 low bug, 2 test gaps, 1 nit), all accepted; rework dispatched; local CI at 920264c running, rerun on new head
+- 2026-11-22T13:34:58Z note — disk full (ENOSPC) stopped review-2 rework worker; removed coordinator target/ (~20 GiB freed); both workers told to resume
+- 2026-11-22T13:36:16Z gate — ask null on task_7a290979cab8 (status dispatched): web fixture RepoRow.path edit + Docker Desktop down
+- 2026-11-22T13:36:27Z note — previous gate line void: gate-create refused (task has active dispatch); ask msg_2de3f8e6edda sent without gate row (Q5 web fixture RepoRow.path, Q6 Docker Desktop down)
+- 2026-11-22T13:37:50Z note — foreman Q5 O1: web/e2e/fake/fixtures.ts RepoRow.path edit allowed (web/ diff = 2 files); Q6: Docker stays down, human asked to restart; Linux marked not run unless docker info succeeds before verdict ask; cleanup freed ~10.6 GiB (coordinator target/ 9.7 GiB + test scratch 0.9 GiB)
+- 2026-11-22T13:40:39Z note — local CI 920264c: mac cargo fail only at test --all-features (pernix-daemon events.rs ring_overflow_and_stalled_subscriber 404 vs 200, passed in default run; watch on final head), mac web fail only at typecheck (fixtures.ts RepoRow.path, fix in review-2 rework), Windows cross-clippy pass, Linux not run (Docker down); record .claude/orca-spec/runs/run_4b7aeb1b9976/local-ci-record.md
+- 2026-11-22T13:45:50Z note — human via foreman: delete this spec's temp claude session files; removed 21 disposed-worker session dirs under the spec-cli temp dir plus spec-review1 and spec-10-rework1 temp dirs (26 MiB); CI browsers were in the deleted clone's web/.cache; ~/Library/Caches/ms-playwright (Nov 12) is not ours, untouched; Docker back, Linux jobs run on final head
+- 2026-11-22T13:51:45Z note — review 2 rework merged fb64753 (G1-G4 + fixtures.ts path); 906/928 tests pass; alloc 9/13; temp dirs of disposed workers removed
