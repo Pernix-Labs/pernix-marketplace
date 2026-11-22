@@ -1,7 +1,7 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { item, movesFor } from "../../e2e/fake/fixtures";
 import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
@@ -31,6 +31,7 @@ const { Dependencies } = await import("./Dependencies");
 const { Details } = await import("./Details");
 const { StageCard, nextStageText } = await import("./StageCard");
 const { ItemPage } = await import("./ItemPage");
+const { ItemRoute } = await import("./lazy");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -161,7 +162,14 @@ describe("header actions per status", () => {
   });
   test("renders breadcrumb, chips, h1 and Move to…; W3/W4 actions absent", () => {
     const s = html(
-      <Header view={v({ title: "Watch command" })} mobile={false} canMove system={null} now={0} />,
+      <Header
+        view={v({ title: "Watch command" })}
+        mobile={false}
+        canMove
+        system={null}
+        now={0}
+        set={() => {}}
+      />,
     );
     expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
     expect(s).toContain('href="/project?p=pernix"');
@@ -169,9 +177,31 @@ describe("header actions per status", () => {
     for (const no of ["Start", "Edit", "Approve merge", "Review", "Open PR", "Restore"])
       expect(s).not.toContain(`>${no}<`);
   });
+  test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
+    const draft = (moves: ItemView["moves"]) =>
+      html(
+        <Header
+          view={v({ status: "draft", moves })}
+          mobile={false}
+          canMove
+          system={null}
+          now={0}
+          set={() => {}}
+        />,
+      );
+    expect(draft(movesFor("draft"))).toContain("Move to Planned");
+    expect(draft(movesFor("draft", "preconditions"))).not.toContain("Move to Planned");
+  });
   test("terminal: no actions", () => {
     const s = html(
-      <Header view={v({ status: "done" })} mobile={false} canMove system={null} now={0} />,
+      <Header
+        view={v({ status: "done" })}
+        mobile={false}
+        canMove
+        system={null}
+        now={0}
+        set={() => {}}
+      />,
     );
     expect(s).not.toContain("px-ihead__actions");
   });
@@ -317,6 +347,11 @@ describe("page states", () => {
     const s = html(<ItemPage params={{ id: ID }} />);
     expect(s).toContain("Can't load this item</h2>");
     expect(s).toContain("Retry");
+  });
+  test("ItemRoute: ItemSkeleton before the chunk resolves", () => {
+    const s = html(<ItemRoute params={{ id: ID }} />);
+    expect(s).toContain('aria-busy="true"');
+    expect(s).toContain(`>${ID}</h1>`);
   });
   test("loading: skeleton", () => {
     expect(html(<ItemPage params={{ id: ID }} />)).toContain('aria-busy="true"');

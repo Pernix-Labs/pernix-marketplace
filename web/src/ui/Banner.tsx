@@ -2,13 +2,14 @@ import type { ComponentChildren } from "preact";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 
-export type BannerTone = "info" | "warning" | "error" | "success";
+export type BannerTone = "info" | "warning" | "error" | "success" | "sealed";
 
 const ICON: Record<BannerTone, IconName> = {
   info: "info",
   warning: "alert",
   error: "alert",
   success: "check",
+  sealed: "seal",
 };
 
 export function Banner({
@@ -34,6 +35,7 @@ export function Banner({
       <div class="px-banner__text">
         <p class="px-banner__title">{title}</p>
         {children && <p class="px-banner__body">{children}</p>}
+        {size === "mobile" && action && <div class="px-banner__action">{action}</div>}
       </div>
       {size === "desktop" && action}
     </div>

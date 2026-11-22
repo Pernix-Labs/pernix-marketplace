@@ -3,24 +3,15 @@ import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { redCauseText } from "../text/labels";
-import { Icon } from "../ui/Icon";
-import type { IconName } from "../ui/icons";
+import { Banner, type BannerTone } from "../ui/Banner";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
 import { prView } from "./pr";
 import { sealView } from "./seal";
 
-export type Tone = "error" | "warning" | "info" | "success" | "sealed";
+export type Tone = BannerTone;
 export type NoticeAction = { label: string; href: string; external?: boolean };
 export type NoticeData = { tone: Tone; title: string; body: string; action?: NoticeAction };
-
-const ICON: Record<Tone, IconName> = {
-  error: "alert",
-  warning: "alert",
-  info: "info",
-  success: "check",
-  sealed: "seal",
-};
 
 function lastStatusTo(v: ItemView, to: string) {
   for (let i = v.history.length - 1; i >= 0; i--) {
@@ -83,8 +74,8 @@ export function noticeFor(v: ItemView): NoticeData | null {
   return null;
 }
 
-function ActionLink({ a, mobile }: { a: NoticeAction; mobile: boolean }) {
-  const cls = `px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`;
+function ActionLink({ a }: { a: NoticeAction }) {
+  const cls = "px-btn px-btn--secondary px-btn--sm";
   return a.external ? (
     <a class={cls} href={a.href} target="_blank" rel="noopener noreferrer">
       {a.label}
@@ -100,18 +91,14 @@ export function Notice({ view, mobile }: { view: ItemView; mobile: boolean }) {
   const n = noticeFor(view);
   if (!n) return null;
   return (
-    <div
-      class={`px-banner px-banner--${n.tone} px-banner--${mobile ? "mobile" : "desktop"} px-notice`}
+    <Banner
+      tone={n.tone}
+      title={n.title}
+      size={mobile ? "mobile" : "desktop"}
       role={n.tone === "error" ? "alert" : "status"}
+      action={n.action && <ActionLink a={n.action} />}
     >
-      <span class="px-banner__icon">
-        <Icon name={ICON[n.tone]} />
-      </span>
-      <div class="px-banner__text">
-        <p class="px-banner__title">{n.title}</p>
-        <p class="px-banner__body">{n.body}</p>
-      </div>
-      {n.action && <ActionLink a={n.action} mobile={mobile} />}
-    </div>
+      {n.body}
+    </Banner>
   );
 }

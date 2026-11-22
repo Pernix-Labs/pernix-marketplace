@@ -1,18 +1,17 @@
 import "./item.css";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Fail } from "../client/http";
 import { useLive } from "../live";
 import { Link } from "../router";
 import type { Params } from "../routes";
 import { useNow } from "../time";
-import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
-import { ErrorPage } from "../ui/ErrorPage";
 import { useMobile } from "../ui/media";
-import { Skeleton } from "../ui/Skeleton";
 import { Tabs } from "../ui/Tabs";
 import { Details } from "./Details";
 import { Header } from "./Header";
 import { HistoryList } from "./HistoryList";
+import { ItemLoadError, ItemSkeleton } from "./lazy";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
 import { useItem } from "./useItem";
@@ -23,11 +22,18 @@ export const notFound = (f: Fail) =>
 
 export function ItemPage({ params }: { params: Params }) {
   const id = params.id;
-  const { view, fail, retry } = useItem(id);
+  const { view, fail, retry, set } = useItem(id);
   const { writable, system } = useLive();
   const mobile = useMobile();
   const now = useNow();
   const size = mobile ? "mobile" : "page";
+  const painted = useRef(false);
+  // B9: once per mount, after the layout effect of the first render with a view.
+  useLayoutEffect(() => {
+    if (!view || painted.current) return;
+    painted.current = true;
+    requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:item-paint"), 0));
+  }, [view]);
 
   if (!view && fail && notFound(fail))
     return (
@@ -52,46 +58,14 @@ export function ItemPage({ params }: { params: Params }) {
         </EmptyState>
       </div>
     );
-  if (!view && fail)
-    return (
-      <div class="px-item px-item--center">
-        <h1 class="px-sr-only" tabindex={-1}>
-          Can't load this item
-        </h1>
-        <ErrorPage
-          title="Can't load this item"
-          size={mobile ? "mobile" : "desktop"}
-          action={
-            <Button variant="secondary" size={mobile ? "touch" : "md"} onClick={retry}>
-              Retry
-            </Button>
-          }
-        />
-      </div>
-    );
-  if (!view)
-    return (
-      <div class="px-item" aria-busy="true">
-        <h1 class="px-sr-only" tabindex={-1}>
-          {id}
-        </h1>
-        <div class="px-item__skel">
-          <Skeleton />
-          <Skeleton />
-        </div>
-        <div class="px-panel px-item__skelcard">
-          <Skeleton />
-          <Skeleton />
-          <Skeleton />
-        </div>
-      </div>
-    );
+  if (!view && fail) return <ItemLoadError onRetry={retry} />;
+  if (!view) return <ItemSkeleton id={id} />;
 
   const history = params.tab === "history";
   const canMove = view.writable && writable;
   return (
     <div class="px-item">
-      <Header view={view} mobile={mobile} canMove={canMove} system={system} now={now} />
+      <Header view={view} mobile={mobile} canMove={canMove} system={system} now={now} set={set} />
       <Notice view={view} mobile={mobile} />
       {!mobile && (
         <Tabs

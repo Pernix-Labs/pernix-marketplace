@@ -26,15 +26,9 @@ export type Gesture = {
 /** Latest move result for the polite live region (R4.11). */
 export const announcement = store("");
 
-/** Only code that obtains `moves` (DS2 seam: when `BoardEntry` carries `moves`, only this changes). */
-export async function loadTargets(
-  id: string,
-  _from: Status,
-): Promise<{ item: ItemView; targets: Target[] } | null> {
-  const r = await client.item(id);
-  if (!r.ok) return null;
-  const item = r.value;
-  const targets = item.moves.flatMap((m): Target[] => {
+/** Only code that reads `moves` (DS2 seam: when `BoardEntry` carries `moves`, only this changes). */
+export function targetsOf(item: ItemView): Target[] {
+  return item.moves.flatMap((m): Target[] => {
     const v = m.verdict;
     if (v === "unreachable") return [];
     if ("allowed" in v)
@@ -48,17 +42,30 @@ export async function loadTargets(
       ];
     return [{ to: m.to, kind: "rejected", text: ruleText(v.rejected.error, { item }) }];
   });
-  return { item, targets };
 }
+
+export async function loadTargets(
+  id: string,
+  _from: Status,
+): Promise<{ item: ItemView; targets: Target[] } | null> {
+  const r = await client.item(id);
+  if (!r.ok) return null;
+  return { item: r.value, targets: targetsOf(r.value) };
+}
+
+/** Item page: targets from its own view, no GET, no own subscription (DS2, DS10). */
+export type Seed = { item: ItemView; onApplied(v: ItemView): void };
 
 type Inner = {
   reading: Promise<void>;
   sends: Map<string, (id: string, b: CommandKind) => ReturnType<typeof client.command>>;
+  seed?: Seed;
 };
 const inner = new WeakMap<Gesture, Inner>();
 
-export function beginMove(id: string, from: Status): Gesture {
+export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
   const subs = new Set<() => void>();
+  let off = () => {};
   const g: Gesture = {
     id,
     from,
@@ -74,8 +81,13 @@ export function beginMove(id: string, from: Status): Gesture {
       subs.clear();
     },
   };
-  const s: Inner = { reading: Promise.resolve(), sends: new Map() };
+  const s: Inner = { reading: Promise.resolve(), sends: new Map(), seed };
   inner.set(g, s);
+  if (seed) {
+    g.item = seed.item;
+    g.targets = targetsOf(seed.item);
+    return g;
+  }
   // shortcut: one read per event, the latest wins; coalesce if bursts of events show up in perf.
   const read = () => {
     const p: Promise<void> = loadTargets(id, from).then((t) => {
@@ -90,7 +102,7 @@ export function beginMove(id: string, from: Status): Gesture {
     });
     s.reading = p;
   };
-  const off = subscribe((e) => {
+  off = subscribe((e) => {
     if (e.id.item === id) read();
   });
   read();
@@ -123,6 +135,7 @@ export async function choose(
   const r = await send(g.id, body);
   if (r.ok) {
     optimistic.sent(g.id);
+    if (s.seed && r.value.itemView) s.seed.onApplied(r.value.itemView);
     announcement.set(`Moved ${g.id} to ${statusLabel(to)}.`);
     return;
   }

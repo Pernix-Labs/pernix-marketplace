@@ -1,9 +1,9 @@
 import { createPortal } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { DocGate, ItemView, PreconditionReport, SystemStatus } from "../api";
 import { sortedFlags } from "../board/Card";
 import { FailedDialog } from "../move/dialogs";
-import { beginMove, choose, type Gesture } from "../move/flow";
+import { beginMove, choose, type Gesture, targetsOf } from "../move/flow";
 import { MoveTo } from "../move/MoveTo";
 import { dialogFor } from "../move/needs";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
@@ -29,25 +29,7 @@ const DOCS = ["requirements", "design", "tasks"] as const;
 
 export const terminal = (v: ItemView) => v.status === "done" || v.status === "abandoned";
 
-/** Draft keeps one gesture open so the header knows whether Planned is allowed (moves come only from `move/flow`). */
-function useDraftGesture(v: ItemView, on: boolean): Gesture | null {
-  const [g, setG] = useState<Gesture | null>(null);
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (!on) return;
-    const x = beginMove(v.id, "draft");
-    const off = x.sub(() => tick((n) => n + 1));
-    setG(x);
-    return () => {
-      off();
-      x.close();
-      setG(null);
-    };
-  }, [v.id, on]);
-  return g;
-}
-
-type Open = { g: Gesture; anchor?: HTMLElement; keep: boolean };
+type Open = { g: Gesture; anchor?: HTMLElement };
 export type HeaderAction = "planned" | "move" | "pr";
 
 export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
@@ -65,38 +47,51 @@ export function Header({
   canMove,
   system,
   now,
+  set,
 }: {
   view: ItemView;
   mobile: boolean;
   canMove: boolean;
   system: SystemStatus | null;
   now: number;
+  /** `useItem().set`: a 200's `Applied.itemView` replaces the view without a second read. */
+  set(v: ItemView): void;
 }) {
   const move = canMove && !terminal(v);
-  const draft = useDraftGesture(v, move && v.status === "draft");
-  const planned = draft?.targets?.find((t) => t.to === "planned");
+  const planned =
+    move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
   const [open, setOpen] = useState<Open | null>(null);
   const [failed, setFailed] = useState<{ g: Gesture; report: PreconditionReport } | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById(HEADER_SLOT)), []);
 
+  const seeded = () => beginMove(v.id, v.status, { item: v, onApplied: set });
+  const openRef = useRef(open);
+  openRef.current = open;
+  // A new view while Move to is open replaces its gesture, so targets follow the one item read.
+  useEffect(() => {
+    const o = openRef.current;
+    if (!o) return;
+    o.g.close();
+    setOpen({ ...o, g: seeded() });
+  }, [v]);
+  useEffect(() => () => openRef.current?.g.close(), []);
+
   const moveTo = (e: MouseEvent) =>
-    setOpen({
-      g: beginMove(v.id, v.status),
-      anchor: e.currentTarget as HTMLElement,
-      keep: false,
-    });
+    setOpen({ g: seeded(), anchor: e.currentTarget as HTMLElement });
   const toPlanned = async (e: MouseEvent) => {
-    if (!draft || planned?.kind !== "allowed") return;
+    if (planned?.kind !== "allowed") return;
+    const g = seeded();
     if (dialogFor("planned", planned.needs) !== "none") {
-      setOpen({ g: draft, anchor: e.currentTarget as HTMLElement, keep: true });
+      setOpen({ g, anchor: e.currentTarget as HTMLElement });
       return;
     }
-    const r = await choose(draft, "planned");
-    if (r) setFailed({ g: draft, report: r.failed });
+    const r = await choose(g, "planned");
+    g.close();
+    if (r) setFailed({ g, report: r.failed });
   };
   const close = () => {
-    if (open && !open.keep) open.g.close();
+    open?.g.close();
     setOpen(null);
   };
 
@@ -177,7 +172,7 @@ export function Header({
             icon="more"
             label="More"
             size="touch"
-            onClick={() => setOpen({ g: beginMove(v.id, v.status), keep: false })}
+            onClick={() => setOpen({ g: seeded() })}
           />,
           slot,
         )}

@@ -1,13 +1,3 @@
-.px-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4) var(--space-4) var(--space-6);
-}
-.px-item--center {
-  padding-top: var(--space-12);
-}
 .px-item__main,
 .px-item__side {
   display: flex;
@@ -17,17 +7,6 @@
 }
 .px-item__main {
   flex: 1;
-}
-.px-item__skel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-width: 480px;
-}
-.px-item__skelcard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 
 .px-ihead {
@@ -68,28 +47,6 @@
   gap: var(--space-2);
 }
 
-.px-notice .px-btn {
-  flex: none;
-}
-.px-banner--sealed {
-  background: var(--surface-inset);
-  color: var(--ink-2);
-}
-.px-banner--sealed .px-banner__title {
-  color: var(--ink);
-}
-
-.px-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  color: var(--ink);
-}
 .px-panel__head {
   display: flex;
   align-items: baseline;
@@ -106,6 +63,10 @@
 }
 .px-panel__meta a {
   color: inherit;
+  text-decoration: none;
+}
+.px-panel__meta a:hover {
+  text-decoration: underline;
 }
 
 .px-md {
@@ -173,6 +134,15 @@
 }
 .px-kv__val--mono {
   font: var(--type-mono-12);
+}
+
+/* shortcut: shell.css `.px-tab` (tab bar) also styles ui Tabs; drop this when the shell class is renamed. */
+.px-item .px-tabs .px-tab {
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  min-height: 0;
+  font: var(--type-label-13-strong);
 }
 
 .px-hist,
@@ -265,10 +235,6 @@
 }
 
 @media (min-width: 640px) {
-  .px-item {
-    gap: var(--space-4);
-    padding: var(--space-6) var(--space-8) var(--space-12);
-  }
   .px-ihead__row {
     flex-direction: row;
     align-items: flex-end;
@@ -293,10 +259,16 @@
     flex: 1 0 300px;
     max-width: 360px;
   }
-  .px-panel {
-    padding: var(--space-5);
-  }
   .px-kv {
     grid-template-columns: 120px minmax(0, 1fr);
+  }
+  .px-dep__text {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .px-dep__gate {
+    flex: none;
   }
 }

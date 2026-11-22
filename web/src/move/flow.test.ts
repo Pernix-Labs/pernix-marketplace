@@ -263,3 +263,32 @@ test("one idempotency key per action, reused on retry", async () => {
   await flush();
   expect(f.sent[2].key).not.toBe(f.sent[0].key);
 });
+
+test("seeded gesture: targets from the seed at once, no GET, no subscribe", () => {
+  const subs = f.subs.size;
+  const g = beginMove("it_1", "planned", { item: item(allowedIP), onApplied: vi.fn() });
+  expect(f.reads).toHaveLength(0);
+  expect(f.subs.size).toBe(subs);
+  expect(g.item?.id).toBe("it_1");
+  expect(g.targets?.map((t) => [t.to, t.kind])).toEqual([
+    ["in-progress", "allowed"],
+    ["qa", "rejected"],
+  ]);
+  g.close();
+});
+
+test("seeded gesture: 200 hands Applied.itemView to onApplied, not when null", async () => {
+  const onApplied = vi.fn();
+  const fresh = item(allowedIP);
+  const g = beginMove("it_1", "planned", { item: item(allowedIP), onApplied });
+  let done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res(ok({ itemView: fresh } as Applied));
+  await done;
+  expect(onApplied).toHaveBeenCalledWith(fresh);
+  done = choose(g, "in-progress");
+  await flush();
+  f.sent[1].res(ok({ itemView: null } as Applied));
+  await done;
+  expect(onApplied).toHaveBeenCalledTimes(1);
+});
