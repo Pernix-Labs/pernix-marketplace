@@ -2,6 +2,8 @@
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use crate::Env;
@@ -9,22 +11,82 @@ use crate::Env;
 /// Equals `pernix_api::PROTOCOL` (test).
 pub const PROTOCOL: u32 = 1;
 
+/// Response head buffer (`http.rs`); bytes read past the head stay here for the body.
+pub(crate) const HEAD_MAX: usize = 4096;
+
 /// `--data-dir`, else `HOME` (`USERPROFILE` on Windows) + `.pernix`.
 pub fn data_dir(flag: Option<&Path>, env: &Env) -> Option<PathBuf> {
-    let _ = (flag, env);
-    todo!("task 5")
+    if let Some(p) = flag {
+        return Some(p.to_path_buf());
+    }
+    let home = if cfg!(windows) {
+        env.userprofile.as_ref()
+    } else {
+        env.home.as_ref()
+    };
+    home.filter(|h| !h.is_empty())
+        .map(|h| Path::new(h).join(".pernix"))
 }
 
 /// CLI listener: `<data>/run/pernixd.sock`, Windows pipe name from `<data>/run/pipe`.
 pub fn listener(data: &Path) -> io::Result<PathBuf> {
-    let _ = data;
-    todo!("task 5")
+    #[cfg(windows)]
+    {
+        let mut buf = [0u8; 256];
+        let name = read_small(&data.join("run").join("pipe"), &mut buf)?;
+        let name = std::str::from_utf8(name).map_err(|_| invalid("run/pipe not UTF-8"))?;
+        Ok(PathBuf::from(name))
+    }
+    #[cfg(not(windows))]
+    Ok(data.join("run").join("pernixd.sock"))
 }
 
 /// `<data>/cli.token`: 64 hex chars, trimmed.
 pub fn token(data: &Path) -> io::Result<[u8; 64]> {
-    let _ = data;
-    todo!("task 5")
+    let mut buf = [0u8; 80];
+    let t = read_small(&data.join("cli.token"), &mut buf)?;
+    let mut out = [0u8; 64];
+    if t.len() != out.len() || !t.iter().all(u8::is_ascii_hexdigit) {
+        return Err(invalid("cli.token is not 64 hex chars"));
+    }
+    out.copy_from_slice(t);
+    Ok(out)
+}
+
+/// Whole file into `buf`, trimmed; longer than `buf` -> `InvalidData`.
+fn read_small<'b>(path: &Path, buf: &'b mut [u8]) -> io::Result<&'b [u8]> {
+    let mut f = std::fs::File::open(path)?;
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => return Ok(buf[..n].trim_ascii()),
+            Ok(k) => n += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(invalid("file too long"))
+}
+
+fn invalid(msg: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+/// R1.3 line: `pernixd not reachable at <path>[: <reason>]; check: pernix daemon status`.
+/// The reason is printed only for a socket path over `SUN_LEN`.
+pub fn unreachable(err: &mut dyn Write, listener: &Path, e: &io::Error) {
+    let path = listener.display();
+    let _ = if e.kind() == io::ErrorKind::InvalidInput {
+        writeln!(
+            err,
+            "pernixd not reachable at {path}: {e}; check: pernix daemon status"
+        )
+    } else {
+        writeln!(
+            err,
+            "pernixd not reachable at {path}; check: pernix daemon status"
+        )
+    };
 }
 
 /// One keep-alive connection to the CLI listener.
@@ -34,15 +96,77 @@ pub struct Conn {
     io: std::os::unix::net::UnixStream,
     #[cfg(windows)]
     io: std::fs::File,
+    /// Head parse buffer; `buf[start..end]` = bytes read but not yet consumed.
+    pub(crate) buf: [u8; HEAD_MAX],
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
+/// `timeout` bounds the `ERROR_PIPE_BUSY` retries on Windows; the watchdog bounds the rest.
 pub fn connect(listener: &Path, timeout: Duration) -> io::Result<Conn> {
-    let _ = (listener, timeout);
-    todo!("task 5")
+    #[cfg(unix)]
+    let io = {
+        let _ = timeout;
+        std::os::unix::net::UnixStream::connect(listener).map_err(|e| {
+            if e.kind() == io::ErrorKind::InvalidInput {
+                let n = listener.as_os_str().len();
+                io::Error::new(e.kind(), format!("socket path too long ({n} bytes)"))
+            } else {
+                e
+            }
+        })?
+    };
+    #[cfg(windows)]
+    let io = {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        /// `SecurityIdentification << 16`; std adds `SECURITY_SQOS_PRESENT`.
+        const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+        const ERROR_PIPE_BUSY: i32 = 231;
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .security_qos_flags(SECURITY_IDENTIFICATION)
+                .open(listener)
+            {
+                Ok(f) => break f,
+                Err(e)
+                    if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    };
+    Ok(Conn {
+        io,
+        buf: [0; HEAD_MAX],
+        start: 0,
+        end: 0,
+    })
+}
+
+impl Conn {
+    /// One read from the socket/pipe into `buf[end..]`; returns the byte count (0 = EOF).
+    pub(crate) fn fill(&mut self) -> io::Result<usize> {
+        let n = self.io.read(&mut self.buf[self.end..])?;
+        self.end += n;
+        Ok(n)
+    }
 }
 
 impl Read for Conn {
+    /// Buffered bytes left over from the head parse first.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.start < self.end {
+            let n = buf.len().min(self.end - self.start);
+            buf[..n].copy_from_slice(&self.buf[self.start..self.start + n]);
+            self.start += n;
+            return Ok(n);
+        }
         self.io.read(buf)
     }
 }
@@ -56,21 +180,122 @@ impl Write for Conn {
     }
 }
 
+const ARMED: u8 = 0;
+const DISARMED: u8 = 1;
+const FIRED: u8 = 2;
+
+/// A clone of the stderr handle: the caller may hold `io::stderr().lock()` while it blocks on
+/// the daemon, and the watchdog must still get its line out.
+fn raw_stderr() -> io::Result<std::fs::File> {
+    #[cfg(unix)]
+    let h = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
+    #[cfg(windows)]
+    let h = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
+    Ok(h.into())
+}
+
 /// Request timeout thread: exactly one of `disarm` and the deadline wins (DC6).
 #[derive(Debug)]
 pub struct Watchdog {
-    _private: (),
+    // Per arm, not a static: an in-process caller's earlier watchdog must never see a later arm.
+    state: Arc<AtomicU8>,
 }
 
 impl Watchdog {
     /// Prints `line` to stderr and exits 3 at the deadline unless disarmed first.
     pub fn arm(timeout: Duration, line: Box<str>) -> Watchdog {
-        let _ = (timeout, line);
-        todo!("task 5")
+        let state = Arc::new(AtomicU8::new(ARMED));
+        let s = Arc::clone(&state);
+        std::thread::spawn(move || {
+            std::thread::sleep(timeout);
+            if s.compare_exchange(ARMED, FIRED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                if let Ok(mut e) = raw_stderr() {
+                    let _ = writeln!(e, "{line}");
+                }
+                std::process::exit(3);
+            }
+        });
+        Watchdog { state }
     }
 
     /// Called after the last body byte, before any output byte; parks if the watchdog won.
     pub fn disarm(&self) {
-        todo!("task 5")
+        if self
+            .state
+            .compare_exchange(ARMED, DISARMED, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            loop {
+                std::thread::park(); // the watchdog's exit(3) ends the process
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protocol_matches_daemon() {
+        assert_eq!(PROTOCOL, pernix_api::PROTOCOL);
+    }
+
+    #[test]
+    fn default_data_dir_matches_engine() {
+        let env = Env {
+            home: std::env::var_os("HOME"),
+            userprofile: std::env::var_os("USERPROFILE"),
+            ..Env::default()
+        };
+        assert_eq!(
+            data_dir(None, &env),
+            pernix_engine::DataDir::from_home().map(|d| d.0)
+        );
+        assert_eq!(
+            data_dir(Some(Path::new("x")), &env),
+            Some(PathBuf::from("x"))
+        );
+        assert_eq!(data_dir(None, &Env::default()), None);
+    }
+
+    #[test]
+    fn token_is_64_hex_trimmed() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let d = std::env::temp_dir().join(format!("pernix-cli-token-{nanos}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let hex = "0123456789abcdef".repeat(4);
+        std::fs::write(d.join("cli.token"), format!("{hex}\n")).unwrap();
+        assert_eq!(&token(&d).unwrap()[..], hex.as_bytes());
+        for bad in [
+            "abc",
+            &format!("{hex}0"),
+            &"zz".repeat(32),
+            &"0".repeat(100),
+        ] {
+            std::fs::write(d.join("cli.token"), bad).unwrap();
+            assert!(token(&d).is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(token(&d).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn long_socket_path_names_its_length() {
+        let p = PathBuf::from(format!("/{}", "a".repeat(200)));
+        let e = connect(&p, Duration::from_secs(1)).unwrap_err();
+        assert_eq!(e.to_string(), "socket path too long (201 bytes)");
+        let mut line = Vec::new();
+        unreachable(&mut line, &p, &e);
+        let line = String::from_utf8(line).unwrap();
+        assert!(
+            line.ends_with(": socket path too long (201 bytes); check: pernix daemon status\n")
+        );
     }
 }

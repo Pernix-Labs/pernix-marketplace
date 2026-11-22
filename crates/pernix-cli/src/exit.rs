@@ -30,6 +30,50 @@ impl Local {
 
 /// Exhaustive over `ErrorKind`.
 pub fn code(kind: ErrorKind) -> u8 {
-    let _ = kind;
-    todo!("task 5")
+    match kind {
+        ErrorKind::Rule => 10,
+        ErrorKind::Store => 11,
+        ErrorKind::Auth => 12,
+        ErrorKind::NotVerified => 13,
+        ErrorKind::ChannelNotAllowed => 14,
+        ErrorKind::BadRequest => 15,
+        ErrorKind::NotFound => 16,
+        ErrorKind::TooLarge => 17,
+        ErrorKind::Unavailable => 18,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_kind_codes() {
+        for (kind, want) in [
+            (ErrorKind::Rule, 10),
+            (ErrorKind::Store, 11),
+            (ErrorKind::Auth, 12),
+            (ErrorKind::NotVerified, 13),
+            (ErrorKind::ChannelNotAllowed, 14),
+            (ErrorKind::BadRequest, 15),
+            (ErrorKind::NotFound, 16),
+            (ErrorKind::TooLarge, 17),
+            (ErrorKind::Unavailable, 18),
+        ] {
+            assert_eq!(code(kind), want, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn local_codes() {
+        for (l, want) in [
+            (Local::Internal, 1),
+            (Local::Usage, 2),
+            (Local::Unreachable, 3),
+            (Local::Protocol, 4),
+            (Local::Local, 5),
+        ] {
+            assert_eq!(l.code(), want, "{l:?}");
+        }
+    }
 }
