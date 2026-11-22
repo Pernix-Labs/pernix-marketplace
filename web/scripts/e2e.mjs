@@ -1,6 +1,7 @@
 // Runs Playwright with a scrubbed env so nothing outside web/ is read or written (R11.4).
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -20,8 +21,14 @@ const args =
   cmd === "install"
     ? ["install", "--only-shell", "chromium"]
     : ["test", ...(cmd === undefined ? [] : [cmd]), ...rest];
-const bin = `${web}node_modules/.bin/playwright${process.platform === "win32" ? ".cmd" : ""}`;
-const child = spawn(bin, args, { cwd: web, env, stdio: "inherit", shell: false });
+// Run cli.js via node: spawning a .cmd shim with shell:false throws EINVAL on Windows.
+const cli = join(web, "node_modules/@playwright/test/cli.js");
+const child = spawn(process.execPath, [cli, ...args], {
+  cwd: web,
+  env,
+  stdio: "inherit",
+  shell: false,
+});
 child.on("error", (err) => {
   console.error(err);
   process.exit(1);
