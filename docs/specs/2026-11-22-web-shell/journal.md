@@ -108,3 +108,4 @@ run: run_dd8af7f0a242
 - **AM7 first render** measured on this Mac: median 28.8-46.2 ms across verify runs (target 250 ms, CI ceiling 1500 ms); bundle 20112 B gzip of 40960 B.
 - **DV5** (deviation from designs): between 640 and 960 px the desktop nav is icon-only and 'Mission Control' is hidden (kept for screen readers); designs show only 1440 and 393 frames.
 - **DV6** none: the mobile Session ended Copy button matches design 13 (intrinsic width).
+- 2026-11-22T09:25:13Z closeout — all 8 coords approved; closeout docs 6747af6; completedAt set
