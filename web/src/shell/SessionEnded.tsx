@@ -2,6 +2,7 @@ import { live } from "../live";
 import { copyPernixOpen } from "../pages/Open";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
+import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 
 const TITLE = "Your session ended";
@@ -13,15 +14,15 @@ const summary = (
   </>
 );
 const command = <CodeBlock>$ pernix open</CodeBlock>;
-const copy = (
-  <Button variant="primary" onClick={copyPernixOpen}>
+const Copy = () => (
+  <Button variant="primary" size={useMobile() ? "touch" : "md"} onClick={copyPernixOpen}>
     Copy pernix open
   </Button>
 );
 
 export function SessionEndedOverlay() {
   return (
-    <Overlay title={TITLE} summary={summary} footer={copy} onClose={live.dismissSessionDialog}>
+    <Overlay title={TITLE} summary={summary} footer={<Copy />} onClose={live.dismissSessionDialog}>
       {command}
     </Overlay>
   );
@@ -29,14 +30,14 @@ export function SessionEndedOverlay() {
 
 export function SessionEndedCard() {
   return (
-    <div class="px-page px-page--center">
+    <div class="px-page px-page--card">
       <section class="px-ended" aria-labelledby="px-ended-title">
         <h1 id="px-ended-title" class="px-ended__title" tabindex={-1}>
           {TITLE}
         </h1>
         <p class="px-ended__summary">{summary}</p>
         {command}
-        {copy}
+        <Copy />
       </section>
     </div>
   );

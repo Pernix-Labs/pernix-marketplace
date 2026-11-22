@@ -2,6 +2,7 @@ import { navigate } from "../router";
 import type { Route } from "../routes";
 import { Button } from "../ui/Button";
 import { Connection, type ConnectionState } from "../ui/Connection";
+import { LogoMark } from "../ui/LogoMark";
 import { NavItem } from "../ui/NavItem";
 import { AvatarMenu } from "./AvatarMenu";
 import { DESTS } from "./TabBar";
@@ -9,9 +10,7 @@ import { DESTS } from "./TabBar";
 export function Brand({ sub = true }: { sub?: boolean }) {
   return (
     <div class="px-brand">
-      <span class="px-brand__mark" aria-hidden="true">
-        P
-      </span>
+      <LogoMark class="px-brand__mark" />
       <span class="px-brand__name">Pernix</span>
       {sub && <span class="px-brand__sub">Mission Control</span>}
     </div>

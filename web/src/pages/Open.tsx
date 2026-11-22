@@ -6,6 +6,7 @@ import { store } from "../store";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorPage } from "../ui/ErrorPage";
+import { LogoMark } from "../ui/LogoMark";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import type { ToastTone } from "../ui/Toast";
@@ -66,7 +67,7 @@ export function OpenView({
   const mobile = useMobile();
   if (phase.kind === "dead") {
     return (
-      <div class="px-page px-page--center">
+      <div class="px-page px-page--card">
         <EmptyState
           icon="link"
           title="This link no longer works"
@@ -82,13 +83,13 @@ export function OpenView({
   if (phase.kind === "unreachable") {
     const secs = Math.max(0, Math.ceil((phase.retryAt - Date.now()) / 1000));
     return (
-      <div class="px-page">
+      <div class="px-page px-page--error">
         <ErrorPage
           title="Can't reach pernixd"
           command="pernix daemon status"
           size={mobile ? "mobile" : "desktop"}
           action={
-            <Button variant="primary" onClick={onRetry}>
+            <Button variant="primary" size={mobile ? "touch" : "md"} onClick={onRetry}>
               Retry now
             </Button>
           }
@@ -101,16 +102,16 @@ export function OpenView({
     );
   }
   return (
-    <div class="px-page px-page--center">
+    <div class="px-page px-page--opening">
       <div class="px-open">
-        <span class="px-open__mark" aria-hidden="true">
-          P
-        </span>
+        <LogoMark class="px-open__mark" />
         <h1 class="px-open__title">Opening your board</h1>
         <p class="px-open__body">
           Checking the one-time link from pernix open. This takes a moment.
         </p>
-        <Skeleton />
+        <div class="px-open__progress">
+          <Skeleton />
+        </div>
         <p class="px-open__host">{location.host}</p>
       </div>
     </div>

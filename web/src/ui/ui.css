@@ -563,8 +563,9 @@
   .px-toasts {
     right: var(--space-4);
     left: var(--space-4);
-    bottom: calc(56px + env(safe-area-inset-bottom) + var(--space-2));
+    bottom: calc(56px + env(safe-area-inset-bottom) + var(--space-6));
     align-items: stretch;
+    max-width: none;
   }
   .px-toast {
     width: auto;

@@ -11,13 +11,13 @@ export function NoData({ retryAt, mobile }: { retryAt: number | null; mobile: bo
   }, []);
   const secs = retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
   return (
-    <div class="px-page">
+    <div class="px-page px-page--error">
       <ErrorPage
         title="Can't reach pernixd"
         command="pernix daemon status"
         size={mobile ? "mobile" : "desktop"}
         action={
-          <Button variant="primary" onClick={live.retryNow}>
+          <Button variant="primary" size={mobile ? "touch" : "md"} onClick={live.retryNow}>
             Retry now
           </Button>
         }

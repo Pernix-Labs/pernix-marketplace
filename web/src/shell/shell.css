@@ -52,7 +52,7 @@
 .px-topbar__end {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-6);
   margin-left: auto;
 }
 
@@ -75,10 +75,9 @@
 }
 .px-brand__name {
   color: var(--ink);
-  font: var(--type-label-13-strong);
+  font: var(--type-heading-14);
 }
 .px-brand__sub {
-  margin-left: var(--space-1);
   color: var(--ink-2);
   font: var(--type-caption-12);
 }
@@ -112,14 +111,11 @@
 
 .px-mhead {
   gap: var(--space-2);
-  box-sizing: content-box;
+  height: calc(52px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) var(--space-2) 0 var(--space-4);
 }
 .px-mhead--back {
   padding-left: var(--space-1);
-}
-.px-mhead .px-brand__name {
-  font: var(--type-heading-14);
 }
 .px-mhead__end,
 .px-mhead__slot {
@@ -159,24 +155,22 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
+  gap: 3px;
   min-height: 44px;
   color: var(--ink-2);
-  font: var(--type-caption-12);
+  font: var(--type-micro-11);
   text-decoration: none;
 }
 .px-tab--active {
   color: var(--accent-ink);
-  font: var(--type-label-13-strong);
 }
 .px-tab__icon {
-  position: relative;
   display: flex;
+  align-items: center;
+  gap: 2px;
 }
 .px-tab__badge {
-  position: absolute;
-  bottom: 4px;
-  left: 12px;
+  display: flex;
 }
 
 .px-ended {

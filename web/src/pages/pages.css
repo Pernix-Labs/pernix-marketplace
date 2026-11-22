@@ -5,15 +5,29 @@
   gap: var(--space-6);
   padding: var(--space-8) var(--space-4);
 }
-@media (min-width: 640px) {
-  /* Design 13: first-open cards sit centred, a little above the middle (Opening at y=252 on 1440x900). */
-  .px-page--center {
-    box-sizing: border-box;
-    justify-content: center;
-    min-height: calc(100vh - 52px);
-    padding-bottom: 218px;
+/* Design 13 body top padding under the 52 px header, desktop then mobile (build.py session_page). */
+.px-page--opening {
+  padding-top: 200px;
+}
+.px-page--card {
+  padding-top: 180px;
+}
+.px-page--error {
+  padding-top: 96px;
+}
+@media (max-width: 639.98px) {
+  .px-page--opening {
+    padding-top: 120px;
   }
-  .px-page--center > .px-empty--page {
+  .px-page--card {
+    padding-top: 96px;
+  }
+  .px-page--error {
+    padding-top: 48px;
+  }
+}
+@media (min-width: 640px) {
+  .px-page--card > .px-empty--page {
     box-sizing: border-box;
     max-width: 560px;
     padding: 72px 88px;
@@ -35,12 +49,27 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  max-width: 420px;
-  padding: 40px var(--space-6);
+  max-width: 440px;
+  box-sizing: border-box;
+  padding: var(--space-8);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   text-align: center;
+}
+@media (max-width: 639.98px) {
+  .px-open {
+    max-width: none;
+    padding: var(--space-6);
+  }
+}
+.px-open__progress {
+  align-self: stretch;
+  padding: var(--space-2) var(--space-6) 0;
+}
+.px-open__progress .px-skel {
+  width: 100%;
+  height: 6px;
 }
 .px-open__mark {
   display: inline-flex;
