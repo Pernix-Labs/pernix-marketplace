@@ -318,3 +318,89 @@ fn logins_set_with_and_without_args() {
     assert_eq!(c.len(), 1, "{c:?}");
     assert_eq!(line(&c[0]), format!("gh {STATUS}"));
 }
+
+/// One `--timeout` budget for daemon I/O before and after a gh call (DC6 re-arm with the
+/// remaining budget): healthz and the command each take 0.7 s against `--timeout 1`, so only the
+/// sum is over. Exit 3, stdout empty, gh still ran. Stub listener: unix only.
+#[cfg(unix)]
+#[test]
+fn daemon_io_around_gh_shares_one_timeout() {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    use std::time::Duration;
+
+    let s = common::support::Scratch::new("cli-login-rearm");
+    let data = s.root.join("data");
+    std::fs::create_dir_all(data.join("run")).unwrap();
+    std::fs::write(data.join("cli.token"), "a".repeat(64)).unwrap();
+    let l = std::os::unix::net::UnixListener::bind(data.join("run").join("pernixd.sock")).unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = std::sync::Arc::clone(&seen);
+    std::thread::spawn(move || {
+        let (c, _) = l.accept().unwrap();
+        let mut w = c.try_clone().unwrap();
+        let mut r = BufReader::new(c);
+        loop {
+            let mut first = String::new();
+            if r.read_line(&mut first).unwrap_or(0) == 0 {
+                return;
+            }
+            let mut len = 0;
+            loop {
+                let mut h = String::new();
+                r.read_line(&mut h).unwrap();
+                if h == "\r\n" {
+                    break;
+                }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap();
+                }
+            }
+            r.read_exact(&mut vec![0; len]).unwrap();
+            log.lock().unwrap().push(first.trim_end().to_owned());
+            std::thread::sleep(Duration::from_millis(700));
+            let body = if first.starts_with("GET /healthz ") {
+                serde_json::to_vec(&pernix_model::wire::Health {
+                    app: "pernix",
+                    version: "0.0.0",
+                    protocol: 1,
+                    pid: 1,
+                    boot: 7,
+                    ui: pernix_model::wire::UiState::Ok,
+                })
+                .unwrap()
+            } else {
+                b"{}".to_vec()
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n",
+                body.len()
+            );
+            if w.write_all(&[head.into_bytes(), body].concat()).is_err() {
+                return;
+            }
+        }
+    });
+    let fakes = s.root.join("fakes");
+    common::fakes(&fakes, &["gh", "git"]);
+    script(
+        &fakes,
+        "gh",
+        &[(STATUS.into(), 0, hosts(&[("alpha", true)]))],
+    );
+    let o = common::run_pernix(
+        &data,
+        &s.root.join("home"),
+        &fakes,
+        &["--timeout", "1", "logins", "set"],
+        &[],
+        b"",
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(3), "{err}");
+    assert!(o.stdout.is_empty());
+    assert!(err.contains("no answer within 1s"), "{err}");
+    assert_eq!(line(&calls(&fakes)[0]), format!("gh {STATUS}"));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[1].starts_with("PUT /api/logins "), "{seen:?}");
+}
