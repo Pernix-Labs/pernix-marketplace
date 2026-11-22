@@ -25,6 +25,12 @@ export default defineConfig({
         deviceScaleFactor: 3,
       },
     },
-    { name: "perf", use: desktop, testMatch: perf, dependencies: ["desktop", "mobile"], workers: 1 },
+    {
+      name: "perf",
+      use: desktop,
+      testMatch: perf,
+      dependencies: ["desktop", "mobile"],
+      workers: 1,
+    },
   ],
 });

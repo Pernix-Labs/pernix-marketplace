@@ -45,7 +45,7 @@ function setup(fake: Fake) {
   return { b, of, latest, change };
 }
 
-async function openMoveTo(page: Page, fake: Fake, id: string) {
+async function openMoveTo(page: Page, id: string) {
   await card(page, id).press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
@@ -133,7 +133,7 @@ test("event during an open Move to re-reads the moves", async ({ fake, page }) =
   fake.setItem(itemOf(e));
   await ready(page, fake);
   await showStatus(page, "in-progress");
-  const menu = await openMoveTo(page, fake, e.id);
+  const menu = await openMoveTo(page, e.id);
   const next = menu.getByRole("menuitemradio", { name: /^Code Review/ });
   await expect(next).toHaveAttribute("data-state", "allowed");
   const get = `GET /api/items/${e.id}`;

@@ -56,7 +56,7 @@ const offline = async (page: Page, fake: Fake) => {
   await expect(page.getByRole("alert")).toContainText("Can't reach pernixd");
 };
 
-async function openMoveTo(page: Page, fake: Fake, id: string) {
+async function openMoveTo(page: Page, id: string) {
   await card(page, id).press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
@@ -121,7 +121,7 @@ test("reconnecting rolls back a failing in-flight move", async ({ fake, page }) 
   await ready(page, fake);
   const from = col(page, "in-progress");
   await expect(from.locator(card(page, e.id))).toBeVisible();
-  const menu = await openMoveTo(page, fake, e.id);
+  const menu = await openMoveTo(page, e.id);
   const next = menu.getByRole("menuitemradio", { name: /^Code Review/ });
   await expect(next).toHaveAttribute("data-state", "allowed");
   const release = fake.hold(`/api/items/${e.id}/commands`);

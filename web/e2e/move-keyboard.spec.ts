@@ -34,7 +34,7 @@ async function tabToCard(page: Page, id: string) {
   expect(await focusedId(page)).toBe(id);
 }
 
-async function openMoveTo(page: Page, fake: Fake, id: string) {
+async function openMoveTo(page: Page, id: string) {
   await page.locator(`.px-col .px-card[data-id="${id}"]`).press("m");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
@@ -58,7 +58,7 @@ test("Tab to a card, m opens Move to, arrows and Enter choose, locked rows skip"
   await expect(card).toHaveAccessibleDescription("Press M to move");
   await tabToCard(page, e.id);
 
-  const menu = await openMoveTo(page, fake, e.id);
+  const menu = await openMoveTo(page, e.id);
   const row = (name: string) => menu.getByRole("menuitemradio", { name: new RegExp(`^${name}`) });
   await expect(menu.getByRole("menuitemradio")).toHaveText([
     "SpecifyingAsks for a reason",
@@ -80,7 +80,7 @@ test("Tab to a card, m opens Move to, arrows and Enter choose, locked rows skip"
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 
-  const again = await openMoveTo(page, fake, e.id);
+  const again = await openMoveTo(page, e.id);
   await page.keyboard.press("ArrowUp");
   await expect(again.getByRole("menuitemradio", { name: /^Abandoned/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
@@ -96,7 +96,7 @@ test("Escape returns focus to the card", async ({ fake, page }) => {
   const e = setup(fake);
   await ready(page, fake);
   await tabToCard(page, e.id);
-  await openMoveTo(page, fake, e.id);
+  await openMoveTo(page, e.id);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
   await expect(page.locator(`.px-col .px-card[data-id="${e.id}"]`)).toBeFocused({ timeout: 1000 });
