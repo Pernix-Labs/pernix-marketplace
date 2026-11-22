@@ -40,7 +40,10 @@ async function expectNoMove(page: Page, fake: Fake, id: string) {
     await page.mouse.move(box.x + 80, box.y + 60, { steps: 5 });
     await expect(page.locator(".px-card--ghost")).toHaveCount(0);
     await expect(page.locator("html")).not.toHaveClass(/px-drag/);
+    // Release off the card: a release on a link that cannot drag would open the item.
+    await page.mouse.move(box.x + 20, box.y - 8, { steps: 2 });
     await page.mouse.up();
+    await expect(page).toHaveURL(/\/board$/);
   }
   await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
   expect(reads(fake, `GET /api/items/${id}`)).toBe(n);
