@@ -44,7 +44,7 @@ export function MobileHeader(props: MobileHeaderProps) {
       );
     case "detail":
       return (
-        <div class="px-mhead">
+        <div class="px-mhead px-mhead--back">
           <Back />
           <span class="px-mhead__id">{props.id}</span>
           <HeaderSlot />
@@ -52,7 +52,7 @@ export function MobileHeader(props: MobileHeaderProps) {
       );
     case "form":
       return (
-        <div class="px-mhead">
+        <div class="px-mhead px-mhead--back">
           <Back />
           <span class="px-mhead__title">{props.title}</span>
         </div>

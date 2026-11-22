@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderToString } from "preact-render-to-string";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { Banner } from "./Banner";
 import { BottomSheet } from "./BottomSheet";
 import { Connection } from "./Connection";
-import { Dialog } from "./Dialog";
+import { Dialog, inertOutside } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { ICONS } from "./icons";
 import { NavItem } from "./NavItem";
@@ -80,4 +80,34 @@ test("Toast Info and Banner Info use the info icon", () => {
   expect(renderToString(<Toast tone="info">Copied</Toast>)).toContain(d);
   expect(renderToString(<Banner tone="info" title="Edited on two machines" />)).toContain(d);
   expect(renderToString(<Banner tone="warning" title="Paused" />)).not.toContain(d);
+});
+
+test("modal inerts its outside siblings but not the toast host", () => {
+  class El {
+    inert = false;
+    parentElement: El | null = null;
+    children: El[] = [];
+    constructor(readonly cls = "") {}
+    classList = { contains: (c: string) => this.cls === c };
+    add(...kids: El[]) {
+      for (const k of kids) k.parentElement = this;
+      this.children.push(...kids);
+      return this;
+    }
+  }
+  const body = new El();
+  const dialog = new El("px-dialog");
+  const scrim = new El("px-scrim").add(dialog);
+  const header = new El("px-header");
+  const toasts = new El("px-toasts");
+  body.add(new El("px-shell").add(header, new El("main"), scrim, toasts));
+  vi.stubGlobal("HTMLElement", El);
+  vi.stubGlobal("document", { body });
+  try {
+    const got = inertOutside(dialog as unknown as HTMLElement) as unknown as El[];
+    expect(got.map((e) => e.cls)).toEqual(["px-header", "main"]);
+    expect(toasts.inert).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

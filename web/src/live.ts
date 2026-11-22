@@ -230,7 +230,13 @@ function attempt() {
         if (mine()) fail();
       },
     },
-    { fetch: stampedFetch, now: Date.now, setTimeout, clearTimeout },
+    {
+      fetch: stampedFetch,
+      now: Date.now,
+      // Wrapped: stream.ts calls d.setTimeout(), and Chromium throws "Illegal invocation" on a non-window receiver.
+      setTimeout: ((fn: () => void, ms?: number) => setTimeout(fn, ms)) as typeof setTimeout,
+      clearTimeout: (t) => clearTimeout(t),
+    },
   );
 }
 

@@ -5,6 +5,23 @@
   gap: var(--space-6);
   padding: var(--space-8) var(--space-4);
 }
+@media (min-width: 640px) {
+  /* Design 13: first-open cards sit centred, a little above the middle (Opening at y=252 on 1440x900). */
+  .px-page--center {
+    box-sizing: border-box;
+    justify-content: center;
+    min-height: calc(100vh - 52px);
+    padding-bottom: 218px;
+  }
+  .px-page--center > .px-empty--page {
+    box-sizing: border-box;
+    max-width: 560px;
+    padding: 72px 88px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+  }
+}
 .px-page__title {
   align-self: stretch;
   margin: 0;

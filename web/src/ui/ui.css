@@ -367,14 +367,14 @@
 
 .px-toasts {
   position: fixed;
-  right: var(--space-4);
-  bottom: var(--space-4);
+  bottom: var(--space-6);
+  left: var(--space-6);
   z-index: 30;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--space-2);
-  max-width: calc(100vw - 2 * var(--space-4));
+  max-width: calc(100vw - 2 * var(--space-6));
 }
 .px-toast {
   display: flex;
@@ -416,6 +416,9 @@
   flex-direction: column;
   gap: var(--space-0-5);
   min-width: 0;
+}
+.px-banner--mobile {
+  border-radius: 0;
 }
 .px-banner--mobile .px-banner__text {
   gap: var(--space-2);
@@ -545,6 +548,12 @@
   font: var(--type-mono-13);
 }
 
+/* Programmatic focus targets (headings after navigation) get no ring; the ring is for controls. */
+:is(h1, h2, h3)[tabindex="-1"]:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* Last: outranks the per-component icon colours above. */
 .px-iconbtn:disabled .px-icon {
   opacity: 0.45;
@@ -552,6 +561,7 @@
 
 @media (max-width: 639.98px) {
   .px-toasts {
+    right: var(--space-4);
     left: var(--space-4);
     bottom: calc(56px + env(safe-area-inset-bottom) + var(--space-2));
     align-items: stretch;

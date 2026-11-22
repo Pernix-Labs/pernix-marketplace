@@ -360,3 +360,28 @@ test("keepalive chunks do not notify in ready; lastDataAt published on session-e
   expect(s().lastDataAt).toBe(at);
   vi.unstubAllGlobals();
 });
+
+test("stream timer deps work as method calls and unbound under a window receiver check", async () => {
+  const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+  // Chromium throws "Illegal invocation" when the receiver is not window.
+  const guard = <F extends (...a: never[]) => unknown>(fn: F) =>
+    function (this: unknown, ...a: Parameters<F>) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return fn(...a);
+    };
+  vi.stubGlobal("setTimeout", guard(real.set as never));
+  vi.stubGlobal("clearTimeout", guard(real.clear as never));
+  try {
+    L.live.start();
+    const d = last().d;
+    const hit = vi.fn();
+    d.clearTimeout(d.setTimeout(hit, 10));
+    const { setTimeout: st, clearTimeout: ct } = d;
+    st(hit, 10);
+    ct(undefined);
+    vi.advanceTimersByTime(10);
+    expect(hit).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

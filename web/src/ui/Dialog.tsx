@@ -5,6 +5,25 @@ import { IconButton } from "./IconButton";
 const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
+/** Inerts every sibling up the tree except the toast host, so copy results stay announced (R1.9). */
+export function inertOutside(root: HTMLElement): HTMLElement[] {
+  const inerted: HTMLElement[] = [];
+  for (let el = root; el.parentElement && el !== document.body; el = el.parentElement) {
+    for (const sib of el.parentElement.children) {
+      if (
+        sib !== el &&
+        sib instanceof HTMLElement &&
+        !sib.inert &&
+        !sib.classList.contains("px-toasts")
+      ) {
+        sib.inert = true;
+        inerted.push(sib);
+      }
+    }
+  }
+  return inerted;
+}
+
 export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void) {
   const close = useRef(onClose);
   close.current = onClose;
@@ -13,19 +32,7 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
     const root = ref.current;
     if (!root) return;
     const opener = document.activeElement as HTMLElement | null;
-    const inerted: HTMLElement[] = [];
-    for (
-      let el: HTMLElement = root;
-      el.parentElement && el !== document.body;
-      el = el.parentElement
-    ) {
-      for (const sib of el.parentElement.children) {
-        if (sib !== el && sib instanceof HTMLElement && !sib.inert) {
-          sib.inert = true;
-          inerted.push(sib);
-        }
-      }
-    }
+    const inerted = inertOutside(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
     (root.querySelector<HTMLElement>(".px-btn--primary:not(:disabled)") ?? list()[0])?.focus();
 

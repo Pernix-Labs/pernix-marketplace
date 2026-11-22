@@ -66,7 +66,7 @@ export function OpenView({
   const mobile = useMobile();
   if (phase.kind === "dead") {
     return (
-      <div class="px-page">
+      <div class="px-page px-page--center">
         <EmptyState
           icon="link"
           title="This link no longer works"
@@ -101,7 +101,7 @@ export function OpenView({
     );
   }
   return (
-    <div class="px-page">
+    <div class="px-page px-page--center">
       <div class="px-open">
         <span class="px-open__mark" aria-hidden="true">
           P

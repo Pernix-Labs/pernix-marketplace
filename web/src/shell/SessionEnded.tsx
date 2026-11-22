@@ -29,7 +29,7 @@ export function SessionEndedOverlay() {
 
 export function SessionEndedCard() {
   return (
-    <div class="px-page">
+    <div class="px-page px-page--center">
       <section class="px-ended" aria-labelledby="px-ended-title">
         <h1 id="px-ended-title" class="px-ended__title" tabindex={-1}>
           {TITLE}

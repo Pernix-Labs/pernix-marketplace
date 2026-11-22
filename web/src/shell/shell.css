@@ -113,15 +113,13 @@
 .px-mhead {
   gap: var(--space-2);
   box-sizing: content-box;
-  padding: env(safe-area-inset-top) var(--space-4) 0;
+  padding: env(safe-area-inset-top) var(--space-2) 0 var(--space-4);
 }
-.px-mhead .px-brand__mark {
-  width: 28px;
-  height: 28px;
-  font: var(--type-heading-16);
+.px-mhead--back {
+  padding-left: var(--space-1);
 }
 .px-mhead .px-brand__name {
-  font: var(--type-heading-16);
+  font: var(--type-heading-14);
 }
 .px-mhead__end,
 .px-mhead__slot {
@@ -134,12 +132,12 @@
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
-  font: var(--type-mono-13);
+  font: var(--type-mono-12);
   text-overflow: ellipsis;
 }
 .px-mhead__title {
   color: var(--ink);
-  font: var(--type-heading-16);
+  font: var(--type-touch-15-strong);
 }
 
 .px-tabbar {
@@ -184,11 +182,11 @@
 .px-ended {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-4);
   width: 100%;
   max-width: 560px;
-  margin-top: var(--space-12);
+  box-sizing: border-box;
   padding: var(--space-6);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
@@ -201,6 +199,11 @@
 .px-ended__summary {
   color: var(--ink-2);
   font: var(--type-body-14);
+}
+.px-ended__title,
+.px-ended__summary {
+  margin: 0;
+  text-align: center;
 }
 .px-ended .px-code {
   align-self: stretch;
