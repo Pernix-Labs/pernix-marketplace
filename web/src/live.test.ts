@@ -205,6 +205,22 @@ test("an ev frame on a reopened stream restarts the reconnect window", async () 
   expect(s().conn).toBe("reconnecting");
 });
 
+test("a bare reopen that stays ready for the window restarts it on the next drop", async () => {
+  await toReconnecting();
+  vi.advanceTimersByTime(1000);
+  last().h.onOpen(); // replay with since, nothing new
+  expect(s().conn).toBe("ready");
+  vi.advanceTimersByTime(60_000); // keepalive-idle
+  last().h.onDown("silent");
+  expect(s().conn).toBe("reconnecting");
+  for (let i = 1; i <= 10; i++) {
+    expect(s().conn).toBe("reconnecting");
+    vi.advanceTimersByTime(1000);
+    last().h.onDown("network");
+  }
+  expect(s().conn).toBe("offline");
+});
+
 test("reconnecting -> ready on reopen; since = last id, null after resync", async () => {
   await toReady();
   last().h.onEvent(ev(), "b1-7");

@@ -49,6 +49,7 @@ let gen = 0; // bumps on close so a dead stream's handlers are ignored
 let lastId: string | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let reconnectSince = 0; // 0 once the stream delivers data; a bare onOpen keeps it
+let readyAt = 0;
 let noDataFails = 0;
 let dismissed = false;
 let loginAsked = false;
@@ -122,6 +123,7 @@ function becomeReady() {
   retryTimer = undefined;
   dismissed = false;
   noDataFails = 0;
+  readyAt = Date.now();
   patch({ conn: "ready", sessionDialog: false, retryAt: null });
   if (!loginAsked) {
     loginAsked = true;
@@ -143,6 +145,8 @@ function fail() {
     case "ready":
     case "reconnecting":
       // Not reset by a bare onOpen: a stream that opens and closes with no data keeps the window running.
+      // A stream that then stayed ready for a whole window did recover, so the next drop starts fresh.
+      if (conn() === "ready" && Date.now() - readyAt >= RECONNECT_WINDOW_MS) reconnectSince = 0;
       if (!reconnectSince) reconnectSince = Date.now();
       if (Date.now() - reconnectSince >= RECONNECT_WINDOW_MS) {
         patch({ conn: "offline", lastDataAt: lastData() });
