@@ -259,3 +259,133 @@ fn clap_parse_time() {
         Duration::from_micros(300),
     );
 }
+
+// ---- pernix watch (P7, R11.4) ----
+
+/// `(cpu, resident bytes)` of process `pid`: user + system time and resident size.
+#[cfg(target_os = "macos")]
+fn usage(pid: u32) -> (Duration, u64) {
+    let mut ri: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let pid = i32::try_from(pid).expect("pid");
+    // SAFETY: `ri` is a zeroed `rusage_info_v2`, the flavor `proc_pid_rusage` fills.
+    let rc = unsafe {
+        libc::proc_pid_rusage(
+            pid,
+            libc::RUSAGE_INFO_V2,
+            (&raw mut ri).cast::<libc::rusage_info_t>(),
+        )
+    };
+    assert_eq!(
+        rc,
+        0,
+        "proc_pid_rusage: {}",
+        std::io::Error::last_os_error()
+    );
+    #[allow(
+        deprecated,
+        reason = "libc's mach_timebase_info is the one in our pins (no mach2 crate)"
+    )]
+    let (numer, denom) = {
+        let mut tb = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: plain out-parameter call.
+        unsafe {
+            libc::mach_timebase_info(&raw mut tb);
+        }
+        (tb.numer, tb.denom)
+    };
+    let ticks = u128::from(ri.ri_user_time + ri.ri_system_time);
+    let ns = ticks * u128::from(numer) / u128::from(denom.max(1));
+    (
+        Duration::from_nanos(u64::try_from(ns).expect("ns")),
+        ri.ri_resident_size,
+    )
+}
+
+/// `(cpu, peak resident bytes)` from `/proc/<pid>/stat` and `status` `VmHWM`.
+#[cfg(target_os = "linux")]
+fn usage(pid: u32) -> (Duration, u64) {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
+    let rest = &stat[stat.rfind(')').expect("comm") + 2..];
+    let f: Vec<&str> = rest.split(' ').collect();
+    // Fields 14 and 15 of stat(5); `rest` starts at field 3.
+    let ticks: u64 = f[11].parse::<u64>().expect("utime") + f[12].parse::<u64>().expect("stime");
+    // SAFETY: plain sysconf query.
+    let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).expect("clk tck");
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).expect("status");
+    let kb: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .expect("VmHWM");
+    (Duration::from_millis(ticks * 1000 / hz), kb * 1024)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn watch_idle_cpu_rss_latency_and_replay() {
+    let (d, fakes) = world("cli-perf-watch", &["a1", "b2"]);
+
+    // Idle: settle 5 s, then 60 s blocked on the stream (one daemon keepalive).
+    let w = common::Watcher::spawn(&d, &fakes, &["--board"], &[]);
+    std::thread::sleep(Duration::from_secs(5));
+    let (cpu0, _) = usage(w.child.id());
+    std::thread::sleep(Duration::from_secs(60));
+    let (cpu1, rss) = usage(w.child.id());
+    let cpu = cpu1.saturating_sub(cpu0);
+    check("watch idle CPU over 60 s", cpu, Duration::from_millis(6));
+    let max = if cfg!(debug_assertions) { 50 } else { 5 } << 20;
+    eprintln!("watch idle RSS: {rss} B (ceiling {max} B)");
+    assert!(rss < max, "watch RSS {rss} B over {max} B");
+
+    // Event to stdout: agent post -> line on the board watcher, median of 100.
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let a = common::support::world::agent(&d, "a1");
+    let it = rt.block_on(common::support::world::create(
+        &a, "lat", "one-off", "Latency",
+    ));
+    w.expect("created");
+    let mut lat = Vec::with_capacity(100);
+    for i in 0..100 {
+        let body = serde_json::json!({"kind": "open-thread", "body": "b", "needsReply": false, "images": [], "cites": []});
+        let t = Instant::now();
+        let r = rt.block_on(common::support::world::cmd(
+            &a,
+            &it,
+            &format!("l{i}"),
+            &body,
+        ));
+        assert_eq!(r.status, 200, "{}", common::support::world::text(&r));
+        w.expect("thread-open");
+        lat.push(t.elapsed());
+    }
+    eprintln!(
+        "watch event to stdout (command round trip incl.): median {:?} of 100",
+        median(lat)
+    );
+    drop(w);
+
+    // Replay of a 300-item board (items by another agent, not self for the human).
+    let b = common::support::world::agent(&d, "b2");
+    rt.block_on(async {
+        for i in 0..300 {
+            common::support::world::create(&b, &format!("r{i}"), "one-off", &format!("R {i}"))
+                .await;
+        }
+    });
+    let t = Instant::now();
+    let w = common::Watcher::spawn(&d, &fakes, &["--board"], &[]);
+    let mut created = 0;
+    while created < 300 {
+        if w.expect("replay").contains(" created ") {
+            created += 1;
+        }
+    }
+    eprintln!(
+        "watch replay, 300-item board: {:?} (arm incl. process start)",
+        t.elapsed()
+    );
+}

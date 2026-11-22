@@ -197,8 +197,14 @@ async fn listener_split_and_human_only_routes() {
         assert_eq!(e["detail"]["rule"]["human-only"]["action"], act, "{m} {p}");
     }
     assert_eq!(h.get("/api/board").await.status, 200, "session survives");
-    // Events stream is UI only in P5.
-    assert_eq!(a.get("/api/events").await.status, 404);
+    // P7 (watch DW6): `/api/events` on the CLI listener is the agent's watch stream; it stays
+    // open (the full reply never arrives), where P5 answered 404 at once.
+    let open = tokio::time::timeout(std::time::Duration::from_secs(2), a.get("/api/events")).await;
+    assert!(
+        open.is_err(),
+        "CLI /api/events closed: {:?}",
+        open.map(|r| r.status)
+    );
     d.stop();
 }
 

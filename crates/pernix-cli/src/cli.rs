@@ -173,6 +173,9 @@ pub enum Cmd {
     Open(OpenArgs),
     /// Render markdown with the daemon's renderer. POST /api/render
     Render(RenderArgs),
+    /// Stream events, mail and state lines. GET /api/events, POST /api/watch/acks
+    #[command(override_help = crate::watch::HELP)]
+    Watch(WatchArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -803,6 +806,29 @@ pub struct OpenArgs {
     /// Print the URL only.
     #[arg(long)]
     pub no_browser: bool,
+}
+
+/// `pernix watch` flags as given; every rule is checked by `watch::WatchOpts::validate`.
+#[derive(Debug, Args)]
+pub struct WatchArgs {
+    #[arg(long = "item", value_name = "id")]
+    pub items: Vec<String>,
+    #[arg(long = "thread", value_name = "id:thread")]
+    pub threads: Vec<String>,
+    #[arg(long, action = clap::ArgAction::Count)]
+    pub board: u8,
+    #[arg(long, value_name = "key")]
+    pub project: Vec<String>,
+    #[arg(long, value_name = "key")]
+    pub repo: Vec<String>,
+    #[arg(long, action = clap::ArgAction::Count)]
+    pub no_board: u8,
+    #[arg(long, action = clap::ArgAction::Count)]
+    pub mail: u8,
+    #[arg(long, value_name = "csv")]
+    pub mail_types: Vec<String>,
+    #[arg(long, action = clap::ArgAction::Count)]
+    pub agy: u8,
 }
 
 #[derive(Debug, Args)]

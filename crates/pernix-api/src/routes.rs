@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::{BytesRejection, QueryRejection};
-use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, RawQuery, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -38,7 +38,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PeerClass};
-use crate::{headers, sse, upload};
+use crate::{headers, sse, upload, watch};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -81,6 +81,8 @@ pub struct App {
     pub wake: Arc<Notify>,
     /// `POST /api/repos/sync` to the scheduler.
     pub sync: mpsc::UnboundedSender<Box<str>>,
+    /// Test seam (`Opts::ack_hook`); `None` in production.
+    pub ack_hook: Option<watch::AckHook>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -174,7 +176,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/items/{id}/attachments/{at}/rendered", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}/notes", On::Both),
     r("POST", "/api/render", On::Both),
-    r("GET", "/api/events", On::Ui),
+    r("GET", "/api/events", On::Both),
+    r("POST", "/api/watch/acks", On::Cli),
     r("GET", "/api/system", On::Both),
     r("POST", "/api/repos/push-policy", On::Both),
     r("POST", "/api/repos/sync", On::Both),
@@ -205,6 +208,7 @@ pub fn router() -> Router<Conn> {
             post(render).layer(DefaultBodyLimit::max(cap(RENDER_MAX))),
         )
         .route("/api/events", get(events))
+        .route("/api/watch/acks", post(watch_acks))
         .route("/api/system", get(system))
         .route("/api/repos/push-policy", post(push_policy))
         .route("/api/repos/sync", post(repo_sync))
@@ -809,15 +813,18 @@ fn set_watched(flag: &AtomicBool, orca: &Shared, on: bool) {
     orca.thread.unpark();
 }
 
-/// UI only (P7 adds a CLI stream); replay by `Last-Event-ID` or `?since=` (R3.5, R3.6).
+/// UI: P5 SSE, replay by `Last-Event-ID` or `?since=` (R3.5, R3.6). CLI: watch stream (DW6).
 async fn events(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Who,
     headers: HeaderMap,
+    RawQuery(raw): RawQuery,
     q: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    only(&c, Listener::Ui)?;
+    if c.info.listener == Listener::Cli {
+        return watch::arm(&c.app, who, raw.as_deref()).await;
+    }
     let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
     let cursor = headers
         .get("last-event-id")
@@ -846,6 +853,25 @@ async fn events(
     r.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
     Ok(r)
+}
+
+/// CLI only: watch acks (design "Arm query"), journal write before the 204.
+async fn watch_acks(
+    g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    who?;
+    match watch::ack(&c.app, json_body(body, JSON_MAX)?).await {
+        Ok(r) => Ok(r),
+        Err(Some(e)) => Err(e),
+        Err(None) => {
+            drop(g); // out of the shutdown drain: the "dead" daemon must still stop
+            std::future::pending().await
+        }
+    }
 }
 
 async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
@@ -1016,6 +1042,6 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 20);
+        assert_eq!(ROUTES.len(), 21);
     }
 }

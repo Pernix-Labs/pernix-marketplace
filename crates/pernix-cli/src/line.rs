@@ -9,7 +9,7 @@ use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{ActorView, EventIdent, WatchLine, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 
 /// Longest summary and subject, in chars.
 pub const CUT: usize = 200;
@@ -32,7 +32,7 @@ struct EvWire<'a> {
     id: IdWire<'a>,
     actor: ActorView<'a>,
     kind: &'a str,
-    #[serde(borrow)]
+    #[serde(deserialize_with = "summary")]
     summary: Cow<'a, str>,
     #[serde(borrow)]
     detail: Detail<'a>,
@@ -51,12 +51,100 @@ struct IdWire<'a> {
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Detail<'a> {
-    Op(IgnoredAny),
+    Op(Skip),
     ChangesRequested {
         #[serde(borrow)]
         read: Cow<'a, str>,
+        /// Nested: an unknown field would be skipped by `IgnoredAny`.
+        #[serde(rename = "op")]
+        _op: Skip,
     },
-    Report(IgnoredAny),
+    Report(Skip),
+}
+
+thread_local! {
+    /// Reused buffer of an escaped summary: taken by [`summary`], given back when the `Event`
+    /// drops, so an escaped summary costs only serde_json's scratch (K18: +1 per escaped field).
+    static SUMMARY: std::cell::Cell<String> = const { std::cell::Cell::new(String::new()) };
+}
+
+fn summary<'de, D: Deserializer<'de>>(d: D) -> Result<Cow<'de, str>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Cow<'de, str>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a string")
+        }
+        fn visit_borrowed_str<E>(self, s: &'de str) -> Result<Cow<'de, str>, E> {
+            Ok(Cow::Borrowed(s))
+        }
+        fn visit_str<E>(self, s: &str) -> Result<Cow<'de, str>, E> {
+            let mut b = SUMMARY.take();
+            b.clear();
+            b.push_str(s);
+            Ok(Cow::Owned(b))
+        }
+    }
+    d.deserialize_str(V)
+}
+
+impl Drop for Event<'_> {
+    fn drop(&mut self) {
+        if let Cow::Owned(s) = std::mem::take(&mut self.summary) {
+            SUMMARY.set(s);
+        }
+    }
+}
+
+/// Skips any JSON value level by level. `IgnoredAny` makes serde_json push onto a fresh scratch
+/// `Vec` for values nested 2+ deep (1 allocation per event, K18 budget 0); this visits each level
+/// instead, so only an escaped string (decoded into scratch) allocates.
+struct Skip;
+
+impl<'de> Deserialize<'de> for Skip {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Skip, D::Error> {
+        d.deserialize_any(Skip)
+    }
+}
+
+impl<'de> Visitor<'de> for Skip {
+    type Value = Skip;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("any value")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_str<E>(self, _: &str) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_unit<E>(self) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_none<E>(self) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Skip, D::Error> {
+        Skip::deserialize(d)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Skip, A::Error> {
+        while a.next_element::<Skip>()?.is_some() {}
+        Ok(Skip)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Skip, A::Error> {
+        while a.next_entry::<Skip, Skip>()?.is_some() {}
+        Ok(Skip)
+    }
 }
 
 /// Decodes an `ev` frame's `data`; `None` = not an `EventView`.
@@ -73,7 +161,7 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         summary: w.summary,
         thread: w.thread,
         read: match w.detail {
-            Detail::ChangesRequested { read } => Some(read),
+            Detail::ChangesRequested { read, .. } => Some(read),
             Detail::Op(_) | Detail::Report(_) => None,
         },
     })

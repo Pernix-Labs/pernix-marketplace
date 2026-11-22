@@ -252,6 +252,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             p.steps.push(mutate(forms::RENDER, None, &req, holes));
             p.shape = Shape::Html;
         }
+        // `lib::run` hands `watch` to `run::watch` before planning.
+        Cmd::Watch(_) => return Err(Usage("watch: not a request form".into())),
     }
     Ok(p)
 }
