@@ -4,7 +4,8 @@
 //! appends `{"prog", "args", "env"}` to `calls.jsonl` beside the executable; `env` holds
 //! `GH_TOKEN: true` when set (never its value) and `GH_PROMPT_DISABLED` when set. The answer
 //! comes from `<prog>.script` beside the executable, one rule per line:
-//! `<args joined by spaces>\t<exit code>\t<stdout>`. Unknown persona or argv exits 2.
+//! `<args joined by spaces>\t<exit code>\t<stdout>[\t<sleep ms>]`; the optional sleep runs
+//! before answering. Unknown persona or argv exits 2.
 
 use std::io::Write;
 use std::path::Path;
@@ -60,6 +61,10 @@ fn main() -> ExitCode {
         eprintln!("fake-tool: {prog}: unknown argv: {joined}");
         return ExitCode::from(2);
     };
+    let (stdout, sleep) = stdout.split_once('\t').unwrap_or((stdout, ""));
+    if let Ok(ms) = sleep.trim().parse::<u64>() {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
     if !stdout.is_empty() {
         println!("{stdout}");
     }

@@ -74,7 +74,8 @@ pub fn execute(
     } else {
         format!("no answer within {}s", global.timeout)
     };
-    let wd = Watchdog::arm(timeout, line.into());
+    let line: Box<str> = line.into();
+    let wd = Watchdog::arm(timeout, line.clone());
     let conn = match conn::connect(&listener, timeout) {
         Ok(c) => c,
         Err(e) => {
@@ -98,9 +99,12 @@ pub fn execute(
         at: None,
         item: None,
         system: None,
+        wd,
+        timeout,
+        line,
     };
     let end = r.steps();
-    wd.disarm();
+    r.wd.disarm();
     let code = finish(&r, end, global, out, err, &listener);
     if code != 0 {
         r.report(err);
@@ -137,6 +141,10 @@ struct Runner<'a> {
     at: Option<String>,
     item: Option<Value>,
     system: Option<Value>,
+    /// Request timeout: covers daemon I/O only, paused around `gh`/`git` spawns (DC6).
+    wd: Watchdog,
+    timeout: Duration,
+    line: Box<str>,
 }
 
 fn local(code: u8, line: impl Into<String>) -> End {
@@ -364,6 +372,15 @@ impl Runner<'_> {
         Ok((h, b, route.path))
     }
 
+    /// Runs `f` (gh/git spawns, each with its own kill deadline) with the watchdog disarmed,
+    /// then re-arms it for the remaining daemon I/O.
+    fn unwatched<T>(&mut self, f: impl FnOnce() -> T) -> T {
+        self.wd.disarm();
+        let v = f();
+        self.wd = Watchdog::arm(self.timeout, self.line.clone());
+        v
+    }
+
     /// Body with every hole filled; text fields checked against the P2 body limit (R7.5).
     fn fill(&mut self, body: &BodyT) -> Result<Vec<u8>, End> {
         let mut v: Value = serde_json::from_slice(&body.json).map_err(|_| bad_response())?;
@@ -447,7 +464,8 @@ impl Runner<'_> {
                     return Err(End::Bound(l.to_owned()));
                 }
                 let clone = PathBuf::from(row["path"].as_str().unwrap_or_default());
-                let l = login::resolve(&mut spawn::Os(self.env), &clone).map_err(|_| {
+                let env = self.env;
+                let l = self.unwatched(|| login::resolve(&mut spawn::Os(env), &clone)).map_err(|_| {
                     local(
                         5,
                         format!("gh: cannot resolve a login; pass pernix repo login {repo} --login <login>"),
@@ -456,12 +474,15 @@ impl Runner<'_> {
                 Fillv::Set(Value::String(l.into()))
             }
             Hole::Logins => {
-                let accts = login::accounts(&mut spawn::Os(self.env)).map_err(|_| {
-                    local(
-                        5,
-                        "gh: cannot list accounts; pass pernix logins set <login>...",
-                    )
-                })?;
+                let env = self.env;
+                let accts = self
+                    .unwatched(|| login::accounts(&mut spawn::Os(env)))
+                    .map_err(|_| {
+                        local(
+                            5,
+                            "gh: cannot list accounts; pass pernix logins set <login>...",
+                        )
+                    })?;
                 Fillv::Set(
                     accts
                         .iter()
