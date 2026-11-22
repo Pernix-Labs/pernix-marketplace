@@ -1,0 +1,73 @@
+import type { Page } from "@playwright/test";
+import type { Fake } from "./fake/server";
+import { expect, test } from "./test";
+
+async function session(page: Page, fake: Fake) {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+}
+
+const ID = "it_0123456789";
+const ROUTES: [string, string, string][] = [
+  ["/board", "Board", "Board · Pernix"],
+  ["/needs-you", "Needs you", "Needs you · Pernix"],
+  ["/project", "Project", "Project · Pernix"],
+  ["/system", "System status", "System status · Pernix"],
+  ["/items/new", "New item", "New item · Pernix"],
+  [`/items/${ID}`, "Item", `${ID} · Pernix`],
+  ...["docs", "threads", "reports", "history", "assignments"].map((t): [string, string, string] => [
+    `/items/${ID}/${t}`,
+    "Item",
+    `${ID} · Pernix`,
+  ]),
+  [`/items/${ID}/edit`, "Edit item", `${ID} · Pernix`],
+  [`/items/${ID}/attachments/at_0123456789`, "Markdown annotation", `${ID} · Pernix`],
+];
+
+test("every R2.1 path loads directly into shell + placeholder + title", async ({ fake, page }) => {
+  await session(page, fake);
+  for (const [path, heading, title] of ROUTES) {
+    await page.goto(path);
+    await expect(page.locator("header.px-header")).toBeVisible();
+    await expect(page.locator("main h1")).toHaveText(heading);
+    await expect(page.getByText("This page is not available yet.")).toBeVisible();
+    await expect(page).toHaveTitle(title);
+  }
+  await page.goto("/");
+  await expect(page).toHaveURL(`${fake.url}/board`);
+  await expect(page.locator("main h1")).toHaveText("Board");
+});
+
+test("unknown and invalid paths render not-found", async ({ fake, page }) => {
+  await session(page, fake);
+  for (const path of ["/nope", "/items/bad", `/items/${ID}/nope`]) {
+    await page.goto(path);
+    await expect(page.getByText("There is nothing at this address.")).toBeVisible();
+    await expect(page).toHaveTitle("Page not found · Pernix");
+  }
+  await page.getByRole("button", { name: "Go to board" }).click();
+  await expect(page).toHaveURL(`${fake.url}/board`);
+});
+
+test("destination nav marks active, back and forward work", async ({ fake, page }) => {
+  await session(page, fake);
+  await page.goto("/board");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const current = nav.locator('[aria-current="page"]');
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText("Board");
+  await nav.getByRole("link", { name: /^Needs you/ }).click();
+  await expect(page).toHaveURL(`${fake.url}/needs-you`);
+  await expect(current).toContainText("Needs you");
+  await nav.getByRole("link", { name: "System" }).click();
+  await expect(page.locator("main h1")).toHaveText("System status");
+  await expect(current).toContainText("System");
+  await page.goBack();
+  await expect(page).toHaveURL(`${fake.url}/needs-you`);
+  await expect(current).toContainText("Needs you");
+  await page.goBack();
+  await expect(page).toHaveURL(`${fake.url}/board`);
+  await expect(current).toContainText("Board");
+  await page.goForward();
+  await expect(page.locator("main h1")).toHaveText("Needs you");
+  await expect(page).toHaveTitle("Needs you · Pernix");
+});
