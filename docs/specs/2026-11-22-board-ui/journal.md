@@ -142,3 +142,4 @@ run: run_0bd6664bdd9d
 - 2026-11-22T18:45:24Z verify-minted — coord 16 round 1, task task_768d14ef6b7d
 - 2026-11-22T18:48:19Z verdict — coord 16 APPROVE
 - 2026-11-22T18:48:44Z note — all 17 coords approved. Removed 635 leaked TMPDIR dirs (check-size-*, drift-*) from today's vitest runs; review fix list: check-size.test.mjs:21 and ui/drift.test.ts:17 must rm their mkdtemp dirs. Next: closeout worker, completedAt, independent assisted-review (<=2 rounds), sweep, PR, local CI record, verdict ask.
+- 2026-11-22T18:50:05Z closeout — closeout worker: no doc changes (no docs/architecture or docs/adr; no stale refs). completedAt set, 17/17 ticked.
