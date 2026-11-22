@@ -364,9 +364,9 @@ describe("page states", () => {
     const s = html(<ItemPage params={{ id: ID }} />);
     expect(s).toContain("<p>Hi <em>there</em></p>");
     expect(s).toContain("Recent history");
-    expect(s).toContain('aria-current="page"><span class="px-tab__label">Overview');
+    expect(s).toContain('aria-current="page"><span class="px-tabs__label">Overview');
     const h = html(<ItemPage params={{ id: ID, tab: "history" }} />);
-    expect(h).toContain('aria-current="page"><span class="px-tab__label">History');
+    expect(h).toContain('aria-current="page"><span class="px-tabs__label">History');
     expect(h).not.toContain("Recent history");
   });
 });

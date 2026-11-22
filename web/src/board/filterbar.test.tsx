@@ -57,12 +57,12 @@ test("chip summaries: All, one value, first +n, labels via labels.ts", () => {
   expect(chipValue(f, "repo", system)).toBe("Org/one +1");
   expect(chipValue(f, "flag", system)).toBe("Waiting on you");
   expect(chipValue(f, "project", system)).toBe("All");
-  expect(desk({ projects: ["p2"] })).toContain('<span class="fb-chip__label">Project</span> p2');
+  expect(desk({ projects: ["p2"] })).toContain('<span class="px-fb-chip__label">Project</span> p2');
 });
 
 test("count prop replaces the item count, e.g. Loading items", () => {
   const h = desk({}, { count: "Loading items" });
-  expect(h).toContain('<span class="fb-count">Loading items</span>');
+  expect(h).toContain('<span class="px-fb-count">Loading items</span>');
   expect(h).not.toContain("3 items");
 });
 
@@ -70,14 +70,14 @@ test("count text and Clear filters visibility", () => {
   const none = desk();
   expect(none).toContain(">3 items<");
   expect(none).not.toContain("Clear filters");
-  expect(none).toContain('<kbd class="fb-kbd">/</kbd>');
+  expect(none).toContain('<kbd class="px-fb-kbd">/</kbd>');
   const some = desk({ mine: true }, { shown: 1 });
   expect(some).toContain(">1 of 3 items<");
   expect(some).toContain("Clear filters");
   const typed = desk({ text: "x" });
   expect(typed).toContain("Clear filters");
   expect(typed).toContain('aria-label="Clear search"');
-  expect(typed).not.toContain("fb-kbd");
+  expect(typed).not.toContain("px-fb-kbd");
 });
 
 test("menu rows: counts, repos of chosen projects, zero-count flags disabled", () => {
@@ -134,7 +134,7 @@ test("menu rows: counts, repos of chosen projects, zero-count flags disabled", (
     />,
   );
   expect(proj).toContain('placeholder="Filter projects"');
-  expect(proj).toContain('<span class="fb-row__count">2</span>');
+  expect(proj).toContain('<span class="px-fb-row__count">2</span>');
 });
 
 test("unchoosing a project drops its repos", () => {

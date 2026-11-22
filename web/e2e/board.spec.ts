@@ -61,7 +61,7 @@ test("Normal: every status column with its count and cards", async ({ fake, page
   await expect(page.locator(`[data-id="${first.id}"]`)).toHaveAccessibleName(
     new RegExp(`^${first.id}, ${first.title}, ${LABEL[first.status]}`),
   );
-  await expect(page.locator(".fb-count")).toHaveText("24 items");
+  await expect(page.locator(".px-fb-count")).toHaveText("24 items");
 });
 
 test("Many items: Show n more reveals the rest of the column", async ({ fake, page }) => {
@@ -109,7 +109,7 @@ test("Filtered: only matches, no empty-column placeholders", async ({ fake, page
   await page.getByRole("textbox", { name: "Search items" }).fill("Board item 2");
   // "Board item 2" and "Board item 20".."24"
   if (!isMobile(page)) {
-    await expect(page.locator(".fb-count")).toHaveText("6 of 24 items");
+    await expect(page.locator(".px-fb-count")).toHaveText("6 of 24 items");
     await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
     await expect(page.locator(".px-card")).toHaveCount(6);
   }

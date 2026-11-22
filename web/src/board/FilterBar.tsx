@@ -63,10 +63,10 @@ function DesktopBar({
   }, []);
 
   return (
-    <div class="fb-bar">
+    <div class="px-fb-bar">
       <SearchBox value={f.text} onInput={(text) => onChange({ ...f, text })} inputRef={search} />
       {DIMS.map((d) => (
-        <span key={d} class="fb-anchor">
+        <span key={d} class="px-fb-anchor">
           <MenuChip
             label={DIM_LABEL[d]}
             value={chipValue(f, d, system)}
@@ -92,7 +92,7 @@ function DesktopBar({
         </span>
       ))}
       <MineChip on={f.mine} onChange={(mine) => onChange({ ...f, mine })} />
-      <span class="fb-count">{count ?? countText(shown, total)}</span>
+      <span class="px-fb-count">{count ?? countText(shown, total)}</span>
       {active(f) > 0 && (
         <Button variant="ghost" size="sm" onClick={() => onChange(EMPTY)}>
           Clear filters

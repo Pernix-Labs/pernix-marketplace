@@ -99,7 +99,7 @@ export function MoveTo({
   if (mobile)
     return (
       <BottomSheet title="Move to…" onClose={onDone}>
-        <p class="mv-sub">
+        <p class="px-mv-sub">
           {[g.id, type && typeLabel(type), statusLabel(g.from)].filter(Boolean).join(" · ")}
         </p>
         <MoveList rows={rows} touch onPick={pick} onClose={onDone} />
@@ -148,7 +148,7 @@ function MoveMenu({
   }, []);
 
   return (
-    <div ref={ref} class="mv-menu">
+    <div ref={ref} class="px-mv-menu">
       <MoveList {...list} />
     </div>
   );
@@ -197,7 +197,7 @@ function MoveList({
   return (
     <div
       ref={ref}
-      class={`mv-list${touch ? " mv-list--touch" : ""}`}
+      class={`px-mv-list${touch ? " px-mv-list--touch" : ""}`}
       role="menu"
       aria-label="Move to"
       aria-busy={!filled}
@@ -206,7 +206,7 @@ function MoveList({
     >
       {rows === null
         ? [0, 1, 2].map((i) => (
-            <div key={i} class="mv-row mv-row--skel" aria-hidden="true">
+            <div key={i} class="px-mv-row px-mv-row--skel" aria-hidden="true">
               <Skeleton />
             </div>
           ))
@@ -215,17 +215,17 @@ function MoveList({
               key={r.to}
               type="button"
               tabIndex={-1}
-              class="mv-row"
+              class="px-mv-row"
               data-state={r.state}
               role="menuitemradio"
               aria-checked={r.state === "current"}
               aria-disabled={r.state === "allowed" ? undefined : true}
               onClick={() => onPick(r)}
             >
-              <span class={`mv-dot mv-dot--${r.to}`} />
-              <span class="mv-row__text">
-                <span class="mv-row__name">{r.name}</span>
-                {r.text && <span class="mv-row__hint">{r.text}</span>}
+              <span class={`px-mv-dot px-mv-dot--${r.to}`} />
+              <span class="px-mv-row__text">
+                <span class="px-mv-row__name">{r.name}</span>
+                {r.text && <span class="px-mv-row__hint">{r.text}</span>}
               </span>
               {r.state === "rejected" && <Icon name="lock" />}
               {r.state === "current" && <Icon name="check" />}

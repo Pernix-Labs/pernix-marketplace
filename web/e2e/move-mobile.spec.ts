@@ -57,7 +57,7 @@ test("long-press on a card opens the Move to sheet with rejected rows", async ({
   const sheet = page.getByRole("dialog", { name: "Move to…" });
   await expect(sheet).toBeVisible();
   await page.mouse.up();
-  await expect(sheet.locator(".mv-sub")).toHaveText(new RegExp(`^${e.id} · .+ · In Progress$`));
+  await expect(sheet.locator(".px-mv-sub")).toHaveText(new RegExp(`^${e.id} · .+ · In Progress$`));
   await expectRows(sheet);
   await expect(page).toHaveURL(/\/board$/);
 

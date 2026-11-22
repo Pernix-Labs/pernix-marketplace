@@ -71,9 +71,9 @@ const move = (t: Gesture["targets"], m: boolean) =>
 
 test("desktop menu: skeleton while loading, then locked, checked and enabled rows", () => {
   const loading = move(null, false);
-  expect(loading).toContain('class="mv-menu"');
+  expect(loading).toContain('class="px-mv-menu"');
   expect(loading).toContain('aria-busy="true"');
-  expect(count(loading, /mv-row--skel/g)).toBe(3);
+  expect(count(loading, /px-mv-row--skel/g)).toBe(3);
   const out = move(targets, false);
   expect(out).not.toContain("px-sheet");
   expect(out).toContain('role="menu"');
@@ -87,7 +87,7 @@ test("desktop menu: skeleton while loading, then locked, checked and enabled row
 test("mobile sheet: title, subtitle id · type · status, chevrons on allowed rows", () => {
   const out = move(targets, true);
   expect(out).toContain("px-sheet");
-  expect(out).not.toContain("mv-menu");
+  expect(out).not.toContain("px-mv-menu");
   expect(out).toContain("Move to…");
   expect(out).toContain("it_1 · One-Off · Planned");
   expect(count(out, /M6 4 L10 8 L6 12/g)).toBe(2);
@@ -171,7 +171,7 @@ test("failed precondition lists every checked pre with pass or fail", () => {
   expect(out).toContain("Can't move to In Progress");
   expect(out).toContain("The daemon rejected the move. Nothing changed.");
   expect(out).toContain("Moving it_1 to In Progress needs:");
-  expect(count(out, /mv-check--fail/g)).toBe(1);
+  expect(count(out, /px-mv-check--fail/g)).toBe(1);
   expect(out).toContain(">Got it<");
 });
 

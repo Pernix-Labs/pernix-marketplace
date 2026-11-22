@@ -91,7 +91,7 @@ export function SearchBox({
   inputRef?: Ref<HTMLInputElement>;
 }) {
   return (
-    <div class={`fb-search${touch ? " fb-search--touch" : ""}`}>
+    <div class={`px-fb-search${touch ? " px-fb-search--touch" : ""}`}>
       <Icon name="search" />
       <input
         ref={inputRef}
@@ -101,11 +101,11 @@ export function SearchBox({
         value={value}
         onInput={(e) => onInput(e.currentTarget.value)}
       />
-      {!touch && value === "" && <kbd class="fb-kbd">/</kbd>}
+      {!touch && value === "" && <kbd class="px-fb-kbd">/</kbd>}
       {value !== "" && (
         <button
           type="button"
-          class="fb-search__clear"
+          class="px-fb-search__clear"
           aria-label="Clear search"
           onClick={() => onInput("")}
         >
@@ -135,22 +135,22 @@ export function MenuChip({
 }) {
   const on = applied && !open;
   return (
-    <span class={`fb-chip${on ? " fb-chip--applied" : ""}${open ? " fb-chip--open" : ""}`}>
+    <span class={`px-fb-chip${on ? " px-fb-chip--applied" : ""}${open ? " px-fb-chip--open" : ""}`}>
       <button
         ref={chipRef}
         type="button"
-        class="fb-chip__main"
+        class="px-fb-chip__main"
         aria-haspopup="dialog"
         aria-expanded={!!open}
         onClick={onOpen}
       >
-        <span class="fb-chip__label">{label}</span> {value}
+        <span class="px-fb-chip__label">{label}</span> {value}
         {!on && <Icon name="chevron-down" />}
       </button>
       {on && (
         <button
           type="button"
-          class="fb-chip__clear"
+          class="px-fb-chip__clear"
           aria-label={`Clear ${label}`}
           onClick={onClear}
         >
@@ -165,7 +165,7 @@ export function MineChip({ on, onChange }: { on: boolean; onChange: (on: boolean
   return (
     <button
       type="button"
-      class={`fb-chip fb-chip--toggle${on ? " fb-chip--applied" : ""}`}
+      class={`px-fb-chip px-fb-chip--toggle${on ? " px-fb-chip--applied" : ""}`}
       aria-pressed={on}
       onClick={() => onChange(!on)}
     >
@@ -187,18 +187,18 @@ export function CheckRows({
   touch?: boolean;
 }) {
   return (
-    <div class={`fb-rows${touch ? " fb-rows--touch" : ""}`}>
+    <div class={`px-fb-rows${touch ? " px-fb-rows--touch" : ""}`}>
       {list.map((r) => {
         const checked = sel.includes(r.key);
         return (
-          <div key={r.key} class={`fb-row${checked ? " fb-row--on" : ""}`}>
+          <div key={r.key} class={`px-fb-row${checked ? " px-fb-row--on" : ""}`}>
             <Checkbox
               label={r.label}
               checked={checked}
               disabled={r.count === 0 && !checked}
               onChange={(on) => onChange(toggle(sel, r.key, on))}
             />
-            <span class="fb-row__count">{r.count}</span>
+            <span class="px-fb-row__count">{r.count}</span>
           </div>
         );
       })}
@@ -230,7 +230,7 @@ export function FilterMenu({
   return (
     <Popover label={DIM_LABEL[dim]} onClose={onClose} opener={opener}>
       {searchable && (
-        <div class="fb-search fb-search--menu">
+        <div class="px-fb-search px-fb-search--menu">
           <Icon name="search" />
           <input
             class="px-field__input"
@@ -241,9 +241,9 @@ export function FilterMenu({
           />
         </div>
       )}
-      {note && <p class="fb-note">{note}</p>}
+      {note && <p class="px-fb-note">{note}</p>}
       <CheckRows rows={shown} selected={sel} onChange={onChange} />
-      <div class="fb-menu__foot">
+      <div class="px-fb-menu__foot">
         <Button variant="ghost" size="sm" onClick={() => onChange([])}>
           Clear
         </Button>

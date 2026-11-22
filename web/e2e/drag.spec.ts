@@ -203,7 +203,7 @@ test("preconditions refusal opens Failed precondition and rolls back", async ({
   const dialog = page.getByRole("dialog", { name: "Can't move to Code Review" });
   await expect(dialog).toContainText("The daemon rejected the move. Nothing changed.");
   await expect(dialog).toContainText(`Moving ${e.id} to Code Review needs:`);
-  await expect(dialog.locator(".mv-check")).toHaveText([
+  await expect(dialog.locator(".px-mv-check")).toHaveText([
     "Pass: A valid title",
     "Fail: A description",
   ]);

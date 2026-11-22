@@ -99,7 +99,7 @@ export function InputDialog({
         {reason("Required. Kept in history.", "Why drop it?")}
         <FieldShell id={selId} {...sup} size={size}>
           <select
-            class={`px-field__input mv-select${input.supersededBy ? "" : " mv-select--empty"}`}
+            class={`px-field__input px-mv-select${input.supersededBy ? "" : " px-mv-select--empty"}`}
             {...helpAttrs(selId, sup)}
             onChange={set("supersededBy")}
           >
@@ -146,7 +146,7 @@ export function InputDialog({
       {(a || needs.reason || needs.quote || needs.prRef) && [
         a && <Assignee key="a" assignee={a} full />,
         a && (
-          <p key="p" class={mobile ? "mv-drop" : "mv-drop mv-drop--label"}>
+          <p key="p" class={mobile ? "px-mv-drop" : "px-mv-drop px-mv-drop--label"}>
             {`${a.agent.agent}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
           </p>
         ),
@@ -196,10 +196,10 @@ export function FailedDialog({
       }
       onClose={onClose}
     >
-      <p class="mv-needs">{`Moving ${id} to ${st} needs:`}</p>
-      <ul class={`mv-checks${mobile ? " mv-checks--touch" : ""}`}>
+      <p class="px-mv-needs">{`Moving ${id} to ${st} needs:`}</p>
+      <ul class={`px-mv-checks${mobile ? " px-mv-checks--touch" : ""}`}>
         {failedRows(report, item).map((x) => (
-          <li key={x.text} class={x.pass ? "mv-check" : "mv-check mv-check--fail"}>
+          <li key={x.text} class={x.pass ? "px-mv-check" : "px-mv-check px-mv-check--fail"}>
             <Icon name={x.pass ? "check" : "close"} />
             <span>
               <span class="px-sr-only">{x.pass ? "Pass: " : "Fail: "}</span>

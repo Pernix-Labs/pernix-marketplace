@@ -232,7 +232,7 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-.px-tab {
+.px-tabs__tab {
   display: flex;
   flex: none;
   flex-direction: column;
@@ -243,15 +243,15 @@
   font: var(--type-label-13-strong);
   text-decoration: none;
 }
-.px-tabs--touch .px-tab {
+.px-tabs--touch .px-tabs__tab {
   height: 44px;
   font: var(--type-touch-15-strong);
 }
-.px-tab[aria-current="page"] {
+.px-tabs__tab[aria-current="page"] {
   border-bottom-color: var(--accent-solid);
   color: var(--ink);
 }
-.px-tab__label {
+.px-tabs__label {
   display: inline-flex;
   flex: 1;
   align-items: center;
@@ -259,10 +259,10 @@
   padding: 0 4px;
   border-radius: var(--r-sm);
 }
-.px-tab:hover .px-tab__label {
+.px-tabs__tab:hover .px-tabs__label {
   background: var(--fill-hover);
 }
-.px-tab__count {
+.px-tabs__count {
   color: var(--ink-2);
   font: var(--type-mono-12);
 }

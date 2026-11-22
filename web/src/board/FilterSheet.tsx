@@ -40,12 +40,12 @@ export function FilterSheet(p: FilterBarProps) {
   const n = active(f) - (f.text.trim() !== "" ? 1 : 0);
   const chips = (["project", "repo", "type", "flag"] as Dim[]).filter((d) => selected(f, d).length);
   return (
-    <div class="fb-mobile">
-      <div class="fb-mobile__top">
+    <div class="px-fb-mobile">
+      <div class="px-fb-mobile__top">
         <SearchBox value={f.text} onInput={(text) => onChange({ ...f, text })} touch />
         <button
           type="button"
-          class={`fb-filters${n > 0 ? " fb-filters--on" : ""}`}
+          class={`px-fb-filters${n > 0 ? " px-fb-filters--on" : ""}`}
           aria-haspopup="dialog"
           onClick={() => setView("filters")}
         >
@@ -55,7 +55,7 @@ export function FilterSheet(p: FilterBarProps) {
         </button>
       </div>
       {(chips.length > 0 || f.mine) && (
-        <div class="fb-applied">
+        <div class="px-fb-applied">
           {chips.map((d) => (
             <MenuChip
               key={d}
@@ -98,7 +98,7 @@ export function sheet(
         ]}
       >
         {view === "repo" && names.length > 0 && (
-          <p class="fb-note">{`Repos of ${listText(names)}.`}</p>
+          <p class="px-fb-note">{`Repos of ${listText(names)}.`}</p>
         )}
         <CheckRows
           rows={rows(view, entries, f, system)}
@@ -113,15 +113,15 @@ export function sheet(
     const sel = selected(f, d);
     const tags = d !== "flag" && sel.length > 0;
     return (
-      <div class="fb-pick">
-        <span class="fb-pick__label">{DIM_LABEL[d]}</span>
-        <div class="fb-pick__box">
+      <div class="px-fb-pick">
+        <span class="px-fb-pick__label">{DIM_LABEL[d]}</span>
+        <div class="px-fb-pick__box">
           {tags && (
-            <span class="fb-tag">
+            <span class="px-fb-tag">
               {labelOf(d, sel[0], system)}
               <button
                 type="button"
-                class="fb-tag__clear"
+                class="px-fb-tag__clear"
                 aria-label={`Remove ${labelOf(d, sel[0], system)}`}
                 onClick={() => onChange(withDim(f, d, sel.slice(1), entries))}
               >
@@ -129,22 +129,22 @@ export function sheet(
               </button>
             </span>
           )}
-          {tags && sel.length > 1 && <span class="fb-tag">{`+${sel.length - 1}`}</span>}
+          {tags && sel.length > 1 && <span class="px-fb-tag">{`+${sel.length - 1}`}</span>}
           <button
             type="button"
-            class="fb-pick__open"
+            class="px-fb-pick__open"
             aria-label={DIM_LABEL[d]}
             onClick={() => setView(d)}
           >
             {!tags && (
-              <span class={sel.length ? "" : "fb-pick__empty"}>
+              <span class={sel.length ? "" : "px-fb-pick__empty"}>
                 {sel.length ? chipValue(f, d, system) : ALL[d]}
               </span>
             )}
             <Icon name="chevron-down" />
           </button>
         </div>
-        {HELP[d] && <span class="fb-pick__help">{HELP[d]}</span>}
+        {HELP[d] && <span class="px-fb-pick__help">{HELP[d]}</span>}
       </div>
     );
   };
@@ -163,30 +163,30 @@ export function sheet(
     >
       {pick("project")}
       {pick("repo")}
-      <div class="fb-switch">
-        <span class="fb-switch__text">
-          <span class="fb-pick__label">Mine</span>
-          <span class="fb-pick__help">Assigned to you or waiting on you.</span>
+      <div class="px-fb-switch">
+        <span class="px-fb-switch__text">
+          <span class="px-fb-pick__label">Mine</span>
+          <span class="px-fb-pick__help">Assigned to you or waiting on you.</span>
         </span>
         <button
           type="button"
           role="switch"
-          class="fb-switch__track"
+          class="px-fb-switch__track"
           aria-checked={f.mine}
           aria-label="Mine"
           onClick={() => onChange({ ...f, mine: !f.mine })}
         />
       </div>
-      <div class="fb-pick">
-        <span class="fb-pick__label">Type</span>
-        <div class="fb-applied">
+      <div class="px-fb-pick">
+        <span class="px-fb-pick__label">Type</span>
+        <div class="px-fb-applied">
           {(["spec", "one-off"] as const).map((t) => {
             const on = f.types.includes(t);
             return (
               <button
                 key={t}
                 type="button"
-                class={`fb-chip fb-chip--toggle${on ? " fb-chip--applied" : ""}`}
+                class={`px-fb-chip px-fb-chip--toggle${on ? " px-fb-chip--applied" : ""}`}
                 aria-pressed={on}
                 onClick={() => onChange({ ...f, types: toggle(f.types, t, !on) as ItemType[] })}
               >

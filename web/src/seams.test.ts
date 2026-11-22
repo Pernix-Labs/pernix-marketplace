@@ -92,3 +92,26 @@ test("seams: every allow-list file exists", () => {
   const rels = new Set(sources.map((f) => f.rel));
   for (const s of SEAMS) for (const f of Object.keys(s.allow)) expect(rels, f).toContain(f);
 });
+
+function cssFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const p = join(dir, d.name);
+    if (d.isDirectory()) return cssFiles(p);
+    return d.name.endsWith(".css") ? [p] : [];
+  });
+}
+
+// Shell DS4: every class this app styles carries the px- prefix.
+test("every CSS class selector starts with px-", () => {
+  const bad = cssFiles(root).flatMap((f) => {
+    const src = readFileSync(f, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/@import[^;]*;/g, "");
+    const preludes = [...src.matchAll(/([^{}]+)\{/g)].map((m) => m[1]);
+    return preludes
+      .flatMap((p) => [...p.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]))
+      .filter((c) => !c.startsWith("px-"))
+      .map((c) => `${relative(root, f)}: .${c}`);
+  });
+  expect([...new Set(bad)]).toEqual([]);
+});

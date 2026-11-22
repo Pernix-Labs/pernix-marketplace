@@ -39,7 +39,7 @@ async function openDim(page: Page, d: Dim): Promise<Locator> {
     const sheet = await openSheet(page);
     await sheet.getByRole("button", { name: d, exact: true }).click();
   } else {
-    await page.locator(".fb-bar .fb-chip__main").filter({ hasText: d }).click();
+    await page.locator(".px-fb-bar .px-fb-chip__main").filter({ hasText: d }).click();
   }
   const menu = page.getByRole("dialog", { name: d });
   await expect(menu).toBeVisible();
@@ -73,7 +73,7 @@ async function mine(page: Page) {
 
 async function expectShown(page: Page, n: number) {
   if (!isMobile(page)) {
-    await expect(page.locator(".fb-count")).toHaveText(
+    await expect(page.locator(".px-fb-count")).toHaveText(
       n === TOTAL ? `${TOTAL} items` : `${n} of ${TOTAL} items`,
     );
     return;
@@ -128,8 +128,8 @@ test("combinations narrow together", async ({ fake, page }) => {
   );
   expect(n).toBeGreaterThan(0);
   await expectShown(page, n);
-  const chip = isMobile(page) ? page.locator(".fb-applied") : page.locator(".fb-bar");
-  await expect(chip.locator(".fb-chip__main").filter({ hasText: "Project" })).toHaveText(
+  const chip = isMobile(page) ? page.locator(".px-fb-applied") : page.locator(".px-fb-bar");
+  await expect(chip.locator(".px-fb-chip__main").filter({ hasText: "Project" })).toHaveText(
     /alpha \+1/,
   );
 });
@@ -138,7 +138,7 @@ test("Project narrows Repo and drops repos of unchosen projects", async ({ fake,
   await ready(page, fake);
   await pick(page, "Project", ["alpha"]);
   const menu = await openDim(page, "Repo");
-  await expect(menu.locator(".fb-note")).toHaveText(
+  await expect(menu.locator(".px-fb-note")).toHaveText(
     isMobile(page) ? "Repos of alpha." : "Repos of the chosen projects.",
   );
   await expect(menu.locator("label.px-check")).toHaveText(["repo-a1", "repo-a2"]);
@@ -232,7 +232,7 @@ test("mobile filter sheet: badge, Reset filters keeps search, Show n items", asy
   await expect(sheet.getByRole("button", { name: `Show ${TOTAL} items` })).toBeVisible();
   await closeSheet(page);
   await expect(page.getByRole("textbox", { name: "Search items" })).toHaveValue("item");
-  await expect(page.locator(".fb-applied")).toHaveCount(0);
+  await expect(page.locator(".px-fb-applied")).toHaveCount(0);
 });
 
 test("mobile select sheet swaps in place of Filters and Done swaps back", async ({
