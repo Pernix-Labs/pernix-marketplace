@@ -212,6 +212,7 @@ test("preconditions refusal rolls back and returns the report, no toast", async 
   const out = await failWith(apiErr("rule", { rule: { preconditions: report } }));
   expect(out).toEqual({ failed: report });
   expect(f.toast).not.toHaveBeenCalled();
+  expect(announcement.get()).toBe("Can't move to In Progress.");
 });
 
 test("other rule refusal rolls back and toasts its text", async () => {
@@ -247,6 +248,14 @@ test("moves read failure toasts, fails the gesture and sends nothing", async () 
     "error",
     "Couldn't check where it_1 can move. Nothing changed.",
   );
+});
+
+test("no re-read after a failed moves read", async () => {
+  beginMove("it_1", "planned");
+  f.reads.shift()?.({ ok: false, fail: { type: "network" } });
+  await flush();
+  emit("it_1");
+  expect(f.reads).toHaveLength(0);
 });
 
 test("one idempotency key per action, reused on retry", async () => {

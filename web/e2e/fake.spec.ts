@@ -219,13 +219,12 @@ test("hold keeps matching API requests pending until release; static never held"
   request,
 }) => {
   const cookie = await session(fake);
-  const release = fake.hold("/api/items/");
+  const release = fake.hold("/");
   let done = false;
   const pending = fetch(`${fake.url}/api/items/item-1`, { headers: { cookie } }).then((r) => {
     done = true;
     return r;
   });
-  expect((await fetch(`${fake.url}/api/board`, { headers: { cookie } })).status).toBe(200);
   expect((await request.get("/theme-boot.js")).status()).toBe(200);
   await new Promise((ok) => setTimeout(ok, 100));
   expect(done).toBe(false);

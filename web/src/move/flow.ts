@@ -103,7 +103,7 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
     s.reading = p;
   };
   off = subscribe((e) => {
-    if (e.id.item === id) read();
+    if (e.id.item === id && !g.failed) read();
   });
   read();
   return g;
@@ -145,7 +145,7 @@ export async function choose(
   if (f.type === "api" && "rule" in f.error.detail) {
     const rule = f.error.detail.rule;
     if (typeof rule === "object" && "preconditions" in rule) {
-      announcement.set(`Can't move to ${statusLabel(to)}`);
+      announcement.set(`Can't move to ${statusLabel(to)}.`);
       return { failed: rule.preconditions };
     }
     say(ruleText(rule));

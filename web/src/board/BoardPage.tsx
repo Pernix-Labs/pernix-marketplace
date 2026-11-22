@@ -55,8 +55,10 @@ const settled = (g: Gesture) =>
     });
   });
 
-const unchecked = (g: Gesture) => {
-  const text = `Couldn't check where ${g.id} can move. Nothing changed.`;
+const unchecked = (
+  g: Gesture,
+  text = `Couldn't check where ${g.id} can move. Nothing changed.`,
+) => {
   announcement.set(text);
   toast("error", text);
   g.close();
@@ -71,13 +73,13 @@ export function BoardPage() {
   const [menu, setMenu] = useState<{ g: Gesture; anchor: HTMLElement } | null>(null);
   const [dialog, setDialog] = useState<Drop | null>(null);
   const [ui, setUi] = useState<MoveUi | null>(null);
-  const withUi = async (g: Gesture) => {
+  const withUi = async (g: Gesture, failText?: string) => {
     try {
       const m = await loadMoveUi();
       setUi(m);
       return m;
     } catch {
-      unchecked(g);
+      unchecked(g, failText);
       return null;
     }
   };
@@ -100,7 +102,8 @@ export function BoardPage() {
     setDialog(null);
     const r = await choose(g, to, input);
     if (!r) g.close();
-    else if (await withUi(g)) setDialog({ g, kind: "failed", to, report: r.failed });
+    else if (await withUi(g, `Couldn't move ${g.id}. Nothing changed.`))
+      setDialog({ g, kind: "failed", to, report: r.failed });
   };
   const closeDialog = () => {
     dialog?.g.close();
