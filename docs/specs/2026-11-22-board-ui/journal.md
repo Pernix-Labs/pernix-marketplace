@@ -148,3 +148,34 @@ run: run_0bd6664bdd9d
 - 2026-11-22T19:26:09Z note — review fix round 1 done: 10e3c52 ddacf58 400fb90 fda7e91 47b8c84; all findings fixed (F6 per ruling). New UI strings (record-only amendments): 'Couldn't confirm the move of <id>.' (F21), F17 action/field/end-reason words, Failed dialog primary-failure line, forward title (F16). Also fixed: ui/Tabs used plain <a> (full reload). Sizes entry 40248/40960, total 53426/57344. vitest 542, e2e 218 passed/39 skipped, repeat-each 5: 750/0 flaky. Leaked TMPDIR dirs removed. Next: review round 2.
 - 2026-11-22T19:35:53Z note — review round 2 (ctx_38117f3bb20e): 0 blocking, 4 should-fix (N1 override lifts hold only in held stage, N2 useItem cross-item view after navigation, N3 item->item focus, N4 Breadcrumb plain <a>), 10 nits (N5-N14); report .claude/orca-spec/runs/run_0bd6664bdd9d/review-2.md. All fixed by one worker (last round, no round 3). N14 = design.md lacks DV19 and DS7/Failed dialog/error-table changes: record-only amendments for the verdict ask.
 - 2026-11-22T19:53:21Z note — review fix round 2 done: f073a19 b9d2174 e627975 (N1-N13). entry 40411/40960, total 53684/57344; vitest 549, e2e 233 passed/44 skipped; perf B5 flaked once under host load average 37 (passed 35/35 alone). Next: final local CI record on HEAD.
+- 2026-11-22T20:26:59Z note — Final local CI record (sha ab56139)
+
+  Commit ab56139fbb4ca5a35d893a92b0246e51ced045b2, clean `git worktree add --detach` (Mac) and `git archive` (container). GitHub macOS legs are refused for billing (human ruling 2026-11-21), so these runs are the evidence. Mac: macOS 27.2.1 arm64, node v22.18.0, pnpm 12.18.0 run as `node ~/.cache/node/corepack/v1/pnpm/12.18.0/bin/pnpm.mjs` (corepack shim expects pnpm.cjs), Playwright 1.65.0, rustc/cargo 1.100.0, cargo-deny 0.20.2. Env `env -i` (PATH, scratch HOME, TMPDIR, CARGO_HOME, RUSTUP_HOME, one CARGO_TARGET_DIR), so no CLAUDE_CONFIG_DIR or ORCA_*. Linux: `docker run --rm -i` ubuntu:24.04 (24.04.5 LTS aarch64), only the archive mounted read-only and copied to the container fs, no host env, credentials, sockets or named volumes. Setup: apt curl ca-certificates git jq xz-utils build-essential, git init + commit, Node v22.18.0 linux-arm64 tarball (SHASUMS256 OK), standalone pnpm 12.18.0 (sha256 700bd1aa…2057712ac OK), rustup-init (sha256 OK), cargo-deny 0.20.2 musl release (sha256 OK), jq-1.7, CI=true.
+
+  | Job / step | Mac exit | Linux exit | Last lines / counts |
+  |---|---|---|---|
+  | check: apt-get install -y jq | n/a | 0 | jq-1.7 |
+  | check: node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs | n/a | 0 | 232 pass, 0 fail |
+  | check: node scripts/build.mjs --check | n/a | 0 | clean (1 owned plugin(s), 2 generated file(s)) |
+  | check: sh scripts/install.sh --check-tools | n/a | 0 | tools OK (git, node, jq) |
+  | check: sh -n scripts/install.sh | n/a | 0 | |
+  | web: pnpm install --frozen-lockfile | 0 | 0 | Done using pnpm v12.18.0 |
+  | web: pnpm run typecheck | 0 | 0 | |
+  | web: pnpm run lint | 0 | 0 | Checked 303 files |
+  | web: pnpm test | 0 | 0 | 37 files, 549 passed |
+  | web: pnpm run build | 0 | 0 | 40411 entry (budget 40960), 53684 total (budget 57344) |
+  | web: pnpm run e2e:install | 0 | 0 | |
+  | web: pnpm exec playwright install-deps chromium (Linux only, container) | n/a | 0 | |
+  | web: pnpm run e2e | 0 | 0 | 233 passed, 44 skipped, 0 failed (Mac desktop 127/8, mobile 99/36, perf 7/0) |
+  | cargo: rustup toolchain install | 0 | 0 | 1.100.0 per rust-toolchain.toml |
+  | cargo: cargo fmt --all --check | 0 | 0 | |
+  | cargo: clippy --workspace --all-targets --locked | 0 | 0 | |
+  | cargo: clippy --workspace --all-targets --all-features --locked | 0 | 0 | |
+  | cargo: clippy -p pernix-orca --all-targets --all-features --locked | 0 | 0 | |
+  | cargo: clippy -p pernix-orca --lib --locked | 0 | 0 | |
+  | cargo: test --workspace --locked | 0 (pass 2) | 0 (pass 2) | Mac 906 passed 3 ignored, Linux 906 passed 2 ignored |
+  | cargo: test --workspace --all-features --locked | 0 (pass 2) | 0 (pass 2) | Mac 928 passed 4 ignored, Linux 928 passed 3 ignored |
+  | cargo: test -p pernix-orca --all-features --locked | 0 (pass 2) | 0 (pass 1 and 2) | Mac 236 passed, Linux 237 passed |
+  | cargo: cargo deny (3 commands) | 0 | 0 | advisories ok, bans ok, licenses ok; bans ok; bans ok |
+
+  Mac perf medians: B2 19.5, B3 28.1, B4 0, B5 0, B6 0.9, B7 22.5, B9 29.8 ms. Environment-only first-pass failures, rerun with the same commands: Mac cargo test steps exit 101 because the scratch TMPDIR was 131 chars and UnixListener::bind failed with "path must be shorter than SUN_LEN". Pass 2 used a 63-char mktemp dir under the default macOS TMPDIR. Linux cargo test --workspace (both feature sets) exit 101 at pernix-engine tests/core.rs save_failure_publishes_nothing because the container ran as root and root ignores chmod 0o500. Pass 2 (pernix-board-ui-ci-7) ran the whole cargo job as non-root user ci, as GitHub's runner user is. Windows leg: the workflow's cargo job defines no cross-clippy step (windows-2025 is a native matrix leg), so it was not run. Totals (final passes): Mac 2852 passed, 51 skipped/ignored, 0 failed (vitest 549 + Playwright 233 + cargo 2070, check job is Linux only). Linux 3085 passed, 49 skipped/ignored, 0 failed (node --test 232 + vitest 549 + Playwright 233 + cargo 2071).
