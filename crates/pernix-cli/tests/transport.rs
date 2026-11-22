@@ -68,7 +68,7 @@ fn client(
         ),
         None => format!("no answer within {}s", timeout.as_secs()),
     };
-    let wd = Watchdog::arm(timeout, line.into());
+    let wd = Watchdog::arm(timeout, line);
     let mut c = match conn::connect(&listener, timeout) {
         Ok(c) => c,
         Err(e) => {

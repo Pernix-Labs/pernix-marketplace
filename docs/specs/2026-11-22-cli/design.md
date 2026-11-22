@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 createdAt: 2026-11-22T07:48:22Z
 updatedAt: 2026-11-22T07:51:03Z
 approvedAt: 2026-11-22T07:51:03Z
@@ -292,6 +292,24 @@ Budgets (release, this host; CI debug asserts 10x):
 | `pernix item move … --json` wall, median of 50 | ≤ 70 ms | P5 command ≤ 50 ms ceiling + spawn |
 
 Implementation re-measures every row with the real binary and records the figures here as a record-only amendment and in the PR body (P4/P5 practice).
+
+### Measured figures (record-only, 2026-11-22)
+
+Host: Apple M1 Pro, macOS 27.2.1, rustc 1.100.0, release. `cargo test --release -p pernix-cli --test alloc --test perf -- --nocapture` (task 10).
+
+| Metric | Budget | Measured |
+|---|---|---|
+| `pernix --version` wall, median of 50 spawns | ≤ 5 ms | 2.46 ms |
+| clap parse, `qa run` with 8 `--case` | ≤ 1500 allocations, ≤ 300 µs | 1036 allocations (61 reallocs), 81 µs mean of 1000 |
+| post-parse allocations, `item show --json` | ≤ 10 | 9 (2 reallocs), equal for a 3.4 KiB and a 206 KiB body |
+| post-parse allocations, `item move --json` | ≤ 14 | 13 (2 reallocs), `--reason` and `--quote` set |
+| CLI-side time, `pernix daemon status` in-process via `run` | ≤ 1 ms | 146 µs median of 50 (incl. clap parse) |
+| `pernix item show <id> --json` wall, median of 50 | ≤ 15 ms | 3.28 ms |
+| `pernix item move … --json` wall, median of 50 | ≤ 70 ms | 15.7 ms |
+
+`item show --json` per step: plan 1, data dir 1 (`--data-dir`), listener 1, token 1, watchdog 4 (`Arc` state 1, thread spawn 3), response body 1. Key (keyed plans only), watchdog line and request path live on the stack. `item move --json` adds 4 (string flags, request body, idempotency key). Human mode (printed only): 216 post-parse allocations, 205 above `--json` (decode + formatting).
+
+libtest output capture adds 2 allocations to every `thread::spawn` on the spawning thread (11 for `item show` when captured). The real binary has no capture, so `alloc.rs` runs the hot-path rows in a child of the test binary with `--nocapture`. P5 daemon `alloc` and `perf` rows unchanged and green.
 
 ## Error Handling
 

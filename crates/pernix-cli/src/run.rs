@@ -54,9 +54,14 @@ pub fn execute(
             return Local::Unreachable.code();
         }
     };
-    let base = match &global.key {
-        Some(k) => k.clone(),
-        None => match random_key() {
+    let timeout = Duration::from_secs(global.timeout);
+    let keyed = plan.keyed();
+    // Reads need no key: `base` stays empty and is never printed (only keyed runs name it).
+    let mut kb = [0u8; 22];
+    let base: &str = match &global.key {
+        Some(k) => k,
+        None if keyed == 0 => "",
+        None => match random_key(&mut kb) {
             Some(k) => k,
             None => {
                 let _ = writeln!(err, "no entropy for an idempotency key; pass --key");
@@ -64,18 +69,8 @@ pub fn execute(
             }
         },
     };
-    let timeout = Duration::from_secs(global.timeout);
-    let keyed = plan.keyed();
-    let line = if keyed > 0 {
-        format!(
-            "no answer within {}s; rerun with --key {base}",
-            global.timeout
-        )
-    } else {
-        format!("no answer within {}s", global.timeout)
-    };
-    let line: Box<str> = line.into();
-    let wd = Watchdog::arm(timeout, line.clone());
+    let line = Line::new(global.timeout, if keyed > 0 { base } else { "" });
+    let wd = Watchdog::arm(timeout, line);
     let conn = match conn::connect(&listener, timeout) {
         Ok(c) => c,
         Err(e) => {
@@ -89,7 +84,7 @@ pub fn execute(
         env,
         conn,
         token: &token,
-        base: &base,
+        base,
         keyed,
         n: 0,
         sent: false,
@@ -143,8 +138,64 @@ struct Runner<'a> {
     system: Option<Value>,
     /// Request timeout: covers daemon I/O only, paused around `gh`/`git` spawns (DC6).
     wd: Watchdog,
+    /// Request budget left: `--timeout` minus daemon I/O time already spent (DC6).
     timeout: Duration,
-    line: Box<str>,
+    line: Line,
+}
+
+/// Watchdog line, formatted only when it fires: `no answer within <S>s[; rerun with --key <K>]`.
+#[derive(Clone, Copy)]
+struct Line {
+    secs: u64,
+    key: [u8; 32],
+    len: usize,
+}
+
+impl Line {
+    /// `key` is a `cli::key` (1-32 B) or a 22 B random key; empty = no rerun hint.
+    fn new(secs: u64, key: &str) -> Line {
+        let mut l = Line {
+            secs,
+            key: [0; 32],
+            len: key.len().min(32),
+        };
+        l.key[..l.len].copy_from_slice(&key.as_bytes()[..l.len]);
+        l
+    }
+}
+
+impl std::fmt::Display for Line {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no answer within {}s", self.secs)?;
+        match std::str::from_utf8(&self.key[..self.len]) {
+            Ok(k) if !k.is_empty() => write!(f, "; rerun with --key {k}"),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Request path on the stack; longer than the 1 KiB request head could hold -> error.
+struct ReqPath {
+    b: [u8; 1024],
+    n: usize,
+}
+
+impl ReqPath {
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.b[..self.n]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Write for ReqPath {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let end = self.n + s.len();
+        self.b
+            .get_mut(self.n..end)
+            .ok_or(std::fmt::Error)?
+            .copy_from_slice(s.as_bytes());
+        self.n = end;
+        Ok(())
+    }
 }
 
 fn local(code: u8, line: impl Into<String>) -> End {
@@ -244,28 +295,38 @@ impl Runner<'_> {
         Ok(())
     }
 
-    fn path(&self, route: &Route, item: Option<crate::build::Ref>) -> Result<String, End> {
-        let mut p = route.path.to_owned();
-        if p.contains("{id}") {
-            let id = match item.or(route.id) {
-                Some(crate::build::Ref::Id(id)) => id.to_string(),
-                Some(crate::build::Ref::Created) => {
-                    self.created.clone().ok_or_else(bad_response)?
+    fn path(&self, route: &Route, item: Option<crate::build::Ref>) -> Result<ReqPath, End> {
+        use std::fmt::Write as _;
+        let mut p = ReqPath { b: [0; 1024], n: 0 };
+        let long = |_| local(1, "internal: request path too long");
+        let mut rest = route.path;
+        while let Some(i) = rest.find('{') {
+            p.write_str(&rest[..i]).map_err(long)?;
+            rest = &rest[i..];
+            if let Some(r) = rest.strip_prefix("{id}") {
+                match item.or(route.id) {
+                    Some(crate::build::Ref::Id(id)) => write!(p, "{id}"),
+                    Some(crate::build::Ref::Created) => {
+                        p.write_str(self.created.as_deref().ok_or_else(bad_response)?)
+                    }
+                    None => return Err(local(1, "internal: route needs an item id")),
                 }
-                None => return Err(local(1, "internal: route needs an item id")),
-            };
-            p = p.replace("{id}", &id);
+                .map_err(long)?;
+                rest = r;
+            } else if let Some(r) = rest.strip_prefix("{at}") {
+                match self.plan.file.as_ref().map(|f| &f.pick) {
+                    Some(Pick::Id(at)) => write!(p, "{at}"),
+                    _ => p.write_str(self.at.as_deref().ok_or_else(bad_response)?),
+                }
+                .map_err(long)?;
+                rest = r;
+            } else {
+                return Err(local(1, "internal: unknown route placeholder"));
+            }
         }
-        if p.contains("{at}") {
-            let at = match self.plan.file.as_ref().map(|f| &f.pick) {
-                Some(Pick::Id(at)) => at.to_string(),
-                _ => self.at.clone().ok_or_else(bad_response)?,
-            };
-            p = p.replace("{at}", &at);
-        }
+        p.write_str(rest).map_err(long)?;
         if let Some(q) = &route.query {
-            p.push('?');
-            p.push_str(q);
+            write!(p, "?{q}").map_err(long)?;
         }
         Ok(p)
     }
@@ -291,7 +352,7 @@ impl Runner<'_> {
 
     fn read(&mut self, route: &Route) -> Result<(Head, Vec<u8>, &'static str), End> {
         let path = self.path(route, None)?;
-        let (h, b) = self.exchange(method(route.method), &path, None, Body::Empty)?;
+        let (h, b) = self.exchange(method(route.method), path.as_str(), None, Body::Empty)?;
         Ok((h, b, route.path))
     }
 
@@ -336,7 +397,7 @@ impl Runner<'_> {
         };
         let p = self.path(&route, None)?;
         let ct = media::content_type(&m).to_owned();
-        let (h, b) = self.exchange(Method::Post, &p, None, Body::File(&mut f, len, &ct))?;
+        let (h, b) = self.exchange(Method::Post, p.as_str(), None, Body::File(&mut f, len, &ct))?;
         Ok((h, b, forms::UPLOADS.1))
     }
 
@@ -368,7 +429,7 @@ impl Runner<'_> {
             self.sent = true;
         }
         let k = key.as_ref().map(|k| k.as_str().to_owned());
-        let (h, b) = self.exchange(method(route.method), &path, k.as_deref(), b)?;
+        let (h, b) = self.exchange(method(route.method), path.as_str(), k.as_deref(), b)?;
         Ok((h, b, route.path))
     }
 
@@ -376,8 +437,9 @@ impl Runner<'_> {
     /// then re-arms it for the remaining daemon I/O.
     fn unwatched<T>(&mut self, f: impl FnOnce() -> T) -> T {
         self.wd.disarm();
+        self.timeout = self.timeout.saturating_sub(self.wd.armed_for());
         let v = f();
-        self.wd = Watchdog::arm(self.timeout, self.line.clone());
+        self.wd = Watchdog::arm(self.timeout, self.line);
         v
     }
 
@@ -591,25 +653,26 @@ fn read_texts(plan: &Plan) -> Result<Vec<(PathBuf, String)>, (u8, String)> {
 }
 
 /// 16 random bytes, base64url without padding: 22 chars (DC10).
-fn random_key() -> Option<String> {
+fn random_key(s: &mut [u8; 22]) -> Option<&str> {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).ok()?;
     let mut bits = 0u32;
     let mut n = 0;
-    let mut s = String::with_capacity(22);
+    let mut i = 0;
     for x in b {
         bits = (bits << 8) | u32::from(x);
         n += 8;
         while n >= 6 {
             n -= 6;
-            s.push(char::from(A[((bits >> n) & 63) as usize]));
+            s[i] = A[((bits >> n) & 63) as usize];
+            i += 1;
         }
     }
     if n > 0 {
-        s.push(char::from(A[((bits << (6 - n)) & 63) as usize]));
+        s[i] = A[((bits << (6 - n)) & 63) as usize];
     }
-    Some(s)
+    std::str::from_utf8(s).ok()
 }
 
 fn now_ms() -> i64 {
@@ -718,8 +781,9 @@ mod tests {
 
     #[test]
     fn random_keys_are_valid_and_fresh() {
-        let a = random_key().unwrap();
-        let b = random_key().unwrap();
+        let (mut x, mut y) = ([0u8; 22], [0u8; 22]);
+        let a = random_key(&mut x).unwrap().to_owned();
+        let b = random_key(&mut y).unwrap().to_owned();
         assert_eq!(a.len(), 22);
         assert_ne!(a, b);
         assert!(crate::cli::key(&a).is_ok());

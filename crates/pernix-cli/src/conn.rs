@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::Env;
 
@@ -38,7 +38,11 @@ pub fn listener(data: &Path) -> io::Result<PathBuf> {
         Ok(PathBuf::from(name))
     }
     #[cfg(not(windows))]
-    Ok(data.join("run").join("pernixd.sock"))
+    {
+        let mut p = data.join("run"); // one allocation; `push` grows it in place
+        p.push("pernixd.sock");
+        Ok(p)
+    }
 }
 
 /// `<data>/cli.token`: 64 hex chars, trimmed.
@@ -199,11 +203,12 @@ fn raw_stderr() -> io::Result<std::fs::File> {
 pub struct Watchdog {
     // Per arm, not a static: an in-process caller's earlier watchdog must never see a later arm.
     state: Arc<AtomicU8>,
+    armed: Instant,
 }
 
 impl Watchdog {
     /// Prints `line` to stderr and exits 3 at the deadline unless disarmed first.
-    pub fn arm(timeout: Duration, line: Box<str>) -> Watchdog {
+    pub fn arm<L: std::fmt::Display + Send + 'static>(timeout: Duration, line: L) -> Watchdog {
         let state = Arc::new(AtomicU8::new(ARMED));
         let s = Arc::clone(&state);
         std::thread::spawn(move || {
@@ -217,7 +222,15 @@ impl Watchdog {
                 std::process::exit(3);
             }
         });
-        Watchdog { state }
+        Watchdog {
+            state,
+            armed: Instant::now(),
+        }
+    }
+
+    /// Time since this arm (the daemon I/O budget spent while armed).
+    pub fn armed_for(&self) -> Duration {
+        self.armed.elapsed()
     }
 
     /// Called after the last body byte, before any output byte; parks if the watchdog won.
