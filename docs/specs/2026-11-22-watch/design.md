@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-11-22T15:16:23Z
-updatedAt: 2026-11-23T00:00:00Z
+updatedAt: 2026-11-22T22:26:06Z
 approvedAt: 2026-11-22T15:26:18Z
 ---
 
@@ -203,15 +203,21 @@ enum Mode {
 {"op":"key","w":3,"pane":"<tabId:leafId>","pty":"<id>","h":"term_…","wt":"<worktree id>","human":false,"at":…}
 {"op":"succ","w":7,"prev":3}                           (key 7 resumed after orphaned key 3, gate C6)
 {"op":"succ","w":3,"prev":3}                           (self-link: kept orphaned predecessor 3 with no kept successor, as shipped)
-{"op":"handle","w":3,"h":"term_…"}
+{"op":"handle","w":3,"h":"term_…","at":…}           (handle joins the key: owner interval start)
+{"op":"hclose","w":3,"h":"term_…","at":…}           (handle seen on another terminal: owner interval end)
 {"op":"item","w":3,"item":"it_…","at":…}            {"op":"thread","w":3,"item":"it_…","th":"th_…","at":…}
 {"op":"board","w":3,"project":"…"|null,"repo":"…"|null,"at":…}   {"op":"board","w":3,"clear":true}
-{"op":"mail","w":3,"types":["worker_done",…]|null}    {"op":"pend","w":3,"m":<MailView>}
-{"op":"ack","w":3,"item":"it_…","k":"…","g":0}        {"op":"mack","w":3,"id":"msg_…"}
-{"op":"done","w":3,"item":"it_…"}                      {"op":"used","w":3,"at":…}
+{"op":"mail","w":3,"types":["worker_done",…]|null}    {"op":"pend","w":3,"m":<MailView>,"at":…}
+{"op":"ack","w":3,"item":"it_…","k":"…","g":0}        {"op":"mack","w":3,"id":"msg_…","at":…}
+{"op":"hit","w":3,"item":"it_…","k":"…","g":0}        (board match at dispatch, live or offline key; cleared by the ack)
+{"op":"fresh","w":3,"item":"it_…","k":"…","g":0}      (merge brought (k, g) into a Complete item: only it is deliverable)
+{"op":"open","w":3,"item":"it_…"}                     (read for older journals only; `fresh` replaced it)
+{"op":"done","w":3,"item":"it_…"}                      {"op":"used","w":3,"at":…,"live":true|false}
 ```
 
-Load: fold in order; a line that fails to parse is ignored only when it is the last line (torn write); elsewhere -> rename file to `watch.jsonl.bad-<ms>`, start empty, `reset` set on every key created afterwards (R5.9). Compaction (start, and after an ack when size > 8 MiB): drop keys with `used` older than 30 days (`used` is written on every arm, never by auto-watch; a key never armed counts from its `key` op time; orphaned keys follow the same rule), drop `delivered`/`done` of items absent from the index, drop `mail_done` older than 7 days (ids carry no time: kept with the `mack` time), write the fold as minimal ops to `watch.jsonl.tmp`, fsync, rename. Compaction runs under the core lock, so no ack is appended between fold and rename.
+Field sets of these ops are as shipped in `crates/pernix-engine/src/journal.rs` (`Op`, `write_op`); a missing `at` on an older `handle` line reads as 0.
+
+Load: fold in order; a line that fails to parse is ignored only when it is the last line (torn write); elsewhere the readable prefix is kept, the tail from the bad line moves to `watch.jsonl.bad-<ms>` and every key is marked `reset` (R5.9). A well-formed line with an unknown `op` (a newer daemon) is skipped, not damage, and is dropped at the next rewrite. Compaction (start, and after an ack when size > 8 MiB): drop keys with `used` older than 30 days (`used` is written on every arm, never by auto-watch; a key never armed counts from its `key` op time; orphaned keys follow the same rule), drop `delivered`/`done` of items absent from the index, drop `mail_done` older than 7 days (ids carry no time: kept with the `mack` time), write the fold as minimal ops to `watch.jsonl.tmp`, fsync, rename. Compaction runs under the core lock, so no ack is appended between fold and rename.
 
 Crash safety (gate C3):
 - Ack order: the ack handler writes the whole batch as one `write` of complete lines, then answers 204. The CLI drops an identity from its pending acks only on 204 and resends the rest; `ack` is idempotent (set insert). A torn last line = a write the daemon died in = no 204 = resent: no lost delivery; the CLI dedupe ring (DW10) suppresses the replayed line in the same process: no duplicate.
@@ -466,6 +472,36 @@ K18 table additions:
 
 Regenerated `web/src/api/`: the 8 files of task 1 ("Wire") plus `DaemonInfo.ts` and `JournalDamage.ts`.
 
+## Review round 2 (record-only)
+
+Shipped contract after review round 2. No requirement, budget or approved behaviour changed.
+
+Engine fixes (test):
+- **R2-F1.** A terminal replay candidate with held live events is not marked `done` during the replay (`board_start_closed_during_replay_delivered`).
+- **R2-F3.** `used` carries `live`; a key whose stream was open when the daemon stopped counts as used at load (`live_key_kept_across_restart`).
+- **R2-F4.** Retention that drops undelivered pending mail sets the key's gap flag, so the next arm prints `mail-gap` (`pending_ttl_drop_reports_gap`).
+- **R2-F5.** After a failed journal append the next write rewrites the whole fold (`failed_append_rewritten_at_next_write`).
+- **R2-F6.** Handles record a join time; ownership is `[since, until)` and self-exclusion counts from the join (`joined_handle_owns_from_join`).
+- **R2-F9.** A merge into a `Complete` item journals `fresh` for the new identities only (`merge_into_complete_cost_new_only`).
+- **R2-F11.** A failed append is cut back to the last complete line (`failed_append_cut_back`).
+- **R2-F13.** Stream ids come from `Config.entropy`; no entropy -> `Core::watch_arm_begin` returns `Err`, the route answers 503 `unavailable` (`arm_without_entropy_unavailable`).
+- **R2-F14 (journal).** A well-formed line with an unknown op is skipped (`unknown_op_skipped`).
+
+API and CLI fixes (test):
+- **R2-F2.** A stop signal mid `--agy` flush acks only the lines whose send finished (a send given up after its retries counts as finished, R8.3); written but unsent lines stay unacked and replay (`sigterm_mid_agy_flush_acks_only_sent_lines_and_replays_the_rest`, `sigterm_during_agy_flush_exits_143_within_3_s`).
+- **R2-F7.** The replay loop stops taking core-lock slices once the client's body is closed and drops its receiver, so the engine drops the stream (`gone_client_stops_replay_slices`).
+- **R2-F8.** Every CLI watch frame send (replay and live) has a deadline `pernix_api::sse::STALL` = 30 s. Past it the daemon closes the connection (per-connection `listen::Abort`), the engine drops the `Live` and the next arm replays (R11.5). UI SSE is unchanged (`pump_gives_up_on_a_stalled_reader`, `stalled_watch_reader_is_disconnected_after_the_bound`).
+- **R2-F12.** A read suffix for a file name starting with `-` is `pernix item notes <id> -- <file>`; `item notes` accepts `--` (`read_suffix_quotes_file_names`).
+- **R2-F14 (CLI).** An event with an unknown kind, actor or detail variant prints as `<item> <kind> <key>/<group> by=<actor variant> <summary>` and is acked (`unknown_actor_and_detail_variants_decode`, `unknown_event_variants_print_generically_and_ack`).
+
+Test location: the R2-F7/F8 stream tests are in `crates/pernix-daemon/tests/watch_stream.rs`.
+
+Known limits:
+- The mail gap flag lives in memory only: it is lost if the daemon restarts twice before the key re-arms.
+- A key whose stream ended normally since the last rewrite is kept up to one extra 30 d TTL.
+- Unknown journal ops are skipped but dropped at the next rewrite.
+- R2-F8 covers a reader that stalls while frames flow. A stream that ends normally (e.g. `Replaced`) while its reader is stalled is not closed by the deadline.
+
 ## Error Handling
 
 | Scenario | Handling | User impact |
@@ -479,8 +515,9 @@ Regenerated `web/src/api/`: the 8 files of task 1 ("Wire") plus `DaemonInfo.ts` 
 | Journal torn last line (daemon died inside an ack write) | ignored at load; no 204 was sent, so the CLI resends that ack | none: delivery kept, repeat dropped by the CLI dedupe ring |
 | Crash during compaction | leftover `watch.jsonl.tmp` deleted at load; `watch.jsonl` (old or renamed) authoritative | none |
 | Host restart orphans a key (RW1) | `Resumed` state line on the new key's first arm when the predecessor is knowable | agent told what it may have missed and how to check |
-| Journal corrupt mid-file | renamed `.bad-<ms>`, empty state | `watch state was reset...` once per key |
-| Journal write fails (disk full) | ack still answered 204; in-memory state kept; stderr log in daemon; next compaction retries | after a daemon restart lines may repeat |
+| Journal corrupt mid-file | readable prefix kept; tail moved to `.bad-<ms>`; keys marked reset | `watch state was reset...` once per key |
+| Journal write fails (disk full) | ack still answered 204; in-memory state kept; stderr log in daemon; the failed append is cut back and the next write rewrites the whole fold | after a daemon restart lines may repeat |
+| Stalled CLI reader (a frame not taken for `sse::STALL` = 30 s) | daemon closes the connection; the engine drops the `Live` | CLI reconnects; replay from disk |
 | Inbox burst > 10 rows between reads | `gap` flag | `mail may be missed; run orca orchestration check` |
 | Orca down | no mail lines; events unaffected | mail resumes with Orca |
 | `agy` missing or failing | stderr, 2 retries, ack | line on stdout still |
