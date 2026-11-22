@@ -51,6 +51,8 @@ struct Script {
     arms: VecDeque<Vec<Act>>,
     /// Ack answers in order; none left = 204.
     acks: VecDeque<u16>,
+    /// `/healthz` never answers.
+    hang_healthz: bool,
 }
 
 struct Stub {
@@ -175,6 +177,12 @@ fn conn(
         match target.as_str() {
             "GET /healthz" => {
                 log.lock().unwrap().push(target);
+                if script.lock().unwrap().hang_healthz {
+                    while !stop.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    return Ok(());
+                }
                 let b = serde_json::to_vec(&Health {
                     app: "pernix",
                     version: "0.0.0",
@@ -433,6 +441,7 @@ fn lost_ack_is_resent_before_rearm_and_replay_is_deduped() {
                 ],
             ]),
             acks: VecDeque::from([500]),
+            ..Script::default()
         },
     );
     stub.serve();
@@ -518,6 +527,7 @@ fn sigterm_sends_pending_acks_and_exits_143() {
         Script {
             arms: VecDeque::from([vec![hello(5), ev("k_a", "a")]]),
             acks: VecDeque::from([500]),
+            ..Script::default()
         },
     );
     stub.serve();
@@ -536,6 +546,28 @@ fn sigterm_sends_pending_acks_and_exits_143() {
         out.text(),
         format!("{}pernix: stopped by SIGTERM\n", line("k_a", "a"))
     );
+}
+
+#[test]
+fn sigterm_during_healthz_prints_only_stopped_by() {
+    let _g = serial();
+    let stub = Stub::new(
+        1,
+        Script {
+            hang_healthz: true,
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let out = Out::default();
+    let r = start(stub.env(), stub.opts(), &out);
+    wait_for("the healthz request", || !stub.log().is_empty());
+    std::thread::sleep(Duration::from_millis(100)); // blocked on the answer
+    let rc = unsafe { libc::pthread_kill(r.tid as libc::pthread_t, libc::SIGTERM) };
+    assert_eq!(rc, 0);
+    let (code, err) = finish(r, 10);
+    assert_eq!(code, 143, "{err}");
+    assert_eq!(out.text(), "pernix: stopped by SIGTERM\n");
 }
 
 #[test]
@@ -620,6 +652,44 @@ fn agy_sends_each_line_then_acks() {
     assert_eq!(idents(&stub.acks()[0]), ["k_a", "k_b"]);
     // stdout still gets every line.
     assert!(out.text().contains(&line("k_b", "b")));
+}
+
+#[test]
+fn failed_agy_send_retries_twice_then_acks() {
+    let _g = serial();
+    let stub = Stub::new(
+        1,
+        Script {
+            arms: VecDeque::from([vec![hello(1), ev("k_a", "a")]]),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let fakes = stub.home.join("fakes");
+    fake_agy(&fakes, 1);
+    let env = Env {
+        path: Some(fakes.clone().into()),
+        antigravity_conversation_id: Some(OsString::from("conv-1")),
+        ..stub.env()
+    };
+    let o = WatchOpts {
+        agy: 1,
+        ..stub.opts()
+    };
+    let out = Out::default();
+    let r = start(env, o, &out);
+    wait_for("the ack", || stub.acks().len() == 1);
+    assert_eq!(idents(&stub.acks()[0]), ["k_a"]);
+    assert_eq!(calls(&fakes).len(), 3, "first try + 2 retries");
+    assert_eq!(out.text(), line("k_a", "a"));
+    let rc = unsafe { libc::pthread_kill(r.tid as libc::pthread_t, libc::SIGTERM) };
+    assert_eq!(rc, 0);
+    let (code, err) = finish(r, 15);
+    assert_eq!(code, 143, "{err}");
+    assert!(
+        err.starts_with(&"pernix watch: agy send-message failed: exit 1\n".repeat(3)),
+        "{err}"
+    );
 }
 
 #[test]

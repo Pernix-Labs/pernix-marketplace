@@ -355,6 +355,10 @@ impl Watch<'_> {
             match self.session(&mut backoff) {
                 Flow::Exit(code) => return code,
                 Flow::Down(why) => {
+                    // A signal mid-connect reads as an outage; report the stop alone.
+                    if let Some(s) = sig::caught() {
+                        return self.stop(s);
+                    }
                     if !self.outage {
                         self.outage = true;
                         if !self.say(&WatchState::DaemonUnavailable { reason: &why }) {
@@ -538,7 +542,12 @@ impl Watch<'_> {
             }
             let busy =
                 !self.ends.is_empty() || !self.burst_ev.is_empty() || !self.burst_mail.is_empty();
-            if busy && !burst {
+            // Windows pipes have no read timeout (conn.rs): each read is one burst.
+            if busy && cfg!(windows) {
+                if let Err(f) = self.flush() {
+                    return f;
+                }
+            } else if busy && !burst {
                 burst = true;
                 if let Err(e) = body.get_mut().set_read_timeout(Some(BURST)) {
                     return Flow::Down(reason(&e));
