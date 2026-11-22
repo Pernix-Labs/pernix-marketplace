@@ -109,3 +109,6 @@ run: run_dd8af7f0a242
 - **DV5** (deviation from designs): between 640 and 960 px the desktop nav is icon-only and 'Mission Control' is hidden (kept for screen readers); designs show only 1440 and 393 frames.
 - **DV6** none: the mobile Session ended Copy button matches design 13 (intrinsic width).
 - 2026-11-22T09:25:13Z closeout — all 8 coords approved; closeout docs 6747af6; completedAt set
+- 2026-11-22T09:25:31Z note — independent review round 1 (assisted-review) task task_484a7c5b9b04
+- 2026-11-22T09:35:49Z note — review round 1: fix worker task_8e76711271b1 for BUG-1..5, A11Y-1, API-1/2, PORT-1, TEST-1..3; skipped API-3/4 and lows; AM8 board re-read max wait 2 s
+- 2026-11-22T09:40:42Z note — AM8 (record-only): Needs you board re-read debounce 500 ms trailing with 2 s max wait (design DS9 said trailing only). Review round 1 fixes 8a3f789; A11Y-1 adds sr-only 'Connected to pernixd' polite announcement on recovery (no visible change)
