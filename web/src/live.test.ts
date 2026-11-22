@@ -181,6 +181,30 @@ test("ready -> reconnecting every 1 s -> offline after 10 s, then every 5 s", as
   }
 });
 
+test("streams that open and close at once still reach offline after 10 s", async () => {
+  await toReconnecting();
+  for (let i = 0; i < 10; i++) {
+    vi.advanceTimersByTime(1000);
+    last().h.onOpen();
+    last().h.onResync(); // lag resync, then the server ends the stream
+    last().h.onDown("end");
+  }
+  expect(s().conn).toBe("offline");
+});
+
+test("an ev frame on a reopened stream restarts the reconnect window", async () => {
+  await toReconnecting();
+  for (let i = 0; i < 9; i++) {
+    vi.advanceTimersByTime(1000);
+    last().h.onDown("network");
+  }
+  vi.advanceTimersByTime(1000);
+  last().h.onOpen();
+  last().h.onEvent(ev(), "b-1");
+  last().h.onDown("end");
+  expect(s().conn).toBe("reconnecting");
+});
+
 test("reconnecting -> ready on reopen; since = last id, null after resync", async () => {
   await toReady();
   last().h.onEvent(ev(), "b1-7");
@@ -291,6 +315,21 @@ test("badge: ev debounced 500 ms trailing, one read in flight, pending coalesces
   await answerBoard(ok(boardOf()));
   expect(s().needsYou).toBe(0);
   expect(f.board).toHaveLength(0);
+});
+
+test("badge: steady events re-read the board at most 2 s after the first", async () => {
+  await toReady(boardOf(true));
+  for (let t = 0; t < 1900; t += 400) {
+    last().h.onEvent(ev(), `b-${t}`);
+    vi.advanceTimersByTime(400);
+  }
+  expect(f.board).toHaveLength(1);
+  await answerBoard(ok(boardOf()));
+  last().h.onEvent(ev(), "b-x");
+  vi.advanceTimersByTime(499);
+  expect(f.board).toHaveLength(0);
+  vi.advanceTimersByTime(1);
+  expect(f.board).toHaveLength(1);
 });
 
 test("subscribe: kind filter, order, throwing subscriber isolated and logged once", async () => {

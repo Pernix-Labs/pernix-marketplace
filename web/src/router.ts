@@ -22,7 +22,8 @@ export function match(path: string): Match {
 }
 
 export function canon(path: string): string {
-  const p = path.replace(/\/+$/, "");
+  // A leading "//" would make replaceState read it as a protocol-relative (cross-origin) URL.
+  const p = path.replace(/^\/+/, "/").replace(/\/+$/, "");
   return p === "" ? "/board" : p;
 }
 
@@ -61,14 +62,18 @@ export function useRoute(): Match & { url: string } {
   return { ...match(u.split("?")[0]), url: u };
 }
 
-export function RouteView() {
-  const { route, params, url: u } = useRoute();
+/** Title and focus on every route change; the shell runs it so it works whatever the page shows. */
+export function useRouteEffects({ route, params, url: u }: Match & { url: string }): void {
   useEffect(() => {
     document.title = route.title(params);
     if (!focusNext) return;
     focusNext = false;
     document.querySelector<HTMLElement>('main h1[tabindex="-1"]')?.focus();
   }, [u]);
+}
+
+export function RouteView() {
+  const { route, params } = useRoute();
   return h(route.page, { params });
 }
 

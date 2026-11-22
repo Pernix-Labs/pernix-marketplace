@@ -57,6 +57,17 @@ test("account menu: focus inside, arrows, Escape and Tab close it, focus returns
   await expect(menu).toHaveCount(0);
 });
 
+test("account menu: clicking the avatar again closes it", async ({ fake, page }, info) => {
+  test.skip(info.project.name === "mobile", "the account menu is desktop only");
+  await ready(page, fake);
+  const button = page.getByRole("button", { name: "Account menu" });
+  await button.click();
+  await expect(page.getByRole("menu", { name: "Account menu" })).toBeVisible();
+  await button.click();
+  await expect(page.getByRole("menu", { name: "Account menu" })).toHaveCount(0);
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
 test("session dialog traps focus, Escape closes, focus returns", async ({ fake, page }) => {
   await ready(page, fake);
   await page.keyboard.press("Tab");

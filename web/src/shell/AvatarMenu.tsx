@@ -1,4 +1,4 @@
-import { useCallback, useState } from "preact/hooks";
+import { useCallback, useRef, useState } from "preact/hooks";
 import { copyPernixOpen } from "../pages/Open";
 import { setTheme, type Theme, useTheme } from "../theme";
 import { Avatar } from "../ui/Avatar";
@@ -14,9 +14,11 @@ export function AvatarMenu({ login }: { login: string | null }) {
   const [open, setOpen] = useState(false);
   const theme = useTheme();
   const close = useCallback(() => setOpen(false), []);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <div class="px-avatarmenu">
       <button
+        ref={button}
         type="button"
         class="px-avatarmenu__btn"
         aria-label="Account menu"
@@ -30,6 +32,7 @@ export function AvatarMenu({ login }: { login: string | null }) {
         <Menu
           label="Account menu"
           onClose={close}
+          opener={button}
           groups={[
             {
               label: "Theme",

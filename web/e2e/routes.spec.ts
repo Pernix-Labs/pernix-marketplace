@@ -71,3 +71,38 @@ test("destination nav marks active, back and forward work", async ({ fake, page 
   await expect(page.locator("main h1")).toHaveText("Needs you");
   await expect(page).toHaveTitle("Needs you · Pernix");
 });
+
+test("in-app links navigate client-side and focus the main h1", async ({ fake, page }) => {
+  await session(page, fake);
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { px: number }).px = 1;
+  });
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "System" }).click();
+  await expect(page).toHaveURL(`${fake.url}/system`);
+  const h1 = page.locator("main h1");
+  await expect(h1).toHaveText("System status");
+  await expect(h1).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { px?: number }).px)).toBe(1);
+});
+
+test("title follows the route while the session has ended", async ({ fake, page }) => {
+  await page.goto("/board");
+  await expect(page.getByRole("heading", { name: "Your session ended" })).toBeVisible();
+  await expect(page).toHaveTitle("Board · Pernix");
+  await page.goto("/system");
+  await expect(page.getByRole("heading", { name: "Your session ended" })).toBeVisible();
+  await expect(page).toHaveTitle("System status · Pernix");
+  await page.goBack();
+  await expect(page).toHaveURL(`${fake.url}/board`);
+  await expect(page).toHaveTitle("Board · Pernix");
+});
+
+test("leading double slash canonicalises without a SecurityError", async ({ fake, page }) => {
+  await session(page, fake);
+  await page.goto(`${fake.url}//board/`);
+  await expect(page).toHaveURL(`${fake.url}/board`);
+  await expect(page.locator("main h1")).toHaveText("Board");
+});

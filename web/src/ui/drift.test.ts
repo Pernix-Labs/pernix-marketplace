@@ -1,13 +1,23 @@
 // Regex over the design/build dict lines; a failure names the drifted token or icon.
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, test } from "vitest";
 import { ICONS } from "./icons";
 
-const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+// design/** is not pinned to LF, so a Windows checkout may carry CRLF.
+const read = (rel: string) =>
+  readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
 const core = read("../../../design/build/core.py");
 const sheetsA = read("../../../design/build/sheets_a.py");
 const css = read("./tokens.css");
+
+test("read normalises a CRLF checkout to LF", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "drift-")), "core.py");
+  writeFileSync(file, core.replace(/\n/g, "\r\n"));
+  expect(read(pathToFileURL(file).href)).toBe(core);
+});
 
 function block(src: string, start: string, close = "\n}") {
   const at = src.indexOf(start);

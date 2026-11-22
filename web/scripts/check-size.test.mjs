@@ -9,8 +9,9 @@ import { expect, test } from "vitest";
 import { BUDGET, measure } from "./check-size.mjs";
 
 const script = fileURLToPath(new URL("./check-size.mjs", import.meta.url));
-const gz = (s) => gzipSync(s, { level: 9 }).length;
+const gz = (/** @type {string | Uint8Array} */ s) => gzipSync(s, { level: 9 }).length;
 
+/** @param {Record<string, string | Uint8Array>} files */
 function dist(files) {
   const dir = mkdtempSync(join(tmpdir(), "check-size-"));
   for (const [name, body] of Object.entries(files)) {

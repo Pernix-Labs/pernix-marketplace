@@ -141,3 +141,29 @@ test("collector fails on a missing static asset, ignores API 401", async ({ cont
   expect(errors.join("\n")).not.toContain("401");
   await page.close();
 });
+
+test("repos/sync and orca/read-now answer 202 like the daemon", async ({ fake }) => {
+  const cookie = await session(fake);
+  for (const p of ["/api/repos/sync", "/api/orca/read-now"]) {
+    const res = await fetch(`${fake.url}${p}`, { method: "POST", headers: { cookie } });
+    expect(res.status, p).toBe(202);
+  }
+});
+
+test("mutations without Idempotency-Key are 400 bad-request like the daemon", async ({ fake }) => {
+  const cookie = await session(fake);
+  for (const p of ["/api/items", "/api/items/it_0123456789/commands"]) {
+    const missing = await fetch(`${fake.url}${p}`, { method: "POST", headers: { cookie } });
+    expect(missing.status, p).toBe(400);
+    expect(await missing.json()).toEqual({
+      kind: "bad-request",
+      detail: { "bad-request": { field: "idempotency-key" } },
+      message: "bad request",
+    });
+    const keyed = await fetch(`${fake.url}${p}`, {
+      method: "POST",
+      headers: { cookie, "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(keyed.status, p).toBe(200);
+  }
+});

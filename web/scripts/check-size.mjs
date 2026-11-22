@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 
 export const BUDGET = 40960;
 
+/** @param {string} dir */
 export function measure(dir) {
   const files = [];
   for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {

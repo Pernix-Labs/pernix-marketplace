@@ -1,3 +1,4 @@
+import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "./Icon";
 
@@ -14,10 +15,13 @@ export function Menu({
   label,
   groups,
   onClose,
+  opener: button,
 }: {
   label: string;
   groups: MenuGroup[];
   onClose: () => void;
+  /** The toggle button: its own click closes the menu, so pointerdown there is not "outside". */
+  opener: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -30,14 +34,15 @@ export function Menu({
       root.querySelector<HTMLElement>('[role^="menuitem"]');
     start?.focus();
     const outside = (e: PointerEvent) => {
-      if (!root.contains(e.target as Node)) onClose();
+      const t = e.target as Node;
+      if (!root.contains(t) && !button.current?.contains(t)) onClose();
     };
     document.addEventListener("pointerdown", outside);
     return () => {
       document.removeEventListener("pointerdown", outside);
       if (opener?.isConnected) opener.focus();
     };
-  }, [onClose]);
+  }, [onClose, button]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];

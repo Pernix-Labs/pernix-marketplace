@@ -23,11 +23,15 @@ async function cursor(fake: Fake) {
 
 test("dropped stream: Reconnecting toast, then Connected", async ({ fake, page }) => {
   await ready(page, fake);
+  const back = page.getByRole("status").getByText("Connected to pernixd", { exact: true });
+  await expect(back).toHaveCount(0); // never on first ready
   fake.dropStreams();
   await expect(toast(page)).toBeVisible();
   await expect(page.locator(".px-conn--reconnecting")).toBeVisible();
   await expect(page.locator(connected)).toBeVisible();
   await expect(toast(page)).toHaveCount(0);
+  await expect(back).toHaveCount(1); // R7.7: announced through the polite region
+  await expect(back).toHaveClass("px-sr-only");
   expect(fake.streams()).toBe(1);
 });
 

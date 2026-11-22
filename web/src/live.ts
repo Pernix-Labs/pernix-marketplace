@@ -23,6 +23,7 @@ const OFFLINE_MS = 5_000;
 const SESSION_MS = 5_000;
 const NO_DATA_MS = [5_000, 10_000, 30_000];
 const DEBOUNCE_MS = 500;
+const DEBOUNCE_MAX_MS = 2_000; // AM8: steady events cannot starve the re-read
 
 const state = store<LiveState>({
   conn: "starting",
@@ -47,13 +48,14 @@ let opened = false; // current stream got its 200 (onOpen)
 let gen = 0; // bumps on close so a dead stream's handlers are ignored
 let lastId: string | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
-let reconnectSince = 0;
+let reconnectSince = 0; // 0 once the stream delivers data; a bare onOpen keeps it
 let noDataFails = 0;
 let dismissed = false;
 let loginAsked = false;
 let reading = false;
 let readPending = false;
 let debounce: ReturnType<typeof setTimeout> | undefined;
+let firstEvAt = 0; // first ev not yet served by a board read
 
 type Sub<A> = { fn: (a: A) => void; kinds?: EventKind[]; failed: boolean };
 const evSubs = new Set<Sub<EventView>>();
@@ -139,15 +141,16 @@ function fail() {
       schedule(NO_DATA_MS[Math.min(noDataFails++, NO_DATA_MS.length - 1)]);
       return;
     case "ready":
-      reconnectSince = Date.now();
-      patch({ conn: "reconnecting" });
-      schedule(RECONNECT_MS);
-      return;
     case "reconnecting":
+      // Not reset by a bare onOpen: a stream that opens and closes with no data keeps the window running.
+      if (!reconnectSince) reconnectSince = Date.now();
       if (Date.now() - reconnectSince >= RECONNECT_WINDOW_MS) {
         patch({ conn: "offline", lastDataAt: lastData() });
         schedule(OFFLINE_MS);
-      } else schedule(RECONNECT_MS);
+      } else {
+        patch({ conn: "reconnecting" });
+        schedule(RECONNECT_MS);
+      }
       return;
     case "offline":
       schedule(OFFLINE_MS);
@@ -188,6 +191,7 @@ async function readBoard() {
       e.flags.some((f) => f.kind === "waiting-human"),
     ).length;
     patch({ board, needsYou, lastDataAt: Date.now() });
+    if (g === gen && opened) reconnectSince = 0;
     if (g === gen && opened && conn() !== "ready") becomeReady();
   } else if (g === gen && opened && conn() !== "ready") fail(); // a 401 already closed the stream via onAuth
   if (readPending) {
@@ -213,9 +217,17 @@ function attempt() {
       onEvent(e, id) {
         if (!mine()) return;
         lastId = id;
+        reconnectSince = 0;
         deliver(evSubs, e, e.kind);
+        if (debounce === undefined) firstEvAt = Date.now();
         clearTimeout(debounce);
-        debounce = setTimeout(() => void readBoard(), DEBOUNCE_MS);
+        debounce = setTimeout(
+          () => {
+            debounce = undefined;
+            void readBoard();
+          },
+          Math.min(DEBOUNCE_MS, firstEvAt + DEBOUNCE_MAX_MS - Date.now()),
+        );
       },
       onResync() {
         if (!mine()) return;

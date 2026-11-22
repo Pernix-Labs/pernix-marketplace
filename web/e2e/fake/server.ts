@@ -169,6 +169,14 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     }
     const json = () => JSON.parse(body || "{}") as { repo?: string };
     const r = `${method} ${p}`;
+    const isMutation = r === "POST /api/items" || /^POST \/api\/items\/[^/]+\/commands$/.test(r);
+    if (isMutation && !req.headers["idempotency-key"]) {
+      return send(res, 400, {
+        kind: "bad-request",
+        detail: { "bad-request": { field: "idempotency-key" } },
+        message: "bad request",
+      } satisfies ApiError);
+    }
     if (r === "GET /api/events") return events(url, res);
     if (r === "GET /api/board") return send(res, 200, board);
     if (r === "GET /api/system") return send(res, 200, system);
@@ -176,7 +184,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "POST /api/render") return send(res, 200, fx.renderedPreview);
     if (r === "POST /api/repos/push-policy")
       return send(res, 200, fx.pushPolicy(json().repo ?? ""));
-    if (r === "POST /api/repos/sync" || r === "POST /api/orca/read-now") return send(res, 204);
+    if (r === "POST /api/repos/sync" || r === "POST /api/orca/read-now") return send(res, 202);
     if (r === "POST /api/repos/login") return send(res, 200, fx.loginBound(json().repo ?? ""));
     if (r === "PUT /api/logins") return send(res, 200, fx.ownLogins);
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...

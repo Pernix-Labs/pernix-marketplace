@@ -91,6 +91,12 @@ test("canon strips trailing slashes and maps / to /board", () => {
   expect(canon(`/items/${ID}`)).toBe(`/items/${ID}`);
 });
 
+test("canon collapses leading slashes so replaceState stays same-origin", () => {
+  expect(canon("//board/")).toBe("/board");
+  expect(canon("///system")).toBe("/system");
+  expect(canon("//")).toBe("/board");
+});
+
 describe("navigate", () => {
   afterEach(() => vi.unstubAllGlobals());
 

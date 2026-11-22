@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { live } from "../live";
-import { type Match, useRoute } from "../router";
+import { type Match, useRoute, useRouteEffects } from "../router";
 import { useStore } from "../store";
 import type { ConnectionState } from "../ui/Connection";
 import { useMobile } from "../ui/media";
@@ -17,7 +17,9 @@ import { TopBar } from "./TopBar";
 let marked = false;
 
 export function Shell({ children }: { children?: ComponentChildren }) {
-  return <ShellView m={useRoute()}>{children}</ShellView>;
+  const m = useRoute();
+  useRouteEffects(m);
+  return <ShellView m={m}>{children}</ShellView>;
 }
 
 export function ShellView({ m, children }: { m: Match; children?: ComponentChildren }) {
