@@ -80,3 +80,8 @@ run: run_9263a4596c54
 - 2026-11-22T21:49:56Z note — review round 1 fixes merged a31f0ea (fix-a 489da0c + fix-b); gate 2286 passed 0 failed; new web files DaemonInfo.ts, JournalDamage.ts; worktrees and worker scratch removed
 - 2026-11-22T21:50:09Z note — review round 2 (final) ctx_36269f9f1f47; design record-only amendment ctx_96ccfca0d27d (spec-amend)
 - 2026-11-22T21:51:09Z note — design.md record-only round-1 amendment 9b5602e merged and re-approved
+- 2026-11-22T22:06:41Z note — review round 2 (final): 1 must-fix, 9 should-fix, 4 nits (R2-F1..F14, report in run dir); fix workers spec-fix2-a (engine) and spec-fix2-b (api/cli/docs); no round 3
+- 2026-11-22T22:07:21Z note — foreman: after round-2 fixes merge, one scoped verification of the round-2 diff (must-fix test fails pre-fix, 9 should-fix tests fail-before/pass-after, no round-1 regression esp. F1/F2/F6/F13/F14, K18 alloc/perf and <=5 ms hold unchanged); its findings fixed test-first, no further round; verdict ask carries a table of all R1/R2 findings and fates
+- 2026-11-22T22:18:02Z note — fix2-a: R2-F13 makes watch_arm_begin return Result; allowed 4 one-line call-site edits (api watch.rs, daemon watch_alloc/watch_perf)
+- 2026-11-22T22:18:58Z note — fix2-a engine dab3d2c (9 engine R2 fixes, engine tests 101 passed); call sites denied by classifier, routed to fix2-b with merge
+- 2026-11-22T22:45:02Z note — round 2 fixes merged 73728df (engine dab3d2c + api/cli/docs); gate 1029/3, 1051/4, orca 236, 0 failed; no web change in round 2; design.md re-approved

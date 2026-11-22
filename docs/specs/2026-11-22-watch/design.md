@@ -1,7 +1,7 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-11-22T15:16:23Z
-updatedAt: 2026-11-22T22:26:06Z
+updatedAt: 2026-11-22T22:45:02Z
 approvedAt: 2026-11-22T15:26:18Z
 ---
 
