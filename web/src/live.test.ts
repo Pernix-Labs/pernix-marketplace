@@ -324,7 +324,22 @@ test("handlers of a closed stream are ignored", async () => {
   expect(vi.getTimerCount()).toBe(1);
 });
 
-test("lastDataAt stamps every stream chunk, keepalives included", async () => {
+test("board 200 does not make reconnecting ready before the reopened stream opens", async () => {
+  await toReady();
+  last().h.onEvent(ev(), "b-1");
+  vi.advanceTimersByTime(500);
+  last().h.onEvent(ev(), "b-2");
+  vi.advanceTimersByTime(500); // second read pending behind the first
+  last().h.onDown("end");
+  vi.advanceTimersByTime(1000); // attempt opened, no onOpen yet
+  await answerBoard(ok(boardOf()));
+  await answerBoard(ok(boardOf()));
+  expect(s()).toMatchObject({ conn: "reconnecting", writable: false });
+  last().h.onOpen();
+  expect(s().conn).toBe("ready");
+});
+
+test("keepalive chunks do not notify in ready; lastDataAt published on session-ended", async () => {
   const body = new ReadableStream<Uint8Array>({
     start: (c) => {
       c.enqueue(new TextEncoder().encode(":\n\n"));
@@ -332,10 +347,16 @@ test("lastDataAt stamps every stream chunk, keepalives included", async () => {
     },
   });
   vi.stubGlobal("fetch", async () => new Response(body, { status: 200 }));
-  L.live.start();
-  vi.setSystemTime(12_345);
+  await toReady();
+  const notify = vi.fn();
+  L.live.state.sub(notify);
+  vi.setSystemTime(Date.now() + 15_000);
+  const at = Date.now();
   const res = await last().d.fetch("/api/events");
   expect(await res.text()).toBe(":\n\n");
-  expect(s().lastDataAt).toBe(12_345);
+  expect(notify).not.toHaveBeenCalled();
+  vi.setSystemTime(at + 1000);
+  L.live.sessionEnded();
+  expect(s().lastDataAt).toBe(at);
   vi.unstubAllGlobals();
 });

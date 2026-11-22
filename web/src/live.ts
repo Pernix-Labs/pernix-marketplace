@@ -43,6 +43,7 @@ const conn = () => state.get().conn;
 
 let started = false;
 let stream: { close(): void } | null = null;
+let opened = false; // current stream got its 200 (onOpen)
 let gen = 0; // bumps on close so a dead stream's handlers are ignored
 let lastId: string | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -82,16 +83,18 @@ export function onResync(fn: () => void): () => void {
   return () => resyncSubs.delete(s);
 }
 
-const stamp = () => patch({ lastDataAt: Date.now() });
+// Last stream chunk time, keepalives included. Not published per chunk so idle
+// keepalives do not re-render; copied into lastDataAt where the UI shows it.
+let lastChunkAt: number | null = null;
+const lastData = () => Math.max(lastChunkAt ?? 0, state.get().lastDataAt ?? 0) || null;
 
-// lastDataAt counts keepalive chunks too, which stream.ts does not surface.
 const stampedFetch: typeof fetch = async (input, init) => {
   const res = await fetch(input, init);
   if (res.status !== 200 || !res.body) return res;
   const body = res.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, ctl) {
-        stamp();
+        lastChunkAt = Date.now();
         ctl.enqueue(chunk);
       },
     }),
@@ -101,6 +104,7 @@ const stampedFetch: typeof fetch = async (input, init) => {
 
 function closeStream() {
   gen++;
+  opened = false;
   stream?.close();
   stream = null;
 }
@@ -141,7 +145,7 @@ function fail() {
       return;
     case "reconnecting":
       if (Date.now() - reconnectSince >= RECONNECT_WINDOW_MS) {
-        patch({ conn: "offline" });
+        patch({ conn: "offline", lastDataAt: lastData() });
         schedule(OFFLINE_MS);
       } else schedule(RECONNECT_MS);
       return;
@@ -157,7 +161,11 @@ function sessionEnded() {
   if (!started) return; // /open exchange 401 (link-invalid) is not a session loss
   closeStream();
   if (conn() !== "session-ended") {
-    patch({ conn: "session-ended", sessionDialog: state.get().board !== null && !dismissed });
+    patch({
+      conn: "session-ended",
+      lastDataAt: lastData(),
+      sessionDialog: state.get().board !== null && !dismissed,
+    });
   }
   schedule(SESSION_MS);
 }
@@ -180,8 +188,8 @@ async function readBoard() {
       e.flags.some((f) => f.kind === "waiting-human"),
     ).length;
     patch({ board, needsYou, lastDataAt: Date.now() });
-    if (g === gen && stream && conn() !== "ready") becomeReady();
-  } else if (g === gen && stream && conn() !== "ready") fail(); // a 401 already closed the stream via onAuth
+    if (g === gen && opened && conn() !== "ready") becomeReady();
+  } else if (g === gen && opened && conn() !== "ready") fail(); // a 401 already closed the stream via onAuth
   if (readPending) {
     readPending = false;
     void readBoard();
@@ -199,6 +207,7 @@ function attempt() {
     {
       onOpen() {
         if (!mine()) return;
+        opened = true;
         if (!needsBoard()) becomeReady();
       },
       onEvent(e, id) {
