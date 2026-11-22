@@ -11,9 +11,12 @@ const col = (root: HTMLElement | null, s: Status) =>
 export function Rail({
   counts,
   scroller,
+  columnsKey,
 }: {
   counts: Map<Status, number>;
   scroller: RefObject<HTMLElement | null>;
+  /** changes when the columns remount, so the observer re-attaches to the new nodes */
+  columnsKey: string;
 }) {
   const [inView, setInView] = useState<ReadonlySet<Status>>(new Set());
 
@@ -37,7 +40,7 @@ export function Rail({
       if (el) io.observe(el);
     }
     return () => io.disconnect();
-  }, [scroller]);
+  }, [scroller, columnsKey]);
 
   const go = (s: Status | undefined) =>
     s && col(scroller.current, s)?.scrollIntoView({ inline: "start", block: "nearest" });

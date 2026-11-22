@@ -26,6 +26,8 @@ export type FilterBarProps = {
   total: number;
   shown: number;
   mobile: boolean;
+  /** replaces the "<shown> of <total> items" count, e.g. while loading */
+  count?: string;
 };
 
 const DIMS: Dim[] = ["project", "repo", "type", "flag"];
@@ -37,7 +39,15 @@ export function FilterBar(p: FilterBarProps) {
   return p.mobile ? <FilterSheet {...p} /> : <DesktopBar {...p} />;
 }
 
-function DesktopBar({ filters: f, onChange, entries, system, total, shown }: FilterBarProps) {
+function DesktopBar({
+  filters: f,
+  onChange,
+  entries,
+  system,
+  total,
+  shown,
+  count,
+}: FilterBarProps) {
   const [open, setOpen] = useState<Dim | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -82,7 +92,7 @@ function DesktopBar({ filters: f, onChange, entries, system, total, shown }: Fil
         </span>
       ))}
       <MineChip on={f.mine} onChange={(mine) => onChange({ ...f, mine })} />
-      <span class="fb-count">{countText(shown, total)}</span>
+      <span class="fb-count">{count ?? countText(shown, total)}</span>
       {active(f) > 0 && (
         <Button variant="ghost" size="sm" onClick={() => onChange(EMPTY)}>
           Clear filters

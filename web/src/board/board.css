@@ -1,5 +1,13 @@
+/* desktop Empty and No match centre in the page height (01), mobile keeps them under the switcher */
+@media (min-width: 640px) {
+  .px-shell > main:has(> .px-board) {
+    display: flex;
+    flex-direction: column;
+  }
+}
 .px-board {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
 }
@@ -237,13 +245,6 @@
   justify-content: center;
   padding: var(--space-12) var(--space-4);
 }
-.px-board__loading .fb-count {
-  font-size: 0;
-}
-.px-board__loading .fb-count::after {
-  content: "Loading items";
-  font: var(--type-caption-12);
-}
 .px-skelcard {
   display: flex;
   flex-direction: column;
@@ -342,14 +343,6 @@
   background: var(--accent-25);
 }
 
-/* filter bar fits narrow widths so the page never scrolls sideways (R8.2) */
-.px-board .fb-bar {
-  flex-wrap: wrap;
-}
-.px-board .fb-search--touch,
-.px-board .fb-search--touch .px-field__input {
-  min-width: 0;
-}
 .px-board__center a.px-btn {
   text-decoration: none;
 }

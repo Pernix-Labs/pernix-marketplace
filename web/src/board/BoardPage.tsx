@@ -121,7 +121,11 @@ function Loaded({
     return (
       <>
         {bar}
-        {mobile && <StatusSwitcher status="draft" counts={counts} onChange={setPick} />}
+        {mobile && (
+          <div class="px-board__list">
+            <StatusSwitcher status="draft" counts={counts} onChange={setPick} />
+          </div>
+        )}
         <div class="px-board__center">
           <EmptyState
             icon="board"
@@ -189,7 +193,7 @@ function Loaded({
   return (
     <>
       {bar}
-      <Rail counts={counts} scroller={scroller} />
+      <Rail counts={counts} scroller={scroller} columnsKey={fkey} />
       <div class="px-board__cols" ref={scroller}>
         {STATUSES.map((s) => (
           <Column
@@ -237,10 +241,13 @@ function Loading({
         total={0}
         shown={0}
         mobile={mobile}
+        count="Loading items"
       />
-      <span class="px-sr-only" role="status">
-        Loading items
-      </span>
+      {mobile && (
+        <span class="px-sr-only" role="status">
+          Loading items
+        </span>
+      )}
       {mobile ? (
         <div class="px-board__list">
           <StatusSwitcher status="in-progress" counts={null} onChange={() => {}} />

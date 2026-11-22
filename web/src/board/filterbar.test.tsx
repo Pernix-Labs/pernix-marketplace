@@ -60,6 +60,12 @@ test("chip summaries: All, one value, first +n, labels via labels.ts", () => {
   expect(desk({ projects: ["p2"] })).toContain('<span class="fb-chip__label">Project</span> p2');
 });
 
+test("count prop replaces the item count, e.g. Loading items", () => {
+  const h = desk({}, { count: "Loading items" });
+  expect(h).toContain('<span class="fb-count">Loading items</span>');
+  expect(h).not.toContain("3 items");
+});
+
 test("count text and Clear filters visibility", () => {
   const none = desk();
   expect(none).toContain(">3 items<");

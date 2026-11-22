@@ -40,6 +40,18 @@ test("every R2.1 path loads directly into shell + placeholder + title", async ({
   }
 });
 
+test("rail marks in-view columns again after a filter remounts them", async ({ fake, page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 640, "desktop rail only");
+  await session(page, fake);
+  await page.goto("/board");
+  const on = page.locator(".px-rail__seg--on");
+  await expect(on).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Mine" }).click();
+  await expect(page.getByRole("button", { name: "Mine" })).toHaveAttribute("aria-pressed", "true");
+  await expect(on).not.toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next column" })).toBeEnabled();
+});
+
 test("unknown and invalid paths render not-found", async ({ fake, page }) => {
   await session(page, fake);
   for (const path of ["/nope", "/items/bad", `/items/${ID}/nope`]) {

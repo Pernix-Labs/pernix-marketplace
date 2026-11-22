@@ -1,5 +1,6 @@
 .fb-bar {
   display: flex;
+  flex-wrap: wrap; /* fits narrow widths so the page never scrolls sideways (R8.2) */
   align-items: center;
   gap: var(--space-2);
   padding: 10px var(--space-6);
@@ -28,9 +29,11 @@
 .fb-search--touch {
   flex: 1;
   width: auto;
+  min-width: 0;
   height: 44px;
 }
 .fb-search--touch .px-field__input {
+  min-width: 0;
   font: var(--type-touch-16);
 }
 .fb-kbd {
