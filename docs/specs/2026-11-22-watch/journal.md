@@ -78,3 +78,5 @@ run: run_9263a4596c54
 - 2026-11-22T21:27:55Z note — fix-a reported 5ba77dc (outcome failed only on api/daemon call sites, auto-mode denied); F6 gap (live unacked board events lost) sent back; fix-b will merge spec-fix-a and adapt call sites
 - 2026-11-22T21:31:39Z note — fix-a final 489da0c (board hits for live keys, 55 B + key per match, 0 allocs per stream); disposed; fix-b told to merge spec-fix-a
 - 2026-11-22T21:49:56Z note — review round 1 fixes merged a31f0ea (fix-a 489da0c + fix-b); gate 2286 passed 0 failed; new web files DaemonInfo.ts, JournalDamage.ts; worktrees and worker scratch removed
+- 2026-11-22T21:50:09Z note — review round 2 (final) ctx_36269f9f1f47; design record-only amendment ctx_96ccfca0d27d (spec-amend)
+- 2026-11-22T21:51:09Z note — design.md record-only round-1 amendment 9b5602e merged and re-approved
