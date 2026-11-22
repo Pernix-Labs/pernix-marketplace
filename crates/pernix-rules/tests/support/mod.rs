@@ -158,6 +158,7 @@ pub fn ctx(board: &VecBoard) -> Ctx<'_, VecBoard> {
         entropy: &ENTROPY,
         board,
         cap: CAP,
+        channel: Channel::Ui,
     }
 }
 

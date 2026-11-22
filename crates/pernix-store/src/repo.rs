@@ -72,6 +72,8 @@ pub struct Repo {
     push_verdicts: [bool; 2],
     /// Last known tip of the remote data branch (`refs/remotes/origin/pernix`).
     remote_tip: Option<String>,
+    /// Commits on the data branch not on `remote_tip`, recounted when either moves (R15.1).
+    ahead: u32,
     /// What the store last wrote per item, with the login dir holding it (D6).
     persisted: HashMap<ItemId, (Box<str>, Persisted)>,
     buf: Vec<u8>,
@@ -175,11 +177,18 @@ impl Repo {
             push_ok,
             push_verdicts,
             remote_tip,
+            ahead: 0,
             persisted: HashMap::new(),
             buf: Vec::new(),
             reports: Vec::new(),
         };
-        attach::sweep(&repo.staging(), SystemTime::now())?;
+        repo.count_ahead();
+        if repo.ahead > 0 {
+            repo.push_soon(now); // commits left unpushed by a reopen or restart (R12.3)
+        }
+        // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
+        let ttl = std::time::Duration::from_secs(24 * 3600);
+        attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
         if let Some(new) = redo {
@@ -225,6 +234,16 @@ impl Repo {
     /// R4.1-4.2.
     pub fn stage(&mut self, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
         attach::stage(&self.staging(), bytes, media)
+    }
+
+    /// Media, size and lines recorded by `stage` for `hash`; `None` if unreadable.
+    pub fn staged(&self, hash: &ContentHash) -> Result<Option<(MediaType, Staged)>, StoreError> {
+        attach::staged(&self.staging(), hash)
+    }
+
+    /// Deletes staged uploads last modified before `older_than` (R9.4 periodic sweep).
+    pub fn sweep_staging(&self, older_than: SystemTime) -> Result<usize, StoreError> {
+        attach::sweep(&self.staging(), older_than)
     }
 
     /// Writes a new item under the own dir (R7.4).
@@ -367,6 +386,7 @@ impl Repo {
         self.dirty.clear();
         self.due.commit = None;
         self.push_soon(now);
+        self.count_ahead();
         Ok(())
     }
 
@@ -422,12 +442,18 @@ impl Repo {
                 self.push_soon(now);
             }
         }
+        self.count_ahead();
         // The merge may bring a newer schema marker (R1.6); a broken one stops writes too.
         self.too_new = worktree::too_new(&self.paths.data).unwrap_or_else(Some);
         let mut reports = std::mem::take(&mut self.reports);
         reports.append(&mut out.reports);
         out.reports = reports;
         Ok(out)
+    }
+
+    /// Commits waiting to push, also when policy forbids or there is no `origin` (R15.1).
+    pub fn ahead(&self) -> u32 {
+        self.ahead
     }
 
     /// `None`: policy forbids (R11.6), no `origin`, or the remote already has our tip.
@@ -450,6 +476,7 @@ impl Repo {
                     self.push_soon(now); // committed while the push ran
                 }
                 self.remote_tip = Some(r.tip);
+                self.count_ahead();
                 Ok(Outcome {
                     changed: Vec::new(),
                     reports: std::mem::take(&mut self.reports),
@@ -496,6 +523,11 @@ impl Repo {
         Ok(out)
     }
 
+    /// Whether the push policy allows pushing now (R6.3 effective policy).
+    pub fn push_ok(&self) -> bool {
+        self.push_ok
+    }
+
     /// Writes `pernix.push` to local git config (DC2) and applies the policy verdict for it.
     pub fn set_push(&mut self, on: bool) -> Result<(), StoreError> {
         let v = if on { "true" } else { "false" };
@@ -509,6 +541,19 @@ impl Repo {
     }
 
     // ------------------------------------------------------------ internals
+
+    /// Recounts `ahead` from git; run where `head` or `remote_tip` moves, never on read.
+    /// Status counter only (A4): runs after the write landed, so a failure keeps the last
+    /// value and becomes a report instead of failing the write.
+    fn count_ahead(&mut self) {
+        let not = self.remote_tip.as_ref().map(|t| format!("^{t}"));
+        let mut args = vec!["rev-list", "--count", BRANCH];
+        args.extend(not.as_deref());
+        match self.git.run(GitOp::Commit, &self.paths.data, &args) {
+            Ok(out) => self.ahead = text(&out).parse().unwrap_or(u32::MAX),
+            Err(e) => self.reports.push(e),
+        }
+    }
 
     /// Push due `now + 60 s` unless due earlier (R11.1); never for a commit-only remote.
     fn push_soon(&mut self, now: Millis) {
@@ -894,6 +939,7 @@ mod tests {
                 clear,
                 set,
                 remove: Vec::new(),
+                credential_filter: false,
             },
             crash_at: None,
         };
@@ -913,5 +959,34 @@ mod tests {
             sealed_dir("a/items/it_0000000001/x/y"),
             Some("a/items/it_0000000001")
         );
+    }
+
+    #[test]
+    fn count_failure_after_commit_is_a_report() {
+        let s = Scratch::new();
+        let dir = s.repo("r");
+        let (clear, set) = s.env();
+        let o = RepoOpts {
+            path: &dir,
+            login: Some("alice"),
+            own_logins: &[],
+            policy: &Never,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            crash_at: None,
+        };
+        let (mut repo, _) = Repo::open(&o, Millis(1)).unwrap();
+        repo.pending = true;
+        // `rev-list` fails on an unknown remote tip, after `update-ref` landed.
+        repo.remote_tip = Some("1".repeat(40));
+        let before = repo.head.clone();
+        let out = repo.commit(Millis(2)).unwrap();
+        assert_ne!(repo.head, before);
+        assert!(!repo.pending);
+        assert_eq!(out.reports.len(), 1, "{out:?}");
     }
 }

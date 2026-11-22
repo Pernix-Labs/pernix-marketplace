@@ -27,6 +27,7 @@ fn run(item: &mut Item, kind: CommandKind, actor: &Actor) -> Result<(), RuleErro
         entropy: &entropy,
         board: &b,
         cap: CAP,
+        channel: Channel::Ui,
     };
     let r = apply(item, cmd(&format!("k{n}"), kind), actor, &c).map(|_| ());
     if r.is_err() {

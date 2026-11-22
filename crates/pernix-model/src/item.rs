@@ -1,5 +1,7 @@
 //! The item and its scalar fields (R2, R7).
 
+use serde::{Deserialize, Serialize};
+
 use crate::actor::{ActorRef, AgentActor};
 use crate::assignment::AssignmentRecord;
 use crate::attachment::Attachment;
@@ -57,7 +59,9 @@ pub struct Item {
 }
 
 /// `Agent(i)` indexes `Item.actors`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Assignee {
     #[default]
     None,
@@ -65,7 +69,9 @@ pub enum Assignee {
     Agent(u16),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Effort {
     Low,
     Medium,
@@ -73,7 +79,9 @@ pub enum Effort {
 }
 
 /// `isBlockedBy` edge (R7.1). Resolved when `target` is Done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Dependency {
     pub target: ItemId,
     pub until: Until,
@@ -81,7 +89,9 @@ pub struct Dependency {
 }
 
 /// Which of this item's moves the edge gates (requirements D1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Until {
     #[default]
     Start,
@@ -89,7 +99,9 @@ pub enum Until {
     Merge,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Outcome {
     Merged,
     Report,

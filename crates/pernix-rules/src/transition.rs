@@ -92,6 +92,7 @@ pub fn create<B: Board>(
     history.append(
         ctx.now,
         created_by,
+        ctx.channel,
         key,
         fp,
         Op::Created {

@@ -1,10 +1,14 @@
 //! Assignment records, one per dispatch attempt (R12).
 
+use serde::{Deserialize, Serialize};
+
 use crate::text::{DispatchId, GitSha, TaskId};
 use crate::time::Millis;
 
 /// Append-only; only `end`, `last_pushed`, `pause` and `worktree_fate` change (R12.5).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AssignmentRecord {
     pub dispatch: DispatchId,
     pub task: TaskId,
@@ -18,7 +22,9 @@ pub struct AssignmentRecord {
     pub worktree_fate: Option<WorktreeFate>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AssignmentEnd {
     pub at: Millis,
     pub reason: EndReason,
@@ -26,7 +32,9 @@ pub struct AssignmentEnd {
     pub cause: Option<Box<str>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum EndReason {
     Done,
     Dropped,
@@ -34,7 +42,9 @@ pub enum EndReason {
     Superseded,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Pause {
     pub at: Millis,
     pub sha: Option<GitSha>,
@@ -42,7 +52,9 @@ pub struct Pause {
 }
 
 /// Cleanup result for one worktree (R11.7). `Kept` carries the reason.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum WorktreeFate {
     Removed,
     Kept(Box<str>),

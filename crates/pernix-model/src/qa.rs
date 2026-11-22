@@ -1,12 +1,16 @@
 //! QA phases, run reports and waivers (R10).
 
+use serde::{Deserialize, Serialize};
+
 use crate::actor::ActorRef;
 use crate::id::{AttachmentId, ItemId};
 use crate::review::Verdict;
 use crate::text::GitSha;
 use crate::time::Millis;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum QaPhase {
     #[default]
     Cases,
@@ -14,7 +18,9 @@ pub enum QaPhase {
 }
 
 /// QA sub-state. `rejections`/`overrides` drive the round cap (design D11).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QaState {
     pub phase: QaPhase,
     pub case_author: Option<ActorRef>,
@@ -26,7 +32,9 @@ pub struct QaState {
     pub held_since: Option<Millis>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RunReport {
     pub attachment: AttachmentId,
     pub by: ActorRef,
@@ -36,14 +44,18 @@ pub struct RunReport {
 }
 
 /// One case of a run. `case` is the case path or name.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CaseResult {
     pub case: Box<str>,
     pub outcome: CaseOutcome,
     pub waiver: Option<Waiver>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum CaseOutcome {
     Pass,
     Fail(FailClass),
@@ -51,7 +63,9 @@ pub enum CaseOutcome {
 }
 
 /// Where a FAIL routes (R10.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum FailClass {
     Code,
     Case,
@@ -59,7 +73,9 @@ pub enum FailClass {
 }
 
 /// Waiver needs a reason and an existing follow-up item (R10.7).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Waiver {
     pub reason: Box<str>,
     pub follow_up: ItemId,

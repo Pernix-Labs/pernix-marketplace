@@ -21,6 +21,8 @@ pub struct GitEnv {
     pub clear: bool,
     pub set: Vec<(OsString, OsString)>,
     pub remove: Vec<OsString>,
+    /// Network jobs drop credential helpers that can raise an OS dialog (P5 DE10, R13.2).
+    pub credential_filter: bool,
 }
 
 /// Every git child ever spawned by this process (R9.6 zero-spawn assertions).
@@ -50,6 +52,8 @@ pub(crate) struct Git {
     pub(crate) version: Box<str>,
     /// Final child env (D1 edits, then the caller's `GitEnv`).
     env: BTreeMap<OsString, OsString>,
+    /// `GitEnv::credential_filter`.
+    pub(crate) credential_filter: bool,
     /// `<common>`: hooks path root and stale-lock scope.
     pub(crate) common: Option<PathBuf>,
     /// Admin dir name of the data worktree under `<common>/worktrees/`.
@@ -70,6 +74,7 @@ impl Git {
             bin: PathBuf::from("git"),
             version: "".into(),
             env: child_env(env),
+            credential_filter: env.credential_filter,
             common: common_dir.map(Path::to_path_buf),
             data_wt: None,
         };
@@ -196,8 +201,22 @@ impl Git {
         }
     }
 
+    /// A copy whose children also get `kv` as `GIT_CONFIG_COUNT` pairs, in order: command scope
+    /// like `-c`, but off the argv other local users can read.
+    pub(crate) fn with_config(&self, kv: &[(String, String)]) -> Git {
+        let mut g = self.clone();
+        g.env
+            .insert("GIT_CONFIG_COUNT".into(), kv.len().to_string().into());
+        for (i, (k, v)) in kv.iter().enumerate() {
+            g.env.insert(format!("GIT_CONFIG_KEY_{i}").into(), k.into());
+            g.env
+                .insert(format!("GIT_CONFIG_VALUE_{i}").into(), v.into());
+        }
+        g
+    }
+
     /// Builds the child: fixed `-c` prefix and env of D1, stdio, window flag.
-    fn command(
+    pub(crate) fn command(
         &self,
         dir: &Path,
         args: &[impl AsRef<OsStr>],
@@ -473,6 +492,7 @@ mod tests {
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         };
         Git::resolve(&env, common).expect("resolve git")
     }
@@ -486,6 +506,7 @@ mod tests {
             clear: false,
             set: vec![("KEEP_ME".into(), "1".into())],
             remove: vec!["LANGUAGE".into()],
+            credential_filter: false,
         };
         let mut env = child_env(&leaky);
         for k in ["GIT_DIR", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_INDEX_FILE"] {
@@ -501,6 +522,7 @@ mod tests {
             clear: true,
             set: vec![("GIT_SSH_VARIANT".into(), "ssh".into())],
             remove: Vec::new(),
+            credential_filter: false,
         });
         assert!(env.contains_key(OsStr::new("GIT_SSH_VARIANT")));
 
@@ -570,6 +592,7 @@ mod tests {
                 clear,
                 set,
                 remove: Vec::new(),
+                credential_filter: false,
             },
             None,
         )
@@ -718,6 +741,7 @@ mod tests {
             clear: true,
             set: vec![("PATH".into(), "/nonexistent-pernix".into())],
             remove: Vec::new(),
+            credential_filter: false,
         };
         assert_eq!(
             Git::resolve(&env, None).unwrap_err(),

@@ -1,6 +1,6 @@
 //! Fetch and push jobs, results, stderr classification, URL owner, push policy (R10, R11, D15).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::crash::{self, CrashPoint};
@@ -29,15 +29,18 @@ impl FetchJob {
             ORIGIN,
             "+refs/heads/pernix:refs/remotes/origin/pernix",
         ];
-        let r = match self.git.run(GitOp::Fetch, &self.dir, &args) {
-            Ok(_) => self
-                .git
+        let (git, filtered) = match helper_args(&self.git, &self.dir) {
+            Ok(h) => h,
+            Err(e) => return FetchResult(Err(e)),
+        };
+        let r = match git.run(GitOp::Fetch, &self.dir, &args) {
+            Ok(_) => git
                 .run(GitOp::Fetch, &self.dir, &["rev-parse", REMOTE_BRANCH])
                 .map(|out| Some(String::from_utf8_lossy(out.trim_ascii()).into_owned())),
             Err(StoreError::Git { stderr, .. }) if stderr.contains("couldn't find remote ref") => {
                 Ok(None) // R10.11: the remote has no data branch yet
             }
-            Err(e) => Err(classify(e)),
+            Err(e) => Err(needs_credentials(classify(e), GitOp::Fetch, filtered)),
         };
         FetchResult(r)
     }
@@ -73,18 +76,146 @@ impl PushJob {
             ORIGIN,
             "refs/heads/pernix:refs/heads/pernix",
         ];
+        let (git, filtered) = match helper_args(&self.git, &self.dir) {
+            Ok(h) => h,
+            Err(e) => {
+                return PushResult {
+                    tip: self.tip.clone(),
+                    r: Err(PushFail::Other(e)),
+                };
+            }
+        };
         let r = if self.crash == Some(CrashPoint::PushSpawned) {
             // R17.6: a zero time limit kills the child git right after spawn, mid-push.
-            self.git
-                .exec(GitOp::Push, &self.dir, &args, None, None, Duration::ZERO)
+            git.exec(GitOp::Push, &self.dir, &args, None, None, Duration::ZERO)
         } else {
-            self.git.run(GitOp::Push, &self.dir, &args)
+            git.run(GitOp::Push, &self.dir, &args)
         };
         crash::hit(self.crash, CrashPoint::PushSpawned);
         PushResult {
             tip: self.tip.clone(),
-            r: r.map(drop).map_err(classify_push),
+            r: r.map(drop).map_err(|e| match classify_push(e) {
+                PushFail::Other(e) => PushFail::Other(needs_credentials(e, GitOp::Push, filtered)),
+                ff => ff,
+            }),
         }
+    }
+}
+
+/// A credential helper known to raise an OS dialog (P5 DE10), dropped from network jobs.
+#[derive(Clone, Copy, Debug)]
+pub struct Prompting {
+    pub name: &'static str,
+    pub matches: fn(&HelperCmd<'_>) -> bool,
+}
+
+/// A configured `credential.*helper` value, parsed once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HelperCmd<'a> {
+    /// `!` shell helper.
+    pub shell: bool,
+    /// First word, quotes removed, basename, minus `git-credential-` and `.exe`.
+    pub program: &'a str,
+    /// The words after the first.
+    pub rest: &'a str,
+}
+
+impl<'a> HelperCmd<'a> {
+    pub fn parse(value: &'a str) -> Self {
+        let v = value.trim_start();
+        let (shell, v) = v
+            .strip_prefix('!')
+            .map_or((false, v), |r| (true, r.trim_start()));
+        let (word, rest) = match v.chars().next() {
+            Some(q @ ('\'' | '"')) => {
+                let inner = &v[1..];
+                inner.split_once(q).unwrap_or((inner, ""))
+            }
+            _ => v.split_once(char::is_whitespace).unwrap_or((v, "")),
+        };
+        let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+        let base = base.strip_prefix("git-credential-").unwrap_or(base);
+        let program = base.strip_suffix(".exe").unwrap_or(base);
+        Self {
+            shell,
+            program,
+            rest: rest.trim(),
+        }
+    }
+}
+
+/// Helpers treated as prompting (design `PROMPTING` table, R13.2). `gh auth git-credential` is
+/// not listed: the daemon uses it (human ruling on O1, option 2).
+pub const PROMPTING: &[Prompting] = &[
+    Prompting {
+        name: "osxkeychain",
+        matches: |h| h.program == "osxkeychain",
+    },
+    Prompting {
+        name: "libsecret",
+        matches: |h| h.program == "libsecret",
+    },
+    Prompting {
+        name: "gnome-keyring",
+        matches: |h| h.program == "gnome-keyring",
+    },
+];
+
+/// The `PROMPTING` entry matching `value`, if any.
+fn prompting(value: &str) -> Option<&'static str> {
+    let h = HelperCmd::parse(value);
+    PROMPTING.iter().find(|p| (p.matches)(&h)).map(|p| p.name)
+}
+
+/// DE10 config, as env so a helper value never reaches argv: `credential.helper=` (clears every
+/// configured helper, URL-scoped included), then each configured helper not in `PROMPTING`, same
+/// key and config order. Also returns the names that filtered something. `git` unchanged when
+/// the filter is off.
+fn helper_args(git: &Git, dir: &Path) -> Result<(Git, Vec<Box<str>>), StoreError> {
+    if !git.credential_filter {
+        return Ok((git.clone(), Vec::new()));
+    }
+    let args = [
+        "config",
+        "--null",
+        "--get-regexp",
+        r"^credential\.(.+\.)?helper$",
+    ];
+    let out = match git.run(GitOp::Config, dir, &args) {
+        Ok(out) => out,
+        Err(StoreError::Git { code: Some(1), .. }) => Vec::new(), // no helper configured
+        Err(e) => return Err(e),
+    };
+    // shortcut: lossy UTF-8 would mangle one re-added helper (it then fails, never prompts);
+    // upgrade if a user reports one.
+    let out = String::from_utf8_lossy(&out);
+    let mut kv = vec![("credential.helper".to_owned(), String::new())];
+    let mut filtered: Vec<Box<str>> = Vec::new();
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        // A valueless helper key is a git config error either way; it is dropped.
+        let Some((key, value)) = entry.split_once('\n') else {
+            continue;
+        };
+        match prompting(value) {
+            Some(name) if !filtered.iter().any(|f| &**f == name) => filtered.push(name.into()),
+            Some(_) => {}
+            None => kv.push((key.to_owned(), value.to_owned())),
+        }
+    }
+    Ok((git.with_config(&kv), filtered))
+}
+
+/// `AuthFailed` after helpers were filtered becomes `CredentialsNeeded` (R13.3).
+fn needs_credentials(e: StoreError, op: GitOp, filtered: Vec<Box<str>>) -> StoreError {
+    match e {
+        StoreError::AuthFailed { remote } if !filtered.is_empty() => {
+            StoreError::CredentialsNeeded {
+                remote,
+                op,
+                filtered: filtered.into(),
+            }
+        }
+        e => e,
     }
 }
 
@@ -172,6 +303,7 @@ fn classify(e: StoreError) -> StoreError {
         "permission denied",
         "could not read username",
         "could not read password",
+        "unable to get password from user", // `credential.interactive=never` (D1)
         "terminal prompts disabled",
         "invalid username or password",
         "returned error: 401",
@@ -241,6 +373,73 @@ mod tests {
             code: Some(1),
             stderr: stderr.into(),
         }
+    }
+
+    /// A re-added helper can embed a token; it must never reach the git argv (visible in `ps`).
+    #[test]
+    fn re_added_helpers_stay_off_argv() {
+        let s = crate::testutil::Scratch::new();
+        let dir = s.repo("r");
+        let helper = "!f() { echo password=tok-5ecret; }; f";
+        s.ok(&dir, &["config", "credential.helper", helper]);
+        let (clear, set) = s.env();
+        let env = crate::GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: true,
+        };
+        let git = Git::resolve(&env, None).unwrap();
+        let (git, _) = helper_args(&git, &dir).unwrap();
+        let cmd = git.command(&dir, &["fetch"], None);
+        let has = |s: &std::ffi::OsStr| s.to_string_lossy().contains("tok-5ecret");
+        assert!(!cmd.get_args().any(has), "{cmd:?}");
+        assert!(
+            cmd.get_envs().any(|(_, v)| v.is_some_and(has)),
+            "helper not re-added"
+        );
+    }
+
+    #[test]
+    fn helper_cmd_parse_and_prompting() {
+        let cases = [
+            ("osxkeychain", false, "osxkeychain", ""),
+            (
+                "/usr/lib/git-core/git-credential-libsecret",
+                false,
+                "libsecret",
+                "",
+            ),
+            (
+                r"C:\bin\git-credential-gnome-keyring.exe",
+                false,
+                "gnome-keyring",
+                "",
+            ),
+            ("store --file x", false, "store", "--file x"),
+            ("!gh auth git-credential", true, "gh", "auth git-credential"),
+            (
+                r"!'C:\Program Files\GitHub CLI\gh.exe' auth git-credential",
+                true,
+                "gh",
+                "auth git-credential",
+            ),
+            ("", false, "", ""),
+        ];
+        for (v, shell, program, rest) in cases {
+            assert_eq!(
+                HelperCmd::parse(v),
+                HelperCmd {
+                    shell,
+                    program,
+                    rest
+                },
+                "{v}"
+            );
+        }
+        assert_eq!(prompting("osxkeychain"), Some("osxkeychain"));
+        assert_eq!(prompting("!/opt/bin/gh auth git-credential"), None);
+        assert_eq!(prompting("manager"), None);
     }
 
     #[test]
@@ -326,6 +525,7 @@ mod tests {
             "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
             "fatal: unable to access 'https://github.com/a/r/': The requested URL returned error: 403",
             "Host key verification failed.\nfatal: Could not read from remote repository.",
+            "fatal: unable to get password from user",
         ];
         for s in auth {
             assert_eq!(

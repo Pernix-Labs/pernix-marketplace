@@ -1,5 +1,7 @@
 //! Attachment metadata; bytes live in the store (R15).
 
+use serde::{Deserialize, Serialize};
+
 use crate::actor::ActorRef;
 use crate::docs::DocKind;
 use crate::id::{AttachmentId, PostId, ThreadId};
@@ -11,7 +13,9 @@ pub const IMAGE_MAX: u64 = 10 * 1024 * 1024;
 /// Non-image file size limit, 5 MiB (R15.3).
 pub const FILE_MAX: u64 = 5 * 1024 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub id: AttachmentId,
     pub name: Box<str>,
@@ -26,7 +30,9 @@ pub struct Attachment {
     pub at: Millis,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum MediaType {
     Png,
     Jpeg,
@@ -43,7 +49,9 @@ impl MediaType {
 }
 
 /// R15.6. `ReviewReport(n)` is the report of round `n`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum AttachmentKind {
     File,
     Image,
@@ -54,7 +62,9 @@ pub enum AttachmentKind {
     QaRun,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Origin {
     Item,
     Post { thread: ThreadId, post: PostId },

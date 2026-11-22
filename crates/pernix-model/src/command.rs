@@ -1,6 +1,8 @@
 //! Typed commands (R19). Payloads are owned `Box<str>` / `Box<[T]>` so commit moves them in (design D3).
 //! The idempotency fingerprint is written field by field in `pernix-rules` (never `derive(Hash)`).
 
+use serde::{Deserialize, Serialize};
+
 use crate::actor::AgentActor;
 use crate::assignment::{EndReason, WorktreeFate};
 use crate::attachment::MediaType;
@@ -17,15 +19,20 @@ use crate::text::{
 };
 
 /// A command on an existing item. Every command carries an idempotency key (R19.3).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Command {
     pub key: IdemKey,
     pub kind: CommandKind,
 }
 
 /// Item creation, rows T1/T2.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateItem {
+    #[serde(rename = "type")]
     pub ty: ItemType,
     /// Draft (T1) or Planned (T2).
     pub status: Status,
@@ -45,7 +52,13 @@ pub struct CreateItem {
 }
 
 /// One variant per command in design "Command actors", plus moves.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum CommandKind {
     Move(MoveArgs),
     Start(StartArgs),
@@ -67,6 +80,7 @@ pub enum CommandKind {
         effort: Option<Effort>,
     },
     EditType {
+        #[serde(rename = "type")]
         ty: ItemType,
     },
     AddDependency {
@@ -192,7 +206,9 @@ pub enum CommandKind {
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MoveArgs {
     pub to: Status,
     pub reason: Option<Box<str>>,
@@ -203,21 +219,27 @@ pub struct MoveArgs {
 }
 
 /// T4/T5 start.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StartArgs {
     pub assignee: StartAssignee,
     /// Reason for overriding `CapacityFull` (R5.9).
     pub capacity_override: Option<Box<str>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum StartAssignee {
     Agent(AssignmentStart),
     Human,
 }
 
 /// Assignment record input (R12.1). Start time is `Ctx.now`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AssignmentStart {
     pub dispatch: DispatchId,
     pub task: TaskId,
@@ -226,7 +248,9 @@ pub struct AssignmentStart {
 }
 
 /// Attachment metadata from the caller. Rules mint the id and set kind, origin, by, at.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NewAttachment {
     pub name: Box<str>,
     pub media: MediaType,
@@ -235,7 +259,9 @@ pub struct NewAttachment {
     pub lines: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NewPost {
     pub body: Box<str>,
     pub needs_reply: bool,

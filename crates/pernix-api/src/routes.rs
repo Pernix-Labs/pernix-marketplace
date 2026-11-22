@@ -1,0 +1,929 @@
+//! The axum `Router` (design "Routes") and the `Gate` / `Who` / `Idem` extractors.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::rejection::{BytesRejection, QueryRejection};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use bytes::Bytes;
+use pernix_engine::events::Since;
+use pernix_engine::orca::{Published, Shared};
+use pernix_engine::verify::{Claim, NotVerified, verify_claim};
+use pernix_engine::{Clock, Core, CoreError, Entropy};
+use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
+use pernix_model::wire::{
+    self, AuthReason, BoardQuery, EventsQuery, LoginRequest, LoginsRequest, PushPolicyRequest,
+    RenderRequest, RepoRequest, SessionExchange, UiState, VerifyReason,
+};
+use pernix_model::{
+    Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
+    MediaType, Millis, RuleError, StartArgs, StartAssignee,
+};
+use serde::de::DeserializeOwned;
+use tokio::sync::{Notify, mpsc};
+
+use crate::auth::{COOKIE as SESSION_COOKIE, CliToken, OPEN_TTL_MS, OpenTokens, Sessions};
+use crate::auth::{host_ok, origin_ok};
+use crate::errors::ApiError;
+use crate::listen::{ConnInfo, Listener};
+use crate::markdown::{Cache, Mode};
+use crate::peer::{self, OrcaHint, PeerClass};
+use crate::{headers, sse, upload};
+
+/// JSON body cap (design "Routes").
+pub const JSON_MAX: u64 = 1 << 20;
+/// `/api/render` body cap.
+pub const RENDER_MAX: u64 = 64 << 10;
+/// Wait for a fresh terminals section after a claim miss.
+const CLAIM_WAIT: Duration = Duration::from_millis(2500);
+
+/// Daemon-wide state shared by every connection.
+pub struct App {
+    pub core: Arc<Mutex<Core>>,
+    pub orca: Arc<Shared>,
+    pub cli_token: CliToken,
+    pub open: Minter,
+    pub sessions: Mutex<Sessions>,
+    pub markdown: Cache,
+    /// Pre-encoded `/healthz` body, rebuilt when the `ui` state changes.
+    pub health: Mutex<Bytes>,
+    pub ui: Mutex<UiState>,
+    pub ui_port: u16,
+    pub ui_addr: Box<str>,
+    pub cli_path: Box<str>,
+    pub install_dir: Option<PathBuf>,
+    pub clock: Arc<dyn Clock>,
+    pub entropy: Arc<dyn Entropy>,
+    pub boot: u64,
+    /// `clock.mono_ms()` at start.
+    pub started: u64,
+    /// The daemon's own uid (peer step 1).
+    pub me: u32,
+    /// Test seam (`Opts::procs`); `None` reads the OS.
+    pub procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>,
+    /// Requests between extraction and response (shutdown drain).
+    pub inflight: AtomicUsize,
+    /// Set before the shutdown drain: new requests get 503 so no write lands after the final commit (R12.7).
+    pub stopping: AtomicBool,
+    /// Open SSE streams (R14.2).
+    pub watchers: AtomicUsize,
+    /// Wakes the scheduler after a write moved a due time.
+    pub wake: Arc<Notify>,
+    /// `POST /api/repos/sync` to the scheduler.
+    pub sync: mpsc::UnboundedSender<Box<str>>,
+}
+
+/// Open-token issuer shared by the mint route and `Running::issue_open_token`.
+#[derive(Clone)]
+pub struct Minter {
+    pub tokens: Arc<Mutex<OpenTokens>>,
+    pub clock: Arc<dyn Clock>,
+    pub entropy: Arc<dyn Entropy>,
+}
+
+impl std::fmt::Debug for Minter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Minter(..)")
+    }
+}
+
+impl Minter {
+    pub fn issue(&self) -> Box<str> {
+        lock(&self.tokens).issue(self.clock.mono_ms(), &*self.entropy)
+    }
+}
+
+impl App {
+    pub fn published(&self) -> Arc<Published> {
+        Arc::clone(&self.orca.cur.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Sets the UI listener state and re-encodes `/healthz` (R5.2).
+    pub fn set_ui(&self, ui: UiState) {
+        *lock(&self.ui) = ui;
+        *lock(&self.health) = health(self.boot, ui);
+    }
+}
+
+/// `{app, version, protocol, pid, boot, ui}`, encoded once per `ui` change (R7).
+pub fn health(boot: u64, ui: UiState) -> Bytes {
+    let h = wire::Health {
+        app: "pernix",
+        version: env!("CARGO_PKG_VERSION"),
+        protocol: crate::PROTOCOL,
+        pid: std::process::id(),
+        boot,
+        ui,
+    };
+    Bytes::from(serde_json::to_vec(&h).unwrap_or_default())
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Router state: the app plus this connection's facts.
+#[derive(Clone)]
+pub struct Conn {
+    pub app: Arc<App>,
+    pub info: ConnInfo,
+}
+
+/// Every route of both listeners; `/api/*` need auth. Security headers on every response (R5.10).
+pub fn router() -> Router<Conn> {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/session/token", post(session_token))
+        .route(
+            "/api/session",
+            post(session_exchange).delete(session_revoke),
+        )
+        .route("/api/board", get(board))
+        .route("/api/items", post(create))
+        .route("/api/items/{id}", get(item))
+        .route("/api/items/{id}/commands", post(command))
+        .route("/api/items/{id}/uploads", post(uploads))
+        .route("/api/items/{id}/attachments/{at}", get(attachment))
+        .route("/api/items/{id}/attachments/{at}/rendered", get(rendered))
+        .route("/api/items/{id}/attachments/{at}/notes", get(notes))
+        .route(
+            "/api/render",
+            post(render).layer(DefaultBodyLimit::max(cap(RENDER_MAX))),
+        )
+        .route("/api/events", get(events))
+        .route("/api/system", get(system))
+        .route("/api/repos/push-policy", post(push_policy))
+        .route("/api/repos/sync", post(repo_sync))
+        .route("/api/orca/read-now", post(read_now))
+        .route("/api/repos/login", post(login))
+        .route("/api/logins", put(logins))
+        .fallback(fallback)
+        // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
+        // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
+        .layer(DefaultBodyLimit::max(cap(JSON_MAX)))
+        .layer(axum::middleware::map_response(secure))
+}
+
+fn cap(n: u64) -> usize {
+    usize::try_from(n).unwrap_or(usize::MAX)
+}
+
+async fn secure(mut r: Response) -> Response {
+    headers::apply(r.headers_mut());
+    r
+}
+
+/// UI `Host` (421) and mutation `Origin` checks (R5.5); counts the request in flight.
+pub struct Gate {
+    app: Arc<App>,
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        self.app.inflight.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn gate_check(parts: &Parts, c: &Conn) -> Result<(), ApiError> {
+    if c.info.listener != Listener::Ui {
+        return Ok(());
+    }
+    let h = |n| parts.headers.get(n).map(HeaderValue::as_bytes);
+    if !host_ok(h(HOST), c.app.ui_port) {
+        return Err(ApiError::Misdirected);
+    }
+    let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
+    if !safe && !origin_ok(h(ORIGIN), c.app.ui_port) {
+        return Err(ApiError::Auth(AuthReason::BadOrigin));
+    }
+    Ok(())
+}
+
+impl FromRequestParts<Conn> for Gate {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Gate, ApiError> {
+        gate_check(parts, state)?;
+        // Count first, then read the flag: the drain either sees this request or it sees the flag.
+        state.app.inflight.fetch_add(1, Ordering::SeqCst);
+        let g = Gate {
+            app: Arc::clone(&state.app),
+        };
+        if g.app.stopping.load(Ordering::SeqCst) {
+            return Err(ApiError::Unavailable("stopping"));
+        }
+        Ok(g)
+    }
+}
+
+/// Actor and channel of a request (design "Actor resolution").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Who {
+    pub actor: Actor,
+    pub channel: Channel,
+}
+
+impl Who {
+    /// Same refusal shape as a human-only command: `rule` 403 (design.md error mapping).
+    fn human_only(self, action: Action) -> Result<(), ApiError> {
+        if self.actor == Actor::Human {
+            Ok(())
+        } else {
+            Err(ApiError::Core(CoreError::Rule(RuleError::HumanOnly {
+                action,
+            })))
+        }
+    }
+}
+
+impl FromRequestParts<Conn> for Who {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<Who, ApiError> {
+        gate_check(parts, state)?;
+        let app = &state.app;
+        match state.info.listener {
+            Listener::Ui => {
+                let id =
+                    session_cookie(&parts.headers).ok_or(ApiError::Auth(AuthReason::NoSession))?;
+                if lock(&app.sessions).check(id, app.clock.now()) {
+                    Ok(Who {
+                        actor: Actor::Human,
+                        channel: Channel::Ui,
+                    })
+                } else {
+                    Err(ApiError::Auth(AuthReason::NoSession))
+                }
+            }
+            Listener::Cli => {
+                let token = parts
+                    .headers
+                    .get("x-pernix-token")
+                    .ok_or(ApiError::Auth(AuthReason::MissingToken))?;
+                if !app.cli_token.check(token.as_bytes()) {
+                    return Err(ApiError::Auth(AuthReason::BadToken));
+                }
+                match claim(&parts.headers) {
+                    Some(c) => verified(app, &c).await.map(|a| Who {
+                        actor: Actor::Agent(a),
+                        channel: Channel::CliTerminal,
+                    }),
+                    None => peer_who(app, state.info.peer),
+                }
+            }
+        }
+    }
+}
+
+fn session_cookie(h: &HeaderMap) -> Option<&str> {
+    h.get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|kv| {
+            let (k, v) = kv.trim().split_once('=')?;
+            (k == SESSION_COOKIE).then_some(v)
+        })
+}
+
+/// A complete `X-Pernix-Terminal` claim; partial or malformed -> `None` (peer path).
+fn claim(h: &HeaderMap) -> Option<Claim> {
+    let t = h.get("x-pernix-terminal")?.to_str().ok()?;
+    let mut w = t.split_whitespace();
+    let (handle, pane, worktree) = (w.next()?, w.next()?, w.next()?);
+    if w.next().is_some() {
+        return None;
+    }
+    let agent = h.get("x-pernix-agent").and_then(|v| v.to_str().ok());
+    let mut a = agent.into_iter().flat_map(str::split_whitespace);
+    let (agent, model) = (a.next(), a.next());
+    Some(Claim {
+        handle: parse_handle(handle).ok()?,
+        pane: pane.into(),
+        worktree: worktree.into(),
+        agent: agent.and_then(|s| parse_agent_name(s).ok()),
+        model: model.and_then(|s| parse_model_name(s).ok()),
+    })
+}
+
+/// Rules a/b; a miss asks for one fresh read and re-checks once (design "Claim verification").
+async fn verified(app: &App, c: &Claim) -> Result<pernix_model::AgentActor, ApiError> {
+    let first = app.published();
+    match verify_claim(c, &first, app.clock.mono_ms()) {
+        Ok(a) => return Ok(a),
+        Err(NotVerified {
+            reason: VerifyReason::OrcaUnavailable,
+            ..
+        }) if !pernix_engine::orca_running(&first.state) => {}
+        Err(_) => {
+            app.orca.read_now.store(true, Ordering::Release);
+            app.orca.thread.unpark();
+            let t0 = tokio::time::Instant::now();
+            while t0.elapsed() < CLAIM_WAIT && Arc::ptr_eq(&first, &app.published()) {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+    }
+    verify_claim(c, &app.published(), app.clock.mono_ms()).map_err(ApiError::NotVerified)
+}
+
+/// Claim-less CLI request: peer ancestry decides `Human` or a refusal (R4.7-R4.10).
+fn peer_who(app: &App, peer: Option<u32>) -> Result<Who, ApiError> {
+    let refuse = |reason| {
+        Err(ApiError::NotVerified(NotVerified {
+            reason,
+            data_age_ms: None,
+        }))
+    };
+    let Some(pid) = peer else {
+        return refuse(VerifyReason::PeerUnknown);
+    };
+    let p = app.published();
+    let hint = OrcaHint {
+        install_dir: app.install_dir.as_deref(),
+        running: pernix_engine::orca_running(&p.state),
+    };
+    #[allow(clippy::default_constructed_unit_structs)] // `Os` carries a snapshot cache on Windows.
+    let procs: &dyn peer::ProcInfo = match &app.procs {
+        Some(p) => &**p,
+        None => &peer::Os::default(),
+    };
+    match peer::classify(pid, app.me, procs, &hint, &p.terms) {
+        PeerClass::Outside => Ok(Who {
+            actor: Actor::Human,
+            channel: Channel::CliHuman,
+        }),
+        PeerClass::Inside { handle } => refuse(VerifyReason::InOrcaTerminalWithoutClaim { handle }),
+        PeerClass::Unknown => refuse(VerifyReason::PeerUnknown),
+    }
+}
+
+/// `Idempotency-Key`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Idem(pub IdemKey);
+
+impl FromRequestParts<Conn> for Idem {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &Conn) -> Result<Idem, ApiError> {
+        parts
+            .headers
+            .get("idempotency-key")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| parse_idem_key(v).ok())
+            .map(Idem)
+            .ok_or(ApiError::BadRequest("idempotency-key"))
+    }
+}
+
+// ---- helpers ----
+
+/// Route absent on this listener (R5.7: no exchange on CLI, no mint or revoke on UI).
+fn only(c: &Conn, l: Listener) -> Result<(), ApiError> {
+    if c.info.listener == l {
+        Ok(())
+    } else {
+        Err(ApiError::NotFound("route".into()))
+    }
+}
+
+fn json_body(body: Result<Bytes, BytesRejection>, cap: u64) -> Result<Bytes, ApiError> {
+    let b = body.map_err(|r| {
+        if r.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            ApiError::TooLarge(cap)
+        } else {
+            ApiError::BadRequest("body")
+        }
+    })?;
+    if b.len() as u64 > cap {
+        return Err(ApiError::TooLarge(cap));
+    }
+    Ok(b)
+}
+
+fn parse<T: DeserializeOwned>(
+    body: Result<Bytes, BytesRejection>,
+    cap: u64,
+) -> Result<T, ApiError> {
+    serde_json::from_slice(&json_body(body, cap)?).map_err(|e| ApiError::Body(e.to_string().into()))
+}
+
+fn json(body: Vec<u8>) -> Response {
+    let mut r = body.into_response();
+    r.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    r
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> Response {
+    json(serde_json::to_vec(v).unwrap_or_default())
+}
+
+fn item_id(s: &str) -> Result<ItemId, ApiError> {
+    ItemId::parse(s).map_err(|_| ApiError::BadRequest("id"))
+}
+
+fn attachment_id(s: &str) -> Result<AttachmentId, ApiError> {
+    AttachmentId::parse(s).map_err(|_| ApiError::BadRequest("attachment"))
+}
+
+/// Runs `f` under the core lock on the blocking pool (DE1).
+async fn with_core<R, F>(app: &Arc<App>, f: F) -> Result<R, ApiError>
+where
+    R: Send + 'static,
+    F: FnOnce(&mut Core, &Cache) -> Result<R, ApiError> + Send + 'static,
+{
+    let app = Arc::clone(app);
+    tokio::task::spawn_blocking(move || {
+        let mut core = lock(&app.core);
+        f(&mut core, &app.markdown)
+    })
+    .await
+    .map_err(|_| ApiError::Unavailable("core"))?
+}
+
+/// Markdown for views; the engine stays renderer-free.
+fn renderer(cache: &Cache) -> impl FnMut(&str, ItemId) -> Arc<str> + '_ {
+    |src, item| cache.get(src, Mode { lines: false, item })
+}
+
+// ---- handlers ----
+
+async fn fallback(_g: Gate) -> ApiError {
+    ApiError::NotFound("route".into())
+}
+
+async fn healthz(_g: Gate, State(c): State<Conn>) -> Response {
+    json_bytes(lock(&c.app.health).clone())
+}
+
+fn json_bytes(b: Bytes) -> Response {
+    let mut r = Body::from(b).into_response();
+    r.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    r
+}
+
+/// CLI only; `Human` only, so an agent cannot mint itself a UI session.
+async fn session_token(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    who?.human_only(Action::MintSession)?;
+    let app = &c.app;
+    let token = app.open.issue();
+    let url = format!("http://127.0.0.1:{}/open#t={token}", app.ui_port);
+    let ttl = i64::try_from(OPEN_TTL_MS).unwrap_or(i64::MAX);
+    Ok(to_json(&wire::SessionToken {
+        url: &url,
+        expires_at: Millis(app.clock.now().0.saturating_add(ttl)),
+    }))
+}
+
+/// UI only; every failure is the same `link-invalid` (R5.7).
+async fn session_exchange(
+    _g: Gate,
+    State(c): State<Conn>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Ui)?;
+    let invalid = ApiError::Auth(AuthReason::LinkInvalid);
+    let req: SessionExchange =
+        parse(body, JSON_MAX).map_err(|_| ApiError::Auth(AuthReason::LinkInvalid))?;
+    let app = &c.app;
+    if !lock(&app.open.tokens).redeem(&req.token, app.clock.mono_ms()) {
+        return Err(invalid);
+    }
+    let id = lock(&app.sessions)
+        .create(app.clock.now(), &*app.entropy)
+        .map_err(|_| ApiError::Unavailable("sessions"))?;
+    let cookie = format!("{SESSION_COOKIE}={id}; HttpOnly; SameSite=Strict; Path=/");
+    let mut r = StatusCode::NO_CONTENT.into_response();
+    r.headers_mut().insert(
+        SET_COOKIE,
+        HeaderValue::from_str(&cookie).map_err(|_| ApiError::Unavailable("sessions"))?,
+    );
+    Ok(r)
+}
+
+/// CLI only, revokes all (R5.8).
+async fn session_revoke(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    who?.human_only(Action::RevokeSession)?;
+    let n = lock(&c.app.sessions)
+        .revoke_all()
+        .map_err(|_| ApiError::Unavailable("sessions"))?;
+    Ok(to_json(&wire::Revoked {
+        revoked: u32::try_from(n).unwrap_or(u32::MAX),
+    }))
+}
+
+async fn board(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    q: Result<Query<BoardQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    with_core(&c.app, move |core, _| {
+        let mut out = Vec::new();
+        core.board(&q, &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
+async fn create(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Idem(key): Idem,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let cmd: CreateItem = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, cache| {
+        let mut out = Vec::new();
+        core.create(
+            cmd,
+            key,
+            &who.actor,
+            who.channel,
+            &mut renderer(cache),
+            &mut out,
+        )?;
+        Ok(json(out))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+async fn command(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Idem(key): Idem,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    let mut kind: CommandKind = parse(body, JSON_MAX)?;
+    // A claimed foreman bit is ignored; the runs roots decide (R4.6).
+    if let CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(a),
+        ..
+    }) = &mut kind
+    {
+        a.actor.foreman = c.app.published().terms.is_foreman(a.actor.handle.as_str());
+    }
+    let r = with_core(&c.app, move |core, cache| {
+        let mut out = Vec::new();
+        let cmd = Command { key, kind };
+        core.command(
+            id,
+            cmd,
+            &who.actor,
+            who.channel,
+            &mut renderer(cache),
+            &mut out,
+        )?;
+        Ok(json(out))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+async fn item(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, cache| {
+        let mut out = Vec::new();
+        core.item(id, &who.actor, &mut renderer(cache), &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
+/// No axum body limit here: `read_capped` refuses past the media cap with 413 (R5.11, R9.1).
+async fn uploads(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    let media = upload::media(headers.get(CONTENT_TYPE).map(HeaderValue::as_bytes))?;
+    let bytes = upload::read_capped(body, upload::cap(&media)).await?;
+    with_core(&c.app, move |core, _| {
+        let s = upload::stage(core, id, &media, &bytes)?;
+        Ok(to_json(&s))
+    })
+    .await
+}
+
+/// Attachment bytes and media type (R9.6, R9.7).
+async fn read_attachment(
+    app: &Arc<App>,
+    id: &str,
+    at: &str,
+) -> Result<(ItemId, Vec<u8>, MediaType), ApiError> {
+    let (id, at) = (item_id(id)?, attachment_id(at)?);
+    with_core(app, move |core, _| {
+        let (mut f, media) = core.attachment(id, at)?;
+        let mut buf = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut buf)
+            .map_err(|_| ApiError::Unavailable("attachment"))?;
+        Ok((id, buf, media))
+    })
+    .await
+}
+
+async fn attachment(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path((id, at)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (_, bytes, media) = read_attachment(&c.app, &id, &at).await?;
+    let (ct, disposition) = match &media {
+        MediaType::Png => ("image/png".into(), "inline"),
+        MediaType::Jpeg => ("image/jpeg".into(), "inline"),
+        MediaType::Gif => ("image/gif".into(), "inline"),
+        MediaType::Webp => ("image/webp".into(), "inline"),
+        MediaType::Markdown => ("text/plain; charset=utf-8".into(), "inline"),
+        MediaType::Other(t) => (t.to_string(), "attachment"),
+    };
+    let mut r = bytes.into_response();
+    let h = r.headers_mut();
+    h.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_str(&ct)
+            .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+    );
+    h.insert(CONTENT_DISPOSITION, HeaderValue::from_static(disposition));
+    Ok(r)
+}
+
+async fn rendered(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path((id, at)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (item, bytes, media) = read_attachment(&c.app, &id, &at).await?;
+    if media != MediaType::Markdown {
+        return Err(ApiError::BadRequest("media"));
+    }
+    let src = String::from_utf8_lossy(&bytes);
+    let html = c.app.markdown.get(&src, Mode { lines: true, item });
+    Ok(to_json(&wire::Rendered {
+        html: &html,
+        lines: Some(u32::try_from(src.lines().count()).unwrap_or(u32::MAX)),
+    }))
+}
+
+/// Drafts only to their author, excerpts per version (R10.2).
+async fn notes(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Path((id, at)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (id, at) = (item_id(&id)?, attachment_id(&at)?);
+    with_core(&c.app, move |core, cache| {
+        let mut out = Vec::new();
+        core.notes(id, at, &who.actor, &mut renderer(cache), &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
+async fn render(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: RenderRequest = parse(body, RENDER_MAX)?;
+    // shortcut: no item -> a never-issued id, so attachment images resolve to nothing; give `Mode` an optional item if previews need more.
+    let item = req.item.unwrap_or(ItemId::from_raw([0; 5]));
+    let html = c
+        .app
+        .markdown
+        .get(&req.markdown, Mode { lines: false, item });
+    Ok(to_json(&wire::Rendered {
+        html: &html,
+        lines: None,
+    }))
+}
+
+/// Holds `watched` true while any UI stream is open (R14.2).
+struct Watch(Arc<App>);
+
+impl Watch {
+    fn new(app: &Arc<App>) -> Watch {
+        if app.watchers.fetch_add(1, Ordering::AcqRel) == 0 {
+            set_watched(&app.orca.watched, &app.orca, true);
+        }
+        Watch(Arc::clone(app))
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if self.0.watchers.fetch_sub(1, Ordering::AcqRel) == 1 {
+            set_watched(&self.0.orca.watched, &self.0.orca, false);
+        }
+    }
+}
+
+fn set_watched(flag: &AtomicBool, orca: &Shared, on: bool) {
+    flag.store(on, Ordering::Release);
+    orca.thread.unpark();
+}
+
+/// UI only (P7 adds a CLI stream); replay by `Last-Event-ID` or `?since=` (R3.5, R3.6).
+async fn events(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    headers: HeaderMap,
+    q: Result<Query<EventsQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Ui)?;
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let cursor = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .or(q.since.as_deref())
+        .and_then(sse::parse_since);
+    let (replay, rx) = with_core(&c.app, move |core, _| {
+        let log = core.log();
+        // Subscribe and snapshot under one lock: no gap, no duplicate.
+        let rx = log.subscribe();
+        let replay = cursor.and_then(|(boot, pos)| match log.since(boot, pos) {
+            Since::Replay(it) => Some(
+                it.filter(|e| sse::for_ui(e.audience))
+                    .map(|e| e.frame.clone())
+                    .collect(),
+            ),
+            Since::Resync => None,
+        });
+        Ok((replay, rx))
+    })
+    .await?;
+    let cookie = session_cookie(&headers).unwrap_or_default().to_owned();
+    let app = Arc::clone(&c.app);
+    let alive = move || lock(&app.sessions).check(&cookie, app.clock.now());
+    let mut r = sse::body(replay, rx, Watch::new(&c.app), alive).into_response();
+    r.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    Ok(r)
+}
+
+async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
+    let app = Arc::clone(&c.app);
+    with_core(&c.app, move |core, _| {
+        let p = app.published();
+        let install = app.install_dir.as_deref().and_then(std::path::Path::to_str);
+        let daemon = wire::DaemonInfo {
+            version: env!("CARGO_PKG_VERSION"),
+            build: option_env!("PERNIX_BUILD").unwrap_or("dev"),
+            uptime_ms: app.clock.mono_ms().saturating_sub(app.started),
+            ui_addr: &app.ui_addr,
+            ui: *lock(&app.ui),
+            cli_socket: &app.cli_path,
+            starts_at_login: None,
+            orca_install_dir: install,
+        };
+        let mut buf = String::new();
+        Ok(to_json(&pernix_engine::status::build(
+            core, &p, daemon, &mut buf,
+        )))
+    })
+    .await
+}
+
+async fn push_policy(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetPushPolicy)?;
+    let req: PushPolicyRequest = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        let push = core.set_push(req.repo.as_str(), req.on)?;
+        Ok(to_json(&wire::PushPolicy {
+            repo: req.repo.as_str(),
+            push,
+        }))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// Screen 12 Retry push: commit, fetch, merge and push now, single-flight (R6.4).
+async fn repo_sync(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: RepoRequest = parse(body, JSON_MAX)?;
+    let repo: Box<str> = req.repo.as_str().into();
+    let id = repo.clone();
+    with_core(&c.app, move |core, _| {
+        core.slot_ix(&id).ok_or(ApiError::NotFound(id))
+    })
+    .await?;
+    // The repo id, not its position: the scheduler resolves it when it handles the message.
+    c.app
+        .sync
+        .send(repo)
+        .map_err(|_| ApiError::Unavailable("scheduler"))?;
+    Ok(StatusCode::ACCEPTED.into_response())
+}
+
+async fn read_now(_g: Gate, State(c): State<Conn>, _who: Who) -> Response {
+    c.app.orca.read_now.store(true, Ordering::Release);
+    c.app.orca.thread.unpark();
+    StatusCode::ACCEPTED.into_response()
+}
+
+/// Binds an unbound clone; a bound clone keeps its login (R6.7).
+async fn login(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::BindLogin)?;
+    let req: LoginRequest = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        let repo = req.repo.as_str();
+        core.bind_login(repo, &req.login)?;
+        let login = core
+            .slots()
+            .iter()
+            .find(|s| *s.orca_id == *repo)
+            .and_then(|s| s.repo.as_ref())
+            .map(|r| r.login())
+            .unwrap_or_default();
+        Ok(to_json(&wire::LoginBound {
+            repo,
+            login,
+            own_logins: core.own_logins(),
+        }))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+async fn logins(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetLogins)?;
+    let req: LoginsRequest = parse(body, JSON_MAX)?;
+    let lower: Vec<Box<str>> = req
+        .logins
+        .iter()
+        .map(|l| l.to_ascii_lowercase().into())
+        .collect();
+    let r = with_core(&c.app, move |core, _| {
+        core.set_logins(&lower)?;
+        Ok(to_json(&wire::OwnLogins {
+            own_logins: core.own_logins(),
+        }))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}

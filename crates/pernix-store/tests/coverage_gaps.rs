@@ -12,8 +12,8 @@ use std::io::Read;
 use std::path::Path;
 
 use pernix_model::{
-    AttachmentId, CommandKind, DocKind, Item, ItemId, ItemType, MediaType, Millis, NewAttachment,
-    Status,
+    AttachmentId, Channel, CommandKind, DocKind, Item, ItemId, ItemType, MediaType, Millis,
+    NewAttachment, Status,
 };
 use pernix_rules::Ctx;
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
@@ -36,6 +36,7 @@ fn open(main: &Path, env: (bool, Vec<(OsString, OsString)>)) -> Repo {
             clear: env.0,
             set: env.1,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };
@@ -50,6 +51,7 @@ fn apply(it: &mut Item, k: &str, kind: CommandKind, rng: &mut Rng) {
         entropy: &entropy,
         board: &board,
         cap: rules::CAP,
+        channel: Channel::Unknown,
     };
     pernix_rules::apply(it, rules::cmd(k, kind), &rules::H, &ctx).unwrap();
 }

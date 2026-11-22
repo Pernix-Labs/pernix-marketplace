@@ -85,8 +85,15 @@ fn note(n: u8, sent: Option<SubmissionId>) -> Note {
 
 fn ev(item: &mut Item, key: &str, actor: ActorRef, op: Op) {
     let fp = item.history.len() as u64 * 0x0101_0101;
+    // Every written channel reaches the golden `history.jsonl` (R4.12).
+    let channel = match actor {
+        ActorRef::System => Channel::System,
+        ActorRef::Human if item.history.len().is_multiple_of(2) => Channel::Ui,
+        ActorRef::Human => Channel::CliHuman,
+        ActorRef::Agent(_) => Channel::CliTerminal,
+    };
     item.history
-        .append(T1, actor, parse_idem_key(key).unwrap(), fp, op);
+        .append(T1, actor, channel, parse_idem_key(key).unwrap(), fp, op);
 }
 
 /// The fixture before its second save: one note not yet deleted, assignment 0 still
@@ -119,8 +126,8 @@ fn first() -> Item {
         title: " Agents declare: when a thread needs the human # \"null\" ".into(),
         description: "## Goal\n\nDescription markdown, verbatim to EOF.\n---\nnot: frontmatter\n"
             .into(),
-        project: parse_project_key("github:avataraps/claude-marketplace").unwrap(),
-        repo: parse_repo_key("github:avataraps/claude-marketplace").unwrap(),
+        project: parse_project_key("github:alice/claude-marketplace").unwrap(),
+        repo: parse_repo_key("github:alice/claude-marketplace").unwrap(),
         agent: Some(parse_agent_name("claude").unwrap()),
         model: Some(parse_model_name("claude-opus-5-5").unwrap()),
         effort: Some(Effort::Medium),
@@ -143,7 +150,7 @@ fn first() -> Item {
             .with(DocKind::Tasks),
         auto_merge: true,
         docs: Some(Box::new(docs)),
-        branch: Some("avataraps/spec-x".into()),
+        branch: Some("alice/spec-x".into()),
         head: Some(sha(0x9f)),
         review: ReviewState {
             rounds: vec![

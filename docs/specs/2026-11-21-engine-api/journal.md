@@ -1,0 +1,130 @@
+# Journal: 2026-11-21-engine-api
+run: run_4d5bc8320744
+
+- 2026-11-21T15:30:21Z run-created — run_4d5bc8320744
+- 2026-11-21T15:30:21Z supervised — task task_c9d532139dba dispatch ctx_b0030b6279d1
+- 2026-11-21T15:30:54Z note — A dispatched: requirements task task_aabed398d666 dispatch ctx_860f29bd220d terminal term_e50ec1fd-0353-4395-b0cf-e7cb899315f5
+- 2026-11-21T15:38:02Z gate — ask gate_dad1fdf32365 on task_aabed398d666 (status completed): approve requirements.md, open Q1-Q3
+- 2026-11-21T15:38:47Z gate — requirements.md approve (foreman msg_ee1b480b0315) with rulings Q1 b, Q2 a + peer-ancestry check + actor channel table, Q3 b, keep draft notes author-only, R6 names the login route; A folds rulings in before flip
+- 2026-11-21T15:41:22Z note — requirements.md approved after A folded rulings (task_8c47dce7b8fd)
+- 2026-11-21T15:41:28Z note — design phase dispatched: task_f1ef6746afe2 to A
+- 2026-11-21T15:52:03Z note — design review: objections F1 (EPERM on root-owned login ancestor refuses plain-terminal human), F2 (Windows Orca dir source), F3 (staging expiry) sent to A as task_790948f090b3
+- 2026-11-21T15:54:35Z gate — ask gate_45ced0f2e0d7 on task_f1ef6746afe2 (status completed): approve design.md, open O1
+- 2026-11-21T15:55:28Z gate — design.md approve (foreman msg_11588fe84ca3): O1 -> human thread, build option c as one PROMPTING table entry; MT-PEER-1 manual case docs/test-cases/product/ (human, first daemon run), MT-PEER-2 run for real, unit tests over injected process table; P2/P3 amendments accepted, list in PR body; K18 figures record-only
+- 2026-11-21T15:55:47Z thread-open — th_45d54511f7 blocks phase:design gates gate_a5cfb7d36612 "2026-11-21-engine-api: should the daemon use the gh credential helper for background push and fetch?"
+- 2026-11-21T15:56:03Z note — A folds design rulings (task_74daf350a5a9); thread th_45d54511f7 open for O1 (blocks nothing)
+- 2026-11-21T15:57:33Z note — design.md approved after A folded rulings (task_74daf350a5a9)
+- 2026-11-21T15:57:41Z note — dag phase dispatched: task_7f15dd85cb91 to A
+- 2026-11-21T16:00:31Z note — tasks review: objections F4 (wire DTOs needed before stubs), F5 (nospawn owner) sent to A as task_98829555e8ed
+- 2026-11-21T16:01:25Z gate — ask gate_37ffc5a268b3 on task_7f15dd85cb91 (status completed): approve tasks.md
+- 2026-11-21T16:02:07Z gate — tasks.md request-changes (foreman msg_c9096df3560a): R10 has no owner; approval stands once R10 owner + test named, no new gate
+- 2026-11-21T16:03:08Z note — tasks.md approved (foreman msg_c9096df3560a conditional approval met by task_6e80b5ab33c4: R10 owners tasks 4, 10, 11)
+- 2026-11-21T16:03:32Z dag-materialized — 14 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_4d5bc8320744/dag-map.json)
+- 2026-11-21T16:03:49Z note — A disposed; implementation started: coord 1 dispatched
+- 2026-11-21T16:05:33Z note — coord 1 Q answered: Files +12 mechanical channel edits (rules tests, store lines.rs + tests), CmdTag moves to pernix-model::wire (engine re-exports)
+- 2026-11-21T16:17:03Z worker_done — coord 1, sha 9c4eb48, Files +11 mechanical; CmdTag in model::wire; extra dev-deps
+- 2026-11-21T16:17:04Z verify-minted — coord 1 round 1, task task_c7320bd44afd
+- 2026-11-21T16:21:01Z verdict — coord 1 APPROVE
+- 2026-11-21T16:21:01Z note — coord 1 verify advisory: text.rs:340 InlineStr validator chosen by N (collision risk); pin release-age unchecked by verifier
+- 2026-11-21T16:21:16Z note — C checked pin release age on crates.io: all 10 pins >= 22 days old (newest pulldown-cmark 0.13.6, 2026-10-30)
+- 2026-11-21T16:21:33Z thread-decision — th_45d54511f7 by human "O2: gh auth git-credential is not prompting; daemon uses it; residual keychain-dialog risk accepted"
+- 2026-11-21T16:21:41Z note — human ruling th_45d54511f7: O2 (gh helper not prompting, daemon uses it). Sent to coord 2 worker ctx_70ad79e858ca; design.md record-only amendment pending (PROMPTING drops gh row and bypass)
+- 2026-11-21T16:28:07Z worker_done — coord 2, sha 1c91df5, O2 applied: PROMPTING osxkeychain/libsecret/gnome-keyring, no gh row; credential_filter:false in 9 test literals + worktree.rs test mod
+- 2026-11-21T16:28:07Z verify-minted — coord 2 round 1, task task_b673c4a4e651
+- 2026-11-21T16:32:19Z verdict — coord 2 APPROVE
+- 2026-11-21T16:46:08Z worker_done — coord 3, sha 8492c9e, smoke test in new tests/smoke.rs (task 10 must un-ignore it); Linux peer stub not compiled locally
+- 2026-11-21T16:46:08Z verify-minted — coord 3 round 1, task task_034377bb9b07
+- 2026-11-21T16:46:29Z note — todo: tell coord 10 worker it owns crates/pernix-daemon/tests/smoke.rs (un-ignore)
+- 2026-11-21T16:47:28Z note — coord 4 Q answered: engine Cargo.toml gains serde_json workspace edge (task 1 omission)
+- 2026-11-21T16:50:27Z verdict — coord 3 APPROVE
+- 2026-11-21T16:50:27Z note — coord 3 verify advisory for coord 10/11: support/mod.rs:36,242 CLI socket path can exceed sun_path 103 B on macOS with normal TMPDIR (shorten root/tags); clones by plain path not file://
+- 2026-11-21T16:56:22Z worker_done — coord 5, sha b1aaea3, upload::stage untested (Core::stage stub); any at_ id rewritten to this item's route
+- 2026-11-21T16:56:23Z verify-minted — coord 5 round 1, task task_73bc2e628213
+- 2026-11-21T17:02:51Z worker_done — coord 4, sha b2864c8, serde_json edge; Via consistency left to coord 6; Windows data-dir DACL deferred as shortcut (C: must land in this spec, R5.3/R5.4)
+- 2026-11-21T17:02:52Z verify-minted — coord 4 round 1, task task_5425be1c649b
+- 2026-11-21T17:03:06Z note — todo coord 8: owns Windows data-dir owner-only DACL (coord 4 left a shortcut; R5.3/R5.4 must land in P5, not P8)
+- 2026-11-21T17:05:15Z worker_done — coord 7, sha 08489c7, named-handle case untested until TermIndex (coord 6); peer_live_chain panics in Orca terminal until coord 6
+- 2026-11-21T17:05:15Z verify-minted — coord 7 round 1, task task_3e8339765197
+- 2026-11-21T17:08:48Z note — coord 6 Q answered: engine dev-dep pernix-orca features=[fake]
+- 2026-11-21T17:09:31Z rework-minted — coord 4 round 1, task task_e5a6a3e86b42
+- 2026-11-21T17:09:31Z note — DACL plan: coord 8 adds pernix-api helper setting owner-only inheritable DACL (D:P(A;OICI;GA;;;SID)) on the data dir; coord 10 main.rs calls it right after DataDir::create, before tokens
+- 2026-11-21T17:14:08Z worker_done — coord 6, sha 92b2b67, via_ok not wired into Core::command (sent to coord 4 rework); commits_waiting counts repos
+- 2026-11-21T17:14:09Z verify-minted — coord 6 round 1, task task_b611597d1e16
+- 2026-11-21T17:18:33Z worker_done — coord 4, sha 3ec5b0d, rework 1: CR1 CR2 fixed test-first, via_ok wired
+- 2026-11-21T17:18:33Z verify-minted — coord 4 round 2, task task_44f78b1259b4
+- 2026-11-21T17:19:27Z note — coord 9 Q answered: O1, ts cfg_attr on ~16 model files (attributes only), TS must match serde wire form
+- 2026-11-21T17:23:58Z worker_done — coord 8, sha 923f423, owner_only_dir helper; Windows DACL/pipe tests compile-only; StoreErrorView item/path None in api; headers/Host/Origin/drain wiring left to coord 10
+- 2026-11-21T17:23:58Z verify-minted — coord 8 round 1, task task_e4c263ea59cd
+- 2026-11-21T17:24:00Z note — todo coord 10: wire headers/Host/Origin into router, call listen::owner_only_dir after DataDir::create before tokens, graceful drain/shutdown handle, owns tests/smoke.rs; StoreErrorView should come from engine conversion
+- 2026-11-21T17:26:41Z worker_done — coord 9, sha 1d08437, ts attrs on 19 model files; web/src/api/biome.json; no ts export attr (avoids ./bindings writes)
+- 2026-11-21T17:26:41Z verify-minted — coord 9 round 1, task task_28231c5192ae
+- 2026-11-21T17:28:15Z verdict — coord 5 APPROVE
+- 2026-11-21T17:36:20Z rework-minted — coord 7 round 1, task task_ca841b14f822
+- 2026-11-21T17:36:31Z note — coord 7: C overrode verifier APPROVE to REJECT: bare Orca shell classified Human on macOS (walk stops at root login), Linux non-dumpable same-uid ancestor reads as root boundary. Rework task_ca841b14f822. design.md macOS reads table change -> record-only amendment
+- 2026-11-21T17:45:26Z worker_done — coord 10, sha 0817efe, C additions 1-7 done; mint/revoke Human-only; no /healthz no-store test; folder repos opened then skipped if not checkout
+- 2026-11-21T17:45:27Z verify-minted — coord 10 round 1, task task_30dd70eacb6a
+- 2026-11-21T17:46:47Z worker_done — coord 7, sha b878244, rework 1: kinfo_proc walk past foreign uid on macOS, Orca.app or 'Orca Agents.app' match (C confirmed), Linux uid from /proc/p/status; live bare Orca shell -> Inside
+- 2026-11-21T17:46:48Z verify-minted — coord 7 round 2, task task_380ebcb865e6
+- 2026-11-21T17:46:50Z note — record-only design amendments owed: (a) PROMPTING without gh row/bypass (human O2), (b) peer macOS reads via kinfo_proc, macOS walk passes foreign uid, Inside = Orca.app/Orca Agents.app path or p_comm Orca/Orca Agents, Linux uid from /proc/p/status; residual: KERN_PROCARGS2 hides env of Apple platform binaries
+- 2026-11-21T17:48:03Z note — coord 11: +support/world.rs; +doc(hidden) Running open-token hook in pernix-api lib.rs/routes.rs for HTTP token tests
+- 2026-11-21T17:56:22Z worker_done — coord 12, sha 8245e36, release: board 2 allocs + 7 reallocs (design +1), item 830, append 2/ev, fanout 192 flat, orca step 0, healthz 0; cmd 12.2 ms, board 0.12 ms, item 0.40 ms, warm 228 ms; healthz/append latency unmeasured
+- 2026-11-21T17:56:22Z verify-minted — coord 12 round 1, task task_ccf0c9d41959
+- 2026-11-21T18:00:27Z note — coord 11 D1: swept upload -> 503 store io instead of 400 upload-expired; authorized small test-first fixes in engine/api/daemon src, listed in worker_done
+- 2026-11-21T18:02:09Z rework-minted — coord 6 round 1, task task_8d4b26e4f884
+- 2026-11-21T18:02:20Z note — coord 6 REJECT: Orca ages grow while unchanged (ages outside Arc, api lib.rs Shared literal authorized); commits_waiting counts repos (store ahead count amendment authorized, record-only)
+- 2026-11-21T18:14:19Z worker_done — coord 6, sha e4b1d4b, rework 1: Published.fresh shared ages; store Repo::ahead() (record-only amendment)
+- 2026-11-21T18:14:19Z verify-minted — coord 6 round 2, task task_9a5ce128db1f
+- 2026-11-21T18:14:22Z note — record-only amendment owed: store Repo::ahead() (rev-list count, recounted at open/commit/merge/push), Published.fresh ages
+- 2026-11-21T18:18:15Z worker_done — coord 11, sha 4efe4ea, fixed D1 upload-expired, D3 local-commits-only; open: D2 folder repos opened (ignored test), revoke success + cli-human not over HTTP
+- 2026-11-21T18:18:15Z verify-minted — coord 11 round 1, task task_400ec7412526
+- 2026-11-21T18:18:48Z worker_done — coord 13, sha b8f5eff, MT-PEER-2 live: Inside
+- 2026-11-21T18:18:49Z verify-minted — coord 13 round 1, task task_47bd90384588
+- 2026-11-21T18:31:14Z rework-minted — coord 10 round 1, task task_4c3e6ff805a9
+- 2026-11-21T18:31:32Z note — coord 10 REJECT: D2 folder repos, G1 peer ProcInfo seam for cli-human/revoke tests, Gate red at HEAD (actors.rs image basename, nospawn flags cfg(test) Command in peer/macos.rs), shutdown drain stopping flag; rework task_4c3e6ff805a9 authorized across named files
+- 2026-11-21T18:32:28Z worker_done — coord 14, sha 545b588, record-only amendments A1-A8 + measured K18 figures; worker outcome 'failed' only for pre-existing Gate red (coord 10 rework fixes); design re-flipped approved
+- 2026-11-21T18:32:29Z verify-minted — coord 14 round 1, task task_d53baa68d9e6
+- 2026-11-21T18:32:29Z note — candidate: pernix-orca drift.rs too_large_line_fails_typed_and_the_next_read_works flaked once (passed on rerun)
+- 2026-11-21T18:40:11Z verdict — coord 4 APPROVE
+- 2026-11-21T18:40:11Z note — flaky watch: pernix-api listen::tests::cli_socket_modes_peer_pid_and_stale_handling failed once under full parallel run (passed alone)
+- 2026-11-21T18:42:14Z worker_done — coord 10, sha 165893f, rework 1: D2, procs seam, 503 drain, basename via proc_pidpath, procargs test moved; gate green
+- 2026-11-21T18:42:14Z verify-minted — coord 10 round 2, task task_18e7d14159da
+- 2026-11-21T18:42:17Z note — closeout sweep: peer/mod.rs Image doc still says macOS basename is p_comm
+- 2026-11-21T18:45:05Z rework-minted — coord 8 round 1, task task_ead1eb74e2d6
+- 2026-11-21T18:45:17Z note — coord 8 REJECT: socket test flake (child inherits listener fd, cause also removed by procargs move) + Windows build broken at HEAD (peer::Os unit value vs Windows struct), C confirmed via cross clippy; rework task_ead1eb74e2d6. Future verifiers: add Windows + Linux cross clippy to their Gate
+- 2026-11-21T18:47:02Z verdict — coord 10 APPROVE
+- 2026-11-21T18:52:18Z verdict — coord 9 APPROVE
+- 2026-11-21T18:52:38Z note — one-off task_4e01bb0afbaf: CI cargo job gains --all-features clippy and test (ts drift test + store fake feature never ran in CI). closeout: design.md:135 still says ts(export) (dropped to avoid ./bindings writes)
+- 2026-11-21T18:55:47Z worker_done — coord 8, sha d3e448e, rework 1: socket test retry 10 s; Windows build fixed (Os::default), actors.rs cfg(unix) gates; win+linux cross clippy green
+- 2026-11-21T18:55:47Z verify-minted — coord 8 round 2, task task_24af76f14a5e
+- 2026-11-21T19:02:11Z rework-minted — coord 12 round 1, task task_fa809664b08a
+- 2026-11-21T19:04:33Z verdict — coord 7 APPROVE
+- 2026-11-21T19:09:01Z verdict — coord 6 APPROVE
+- 2026-11-21T19:09:01Z note — closeout: design.md:279 ages-on-publish text, :171/:180 verify_claim signature/ages field stale vs A4; store repo.rs:530 rev-list errors labelled GitOp::Commit; no-origin repos count whole branch in commitsWaiting
+- 2026-11-21T19:10:00Z worker_done — coord 12, sha bc15ca5, rework 1: board presized (0 reallocs), append 0.75 us, healthz 13 ns timed
+- 2026-11-21T19:10:01Z verify-minted — coord 12 round 2, task task_4c418ab65139
+- 2026-11-21T19:14:13Z rework-minted — coord 11 round 1, task task_19e64f9e7232
+- 2026-11-21T19:14:58Z verdict — coord 13 APPROVE
+- 2026-11-21T19:22:11Z verdict — coord 14 APPROVE
+- 2026-11-21T19:22:11Z note — closeout doc fixes saved: 9 stale design.md lines (coord 14 verifier) + peer/mod.rs:43 Image doc + design.md :279 ages + store repo.rs:530 GitOp label; tasks.md:66/68 gh bypass text stays (frozen plan, superseded by A1)
+- 2026-11-21T19:27:08Z worker_done — coord 11, sha 1d264f9, rework 1: peer-unknown HTTP case, push/fetch-failing + unreadable + commitsWaiting/lastFetch asserts, TAGS tied to CmdTag::COUNT
+- 2026-11-21T19:27:09Z verify-minted — coord 11 round 2, task task_b94966f834eb
+- 2026-11-21T19:32:20Z verdict — coord 12 APPROVE
+- 2026-11-21T19:35:00Z verdict — coord 8 APPROVE
+- 2026-11-21T19:35:10Z note — STATE (resume): coords 1-10,12-14 approved; coord 11 round-2 verify running ctx_6b5e991f636d (task_b94966f834eb). Next: on its APPROVE -> dag-event status exit 0 -> closeout worker with .claude/orca-spec/runs/run_4d5bc8320744/closeout-docfixes.md (9 design.md fixes) + peer/mod.rs:43 Image doc + store repo.rs:530 GitOp label; then completedAt, independent review (assisted-review by an agent that wrote no code, max 2 rounds), sweep --worktrees, gh pr create (body: P2/P3 amendments A1-A8 + store ahead, K18 figures, MT-PEER-2 record, MT-PEER-1 manual for human, pins), run both macOS CI jobs locally on PR head in clean checkout (per-step record), other GitHub jobs green, PR-verdict ask to foreman. Human ruling th_45d54511f7 O2 applied. Record-only amendments listed in verdict ask: A1-A8, Repo::ahead, measured figures.
+- 2026-11-21T19:36:33Z verdict — coord 11 APPROVE
+- 2026-11-21T19:36:50Z note — all 14 coords approved; closeout worker task_b2e17c92d3a8 dispatched
+- 2026-11-21T19:43:05Z closeout — closeout e6f54e9: design.md stale text fixed, peer/mod.rs doc, Cargo.toml libc comment, README CI list; store repo.rs:530 label kept (no rev-list GitOp variant); design re-approved
+- 2026-11-21T19:43:25Z note — independent review round 1: task_b16ba34de46d (assisted-review, read-only)
+- 2026-11-21T19:58:39Z note — review round 1: 3 blocking, 14 should-fix, 8 nits (all accepted); fix A (1-4,6-8,11-13,15,21,22,24,25) and fix B (5,9,10,14,16-20,23) dispatched in parallel worktrees
+- 2026-11-21T19:58:50Z note — slip: review worker ctx_11cbbf60a6a0 disposed after the two fix workers started (briefly 3 live, cap 2); its work was already done
+- 2026-11-21T20:19:47Z note — fix B merged (ea7eff5): findings 5,9,10,14,16-20,23 fixed test-first, gate green. Diff vs main adds no real login; remaining occurrences in store/model/design are pre-existing on main (candidate for foreman)
+- 2026-11-21T20:28:11Z note — fix A merged (bbe8b4b): findings 1-4,6-8,11-13,15,21,22,24,25 fixed; C ran merged-tree gate: fmt, all-features clippy host/linux/windows, scrubbed workspace test 0 failures, web ok
+- 2026-11-21T20:28:27Z note — review round 2 (final): task_6d69b91d9baa
+- 2026-11-21T20:44:15Z note — review round 2: 25/25 round-1 fixed; 7 new (N1-N7, 0 blocking) accepted; fix C task_8157db57de88; no round 3, then PR + verdict ask
+- 2026-11-21T21:10:35Z note — fix C merged (1d8ef65): N1-N7 fixed; wire: ErrorDetail.badRequest.reason, Action gains 5 human-only route actions, AuthReason::HumanOnly removed
+- 2026-11-21T21:11:58Z note — PR https://github.com/Pernix-Labs/pernix-marketplace/pull/12 opened at a852e7b; local macOS jobs running (script in scratchpad macos-ci/run.sh, record macos-ci/record.md)
+- 2026-11-21T21:21:08Z gate — ask gate_957b43bd2922 on task_b2e17c92d3a8 (status completed): PR #12 verdict; all 7 GitHub jobs refused for billing, macOS jobs run locally on a852e7b all exit 0, Linux and Windows cross clippy exit 0
+- 2026-11-21T21:22:13Z gate — PR verdict review-comments: run cargo (ubuntu-24.04) and check jobs in a local linux container if docker is already running, real test totals incl. macOS, K18 budget vs measured table, then ask again
+- 2026-11-21T21:36:30Z note — local Linux run (ubuntu:24.04 aarch64, 19a8172): check job all exit 0; cargo fmt/clippy/deny exit 0; 3 test steps exit 101 on pernix-orca fake.rs fake_cli_rejects_full_when_told ETXTBSY (pre-existing P4 test race). macOS totals: 799/0/2, 821/0/3, 236/0/0. Fix D task_347d7c9f8627 dispatched
+- 2026-11-21T22:20:03Z note — fix D merged (9ec91b3): fake_cli probes the copy until exec stops returning ETXTBSY; Linux-only test smoke::fake_cli_runs_at_once_while_other_threads_fork failed 6/6 before. Container totals 799/0/1, 821/0/2, 237/0/0 (x2)
+- 2026-11-21T22:37:27Z gate — ask gate_6da7a04d420d on task_b2e17c92d3a8 (status completed): PR #12 local Linux checks; code head 0b6274f: Linux container cargo+check jobs all exit 0 (799/0/1, 821/0/2, 237/0/0), macOS both jobs all exit 0 (799/0/2, 821/0/3, 236/0/0), Windows cross clippy only, K18 all rows within budget

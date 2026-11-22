@@ -1,7 +1,11 @@
 //! Statuses, item types, stages and skips (R3, R6).
 
+use serde::{Deserialize, Serialize};
+
 /// Item status (R3.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum Status {
     Draft,
@@ -68,7 +72,9 @@ impl StatusSet {
 }
 
 /// Item type. 1 B.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum ItemType {
     OneOff,
@@ -76,7 +82,9 @@ pub enum ItemType {
 }
 
 /// Skippable stage, in stage order (R6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum Stage {
     CodeReview,
@@ -108,6 +116,23 @@ impl Skips {
     /// All three stages skipped: report-only.
     pub const fn is_all(self) -> bool {
         self.0 == Self::ALL.0
+    }
+}
+
+/// Wire form: list of skipped stage names.
+impl Serialize for Skips {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(Stage::ALL.iter().filter(|st| self.contains(**st)))
+    }
+}
+
+crate::ts_as!(Skips => Vec<Stage>);
+
+impl<'de> Deserialize<'de> for Skips {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Vec::<Stage>::deserialize(d)?
+            .into_iter()
+            .fold(Self::NONE, Self::with))
     }
 }
 

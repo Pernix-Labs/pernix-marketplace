@@ -1,0 +1,239 @@
+//! System status (R15) from `Core`, the published Orca state and daemon info.
+
+use pernix_model::wire::{
+    CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView, ReadPath, RepoRow,
+    RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
+};
+use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
+
+use crate::core::{Core, RepoState};
+use crate::orca::Published;
+
+/// `buf` holds reason texts the view borrows.
+pub fn build<'a>(
+    core: &'a Core,
+    orca: &'a Published,
+    daemon: DaemonInfo<'a>,
+    _buf: &'a mut String,
+) -> SystemStatus<'a> {
+    let slots = core.slots();
+    // `Index::source` numbers open repos in slot order (`Core::rescan`).
+    let mut pos = vec![None; slots.len()];
+    let mut open = 0usize;
+    for (p, s) in pos.iter_mut().zip(slots) {
+        if s.repo.is_some() {
+            *p = Some(open);
+            open += 1;
+        }
+    }
+    let mut items = vec![0u32; open];
+    let index = core.index();
+    for ix in 0..index.len() {
+        if let Some(n) = items.get_mut(usize::from(index.source(ix))) {
+            *n += 1;
+        }
+    }
+    let snap = &orca.snap;
+    // Orca read times are monotonic ms; the wire carries epoch ms like `lastPush`.
+    let (now, mono) = (core.cfg().clock.now().0, core.cfg().clock.mono_ms());
+    let epoch = move |m: u64| {
+        let ago = i64::try_from(mono.saturating_sub(m)).unwrap_or(i64::MAX);
+        u64::try_from(now.saturating_sub(ago)).unwrap_or(0)
+    };
+    let repos = slots
+        .iter()
+        .zip(&pos)
+        .map(|(s, p)| RepoRow {
+            repo: &s.orca_id,
+            name: snap
+                .repos
+                .rows
+                .iter()
+                .find(|r| r.id == s.orca_id)
+                .map_or(&*s.orca_id, |r| &*r.name),
+            project: snap
+                .projects
+                .rows
+                .iter()
+                .find(|p| p.repo_ids.contains(&s.orca_id))
+                .map(|p| &*p.name),
+            login: s.repo.as_ref().map(pernix_store::Repo::login),
+            last_push: s.last.push,
+            last_fetch: s.last.fetch,
+            items: p.and_then(|p| items.get(p)).copied().unwrap_or(0),
+            state: repo_state(&s.state),
+        })
+        .collect();
+    let sync = SyncView {
+        repos_scanned: u32::try_from(open).unwrap_or(u32::MAX),
+        last_push: slots.iter().filter_map(|s| s.last.push).max(),
+        last_fetch: slots.iter().filter_map(|s| s.last.fetch).max(),
+        commits_waiting: slots
+            .iter()
+            .filter_map(|s| s.repo.as_ref())
+            .fold(0u32, |n, r| n.saturating_add(r.ahead())),
+        own_logins: core.own_logins(),
+    };
+    SystemStatus {
+        daemon,
+        orca: OrcaView {
+            state: state_view(&orca.state, epoch),
+            last_good_read: match &orca.state {
+                OrcaState::Connected { last_read, .. } | OrcaState::Degraded { last_read, .. } => {
+                    Some(*last_read)
+                }
+                OrcaState::Unavailable { last_good_read, .. } => *last_good_read,
+                OrcaState::Unsupported { .. } => None,
+            }
+            .map(epoch),
+            terminals: len(snap.terminals.rows.len()),
+            projects: len(snap.projects.rows.len()),
+            sections: orca
+                .ages(core.cfg().clock.mono_ms())
+                .map(|(s, path, age)| SectionAge {
+                    section: section_name(s),
+                    path: match path {
+                        Path::Socket => ReadPath::Socket,
+                        Path::Cli => ReadPath::Cli,
+                    },
+                    age_ms: age,
+                }),
+        },
+        sync,
+        repos,
+    }
+}
+
+fn len(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn repo_state(s: &RepoState) -> RepoStateView<'_> {
+    match s {
+        RepoState::InSync => RepoStateView::InSync,
+        RepoState::LocalCommitsOnly => RepoStateView::LocalCommitsOnly,
+        RepoState::PushFailing { reason } => RepoStateView::PushFailing { reason },
+        RepoState::PushNeedsCredentials { command } => {
+            RepoStateView::PushNeedsCredentials { command }
+        }
+        RepoState::FetchFailing { reason } => RepoStateView::FetchFailing { reason },
+        RepoState::FetchNeedsCredentials { command } => {
+            RepoStateView::FetchNeedsCredentials { command }
+        }
+        RepoState::NeedsLogin => RepoStateView::NeedsLogin,
+        RepoState::SkippedNotGit => RepoStateView::SkippedNotGit,
+        RepoState::Unreadable { reason } => RepoStateView::Unreadable { reason },
+    }
+}
+
+fn state_view(s: &OrcaState, epoch: impl Fn(u64) -> u64) -> OrcaStateView<'_> {
+    let mr = |&(m, r): &(Method, Reason)| MethodReason {
+        method: method_word(m),
+        reason: reason_word(r),
+    };
+    match s {
+        OrcaState::Connected {
+            app_version,
+            runtime_id,
+            protocol,
+            last_read,
+        } => OrcaStateView::Connected {
+            app_version,
+            runtime_id,
+            protocol: *protocol,
+            last_read: epoch(*last_read),
+        },
+        OrcaState::Degraded {
+            app_version,
+            protocol,
+            cli,
+            off,
+            partial,
+            last_read,
+        } => OrcaStateView::Degraded {
+            app_version,
+            protocol: *protocol,
+            cli: cli
+                .iter()
+                .map(|&(m, r, floor_s)| CliRouted {
+                    method: method_word(m),
+                    reason: reason_word(r),
+                    floor_s,
+                })
+                .collect(),
+            off: off.iter().map(mr).collect(),
+            partial: partial
+                .iter()
+                .map(|&(m, _)| MethodReason {
+                    method: method_word(m),
+                    reason: "partial",
+                })
+                .collect(),
+            last_read: epoch(*last_read),
+        },
+        OrcaState::Unsupported {
+            app_version,
+            reasons,
+        } => OrcaStateView::Unsupported {
+            app_version: app_version.as_deref(),
+            reasons: reasons.iter().map(mr).collect(),
+        },
+        OrcaState::Unavailable { reason, since, .. } => OrcaStateView::Unavailable {
+            reason: reason_word(*reason),
+            since: epoch(*since),
+        },
+    }
+}
+
+fn section_name(s: Sections) -> &'static str {
+    [
+        (Sections::STATUS, "status"),
+        (Sections::TERMINALS, "terminals"),
+        (Sections::INBOX, "inbox"),
+        (Sections::WORKTREES, "worktrees"),
+        (Sections::AGENTS, "agents"),
+        (Sections::WORKERS, "workers"),
+        (Sections::RUNS, "runs"),
+        (Sections::REPOS, "repos"),
+        (Sections::PROJECTS, "projects"),
+    ]
+    .into_iter()
+    .find(|&(b, _)| b == s)
+    .map_or("unknown", |(_, n)| n)
+}
+
+/// Kebab name of an orca `Method` (wire contract: the enum's kebab name).
+fn method_word(m: Method) -> &'static str {
+    match m {
+        Method::StatusGet => "status-get",
+        Method::TerminalList => "terminal-list",
+        Method::Inbox => "inbox",
+        Method::WorktreePs => "worktree-ps",
+        Method::TerminalShow => "terminal-show",
+        Method::WorkerList => "worker-list",
+        Method::RunList => "run-list",
+        Method::RepoList => "repo-list",
+        Method::ProjectList => "project-list",
+        Method::CliStatus => "cli-status",
+    }
+}
+
+/// Kebab name of an orca `Reason` (wire contract: the enum's kebab name).
+fn reason_word(r: Reason) -> &'static str {
+    match r {
+        Reason::DiscoveryMissing => "discovery-missing",
+        Reason::DiscoveryInvalid => "discovery-invalid",
+        Reason::NoLocalTransport => "no-local-transport",
+        Reason::UntrustedSocketDir => "untrusted-socket-dir",
+        Reason::Unreachable => "unreachable",
+        Reason::Timeout => "timeout",
+        Reason::Protocol => "protocol",
+        Reason::Remote => "remote",
+        Reason::Shape => "shape",
+        Reason::TooLarge => "too-large",
+        Reason::CliNotFound => "cli-not-found",
+        Reason::CliFailed => "cli-failed",
+        Reason::CliTimeout => "cli-timeout",
+        Reason::NotRunning => "not-running",
+    }
+}

@@ -33,6 +33,7 @@ fn open_policy(s: &Scratch, main: &Path, policy: &dyn PushPolicy, now: i64) -> R
             clear,
             set,
             remove: Vec::new(),
+            credential_filter: false,
         },
         crash_at: None,
     };
@@ -133,8 +134,24 @@ fn unreachable_remote_is_network_and_keeps_local_data() {
     assert_eq!(s.ok(repo.data_dir(), &["status", "--porcelain"]), "");
     assert_eq!(tip(&s, &main, "refs/remotes/origin/pernix"), None);
     assert_eq!(repo.due().fetch, Millis(302_100));
-    assert_eq!(repo.due().push, Some(Millis(62_100)));
+    // Open saw commits ahead and set it to now 0 + 60 s; the commit keeps the earlier time.
+    assert_eq!(repo.due().push, Some(Millis(60_000)));
     assert!(repo.fetch_job().is_some());
+}
+
+#[test]
+fn reopen_schedules_push_for_commits_ahead() {
+    let s = Scratch::new();
+    let main = branch_then_origin(&s, "https://github.com/Alice/board.git");
+    let mut repo = open_policy(&s, &main, &DefaultPolicy, 0);
+    let mut it = repo.load(item(1).id).unwrap();
+    it.title = "own".into();
+    repo.save(&it, Millis(10)).unwrap();
+    repo.commit(Millis(10)).unwrap();
+    drop(repo);
+    let repo = open_policy(&s, &main, &DefaultPolicy, 0);
+    assert!(repo.ahead() > 0);
+    assert!(repo.due().push.is_some(), "{:?}", repo.due());
 }
 
 #[test]
@@ -147,7 +164,7 @@ fn default_policy_decides_push() {
     it.title = "own".into();
     repo.save(&it, Millis(10)).unwrap();
     repo.commit(Millis(10)).unwrap();
-    assert_eq!(repo.due().push, Some(Millis(60_010)));
+    assert_eq!(repo.due().push, Some(Millis(60_000))); // set at open: commits ahead
     assert!(repo.push_job().is_some());
     drop(repo);
 
@@ -336,4 +353,33 @@ fn merge_bringing_newer_schema_stops_writes() {
         ),
         "writes must stop after the merge"
     );
+}
+
+#[test]
+fn ahead_counts_unpushed_commits_also_when_push_is_forbidden() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let main = with_origin(&s, "a", &bare);
+    let mut repo = open(&s, &main, true, 0);
+    repo.sync(Millis(1)).unwrap();
+    assert_eq!(repo.ahead(), 0);
+    repo.create(&item(1), Millis(2)).unwrap();
+    repo.commit(Millis(2)).unwrap();
+    assert_eq!(repo.ahead(), 1);
+    let mut i = item(1);
+    i.title = "renamed".into();
+    repo.save(&i, Millis(3)).unwrap();
+    repo.commit(Millis(3)).unwrap();
+    assert_eq!(repo.ahead(), 2);
+    repo.sync(Millis(4)).unwrap();
+    assert_eq!(repo.ahead(), 0);
+    drop(repo);
+
+    let mut repo = open(&s, &main, false, 5);
+    repo.create(&item(2), Millis(6)).unwrap();
+    repo.commit(Millis(6)).unwrap();
+    assert!(repo.push_job().is_none());
+    assert_eq!(repo.ahead(), 1);
+    drop(repo);
+    assert_eq!(open(&s, &main, false, 7).ahead(), 1, "recounted at open");
 }

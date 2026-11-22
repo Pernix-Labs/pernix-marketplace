@@ -2,8 +2,12 @@
 #![allow(dead_code)] // each test binary uses a subset
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+use std::time::Duration;
 
 /// Temp dir removed on drop.
 pub struct Scratch(PathBuf);
@@ -44,6 +48,23 @@ pub fn fake_cli(dir: &Path, cfg_lines: &[&str]) -> PathBuf {
     fs::create_dir_all(&bin).expect("create bin dir");
     let exe = bin.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
     fs::copy(env!("CARGO_BIN_EXE_fake-orca"), &exe).expect("copy fake-orca");
+    // A fork from another test thread may still hold the copy's write fd until its exec, so
+    // exec fails with ETXTBSY. One clean exec proves no writer is left.
+    let mut tries = 0;
+    while let Err(e) = Command::new(&exe)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        assert!(
+            e.kind() == ErrorKind::ExecutableFileBusy && tries < 1000,
+            "probe fake-orca: {e}"
+        );
+        tries += 1;
+        thread::sleep(Duration::from_millis(1));
+    }
+    let _ = fs::remove_file(bin.join("fake-orca.log")); // the probe's own log line
     let mut cfg = cfg_lines.join("\n");
     cfg.push('\n');
     fs::write(bin.join("fake-orca.cfg"), cfg).expect("write fake-orca.cfg");

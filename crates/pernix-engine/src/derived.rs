@@ -1,0 +1,91 @@
+//! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
+
+use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations};
+use pernix_rules::{Board, Fnv, flags};
+use pernix_store::Index;
+
+use crate::events::group;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Derived {
+    pub gates: Option<[DocGate; 3]>,
+    pub flags: FlagSet,
+    /// Sorted `identity` of every history event.
+    pub seen: Box<[u64]>,
+}
+
+/// `fnv64(item id ‖ key ‖ group index)` (DE5).
+pub fn identity(item: ItemId, key: &IdemKey, group: u16) -> u64 {
+    let mut h = Fnv::new();
+    h.bytes(&item.raw())
+        .count(key.as_str().len())
+        .bytes(key.as_str().as_bytes())
+        .bytes(&group.to_le_bytes());
+    h.finish()
+}
+
+/// Sorted identities of every history event of `item`.
+pub fn seen(item: &Item) -> Box<[u64]> {
+    let mut v: Vec<u64> = (0..item.history.len())
+        .map(|ix| identity(item.id, &item.history.as_slice()[ix].key, group(item, ix)))
+        .collect();
+    v.sort_unstable();
+    v.into_boxed_slice()
+}
+
+/// Gates, flags and seen ids of one loaded item.
+pub fn derive<B: Board>(
+    item: &Item,
+    board: &B,
+    obs: &Observations,
+    cap: u16,
+    now: pernix_model::Millis,
+) -> Derived {
+    Derived {
+        gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
+        flags: flags(item, board, obs, cap, now),
+        seen: seen(item),
+    }
+}
+
+/// History positions of `item` whose identity is not in `seen` (sorted), in file order, with their group index.
+pub fn unseen(item: &Item, seen: &[u64], out: &mut Vec<(usize, u16)>) {
+    out.clear();
+    for (ix, ev) in item.history.as_slice().iter().enumerate() {
+        let g = group(item, ix);
+        if seen.binary_search(&identity(item.id, &ev.key, g)).is_err() {
+            out.push((ix, g));
+        }
+    }
+}
+
+/// Index positions of items whose `deps` name `id` (DE4 reverse scan).
+pub fn dependents(index: &Index, id: ItemId, out: &mut Vec<u32>) {
+    out.clear();
+    out.extend((0..index.len()).filter(|&ix| index.get(ix).deps.iter().any(|d| d.target == id)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_model::text::parse_idem_key;
+
+    #[test]
+    fn identity_separates_fields() {
+        let (a, b) = (ItemId::from_raw([1; 5]), ItemId::from_raw([2; 5]));
+        let k = parse_idem_key("k1").unwrap();
+        let k2 = parse_idem_key("k2").unwrap();
+        let ids = [
+            identity(a, &k, 0),
+            identity(a, &k, 1),
+            identity(b, &k, 0),
+            identity(a, &k2, 0),
+        ];
+        for i in 0..ids.len() {
+            for j in i + 1..ids.len() {
+                assert_ne!(ids[i], ids[j]);
+            }
+        }
+        assert_eq!(identity(a, &k, 0), ids[0]);
+    }
+}

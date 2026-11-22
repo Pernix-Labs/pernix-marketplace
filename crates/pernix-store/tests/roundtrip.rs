@@ -977,14 +977,26 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             .posts
             .first()
             .map_or(PostId::from_raw([0; 5]), |p| p.id);
-        item.history
-            .append(at, by, key(i), i as u64, Op::ThreadOpened { thread, post });
+        item.history.append(
+            at,
+            by,
+            Channel::Unknown,
+            key(i),
+            i as u64,
+            Op::ThreadOpened { thread, post },
+        );
     }
     for (i, (a, seed)) in ops.iter().enumerate() {
         if let Some(o) = op(seed, &item) {
             let k = key(100 + i);
-            item.history
-                .append(seed.3, ar(*a), k, u64::from(seed.1) << 40, o);
+            item.history.append(
+                seed.3,
+                ar(*a),
+                Channel::Unknown,
+                k,
+                u64::from(seed.1) << 40,
+                o,
+            );
         }
     }
     item
@@ -1354,6 +1366,7 @@ fn step(
     let entropy: [u8; 40] = core::array::from_fn(|i| [hi, lo, i as u8 / 5, 0x5a, 0xa5][i % 5]);
     let c = Ctx {
         entropy: &entropy,
+        channel: Channel::Unknown, // no `ch` on disk until task 2
         ..ctx(&b)
     };
     apply(item, rules::cmd(&format!("k{n}"), kind), actor, &c)
@@ -1451,7 +1464,15 @@ proptest! {
         let mk = |st, who: &Actor| {
             let mut c = create_args(ty, st);
             c.title = " Title: \"#1\" null ".into();
-            create(c, parse_idem_key("create").unwrap(), who, &ctx(&b))
+            create(
+                c,
+                parse_idem_key("create").unwrap(),
+                who,
+                &Ctx {
+                    channel: Channel::Unknown,
+                    ..ctx(&b)
+                },
+            )
         };
         let mut item = match START[start] {
             Some(st) => rules::fixture(ty, st),

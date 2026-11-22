@@ -116,6 +116,12 @@ pub enum StoreError {
     AuthFailed {
         remote: Box<str>,
     },
+    /// Auth failed and the job had disabled prompting helpers (`PROMPTING` names, R13.3).
+    CredentialsNeeded {
+        remote: Box<str>,
+        op: GitOp,
+        filtered: Box<[Box<str>]>,
+    },
     Network {
         remote: Box<str>,
         detail: Box<str>,
@@ -377,6 +383,16 @@ impl fmt::Display for StoreError {
                 f,
                 "authentication to {} failed — check your git credentials",
                 OneLine(remote)
+            ),
+            Self::CredentialsNeeded {
+                remote,
+                op,
+                filtered,
+            } => write!(
+                f,
+                "git {op} to {} needs credentials from a helper disabled for background jobs ({}) — run the {op} once in a terminal",
+                OneLine(remote),
+                OneLine(&filtered.join(", "))
             ),
             Self::Network { remote, detail } => write!(
                 f,

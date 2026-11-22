@@ -15,3 +15,11 @@ pernix-model = { path = "../pernix-model" }
 pernix-rules = { path = "../pernix-rules" }
 pernix-store = { path = "../pernix-store" }
 pernix-orca = { path = "../pernix-orca" }
+bytes = { workspace = true }
+getrandom = { workspace = true }
+serde_json = { workspace = true } # encode wire DTOs and SSE frames once (P5 perf)
+tokio = { workspace = true }      # sync only (broadcast)
+
+[dev-dependencies]
+pernix-orca = { path = "../pernix-orca", features = ["fake"] } # FakeRuntime for orca::step tests
+proptest = { workspace = true }

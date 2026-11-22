@@ -1,9 +1,13 @@
 //! Actors and roles (R4).
 
+use serde::{Deserialize, Serialize};
+
 use crate::text::{AgentName, Handle, ModelName};
 
 /// Who issued a command. Rules trust it as given (R4.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Actor {
     Human,
     System,
@@ -11,7 +15,9 @@ pub enum Actor {
 }
 
 /// An agent identity, flagged foreman or not.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentActor {
     pub handle: Handle,
     pub agent: AgentName,
@@ -20,7 +26,9 @@ pub struct AgentActor {
 }
 
 /// Compact actor stored in history: `Agent(i)` indexes `Item.actors` (design D6). 4 B.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ActorRef {
     Human,
     System,
@@ -29,7 +37,8 @@ pub enum ActorRef {
 
 /// Role an actor holds on an item.
 #[allow(clippy::upper_case_acronyms)] // role codes are the spec's vocabulary
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[repr(u8)]
 pub enum Role {
     /// Human.

@@ -9,3 +9,13 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+ts = ["dep:ts-rs"] # TS generation from wire DTOs, enabled only by the ts test (P5)
+
+[dependencies]
+serde = { workspace = true }                    # wire DTOs (P1 D1, P5)
+ts-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
