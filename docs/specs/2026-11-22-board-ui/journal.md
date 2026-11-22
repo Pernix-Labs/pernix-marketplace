@@ -84,3 +84,16 @@ run: run_0bd6664bdd9d
 - 2026-11-22T16:36:17Z gate — ask gate_6c83535d57cf on task_c1a5baffd9fa (status completed): approve design.md + tasks.md B1 O1 revision?
 - 2026-11-22T16:36:40Z gate — B1 revision approve (foreman). DV18 accepted. RK1: if entry passes 40960 B, apply fallback (transition dialogs behind import() at drop time, prefetched with item chunk, drop feedback visible while loading) without a new ask; record it + numbers in verdict ask. Ask again only if total would pass 57344 B.
 - 2026-11-22T16:36:45Z dag-materialized — 1 created, 6 replaced, 0 orphaned, 10 unchanged (map: .claude/orca-spec/runs/run_0bd6664bdd9d/dag-map.json)
+- 2026-11-22T16:38:36Z worker_done — coord 17, sha 04e984e, entry 43896 B over by 2936 on WIP, as expected
+- 2026-11-22T16:38:37Z verify-minted — coord 17 round 1, task task_56f897af19bd
+- 2026-11-22T16:39:56Z verdict — coord 17 APPROVE
+- 2026-11-22T16:49:21Z worker_done — coord 12, sha 76cee01, entry 32072 / total 46881 (from 43896/43896); dialogs fallback not needed; sealed wash --sunken not --surface-inset
+- 2026-11-22T16:49:21Z verify-minted — coord 12 round 1, task task_c42bdd134b8a
+- 2026-11-22T16:49:21Z note — amendment (record-only, verdict ask): DS20 sealed wash is --sunken per sheets_c.py, not --surface-inset. Open for final review: shell.css .px-tab collides with ui Tabs .px-tab (scoped override in item.css, shortcut comment); W1 hides mobile tab bar on detail routes while design 03 mobile shows it; mobile OfflineBanner now rounded (matches 01).
+- 2026-11-22T16:55:56Z note — B1 fallback triggered in coord 10: entry 41135 B (175 over), total 49066 B. C chose O2 (BoardPage lazy-imports MoveTo+dialogs, prefetched with item chunk; drag feedback stays in entry) over editing MoveTo.tsx (outside Files, local guard denied). Within foreman's no-ask fallback ruling; amendment to list in verdict ask.
+- 2026-11-22T16:57:27Z rework-minted — coord 12 round 1, task task_75fc305ae579
+- 2026-11-22T16:57:32Z note — amendments (record-only, verdict ask): DS20 sealed wash wording -> --sunken (source sheets_c.py); new deviation: mobile item detail hides the W1 tab bar (shell rule: root routes only) while 03 mobile frames show it, owner W1 shell; item.css scoped .px-tab override is a shortcut until shell.css class is renamed.
+- 2026-11-22T16:59:58Z worker_done — coord 10, sha 83e4d80, entry 38893 / total 51396; O2 lazy MoveTo+dialogs from BoardPage
+- 2026-11-22T16:59:58Z verify-minted — coord 10 round 1, task task_82b6b4643783
+- 2026-11-22T17:02:04Z worker_done — coord 12, sha ada38fc, rework: 6 visual fixes
+- 2026-11-22T17:02:05Z verify-minted — coord 12 round 2, task task_56fc16a0b293
