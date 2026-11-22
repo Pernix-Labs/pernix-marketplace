@@ -54,7 +54,7 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
   const tabs = mobile && head.variant === "root";
 
   let body: ComponentChildren = children;
-  if (!onOpen && s.conn === "starting") body = null;
+  if (!onOpen && s.conn === "starting" && !route.loads) body = null;
   else if (noData) body = <NoData retryAt={s.retryAt} mobile={mobile} />;
   else if (!onOpen && ended && s.board === null) body = <SessionEndedCard />;
 

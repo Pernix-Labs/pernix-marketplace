@@ -5,6 +5,11 @@ import { type Params, routes } from "./routes";
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
 
+test("loads flag only on board, item and item tab", () => {
+  expect(routes.filter((r) => r.loads).map((r) => r.key)).toEqual(["board", "item", "item-tab"]);
+  expect(routes.every((r) => r.loads === true || r.loads === undefined)).toBe(true);
+});
+
 describe("match", () => {
   test.each<[string, string, Params]>([
     ["/", "root", {}],

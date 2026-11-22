@@ -113,6 +113,50 @@ test("login from system once after first ready, fallback null", async () => {
   expect(s().login).toBeNull();
 });
 
+test("system result kept from the login read, no extra request", async () => {
+  expect(s().system).toBeNull();
+  await toReady();
+  await flush();
+  expect(s().system).toEqual({ sync: { ownLogins: ["octo", "b"] } });
+  expect(f.system).toHaveBeenCalledTimes(1);
+});
+
+test("boardSeq: read numbered when it starts, a read requested in flight starts after it", async () => {
+  expect(L.live.boardReads()).toBe(0);
+  expect(s().boardSeq).toBe(0);
+  await toReady();
+  expect(L.live.boardReads()).toBe(1);
+  expect(s().boardSeq).toBe(1);
+  last().h.onResync(); // read 2 starts
+  expect(L.live.boardReads()).toBe(2);
+  const after = L.live.boardReads(); // a command applied while read 2 is in flight
+  last().h.onResync(); // queued behind read 2
+  expect(L.live.boardReads()).toBe(2);
+  const b2 = boardOf(true);
+  await answerBoard(ok(b2));
+  expect(s()).toMatchObject({ board: b2, boardSeq: 2 });
+  expect(s().boardSeq > after).toBe(false); // started before the command: ignored by DS3
+  expect(L.live.boardReads()).toBe(3); // queued read starts once read 2 ends
+  const b3 = boardOf(true, true);
+  await answerBoard(ok(b3));
+  expect(s()).toMatchObject({ board: b3, boardSeq: 3 });
+  expect(s().boardSeq > after).toBe(true); // only the queued read clears an overlay stamped mid-flight
+  last().h.onResync();
+  expect(L.live.boardReads()).toBe(4);
+  await answerBoard(net);
+  expect(s()).toMatchObject({ board: b3, boardSeq: 3 }); // a failed read keeps the stored seq
+});
+
+test("idle ready: no board or system request beyond the first", async () => {
+  await toReady();
+  await flush();
+  vi.advanceTimersByTime(10 * 60_000);
+  await flush();
+  expect(f.board).toHaveLength(0);
+  expect(L.live.boardReads()).toBe(1);
+  expect(f.system).toHaveBeenCalledTimes(1);
+});
+
 test("starting -> no-data on network, retries at 5 s, 10 s, then every 30 s", async () => {
   L.live.start();
   last().h.onDown("network");

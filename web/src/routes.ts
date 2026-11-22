@@ -24,6 +24,8 @@ export type Route = {
   nav: "board" | "needs-you" | "project" | "system" | null;
   header: "root" | "detail" | "form" | "none";
   page: ComponentType<{ params: Params }>;
+  /** Page renders its own loading state while `starting` (DS11). */
+  loads?: boolean;
 };
 
 /** Every `:name` segment must pass its check, else the path is not found (R2.3). */
@@ -48,6 +50,7 @@ export const routes: Route[] = [
     nav: "board",
     header: "root",
     page: placeholder("Board"),
+    loads: true,
   },
   {
     key: "needs-you",
@@ -104,6 +107,7 @@ export const routes: Route[] = [
     nav: "board",
     header: "detail",
     page: placeholder("Item"),
+    loads: true,
   },
   {
     key: "item-tab",
@@ -112,6 +116,7 @@ export const routes: Route[] = [
     nav: "board",
     header: "detail",
     page: placeholder("Item"),
+    loads: true,
   },
 ];
 
