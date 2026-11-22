@@ -1,6 +1,6 @@
 import type { Page, Request } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { applied, boardOf, item, movesFor, withEvents } from "./fake/fixtures";
+import { applied, boardOf, event, item, movesFor, withEvents } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -449,4 +449,121 @@ test("Move to Planned that needs input opens its dialog directly", async ({ fake
   await page.getByRole("button", { name: "Move to Planned" }).click();
   await expect(page.getByRole("dialog", { name: "Move it_0000000001 to Planned?" })).toBeVisible();
   await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
+});
+
+const B = "it_0000000002";
+const withDep = (p: Partial<ItemView> = {}) =>
+  view({
+    deps: [{ target: B, until: "start", addedAt: T0 }],
+    moves: movesFor("in-progress"),
+    ...p,
+  });
+const depLink = (page: Page) => page.locator(".px-dep").getByRole("link", { name: B });
+
+test("item -> item: a move on A answering after leaving for B leaves B alone", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  fake.setItem(withDep());
+  await ready(page, fake, "/items/it_0000000001");
+  await expect(h1(page)).toHaveText("State item");
+  const release = fake.hold("/api/items/it_0000000001/commands");
+  await page.getByRole("button", { name: isMobile ? "More" : "Move to…" }).click();
+  await page
+    .getByRole("menu", { name: "Move to" })
+    .getByRole("menuitemradio", { name: /^Code Review/ })
+    .click();
+  await expect.poll(() => reads(fake, "POST /api/items/it_0000000001/commands")).toBe(1);
+  await depLink(page).click();
+  await expect(h1(page)).toHaveText(`Fixture ${B}`);
+  const answered = page.waitForResponse((r) => r.url().endsWith("/it_0000000001/commands"));
+  release();
+  await answered;
+  await page.waitForTimeout(100);
+  await expect(h1(page)).toHaveText(`Fixture ${B}`);
+  await expect(page).toHaveURL(new RegExp(`/items/${B}$`));
+});
+
+test("item -> item: focus lands on the next item's h1, not body", async ({ fake, page }) => {
+  fake.setItem(withDep());
+  await ready(page, fake, "/items/it_0000000001");
+  await expect(h1(page)).toHaveText("State item");
+  const release = fake.hold(`/api/items/${B}`);
+  await depLink(page).click();
+  await expect(skeleton(page)).toBeVisible();
+  await expect(h1(page)).toBeFocused();
+  release();
+  await expect(h1(page)).toHaveText(`Fixture ${B}`);
+  await expect(h1(page)).toBeFocused();
+});
+
+test("breadcrumb links navigate in place, no page reload", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "the breadcrumb is desktop only");
+  fake.setItem(view({}));
+  await ready(page, fake, "/items/it_0000000001");
+  await expect(h1(page)).toHaveText("State item");
+  await page.evaluate(() => {
+    (window as unknown as { kept: boolean }).kept = true;
+  });
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Board" })
+    .click();
+  await expect(page).toHaveURL(/\/board$/);
+  expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
+});
+
+test("Move to Planned decides its dialog from the settled view, not the rendered one", async ({
+  fake,
+  page,
+}) => {
+  const planned = (reason: boolean) =>
+    movesFor("draft").map((m) =>
+      m.to === "planned"
+        ? {
+            to: m.to,
+            verdict: {
+              allowed: {
+                needs: {
+                  reason,
+                  quote: false,
+                  override: false,
+                  confirmDrop: false,
+                  supersededBy: false,
+                  prRef: false,
+                },
+              },
+            },
+          }
+        : m,
+    ) as ItemView["moves"];
+  fake.setItem(view({ status: "draft", moves: planned(false) }));
+  await ready(page, fake, "/items/it_0000000001");
+  await expect(h1(page)).toHaveText("State item");
+  const get = "GET /api/items/it_0000000001";
+  const n = reads(fake, get);
+  fake.setItem(view({ status: "draft", moves: planned(true) }));
+  const release = fake.hold(get.slice(4));
+  fake.emit({ ...event("it_0000000001"), id: { item: "it_0000000001", key: "other", group: 0 } });
+  await expect.poll(() => reads(fake, get)).toBe(n + 1);
+  await page.getByRole("button", { name: "Move to Planned" }).click();
+  release();
+  await expect(page.getByRole("dialog", { name: "Move it_0000000001 to Planned?" })).toBeVisible();
+  expect(reads(fake, "POST /api/items/it_0000000001/commands")).toBe(0);
+});
+
+test("going offline closes the header Move to and sends nothing", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  fake.setItem(view({ moves: movesFor("in-progress") }));
+  await ready(page, fake, "/items/it_0000000001");
+  await page.getByRole("button", { name: isMobile ? "More" : "Move to…" }).click();
+  const menu = page.getByRole("menu", { name: "Move to" });
+  await expect(menu).toBeVisible();
+  fake.down(true);
+  await expect(menu).toHaveCount(0);
+  expect(reads(fake, "POST /api/items/it_0000000001/commands")).toBe(0);
 });

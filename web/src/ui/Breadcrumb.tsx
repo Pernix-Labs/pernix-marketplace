@@ -1,3 +1,4 @@
+import { Link } from "../router";
 import { Icon } from "./Icon";
 
 export type Crumb = { label: string; href?: string };
@@ -13,7 +14,7 @@ export function Breadcrumb({ items }: { items: Crumb[] }) {
           </span>
         ) : (
           <span key={c.label} class="px-crumbs__step">
-            <a href={c.href}>{c.label}</a>
+            <Link href={c.href ?? ""}>{c.label}</Link>
             <Icon name="chevron-right" />
           </span>
         ),

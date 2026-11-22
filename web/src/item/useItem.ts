@@ -95,25 +95,30 @@ export function itemReader(
   };
 }
 
-type State = { view: ItemView | null; fail: Fail | null; loading: boolean };
+type State = { view: ItemView | null; fail: Fail | null; loading: boolean; id: string };
+const blank = (id: string): State => ({ view: null, fail: null, loading: true, id });
 
 export function useItem(id: string): State & {
   retry(): void;
   set(v: ItemView, events?: EventView[]): void;
   fresh(): Promise<ItemView | null>;
 } {
-  const [s, setS] = useState<State>({ view: null, fail: null, loading: true });
+  const [raw, setS] = useState<State>(() => blank(id));
+  // Another id renders its Skeleton at once (focus stays on an h1, R8.3), never the last item's view.
+  const s = raw.id === id ? raw : blank(id);
   const reader = useRef<ItemReader | null>(null);
   const latest = useRef<ItemView | null>(null);
+  const shown = useRef(id);
+  shown.current = id;
   useEffect(() => {
-    setS({ view: null, fail: null, loading: true });
+    setS(blank(id));
     latest.current = null;
     const r = itemReader(id, (res) => {
       if (res.ok) latest.current = res.value;
       setS((p) =>
         res.ok
-          ? { view: res.value, fail: null, loading: false }
-          : { view: p.view, fail: res.fail, loading: false },
+          ? { view: res.value, fail: null, loading: false, id }
+          : { ...p, fail: res.fail, loading: false },
       );
     });
     reader.current = r;
@@ -126,13 +131,14 @@ export function useItem(id: string): State & {
       reader.current?.now();
     },
     set(view, events = []) {
+      if (view.id !== shown.current) return;
       reader.current?.applied(events.map((e) => e.id.key));
       latest.current = view;
-      setS({ view, fail: null, loading: false });
+      setS({ view, fail: null, loading: false, id: view.id });
     },
     async fresh() {
       await reader.current?.idle();
-      return latest.current;
+      return latest.current?.id === id ? latest.current : null;
     },
   };
 }

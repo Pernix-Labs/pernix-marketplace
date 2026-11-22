@@ -10,7 +10,7 @@ import type {
 } from "../api";
 import { sortedFlags } from "../board/Card";
 import { FailedDialog } from "../move/dialogs";
-import { beginMove, choose, type Gesture, targetsOf } from "../move/flow";
+import { beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { MoveTo } from "../move/MoveTo";
 import { dialogFor } from "../move/needs";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
@@ -95,9 +95,13 @@ export function Header({
     setOpen({ g: seeded(), anchor: e.currentTarget as HTMLElement });
   const toPlanned = async (e: MouseEvent) => {
     if (planned?.kind !== "allowed") return;
+    const anchor = e.currentTarget as HTMLElement;
     const g = seeded();
-    if (dialogFor("planned", planned.needs, planned.hold) !== "none") {
-      setOpen({ g, anchor: e.currentTarget as HTMLElement, to: "planned" });
+    await current(g);
+    const t = g.targets?.find((x) => x.to === "planned");
+    if (t?.kind !== "allowed") return g.close();
+    if (dialogFor("planned", t.needs, t.hold) !== "none") {
+      setOpen({ g, anchor, to: "planned" });
       return;
     }
     const r = await choose(g, "planned");
