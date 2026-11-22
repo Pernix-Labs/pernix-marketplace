@@ -1,8 +1,20 @@
-//! clap derive tree (DC2). Task 6 fills the groups with their subcommands.
+//! clap derive tree (DC2): every form of design "Command forms". Enum and id flags parse through
+//! their own serde `Deserialize` from the kebab string ([`de`]), so no name list lives here.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
+use pernix_model::{AgentName, LineRange};
+use pernix_model::{
+    AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
+    ItemId, ItemType, ModelName, NoteId, PrVerdict, ProjectKey, RepoKey, Skips, Status, TaskId,
+    ThreadId, Until, Verdict, Via, WorktreeFate,
+};
+use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
+use serde::de::{DeserializeOwned, IntoDeserializer};
+
+use crate::build::Usage;
 
 #[derive(Debug, Parser)]
 #[command(name = "pernix", disable_version_flag = true)]
@@ -22,27 +34,891 @@ pub struct Global {
     #[arg(long, global = true)]
     pub data_dir: Option<PathBuf>,
     /// Request timeout in seconds.
-    #[arg(long, global = true, default_value_t = 30)]
+    #[arg(long, global = true, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..))]
     pub timeout: u64,
-    /// Idempotency key base for mutating forms (DC10).
-    #[arg(long, global = true)]
+    /// Idempotency key base for mutating forms, 1-32 `[A-Za-z0-9_-]` (DC10).
+    #[arg(long, global = true, value_parser = key)]
     pub key: Option<String>,
 }
 
+/// clap stopped before a command: help text (exit 0, stdout) or a usage error (exit 2, stderr).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stop {
+    Help(String),
+    Usage(Usage),
+}
+
+/// Parses argv (program name first). Usage errors keep clap's first message line only (DC2).
+pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Cli, Stop> {
+    use clap::error::ErrorKind as K;
+    Cli::try_parse_from(args).map_err(|e| match e.kind() {
+        K::DisplayHelp | K::DisplayVersion => Stop::Help(e.to_string()),
+        _ => {
+            let text = e.to_string();
+            Stop::Usage(Usage(text.lines().next().unwrap_or("error").into()))
+        }
+    })
+}
+
+// ---- value parsers ----
+
+/// Any serde type from its kebab string; `variant:payload` for a newtype variant
+/// (`red:own`, `fail:code`, `kept:<why>`).
+pub fn de<T: DeserializeOwned>(s: &str) -> Result<T, String> {
+    let plain = T::deserialize(IntoDeserializer::<DeError>::into_deserializer(s));
+    match (plain, s.split_once(':')) {
+        (Ok(v), _) => Ok(v),
+        (Err(e), Some((variant, payload))) if e.to_string().starts_with("unknown variant") => {
+            let map = MapDeserializer::<_, DeError>::new(std::iter::once((variant, payload)));
+            T::deserialize(MapAccessDeserializer::new(map)).map_err(|e| e.to_string())
+        }
+        (Err(e), _) => Err(e.to_string()),
+    }
+}
+
+/// A set type (`DocSet`, `Skips`) from `a,b,c` or `none`.
+pub fn de_set<T: DeserializeOwned>(s: &str) -> Result<T, String> {
+    let names: Vec<&str> = match s {
+        "none" => Vec::new(),
+        _ => s.split(',').collect(),
+    };
+    T::deserialize(SeqDeserializer::<_, DeError>::new(names.into_iter())).map_err(|e| e.to_string())
+}
+
+/// `T`, or `none` = clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrNone<T>(pub Option<T>);
+
+pub fn or_none<T: DeserializeOwned>(s: &str) -> Result<OrNone<T>, String> {
+    match s {
+        "none" => Ok(OrNone(None)),
+        _ => de(s).map(|v| OrNone(Some(v))),
+    }
+}
+
+pub fn on_off(s: &str) -> Result<bool, String> {
+    match s {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err("expected on or off".into()),
+    }
+}
+
+/// `A-B` (1-based, inclusive) or `A`.
+pub fn lines(s: &str) -> Result<LineRange, String> {
+    let (a, b) = s.split_once('-').unwrap_or((s, s));
+    let n = |x: &str| {
+        x.parse::<u32>()
+            .map_err(|_| format!("expected A-B, got {s:?}"))
+    };
+    let (start, end) = (n(a)?, n(b)?);
+    if start == 0 || start > end {
+        return Err(format!("expected 1 <= A <= B, got {s:?}"));
+    }
+    Ok(LineRange { start, end })
+}
+
+/// Base key: 1-32 `[A-Za-z0-9_-]`, so `<base>-<n>` stays a valid 36-byte `IdemKey`.
+pub fn key(s: &str) -> Result<String, String> {
+    let ok = (1..=32).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
+    if ok {
+        Ok(s.to_owned())
+    } else {
+        Err("expected 1-32 chars of [A-Za-z0-9_-]".into())
+    }
+}
+
+// ---- tree ----
+
 #[derive(Debug, Subcommand)]
 pub enum Cmd {
-    Item,
-    Thread,
-    Doc,
-    Review,
-    Qa,
-    Pr,
-    Repo,
-    Logins,
-    Session,
-    Orca,
+    /// Items: create, read, edit, move, attachments, notes, records.
+    #[command(subcommand)]
+    Item(Item),
+    /// Threads and replies.
+    #[command(subcommand)]
+    Thread(Thread),
+    /// Spec docs: upload, submit, approve.
+    #[command(subcommand)]
+    Doc(Doc),
+    /// Code Review records.
+    #[command(subcommand)]
+    Review(Review),
+    /// QA records.
+    #[command(subcommand)]
+    Qa(Qa),
+    /// PR records and merge permission.
+    #[command(subcommand)]
+    Pr(Pr),
+    /// Repo push policy, sync, login bind.
+    #[command(subcommand)]
+    Repo(Repo),
+    /// Own GitHub logins.
+    #[command(subcommand)]
+    Logins(Logins),
+    /// UI sessions.
+    #[command(subcommand)]
+    Session(Session),
+    /// Orca reader.
+    #[command(subcommand)]
+    Orca(Orca),
+    /// System status. GET /api/system
     System,
-    Daemon,
-    Open,
-    Render,
+    /// Daemon health.
+    #[command(subcommand)]
+    Daemon(Daemon),
+    /// Mint a one-time UI URL, print it and open it. POST /api/session/token
+    Open(OpenArgs),
+    /// Render markdown with the daemon's renderer. POST /api/render
+    Render(RenderArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Item {
+    /// POST /api/items
+    Create(Create),
+    /// GET /api/board
+    List(List),
+    /// GET /api/items/{id}
+    Show(Show),
+    /// Move. POST /api/items/{id}/commands
+    Move(Move),
+    /// Start (records only). POST /api/items/{id}/commands
+    Start(Start),
+    /// Lift a held round cap. POST /api/items/{id}/commands
+    Override(WithReason),
+    /// Edit fields, one command per group. POST /api/items/{id}/commands
+    Edit(Edit),
+    /// Dependencies.
+    #[command(subcommand)]
+    Dep(Dep),
+    /// Stage skips. POST /api/items/{id}/commands
+    Skips(SkipsArgs),
+    /// Auto Approve set (`requirements,design,tasks` or `none`). POST /api/items/{id}/commands
+    AutoApprove(AutoApprove),
+    /// Auto merge. POST /api/items/{id}/commands
+    AutoMerge(Toggle),
+    /// Upload and attach a file. POST /api/items/{id}/commands
+    Attach(IdFile),
+    /// Stage a file. POST /api/items/{id}/uploads
+    Upload(IdFile),
+    /// Attachment bytes. GET /api/items/{id}/attachments/{at}
+    Download(Download),
+    /// Rendered markdown attachment. GET /api/items/{id}/attachments/{at}/rendered
+    Render(FileArgs),
+    /// Notes on a markdown attachment. GET /api/items/{id}/attachments/{at}/notes
+    Notes(NotesArgs),
+    /// Add, edit or delete a note. POST /api/items/{id}/commands
+    Note(NoteArgs),
+    /// Send your draft notes. POST /api/items/{id}/commands
+    RequestChanges(FileArgs),
+    /// Record the branch. POST /api/items/{id}/commands
+    Branch(Branch),
+    /// Record a push. POST /api/items/{id}/commands
+    Pushed(IdSha),
+    /// Worktree fates in record order. POST /api/items/{id}/commands
+    Cleanup(Cleanup),
+    /// End the assignment. POST /api/items/{id}/commands
+    End(End),
+    /// Pause. POST /api/items/{id}/commands
+    Pause(Pause),
+    /// Resume. POST /api/items/{id}/commands
+    Resume(IdOnly),
+    /// Record a human ruling. POST /api/items/{id}/commands
+    Ruling(Ruling),
+}
+
+#[derive(Debug, Args)]
+pub struct Create {
+    #[arg(long = "type", value_parser = de::<ItemType>)]
+    pub ty: ItemType,
+    #[arg(long)]
+    pub title: String,
+    #[arg(long, value_parser = de::<ProjectKey>)]
+    pub project: ProjectKey,
+    #[arg(long, value_parser = de::<RepoKey>)]
+    pub repo: RepoKey,
+    /// draft or planned.
+    #[arg(long, value_parser = de::<Status>, default_value = "draft")]
+    pub status: Status,
+    /// Markdown file, `-` = stdin.
+    #[arg(long)]
+    pub description_file: Option<PathBuf>,
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: Option<AgentName>,
+    #[arg(long, value_parser = de::<ModelName>)]
+    pub model: Option<ModelName>,
+    #[arg(long, value_parser = de::<Effort>)]
+    pub effort: Option<Effort>,
+    /// `requirements,design,tasks` or `none`; absent = type default.
+    #[arg(long, value_parser = de_set::<DocSet>)]
+    pub auto_approve: Option<DocSet>,
+    #[arg(long)]
+    pub auto_merge: bool,
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub relates_to: Vec<ItemId>,
+    #[arg(long)]
+    pub quote: Option<String>,
+    /// File to attach after create (repeatable).
+    #[arg(long)]
+    pub attach: Vec<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct List {
+    #[arg(long, value_parser = de::<ProjectKey>)]
+    pub project: Option<ProjectKey>,
+    #[arg(long, value_parser = de::<RepoKey>)]
+    pub repo: Option<RepoKey>,
+}
+
+#[derive(Debug, Args)]
+pub struct Show {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// Print the daemon's description HTML instead of the source.
+    #[arg(long)]
+    pub html: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct IdOnly {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+}
+
+#[derive(Debug, Args)]
+pub struct Move {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long, value_parser = de::<Status>)]
+    pub to: Status,
+    #[arg(long)]
+    pub reason: Option<String>,
+    #[arg(long)]
+    pub quote: Option<String>,
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub superseded_by: Option<ItemId>,
+    #[arg(long)]
+    pub pr: Option<u32>,
+}
+
+#[derive(Debug, Args)]
+pub struct Start {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// The human takes the item.
+    #[arg(long, conflicts_with_all = ["dispatch", "task", "worktree", "handle", "agent", "model"])]
+    pub human: bool,
+    #[arg(long, value_parser = de::<DispatchId>)]
+    pub dispatch: Option<DispatchId>,
+    #[arg(long, value_parser = de::<TaskId>)]
+    pub task: Option<TaskId>,
+    #[arg(long)]
+    pub worktree: Option<String>,
+    #[arg(long, value_parser = de::<Handle>)]
+    pub handle: Option<Handle>,
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: Option<AgentName>,
+    #[arg(long, value_parser = de::<ModelName>)]
+    pub model: Option<ModelName>,
+    /// Reason for starting past full capacity.
+    #[arg(long)]
+    pub capacity_override: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct WithReason {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long)]
+    pub reason: String,
+}
+
+#[derive(Debug, Args)]
+pub struct Edit {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Markdown file, `-` = stdin.
+    #[arg(long)]
+    pub description_file: Option<PathBuf>,
+    /// Agent name or `none`; the model is kept from the item when not given.
+    #[arg(long, value_parser = or_none::<AgentName>)]
+    pub agent: Option<OrNone<AgentName>>,
+    /// Model name or `none`; the agent is kept from the item when not given.
+    #[arg(long, value_parser = or_none::<ModelName>)]
+    pub model: Option<OrNone<ModelName>>,
+    #[arg(long, value_parser = or_none::<Effort>)]
+    pub effort: Option<OrNone<Effort>>,
+    #[arg(long = "type", value_parser = de::<ItemType>)]
+    pub ty: Option<ItemType>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Dep {
+    /// POST /api/items/{id}/commands
+    Add(DepAdd),
+    /// POST /api/items/{id}/commands
+    Rm(DepRm),
+}
+
+#[derive(Debug, Args)]
+pub struct DepAdd {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ItemId>)]
+    pub target: ItemId,
+    #[arg(long, value_parser = de::<Until>, default_value = "start")]
+    pub until: Until,
+}
+
+#[derive(Debug, Args)]
+pub struct DepRm {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ItemId>)]
+    pub target: ItemId,
+}
+
+#[derive(Debug, Args)]
+pub struct SkipsArgs {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// `code-review,qa,pr` or `none`.
+    #[arg(long, value_parser = de_set::<Skips>)]
+    pub skip: Skips,
+    #[arg(long)]
+    pub reason: String,
+}
+
+#[derive(Debug, Args)]
+pub struct AutoApprove {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de_set::<DocSet>)]
+    pub docs: DocSet,
+}
+
+#[derive(Debug, Args)]
+pub struct Toggle {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// on or off.
+    #[arg(value_parser = on_off, action = clap::ArgAction::Set)]
+    pub on: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct IdFile {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct FileArgs {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// Attachment id or file name (newest of that name).
+    pub file: String,
+    /// Attachment id of the version to use.
+    #[arg(long, value_parser = de::<AttachmentId>)]
+    pub version: Option<AttachmentId>,
+}
+
+#[derive(Debug, Args)]
+pub struct Download {
+    #[command(flatten)]
+    pub file: FileArgs,
+    /// Write to this path instead of stdout.
+    #[arg(short = 'o', long = "output")]
+    pub output: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct NotesArgs {
+    #[command(flatten)]
+    pub file: FileArgs,
+    /// Print note bodies as the daemon's HTML.
+    #[arg(long)]
+    pub html: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct NoteArgs {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// Attachment id or file name; with `--lines` only.
+    pub file: Option<String>,
+    #[arg(long, value_parser = de::<AttachmentId>)]
+    pub version: Option<AttachmentId>,
+    /// Add a note on lines `A-B`.
+    #[arg(long, value_parser = lines, conflicts_with_all = ["edit", "delete"])]
+    pub lines: Option<LineRange>,
+    /// Edit this note.
+    #[arg(long, value_parser = de::<NoteId>, conflicts_with = "delete")]
+    pub edit: Option<NoteId>,
+    /// Delete this note.
+    #[arg(long, value_parser = de::<NoteId>, conflicts_with = "body_file")]
+    pub delete: Option<NoteId>,
+    /// Note body, `-` = stdin.
+    #[arg(long)]
+    pub body_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct Branch {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub name: String,
+}
+
+#[derive(Debug, Args)]
+pub struct IdSha {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<GitSha>)]
+    pub sha: GitSha,
+}
+
+#[derive(Debug, Args)]
+pub struct Cleanup {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// `removed` or `kept:<why>`, one per record in order.
+    #[arg(long, required = true, value_parser = de::<WorktreeFate>)]
+    pub fate: Vec<WorktreeFate>,
+}
+
+#[derive(Debug, Args)]
+pub struct End {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long, value_parser = de::<EndReason>)]
+    pub reason: EndReason,
+    #[arg(long)]
+    pub cause: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct Pause {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long, value_parser = de::<GitSha>)]
+    pub sha: Option<GitSha>,
+    #[arg(long)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct Ruling {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long)]
+    pub quote: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Thread {
+    /// POST /api/items/{id}/commands
+    Open(ThreadOpen),
+    /// POST /api/items/{id}/commands
+    Reply(ThreadReply),
+    /// POST /api/items/{id}/commands
+    Resolve(ThreadResolve),
+    /// POST /api/items/{id}/commands
+    Reopen(ThreadRef),
+}
+
+#[derive(Debug, Args)]
+pub struct PostArgs {
+    #[arg(
+        long,
+        required_unless_present = "body_file",
+        conflicts_with = "body_file"
+    )]
+    pub body: Option<String>,
+    /// Body file, `-` = stdin.
+    #[arg(long)]
+    pub body_file: Option<PathBuf>,
+    #[arg(long)]
+    pub needs_reply: bool,
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub cite: Vec<ItemId>,
+    /// PNG, JPEG, GIF or WebP (repeatable).
+    #[arg(long)]
+    pub image: Vec<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct ThreadOpen {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[command(flatten)]
+    pub post: PostArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct ThreadReply {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ThreadId>)]
+    pub thread: ThreadId,
+    #[command(flatten)]
+    pub post: PostArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct ThreadResolve {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ThreadId>)]
+    pub thread: ThreadId,
+    #[arg(long)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ThreadRef {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ThreadId>)]
+    pub thread: ThreadId,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Doc {
+    /// POST /api/items/{id}/commands
+    Upload(DocUpload),
+    /// POST /api/items/{id}/commands
+    Submit(DocRef),
+    /// POST /api/items/{id}/commands
+    Approve(DocApprove),
+}
+
+#[derive(Debug, Args)]
+pub struct DocRef {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<DocKind>)]
+    pub doc: DocKind,
+}
+
+#[derive(Debug, Args)]
+pub struct DocUpload {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<DocKind>)]
+    pub doc: DocKind,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct DocApprove {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<DocKind>)]
+    pub doc: DocKind,
+    /// Hash reviewed; default = the doc's current hash.
+    #[arg(long, value_parser = de::<ContentHash>)]
+    pub hash: Option<ContentHash>,
+    /// verbal or auto-approve; required inside an Orca terminal, else `cli`.
+    #[arg(long, value_parser = de::<Via>)]
+    pub via: Option<Via>,
+    #[arg(long)]
+    pub quote: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Review {
+    /// Upload the report and record the verdict. POST /api/items/{id}/commands
+    Record(Report),
+}
+
+#[derive(Debug, Args)]
+pub struct Report {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+    #[arg(long, value_parser = de::<Verdict>)]
+    pub verdict: Verdict,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Qa {
+    /// POST /api/items/{id}/commands
+    Cases(QaCases),
+    /// POST /api/items/{id}/commands
+    CaseReview(Report),
+    /// POST /api/items/{id}/commands
+    Run(QaRun),
+    /// POST /api/items/{id}/commands
+    Waive(QaWaive),
+}
+
+#[derive(Debug, Args)]
+pub struct QaCases {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+    /// Case path under `docs/test-cases/` (repeatable).
+    #[arg(long = "path")]
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct QaRun {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+    #[arg(long, value_parser = de::<GitSha>)]
+    pub head: GitSha,
+    /// `NAME=pass|blocked|fail:code|fail:case|fail:env` (repeatable).
+    #[arg(long = "case")]
+    pub cases: Vec<String>,
+    /// `NAME=FOLLOWUP:REASON` (repeatable).
+    #[arg(long = "waive")]
+    pub waives: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct QaWaive {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long)]
+    pub run: u16,
+    #[arg(long)]
+    pub case: String,
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub follow_up: ItemId,
+    #[arg(long)]
+    pub reason: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Pr {
+    /// POST /api/items/{id}/commands
+    GrantMerge(IdOnly),
+    /// POST /api/items/{id}/commands
+    RevokeMerge(IdOnly),
+    /// POST /api/items/{id}/commands
+    Ci(PrCi),
+    /// POST /api/items/{id}/commands
+    Conflict(Toggle),
+    /// POST /api/items/{id}/commands
+    Merged(IdSha),
+    /// POST /api/items/{id}/commands
+    Verdict(PrVerdictArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PrCi {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long, value_parser = de::<GitSha>)]
+    pub head: GitSha,
+    /// `pending|green|red:own|red:infra|red:flake`.
+    #[arg(long, value_parser = de::<Ci>)]
+    pub ci: Ci,
+}
+
+#[derive(Debug, Args)]
+pub struct PrVerdictArgs {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<PrVerdict>)]
+    pub verdict: PrVerdict,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Repo {
+    /// POST /api/repos/push-policy
+    Push(RepoPush),
+    /// POST /api/repos/sync
+    Sync(RepoArg),
+    /// POST /api/repos/login
+    Login(RepoLogin),
+}
+
+#[derive(Debug, Args)]
+pub struct RepoArg {
+    /// Orca repo id as `pernix system` prints it.
+    #[arg(value_parser = de::<RepoKey>)]
+    pub repo: RepoKey,
+}
+
+#[derive(Debug, Args)]
+pub struct RepoPush {
+    #[arg(value_parser = de::<RepoKey>)]
+    pub repo: RepoKey,
+    /// on or off.
+    #[arg(value_parser = on_off, action = clap::ArgAction::Set)]
+    pub on: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RepoLogin {
+    #[arg(value_parser = de::<RepoKey>)]
+    pub repo: RepoKey,
+    /// GitHub login; absent = resolved with `gh`.
+    #[arg(long)]
+    pub login: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Logins {
+    /// Own logins; none given = every gh account. PUT /api/logins
+    Set(LoginsSet),
+}
+
+#[derive(Debug, Args)]
+pub struct LoginsSet {
+    pub logins: Vec<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Session {
+    /// End every UI session. DELETE /api/session
+    Revoke,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Orca {
+    /// Queue an Orca read. POST /api/orca/read-now
+    ReadNow,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Daemon {
+    /// GET /healthz
+    Status,
+}
+
+#[derive(Debug, Args)]
+pub struct OpenArgs {
+    /// Print the URL only.
+    #[arg(long)]
+    pub no_browser: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RenderArgs {
+    /// Markdown file, `-` = stdin.
+    pub path: PathBuf,
+    /// Item whose attachments images resolve against.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: Option<ItemId>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_model::{CaseOutcome, FailClass, RedCause, Stage};
+
+    #[test]
+    fn de_enums_and_newtype_variants() {
+        assert_eq!(de::<Status>("in-progress"), Ok(Status::InProgress));
+        assert_eq!(de::<Ci>("green"), Ok(Ci::Green));
+        assert_eq!(de::<Ci>("red:flake"), Ok(Ci::Red(RedCause::Flake)));
+        assert_eq!(
+            de::<CaseOutcome>("fail:env"),
+            Ok(CaseOutcome::Fail(FailClass::Env))
+        );
+        assert_eq!(
+            de::<WorktreeFate>("kept:dirty: tree"),
+            Ok(WorktreeFate::Kept("dirty: tree".into()))
+        );
+        assert!(de::<Ci>("red:bogus").is_err());
+        assert!(
+            de::<Status>("nope")
+                .unwrap_err()
+                .contains("unknown variant")
+        );
+        let h = format!("sha256:{}", "ab".repeat(32));
+        assert!(de::<ContentHash>(&h).is_ok());
+        assert!(de::<RepoKey>("org/repo:main").is_ok());
+        assert!(de::<ItemId>("it_0123456789").is_ok());
+        assert!(de::<ItemId>("it_xyz").is_err());
+    }
+
+    #[test]
+    fn de_sets() {
+        assert_eq!(de_set::<DocSet>("none"), Ok(DocSet::NONE));
+        assert_eq!(
+            de_set::<DocSet>("design,tasks"),
+            Ok(DocSet::NONE.with(DocKind::Design).with(DocKind::Tasks))
+        );
+        assert_eq!(de_set::<Skips>("qa"), Ok(Skips::NONE.with(Stage::Qa)));
+        assert!(de_set::<Skips>("qa,bogus").is_err());
+    }
+
+    #[test]
+    fn small_parsers() {
+        assert_eq!(lines("3"), Ok(LineRange { start: 3, end: 3 }));
+        assert_eq!(lines("7-9"), Ok(LineRange { start: 7, end: 9 }));
+        assert!(lines("9-7").is_err() && lines("0-1").is_err() && lines("a-b").is_err());
+        assert_eq!(on_off("on"), Ok(true));
+        assert!(on_off("yes").is_err());
+        assert!(key(&"k".repeat(32)).is_ok());
+        assert!(key(&"k".repeat(33)).is_err());
+        assert!(key("").is_err() && key("a b").is_err());
+        assert_eq!(or_none::<Effort>("none"), Ok(OrNone(None)));
+        assert_eq!(or_none::<Effort>("low"), Ok(OrNone(Some(Effort::Low))));
+    }
+
+    fn args(a: &[&str]) -> Vec<OsString> {
+        std::iter::once("pernix")
+            .chain(a.iter().copied())
+            .map(OsString::from)
+            .collect()
+    }
+
+    #[test]
+    fn usage_is_first_line_only() {
+        for bad in [
+            &["item", "move", "it_0123456789", "--to", "nope"][..],
+            &["item", "show", "bogus"],
+            &["--key", &"k".repeat(33), "system"],
+            &["--bogus"],
+            &[],
+        ] {
+            match parse(args(bad)) {
+                Err(Stop::Usage(Usage(m))) => assert!(!m.contains('\n') && !m.is_empty(), "{m}"),
+                other => panic!("{bad:?}: {other:?}"),
+            }
+        }
+        assert!(matches!(parse(args(&["--help"])), Err(Stop::Help(_))));
+        assert!(matches!(parse(args(&["item", "help"])), Err(Stop::Help(_))));
+    }
+
+    #[test]
+    fn globals_anywhere() {
+        let c = parse(args(&[
+            "system",
+            "--json",
+            "--timeout",
+            "5",
+            "--key",
+            "abc",
+        ]))
+        .unwrap();
+        assert!(c.global.json);
+        assert_eq!(c.global.timeout, 5);
+        assert_eq!(c.global.key.as_deref(), Some("abc"));
+        assert_eq!(parse(args(&["system"])).unwrap().global.timeout, 30);
+        assert!(matches!(
+            parse(args(&["--timeout", "0", "system"])),
+            Err(Stop::Usage(_))
+        ));
+    }
+
+    #[test]
+    fn clap_tree_is_valid() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
 }

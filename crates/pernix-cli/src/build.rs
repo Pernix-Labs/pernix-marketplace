@@ -1,45 +1,1535 @@
-//! Parsed args -> `Plan` (DC9). Pure.
+//! Parsed args -> `Plan` (DC9). Pure: no I/O, no clock, no RNG.
+//!
+//! Values only known while running (created id, staged hashes, resolved attachment, current doc
+//! hash, file text, logins) are [`Hole`]s: the body holds a typed placeholder and `run.rs`
+//! overwrites the value at the hole's JSON pointer. Route paths keep their `ROUTES` template;
+//! `run.rs` writes `{id}` from [`Route::id`] and `{at}` from [`Plan::file`].
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use pernix_model::text::{
+    TextError, check_branch, check_file_name, check_qa_case_path, check_quote, check_reason,
+    check_title, check_worktree_path, parse_idem_key,
+};
+use pernix_model::wire::{
+    LoginRequest, LoginsRequest, PushPolicyRequest, RenderRequest, RepoRequest,
+};
+use pernix_model::{
+    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
+    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, StartArgs,
+    StartAssignee, Status, Via, Waiver,
+};
+use serde::Serialize;
 
 use crate::Env;
-use crate::cli::{Cmd, Global};
-use crate::http::Method;
+use crate::cli::{self, Cmd, Global};
+use crate::forms;
+use crate::out::Shape;
 
+/// One request target: a `ROUTES` row plus what fills its template.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
-    pub method: Method,
-    pub path: Box<str>,
+    pub method: &'static str,
+    /// `ROUTES` path template (`/api/items/{id}/commands`).
+    pub path: &'static str,
+    /// Fills `{id}`.
+    pub id: Option<Ref>,
+    /// Query string without `?` (board filters).
+    pub query: Option<Box<str>>,
 }
 
-/// Item an upload targets: a literal id, or the id created by an earlier step.
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl Route {
+    const fn new((method, path): (&'static str, &'static str), id: Option<Ref>) -> Route {
+        Route {
+            method,
+            path,
+            id,
+            query: None,
+        }
+    }
+
+    /// Sends `Idempotency-Key` (create and commands routes, DC10).
+    pub fn keyed(&self) -> bool {
+        self.path == forms::CREATE.1 || self.path == forms::COMMANDS.1
+    }
+}
+
+/// Item a step targets: a literal id, or the id created by the plan's `Create` step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ref {
-    Id(Box<str>),
+    Id(ItemId),
     Created,
 }
 
-/// Request body; `run.rs` fills ids and hashes from earlier steps.
+/// A body value `run.rs` fills before sending.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BodyT(pub Vec<u8>);
+pub enum Hole {
+    /// Object gets `hash`, `size`, `lines`, `media` of the `n`-th `Upload` step's `Staged`.
+    Staged(u8),
+    /// String = file text (`-` = stdin), UTF-8, P2 body limit checked locally.
+    Text(PathBuf),
+    /// String = the attachment id resolved from [`Plan::file`].
+    At,
+    /// String = hash of `DocState.current` of this doc, from the item read.
+    DocHash(DocKind),
+    /// The item's current agent / model, from the item read (`item edit` fill).
+    Agent,
+    Model,
+    /// String = `login::resolve` for the system row of the body's `repo`.
+    Login,
+    /// Array = every gh account login.
+    Logins,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fill {
+    /// JSON pointer into the body (`""` = the root object).
+    pub at: Box<str>,
+    pub hole: Hole,
+}
+
+/// Request body template; empty `json` = no body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BodyT {
+    pub json: Vec<u8>,
+    pub holes: Vec<Fill>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// GET; an earlier read feeds holes and the file ref, the last one is printed.
     Read(Route),
-    Upload { item: Ref, path: PathBuf },
-    Mutate { route: Route, body: BodyT },
+    /// `POST /api/items/{id}/uploads`; `image`: must sniff as one of the four image types.
+    Upload {
+        item: Ref,
+        path: PathBuf,
+        image: bool,
+    },
+    Mutate {
+        route: Route,
+        body: BodyT,
+    },
+}
+
+/// Attachment named by a `<file>` argument (DC11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pick {
+    Id(AttachmentId),
+    /// Newest attachment of that name, from the first `Read` of the item.
+    Name(Box<str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileRef {
+    pub pick: Pick,
+    /// Resolved attachment must be markdown (notes, note, request-changes, render).
+    pub markdown: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub steps: Vec<Step>,
+    /// `X-Pernix-Terminal` value, only with all three `ORCA_*` set (R2.1).
+    pub terminal: Option<Box<str>>,
+    /// `X-Pernix-Agent` value, only with `PERNIX_AGENT` and `PERNIX_MODEL` set (D7).
+    pub agent: Option<Box<str>>,
+    /// Fills `{at}` and [`Hole::At`].
+    pub file: Option<FileRef>,
+    /// Human output prints the daemon's HTML (`item show`, `item notes`).
+    pub html: bool,
+    /// `item download -o`: bytes go to this path, else stdout.
+    pub output: Option<PathBuf>,
+    /// `pernix open`: run the URL opener.
+    pub browser: bool,
+    /// Human formatter of the final response.
+    pub shape: Shape,
+}
+
+impl Plan {
+    /// Steps that send an `Idempotency-Key`.
+    pub fn keyed(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s, Step::Mutate { route, .. } if route.keyed()))
+            .count()
+    }
 }
 
 /// Usage error: message line, exit 2.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Usage(pub Box<str>);
 
+fn usage(m: impl Into<Box<str>>) -> Usage {
+    Usage(m.into())
+}
+
+/// Key of keyed step `n` (1-based) of `keyed`: the base alone, or `<base>-<n>` (DC10).
+pub fn step_key(base: &str, n: usize, keyed: usize) -> Result<IdemKey, Usage> {
+    let r = if keyed <= 1 {
+        parse_idem_key(base)
+    } else if (1..=999).contains(&n) {
+        parse_idem_key(&format!("{base}-{n}"))
+    } else {
+        return Err(usage(format!("--key: step {n} past 999")));
+    };
+    r.map_err(|e| text_err("--key", e))
+}
+
 pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
-    let _ = (cmd, global, env);
-    todo!("task 6")
+    let mut p = Plan {
+        steps: Vec::new(),
+        terminal: claim(env),
+        agent: agent(env),
+        file: None,
+        html: false,
+        output: None,
+        browser: false,
+        shape: Shape::Applied,
+    };
+    match cmd {
+        Cmd::Item(i) => item(&mut p, i, global)?,
+        Cmd::Thread(t) => thread(&mut p, t)?,
+        Cmd::Doc(d) => doc(&mut p, d)?,
+        Cmd::Review(cli::Review::Record(r)) => {
+            let (report, fill) = staged(&mut p, Ref::Id(r.id), &r.path, false, "/report")?;
+            let kind = CommandKind::RecordReview {
+                report,
+                verdict: r.verdict,
+            };
+            p.steps.push(command(r.id, &kind, vec![fill]));
+        }
+        Cmd::Qa(q) => qa(&mut p, q)?,
+        Cmd::Pr(pr) => pr_cmd(&mut p, pr),
+        Cmd::Repo(r) => repo(&mut p, r),
+        Cmd::Logins(cli::Logins::Set(s)) => {
+            let none = s.logins.is_empty();
+            let logins = s.logins.iter().map(|l| l.as_str().into()).collect();
+            let holes = if none {
+                vec![fill("/logins", Hole::Logins)]
+            } else {
+                vec![]
+            };
+            p.steps.push(mutate(
+                forms::LOGINS,
+                None,
+                &LoginsRequest { logins },
+                holes,
+            ));
+            p.shape = Shape::Other;
+        }
+        Cmd::Session(cli::Session::Revoke) => {
+            p.steps.push(empty(forms::SESSION));
+            p.shape = Shape::Other;
+        }
+        Cmd::Orca(cli::Orca::ReadNow) => {
+            p.steps.push(empty(forms::READ_NOW));
+            p.shape = Shape::Other;
+        }
+        Cmd::System => {
+            p.steps.push(Step::Read(Route::new(forms::SYSTEM, None)));
+            p.shape = Shape::System;
+        }
+        Cmd::Daemon(cli::Daemon::Status) => {
+            p.steps.push(Step::Read(Route::new(forms::HEALTH, None)));
+            p.shape = Shape::Health;
+        }
+        Cmd::Open(o) => {
+            p.steps.push(empty(forms::TOKEN));
+            p.browser = !o.no_browser;
+            p.shape = Shape::Other;
+        }
+        Cmd::Render(r) => {
+            let req = RenderRequest {
+                markdown: "".into(),
+                item: r.item,
+            };
+            let holes = vec![fill("/markdown", Hole::Text(r.path.clone()))];
+            p.steps.push(mutate(forms::RENDER, None, &req, holes));
+            p.shape = Shape::Html;
+        }
+    }
+    Ok(p)
+}
+
+// ---- env ----
+
+fn set(v: Option<&OsString>) -> Option<&str> {
+    v.and_then(|s| s.to_str()).filter(|s| !s.is_empty())
+}
+
+/// `<handle> <paneKey> <worktreeId>` when all three are set and non-empty; else none (R2.2).
+fn claim(env: &Env) -> Option<Box<str>> {
+    let h = set(env.orca_terminal_handle.as_ref())?;
+    let p = set(env.orca_pane_key.as_ref())?;
+    let w = set(env.orca_worktree_id.as_ref())?;
+    Some(format!("{h} {p} {w}").into())
+}
+
+fn agent(env: &Env) -> Option<Box<str>> {
+    let a = set(env.pernix_agent.as_ref())?;
+    let m = set(env.pernix_model.as_ref())?;
+    Some(format!("{a} {m}").into())
+}
+
+// ---- helpers ----
+
+fn json<T: Serialize>(v: &T) -> Vec<u8> {
+    // shortcut: these wire types have no fallible serialize path; an error would send an empty body the daemon rejects.
+    serde_json::to_vec(v).unwrap_or_default()
+}
+
+fn fill(at: &str, hole: Hole) -> Fill {
+    Fill {
+        at: at.into(),
+        hole,
+    }
+}
+
+fn mutate<T: Serialize>(
+    route: (&'static str, &'static str),
+    id: Option<Ref>,
+    body: &T,
+    holes: Vec<Fill>,
+) -> Step {
+    Step::Mutate {
+        route: Route::new(route, id),
+        body: BodyT {
+            json: json(body),
+            holes,
+        },
+    }
+}
+
+fn empty(route: (&'static str, &'static str)) -> Step {
+    Step::Mutate {
+        route: Route::new(route, None),
+        body: BodyT {
+            json: Vec::new(),
+            holes: Vec::new(),
+        },
+    }
+}
+
+fn command_on(id: Ref, kind: &CommandKind, holes: Vec<Fill>) -> Step {
+    mutate(forms::COMMANDS, Some(id), kind, holes)
+}
+
+fn command(id: ItemId, kind: &CommandKind, holes: Vec<Fill>) -> Step {
+    command_on(Ref::Id(id), kind, holes)
+}
+
+fn read_item(id: ItemId) -> Step {
+    Step::Read(Route::new(forms::ITEM, Some(Ref::Id(id))))
+}
+
+fn text_err(flag: &str, e: TextError) -> Usage {
+    usage(format!("invalid value for '{flag}': {e:?}"))
+}
+
+fn check<'a>(
+    flag: &str,
+    f: fn(&str) -> Result<&str, TextError>,
+    s: &'a str,
+) -> Result<&'a str, Usage> {
+    f(s).map_err(|e| text_err(flag, e))
+}
+
+fn opt(
+    flag: &str,
+    f: fn(&str) -> Result<&str, TextError>,
+    s: Option<&String>,
+) -> Result<Option<Box<str>>, Usage> {
+    s.map(|s| check(flag, f, s).map(Into::into)).transpose()
+}
+
+/// Upload step for `path` plus a placeholder `NewAttachment` and its [`Hole::Staged`] at `at`.
+fn staged(
+    p: &mut Plan,
+    item: Ref,
+    path: &Path,
+    image: bool,
+    at: &str,
+) -> Result<(NewAttachment, Fill), Usage> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| usage(format!("no UTF-8 file name in {}", path.display())))?;
+    check("file name", check_file_name, name)?;
+    let n = p
+        .steps
+        .iter()
+        .filter(|s| matches!(s, Step::Upload { .. }))
+        .count();
+    let n = u8::try_from(n).map_err(|_| usage("too many files"))?;
+    p.steps.push(Step::Upload {
+        item,
+        path: path.to_owned(),
+        image,
+    });
+    let placeholder = NewAttachment {
+        name: name.into(),
+        media: MediaType::Other("".into()),
+        size: 0,
+        hash: ContentHash([0; 32]),
+        lines: None,
+    };
+    Ok((placeholder, fill(at, Hole::Staged(n))))
+}
+
+/// `<file>` + `--version`: `--version` wins, `at_…` as is, else by name after one item read.
+fn file_ref(p: &mut Plan, id: ItemId, file: &str, version: Option<AttachmentId>, md: bool) {
+    let pick = match version.or_else(|| AttachmentId::parse(file).ok()) {
+        Some(at) => Pick::Id(at),
+        None => {
+            p.steps.push(read_item(id));
+            Pick::Name(file.into())
+        }
+    };
+    p.file = Some(FileRef { pick, markdown: md });
+}
+
+const AT0: AttachmentId = AttachmentId::from_raw([0; 5]);
+
+// ---- groups ----
+
+fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
+    use cli::Item as I;
+    match i {
+        I::Create(c) => create(p, c)?,
+        I::List(l) => {
+            let mut q = Vec::new();
+            if let Some(v) = &l.project {
+                q.push(format!("project={}", v.as_str()));
+            }
+            if let Some(v) = &l.repo {
+                q.push(format!("repo={}", v.as_str()));
+            }
+            let mut r = Route::new(forms::BOARD, None);
+            r.query = (!q.is_empty()).then(|| q.join("&").into());
+            p.steps.push(Step::Read(r));
+            p.shape = Shape::Board;
+        }
+        I::Show(s) => {
+            p.steps.push(read_item(s.id));
+            p.html = s.html;
+            p.shape = Shape::Item;
+        }
+        I::Move(m) => {
+            let kind = CommandKind::Move(MoveArgs {
+                to: m.to,
+                reason: opt("--reason", check_reason, m.reason.as_ref())?,
+                quote: opt("--quote", check_quote, m.quote.as_ref())?,
+                superseded_by: m.superseded_by,
+                pr: m.pr,
+            });
+            p.steps.push(command(m.id, &kind, vec![]));
+        }
+        I::Start(s) => {
+            let assignee = if s.human {
+                StartAssignee::Human
+            } else {
+                let miss = |f: &str| usage(format!("item start needs --human or {f}"));
+                let worktree = s.worktree.as_deref().ok_or_else(|| miss("--worktree"))?;
+                StartAssignee::Agent(AssignmentStart {
+                    dispatch: s.dispatch.ok_or_else(|| miss("--dispatch"))?,
+                    task: s.task.ok_or_else(|| miss("--task"))?,
+                    worktree: check("--worktree", check_worktree_path, worktree)?.into(),
+                    actor: AgentActor {
+                        handle: s.handle.ok_or_else(|| miss("--handle"))?,
+                        agent: s.agent.ok_or_else(|| miss("--agent"))?,
+                        model: s.model.ok_or_else(|| miss("--model"))?,
+                        // The daemon derives the foreman bit (R4.6).
+                        foreman: false,
+                    },
+                })
+            };
+            let kind = CommandKind::Start(StartArgs {
+                assignee,
+                capacity_override: opt(
+                    "--capacity-override",
+                    check_reason,
+                    s.capacity_override.as_ref(),
+                )?,
+            });
+            p.steps.push(command(s.id, &kind, vec![]));
+        }
+        I::Override(o) => {
+            let reason = check("--reason", check_reason, &o.reason)?.into();
+            p.steps
+                .push(command(o.id, &CommandKind::Override { reason }, vec![]));
+        }
+        I::Edit(e) => edit(p, e)?,
+        I::Dep(cli::Dep::Add(d)) => {
+            let kind = CommandKind::AddDependency {
+                target: d.target,
+                until: d.until,
+            };
+            p.steps.push(command(d.id, &kind, vec![]));
+        }
+        I::Dep(cli::Dep::Rm(d)) => {
+            let kind = CommandKind::RemoveDependency { target: d.target };
+            p.steps.push(command(d.id, &kind, vec![]));
+        }
+        I::Skips(s) => {
+            let kind = CommandKind::SetSkips {
+                skips: s.skip,
+                reason: check("--reason", check_reason, &s.reason)?.into(),
+            };
+            p.steps.push(command(s.id, &kind, vec![]));
+        }
+        I::AutoApprove(a) => {
+            let kind = CommandKind::SetAutoApprove { set: a.docs };
+            p.steps.push(command(a.id, &kind, vec![]));
+        }
+        I::AutoMerge(t) => {
+            let kind = CommandKind::SetAutoMerge { on: t.on };
+            p.steps.push(command(t.id, &kind, vec![]));
+        }
+        I::Attach(a) => {
+            let (file, f) = staged(p, Ref::Id(a.id), &a.path, false, "")?;
+            p.steps
+                .push(command(a.id, &CommandKind::AddAttachment(file), vec![f]));
+        }
+        I::Upload(u) => {
+            p.steps.push(Step::Upload {
+                item: Ref::Id(u.id),
+                path: u.path.clone(),
+                image: false,
+            });
+            p.shape = Shape::Staged;
+        }
+        I::Download(d) => {
+            if global.json {
+                return Err(usage("item download writes bytes: --json is not allowed"));
+            }
+            let f = &d.file;
+            file_ref(p, f.id, &f.file, f.version, false);
+            p.steps.push(Step::Read(Route::new(
+                forms::ATTACHMENT,
+                Some(Ref::Id(f.id)),
+            )));
+            p.output.clone_from(&d.output);
+            p.shape = Shape::Other;
+        }
+        I::Render(f) => {
+            file_ref(p, f.id, &f.file, f.version, true);
+            p.steps
+                .push(Step::Read(Route::new(forms::RENDERED, Some(Ref::Id(f.id)))));
+            p.shape = Shape::Html;
+        }
+        I::Notes(n) => {
+            let f = &n.file;
+            file_ref(p, f.id, &f.file, f.version, true);
+            p.steps
+                .push(Step::Read(Route::new(forms::NOTES, Some(Ref::Id(f.id)))));
+            p.html = n.html;
+            p.shape = Shape::Notes;
+        }
+        I::Note(n) => note(p, n)?,
+        I::RequestChanges(f) => {
+            file_ref(p, f.id, &f.file, f.version, true);
+            let kind = CommandKind::RequestChanges { target: AT0 };
+            p.steps
+                .push(command(f.id, &kind, vec![fill("/target", Hole::At)]));
+        }
+        I::Branch(b) => {
+            let branch = check("<name>", check_branch, &b.name)?.into();
+            p.steps
+                .push(command(b.id, &CommandKind::RecordBranch { branch }, vec![]));
+        }
+        I::Pushed(s) => {
+            p.steps.push(command(
+                s.id,
+                &CommandKind::RecordPush { sha: s.sha },
+                vec![],
+            ));
+        }
+        I::Cleanup(c) => {
+            let kind = CommandKind::RecordCleanup {
+                fates: c.fate.clone().into(),
+            };
+            p.steps.push(command(c.id, &kind, vec![]));
+        }
+        I::End(e) => {
+            let kind = CommandKind::EndAssignment {
+                reason: e.reason,
+                cause: opt("--cause", check_reason, e.cause.as_ref())?,
+            };
+            p.steps.push(command(e.id, &kind, vec![]));
+        }
+        I::Pause(s) => {
+            let kind = CommandKind::Pause {
+                sha: s.sha,
+                note: s.note.as_deref().map(Into::into),
+            };
+            p.steps.push(command(s.id, &kind, vec![]));
+        }
+        I::Resume(r) => p.steps.push(command(r.id, &CommandKind::Resume, vec![])),
+        I::Ruling(r) => {
+            let quote = check("--quote", check_quote, &r.quote)?.into();
+            p.steps
+                .push(command(r.id, &CommandKind::RecordRuling { quote }, vec![]));
+        }
+    }
+    Ok(())
+}
+
+fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
+    if !matches!(c.status, Status::Draft | Status::Planned) {
+        return Err(usage(
+            "invalid value for '--status': expected draft or planned",
+        ));
+    }
+    let body = CreateItem {
+        ty: c.ty,
+        status: c.status,
+        title: check("--title", check_title, &c.title)?.into(),
+        description: "".into(),
+        project: c.project,
+        repo: c.repo,
+        agent: c.agent,
+        model: c.model,
+        effort: c.effort,
+        auto_approve: c.auto_approve,
+        auto_merge: c.auto_merge,
+        relates_to: c.relates_to.clone().into(),
+        quote: opt("--quote", check_quote, c.quote.as_ref())?,
+    };
+    let holes = c
+        .description_file
+        .iter()
+        .map(|f| fill("/description", Hole::Text(f.clone())))
+        .collect();
+    p.steps.push(mutate(forms::CREATE, None, &body, holes));
+    for path in &c.attach {
+        let (file, f) = staged(p, Ref::Created, path, false, "")?;
+        p.steps.push(command_on(
+            Ref::Created,
+            &CommandKind::AddAttachment(file),
+            vec![f],
+        ));
+    }
+    Ok(())
+}
+
+/// One command per given group, order Title, Description, AgentModel, Effort, Type (R5.6).
+fn edit(p: &mut Plan, e: &cli::Edit) -> Result<(), Usage> {
+    if let (None, None, None, None, None, None) = (
+        &e.title,
+        &e.description_file,
+        &e.agent,
+        &e.model,
+        &e.effort,
+        &e.ty,
+    ) {
+        return Err(usage(
+            "item edit needs --title, --description-file, --agent, --model, --effort or --type",
+        ));
+    }
+    if e.agent.is_some() != e.model.is_some() {
+        // The other half is kept from the current item.
+        p.steps.push(read_item(e.id));
+    }
+    if let Some(t) = &e.title {
+        let title = check("--title", check_title, t)?.into();
+        p.steps
+            .push(command(e.id, &CommandKind::EditTitle { title }, vec![]));
+    }
+    if let Some(f) = &e.description_file {
+        let kind = CommandKind::EditDescription {
+            description: "".into(),
+        };
+        let holes = vec![fill("/description", Hole::Text(f.clone()))];
+        p.steps.push(command(e.id, &kind, holes));
+    }
+    match (e.agent, e.model) {
+        (None, None) => {}
+        (agent, model) => {
+            let kind = CommandKind::EditAgentModel {
+                agent: agent.and_then(|a| a.0),
+                model: model.and_then(|m| m.0),
+            };
+            let holes = match (agent, model) {
+                (Some(_), None) => vec![fill("/model", Hole::Model)],
+                (None, Some(_)) => vec![fill("/agent", Hole::Agent)],
+                _ => vec![],
+            };
+            p.steps.push(command(e.id, &kind, holes));
+        }
+    }
+    if let Some(eff) = e.effort {
+        let kind = CommandKind::EditEffort { effort: eff.0 };
+        p.steps.push(command(e.id, &kind, vec![]));
+    }
+    if let Some(ty) = e.ty {
+        p.steps
+            .push(command(e.id, &CommandKind::EditType { ty }, vec![]));
+    }
+    Ok(())
+}
+
+fn note(p: &mut Plan, n: &cli::NoteArgs) -> Result<(), Usage> {
+    let body = |b: Option<&PathBuf>, form: &str| {
+        b.map(|f| fill("/body", Hole::Text(f.clone())))
+            .ok_or_else(|| usage(format!("item note {form} needs --body-file")))
+    };
+    if n.lines.is_none() && (n.file.is_some() || n.version.is_some()) {
+        return Err(usage(
+            "item note: <file> and --version go with --lines only",
+        ));
+    }
+    if let Some(lines) = n.lines {
+        let file = n
+            .file
+            .as_deref()
+            .ok_or_else(|| usage("item note --lines needs <file>"))?;
+        let b = body(n.body_file.as_ref(), "--lines")?;
+        file_ref(p, n.id, file, n.version, true);
+        let kind = CommandKind::AddNote {
+            target: AT0,
+            lines,
+            body: "".into(),
+        };
+        p.steps
+            .push(command(n.id, &kind, vec![fill("/target", Hole::At), b]));
+    } else if let Some(note) = n.edit {
+        let b = body(n.body_file.as_ref(), "--edit")?;
+        let kind = CommandKind::EditNote {
+            note,
+            body: "".into(),
+        };
+        p.steps.push(command(n.id, &kind, vec![b]));
+    } else if let Some(note) = n.delete {
+        p.steps
+            .push(command(n.id, &CommandKind::DeleteNote { note }, vec![]));
+    } else {
+        return Err(usage("item note needs --lines, --edit or --delete"));
+    }
+    Ok(())
+}
+
+/// Post inputs; images upload first, their holes under `prefix` (`""` or `/post`).
+fn post(
+    p: &mut Plan,
+    id: ItemId,
+    a: &cli::PostArgs,
+    prefix: &str,
+) -> Result<(NewPost, Vec<Fill>), Usage> {
+    let mut holes = Vec::new();
+    let mut images = Vec::with_capacity(a.image.len());
+    for (i, path) in a.image.iter().enumerate() {
+        let (img, f) = staged(p, Ref::Id(id), path, true, &format!("{prefix}/images/{i}"))?;
+        images.push(img);
+        holes.push(f);
+    }
+    if let Some(f) = &a.body_file {
+        holes.push(fill(&format!("{prefix}/body"), Hole::Text(f.clone())));
+    }
+    let post = NewPost {
+        body: a.body.as_deref().unwrap_or("").into(),
+        needs_reply: a.needs_reply,
+        images: images.into(),
+        cites: a.cite.clone().into(),
+    };
+    Ok((post, holes))
+}
+
+fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
+    use cli::Thread as T;
+    match t {
+        T::Open(o) => {
+            let (post, holes) = post(p, o.id, &o.post, "")?;
+            p.steps
+                .push(command(o.id, &CommandKind::OpenThread(post), holes));
+        }
+        T::Reply(r) => {
+            let (post, holes) = post(p, r.id, &r.post, "/post")?;
+            let kind = CommandKind::Reply {
+                thread: r.thread,
+                post,
+            };
+            p.steps.push(command(r.id, &kind, holes));
+        }
+        T::Resolve(r) => {
+            let kind = CommandKind::ResolveThread {
+                thread: r.thread,
+                note: r.note.as_deref().map(Into::into),
+            };
+            p.steps.push(command(r.id, &kind, vec![]));
+        }
+        T::Reopen(r) => {
+            let kind = CommandKind::ReopenThread { thread: r.thread };
+            p.steps.push(command(r.id, &kind, vec![]));
+        }
+    }
+    Ok(())
+}
+
+fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
+    use cli::Doc as D;
+    match d {
+        D::Upload(u) => {
+            let (file, f) = staged(p, Ref::Id(u.id), &u.path, false, "/file")?;
+            let kind = CommandKind::UploadDoc { doc: u.doc, file };
+            p.steps.push(command(u.id, &kind, vec![f]));
+        }
+        D::Submit(s) => {
+            p.steps.push(command(
+                s.id,
+                &CommandKind::SubmitDoc { doc: s.doc },
+                vec![],
+            ));
+        }
+        D::Approve(a) => {
+            // P5 `Via` consistency: claim-less callers approve as `cli` (R6.3).
+            let via = match (&p.terminal, a.via) {
+                (None, None) => Via::Cli,
+                (None, Some(_)) => {
+                    return Err(usage(
+                        "--via is for Orca terminal callers; without a claim via is cli",
+                    ));
+                }
+                (Some(_), Some(v @ (Via::Verbal | Via::AutoApprove))) => v,
+                (Some(_), Some(_)) => {
+                    return Err(usage(
+                        "invalid value for '--via': expected verbal or auto-approve",
+                    ));
+                }
+                (Some(_), None) => {
+                    return Err(usage(
+                        "doc approve inside an Orca terminal needs --via verbal|auto-approve",
+                    ));
+                }
+            };
+            let mut holes = vec![];
+            let hash = match a.hash {
+                Some(h) => h,
+                None => {
+                    p.steps.push(read_item(a.id));
+                    holes.push(fill("/hash", Hole::DocHash(a.doc)));
+                    ContentHash([0; 32])
+                }
+            };
+            let kind = CommandKind::ApproveDoc {
+                doc: a.doc,
+                hash,
+                via,
+                quote: opt("--quote", check_quote, a.quote.as_ref())?,
+            };
+            p.steps.push(command(a.id, &kind, holes));
+        }
+    }
+    Ok(())
+}
+
+fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
+    use cli::Qa as Q;
+    match q {
+        Q::Cases(c) => {
+            let paths = c
+                .paths
+                .iter()
+                .map(|s| check("--path", check_qa_case_path, s).map(Into::into))
+                .collect::<Result<_, _>>()?;
+            let (file, f) = staged(p, Ref::Id(c.id), &c.path, false, "/file")?;
+            let kind = CommandKind::RecordQaCases { file, paths };
+            p.steps.push(command(c.id, &kind, vec![f]));
+        }
+        Q::CaseReview(r) => {
+            let (report, f) = staged(p, Ref::Id(r.id), &r.path, false, "/report")?;
+            let kind = CommandKind::RecordCaseReview {
+                report,
+                verdict: r.verdict,
+            };
+            p.steps.push(command(r.id, &kind, vec![f]));
+        }
+        Q::Run(r) => {
+            let mut cases = r
+                .cases
+                .iter()
+                .map(|c| case(c))
+                .collect::<Result<Vec<_>, _>>()?;
+            for w in &r.waives {
+                let (name, waiver) = waive(w)?;
+                let c = cases
+                    .iter_mut()
+                    .find(|c| *c.case == *name)
+                    .ok_or_else(|| usage(format!("--waive {name}: no --case {name}")))?;
+                c.waiver = Some(waiver);
+            }
+            let (report, f) = staged(p, Ref::Id(r.id), &r.path, false, "/report")?;
+            let kind = CommandKind::RecordRun {
+                report,
+                head: r.head,
+                cases: cases.into(),
+            };
+            p.steps.push(command(r.id, &kind, vec![f]));
+        }
+        Q::Waive(w) => {
+            let kind = CommandKind::WaiveCase {
+                run: w.run,
+                case: w.case.as_str().into(),
+                waiver: Waiver {
+                    reason: check("--reason", check_reason, &w.reason)?.into(),
+                    follow_up: w.follow_up,
+                },
+            };
+            p.steps.push(command(w.id, &kind, vec![]));
+        }
+    }
+    Ok(())
+}
+
+/// `NAME=pass|blocked|fail:code|fail:case|fail:env`.
+fn case(s: &str) -> Result<CaseResult, Usage> {
+    let bad = |m: String| usage(format!("invalid value '{s}' for '--case': {m}"));
+    let (name, outcome) = s
+        .split_once('=')
+        .ok_or_else(|| bad("expected NAME=OUTCOME".into()))?;
+    if name.is_empty() {
+        return Err(bad("empty NAME".into()));
+    }
+    Ok(CaseResult {
+        case: name.into(),
+        outcome: cli::de::<CaseOutcome>(outcome).map_err(bad)?,
+        waiver: None,
+    })
+}
+
+/// `NAME=FOLLOWUP:REASON`.
+fn waive(s: &str) -> Result<(&str, Waiver), Usage> {
+    let bad = |m: &str| usage(format!("invalid value '{s}' for '--waive': {m}"));
+    let (name, rest) = s
+        .split_once('=')
+        .ok_or_else(|| bad("expected NAME=FOLLOWUP:REASON"))?;
+    let (follow, reason) = rest
+        .split_once(':')
+        .ok_or_else(|| bad("expected NAME=FOLLOWUP:REASON"))?;
+    let follow_up = ItemId::parse(follow).map_err(|_| bad("FOLLOWUP is not an item id"))?;
+    let reason = check("--waive", check_reason, reason)?.into();
+    Ok((name, Waiver { reason, follow_up }))
+}
+
+fn pr_cmd(p: &mut Plan, pr: &cli::Pr) {
+    use cli::Pr as P;
+    let (id, kind) = match pr {
+        P::GrantMerge(i) => (i.id, CommandKind::GrantMerge),
+        P::RevokeMerge(i) => (i.id, CommandKind::RevokeMerge),
+        P::Ci(c) => (
+            c.id,
+            CommandKind::RecordCi {
+                head: c.head,
+                ci: c.ci,
+            },
+        ),
+        P::Conflict(t) => (t.id, CommandKind::RecordConflict { conflict: t.on }),
+        P::Merged(s) => (s.id, CommandKind::RecordMerged { sha: s.sha }),
+        P::Verdict(v) => (v.id, CommandKind::RecordVerdict { verdict: v.verdict }),
+    };
+    p.steps.push(command(id, &kind, vec![]));
+}
+
+fn repo(p: &mut Plan, r: &cli::Repo) {
+    use cli::Repo as R;
+    p.shape = Shape::Other;
+    match r {
+        R::Push(x) => {
+            let body = PushPolicyRequest {
+                repo: x.repo,
+                on: x.on,
+            };
+            p.steps
+                .push(mutate(forms::PUSH_POLICY, None, &body, vec![]));
+        }
+        R::Sync(x) => {
+            let body = RepoRequest { repo: x.repo };
+            p.steps.push(mutate(forms::SYNC, None, &body, vec![]));
+        }
+        R::Login(x) => {
+            let holes = match &x.login {
+                Some(_) => vec![],
+                None => {
+                    // The row's clone path feeds `login::resolve` (R12.2).
+                    p.steps.push(Step::Read(Route::new(forms::SYSTEM, None)));
+                    vec![fill("/login", Hole::Login)]
+                }
+            };
+            let body = LoginRequest {
+                repo: x.repo,
+                login: x.login.as_deref().unwrap_or("").into(),
+            };
+            p.steps.push(mutate(forms::LOGIN, None, &body, holes));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::{Stop, parse};
+    use crate::forms::FORMS;
+    use pernix_model::wire::CmdTag;
+
+    const ID: &str = "it_0123456789";
+    const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    /// Sample args per tagged `FORMS` row, keyed by words + group (R4.6).
+    fn sample(words: &[&str], group: Option<&str>) -> Option<Vec<String>> {
+        let hash = format!("sha256:{}", "ab".repeat(32));
+        let s: Vec<&str> = match (words, group) {
+            (["item", "create"], _) => vec![
+                "--type",
+                "spec",
+                "--title",
+                "T",
+                "--project",
+                "p",
+                "--repo",
+                "r",
+            ],
+            (["item", "move"], _) => vec![ID, "--to", "in-progress", "--reason", "go"],
+            (["item", "start"], _) => vec![ID, "--human"],
+            (["item", "override"], _) => vec![ID, "--reason", "r"],
+            (["item", "edit"], Some("title")) => vec![ID, "--title", "New"],
+            (["item", "edit"], Some("description")) => vec![ID, "--description-file", "d.md"],
+            (["item", "edit"], Some("agent-model")) => {
+                vec![ID, "--agent", "claude", "--model", "none"]
+            }
+            (["item", "edit"], Some("effort")) => vec![ID, "--effort", "high"],
+            (["item", "edit"], Some("type")) => vec![ID, "--type", "one-off"],
+            (["item", "dep", _], _) => vec![ID, "it_abcdefabcd"],
+            (["item", "skips"], _) => vec![ID, "--skip", "qa,pr", "--reason", "r"],
+            (["item", "auto-approve"], _) => vec![ID, "design"],
+            (["item", "auto-merge"], _) => vec![ID, "on"],
+            (["pr", "grant-merge" | "revoke-merge"], _) => vec![ID],
+            (["item", "attach"], _) => vec![ID, "a.png"],
+            (["doc", "upload"], _) => vec![ID, "design", "design.md"],
+            (["doc", "submit"], _) => vec![ID, "tasks"],
+            (["doc", "approve"], _) => vec![ID, "requirements", "--hash", &hash],
+            (["item", "note"], Some("lines")) => {
+                vec![ID, "design.md", "--lines", "3-4", "--body-file", "b.md"]
+            }
+            (["item", "note"], Some("edit")) => {
+                vec![ID, "--edit", "nt_0123456789", "--body-file", "b.md"]
+            }
+            (["item", "note"], Some("delete")) => vec![ID, "--delete", "nt_0123456789"],
+            (["item", "request-changes"], _) => vec![ID, "at_0123456789"],
+            (["thread", "open"], _) => vec![ID, "--body", "hi"],
+            (["thread", "reply"], _) => vec![ID, "th_0123456789", "--body", "hi"],
+            (["thread", "resolve" | "reopen"], _) => vec![ID, "th_0123456789"],
+            (["item", "branch"], _) => vec![ID, "feat/x"],
+            (["item", "pushed"] | ["pr", "merged"], _) => vec![ID, SHA],
+            (["review", "record"] | ["qa", "case-review"], _) => {
+                vec![ID, "r.md", "--verdict", "pass"]
+            }
+            (["qa", "cases"], _) => vec![ID, "c.md", "--path", "docs/test-cases/feature/a.md"],
+            (["qa", "run"], _) => vec![ID, "run.md", "--head", SHA, "--case", "a=pass"],
+            (["qa", "waive"], _) => vec![
+                ID,
+                "--run",
+                "0",
+                "--case",
+                "a",
+                "--follow-up",
+                "it_abcdefabcd",
+                "--reason",
+                "r",
+            ],
+            (["pr", "ci"], _) => vec![ID, "--head", SHA, "--ci", "red:own"],
+            (["pr", "conflict"], _) => vec![ID, "off"],
+            (["pr", "verdict"], _) => vec![ID, "approved"],
+            (["item", "cleanup"], _) => vec![ID, "--fate", "removed", "--fate", "kept:dirty"],
+            (["item", "end"], _) => vec![ID, "--reason", "done"],
+            (["item", "pause"], _) => vec![ID, "--sha", SHA, "--note", "n"],
+            (["item", "resume"], _) => vec![ID],
+            (["item", "ruling"], _) => vec![ID, "--quote", "q"],
+            _ => return None,
+        };
+        Some(s.into_iter().map(str::to_owned).collect())
+    }
+
+    fn argv(a: &[&str]) -> Vec<OsString> {
+        std::iter::once("pernix")
+            .chain(a.iter().copied())
+            .map(OsString::from)
+            .collect()
+    }
+
+    fn plan_of(a: &[&str], env: &Env) -> Result<Plan, Usage> {
+        match parse(argv(a)) {
+            Ok(c) => plan(&c.cmd, &c.global, env),
+            Err(Stop::Usage(u)) => Err(u),
+            Err(Stop::Help(h)) => panic!("help for {a:?}: {h}"),
+        }
+    }
+
+    fn ok(a: &[&str]) -> Plan {
+        plan_of(a, &Env::default()).unwrap_or_else(|u| panic!("{a:?}: {u:?}"))
+    }
+
+    fn kind(body: &BodyT) -> Option<String> {
+        let v: serde_json::Value = serde_json::from_slice(&body.json).ok()?;
+        v.get("kind")?.as_str().map(str::to_owned)
+    }
+
+    fn mutations(p: &Plan) -> Vec<(&Route, &BodyT)> {
+        p.steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Mutate { route, body } => Some((route, body)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_tagged_form_plans_its_tag() {
+        for form in FORMS {
+            let Some(tag) = form.tag else { continue };
+            let args = sample(form.words, form.group)
+                .unwrap_or_else(|| panic!("no sample for {:?} {:?}", form.words, form.group));
+            let mut a: Vec<&str> = form.words.to_vec();
+            a.extend(args.iter().map(String::as_str));
+            let p = ok(&a);
+            let want = serde_json::to_value(tag).unwrap();
+            let hit = mutations(&p).into_iter().any(|(route, body)| {
+                if tag == CmdTag::Create {
+                    route.path == "/api/items" && route.method == "POST" && route.id.is_none()
+                } else {
+                    route.path == "/api/items/{id}/commands"
+                        && route.method == "POST"
+                        && route.id == Some(Ref::Id(ItemId::parse(ID).unwrap()))
+                        && kind(body).as_deref() == want.as_str()
+                }
+            });
+            assert!(hit, "{tag:?}: no Mutate with kind {want} in {:?}", p.steps);
+        }
+    }
+
+    #[test]
+    fn bodies_decode_as_wire_types() {
+        // The placeholder bodies are real `CommandKind`s, so the daemon parser accepts them.
+        for form in FORMS
+            .iter()
+            .filter(|f| f.tag.is_some_and(|t| t != CmdTag::Create))
+        {
+            let args = sample(form.words, form.group).unwrap();
+            let mut a: Vec<&str> = form.words.to_vec();
+            a.extend(args.iter().map(String::as_str));
+            for (route, body) in mutations(&ok(&a)) {
+                if route.path == forms::COMMANDS.1 {
+                    serde_json::from_slice::<CommandKind>(&body.json)
+                        .unwrap_or_else(|e| panic!("{a:?}: {e}"));
+                }
+            }
+        }
+        let p = ok(&[
+            "item",
+            "create",
+            "--type",
+            "spec",
+            "--title",
+            "T",
+            "--project",
+            "p",
+            "--repo",
+            "r",
+        ]);
+        let (_, body) = mutations(&p)[0];
+        let c: CreateItem = serde_json::from_slice(&body.json).unwrap();
+        assert_eq!(c.status, Status::Draft);
+    }
+
+    #[test]
+    fn invalid_values_are_usage() {
+        for bad in [
+            &["item", "show", "it_xyz"][..],
+            &["item", "move", ID, "--to", "nowhere"],
+            &["item", "move", ID],
+            &["item", "pushed", ID, "abc"],
+            &[
+                "item",
+                "note",
+                ID,
+                "d.md",
+                "--lines",
+                "5-2",
+                "--body-file",
+                "b",
+            ],
+            &["item", "note", ID, "--lines", "1-2", "--body-file", "b"],
+            &["item", "note", ID, "d.md"],
+            &["item", "note", ID, "--edit", "nt_0123456789"],
+            &[
+                "item",
+                "create",
+                "--type",
+                "spec",
+                "--title",
+                "T",
+                "--project",
+                "p",
+            ],
+            &[
+                "item",
+                "create",
+                "--type",
+                "spec",
+                "--title",
+                "T",
+                "--project",
+                "p",
+                "--repo",
+                "r",
+                "--status",
+                "qa",
+            ],
+            &[
+                "item",
+                "create",
+                "--type",
+                "x",
+                "--title",
+                "T",
+                "--project",
+                "p",
+                "--repo",
+                "r",
+            ],
+            &[
+                "item",
+                "create",
+                "--type",
+                "spec",
+                "--title",
+                " ",
+                "--project",
+                "p",
+                "--repo",
+                "r",
+            ],
+            &["item", "edit", ID],
+            &["item", "edit", ID, "--effort", "huge"],
+            &["item", "start", ID],
+            &["item", "start", ID, "--human", "--agent", "claude"],
+            &["item", "skips", ID, "--skip", "qa,bogus", "--reason", "r"],
+            &["item", "auto-merge", ID, "maybe"],
+            &["item", "branch", ID, "-bad"],
+            &["item", "download", ID, "a.md", "--json"],
+            &["doc", "approve", ID, "design", "--hash", "sha256:zz"],
+            &["doc", "approve", ID, "design", "--via", "verbal"],
+            &["pr", "ci", ID, "--head", SHA, "--ci", "red:bogus"],
+            &["qa", "run", ID, "r.md", "--head", SHA, "--case", "a"],
+            &[
+                "qa",
+                "run",
+                ID,
+                "r.md",
+                "--head",
+                SHA,
+                "--case",
+                "a=pass",
+                "--waive",
+                "b=it_0123456789:r",
+            ],
+            &["qa", "cases", ID, "c.md", "--path", "../x"],
+            &["thread", "open", ID],
+            &["thread", "reply", ID, "it_0123456789", "--body", "x"],
+            &["repo", "push", "r", "yes"],
+            &[
+                "--key",
+                "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+                "item",
+                "resume",
+                ID,
+            ],
+            &["--key", "bad key", "item", "resume", ID],
+        ] {
+            assert!(plan_of(bad, &Env::default()).is_err(), "{bad:?} planned");
+        }
+    }
+
+    #[test]
+    fn key_derivation_inputs() {
+        assert_eq!(step_key("abc", 1, 1).unwrap().as_str(), "abc");
+        assert_eq!(step_key("abc", 2, 3).unwrap().as_str(), "abc-2");
+        let base = "k".repeat(32);
+        assert_eq!(step_key(&base, 999, 999).unwrap().as_str().len(), 36);
+        assert!(step_key("abc", 1000, 1000).is_err());
+        assert_eq!(ok(&["item", "resume", ID]).keyed(), 1);
+        let p = ok(&[
+            "item",
+            "create",
+            "--type",
+            "spec",
+            "--title",
+            "T",
+            "--project",
+            "p",
+            "--repo",
+            "r",
+            "--attach",
+            "a.md",
+            "--attach",
+            "b.png",
+        ]);
+        assert_eq!(p.keyed(), 3);
+        assert_eq!(ok(&["item", "show", ID]).keyed(), 0);
+        assert_eq!(ok(&["open"]).keyed(), 0);
+        // `--key` reaches `Global` validated; 33 chars are refused by the parser.
+        let c = parse(argv(&["--key", &"k".repeat(32), "system"])).unwrap();
+        assert_eq!(c.global.key.map(|k| k.len()), Some(32));
+        assert!(matches!(
+            parse(argv(&["--key", &"k".repeat(33), "system"])),
+            Err(Stop::Usage(_))
+        ));
+    }
+
+    fn env(vars: &[(&str, &str)]) -> Env {
+        let get = |k: &str| {
+            vars.iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| OsString::from(v))
+        };
+        Env {
+            orca_terminal_handle: get("ORCA_TERMINAL_HANDLE"),
+            orca_pane_key: get("ORCA_PANE_KEY"),
+            orca_worktree_id: get("ORCA_WORKTREE_ID"),
+            pernix_agent: get("PERNIX_AGENT"),
+            pernix_model: get("PERNIX_MODEL"),
+            ..Env::default()
+        }
+    }
+
+    const CLAIM: [(&str, &str); 3] = [
+        ("ORCA_TERMINAL_HANDLE", "term_ab"),
+        ("ORCA_PANE_KEY", "pane-1"),
+        ("ORCA_WORKTREE_ID", "wt-1"),
+    ];
+
+    #[test]
+    fn claim_and_agent_headers() {
+        let p = plan_of(&["system"], &env(&CLAIM)).unwrap();
+        assert_eq!(p.terminal.as_deref(), Some("term_ab pane-1 wt-1"));
+        assert_eq!(p.agent, None);
+        for partial in [&CLAIM[..2], &CLAIM[1..]] {
+            assert_eq!(plan_of(&["system"], &env(partial)).unwrap().terminal, None);
+        }
+        let mut blank = CLAIM;
+        blank[1].1 = "";
+        assert_eq!(plan_of(&["system"], &env(&blank)).unwrap().terminal, None);
+        let a = [("PERNIX_AGENT", "claude"), ("PERNIX_MODEL", "opus")];
+        assert_eq!(
+            plan_of(&["system"], &env(&a)).unwrap().agent.as_deref(),
+            Some("claude opus")
+        );
+        assert_eq!(plan_of(&["system"], &env(&a[..1])).unwrap().agent, None);
+    }
+
+    fn via(p: &Plan) -> String {
+        let (_, body) = *mutations(p).last().unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body.json).unwrap();
+        v["via"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn via_follows_the_claim() {
+        let a = ["doc", "approve", ID, "design"];
+        let p = ok(&a);
+        assert_eq!(via(&p), "cli");
+        // No `--hash`: one item read first, then the hole.
+        assert_eq!(p.steps[0], read_item(ItemId::parse(ID).unwrap()));
+        let (_, body) = mutations(&p)[0];
+        assert_eq!(
+            body.holes,
+            vec![fill("/hash", Hole::DocHash(DocKind::Design))]
+        );
+        let claimed = env(&CLAIM);
+        assert!(plan_of(&a, &claimed).is_err());
+        let mut v = a.to_vec();
+        v.extend(["--via", "verbal"]);
+        assert_eq!(via(&plan_of(&v, &claimed).unwrap()), "verbal");
+        v[5] = "auto-approve";
+        assert_eq!(via(&plan_of(&v, &claimed).unwrap()), "auto-approve");
+        v[5] = "ui";
+        assert!(plan_of(&v, &claimed).is_err());
+    }
+
+    #[test]
+    fn composite_plans() {
+        // create --attach: create, then upload + attach per file on the created id.
+        let p = ok(&[
+            "item",
+            "create",
+            "--type",
+            "spec",
+            "--title",
+            "T",
+            "--project",
+            "p",
+            "--repo",
+            "r",
+            "--description-file",
+            "-",
+            "--attach",
+            "a.md",
+            "--attach",
+            "b.png",
+        ]);
+        assert_eq!(p.steps.len(), 5);
+        let Step::Mutate { body, .. } = &p.steps[0] else {
+            panic!()
+        };
+        assert_eq!(
+            body.holes,
+            vec![fill("/description", Hole::Text("-".into()))]
+        );
+        assert!(matches!(
+            &p.steps[1],
+            Step::Upload {
+                item: Ref::Created,
+                image: false,
+                ..
+            }
+        ));
+        let Step::Mutate { route, body } = &p.steps[4] else {
+            panic!()
+        };
+        assert_eq!(route.id, Some(Ref::Created));
+        assert_eq!(body.holes, vec![fill("", Hole::Staged(1))]);
+        let v: serde_json::Value = serde_json::from_slice(&body.json).unwrap();
+        assert_eq!(v["name"], "b.png");
+
+        // thread reply with images: uploads first, holes under /post.
+        let p = ok(&[
+            "thread",
+            "reply",
+            ID,
+            "th_0123456789",
+            "--body-file",
+            "b.md",
+            "--image",
+            "x.png",
+            "--image",
+            "y.gif",
+        ]);
+        assert!(matches!(p.steps[0], Step::Upload { image: true, .. }));
+        assert!(matches!(p.steps[1], Step::Upload { image: true, .. }));
+        let Step::Mutate { body, .. } = &p.steps[2] else {
+            panic!()
+        };
+        assert_eq!(
+            body.holes,
+            vec![
+                fill("/post/images/0", Hole::Staged(0)),
+                fill("/post/images/1", Hole::Staged(1)),
+                fill("/post/body", Hole::Text("b.md".into())),
+            ]
+        );
+
+        // item edit: read for the agent/model fill, then groups in order.
+        let p = ok(&[
+            "item", "edit", ID, "--type", "spec", "--agent", "codex", "--title", "X", "--effort",
+            "none",
+        ]);
+        assert!(matches!(&p.steps[0], Step::Read(r) if r.path == forms::ITEM.1));
+        let kinds: Vec<_> = mutations(&p)
+            .iter()
+            .map(|(_, b)| kind(b).unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["edit-title", "edit-agent-model", "edit-effort", "edit-type"]
+        );
+        assert_eq!(mutations(&p)[1].1.holes, vec![fill("/model", Hole::Model)]);
+
+        // file refs: by name reads the item; an id or --version does not.
+        let p = ok(&["item", "notes", ID, "design.md", "--html"]);
+        assert_eq!(p.steps.len(), 2);
+        assert_eq!(
+            p.file,
+            Some(FileRef {
+                pick: Pick::Name("design.md".into()),
+                markdown: true
+            })
+        );
+        assert!(p.html);
+        let p = ok(&[
+            "item",
+            "download",
+            ID,
+            "design.md",
+            "--version",
+            "at_0123456789",
+            "-o",
+            "o",
+        ]);
+        assert_eq!(p.steps.len(), 1);
+        assert_eq!(p.output.as_deref(), Some(Path::new("o")));
+        assert!(matches!(
+            p.file,
+            Some(FileRef {
+                pick: Pick::Id(_),
+                markdown: false
+            })
+        ));
+        assert_eq!(ok(&["item", "render", ID, "at_0123456789"]).steps.len(), 1);
+
+        // repo login without --login reads the system status for the clone path.
+        let p = ok(&["repo", "login", "r"]);
+        assert!(matches!(&p.steps[0], Step::Read(r) if r.path == forms::SYSTEM.1));
+        assert_eq!(mutations(&p)[0].1.holes, vec![fill("/login", Hole::Login)]);
+        assert_eq!(ok(&["repo", "login", "r", "--login", "x"]).steps.len(), 1);
+        assert_eq!(
+            mutations(&ok(&["logins", "set"]))[0].1.holes,
+            vec![fill("/logins", Hole::Logins)]
+        );
+        assert!(
+            mutations(&ok(&["logins", "set", "a", "b"]))[0]
+                .1
+                .holes
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn simple_routes() {
+        let p = ok(&["item", "list", "--project", "p", "--repo", "o/r"]);
+        let Step::Read(r) = &p.steps[0] else { panic!() };
+        assert_eq!(
+            (r.path, r.query.as_deref()),
+            ("/api/board", Some("project=p&repo=o/r"))
+        );
+        assert_eq!(p.shape, Shape::Board);
+        let p = ok(&["open", "--no-browser"]);
+        assert!(!p.browser);
+        assert!(ok(&["open"]).browser);
+        let Step::Mutate { route, body } = &ok(&["session", "revoke"]).steps[0] else {
+            panic!()
+        };
+        assert_eq!((route.method, route.path), forms::SESSION);
+        assert!(body.json.is_empty());
+        let p = ok(&[
+            "qa",
+            "run",
+            ID,
+            "r.md",
+            "--head",
+            SHA,
+            "--case",
+            "a=fail:env",
+            "--case",
+            "b=blocked",
+            "--waive",
+            "a=it_abcdefabcd:flaky",
+        ]);
+        let (_, body) = mutations(&p)[0];
+        let k: CommandKind = serde_json::from_slice(&body.json).unwrap();
+        let CommandKind::RecordRun { cases, .. } = k else {
+            panic!()
+        };
+        assert_eq!(cases.len(), 2);
+        assert_eq!(cases[0].waiver.as_ref().map(|w| &*w.reason), Some("flaky"));
+    }
 }
