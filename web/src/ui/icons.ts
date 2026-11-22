@@ -1,0 +1,27 @@
+export const ICONS = {
+  board: { d: "M2.5 3 L6 3 L6 13 L2.5 13 Z M10 3 L13.5 3 L13.5 9.5 L10 9.5 Z", filled: false },
+  inbox: {
+    d: "M2.5 9 L5.5 9 L6.5 11 L9.5 11 L10.5 9 L13.5 9 M2.5 9 L4 3.5 L12 3.5 L13.5 9 L13.5 13 L2.5 13 Z",
+    filled: false,
+  },
+  folder: { d: "M2.5 4 L6.5 4 L8 5.5 L13.5 5.5 L13.5 12.5 L2.5 12.5 Z", filled: false },
+  pulse: { d: "M1.5 8 L4.5 8 L6.5 3.5 L9.5 12.5 L11.5 8 L14.5 8", filled: false },
+  plus: { d: "M8 3 L8 13 M3 8 L13 8", filled: false },
+  "chevron-left": { d: "M10 4 L6 8 L10 12", filled: false },
+  more: {
+    d:
+      "M2.5 8 A1.25 1.25 0 1 1 5 8 A1.25 1.25 0 1 1 2.5 8 Z M6.75 8 A1.25 1.25 0 1 1 9.25 8 A1.25 1.25 0 1 1 6.75 8 Z " +
+      "M11 8 A1.25 1.25 0 1 1 13.5 8 A1.25 1.25 0 1 1 11 8 Z",
+    filled: true,
+  },
+  close: { d: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5", filled: false },
+  alert: { d: "M8 2.5 L14 13 L2 13 Z M8 6.5 L8 9.3 M8 11.3 L8 11.4", filled: false },
+  link: {
+    d: "M6.5 9.5 L9.5 6.5 M7.2 4.3 L8.6 2.9 A2.6 2.6 0 0 1 13.1 7.4 L11.7 8.8 M8.8 11.7 L7.4 13.1 A2.6 2.6 0 0 1 2.9 8.6 L4.3 7.2",
+    filled: false,
+  },
+  copy: { d: "M5.5 5.5 L13 5.5 L13 13 L5.5 13 Z M3 10.5 L3 3 L10.5 3", filled: false },
+  check: { d: "M3.5 8.5 L6.5 11.5 L12.5 4.5", filled: false },
+} as const;
+
+export type IconName = keyof typeof ICONS;
