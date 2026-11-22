@@ -1,0 +1,172 @@
+import { type ComponentChildren, toChildArray, type VNode } from "preact";
+import { renderToString } from "preact-render-to-string";
+import { expect, test, vi } from "vitest";
+import type { BoardEntry, SystemStatus } from "../api";
+import { FilterBar, type FilterBarProps } from "./FilterBar";
+import { chipValue, FilterMenu, listText, rows, summary, withDim } from "./FilterMenu";
+import { type SheetView, sheet } from "./FilterSheet";
+import { EMPTY, type Filters } from "./filters";
+
+const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
+  id,
+  type: "one-off",
+  title: `Title ${id}`,
+  status: "draft",
+  statusSince: 0,
+  assignee: "none",
+  agent: null,
+  model: null,
+  repo: "r1",
+  project: "p1",
+  login: "l",
+  gates: null,
+  seal: "unchecked",
+  flags: [],
+  writable: true,
+  error: null,
+  ...o,
+});
+const flag = (kind: BoardEntry["flags"][number]["kind"]) =>
+  ({ kind, reason: "capacity", raisedAt: 0 }) as BoardEntry["flags"][number];
+
+const es = [
+  entry("A-1", { project: "p1", repo: "r1", type: "spec" }),
+  entry("A-2", { project: "p1", repo: "r2", flags: [flag("blocked")] }),
+  entry("B-1", { project: "p2", repo: "r3", flags: [flag("blocked"), flag("waiting-human")] }),
+];
+const system = { repos: [{ repo: "r1", name: "Org/one" }] } as unknown as SystemStatus;
+
+const props = (f: Partial<Filters> = {}, o: Partial<FilterBarProps> = {}): FilterBarProps => ({
+  filters: { ...EMPTY, ...f },
+  onChange: () => {},
+  entries: es,
+  system,
+  total: 3,
+  shown: 3,
+  mobile: false,
+  ...o,
+});
+const desk = (f?: Partial<Filters>, o?: Partial<FilterBarProps>) =>
+  renderToString(<FilterBar {...props(f, o)} />);
+
+test("chip summaries: All, one value, first +n, labels via labels.ts", () => {
+  expect(summary([])).toBe("All");
+  expect(summary(["a"])).toBe("a");
+  expect(summary(["a", "b", "c"])).toBe("a +2");
+  const f = { ...EMPTY, repos: ["r1", "r2"], flags: ["waiting-human" as const] };
+  expect(chipValue(f, "repo", system)).toBe("Org/one +1");
+  expect(chipValue(f, "flag", system)).toBe("Waiting on you");
+  expect(chipValue(f, "project", system)).toBe("All");
+  expect(desk({ projects: ["p2"] })).toContain('<span class="fb-chip__label">Project</span> p2');
+});
+
+test("count text and Clear filters visibility", () => {
+  const none = desk();
+  expect(none).toContain(">3 items<");
+  expect(none).not.toContain("Clear filters");
+  expect(none).toContain('<kbd class="fb-kbd">/</kbd>');
+  const some = desk({ mine: true }, { shown: 1 });
+  expect(some).toContain(">1 of 3 items<");
+  expect(some).toContain("Clear filters");
+  expect(desk({ text: "x" })).toContain("Clear filters");
+});
+
+test("menu rows: counts, repos of chosen projects, zero-count flags disabled", () => {
+  expect(rows("project", es, EMPTY, system)).toEqual([
+    { key: "p1", label: "p1", count: 2 },
+    { key: "p2", label: "p2", count: 1 },
+  ]);
+  expect(rows("repo", es, { ...EMPTY, projects: ["p1"] }, system)).toEqual([
+    { key: "r1", label: "Org/one", count: 1 },
+    { key: "r2", label: "r2", count: 1 },
+  ]);
+  const flags = rows("flag", es, EMPTY, system);
+  expect(flags.map((r) => r.label)).toEqual([
+    "Blocked",
+    "Waiting on you",
+    "Waiting on foreman",
+    "Needs attention",
+    "Paused",
+    "Tampered",
+  ]);
+  expect(flags[0].count).toBe(2);
+  const html = renderToString(
+    <FilterMenu
+      dim="flag"
+      rows={flags}
+      selected={["blocked"]}
+      onChange={() => {}}
+      onClose={() => {}}
+      opener={{ current: null }}
+    />,
+  );
+  expect(html).not.toContain("Filter");
+  expect(html.match(/disabled/g)?.length).toBe(4);
+  expect(html).toContain("Clear");
+  expect(html).toContain("Done");
+  const proj = renderToString(
+    <FilterMenu
+      dim="project"
+      rows={rows("project", es, EMPTY, system)}
+      selected={[]}
+      onChange={() => {}}
+      onClose={() => {}}
+      opener={{ current: null }}
+    />,
+  );
+  expect(proj).toContain('placeholder="Filter projects"');
+  expect(proj).toContain('<span class="fb-row__count">2</span>');
+});
+
+test("unchoosing a project drops its repos", () => {
+  const f = { ...EMPTY, projects: ["p1", "p2"], repos: ["r1", "r3"] };
+  expect(withDim(f, "project", ["p1"], es).repos).toEqual(["r1"]);
+  expect(withDim(f, "flag", ["paused"], es).repos).toEqual(["r1", "r3"]);
+});
+
+type Node = VNode<{
+  children?: ComponentChildren;
+  footer?: ComponentChildren;
+  onClick?: () => void;
+  "aria-label"?: string;
+}>;
+function find(v: ComponentChildren, text: string, clickable = true): Node | undefined {
+  for (const c of toChildArray(v)) {
+    if (typeof c !== "object") continue;
+    const n = c as Node;
+    const kids = toChildArray(n.props.children);
+    const named = kids.includes(text) || n.props["aria-label"] === text;
+    if (named && (!clickable || typeof n.props.onClick === "function")) return n;
+    const hit = find(n.props.children, text, clickable) ?? find(n.props.footer, text, clickable);
+    if (hit) return hit;
+  }
+}
+
+test("mobile sheet swap: one sheet at a time, Done returns to Filters", () => {
+  const set = vi.fn<(v: SheetView) => void>();
+  const onChange = vi.fn();
+  const p = props({ projects: ["p1", "p2"] }, { onChange, shown: 2, mobile: true });
+
+  const filters = sheet("filters", set, p);
+  expect(filters.props.title).toBe("Filters");
+  find(filters, "Project")?.props.onClick?.();
+  expect(set).toHaveBeenLastCalledWith("project");
+  find(filters, "Flag")?.props.onClick?.();
+  expect(set).toHaveBeenLastCalledWith("flag");
+  find(filters, "Show 2 items")?.props.onClick?.();
+  expect(set).toHaveBeenLastCalledWith(null);
+
+  const repo = sheet("repo", set, p);
+  expect(repo.props.title).toBe("Repo");
+  expect(find(repo, "Repos of p1 and p2.", false)).toBeDefined();
+  find(repo, "Done")?.props.onClick?.();
+  expect(set).toHaveBeenLastCalledWith("filters");
+  find(repo, "Clear")?.props.onClick?.();
+  expect(onChange).toHaveBeenLastCalledWith({ ...p.filters, repos: [] });
+
+  const html = renderToString(<FilterBar {...p} filters={{ ...p.filters, mine: true }} />);
+  expect(html).toContain('<span class="px-badge px-badge--accent">2</span>');
+  expect(html).toContain("Clear Project");
+  expect(html).not.toContain("px-sheet");
+  expect(listText(["a", "b", "c"])).toBe("a, b and c");
+});
