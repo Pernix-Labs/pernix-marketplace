@@ -349,3 +349,49 @@ async fn shutdown_drain_answers_503_on_kept_alive_connections() {
     drop(held);
     stop.join().expect("join").expect("shutdown");
 }
+
+/// `pernix_api::ROUTES` matches what each listener serves (AM2): a row answers on the listeners
+/// its `on` allows and is exactly `not-found` with id `route` on the others.
+#[tokio::test(flavor = "current_thread")]
+async fn routes_table_matches_listeners() {
+    use pernix_api::{On, ROUTES};
+    let mut d = Daemon::new("routes-table");
+    d.procs = Some(support::outside_peer());
+    let session = support::world::seed_session(&d);
+    d.start();
+    let origin = format!("http://{}", d.running.as_ref().expect("up").ui_addr);
+    let ui = support::world::human(&d, &session).header("origin", &origin);
+    let cli = d.cli();
+    for row in ROUTES {
+        let path = row
+            .path
+            .replace("{id}", "it_0000000000000000")
+            .replace("{at}", "at_0000000000000000");
+        for (name, client, allowed) in [
+            ("ui", &ui, row.on != On::Cli),
+            ("cli", &cli, row.on != On::Ui),
+        ] {
+            let client = client.clone().header("content-type", "application/json");
+            let send = client.send(row.method, &path, Bytes::new());
+            // An open SSE stream never ends its body: a stream is an answer, not `not-found`.
+            let r = match tokio::time::timeout(Duration::from_secs(2), send).await {
+                Ok(r) => r,
+                Err(_) if allowed && row.path == "/api/events" => continue,
+                Err(_) => panic!("{} {} on {name}: no answer", row.method, row.path),
+            };
+            let route_404 = r.status == 404
+                && serde_json::from_slice::<Value>(&r.body)
+                    .is_ok_and(|v| v["detail"]["not-found"]["id"] == "route");
+            assert_eq!(
+                route_404,
+                !allowed,
+                "{} {} on {name}: {} {}",
+                row.method,
+                row.path,
+                r.status,
+                String::from_utf8_lossy(&r.body)
+            );
+        }
+    }
+    d.stop();
+}
