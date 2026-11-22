@@ -73,11 +73,12 @@
   font: var(--type-body-14);
   overflow-wrap: anywhere;
 }
-.px-md > :first-child {
-  margin-top: 0;
+.px-md :where(h1, h2, h3, p, ul, ol, pre) {
+  margin: 0;
 }
-.px-md > :last-child {
-  margin-bottom: 0;
+/* 06.3 / kit.py md(): blocks get 12 px from the .px-panel flex gap, list items 6 px */
+.px-md li + li {
+  margin-top: 6px;
 }
 .px-md h1 {
   font: var(--type-md-h1);
