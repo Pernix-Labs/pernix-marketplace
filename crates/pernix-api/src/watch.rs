@@ -1,0 +1,263 @@
+//! CLI watch stream on `GET /api/events` (CLI listener), `POST /api/watch/acks` and the
+//! Orca-change task (design DW6, DW8, DW11, "Arm query", "Replay").
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::http::HeaderValue;
+use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
+use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
+use pernix_engine::Core;
+use pernix_engine::journal::MailFilter;
+use pernix_engine::orca::Shared;
+use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
+use pernix_model::text::{parse_project_key, parse_repo_key};
+use pernix_model::wire::{BoardQuery, WatchAck};
+use pernix_model::{Actor, ItemId, ThreadId};
+use tokio::sync::mpsc;
+
+use crate::errors::ApiError;
+use crate::routes::{App, Who};
+use crate::sse;
+
+/// Keepalive on CLI streams (DW9; the UI keeps 15 s).
+pub const KEEPALIVE: Duration = Duration::from_secs(60);
+/// `item` + `thread` per arm (design "CLI usage").
+const SUBS_MAX: usize = 64;
+
+/// Test seam (`Opts::ack_hook`): called after the ack is journaled, before the 204; `true`
+/// leaves the request unanswered, as if the daemon died there (gate C3).
+pub type AckHook = Arc<dyn Fn() -> bool + Send + Sync>;
+
+fn mail_name(s: &str) -> bool {
+    (1..=32).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c == b'_')
+}
+
+/// Arm query (design "Arm query"); a bad value is `bad-request` naming the field. Values are
+/// taken as sent: every grammar here excludes `%`, `&`, `=` and `+`.
+pub fn parse(query: Option<&str>) -> Result<WatchArgs, ApiError> {
+    let mut a = WatchArgs::default();
+    let (mut board, mut project, mut repo, mut mail, mut types) = (None, None, None, false, None);
+    for kv in query
+        .unwrap_or_default()
+        .split('&')
+        .filter(|s| !s.is_empty())
+    {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        match k {
+            "item" => a
+                .items
+                .push(ItemId::parse(v).map_err(|_| ApiError::BadRequest("item"))?),
+            "thread" => {
+                let bad = || ApiError::BadRequest("thread");
+                let (i, th) = v.split_once(':').ok_or_else(bad)?;
+                let i = ItemId::parse(i).map_err(|_| bad())?;
+                let th = ThreadId::parse(th).map_err(|_| bad())?;
+                a.threads.push((i, th));
+            }
+            "board" if board.is_none() && matches!(v, "set" | "clear") => board = Some(v == "set"),
+            "board" => return Err(ApiError::BadRequest("board")),
+            "project" if project.is_none() => {
+                project = Some(parse_project_key(v).map_err(|_| ApiError::BadRequest("project"))?);
+            }
+            "project" => return Err(ApiError::BadRequest("project")),
+            "repo" if repo.is_none() => {
+                repo = Some(parse_repo_key(v).map_err(|_| ApiError::BadRequest("repo"))?);
+            }
+            "repo" => return Err(ApiError::BadRequest("repo")),
+            "mail" if !mail && v == "1" => mail = true,
+            "mail" => return Err(ApiError::BadRequest("mail")),
+            "types" if types.is_none() => {
+                let names: Vec<&str> = v.split(',').collect();
+                for (i, n) in names.iter().enumerate() {
+                    if !mail_name(n) || *n == "heartbeat" || names[..i].contains(n) {
+                        return Err(ApiError::BadRequest("types"));
+                    }
+                }
+                types = Some(names.into_iter().map(Box::from).collect());
+            }
+            "types" => return Err(ApiError::BadRequest("types")),
+            _ => return Err(ApiError::BadRequest("query")),
+        }
+    }
+    if a.items.len() + a.threads.len() > SUBS_MAX {
+        return Err(ApiError::BadRequest("item"));
+    }
+    if (project.is_some() || repo.is_some()) && board != Some(true) {
+        return Err(ApiError::BadRequest(if project.is_some() {
+            "project"
+        } else {
+            "repo"
+        }));
+    }
+    if types.is_some() && !mail {
+        return Err(ApiError::BadRequest("types"));
+    }
+    a.board = match board {
+        None => BoardArg::Keep,
+        Some(false) => BoardArg::Clear,
+        Some(true) => BoardArg::Set(BoardQuery { project, repo }),
+    };
+    a.mail = mail.then(|| types.map_or(MailFilter::Default, MailFilter::Types));
+    Ok(a)
+}
+
+fn lock(core: &Mutex<Core>) -> std::sync::MutexGuard<'_, Core> {
+    core.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Runs `f` under the core lock on the blocking pool; `None` when the task failed.
+async fn pool<R: Send + 'static>(
+    core: &Arc<Mutex<Core>>,
+    f: impl FnOnce(&mut Core) -> R + Send + 'static,
+) -> Option<R> {
+    let core = Arc::clone(core);
+    tokio::task::spawn_blocking(move || f(&mut lock(&core)))
+        .await
+        .ok()
+}
+
+/// `GET /api/events` on the CLI listener: `arm_begin`, then the 200 stream; slices, `arm_finish`
+/// and live frames follow on the stream task, each step its own lock hold (DW11).
+pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Response, ApiError> {
+    let args = parse(query)?;
+    let p = app.published();
+    let (tx, rx) = mpsc::channel(watch::CHANNEL);
+    let armed = pool(&app.core, move |core| {
+        let row = match who.actor {
+            Actor::Agent(a) => p.terms.row(a.handle.as_str()),
+            Actor::Human | Actor::System => None,
+        };
+        let k = KeyRef {
+            actor: &who.actor,
+            pane: row.map(|t| &*t.pane_key),
+            pty: row.and_then(|t| t.pty_id.as_deref()),
+            wt: row.map(|t| &*t.worktree_id),
+        };
+        core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx)
+    })
+    .await
+    .ok_or(ApiError::Unavailable("core"))?;
+    let (out, body) = sse::channel();
+    let core = Arc::clone(&app.core);
+    tokio::spawn(async move {
+        let sid = armed.sid;
+        for f in armed.first {
+            if out.send(f).await.is_err() {
+                return;
+            }
+        }
+        while pool(&core, move |c| c.watch_arm_slice(sid, watch::SLICE)).await == Some(true) {}
+        let Some(frames) = pool(&core, move |c| c.watch_arm_finish(sid)).await else {
+            return;
+        };
+        for f in frames {
+            if out.send(f).await.is_err() {
+                return;
+            }
+        }
+        sse::pump(rx, &out, KEEPALIVE).await;
+    });
+    let mut r = body.into_response();
+    r.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    Ok(r)
+}
+
+/// `POST /api/watch/acks`: journal write, then 204 (gate C3). `Err(None)` = leave unanswered.
+pub async fn ack(app: &Arc<App>, body: Bytes) -> Result<Response, Option<ApiError>> {
+    let r = pool(&app.core, move |core| {
+        let a: WatchAck<'_> =
+            serde_json::from_slice(&body).map_err(|e| ApiError::Body(e.to_string().into()))?;
+        core.watch_ack(&a).map_err(ApiError::Core)
+    })
+    .await
+    .ok_or(Some(ApiError::Unavailable("core")))?;
+    r.map_err(Some)?;
+    if app.ack_hook.as_ref().is_some_and(|h| h()) {
+        return Err(None);
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Feeds every Orca change (terminals, inbox, runs, workers) to the watch registry (DW7).
+pub async fn orca_changes(core: Arc<Mutex<Core>>, shared: Arc<Shared>) {
+    loop {
+        let p = Arc::clone(
+            &shared
+                .cur
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        if pool(&core, move |c| c.watch_orca(&p.snap, &p.terms))
+            .await
+            .is_none()
+        {
+            return;
+        }
+        shared.orca_changed.notified().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bad(q: &str) -> &'static str {
+        match parse(Some(q)) {
+            Err(ApiError::BadRequest(f)) => f,
+            other => panic!("{q}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn arm_query_parses_every_param() {
+        let a = parse(Some(
+            "item=it_0123456789&thread=it_0123456789:th_0123456789&board=set&project=proj&mail=1&types=worker_done,question",
+        ))
+        .unwrap();
+        assert_eq!(a.items.len(), 1);
+        assert_eq!(a.threads.len(), 1);
+        assert!(matches!(
+            a.board,
+            BoardArg::Set(BoardQuery {
+                project: Some(_),
+                repo: None
+            })
+        ));
+        assert!(matches!(a.mail, Some(MailFilter::Types(ref t)) if t.len() == 2));
+        let a = parse(None).unwrap();
+        assert!(matches!(a.board, BoardArg::Keep));
+        assert!(a.mail.is_none());
+        assert!(matches!(
+            parse(Some("board=clear")).unwrap().board,
+            BoardArg::Clear
+        ));
+        assert!(matches!(
+            parse(Some("mail=1")).unwrap().mail,
+            Some(MailFilter::Default)
+        ));
+    }
+
+    #[test]
+    fn bad_values_name_the_field() {
+        assert_eq!(bad("item=it_x"), "item");
+        assert_eq!(bad("thread=it_0123456789"), "thread");
+        assert_eq!(bad("board=maybe"), "board");
+        assert_eq!(bad("board=set&board=set"), "board");
+        assert_eq!(bad("project=proj"), "project");
+        assert_eq!(bad("board=clear&repo=r1"), "repo");
+        assert_eq!(bad("mail=2"), "mail");
+        assert_eq!(bad("types=question"), "types");
+        assert_eq!(bad("mail=1&types=heartbeat"), "types");
+        assert_eq!(bad("mail=1&types=a,a"), "types");
+        assert_eq!(bad("mail=1&types=a,,b"), "types");
+        assert_eq!(bad("mail=1&types=Big"), "types");
+        assert_eq!(bad("since=00-1"), "query");
+        let over: Vec<String> = (0..65).map(|i| format!("item=it_{i:010x}")).collect();
+        assert_eq!(bad(&over.join("&")), "item");
+    }
+}

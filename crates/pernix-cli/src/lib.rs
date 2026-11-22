@@ -68,6 +68,9 @@ where
             return exit::Local::Usage.code();
         }
     };
+    if let cli::Cmd::Watch(w) = &cli.cmd {
+        return run::watch(w, &cli.global, env, out, err);
+    }
     match build::plan(&cli.cmd, &cli.global, env) {
         Ok(plan) => run::execute(&plan, &cli.global, env, out, err),
         Err(u) => {

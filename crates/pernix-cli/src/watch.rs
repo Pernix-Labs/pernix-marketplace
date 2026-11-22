@@ -1,7 +1,6 @@
 //! `pernix watch` client loop (design "CLI loop", DW9, DW10, R6, R8, R10): one thread, blocking
 //! reads, no timer while idle. Task 5 wires [`run`] to the clap `watch` subcommand.
 
-use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
@@ -10,7 +9,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pernix_model::text::{parse_project_key, parse_repo_key};
-use pernix_model::wire::{EventIdent, Health, WatchAck, WatchHello, WatchState};
+use pernix_model::wire::{EventIdent, Health, WatchHello, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
 use serde_json::Value;
@@ -278,6 +277,37 @@ pub fn run(env: &Env, opts: &WatchOpts, out: &mut dyn Write, err: &mut dyn Write
         outage: false,
     };
     w.main()
+}
+
+/// `WatchAck` JSON (same bytes, test `ack_out_matches_the_wire_type`) without collecting the
+/// mail ids into a `Vec<&str>` (K18: per mail line <= 1).
+struct AckOut<'a> {
+    watch: u64,
+    events: &'a [EventIdent],
+    mail: &'a [Rc<str>],
+}
+
+impl serde::Serialize for AckOut<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        struct Hex(u64);
+        impl serde::Serialize for Hex {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_str(&format_args!("{:016x}", self.0))
+            }
+        }
+        struct Ids<'a>(&'a [Rc<str>]);
+        impl serde::Serialize for Ids<'_> {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_seq(self.0.iter().map(|m| &**m))
+            }
+        }
+        let mut st = s.serialize_struct("WatchAck", 3)?;
+        st.serialize_field("watch", &Hex(self.watch))?;
+        st.serialize_field("events", self.events)?;
+        st.serialize_field("mail", &Ids(self.mail))?;
+        st.end()
+    }
 }
 
 /// How a connection attempt or stream ended.
@@ -778,15 +808,10 @@ impl Watch<'_> {
         let Some(sid) = self.sid else {
             return;
         };
-        let mail: Cow<'_, [&str]> = if self.pending_mail.is_empty() {
-            Cow::Borrowed(&[])
-        } else {
-            Cow::Owned(self.pending_mail.iter().map(|m| &**m).collect())
-        };
-        let a = WatchAck {
+        let a = AckOut {
             watch: sid,
-            events: Cow::Borrowed(&self.pending_ev),
-            mail,
+            events: &self.pending_ev,
+            mail: &self.pending_mail,
         };
         self.ack_buf.clear();
         if serde_json::to_writer(&mut self.ack_buf, &a).is_err() {
@@ -838,6 +863,8 @@ impl Watch<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pernix_model::wire::WatchAck;
+    use std::borrow::Cow;
     use std::ffi::OsString;
 
     const IT: &str = "it_3f9a01c2d4";
@@ -866,6 +893,33 @@ mod tests {
         let e = o.validate(env).unwrap_err();
         assert!(e.starts_with(flag), "{e} should name {flag}");
         assert!(!e.contains('\n'), "one line: {e}");
+    }
+
+    #[test]
+    fn ack_out_matches_the_wire_type() {
+        let events = [EventIdent {
+            item: ItemId::parse(IT).unwrap(),
+            key: pernix_model::text::parse_idem_key("k_7a2f").unwrap(),
+            group: 3,
+        }];
+        for mail in [vec![], vec!["msg_0a1b2c3d4e5f", "msg_1"]] {
+            let rc: Vec<Rc<str>> = mail.iter().map(|m| Rc::from(*m)).collect();
+            for ev in [&events[..], &[]] {
+                let ours = serde_json::to_vec(&AckOut {
+                    watch: 0xab,
+                    events: ev,
+                    mail: &rc,
+                })
+                .unwrap();
+                let wire = serde_json::to_vec(&WatchAck {
+                    watch: 0xab,
+                    events: Cow::Borrowed(ev),
+                    mail: Cow::Borrowed(&mail),
+                })
+                .unwrap();
+                assert_eq!(ours, wire);
+            }
+        }
     }
 
     #[test]

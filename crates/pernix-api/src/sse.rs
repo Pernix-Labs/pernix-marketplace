@@ -1,4 +1,5 @@
 //! `/api/events`: replay from the ring, then the broadcast; keepalive 15 s; lag -> `resync` and close.
+//! CLI watch streams (P7): [`channel`] body and [`pump`] with their own keepalive interval.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -43,6 +44,35 @@ pub fn body<G: Send + Unpin + 'static>(
         rx: out,
         _guard: guard,
     })
+}
+
+/// A body fed by `tx` of the returned channel (CLI watch stream).
+pub fn channel() -> (mpsc::Sender<Bytes>, Body) {
+    let (tx, rx) = mpsc::channel(BUFFER);
+    (tx, Body::new(Stream { rx, _guard: () }))
+}
+
+/// Forwards `rx` to `tx` with a keepalive after `keepalive` without a frame; ends when either
+/// side closes. Idle: one timer reset per frame, no allocation.
+pub async fn pump(mut rx: mpsc::Receiver<Bytes>, tx: &mpsc::Sender<Bytes>, keepalive: Duration) {
+    let timer = tokio::time::sleep(keepalive);
+    tokio::pin!(timer);
+    loop {
+        let frame = tokio::select! {
+            f = rx.recv() => match f {
+                Some(f) => f,
+                None => return,
+            },
+            () = &mut timer => Bytes::from_static(KEEPALIVE_FRAME),
+            () = tx.closed() => return,
+        };
+        if tx.send(frame).await.is_err() {
+            return;
+        }
+        timer
+            .as_mut()
+            .reset(tokio::time::Instant::now() + keepalive);
+    }
 }
 
 async fn forward(
@@ -185,6 +215,21 @@ mod tests {
         });
         let f = tokio::time::timeout(KEEPALIVE + Duration::from_secs(1), next(&mut b)).await;
         assert_eq!(f.expect("no keepalive"), KEEPALIVE_FRAME);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pump_forwards_then_keeps_alive_at_its_interval() {
+        let (tx, rx) = mpsc::channel(4);
+        let (out, mut b) = channel();
+        let every = Duration::from_secs(60);
+        tokio::spawn(async move { pump(rx, &out, every).await });
+        tx.send(Bytes::from_static(b"f\n\n")).await.unwrap();
+        assert_eq!(next(&mut b).await, "f\n\n");
+        let early = tokio::time::timeout(every - Duration::from_secs(1), next(&mut b)).await;
+        assert!(early.is_err(), "keepalive before its interval");
+        assert_eq!(next(&mut b).await, KEEPALIVE_FRAME);
+        drop(tx);
+        assert!(b.frame().await.is_none());
     }
 
     #[tokio::test]

@@ -31,6 +31,8 @@ pub const SYNC: (&str, &str) = ("POST", "/api/repos/sync");
 pub const READ_NOW: (&str, &str) = ("POST", "/api/orca/read-now");
 pub const LOGIN: (&str, &str) = ("POST", "/api/repos/login");
 pub const LOGINS: (&str, &str) = ("PUT", "/api/logins");
+pub const EVENTS: (&str, &str) = ("GET", "/api/events");
+pub const ACKS: (&str, &str) = ("POST", "/api/watch/acks");
 
 const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) -> Form {
     Form {
@@ -94,6 +96,18 @@ pub const FORMS: &[Form] = &[
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),
+    Form {
+        words: &["watch"],
+        route: Some(EVENTS),
+        tag: None,
+        group: Some("stream"),
+    },
+    Form {
+        words: &["watch"],
+        route: Some(ACKS),
+        tag: None,
+        group: Some("ack"),
+    },
     c(&["item", "move"], CmdTag::Move),
     c(&["item", "start"], CmdTag::Start),
     c(&["item", "override"], CmdTag::Override),

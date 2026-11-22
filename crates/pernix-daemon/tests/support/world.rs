@@ -358,3 +358,105 @@ impl Client {
             .await
     }
 }
+
+/// In-process `Core` over a scratch clone bound to `alice` with `items` one-off items created by
+/// `Human`, the first with `edits` more events (P5 alloc/perf world; watch tests). `pre` runs
+/// on the open `Core` before the first item.
+pub fn store_core(
+    s: &super::Scratch,
+    items: usize,
+    edits: usize,
+    pre: impl FnOnce(&mut pernix_engine::Core),
+) -> (
+    pernix_engine::Core,
+    std::sync::Arc<super::TestClock>,
+    Vec<pernix_engine::model::ItemId>,
+) {
+    use std::sync::Arc;
+
+    use pernix_engine::core::RepoState;
+    use pernix_engine::model::text::{parse_idem_key, parse_project_key, parse_repo_key};
+    use pernix_engine::model::{
+        Actor, Channel, Command, CommandKind, CreateItem, ItemType, Status,
+    };
+    use pernix_engine::pernix_orca::{CliEnv, Timeouts};
+    use pernix_engine::roots::Root;
+    use pernix_engine::{Clock, Config, Core, Entropy};
+
+    let bare = s.bare("remote.git");
+    let main = s.clone(&bare, "main");
+    s.ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    let clock = Arc::new(super::TestClock::new());
+    let data = s.root.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let cfg = Config {
+        data: DataDir(data),
+        cap: 2,
+        git: s.git_env(),
+        orca: pernix_orca::Config {
+            user_data_dir: Some(s.root.join("no-orca")),
+            orca_cli: None,
+            cli_env: CliEnv(Box::new([])),
+            timeouts: Timeouts::default(),
+        },
+        orca_install_dir: None,
+        clock: Arc::clone(&clock) as Arc<dyn Clock>,
+        entropy: Arc::new(super::SeqEntropy::new(0x5eed)) as Arc<dyn Entropy>,
+    };
+    let root = Root {
+        orca_id: REPO.into(),
+        path: main,
+        folder: false,
+    };
+    let mut core = Core::open(cfg, &[root], 7);
+    if core.slots()[0].state == RepoState::NeedsLogin {
+        core.bind_login(REPO, "alice").expect("bind login");
+    }
+    pre(&mut core);
+    let html: Arc<str> = Arc::from("<p>x</p>");
+    let mut render = move |_: &str, _| Arc::clone(&html);
+    let mut out = Vec::new();
+    let mut ids = Vec::with_capacity(items);
+    for i in 0..items {
+        let c = CreateItem {
+            ty: ItemType::OneOff,
+            status: Status::Draft,
+            title: format!("Item {i}: board fixture").into(),
+            description: "lorem ipsum dolor sit amet ".repeat(5 + i % 40).into(),
+            project: parse_project_key("proj").expect("project"),
+            repo: parse_repo_key(REPO).expect("repo"),
+            agent: None,
+            model: None,
+            effort: None,
+            auto_approve: None,
+            auto_merge: false,
+            relates_to: Box::new([]),
+            quote: None,
+        };
+        let key = parse_idem_key(&format!("c{i}")).expect("key");
+        ids.push(
+            core.create(c, key, &Actor::Human, Channel::Ui, &mut render, &mut out)
+                .expect("create"),
+        );
+        clock.advance(1);
+    }
+    for k in 0..edits {
+        let cmd = Command {
+            key: parse_idem_key(&format!("t{k}")).expect("key"),
+            kind: CommandKind::EditTitle {
+                title: format!("Title {k:04}").into(),
+            },
+        };
+        core.command(
+            ids[0],
+            cmd,
+            &Actor::Human,
+            Channel::Ui,
+            &mut render,
+            &mut out,
+        )
+        .expect("edit title");
+        clock.advance(1);
+    }
+    (core, clock, ids)
+}
