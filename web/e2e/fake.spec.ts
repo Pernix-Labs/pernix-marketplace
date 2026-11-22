@@ -138,7 +138,7 @@ test("collector fails on a missing static asset, ignores API 401", async ({ cont
     });
   });
   await expect.poll(() => errors).toContainEqual(expect.stringContaining("status of 404"));
-  expect(errors.join("\n")).not.toContain("401");
+  expect(errors.some((e) => /status of 401\b/.test(e))).toBe(false);
   await page.close();
 });
 
