@@ -1,0 +1,299 @@
+import type { Page } from "@playwright/test";
+import type { Board, Status } from "../src/api";
+import { boardOf, event, itemOf, withEvents } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { expect, test } from "./test";
+
+// Local targets in design "Budgets"; asserts are the CI ceilings (6x).
+test.skip(({ isMobile }) => isMobile, "budgets are measured on desktop only");
+test.describe.configure({ timeout: 120_000 });
+
+const STATUSES: Status[] = [
+  "draft",
+  "planned",
+  "specifying",
+  "in-progress",
+  "code-review",
+  "qa",
+  "pr",
+  "done",
+  "abandoned",
+];
+const RUNS = 5;
+const ITEM_CHUNK = /\/assets\/ItemPage-[^/]*\.js$/;
+
+async function ready(page: Page, fake: Fake, board: Board) {
+  fake.setBoard(board);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await waitMark(page, "pernix:board-paint");
+}
+
+const waitMark = (page: Page, name: string) =>
+  expect
+    .poll(() => page.evaluate((n) => performance.getEntriesByName(n).length, name))
+    .toBeGreaterThan(0);
+
+function report(label: string, xs: number[], unit = "ms") {
+  const median = [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  console.log(
+    `${label} median ${median.toFixed(1)} ${unit} (${xs.map((x) => x.toFixed(1)).join(", ")})`,
+  );
+  return median;
+}
+
+/** Clicks every "Show n more" in one task and resolves after the next paint. */
+const expandAll = (page: Page) =>
+  page.evaluate(async () => {
+    const t0 = performance.now();
+    for (const b of document.querySelectorAll<HTMLElement>(".px-col__more")) b.click();
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+    return performance.now() - t0;
+  });
+
+const startLongTasks = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __lt: { t0: number; d: number[]; obs: PerformanceObserver } };
+    const t0 = performance.now();
+    const d: number[] = [];
+    const obs = new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) if (e.startTime >= t0) d.push(e.duration);
+    });
+    obs.observe({ type: "longtask", buffered: true });
+    w.__lt = { t0, d, obs };
+  });
+
+const stopLongTasks = (page: Page) =>
+  page.evaluate(async () => {
+    // Long task entries are delivered after the task ends.
+    await new Promise((done) => setTimeout(done, 200));
+    const w = window as unknown as { __lt: { d: number[]; obs: PerformanceObserver } };
+    w.__lt.obs.disconnect();
+    return w.__lt.d;
+  });
+
+test("B2 300 entries, default view: board-data -> board-paint <= 300 ms", async ({
+  fake,
+  page,
+}) => {
+  const xs: number[] = [];
+  await ready(page, fake, boardOf(300));
+  for (let i = 0; i < RUNS; i++) {
+    if (i > 0) {
+      await page.reload();
+      await waitMark(page, "pernix:board-paint");
+    }
+    xs.push(
+      await page.evaluate(
+        () =>
+          performance.getEntriesByName("pernix:board-paint")[0].startTime -
+          performance.getEntriesByName("pernix:board-data")[0].startTime,
+      ),
+    );
+  }
+  expect(report("B2 board-data -> board-paint", xs)).toBeLessThanOrEqual(300);
+});
+
+test("B3 300 entries, every column expanded: render -> paint <= 900 ms", async ({ fake, page }) => {
+  const xs: number[] = [];
+  await ready(page, fake, boardOf(300));
+  for (let i = 0; i < RUNS; i++) {
+    if (i > 0) {
+      await page.reload();
+      await waitMark(page, "pernix:board-paint");
+    }
+    xs.push(await expandAll(page));
+    await expect(page.locator(".px-col__more")).toHaveCount(0);
+  }
+  expect(report("B3 expand all columns -> paint", xs)).toBeLessThanOrEqual(900);
+});
+
+test("B4 expanded board: scroll sideways and every column, 0 long tasks", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake, boardOf(300));
+  await expandAll(page);
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await startLongTasks(page);
+    await page.evaluate(async () => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const sc = document.querySelector<HTMLElement>(".px-board__cols") as HTMLElement;
+      sc.scrollTo({ left: 0, behavior: "instant" });
+      await frame();
+      const max = sc.scrollWidth - sc.clientWidth;
+      for (let s = 1; s <= 10; s++) {
+        sc.scrollTo({ left: (max * s) / 10, behavior: "instant" });
+        await frame();
+      }
+      for (const col of document.querySelectorAll<HTMLElement>(".px-col[data-status]")) {
+        sc.scrollTo({ left: col.offsetLeft - sc.offsetLeft, behavior: "instant" });
+        const list = col.querySelector<HTMLElement>(".px-col__cards") as HTMLElement;
+        const end = list.scrollHeight - list.clientHeight;
+        for (let s = 1; s <= 10; s++) {
+          list.scrollTo({ top: (end * s) / 10, behavior: "instant" });
+          await frame();
+        }
+        list.scrollTo({ top: 0, behavior: "instant" });
+      }
+    });
+    xs.push((await stopLongTasks(page)).length);
+  }
+  expect(report("B4 long tasks while scrolling", xs, "tasks")).toBe(0);
+});
+
+test("B5 expanded board: drag across all 9 columns in 30 moves, 0 long tasks", async ({
+  fake,
+  page,
+}) => {
+  const board = boardOf(300);
+  for (const e of board.entries) if (e.status === "draft") fake.setItem(itemOf(e));
+  await ready(page, fake, board);
+  await expandAll(page);
+  const card = page.locator('.px-col[data-status="draft"] .px-card--movable').first();
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await page.evaluate(() =>
+      document.querySelector(".px-board__cols")?.scrollTo({ left: 0, behavior: "instant" }),
+    );
+    const box = await card.boundingBox();
+    if (!box) throw new Error("no draft card");
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 10, y + 10);
+    await expect(page.locator(".px-col--accept").first()).toBeVisible(); // moves loaded
+    await startLongTasks(page);
+    for (let m = 0; m < 30; m++) {
+      const s = STATUSES[Math.floor((m * STATUSES.length) / 30)];
+      const x = await page.evaluate((st) => {
+        const sc = document.querySelector<HTMLElement>(".px-board__cols") as HTMLElement;
+        const col = document.querySelector<HTMLElement>(
+          `.px-col[data-status="${st}"]`,
+        ) as HTMLElement;
+        const b = sc.getBoundingClientRect();
+        let r = col.getBoundingClientRect();
+        if (r.left < b.left + 40 || r.right > b.right - 40) {
+          sc.scrollTo({
+            left: col.offsetLeft - sc.offsetLeft - (b.width - r.width) / 2,
+            behavior: "instant",
+          });
+          r = col.getBoundingClientRect();
+        }
+        return r.left + r.width / 2;
+      }, s);
+      await page.mouse.move(x, y + 10);
+    }
+    xs.push((await stopLongTasks(page)).length);
+    await page.mouse.move(box.x, 5); // above the columns: drop on nothing, no move
+    await page.mouse.up();
+    await expect(page.locator(".px-col--accept")).toHaveCount(0);
+  }
+  expect(report("B5 long tasks while dragging", xs, "tasks")).toBe(0);
+});
+
+test("B6 expanded board: one ev + snapshot changing one entry, board-update <= 50 ms", async ({
+  fake,
+  page,
+}) => {
+  const board = boardOf(300);
+  await ready(page, fake, board);
+  await expandAll(page);
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const changed = board.entries.map((e, k) => (k === 10 ? { ...e, title: `Changed ${i}` } : e));
+    fake.setBoard({ ...board, entries: changed });
+    await page.evaluate(() => performance.clearMeasures("pernix:board-update"));
+    fake.emit(event(board.entries[10].id, "field"));
+    await expect(page.getByText(`Changed ${i}`)).toBeVisible();
+    await waitMark(page, "pernix:board-update");
+    xs.push(
+      await page.evaluate(() => performance.getEntriesByName("pernix:board-update")[0].duration),
+    );
+  }
+  expect(report("B6 board-update", xs)).toBeLessThanOrEqual(50);
+});
+
+test("B7 50-event item: gesture start -> targets shown <= 180 ms", async ({ fake, page }) => {
+  const board = boardOf(300);
+  await ready(page, fake, board);
+  const card = page.locator('.px-col[data-status="draft"] .px-card--movable').first();
+  const id = await card.getAttribute("data-id");
+  const e = board.entries.find((x) => x.id === id);
+  if (!e) throw new Error("no draft card");
+  fake.setItem(itemOf(e, { history: withEvents(50, e.id) }));
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await page.evaluate(() => {
+      const w = window as unknown as { __b7: { start?: number; end?: number } };
+      const t: { start?: number; end?: number } = {};
+      w.__b7 = t;
+      window.addEventListener("pointerdown", () => (t.start = performance.now()), {
+        capture: true,
+        once: true,
+      });
+      const mo = new MutationObserver(() => {
+        if (t.start === undefined || !document.querySelector(".px-col--accept")) return;
+        t.end = performance.now();
+        mo.disconnect();
+      });
+      mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    });
+    const box = await card.boundingBox();
+    if (!box) throw new Error("no draft card");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10);
+    const read = () =>
+      page.evaluate(() => {
+        const t = (window as unknown as { __b7: { start?: number; end?: number } }).__b7;
+        return t.end === undefined || t.start === undefined ? null : t.end - t.start;
+      });
+    await expect.poll(read).not.toBeNull();
+    xs.push((await read()) as number);
+    await page.mouse.up(); // dropped on its own column: no move
+    await expect(page.locator(".px-col--accept")).toHaveCount(0);
+  }
+  expect(report("B7 gesture start -> targets shown", xs)).toBeLessThanOrEqual(180);
+});
+
+test("B9 warm cache: card click -> item paint <= 600 ms, no chunk request", async ({
+  fake,
+  page,
+}) => {
+  const assets: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/assets/")) assets.push(r.url());
+  });
+  const warm = page.waitForResponse((r) => ITEM_CHUNK.test(new URL(r.url()).pathname));
+  await ready(page, fake, boardOf(300));
+  await warm;
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await page.evaluate(() => {
+      performance.clearMarks("pernix:item-click");
+      performance.clearMarks("pernix:item-paint");
+      window.addEventListener("click", () => performance.mark("pernix:item-click"), {
+        capture: true,
+        once: true,
+      });
+    });
+    const before = assets.length;
+    const card = page.locator(".px-card[data-id]").nth(i);
+    await card.click();
+    await waitMark(page, "pernix:item-paint");
+    xs.push(
+      await page.evaluate(
+        () =>
+          performance.getEntriesByName("pernix:item-paint")[0].startTime -
+          performance.getEntriesByName("pernix:item-click")[0].startTime,
+      ),
+    );
+    expect(assets.slice(before), "no chunk request between click and paint").toEqual([]);
+    await page.goBack();
+    await expect(page.locator(".px-card[data-id]").first()).toBeVisible();
+  }
+  expect(report("B9 item-click -> item-paint", xs)).toBeLessThanOrEqual(600);
+});

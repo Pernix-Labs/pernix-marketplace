@@ -1,0 +1,94 @@
+// Seams scan: each piece of logic below lives in one module only (design seams, foreman ruling).
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "vitest";
+
+const root = fileURLToPath(new URL(".", import.meta.url));
+
+function files(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const p = join(dir, d.name);
+    if (d.isDirectory()) return files(p);
+    return /\.tsx?$/.test(d.name) && !/\.test\.tsx?$/.test(d.name) ? [p] : [];
+  });
+}
+
+type Seam = {
+  name: string;
+  re: RegExp;
+  /** The seam itself; a `#fn` suffix limits it to that function's body. */
+  home: string;
+  /** Other files allowed to match, each with its reason. */
+  allow: Record<string, string>;
+};
+
+const SEAMS: Seam[] = [
+  {
+    name: "ciAt",
+    re: /\bciAt\b/,
+    home: "item/pr.ts",
+    allow: { "api/PrState.ts": "generated wire type declares the field" },
+  },
+  {
+    name: '"mismatch"',
+    re: /["']mismatch["']/,
+    home: "item/seal.ts",
+    allow: { "api/SealView.ts": "generated wire type declares the value" },
+  },
+  {
+    name: "lww op matching",
+    re: /["']lww["']/,
+    home: "item/lww.ts",
+    allow: {
+      "api/EventKind.ts": "generated wire type declares the kind",
+      "api/Op.ts": "generated wire type declares the op",
+      "text/history.ts": "text-only mapping of the op to its history line",
+    },
+  },
+  { name: ".moves", re: /\.moves\b/, home: "move/flow.ts", allow: {} },
+  { name: "repos name lookup", re: /\.repos\b.*\.name\b/, home: "text/labels.ts", allow: {} },
+  {
+    name: "title text matching",
+    re: /\btitle\b[^\n]*\.(toLowerCase|toUpperCase|includes|startsWith|endsWith|indexOf|match|search)\(|\.test\([^)]*\btitle\b/,
+    home: "board/filters.ts#matchesText",
+    allow: {},
+  },
+];
+
+/** `src` with the body of `export function fn` blanked out (to the first line that is a lone `}`). */
+function without(src: string, fn: string): string {
+  const start = src.indexOf(`export function ${fn}(`);
+  if (start < 0) return src;
+  const end = src.indexOf("\n}\n", start);
+  return src.slice(0, start) + src.slice(end < 0 ? src.length : end + 3);
+}
+
+const sources = files(root).map((p) => ({
+  rel: relative(root, p).split(sep).join("/"),
+  src: readFileSync(p, "utf8"),
+}));
+
+for (const s of SEAMS) {
+  test(`seam: ${s.name} only in ${s.home}`, () => {
+    const [homeFile, fn] = s.home.split("#");
+    const hits: string[] = [];
+    for (const { rel, src } of sources) {
+      if (rel in s.allow) continue;
+      const text = rel === homeFile ? (fn ? without(src, fn) : "") : src;
+      text.split("\n").forEach((line, i) => {
+        if (s.re.test(line)) hits.push(`${rel}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(hits).toEqual([]);
+    // The seam must still exist, or the scan proves nothing.
+    const home = sources.find((f) => f.rel === homeFile);
+    expect(home && s.re.test(home.src), `${s.home} matches`).toBe(true);
+    if (fn) expect(home && without(home.src, fn) !== home.src, `${fn} found`).toBe(true);
+  });
+}
+
+test("seams: every allow-list file exists", () => {
+  const rels = new Set(sources.map((f) => f.rel));
+  for (const s of SEAMS) for (const f of Object.keys(s.allow)) expect(rels, f).toContain(f);
+});

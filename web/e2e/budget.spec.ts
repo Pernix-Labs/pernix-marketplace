@@ -1,4 +1,6 @@
 import { advance } from "./clock";
+import { boardOf } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
 test.skip(({ isMobile }) => isMobile, "budgets are measured on desktop only");
@@ -30,16 +32,44 @@ test("first render: median pernix:ready of 5 cold loads <= 1500 ms", async ({ fa
   expect(median).toBeLessThanOrEqual(1500);
 });
 
-test("idle: no requests and one stream over 120 s", async ({ fake, page }) => {
+const api = (fake: Fake) => fake.requests.filter((r) => / \/api\//.test(r));
+const ITEM_CHUNK = /\/assets\/ItemPage-[^/]*\.js$/;
+
+test("B8 idle /board: no /api/* requests, one stream, one item-chunk fetch over 120 s", async ({
+  fake,
+  page,
+}) => {
+  const chunks: string[] = [];
+  page.on("request", (r) => {
+    if (ITEM_CHUNK.test(new URL(r.url()).pathname)) chunks.push(r.url());
+  });
   await page.clock.install();
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board");
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   // becomeReady asks /api/system once for the login.
   await expect.poll(() => fake.requests).toContain("GET /api/system");
-  const before = [...fake.requests];
+  const before = api(fake);
   await advance(page, fake, 120_000);
-  expect(fake.requests).toEqual(before);
+  expect(api(fake)).toEqual(before);
+  expect(fake.streams()).toBe(1);
+  expect(chunks).toHaveLength(1);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+});
+
+test("B8 idle /items/:id: no /api/* requests and one stream over 120 s", async ({ fake, page }) => {
+  const board = boardOf(24);
+  const id = board.entries[0].id;
+  fake.setBoard(board);
+  await page.clock.install();
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${id}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expect.poll(() => fake.requests).toContain(`GET /api/items/${id}`);
+  await expect.poll(() => fake.requests).toContain("GET /api/system");
+  const before = api(fake);
+  await advance(page, fake, 120_000);
+  expect(api(fake)).toEqual(before);
   expect(fake.streams()).toBe(1);
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
