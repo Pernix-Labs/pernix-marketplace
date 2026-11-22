@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Board } from "../api";
@@ -192,6 +194,15 @@ describe("mobile", () => {
     const html = render({ conn: "session-ended", sessionDialog: true }, "/board", true);
     expect(html).toContain("px-sheet");
     expect(html).toContain("Your session ended");
+    expect(html).toMatch(/class="px-btn px-btn--primary px-btn--touch px-ended__copy"/);
+  });
+
+  test("session ended sheet: Copy keeps intrinsic width, generic sheet buttons stay full width", () => {
+    const css = (f: string) => readFileSync(fileURLToPath(new URL(f, import.meta.url)), "utf8");
+    expect(css("./shell.css")).toMatch(
+      /\.px-sheet__foot \.px-btn\.px-ended__copy \{\s*width: auto;\s*align-self: flex-start;\s*\}/,
+    );
+    expect(css("../ui/ui.css")).toMatch(/\.px-sheet__foot \.px-btn \{\s*width: 100%;\s*\}/);
   });
 
   test("no-data: root header, tab bar, error page", () => {

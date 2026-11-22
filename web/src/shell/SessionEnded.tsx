@@ -15,7 +15,12 @@ const summary = (
 );
 const command = <CodeBlock>$ pernix open</CodeBlock>;
 const Copy = () => (
-  <Button variant="primary" size={useMobile() ? "touch" : "md"} onClick={copyPernixOpen}>
+  <Button
+    variant="primary"
+    size={useMobile() ? "touch" : "md"}
+    class="px-ended__copy"
+    onClick={copyPernixOpen}
+  >
     Copy pernix open
   </Button>
 );

@@ -202,6 +202,11 @@
 .px-ended .px-code {
   align-self: stretch;
 }
+/* Design 13 mobile sheet: Copy stays at intrinsic width, left-aligned. */
+.px-sheet__foot .px-btn.px-ended__copy {
+  width: auto;
+  align-self: flex-start;
+}
 
 /* Copy toast must show over the Session ended scrim. */
 .px-toasts {
