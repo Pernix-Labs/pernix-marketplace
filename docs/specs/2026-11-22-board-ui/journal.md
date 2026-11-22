@@ -97,3 +97,38 @@ run: run_0bd6664bdd9d
 - 2026-11-22T16:59:58Z verify-minted — coord 10 round 1, task task_82b6b4643783
 - 2026-11-22T17:02:04Z worker_done — coord 12, sha ada38fc, rework: 6 visual fixes
 - 2026-11-22T17:02:05Z verify-minted — coord 12 round 2, task task_56fc16a0b293
+- 2026-11-22T17:04:24Z note — C ruling coord 10: verifier REJECT was Files scope only (board.test.tsx count assertion updated for px-card--movable, a needed test update); C adds web/src/board/board.test.tsx to task 10 Files (amendment, verdict ask) and records APPROVE. Nit for final review: BoardPage.tsx:103 shows the moves-read toast when the FailedDialog chunk fails after a server refusal.
+- 2026-11-22T17:04:24Z verdict — coord 10 APPROVE
+- 2026-11-22T17:07:23Z rework-minted — coord 12 round 2, task task_a3cec0073f02
+- 2026-11-22T17:09:42Z worker_done — coord 12, sha 063a713, rework 2: .px-md margins zeroed, li gap 6; 34/28 px match
+- 2026-11-22T17:09:43Z verify-minted — coord 12 round 3, task task_b097e01ef8ef
+- 2026-11-22T17:17:10Z escalation — coord 12: 3rd REJECT — human gate required
+- 2026-11-22T17:17:19Z gate — ask (no gate row; coord 12 stopped by rework cap) on coord 12: third verifier REJECT, two CSS rules for list spacing inside .px-md
+- 2026-11-22T17:18:07Z worker_done — coord 13, sha e04e5c3, 137 passed; MoveTo.tsx:56 subscribe-in-useEffect race (1 in 8) worked around in specs by holding item GET
+- 2026-11-22T17:18:07Z verify-minted — coord 13 round 1, task task_75c56722243b
+- 2026-11-22T17:18:07Z note — product defect from coord 13 (for closeout review fix): web/src/move/MoveTo.tsx:56 subscribes to the gesture in useEffect; a moves read resolving before the effect leaves Move to stuck on skeleton (~1 in 8). Fix: re-render once after g.sub. live/states specs hold GET /api/items/:id until the menu mounts; remove that hold once fixed.
+- 2026-11-22T17:18:07Z gate — coord 12 cap: foreman O1, one more rework limited to two CSS rules in web/src/item/item.css + headless measurement, then scoped verify; 14's item.spec waits for it
+- 2026-11-22T17:20:27Z worker_done — coord 12, sha a27d7c0, rework 4 (foreman O1): li rhythm 6, h4-h6/hr zeroed
+- 2026-11-22T17:20:27Z verify-minted — coord 12 round 4, task task_7ef2ef7969f4
+- 2026-11-22T17:24:25Z verdict — coord 12 APPROVE
+- 2026-11-22T17:24:25Z note — flake seen by coord 12 verifier: states.spec.ts:92 (session ended board) 1 extra GET /api/items/<id>, passed 10/10 on repeat; for coord 13 verify
+- 2026-11-22T17:28:29Z worker_done — coord 15, sha 8104b80, B2 16.5 B3 27.3 B6 0.8 B7 19.9 B9 32.3 ms, B4/B5 0 (median asserted), B8 green
+- 2026-11-22T17:28:29Z verify-minted — coord 15 round 1, task task_228306cc7586
+- 2026-11-22T17:30:59Z verdict — coord 13 APPROVE
+- 2026-11-22T17:30:59Z note — closeout fix list: (a) MoveTo.tsx:56 subscribe in useLayoutEffect + tick if g.targets set, then drop the fake.hold workaround in live/states specs; (b) states.spec.ts:39-49 expectNoMove releases mouse inside card link (likely navigation GET race): release outside card or assert URL stays /board
+- 2026-11-22T17:35:25Z rework-minted — coord 15 round 1, task task_55a85b31d68c
+- 2026-11-22T17:35:28Z note — coord 15 measured (3 runs of perf.spec alone, medians): B2 17.0/19.1/16.5 ms, B3 28.0/28.9/28.2, B4 0, B5 0, B6 0.9/0.8/0.9, B7 19.5/18.0/18.5, B9 33.2/32.6/32.8; B3 is expand-all click->paint proxy (accepted); B1 entry 38893 total 51430
+- 2026-11-22T17:42:22Z note — coord 15 rework 1 (3765a2e, outcome failed): per-run assert; B5 drag saw 1 long task in 1 of 15 runs (run 1 of 3, task 14 e2e possibly running concurrently). Retrying with investigation: attribute the long task; fix in drag/BoardPage if product cause (likely lazy MoveTo chunk compile at gesture start), else prove contention.
+- 2026-11-22T17:47:47Z note — coord 15 B5 investigation: long tasks were compositor Commit stalls (<1 ms page JS) under concurrent playwright load; perf.spec alone 5x: B4/B5 0 every run. Closeout item: make perf.spec run without parallel load (serial project or own e2e step) so B4/B5 cannot flake in the full suite.
+- 2026-11-22T17:47:47Z worker_done — coord 15, sha 3765a2e, rework: per-run 0 assert; B5 miss = contention (trace), alone 5x all 0
+- 2026-11-22T17:47:47Z verify-minted — coord 15 round 2, task task_1994ec590afd
+- 2026-11-22T17:59:06Z note — closeout fix list adds (from coord 14): (c) MoveTo.tsx MoveMenu saves activeElement after MoveList moved focus, so Escape does not return focus to the card (R8.4; test.fail in move-keyboard.spec.ts); (d) drag.ts suppressClick drops its blocker after setTimeout 0, so releasing after Escape-cancel can open the item (drag.spec.ts skips that check). Plan: one coordinator fix worker for (a)-(d) + perf isolation before task 16 so 16's CI evidence covers the fixes.
+- 2026-11-22T17:59:07Z worker_done — coord 14, sha c772776, 204 passed; defects in MoveTo focus return, drag suppressClick, MoveTo subscribe race (test.fail/skip/hold)
+- 2026-11-22T17:59:07Z verify-minted — coord 14 round 1, task task_cf4b8a1ff4c2
+- 2026-11-22T17:59:59Z verdict — coord 15 APPROVE
+- 2026-11-22T18:01:45Z rework-minted — coord 14 round 1, task task_0fdf22b64cac
+- 2026-11-22T18:06:47Z worker_done — coord 14, sha c7a98f2, rework: exact allow-list (2 ERR_FAILED from modulepreload+import), Escape release test.fail, deterministic URL
+- 2026-11-22T18:06:47Z verify-minted — coord 14 round 2, task task_e95a31e31dff
+- 2026-11-22T18:09:32Z verdict — coord 14 APPROVE
+- 2026-11-22T18:09:55Z note — coordinator fix task task_ecf1b4274b4e before task 16: MoveTo subscribe race, focus return, drag suppressClick, states expectNoMove, perf isolation, verifier nits; outside DAG (fixes approved requirements, no product change)
+- 2026-11-22T18:22:58Z note — fix task done: 4820f25 0eaed48 a27c620 700cd25 9e40e2b aaf152d; hold-free specs failed 11/280 before, 0 after (620 passed repeat-each 10); entry 38951 B, total 51504 B; e2e 205 passed; perf in its own workers-1 project after desktop+mobile. Open: item-page header focus return not e2e-tested.
