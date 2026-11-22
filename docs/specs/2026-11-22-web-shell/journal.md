@@ -115,3 +115,4 @@ run: run_dd8af7f0a242
 - 2026-11-22T09:40:47Z note — independent review round 2 task task_725e35371e85
 - 2026-11-22T09:44:32Z note — review round 2: 1 high regression F1 (reconnect window after bare reopen); other fixes verified; 5 skips all desktop-only; fix worker task_beaa553e4cd2
 - 2026-11-22T09:45:53Z note — F1 fixed 5893ae0 (test live.test.ts:207); review rounds done (2 of 2)
+- 2026-11-22T09:46:19Z note — pre-PR literal scan: fixture login matching a real handle in shell.test.tsx; one-off task_41c7d264a3b9 replaces it
