@@ -1,5 +1,5 @@
 import "./lazy.css";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Params } from "../routes";
 import { Button } from "../ui/Button";
 import { ErrorPage } from "../ui/ErrorPage";
@@ -29,10 +29,25 @@ export function prefetchItem(): void {
   loadItem().catch(() => {});
 }
 
+let skeletonFocus = false;
+export function takeSkeletonFocus(): boolean {
+  const had = skeletonFocus;
+  skeletonFocus = false;
+  return had;
+}
+
 export function ItemSkeleton({ id }: { id: string }) {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  // Cleanup runs while the node is still in the document.
+  useLayoutEffect(
+    () => () => {
+      if (h1.current && h1.current === document.activeElement) skeletonFocus = true;
+    },
+    [],
+  );
   return (
     <div class="px-item" aria-busy="true">
-      <h1 class="px-sr-only" tabindex={-1}>
+      <h1 ref={h1} class="px-sr-only" tabindex={-1}>
         {id}
       </h1>
       <div class="px-item__skel">

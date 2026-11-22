@@ -82,7 +82,7 @@ export type Env = {
   wait(on: boolean): void;
   end(): void;
   suppressClick(): void;
-  drop(g: Gesture, to: Status | null): void;
+  drop(g: Gesture, to: Status | null): void | Promise<void>;
 };
 
 export type Session = {
@@ -107,13 +107,13 @@ export function press(from: Status, x0: number, y0: number, env: Env): Session {
     if (!h || h.over !== over || h.targets !== g.targets)
       highlight.set({ from, targets: g.targets, over });
   };
-  const finish = () => {
+  const finish = (keep = false) => {
     done = true;
     off();
     highlight.set(null);
     if (dragging) {
       env.suppressClick();
-      env.end();
+      if (!keep) env.end();
     }
   };
   const s: Session = {
@@ -148,9 +148,10 @@ export function press(from: Status, x0: number, y0: number, env: Env): Session {
       if (done) return;
       const was = dragging;
       const over = hitTest(rects, x, y);
-      finish();
-      if (was) env.drop(g, over);
-      else g.close();
+      finish(was);
+      if (!was) return g.close();
+      env.wait(true);
+      void Promise.resolve(env.drop(g, over)).finally(env.end);
     },
     cancel() {
       if (done) return;
@@ -204,11 +205,7 @@ export function blockClick(t: EventTarget) {
   t.addEventListener("keydown", lift, cap);
 }
 
-export function attach(
-  root: HTMLElement,
-  mobile: boolean,
-  drop: (g: Gesture, to: Status | null) => void,
-): () => void {
+export function attach(root: HTMLElement, mobile: boolean, drop: Env["drop"]): () => void {
   let s: Session | null = null;
   let stopSession = () => {};
 

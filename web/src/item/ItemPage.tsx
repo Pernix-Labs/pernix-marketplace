@@ -2,8 +2,10 @@ import "./item.css";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Fail } from "../client/http";
 import { useLive } from "../live";
+import { announcement } from "../move/flow";
 import { Link } from "../router";
 import type { Params } from "../routes";
+import { useStore } from "../store";
 import { useNow } from "../time";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
@@ -11,7 +13,7 @@ import { Tabs } from "../ui/Tabs";
 import { Details } from "./Details";
 import { Header } from "./Header";
 import { HistoryList } from "./HistoryList";
-import { ItemLoadError, ItemSkeleton } from "./lazy";
+import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
 import { useItem } from "./useItem";
@@ -22,7 +24,8 @@ export const notFound = (f: Fail) =>
 
 export function ItemPage({ params }: { params: Params }) {
   const id = params.id;
-  const { view, fail, retry, set } = useItem(id);
+  const { view, fail, retry, set, fresh } = useItem(id);
+  const said = useStore(announcement);
   const { writable, system } = useLive();
   const mobile = useMobile();
   const now = useNow();
@@ -34,6 +37,10 @@ export function ItemPage({ params }: { params: Params }) {
     painted.current = true;
     requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:item-paint"), 0));
   }, [view]);
+  useLayoutEffect(() => {
+    if (takeSkeletonFocus())
+      document.querySelector<HTMLElement>('.px-item h1[tabindex="-1"]')?.focus();
+  });
 
   if (!view && fail && notFound(fail))
     return (
@@ -65,7 +72,18 @@ export function ItemPage({ params }: { params: Params }) {
   const canMove = view.writable && writable;
   return (
     <div class="px-item">
-      <Header view={view} mobile={mobile} canMove={canMove} system={system} now={now} set={set} />
+      <div class="px-sr-only" role="status" aria-live="polite">
+        {said}
+      </div>
+      <Header
+        view={view}
+        mobile={mobile}
+        canMove={canMove}
+        system={system}
+        now={now}
+        set={set}
+        fresh={fresh}
+      />
       <Notice view={view} mobile={mobile} />
       {!mobile && (
         <Tabs

@@ -110,7 +110,9 @@ const input = (kind: "abandon" | "override" | "move-back", needs = none, item?: 
     <InputDialog
       kind={kind}
       id="it_1"
-      to={kind === "abandon" ? "abandoned" : kind === "override" ? "code-review" : "planned"}
+      from={kind === "override" ? "code-review" : "in-progress"}
+      to={kind === "abandon" ? "abandoned" : kind === "override" ? "in-progress" : "planned"}
+      hold={kind === "override" ? "code-review" : undefined}
       needs={needs}
       item={item}
       onConfirm={() => {}}
@@ -154,6 +156,61 @@ test("dialog strings and disabled danger until a reason", () => {
   expect(more).not.toContain("This drops");
   expect(more).toContain("Reason");
   expect(more).toContain("PR number");
+});
+
+test("override reads the held stage from the wire, not the target status", () => {
+  const item = { review: { rejections: 0 }, qa: { rejections: 2 } } as ItemView;
+  const out = html(
+    <InputDialog
+      kind="override"
+      id="it_1"
+      from="qa"
+      to="in-progress"
+      hold="qa"
+      needs={{ ...none, override: true, reason: true }}
+      item={item}
+      onConfirm={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  expect(out).toContain("Lets it_1 enter QA round 3.");
+  expect(out).toContain("QA rejected it 2 times. It now waits on the foreman.");
+});
+
+test("a forward move that needs input is titled 'Move <id> to <Status>?'", () => {
+  const out = html(
+    <InputDialog
+      kind="move-back"
+      id="it_1"
+      from="qa"
+      to="pr"
+      needs={{ ...none, prRef: true }}
+      onConfirm={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  expect(out).toContain("Move it_1 to PR?");
+  expect(out).not.toContain("back to");
+  expect(out).toMatch(/px-btn--primary[^>]*>Move to PR</);
+});
+
+test("failed precondition shows the daemon's reason for the primary failure", () => {
+  const r: PreconditionReport = {
+    row: "T5",
+    checked: ["assignee-resolved"],
+    failed: ["assignee-resolved"],
+    primary: "assignee-required",
+  };
+  const out = html(<FailedDialog id="it_1" to="in-progress" report={r} onClose={() => {}} />);
+  expect(out).toContain("Needs an assignee. Assign it first, or ask the foreman to start it.");
+});
+
+test("MoveTo with a starting target opens its dialog directly", () => {
+  const out = html(
+    <MoveTo gesture={gesture(targets)} to="abandoned" mobile={false} onDone={() => {}} />,
+  );
+  expect(out).toContain("Abandon it_1?");
+  expect(out).not.toContain('role="menu"');
 });
 
 test("failed precondition lists every checked pre with pass or fail", () => {

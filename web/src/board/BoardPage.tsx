@@ -1,9 +1,9 @@
 import "./board.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Board, BoardEntry, Needs, PreconditionReport, Status } from "../api";
-import { useLive } from "../live";
+import type { Board, BoardEntry, Needs, PreconditionReport, Stage, Status } from "../api";
+import { live, useLive } from "../live";
 import type { InputKind } from "../move/dialogs";
-import { announcement, beginMove, choose, type Gesture } from "../move/flow";
+import { announcement, beginMove, choose, current, type Gesture } from "../move/flow";
 import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
 import { Link } from "../router";
@@ -43,17 +43,8 @@ export function initialStatus(es: BoardEntry[]): Status {
 }
 
 type Drop =
-  | { g: Gesture; kind: InputKind; to: Status; needs: Needs }
+  | { g: Gesture; kind: InputKind; to: Status; needs: Needs; hold?: Stage }
   | { g: Gesture; kind: "failed"; to: Status; report: PreconditionReport };
-
-const settled = (g: Gesture) =>
-  new Promise<void>((done) => {
-    if (g.targets !== null || g.failed) return done();
-    const off = g.sub(() => {
-      off();
-      done();
-    });
-  });
 
 const unchecked = (
   g: Gesture,
@@ -65,7 +56,7 @@ const unchecked = (
 };
 
 export function BoardPage() {
-  const { board, conn, system } = useLive();
+  const { board, conn, system, writable } = useLive();
   useStore(optimistic.overlay);
   const said = useStore(announcement);
   const mobile = useMobile();
@@ -115,12 +106,12 @@ export function BoardPage() {
     if (!el) return;
     const off = attach(el, mobile, async (g, to) => {
       if (to === null || to === g.from) return g.close();
-      await settled(g);
+      await current(g);
       const t = g.targets?.find((x) => x.to === to);
-      if (g.failed || t?.kind !== "allowed") return g.close();
-      const kind = dialogFor(to, t.needs);
+      if (g.failed || t?.kind !== "allowed" || !live.writable()) return g.close();
+      const kind = dialogFor(to, t.needs, t.hold);
       if (kind === "none") void run(g, to);
-      else if (await withUi(g)) setDialog({ g, kind, to, needs: t.needs });
+      else if (await withUi(g)) setDialog({ g, kind, to, needs: t.needs, hold: t.hold });
     });
     const offReq = moveRequest.sub(() => {
       const r = moveRequest.get();
@@ -140,6 +131,14 @@ export function BoardPage() {
     };
   }, [mobile]);
   useEffect(() => () => menuRef.current?.g.close(), []);
+  useEffect(() => {
+    if (writable) return;
+    menuRef.current?.g.close();
+    menuRef.current = null;
+    setMenu(null);
+    dialog?.g.close();
+    setDialog(null);
+  }, [writable]);
 
   return (
     <div ref={root} class={conn === "ready" ? "px-board" : "px-board px-board--dim"}>
@@ -177,7 +176,9 @@ export function BoardPage() {
         <ui.InputDialog
           kind={dialog.kind}
           id={dialog.g.id}
+          from={dialog.g.from}
           to={dialog.to}
+          hold={dialog.hold}
           needs={dialog.needs}
           item={dialog.g.item}
           onConfirm={(input) => void run(dialog.g, dialog.to, input)}

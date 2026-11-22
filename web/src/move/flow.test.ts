@@ -20,6 +20,7 @@ const f = vi.hoisted(() => ({
     res: (r: Result<Applied>) => void;
   }>,
   subs: new Set<(e: EventView) => void>(),
+  resyncs: new Set<() => void>(),
   toast: vi.fn(),
   opt: { sending: vi.fn(), sent: vi.fn(), rollback: vi.fn() },
 }));
@@ -34,11 +35,15 @@ vi.mock("../live", () => ({
     f.subs.add(fn);
     return () => f.subs.delete(fn);
   },
+  onResync: (fn: () => void) => {
+    f.resyncs.add(fn);
+    return () => f.resyncs.delete(fn);
+  },
 }));
 vi.mock("../ui/toasts", () => ({ toast: f.toast }));
 vi.mock("./optimistic", () => f.opt);
 
-const { announcement, beginMove, choose } = await import("./flow");
+const { announcement, beginMove, choose, current } = await import("./flow");
 
 const none = {
   reason: false,
@@ -92,6 +97,7 @@ beforeEach(() => {
   f.reads.length = 0;
   f.sent.length = 0;
   f.subs.clear();
+  f.resyncs.clear();
   f.toast.mockReset();
   for (const m of Object.values(f.opt)) m.mockReset();
   announcement.set("");
@@ -184,11 +190,79 @@ test("allowed: overlay, command with body, 200 -> sent and announced", async () 
   expect(announcement.get()).toBe("Moved it_1 to In Progress.");
 });
 
-test("override needs send the override command", async () => {
-  const g = await loaded({ "in-progress": { allowed: { needs: { ...none, override: true } } } });
+const held = (primary: object, needs = { ...none, override: true, reason: true }) => ({
+  rejected: {
+    error: { preconditions: { row: "T8", checked: ["round-cap"], failed: ["round-cap"], primary } },
+    needs,
+  },
+});
+
+test("engine shape: a held round cap (rejected + round-cap-reached + override) opens Override and sends it", async () => {
+  const g = await loaded({
+    "in-progress": held({ "round-cap-reached": { stage: "code-review" } }) as never,
+  });
+  expect(g.targets).toEqual([
+    {
+      to: "in-progress",
+      kind: "allowed",
+      needs: { ...none, override: true, reason: true },
+      hint: "Asks for a reason",
+      hold: "code-review",
+    },
+  ]);
   void choose(g, "in-progress", { reason: "cap" });
   await flush();
   expect(f.sent[0].body).toEqual({ kind: "override", reason: "cap" });
+});
+
+test("capacity-full stays a locked row and never sends override", async () => {
+  const g = await loaded({
+    "in-progress": held({ "capacity-full": { running: 3, cap: 3 } }) as never,
+  });
+  expect(g.targets?.[0]).toMatchObject({ to: "in-progress", kind: "rejected" });
+  expect(await choose(g, "in-progress", { reason: "cap" })).toBeUndefined();
+  expect(f.sent).toHaveLength(0);
+});
+
+test("needs.override on an allowed verdict (no hold) sends a move, not override", async () => {
+  const g = await loaded({ "in-progress": { allowed: { needs: { ...none, override: true } } } });
+  void choose(g, "in-progress");
+  await flush();
+  expect(f.sent[0].body).toMatchObject({ kind: "move", to: "in-progress" });
+});
+
+test("current() waits for an in-flight re-read and leaves fresh targets", async () => {
+  const g = await loaded();
+  emit("it_1");
+  let done = false;
+  const p = current(g).then(() => {
+    done = true;
+  });
+  await flush();
+  expect(done).toBe(false);
+  f.reads.shift()?.(ok(item({ "in-progress": { allowed: { needs: { ...none, reason: true } } } })));
+  await p;
+  expect(g.targets?.[0]).toMatchObject({ needs: { reason: true } });
+});
+
+test("board gesture re-reads moves on resync; close stops it", async () => {
+  const g = await loaded();
+  for (const fn of [...f.resyncs]) fn();
+  expect(f.reads).toHaveLength(1);
+  f.reads.shift()?.(ok(item(allowedIP)));
+  await flush();
+  g.close();
+  for (const fn of [...f.resyncs]) fn();
+  expect(f.reads).toHaveLength(0);
+});
+
+test("a read failing after close (plain click) says nothing", async () => {
+  const g = beginMove("it_1", "planned");
+  g.close();
+  f.reads.shift()?.({ ok: false, fail: { type: "network" } });
+  await flush();
+  expect(f.toast).not.toHaveBeenCalled();
+  expect(announcement.get()).toBe("");
 });
 
 async function failWith(r: Result<never>) {
@@ -221,7 +295,6 @@ test("other rule refusal rolls back and toasts its text", async () => {
 });
 
 test.each<[string, Result<never>]>([
-  ["network", { ok: false, fail: { type: "network" } }],
   ["offline", { ok: false, fail: { type: "offline" } }],
   ["5xx", { ok: false, fail: { type: "http", status: 502 } }],
   ["non-rule error", apiErr("store", { store: {} })],
@@ -232,8 +305,73 @@ test.each<[string, Result<never>]>([
 });
 
 test("401 rolls back without a toast (shell shows Session ended)", async () => {
-  await failWith(apiErr("auth", { auth: "expired" }));
+  await failWith({
+    ok: false,
+    fail: {
+      type: "api",
+      status: 401,
+      error: { kind: "auth", detail: { auth: "expired" }, message: "m" } as never,
+    },
+  });
   expect(f.toast).not.toHaveBeenCalled();
+});
+
+test("403 bad-origin rolls back and toasts", async () => {
+  await failWith({
+    ok: false,
+    fail: {
+      type: "api",
+      status: 403,
+      error: { kind: "auth", detail: { auth: "bad-origin" }, message: "m" } as never,
+    },
+  });
+  expect(f.toast).toHaveBeenCalledWith("error", "Couldn't move it_1. Nothing changed.");
+});
+
+test("unknown rule variant toasts Error.message", async () => {
+  const g = await loaded();
+  const done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res({
+    ok: false,
+    fail: {
+      type: "api",
+      status: 409,
+      error: {
+        kind: "rule",
+        detail: { rule: { "new-rule": {} } },
+        message: "From daemon.",
+      } as never,
+    },
+  });
+  await done;
+  expect(f.toast).toHaveBeenCalledWith("error", "From daemon.");
+});
+
+test("network failure retries once with the same key; a 200 on retry keeps the move", async () => {
+  const g = await loaded();
+  const done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res({ ok: false, fail: { type: "network" } });
+  await flush();
+  expect(f.sent).toHaveLength(2);
+  expect(f.sent[1].key).toBe(f.sent[0].key);
+  f.sent[1].res(ok({ replayed: true, events: [], itemView: null } as unknown as Applied));
+  expect(await done).toBeUndefined();
+  expect(f.opt.rollback).not.toHaveBeenCalled();
+  expect(f.opt.sent).toHaveBeenCalledWith("it_1");
+});
+
+test("network failure twice rolls back and says the move was not confirmed", async () => {
+  const g = await loaded();
+  const done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res({ ok: false, fail: { type: "network" } });
+  await flush();
+  f.sent[1].res({ ok: false, fail: { type: "network" } });
+  await done;
+  expect(f.opt.rollback).toHaveBeenCalledWith("it_1");
+  expect(f.toast).toHaveBeenCalledWith("error", "Couldn't confirm the move of it_1.");
 });
 
 test("moves read failure toasts, fails the gesture and sends nothing", async () => {
@@ -263,7 +401,7 @@ test("one idempotency key per action, reused on retry", async () => {
   for (let i = 0; i < 2; i++) {
     const done = choose(g, "in-progress");
     await flush();
-    f.sent[i].res({ ok: false, fail: { type: "network" } });
+    f.sent[i].res({ ok: false, fail: { type: "http", status: 502 } });
     await done;
   }
   expect(f.sent[1].key).toBe(f.sent[0].key);
@@ -292,12 +430,25 @@ test("seeded gesture: 200 hands Applied.itemView to onApplied, not when null", a
   const g = beginMove("it_1", "planned", { item: item(allowedIP), onApplied });
   let done = choose(g, "in-progress");
   await flush();
-  f.sent[0].res(ok({ itemView: fresh } as Applied));
+  f.sent[0].res(ok({ itemView: fresh, events: [ev("it_1")] } as Applied));
   await done;
-  expect(onApplied).toHaveBeenCalledWith(fresh);
+  expect(onApplied).toHaveBeenCalledWith(fresh, [ev("it_1")]);
   done = choose(g, "in-progress");
   await flush();
   f.sent[1].res(ok({ itemView: null } as Applied));
   await done;
   expect(onApplied).toHaveBeenCalledTimes(1);
+});
+
+test("seeded gesture: current() takes the page's settled view before choosing", async () => {
+  let settle: (v: ItemView) => void = () => {};
+  const fresh = () => new Promise<ItemView>((r) => (settle = r));
+  const g = beginMove("it_1", "planned", { item: item(allowedIP), onApplied: vi.fn(), fresh });
+  const done = choose(g, "in-progress");
+  await flush();
+  expect(f.sent).toHaveLength(0);
+  settle(item({ "in-progress": { rejected: { error: rejected, needs: none } } }));
+  expect(await done).toBeUndefined();
+  expect(f.sent).toHaveLength(0);
+  expect(g.targets?.[0]).toMatchObject({ kind: "rejected" });
 });

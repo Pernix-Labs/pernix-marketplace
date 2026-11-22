@@ -9,6 +9,7 @@ import type {
   Board,
   EventView,
   ItemView,
+  Status,
   SystemStatus,
 } from "../../src/api";
 import * as fx from "./fixtures";
@@ -71,10 +72,26 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let isDown = false;
   const items = new Map<string, ItemView>();
   const applied = (id: string) => ({ ...fx.applied(id), itemView: items.get(id) ?? fx.item(id) });
-  let onCommand = (id: string, _body: unknown): CommandReply => ({
-    status: 200,
-    body: applied(id),
-  });
+  const move = (id: string, to: Status): CommandReply => {
+    const v = items.get(id) ?? fx.item(id);
+    const moved = { ...v, status: to };
+    items.set(id, moved);
+    board = {
+      ...board,
+      entries: board.entries.map((e) => (e.id === id ? { ...e, status: to } : e)),
+    };
+    const ev = {
+      ...fx.event(id, "status"),
+      id: { item: id, key: hex(), group: 0 },
+      detail: { op: { status: { from: v.status, to, reason: null, quote: null } } },
+    } satisfies EventView;
+    setTimeout(() => emit(ev), 0);
+    return { status: 200, body: { ...fx.applied(id), events: [ev], itemView: moved } };
+  };
+  let onCommand = (id: string, body: unknown): CommandReply => {
+    const b = body as { kind?: string; to?: Status } | null;
+    return b?.kind === "move" && b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+  };
   const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
   const writeAll = (frame: string) =>
@@ -85,6 +102,14 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     for (const res of open) res.socket?.destroy();
     open.clear();
   };
+
+  function emit(e: EventView) {
+    const pos = next++;
+    const frame = `id: ${boot}-${pos}\nevent: ev\ndata: ${JSON.stringify({ ...e, pos, boot })}\n\n`;
+    ring.push({ pos, frame });
+    if (ring.length > RING) ring.shift();
+    void writeAll(frame);
+  }
 
   const send = (res: ServerResponse, status: number, body?: unknown, headers = {}) => {
     res.writeHead(status, {
@@ -291,13 +316,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         release();
       };
     },
-    emit(e) {
-      const pos = next++;
-      const frame = `id: ${boot}-${pos}\nevent: ev\ndata: ${JSON.stringify({ ...e, pos, boot })}\n\n`;
-      ring.push({ pos, frame });
-      if (ring.length > RING) ring.shift();
-      void writeAll(frame);
-    },
+    emit,
     // Lagged: resync frame, then a clean end (engine-api closes the stream).
     resync() {
       for (const res of open) res.end("event: resync\ndata: {}\n\n");

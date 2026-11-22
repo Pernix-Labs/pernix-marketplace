@@ -111,15 +111,21 @@ describe("hit-testing", () => {
     expect(env.rects).toHaveBeenCalledTimes(2);
   });
 
-  test("drop hands the column under the pointer and suppresses the click", () => {
+  test("drop hands the column under the pointer, suppresses the click, keeps the lift until it resolves", async () => {
     const { g, env, s } = setup(TARGETS);
+    let resolve = () => {};
+    env.drop.mockReturnValue(new Promise<void>((r) => (resolve = r)));
     s.move(310, 100);
     s.move(20, 100);
     s.up();
     expect(env.drop).toHaveBeenCalledWith(g, "draft");
     expect(env.suppressClick).toHaveBeenCalledOnce();
-    expect(env.end).toHaveBeenCalledOnce();
     expect(highlight.get()).toBe(null);
+    expect(env.end).not.toHaveBeenCalled(); // lifted card + wait cursor while the drop resolves
+    expect(env.wait).toHaveBeenLastCalledWith(true);
+    resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(env.end).toHaveBeenCalledOnce();
     expect(g.close).not.toHaveBeenCalled();
   });
 

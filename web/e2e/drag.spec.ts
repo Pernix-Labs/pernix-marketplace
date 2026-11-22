@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BoardEntry, Status } from "../src/api";
-import { boardOf, itemOf, type MoveScenario, movesFor, ruleError } from "./fake/fixtures";
+import { applied, boardOf, itemOf, type MoveScenario, movesFor, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -28,8 +28,13 @@ const test = shared.extend<{ expected: string[]; posts: Post[] }>({
           posts.push({ key: r.headers()["idempotency-key"], body: r.postDataJSON() });
       });
       await use(posts);
-      for (const p of posts) expect(p.key, "Idempotency-Key").toBeTruthy();
-      expect(new Set(posts.map((p) => p.key)).size).toBe(posts.length);
+      const bodies = new Map<string | undefined, string>();
+      for (const p of posts) {
+        expect(p.key, "Idempotency-Key").toBeTruthy();
+        const b = JSON.stringify(p.body);
+        expect(bodies.get(p.key) ?? b, "key reused for another body").toBe(b);
+        bodies.set(p.key, b);
+      }
     },
     { auto: true },
   ],
@@ -138,20 +143,24 @@ test("moves in flight: columns stay neutral, the drop waits, then resolves", asy
   await expect(page.locator("html")).toHaveClass(/px-drag--wait/);
   await expect(page.locator(".px-col--accept, .px-col--reject, .px-col__drop")).toHaveCount(0);
   await page.mouse.up();
-  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await expect(page.locator(".px-card--ghost")).toHaveCount(1);
+  await expect(page.locator("html")).toHaveClass(/px-drag--wait/);
   await expect.poll(() => reads(fake, `GET /api/items/${e.id}`)).toBe(1);
   expect(commands(fake, e.id)).toBe(0);
   release();
   await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveClass(/px-drag/);
   await expect.poll(() => commands(fake, e.id)).toBe(1);
 });
 
-test("optimistic move, then Applied, then the next board read wins", async ({
+test("optimistic move, then Applied, then a contradicting board read wins", async ({
   fake,
   page,
   posts,
 }) => {
   const { e } = setup(fake);
+  fake.onCommand((id) => ({ status: 200, body: applied(id) })); // the board keeps the old status
   await ready(page, fake);
   const release = fake.hold(`/api/items/${e.id}/commands`);
   await drop(page, e, "code-review");
@@ -224,12 +233,46 @@ test("other rule refusal shows an Error toast and rolls back", async ({ fake, pa
   await expect(inCol(page, "code-review", e.id)).toHaveCount(0);
 });
 
-test("network failure rolls back with an Error toast", async ({ fake, page }) => {
+test("assignee-required refusal (engine 409 shape) shows the daemon's reason in Failed precondition", async ({
+  fake,
+  page,
+  expected,
+}) => {
+  expected.push(REFUSED);
+  const { e } = setup(fake, "planned");
+  fake.onCommand(() => ({
+    status: 409,
+    body: ruleError({
+      preconditions: {
+        row: "T4",
+        checked: ["assignee-resolved"],
+        failed: ["assignee-resolved"],
+        primary: "assignee-required",
+      },
+    }),
+  }));
+  await ready(page, fake);
+  await drop(page, e, "specifying");
+  const dialog = page.getByRole("dialog", { name: "Can't move to Specifying" });
+  await expect(dialog).toContainText(
+    "Needs an assignee. Assign it first, or ask the foreman to start it.",
+  );
+  await expect(inCol(page, "planned", e.id)).toBeVisible();
+});
+
+test("network failure retries once with the same key, then rolls back with an Error toast", async ({
+  fake,
+  page,
+  posts,
+}) => {
   const { e } = setup(fake);
   fake.onCommand(() => "destroy");
   await ready(page, fake);
   await drop(page, e, "code-review");
-  await expect(toast(page, `Couldn't move ${e.id}. Nothing changed.`)).toBeVisible();
+  await expect(toast(page, `Couldn't confirm the move of ${e.id}.`)).toBeVisible();
+  // Chromium may itself resend on a reset socket, so count keys, not requests.
+  expect(posts.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(posts.map((p) => p.key)).size).toBe(1);
   await expect(inCol(page, "in-progress", e.id)).toBeVisible();
   await expect(inCol(page, "code-review", e.id)).toHaveCount(0);
 });

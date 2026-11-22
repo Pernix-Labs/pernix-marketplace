@@ -380,3 +380,73 @@ test("prefetch: card focus starts the chunk fetch", async ({ fake, page }) => {
   expect(await onCard()).toBe(true);
   await expect.poll(() => chunks.length).toBe(1);
 });
+
+test("switching Overview and History keeps the page: no skeleton, no item read", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "tabs are desktop only");
+  fake.setItem(view({ history: [hist({ title: { from: "a", to: "State item" } })] }));
+  await ready(page, fake, "/items/it_0000000001");
+  await expect(h1(page)).toHaveText("State item");
+  const get = "GET /api/items/it_0000000001";
+  const n = reads(fake, get);
+  await page.evaluate(() => {
+    (window as unknown as { skel: number }).skel = 0;
+    new MutationObserver(() => {
+      if (document.querySelector('.px-item[aria-busy="true"]'))
+        (window as unknown as { skel: number }).skel++;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  const tabs = page.getByRole("navigation", { name: "Item" });
+  await tabs.getByRole("link", { name: "History" }).click();
+  await expect(page).toHaveURL(/\/history$/);
+  await tabs.getByRole("link", { name: "Overview" }).click();
+  await expect(page).toHaveURL(/it_0000000001$/);
+  await expect(h1(page)).toHaveText("State item");
+  expect(await page.evaluate(() => (window as unknown as { skel: number }).skel)).toBe(0);
+  expect(reads(fake, get)).toBe(n);
+});
+
+test("card -> item: focus lands on the loaded item h1, not body", async ({ fake, page }) => {
+  const b = boardOf(24);
+  fake.setBoard(b);
+  await ready(page, fake, "/board");
+  const card = page.locator(".px-card[data-id]").first();
+  const id = await card.getAttribute("data-id");
+  const release = fake.hold("/api/items/");
+  await card.click();
+  await expect(skeleton(page)).toBeVisible();
+  await expect(h1(page)).toBeFocused();
+  release();
+  await expect(h1(page)).toHaveText(`Fixture ${id}`); // the fake's default item
+  await expect(h1(page)).toBeFocused();
+});
+
+test("Move to Planned that needs input opens its dialog directly", async ({ fake, page }) => {
+  const moves = movesFor("draft").map((m) =>
+    m.to === "planned"
+      ? {
+          to: m.to,
+          verdict: {
+            allowed: {
+              needs: {
+                reason: true,
+                quote: false,
+                override: false,
+                confirmDrop: false,
+                supersededBy: false,
+                prRef: false,
+              },
+            },
+          },
+        }
+      : m,
+  ) as ItemView["moves"];
+  fake.setItem(view({ status: "draft", moves }));
+  await ready(page, fake, "/items/it_0000000001");
+  await page.getByRole("button", { name: "Move to Planned" }).click();
+  await expect(page.getByRole("dialog", { name: "Move it_0000000001 to Planned?" })).toBeVisible();
+  await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
+});

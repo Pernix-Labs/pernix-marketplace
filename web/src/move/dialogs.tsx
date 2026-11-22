@@ -1,8 +1,9 @@
 import { useId, useState } from "preact/hooks";
-import type { ItemView, Needs, PreconditionReport, Status } from "../api";
+import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api";
+import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
-import { statusLabel } from "../text/labels";
-import { docsApprovedRows, preText } from "../text/rules";
+import { stageLabel, statusLabel } from "../text/labels";
+import { docsApprovedRows, preFailureText, preText } from "../text/rules";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -30,14 +31,15 @@ export function ready(kind: InputKind, needs: Needs, input: MoveInput): boolean 
   );
 }
 
-/** Rejections so far at the stage `to` enters; the next round is this + 1. */
-const rejections = (item: ItemView, to: Status) =>
-  to === "qa" ? item.qa.rejections : item.review.rejections;
+const rejections = (item: ItemView, stage: Stage) =>
+  stage === "qa" ? item.qa.rejections : item.review.rejections;
 
 export function InputDialog({
   kind,
   id,
+  from,
   to,
+  hold,
   needs,
   item,
   onConfirm,
@@ -45,7 +47,9 @@ export function InputDialog({
 }: {
   kind: InputKind;
   id: string;
+  from: Status;
   to: Status;
+  hold?: Stage;
   needs: Needs;
   /** Override needs it for the round number, Move back for the assignee; Skeleton until it arrives. */
   item?: ItemView | null;
@@ -116,18 +120,20 @@ export function InputDialog({
     );
 
   if (kind === "override") {
-    const n = item ? rejections(item, to) : null;
+    const stage = hold ?? "code-review";
+    const sl = stageLabel(stage);
+    const n = item ? rejections(item, stage) : null;
     return (
       <Overlay
         size="md"
         title="Override the round cap"
-        summary={n === null ? <Skeleton /> : `Lets ${id} enter ${st} round ${n + 1}.`}
+        summary={n === null ? <Skeleton /> : `Lets ${id} enter ${sl} round ${n + 1}.`}
         footer={footer("danger", "Override")}
         onClose={onClose}
       >
         {n !== null && (
           <Banner tone="warning" title="Round cap reached" size={mobile ? "mobile" : "desktop"}>
-            {`${st} rejected it ${n} times. It now waits on the foreman.`}
+            {`${sl} rejected it ${n} times. It now waits on the foreman.`}
           </Banner>
         )}
         {reason("Required. Shown in history with your name.")}
@@ -136,9 +142,10 @@ export function InputDialog({
   }
 
   const a = needs.confirmDrop && item && typeof item.assignee === "object" ? item.assignee : null;
+  const forward = STATUSES.indexOf(to) > STATUSES.indexOf(from);
   return (
     <Overlay
-      title={`Move ${id} back to ${st}?`}
+      title={forward ? `Move ${id} to ${st}?` : `Move ${id} back to ${st}?`}
       summary={needs.confirmDrop ? "This drops the current assignment." : undefined}
       footer={footer("primary", `Move to ${st}`)}
       onClose={onClose}
@@ -196,6 +203,7 @@ export function FailedDialog({
       }
       onClose={onClose}
     >
+      <p class="px-mv-needs">{preFailureText(report.primary, { item })}</p>
       <p class="px-mv-needs">{`Moving ${id} to ${st} needs:`}</p>
       <ul class={`px-mv-checks${mobile ? " px-mv-checks--touch" : ""}`}>
         {failedRows(report, item).map((x) => (

@@ -1,17 +1,18 @@
-import type { CommandKind, Needs, Status } from "../api";
+import type { CommandKind, Needs, Stage, Status } from "../api";
 
 export type DialogKind = "none" | "abandon" | "override" | "move-back";
 export type MoveInput = { reason?: string; supersededBy?: string; quote?: string; pr?: number };
 
-export function dialogFor(to: Status, n: Needs): DialogKind {
+export function dialogFor(to: Status, n: Needs, hold?: Stage): DialogKind {
   if (to === "abandoned") return "abandon";
-  if (n.override) return "override";
+  if (hold) return "override";
   if (n.confirmDrop || n.reason || n.quote || n.prRef) return "move-back";
   return "none";
 }
 
-export function commandFor(to: Status, n: Needs, input: MoveInput): CommandKind {
-  if (dialogFor(to, n) === "override") return { kind: "override", reason: input.reason ?? "" };
+export function commandFor(to: Status, n: Needs, input: MoveInput, hold?: Stage): CommandKind {
+  if (dialogFor(to, n, hold) === "override")
+    return { kind: "override", reason: input.reason ?? "" };
   return {
     kind: "move",
     to,

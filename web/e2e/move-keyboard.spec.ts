@@ -101,3 +101,67 @@ test("Escape returns focus to the card", async ({ fake, page }) => {
   await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
   await expect(page.locator(`.px-col .px-card[data-id="${e.id}"]`)).toBeFocused({ timeout: 1000 });
 });
+
+test("Tab closes the Move to menu", async ({ fake, page }) => {
+  const e = setup(fake);
+  await ready(page, fake);
+  await tabToCard(page, e.id);
+  await openMoveTo(page, e.id);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
+});
+
+test("going offline closes an open Move to menu", async ({ fake, page }) => {
+  const e = setup(fake);
+  await ready(page, fake);
+  await tabToCard(page, e.id);
+  await openMoveTo(page, e.id);
+  fake.down(true);
+  await expect(page.getByRole("menu", { name: "Move to" })).toHaveCount(0);
+  expect(fake.requests).not.toContain(`POST /api/items/${e.id}/commands`);
+});
+
+async function itemPage(page: Page, fake: Fake, e: BoardEntry) {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${e.id}`);
+  await expect(page.locator("main h1")).toHaveText(e.title);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+}
+
+test("item header: Escape in Move to returns focus to the Move to… button", async ({
+  fake,
+  page,
+}) => {
+  const e = setup(fake);
+  await itemPage(page, fake, e);
+  const button = page.getByRole("button", { name: "Move to…" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "Move to" });
+  await expect(menu.locator('[data-state="allowed"]').first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+});
+
+test("item header move is announced and its own event causes no second read", async ({
+  fake,
+  page,
+}) => {
+  const e = setup(fake);
+  await itemPage(page, fake, e);
+  const get = `GET /api/items/${e.id}`;
+  const n = fake.requests.filter((r) => r === get).length;
+  await page.getByRole("button", { name: "Move to…" }).click();
+  await page
+    .getByRole("menu", { name: "Move to" })
+    .getByRole("menuitemradio", { name: /^QA/ })
+    .click();
+  await expect(page.locator(".px-item [role=status][aria-live=polite]")).toHaveText(
+    `Moved ${e.id} to QA.`,
+  );
+  await expect(page.locator(".px-ihead__meta")).toContainText("QA");
+  await page.waitForTimeout(800); // past the 300 ms re-read debounce after the fake's event
+  await expect(page.locator(".px-ihead__meta")).toContainText("QA");
+  expect(fake.requests.filter((r) => r === get).length).toBe(n);
+});

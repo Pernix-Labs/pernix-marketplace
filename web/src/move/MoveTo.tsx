@@ -1,6 +1,6 @@
 import "./move.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Needs, PreconditionReport, Status } from "../api";
+import type { Needs, PreconditionReport, Stage, Status } from "../api";
 import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
 import { statusLabel, typeLabel } from "../text/labels";
@@ -8,11 +8,11 @@ import { BottomSheet } from "../ui/BottomSheet";
 import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 import { FailedDialog, InputDialog, type InputKind } from "./dialogs";
-import { choose, type Gesture } from "./flow";
+import { choose, current, type Gesture } from "./flow";
 import { dialogFor, type MoveInput } from "./needs";
 
 export type Row =
-  | { to: Status; name: string; text: string; state: "allowed"; needs: Needs }
+  | { to: Status; name: string; text: string; state: "allowed"; needs: Needs; hold?: Stage }
   | { to: Status; name: string; text: string; state: "rejected" | "current" };
 
 /** Rows in status order; `null` while the moves read is in flight. */
@@ -25,7 +25,16 @@ export function moveRows(g: Pick<Gesture, "from" | "targets">): Row[] | null {
     const t = ts.find((x) => x.to === to);
     if (!t) return [];
     return t.kind === "allowed"
-      ? [{ to, name, text: t.hint, state: "allowed", needs: t.needs }]
+      ? [
+          {
+            to,
+            name,
+            text: t.hint,
+            state: "allowed",
+            needs: t.needs,
+            ...(t.hold && { hold: t.hold }),
+          },
+        ]
       : [{ to, name, text: t.text, state: "rejected" }];
   });
 }
@@ -33,22 +42,31 @@ export function moveRows(g: Pick<Gesture, "from" | "targets">): Row[] | null {
 type Step =
   | { kind: "pick" }
   | { kind: "sending" }
-  | { kind: InputKind; to: Status; needs: Needs }
+  | { kind: InputKind; to: Status; needs: Needs; hold?: Stage }
   | { kind: "failed"; to: Status; report: PreconditionReport };
+
+function inputStep(g: Gesture, to: Status): Step | null {
+  const t = g.targets?.find((x) => x.to === to);
+  if (t?.kind !== "allowed") return null;
+  const kind = dialogFor(to, t.needs, t.hold);
+  return kind === "none" ? null : { kind, to, needs: t.needs, hold: t.hold };
+}
 
 export function MoveTo({
   gesture: g,
+  to,
   anchor,
   mobile,
   onDone,
 }: {
   gesture: Gesture;
+  to?: Status;
   anchor?: HTMLElement;
   mobile: boolean;
   onDone(): void;
 }) {
   const [, tick] = useState(0);
-  const [step, setStep] = useState<Step>({ kind: "pick" });
+  const [step, setStep] = useState<Step>(() => (to && inputStep(g, to)) || { kind: "pick" });
   const type = useBoard()?.entries.find((e) => e.id === g.id)?.type;
   const done = useRef(onDone);
   done.current = onDone;
@@ -70,11 +88,14 @@ export function MoveTo({
     if (r) setStep({ kind: "failed", to, report: r.failed });
     else done.current();
   };
-  const pick = (row: Row) => {
+  const pick = async (row: Row) => {
     if (row.state !== "allowed") return;
-    const kind = dialogFor(row.to, row.needs);
-    if (kind === "none") void run(row.to);
-    else setStep({ kind, to: row.to, needs: row.needs });
+    await current(g);
+    const t = g.targets?.find((x) => x.to === row.to);
+    if (g.failed || t?.kind !== "allowed") return done.current();
+    const next = inputStep(g, row.to);
+    if (next) setStep(next);
+    else void run(row.to);
   };
 
   if (step.kind === "sending") return null;
@@ -87,7 +108,9 @@ export function MoveTo({
       <InputDialog
         kind={step.kind}
         id={g.id}
+        from={g.from}
         to={step.to}
+        hold={step.hold}
         needs={step.needs}
         item={g.item}
         onConfirm={(input) => void run(step.to, input)}
@@ -102,10 +125,10 @@ export function MoveTo({
         <p class="px-mv-sub">
           {[g.id, type && typeLabel(type), statusLabel(g.from)].filter(Boolean).join(" · ")}
         </p>
-        <MoveList rows={rows} touch onPick={pick} onClose={onDone} />
+        <MoveList rows={rows} touch onPick={(r) => void pick(r)} onClose={onDone} />
       </BottomSheet>
     );
-  return <MoveMenu anchor={anchor} rows={rows} onPick={pick} onClose={onDone} />;
+  return <MoveMenu anchor={anchor} rows={rows} onPick={(r) => void pick(r)} onClose={onDone} />;
 }
 
 function MoveMenu({
@@ -188,8 +211,8 @@ function MoveList({
     else if (e.key === "ArrowUp") go(at - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(items.length - 1);
-    else if (e.key === "Escape" && !touch) {
-      e.preventDefault();
+    else if ((e.key === "Escape" || e.key === "Tab") && !touch) {
+      if (e.key === "Escape") e.preventDefault();
       onClose();
     }
   };

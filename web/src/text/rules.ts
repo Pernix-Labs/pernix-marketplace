@@ -77,7 +77,7 @@ function depsText(u: Until, ctx: RuleCtx): string {
   return deps.map((d) => `${d.target} ${untilLabel(u)} (dependency, until ${u})`).join(", ");
 }
 
-export function ruleText(e: RuleError, ctx: RuleCtx = {}): string {
+export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowed"): string {
   if (typeof e === "string") {
     switch (e) {
       case "item-terminal":
@@ -124,7 +124,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}): string {
       case "case-passed":
         return "That case already passed.";
       default:
-        return assertNever(e, "Not allowed");
+        return assertNever(e, fallback);
     }
   }
   if ("invalid-transition" in e) {
@@ -204,7 +204,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}): string {
   if ("spec-only" in e) return `Only Spec items can ${actionText(e["spec-only"].action)}.`;
   if ("duplicate-dispatch" in e)
     return `Dispatch ${e["duplicate-dispatch"].dispatch} is already recorded.`;
-  return assertNever(e, "Not allowed");
+  return assertNever(e, fallback);
 }
 
 const listText = (xs: string[]) =>

@@ -25,6 +25,7 @@ import type {
   PrState,
   PushPolicy,
   Rendered,
+  RowId,
   RuleError,
   SectionAge,
   Staged,
@@ -311,8 +312,8 @@ const NO_NEEDS = {
 export const ruleError = (rule: RuleError) =>
   ({ kind: "rule", detail: { rule }, message: "rule" }) satisfies ApiError;
 
-const report = (primary: PreFailure, checked: Pre[], failed: Pre[]) =>
-  ({ preconditions: { row: "T4", checked, failed, primary } }) satisfies RuleError;
+const report = (primary: PreFailure, checked: Pre[], failed: Pre[], row: RowId = "T4") =>
+  ({ preconditions: { row, checked, failed, primary } }) satisfies RuleError;
 
 export type MoveScenario =
   | "allowed"
@@ -357,7 +358,17 @@ export function movesFor(from: Status, scenario: MoveScenario = "allowed"): Item
       case "confirm-drop":
         return allowed({ confirmDrop: true });
       case "override":
-        return allowed({ override: true, reason: true });
+        return {
+          rejected: {
+            error: report(
+              { "round-cap-reached": { stage: "code-review" } },
+              ["round-cap"],
+              ["round-cap"],
+              "T8",
+            ),
+            needs: { ...NO_NEEDS, override: true, reason: true },
+          },
+        };
     }
   };
   const verdict = (to: Status, i: number): MoveVerdictView => {

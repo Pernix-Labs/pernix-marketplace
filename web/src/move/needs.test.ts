@@ -20,25 +20,26 @@ const combos: Needs[] = Array.from(
 );
 const input = { reason: "why", supersededBy: "it_2", quote: "q", pr: 7 };
 
-test("every Needs combination x target -> dialog and command body", () => {
+test("every Needs combination x target x hold -> dialog and command body", () => {
   for (const to of STATUSES)
-    for (const n of combos) {
-      const d = dialogFor(to, n);
-      const want =
-        to === "abandoned"
-          ? "abandon"
-          : n.override
-            ? "override"
-            : n.confirmDrop || n.reason || n.quote || n.prRef
-              ? "move-back"
-              : "none";
-      expect(d, `${to} ${JSON.stringify(n)}`).toBe(want);
-      expect(commandFor(to, n, input)).toEqual(
-        d === "override"
-          ? { kind: "override", reason: "why" }
-          : { kind: "move", to, reason: "why", quote: "q", supersededBy: "it_2", pr: 7 },
-      );
-    }
+    for (const n of combos)
+      for (const hold of [undefined, "code-review", "qa"] as const) {
+        const d = dialogFor(to, n, hold);
+        const want =
+          to === "abandoned"
+            ? "abandon"
+            : hold
+              ? "override"
+              : n.confirmDrop || n.reason || n.quote || n.prRef
+                ? "move-back"
+                : "none";
+        expect(d, `${to} ${hold} ${JSON.stringify(n)}`).toBe(want);
+        expect(commandFor(to, n, input, hold)).toEqual(
+          d === "override"
+            ? { kind: "override", reason: "why" }
+            : { kind: "move", to, reason: "why", quote: "q", supersededBy: "it_2", pr: 7 },
+        );
+      }
 });
 
 test("no input sends nulls; empty text fields send null", () => {

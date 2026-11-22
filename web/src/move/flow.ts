@@ -1,6 +1,14 @@
-import type { CommandKind, ItemView, Needs, PreconditionReport, Status } from "../api";
+import type {
+  CommandKind,
+  EventView,
+  ItemView,
+  Needs,
+  PreconditionReport,
+  Stage,
+  Status,
+} from "../api";
 import * as client from "../client/routes";
-import { subscribe } from "../live";
+import { onResync, subscribe } from "../live";
 import { store } from "../store";
 import { statusLabel } from "../text/labels";
 import { ruleText, targetHint } from "../text/rules";
@@ -9,7 +17,7 @@ import { commandFor, type MoveInput } from "./needs";
 import * as optimistic from "./optimistic";
 
 export type Target =
-  | { to: Status; kind: "allowed"; needs: Needs; hint: string }
+  | { to: Status; kind: "allowed"; needs: Needs; hint: string; hold?: Stage }
   | { to: Status; kind: "rejected"; text: string };
 export type Gesture = {
   id: string;
@@ -40,7 +48,20 @@ export function targetsOf(item: ItemView): Target[] {
           hint: targetHint(m.to, v.allowed.needs),
         },
       ];
-    return [{ to: m.to, kind: "rejected", text: ruleText(v.rejected.error, { item }) }];
+    const { error, needs } = v.rejected;
+    // Engine: a held round cap is a rejection carrying needs.override.
+    const p = typeof error === "object" && "preconditions" in error && error.preconditions.primary;
+    if (needs.override && typeof p === "object" && "round-cap-reached" in p)
+      return [
+        {
+          to: m.to,
+          kind: "allowed",
+          needs,
+          hint: targetHint(m.to, needs),
+          hold: p["round-cap-reached"].stage,
+        },
+      ];
+    return [{ to: m.to, kind: "rejected", text: ruleText(error, { item }) }];
   });
 }
 
@@ -54,7 +75,11 @@ export async function loadTargets(
 }
 
 /** Item page: targets from its own view, no GET, no own subscription (DS2, DS10). */
-export type Seed = { item: ItemView; onApplied(v: ItemView): void };
+export type Seed = {
+  item: ItemView;
+  onApplied(v: ItemView, events: EventView[]): void;
+  fresh?(): Promise<ItemView | null>;
+};
 
 type Inner = {
   reading: Promise<void>;
@@ -66,6 +91,7 @@ const inner = new WeakMap<Gesture, Inner>();
 export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
   const subs = new Set<() => void>();
   let off = () => {};
+  let closed = false;
   const g: Gesture = {
     id,
     from,
@@ -77,6 +103,7 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
       return () => subs.delete(fn);
     },
     close() {
+      closed = true;
       off();
       subs.clear();
     },
@@ -91,7 +118,7 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
   // shortcut: one read per event, the latest wins; coalesce if bursts of events show up in perf.
   const read = () => {
     const p: Promise<void> = loadTargets(id, from).then((t) => {
-      if (p !== s.reading || g.failed) return;
+      if (p !== s.reading || g.failed || closed) return;
       g.targets = t?.targets ?? null;
       g.item = t?.item ?? null;
       if (t === null) {
@@ -102,9 +129,16 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
     });
     s.reading = p;
   };
-  off = subscribe((e) => {
+  const offEv = subscribe((e) => {
     if (e.id.item === id && !g.failed) read();
   });
+  const offResync = onResync(() => {
+    if (!g.failed) read();
+  });
+  off = () => {
+    offEv();
+    offResync();
+  };
   read();
   return g;
 }
@@ -114,6 +148,23 @@ function say(text: string) {
   toast("error", text);
 }
 
+export async function current(g: Gesture): Promise<void> {
+  const s = inner.get(g);
+  if (!s) return;
+  if (s.seed?.fresh) {
+    const v = await s.seed.fresh();
+    if (v && v !== g.item) {
+      g.item = v;
+      g.targets = targetsOf(v);
+    }
+    return;
+  }
+  for (let p = s.reading; ; p = s.reading) {
+    await p;
+    if (p === s.reading) break;
+  }
+}
+
 export async function choose(
   g: Gesture,
   to: Status,
@@ -121,35 +172,39 @@ export async function choose(
 ): Promise<{ failed: PreconditionReport } | undefined> {
   const s = inner.get(g);
   if (!s) return;
-  for (let p = s.reading; ; p = s.reading) {
-    await p;
-    if (p === s.reading) break;
-  }
+  await current(g);
   const t = g.targets?.find((x) => x.to === to);
   if (g.failed || to === g.from || t?.kind !== "allowed") return;
-  const body = commandFor(to, t.needs, input);
+  const body = commandFor(to, t.needs, input, t.hold);
   const k = JSON.stringify(body);
   const send = s.sends.get(k) ?? client.action(client.command);
   s.sends.set(k, send);
   optimistic.sending(g.id, to);
-  const r = await send(g.id, body);
+  let r = await send(g.id, body);
+  // Unknown outcome: one retry with the same Idempotency-Key is safe (the daemon replays it).
+  const lost = !r.ok && r.fail.type === "network";
+  if (lost) r = await send(g.id, body);
   if (r.ok) {
     optimistic.sent(g.id);
-    if (s.seed && r.value.itemView) s.seed.onApplied(r.value.itemView);
+    if (s.seed && r.value.itemView) s.seed.onApplied(r.value.itemView, r.value.events);
     announcement.set(`Moved ${g.id} to ${statusLabel(to)}.`);
     return;
   }
   optimistic.rollback(g.id);
   const f = r.fail;
-  if (f.type === "api" && f.error.kind === "auth") return; // shell shows Session ended
+  if (f.type === "api" && f.status === 401) return; // shell shows Session ended
   if (f.type === "api" && "rule" in f.error.detail) {
     const rule = f.error.detail.rule;
     if (typeof rule === "object" && "preconditions" in rule) {
       announcement.set(`Can't move to ${statusLabel(to)}.`);
       return { failed: rule.preconditions };
     }
-    say(ruleText(rule));
+    say(ruleText(rule, {}, f.error.message));
     return;
   }
-  say(`Couldn't move ${g.id}. Nothing changed.`);
+  say(
+    lost && f.type === "network"
+      ? `Couldn't confirm the move of ${g.id}.`
+      : `Couldn't move ${g.id}. Nothing changed.`,
+  );
 }

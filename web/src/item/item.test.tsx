@@ -169,6 +169,7 @@ describe("header actions per status", () => {
         system={null}
         now={0}
         set={() => {}}
+        fresh={async () => null}
       />,
     );
     expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
@@ -187,6 +188,7 @@ describe("header actions per status", () => {
           system={null}
           now={0}
           set={() => {}}
+          fresh={async () => null}
         />,
       );
     expect(draft(movesFor("draft"))).toContain("Move to Planned");
@@ -201,6 +203,7 @@ describe("header actions per status", () => {
         system={null}
         now={0}
         set={() => {}}
+        fresh={async () => null}
       />,
     );
     expect(s).not.toContain("px-ihead__actions");

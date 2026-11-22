@@ -1,6 +1,13 @@
 import { createPortal } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { DocGate, ItemView, PreconditionReport, SystemStatus } from "../api";
+import type {
+  DocGate,
+  EventView,
+  ItemView,
+  PreconditionReport,
+  Status,
+  SystemStatus,
+} from "../api";
 import { sortedFlags } from "../board/Card";
 import { FailedDialog } from "../move/dialogs";
 import { beginMove, choose, type Gesture, targetsOf } from "../move/flow";
@@ -29,7 +36,7 @@ const DOCS = ["requirements", "design", "tasks"] as const;
 
 export const terminal = (v: ItemView) => v.status === "done" || v.status === "abandoned";
 
-type Open = { g: Gesture; anchor?: HTMLElement };
+type Open = { g: Gesture; anchor?: HTMLElement; to?: Status };
 export type HeaderAction = "planned" | "move" | "pr";
 
 export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
@@ -48,6 +55,7 @@ export function Header({
   system,
   now,
   set,
+  fresh,
 }: {
   view: ItemView;
   mobile: boolean;
@@ -55,7 +63,8 @@ export function Header({
   system: SystemStatus | null;
   now: number;
   /** `useItem().set`: a 200's `Applied.itemView` replaces the view without a second read. */
-  set(v: ItemView): void;
+  set(v: ItemView, events: EventView[]): void;
+  fresh(): Promise<ItemView | null>;
 }) {
   const move = canMove && !terminal(v);
   const planned =
@@ -65,7 +74,7 @@ export function Header({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById(HEADER_SLOT)), []);
 
-  const seeded = () => beginMove(v.id, v.status, { item: v, onApplied: set });
+  const seeded = () => beginMove(v.id, v.status, { item: v, onApplied: set, fresh });
   const openRef = useRef(open);
   openRef.current = open;
   // A new view while Move to is open replaces its gesture, so targets follow the one item read.
@@ -76,14 +85,19 @@ export function Header({
     setOpen({ ...o, g: seeded() });
   }, [v]);
   useEffect(() => () => openRef.current?.g.close(), []);
+  useEffect(() => {
+    if (canMove) return;
+    openRef.current?.g.close();
+    setOpen(null);
+  }, [canMove]);
 
   const moveTo = (e: MouseEvent) =>
     setOpen({ g: seeded(), anchor: e.currentTarget as HTMLElement });
   const toPlanned = async (e: MouseEvent) => {
     if (planned?.kind !== "allowed") return;
     const g = seeded();
-    if (dialogFor("planned", planned.needs) !== "none") {
-      setOpen({ g, anchor: e.currentTarget as HTMLElement });
+    if (dialogFor("planned", planned.needs, planned.hold) !== "none") {
+      setOpen({ g, anchor: e.currentTarget as HTMLElement, to: "planned" });
       return;
     }
     const r = await choose(g, "planned");
@@ -176,7 +190,9 @@ export function Header({
           />,
           slot,
         )}
-      {open && <MoveTo gesture={open.g} anchor={open.anchor} mobile={mobile} onDone={close} />}
+      {open && (
+        <MoveTo gesture={open.g} to={open.to} anchor={open.anchor} mobile={mobile} onDone={close} />
+      )}
       {failed && (
         <FailedDialog
           id={v.id}

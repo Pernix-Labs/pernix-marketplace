@@ -102,3 +102,66 @@ test("never throws: a rejected read becomes a network failure; close stops resul
   expect(got).toHaveBeenCalledTimes(1);
   expect(subs.ev.size + subs.resync.size).toBe(0);
 });
+
+test("a read started before applied() is dropped, so a stale view can't replace Applied.itemView", async () => {
+  const { read, release } = reads();
+  const got = vi.fn();
+  const r = itemReader(ID, got, read);
+  await release();
+  emit(ID);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(read).toHaveBeenCalledTimes(2);
+  r.applied([]);
+  await release();
+  expect(got).toHaveBeenCalledTimes(1);
+  r.close();
+});
+
+test("events of the page's own command (Applied.events keys) trigger no re-read", async () => {
+  const { read, release } = reads();
+  const r = itemReader(ID, () => {}, read);
+  await release();
+  r.applied([`key-${ID}`]);
+  emit(ID);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 2);
+  expect(read).toHaveBeenCalledTimes(1);
+  r.close();
+});
+
+test("idle() resolves at once when settled, else after the pending read lands", async () => {
+  const { read, release } = reads();
+  const r = itemReader(ID, () => {}, read);
+  const first = vi.fn();
+  void r.idle().then(first);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(first).not.toHaveBeenCalled(); // first read in flight
+  await release();
+  expect(first).toHaveBeenCalled();
+  const second = vi.fn();
+  emit(ID);
+  void r.idle().then(second);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(second).not.toHaveBeenCalled();
+  await release();
+  expect(second).toHaveBeenCalled();
+  const third = vi.fn();
+  void r.idle().then(third);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(third).toHaveBeenCalled();
+  r.close();
+});
+
+test("own event arriving before the 200: applied() cancels the re-read it scheduled", async () => {
+  const { read, release } = reads();
+  const r = itemReader(ID, () => {}, read);
+  await release();
+  emit(ID);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS / 2);
+  r.applied([`key-${ID}`]);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS * 2);
+  expect(read).toHaveBeenCalledTimes(1);
+  resync(); // any other cause still reads
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(read).toHaveBeenCalledTimes(2);
+  r.close();
+});

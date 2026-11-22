@@ -81,3 +81,24 @@ test("sent after rollback does nothing", () => {
   O.sent("a");
   expect(O.overlay.get().size).toBe(0);
 });
+
+test("rollback of a second move restores the first move's pending status", () => {
+  O.sending("a", "in-progress");
+  f.reads = 3;
+  O.sent("a");
+  O.sending("a", "code-review");
+  O.rollback("a");
+  expect(status("a")).toBe("in-progress");
+  snapshot(4, 0); // a read started after the first 200: snapshot wins
+  expect(status("a")).toBe("planned");
+});
+
+test("rollback does not restore a first move that a snapshot already confirmed", () => {
+  O.sending("a", "in-progress");
+  f.reads = 3;
+  O.sent("a");
+  O.sending("a", "code-review");
+  snapshot(4, 0);
+  O.rollback("a");
+  expect(status("a")).toBe("planned");
+});
