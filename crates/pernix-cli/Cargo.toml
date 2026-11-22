@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-fake = [] # fake-tool bin (gh, git, URL opener personas), for tests (P6 DC8)
+fake = [] # fake-tool bin (gh, git, URL opener, agy personas), for tests (P6 DC8)
 
 [[bin]]
 name = "pernix"

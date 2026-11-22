@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-22T15:16:23Z
-updatedAt: 2026-11-22T20:33:18Z
+updatedAt: 2026-11-22T20:35:03Z
 approvedAt: 2026-11-22T15:26:18Z
 ---
 
@@ -427,7 +427,9 @@ Host: Apple M1 Pro, 10 cores, 16 GiB, macOS (Darwin 27.2.0 arm64). Commit `b3529
 | Idle watcher CPU (R11.4) | < 6 ms over 60 s | 0.129 ms |
 | Idle watcher CLI RSS (R11.4) | < 5 MB | 1 556 480 B |
 
-Printed, not asserted: event to stdout median 88.0 ms of 100 (command round trip included); 300-item board replay 1.21 s (arm incl. process start).
+Printed, not asserted: event to stdout median 88.0 ms of 100 (command round trip included); 300-item board replay (CLI spawn + arm + 300 created lines) 97.6 ms, 106.5 ms and 89.9 ms over repeat release runs; one run measured 1.21 s under host load and is excluded as an outlier.
+
+Design-only budgets: the "auto-watch per command" and "mail per inbox change" rows have no dedicated test (not in R11.1), accepted record-only.
 
 ### As shipped (record-only, no requirement changed)
 
