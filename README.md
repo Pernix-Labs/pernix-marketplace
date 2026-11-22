@@ -54,5 +54,5 @@ cargo test -p pernix-orca --all-features --locked
 cargo deny --locked check advisories licenses bans
 cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans
 cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans
-cd web && npm ci && npm run typecheck && npm run lint && npm test && npm run build
+cd web && npm ci && npm run typecheck && npm run lint && npm test && npm run build && npm run e2e:install && npm run e2e
 ```

@@ -95,3 +95,16 @@ run: run_dd8af7f0a242
 - 2026-11-22T09:21:16Z worker_done — coord 8, sha 527c9d6, rework: exact badge name, bounded offline recovery
 - 2026-11-22T09:21:16Z verify-minted — coord 8 round 2, task task_7fa0cfe1cd4f
 - 2026-11-22T09:22:52Z verdict — coord 8 APPROVE
+- 2026-11-22T09:23:12Z note — all coords approved; closeout task task_c2a8a3ee57ea dispatched
+- 2026-11-22T09:24:39Z note — closeout: approved-doc hook freezes design.md and tasks.md (incl. checkboxes); amendments recorded in journal.md; listed in verdict ask
+
+## Amendments (record-only, shipped contract)
+
+- **AM2 e2e runner**: `scripts/e2e.mjs` spawns `process.execPath` with `node_modules/@playwright/test/cli.js` on every OS (Node 22 Windows refuses `.cmd` with `shell:false`); `web/biome.json` excludes `.cache`, `test-results`, `playwright-report` from lint.
+- **AM3 desktop toasts** sit bottom-left at a 24 px inset (design 00 Desktop Reconnecting PNG), not bottom-right.
+- **AM4 desktop top bar 'Pernix'** uses `heading-14` (design logo), not `label-13-strong`.
+- **AM5 copy toast**: one shared copy store + `copyPernixOpen()` exported from `pages/Open.tsx`, rendered by the single shell `Toasts` host; `AvatarMenu` and `SessionEnded` reuse it.
+- **AM6 `lastDataAt`**: last-chunk time kept outside the reactive store, published on offline, session-ended and board 200 only.
+- **AM7 first render** measured on this Mac: median 28.8-46.2 ms across verify runs (target 250 ms, CI ceiling 1500 ms); bundle 20112 B gzip of 40960 B.
+- **DV5** (deviation from designs): between 640 and 960 px the desktop nav is icon-only and 'Mission Control' is hidden (kept for screen readers); designs show only 1440 and 393 frames.
+- **DV6** none: the mobile Session ended Copy button matches design 13 (intrinsic width).
