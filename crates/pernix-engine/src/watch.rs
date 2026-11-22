@@ -65,6 +65,8 @@ pub struct ArmCtx<'a> {
     pub index: &'a Index,
     pub boot: u64,
     pub now: Millis,
+    /// The request's Orca state (`Published.{snap, terms}`); `arm_begin` reads it, slices do not.
+    pub orca: Option<(&'a Snapshot, &'a TermIndex)>,
 }
 
 /// `arm_begin` result: the stream id and its first frames (hello, state lines).
@@ -106,7 +108,6 @@ pub struct Watch {
     next_sid: u64,
     /// Newest inbox `sequence` seen this boot (not persisted).
     newest: Option<i64>,
-    snap: Option<Arc<Snapshot>>,
     terms: Arc<TermIndex>,
     /// Longest single `arm_*` step (gate C2 perf test).
     #[cfg(feature = "seams")]
@@ -371,6 +372,15 @@ impl Watch {
         }
     }
 
+    /// Drops stream `sid` if its receiver is gone; `true` = dropped.
+    fn drop_closed(&mut self, sid: u64) -> bool {
+        let i = self
+            .live
+            .iter()
+            .position(|l| l.sid == sid && l.tx.is_closed());
+        i.map(|i| self.live.swap_remove(i)).is_some()
+    }
+
     #[cfg(feature = "seams")]
     fn held(&mut self, t0: Instant) {
         self.max_hold = self.max_hold.max(t0.elapsed());
@@ -389,8 +399,8 @@ impl Watch {
     ) -> Armed {
         let t0 = Instant::now();
         let now = ctx.now;
-        let terms = Arc::clone(&self.terms);
-        let snap = self.snap.clone();
+        let none = TermIndex::default();
+        let (snap, terms) = ctx.orca.map_or((None, &none), |(s, t)| (Some(s), t));
         let mut ops = Vec::new();
         let h = match k.actor {
             Actor::Agent(a) => Some(a.handle),
@@ -414,7 +424,7 @@ impl Watch {
             && key.used.is_none()
             && let Some(wt) = k.wt
         {
-            let rows = snap.as_ref().map_or(&[][..], |s| &s.terminals.rows[..]);
+            let rows = snap.map_or(&[][..], |s| &s.terminals.rows[..]);
             let gone = |p: &Key| {
                 !p.handles.iter().any(|h| terms.row(h.as_str()).is_some())
                     && !rows.iter().any(|t| {
@@ -512,7 +522,7 @@ impl Watch {
 
         // First mail arm: unread rows already in the window (R7.5, probe c).
         let key = &self.state.keys[&w];
-        if let (Some(f), Some(s)) = (&key.mail, &snap)
+        if let (Some(f), Some(s)) = (&key.mail, snap)
             && a.mail.is_some()
             && key.mail_done.is_empty()
             && key.pending.is_empty()
@@ -527,7 +537,7 @@ impl Watch {
                         && wants(f, &m.kind)
                         && m.to
                             .as_deref()
-                            .is_some_and(|to| addressed(key, s, &terms, to))
+                            .is_some_and(|to| addressed(key, s, terms, to))
                 })
                 .collect();
             for m in unread {
@@ -589,6 +599,9 @@ impl Watch {
         budget: Duration,
     ) -> bool {
         let t0 = Instant::now();
+        if self.drop_closed(sid) {
+            return false;
+        }
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
             return false;
         };
@@ -636,6 +649,9 @@ impl Watch {
     /// mail, gap; the stream turns `Streaming`.
     pub fn arm_finish(&mut self, sid: u64) -> Vec<Bytes> {
         let t0 = Instant::now();
+        if self.drop_closed(sid) {
+            return Vec::new();
+        }
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
             return Vec::new();
         };
@@ -756,6 +772,10 @@ impl Watch {
     pub fn dispatch(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
         let state = &self.state;
         self.live.retain_mut(|l| {
+            // A `Replaying` stream never sends, so a gone receiver is only seen here.
+            if l.tx.is_closed() {
+                return false;
+            }
             let Some(k) = state.keys.get(&l.key) else {
                 return false;
             };
@@ -785,9 +805,8 @@ impl Watch {
     }
 
     /// Mail (design "Mail", R7) on an Orca change: pending rows for mail keys, frames to live mail
-    /// streams, gap flag. Keeps `snap` and `terms` for arms and auto-watch.
+    /// streams, gap flag. Keeps `terms` for auto-watch.
     pub fn mail(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>) {
-        self.snap = Some(Arc::clone(snap));
         self.terms = Arc::clone(terms);
         let rows = &snap.inbox.rows.rows;
         let prev = self.newest;

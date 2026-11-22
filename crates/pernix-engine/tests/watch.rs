@@ -285,14 +285,20 @@ fn worker(dispatch: &str, handle: &str) -> Worker {
     }
 }
 
-/// Orca state as a reader publish would hand it to `Core::watch_orca`.
-fn orca(
-    core: &mut Core,
+type Pub = (Arc<Snapshot>, Arc<TermIndex>);
+
+thread_local! {
+    /// Last `orca` publish: what a request's `Published` carries into `watch_arm_begin`.
+    static PUB: std::cell::RefCell<Option<Pub>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Orca state as a reader publish builds it.
+fn published(
     terms: Vec<Terminal>,
     rows: Vec<Message>,
     runs: Vec<Run>,
     workers: Vec<Worker>,
-) {
+) -> Pub {
     let mut snap = Snapshot::empty();
     snap.terminals.rows = Arc::from(terms);
     snap.runs.rows = Arc::from(runs);
@@ -306,7 +312,20 @@ fn orca(
         &snap.runs.rows,
         &snap.workers.rows,
     ));
-    core.watch_orca(&Arc::new(snap), &terms);
+    (Arc::new(snap), terms)
+}
+
+/// Orca state as a reader publish would hand it to `Core::watch_orca`.
+fn orca(
+    core: &mut Core,
+    terms: Vec<Terminal>,
+    rows: Vec<Message>,
+    runs: Vec<Run>,
+    workers: Vec<Worker>,
+) {
+    let p = published(terms, rows, runs, workers);
+    core.watch_orca(&p.0, &p.1);
+    PUB.with(|c| *c.borrow_mut() = Some(p));
 }
 
 fn parse(b: &Bytes) -> (String, Value) {
@@ -351,8 +370,25 @@ fn kref<'a>(actor: &'a Actor, row: Option<&'a Terminal>) -> KeyRef<'a> {
     reason = "call sites build args inline"
 )]
 fn begin(core: &mut Core, actor: &Actor, row: Option<&Terminal>, a: WatchArgs) -> Stream {
+    let p = PUB
+        .with(|c| c.borrow().clone())
+        .unwrap_or_else(|| published(vec![], vec![], vec![], vec![]));
+    begin_at(core, actor, row, a, &p)
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "call sites build args inline"
+)]
+fn begin_at(
+    core: &mut Core,
+    actor: &Actor,
+    row: Option<&Terminal>,
+    a: WatchArgs,
+    p: &Pub,
+) -> Stream {
     let (tx, rx) = mpsc::channel(CHANNEL);
-    let armed = core.watch_arm_begin(kref(actor, row), &a, tx);
+    let armed = core.watch_arm_begin(kref(actor, row), &a, &p.0, &p.1, tx);
     Stream {
         sid: armed.sid,
         rx,
@@ -814,6 +850,41 @@ fn orphan_resumed_once() {
     assert!(states(&s.first).is_empty());
 }
 
+#[test]
+fn arm_uses_request_publish() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let i1 = create(&mut core, "c1");
+    let t1 = term("term_0d", "tab1:leaf1", "pty1", "W");
+    orca(&mut core, vec![t1.clone()], vec![], vec![], vec![]);
+    let s = arm(&mut core, &agent("term_0d"), Some(&t1), items(&[i1]));
+    let old = core.watch().key_of(s.sid).unwrap();
+    drop(s);
+    env.tick();
+    // Cached Orca state is empty (daemon start); the request's publish lists t1 and a new t2.
+    orca(&mut core, vec![], vec![], vec![], vec![]);
+    let t2 = term("term_ae", "tab2:leaf2", "pty2", "W");
+    let fresh = published(
+        vec![t1, t2.clone()],
+        vec![msg(1, "status", "term_ae", false)],
+        vec![],
+        vec![],
+    );
+    let mut s = begin_at(
+        &mut core,
+        &agent("term_ae"),
+        Some(&t2),
+        mail_args(MailFilter::Default),
+        &fresh,
+    );
+    while core.watch_arm_slice(s.sid, SLICE) {}
+    finish(&mut core, &mut s);
+    assert!(states(&s.first).is_empty(), "{:?}", s.first);
+    assert!(!core.watch().state().keys[&old].orphaned);
+    assert_eq!(mail_ids(&s.replay), ["msg_1"]);
+}
+
 // --- auto-watch ------------------------------------------------------------------------------
 
 #[test]
@@ -1059,6 +1130,7 @@ fn identity_once_across_clones() {
         index,
         boot: 7,
         now: Millis(0),
+        orca: None,
     };
     let (tx, mut rx) = mpsc::channel(CHANNEL);
     let armed = w.arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ctx, tx);
@@ -1130,6 +1202,28 @@ fn stalled_stream_dropped() {
         !core.watch().is_live(s.sid),
         "full channel drops the stream"
     );
+}
+
+#[test]
+fn closed_receiver_dropped_during_replay() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (i1, i2) = (create(&mut core, "c1"), create(&mut core, "c2"));
+    // Item loaded, receiver gone: the next matching event drops the stream, no `held` growth.
+    let s = begin(&mut core, &agent("term_fa"), None, items(&[i1]));
+    while core.watch_arm_slice(s.sid, SLICE) {}
+    let sid = s.sid;
+    drop(s);
+    title(&mut core, i1, "t1", &Actor::Human);
+    assert!(!core.watch().is_live(sid));
+    // Receiver gone before a slice: slice and finish stop.
+    let s = begin(&mut core, &agent("term_fb"), None, items(&[i1, i2]));
+    let sid = s.sid;
+    drop(s);
+    assert!(!core.watch_arm_slice(sid, Duration::ZERO));
+    assert!(core.watch_arm_finish(sid).is_empty());
+    assert!(!core.watch().is_live(sid));
 }
 
 // --- mail -------------------------------------------------------------------------------------
