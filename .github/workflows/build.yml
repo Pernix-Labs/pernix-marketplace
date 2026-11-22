@@ -69,3 +69,6 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # Linux leg may need `npx playwright install-deps chromium` (runner only) if the headless shell fails to launch; add it only if CI proves it.
+      - run: npm run e2e:install
+      - run: npm run e2e

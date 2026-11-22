@@ -4,6 +4,6 @@ export default defineConfig({
   build: { outDir: "dist" },
   test: {
     environment: "node",
-    include: ["src/**/*.test.tsx", "scripts/**/*.test.mjs"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "scripts/**/*.test.mjs"],
   },
 });
