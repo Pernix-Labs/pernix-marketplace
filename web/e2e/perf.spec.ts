@@ -141,7 +141,8 @@ test("B4 expanded board: scroll sideways and every column, 0 long tasks", async 
     });
     xs.push((await stopLongTasks(page)).length);
   }
-  expect(report("B4 long tasks while scrolling", xs, "tasks")).toBe(0);
+  report("B4 long tasks while scrolling", xs, "tasks");
+  expect(xs).toEqual(Array(RUNS).fill(0));
 });
 
 test("B5 expanded board: drag across all 9 columns in 30 moves, 0 long tasks", async ({
@@ -191,7 +192,8 @@ test("B5 expanded board: drag across all 9 columns in 30 moves, 0 long tasks", a
     await page.mouse.up();
     await expect(page.locator(".px-col--accept")).toHaveCount(0);
   }
-  expect(report("B5 long tasks while dragging", xs, "tasks")).toBe(0);
+  report("B5 long tasks while dragging", xs, "tasks");
+  expect(xs).toEqual(Array(RUNS).fill(0));
 });
 
 test("B6 expanded board: one ev + snapshot changing one entry, board-update <= 50 ms", async ({
