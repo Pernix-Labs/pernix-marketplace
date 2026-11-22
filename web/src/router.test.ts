@@ -1,5 +1,7 @@
+import type { VNode } from "preact";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { BoardPage } from "./board/BoardPage";
+import { ItemPage } from "./item/ItemPage";
 import { canon, match, navigate } from "./router";
 import { type Params, routes } from "./routes";
 
@@ -8,6 +10,16 @@ const AT = "at_abcdef0123";
 
 test("board route renders BoardPage", () => {
   expect(match("/board").route.page).toBe(BoardPage);
+});
+
+test("item route renders ItemPage; item tab only for history, else the placeholder", () => {
+  expect(match(`/items/${ID}`).route.page).toBe(ItemPage);
+  const tab = (t: string) => {
+    const m = match(`/items/${ID}/${t}`);
+    return (m.route.page as (p: { params: Params }) => VNode)({ params: m.params }).type;
+  };
+  expect(tab("history")).toBe(ItemPage);
+  for (const t of ["docs", "threads", "reports", "assignments"]) expect(tab(t)).not.toBe(ItemPage);
 });
 
 test("loads flag only on board, item and item tab", () => {

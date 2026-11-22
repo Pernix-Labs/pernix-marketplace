@@ -1,5 +1,6 @@
-import type { ComponentType } from "preact";
+import { type ComponentType, h } from "preact";
 import { BoardPage } from "./board/BoardPage";
+import { ItemPage } from "./item/ItemPage";
 import { NotFound } from "./pages/NotFound";
 import { Open } from "./pages/Open";
 import { placeholder } from "./pages/Placeholder";
@@ -39,6 +40,10 @@ export const PARAM: Record<string, RegExp> = {
 const named = (name: string) => () => `${name} · Pernix`;
 const byId = (p: Params) => `${p.id} · Pernix`;
 const none = () => null;
+const itemPlaceholder = placeholder("Item");
+/** Only the History tab is built; Docs, Threads, Reports, Assignments keep the placeholder (DV7a, DV7b). */
+export const ItemTab = ({ params }: { params: Params }) =>
+  params.tab === "history" ? h(ItemPage, { params }) : h(itemPlaceholder, null);
 
 /** W2-W4 replace a `placeholder(...)` with their page (R2.7). Order is match precedence. */
 export const routes: Route[] = [
@@ -107,7 +112,7 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: placeholder("Item"),
+    page: ItemPage,
     loads: true,
   },
   {
@@ -116,7 +121,7 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: placeholder("Item"),
+    page: ItemTab,
     loads: true,
   },
 ];
