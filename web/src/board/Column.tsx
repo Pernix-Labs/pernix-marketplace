@@ -1,9 +1,11 @@
 import type { Ref } from "preact";
 import { useState } from "preact/hooks";
 import type { BoardEntry, Status } from "../api";
+import { useStore } from "../store";
 import { statusLabel } from "../text/labels";
 import { Button } from "../ui/Button";
 import { Card } from "./Card";
+import { columnState, highlight } from "./drag";
 
 export const FIRST_PAGE = 4;
 
@@ -22,8 +24,10 @@ export function Column({ status, ids, byId, now, filtered, mobile, colRef }: Col
   const label = statusLabel(status);
   const shown = all ? ids : ids.slice(0, FIRST_PAGE);
   const more = ids.length - shown.length;
+  const drop = columnState(useStore(highlight), status);
+  const cls = !drop ? "px-col" : `px-col px-col--${drop.kind === "allowed" ? "accept" : "reject"}`;
   return (
-    <section ref={colRef} class="px-col" data-status={status}>
+    <section ref={colRef} class={cls} data-status={status}>
       {!mobile && (
         <h2 class="px-col__head">
           <span class={`px-dot px-dot--${status}`} aria-hidden="true" />
@@ -31,6 +35,7 @@ export function Column({ status, ids, byId, now, filtered, mobile, colRef }: Col
           <span class="px-col__count">{ids.length}</span>
         </h2>
       )}
+      {drop && <div class="px-col__drop">{drop.text}</div>}
       <ol class="px-col__cards" aria-label={`${label}, ${ids.length} items`}>
         {shown.map((id) => {
           const c = byId.get(id);

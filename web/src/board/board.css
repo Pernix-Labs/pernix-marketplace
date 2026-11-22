@@ -346,3 +346,61 @@
 .px-board__center a.px-btn {
   text-decoration: none;
 }
+
+/* drag (DS5): allowed columns accent, the hovered rejecting column shows its rule */
+.px-card--movable {
+  cursor: grab;
+  -webkit-touch-callout: none;
+}
+.px-board--dim .px-card--movable {
+  cursor: pointer;
+}
+.px-col--accept,
+.px-col--reject {
+  outline: 1px dashed var(--accent-solid);
+  outline-offset: -1px;
+  background: var(--accent-25);
+}
+.px-col--reject {
+  outline-color: var(--negative-solid);
+  background: var(--negative-50);
+}
+.px-col__drop {
+  padding: var(--space-2) 10px;
+  border: 1px dashed var(--accent-solid);
+  border-radius: var(--r-sm);
+  background: var(--accent-50);
+  color: var(--accent-ink);
+  font: var(--type-caption-12);
+}
+.px-col--reject .px-col__drop {
+  border: 1px solid var(--negative-solid);
+  background: var(--surface);
+  color: var(--negative-600);
+}
+.px-col__cards li:has(> .px-card--lifted) {
+  display: none;
+}
+.px-card--ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  box-shadow: var(--elevation-2);
+}
+html.px-drag,
+html.px-drag * {
+  cursor: grabbing;
+  user-select: none;
+}
+html.px-drag--wait,
+html.px-drag--wait * {
+  cursor: progress;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .px-col {
+    transition:
+      background-color 120ms,
+      outline-color 120ms;
+  }
+}

@@ -1,10 +1,12 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { BoardEntry, Flag } from "../api";
+import type { BoardEntry, Flag, Needs } from "../api";
 import { type Conn, live } from "../live";
+import type { Target } from "../move/flow";
 import { BoardPage, initialStatus, noMatchText } from "./BoardPage";
 import { Card, cardName } from "./Card";
 import { Column } from "./Column";
+import { highlight } from "./drag";
 
 const NOW = 10 * 86_400_000;
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
@@ -90,6 +92,19 @@ describe("Card", () => {
     expect(card(entry("d", { status: "done" }))).toContain("px-card--readonly");
   });
 
+  test("writable, non-terminal cards are movable and announce Press M to move", () => {
+    const movable = (o: Partial<BoardEntry>) => {
+      const h = card(entry("m", o));
+      return h.includes("px-card--movable") && h.includes('aria-describedby="px-move-hint"');
+    };
+    expect(movable({})).toBe(true);
+    expect(card(entry("m"))).toContain('data-status="draft"');
+    expect(movable({ writable: false })).toBe(false);
+    expect(movable({ status: "done" })).toBe(false);
+    expect(movable({ status: "abandoned" })).toBe(false);
+    expect(movable({ error: "bad" })).toBe(false);
+  });
+
   test("unreadable entry", () => {
     const h = card(entry("it_0000000003", { error: "bad frontmatter" }));
     expect(h).toContain("Can't read this item");
@@ -118,7 +133,7 @@ describe("Column", () => {
     expect(h).toContain('class="px-col__name">QA<');
     expect(h).toContain('class="px-col__count">6<');
     expect(h).toContain('aria-label="QA, 6 items"');
-    expect(h.match(/class="px-card"/g)).toHaveLength(4);
+    expect(h.match(/class="px-card[ "]/g)).toHaveLength(4);
     expect(h).toContain("Show 2 more");
   });
 
@@ -129,6 +144,21 @@ describe("Column", () => {
     const f = col([], true);
     expect(f).not.toContain("No items");
     expect(f).toContain('aria-label="QA, 0 items"');
+  });
+
+  test("drag highlight: accent hint, rejected rule, neutral otherwise", () => {
+    const targets: Target[] = [
+      { to: "qa", kind: "rejected", text: "Only after Code Review" },
+      { to: "pr", kind: "allowed", needs: {} as Needs, hint: "" },
+    ];
+    highlight.set({ from: "code-review", targets, over: null });
+    expect(col([])).not.toContain("px-col__drop");
+    highlight.set({ from: "code-review", targets, over: "qa" });
+    expect(col([])).toContain('class="px-col px-col--reject"');
+    expect(col([])).toContain('class="px-col__drop">Only after Code Review<');
+    highlight.set({ from: "pr", targets, over: null });
+    expect(col([])).not.toContain("px-col__drop");
+    highlight.set(null);
   });
 });
 
@@ -145,6 +175,12 @@ describe("BoardPage", () => {
 
   test("h1 Board, visually hidden and focusable by the shell", () => {
     expect(page([])).toContain('<h1 class="px-sr-only" tabindex="-1">Board</h1>');
+  });
+
+  test("Press M to move description and a polite live region", () => {
+    const h = page([entry("it_0000000001")]);
+    expect(h).toContain('<span id="px-move-hint" hidden>Press M to move</span>');
+    expect(h).toContain('role="status" aria-live="polite"');
   });
 
   test("Loading: skeleton columns and Loading items", () => {

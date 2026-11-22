@@ -8,6 +8,9 @@ import { DocPips } from "../ui/DocPips";
 import { FlagChip } from "../ui/FlagChip";
 import { Icon } from "../ui/Icon";
 import { TypeChip } from "../ui/TypeChip";
+import { cardKeyDown, prefetch } from "./drag";
+
+export const MOVE_HINT_ID = "px-move-hint";
 
 // FlagKind declaration order is severity order (R2.2).
 const SEVERITY: readonly FlagKind[] = [
@@ -44,7 +47,14 @@ function CardView({ entry: e, now }: CardProps) {
   const href = `/items/${e.id}`;
   if (e.error !== null)
     return (
-      <Link href={href} class="px-card px-card--error" draggable={false} aria-label={cardName(e)}>
+      <Link
+        href={href}
+        class="px-card px-card--error"
+        draggable={false}
+        aria-label={cardName(e)}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
         <span class="px-card__top">
           <span class="px-card__id">{e.id}</span>
         </span>
@@ -54,12 +64,21 @@ function CardView({ entry: e, now }: CardProps) {
     );
   const terminal = e.status === "done" || e.status === "abandoned";
   const flags = sortedFlags(e);
+  const movable = e.writable && !terminal;
   return (
     <Link
       href={href}
-      class={terminal ? "px-card px-card--readonly" : "px-card"}
+      class={
+        terminal ? "px-card px-card--readonly" : movable ? "px-card px-card--movable" : "px-card"
+      }
       draggable={false}
       aria-label={cardName(e)}
+      aria-describedby={movable ? MOVE_HINT_ID : undefined}
+      data-id={e.id}
+      data-status={e.status}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+      onKeyDown={movable ? cardKeyDown : undefined}
     >
       <span class="px-card__top">
         <span class="px-card__id">{e.id}</span>

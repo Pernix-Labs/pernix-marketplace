@@ -1,7 +1,10 @@
 import "./board.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Board, BoardEntry, Status } from "../api";
+import type { Board, BoardEntry, Needs, PreconditionReport, Status } from "../api";
 import { useLive } from "../live";
+import type { InputKind } from "../move/dialogs";
+import { announcement, beginMove, choose, type Gesture } from "../move/flow";
+import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
 import { Link } from "../router";
 import { useStore } from "../store";
@@ -10,7 +13,10 @@ import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
+import { toast } from "../ui/toasts";
+import { MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
+import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
 import { FilterBar } from "./FilterBar";
 import { active, applyFilters, EMPTY, type Filters, load, prune, save } from "./filters";
 import { columns, STATUSES } from "./order";
@@ -36,10 +42,46 @@ export function initialStatus(es: BoardEntry[]): Status {
   return best?.status ?? "draft";
 }
 
+type Drop =
+  | { g: Gesture; kind: InputKind; to: Status; needs: Needs }
+  | { g: Gesture; kind: "failed"; to: Status; report: PreconditionReport };
+
+const settled = (g: Gesture) =>
+  new Promise<void>((done) => {
+    if (g.targets !== null || g.failed) return done();
+    const off = g.sub(() => {
+      off();
+      done();
+    });
+  });
+
+const unchecked = (g: Gesture) => {
+  const text = `Couldn't check where ${g.id} can move. Nothing changed.`;
+  announcement.set(text);
+  toast("error", text);
+  g.close();
+};
+
 export function BoardPage() {
   const { board, conn, system } = useLive();
   useStore(optimistic.overlay);
+  const said = useStore(announcement);
   const mobile = useMobile();
+  const root = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ g: Gesture; anchor: HTMLElement } | null>(null);
+  const [dialog, setDialog] = useState<Drop | null>(null);
+  const [ui, setUi] = useState<MoveUi | null>(null);
+  const withUi = async (g: Gesture) => {
+    try {
+      const m = await loadMoveUi();
+      setUi(m);
+      return m;
+    } catch {
+      unchecked(g);
+      return null;
+    }
+  };
+  const menuRef = useRef<typeof menu>(null);
   const [filters, setFilters] = useState<Filters>(load);
   const change = (f: Filters) => {
     setFilters(f);
@@ -54,11 +96,91 @@ export function BoardPage() {
 
   usePerfMarks(board);
 
+  const run = async (g: Gesture, to: Status, input?: MoveInput) => {
+    setDialog(null);
+    const r = await choose(g, to, input);
+    if (!r) g.close();
+    else if (await withUi(g)) setDialog({ g, kind: "failed", to, report: r.failed });
+  };
+  const closeDialog = () => {
+    dialog?.g.close();
+    setDialog(null);
+  };
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const off = attach(el, mobile, async (g, to) => {
+      if (to === null || to === g.from) return g.close();
+      await settled(g);
+      const t = g.targets?.find((x) => x.to === to);
+      if (g.failed || t?.kind !== "allowed") return g.close();
+      const kind = dialogFor(to, t.needs);
+      if (kind === "none") void run(g, to);
+      else if (await withUi(g)) setDialog({ g, kind, to, needs: t.needs });
+    });
+    const offReq = moveRequest.sub(() => {
+      const r = moveRequest.get();
+      if (!r) return;
+      moveRequest.set(null);
+      menuRef.current?.g.close();
+      const g = beginMove(r.id, r.from);
+      const m = { g, anchor: r.anchor };
+      menuRef.current = m;
+      void withUi(g).then((ok) => {
+        if (ok && menuRef.current === m) setMenu(m);
+      });
+    });
+    return () => {
+      off();
+      offReq();
+    };
+  }, [mobile]);
+  useEffect(() => () => menuRef.current?.g.close(), []);
+
   return (
-    <div class={conn === "ready" ? "px-board" : "px-board px-board--dim"}>
+    <div ref={root} class={conn === "ready" ? "px-board" : "px-board px-board--dim"}>
       <h1 class="px-sr-only" tabindex={-1}>
         Board
       </h1>
+      <span id={MOVE_HINT_ID} hidden>
+        Press M to move
+      </span>
+      <div class="px-sr-only" role="status" aria-live="polite">
+        {said}
+      </div>
+      {ui && menu && (
+        <ui.MoveTo
+          gesture={menu.g}
+          anchor={menu.anchor}
+          mobile={mobile}
+          onDone={() => {
+            menu.g.close();
+            menuRef.current = null;
+            setMenu(null);
+          }}
+        />
+      )}
+      {ui && dialog?.kind === "failed" && (
+        <ui.FailedDialog
+          id={dialog.g.id}
+          to={dialog.to}
+          report={dialog.report}
+          item={dialog.g.item}
+          onClose={closeDialog}
+        />
+      )}
+      {ui && dialog && dialog.kind !== "failed" && (
+        <ui.InputDialog
+          kind={dialog.kind}
+          id={dialog.g.id}
+          to={dialog.to}
+          needs={dialog.needs}
+          item={dialog.g.item}
+          onConfirm={(input) => void run(dialog.g, dialog.to, input)}
+          onClose={closeDialog}
+        />
+      )}
       {board ? (
         <Loaded board={board} filters={filters} onChange={change} mobile={mobile} system={system} />
       ) : (
@@ -275,6 +397,14 @@ function usePerfMarks(board: Board | null) {
   const painted = useRef(false);
   const prev = useRef<Board | null>(null);
   const changedAt = useRef<number | null>(null);
+  const cancelPrefetch = useRef<(() => void) | null>(() => {});
+  useEffect(
+    () => () => {
+      cancelPrefetch.current?.();
+      cancelPrefetch.current = null;
+    },
+    [],
+  );
   if (board !== prev.current) {
     if (board && board.entries.length > 0 && !data.current) {
       data.current = true;
@@ -285,7 +415,19 @@ function usePerfMarks(board: Board | null) {
   useLayoutEffect(() => {
     if (data.current && !painted.current) {
       painted.current = true;
-      requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:board-paint"), 0));
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          performance.mark("pernix:board-paint");
+          if (!cancelPrefetch.current) return;
+          if (typeof requestIdleCallback === "function") {
+            const id = requestIdleCallback(prefetch, { timeout: 2000 });
+            cancelPrefetch.current = () => cancelIdleCallback(id);
+          } else {
+            const id = setTimeout(prefetch, 2000);
+            cancelPrefetch.current = () => clearTimeout(id);
+          }
+        }, 0),
+      );
     }
     if (changedAt.current !== null) {
       performance.measure("pernix:board-update", { start: changedAt.current });
