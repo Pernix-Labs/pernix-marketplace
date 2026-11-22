@@ -1,8 +1,8 @@
 ---
-status: draft
+status: approved
 createdAt: 2026-11-22T07:48:22Z
-updatedAt: 2026-11-22T12:01:34Z
-approvedAt: 2026-11-22T12:01:34Z
+updatedAt: 2026-11-22T12:26:08Z
+approvedAt: 2026-11-22T12:26:08Z
 ---
 
 # Design: CLI

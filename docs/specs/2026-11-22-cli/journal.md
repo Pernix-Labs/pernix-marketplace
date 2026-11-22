@@ -62,3 +62,7 @@ run: run_4b7aeb1b9976
 - 2026-11-22T12:01:34Z verify-minted — coord 10 round 1, task task_db3074bbeac7
 - 2026-11-22T12:01:34Z note — design.md re-approved after record-only K18 figures
 - 2026-11-22T12:12:58Z note — design.md reopened (draft) for task 10 rework: record fake-orca release prerequisite (record-only)
+- 2026-11-22T12:12:58Z rework-minted — coord 10 round 1, task task_621160e873ab
+- 2026-11-22T12:26:08Z worker_done — coord 10, sha 2273a8f, rework 1: shared-timeout test, DC6 line, fake-orca prerequisite
+- 2026-11-22T12:26:08Z verify-minted — coord 10 round 2, task task_201c5172f48e
+- 2026-11-22T12:26:08Z note — design.md re-approved after record-only DC6 line and perf prerequisite
