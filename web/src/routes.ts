@@ -1,4 +1,5 @@
 import type { ComponentType } from "preact";
+import { BoardPage } from "./board/BoardPage";
 import { NotFound } from "./pages/NotFound";
 import { Open } from "./pages/Open";
 import { placeholder } from "./pages/Placeholder";
@@ -49,7 +50,7 @@ export const routes: Route[] = [
     title: named("Board"),
     nav: "board",
     header: "root",
-    page: placeholder("Board"),
+    page: BoardPage,
     loads: true,
   },
   {

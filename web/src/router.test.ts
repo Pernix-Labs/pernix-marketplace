@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { BoardPage } from "./board/BoardPage";
 import { canon, match, navigate } from "./router";
 import { type Params, routes } from "./routes";
 
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
+
+test("board route renders BoardPage", () => {
+  expect(match("/board").route.page).toBe(BoardPage);
+});
 
 test("loads flag only on board, item and item tab", () => {
   expect(routes.filter((r) => r.loads).map((r) => r.key)).toEqual(["board", "item", "item-tab"]);

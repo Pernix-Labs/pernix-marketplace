@@ -1,0 +1,211 @@
+import { renderToString } from "preact-render-to-string";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { BoardEntry, Flag } from "../api";
+import { type Conn, live } from "../live";
+import { BoardPage, initialStatus, noMatchText } from "./BoardPage";
+import { Card, cardName } from "./Card";
+import { Column } from "./Column";
+
+const NOW = 10 * 86_400_000;
+const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
+  id,
+  type: "one-off",
+  title: `Title ${id}`,
+  status: "draft",
+  statusSince: 0,
+  assignee: "none",
+  agent: null,
+  model: null,
+  repo: "r1",
+  project: "p1",
+  login: "l",
+  gates: null,
+  seal: "unchecked",
+  flags: [],
+  writable: true,
+  error: null,
+  ...o,
+});
+const flag = (kind: Flag["kind"], minsAgo: number): Flag => ({
+  kind,
+  reason: "capacity",
+  raisedAt: NOW - minsAgo * 60_000,
+});
+const card = (e: BoardEntry) =>
+  renderToString(<Card entry={e} sig={JSON.stringify(e)} now={NOW} />);
+
+describe("Card", () => {
+  test("link, id, type chip, title, no drag", () => {
+    const h = card(entry("it_0000000001", { title: "Fix it" }));
+    expect(h).toContain('href="/items/it_0000000001"');
+    expect(h).toContain('draggable="false"');
+    expect(h).toContain('class="px-card__id">it_0000000001<');
+    expect(h).toContain("One-Off");
+    expect(h).toContain(">Fix it<");
+    expect(h).toContain('aria-label="it_0000000001, Fix it, Draft"');
+  });
+
+  test("flags most severe first with ages, in the accessible name", () => {
+    const e = entry("it_0000000002", {
+      status: "planned",
+      flags: [flag("blocked", 1440), flag("waiting-human", 40), flag("attention", 0)],
+    });
+    const h = card(e);
+    const at = (s: string) => h.indexOf(s);
+    expect(at("Needs attention")).toBeLessThan(at("Waiting on you"));
+    expect(at("Waiting on you")).toBeLessThan(at("Blocked"));
+    expect(h).toContain('class="px-flag__age">1d<');
+    expect(h).toContain('class="px-flag__age">40m<');
+    expect(h).toContain('class="px-flag__age">now<');
+    expect(cardName(e)).toBe(
+      "it_0000000002, Title it_0000000002, Planned, Needs attention, Waiting on you, Blocked",
+    );
+  });
+
+  test("assignee variants", () => {
+    expect(card(entry("a", { assignee: "human" }))).toContain(">You<");
+    expect(card(entry("b"))).toContain(">Unassigned<");
+    const agent = (agent: string) =>
+      card(entry("c", { assignee: { agent: { handle: "h", agent, model: "opus-5.5" } } }));
+    expect(agent("claude")).toContain('src="/agents/claude.png"');
+    expect(agent("claude")).toContain(">opus-5.5<");
+    expect(agent("codex")).toContain(">codex · opus-5.5<");
+  });
+
+  test("Spec shows R D T pips; One-Off none", () => {
+    const h = card(entry("s", { type: "spec", gates: ["approved", "pending-review", "missing"] }));
+    expect(h).toContain("px-pip--approved");
+    expect(h).toContain("px-pip--pending-review");
+    expect(h).toContain("px-pip--missing");
+    expect(h).toContain('aria-label="Requirements Approved, Design Pending review, Tasks Missing"');
+    expect(card(entry("o"))).not.toContain("px-pips");
+  });
+
+  test("seal icon only on Done/Abandoned with a matching seal", () => {
+    const seal = (o: Partial<BoardEntry>) => card(entry("d", o)).includes("px-icon");
+    expect(seal({ status: "done", seal: "match" })).toBe(true);
+    expect(seal({ status: "abandoned", seal: "match" })).toBe(true);
+    expect(seal({ status: "done", seal: "mismatch" })).toBe(false);
+    expect(seal({ status: "pr", seal: "match" })).toBe(false);
+    expect(card(entry("d", { status: "done" }))).toContain("px-card--readonly");
+  });
+
+  test("unreadable entry", () => {
+    const h = card(entry("it_0000000003", { error: "bad frontmatter" }));
+    expect(h).toContain("Can't read this item");
+    expect(h).toContain(">bad frontmatter<");
+    expect(h).toContain('draggable="false"');
+    expect(h).not.toContain("px-type");
+  });
+
+  test("memo: re-renders only on signature or minute change", () => {
+    const e = entry("m");
+    const c = new Card({ entry: e, sig: "a", now: 1 });
+    expect(c.shouldComponentUpdate({ entry: e, sig: "a", now: 1 })).toBe(false);
+    expect(c.shouldComponentUpdate({ entry: e, sig: "b", now: 1 })).toBe(true);
+    expect(c.shouldComponentUpdate({ entry: e, sig: "a", now: 2 })).toBe(true);
+  });
+});
+
+describe("Column", () => {
+  const es = Array.from({ length: 6 }, (_, i) => entry(`it_000000000${i}`, { status: "qa" }));
+  const byId = new Map(es.map((e) => [e.id, { entry: e, sig: JSON.stringify(e) }]));
+  const col = (ids: string[], filtered = false) =>
+    renderToString(<Column status="qa" ids={ids} byId={byId} now={NOW} filtered={filtered} />);
+
+  test("header, labelled list, first 4 cards and Show n more", () => {
+    const h = col(es.map((e) => e.id));
+    expect(h).toContain('class="px-col__name">QA<');
+    expect(h).toContain('class="px-col__count">6<');
+    expect(h).toContain('aria-label="QA, 6 items"');
+    expect(h.match(/class="px-card"/g)).toHaveLength(4);
+    expect(h).toContain("Show 2 more");
+  });
+
+  test("empty with no filter shows No items; filtered stays blank", () => {
+    const h = col([]);
+    expect(h).toContain("No items");
+    expect(h).toContain("Nothing in QA.");
+    const f = col([], true);
+    expect(f).not.toContain("No items");
+    expect(f).toContain('aria-label="QA, 0 items"');
+  });
+});
+
+describe("BoardPage", () => {
+  const base = live.state.get();
+  afterEach(() => {
+    live.state.set(base);
+    vi.unstubAllGlobals();
+  });
+  const page = (entries: BoardEntry[] | null, conn: Conn = "ready") => {
+    live.state.set({ ...base, conn, board: entries && { entries, at: 0 } });
+    return renderToString(<BoardPage />);
+  };
+
+  test("h1 Board, visually hidden and focusable by the shell", () => {
+    expect(page([])).toContain('<h1 class="px-sr-only" tabindex="-1">Board</h1>');
+  });
+
+  test("Loading: skeleton columns and Loading items", () => {
+    const h = page(null);
+    expect(h).toContain("Loading items");
+    expect(h).toContain("px-skelcard");
+    expect(h).not.toContain("px-card ");
+  });
+
+  test("Empty: New item to /items/new", () => {
+    const h = page([]);
+    expect(h).toContain("No items yet");
+    expect(h).toContain('href="/items/new"');
+    expect(h).toContain(">New item<");
+  });
+
+  test("Normal: nine columns, rail, counts and total", () => {
+    const h = page([entry("it_0000000001"), entry("it_0000000002", { status: "pr" })]);
+    expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(9);
+    expect(h).toContain("Shift + scroll moves sideways");
+    expect(h).toContain('aria-label="PR, 1 items"');
+    expect(h).toContain("2 items");
+    expect(h).not.toContain("px-board--dim");
+  });
+
+  test("No match names filters and hidden items", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      projects: [],
+      repos: [],
+      mine: true,
+      types: [],
+      flags: [],
+      text: "zz",
+    });
+    vi.stubGlobal("localStorage", { getItem: () => raw, setItem() {} });
+    const h = page([entry("it_0000000001"), entry("it_0000000002")]);
+    expect(h).toContain("No items match");
+    expect(h).toContain("2 filters hide all 2 items.");
+    expect(h).toContain("Clear filters");
+    expect(noMatchText(1, 3, 5)).toBe("1 filter hides 3 of 5 items.");
+  });
+
+  test("offline with data dims the board", () => {
+    expect(page([entry("it_0000000001")], "offline")).toContain("px-board--dim");
+  });
+
+  test("mobile: switcher opens on the entry with greatest statusSince, one column", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const es = [
+      entry("it_0000000001", { statusSince: 5 }),
+      entry("it_0000000002", { status: "qa", statusSince: 9 }),
+    ];
+    expect(initialStatus(es)).toBe("qa");
+    const h = page(es);
+    expect(h).toContain('class="px-switch__name">QA<');
+    expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(1);
+    expect(h).not.toContain("Shift + scroll");
+  });
+});

@@ -8,7 +8,6 @@ async function session(page: Page, fake: Fake) {
 
 const ID = "it_0123456789";
 const ROUTES: [string, string, string][] = [
-  ["/board", "Board", "Board · Pernix"],
   ["/needs-you", "Needs you", "Needs you · Pernix"],
   ["/project", "Project", "Project · Pernix"],
   ["/system", "System status", "System status · Pernix"],
@@ -32,9 +31,13 @@ test("every R2.1 path loads directly into shell + placeholder + title", async ({
     await expect(page.getByText("This page is not available yet.")).toBeVisible();
     await expect(page).toHaveTitle(title);
   }
-  await page.goto("/");
-  await expect(page).toHaveURL(`${fake.url}/board`);
-  await expect(page.locator("main h1")).toHaveText("Board");
+  for (const path of ["/board", "/"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(`${fake.url}/board`);
+    await expect(page.locator("main h1")).toHaveText("Board");
+    await expect(page).toHaveTitle("Board · Pernix");
+    await expect(page.getByText("This page is not available yet.")).toHaveCount(0);
+  }
 });
 
 test("unknown and invalid paths render not-found", async ({ fake, page }) => {
