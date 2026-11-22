@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-22T15:16:23Z
-updatedAt: 2026-11-22T22:45:02Z
+updatedAt: 2026-11-22T23:13:55Z
 approvedAt: 2026-11-22T15:26:18Z
 ---
 
@@ -215,7 +215,7 @@ enum Mode {
 {"op":"done","w":3,"item":"it_…"}                      {"op":"used","w":3,"at":…,"live":true|false}
 ```
 
-Field sets of these ops are as shipped in `crates/pernix-engine/src/journal.rs` (`Op`, `write_op`); a missing `at` on an older `handle` line reads as 0.
+Field sets of these ops are as shipped in `crates/pernix-engine/src/journal.rs` (`Op`, `encode`); a missing `at` on an older `handle` line reads as 0.
 
 Load: fold in order; a line that fails to parse is ignored only when it is the last line (torn write); elsewhere the readable prefix is kept, the tail from the bad line moves to `watch.jsonl.bad-<ms>` and every key is marked `reset` (R5.9). A well-formed line with an unknown `op` (a newer daemon) is skipped, not damage, and is dropped at the next rewrite. Compaction (start, and after an ack when size > 8 MiB): drop keys with `used` older than 30 days (`used` is written on every arm, never by auto-watch; a key never armed counts from its `key` op time; orphaned keys follow the same rule), drop `delivered`/`done` of items absent from the index, drop `mail_done` older than 7 days (ids carry no time: kept with the `mack` time), write the fold as minimal ops to `watch.jsonl.tmp`, fsync, rename. Compaction runs under the core lock, so no ack is appended between fold and rename.
 
