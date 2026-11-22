@@ -144,7 +144,7 @@ test("unknown variant at runtime returns the raw value", () => {
 });
 
 test("projectLabel is the key today (DV2 seam)", () => {
-  expect(projectLabel("pernix-marketplace", system)).toBe("pernix-marketplace");
+  expect(projectLabel("example-repo", system)).toBe("example-repo");
   expect(projectLabel("p", null)).toBe("p");
 });
 

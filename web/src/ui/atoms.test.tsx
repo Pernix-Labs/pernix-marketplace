@@ -65,8 +65,8 @@ test.each(["one-off", "spec"] as const)("TypeChip %s", (t) => {
 
 describe("Avatar", () => {
   test("human keeps the letter circle", () => {
-    expect(renderToString(<Avatar name="avataraps" />)).toBe(
-      '<span class="px-avatar px-avatar--md" role="img" aria-label="avataraps">A</span>',
+    expect(renderToString(<Avatar name="octo" />)).toBe(
+      '<span class="px-avatar px-avatar--md" role="img" aria-label="octo">O</span>',
     );
   });
   test.each(["claude", "antigravity"])("%s shows its logo", (a) => {
@@ -134,7 +134,9 @@ test("Tabs mark the active tab and show counts", () => {
   );
   expect(html).toContain('aria-label="Item"');
   expect(html).toMatch(/href="\/items\/a" aria-current="page"/);
-  expect(html).toContain('<span class="px-tab__count">4</span>');
+  expect(html).toContain('<span class="px-tabs__count">4</span>');
+  // Shell tab bar owns .px-tab*; the atom must not reuse it.
+  expect(html).not.toMatch(/px-tab[_"]/);
   expect(html.match(/aria-current/g)).toHaveLength(1);
 });
 

@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { ENTRY_BUDGET, entryFiles, measure, TOTAL_BUDGET } from "./check-size.mjs";
 
 const script = fileURLToPath(new URL("./check-size.mjs", import.meta.url));
@@ -16,9 +16,16 @@ const html =
   '<link rel="modulepreload" crossorigin href="/assets/shared-b.js">' +
   '<link rel="stylesheet" crossorigin href="/assets/index-c.css">';
 
+/** @type {string[]} */
+const dirs = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
 /** @param {Record<string, string | Uint8Array>} files */
 function dist(files) {
   const dir = mkdtempSync(join(tmpdir(), "check-size-"));
+  dirs.push(dir);
   for (const [name, body] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), body);
