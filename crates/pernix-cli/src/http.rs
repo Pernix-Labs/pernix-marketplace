@@ -27,13 +27,24 @@ impl Method {
     }
 }
 
-/// Request headers beyond `Host`, `Content-Length`, `Content-Type`.
-#[derive(Clone, Copy, Debug, Default)]
+/// Request headers beyond `Host`, `Content-Length`, `Content-Type`. `Debug` redacts the token (R1.2).
+#[derive(Clone, Copy, Default)]
 pub struct Headers<'a> {
     pub token: &'a [u8],
     pub terminal: Option<&'a str>,
     pub agent: Option<&'a str>,
     pub key: Option<&'a str>,
+}
+
+impl std::fmt::Debug for Headers<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Headers")
+            .field("token", &"<redacted>")
+            .field("terminal", &self.terminal)
+            .field("agent", &self.agent)
+            .field("key", &self.key)
+            .finish()
+    }
 }
 
 #[derive(Debug)]
@@ -106,7 +117,9 @@ fn head_into(
     c.write_all(b"\r\n")
 }
 
-/// Writes one request, parses the response head from a 4 KiB stack buffer.
+/// Writes one request, parses the response head from a 4 KiB stack buffer. A daemon may answer
+/// and close before reading the body (a refused upload): on a write error its answer, when one
+/// parses, wins over `Unreachable`.
 pub fn request(
     conn: &mut Conn,
     method: Method,
@@ -116,13 +129,19 @@ pub fn request(
 ) -> Result<Head, Local> {
     let mut buf = [0u8; 1024];
     let head = write_head(&mut buf, method, path, headers, &body)?;
-    conn.write_all(head).map_err(|_| Local::Unreachable)?;
-    match body {
-        Body::Empty => {}
-        Body::Json(b) => conn.write_all(b).map_err(|_| Local::Unreachable)?,
-        Body::File(f, len, _) => send_file(&mut f.take(len), len, conn)?,
+    let sent = conn
+        .write_all(head)
+        .map_err(|_| Local::Unreachable)
+        .and_then(|()| match body {
+            Body::Empty => Ok(()),
+            Body::Json(b) => conn.write_all(b).map_err(|_| Local::Unreachable),
+            Body::File(f, len, _) => send_file(&mut f.take(len), len, conn),
+        });
+    match sent {
+        Ok(()) => read_head(conn),
+        Err(Local::Unreachable) => read_head(conn).map_err(|_| Local::Unreachable),
+        Err(e) => Err(e),
     }
-    read_head(conn)
 }
 
 /// Copies exactly `len` bytes: file read errors are `Local` (5), conn write errors `Unreachable` (3).
@@ -214,17 +233,25 @@ pub fn read_body(conn: &mut Conn, head: &Head) -> Result<Vec<u8>, Local> {
 }
 
 /// `GET /healthz` (DC3): `app == "pernix"` and `protocol == PROTOCOL`, else the R1.5 line and
-/// `Protocol`. Body (≤ 256 B) read into the stack.
-pub fn healthz(conn: &mut Conn, headers: &Headers<'_>, err: &mut dyn Write) -> Result<(), Local> {
+/// `Protocol`. Body (≤ 256 B) read into the stack. A JSON error answer (`unavailable` while the
+/// daemon drains) is returned as `Some` for the caller's error table (R14.1, R15).
+pub fn healthz(
+    conn: &mut Conn,
+    headers: &Headers<'_>,
+    err: &mut dyn Write,
+) -> Result<Option<(Head, Vec<u8>)>, Local> {
     let head = request(conn, Method::Get, "/healthz", headers, Body::Empty)?;
+    if head.status >= 400 && head.json {
+        return Ok(Some((head, read_body(conn, &head)?)));
+    }
+    if head.status != 200 {
+        return Err(Local::Internal);
+    }
     let mut buf = [0u8; 256];
     let body = buf
         .get_mut(..usize::try_from(head.len).map_err(|_| Local::Internal)?)
         .ok_or(Local::Internal)?;
     conn.read_exact(body).map_err(|_| Local::Unreachable)?;
-    if head.status != 200 {
-        return Err(Local::Internal);
-    }
     let h: Health<'_> = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
     if h.app != "pernix" || h.protocol != PROTOCOL {
         let _ = writeln!(
@@ -234,14 +261,23 @@ pub fn healthz(conn: &mut Conn, headers: &Headers<'_>, err: &mut dyn Write) -> R
         );
         return Err(Local::Protocol);
     }
-    Ok(())
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TOKEN: &[u8] = b"00000000000000000000000000000000000000000000000000000000000000aa";
+    #[test]
+    fn headers_debug_redacts_the_token() {
+        let t = "f".repeat(64);
+        let h = Headers {
+            token: t.as_bytes(),
+            ..Headers::default()
+        };
+        let d = format!("{h:?}");
+        assert!(d.contains("<redacted>") && !d.contains(&t), "{d}");
+    }
 
     #[test]
     fn head_parse() {
@@ -312,9 +348,11 @@ mod tests {
 
     #[test]
     fn request_golden_bytes() {
+        let token = "0".repeat(64); // built at runtime: no token-shaped literal in the source
+        let token_bytes = token.as_bytes();
         let mut buf = [0u8; 1024];
         let h = Headers {
-            token: TOKEN,
+            token: token_bytes,
             ..Headers::default()
         };
         let got = write_head(&mut buf, Method::Get, "/healthz", &h, &Body::Empty).unwrap();
@@ -322,14 +360,14 @@ mod tests {
             got,
             [
                 &b"GET /healthz HTTP/1.1\r\nHost: pernixd\r\nX-Pernix-Token: "[..],
-                TOKEN,
+                token_bytes,
                 b"\r\n\r\n"
             ]
             .concat()
         );
 
         let h = Headers {
-            token: TOKEN,
+            token: token_bytes,
             terminal: Some("term_1 pane_2 wt_3"),
             agent: Some("claude opus"),
             key: Some("k-1"),
@@ -347,7 +385,7 @@ mod tests {
             got,
             [
                 &b"POST /api/items/it_0123456789/commands HTTP/1.1\r\nHost: pernixd\r\nX-Pernix-Token: "[..],
-                TOKEN,
+                token_bytes,
                 b"\r\nX-Pernix-Terminal: term_1 pane_2 wt_3\r\nX-Pernix-Agent: claude opus\r\n\
                   Idempotency-Key: k-1\r\nContent-Type: application/json\r\nContent-Length: 15\r\n\r\n",
             ]
@@ -355,7 +393,7 @@ mod tests {
         );
 
         let h = Headers {
-            token: TOKEN,
+            token: token_bytes,
             ..Headers::default()
         };
         let got = write_head(&mut buf, Method::Delete, "/api/session", &h, &Body::Empty).unwrap();
@@ -363,7 +401,7 @@ mod tests {
             got,
             [
                 &b"DELETE /api/session HTTP/1.1\r\nHost: pernixd\r\nX-Pernix-Token: "[..],
-                TOKEN,
+                token_bytes,
                 b"\r\n\r\n"
             ]
             .concat()

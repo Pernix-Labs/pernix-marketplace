@@ -483,13 +483,14 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     let mut t = String::new();
     let _ = writeln!(
         t,
-        "daemon  {} ({})  up {}  ui {} {}  cli {}  orca install {}",
+        "daemon  {} ({})  up {}  ui {} {}  cli {}  starts at login {}  orca install {}",
         d.version,
         d.build,
         age(i64::try_from(d.uptime_ms).unwrap_or(i64::MAX)),
         d.ui_addr,
         name(&d.ui),
         d.cli_socket,
+        opt(d.starts_at_login),
         opt(d.orca_install_dir)
     );
     let ms = |x: u64| age(i64::try_from(x).unwrap_or(i64::MAX));
@@ -634,7 +635,7 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
             reason,
             data_age_ms,
         } => {
-            w(writeln!(err, "  reason: {}", name(reason)))?;
+            w(writeln!(err, "  reason: {}", variant(reason)))?;
             if let VerifyReason::InOrcaTerminalWithoutClaim { handle: Some(h) } = reason {
                 w(writeln!(err, "  handle: {h}"))?;
             }
@@ -677,6 +678,14 @@ mod tests {
         );
         let mut e = Vec::new();
         assert_eq!(error(&mut e, b"nope"), Err(Local::Internal));
+        // A reason with data prints its name only; the handle gets its own line.
+        let body = br#"{"kind":"not-verified","detail":{"not-verified":{"reason":{"in-orca-terminal-without-claim":{"handle":"term_ab"}},"dataAgeMs":null}},"message":"m"}"#;
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, body), Ok(13));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "not-verified: m\n  reason: in-orca-terminal-without-claim\n  handle: term_ab\n"
+        );
     }
 
     #[test]
@@ -759,6 +768,7 @@ mod tests {
         );
         assert!(t.contains("  run: git -C /x fetch\n"), "{t}");
         assert!(t.contains("orca  unavailable  no-socket"), "{t}");
+        assert!(t.contains("  starts at login -  "), "{t}");
     }
 
     #[test]

@@ -561,16 +561,27 @@ fn composite_rerun_replays_the_done_prefix() {
         "--attach",
         fb.to_str().unwrap(),
     ];
-    // Second file missing: create and first attach apply, the upload of b fails locally.
+    let count = |title: &str| {
+        let board: Value =
+            serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0)).unwrap();
+        board["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["title"] == title)
+            .count()
+    };
+    // Second file missing: refused before any request, nothing created (R8.2).
     let o = pernix(&d, &fakes, &args, &[]);
     assert_eq!(o.status.code(), Some(5));
     assert!(o.stdout.is_empty());
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("b.md"), "{err}");
-    assert!(err.contains("created it_"), "{err}");
-    assert!(err.contains("staged sha256:"), "{err}");
-    assert!(err.contains("rerun with --key comp"), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert_eq!(count("Composite"), 0);
 
+    // Same key, first attach only: create and attach a apply (keys comp-1, comp-2).
+    expect(&d, &fakes, &[], &args[..args.len() - 2], 0);
     std::fs::write(&fb, "b\n").unwrap();
     let mut json = vec!["--json"];
     json.extend_from_slice(&args);
@@ -584,15 +595,7 @@ fn composite_rerun_replays_the_done_prefix() {
         .collect();
     assert_eq!(names, ["a.md", "b.md"]);
     // One item only: the create replayed.
-    let board: Value =
-        serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0)).unwrap();
-    let n = board["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| e["title"] == "Composite")
-        .count();
-    assert_eq!(n, 1);
+    assert_eq!(count("Composite"), 1);
     // Third run: everything replays.
     let human = expect(&d, &fakes, &[], &args, 0);
     assert!(human.contains("(replay)"), "{human}");

@@ -9,8 +9,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use pernix_model::text::{
-    TextError, check_branch, check_file_name, check_qa_case_path, check_quote, check_reason,
-    check_title, check_worktree_path, parse_idem_key,
+    TextError, check_body, check_branch, check_file_name, check_qa_case_path, check_quote,
+    check_reason, check_title, check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
     LoginRequest, LoginsRequest, PushPolicyRequest, RenderRequest, RepoRequest,
@@ -201,10 +201,14 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         }
         Cmd::Qa(q) => qa(&mut p, q)?,
         Cmd::Pr(pr) => pr_cmd(&mut p, pr),
-        Cmd::Repo(r) => repo(&mut p, r),
+        Cmd::Repo(r) => repo(&mut p, r)?,
         Cmd::Logins(cli::Logins::Set(s)) => {
             let none = s.logins.is_empty();
-            let logins = s.logins.iter().map(|l| l.as_str().into()).collect();
+            let logins = s
+                .logins
+                .iter()
+                .map(|l| check_login("<logins>", l).map(Into::into))
+                .collect::<Result<_, _>>()?;
             let holes = if none {
                 vec![fill("/logins", Hole::Logins)]
             } else {
@@ -254,11 +258,14 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
 
 // ---- env ----
 
+/// Set, non-empty, and free of whitespace and control bytes (a CR/LF would break the request
+/// head; a space would make the daemon drop the claim). Malformed = not sent, never refused (R2.2).
 fn set(v: Option<&OsString>) -> Option<&str> {
-    v.and_then(|s| s.to_str()).filter(|s| !s.is_empty())
+    v.and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || c.is_control()))
 }
 
-/// `<handle> <paneKey> <worktreeId>` when all three are set and non-empty; else none (R2.2).
+/// `<handle> <paneKey> <worktreeId>` when all three are set and well formed; else none (R2.2).
 fn claim(env: &Env) -> Option<Box<str>> {
     let h = set(env.orca_terminal_handle.as_ref())?;
     let p = set(env.orca_pane_key.as_ref())?;
@@ -321,6 +328,21 @@ fn command(id: ItemId, kind: &CommandKind, holes: Vec<Fill>) -> Step {
 
 fn read_item(id: ItemId) -> Step {
     Step::Read(Route::new(forms::ITEM, Some(Ref::Id(id))))
+}
+
+/// GitHub login shape, as the daemon checks it: `[A-Za-z0-9-]{1,39}`, no leading or trailing `-`.
+fn check_login<'a>(flag: &str, s: &'a str) -> Result<&'a str, Usage> {
+    let ok = (1..=39).contains(&s.len())
+        && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-');
+    if ok {
+        Ok(s)
+    } else {
+        Err(usage(format!(
+            "invalid value for '{flag}': {s:?} is not a GitHub login"
+        )))
+    }
 }
 
 fn text_err(flag: &str, e: TextError) -> Usage {
@@ -561,7 +583,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
         I::Pause(s) => {
             let kind = CommandKind::Pause {
                 sha: s.sha,
-                note: s.note.as_deref().map(Into::into),
+                note: opt("--note", check_body, s.note.as_ref())?,
             };
             p.steps.push(command(s.id, &kind, vec![]));
         }
@@ -754,7 +776,7 @@ fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
         T::Resolve(r) => {
             let kind = CommandKind::ResolveThread {
                 thread: r.thread,
-                note: r.note.as_deref().map(Into::into),
+                note: opt("--note", check_body, r.note.as_ref())?,
             };
             p.steps.push(command(r.id, &kind, vec![]));
         }
@@ -784,12 +806,7 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
         D::Approve(a) => {
             // P5 `Via` consistency: claim-less callers approve as `cli` (R6.3).
             let via = match (&p.terminal, a.via) {
-                (None, None) => Via::Cli,
-                (None, Some(_)) => {
-                    return Err(usage(
-                        "--via is for Orca terminal callers; without a claim via is cli",
-                    ));
-                }
+                (None, _) => Via::Cli, // `--via` is ignored without a claim
                 (Some(_), Some(v @ (Via::Verbal | Via::AutoApprove))) => v,
                 (Some(_), Some(_)) => {
                     return Err(usage(
@@ -930,7 +947,7 @@ fn pr_cmd(p: &mut Plan, pr: &cli::Pr) {
     p.steps.push(command(id, &kind, vec![]));
 }
 
-fn repo(p: &mut Plan, r: &cli::Repo) {
+fn repo(p: &mut Plan, r: &cli::Repo) -> Result<(), Usage> {
     use cli::Repo as R;
     p.shape = Shape::Other;
     match r {
@@ -957,11 +974,15 @@ fn repo(p: &mut Plan, r: &cli::Repo) {
             };
             let body = LoginRequest {
                 repo: x.repo,
-                login: x.login.as_deref().unwrap_or("").into(),
+                login: match &x.login {
+                    Some(l) => check_login("--login", l)?.into(),
+                    None => "".into(),
+                },
             };
             p.steps.push(mutate(forms::LOGIN, None, &body, holes));
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1218,7 +1239,6 @@ mod tests {
             &["item", "branch", ID, "-bad"],
             &["item", "download", ID, "a.md", "--json"],
             &["doc", "approve", ID, "design", "--hash", "sha256:zz"],
-            &["doc", "approve", ID, "design", "--via", "verbal"],
             &["pr", "ci", ID, "--head", SHA, "--ci", "red:bogus"],
             &["qa", "run", ID, "r.md", "--head", SHA, "--case", "a"],
             &[
@@ -1325,6 +1345,44 @@ mod tests {
             Some("claude opus")
         );
         assert_eq!(plan_of(&["system"], &env(&a[..1])).unwrap().agent, None);
+        // Whitespace or control bytes in any value: header omitted, never refused (F11).
+        for bad in ["term ab", "term\r\nX-Evil: 1", "term\tab"] {
+            let mut c = CLAIM;
+            c[0].1 = bad;
+            assert_eq!(
+                plan_of(&["system"], &env(&c)).unwrap().terminal,
+                None,
+                "{bad:?}"
+            );
+            let a = [("PERNIX_AGENT", bad), ("PERNIX_MODEL", "opus")];
+            assert_eq!(
+                plan_of(&["system"], &env(&a)).unwrap().agent,
+                None,
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_flags_are_checked_locally() {
+        let big = "x".repeat(65537);
+        for a in [
+            &["item", "pause", ID, "--note", &big][..],
+            &["thread", "resolve", ID, "th_0123456789", "--note", &big],
+            &["repo", "login", "r1", "--login", "bad login"],
+            &["repo", "login", "r1", "--login", "-alice"],
+            &["logins", "set", "alice", "a_b"],
+        ] {
+            assert!(plan_of(a, &env(&[])).is_err(), "{a:?}");
+        }
+        for a in [
+            &["item", "pause", ID, "--note", "n"][..],
+            &["thread", "resolve", ID, "th_0123456789", "--note", "n"],
+            &["repo", "login", "r1", "--login", "Alice-1"],
+            &["logins", "set", "alice", "bob"],
+        ] {
+            assert!(plan_of(a, &env(&[])).is_ok(), "{a:?}");
+        }
     }
 
     fn via(p: &Plan) -> String {
@@ -1349,6 +1407,8 @@ mod tests {
         assert!(plan_of(&a, &claimed).is_err());
         let mut v = a.to_vec();
         v.extend(["--via", "verbal"]);
+        // No claim: `--via` is ignored and via is cli (R6.3).
+        assert_eq!(via(&plan_of(&v, &env(&[])).unwrap()), "cli");
         assert_eq!(via(&plan_of(&v, &claimed).unwrap()), "verbal");
         v[5] = "auto-approve";
         assert_eq!(via(&plan_of(&v, &claimed).unwrap()), "auto-approve");

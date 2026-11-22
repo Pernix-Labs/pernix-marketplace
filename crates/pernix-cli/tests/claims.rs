@@ -91,6 +91,23 @@ fn claim_agent_model_and_partial_env() {
     assert_eq!(o.status.code(), Some(13));
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();
     assert!(v["detail"]["not-verified"]["dataAgeMs"].is_number(), "{v}");
+
+    // Same refusal with a >1 MiB `--image`: the daemon answers before reading the body, the
+    // CLI's write fails, and the answer still wins over "not reachable" (exit 13, not 3).
+    let shot = d.scratch.root.join("shot.png");
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.resize(2 << 20, 0);
+    std::fs::write(&shot, &png).unwrap();
+    let shot = shot.to_str().unwrap();
+    let o = pernix(
+        &d,
+        &fakes,
+        &[&open[..], &["--image", shot]].concat(),
+        &env_ref(&unknown),
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(13), "{err}");
+    assert!(err.contains("  reason: no-row"), "{err}");
     assert!(common::calls(&fakes).is_empty());
 }
 

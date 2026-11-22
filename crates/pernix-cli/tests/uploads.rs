@@ -285,3 +285,36 @@ fn doc_review_and_qa_reports_upload_first() {
         "pass"
     );
 }
+
+/// A single-mutation composite whose command is refused after its upload staged: the failure
+/// names the staged hash and the key to rerun with (R5.2, DC9).
+#[test]
+fn refused_command_after_upload_names_the_staged_hash() {
+    let t = T::new("cli-staged-report", &[]);
+    let x = t.create("one-off");
+    let report = t.file("r.md", b"report\n");
+    let o = pernix(
+        &t.d,
+        &t.fakes,
+        &[
+            "--key",
+            "rev",
+            "review",
+            "record",
+            &x,
+            &report,
+            "--verdict",
+            "pass",
+        ],
+        &[],
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{err}");
+    assert!(o.stdout.is_empty());
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with("done before the failure: staged sha256:")
+                && l.ends_with("; rerun with --key rev")),
+        "{err}"
+    );
+}

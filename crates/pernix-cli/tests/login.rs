@@ -290,8 +290,13 @@ fn bound_repo_prints_login_without_spawning() {
     common::fakes(&fakes, &["gh", "git"]);
     assert_eq!(
         expect(&d, &fakes, &[], &["repo", "login", REPO], 0),
-        "bound: alice\n"
+        "r1: bound to alice (own logins: alice)\n"
     );
+    assert!(!fakes.join("calls.jsonl").exists());
+    // `--json`: the daemon's `LoginBound` body, never text (R14.1).
+    let out = expect(&d, &fakes, &[], &["--json", "repo", "login", REPO], 0);
+    let v = roundtrip!(pernix_model::wire::LoginBound<'_>, out);
+    assert_eq!(v["login"], "alice", "{v}");
     assert!(!fakes.join("calls.jsonl").exists());
 }
 

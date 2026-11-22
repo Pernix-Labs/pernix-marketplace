@@ -86,8 +86,12 @@ pub fn accounts(sp: &mut dyn Spawn) -> Result<Vec<Account>, Local> {
     Ok(accts)
 }
 
+/// `None` for an empty `repo`: `git -C ""` would read the current directory's clone (R12.2).
 fn git_local(sp: &mut dyn Spawn, repo: &Path, key: &str) -> Option<String> {
     let repo = repo.as_os_str();
+    if repo.is_empty() {
+        return None;
+    }
     let args = [
         OsStr::new("-C"),
         repo,
@@ -266,6 +270,21 @@ mod tests {
 
     fn resolve_at(sp: &mut Scripted) -> Result<Box<str>, Local> {
         resolve(sp, Path::new("/r"))
+    }
+
+    /// An empty clone path would be `git -C ""` (the current directory): skip s2/s3, go to s4.
+    #[test]
+    fn empty_clone_path_runs_no_git() {
+        let mut sp = base()
+            .rule(Prog::Git, "-C  config --local --get user.name", 0, "beta\n")
+            .rule(
+                Prog::Git,
+                "-C  config --local --get remote.origin.url",
+                0,
+                "x",
+            );
+        assert_eq!(resolve(&mut sp, Path::new("")).as_deref(), Ok("alpha"));
+        assert!(sp.calls.iter().all(|c| c.0 != Prog::Git), "{:?}", sp.calls);
     }
 
     #[test]

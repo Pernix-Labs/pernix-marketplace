@@ -46,7 +46,13 @@ pub fn pernix_stdin(
 ) -> Output {
     let home: PathBuf = d.scratch.root.join("home");
     let out = run_pernix(&d.data, &home, fakes, args, extra_env, stdin);
-    if let Ok(token) = std::fs::read_to_string(d.data.join("cli.token")) {
+    let token = std::fs::read_to_string(d.data.join("cli.token"));
+    // Daemon-backed runs always check for a leak; only a never-started daemon has no token.
+    assert!(
+        d.running.is_none() || token.is_ok(),
+        "no cli.token for daemon-backed pernix {args:?}"
+    );
+    if let Ok(token) = token {
         let token = token.trim();
         assert!(!token.is_empty(), "empty cli.token");
         for (name, bytes) in [("stdout", &out.stdout), ("stderr", &out.stderr)] {
@@ -69,6 +75,7 @@ pub fn run_pernix(
     extra_env: &[(&str, &str)],
     stdin: &[u8],
 ) -> Output {
+    std::fs::create_dir_all(home).expect("scratch HOME");
     let mut child = Command::new(env!("CARGO_BIN_EXE_pernix"))
         .arg("--data-dir")
         .arg(data)

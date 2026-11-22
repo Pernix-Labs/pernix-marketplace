@@ -82,7 +82,9 @@ fn client(
         ..Headers::default()
     };
     let step = |c: &mut conn::Conn| -> Result<Vec<u8>, pernix_cli::exit::Local> {
-        http::healthz(c, &h, &mut std::io::stderr())?;
+        if http::healthz(c, &h, &mut std::io::stderr())?.is_some() {
+            return Err(pernix_cli::exit::Local::Internal);
+        }
         let head = http::request(c, Method::Get, "/api/board", &h, Body::Empty)?;
         http::read_body(c, &head)
     };
@@ -117,6 +119,8 @@ enum Mode {
     BigHead,
     /// Token written, listener never bound.
     TokenOnly,
+    /// `/healthz` answered 503 `unavailable` (daemon drain) with a body over 256 B.
+    Draining,
 }
 
 struct Case {
@@ -232,7 +236,20 @@ where
             s.flush().await.unwrap();
             std::future::pending::<()>().await;
         }
-        let reply = if line.starts_with("GET /healthz ") {
+        let reply = if mode == Mode::Draining {
+            let body = serde_json::to_vec(&serde_json::json!({
+                "kind": "unavailable",
+                "detail": {"unavailable": {"reason": "stopping"}},
+                "message": format!("pernixd is stopping{}", " ".repeat(300)),
+            }))
+            .unwrap();
+            let head = format!(
+                "HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\n\r\n",
+                body.len()
+            );
+            [head.into_bytes(), body].concat()
+        } else if line.starts_with("GET /healthz ") {
             let body = serde_json::to_vec(&Health {
                 app: "pernix",
                 version: "0.0.0",
@@ -417,4 +434,54 @@ fn full_body_reaches_stdout_and_the_output_file() {
     let r = run(&c, None, Some(&p));
     assert_eq!(r.code, Some(0), "{}", r.stderr);
     assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+}
+
+/// `pernix` itself against a stub listener (cleared env, scratch HOME, no programs on PATH).
+fn pernix_at(c: &Case, args: &[&str]) -> std::process::Output {
+    let home = c.data.parent().unwrap().join("home");
+    let o = common::run_pernix(&c.data, &home, &c.data.join("nofakes"), args, &[], b"");
+    for (name, b) in [("stdout", &o.stdout), ("stderr", &o.stderr)] {
+        assert!(
+            !String::from_utf8_lossy(b).contains(&c.token),
+            "CLI token leaked on {name}"
+        );
+    }
+    o
+}
+
+/// A draining daemon answers `/healthz` 503 `unavailable`: exit 18 with the daemon's error,
+/// and under `--json` the `wire::Error` body on stdout (R14.1, R15).
+#[test]
+fn healthz_503_unavailable_exits_18() {
+    let c = case(Some(Mode::Draining));
+    let o = pernix_at(&c, &["item", "list"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(18), "{err}");
+    assert!(o.stdout.is_empty());
+    assert!(err.starts_with("unavailable: pernixd is stopping"), "{err}");
+
+    let c = case(Some(Mode::Draining));
+    let o = pernix_at(&c, &["--json", "item", "list"]);
+    assert_eq!(o.status.code(), Some(18));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["kind"], "unavailable", "{v}");
+}
+
+/// An unreadable `run/pipe` is never opened as the pipe: exit 3, the file stays as it was and
+/// no request head (token included) is written into it (R1.2, R1.3).
+#[cfg(windows)]
+#[test]
+fn unreadable_pipe_file_is_not_connected_to() {
+    let c = case(Some(Mode::TokenOnly));
+    let pipe = c.data.join("run").join("pipe");
+    let junk = "p".repeat(300);
+    std::fs::write(&pipe, &junk).unwrap();
+    let o = pernix_at(&c, &["item", "list"]);
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&pipe).unwrap(), junk);
 }

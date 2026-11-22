@@ -9,7 +9,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use pernix_model::text::check_body;
+use pernix_model::text::{TextError, check_body};
 use serde_json::Value;
 
 use crate::Env;
@@ -24,9 +24,6 @@ use crate::media::{self, Refused};
 use crate::out::{self, Shape};
 use crate::spawn;
 
-/// P2 body limit (`check_body`): descriptions, posts, notes (R7.5).
-const BODY_MAX: usize = 65536;
-
 /// Runs every step in order; returns the exit code.
 pub fn execute(
     plan: &Plan,
@@ -39,7 +36,18 @@ pub fn execute(
         let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
         return Local::Unreachable.code();
     };
-    let listener = conn::listener(&data).unwrap_or_else(|_| data.join("run").join("pipe"));
+    let listener = match conn::listener(&data) {
+        Ok(l) => l,
+        Err(e) => {
+            // Never connect to the `run/pipe` file itself: it would get the token (R1.2).
+            conn::unreachable(err, &data.join("run").join("pipe"), &e);
+            return Local::Unreachable.code();
+        }
+    };
+    if let Err((code, line)) = check_uploads(plan) {
+        let _ = writeln!(err, "{line}");
+        return code;
+    }
     let texts = match read_texts(plan) {
         Ok(t) => t,
         Err((code, line)) => {
@@ -100,11 +108,7 @@ pub fn execute(
     };
     let end = r.steps();
     r.wd.disarm();
-    let code = finish(&r, end, global, out, err, &listener);
-    if code != 0 {
-        r.report(err);
-    }
-    code
+    finish(&r, end, global, out, err, &listener)
 }
 
 /// How the step loop stopped.
@@ -115,8 +119,6 @@ enum End {
     Local(u8, String),
     /// Transport failed; `sent` = a keyed mutation was written.
     Lost,
-    /// `repo login`: the clone is bound already, nothing sent (R12.2 step 1).
-    Bound(String),
 }
 
 struct Runner<'a> {
@@ -213,7 +215,8 @@ impl Runner<'_> {
         };
         let mut sink = Vec::new();
         match http::healthz(&mut self.conn, &h, &mut sink) {
-            Ok(()) => {}
+            Ok(None) => {}
+            Ok(Some((head, body))) => return End::Body(head, body, "/healthz"),
             Err(Local::Protocol) => {
                 let line = String::from_utf8_lossy(&sink).trim_end().to_owned();
                 return local(Local::Protocol.code(), line);
@@ -362,33 +365,7 @@ impl Runner<'_> {
         path: &Path,
         image: bool,
     ) -> Result<(Head, Vec<u8>, &'static str), End> {
-        let shown = path.display();
-        let mut f = File::open(path).map_err(|e| local(5, format!("{shown}: {e}")))?;
-        let len = f
-            .metadata()
-            .map_err(|e| local(5, format!("{shown}: {e}")))?
-            .len();
-        let mut head = [0u8; media::HEAD];
-        let n = read_head(&mut f, &mut head).map_err(|e| local(5, format!("{shown}: {e}")))?;
-        let sniff = if image { media::image } else { media::sniff };
-        let m = match sniff(path, &head[..n], len) {
-            Ok(m) => m,
-            Err(Refused::Svg) => return Err(local(2, format!("{shown}: SVG is not accepted"))),
-            Err(Refused::NotImage) => {
-                return Err(local(
-                    2,
-                    format!("{shown}: not a PNG, JPEG, GIF or WebP image"),
-                ));
-            }
-            Err(Refused::TooLarge { limit }) => {
-                return Err(local(
-                    17,
-                    format!("too-large: {shown} is {len} bytes, limit {limit}"),
-                ));
-            }
-        };
-        f.seek(io::SeekFrom::Start(0))
-            .map_err(|e| local(5, format!("{shown}: {e}")))?;
+        let (mut f, len, m) = open_upload(path, image).map_err(|(c, l)| local(c, l))?;
         let route = Route {
             method: forms::UPLOADS.0,
             path: forms::UPLOADS.1,
@@ -407,7 +384,8 @@ impl Runner<'_> {
         body: &BodyT,
     ) -> Result<(Head, Vec<u8>, &'static str), End> {
         let path = self.path(route, None)?;
-        let json = if body.holes.is_empty() && body.json.len() <= BODY_MAX {
+        let small = std::str::from_utf8(&body.json).is_ok_and(|j| over_body(j).is_none());
+        let json = if body.holes.is_empty() && small {
             None
         } else {
             Some(self.fill(body)?)
@@ -459,12 +437,10 @@ impl Runner<'_> {
             }
         }
         for p in ["/body", "/post/body", "/description"] {
-            if let Some(s) = v.pointer(p).and_then(Value::as_str)
-                && check_body(s).is_err()
-            {
+            if let Some(max) = v.pointer(p).and_then(Value::as_str).and_then(over_body) {
                 return Err(local(
                     17,
-                    format!("too-large: {} over {BODY_MAX} bytes", &p[1..]),
+                    format!("too-large: {} over {max} bytes", &p[1..]),
                 ));
             }
         }
@@ -522,8 +498,9 @@ impl Runner<'_> {
                             format!("not-found: repo {repo} is not in pernix system"),
                         )
                     })?;
+                // Bound already: send that login, no gh/git (R12.2 step 1); the daemon answers `LoginBound`.
                 if let Some(l) = row["login"].as_str() {
-                    return Err(End::Bound(l.to_owned()));
+                    return Ok(Fillv::Set(Value::String(l.to_owned())));
                 }
                 let clone = PathBuf::from(row["path"].as_str().unwrap_or_default());
                 let env = self.env;
@@ -555,8 +532,8 @@ impl Runner<'_> {
         })
     }
 
-    /// Composite failure: what is done stays; rerun with the same key replays it (R5.2).
-    fn report(&self, err: &mut dyn Write) {
+    /// Composite failure: what is done stays; rerun with the same key replays it (R5.2, DC9).
+    fn done(&self) -> Option<String> {
         let mut done = Vec::new();
         if let Some(c) = &self.created {
             done.push(format!("created {c}"));
@@ -564,14 +541,13 @@ impl Runner<'_> {
         for s in &self.staged {
             done.push(format!("staged {}", s["hash"].as_str().unwrap_or("?")));
         }
-        if !done.is_empty() && self.keyed > 1 {
-            let _ = writeln!(
-                err,
+        (!done.is_empty()).then(|| {
+            format!(
                 "done before the failure: {}; rerun with --key {}",
                 done.join(", "),
                 self.base
-            );
-        }
+            )
+        })
     }
 }
 
@@ -621,6 +597,54 @@ fn read_head(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
     Ok(n)
 }
 
+/// Every `Step::Upload` file checked (exists, size cap, sniff) before connecting (R8.2).
+fn check_uploads(plan: &Plan) -> Result<(), (u8, String)> {
+    for s in &plan.steps {
+        if let Step::Upload { path, image, .. } = s {
+            open_upload(path, *image)?;
+        }
+    }
+    Ok(())
+}
+
+/// Opens `path` for upload: length, media type from its first bytes, rewound.
+fn open_upload(
+    path: &Path,
+    image: bool,
+) -> Result<(File, u64, pernix_model::MediaType), (u8, String)> {
+    let shown = path.display();
+    let io = |e: io::Error| (5, format!("{shown}: {e}"));
+    let mut f = File::open(path).map_err(io)?;
+    let len = f.metadata().map_err(io)?.len();
+    let mut head = [0u8; media::HEAD];
+    let n = read_head(&mut f, &mut head).map_err(io)?;
+    let sniff = if image { media::image } else { media::sniff };
+    let m = match sniff(path, &head[..n], len) {
+        Ok(m) => m,
+        Err(Refused::Svg) => return Err((2, format!("{shown}: SVG is not accepted"))),
+        Err(Refused::NotImage) => {
+            return Err((2, format!("{shown}: not a PNG, JPEG, GIF or WebP image")));
+        }
+        Err(Refused::TooLarge { limit }) => {
+            return Err((
+                17,
+                format!("too-large: {shown} is {len} bytes, limit {limit}"),
+            ));
+        }
+    };
+    f.seek(io::SeekFrom::Start(0)).map_err(io)?;
+    Ok((f, len, m))
+}
+
+/// `Some(limit)` when `s` is over the P2 body limit; the number lives only in `check_body`.
+fn over_body(s: &str) -> Option<usize> {
+    match check_body(s) {
+        Ok(_) => None,
+        Err(TextError::TooLong { max, .. }) => Some(max),
+        Err(_) => Some(0),
+    }
+}
+
 /// Every `Hole::Text` file (`-` = stdin) read before connecting: UTF-8, P2 body limit.
 fn read_texts(plan: &Plan) -> Result<Vec<(PathBuf, String)>, (u8, String)> {
     let mut out: Vec<(PathBuf, String)> = Vec::new();
@@ -643,8 +667,8 @@ fn read_texts(plan: &Plan) -> Result<Vec<(PathBuf, String)>, (u8, String)> {
             r.map_err(|e| (5, format!("{shown}: {e}")))?;
             let text =
                 String::from_utf8(bytes).map_err(|_| (2, format!("{shown}: not UTF-8 text")))?;
-            if check_body(&text).is_err() {
-                return Err((17, format!("too-large: {shown} over {BODY_MAX} bytes")));
+            if let Some(max) = over_body(&text) {
+                return Err((17, format!("too-large: {shown} over {max} bytes")));
             }
             out.push((p.clone(), text));
         }
@@ -689,40 +713,63 @@ fn finish(
     err: &mut dyn Write,
     listener: &Path,
 ) -> u8 {
+    // A local failure is one stderr line: what is done is folded into it (R14.4, R5.2).
+    let done = r.done();
     let (head, body, path) = match end {
         End::Body(h, b, p) => (h, b, p),
         End::Local(code, line) => {
-            let _ = writeln!(err, "{line}");
+            let _ = match &done {
+                Some(d) => writeln!(err, "{line}; {d}"),
+                None => writeln!(err, "{line}"),
+            };
             return code;
         }
         End::Lost => {
-            if r.sent {
-                let _ = writeln!(
+            let _ = match (&done, r.sent) {
+                (Some(d), _) => writeln!(err, "connection to pernixd lost; {d}"),
+                (None, true) => writeln!(
                     err,
                     "connection to pernixd lost; rerun with --key {}",
                     r.base
-                );
-            } else {
-                conn::unreachable(err, listener, &io::Error::other("lost"));
-            }
+                ),
+                (None, false) => {
+                    conn::unreachable(err, listener, &io::Error::other("lost"));
+                    Ok(())
+                }
+            };
             return Local::Unreachable.code();
         }
-        End::Bound(l) => {
-            let _ = writeln!(out, "bound: {l}");
-            return 0;
-        }
     };
+    let code = answer(r, head, &body, path, global, out, err);
+    if code != 0
+        && let Some(d) = done
+    {
+        let _ = writeln!(err, "{d}");
+    }
+    code
+}
+
+/// Prints the last response; returns the exit code.
+fn answer(
+    r: &Runner<'_>,
+    head: Head,
+    body: &[u8],
+    path: &str,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
     if head.status >= 400 {
         if !head.json {
             let _ = writeln!(err, "internal: HTTP {} from pernixd", head.status);
             return Local::Internal.code();
         }
         if global.json {
-            let code = out::error(&mut io::sink(), &body);
-            let _ = out::json(out, &body);
+            let code = out::error(&mut io::sink(), body);
+            let _ = out::json(out, body);
             return code.unwrap_or_else(|l| l.code());
         }
-        return match out::error(err, &body) {
+        return match out::error(err, body) {
             Ok(c) => c,
             Err(l) => {
                 let _ = writeln!(err, "internal: undecodable error body from pernixd");
@@ -737,28 +784,28 @@ fn finish(
     let p = r.plan;
     if path == forms::ATTACHMENT.1 {
         return match &p.output {
-            Some(o) => match std::fs::write(o, &body) {
+            Some(o) => match std::fs::write(o, body) {
                 Ok(()) => 0,
                 Err(e) => {
                     let _ = writeln!(err, "{}: {e}", o.display());
                     Local::Local.code()
                 }
             },
-            None => match out.write_all(&body) {
+            None => match out.write_all(body) {
                 Ok(()) => 0,
                 Err(_) => Local::Local.code(),
             },
         };
     }
     let printed = if global.json {
-        out::json(out, &body).map_err(|_| Local::Local)
+        out::json(out, body).map_err(|_| Local::Local)
     } else {
         let o = out::Opts {
             html: p.html,
             created: r.created.is_some() || path == forms::CREATE.1,
             now: now_ms(),
         };
-        out::human(out, p.shape, &body, o)
+        out::human(out, p.shape, body, o)
     };
     if let Err(l) = printed {
         let _ = writeln!(err, "internal: cannot print the response");
@@ -766,7 +813,7 @@ fn finish(
     }
     if p.browser
         && p.shape == Shape::Other
-        && let Ok(v) = serde_json::from_slice::<Value>(&body)
+        && let Ok(v) = serde_json::from_slice::<Value>(body)
         && let Some(url) = v["url"].as_str()
     {
         let _ = out.flush();
