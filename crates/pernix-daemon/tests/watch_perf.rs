@@ -64,7 +64,7 @@ fn register(c: &mut Core, tx: mpsc::Sender<Bytes>) {
         pty: None,
         wt: None,
     };
-    let sid = c.watch_arm_begin(k, &args, &snap, &terms, tx).sid;
+    let sid = c.watch_arm_begin(k, &args, &snap, &terms, tx).unwrap().sid;
     while c.watch_arm_slice(sid, watch::SLICE) {}
     c.watch_arm_finish(sid);
 }
@@ -111,7 +111,7 @@ fn api_arm(core: &Arc<Mutex<Core>>, tx: mpsc::Sender<Bytes>) -> (usize, usize) {
                 board: BoardArg::Set(BoardQuery::default()),
                 ..WatchArgs::default()
             };
-            c.watch_arm_begin(k, &args, &snap, &terms, tx).sid
+            c.watch_arm_begin(k, &args, &snap, &terms, tx).unwrap().sid
         }))
         .await
         .expect("begin");

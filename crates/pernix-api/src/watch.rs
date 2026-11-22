@@ -19,6 +19,7 @@ use pernix_model::{Actor, ItemId, ThreadId};
 use tokio::sync::mpsc;
 
 use crate::errors::ApiError;
+use crate::listen::Abort;
 use crate::routes::{App, Who};
 use crate::sse;
 
@@ -145,7 +146,12 @@ async fn pool<R: Send + 'static>(
 
 /// `GET /api/events` on the CLI listener: `arm_begin`, then the 200 stream; slices, `arm_finish`
 /// and live frames follow on the stream task, each step its own lock hold (DW11).
-pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Response, ApiError> {
+pub async fn arm(
+    app: &Arc<App>,
+    who: Who,
+    query: Option<&str>,
+    abort: Option<Abort>,
+) -> Result<Response, ApiError> {
     let args = parse(query)?;
     // R7.7: only a terminal has a mailbox; the CLI refuses this too, the daemon backs it.
     if args.mail.is_some() && !matches!(who.actor, Actor::Agent(_)) {
@@ -158,31 +164,61 @@ pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Respon
         core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx)
     })
     .await
-    .ok_or(ApiError::Unavailable("core"))?;
+    .ok_or(ApiError::Unavailable("core"))?
+    .map_err(ApiError::Core)?;
     let (out, body) = sse::channel();
     let core = Arc::clone(&app.core);
     tokio::spawn(async move {
-        let sid = armed.sid;
-        for f in armed.first {
-            if out.send(f).await.is_err() {
-                return;
-            }
+        // A stalled reader: close its connection; the engine drops the `Live` (R11.5).
+        if stream(core, armed, out, rx, sse::STALL).await.is_err()
+            && let Some(a) = abort
+        {
+            a.0.notify_one();
         }
-        while pool(&core, move |c| c.watch_arm_slice(sid, watch::SLICE)).await == Some(true) {}
-        let Some(frames) = pool(&core, move |c| c.watch_arm_finish(sid)).await else {
-            return;
-        };
-        for f in frames {
-            if out.send(f).await.is_err() {
-                return;
-            }
-        }
-        sse::pump(rx, &out, KEEPALIVE).await;
     });
     let mut r = body.into_response();
     r.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
     Ok(r)
+}
+
+/// The stream task of [`arm`]: first frames, replay slices while the client is there, finish
+/// frames, then live frames until either side closes. `Ok` = the replay slices run; `Err` = a
+/// frame waited `stall` for the reader (R11.5).
+pub async fn stream(
+    core: Arc<Mutex<Core>>,
+    armed: watch::Armed,
+    out: mpsc::Sender<Bytes>,
+    rx: mpsc::Receiver<Bytes>,
+    stall: Duration,
+) -> Result<usize, tokio::time::error::Elapsed> {
+    let sid = armed.sid;
+    for f in armed.first {
+        if !sse::send(&out, f, stall).await? {
+            return Ok(0);
+        }
+    }
+    let mut slices = 0;
+    // A gone client takes no more core-lock slices; dropping `rx` lets the engine drop the stream.
+    while !out.is_closed() {
+        slices += 1;
+        if pool(&core, move |c| c.watch_arm_slice(sid, watch::SLICE)).await != Some(true) {
+            break;
+        }
+    }
+    if out.is_closed() {
+        return Ok(slices);
+    }
+    let Some(frames) = pool(&core, move |c| c.watch_arm_finish(sid)).await else {
+        return Ok(slices);
+    };
+    for f in frames {
+        if !sse::send(&out, f, stall).await? {
+            return Ok(slices);
+        }
+    }
+    sse::pump(rx, &out, KEEPALIVE, stall).await?;
+    Ok(slices)
 }
 
 /// `POST /api/watch/acks`: journal write, then 204 (gate C3). `Err(None)` = leave unanswered.

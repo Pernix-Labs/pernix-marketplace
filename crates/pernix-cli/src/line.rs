@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
-use pernix_model::wire::{ActorView, EventIdent, MailView, WatchLine, WatchState};
+use pernix_model::wire::{EventIdent, MailView, WatchLine, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
@@ -18,7 +18,7 @@ pub const CUT: usize = 200;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Event<'a> {
     pub ident: EventIdent,
-    pub actor: ActorView<'a>,
+    pub actor: Actor<'a>,
     pub kind: &'a str,
     pub summary: Cow<'a, str>,
     pub thread: Option<ThreadId>,
@@ -26,16 +26,27 @@ pub struct Event<'a> {
     pub file: Option<Cow<'a, str>>,
 }
 
+/// [`ActorView`] plus `Other(variant)`: an actor kind from a newer daemon prints by name (R2-F14).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Actor<'a> {
+    Human,
+    System,
+    Agent { handle: &'a str, foreman: bool },
+    Other(&'a str),
+}
+
 #[derive(Deserialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 struct EvWire<'a> {
     id: IdWire<'a>,
-    actor: ActorView<'a>,
+    #[serde(deserialize_with = "actor")]
+    actor: Actor<'a>,
     kind: &'a str,
     #[serde(deserialize_with = "summary")]
     summary: Cow<'a, str>,
-    #[serde(borrow)]
-    detail: Detail<'a>,
+    /// The `changes-requested` file; `None` for every other detail variant, known or not.
+    #[serde(deserialize_with = "detail")]
+    detail: Option<Cow<'a, str>>,
     #[serde(default)]
     thread: Option<ThreadId>,
 }
@@ -49,17 +60,82 @@ struct IdWire<'a> {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Detail<'a> {
-    Op(Skip),
-    ChangesRequested {
-        #[serde(borrow)]
-        file: Cow<'a, str>,
-        /// Nested: an unknown field would be skipped by `IgnoredAny`.
-        #[serde(rename = "op")]
-        _op: Skip,
-    },
-    Report(Skip),
+#[serde(bound(deserialize = "'de: 'a"))]
+struct CrWire<'a> {
+    #[serde(borrow)]
+    file: Cow<'a, str>,
+    /// Nested: an unknown field would be skipped by `IgnoredAny`.
+    #[serde(rename = "op")]
+    _op: Skip,
+}
+
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct AgentWire<'a> {
+    handle: &'a str,
+    foreman: bool,
+}
+
+/// Externally tagged `ActorView`, any unknown variant kept by name.
+fn actor<'de, D: Deserializer<'de>>(d: D) -> Result<Actor<'de>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Actor<'de>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an actor")
+        }
+        fn visit_borrowed_str<E>(self, s: &'de str) -> Result<Actor<'de>, E> {
+            Ok(match s {
+                "human" => Actor::Human,
+                "system" => Actor::System,
+                _ => Actor::Other(s),
+            })
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Actor<'de>, A::Error> {
+            let Some(tag) = a.next_key::<&'de str>()? else {
+                return Err(serde::de::Error::custom("empty actor"));
+            };
+            let v = if tag == "agent" {
+                let w: AgentWire<'de> = a.next_value()?;
+                Actor::Agent {
+                    handle: w.handle,
+                    foreman: w.foreman,
+                }
+            } else {
+                a.next_value::<Skip>()?;
+                Actor::Other(tag)
+            };
+            while a.next_entry::<Skip, Skip>()?.is_some() {}
+            Ok(v)
+        }
+    }
+    d.deserialize_any(V)
+}
+
+/// Externally tagged `EventDetail`: the `changes-requested` file, any other variant skipped.
+fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Cow<'de, str>>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Option<Cow<'de, str>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an event detail")
+        }
+        fn visit_borrowed_str<E>(self, _: &'de str) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+            let mut file = None;
+            while let Some(tag) = a.next_key::<&'de str>()? {
+                if tag == "changes-requested" {
+                    file = Some(a.next_value::<CrWire<'de>>()?.file);
+                } else {
+                    a.next_value::<Skip>()?;
+                }
+            }
+            Ok(file)
+        }
+    }
+    d.deserialize_any(V)
 }
 
 thread_local! {
@@ -160,10 +236,7 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         kind: w.kind,
         summary: w.summary,
         thread: w.thread,
-        file: match w.detail {
-            Detail::ChangesRequested { file, .. } => Some(file),
-            Detail::Op(_) | Detail::Report(_) => None,
-        },
+        file: w.detail,
     })
 }
 
@@ -194,17 +267,16 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
     let _ = write!(out, "{} ", id.item);
     clean(out, e.kind, usize::MAX);
     let _ = write!(out, " {}/{} by=", id.key, id.group);
-    match &e.actor {
-        ActorView::Human => out.extend_from_slice(b"human"),
-        ActorView::System => out.extend_from_slice(b"system"),
-        ActorView::Agent {
-            handle, foreman, ..
-        } => {
+    match e.actor {
+        Actor::Human => out.extend_from_slice(b"human"),
+        Actor::System => out.extend_from_slice(b"system"),
+        Actor::Agent { handle, foreman } => {
             clean(out, handle, usize::MAX);
-            if *foreman {
+            if foreman {
                 out.push(b'*');
             }
         }
+        Actor::Other(name) => clean(out, name, usize::MAX),
     }
     out.push(b' ');
     if let Some(th) = e.thread.filter(|_| THREAD_KINDS.contains(&e.kind)) {
@@ -213,6 +285,9 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
     clean(out, &e.summary, CUT);
     if let Some(file) = &e.file {
         let _ = write!(out, " | read: pernix item notes {} ", id.item);
+        if file.starts_with('-') {
+            out.extend_from_slice(b"-- "); // else the name parses as a flag
+        }
         quote(out, file);
     }
     out.push(b'\n');
@@ -356,7 +431,7 @@ pub fn state_json(out: &mut Vec<u8>, s: &WatchState<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pernix_model::wire::{EventDetail, EventId, EventKind, EventView};
+    use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView};
     use pernix_model::{AttachmentId, Channel, Millis, Op, Status, SubmissionId};
     use serde_json::Value;
 
@@ -530,9 +605,19 @@ mod tests {
             ("a\nb.md", r"$'a\nb.md'"),
             ("x'\t\u{1}.md", r"$'x\'\t\x01.md'"),
             ("caf\u{e9}.md", "'caf\u{e9}.md'"),
+            // R2-F12: a leading `-` would parse as a flag.
+            ("-v.md", "-- -v.md"),
+            ("-a b.md", "-- '-a b.md'"),
         ] {
             assert_eq!(line(file), want, "{file:?}");
         }
+        // The printed command parses back to the same file name.
+        let argv = ["pernix", "item", "notes", "it_3f9a01c2d4", "--", "-v.md"];
+        let cli = crate::cli::parse(argv.map(std::ffi::OsString::from)).unwrap();
+        let crate::cli::Cmd::Item(crate::cli::Item::Notes(n)) = cli.cmd else {
+            panic!("not item notes");
+        };
+        assert_eq!(n.file.file, "-v.md");
     }
 
     #[test]
@@ -552,6 +637,33 @@ mod tests {
         assert!(matches!(e.summary, Cow::Borrowed(_)));
         assert!(decode_event(b"{}").is_none());
         assert!(decode_event(b"not json").is_none());
+    }
+
+    /// R2-F14: unknown actor and detail variants (string or map form) still decode.
+    #[test]
+    fn unknown_actor_and_detail_variants_decode() {
+        let f = |actor: &str, detail: &str| {
+            format!(
+                r#"{{"id":{{"item":"it_3f9a01c2d4","key":"k_7a2f","group":0}},"actor":{actor},"kind":"new-kind","summary":"s","detail":{detail}}}"#
+            )
+        };
+        for (actor, detail, by) in [
+            (r#""alien""#, r#""flat""#, "alien"),
+            (
+                r#"{"robot":{"x":[1,{"y":2}]}}"#,
+                r#"{"future":{"a":[1]}}"#,
+                "robot",
+            ),
+        ] {
+            let data = f(actor, detail);
+            let e = decode_event(data.as_bytes()).unwrap();
+            assert_eq!(e.actor, Actor::Other(by));
+            assert_eq!(e.file, None);
+            assert_eq!(
+                human(data.as_bytes()),
+                format!("it_3f9a01c2d4 new-kind k_7a2f/0 by={by} s\n")
+            );
+        }
     }
 
     fn mail_line(data: &str) -> String {

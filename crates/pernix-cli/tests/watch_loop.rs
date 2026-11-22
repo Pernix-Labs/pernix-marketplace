@@ -370,6 +370,44 @@ fn idents(ack: &Value) -> Vec<String> {
         .collect()
 }
 
+/// R2-F14: an event kind, actor and detail variant this CLI does not know (a newer daemon) prints
+/// generically and is acked like any other, so it does not replay on every arm.
+#[test]
+fn unknown_event_variants_print_generically_and_ack() {
+    let _g = serial();
+    let data = format!(
+        r#"{{"id":{{"item":"{IT}","key":"k_new","group":0}},"pos":1,"boot":7,"at":1,"actor":{{"robot":{{"name":"r2"}}}},"channel":"future-channel","kind":"future-kind","summary":"news","detail":{{"future":{{"a":[1,{{"b":2}}]}}}},"thread":null}}"#
+    );
+    let stub = Stub::new(
+        1,
+        Script {
+            arms: VecDeque::from([vec![
+                hello(1),
+                Act::Frame(format!("event: ev\ndata: {data}\n\n")),
+                ev("k_a", "one"),
+                Act::Pause(300),
+                replaced(),
+            ]]),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let out = Out::default();
+    let (code, err) = finish(start(stub.env(), stub.opts(), &out), 10);
+    assert_eq!(code, 6, "{err}");
+    assert!(err.is_empty(), "{err}");
+    assert!(
+        out.text().starts_with(&format!(
+            "{IT} future-kind k_new/0 by=robot news\n{}",
+            line("k_a", "one")
+        )),
+        "{}",
+        out.text()
+    );
+    let acked: Vec<String> = stub.acks().iter().flat_map(idents).collect();
+    assert_eq!(acked, ["k_new", "k_a"]);
+}
+
 #[test]
 fn burst_coalesces_into_one_write_then_acks() {
     let _g = serial();
@@ -812,7 +850,7 @@ fn pending_acks_over_one_mib_split_into_batches() {
     assert_eq!(done, (0..N).map(key).collect::<Vec<_>>());
 }
 
-/// F9: a stop signal during an `--agy` flush stops sending, acks what was written, exits 143.
+/// F9: a stop signal during an `--agy` flush stops sending, acks what was sent, exits 143.
 #[test]
 fn sigterm_during_agy_flush_exits_143_within_3_s() {
     let _g = serial();
@@ -851,8 +889,13 @@ fn sigterm_during_agy_flush_exits_143_within_3_s() {
     let (code, err) = finish(r, 5);
     assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
     assert_eq!(code, 143, "{err}");
-    assert!(calls(&fakes).len() < 5);
+    let sent = calls(&fakes).len();
+    assert!(sent < 5);
+    // R2-F2: only the lines whose send finished are acked; the rest replay (R5.3).
     let acked: Vec<String> = stub.acks().iter().flat_map(idents).collect();
-    assert_eq!(acked, (0..5).map(|i| format!("k_{i}")).collect::<Vec<_>>());
+    assert_eq!(
+        acked,
+        (0..sent).map(|i| format!("k_{i}")).collect::<Vec<_>>()
+    );
     assert!(out.text().ends_with("pernix: stopped by SIGTERM\n"));
 }

@@ -434,6 +434,41 @@ fn replay_after_sigkill_repeats_same_identity_sigterm_does_not() {
     assert_eq!(w.quiet(QUIET), Vec::<String>::new());
 }
 
+/// R2-F2: SIGTERM mid `--agy` flush acks only the lines whose send finished (R5.3); the
+/// written but unsent rest stays unacked and a re-arm replays it.
+#[cfg(unix)]
+#[test]
+fn sigterm_mid_agy_flush_acks_only_sent_lines_and_replays_the_rest() {
+    let (d, fakes) = world("watch-agy-stop", &[A]);
+    let it = create(&d, &fakes, None, "AgyStop");
+    let th = open_thread(&d, &fakes, Some(A), &it, "one");
+    reply(&d, &fakes, Some(A), &it, &th, "two");
+    reply(&d, &fakes, Some(A), &it, &th, "three");
+    let kfakes = d.scratch.root.join("kfakes");
+    common::fakes(&kfakes, &["agy"]);
+    std::fs::write(
+        kfakes.join("agy.script"),
+        "agentapi send-message\t0\t\t2000\n",
+    )
+    .expect("script");
+    let mut w = Watcher::spawn(
+        &d,
+        &kfakes,
+        &["--item", &it, "--agy"],
+        &[("ANTIGRAVITY_CONVERSATION_ID", "conv-1")],
+    );
+    let first = w.quiet(QUIET);
+    assert!(first.len() >= 3, "{first:?}");
+    assert_eq!(w.signal(SIGTERM).code(), Some(143));
+    // Every started send ran to its end (spawn waits for the child).
+    let sent = common::calls(&kfakes).len();
+    assert!(sent >= 1 && sent < first.len(), "{sent} of {}", first.len());
+    let w = Watcher::spawn(&d, &fakes, &["--item", &it], &[]);
+    let again: Vec<String> = w.quiet(QUIET).iter().map(|l| ident(l)).collect();
+    let rest: Vec<String> = first[sent..].iter().map(|l| ident(l)).collect();
+    assert_eq!(again, rest);
+}
+
 #[cfg(unix)]
 #[test]
 fn daemon_restart_replays_unacked_only() {

@@ -97,7 +97,10 @@ fn arm(core: &mut Core, n: usize) -> (u64, mpsc::Receiver<Bytes>) {
         board: BoardArg::Set(BoardQuery::default()),
         ..WatchArgs::default()
     };
-    let sid = core.watch_arm_begin(k, &args, &snap, &terms, tx).sid;
+    let sid = core
+        .watch_arm_begin(k, &args, &snap, &terms, tx)
+        .unwrap()
+        .sid;
     while core.watch_arm_slice(sid, watch::SLICE) {}
     core.watch_arm_finish(sid);
     (sid, rx)
@@ -175,7 +178,13 @@ fn idle_streams_allocate_nothing() {
             let (tx, rx) = mpsc::channel(watch::CHANNEL);
             let (out, body) = pernix_api::sse::channel();
             tokio::spawn(async move {
-                pernix_api::sse::pump(rx, &out, pernix_api::watch::KEEPALIVE).await
+                pernix_api::sse::pump(
+                    rx,
+                    &out,
+                    pernix_api::watch::KEEPALIVE,
+                    pernix_api::sse::STALL,
+                )
+                .await
             });
             feeds.push(tx);
             bodies.push(body);

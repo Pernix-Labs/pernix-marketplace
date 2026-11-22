@@ -272,6 +272,7 @@ pub fn run(env: &Env, opts: &WatchOpts, out: &mut dyn Write, err: &mut dyn Write
         ends: Vec::with_capacity(64),
         burst_ev: Vec::with_capacity(256),
         burst_mail: Vec::new(),
+        marks: Vec::with_capacity(64),
         ack_conn: None,
         ack_buf: Vec::with_capacity(4096),
         fbuf: vec![0; 8192],
@@ -346,6 +347,9 @@ struct Watch<'a> {
     ends: Vec<usize>,
     burst_ev: Vec<EventIdent>,
     burst_mail: Vec<Rc<str>>,
+    /// Per burst line: `burst_ev`/`burst_mail` lengths before its frame, so a stop mid `--agy`
+    /// acks only the identities of lines whose send finished (R5.3).
+    marks: Vec<(usize, usize)>,
     ack_conn: Option<Conn>,
     ack_buf: Vec<u8>,
     /// Stream bytes; `fbuf[start..end]` not yet parsed. Grows to the largest frame.
@@ -409,6 +413,7 @@ impl Watch<'_> {
     fn say(&mut self, s: &WatchState<'_>) -> bool {
         self.lines.clear();
         self.ends.clear();
+        self.marks.clear();
         self.state_line(s);
         self.write_lines()
     }
@@ -562,6 +567,7 @@ impl Watch<'_> {
         self.end = 0;
         self.lines.clear();
         self.ends.clear();
+        self.marks.clear();
         let mut burst = false;
         loop {
             while let Some((ev, data)) = self.next_frame() {
@@ -681,7 +687,14 @@ impl Watch<'_> {
     /// One frame into the burst; `Some(code)` = exit after the burst is written.
     fn frame(&mut self, ev: (usize, usize), data: (usize, usize)) -> Option<u8> {
         let fbuf = std::mem::take(&mut self.fbuf);
+        let (n, mark) = (
+            self.ends.len(),
+            (self.burst_ev.len(), self.burst_mail.len()),
+        );
         let r = self.frame_in(&fbuf[ev.0..ev.1], &fbuf[data.0..data.1]);
+        if self.ends.len() > n {
+            self.marks.push(mark);
+        }
         self.fbuf = fbuf;
         r
     }
@@ -765,17 +778,22 @@ impl Watch<'_> {
             let lines = std::mem::take(&mut self.lines);
             let mut from = 0;
             for i in 0..self.ends.len() {
-                if sig::caught().is_some() {
-                    break; // stop sending; the lines are written and get acked (R10.3)
-                }
                 let to = self.ends[i];
-                self.agy(&lines[from..to - 1]);
+                // A stop leaves this line and the rest unacked: written, never sent, they
+                // replay on the next watch (R5.3, R10.3).
+                if sig::caught().is_some() || !self.agy(&lines[from..to - 1]) {
+                    let (ne, nm) = self.marks[i];
+                    self.burst_ev.truncate(ne);
+                    self.burst_mail.truncate(nm);
+                    break;
+                }
                 from = to;
             }
             self.lines = lines;
         }
         self.lines.clear();
         self.ends.clear();
+        self.marks.clear();
         self.pending_ev.append(&mut self.burst_ev);
         self.pending_mail.append(&mut self.burst_mail);
         self.ack(self.timeout);
@@ -783,10 +801,10 @@ impl Watch<'_> {
     }
 
     /// `agy agentapi send-message <cid> <line>`; failure -> stderr, retry after 1 s and 2 s,
-    /// then give up (R8.3).
-    fn agy(&mut self, line: &[u8]) {
+    /// then give up (R8.3). False = a stop signal cut it short before a send finished.
+    fn agy(&mut self, line: &[u8]) -> bool {
         let Some(cid) = self.v.agy.as_deref() else {
-            return;
+            return true;
         };
         let line = String::from_utf8_lossy(line);
         let args: [&OsStr; 4] = [
@@ -800,15 +818,16 @@ impl Watch<'_> {
                 nap(Duration::from_secs(wait));
             }
             if sig::caught().is_some() {
-                return;
+                return false;
             }
             let why = match spawn::run(Prog::Agy, &args, &[], Prog::Agy.timeout(), self.env) {
-                Ok(o) if o.status.success() => return,
+                Ok(o) if o.status.success() => return true,
                 Ok(o) => format!("exit {}", o.status.code().unwrap_or(-1)),
                 Err(e) => e.to_string(),
             };
             let _ = writeln!(self.err, "pernix watch: agy send-message failed: {why}");
         }
+        true // given up after the retries: acked (R8.3)
     }
 
     /// `POST /api/watch/acks` with every pending identity on the keep-alive ack connection, in

@@ -873,10 +873,11 @@ async fn events(
     who: Who,
     headers: HeaderMap,
     RawQuery(raw): RawQuery,
+    abort: Option<axum::Extension<crate::listen::Abort>>,
     q: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     if c.info.listener == Listener::Cli {
-        return watch::arm(&c.app, who, raw.as_deref()).await;
+        return watch::arm(&c.app, who, raw.as_deref(), abort.map(|e| e.0)).await;
     }
     let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
     let cursor = headers
