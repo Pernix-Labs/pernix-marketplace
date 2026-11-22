@@ -720,6 +720,7 @@ mod tests {
                 cli_socket: "/scratch/sock",
                 starts_at_login: None,
                 orca_install_dir: None,
+                watch_journal: None,
             },
             orca: OrcaView {
                 state: OrcaStateView::Unavailable {

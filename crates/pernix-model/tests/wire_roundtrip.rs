@@ -585,6 +585,10 @@ fn system_status() {
             cli_socket: TRICKY,
             starts_at_login: None,
             orca_install_dir: Some("/o"),
+            watch_journal: Some(JournalDamage {
+                at: Millis(9),
+                bytes: 4096,
+            }),
         },
         orca: OrcaView {
             state,

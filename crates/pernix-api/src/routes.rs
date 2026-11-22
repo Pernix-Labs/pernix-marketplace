@@ -941,6 +941,9 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
             cli_socket: &app.cli_path,
             starts_at_login: None,
             orca_install_dir: install,
+            watch_journal: core
+                .watch_journal_damage()
+                .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(

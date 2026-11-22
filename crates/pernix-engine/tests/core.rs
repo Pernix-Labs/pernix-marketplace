@@ -944,6 +944,7 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
             cli_socket: "s",
             starts_at_login: None,
             orca_install_dir: None,
+            watch_journal: None,
         };
         let mut buf = String::new();
         serde_json::to_value(pernix_engine::status::build(core, &orca, daemon, &mut buf)).unwrap()
@@ -1237,6 +1238,7 @@ fn status_orca_times_are_epoch_ms() {
         cli_socket: "s",
         starts_at_login: None,
         orca_install_dir: None,
+        watch_journal: None,
     };
     let mut buf = String::new();
     let v =

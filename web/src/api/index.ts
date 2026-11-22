@@ -54,6 +54,7 @@ export type * from "./ImageReject";
 export type * from "./IndependenceRole";
 export type * from "./ItemType";
 export type * from "./ItemView";
+export type * from "./JournalDamage";
 export type * from "./LineRange";
 export type * from "./LoginBound";
 export type * from "./LoginRequest";

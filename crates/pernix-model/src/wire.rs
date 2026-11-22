@@ -940,6 +940,18 @@ pub struct DaemonInfo<'a> {
     /// Always `null` until P8.
     pub starts_at_login: Option<bool>,
     pub orca_install_dir: Option<&'a str>,
+    /// Watch journal found damaged at start and moved aside (R5.9); absent when it loaded clean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub watch_journal: Option<JournalDamage>,
+}
+
+/// When the damage was found and how many bytes were moved aside.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalDamage {
+    pub at: Millis,
+    pub bytes: u64,
 }
 
 /// `OrcaState` + ages + counts (model cannot depend on orca, R14.5).

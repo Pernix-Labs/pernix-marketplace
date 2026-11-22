@@ -1350,6 +1350,12 @@ impl Core {
         self.watch.arm_finish(sid)
     }
 
+    /// Watch journal damage found at load: (time found, bytes moved aside).
+    // shortcut: contract stub; the engine fix branch reports the real damage (F1).
+    pub fn watch_journal_damage(&self) -> Option<(Millis, u64)> {
+        None
+    }
+
     /// `POST /api/watch/acks`; unknown stream -> `NoWatch`.
     // shortcut: contract stub; the engine fix branch resolves `k` and refuses another key's sid.
     pub fn watch_ack(

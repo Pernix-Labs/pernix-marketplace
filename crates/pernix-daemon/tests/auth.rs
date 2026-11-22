@@ -417,3 +417,26 @@ async fn ack_of_another_agents_stream_is_404() {
     );
     d.stop();
 }
+
+/// F1: a watch journal moved aside as damaged at start shows in system status; a clean start
+/// leaves the field out.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "needs the engine fix branch (Core::watch_journal_damage reports damage, F1); un-ignore at merge"]
+async fn damaged_watch_journal_shows_in_system_status() {
+    let mut d = Daemon::new("auth-journal-damage");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    d.start();
+    let v = d.cli().get("/api/system").await.json();
+    assert!(v["daemon"].get("watchJournal").is_none(), "{v}");
+    d.stop();
+    std::fs::write(d.data.join("watch.jsonl"), "not json\n{}\n").expect("damage");
+    d.start();
+    let v = d.cli().get("/api/system").await.json();
+    assert!(
+        v["daemon"]["watchJournal"]["bytes"].as_u64() > Some(0),
+        "{v}"
+    );
+    assert!(v["daemon"]["watchJournal"]["at"].as_u64().is_some(), "{v}");
+    d.stop();
+}
