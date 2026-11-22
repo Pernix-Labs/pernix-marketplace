@@ -113,6 +113,10 @@ enum Mode {
     Silent,
     /// Health ok, then the head of a `BODY_LEN` body and half of it, then nothing.
     Stall,
+    /// Answers `/healthz` with a head over 4 KiB and no blank line, then nothing.
+    BigHead,
+    /// Token written, listener never bound.
+    TokenOnly,
 }
 
 struct Case {
@@ -135,7 +139,9 @@ fn case(mode: Option<Mode>) -> Case {
     std::fs::create_dir_all(data.join("run")).unwrap();
     if let Some(mode) = mode {
         std::fs::write(data.join("cli.token"), &token).unwrap();
-        stub(&data, mode, Arc::clone(&seen));
+        if mode != Mode::TokenOnly {
+            stub(&data, mode, Arc::clone(&seen));
+        }
     }
     Case {
         _s: s,
@@ -218,6 +224,12 @@ where
             .to_owned();
         seen.lock().unwrap().push(line.clone());
         if mode == Mode::Silent {
+            std::future::pending::<()>().await;
+        }
+        if mode == Mode::BigHead {
+            let head = format!("HTTP/1.1 200 OK\r\nx-pad: {}\r\n", "p".repeat(5000));
+            s.write_all(head.as_bytes()).await.unwrap();
+            s.flush().await.unwrap();
             std::future::pending::<()>().await;
         }
         let reply = if line.starts_with("GET /healthz ") {
@@ -323,6 +335,32 @@ fn no_daemon_exits_3_naming_the_listener_and_status_command() {
             listener.display()
         )
     );
+}
+
+#[test]
+fn socket_missing_with_token_exits_3_naming_the_listener() {
+    let c = case(Some(Mode::TokenOnly));
+    let r = run(&c, None, None);
+    assert_eq!(r.code, Some(3), "{}", r.stderr);
+    assert!(r.stdout.is_empty());
+    assert_eq!(r.stderr.lines().count(), 1, "{}", r.stderr);
+    let listener = conn::listener(&c.data).unwrap_or_else(|_| c.data.join("run").join("pipe"));
+    assert!(
+        r.stderr
+            .starts_with(&format!("pernixd not reachable at {}", listener.display())),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains("pernix daemon status"), "{}", r.stderr);
+}
+
+#[test]
+fn head_over_4k_exits_1() {
+    let c = case(Some(Mode::BigHead));
+    let r = run(&c, None, None);
+    assert_eq!(r.code, Some(1), "{}", r.stderr);
+    assert!(r.stdout.is_empty());
+    assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 
 #[test]

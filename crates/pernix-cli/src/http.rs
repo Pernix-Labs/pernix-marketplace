@@ -120,14 +120,29 @@ pub fn request(
     match body {
         Body::Empty => {}
         Body::Json(b) => conn.write_all(b).map_err(|_| Local::Unreachable)?,
-        Body::File(f, len, _) => {
-            let sent = io::copy(&mut f.take(len), conn).map_err(|_| Local::Local)?;
-            if sent != len {
-                return Err(Local::Local); // file shrank after the size check
-            }
-        }
+        Body::File(f, len, _) => send_file(&mut f.take(len), len, conn)?,
     }
     read_head(conn)
+}
+
+/// Copies exactly `len` bytes: file read errors are `Local` (5), conn write errors `Unreachable` (3).
+fn send_file(f: &mut dyn Read, len: u64, conn: &mut dyn Write) -> Result<(), Local> {
+    let mut buf = [0u8; 8192];
+    let mut sent = 0u64;
+    loop {
+        let n = match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(Local::Local),
+        };
+        conn.write_all(&buf[..n]).map_err(|_| Local::Unreachable)?;
+        sent += n as u64;
+    }
+    if sent != len {
+        return Err(Local::Local); // file shrank after the size check
+    }
+    Ok(())
 }
 
 /// Reads until `\r\n\r\n` into `conn.buf`; the bytes after it stay buffered for `read_body`.
@@ -262,6 +277,37 @@ mod tests {
                 String::from_utf8_lossy(bad)
             );
         }
+    }
+
+    #[test]
+    fn send_file_splits_read_and_write_errors() {
+        struct Fail;
+        impl Read for Fail {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("disk"))
+            }
+        }
+        impl Write for Fail {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let data = vec![7u8; 20_000];
+        let mut out = Vec::new();
+        assert_eq!(send_file(&mut &data[..], 20_000, &mut out), Ok(()));
+        assert_eq!(out, data);
+        assert_eq!(
+            send_file(&mut &data[..], 20_000, &mut Fail),
+            Err(Local::Unreachable)
+        );
+        assert_eq!(send_file(&mut Fail, 1, &mut Vec::new()), Err(Local::Local));
+        assert_eq!(
+            send_file(&mut &data[..10], 20_000, &mut Vec::new()),
+            Err(Local::Local)
+        );
     }
 
     #[test]
