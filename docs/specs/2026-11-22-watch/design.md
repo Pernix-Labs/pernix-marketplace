@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-22T15:16:23Z
-updatedAt: 2026-11-22T15:26:18Z
+updatedAt: 2026-11-22T20:21:29Z
 approvedAt: 2026-11-22T15:26:18Z
 ---
 
@@ -202,6 +202,7 @@ enum Mode {
 ```
 {"op":"key","w":3,"pane":"<tabId:leafId>","pty":"<id>","h":"term_…","wt":"<worktree id>","human":false,"at":…}
 {"op":"succ","w":7,"prev":3}                           (key 7 resumed after orphaned key 3, gate C6)
+{"op":"succ","w":3,"prev":3}                           (self-link: kept orphaned predecessor 3 with no kept successor, as shipped)
 {"op":"handle","w":3,"h":"term_…"}
 {"op":"item","w":3,"item":"it_…","at":…}            {"op":"thread","w":3,"item":"it_…","th":"th_…","at":…}
 {"op":"board","w":3,"project":"…"|null,"repo":"…"|null,"at":…}   {"op":"board","w":3,"clear":true}
@@ -406,6 +407,36 @@ Tests:
 - `pernix-cli/tests/perf.rs` (release asserts, debug 10x): spawn `pernix watch` against an in-process daemon, settle 5 s, sample child CPU time and resident size at 0 and 60 s (macOS `libc::proc_pid_rusage`, Linux `/proc/<pid>/stat` + `status` `VmHWM`; Windows not run, cross-clippy only): CPU delta < 6 ms, RSS < 5 MB; prints event-to-stdout latency (median of 100) and replay time for a 300-item board.
 - `pernix-api/tests/perf.rs` arm lock (gate C2; release asserts, debug 10x): 300-item store fixture (P3 generator), a board watcher arms while a second thread runs `item show` in a loop; `Watch` test counter `max_hold` (an `Instant` around each `arm_*` step, test feature only) <= 5 ms, and `item show` p99 latency during the arm <= 5 ms + its idle p99; prints slice count and total replay time.
 - Release figures measured on this host at implementation and recorded here as a record-only amendment (R11.2).
+
+### Measured figures (record-only)
+
+Host: Apple M1 Pro, 10 cores, 16 GiB, macOS (Darwin 27.2.0 arm64). Commit `b3529c9` (spec branch head, watch task 5 merged). Release profile: `cargo test --release -p pernix-cli --test alloc --test perf -- --nocapture` and `cargo test --release -p pernix-daemon --test watch_alloc --test watch_perf --test alloc --test perf -- --nocapture`, both exit 0. The daemon watch alloc and perf tests live in `crates/pernix-daemon/tests/watch_alloc.rs` and `crates/pernix-daemon/tests/watch_perf.rs` (not `pernix-api/tests`).
+
+| Path | Budget | Measured |
+|---|---|---|
+| Daemon, event append | 2 | 2.00 per event (128 allocs over 64 events), 983 ns mean |
+| Daemon, dispatch per event to N live streams | equal totals for N = 1, 8, 32 | 6809 allocs, 1618 reallocs for 16 commands (edit + dispatch) at N = 1, 8 and 32 |
+| Daemon, auto-watch per command | <= 1 amortized | not measured separately by the K18 tests (inside the dispatch totals) |
+| Daemon, ack request handler | <= 2 + 1 per 16 identities | 16 ids: 2 (bound 3); 32 ids: 2 (bound 4); 64 ids: 2 (bound 6) |
+| Daemon, mail per inbox change | 1 per new matching row | not measured separately by the K18 tests |
+| Daemon, idle per watcher | 0 | 0 allocs, 8 streams x 10 paused minutes |
+| CLI per delivered event | 0, + 1 per escaped string field | 64 events without escapes: 0 allocs (1 realloc); 64 events with an escaped summary: 64 allocs; every event kind frame: 0 |
+| CLI per mail line | <= 1 | 8 lines: 8 allocs |
+| CLI idle | 0 | 62 s incl. one keepalive: 0 allocs |
+| Daemon, arm core-lock hold (gate C2) | <= 5 ms per hold at 300 items | arm `max_hold` 4.61 ms; 8 slices, 500 replay frames, 35.2 ms total; `item show` p99 idle 3.82 ms, during arm 3.70 ms (ceiling 8.82 ms) |
+| Idle watcher CPU (R11.4) | < 6 ms over 60 s | 0.129 ms |
+| Idle watcher CLI RSS (R11.4) | < 5 MB | 1 556 480 B |
+
+Printed, not asserted: event to stdout median 88.0 ms of 100 (command round trip included); 300-item board replay 1.21 s (arm incl. process start).
+
+### As shipped (record-only, no requirement changed)
+
+- DW7: `dispatch:<id>` mailboxes cover every listed worker whose `terminal_handle` is the handle, not only active ones. Effect: an earlier dispatch's mail can reach the agent now in that reused terminal.
+- Journal: `{"op":"succ","w":3,"prev":3}` self-link records a kept orphaned predecessor with no kept successor (Journal lines block).
+- Engine interface: `Core::watch_arm_begin(k, &WatchArgs, snap, terms, tx)` takes the request's published Orca snapshot and terms; `watch_arm_slice(sid, watch::SLICE)`; `watch_arm_finish(sid)`; `ArmCtx` carries `boot`; `watch_orca(snap, terms)`; `Watch::ack(&WatchAck, now, keep)` with a keep fn for items in the index; `CoreError::NoWatch` -> `not-found` with id `watch`.
+- Test locations: two clones of one repo and the Q1 reviewer/QA targets are covered by engine tests (`identity_once_across_clones`, `merge_arrived_events_delivered`, `auto_watch_q1_targets`), not by the binary e2e.
+- Windows: no pipe read timeout; each read is one burst; outage = EOF only.
+- CLI idle timeout 180 s is a const (`IDLE` in `crates/pernix-cli/src/watch.rs`) and has no test.
 
 ## Error Handling
 
