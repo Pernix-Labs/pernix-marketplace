@@ -555,7 +555,7 @@ impl Core {
     /// Appends history events `from..` of `item` to the log; returns their positions.
     fn publish(&mut self, item: &Item, from: usize) -> Vec<u64> {
         (from..item.history.len())
-            .map(|ix| self.log.append(item, ix))
+            .map(|ix| self.log.append(item, ix).0)
             .collect()
     }
 
@@ -692,8 +692,7 @@ impl Core {
         entries.extend(
             (0..self.index.len())
                 .map(|ix| (ix, self.index.get(ix)))
-                .filter(|(_, e)| q.project.is_none_or(|p| *self.index.project(e) == p))
-                .filter(|(_, e)| q.repo.is_none_or(|r| *self.index.repo_key(e) == r))
+                .filter(|(_, e)| board::matches(&self.index, e, q))
                 .map(|(ix, e)| {
                     let d = self.derived.get(&e.id);
                     let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));

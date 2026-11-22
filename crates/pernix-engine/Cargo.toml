@@ -10,6 +10,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+seams = [] # test seams: `CrashAt`, `max_hold` (P7)
+
 [dependencies]
 pernix-model = { path = "../pernix-model" }
 pernix-rules = { path = "../pernix-rules" }
@@ -21,5 +24,6 @@ serde_json = { workspace = true } # encode wire DTOs and SSE frames once (P5 per
 tokio = { workspace = true }      # sync only (broadcast)
 
 [dev-dependencies]
+pernix-engine = { path = ".", features = ["seams"] }
 pernix-orca = { path = "../pernix-orca", features = ["fake"] } # FakeRuntime for orca::step tests
 proptest = { workspace = true }

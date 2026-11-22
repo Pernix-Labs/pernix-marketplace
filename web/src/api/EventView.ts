@@ -9,4 +9,4 @@ import type { Millis } from "./Millis";
 /**
  * One live event (SSE `data:`).
  */
-export type EventView = { id: EventId, pos: number, boot: string, at: Millis, actor: ActorView, channel: Channel, kind: EventKind, summary: string, detail: EventDetail, };
+export type EventView = { id: EventId, pos: number, boot: string, at: Millis, actor: ActorView, channel: Channel, kind: EventKind, summary: string, detail: EventDetail, thread?: string, };

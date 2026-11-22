@@ -6,8 +6,10 @@ use std::collections::vec_deque;
 use std::io::Write as _;
 
 use bytes::Bytes;
-use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, StoreErrorView};
-use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op};
+use pernix_model::wire::{
+    ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
+};
+use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ThreadId};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -29,6 +31,26 @@ pub enum ActorKey {
 pub enum Audience {
     All,
     Author(ActorKey),
+}
+
+/// What a watch filter needs of one appended event, built without allocation (P7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Meta {
+    pub id: EventIdent,
+    pub actor: ActorKey,
+    pub thread: Option<ThreadId>,
+    pub audience: Audience,
+    pub at: Millis,
+}
+
+pub fn thread(op: &Op) -> Option<ThreadId> {
+    match op {
+        Op::ThreadOpened { thread, .. }
+        | Op::Post { thread, .. }
+        | Op::ThreadResolved { thread, .. }
+        | Op::ThreadReopened(thread) => Some(*thread),
+        _ => None,
+    }
 }
 
 /// One encoded SSE frame.
@@ -178,6 +200,7 @@ pub fn view<'a>(
         kind: kind(&ev.op),
         summary: &parts.summary,
         detail,
+        thread: thread(&ev.op),
     }
 }
 
@@ -217,17 +240,31 @@ impl EventLog {
         self.boot
     }
 
-    /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns its `pos`.
-    pub fn append(&mut self, item: &Item, ix: usize) -> u64 {
+    /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns `(pos, meta, frame)`.
+    pub fn append(&mut self, item: &Item, ix: usize) -> (u64, Meta, Bytes) {
         let pos = self.next;
         let audience = audience(item, ix);
+        let ev = &item.history.as_slice()[ix];
+        let meta = Meta {
+            id: EventIdent {
+                item: item.id,
+                key: ev.key,
+                group: group(item, ix),
+            },
+            actor: actor_key(item, ev.actor),
+            thread: thread(&ev.op),
+            audience,
+            at: ev.at,
+        };
         let v = view(item, ix, pos, self.boot, &mut self.parts);
         let frame = encode(self.boot, pos, &v);
+        let out = frame.clone();
         self.push(Ev {
             pos,
             frame,
             audience,
-        })
+        });
+        (pos, meta, out)
     }
 
     /// Item-scoped store report (`report` kind, R12.5); not history.
@@ -252,6 +289,7 @@ impl EventLog {
                 item: Some(item),
                 path: None,
             }),
+            thread: None,
         };
         let frame = encode(self.boot, pos, &v);
         self.push(Ev {

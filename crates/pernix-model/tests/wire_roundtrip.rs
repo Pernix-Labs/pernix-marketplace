@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::parse_handle;
+use pernix_model::text::{parse_handle, parse_idem_key};
 use pernix_model::wire::*;
 use pernix_model::*;
 use serde::Deserialize;
@@ -102,6 +102,7 @@ fn event_view<'a>(op: &'a Op) -> EventView<'a> {
             notes: 2,
             read: "pernix item notes x design.md",
         },
+        thread: None,
     }
 }
 fn note_view() -> NoteView<'static> {
@@ -365,6 +366,100 @@ fn small_responses() {
             size: 1,
             lines: Some(1),
             media: MediaType::Png,
+        }
+    );
+}
+
+#[test]
+fn watch_lines() {
+    let op = op();
+    let th = ThreadId::from_raw([3, 3, 3, 3, 3]);
+    let none = serde_json::to_string(&event_view(&op)).unwrap();
+    assert!(!none.contains("\"thread\""), "{none}");
+    roundtrip!(
+        EventView,
+        EventView {
+            thread: Some(th),
+            ..event_view(&op)
+        }
+    );
+    let ident = EventIdent {
+        item: item(),
+        key: parse_idem_key("k_7a2f-9").unwrap(),
+        group: 3,
+    };
+    roundtrip!(EventIdent, ident);
+    let mail = MailView {
+        id: "msg_1",
+        kind: "worker_done",
+        from: None,
+        to: "run:r1",
+        subject: TRICKY,
+        sequence: -1,
+    };
+    roundtrip!(MailView, mail.clone());
+    roundtrip!(
+        MailView,
+        MailView {
+            from: Some("term_1"),
+            ..mail.clone()
+        }
+    );
+    let sample = [item(), ItemId::from_raw([9; 5])];
+    let states = [
+        WatchState::DaemonUnavailable { reason: TRICKY },
+        WatchState::DaemonOk,
+        WatchState::Replaced,
+        WatchState::StateReset,
+        WatchState::MailGap,
+        WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
+        WatchState::NotVerified { reason: "no claim" },
+        WatchState::Exit { signal: "SIGTERM" },
+        WatchState::Resumed {
+            since: Millis(7),
+            items: 4,
+            threads: 1,
+            board: true,
+            sample: Cow::Borrowed(&sample),
+        },
+    ];
+    for st in &states {
+        roundtrip!(WatchState, st.clone());
+        roundtrip!(WatchLine, WatchLine::State { state: st.clone() });
+    }
+    roundtrip!(
+        WatchLine,
+        WatchLine::Event {
+            event: EventView {
+                thread: Some(th),
+                ..event_view(&op)
+            }
+        }
+    );
+    roundtrip!(WatchLine, WatchLine::Mail { mail: mail.clone() });
+    let line = serde_json::to_string(&WatchLine::Mail { mail }).unwrap();
+    assert!(line.starts_with(r#"{"type":"mail","mail":{"#), "{line}");
+    roundtrip!(WatchHello, WatchHello { watch: u64::MAX });
+    assert_eq!(
+        serde_json::to_string(&WatchHello { watch: 0xab }).unwrap(),
+        r#"{"watch":"00000000000000ab"}"#
+    );
+    let idents = [ident];
+    let ids = ["msg_1", "msg_2"];
+    roundtrip!(
+        WatchAck,
+        WatchAck {
+            watch: 1,
+            events: Cow::Borrowed(&idents),
+            mail: Cow::Borrowed(&ids),
+        }
+    );
+    roundtrip!(
+        WatchAck,
+        WatchAck {
+            watch: u64::MAX,
+            events: Cow::Borrowed(&[]),
+            mail: Cow::Borrowed(&[]),
         }
     );
 }

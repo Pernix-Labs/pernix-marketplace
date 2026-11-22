@@ -1,5 +1,6 @@
 //! `pernix_rules::Board` over the store `Index`.
 
+use pernix_model::wire::BoardQuery;
 use pernix_model::{Dependency, ItemId, RepoKey};
 use pernix_rules::{Board, Summary};
 use pernix_store::{Entry, Index, Who};
@@ -11,6 +12,11 @@ pub struct IndexBoard<'a> {
 /// Same predicate as `pernix_rules::counts_toward_cap`: active, not report-only, not human.
 pub fn counts(e: &Entry) -> bool {
     e.status.is_active() && !e.skips.is_all() && e.assignee != Who::Human
+}
+
+pub fn matches(index: &Index, e: &Entry, q: &BoardQuery) -> bool {
+    q.project.is_none_or(|p| *index.project(e) == p)
+        && q.repo.is_none_or(|r| *index.repo_key(e) == r)
 }
 
 impl Board for IndexBoard<'_> {

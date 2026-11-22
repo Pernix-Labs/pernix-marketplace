@@ -21,7 +21,7 @@ use crate::pr::PrState;
 use crate::qa::{CaseResult, QaPhase};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
-use crate::text::{ContentHash, DispatchId, GitSha, Handle, ProjectKey, RepoKey, TaskId};
+use crate::text::{ContentHash, DispatchId, GitSha, Handle, IdemKey, ProjectKey, RepoKey, TaskId};
 use crate::time::Millis;
 
 /// Boot ids are random `u64`: hex text, since JSON numbers lose bits past 2^53.
@@ -756,6 +756,91 @@ pub struct EventView<'a> {
     pub kind: EventKind,
     pub summary: &'a str,
     pub detail: EventDetail<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub thread: Option<ThreadId>,
+}
+
+// ---- watch (P7) ----
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EventIdent {
+    pub item: ItemId,
+    pub key: IdemKey,
+    pub group: u16,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub enum WatchLine<'a> {
+    Event { event: EventView<'a> },
+    Mail { mail: MailView<'a> },
+    State { state: WatchState<'a> },
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct MailView<'a> {
+    pub id: &'a str,
+    pub kind: &'a str,
+    pub from: Option<&'a str>,
+    pub to: &'a str,
+    pub subject: &'a str,
+    pub sequence: i64,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub enum WatchState<'a> {
+    DaemonUnavailable {
+        reason: &'a str,
+    },
+    DaemonOk,
+    Replaced,
+    StateReset,
+    MailGap,
+    ProtocolMismatch {
+        daemon: u32,
+        cli: u32,
+    },
+    NotVerified {
+        reason: &'a str,
+    },
+    Exit {
+        signal: &'a str,
+    },
+    Resumed {
+        since: Millis,
+        items: u32,
+        threads: u32,
+        board: bool,
+        sample: Cow<'a, [ItemId]>,
+    },
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchHello {
+    #[serde(serialize_with = "hex_u64", deserialize_with = "unhex_u64")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub watch: u64,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct WatchAck<'a> {
+    #[serde(serialize_with = "hex_u64", deserialize_with = "unhex_u64")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub watch: u64,
+    pub events: Cow<'a, [EventIdent]>,
+    pub mail: Cow<'a, [&'a str]>,
 }
 
 /// Event kind, mapped from `Op` by the engine (design "Event kinds").
