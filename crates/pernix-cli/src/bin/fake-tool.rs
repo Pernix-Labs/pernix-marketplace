@@ -1,18 +1,19 @@
-//! Fake `gh`, `git` and URL opener for tests (P6 DC8): never a real program.
+//! Fake `gh`, `git`, URL opener and `agy` for tests (P6 DC8): never a real program.
 //!
-//! The persona is the `argv[0]` basename (`gh`, `git`, `open`, `xdg-open`, `rundll32`). Every run
+//! The persona is the `argv[0]` basename (`gh`, `git`, `open`, `xdg-open`, `rundll32`, `agy`). Every run
 //! appends `{"prog", "args", "env"}` to `calls.jsonl` beside the executable; `env` holds
 //! `GH_TOKEN: true` when set (never its value) and `GH_PROMPT_DISABLED` when set. The answer
 //! comes from `<prog>.script` beside the executable, one rule per line:
 //! `<args joined by spaces>\t<exit code>\t<stdout>[\t<sleep ms>]`; the optional sleep runs
-//! before answering. Unknown persona or argv exits 2.
+//! before answering. `agy agentapi send-message <cid> <line>` matches the rule
+//! `agentapi send-message` (the line varies per call). Unknown persona or argv exits 2.
 
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs};
 
-const PERSONAS: [&str; 5] = ["gh", "git", "open", "xdg-open", "rundll32"];
+const PERSONAS: [&str; 6] = ["gh", "git", "open", "xdg-open", "rundll32", "agy"];
 
 fn main() -> ExitCode {
     let mut argv = env::args_os();
@@ -51,7 +52,11 @@ fn main() -> ExitCode {
         eprintln!("fake-tool: unknown persona {prog:?}");
         return ExitCode::from(2);
     }
-    let joined = args.join(" ");
+    let joined = if prog == "agy" && args.len() == 4 && args[..2] == ["agentapi", "send-message"] {
+        args[..2].join(" ")
+    } else {
+        args.join(" ")
+    };
     let script = fs::read_to_string(dir.join(format!("{prog}.script"))).unwrap_or_default();
     let rule = script.lines().find_map(|line| {
         let (a, rest) = line.split_once('\t')?;

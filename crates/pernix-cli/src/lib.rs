@@ -7,11 +7,14 @@ pub mod conn;
 pub mod exit;
 pub mod forms;
 pub mod http;
+pub mod line;
 pub mod login;
 pub mod media;
 pub mod out;
 pub mod run;
+pub mod sig;
 pub mod spawn;
+pub mod watch;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -27,6 +30,7 @@ pub struct Env {
     pub orca_worktree_id: Option<OsString>,
     pub pernix_agent: Option<OsString>,
     pub pernix_model: Option<OsString>,
+    pub antigravity_conversation_id: Option<OsString>,
 }
 
 impl Env {
@@ -41,6 +45,7 @@ impl Env {
             orca_worktree_id: var("ORCA_WORKTREE_ID"),
             pernix_agent: var("PERNIX_AGENT"),
             pernix_model: var("PERNIX_MODEL"),
+            antigravity_conversation_id: var("ANTIGRAVITY_CONVERSATION_ID"),
         }
     }
 }
