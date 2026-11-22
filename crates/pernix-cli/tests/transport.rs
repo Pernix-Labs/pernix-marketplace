@@ -2,7 +2,7 @@
 //! code against stub listeners. Each case runs in a child process (this test exe re-executed on
 //! `child`), so the watchdog's `exit(3)`, its stderr line, an empty stdout and an uncreated `-o`
 //! file are observed on a real process. The binary-level `--json` / `item download -o` variants
-//! land with `run` (task 7).
+//! are in `commands.rs`.
 
 mod common;
 

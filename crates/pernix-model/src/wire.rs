@@ -1,5 +1,6 @@
-//! P5 API wire DTOs (P1 D1): requests `Deserialize`, responses `Serialize`.
-//! Views borrow from engine state, so responses serialize without copies.
+//! P5 API wire DTOs (P1 D1): requests `Deserialize`, responses `Serialize`. Every DTO the CLI
+//! sends or reads derives both, since it encodes requests and decodes responses (P6 AM1).
+//! Views borrow from engine state (`Cow::Borrowed`), so responses serialize without copies.
 //! `CreateItem` and `CommandKind` are the bodies of the item routes (P5 DE9).
 
 use std::borrow::Cow;
