@@ -23,10 +23,11 @@ test("no file outside src/api exports a generated type name (R5.2)", () => {
   expect(names.size).toBeGreaterThan(50);
   const hits: string[] = [];
   for (const f of readdirSync(src, { recursive: true }) as string[]) {
-    if (f.startsWith(`api/`) || !/\.tsx?$/.test(f)) continue;
+    const p = f.replaceAll("\\", "/"); // Windows returns backslash paths
+    if (p.startsWith("api/") || !/\.tsx?$/.test(p)) continue;
     const text = readFileSync(join(src, f), "utf8");
     for (const m of text.matchAll(/export\s+(?:type|interface)\s+(\w+)/g))
-      if (names.has(m[1])) hits.push(`${f}: ${m[1]}`);
+      if (names.has(m[1])) hits.push(`${p}: ${m[1]}`);
   }
   expect(hits).toEqual([]);
 });
