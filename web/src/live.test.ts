@@ -113,18 +113,26 @@ test("login from system once after first ready, fallback null", async () => {
   expect(s().login).toBeNull();
 });
 
-test("a failed system read is retried at the next ready, not before", async () => {
+test("a failed system read is retried at the next good board read, not before", async () => {
   f.system.mockResolvedValueOnce(net);
   await toReady();
   await flush();
   expect(s().system).toBeNull();
   expect(f.system).toHaveBeenCalledTimes(1);
-  last().h.onDown("end");
-  vi.advanceTimersByTime(1000);
-  last().h.onOpen();
+  vi.advanceTimersByTime(10 * 60_000);
+  await flush();
+  expect(f.system).toHaveBeenCalledTimes(1);
+  last().h.onResync();
+  await answerBoard(net);
+  expect(f.system).toHaveBeenCalledTimes(1);
+  last().h.onResync();
+  await answerBoard(ok(boardOf(true)));
   await flush();
   expect(f.system).toHaveBeenCalledTimes(2);
   expect(s().system).toEqual({ sync: { ownLogins: ["octo", "b"] } });
+  last().h.onResync();
+  await answerBoard(ok(boardOf(true)));
+  expect(f.system).toHaveBeenCalledTimes(2);
 });
 
 test("system result kept from the login read, no extra request", async () => {

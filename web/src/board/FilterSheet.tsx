@@ -21,7 +21,7 @@ import {
   toggle,
   withDim,
 } from "./FilterMenu";
-import { active, EMPTY } from "./filters";
+import { active, EMPTY, TYPES } from "./filters";
 
 export type SheetView = null | "filters" | "project" | "repo" | "flag";
 type Pick = Exclude<SheetView, null | "filters">;
@@ -180,7 +180,7 @@ export function sheet(
       <div class="px-fb-pick">
         <span class="px-fb-pick__label">Type</span>
         <div class="px-fb-applied">
-          {(["spec", "one-off"] as const).map((t) => {
+          {TYPES.map((t) => {
             const on = f.types.includes(t);
             return (
               <button

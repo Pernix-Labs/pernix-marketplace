@@ -131,13 +131,17 @@ function becomeReady() {
   noDataFails = 0;
   readyAt = Date.now();
   patch({ conn: "ready", sessionDialog: false, retryAt: null });
-  if (!loginAsked) {
-    loginAsked = true;
-    void client.system().then((r) => {
-      if (r.ok) patch({ login: r.value.sync.ownLogins[0] ?? null, system: r.value });
-      else loginAsked = false;
-    });
-  }
+  askSystem();
+}
+
+// Once; a failed read is retried at the next good board read.
+function askSystem() {
+  if (loginAsked) return;
+  loginAsked = true;
+  void client.system().then((r) => {
+    if (r.ok) patch({ login: r.value.sync.ownLogins[0] ?? null, system: r.value });
+    else loginAsked = false;
+  });
 }
 
 /** Stream or board read failed (not 401). */
@@ -205,6 +209,7 @@ async function readBoard() {
     patch({ board, boardSeq: seq, needsYou, lastDataAt: Date.now() });
     if (g === gen && opened) reconnectSince = 0;
     if (g === gen && opened && conn() !== "ready") becomeReady();
+    else if (conn() === "ready") askSystem();
   } else if (g === gen && opened && conn() !== "ready") fail(); // a 401 already closed the stream via onAuth
   if (readPending) {
     readPending = false;

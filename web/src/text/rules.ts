@@ -226,7 +226,7 @@ function roleText(r: Role): string {
     case "AG":
       return "an agent";
     case "SYS":
-      return "pernixd";
+      return "system";
     default:
       return assertNever(r, "this actor");
   }

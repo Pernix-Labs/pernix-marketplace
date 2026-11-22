@@ -15,7 +15,11 @@ export function prView(v: ItemView): PrView | null {
 }
 
 function ciResult(ci: Ci): "PASS" | "FAIL" | "Running" {
-  if (typeof ci === "object") return "FAIL";
+  if (typeof ci === "object") {
+    if ("red" in ci) return "FAIL";
+    assertNever(ci, "");
+    return "Running";
+  }
   switch (ci) {
     case "green":
       return "PASS";

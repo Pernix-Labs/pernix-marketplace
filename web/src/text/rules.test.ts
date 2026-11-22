@@ -390,3 +390,9 @@ test("invalid-transition names the predecessor after skips", () => {
   expect(ruleText(to("done"), skips(["code-review", "qa", "pr"]))).toBe("Only after In Progress");
   expect(ruleText(to("qa"))).toBe("Only after Code Review");
 });
+
+test("the system actor reads 'system' (F19)", () => {
+  expect(ruleText({ "actor-not-allowed": { role: "SYS", action: "mint-session" } })).toBe(
+    "System may not open a UI session.",
+  );
+});

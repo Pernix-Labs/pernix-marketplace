@@ -6,7 +6,7 @@ import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
-import { type Filters, projectsOf, prune, reposOf } from "./filters";
+import { type Filters, projectsOf, prune, reposOf, TYPES } from "./filters";
 
 export type Dim = "project" | "repo" | "type" | "flag";
 export type Row = { key: string; label: string; count: number };
@@ -17,10 +17,6 @@ export const DIM_LABEL: Record<Dim, string> = {
   type: "Type",
   flag: "Flag",
 };
-const TYPES = Object.keys({ spec: 0, "one-off": 1 } satisfies Record<
-  ItemType,
-  number
->) as ItemType[];
 const FLAGS = Object.keys({
   blocked: 0,
   "waiting-human": 1,
