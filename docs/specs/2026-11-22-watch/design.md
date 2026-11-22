@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-11-22T15:16:23Z
-updatedAt: 2026-11-22T20:35:23Z
+updatedAt: 2026-11-22T21:50:20Z
 approvedAt: 2026-11-22T15:26:18Z
 ---
 
@@ -439,6 +439,32 @@ Design-only budgets: the "auto-watch per command" and "mail per inbox change" ro
 - Test locations: two clones of one repo and the Q1 reviewer/QA targets are covered by engine tests (`identity_once_across_clones`, `merge_arrived_events_delivered`, `auto_watch_q1_targets`), not by the binary e2e.
 - Windows: no pipe read timeout; each read is one burst; outage = EOF only.
 - CLI idle timeout 180 s is a const (`IDLE` in `crates/pernix-cli/src/watch.rs`) and has no test.
+
+## Review round 1 (record-only)
+
+Shipped contract after review round 1. No requirement, budget or approved behaviour changed.
+
+Foreman rulings:
+- **F2 O1.** Compaction drops records of items absent from the index only while every repo slot is open.
+- **F6 O1.** Board matches are journaled as hit ops at dispatch time, for live and offline keys, and cleared by the ack. Replay = undelivered hits. A join replays from join time. Hits of a key with no stream for 30 d are dropped at compaction.
+- **F13 O1.** Handles carry an owner interval. A handle seen on another pane or pty is closed for the old key. Mail addressing and self-exclusion use the handles open at the time. DW3 wording note: a key's handles grow, each with `since`/`until`.
+
+Fixes:
+- **F14.** Stream ids are 64 random bits from the OS. `Core::watch_ack(k: KeyRef, a, now)` accepts acks only from the stream's own key. Another key's sid -> `NoWatch` (404 `not-found`, id `watch`).
+- **F3 ack claim fallback.** `POST /api/watch/acks` checks the CLI token, then runs `verify_claim` once, with no read-now wait. If that fails, the route looks up the one row whose pane key (or recorded pane key) equals the claim's pane. When that row's handle differs from the claim's handle, the claim is verified again with that handle. Rules a/b, tab-open and worktree equality all still apply. Only handle equality is dropped. The `KeyRef` comes from the verified row, as in arm. The engine accepts only the stream's own key. Another key's sid gets `NoWatch` (404). A claim-less caller takes the human peer path. P5 has no peer/process checks on claimed requests (`verify_claim` compares headers to rows only). Test (2) therefore covers a wrong worktree and an unknown pane.
+- **F1.** A damaged journal keeps the readable prefix, moves the bad tail to `watch.jsonl.bad-<ms>` and marks keys reset. `system status` shows `DaemonInfo.watchJournal {at, bytes}`.
+- **R5.7 bound.** At most N = 256 lines per burst before its ack (`pernix_cli::watch::BURST_LINES`). Ack bodies split at 1 MiB. A refused (400/413) batch is dropped once with a stderr line and replays (Q2).
+- **F15.** The read suffix quotes the file name for display only: bare, `'...'` with `'\''` for `'`, `$'...'` for control chars. The CLI builds it from item + file.
+- **F5.** `MailView`, `WatchState` text, `EventView.summary`, `EventDetail` file/read and `StoreErrorView.path` are `Cow<str>` (borrowed on the daemon path). Actor handle/agent/model and `EventId.key` stay `&str` (their grammars hold no JSON-escaped char).
+
+K18 table additions:
+
+| Path | Budget |
+|---|---|
+| Daemon, board hit | 1 journal write of 55 B + idempotency key length per matching event per board key (live or offline); 0 allocations per stream (N = 1, 8, 32) |
+| Stream channel | `CHANNEL` = 65 (64 frames + 1 reserved `Replaced` slot) |
+
+Regenerated `web/src/api/`: the 8 files of task 1 ("Wire") plus `DaemonInfo.ts` and `JournalDamage.ts`.
 
 ## Error Handling
 
