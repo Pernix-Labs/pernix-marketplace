@@ -220,10 +220,34 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
   });
   const spec: ItemView = { ...it, docs: [doc("pending-review"), doc("draft"), doc("draft")] };
   expect(docsApprovedRows({ item: spec })).toEqual([
-    "Requirements approved. It is pending your review.",
-    "Design and Tasks approved",
+    { text: "Requirements approved. It is pending your review.", pass: false },
+    { text: "Design and Tasks approved", pass: false },
   ]);
-  expect(docsApprovedRows()).toEqual(["Requirements, Design and Tasks approved"]);
+  expect(preText("docs-approved", { item: spec })).toBe(
+    "Requirements approved. It is pending your review. Design and Tasks approved",
+  );
+  const mixed: ItemView = {
+    ...it,
+    docs: [doc("approved"), doc("changes-requested"), doc("changes-requested")],
+  };
+  expect(docsApprovedRows({ item: mixed })).toEqual([
+    { text: "Requirements approved", pass: true },
+    { text: "Design and Tasks approved. They are waiting on requested changes.", pass: false },
+  ]);
+  expect(preText("docs-approved", { item: mixed })).toBe(
+    "Requirements approved. Design and Tasks approved. They are waiting on requested changes.",
+  );
+  const review: ItemView = {
+    ...it,
+    docs: [doc("pending-review"), doc("pending-review"), doc("approved")],
+  };
+  expect(docsApprovedRows({ item: review })).toEqual([
+    { text: "Requirements and Design approved. They are pending your review.", pass: false },
+    { text: "Tasks approved", pass: true },
+  ]);
+  expect(docsApprovedRows()).toEqual([
+    { text: "Requirements, Design and Tasks approved", pass: false },
+  ]);
 });
 
 test("unknown variant at runtime returns generic text", () => {

@@ -210,10 +210,10 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}): string {
 const listText = (xs: string[]) =>
   xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
 
-/** Rows for `docs-approved`, one per run of consecutive docs sharing a gate. */
-export function docsApprovedRows(ctx: RuleCtx = {}): string[] {
+/** Rows for `docs-approved`, one per run of consecutive docs sharing a gate; `pass` drives the check or cross. */
+export function docsApprovedRows(ctx: RuleCtx = {}): { text: string; pass: boolean }[] {
   const docs = ctx.item?.docs;
-  if (!docs) return ["Requirements, Design and Tasks approved"];
+  if (!docs) return [{ text: "Requirements, Design and Tasks approved", pass: false }];
   const kinds: DocKind[] = ["requirements", "design", "tasks"];
   const runs: { gate: DocGate; names: string[] }[] = [];
   docs.forEach((d, i) => {
@@ -224,9 +224,19 @@ export function docsApprovedRows(ctx: RuleCtx = {}): string[] {
   return runs.map(({ gate, names }) => {
     const row = `${listText(names)} approved`;
     const it = names.length > 1 ? "They are" : "It is";
-    if (gate === "pending-review") return `${row}. ${it} pending your review.`;
-    if (gate === "changes-requested") return `${row}. ${it} waiting on requested changes.`;
-    return row;
+    switch (gate) {
+      case "missing":
+      case "draft":
+        return { text: row, pass: false };
+      case "pending-review":
+        return { text: `${row}. ${it} pending your review.`, pass: false };
+      case "changes-requested":
+        return { text: `${row}. ${it} waiting on requested changes.`, pass: false };
+      case "approved":
+        return { text: row, pass: true };
+      default:
+        return { text: assertNever(gate, row), pass: false };
+    }
   });
 }
 
@@ -258,7 +268,9 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
     case "capacity":
       return "A free slot under the running cap";
     case "docs-approved":
-      return docsApprovedRows(ctx).join(". ");
+      return docsApprovedRows(ctx)
+        .map((r) => r.text)
+        .reduce((a, b) => `${a}${a.endsWith(".") ? " " : ". "}${b}`);
     case "branch-recorded":
       return "A branch";
     case "head-recorded":
