@@ -123,6 +123,21 @@ pub fn group(item: &Item, ix: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
 }
 
+/// `group` of every history event in one pass (replay of a whole item stays linear).
+pub fn groups(item: &Item) -> Vec<u16> {
+    let mut n: std::collections::HashMap<&str, u16> = std::collections::HashMap::new();
+    item.history
+        .as_slice()
+        .iter()
+        .map(|e| {
+            let c = n.entry(e.key.as_str()).or_insert(0);
+            let g = *c;
+            *c = c.saturating_add(1);
+            g
+        })
+        .collect()
+}
+
 /// Draft note changes reach their author only (R3.9).
 pub fn audience(item: &Item, ix: usize) -> Audience {
     let h = item.history.as_slice();
@@ -153,6 +168,18 @@ pub fn audience(item: &Item, ix: usize) -> Audience {
 pub fn view<'a>(
     item: &'a Item,
     ix: usize,
+    pos: u64,
+    boot: u64,
+    parts: &'a mut Parts,
+) -> EventView<'a> {
+    view_in(item, ix, group(item, ix), pos, boot, parts)
+}
+
+/// `view` with the event's `group` already known.
+pub fn view_in<'a>(
+    item: &'a Item,
+    ix: usize,
+    group: u16,
     pos: u64,
     boot: u64,
     parts: &'a mut Parts,
@@ -190,7 +217,7 @@ pub fn view<'a>(
         id: EventId {
             item: item.id,
             key: ev.key.as_str(),
-            group: group(item, ix),
+            group,
         },
         pos,
         boot,

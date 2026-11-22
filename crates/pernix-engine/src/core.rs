@@ -290,8 +290,10 @@ impl Core {
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
-        let index = &core.index;
-        core.watch = Watch::load(&path, core.cfg.clock.now(), |id| index.index(id).is_some());
+        let (index, open) = (&core.index, core.all_open());
+        core.watch = Watch::load(&path, core.cfg.clock.now(), |id| {
+            !open || index.index(id).is_some()
+        });
         core
     }
 
@@ -388,6 +390,12 @@ impl Core {
             }
             self.derived.insert(id, d);
         }
+    }
+
+    /// Every repo slot is open: only then does an item absent from the index count as gone
+    /// for watch retention (an unopened slot's items keep their delivered records).
+    fn all_open(&self) -> bool {
+        !self.repos.is_empty() && self.repos.iter().all(|s| s.folder || s.repo.is_some())
     }
 
     pub fn slots(&self) -> &[Slot] {
@@ -1291,6 +1299,7 @@ impl Core {
             let Ok(item) = repo.load(id) else { continue };
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
+            self.watch.reopen(&item, &fresh);
             for &(ix, _) in &fresh {
                 self.append(&item, ix);
             }
@@ -1350,17 +1359,29 @@ impl Core {
         self.watch.arm_finish(sid)
     }
 
-    /// `POST /api/watch/acks`; unknown stream -> `NoWatch`.
-    pub fn watch_ack(&mut self, a: &wire::WatchAck<'_>) -> Result<(), CoreError> {
-        let index = &self.index;
+    /// `POST /api/watch/acks` from caller `k` (built as for `watch_arm_begin`): an unknown
+    /// stream, or a stream of another watcher key -> `NoWatch` (key existence does not leak).
+    pub fn watch_ack(
+        &mut self,
+        k: KeyRef<'_>,
+        a: &wire::WatchAck<'_>,
+        now: Millis,
+    ) -> Result<(), CoreError> {
+        let w = self.watch.ack_key(k).ok_or(CoreError::NoWatch)?;
+        let (index, open) = (&self.index, self.all_open());
         self.watch
-            .ack(a, self.cfg.clock.now(), |id| index.index(id).is_some())
+            .ack(w, a, now, |id| !open || index.index(id).is_some())
+    }
+
+    /// Watch journal damage found at start (system status): when, bytes moved aside.
+    pub fn watch_journal_damage(&self) -> Option<(Millis, u64)> {
+        self.watch.journal_damage().map(|d| (d.at, d.bytes))
     }
 
     /// Orca change (`orca_changed`, `Published.{snap, terms}`): mail rows, mailboxes, current
     /// terminals for watch keys.
     pub fn watch_orca(&mut self, snap: &Arc<pernix_orca::Snapshot>, terms: &Arc<TermIndex>) {
-        self.watch.mail(snap, terms);
+        self.watch.mail(snap, terms, self.cfg.clock.now());
     }
 
     /// `record_push` -> slot state.

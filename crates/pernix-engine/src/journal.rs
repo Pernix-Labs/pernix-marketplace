@@ -16,8 +16,18 @@ pub const KEY_TTL: Millis = Millis(30 * DAY);
 /// Delivered mail ids are kept this long after their `mack`.
 pub const MAIL_TTL: Millis = Millis(7 * DAY);
 
-/// `true` when load found a corrupt journal and started empty (R5.9).
-pub type Reset = bool;
+/// Pending mail rows kept per key; older ones are dropped and the gap flag set.
+pub const PEND_CAP: usize = 1000;
+
+/// What load moved aside: when, and how many bytes (system status shows it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Damage {
+    pub at: Millis,
+    pub bytes: u64,
+}
+
+/// `Some` when load found a damaged journal (R5.9): the readable prefix is kept, the rest moved aside.
+pub type Reset = Option<Damage>;
 
 /// Mail type filter of a key: `Default` = every type except `heartbeat`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +45,8 @@ pub struct Mail {
     pub to: Box<str>,
     pub subject: Box<str>,
     pub sequence: i64,
+    /// `pend` time (retention).
+    pub at: Millis,
 }
 
 impl Mail {
@@ -49,8 +61,9 @@ impl Mail {
         }
     }
 
-    pub fn of(m: &MailView<'_>) -> Self {
+    pub fn of(m: &MailView<'_>, at: Millis) -> Self {
         Self {
+            at,
             id: m.id.into(),
             kind: m.kind.into(),
             from: m.from.map(Into::into),
@@ -73,7 +86,10 @@ pub enum Delivered {
 pub struct Key {
     pub pane: Option<Box<str>>,
     pub pty: Option<Box<str>>,
+    /// Handles this key owns now.
     pub handles: Vec<Handle>,
+    /// Handles seen on another terminal, with the time they left this key (owner interval end).
+    pub closed: Vec<(Handle, Millis)>,
     pub human: bool,
     pub wt: Option<Box<str>>,
     /// Predecessor this key resumed after (gate C6).
@@ -84,6 +100,8 @@ pub struct Key {
     pub threads: Vec<(ItemId, ThreadId, Millis)>,
     pub board: Option<(BoardQuery, Millis)>,
     pub delivered: HashMap<ItemId, Delivered>,
+    /// Board matches journaled while the key had no stream (R3.5): replayed exactly these.
+    pub hits: HashMap<ItemId, Vec<(IdemKey, u16)>>,
     pub mail: Option<MailFilter>,
     /// Delivered message id -> `mack` time.
     pub mail_done: HashMap<Box<str>, Millis>,
@@ -104,6 +122,7 @@ impl Key {
             pane: None,
             pty: None,
             handles: Vec::new(),
+            closed: Vec::new(),
             human: false,
             wt: None,
             orphan_of: None,
@@ -112,6 +131,7 @@ impl Key {
             threads: Vec::new(),
             board: None,
             delivered: HashMap::new(),
+            hits: HashMap::new(),
             mail: None,
             mail_done: HashMap::new(),
             pending: Vec::new(),
@@ -129,6 +149,18 @@ impl Key {
             Some(Delivered::Ids(ids)) => ids.binary_search_by(|e| cmp_id(e, k, g)).is_ok(),
             None => false,
         }
+    }
+
+    /// Whether event identity `(k, g)` of `item` is a journaled board hit.
+    pub fn is_hit(&self, item: ItemId, k: &IdemKey, g: u16) -> bool {
+        self.hits
+            .get(&item)
+            .is_some_and(|v| v.binary_search_by(|e| cmp_id(e, k, g)).is_ok())
+    }
+
+    /// Whether `h` was this key's handle at `at`.
+    pub fn owned(&self, h: Handle, at: Millis) -> bool {
+        self.handles.contains(&h) || self.closed.iter().any(|c| c.0 == h && at < c.1)
     }
 }
 
@@ -190,6 +222,7 @@ pub enum Op<'a> {
     Pend {
         w: u32,
         m: MailView<'a>,
+        at: Millis,
     },
     Ack {
         w: u32,
@@ -205,6 +238,24 @@ pub enum Op<'a> {
     Done {
         w: u32,
         item: ItemId,
+    },
+    /// `Complete` item got new history by merge: its delivered set becomes ids again (acks follow).
+    Open {
+        w: u32,
+        item: ItemId,
+    },
+    /// Board match of an event while the key had no stream.
+    Hit {
+        w: u32,
+        item: ItemId,
+        k: IdemKey,
+        g: u16,
+    },
+    /// Handle `h` seen on another terminal at `at`: no longer this key's.
+    Close {
+        w: u32,
+        h: Handle,
+        at: Millis,
     },
     Used {
         w: u32,
@@ -278,10 +329,14 @@ impl State {
                     Some(t) => MailFilter::Types(t.iter().map(|s| (*s).into()).collect()),
                 });
             }
-            Op::Pend { m, .. } => {
+            Op::Pend { m, at, .. } => {
                 if !key.mail_done.contains_key(m.id) && !key.pending.iter().any(|p| *p.id == *m.id)
                 {
-                    key.pending.push(Mail::of(m));
+                    if key.pending.len() >= PEND_CAP {
+                        key.pending.remove(0);
+                        key.gap = true;
+                    }
+                    key.pending.push(Mail::of(m, *at));
                 }
             }
             Op::Ack { item, k, g, .. } => {
@@ -294,6 +349,11 @@ impl State {
                 {
                     ids.insert(at, (*k, *g));
                 }
+                if let Some(v) = key.hits.get_mut(item)
+                    && let Ok(i) = v.binary_search_by(|e| cmp_id(e, k, *g))
+                {
+                    v.remove(i);
+                }
             }
             Op::Mack { id, at, .. } => {
                 key.pending.retain(|p| *p.id != **id);
@@ -301,13 +361,35 @@ impl State {
             }
             Op::Done { item, .. } => {
                 key.delivered.insert(*item, Delivered::Complete);
+                key.hits.remove(item);
+            }
+            Op::Open { item, .. } => {
+                if let Some(d @ Delivered::Complete) = key.delivered.get_mut(item) {
+                    *d = Delivered::Ids(Vec::new());
+                }
+            }
+            Op::Hit { item, k, g, .. } => {
+                if !key.is_delivered(*item, k, *g) {
+                    let v = key.hits.entry(*item).or_default();
+                    if let Err(at) = v.binary_search_by(|e| cmp_id(e, k, *g)) {
+                        v.insert(at, (*k, *g));
+                    }
+                }
+            }
+            Op::Close { h, at, .. } => {
+                if let Some(i) = key.handles.iter().position(|x| x == h) {
+                    key.handles.remove(i);
+                    key.closed.retain(|c| c.0 != *h);
+                    key.closed.push((*h, *at));
+                }
             }
             Op::Used { at, .. } => key.used = Some(*at),
         }
     }
 
     /// Retention (design "Journal lines"): keys unused for `KEY_TTL` (never-armed from `created`,
-    /// orphaned ones alike), delivered records of items `keep` rejects, mail ids past `MAIL_TTL`.
+    /// orphaned ones alike), delivered records and hits of items `keep` rejects, mail ids and
+    /// pending mail past `MAIL_TTL`.
     pub fn compact(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
         let key_cut = now.saturating_sub(KEY_TTL);
         let mail_cut = now.saturating_sub(MAIL_TTL);
@@ -319,7 +401,9 @@ impl State {
                 k.orphan_of = None;
             }
             k.delivered.retain(|item, _| keep(*item));
+            k.hits.retain(|item, v| !v.is_empty() && keep(*item));
             k.mail_done.retain(|_, at| *at >= mail_cut);
+            k.pending.retain(|m| m.at >= mail_cut);
         }
     }
 
@@ -340,6 +424,11 @@ impl State {
             );
             for &h in k.handles.iter().skip(1) {
                 encode(buf, &Op::Handle { w, h });
+            }
+            // A closed handle: added, then closed (the fold keeps only the close time).
+            for &(h, at) in &k.closed {
+                encode(buf, &Op::Handle { w, h });
+                encode(buf, &Op::Close { w, h, at });
             }
         }
         for (&w, k) in &self.keys {
@@ -377,7 +466,19 @@ impl State {
                 }
             }
             for m in &k.pending {
-                encode(buf, &Op::Pend { w, m: m.view() });
+                encode(
+                    buf,
+                    &Op::Pend {
+                        w,
+                        m: m.view(),
+                        at: m.at,
+                    },
+                );
+            }
+            for (&item, v) in &k.hits {
+                for &(ik, g) in v {
+                    encode(buf, &Op::Hit { w, item, k: ik, g });
+                }
             }
             for (&item, d) in &k.delivered {
                 match d {
@@ -393,6 +494,17 @@ impl State {
                 encode(buf, &Op::Mack { w, id, at });
             }
         }
+    }
+
+    /// Line holding a short write followed by a whole op (a failed append whose cut-back
+    /// failed too): folds the op after the fragment. Ops are found by `{"op":"`, which a
+    /// JSON string value can never contain unescaped.
+    fn fold_glued(&mut self, line: &[u8]) -> bool {
+        const OP: &[u8] = b"{\"op\":\"";
+        let Some(at) = line.windows(OP.len()).rposition(|w| w == OP) else {
+            return false;
+        };
+        at > 0 && self.fold_line(line.get(at..).unwrap_or_default()).is_some()
     }
 
     /// Folds one line; `None` = unparseable.
@@ -481,6 +593,8 @@ impl State {
                         subject: s("subject")?,
                         sequence: m.get("sequence")?.as_i64()?,
                     },
+                    // Lines before retention had no time: kept until the next compaction.
+                    at: at().unwrap_or(Millis(0)),
                 });
             }
             "ack" => self.apply(&Op::Ack {
@@ -495,6 +609,18 @@ impl State {
                 at: at()?,
             }),
             "done" => self.apply(&Op::Done { w, item: item()? }),
+            "open" => self.apply(&Op::Open { w, item: item()? }),
+            "hit" => self.apply(&Op::Hit {
+                w,
+                item: item()?,
+                k: IdemKey::new(v.get("k")?.as_str()?)?,
+                g: u16::try_from(v.get("g")?.as_u64()?).ok()?,
+            }),
+            "hclose" => self.apply(&Op::Close {
+                w,
+                h: Handle::new(v.get("h")?.as_str()?)?,
+                at: at()?,
+            }),
             "used" => self.apply(&Op::Used { w, at: at()? }),
             _ => return None,
         }
@@ -516,12 +642,16 @@ impl Op<'_> {
             | Op::Ack { w, .. }
             | Op::Mack { w, .. }
             | Op::Done { w, .. }
+            | Op::Open { w, .. }
+            | Op::Hit { w, .. }
+            | Op::Close { w, .. }
             | Op::Used { w, .. } => *w,
         }
     }
 }
 
 fn add_handle(key: &mut Key, h: Handle) {
+    key.closed.retain(|c| c.0 != h);
     if !key.handles.contains(&h) {
         key.handles.push(h);
     }
@@ -558,6 +688,9 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Ack { .. } => "ack",
         Op::Mack { .. } => "mack",
         Op::Done { .. } => "done",
+        Op::Open { .. } => "open",
+        Op::Hit { .. } => "hit",
+        Op::Close { .. } => "hclose",
         Op::Used { .. } => "used",
     };
     let _ = write!(buf, "{{\"op\":\"{name}\",\"w\":{}", op.w());
@@ -596,8 +729,11 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "at", at);
         }
         Op::Mail { types, .. } => put!(buf, "types", types),
-        Op::Pend { m, .. } => put!(buf, "m", m),
-        Op::Ack { item, k, g, .. } => {
+        Op::Pend { m, at, .. } => {
+            put!(buf, "m", m);
+            put!(buf, "at", at);
+        }
+        Op::Ack { item, k, g, .. } | Op::Hit { item, k, g, .. } => {
             put!(buf, "item", item);
             put!(buf, "k", k);
             put!(buf, "g", g);
@@ -606,7 +742,11 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "id", id);
             put!(buf, "at", at);
         }
-        Op::Done { item, .. } => put!(buf, "item", item),
+        Op::Done { item, .. } | Op::Open { item, .. } => put!(buf, "item", item),
+        Op::Close { h, at, .. } => {
+            put!(buf, "h", h);
+            put!(buf, "at", at);
+        }
         Op::Used { at, .. } => put!(buf, "at", at),
     }
     buf.extend_from_slice(b"}\n");
@@ -630,13 +770,14 @@ pub struct Journal {
 
 impl Journal {
     /// Deletes a leftover `watch.jsonl.tmp`, then folds `path` in order. A torn last line is
-    /// ignored and cut off; an unparseable line elsewhere renames the file to
-    /// `watch.jsonl.bad-<now>` and returns an empty state with the reset flag.
+    /// ignored and cut off; a short write glued to the next line is skipped. Any other
+    /// unparseable line moves it and the rest of the file to `watch.jsonl.bad-<now>`: the
+    /// readable prefix stays, every key is marked `reset`, and the damage is returned.
     pub fn load(path: &Path, now: Millis) -> io::Result<(State, Reset)> {
         remove_if_exists(&tmp_path(path))?;
         let bytes = match fs::read(path) {
             Ok(b) => b,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((State::default(), false)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((State::default(), None)),
             Err(e) => return Err(e),
         };
         let mut state = State::default();
@@ -647,7 +788,7 @@ impl Journal {
                 Some(n) => (rest.get(..n).unwrap_or_default(), true),
                 None => (rest, false),
             };
-            if state.fold_line(line).is_some() {
+            if state.fold_line(line).is_some() || complete && state.fold_glued(line) {
                 if !complete {
                     // Whole op whose LF was lost: restore it so the next append starts a line.
                     OpenOptions::new()
@@ -667,16 +808,19 @@ impl Journal {
                 break;
             }
             let bad = path.with_file_name(format!("{}.bad-{}", file_name(path), now.0));
-            fs::rename(path, bad)?;
-            return Ok((
-                State {
-                    keys: BTreeMap::new(),
-                    reset: true,
-                },
-                true,
-            ));
+            open_mode(&bad, OpenOptions::new().write(true).truncate(true))?.write_all(rest)?;
+            OpenOptions::new()
+                .write(true)
+                .open(path)?
+                .set_len(start as u64)?;
+            state.reset = true;
+            for k in state.keys.values_mut() {
+                k.reset = true;
+            }
+            let bytes = u64::try_from(rest.len()).unwrap_or(u64::MAX);
+            return Ok((state, Some(Damage { at: now, bytes })));
         }
-        Ok((state, false))
+        Ok((state, None))
     }
 
     /// Opens `path` for appending (created 0600).
@@ -688,46 +832,51 @@ impl Journal {
         })
     }
 
-    /// Writes `ops` as complete lines in one `write` from the reused buffer.
+    /// Writes `ops` as complete lines in one `write` from the reused buffer; a failed write is
+    /// cut back so no partial line stays in the file.
     pub fn append(&mut self, ops: &[Op<'_>]) -> io::Result<()> {
         self.buf.clear();
         for op in ops {
             encode(&mut self.buf, op);
         }
-        self.file.write_all(&self.buf)
+        let len = self.file.metadata()?.len();
+        self.file.write_all(&self.buf).inspect_err(|_| {
+            // Best effort: a fragment left anyway is skipped at load (`fold_glued`).
+            let _ = self.file.set_len(len);
+        })
     }
 
-    /// Replaces the journal with the fold of `state`: tmp, fsync, rename (0600).
-    pub fn rewrite(&mut self, state: &State) -> io::Result<()> {
+    /// Replaces the journal with the fold of `state`: tmp, fsync, rename (0600). Returns the
+    /// new file size.
+    pub fn rewrite(&mut self, state: &State) -> io::Result<u64> {
         self.rewrite_until(state, None)
     }
 
     /// `rewrite` that returns right after the step `at` (crash tests).
     #[cfg(feature = "seams")]
-    pub fn rewrite_crash(&mut self, state: &State, at: CrashAt) -> io::Result<()> {
+    pub fn rewrite_crash(&mut self, state: &State, at: CrashAt) -> io::Result<u64> {
         self.rewrite_until(state, Some(at))
     }
 
-    fn rewrite_until(&mut self, state: &State, stop: Option<CrashAt>) -> io::Result<()> {
+    fn rewrite_until(&mut self, state: &State, stop: Option<CrashAt>) -> io::Result<u64> {
         let tmp = tmp_path(&self.path);
         remove_if_exists(&tmp)?;
-        let mut f = open_mode(&tmp, OpenOptions::new().write(true))?;
+        // The tmp handle becomes the journal handle: nothing to reopen after the rename.
+        let mut f = open_mode(&tmp, OpenOptions::new().append(true))?;
         self.buf.clear();
         state.encode(&mut self.buf);
+        let len = u64::try_from(self.buf.len()).unwrap_or(u64::MAX);
         f.write_all(&self.buf)?;
         if stop == Some(CrashAt::TmpWritten) {
-            return Ok(());
+            return Ok(len);
         }
         f.sync_all()?;
         if stop == Some(CrashAt::Synced) {
-            return Ok(());
+            return Ok(len);
         }
         fs::rename(&tmp, &self.path)?;
-        if stop == Some(CrashAt::Renamed) {
-            return Ok(());
-        }
-        self.file = open_mode(&self.path, OpenOptions::new().append(true))?;
-        Ok(())
+        self.file = f;
+        Ok(len)
     }
 }
 
