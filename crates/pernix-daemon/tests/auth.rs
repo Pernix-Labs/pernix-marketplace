@@ -397,7 +397,6 @@ async fn ack_with_a_failing_claim_is_403() {
 /// F3/F14: agent B, verified, cannot ack agent A's stream id: `not-found` like an unknown id.
 #[cfg(unix)]
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "needs the engine fix branch (sid bound to its key, F14); un-ignore at merge"]
 async fn ack_of_another_agents_stream_is_404() {
     let mut d = Daemon::new("auth-ack-other");
     d.procs = Some(support::outside_peer());
@@ -421,7 +420,6 @@ async fn ack_of_another_agents_stream_is_404() {
 /// F1: a watch journal moved aside as damaged at start shows in system status; a clean start
 /// leaves the field out.
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "needs the engine fix branch (Core::watch_journal_damage reports damage, F1); un-ignore at merge"]
 async fn damaged_watch_journal_shows_in_system_status() {
     let mut d = Daemon::new("auth-journal-damage");
     d.procs = Some(support::outside_peer());

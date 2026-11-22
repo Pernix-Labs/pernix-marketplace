@@ -19,19 +19,25 @@ use tokio::sync::mpsc;
 use crate::board;
 use crate::core::CoreError;
 use crate::events::{self, ActorKey, Audience, Meta, Parts};
-use crate::journal::{Delivered, Journal, Key, MailFilter, Op, State};
+use crate::journal::{Damage, Delivered, Journal, Key, MailFilter, Op, State};
 use crate::verify::TermIndex;
 
-/// Frames a stream channel holds before the stream counts as stalled and is dropped (R11.5).
-pub const CHANNEL: usize = 64;
+/// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
+/// (R11.5), plus one slot reserved at arm for `Replaced` (R2.4).
+pub const CHANNEL: usize = 65;
 /// Time after which an `arm_slice` stops, after the item that crossed it (gate C2).
 pub const SLICE: Duration = Duration::from_millis(4);
 /// Recently sent identities per stream (two clones publish one identity twice, R5.4).
 const SENT: usize = 256;
 /// T0 inbox read size (`{"limit":10}`).
 const INBOX_LIMIT: usize = 10;
-/// Journal size that triggers compaction after an ack.
+/// Journal size that triggers compaction after an ack (or twice the last compacted size).
 const COMPACT_AT: u64 = 8 << 20;
+
+/// Whether a journal of `len` bytes is due for compaction, `base` = size after the last one.
+fn compact_due(len: u64, base: u64) -> bool {
+    len > COMPACT_AT.max(base.saturating_mul(2))
+}
 
 /// The arming caller: `Who` plus the verified `TermIndex::row`.
 #[derive(Clone, Copy, Debug)]
@@ -83,7 +89,7 @@ enum Mode {
     Replaying {
         todo: VecDeque<ItemId>,
         got: Vec<Got>,
-        held: Vec<(EventIdent, Bytes)>,
+        held: Vec<(Millis, EventIdent, Bytes)>,
     },
     Streaming,
 }
@@ -95,6 +101,8 @@ struct Live {
     mail: bool,
     sent: VecDeque<EventIdent>,
     mode: Mode,
+    /// Channel slot reserved for `Replaced`: a full channel still learns it was replaced.
+    replaced: Option<mpsc::OwnedPermit<Bytes>>,
 }
 
 #[derive(Default)]
@@ -105,7 +113,12 @@ pub struct Watch {
     live: Vec<Live>,
     /// Every stream id handed out this boot -> its key (acks of a replaced stream still count).
     sids: HashMap<u64, u32>,
-    next_sid: u64,
+    /// What load moved aside (system status).
+    damage: Option<Damage>,
+    /// Journal size after the last compaction.
+    base: u64,
+    /// Reused `board_hits` op buffer (no allocation per dispatch once grown).
+    hit_ops: Vec<Op<'static>>,
     /// Newest inbox `sequence` seen this boot (not persisted).
     newest: Option<i64>,
     terms: Arc<TermIndex>,
@@ -143,14 +156,14 @@ fn mail_frame(m: &MailView<'_>) -> Bytes {
     frame!("mail", m)
 }
 
-/// `Meta` of history event `ix`, as `EventLog::append` builds it.
-pub fn meta(item: &Item, ix: usize) -> Meta {
+/// `Meta` of history event `ix` (its `group` given), as `EventLog::append` builds it.
+pub fn meta(item: &Item, ix: usize, group: u16) -> Meta {
     let ev = &item.history.as_slice()[ix];
     Meta {
         id: EventIdent {
             item: item.id,
             key: ev.key,
-            group: events::group(item, ix),
+            group,
         },
         actor: events::actor_key(item, ev.actor),
         thread: events::thread(&ev.op),
@@ -159,27 +172,55 @@ pub fn meta(item: &Item, ix: usize) -> Meta {
     }
 }
 
-/// Design "Match" 1-4: audience, not self, a subscription started by `m.at`, not delivered.
-pub fn matches(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
-    if m.audience != Audience::All {
-        return false;
-    }
-    match m.actor {
-        ActorKey::Agent(h) if k.handles.contains(&h) => return false,
-        ActorKey::Human if k.human => return false,
-        _ => {}
-    }
+/// Design "Match" 1 and 2: audience, not self (handles owned at `m.at`).
+fn for_key(k: &Key, m: &Meta) -> bool {
+    m.audience == Audience::All
+        && match m.actor {
+            ActorKey::Agent(h) => !k.owned(h, m.at),
+            ActorKey::Human => !k.human,
+            ActorKey::System => true,
+        }
+}
+
+/// Item or thread subscription started by `m.at`.
+fn subscribed(k: &Key, m: &Meta) -> bool {
     let item = m.id.item;
-    let sub = k.items.get(&item).is_some_and(|s| *s <= m.at)
+    k.items.get(&item).is_some_and(|s| *s <= m.at)
         || m.thread.is_some_and(|t| {
             k.threads
                 .iter()
                 .any(|x| x.0 == item && x.1 == t && x.2 <= m.at)
         })
-        || k.board
+}
+
+/// Board subscription started by `m.at` matching entry `e` now (at event time when live).
+fn board_now(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
+    k.board
+        .as_ref()
+        .is_some_and(|(q, s)| *s <= m.at && board::matches(index, e, q))
+}
+
+/// Design "Match" 1-4 for a live event: audience, not self, a subscription started by `m.at`,
+/// not delivered.
+pub fn matches(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
+    for_key(k, m)
+        && (subscribed(k, m) || board_now(k, m, index, e))
+        && !k.is_delivered(m.id.item, &m.id.key, m.id.group)
+}
+
+/// `matches` for replay: the board part is the journaled hits, not the entry now (R3.5). An
+/// event in the board start's own millisecond came before the key could record it: it matches
+/// by the entry at that arm.
+fn replays(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
+    let (item, key, g) = (m.id.item, &m.id.key, m.id.group);
+    let at_start = || {
+        k.board
             .as_ref()
-            .is_some_and(|(q, s)| *s <= m.at && board::matches(index, e, q));
-    sub && !k.is_delivered(item, &m.id.key, m.id.group)
+            .is_some_and(|(q, s)| *s == m.at && board::matches(index, e, q))
+    };
+    for_key(k, m)
+        && (subscribed(k, m) || k.is_hit(item, key, g) || at_start())
+        && !k.is_delivered(item, key, g)
 }
 
 fn wants(f: &MailFilter, kind: &str) -> bool {
@@ -238,8 +279,34 @@ fn put<'a>(state: &mut State, ops: &mut Vec<Op<'a>>, op: Op<'a>) {
     ops.push(op);
 }
 
-/// Watcher key resolver (design "Watcher key", DW4): pane key, then pty id, then handle whose
-/// stored pane/pty are absent or equal. `h: None` = the human key.
+/// Existing key of a caller (design "Watcher key", DW4, R2.2): pane key, then pty id, then
+/// handle whose stored pane/pty are absent or equal. `h: None` = the human key.
+fn find(state: &State, h: Option<Handle>, pane: Option<&str>, pty: Option<&str>) -> Option<u32> {
+    let Some(h) = h else {
+        return state.keys.iter().find(|(_, k)| k.human).map(|(&w, _)| w);
+    };
+    let same = |a: Option<&str>, b: &Option<Box<str>>| a.is_some() && a == b.as_deref();
+    let fits =
+        |a: Option<&str>, b: &Option<Box<str>>| a.is_none() || b.is_none() || a == b.as_deref();
+    let agents = || state.keys.iter().filter(|(_, k)| !k.human);
+    agents()
+        .find(|(_, k)| same(pane, &k.pane))
+        .or_else(|| agents().find(|(_, k)| same(pty, &k.pty)))
+        .or_else(|| {
+            agents()
+                .find(|(_, k)| k.handles.contains(&h) && fits(pane, &k.pane) && fits(pty, &k.pty))
+        })
+        .map(|(&w, _)| w)
+}
+
+fn handle_of(a: &Actor) -> Option<Handle> {
+    match a {
+        Actor::Agent(a) => Some(a.handle),
+        Actor::Human | Actor::System => None,
+    }
+}
+
+/// `find`, or a new key (journaled).
 fn resolve<'a>(
     state: &mut State,
     h: Option<Handle>,
@@ -249,37 +316,10 @@ fn resolve<'a>(
     at: Millis,
     ops: &mut Vec<Op<'a>>,
 ) -> u32 {
-    let Some(h) = h else {
-        if let Some((&w, _)) = state.keys.iter().find(|(_, k)| k.human) {
-            return w;
-        }
-        let w = state.next_key();
-        let op = Op::Key {
-            w,
-            pane: None,
-            pty: None,
-            h: None,
-            wt: None,
-            human: true,
-            at,
-        };
-        put(state, ops, op);
-        return w;
-    };
-    let same = |a: Option<&str>, b: &Option<Box<str>>| a.is_some() && a == b.as_deref();
-    let fits =
-        |a: Option<&str>, b: &Option<Box<str>>| a.is_none() || b.is_none() || a == b.as_deref();
-    let agents = || state.keys.iter().filter(|(_, k)| !k.human);
-    let found = agents()
-        .find(|(_, k)| same(pane, &k.pane))
-        .or_else(|| agents().find(|(_, k)| same(pty, &k.pty)))
-        .or_else(|| {
-            agents()
-                .find(|(_, k)| k.handles.contains(&h) && fits(pane, &k.pane) && fits(pty, &k.pty))
-        })
-        .map(|(&w, k)| (w, k));
-    match found {
-        Some((w, k)) => {
+    match (find(state, h, pane, pty), h) {
+        (Some(w), None) => w,
+        (Some(w), Some(h)) => {
+            let k = &state.keys[&w];
             let row = pane.is_some() || pty.is_some() || wt.is_some();
             let moved =
                 pane != k.pane.as_deref() || pty != k.pty.as_deref() || wt != k.wt.as_deref();
@@ -300,15 +340,15 @@ fn resolve<'a>(
             }
             w
         }
-        None => {
+        (None, h) => {
             let w = state.next_key();
             let op = Op::Key {
                 w,
-                pane,
-                pty,
-                h: Some(h),
-                wt,
-                human: false,
+                pane: if h.is_some() { pane } else { None },
+                pty: if h.is_some() { pty } else { None },
+                h,
+                wt: if h.is_some() { wt } else { None },
+                human: h.is_none(),
                 at,
             };
             put(state, ops, op);
@@ -317,34 +357,73 @@ fn resolve<'a>(
     }
 }
 
+/// 64 bits from the OS random source: a stream id is the ack capability.
+fn random_sid() -> u64 {
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).expect("OS entropy source");
+    u64::from_le_bytes(b)
+}
+
 impl Watch {
-    /// Loads `path` (journal fold), compacts it with `keep` = items still in the index, rewrites it.
+    /// Loads `path` (journal fold), compacts it with `keep` = items whose records stay, rewrites
+    /// it. An unreadable journal is moved aside (or, failing that, never written) and every key
+    /// starts with `StateReset` (R5.9).
     pub fn load(path: &Path, now: Millis, keep: impl Fn(ItemId) -> bool) -> Watch {
-        let (mut state, loaded) = match Journal::load(path, now) {
-            Ok((s, _)) => (s, true),
+        let warn = |e: &std::io::Error| eprintln!("pernix: watch journal {}: {e}", path.display());
+        let (mut state, damage, usable) = match Journal::load(path, now) {
+            Ok((s, d)) => (s, d, true),
             Err(e) => {
-                eprintln!("pernix: watch journal {}: {e}", path.display());
-                (State::default(), false)
+                warn(&e);
+                let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
+                let bad = path.with_file_name(format!(
+                    "{}.bad-{}",
+                    path.file_name()
+                        .map(|n| n.to_string_lossy())
+                        .unwrap_or_default(),
+                    now.0
+                ));
+                let moved = std::fs::rename(path, bad).inspect_err(warn).is_ok();
+                let state = State {
+                    reset: true,
+                    ..State::default()
+                };
+                (state, Some(Damage { at: now, bytes }), moved)
             }
         };
+        if let Some(d) = damage {
+            eprintln!(
+                "pernix: watch journal {}: {} damaged bytes moved aside",
+                path.display(),
+                d.bytes
+            );
+        }
         state.compact(now, keep);
-        let journal = Journal::open(path).and_then(|mut j| {
-            // An unreadable journal is never overwritten.
-            if loaded {
-                j.rewrite(&state)?;
-            }
-            Ok(j)
-        });
-        let journal = journal
-            .map_err(|e| eprintln!("pernix: watch journal {}: {e}", path.display()))
-            .ok();
+        let mut base = 0;
+        let journal = usable
+            .then(|| {
+                let mut j = Journal::open(path)?;
+                base = j.rewrite(&state)?;
+                Ok(j)
+            })
+            .and_then(|r: std::io::Result<Journal>| r.inspect_err(warn).ok());
         Watch {
             state,
             journal,
             path: path.to_path_buf(),
-            next_sid: u64::try_from(now.0).unwrap_or(0) << 16,
+            damage,
+            base,
             ..Watch::default()
         }
+    }
+
+    /// Journal damage found at load: when, and the bytes moved aside (system status).
+    pub fn journal_damage(&self) -> Option<Damage> {
+        self.damage
+    }
+
+    /// Key an ack caller resolves to (R2.2 order: pane key, pty id, handle); never creates one.
+    pub fn ack_key(&self, k: KeyRef<'_>) -> Option<u32> {
+        find(&self.state, handle_of(k.actor), k.pane, k.pty)
     }
 
     pub fn state(&self) -> &State {
@@ -402,20 +481,23 @@ impl Watch {
         let none = TermIndex::default();
         let (snap, terms) = ctx.orca.map_or((None, &none), |(s, t)| (Some(s), t));
         let mut ops = Vec::new();
-        let h = match k.actor {
-            Actor::Agent(a) => Some(a.handle),
-            Actor::Human | Actor::System => None,
-        };
+        let h = handle_of(k.actor);
         let w = resolve(&mut self.state, h, k.pane, k.pty, k.wt, now, &mut ops);
         let mut first = Vec::with_capacity(4);
-        let sid = self.next_sid;
-        self.next_sid += 1;
+        let sid = loop {
+            let s = random_sid();
+            if !self.sids.contains_key(&s) {
+                break s;
+            }
+        };
         first.push(frame!("hello", WatchHello { watch: sid }));
 
-        // One live stream per key (R2.4).
+        // One live stream per key (R2.4): the reserved slot always takes `Replaced`.
         if let Some(i) = self.live.iter().position(|l| l.key == w) {
             let old = self.live.swap_remove(i);
-            let _ = old.tx.try_send(state_frame(&WatchState::Replaced));
+            if let Some(p) = old.replaced {
+                p.send(state_frame(&WatchState::Replaced));
+            }
         }
 
         // Orphaned predecessor (gate C6): first arm of an agent key in a known worktree.
@@ -541,7 +623,15 @@ impl Watch {
                 })
                 .collect();
             for m in unread {
-                put(&mut self.state, &mut ops, Op::Pend { w, m: view(m) });
+                put(
+                    &mut self.state,
+                    &mut ops,
+                    Op::Pend {
+                        w,
+                        m: view(m),
+                        at: now,
+                    },
+                );
             }
         }
 
@@ -551,14 +641,18 @@ impl Watch {
             first.insert(1, state_frame(&WatchState::StateReset));
         }
 
-        // Candidates (design "Replay" 1).
+        // Candidates (design "Replay" 1): subscriptions and board hits.
         let mut todo: Vec<ItemId> = key
             .items
             .keys()
             .copied()
             .chain(key.threads.iter().map(|t| t.0))
+            .chain(key.hits.keys().copied())
             .collect();
-        if let Some((q, _)) = &key.board {
+        if let Some((q, s)) = &key.board
+            && *s == now
+        {
+            // Board started by this arm: its start-millisecond events (`replays`).
             let ix = ctx.index;
             todo.extend(
                 (0..ix.len())
@@ -574,9 +668,11 @@ impl Watch {
         self.flush(&ops);
         drop(ops);
         self.sids.insert(sid, w);
+        let replaced = tx.clone().try_reserve_owned().ok();
         self.live.push(Live {
             key: w,
             sid,
+            replaced,
             tx,
             mail: a.mail.is_some(),
             sent: VecDeque::with_capacity(SENT),
@@ -606,7 +702,7 @@ impl Watch {
             return false;
         };
         let w = live.key;
-        let Mode::Replaying { todo, got, .. } = &mut live.mode else {
+        let Mode::Replaying { todo, got, held } = &mut live.mode else {
             return false;
         };
         let Some(key) = self.state.keys.get(&w) else {
@@ -616,12 +712,13 @@ impl Watch {
         let mut parts = Parts::default();
         while let Some(id) = todo.pop_front() {
             let e = ctx.index.index(id).map(|ix| ctx.index.get(ix));
+            // An item gone from the index is skipped.
             if let (Some(item), Some(e)) = (load(id), e) {
                 let n = got.len();
-                for ix in 0..item.history.len() {
-                    let m = meta(&item, ix);
-                    if matches(key, &m, ctx.index, e) {
-                        let v = events::view(&item, ix, 0, ctx.boot, &mut parts);
+                for (ix, g) in events::groups(&item).into_iter().enumerate() {
+                    let m = meta(&item, ix, g);
+                    if replays(key, &m, ctx.index, e) && !held.iter().any(|x| x.1 == m.id) {
+                        let v = events::view_in(&item, ix, g, 0, ctx.boot, &mut parts);
                         let f = ev_frame(ctx.boot, &v);
                         got.push((m.at, id, u32::try_from(ix).unwrap_or(u32::MAX), m.id, f));
                     }
@@ -664,18 +761,19 @@ impl Watch {
             return Vec::new();
         };
         let fresh = |id: &EventIdent| !key.is_delivered(id.item, &id.key, id.group);
-        got.retain(|g| fresh(&g.3));
         got.sort_by_key(|g| (g.0, g.1, g.2));
-        let mut out = Vec::with_capacity(got.len() + held.len() + 1);
-        for g in got {
-            push_sent(&mut live.sent, g.3);
-            out.push(g.4);
-        }
-        for (id, f) in held {
-            if fresh(&id) {
-                push_sent(&mut live.sent, id);
-                out.push(f);
-            }
+        // Held frames join in event-time order (R5.1); the stable sort keeps ties in place.
+        let mut all: Vec<(Millis, EventIdent, Bytes)> = got
+            .into_iter()
+            .map(|g| (g.0, g.3, g.4))
+            .chain(held)
+            .collect();
+        all.retain(|g| fresh(&g.1));
+        all.sort_by_key(|g| g.0);
+        let mut out = Vec::with_capacity(all.len() + 1);
+        for (_, id, f) in all {
+            push_sent(&mut live.sent, id);
+            out.push(f);
         }
         if live.mail {
             let mut p: Vec<_> = key.pending.iter().collect();
@@ -784,12 +882,15 @@ impl Watch {
             }
             match &mut l.mode {
                 Mode::Replaying { todo, got, held } => {
-                    // Still in `todo`: its slice loads it from disk with this event.
-                    if !todo.contains(&m.id.item)
+                    // Still in `todo` and subscribed: its slice loads it from disk with this
+                    // event. A board match is no journaled hit while live, so it is held.
+                    let slice_finds = todo.contains(&m.id.item)
+                        && (subscribed(k, m) || k.board.as_ref().is_some_and(|b| b.1 == m.at));
+                    if !slice_finds
                         && !got.iter().any(|g| g.3 == m.id)
-                        && !held.iter().any(|x| x.0 == m.id)
+                        && !held.iter().any(|x| x.1 == m.id)
                     {
-                        held.push((m.id, frame.clone()));
+                        held.push((m.at, m.id, frame.clone()));
                     }
                     true
                 }
@@ -802,12 +903,72 @@ impl Watch {
                 },
             }
         });
+        // After the drops above: a stream that just stalled or closed missed this event too.
+        self.board_hits(index, e, m);
     }
 
-    /// Mail (design "Mail", R7) on an Orca change: pending rows for mail keys, frames to live mail
-    /// streams, gap flag. Keeps `terms` for auto-watch.
-    pub fn mail(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>) {
+    /// Board matches, live stream or not, journaled as hits (R3.5: match at event time); the
+    /// ack removes a hit, so replay is the hits not yet delivered (Q2, R5.5).
+    fn board_hits(&mut self, index: &Index, e: &Entry, m: &Meta) {
+        let mut ops = std::mem::take(&mut self.hit_ops);
+        ops.clear();
+        for (&w, k) in &self.state.keys {
+            if board_now(k, m, index, e)
+                && for_key(k, m)
+                && !k.is_delivered(m.id.item, &m.id.key, m.id.group)
+            {
+                ops.push(Op::Hit {
+                    w,
+                    item: m.id.item,
+                    k: m.id.key,
+                    g: m.id.group,
+                });
+            }
+        }
+        for op in &ops {
+            self.state.apply(op);
+        }
+        self.flush(&ops);
+        self.hit_ops = ops;
+    }
+
+    /// Merge brought history events `fresh` (`(ix, group)`, ascending) into `item`: a key holding
+    /// it `Complete` gets the older identities as acks so only the new ones replay (R5.4).
+    pub fn reopen(&mut self, item: &Item, fresh: &[(usize, u16)]) {
+        let id = item.id;
+        let keys: Vec<u32> = self
+            .state
+            .keys
+            .iter()
+            .filter(|(_, k)| matches!(k.delivered.get(&id), Some(Delivered::Complete)))
+            .map(|(&w, _)| w)
+            .collect();
+        if keys.is_empty() || fresh.is_empty() {
+            return;
+        }
+        let h = item.history.as_slice();
+        let old: Vec<(pernix_model::IdemKey, u16)> = events::groups(item)
+            .into_iter()
+            .enumerate()
+            .filter(|(ix, _)| fresh.binary_search_by_key(ix, |f| f.0).is_err())
+            .map(|(ix, g)| (h[ix].key, g))
+            .collect();
+        let mut ops = Vec::new();
+        for w in keys {
+            put(&mut self.state, &mut ops, Op::Open { w, item: id });
+            for &(k, g) in &old {
+                put(&mut self.state, &mut ops, Op::Ack { w, item: id, k, g });
+            }
+        }
+        self.flush(&ops);
+    }
+
+    /// Mail (design "Mail", R7) on an Orca change: handles seen on another terminal leave their
+    /// old key, pending rows for mail keys, frames to live mail streams, gap flag. Keeps `terms`
+    /// for auto-watch.
+    pub fn mail(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>, now: Millis) {
         self.terms = Arc::clone(terms);
+        self.close_moved(terms, now);
         let rows = &snap.inbox.rows.rows;
         let prev = self.newest;
         let newest = rows.iter().map(|m| m.sequence).max();
@@ -838,7 +999,12 @@ impl Watch {
         }
         let mut ops = Vec::with_capacity(hits.len());
         for &(w, m) in &hits {
-            put(&mut self.state, &mut ops, Op::Pend { w, m: view(m) });
+            let op = Op::Pend {
+                w,
+                m: view(m),
+                at: now,
+            };
+            put(&mut self.state, &mut ops, op);
         }
         self.flush(&ops);
         let state = &mut self.state;
@@ -861,16 +1027,42 @@ impl Watch {
         });
     }
 
-    /// Records the CLI's ack (R5.3): event identities into delivered sets, mail ids out of pending.
-    /// `keep` = items still in the index, for compaction past 8 MiB.
+    /// Closes, for its key, every handle whose terminal row is now on another pane and pty
+    /// (F13 owner interval): mail to it and events by it no longer count as this key's.
+    fn close_moved(&mut self, terms: &TermIndex, now: Millis) {
+        let mut ops = Vec::new();
+        for (&w, k) in &self.state.keys {
+            if k.human || k.pane.is_none() && k.pty.is_none() {
+                continue;
+            }
+            for &h in &k.handles {
+                let Some(row) = terms.row(h.as_str()) else {
+                    continue;
+                };
+                let pane = k.pane.as_deref() == Some(&*row.pane_key);
+                let pty = k.pty.is_some() && k.pty.as_deref() == row.pty_id.as_deref();
+                if !pane && !pty {
+                    ops.push(Op::Close { w, h, at: now });
+                }
+            }
+        }
+        for op in &ops {
+            self.state.apply(op);
+        }
+        self.flush(&ops);
+    }
+
+    /// Records the CLI's ack (R5.3) for key `w`, the caller's verified key: event identities into
+    /// delivered sets, mail ids out of pending. A sid of another key is `NoWatch` (the sid is the
+    /// capability). `keep` = items whose records stay, for compaction.
     pub fn ack(
         &mut self,
+        w: u32,
         a: &WatchAck<'_>,
         now: Millis,
         keep: impl Fn(ItemId) -> bool,
     ) -> Result<(), CoreError> {
-        let w = *self.sids.get(&a.watch).ok_or(CoreError::NoWatch)?;
-        if !self.state.keys.contains_key(&w) {
+        if self.sids.get(&a.watch) != Some(&w) || !self.state.keys.contains_key(&w) {
             return Err(CoreError::NoWatch);
         }
         let mut ops = Vec::new();
@@ -893,14 +1085,41 @@ impl Watch {
         }
         self.flush(&ops);
         drop(ops);
-        if std::fs::metadata(&self.path).is_ok_and(|m| m.len() > COMPACT_AT) {
-            self.state.compact(now, keep);
-            if let Some(j) = &mut self.journal
-                && let Err(e) = j.rewrite(&self.state)
-            {
-                eprintln!("pernix: watch journal {}: {e}", self.path.display());
-            }
+        if std::fs::metadata(&self.path).is_ok_and(|m| compact_due(m.len(), self.base)) {
+            self.compact(now, keep);
         }
         Ok(())
+    }
+
+    /// Retention and rewrite; a key with a live stream is used now, so never dropped (F16).
+    #[cfg(feature = "seams")]
+    pub fn compact_now(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
+        self.compact(now, keep);
+    }
+
+    fn compact(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
+        for l in &self.live {
+            self.state.apply(&Op::Used { w: l.key, at: now });
+        }
+        self.state.compact(now, keep);
+        if let Some(j) = &mut self.journal {
+            match j.rewrite(&self.state) {
+                Ok(n) => self.base = n,
+                Err(e) => eprintln!("pernix: watch journal {}: {e}", self.path.display()),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compact_due_doubles() {
+        use super::{COMPACT_AT, compact_due};
+        assert!(!compact_due(COMPACT_AT, 0));
+        assert!(compact_due(COMPACT_AT + 1, 0));
+        // A fold past 8 MiB does not rewrite on every ack.
+        assert!(!compact_due(COMPACT_AT + 1, COMPACT_AT));
+        assert!(compact_due(2 * COMPACT_AT + 1, COMPACT_AT));
     }
 }

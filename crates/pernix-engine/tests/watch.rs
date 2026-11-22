@@ -465,17 +465,28 @@ fn key_of_handle(core: &Core, hd: &str) -> Option<u32> {
         .map(|(&w, _)| w)
 }
 
+/// Ack as the stream's own key (its caller is the key's agent or the human).
 fn ack(core: &mut Core, sid: u64, events: &[EventIdent], mail: &[&str]) {
-    core.watch_ack(
-        kref(&Actor::Human, None),
-        &WatchAck {
-            watch: sid,
-            events: events.into(),
-            mail: mail.iter().map(|&m| m.into()).collect(),
-        },
-        Millis(1_000_000),
-    )
-    .unwrap();
+    let w = core.watch().key_of(sid).unwrap();
+    let k = &core.watch().state().keys[&w];
+    let actor = match k.handles.first() {
+        Some(h) => agent(h.as_str()),
+        None => Actor::Human,
+    };
+    let (pane, pty) = (k.pane.clone(), k.pty.clone());
+    let by = KeyRef {
+        actor: &actor,
+        pane: pane.as_deref(),
+        pty: pty.as_deref(),
+        wt: None,
+    };
+    let now = core.cfg().clock.now();
+    let a = WatchAck {
+        watch: sid,
+        events: events.into(),
+        mail: mail.iter().map(|&m| m.into()).collect(),
+    };
+    core.watch_ack(by, &a, now).unwrap();
 }
 
 /// Identities of the `ev` frames (for acks).
@@ -977,8 +988,16 @@ fn auto_watch_q1_targets() {
         ix(&mut item, "term_c5"),
         ix(&mut item, "term_e1"),
     );
-    let _ = done_rev;
     item.assignee = Assignee::Agent(asg);
+    // A closed round: its reviewer is not subscribed (open round only).
+    item.review.rounds.push(ReviewRound {
+        n: 0,
+        from: None,
+        to: GitSha::parse(&"b".repeat(40)).unwrap(),
+        report: None,
+        reviewer: Some(ActorRef::Agent(done_rev)),
+        verdict: Some(pernix_model::Verdict::Pass),
+    });
     item.review.rounds.push(ReviewRound {
         n: 1,
         from: None,
@@ -1347,4 +1366,504 @@ fn mail_mailboxes_filter_gap_once() {
     // No mail flag on this arm: no mail lines, pending kept.
     let s = arm(&mut core, &agent("term_cc"), Some(&t), WatchArgs::default());
     assert!(mail_ids(&s.replay).is_empty());
+}
+
+// --- review round 1 fixes -------------------------------------------------------------------
+
+fn root(main: &Path) -> Root {
+    Root {
+        orca_id: REPO.into(),
+        path: main.to_path_buf(),
+        folder: false,
+    }
+}
+
+fn abandon(core: &mut Core, id: ItemId, k: &str) {
+    let kind = CommandKind::Move(pernix_model::MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("x".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    let mut out = Vec::new();
+    let c = Command { key: key(k), kind };
+    core.command(id, c, &Actor::Human, Channel::Ui, &mut render(), &mut out)
+        .unwrap();
+}
+
+/// F7 (R5.4): a merge that adds history to a `Complete` terminal item delivers the new event.
+#[test]
+fn merge_into_complete_item_delivered() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let mut a = env.core(&ma, "data-a", "alice");
+    let mut b = env.core(&mb, "data-b", "alice"); // second clone of the owner
+    assert!(a.set_push(REPO, true).unwrap());
+    assert!(b.set_push(REPO, true).unwrap());
+    let id = create(&mut a, "c1");
+    let sync = |from: &mut Core, to: &mut Core| {
+        env.tick();
+        let now = env.clock.now();
+        from.commit_due(now, true);
+        if let Some((job, k)) = from.push_job(0) {
+            from.fold_push(&k, job.run(), now);
+        }
+        let (job, k) = to.fetch_job(0).unwrap();
+        to.fold_fetch(&k, job.run(), now);
+    };
+    sync(&mut a, &mut b);
+    let s = arm(&mut a, &agent("term_fa"), None, items(&[id]));
+    ack(&mut a, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    // Both clones seal concurrently; B's later write wins the merge (store D4) and brings
+    // B's post and seal into A's terminal item.
+    env.tick();
+    abandon(&mut a, id, "ab");
+    env.tick();
+    post(&mut b, id, "p1", &Actor::Human);
+    abandon(&mut b, id, "zz");
+    let s = arm(&mut a, &agent("term_fa"), None, WatchArgs::default());
+    let k = keys(&s.replay);
+    assert!(!k.is_empty() && k.iter().all(|k| k == "ab"), "{k:?}");
+    ack(&mut a, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    // Nothing left to collect on the terminal item: `Complete`.
+    let mut s = arm(&mut a, &agent("term_fa"), None, WatchArgs::default());
+    assert!(s.replay.is_empty());
+    let w = core_key(&a, s.sid);
+    assert!(matches!(
+        a.watch().state().keys[&w].delivered.get(&id),
+        Some(pernix_engine::journal::Delivered::Complete)
+    ));
+    sync(&mut b, &mut a);
+    let got = s.drain();
+    let k = keys(&got);
+    assert_eq!(
+        k.first().map(String::as_str),
+        Some("p1"),
+        "merged event delivered live"
+    );
+    assert!(k[1..].iter().all(|k| k == "zz"), "{k:?}");
+    ack(&mut a, s.sid, &idents(&got), &[]);
+    drop(s);
+    let s = arm(&mut a, &agent("term_fa"), None, WatchArgs::default());
+    assert!(
+        s.replay.is_empty(),
+        "delivered once, old ones stay delivered"
+    );
+}
+
+fn core_key(core: &Core, sid: u64) -> u32 {
+    core.watch().key_of(sid).unwrap()
+}
+
+/// F8 (R2.4): a replaced stream with a full channel still gets `Replaced`.
+#[test]
+fn replaced_reaches_full_channel() {
+    const FRAMES: usize = 64;
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let mut a = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    for n in 0..FRAMES {
+        title(&mut core, id, &format!("t{n}"), &Actor::Human);
+    }
+    assert!(core.watch().is_live(a.sid), "64 frames fit");
+    let _b = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    let got = a.drain();
+    assert_eq!(keys(&got).len(), FRAMES);
+    assert_eq!(states(&got), vec![Value::from("replaced")]);
+}
+
+/// F19 (R5.1): replay output is ordered by event time across collected and held frames.
+#[test]
+fn replay_sorted_across_held() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (lo, hi) = replay_setup(&env, &mut core);
+    let mut s = begin(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert!(core.watch_arm_slice(s.sid, Duration::ZERO));
+    env.tick();
+    title(&mut core, lo, "e4", &Actor::Human); // loaded: held
+    env.tick();
+    title(&mut core, hi, "e3", &Actor::Human); // in todo: collected
+    assert!(!core.watch_arm_slice(s.sid, Duration::ZERO));
+    finish(&mut core, &mut s);
+    assert_eq!(keys(&s.replay), ["e1", "e2", "e4", "e3"]);
+    let at: Vec<i64> = s
+        .replay
+        .iter()
+        .filter(|f| f.0 == "ev")
+        .map(|f| f.1["at"].as_i64().unwrap())
+        .collect();
+    assert!(at.windows(2).all(|p| p[0] <= p[1]), "{at:?}");
+}
+
+/// F2: delivered records survive a start where the item's repo slot is not open.
+#[test]
+fn unopened_slot_keeps_delivered() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    env.tick();
+    title(&mut core, id, "e1", &Actor::Human);
+    let s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    assert_eq!(keys(&s.replay), ["e1"]);
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    drop(core);
+    // Start with no repo open (empty roots), then the slot opens.
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &[], 7);
+    core.set_roots(&[root(&main)]);
+    assert!(core.slots()[0].repo.is_some());
+    let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert!(s.replay.is_empty(), "{:?}", keys(&s.replay));
+}
+
+fn board(project: &str) -> WatchArgs {
+    WatchArgs {
+        board: BoardArg::Set(BoardQuery {
+            project: Some(parse_project_key(project).unwrap()),
+            repo: None,
+        }),
+        ..WatchArgs::default()
+    }
+}
+
+/// F6 (R3.5): a board key replays what matched at event time, once.
+#[test]
+fn board_matches_at_event_time() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let x = create(&mut core, "c1");
+    env.tick();
+    let s = arm(&mut core, &agent("term_fa"), None, board("proj"));
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    env.tick();
+    title(&mut core, x, "e1", &Actor::Human); // offline, matches `proj`
+    // X leaves the filter: the key now watches another project.
+    let s = arm(&mut core, &agent("term_fa"), None, board("other"));
+    assert_eq!(keys(&s.replay), ["e1"]);
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert!(s.replay.is_empty(), "delivered once");
+    drop(s);
+    // Y joins the filter after old events: those are not replayed.
+    let mut y = new_item(Status::Draft, "y");
+    y.project = parse_project_key("late").unwrap();
+    let mut out = Vec::new();
+    let y = core
+        .create(
+            y,
+            key("cy"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    env.tick();
+    title(&mut core, y, "old", &Actor::Human);
+    env.tick();
+    let mut s = arm(&mut core, &agent("term_fa"), None, board("late"));
+    assert!(s.replay.is_empty(), "{:?}", keys(&s.replay));
+    env.tick();
+    title(&mut core, y, "new", &Actor::Human);
+    assert_eq!(keys(&s.drain()), ["new"], "live ones still match");
+}
+
+/// F13: a handle seen on another pane is closed for the old key: no mail, no self-exclusion.
+#[test]
+fn moved_handle_closed_for_old_key() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let t1 = term("term_b1", "tab1:leaf1", "pty1", "W");
+    orca(&mut core, vec![t1.clone()], vec![], vec![], vec![]);
+    let mut s = arm(
+        &mut core,
+        &agent("term_b1"),
+        Some(&t1),
+        WatchArgs {
+            items: vec![id],
+            mail: Some(MailFilter::Default),
+            ..WatchArgs::default()
+        },
+    );
+    let w = core_key(&core, s.sid);
+    s.drain();
+    // Orca restart: the handle now names a terminal on another pane.
+    env.tick();
+    let moved = term("term_b1", "tab2:leaf2", "pty2", "W");
+    orca(
+        &mut core,
+        vec![moved],
+        vec![msg(1, "status", "term_b1", false)],
+        vec![],
+        vec![],
+    );
+    assert!(
+        !core.watch().state().keys[&w]
+            .handles
+            .contains(&h("term_b1"))
+    );
+    env.tick();
+    post(&mut core, id, "e1", &agent("term_b1"));
+    let got = s.drain();
+    assert!(mail_ids(&got).is_empty(), "mail to the moved handle");
+    assert_eq!(keys(&got), ["e1"], "event by the new owner is not self");
+}
+
+/// F10 (R5.9): an unreadable journal is moved aside and the next arm says `StateReset`.
+#[cfg(unix)]
+#[test]
+fn unreadable_journal_resets() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let path = s.root.join("watch.jsonl");
+    std::fs::write(&path, "{}\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        return; // running as root: nothing is unreadable
+    }
+    let mut w = Watch::load(&path, Millis(5), |_| true);
+    let index = Index::default();
+    let ctx = ArmCtx {
+        index: &index,
+        boot: 7,
+        now: Millis(5),
+        orca: None,
+    };
+    let (tx, _rx) = mpsc::channel(CHANNEL);
+    let armed = w.arm_begin(
+        kref(&agent("term_fa"), None),
+        &WatchArgs::default(),
+        &ctx,
+        tx,
+    );
+    let first: Vec<_> = armed.first.iter().map(parse).collect();
+    assert_eq!(states(&first), vec![Value::from("state-reset")]);
+    assert!(s.root.join("watch.jsonl.bad-5").exists(), "moved aside");
+    assert_eq!(
+        w.journal_damage().map(|d| (d.at, d.bytes)),
+        Some((Millis(5), 3))
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("\"op\":\"key\""),
+        "new journal written: {text}"
+    );
+}
+
+/// F14: stream ids are random; an ack counts only from the stream's own watcher key, which
+/// resolves by pane key first (a new handle on the same pane is the same key).
+#[test]
+fn ack_only_from_own_key() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let ta = term("term_a1", "tab1:leaf1", "pty1", "W");
+    let tb = term("term_b2", "tab2:leaf2", "pty2", "W");
+    orca(
+        &mut core,
+        vec![ta.clone(), tb.clone()],
+        vec![],
+        vec![],
+        vec![],
+    );
+    env.tick();
+    let a = arm(&mut core, &agent("term_a1"), Some(&ta), items(&[id]));
+    let b = arm(&mut core, &agent("term_b2"), Some(&tb), items(&[id]));
+    assert!(b.sid.abs_diff(a.sid) > 1 << 20, "not sequential");
+    env.tick();
+    title(&mut core, id, "e1", &Actor::Human);
+    let ids = vec![EventIdent {
+        item: id,
+        key: key("e1"),
+        group: 0,
+    }];
+    let wa = WatchAck {
+        watch: a.sid,
+        events: ids.as_slice().into(),
+        mail: (&[][..]).into(),
+    };
+    let actor_b = agent("term_b2");
+    let by_b = kref(&actor_b, Some(&tb));
+    assert!(matches!(
+        core.watch_ack(by_b, &wa, env.clock.now()),
+        Err(pernix_engine::core::CoreError::NoWatch)
+    ));
+    // Orca restart: new handle, same pane key -> still A's key.
+    let ta2 = term("term_a3", "tab1:leaf1", "pty9", "W");
+    core.watch_ack(kref(&agent("term_a3"), Some(&ta2)), &wa, env.clock.now())
+        .unwrap();
+    drop((a, b));
+    let a = arm(
+        &mut core,
+        &agent("term_a1"),
+        Some(&ta),
+        WatchArgs::default(),
+    );
+    let b = arm(
+        &mut core,
+        &agent("term_b2"),
+        Some(&tb),
+        WatchArgs::default(),
+    );
+    assert!(a.replay.is_empty(), "acked by its own key");
+    assert_eq!(
+        keys(&b.replay),
+        ["e1"],
+        "B's ack refused, so B still gets it"
+    );
+}
+
+/// F16: a key with a live stream survives compaction past the key TTL, `used` refreshed.
+#[test]
+fn live_key_kept_at_compaction() {
+    let s = Scratch::new();
+    let mut w = Watch::load(&s.root.join("watch.jsonl"), Millis(0), |_| true);
+    let index = Index::default();
+    let ctx = ArmCtx {
+        index: &index,
+        boot: 7,
+        now: Millis(0),
+        orca: None,
+    };
+    let (tx, _rx) = mpsc::channel(CHANNEL);
+    let live = w.arm_begin(
+        kref(&agent("term_fa"), None),
+        &WatchArgs::default(),
+        &ctx,
+        tx,
+    );
+    let (tx, rx) = mpsc::channel(CHANNEL);
+    let gone = w.arm_begin(
+        kref(&agent("term_fb"), None),
+        &WatchArgs::default(),
+        &ctx,
+        tx,
+    );
+    drop(rx);
+    let (lw, gw) = (w.key_of(live.sid).unwrap(), w.key_of(gone.sid).unwrap());
+    assert!(w.arm_slice(gone.sid, &ctx, &mut |_| None, SLICE) || !w.is_live(gone.sid));
+    let later = Millis(pernix_engine::journal::KEY_TTL.0 + 1);
+    w.compact_now(later, |_| true);
+    assert_eq!(w.state().keys[&lw].used, Some(later));
+    assert!(!w.state().keys.contains_key(&gw), "no stream: dropped");
+}
+
+/// F18: replay of one 5000-event item gives the per-event identities in a linear pass.
+#[test]
+fn long_item_replay_linear() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create(&mut core, "c1");
+    let index = Index::default();
+    let board = IndexBoard { index: &index };
+    let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
+    let ctx = pernix_rules::Ctx {
+        now: Millis(10),
+        entropy: &e,
+        board: &board,
+        cap: 2,
+        channel: Channel::Ui,
+    };
+    let mut item =
+        pernix_rules::create(new_item(Status::Draft, "x"), key("c1"), &Actor::Human, &ctx).unwrap();
+    item.id = id;
+    let op = item.history.as_slice()[0].op.clone();
+    for n in 0..5000_i64 {
+        let k = key(&format!("k{}", n % 7));
+        item.history.append(
+            Millis(20 + n),
+            ActorRef::Human,
+            Channel::Ui,
+            k,
+            0,
+            op.clone(),
+        );
+    }
+    let mut w = Watch::load(&env.s.root.join("w.jsonl"), Millis(0), |_| true);
+    let ictx = ArmCtx {
+        index: core.index(),
+        boot: 7,
+        now: Millis(0),
+        orca: None,
+    };
+    let (tx, _rx) = mpsc::channel(CHANNEL);
+    let armed = w.arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ictx, tx);
+    w.max_hold = Duration::ZERO;
+    assert!(!w.arm_slice(armed.sid, &ictx, &mut |_| Some(item.clone()), SLICE));
+    let hold = w.max_hold;
+    let got: Vec<_> = w.arm_finish(armed.sid).iter().map(parse).collect();
+    let want: Vec<(String, u16)> = (0..item.history.len())
+        .map(|ix| {
+            let k = item.history.as_slice()[ix].key.as_str().to_owned();
+            (k, pernix_engine::events::group(&item, ix))
+        })
+        .collect();
+    let have: Vec<(String, u16)> = idents(&got)
+        .into_iter()
+        .map(|i| (i.key.as_str().to_owned(), i.group))
+        .collect();
+    assert_eq!(have, want, "identities unchanged");
+    // Measured: linear 69 ms debug / 3.3 ms release; per-event rescan 248 ms / 18 ms.
+    let bound = if cfg!(debug_assertions) {
+        Duration::from_millis(160)
+    } else {
+        Duration::from_millis(5)
+    };
+    assert!(hold <= bound, "{hold:?}");
+}
+
+/// Q2, R5.5: a board event delivered live but never acked replays once after the stream drops,
+/// even when the item left the filter (`restart`: with a daemon restart in between).
+fn board_unacked_replays(restart: bool) {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let x = create(&mut core, "c1");
+    env.tick();
+    let mut s = arm(&mut core, &agent("term_fa"), None, board("proj"));
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    env.tick();
+    title(&mut core, x, "e1", &Actor::Human);
+    assert_eq!(keys(&s.drain()), ["e1"], "delivered live");
+    drop(s);
+    if restart {
+        drop(core);
+        core = env.core(&main, "data", "alice");
+    }
+    let s = arm(&mut core, &agent("term_fa"), None, board("other"));
+    assert_eq!(keys(&s.replay), ["e1"], "un-acked: delivered again");
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert!(s.replay.is_empty(), "once");
+}
+
+#[test]
+fn board_unacked_live_replays() {
+    board_unacked_replays(false);
+}
+
+#[test]
+fn board_unacked_live_replays_after_restart() {
+    board_unacked_replays(true);
 }

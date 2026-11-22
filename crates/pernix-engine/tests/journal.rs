@@ -4,7 +4,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use pernix_engine::journal::{CrashAt, Delivered, Journal, KEY_TTL, Mail, MailFilter, Op, State};
+use pernix_engine::journal::{
+    CrashAt, Damage, Delivered, Journal, KEY_TTL, MAIL_TTL, Mail, MailFilter, Op, PEND_CAP, State,
+};
 use pernix_model::wire::{BoardQuery, MailView};
 use pernix_model::{Handle, IdemKey, ItemId, Millis, ProjectKey, ThreadId};
 
@@ -79,7 +81,7 @@ fn write(d: &Dir, ops: &[Op<'_>]) {
 
 fn load(d: &Dir) -> State {
     let (s, reset) = Journal::load(&d.file(), NOW).expect("load");
-    assert!(!reset);
+    assert_eq!(reset, None);
     s
 }
 
@@ -134,10 +136,12 @@ fn history(d: &Dir) {
             Op::Pend {
                 w: 0,
                 m: mail("msg_1"),
+                at: NOW,
             },
             Op::Pend {
                 w: 0,
                 m: mail("msg_2"),
+                at: NOW,
             },
             Op::Mack {
                 w: 0,
@@ -147,6 +151,7 @@ fn history(d: &Dir) {
             Op::Pend {
                 w: 0,
                 m: mail("msg_1"),
+                at: NOW,
             },
             Op::Ack {
                 w: 0,
@@ -247,7 +252,7 @@ fn fold_every_op() {
     );
     assert_eq!(
         a.pending,
-        vec![Mail::of(&mail("msg_2"))],
+        vec![Mail::of(&mail("msg_2"), NOW)],
         "acked mail not re-pended"
     );
     assert_eq!(a.mail_done.get("msg_1"), Some(&NOW));
@@ -284,13 +289,37 @@ fn corrupt_middle_resets() {
     );
     let mut text = fs::read_to_string(d.file()).expect("read");
     text.insert_str(text.find('\n').expect("lf") + 1, "{\"op\":\"nope\"\n");
-    fs::write(d.file(), text).expect("write");
+    fs::write(d.file(), &text).expect("write");
+    let tail = text
+        .get(text.find('\n').expect("lf") + 1..)
+        .expect("tail")
+        .to_owned();
     let (mut s, reset) = Journal::load(&d.file(), NOW).expect("load");
-    assert!(reset && s.reset && s.keys.is_empty());
-    assert!(!d.file().exists());
-    assert!(d.0.join(format!("watch.jsonl.bad-{}", NOW.0)).exists());
-    s.apply(&key(0, "term_a", NOW));
-    assert!(s.keys[&0].reset, "keys created after a reset carry it");
+    let tail_len = u64::try_from(tail.len()).expect("len");
+    assert_eq!(
+        reset,
+        Some(Damage {
+            at: NOW,
+            bytes: tail_len
+        })
+    );
+    assert!(
+        s.reset && s.keys[&0].reset,
+        "readable prefix kept, marked reset"
+    );
+    assert!(
+        s.keys[&0].items.is_empty(),
+        "lines after the bad one moved aside"
+    );
+    let bad = d.0.join(format!("watch.jsonl.bad-{}", NOW.0));
+    assert_eq!(fs::read_to_string(bad).expect("bad"), tail);
+    assert_eq!(load(&d), {
+        let mut p = State::default();
+        p.apply(&key(0, "term_a", NOW));
+        p
+    });
+    s.apply(&key(1, "term_b", NOW));
+    assert!(s.keys[&1].reset, "keys created after a reset carry it");
 }
 
 #[test]
@@ -455,17 +484,24 @@ fn crash_during_compaction() {
         history(&d);
         let before = load(&d);
         let mut compacted = before.clone();
-        compacted.compact(NOW, |_| true);
+        // Drops item(1)'s delivered records: a wrong preference for the tmp file shows.
+        compacted.compact(NOW, |i| i != item(1));
+        assert_ne!(compacted, before, "fixture must change the fold");
+        let want = if at == CrashAt::Renamed {
+            &compacted
+        } else {
+            &before
+        };
         let mut j = Journal::open(&d.file()).expect("open");
         j.rewrite_crash(&compacted, at).expect("rewrite");
         assert_eq!(d.tmp().exists(), at != CrashAt::Renamed, "{at:?}");
 
         let after = load(&d);
         assert!(!d.tmp().exists(), "{at:?}: leftover tmp deleted at load");
-        assert_eq!(after, before, "{at:?}");
+        assert_eq!(after, *want, "{at:?}");
         for (w, k) in &after.keys {
-            assert_eq!(k.delivered, before.keys[w].delivered, "{at:?}");
-            assert_eq!(k.pending, before.keys[w].pending, "{at:?}");
+            assert_eq!(k.delivered, want.keys[w].delivered, "{at:?}");
+            assert_eq!(k.pending, want.keys[w].pending, "{at:?}");
             for d in k.delivered.values() {
                 if let Delivered::Ids(v) = d {
                     assert!(
@@ -484,7 +520,7 @@ fn leftover_tmp_removed() {
     let d = Dir::new();
     fs::write(d.tmp(), "garbage").expect("tmp");
     let (s, reset) = Journal::load(&d.file(), NOW).expect("load");
-    assert!(s.keys.is_empty() && !reset);
+    assert!(s.keys.is_empty() && reset.is_none());
     assert!(!d.tmp().exists());
 }
 
@@ -515,4 +551,115 @@ fn orphaned_survives_successor_drop() {
     assert!(r.keys[&0].orphaned, "predecessor never resumed twice");
     assert_eq!(r.keys[&0].orphan_of, None);
     assert_eq!(r, s);
+}
+
+/// F1: a short write glued to the next append is skipped; the state around it survives.
+#[test]
+fn glued_fragment_skipped() {
+    let d = Dir::new();
+    write(&d, &[key(0, "term_a", NOW)]);
+    let mut text = fs::read(d.file()).expect("read");
+    text.extend_from_slice(b"{\"op\":\"ack\",\"w\":0,\"it");
+    fs::write(d.file(), text).expect("fragment");
+    write(
+        &d,
+        &[Op::Item {
+            w: 0,
+            item: item(1),
+            at: NOW,
+        }],
+    );
+    let s = load(&d);
+    assert_eq!(s.keys[&0].items.get(&item(1)), Some(&NOW));
+}
+
+/// F12: pending mail is capped per key (oldest dropped, gap set) and expires at compaction.
+#[test]
+fn pending_cap_and_retention() {
+    let d = Dir::new();
+    let ids: Vec<String> = (0..=PEND_CAP).map(|n| format!("msg_{n}")).collect();
+    let mut ops = vec![key(0, "term_a", NOW)];
+    let old = Millis(NOW.0 - MAIL_TTL.0 - 1);
+    ops.extend(ids.iter().enumerate().map(|(n, id)| Op::Pend {
+        w: 0,
+        m: mail(id),
+        at: if n == PEND_CAP { NOW } else { old },
+    }));
+    write(&d, &ops);
+    let mut s = load(&d);
+    let p = &s.keys[&0].pending;
+    assert_eq!(p.len(), PEND_CAP);
+    assert_eq!(&*p[0].id, "msg_1", "oldest dropped");
+    assert!(s.keys[&0].gap);
+    s.compact(NOW, |_| true);
+    let p = &s.keys[&0].pending;
+    assert_eq!(p.len(), 1, "older than 7 days dropped");
+    assert_eq!(&*p[0].id, ids[PEND_CAP]);
+}
+
+/// Board hits, reopen of a `Complete` item and handle close fold and survive compaction.
+#[test]
+fn hits_open_close_round_trip() {
+    let d = Dir::new();
+    write(
+        &d,
+        &[
+            key(0, "term_a", NOW),
+            Op::Handle {
+                w: 0,
+                h: h("term_a2"),
+            },
+            Op::Hit {
+                w: 0,
+                item: item(1),
+                k: k("b"),
+                g: 0,
+            },
+            Op::Hit {
+                w: 0,
+                item: item(1),
+                k: k("a"),
+                g: 1,
+            },
+            Op::Ack {
+                w: 0,
+                item: item(1),
+                k: k("b"),
+                g: 0,
+            },
+            Op::Done {
+                w: 0,
+                item: item(2),
+            },
+            Op::Open {
+                w: 0,
+                item: item(2),
+            },
+            Op::Ack {
+                w: 0,
+                item: item(2),
+                k: k("old"),
+                g: 0,
+            },
+            Op::Close {
+                w: 0,
+                h: h("term_a"),
+                at: Millis(50),
+            },
+        ],
+    );
+    let s = load(&d);
+    let a = &s.keys[&0];
+    assert!(a.is_hit(item(1), &k("a"), 1) && !a.is_hit(item(1), &k("b"), 0));
+    assert_eq!(
+        a.delivered.get(&item(2)),
+        Some(&Delivered::Ids(vec![(k("old"), 0)])),
+        "reopened: ids again"
+    );
+    assert_eq!(a.handles, vec![h("term_a2")]);
+    assert_eq!(a.closed, vec![(h("term_a"), Millis(50))]);
+    assert!(a.owned(h("term_a"), Millis(49)) && !a.owned(h("term_a"), Millis(50)));
+    let mut j = Journal::open(&d.file()).expect("open");
+    j.rewrite(&s).expect("rewrite");
+    assert_eq!(load(&d), s);
 }
