@@ -66,3 +66,5 @@ run: run_4b7aeb1b9976
 - 2026-11-22T12:26:08Z worker_done — coord 10, sha 2273a8f, rework 1: shared-timeout test, DC6 line, fake-orca prerequisite
 - 2026-11-22T12:26:08Z verify-minted — coord 10 round 2, task task_201c5172f48e
 - 2026-11-22T12:26:08Z note — design.md re-approved after record-only DC6 line and perf prerequisite
+- 2026-11-22T12:34:37Z verdict — coord 10 APPROVE
+- 2026-11-22T12:37:36Z closeout — all 10 coords approved; closeout 9509608 (2 stale comments)
