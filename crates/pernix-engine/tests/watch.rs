@@ -1831,3 +1831,39 @@ fn long_item_replay_linear() {
     };
     assert!(hold <= bound, "{hold:?}");
 }
+
+/// Q2, R5.5: a board event delivered live but never acked replays once after the stream drops,
+/// even when the item left the filter (`restart`: with a daemon restart in between).
+fn board_unacked_replays(restart: bool) {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let x = create(&mut core, "c1");
+    env.tick();
+    let mut s = arm(&mut core, &agent("term_fa"), None, board("proj"));
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    env.tick();
+    title(&mut core, x, "e1", &Actor::Human);
+    assert_eq!(keys(&s.drain()), ["e1"], "delivered live");
+    drop(s);
+    if restart {
+        drop(core);
+        core = env.core(&main, "data", "alice");
+    }
+    let s = arm(&mut core, &agent("term_fa"), None, board("other"));
+    assert_eq!(keys(&s.replay), ["e1"], "un-acked: delivered again");
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    drop(s);
+    let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
+    assert!(s.replay.is_empty(), "once");
+}
+
+#[test]
+fn board_unacked_live_replays() {
+    board_unacked_replays(false);
+}
+
+#[test]
+fn board_unacked_live_replays_after_restart() {
+    board_unacked_replays(true);
+}

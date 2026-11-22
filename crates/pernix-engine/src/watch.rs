@@ -117,6 +117,8 @@ pub struct Watch {
     damage: Option<Damage>,
     /// Journal size after the last compaction.
     base: u64,
+    /// Reused `board_hits` op buffer (no allocation per dispatch once grown).
+    hit_ops: Vec<Op<'static>>,
     /// Newest inbox `sequence` seen this boot (not persisted).
     newest: Option<i64>,
     terms: Arc<TermIndex>,
@@ -905,14 +907,15 @@ impl Watch {
         self.board_hits(index, e, m);
     }
 
-    /// Board matches of keys without a stream, journaled as hits (R3.5: match at event time).
+    /// Board matches, live stream or not, journaled as hits (R3.5: match at event time); the
+    /// ack removes a hit, so replay is the hits not yet delivered (Q2, R5.5).
     fn board_hits(&mut self, index: &Index, e: &Entry, m: &Meta) {
-        let mut ops = Vec::new();
+        let mut ops = std::mem::take(&mut self.hit_ops);
+        ops.clear();
         for (&w, k) in &self.state.keys {
             if board_now(k, m, index, e)
                 && for_key(k, m)
                 && !k.is_delivered(m.id.item, &m.id.key, m.id.group)
-                && !self.live.iter().any(|l| l.key == w)
             {
                 ops.push(Op::Hit {
                     w,
@@ -926,6 +929,7 @@ impl Watch {
             self.state.apply(op);
         }
         self.flush(&ops);
+        self.hit_ops = ops;
     }
 
     /// Merge brought history events `fresh` (`(ix, group)`, ascending) into `item`: a key holding
