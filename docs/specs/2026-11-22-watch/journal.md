@@ -16,3 +16,52 @@ run: run_9263a4596c54
 - 2026-11-22T15:26:20Z note — dag task task_67b321a241a9 to A
 - 2026-11-22T15:30:28Z gate — ask gate_1a8f2b6803af on task_67b321a241a9 (status completed): tasks.md approve?
 - 2026-11-22T15:30:54Z gate — tasks.md approve (foreman); test-location deviation accepted record-only
+- 2026-11-22T15:31:04Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_9263a4596c54/dag-map.json)
+- 2026-11-22T15:31:29Z note — dag materialized (6 tasks); A disposed; coord 1 dispatched ctx_a8682fa6e8a3 in worktree spec-1
+- 2026-11-22T15:55:51Z worker_done — coord 1, sha 76b0da63d0afd9dc0c91e6de6f99dc84631e02f8, also edited model tests/ts.rs and orca tests/drift.rs (implied by change)
+- 2026-11-22T15:55:52Z verify-minted — coord 1 round 1, task task_ee6551d43865
+- 2026-11-22T15:56:15Z note — coord 1 verify ctx_31777a537a39; coord 2 dispatched ctx_16f8dcb8d5a4 (spec-2, base spec branch); coord 3 waits for a slot
+- 2026-11-22T16:09:23Z verdict — coord 1 APPROVE
+- 2026-11-22T16:09:34Z note — coord 3 dispatched ctx_1e214b2c8e74 (spec-3); verifier note on WatchLine decode relayed; open review note: events.rs group() scanned twice per append (no alloc) for final review
+- 2026-11-22T16:11:41Z note — coord 3 question: allowed conn.rs set_read_timeout + build.rs helpers pub(crate) (no other task owns them)
+- 2026-11-22T16:12:45Z worker_done — coord 2, sha 17307849edb5ee450e45fa25bec3e96ad035db93, deviations: mack carries at; key op on existing w updates; gap/reset in-memory; 8 MiB trigger left to watch module (task 4)
+- 2026-11-22T16:12:45Z verify-minted — coord 2 round 1, task task_8a891bf92ce3
+- 2026-11-22T16:12:53Z note — coord 2 merged 1730784, verify task_8a891bf92ce3 dispatched; task 4 waits for a slot
+- 2026-11-22T16:23:30Z verdict — coord 2 APPROVE
+- 2026-11-22T16:23:35Z note — coord 4 dispatched ctx_ef30300ecfd9 (spec-4) with extra fix: journal orphaned flag lost after compaction (verifier 2 nit 1)
+- 2026-11-22T16:28:02Z note — coord 4 question: allowed orca_changed literals in pernix-api lib.rs and daemon tests/alloc.rs, CoreError::NoWatch + errors.rs arm
+- 2026-11-22T16:34:53Z worker_done — coord 3, sha 7bb8af6, extra files conn.rs, build.rs (approved), run.rs match arm; untested: agy failing send, exit 13, 180 s timeout -> task 5
+- 2026-11-22T16:34:53Z verify-minted — coord 3 round 1, task task_8e98761c722d
+- 2026-11-22T16:35:01Z note — coord 3 merged (e1911d7), verify task_8e98761c722d dispatched
+- 2026-11-22T16:39:34Z rework-minted — coord 3 round 1, task task_fd85556624dd
+- 2026-11-22T16:39:44Z note — coord 3 rework1 task_fd85556624dd dispatched (spec-3-rework1)
+- 2026-11-22T16:50:57Z worker_done — coord 4, sha 4db9572, journal C6 fix included; shortcut: dispatch mailboxes include every listed worker not only active (DW7 says active); interface deviations for task 5
+- 2026-11-22T16:50:57Z verify-minted — coord 4 round 1, task task_228bd7737c72
+- 2026-11-22T16:51:08Z note — coord 4 merged (11e764d), verify ctx_bb867489cf6f dispatched
+- 2026-11-22T16:52:28Z note — coord 3 rework1 done 85c252b; merge held until coord 4 verifier (running in this worktree) finishes
+- 2026-11-22T17:03:31Z rework-minted — coord 4 round 1, task task_74ae332faca6
+- 2026-11-22T17:03:31Z worker_done — coord 3, sha 85c252b, rework1: Windows per-read flush, signal-during-connect, failing agy test; 180 s timeout untested (const)
+- 2026-11-22T17:03:32Z verify-minted — coord 3 round 2, task task_dc400364a9ce
+- 2026-11-22T17:03:44Z note — coord 3 rework merged 0d4ad1c, verify2 task_dc400364a9ce; coord 4 rework1 task_74ae332faca6; record-only for task 6: DW7 dispatch mailboxes = every listed worker of the handle (stale-dispatch mail only), journal self-link succ{w,prev:w}
+- 2026-11-22T17:14:31Z verdict — coord 3 APPROVE
+- 2026-11-22T17:14:40Z note — coord 3 approved (round 2). coord 5 listed ready but held until coord 4 rework approved (rework changes watch_arm_begin signature task 5 calls)
+- 2026-11-22T17:17:32Z worker_done — coord 4, sha dce2e45, rework1: closed receiver dropped in replay; arm_begin uses request snap+terms
+- 2026-11-22T17:17:33Z verify-minted — coord 4 round 2, task task_b3c1503cc657
+- 2026-11-22T17:17:51Z note — coord 4 rework merged b459326, verify2 task_b3c1503cc657; coord 5 dispatched ctx_5a919277aa79 (spec-5) in parallel with interface notes
+- 2026-11-22T17:20:19Z note — coord 5 question: allowed build.rs/lib.rs Cmd::Watch dispatch and Opts ack_hook test hook (+ compile-forced literals)
+- 2026-11-22T17:27:43Z verdict — coord 4 APPROVE
+- 2026-11-22T17:43:06Z note — coord 5 question: CLI alloc 1/event from serde ignore_value on nested op detail; allowed line.rs visitor fix, budget stays 0, cover every kind
+- 2026-11-22T17:53:13Z note — coord 5 question: allowed line.rs escaped-summary buffer and watch.rs ack serializer (byte-identical test) to meet K18 CLI rows
+- 2026-11-22T19:03:08Z note — foreman: coord 5 gate hung >1h on pernix-daemon auth test binary; instruction relayed (find test, kill only it, fix deadlock test-first, hard timeouts on every gate run)
+- 2026-11-22T19:31:35Z worker_done — coord 5, sha dbb34c0, hang = stale P5 auth.rs assertion (CLI /api/events 404) meeting a never-ending stream, fixed; acks route-404 on UI fixed; two-clone and Q1 reviewer/QA only engine-level tests
+- 2026-11-22T19:31:35Z verify-minted — coord 5 round 1, task task_b3df46d143c1
+- 2026-11-22T19:31:46Z note — coord 5 merged b3529c9, verify ctx_c6838d211c2c with timeout rule and focus notes
+- 2026-11-22T19:54:22Z verdict — coord 5 APPROVE
+- 2026-11-22T19:54:28Z note — coord 5 approved; coord 6 dispatched ctx_eb9b47fb9d71 (spec-6) with record-only list, timeout rule, auth.rs nit
+- 2026-11-22T20:22:40Z worker_done — coord 6, sha b2a73d7, gen-ts no change; gate green; K18 recorded; 300-item replay 1.21 s vs 97.6 ms in task 5 verify (check)
+- 2026-11-22T20:22:41Z verify-minted — coord 6 round 1, task task_da5587023231
+- 2026-11-22T20:22:53Z note — coord 6 merged c4ac647, verify ctx_5ea9c327ceee
+- 2026-11-22T20:33:18Z verdict — coord 6 APPROVE
+- 2026-11-22T20:33:18Z note — coord 6 approved; design.md re-flipped approved (record-only K18 amendment). Accepted record-only: auto-watch-per-command and mail-per-inbox-change K18 rows not measured (design-only, not in R11.1)
+- 2026-11-22T20:33:33Z note — closeout task task_ad7684ef7db1 dispatched (docs sweep + replay figure fix)
+- 2026-11-22T20:35:23Z closeout — all 6 coords approved; closeout sweep done; design.md re-approved
