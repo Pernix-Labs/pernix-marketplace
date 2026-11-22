@@ -14,6 +14,7 @@ pub mod roots;
 pub mod sched;
 pub mod status;
 pub mod verify;
+pub mod watch;
 
 pub use pernix_model as model;
 pub use pernix_model::wire::CmdTag;

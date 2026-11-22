@@ -373,6 +373,7 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         watched: AtomicBool::new(false),
         read_now: AtomicBool::new(false),
         thread: std::thread::current(),
+        orca_changed: tokio::sync::Notify::new(),
     };
     // Unwatched T0 band: every 10 s step reads T0.
     const STEP: u64 = 10_000;

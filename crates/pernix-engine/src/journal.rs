@@ -248,6 +248,10 @@ impl State {
             if let Some(p) = self.keys.get_mut(prev) {
                 p.orphaned = true;
             }
+            // `w == prev`: compaction form of an orphaned key whose successor was dropped.
+            if w == prev {
+                return;
+            }
             if let Some(k) = self.keys.get_mut(w) {
                 k.orphan_of = Some(*prev);
             }
@@ -341,6 +345,9 @@ impl State {
         for (&w, k) in &self.keys {
             if let Some(prev) = k.orphan_of {
                 encode(buf, &Op::Succ { w, prev });
+            }
+            if k.orphaned && !self.keys.values().any(|s| s.orphan_of == Some(w)) {
+                encode(buf, &Op::Succ { w, prev: w });
             }
             if let Some(at) = k.used {
                 encode(buf, &Op::Used { w, at });
