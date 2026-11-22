@@ -1,5 +1,7 @@
 import type {
   Action,
+  DocGate,
+  DocKind,
   ItemType,
   ItemView,
   Needs,
@@ -205,6 +207,29 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}): string {
   return assertNever(e, "Not allowed");
 }
 
+const listText = (xs: string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
+
+/** Rows for `docs-approved`, one per run of consecutive docs sharing a gate. */
+export function docsApprovedRows(ctx: RuleCtx = {}): string[] {
+  const docs = ctx.item?.docs;
+  if (!docs) return ["Requirements, Design and Tasks approved"];
+  const kinds: DocKind[] = ["requirements", "design", "tasks"];
+  const runs: { gate: DocGate; names: string[] }[] = [];
+  docs.forEach((d, i) => {
+    const last = runs[runs.length - 1];
+    if (last?.gate === d.gate) last.names.push(docLabel(kinds[i]));
+    else runs.push({ gate: d.gate, names: [docLabel(kinds[i])] });
+  });
+  return runs.map(({ gate, names }) => {
+    const row = `${listText(names)} approved`;
+    const it = names.length > 1 ? "They are" : "It is";
+    if (gate === "pending-review") return `${row}. ${it} pending your review.`;
+    if (gate === "changes-requested") return `${row}. ${it} waiting on requested changes.`;
+    return row;
+  });
+}
+
 export function preText(p: Pre, ctx: RuleCtx = {}): string {
   switch (p) {
     case "title-valid":
@@ -233,7 +258,7 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
     case "capacity":
       return "A free slot under the running cap";
     case "docs-approved":
-      return "Requirements, Design and Tasks approved";
+      return docsApprovedRows(ctx).join(". ");
     case "branch-recorded":
       return "A branch";
     case "head-recorded":

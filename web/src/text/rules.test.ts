@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import type {
+  DocGate,
+  DocState,
   ItemView,
   Needs,
   Pre,
@@ -9,7 +11,7 @@ import type {
   RuleError,
   Status,
 } from "../api";
-import { preFailureText, preText, ruleText, targetHint } from "./rules";
+import { docsApprovedRows, preFailureText, preText, ruleText, targetHint } from "./rules";
 
 type Tag<T> = T extends string ? T : keyof T;
 type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
@@ -208,6 +210,20 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
   expect(preText("implement-edges", { item: it })).toBe(
     "it_e2d94a0c6b implemented (dependency, until implement)",
   );
+
+  const doc = (gate: DocGate): DocState => ({
+    gate,
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  });
+  const spec: ItemView = { ...it, docs: [doc("pending-review"), doc("draft"), doc("draft")] };
+  expect(docsApprovedRows({ item: spec })).toEqual([
+    "Requirements approved. It is pending your review.",
+    "Design and Tasks approved",
+  ]);
+  expect(docsApprovedRows()).toEqual(["Requirements, Design and Tasks approved"]);
 });
 
 test("unknown variant at runtime returns generic text", () => {
