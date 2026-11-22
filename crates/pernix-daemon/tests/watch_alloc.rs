@@ -18,7 +18,7 @@ use pernix_engine::model::text::{
     parse_agent_name, parse_handle, parse_idem_key, parse_model_name,
 };
 use pernix_engine::model::wire::{BoardQuery, EventIdent, WatchAck};
-use pernix_engine::model::{Actor, AgentActor, Channel, Command, CommandKind, ItemId};
+use pernix_engine::model::{Actor, AgentActor, Channel, Command, CommandKind, ItemId, Millis};
 use pernix_engine::pernix_orca::Snapshot;
 use pernix_engine::verify::TermIndex;
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
@@ -227,9 +227,16 @@ fn ack_handler_counts() {
         })
         .expect("ack json")
     };
+    let actor = agent(1);
     let mut ack = |b: &[u8]| {
+        let k = KeyRef {
+            actor: &actor,
+            pane: None,
+            pty: None,
+            wt: None,
+        };
         let a: WatchAck<'_> = serde_json::from_slice(b).expect("decode");
-        core.watch_ack(&a).expect("ack");
+        core.watch_ack(k, &a, Millis(1)).expect("ack");
     };
     // Warm-up: the item's delivered set exists.
     ack(&body(16, 0));

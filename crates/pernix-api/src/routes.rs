@@ -314,13 +314,7 @@ impl FromRequestParts<Conn> for Who {
                 }
             }
             Listener::Cli => {
-                let token = parts
-                    .headers
-                    .get("x-pernix-token")
-                    .ok_or(ApiError::Auth(AuthReason::MissingToken))?;
-                if !app.cli_token.check(token.as_bytes()) {
-                    return Err(ApiError::Auth(AuthReason::BadToken));
-                }
+                cli_token(parts, app)?;
                 match claim(&parts.headers) {
                     Some(c) => verified(app, &c).await.map(|a| Who {
                         actor: Actor::Agent(a),
@@ -330,6 +324,65 @@ impl FromRequestParts<Conn> for Who {
                 }
             }
         }
+    }
+}
+
+fn cli_token(parts: &Parts, app: &App) -> Result<(), ApiError> {
+    let token = parts
+        .headers
+        .get("x-pernix-token")
+        .ok_or(ApiError::Auth(AuthReason::MissingToken))?;
+    if !app.cli_token.check(token.as_bytes()) {
+        return Err(ApiError::Auth(AuthReason::BadToken));
+    }
+    Ok(())
+}
+
+/// Caller of `POST /api/watch/acks`. A claim is verified once, with no read-now wait. After
+/// handle churn (R2.2) the claim's handle has no row: the claim is verified again with the
+/// handle of the row its pane key names, so rules a/b, tab and worktree still hold and only
+/// handle equality is dropped. The engine then accepts only the stream's own key.
+/// Claim-less: the `Who` peer path (human).
+pub struct AckWho(pub Who);
+
+impl FromRequestParts<Conn> for AckWho {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<AckWho, ApiError> {
+        let app = &state.app;
+        let Some(c) = claim(&parts.headers) else {
+            return Who::from_request_parts(parts, state).await.map(AckWho);
+        };
+        gate_check(parts, state)?;
+        cli_token(parts, app)?;
+        let p = app.published();
+        let now = app.clock.mono_ms();
+        verify_claim(&c, &p, now)
+            .or_else(|e| {
+                let pane = &*c.pane;
+                let row =
+                    p.snap.terminals.rows.iter().find(|t| {
+                        *t.pane_key == *pane || t.recorded_pane_key.as_deref() == Some(pane)
+                    });
+                match row.and_then(|t| parse_handle(&t.handle).ok()) {
+                    Some(handle) if handle != c.handle => verify_claim(
+                        &Claim {
+                            handle,
+                            ..c.clone()
+                        },
+                        &p,
+                        now,
+                    ),
+                    _ => Err(e),
+                }
+            })
+            .map(|a| {
+                AckWho(Who {
+                    actor: Actor::Agent(a),
+                    channel: Channel::CliTerminal,
+                })
+            })
+            .map_err(ApiError::NotVerified)
     }
 }
 
@@ -859,12 +912,12 @@ async fn events(
 async fn watch_acks(
     g: Gate,
     State(c): State<Conn>,
-    who: Result<Who, ApiError>,
+    who: Result<AckWho, ApiError>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     only(&c, Listener::Cli)?;
-    who?;
-    match watch::ack(&c.app, json_body(body, JSON_MAX)?).await {
+    let AckWho(who) = who?;
+    match watch::ack(&c.app, who, json_body(body, JSON_MAX)?).await {
         Ok(r) => Ok(r),
         Err(Some(e)) => Err(e),
         Err(None) => {

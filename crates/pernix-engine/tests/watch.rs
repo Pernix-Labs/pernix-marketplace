@@ -466,11 +466,15 @@ fn key_of_handle(core: &Core, hd: &str) -> Option<u32> {
 }
 
 fn ack(core: &mut Core, sid: u64, events: &[EventIdent], mail: &[&str]) {
-    core.watch_ack(&WatchAck {
-        watch: sid,
-        events: events.into(),
-        mail: mail.iter().map(|&m| m.into()).collect(),
-    })
+    core.watch_ack(
+        kref(&Actor::Human, None),
+        &WatchAck {
+            watch: sid,
+            events: events.into(),
+            mail: mail.iter().map(|&m| m.into()).collect(),
+        },
+        Millis(1_000_000),
+    )
     .unwrap();
 }
 

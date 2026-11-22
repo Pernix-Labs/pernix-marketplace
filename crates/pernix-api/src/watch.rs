@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use pernix_engine::Core;
 use pernix_engine::journal::MailFilter;
-use pernix_engine::orca::Shared;
+use pernix_engine::orca::{Published, Shared};
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
 use pernix_model::text::{parse_project_key, parse_repo_key};
 use pernix_model::wire::{BoardQuery, WatchAck};
@@ -113,6 +113,20 @@ pub fn parse(query: Option<&str>) -> Result<WatchArgs, ApiError> {
     Ok(a)
 }
 
+/// The watcher key of `who`: its terminal row's pane, pty and worktree (DW2).
+fn key_ref<'a>(who: &'a Who, p: &'a Published) -> KeyRef<'a> {
+    let row = match who.actor {
+        Actor::Agent(a) => p.terms.row(a.handle.as_str()),
+        Actor::Human | Actor::System => None,
+    };
+    KeyRef {
+        actor: &who.actor,
+        pane: row.map(|t| &*t.pane_key),
+        pty: row.and_then(|t| t.pty_id.as_deref()),
+        wt: row.map(|t| &*t.worktree_id),
+    }
+}
+
 fn lock(core: &Mutex<Core>) -> std::sync::MutexGuard<'_, Core> {
     core.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -140,16 +154,7 @@ pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Respon
     let p = app.published();
     let (tx, rx) = mpsc::channel(watch::CHANNEL);
     let armed = pool(&app.core, move |core| {
-        let row = match who.actor {
-            Actor::Agent(a) => p.terms.row(a.handle.as_str()),
-            Actor::Human | Actor::System => None,
-        };
-        let k = KeyRef {
-            actor: &who.actor,
-            pane: row.map(|t| &*t.pane_key),
-            pty: row.and_then(|t| t.pty_id.as_deref()),
-            wt: row.map(|t| &*t.worktree_id),
-        };
+        let k = key_ref(&who, &p);
         core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx)
     })
     .await
@@ -181,15 +186,18 @@ pub async fn arm(app: &Arc<App>, who: Who, query: Option<&str>) -> Result<Respon
 }
 
 /// `POST /api/watch/acks`: journal write, then 204 (gate C3). `Err(None)` = leave unanswered.
-pub async fn ack(app: &Arc<App>, body: Bytes) -> Result<Response, Option<ApiError>> {
+pub async fn ack(app: &Arc<App>, who: Who, body: Bytes) -> Result<Response, Option<ApiError>> {
     let hook = |at| app.ack_hook.as_ref().is_some_and(|h| h(at));
     if hook(AckAt::Received) {
         return Err(None);
     }
+    let p = app.published();
+    let now = app.clock.now();
     let r = pool(&app.core, move |core| {
         let a: WatchAck<'_> =
             serde_json::from_slice(&body).map_err(|e| ApiError::Body(e.to_string().into()))?;
-        core.watch_ack(&a).map_err(ApiError::Core)
+        core.watch_ack(key_ref(&who, &p), &a, now)
+            .map_err(ApiError::Core)
     })
     .await
     .ok_or(Some(ApiError::Unavailable("core")))?;

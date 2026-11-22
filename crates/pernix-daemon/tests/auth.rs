@@ -335,3 +335,85 @@ async fn human_watch_arm_with_mail_is_bad_request() {
     );
     d.stop();
 }
+
+/// `GET /api/events` on the CLI socket as agent `n`; returns the open stream and its `hello` id.
+#[cfg(unix)]
+async fn cli_stream(d: &Daemon, n: &str) -> (tokio::net::UnixStream, String) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let token = std::fs::read_to_string(d.data.join("cli.token")).expect("cli.token");
+    let mut s = tokio::net::UnixStream::connect(&d.running.as_ref().expect("up").cli)
+        .await
+        .expect("connect cli");
+    let req = format!(
+        "GET /api/events HTTP/1.1\r\nhost: localhost\r\nx-pernix-token: {}\r\n\
+         x-pernix-terminal: {} tab-{n}:leaf-{n} wt-{n}\r\nx-pernix-agent: claude opus-5\r\n\r\n",
+        token.trim(),
+        handle(n)
+    );
+    s.write_all(req.as_bytes()).await.expect("request");
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = tokio::time::timeout(std::time::Duration::from_secs(5), s.read(&mut buf))
+            .await
+            .expect("hello in time")
+            .expect("read");
+        assert!(n > 0, "stream closed: {}", String::from_utf8_lossy(&got));
+        got.extend_from_slice(&buf[..n]);
+        let t = String::from_utf8_lossy(&got);
+        if let Some(i) = t.find("\"watch\":\"") {
+            let rest = &t[i + 9..];
+            if let Some(j) = rest.find('"') {
+                return (s, rest[..j].to_owned());
+            }
+        }
+    }
+}
+
+/// F3: an ack claim that names A's pane but fails a claim check (worktree, unknown pane) is
+/// refused before the engine.
+#[tokio::test(flavor = "current_thread")]
+async fn ack_with_a_failing_claim_is_403() {
+    let mut d = Daemon::new("auth-ack-claim");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    d.start();
+    let body = json!({"watch": "0000000000000001", "events": [], "mail": []});
+    for claim in [
+        format!("{} tab-{A}:leaf-{A} wt-zz", handle("d4")),
+        format!("{} tab-zz:leaf-zz wt-{A}", handle("d4")),
+    ] {
+        let r = d
+            .cli()
+            .header("x-pernix-terminal", &claim)
+            .post_json("/api/watch/acks", &body)
+            .await;
+        let e = err(&r, 403);
+        assert_eq!(e["kind"], "not-verified", "{claim}: {e}");
+    }
+    d.stop();
+}
+
+/// F3/F14: agent B, verified, cannot ack agent A's stream id: `not-found` like an unknown id.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "needs the engine fix branch (sid bound to its key, F14); un-ignore at merge"]
+async fn ack_of_another_agents_stream_is_404() {
+    let mut d = Daemon::new("auth-ack-other");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A, "b2"]);
+    d.start();
+    let (_a, sid) = cli_stream(&d, A).await;
+    let body = json!({"watch": sid, "events": [], "mail": ["msg_1"]});
+    let r = agent(&d, "b2").post_json("/api/watch/acks", &body).await;
+    let e = err(&r, 404);
+    assert_eq!(e["kind"], "not-found", "{e}");
+    assert_eq!(
+        agent(&d, A)
+            .post_json("/api/watch/acks", &body)
+            .await
+            .status,
+        204
+    );
+    d.stop();
+}

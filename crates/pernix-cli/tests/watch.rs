@@ -601,6 +601,31 @@ fn handle_churn_keeps_key_and_reuse_by_other_pane_is_new_key() {
     assert_eq!(w.quiet(QUIET), Vec::<String>::new());
 }
 
+/// F3: after handle churn on the same pane, the running watch still sends its old claim; its
+/// acks are accepted (pane re-verification), so a re-arm from the new handle repeats nothing.
+#[cfg(unix)]
+#[test]
+fn acks_after_handle_churn_on_the_same_pane_are_accepted() {
+    let (d, fakes) = world("watch-churn-ack", &[A]);
+    let h2 = handle("d4");
+    let it = create(&d, &fakes, Some(A), "ChurnAck");
+    let th = open_thread(&d, &fakes, None, &it, "human zero");
+    let e1 = claim_env(A);
+    let mut w = Watcher::spawn(&d, &fakes, &[], &env_ref(&e1));
+    assert_eq!(w.quiet(QUIET).len(), 1);
+    set_terms(&d, &[(&h2, "tab-a1", "leaf-a1", "wt-a1@@0", "wt-a1")]);
+    read_now(&d, &fakes);
+    for i in 0..3 {
+        reply(&d, &fakes, None, &it, &th, &format!("after churn {i}"));
+    }
+    let l = w.quiet(QUIET);
+    assert_eq!(l.len(), 3, "{l:?}");
+    assert_eq!(w.signal(SIGTERM).code(), Some(143));
+    let e2 = term_env(&h2, "tab-a1:leaf-a1", "wt-a1");
+    let w = Watcher::spawn(&d, &fakes, &[], &env_ref(&e2));
+    assert_eq!(w.quiet(QUIET), Vec::<String>::new());
+}
+
 #[test]
 fn second_watch_of_a_key_replaces_the_first_with_exit_6() {
     let (d, fakes) = world("watch-replaced", &[A]);

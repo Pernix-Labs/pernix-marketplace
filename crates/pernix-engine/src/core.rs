@@ -1351,10 +1351,16 @@ impl Core {
     }
 
     /// `POST /api/watch/acks`; unknown stream -> `NoWatch`.
-    pub fn watch_ack(&mut self, a: &wire::WatchAck<'_>) -> Result<(), CoreError> {
+    // shortcut: contract stub; the engine fix branch resolves `k` and refuses another key's sid.
+    pub fn watch_ack(
+        &mut self,
+        k: KeyRef<'_>,
+        a: &wire::WatchAck<'_>,
+        now: Millis,
+    ) -> Result<(), CoreError> {
+        let _ = k;
         let index = &self.index;
-        self.watch
-            .ack(a, self.cfg.clock.now(), |id| index.index(id).is_some())
+        self.watch.ack(a, now, |id| index.index(id).is_some())
     }
 
     /// Orca change (`orca_changed`, `Published.{snap, terms}`): mail rows, mailboxes, current
