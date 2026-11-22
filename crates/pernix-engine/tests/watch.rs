@@ -469,7 +469,7 @@ fn ack(core: &mut Core, sid: u64, events: &[EventIdent], mail: &[&str]) {
     core.watch_ack(&WatchAck {
         watch: sid,
         events: events.into(),
-        mail: mail.into(),
+        mail: mail.iter().map(|&m| m.into()).collect(),
     })
     .unwrap();
 }

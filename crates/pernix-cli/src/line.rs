@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
-use pernix_model::wire::{ActorView, EventIdent, WatchLine, WatchState};
+use pernix_model::wire::{ActorView, EventIdent, MailView, WatchLine, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
@@ -22,8 +22,8 @@ pub struct Event<'a> {
     pub kind: &'a str,
     pub summary: Cow<'a, str>,
     pub thread: Option<ThreadId>,
-    /// `changes-requested` read command.
-    pub read: Option<Cow<'a, str>>,
+    /// `changes-requested` file name; the line builds the read command from it (R6.2).
+    pub file: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
@@ -54,7 +54,7 @@ enum Detail<'a> {
     Op(Skip),
     ChangesRequested {
         #[serde(borrow)]
-        read: Cow<'a, str>,
+        file: Cow<'a, str>,
         /// Nested: an unknown field would be skipped by `IgnoredAny`.
         #[serde(rename = "op")]
         _op: Skip,
@@ -160,28 +160,15 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         kind: w.kind,
         summary: w.summary,
         thread: w.thread,
-        read: match w.detail {
-            Detail::ChangesRequested { read, .. } => Some(read),
+        file: match w.detail {
+            Detail::ChangesRequested { file, .. } => Some(file),
             Detail::Op(_) | Detail::Report(_) => None,
         },
     })
 }
 
 /// A `mail` frame's `MailView`, borrowed where no escape forces a copy.
-#[derive(Debug, PartialEq, Eq, Deserialize)]
-#[serde(bound(deserialize = "'de: 'a"))]
-pub struct Mail<'a> {
-    #[serde(borrow)]
-    pub id: Cow<'a, str>,
-    #[serde(borrow)]
-    pub kind: Cow<'a, str>,
-    #[serde(borrow, default)]
-    pub from: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    pub subject: Cow<'a, str>,
-}
-
-pub fn decode_mail(data: &[u8]) -> Option<Mail<'_>> {
+pub fn decode_mail(data: &[u8]) -> Option<MailView<'_>> {
     serde_json::from_slice(data).ok()
 }
 
@@ -224,15 +211,54 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
         let _ = write!(out, "th={th} ");
     }
     clean(out, &e.summary, CUT);
-    if let Some(read) = &e.read {
-        out.extend_from_slice(b" | read: ");
-        clean(out, read, usize::MAX);
+    if let Some(file) = &e.file {
+        let _ = write!(out, " | read: pernix item notes {} ", id.item);
+        quote(out, file);
     }
     out.push(b'\n');
 }
 
+/// Display-only POSIX shell quoting of a file name (P2 names may hold any char but `/` and
+/// `\`): bare when only `[A-Za-z0-9._/-]`, else `'...'` with `'` as `'\''`, or `$'...'` with
+/// escapes when it holds a control char, so the line stays one line.
+fn quote(out: &mut Vec<u8>, s: &str) {
+    let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-');
+    if !s.is_empty() && s.chars().all(bare) {
+        out.extend_from_slice(s.as_bytes());
+    } else if !s.chars().any(char::is_control) {
+        out.push(b'\'');
+        for &x in s.as_bytes() {
+            if x == b'\'' {
+                out.extend_from_slice(b"'\\''");
+            } else {
+                out.push(x);
+            }
+        }
+        out.push(b'\'');
+    } else {
+        out.extend_from_slice(b"$'");
+        let mut b = [0u8; 4];
+        for c in s.chars() {
+            match c {
+                '\\' => out.extend_from_slice(b"\\\\"),
+                '\'' => out.extend_from_slice(b"\\'"),
+                '\n' => out.extend_from_slice(b"\\n"),
+                '\r' => out.extend_from_slice(b"\\r"),
+                '\t' => out.extend_from_slice(b"\\t"),
+                c if c.is_control() => {
+                    for x in c.encode_utf8(&mut b).bytes() {
+                        let _ = write!(out, "\\x{x:02x}");
+                    }
+                }
+                c => out.extend_from_slice(c.encode_utf8(&mut b).as_bytes()),
+            }
+        }
+        out.push(b'\'');
+    }
+}
+
 /// `mail <type> <message_id> from=<handle> <subject>\n`
-pub fn mail(out: &mut Vec<u8>, m: &Mail<'_>) {
+pub fn mail(out: &mut Vec<u8>, m: &MailView<'_>) {
     out.extend_from_slice(b"mail ");
     clean(out, &m.kind, usize::MAX);
     out.push(b' ');
@@ -360,7 +386,7 @@ mod tests {
             actor,
             channel: Channel::CliTerminal,
             kind,
-            summary,
+            summary: summary.into(),
             detail,
             thread,
         };
@@ -433,10 +459,10 @@ mod tests {
         let cr = EventDetail::ChangesRequested {
             op: Cow::Borrowed(&op),
             attachment: AttachmentId::from_raw([1; 5]),
-            file: "design.md",
+            file: "design.md".into(),
             submission: SubmissionId::from_raw([2; 5]),
             notes: 2,
-            read: "pernix item notes it_3f9a01c2d4 design.md",
+            read: "pernix item notes it_3f9a01c2d4 design.md".into(),
         };
         assert_eq!(
             human(&frame(
@@ -463,6 +489,50 @@ mod tests {
             format!("it_3f9a01c2d4 field k_7a2f/0 by=human {want}\n")
         );
         assert_eq!(want.chars().count(), CUT);
+    }
+
+    /// F15: the read command quotes the file name for display; it never runs a shell.
+    #[test]
+    fn read_suffix_quotes_file_names() {
+        let op = op();
+        let line = |file: &str| {
+            let cr = EventDetail::ChangesRequested {
+                op: Cow::Borrowed(&op),
+                attachment: AttachmentId::from_raw([1; 5]),
+                file: file.into(),
+                submission: SubmissionId::from_raw([2; 5]),
+                notes: 1,
+                // The engine's unquoted form is ignored.
+                read: format!("pernix item notes it_3f9a01c2d4 {file}").into(),
+            };
+            let l = human(&frame(
+                EventKind::ChangesRequested,
+                ActorView::Human,
+                "s",
+                cr,
+                None,
+            ));
+            assert_eq!(l.matches('\n').count(), 1, "{l:?}");
+            let (_, cmd) = l
+                .split_once(" | read: pernix item notes it_3f9a01c2d4 ")
+                .unwrap();
+            cmd.strip_suffix('\n').unwrap().to_owned()
+        };
+        for (file, want) in [
+            ("plan_v2.md", "plan_v2.md"),
+            ("a b.md", "'a b.md'"),
+            ("a$(cmd).md", "'a$(cmd).md'"),
+            ("it's.md", r"'it'\''s.md'"),
+            ("say \"hi\".md", r#"'say "hi".md'"#),
+            ("a;rm x.md", "'a;rm x.md'"),
+            ("`id`.md", "'`id`.md'"),
+            ("$HOME.md", "'$HOME.md'"),
+            ("a\nb.md", r"$'a\nb.md'"),
+            ("x'\t\u{1}.md", r"$'x\'\t\x01.md'"),
+            ("caf\u{e9}.md", "'caf\u{e9}.md'"),
+        ] {
+            assert_eq!(line(file), want, "{file:?}");
+        }
     }
 
     #[test]
@@ -524,7 +594,7 @@ mod tests {
         for (s, want) in [
             (
                 WatchState::DaemonUnavailable {
-                    reason: "connection\nrefused",
+                    reason: "connection\nrefused".into(),
                 },
                 "daemon unavailable: connection refused",
             ),
@@ -544,11 +614,16 @@ mod tests {
             ),
             (
                 WatchState::NotVerified {
-                    reason: "terminal-gone",
+                    reason: "terminal-gone".into(),
                 },
                 "not verified: terminal-gone",
             ),
-            (WatchState::Exit { signal: "SIGTERM" }, "stopped by SIGTERM"),
+            (
+                WatchState::Exit {
+                    signal: "SIGTERM".into(),
+                },
+                "stopped by SIGTERM",
+            ),
         ] {
             assert_eq!(state_line(&s), format!("pernix: {want}\n"));
         }
@@ -596,13 +671,12 @@ mod tests {
         }
     }
 
-    /// Decodes through `Value`: `WatchLine` borrows `&str`, so a direct decode fails on escapes.
+    /// R6.6: every line decodes straight to `WatchLine` with `from_str`.
     fn json_line(out: &[u8]) -> Value {
         let s = std::str::from_utf8(out).unwrap();
         assert!(s.ends_with('\n') && s.matches('\n').count() == 1, "{s}");
-        let v: Value = serde_json::from_str(s).unwrap();
-        WatchLine::deserialize(&v).unwrap();
-        v
+        serde_json::from_str::<WatchLine<'_>>(s).unwrap();
+        serde_json::from_str(s).unwrap()
     }
 
     #[test]
@@ -611,7 +685,7 @@ mod tests {
         let f = frame(
             EventKind::ThreadPost,
             agent("term_1b2c", true),
-            "say \"hi\"\n",
+            "say \"hi\" back\\slash \u{1}\n",
             EventDetail::Op(Cow::Borrowed(&op)),
             Some(th()),
         );
@@ -634,12 +708,14 @@ mod tests {
         let sample = ids(2);
         for s in [
             WatchState::DaemonUnavailable {
-                reason: "stream \"closed\"",
+                reason: "stream \"closed\"".into(),
             },
             WatchState::DaemonOk,
             WatchState::Replaced,
             WatchState::ProtocolMismatch { daemon: 3, cli: 1 },
-            WatchState::Exit { signal: "SIGTERM" },
+            WatchState::Exit {
+                signal: "SIGTERM".into(),
+            },
             WatchState::Resumed {
                 since: Millis(1),
                 items: 2,
@@ -652,7 +728,8 @@ mod tests {
             state_json(&mut out, &s);
             let v = json_line(&out);
             assert_eq!(v["type"], "state");
-            assert_eq!(WatchState::deserialize(&v["state"]).unwrap(), s);
+            let back: WatchLine<'_> = serde_json::from_slice(&out).unwrap();
+            assert_eq!(back, WatchLine::State { state: s.clone() });
         }
         out.clear();
         splice(&mut out, "state", br#""mail-gap""#);

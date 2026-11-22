@@ -179,10 +179,10 @@ pub fn view<'a>(
         Some((s, a)) => EventDetail::ChangesRequested {
             op: Cow::Borrowed(&ev.op),
             attachment: a.id,
-            file: &a.name,
+            file: (&*a.name).into(),
             submission: s.id,
             notes: u16::try_from(s.notes.len()).unwrap_or(u16::MAX),
-            read: &parts.read,
+            read: (&*parts.read).into(),
         },
         None => EventDetail::Op(Cow::Borrowed(&ev.op)),
     };
@@ -198,7 +198,7 @@ pub fn view<'a>(
         actor: actor_view(item, ev.actor),
         channel: ev.channel,
         kind: kind(&ev.op),
-        summary: &parts.summary,
+        summary: (&*parts.summary).into(),
         detail,
         thread: thread(&ev.op),
     }
@@ -283,7 +283,7 @@ impl EventLog {
             actor: ActorView::System,
             channel: Channel::System,
             kind: EventKind::Report,
-            summary: &code,
+            summary: (&*code).into(),
             detail: EventDetail::Report(StoreErrorView {
                 code: &code,
                 item: Some(item),

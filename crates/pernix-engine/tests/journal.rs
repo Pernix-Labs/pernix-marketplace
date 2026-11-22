@@ -63,11 +63,11 @@ fn key(w: u32, hd: &str, at: Millis) -> Op<'static> {
 }
 fn mail(id: &str) -> MailView<'_> {
     MailView {
-        id,
-        kind: "worker_done",
-        from: Some("term_b"),
-        to: "term_a",
-        subject: "done \"x\"\n",
+        id: id.into(),
+        kind: "worker_done".into(),
+        from: Some("term_b".into()),
+        to: "term_a".into(),
+        subject: "done \"x\"\n".into(),
         sequence: 7,
     }
 }

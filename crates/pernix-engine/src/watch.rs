@@ -216,11 +216,11 @@ pub fn addressed(k: &Key, snap: &Snapshot, terms: &TermIndex, to: &str) -> bool 
 
 fn view(m: &Message) -> MailView<'_> {
     MailView {
-        id: &m.id,
-        kind: &m.kind,
-        from: m.from.as_deref(),
-        to: m.to.as_deref().unwrap_or(""),
-        subject: m.subject.as_deref().unwrap_or(""),
+        id: (&*m.id).into(),
+        kind: (&*m.kind).into(),
+        from: m.from.as_deref().map(Into::into),
+        to: m.to.as_deref().unwrap_or("").into(),
+        subject: m.subject.as_deref().unwrap_or("").into(),
         sequence: m.sequence,
     }
 }
@@ -885,7 +885,7 @@ impl Watch {
                 put(&mut self.state, &mut ops, op);
             }
         }
-        for &id in a.mail.iter() {
+        for id in a.mail.iter().map(|m| &**m) {
             let k = &self.state.keys[&w];
             if !k.mail_done.contains_key(id) || k.pending.iter().any(|p| *p.id == *id) {
                 put(&mut self.state, &mut ops, Op::Mack { w, id, at: now });

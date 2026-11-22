@@ -40,22 +40,22 @@ pub struct Mail {
 impl Mail {
     pub fn view(&self) -> MailView<'_> {
         MailView {
-            id: &self.id,
-            kind: &self.kind,
-            from: self.from.as_deref(),
-            to: &self.to,
-            subject: &self.subject,
+            id: (&*self.id).into(),
+            kind: (&*self.kind).into(),
+            from: self.from.as_deref().map(Into::into),
+            to: (&*self.to).into(),
+            subject: (&*self.subject).into(),
             sequence: self.sequence,
         }
     }
 
     pub fn of(m: &MailView<'_>) -> Self {
         Self {
-            id: m.id.into(),
-            kind: m.kind.into(),
-            from: m.from.map(Into::into),
-            to: m.to.into(),
-            subject: m.subject.into(),
+            id: (&*m.id).into(),
+            kind: (&*m.kind).into(),
+            from: m.from.as_deref().map(Into::into),
+            to: (&*m.to).into(),
+            subject: (&*m.subject).into(),
             sequence: m.sequence,
         }
     }
@@ -279,7 +279,8 @@ impl State {
                 });
             }
             Op::Pend { m, .. } => {
-                if !key.mail_done.contains_key(m.id) && !key.pending.iter().any(|p| *p.id == *m.id)
+                if !key.mail_done.contains_key(&*m.id)
+                    && !key.pending.iter().any(|p| *p.id == *m.id)
                 {
                     key.pending.push(Mail::of(m));
                 }
@@ -474,11 +475,11 @@ impl State {
                 self.apply(&Op::Pend {
                     w,
                     m: MailView {
-                        id: s("id")?,
-                        kind: s("kind")?,
-                        from: opt_str(m, "from")?,
-                        to: s("to")?,
-                        subject: s("subject")?,
+                        id: s("id")?.into(),
+                        kind: s("kind")?.into(),
+                        from: opt_str(m, "from")?.map(Into::into),
+                        to: s("to")?.into(),
+                        subject: s("subject")?.into(),
                         sequence: m.get("sequence")?.as_i64()?,
                     },
                 });

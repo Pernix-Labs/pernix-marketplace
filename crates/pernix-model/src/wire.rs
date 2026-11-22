@@ -754,7 +754,8 @@ pub struct EventView<'a> {
     pub actor: ActorView<'a>,
     pub channel: Channel,
     pub kind: EventKind,
-    pub summary: &'a str,
+    #[serde(borrow)]
+    pub summary: Cow<'a, str>,
     pub detail: EventDetail<'a>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
@@ -785,11 +786,16 @@ pub enum WatchLine<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct MailView<'a> {
-    pub id: &'a str,
-    pub kind: &'a str,
-    pub from: Option<&'a str>,
-    pub to: &'a str,
-    pub subject: &'a str,
+    #[serde(borrow)]
+    pub id: Cow<'a, str>,
+    #[serde(borrow)]
+    pub kind: Cow<'a, str>,
+    #[serde(borrow, default, deserialize_with = "opt_cow")]
+    pub from: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    pub to: Cow<'a, str>,
+    #[serde(borrow)]
+    pub subject: Cow<'a, str>,
     pub sequence: i64,
 }
 
@@ -799,7 +805,8 @@ pub struct MailView<'a> {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub enum WatchState<'a> {
     DaemonUnavailable {
-        reason: &'a str,
+        #[serde(borrow)]
+        reason: Cow<'a, str>,
     },
     DaemonOk,
     Replaced,
@@ -810,10 +817,12 @@ pub enum WatchState<'a> {
         cli: u32,
     },
     NotVerified {
-        reason: &'a str,
+        #[serde(borrow)]
+        reason: Cow<'a, str>,
     },
     Exit {
-        signal: &'a str,
+        #[serde(borrow)]
+        signal: Cow<'a, str>,
     },
     Resumed {
         since: Millis,
@@ -840,7 +849,23 @@ pub struct WatchAck<'a> {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub watch: u64,
     pub events: Cow<'a, [EventIdent]>,
-    pub mail: Cow<'a, [&'a str]>,
+    // Elements borrow unless escaped (an escaped id still decodes).
+    #[serde(borrow, deserialize_with = "cow_strs")]
+    pub mail: Cow<'a, [Cow<'a, str>]>,
+}
+
+/// A string that borrows unless escaped; serde borrows a bare `Cow<str>` field only, not one
+/// inside `Option` or a sequence.
+#[derive(Deserialize)]
+struct CowStr<'a>(#[serde(borrow)] Cow<'a, str>);
+
+fn opt_cow<'de: 'a, 'a, D: Deserializer<'de>>(d: D) -> Result<Option<Cow<'a, str>>, D::Error> {
+    Ok(Option::<CowStr<'a>>::deserialize(d)?.map(|s| s.0))
+}
+
+fn cow_strs<'de: 'a, 'a, D: Deserializer<'de>>(d: D) -> Result<Cow<'a, [Cow<'a, str>]>, D::Error> {
+    let v: Vec<CowStr<'a>> = Vec::deserialize(d)?;
+    Ok(v.into_iter().map(|s| s.0).collect())
 }
 
 /// Event kind, mapped from `Op` by the engine (design "Event kinds").
@@ -878,10 +903,12 @@ pub enum EventDetail<'a> {
     ChangesRequested {
         op: Cow<'a, Op>,
         attachment: AttachmentId,
-        file: &'a str,
+        #[serde(borrow)]
+        file: Cow<'a, str>,
         submission: SubmissionId,
         notes: u16,
-        read: &'a str,
+        #[serde(borrow)]
+        read: Cow<'a, str>,
     },
     /// Item-scoped store report (R12.5), not history.
     Report(StoreErrorView<'a>),
@@ -1104,12 +1131,13 @@ pub enum ErrorDetail<'a> {
 
 /// `pernix_store::StoreError` as data (model cannot depend on store): `code` = kebab variant name.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct StoreErrorView<'a> {
     pub code: &'a str,
     pub item: Option<ItemId>,
-    pub path: Option<&'a str>,
+    #[serde(borrow, default, deserialize_with = "opt_cow")]
+    pub path: Option<Cow<'a, str>>,
 }
 
 /// Why a CLI actor was not verified (R4).

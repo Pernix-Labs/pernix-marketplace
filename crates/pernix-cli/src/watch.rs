@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use pernix_model::text::{parse_project_key, parse_repo_key};
 use pernix_model::wire::{EventIdent, Health, WatchHello, WatchState};
 use pernix_model::{ItemId, ThreadId};
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::conn::{self, Conn, PROTOCOL};
@@ -391,7 +390,7 @@ impl Watch<'_> {
                     }
                     if !self.outage {
                         self.outage = true;
-                        if !self.say(&WatchState::DaemonUnavailable { reason: &why }) {
+                        if !self.say(&WatchState::DaemonUnavailable { reason: why.into() }) {
                             return Local::Internal.code();
                         }
                     }
@@ -541,7 +540,7 @@ impl Watch<'_> {
             Some("unavailable") => return Flow::Down("unavailable".into()),
             Some("not-verified") => {
                 let why = v["message"].as_str().unwrap_or("not-verified");
-                if !self.say(&WatchState::NotVerified { reason: why }) {
+                if !self.say(&WatchState::NotVerified { reason: why.into() }) {
                     return Flow::Exit(Local::Internal.code());
                 }
             }
@@ -721,8 +720,7 @@ impl Watch<'_> {
                 self.ends.push(self.lines.len());
             }
             b"state" => {
-                let v: Value = serde_json::from_slice(data).unwrap_or(Value::Null);
-                let Ok(s) = WatchState::deserialize(&v) else {
+                let Ok(s) = serde_json::from_slice::<WatchState<'_>>(data) else {
                     self.bad_frame("state");
                     return None;
                 };
@@ -854,7 +852,7 @@ impl Watch<'_> {
     fn stop(&mut self, signo: i32) -> u8 {
         self.ack(STOP_ACKS.min(self.timeout));
         let _ = self.say(&WatchState::Exit {
-            signal: sig::name(signo),
+            signal: sig::name(signo).into(),
         });
         u8::try_from(128 + signo).unwrap_or(Local::Internal.code())
     }
@@ -914,7 +912,7 @@ mod tests {
                 let wire = serde_json::to_vec(&WatchAck {
                     watch: 0xab,
                     events: Cow::Borrowed(ev),
-                    mail: Cow::Borrowed(&mail),
+                    mail: mail.iter().map(|&m| m.into()).collect(),
                 })
                 .unwrap();
                 assert_eq!(ours, wire);

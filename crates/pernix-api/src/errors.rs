@@ -144,7 +144,7 @@ impl ApiError {
                 let view = StoreErrorView {
                     code: &code,
                     item,
-                    path: path.and_then(std::path::Path::to_str),
+                    path: path.and_then(std::path::Path::to_str).map(Into::into),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &code)
             }

@@ -262,7 +262,7 @@ fn ev(key: &str, summary: &str) -> Act {
         actor: ActorView::Human,
         channel: Channel::CliTerminal,
         kind: EventKind::Created,
-        summary,
+        summary: summary.into(),
         detail: EventDetail::Op(Cow::Borrowed(&op)),
         thread: None,
     };
@@ -272,11 +272,11 @@ fn ev(key: &str, summary: &str) -> Act {
 
 fn mail(id: &str) -> Act {
     let m = MailView {
-        id,
-        kind: "worker_done",
-        from: Some("term_8ca9"),
-        to: "run:r1",
-        subject: "done",
+        id: id.into(),
+        kind: "worker_done".into(),
+        from: Some("term_8ca9".into()),
+        to: "run:r1".into(),
+        subject: "done".into(),
         sequence: 3,
     };
     Act::Frame(format!(
