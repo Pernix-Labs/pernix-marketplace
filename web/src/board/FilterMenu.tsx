@@ -40,10 +40,16 @@ export function labelOf(d: Dim, key: string, system: SystemStatus | null): strin
 
 export function rows(d: Dim, es: BoardEntry[], f: Filters, system: SystemStatus | null): Row[] {
   const row = (key: string, count: number) => ({ key, label: labelOf(d, key, system), count });
-  if (d === "project") return projectsOf(es).map((p) => row(p.key, p.count));
+  const byCount = (a: Row, b: Row) => b.count - a.count || a.label.localeCompare(b.label);
+  if (d === "project")
+    return projectsOf(es)
+      .map((p) => row(p.key, p.count))
+      .sort(byCount);
   if (d === "repo") {
     const inScope = es.filter((e) => f.projects.length === 0 || f.projects.includes(e.project));
-    return reposOf(es, f.projects).map((r) => row(r, inScope.filter((e) => e.repo === r).length));
+    return reposOf(es, f.projects)
+      .map((r) => row(r, inScope.filter((e) => e.repo === r).length))
+      .sort(byCount);
   }
   if (d === "type") return TYPES.map((t) => row(t, es.filter((e) => e.type === t).length));
   return FLAGS.map((k) => row(k, es.filter((e) => e.flags.some((x) => x.kind === k)).length));
@@ -95,8 +101,8 @@ export function SearchBox({
         value={value}
         onInput={(e) => onInput(e.currentTarget.value)}
       />
-      {!touch && <kbd class="fb-kbd">/</kbd>}
-      {touch && value !== "" && (
+      {!touch && value === "" && <kbd class="fb-kbd">/</kbd>}
+      {value !== "" && (
         <button
           type="button"
           class="fb-search__clear"

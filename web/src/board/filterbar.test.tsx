@@ -5,7 +5,7 @@ import type { BoardEntry, SystemStatus } from "../api";
 import { FilterBar, type FilterBarProps } from "./FilterBar";
 import { chipValue, FilterMenu, listText, rows, summary, withDim } from "./FilterMenu";
 import { type SheetView, sheet } from "./FilterSheet";
-import { EMPTY, type Filters } from "./filters";
+import { active, EMPTY, type Filters } from "./filters";
 
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
   id,
@@ -68,13 +68,26 @@ test("count text and Clear filters visibility", () => {
   const some = desk({ mine: true }, { shown: 1 });
   expect(some).toContain(">1 of 3 items<");
   expect(some).toContain("Clear filters");
-  expect(desk({ text: "x" })).toContain("Clear filters");
+  const typed = desk({ text: "x" });
+  expect(typed).toContain("Clear filters");
+  expect(typed).toContain('aria-label="Clear search"');
+  expect(typed).not.toContain("fb-kbd");
 });
 
 test("menu rows: counts, repos of chosen projects, zero-count flags disabled", () => {
-  expect(rows("project", es, EMPTY, system)).toEqual([
+  const more = [
+    ...es,
+    entry("B-2", { project: "p2", repo: "r3" }),
+    entry("B-3", { project: "p2" }),
+  ];
+  expect(rows("project", more, EMPTY, system)).toEqual([
+    { key: "p2", label: "p2", count: 3 },
     { key: "p1", label: "p1", count: 2 },
-    { key: "p2", label: "p2", count: 1 },
+  ]);
+  expect(rows("repo", more, EMPTY, system).map((r) => [r.label, r.count])).toEqual([
+    ["Org/one", 2],
+    ["r3", 2],
+    ["r2", 1],
   ]);
   expect(rows("repo", es, { ...EMPTY, projects: ["p1"] }, system)).toEqual([
     { key: "r1", label: "Org/one", count: 1 },
@@ -149,6 +162,9 @@ test("mobile sheet swap: one sheet at a time, Done returns to Filters", () => {
 
   const filters = sheet("filters", set, p);
   expect(filters.props.title).toBe("Filters");
+  expect(find(filters, "+1", false)).toBeDefined();
+  find(filters, "Remove p1")?.props.onClick?.();
+  expect(onChange).toHaveBeenLastCalledWith({ ...p.filters, projects: ["p2"] });
   find(filters, "Project")?.props.onClick?.();
   expect(set).toHaveBeenLastCalledWith("project");
   find(filters, "Flag")?.props.onClick?.();
@@ -169,4 +185,17 @@ test("mobile sheet swap: one sheet at a time, Done returns to Filters", () => {
   expect(html).toContain("Clear Project");
   expect(html).not.toContain("px-sheet");
   expect(listText(["a", "b", "c"])).toBe("a, b and c");
+});
+
+test("badge counts sheet dimensions, not search text; active() still counts text", () => {
+  const f = {
+    ...EMPTY,
+    text: "watch",
+    projects: ["p1"],
+    flags: ["waiting-human" as const],
+    mine: true,
+  };
+  expect(active(f)).toBe(4);
+  const html = renderToString(<FilterBar {...props(f, { mobile: true })} />);
+  expect(html).toContain('<span class="px-badge px-badge--accent">3</span>');
 });

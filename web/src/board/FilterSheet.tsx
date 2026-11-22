@@ -36,7 +36,8 @@ const HELP: Record<Pick, string> = {
 export function FilterSheet(p: FilterBarProps) {
   const [view, setView] = useState<SheetView>(null);
   const { filters: f, onChange, entries, system } = p;
-  const n = active(f);
+  // search text has its own visible field, so the badge counts only the sheet's dimensions
+  const n = active(f) - (f.text.trim() !== "" ? 1 : 0);
   const chips = (["project", "repo", "type", "flag"] as Dim[]).filter((d) => selected(f, d).length);
   return (
     <div class="fb-mobile">
@@ -108,23 +109,45 @@ export function sheet(
       </BottomSheet>
     );
   }
-  const pick = (d: Pick) => (
-    <div class="fb-pick">
-      <span class="fb-pick__label">{DIM_LABEL[d]}</span>
-      <button
-        type="button"
-        class="fb-pick__box"
-        aria-label={DIM_LABEL[d]}
-        onClick={() => setView(d)}
-      >
-        <span class={selected(f, d).length ? "" : "fb-pick__empty"}>
-          {selected(f, d).length ? chipValue(f, d, system) : ALL[d]}
-        </span>
-        <Icon name="chevron-down" />
-      </button>
-      {HELP[d] && <span class="fb-pick__help">{HELP[d]}</span>}
-    </div>
-  );
+  const pick = (d: Pick) => {
+    const sel = selected(f, d);
+    const tags = d !== "flag" && sel.length > 0;
+    return (
+      <div class="fb-pick">
+        <span class="fb-pick__label">{DIM_LABEL[d]}</span>
+        <div class="fb-pick__box">
+          {tags && (
+            <span class="fb-tag">
+              {labelOf(d, sel[0], system)}
+              <button
+                type="button"
+                class="fb-tag__clear"
+                aria-label={`Remove ${labelOf(d, sel[0], system)}`}
+                onClick={() => onChange(withDim(f, d, sel.slice(1), entries))}
+              >
+                <Icon name="close" />
+              </button>
+            </span>
+          )}
+          {tags && sel.length > 1 && <span class="fb-tag">{`+${sel.length - 1}`}</span>}
+          <button
+            type="button"
+            class="fb-pick__open"
+            aria-label={DIM_LABEL[d]}
+            onClick={() => setView(d)}
+          >
+            {!tags && (
+              <span class={sel.length ? "" : "fb-pick__empty"}>
+                {sel.length ? chipValue(f, d, system) : ALL[d]}
+              </span>
+            )}
+            <Icon name="chevron-down" />
+          </button>
+        </div>
+        {HELP[d] && <span class="fb-pick__help">{HELP[d]}</span>}
+      </div>
+    );
+  };
   return (
     <BottomSheet
       title="Filters"
