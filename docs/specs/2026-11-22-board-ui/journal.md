@@ -17,3 +17,11 @@ run: run_0bd6664bdd9d
 - 2026-11-22T15:17:44Z gate — tasks.md approve (foreman), condition: task 16 also runs the Linux web and check jobs in ubuntu:24.04 container (only if docker info already succeeds, 8 GiB disk guard) and deletes this spec's temp dirs before worker_done; amendment dispatched to A before flip
 - 2026-11-22T15:18:42Z note — tasks.md task 16 amended per foreman condition (Linux container run, cleanup); flipped approved
 - 2026-11-22T15:18:48Z dag-materialized — 16 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_0bd6664bdd9d/dag-map.json)
+- 2026-11-22T15:19:13Z note — impl: coord 1 dispatch ctx_078f789f58b4, coord 3 dispatch ctx_e63aac4173eb
+- 2026-11-22T15:21:06Z note — coord 1 Q: ui/toast.ts collides with ui/Toast.tsx on case-insensitive FS -> renamed web/src/ui/toasts.ts; live.ts board reads stay serialized (W1), boardSeq at read start, overlap test replaced by in-flight+queued case. Both within approved DS3/DS12.
+- 2026-11-22T15:22:23Z worker_done — coord 1, sha cf22370, toast store at ui/toasts.ts (case clash); board reads stay serialized; size 20348 B
+- 2026-11-22T15:22:23Z verify-minted — coord 1 round 1, task task_2f53338e4b63
+- 2026-11-22T15:24:24Z verdict — coord 1 APPROVE
+- 2026-11-22T15:24:24Z note — amendment (record-only, list in verdict ask): toast store shipped as web/src/ui/toasts.ts, not ui/toast.ts (design.md DS12 + Files row, tasks.md task 1 Files), case clash with ui/Toast.tsx
+- 2026-11-22T15:25:48Z worker_done — coord 3, sha 23328b0, docs-approved precondition one row vs two-row failed_body mock; Covers<T,A> tsc check
+- 2026-11-22T15:25:48Z verify-minted — coord 3 round 1, task task_3134dc4d8f85
