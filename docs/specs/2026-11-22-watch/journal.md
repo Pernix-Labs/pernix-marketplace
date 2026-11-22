@@ -85,3 +85,5 @@ run: run_9263a4596c54
 - 2026-11-22T22:18:02Z note — fix2-a: R2-F13 makes watch_arm_begin return Result; allowed 4 one-line call-site edits (api watch.rs, daemon watch_alloc/watch_perf)
 - 2026-11-22T22:18:58Z note — fix2-a engine dab3d2c (9 engine R2 fixes, engine tests 101 passed); call sites denied by classifier, routed to fix2-b with merge
 - 2026-11-22T22:45:02Z note — round 2 fixes merged 73728df (engine dab3d2c + api/cli/docs); gate 1029/3, 1051/4, orca 236, 0 failed; no web change in round 2; design.md re-approved
+- 2026-11-22T23:13:31Z note — scoped verify of round 2: (a)-(d) pass; V1 docs nit (design.md:218 write_op -> encode)
+- 2026-11-22T23:14:21Z note — V1 fixed 107faa0; design.md re-approved; head final for PR
