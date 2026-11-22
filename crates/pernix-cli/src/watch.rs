@@ -71,6 +71,10 @@ const BACKOFF_MIN: u64 = 2;
 const BACKOFF_MAX: u64 = 60;
 /// `--item` + `--thread` per arm.
 const SUBS_MAX: usize = 64;
+/// Lines written per burst before its ack (R5.7: bounds the repeats after a kill).
+pub const BURST_LINES: usize = 256;
+/// Largest ack request body: the daemon's JSON cap (`pernix-api` `JSON_MAX`).
+const ACK_MAX: usize = 1 << 20;
 const ACK_PATH: &str = "/api/watch/acks";
 
 /// Parsed flags as clap hands them over: valued flags as given, switches as counts.
@@ -568,6 +572,11 @@ impl Watch<'_> {
                         Err(f) => f,
                     };
                 }
+                if self.ends.len() >= BURST_LINES
+                    && let Err(f) = self.flush()
+                {
+                    return f;
+                }
             }
             let busy =
                 !self.ends.is_empty() || !self.burst_ev.is_empty() || !self.burst_mail.is_empty();
@@ -756,6 +765,9 @@ impl Watch<'_> {
             let lines = std::mem::take(&mut self.lines);
             let mut from = 0;
             for i in 0..self.ends.len() {
+                if sig::caught().is_some() {
+                    break; // stop sending; the lines are written and get acked (R10.3)
+                }
                 let to = self.ends[i];
                 self.agy(&lines[from..to - 1]);
                 from = to;
@@ -787,6 +799,9 @@ impl Watch<'_> {
             if wait > 0 {
                 nap(Duration::from_secs(wait));
             }
+            if sig::caught().is_some() {
+                return;
+            }
             let why = match spawn::run(Prog::Agy, &args, &[], Prog::Agy.timeout(), self.env) {
                 Ok(o) if o.status.success() => return,
                 Ok(o) => format!("exit {}", o.status.code().unwrap_or(-1)),
@@ -796,56 +811,79 @@ impl Watch<'_> {
         }
     }
 
-    /// `POST /api/watch/acks` with every pending identity on the keep-alive ack connection.
-    /// 204 clears them; an unknown stream (daemon restarted) drops them, as they replay and
-    /// the ring suppresses the repeat; any other answer keeps them for the next try.
+    /// `POST /api/watch/acks` with every pending identity on the keep-alive ack connection, in
+    /// batches under [`ACK_MAX`]. 204 clears a batch; an unknown stream (daemon restarted) drops
+    /// all, as they replay and the ring suppresses the repeat; 400 or 413 drops the batch with
+    /// one stderr line (it replays too); any other answer keeps the rest for the next try.
     fn ack(&mut self, deadline: Duration) {
-        if self.pending_ev.is_empty() && self.pending_mail.is_empty() {
-            return;
-        }
         let Some(sid) = self.sid else {
             return;
         };
-        let a = AckOut {
-            watch: sid,
-            events: &self.pending_ev,
-            mail: &self.pending_mail,
-        };
-        self.ack_buf.clear();
-        if serde_json::to_writer(&mut self.ack_buf, &a).is_err() {
-            return;
+        while !self.pending_ev.is_empty() || !self.pending_mail.is_empty() {
+            let (mut ne, mut nm) = (self.pending_ev.len(), self.pending_mail.len());
+            loop {
+                self.ack_buf.clear();
+                let a = AckOut {
+                    watch: sid,
+                    events: &self.pending_ev[..ne],
+                    mail: &self.pending_mail[..nm],
+                };
+                if serde_json::to_writer(&mut self.ack_buf, &a).is_err() {
+                    return;
+                }
+                if self.ack_buf.len() <= ACK_MAX || ne + nm <= 1 {
+                    break;
+                }
+                if ne >= nm {
+                    ne /= 2;
+                } else {
+                    nm /= 2;
+                }
+            }
+            let Some(status) = self.post_ack(deadline) else {
+                return;
+            };
+            match status {
+                204 => {}
+                404 => {
+                    self.pending_ev.clear();
+                    self.pending_mail.clear();
+                    return;
+                }
+                400 | 413 => {
+                    let _ = writeln!(
+                        self.err,
+                        "pernix watch: daemon refused an ack batch (HTTP {status}); its lines may repeat on the next watch"
+                    );
+                }
+                _ => return,
+            }
+            self.pending_ev.drain(..ne);
+            self.pending_mail.drain(..nm);
         }
+    }
+
+    /// Sends `ack_buf`; the status, `None` when no answer came. Keeps the connection on 204.
+    fn post_ack(&mut self, deadline: Duration) -> Option<u16> {
         let mut c = match self.ack_conn.take() {
             Some(c) => c,
-            None => match conn::connect(&self.listener, self.timeout) {
-                Ok(c) => c,
-                Err(_) => return,
-            },
+            None => conn::connect(&self.listener, self.timeout).ok()?,
         };
-        if c.set_read_timeout(Some(deadline)).is_err() {
-            return;
-        }
-        let Ok(head) = http::request(
+        c.set_read_timeout(Some(deadline)).ok()?;
+        let head = http::request(
             &mut c,
             Method::Post,
             ACK_PATH,
             &self.headers(),
             Body::Json(&self.ack_buf),
-        ) else {
-            return;
-        };
-        let done = match head.status {
-            204 => true,
-            404 => http::read_body(&mut c, &head).is_ok(),
-            _ => false,
-        };
-        if done {
-            self.pending_ev.clear();
-            self.pending_mail.clear();
-            if head.status == 204 {
-                self.ack_conn = Some(c);
-            }
+        )
+        .ok()?;
+        if head.status == 204 {
+            self.ack_conn = Some(c);
+        } else {
+            http::read_body(&mut c, &head).ok()?;
         }
+        Some(head.status)
     }
 
     /// Stop signal (step 6): pending acks within 2 s, `stopped by` line, 128 + signo.

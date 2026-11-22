@@ -712,3 +712,147 @@ fn bad_conversation_id_exits_2_before_connecting() {
     assert!(out.text().is_empty());
     assert!(stub.log().is_empty());
 }
+
+/// F27 (R5.7 bound): at most 256 lines per write, each write acked before the next.
+#[test]
+fn replay_of_1000_events_writes_bursts_of_at_most_256_each_acked() {
+    let _g = serial();
+    let mut acts = vec![hello(1)];
+    acts.extend((0..1000).map(|i| ev(&format!("k_{i:04}"), "r")));
+    acts.extend([Act::Pause(300), replaced()]);
+    let stub = Stub::new(
+        1,
+        Script {
+            arms: VecDeque::from([acts]),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let out = Out::default();
+    let (code, err) = finish(start(stub.env(), stub.opts(), &out), 20);
+    assert_eq!(code, 6, "{err}");
+    let writes = out.writes.lock().unwrap().clone();
+    let sizes: Vec<usize> = writes[..writes.len() - 1]
+        .iter()
+        .map(|w| w.iter().filter(|&&b| b == b'\n').count())
+        .collect();
+    assert!(sizes.iter().all(|&n| n <= 256), "{sizes:?}");
+    assert_eq!(sizes.iter().sum::<usize>(), 1000);
+    let acked: Vec<usize> = stub.acks().iter().map(|a| idents(a).len()).collect();
+    assert_eq!(acked, sizes, "one ack per written burst, same identities");
+}
+
+/// F4: a 400 or 413 batch is logged once and dropped, never resent.
+#[test]
+fn refused_ack_batch_is_dropped_not_resent() {
+    let _g = serial();
+    let stub = Stub::new(
+        1,
+        Script {
+            arms: VecDeque::from([vec![
+                hello(1),
+                ev("k_a", "a"),
+                Act::Pause(300),
+                ev("k_b", "b"),
+                Act::Pause(300),
+                ev("k_c", "c"),
+                Act::Pause(300),
+                replaced(),
+            ]]),
+            acks: VecDeque::from([400, 413]),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let out = Out::default();
+    let (code, err) = finish(start(stub.env(), stub.opts(), &out), 10);
+    assert_eq!(code, 6, "{err}");
+    let acks: Vec<Vec<String>> = stub.acks().iter().map(idents).collect();
+    assert_eq!(acks, [["k_a"], ["k_b"], ["k_c"]]);
+    assert_eq!(err.lines().count(), 2, "{err}");
+    assert!(
+        err.contains("HTTP 400") && err.contains("HTTP 413"),
+        "{err}"
+    );
+}
+
+/// F4: pending acks past the 1 MiB request cap go out in several requests, each under it.
+#[test]
+fn pending_acks_over_one_mib_split_into_batches() {
+    let _g = serial();
+    const N: usize = 18_000;
+    const FAILS: usize = 60; // 60 bursts of 256 kept pending: about 1.1 MiB of identities
+    let key = |i: usize| format!("k{i:030}");
+    let mut acts = vec![hello(1)];
+    acts.extend((0..N).map(|i| ev(&key(i), "s")));
+    acts.extend([Act::Pause(500), replaced()]);
+    let stub = Stub::new(
+        1,
+        Script {
+            arms: VecDeque::from([acts]),
+            acks: std::iter::repeat_n(500, FAILS).collect(),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let out = Out::default();
+    let (code, err) = finish(start(stub.env(), stub.opts(), &out), 60);
+    assert_eq!(code, 6, "{err}");
+    let bodies: Vec<usize> = stub
+        .log()
+        .iter()
+        .filter_map(|l| l.strip_prefix("ACK "))
+        .map(str::len)
+        .collect();
+    assert!(bodies.iter().all(|&n| n <= 1 << 20), "{bodies:?}");
+    assert!(bodies.iter().any(|&n| n > 1 << 19), "{bodies:?}");
+    let mut done: Vec<String> = stub.acks()[FAILS..].iter().flat_map(idents).collect();
+    done.sort();
+    done.dedup();
+    assert_eq!(done, (0..N).map(key).collect::<Vec<_>>());
+}
+
+/// F9: a stop signal during an `--agy` flush stops sending, acks what was written, exits 143.
+#[test]
+fn sigterm_during_agy_flush_exits_143_within_3_s() {
+    let _g = serial();
+    let mut acts = vec![hello(1)];
+    acts.extend((0..5).map(|i| ev(&format!("k_{i}"), "a")));
+    let stub = Stub::new(
+        1,
+        Script {
+            arms: VecDeque::from([acts]),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let fakes = stub.home.join("fakes");
+    common::fakes(&fakes, &["agy"]);
+    std::fs::write(
+        fakes.join("agy.script"),
+        "agentapi send-message\t0\t\t1000\n",
+    )
+    .unwrap();
+    let env = Env {
+        path: Some(fakes.clone().into()),
+        antigravity_conversation_id: Some(OsString::from("conv-1")),
+        ..stub.env()
+    };
+    let o = WatchOpts {
+        agy: 1,
+        ..stub.opts()
+    };
+    let out = Out::default();
+    let r = start(env, o, &out);
+    wait_for("the first agy call", || !calls(&fakes).is_empty());
+    let t = Instant::now();
+    let rc = unsafe { libc::pthread_kill(r.tid as libc::pthread_t, libc::SIGTERM) };
+    assert_eq!(rc, 0);
+    let (code, err) = finish(r, 5);
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    assert_eq!(code, 143, "{err}");
+    assert!(calls(&fakes).len() < 5);
+    let acked: Vec<String> = stub.acks().iter().flat_map(idents).collect();
+    assert_eq!(acked, (0..5).map(|i| format!("k_{i}")).collect::<Vec<_>>());
+    assert!(out.text().ends_with("pernix: stopped by SIGTERM\n"));
+}
