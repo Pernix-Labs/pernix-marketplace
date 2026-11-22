@@ -3,8 +3,17 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
-import type { Error as ApiError, AuthReason, Board, EventView, SystemStatus } from "../../src/api";
+import type {
+  Error as ApiError,
+  AuthReason,
+  Board,
+  EventView,
+  ItemView,
+  SystemStatus,
+} from "../../src/api";
 import * as fx from "./fixtures";
+
+export type CommandReply = { status: number; body?: unknown } | "destroy";
 
 export type Fake = {
   url: string;
@@ -13,6 +22,10 @@ export type Fake = {
   endSessions(): void;
   setBoard(b: Board): void;
   setSystem(s: SystemStatus): void;
+  setItem(v: ItemView): void;
+  onCommand(fn: (id: string, body: unknown) => CommandReply): void;
+  /** Matching `/api/*` requests wait until the returned release runs. */
+  hold(pathPrefix: string): () => void;
   emit(e: EventView): void;
   resync(): void;
   newBoot(): void;
@@ -56,6 +69,13 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let next = 1;
   let ring: { pos: number; frame: string }[] = [];
   let isDown = false;
+  const items = new Map<string, ItemView>();
+  const applied = (id: string) => ({ ...fx.applied(id), itemView: items.get(id) ?? fx.item(id) });
+  let onCommand = (id: string, _body: unknown): CommandReply => ({
+    status: 200,
+    body: applied(id),
+  });
+  const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
   const writeAll = (frame: string) =>
     Promise.all(
@@ -190,8 +210,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
-      if (method === "GET" && sub === undefined) return send(res, 200, fx.item(id));
-      if (method === "POST" && sub === "commands" && !at) return send(res, 200, fx.applied(id));
+      if (method === "GET" && sub === undefined)
+        return send(res, 200, items.get(id) ?? fx.item(id));
+      if (method === "POST" && sub === "commands" && !at) {
+        let parsed: unknown = null;
+        try {
+          parsed = JSON.parse(body);
+        } catch {}
+        const reply = onCommand(id, parsed);
+        if (reply === "destroy") return req.socket.destroy();
+        return send(res, reply.status, reply.body);
+      }
       if (method === "POST" && sub === "uploads" && !at) return send(res, 200, fx.staged);
       if (method === "GET" && sub === "attachments" && at) {
         if (leaf === "rendered") return send(res, 200, fx.rendered);
@@ -218,7 +247,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     }
     requests.push(`${req.method} ${req.url}`);
     if (isDown) return req.socket.destroy();
-    api(req, res, url).catch(() => send(res, 500));
+    const held = [...holds].filter((h) => url.pathname.startsWith(h.prefix));
+    Promise.all(held.map((h) => h.gate))
+      .then(() => api(req, res, url))
+      .catch(() => send(res, 500));
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   const { port } = server.address() as AddressInfo;
@@ -243,6 +275,21 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     setSystem(s) {
       system = s;
+    },
+    setItem(v) {
+      items.set(v.id, v);
+    },
+    onCommand(fn) {
+      onCommand = fn;
+    },
+    hold(prefix) {
+      let release = () => {};
+      const h = { prefix, gate: new Promise<void>((ok) => (release = ok)) };
+      holds.add(h);
+      return () => {
+        holds.delete(h);
+        release();
+      };
     },
     emit(e) {
       const pos = next++;

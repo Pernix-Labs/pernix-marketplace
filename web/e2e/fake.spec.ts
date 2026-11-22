@@ -1,4 +1,4 @@
-import { event } from "./fake/fixtures";
+import { boardOf, event, itemOf, movesFor, ruleError, withEvents } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -166,4 +166,99 @@ test("mutations without Idempotency-Key are 400 bad-request like the daemon", as
     });
     expect(keyed.status, p).toBe(200);
   }
+});
+
+const keyed = (cookie: string) => ({ cookie, "Idempotency-Key": crypto.randomUUID() });
+
+test("setItem is served by GET /api/items/:id; other ids stay the default", async ({ fake }) => {
+  const cookie = await session(fake);
+  const e = boardOf(9).entries[3];
+  const v = itemOf(e, { moves: movesFor(e.status, "override"), history: withEvents(50, e.id) });
+  fake.setItem(v);
+  const res = await fetch(`${fake.url}/api/items/${e.id}`, { headers: { cookie } });
+  expect(await res.json()).toEqual(v);
+  const other = await (await fetch(`${fake.url}/api/items/item-2`, { headers: { cookie } })).json();
+  expect(other).toMatchObject({ id: "item-2", title: "Fixture item-2" });
+  const cmd = await fetch(`${fake.url}/api/items/${e.id}/commands`, {
+    method: "POST",
+    headers: keyed(cookie),
+    body: "{}",
+  });
+  expect((await cmd.json()).itemView).toEqual(v);
+});
+
+test("onCommand responds with status/body, 409 rule error, or destroys the socket", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const seen: [string, unknown][] = [];
+  const rule = ruleError("item-terminal");
+  fake.onCommand((id, body) => {
+    seen.push([id, body]);
+    return id === "gone" ? "destroy" : { status: 409, body: rule };
+  });
+  const post = (id: string) =>
+    fetch(`${fake.url}/api/items/${id}/commands`, {
+      method: "POST",
+      headers: keyed(cookie),
+      body: JSON.stringify({ kind: "move", to: "done" }),
+    });
+  const res = await post("it_0123456789");
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({
+    kind: "rule",
+    detail: { rule: "item-terminal" },
+    message: "rule",
+  });
+  expect(seen).toEqual([["it_0123456789", { kind: "move", to: "done" }]]);
+  await expect(post("gone")).rejects.toThrow();
+});
+
+test("hold keeps matching API requests pending until release; static never held", async ({
+  fake,
+  request,
+}) => {
+  const cookie = await session(fake);
+  const release = fake.hold("/api/items/");
+  let done = false;
+  const pending = fetch(`${fake.url}/api/items/item-1`, { headers: { cookie } }).then((r) => {
+    done = true;
+    return r;
+  });
+  expect((await fetch(`${fake.url}/api/board`, { headers: { cookie } })).status).toBe(200);
+  expect((await request.get("/theme-boot.js")).status()).toBe(200);
+  await new Promise((ok) => setTimeout(ok, 100));
+  expect(done).toBe(false);
+  release();
+  expect((await pending).status).toBe(200);
+  const unheld = await fetch(`${fake.url}/api/items/item-1`, { headers: { cookie } });
+  expect(unheld.status).toBe(200);
+});
+
+test("boardOf(300) covers every status, type, flag, assignee, project and repo", () => {
+  const { entries } = boardOf(300);
+  expect(entries).toHaveLength(300);
+  expect(boardOf(300)).toEqual(boardOf(300, 1));
+  expect(boardOf(300, 2).entries[0].id).not.toBe(entries[0].id);
+  const ids = new Set(entries.map((e) => e.id));
+  expect(ids.size).toBe(300);
+  for (const id of ids) expect(id).toMatch(/^it_[0-9a-f]{10}$/);
+  const set = (f: (e: (typeof entries)[number]) => unknown) => new Set(entries.map(f)).size;
+  expect(set((e) => e.status)).toBe(9);
+  expect(set((e) => e.type)).toBe(2);
+  expect(set((e) => e.project)).toBe(3);
+  expect(set((e) => e.repo)).toBe(5);
+  expect(set((e) => JSON.stringify(e.assignee))).toBe(4);
+  expect(new Set(entries.flatMap((e) => e.flags.map((f) => f.kind))).size).toBe(6);
+  expect(entries.every((e) => e.flags.every((f) => f.raisedAt > 0))).toBe(true);
+  expect(set((e) => JSON.stringify(e.gates))).toBeGreaterThan(3);
+  expect(entries.filter((e) => e.seal === "match").length).toBeGreaterThan(0);
+  expect(entries.filter((e) => e.error !== null)).toHaveLength(1);
+  expect(boardOf(49).entries.some((e) => e.error !== null)).toBe(false);
+  const moves = movesFor("planned", "assignee-required");
+  expect(moves.map((m) => m.to)).toHaveLength(9);
+  expect(moves[2].verdict).toMatchObject({
+    rejected: { error: { preconditions: { primary: "assignee-required" } } },
+  });
+  expect(withEvents(50)).toHaveLength(50);
 });

@@ -1,20 +1,34 @@
 import type {
+  Error as ApiError,
   Applied,
+  AssigneeView,
   Board,
   BoardEntry,
+  DocGate,
+  DocState,
   EventKind,
   EventView,
   Flag,
+  FlagKind,
+  FlagReason,
   Health,
+  HistoryView,
   ItemView,
   LoginBound,
+  MoveVerdictView,
   MoveView,
+  Needs,
   Notes,
   OwnLogins,
+  Pre,
+  PreFailure,
+  PrState,
   PushPolicy,
   Rendered,
+  RuleError,
   SectionAge,
   Staged,
+  Status,
   SystemStatus,
 } from "../../src/api";
 
@@ -193,3 +207,209 @@ export const event = (item = "item-1", kind: EventKind = "status") =>
     summary: `${item} ${kind}`,
     detail: { op: { status: { from: "planned", to: "in-progress", reason: null, quote: null } } },
   }) satisfies EventView;
+
+const STATUSES = [
+  "draft",
+  "planned",
+  "specifying",
+  "in-progress",
+  "code-review",
+  "qa",
+  "pr",
+  "done",
+  "abandoned",
+] as const satisfies readonly Status[];
+
+const FLAGS = {
+  tampered: "seal-mismatch",
+  attention: "dispatch-lost",
+  "waiting-human": { "doc-approval": "design" },
+  "waiting-foreman": "proposal",
+  blocked: { dependency: { target: "it_0000000001", until: "start", abandoned: false } },
+  paused: "paused",
+} as const satisfies Record<FlagKind, FlagReason>;
+const FLAG_KINDS = Object.keys(FLAGS) as FlagKind[];
+
+const ASSIGNEES = [
+  { agent: { handle: "claude-1", agent: "claude", model: "opus" } },
+  { agent: { handle: "codex-1", agent: "codex", model: "gpt-5" } },
+  "human",
+  "none",
+] as const satisfies readonly AssigneeView[];
+
+const GATES = [
+  ["approved", "approved", "approved"],
+  ["approved", "pending-review", "missing"],
+  ["draft", "missing", "missing"],
+  ["approved", "changes-requested", "draft"],
+] as const satisfies readonly [DocGate, DocGate, DocGate][];
+
+const PROJECTS = ["alpha", "beta", "gamma"];
+const REPOS = ["repo-a1", "repo-a2", "repo-b1", "repo-b2", "repo-c1"];
+const repoProject = (r: string) => PROJECTS["abc".indexOf(r[5])];
+const HOUR = 3_600_000;
+
+/** Distinct per (seed, i): multiplying by an odd constant is a bijection mod 2^40. */
+const idOf = (i: number, seed: number) =>
+  `it_${((((BigInt(seed) << 20n) + BigInt(i)) * 0x9e3779b97fn) % (1n << 40n)).toString(16).padStart(10, "0")}`;
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/** Indexes cycle so every status, type, flag, assignee, project, repo appears once n >= 24. */
+export function boardOf(n: number, seed = 1): Board {
+  const r = rng(seed);
+  const entries = Array.from({ length: n }, (_, i): BoardEntry => {
+    const type = i % 2 === 0 ? "one-off" : "spec";
+    const assignee = ASSIGNEES[i % ASSIGNEES.length];
+    const agent = typeof assignee === "object" ? assignee.agent : null;
+    const repo = REPOS[i % REPOS.length];
+    const kind = FLAG_KINDS[Math.floor(i / 4) % FLAG_KINDS.length];
+    const flags: Flag[] =
+      i % 4 === 0
+        ? [{ kind, reason: FLAGS[kind], raisedAt: T0 - Math.floor(r() * 72 * HOUR) }]
+        : [];
+    return {
+      id: idOf(i, seed),
+      type,
+      title: `Board item ${i + 1}`,
+      status: STATUSES[i % STATUSES.length],
+      statusSince: T0 - Math.floor(r() * 240 * HOUR),
+      assignee,
+      agent: agent?.agent ?? null,
+      model: agent?.model ?? null,
+      repo,
+      project: repoProject(repo),
+      login: "octo",
+      gates: type === "spec" ? [...GATES[Math.floor(i / 2) % GATES.length]] : null,
+      seal: i % 7 === 3 ? "match" : "unchecked",
+      flags,
+      writable: true,
+      error: n >= 50 && i === 49 ? "Couldn't read this item's files." : null,
+    } satisfies BoardEntry;
+  });
+  return { entries, at: T0 } satisfies Board;
+}
+
+const NO_NEEDS = {
+  reason: false,
+  quote: false,
+  override: false,
+  confirmDrop: false,
+  supersededBy: false,
+  prRef: false,
+} satisfies Needs;
+
+export const ruleError = (rule: RuleError) =>
+  ({ kind: "rule", detail: { rule }, message: "rule" }) satisfies ApiError;
+
+const report = (primary: PreFailure, checked: Pre[], failed: Pre[]) =>
+  ({ preconditions: { row: "T4", checked, failed, primary } }) satisfies RuleError;
+
+export type MoveScenario =
+  | "allowed"
+  | "assignee-required"
+  | "preconditions"
+  | "reason"
+  | "confirm-drop"
+  | "override"
+  | "superseded-by";
+
+/** Next status gets the scenario verdict, previous a move back, abandoned a reason; rest unreachable. */
+export function movesFor(from: Status, scenario: MoveScenario = "allowed"): ItemView["moves"] {
+  const at = STATUSES.indexOf(from);
+  const allowed = (n: Partial<Needs> = {}): MoveVerdictView => ({
+    allowed: { needs: { ...NO_NEEDS, ...n } },
+  });
+  const forward = (): MoveVerdictView => {
+    switch (scenario) {
+      case "allowed":
+      case "superseded-by":
+        return allowed();
+      case "assignee-required":
+        return {
+          rejected: {
+            error: report("assignee-required", ["assignee-resolved"], ["assignee-resolved"]),
+            needs: NO_NEEDS,
+          },
+        };
+      case "preconditions":
+        return {
+          rejected: {
+            error: report(
+              "description-missing",
+              ["title-valid", "description-set", "agent-set", "model-set"],
+              ["description-set", "model-set"],
+            ),
+            needs: NO_NEEDS,
+          },
+        };
+      case "reason":
+        return allowed({ reason: true });
+      case "confirm-drop":
+        return allowed({ confirmDrop: true });
+      case "override":
+        return allowed({ override: true, reason: true });
+    }
+  };
+  const verdict = (to: Status, i: number): MoveVerdictView => {
+    if (to === from || from === "abandoned" || from === "done") return "unreachable";
+    if (to === "abandoned")
+      return allowed({ reason: true, supersededBy: scenario === "superseded-by" });
+    if (i === at + 1) return forward();
+    if (i === at - 1) return allowed({ confirmDrop: true, reason: true });
+    return "unreachable";
+  };
+  const moves = STATUSES.map((to, i) => ({ to, verdict: verdict(to, i) }) satisfies MoveView);
+  return moves as ItemView["moves"];
+}
+
+export const withEvents = (n: number, item = "item-1") =>
+  Array.from(
+    { length: n },
+    (_, i) =>
+      ({
+        id: { item, key: `key-${i}`, group: i },
+        at: T0 - (n - i) * 60_000,
+        actor: i % 2 === 0 ? "human" : "system",
+        channel: "ui",
+        op: { title: { from: `Title ${i}`, to: `Title ${i + 1}` } },
+      }) satisfies HistoryView,
+  );
+
+const doc = (gate: DocGate) =>
+  ({ gate, current: null, submittedAt: null, approval: null, changesOn: null }) satisfies DocState;
+
+export function itemOf(
+  e: BoardEntry,
+  o: { moves?: ItemView["moves"]; history?: HistoryView[]; pr?: PrState | null } = {},
+): ItemView {
+  return {
+    ...item(e.id),
+    type: e.type,
+    status: e.status,
+    statusSince: e.statusSince,
+    title: e.title,
+    project: e.project,
+    repo: e.repo,
+    login: e.login,
+    agent: e.agent,
+    model: e.model,
+    assignee: e.assignee,
+    docs: e.gates ? [doc(e.gates[0]), doc(e.gates[1]), doc(e.gates[2])] : null,
+    flags: e.flags,
+    seal: e.seal,
+    writable: e.writable,
+    moves: o.moves ?? movesFor(e.status),
+    history: o.history ?? [],
+    pr: o.pr ?? null,
+  } satisfies ItemView;
+}
