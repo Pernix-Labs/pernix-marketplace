@@ -487,3 +487,32 @@ fn leftover_tmp_removed() {
     assert!(s.keys.is_empty() && !reset);
     assert!(!d.tmp().exists());
 }
+
+/// Gate C6: a kept predecessor whose successor retention dropped stays orphaned after reload.
+#[test]
+fn orphaned_survives_successor_drop() {
+    let d = Dir::new();
+    let old = Millis(NOW.0 - KEY_TTL.0 - 1);
+    write(
+        &d,
+        &[
+            key(0, "term_pred", Millis(0)),
+            Op::Used {
+                w: 0,
+                at: Millis(NOW.0 - DAY),
+            },
+            key(1, "term_succ", Millis(0)),
+            Op::Used { w: 1, at: old },
+            Op::Succ { w: 1, prev: 0 },
+        ],
+    );
+    let mut s = load(&d);
+    s.compact(NOW, |_| true);
+    assert_eq!(s.keys.keys().copied().collect::<Vec<_>>(), vec![0]);
+    let mut j = Journal::open(&d.file()).expect("open");
+    j.rewrite(&s).expect("rewrite");
+    let r = load(&d);
+    assert!(r.keys[&0].orphaned, "predecessor never resumed twice");
+    assert_eq!(r.keys[&0].orphan_of, None);
+    assert_eq!(r, s);
+}

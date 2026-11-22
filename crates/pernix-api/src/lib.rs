@@ -231,6 +231,7 @@ fn orca_thread(
                 watched: AtomicBool::new(false),
                 read_now: AtomicBool::new(false),
                 thread: std::thread::current(),
+                orca_changed: Notify::new(),
             });
             if tx.send(Arc::clone(&shared)).is_err() {
                 return;

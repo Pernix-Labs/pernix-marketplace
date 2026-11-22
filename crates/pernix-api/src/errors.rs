@@ -98,7 +98,7 @@ impl ApiError {
             ApiError::Core(CoreError::BadRequest(_))
             | ApiError::BadRequest(_)
             | ApiError::Body(_) => StatusCode::BAD_REQUEST,
-            ApiError::Core(CoreError::NotFound(_) | CoreError::NoRepo(_))
+            ApiError::Core(CoreError::NotFound(_) | CoreError::NoRepo(_) | CoreError::NoWatch)
             | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
             ApiError::Core(CoreError::Unavailable(_)) | ApiError::Unavailable(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
@@ -191,6 +191,11 @@ impl ApiError {
             ApiError::Core(CoreError::NoRepo(i)) | ApiError::NotFound(i) => (
                 ErrorKind::NotFound,
                 ErrorDetail::NotFound { id: i },
+                "not found",
+            ),
+            ApiError::Core(CoreError::NoWatch) => (
+                ErrorKind::NotFound,
+                ErrorDetail::NotFound { id: "watch" },
                 "not found",
             ),
             ApiError::Core(CoreError::Unavailable(r)) | ApiError::Unavailable(r) => (
@@ -328,6 +333,9 @@ mod tests {
         assert_eq!(v["detail"]["not-found"]["id"], id.to_string());
         let e = ApiError::Core(CoreError::NotFound(id));
         assert_eq!(json(&e)["detail"]["not-found"]["id"], id.to_string());
+        let e = ApiError::Core(CoreError::NoWatch);
+        assert_eq!(e.status(), StatusCode::NOT_FOUND);
+        assert_eq!(json(&e)["detail"]["not-found"]["id"], "watch");
     }
 
     #[test]

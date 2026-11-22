@@ -32,6 +32,8 @@ use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code
 use crate::logins::{Logins, valid_login};
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
+use crate::verify::TermIndex;
+use crate::watch::{ArmCtx, Armed, KeyRef, Watch, WatchArgs};
 
 /// The daemon data dir (`$HOME/.pernix`, `%USERPROFILE%\.pernix`); P8 may move it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,6 +161,8 @@ pub enum CoreError {
     /// Repo id of a route body that names no slot.
     NoRepo(Box<str>),
     Unavailable(&'static str),
+    /// Unknown watch stream id (`not-found`, id `watch`).
+    NoWatch,
 }
 
 pub struct Core {
@@ -174,6 +178,7 @@ pub struct Core {
     cfg: Config,
     /// Set by the first `verify_seals`; later rescans verify again (P3 NFR: not before listeners).
     seals: bool,
+    watch: Watch,
 }
 
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
@@ -281,8 +286,12 @@ impl Core {
             logins,
             cfg,
             seals: false,
+            watch: Watch::default(),
         };
         core.set_roots(roots);
+        let path = core.cfg.data.0.join("watch.jsonl");
+        let index = &core.index;
+        core.watch = Watch::load(&path, core.cfg.clock.now(), |id| index.index(id).is_some());
         core
     }
 
@@ -430,12 +439,7 @@ impl Core {
     }
 
     fn load(&mut self, id: ItemId) -> Result<(usize, Item), CoreError> {
-        let slot = self.slot_of(id)?;
-        let repo = self.repos[slot]
-            .repo
-            .as_mut()
-            .ok_or(CoreError::Unavailable("repo"))?;
-        Ok((slot, repo.load(id).map_err(CoreError::Store)?))
+        load_from(&mut self.repos, &self.index, &self.src, id)
     }
 
     /// Writes `wire::Applied` JSON into `out`.
@@ -506,6 +510,7 @@ impl Core {
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
         self.after_write(&item, status, counted, now);
+        self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
         let len = item.history.len();
         self.write_applied(
@@ -555,8 +560,17 @@ impl Core {
     /// Appends history events `from..` of `item` to the log; returns their positions.
     fn publish(&mut self, item: &Item, from: usize) -> Vec<u64> {
         (from..item.history.len())
-            .map(|ix| self.log.append(item, ix).0)
+            .map(|ix| self.append(item, ix))
             .collect()
+    }
+
+    /// `EventLog::append` plus watch dispatch of the same frame (DW1).
+    fn append(&mut self, item: &Item, ix: usize) -> u64 {
+        let (pos, meta, frame) = self.log.append(item, ix);
+        if let Some(e) = self.index.index(item.id).map(|i| self.index.get(i)) {
+            self.watch.dispatch(&self.index, e, &meta, &frame);
+        }
+        pos
     }
 
     /// `wire::Applied` for history events `range`; `poss` = log positions (0 on replay).
@@ -666,6 +680,7 @@ impl Core {
         self.index.put(repo, &item);
         self.creates.insert(key, item.id);
         self.after_write(&item, item.status, false, now);
+        self.watch.auto(&item, 0, actor, now);
         let poss = self.publish(&item, 0);
         let len = item.history.len();
         self.write_applied(slot, &item, 0..len, Some(&poss), false, actor, render, out);
@@ -1277,7 +1292,7 @@ impl Core {
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
             for &(ix, _) in &fresh {
-                self.log.append(&item, ix);
+                self.append(&item, ix);
             }
             // A merged status change refreshes dependents and capacity like a local one.
             let (status, counted) = prev.unwrap_or((item.status, false));
@@ -1291,6 +1306,56 @@ impl Core {
                 self.creates.insert(ev.key, id);
             }
         }
+    }
+
+    pub fn watch(&self) -> &Watch {
+        &self.watch
+    }
+
+    /// Replay step 1 (design "Replay", one core-lock hold).
+    pub fn watch_arm_begin(
+        &mut self,
+        k: KeyRef<'_>,
+        a: &WatchArgs,
+        tx: tokio::sync::mpsc::Sender<bytes::Bytes>,
+    ) -> Armed {
+        let ctx = ArmCtx {
+            index: &self.index,
+            boot: self.log.boot(),
+            now: self.cfg.clock.now(),
+        };
+        self.watch.arm_begin(k, a, &ctx, tx)
+    }
+
+    /// Replay step 2: one slice of whole items, stopping after the item crossing `budget`
+    /// (`watch::SLICE`, 4 ms); `true` = more left.
+    pub fn watch_arm_slice(&mut self, sid: u64, budget: Duration) -> bool {
+        let ctx = ArmCtx {
+            index: &self.index,
+            boot: self.log.boot(),
+            now: self.cfg.clock.now(),
+        };
+        let (repos, src) = (&mut self.repos, &self.src);
+        let mut load = |id| load_from(repos, ctx.index, src, id).ok().map(|(_, i)| i);
+        self.watch.arm_slice(sid, &ctx, &mut load, budget)
+    }
+
+    /// Replay step 3: the frames to write before the stream's channel.
+    pub fn watch_arm_finish(&mut self, sid: u64) -> Vec<bytes::Bytes> {
+        self.watch.arm_finish(sid)
+    }
+
+    /// `POST /api/watch/acks`; unknown stream -> `NoWatch`.
+    pub fn watch_ack(&mut self, a: &wire::WatchAck<'_>) -> Result<(), CoreError> {
+        let index = &self.index;
+        self.watch
+            .ack(a, self.cfg.clock.now(), |id| index.index(id).is_some())
+    }
+
+    /// Orca change (`orca_changed`, `Published.{snap, terms}`): mail rows, mailboxes, current
+    /// terminals for watch keys.
+    pub fn watch_orca(&mut self, snap: &Arc<pernix_orca::Snapshot>, terms: &Arc<TermIndex>) {
+        self.watch.mail(snap, terms);
     }
 
     /// `record_push` -> slot state.
@@ -1369,6 +1434,22 @@ impl Core {
 }
 
 /// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
+/// `Core::load` over split borrows (watch slices load while `Core.watch` is borrowed).
+fn load_from(
+    repos: &mut [Slot],
+    index: &Index,
+    src: &[usize],
+    id: ItemId,
+) -> Result<(usize, Item), CoreError> {
+    let ix = index.index(id).ok_or(CoreError::NotFound(id))?;
+    let slot = src[usize::from(index.source(ix))];
+    let repo = repos[slot]
+        .repo
+        .as_mut()
+        .ok_or(CoreError::Unavailable("repo"))?;
+    Ok((slot, repo.load(id).map_err(CoreError::Store)?))
+}
+
 fn save_error(e: StoreError) -> CoreError {
     match &e {
         StoreError::Io {
