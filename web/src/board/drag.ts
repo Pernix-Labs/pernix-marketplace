@@ -186,6 +186,24 @@ export function cardKeyDown(e: KeyboardEvent) {
   request(card);
 }
 
+/** Blocks this gesture's click, which may come after an Escape, at a later pointerup; a new press or key lifts it. */
+export function blockClick(t: EventTarget) {
+  const stop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    lift();
+  };
+  const cap = { capture: true };
+  const lift = () => {
+    t.removeEventListener("click", stop, cap);
+    t.removeEventListener("pointerdown", lift, cap);
+    t.removeEventListener("keydown", lift, cap);
+  };
+  t.addEventListener("click", stop, cap);
+  t.addEventListener("pointerdown", lift, cap);
+  t.addEventListener("keydown", lift, cap);
+}
+
 export function attach(
   root: HTMLElement,
   mobile: boolean,
@@ -194,14 +212,7 @@ export function attach(
   let s: Session | null = null;
   let stopSession = () => {};
 
-  const stopClick = (e: Event) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  const suppressClick = () => {
-    window.addEventListener("click", stopClick, true);
-    setTimeout(() => window.removeEventListener("click", stopClick, true), 0);
-  };
+  const suppressClick = () => blockClick(window);
 
   const onContextMenu = (e: Event) => {
     if (

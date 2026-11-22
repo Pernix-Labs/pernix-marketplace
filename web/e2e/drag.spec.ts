@@ -336,8 +336,6 @@ test("Escape cancels a drag", async ({ fake, page }) => {
 });
 
 test("release after Escape does not open the item", async ({ fake, page }) => {
-  // Product defect: the click is not suppressed past Escape, so a release on the card opens the item.
-  test.fail();
   const { e } = setup(fake);
   await ready(page, fake);
   await lift(page, e);

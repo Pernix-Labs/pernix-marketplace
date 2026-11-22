@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Needs, Status } from "../api";
 import type { Gesture, Target } from "../move/flow";
 import {
+  blockClick,
   columnState,
   dropHint,
   type Env,
@@ -228,5 +229,30 @@ describe("move UI loader", () => {
     await expect(get()).rejects.toThrow("offline");
     await expect(get()).resolves.toBe(2);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("click blocker", () => {
+  const click = (t: EventTarget) => {
+    const e = new Event("click", { cancelable: true });
+    t.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+
+  test("blocks the gesture's click even after a later task, then only that one", async () => {
+    const t = new EventTarget();
+    blockClick(t);
+    await new Promise((ok) => setTimeout(ok, 10));
+    expect(click(t)).toBe(true);
+    expect(click(t)).toBe(false);
+  });
+
+  test("a new pointerdown or keydown lifts it when no click came", () => {
+    for (const type of ["pointerdown", "keydown"]) {
+      const t = new EventTarget();
+      blockClick(t);
+      t.dispatchEvent(new Event(type));
+      expect(click(t)).toBe(false);
+    }
   });
 });
