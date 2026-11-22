@@ -25,3 +25,14 @@ run: run_0bd6664bdd9d
 - 2026-11-22T15:24:24Z note — amendment (record-only, list in verdict ask): toast store shipped as web/src/ui/toasts.ts, not ui/toast.ts (design.md DS12 + Files row, tasks.md task 1 Files), case clash with ui/Toast.tsx
 - 2026-11-22T15:25:48Z worker_done — coord 3, sha 23328b0, docs-approved precondition one row vs two-row failed_body mock; Covers<T,A> tsc check
 - 2026-11-22T15:25:48Z verify-minted — coord 3 round 1, task task_3134dc4d8f85
+- 2026-11-22T15:28:00Z rework-minted — coord 3 round 1, task task_c7b1135beaf0
+- 2026-11-22T15:29:58Z worker_done — coord 3, sha bd42aaf, rework: docsApprovedRows gate-aware
+- 2026-11-22T15:29:58Z verify-minted — coord 3 round 2, task task_0ecaf38e6f22
+- 2026-11-22T15:32:49Z rework-minted — coord 3 round 2, task task_6cc080de1214
+- 2026-11-22T15:32:50Z worker_done — coord 2, sha c2a74d5, no Mixed checkbox, no Search field, Full assignee handle only
+- 2026-11-22T15:32:50Z verify-minted — coord 2 round 1, task task_b53ab61254f6
+- 2026-11-22T15:34:16Z worker_done — coord 3, sha 58765a0, rework 2: {text,pass} rows, switch+assertNever, period fix
+- 2026-11-22T15:34:16Z verify-minted — coord 3 round 3, task task_9c74c1d92085
+- 2026-11-22T15:35:33Z verdict — coord 2 APPROVE
+- 2026-11-22T15:35:33Z note — coord 2 verifier note: human avatar letter is Y (from You) vs 03.2 login initial; Full assignee density omits human logins / next start (DV8). Not a change request.
+- 2026-11-22T15:37:09Z verdict — coord 3 APPROVE
