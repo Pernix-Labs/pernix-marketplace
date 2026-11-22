@@ -65,3 +65,16 @@ run: run_9263a4596c54
 - 2026-11-22T20:33:18Z note — coord 6 approved; design.md re-flipped approved (record-only K18 amendment). Accepted record-only: auto-watch-per-command and mail-per-inbox-change K18 rows not measured (design-only, not in R11.1)
 - 2026-11-22T20:33:33Z note — closeout task task_ad7684ef7db1 dispatched (docs sweep + replay figure fix)
 - 2026-11-22T20:35:23Z closeout — all 6 coords approved; closeout sweep done; design.md re-approved
+- 2026-11-22T20:35:44Z note — review round 1: assisted-review task task_143b8c6e656a dispatched
+- 2026-11-22T20:52:09Z note — review round 1: 28 findings (F1-F28, report in run dir). Fix workers: engine ctx_842ef0679d2f (F1,F7,F8,F10-F12,F14 engine,F16-F19,F23,F24), cli/api/wire ctx_09d7145ecbaf (F3,F4,F5,F9,F15,F20-F22,F25-F28). F2,F6,F13 asked of foreman
+- 2026-11-22T20:52:15Z note — ask msg_05c4e87dcdc6: rulings F2/F6/F13
+- 2026-11-22T20:52:58Z note — foreman rulings: F2 O1, F6 O1 (board hits journaled, cost in K18, 30 d cap), F13 O1; F14 ack only from own verified key; F15 display-only quoting; F1 keep prefix + status; one more review round max. Relayed to both fix workers
+- 2026-11-22T20:53:23Z note — fix-b question: allowed 4 mechanical engine edits for MailView Cow (rebase if conflict)
+- 2026-11-22T20:58:48Z note — fix-b question: EventView text fields to Cow (R6.6), mechanical engine edits, P5 alloc tests must stay green
+- 2026-11-22T21:11:53Z note — fixed contract: Core::watch_ack(KeyRef, &WatchAck, now) -> Result (other key's sid = NoWatch), Core::watch_journal_damage() -> Option<(Millis,u64)>
+- 2026-11-22T21:12:52Z note — fix-b F3: ack fallback to claim pane key after churn allowed only with full P5 peer checks against that row; 3 tests
+- 2026-11-22T21:21:03Z note — fix-a engine done 5ba77dc pending gate; allowed mechanical watch_ack call-site updates in api watch.rs and daemon watch_alloc.rs
+- 2026-11-22T21:21:22Z note — fix-a ended without worker_done; asked to send it with sha, gate totals, F1/F2/F6 outcomes
+- 2026-11-22T21:27:55Z note — fix-a reported 5ba77dc (outcome failed only on api/daemon call sites, auto-mode denied); F6 gap (live unacked board events lost) sent back; fix-b will merge spec-fix-a and adapt call sites
+- 2026-11-22T21:31:39Z note — fix-a final 489da0c (board hits for live keys, 55 B + key per match, 0 allocs per stream); disposed; fix-b told to merge spec-fix-a
+- 2026-11-22T21:49:56Z note — review round 1 fixes merged a31f0ea (fix-a 489da0c + fix-b); gate 2286 passed 0 failed; new web files DaemonInfo.ts, JournalDamage.ts; worktrees and worker scratch removed
