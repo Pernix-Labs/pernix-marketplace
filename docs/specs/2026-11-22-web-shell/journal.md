@@ -126,3 +126,6 @@ run: run_dd8af7f0a242
 - 2026-11-22T10:14:31Z gate — ask gate_55c6a371c3e4 on task_c2a8a3ee57ea (status completed): PR #13 verdict
 - 2026-11-22T10:28:11Z gate — PR #13 review-comments (human ruling via foreman): switch web/ to pnpm only; rework dispatched
 - 2026-11-22T10:28:16Z note — pnpm rework task task_b2bee4f84eb1 dispatched
+- 2026-11-22T10:33:06Z note — pnpm rework 15ad3f0 pushed (pnpm 12.18.0; check-pm test; AM9); evidence reruns dispatched (mac web; linux web + check); cargo not rerun: git diff --name-only d363061 15ad3f0 touches no crates/, Cargo, .rs, deny or toolchain file
+- 2026-11-22T10:41:39Z note — pnpm evidence at 15ad3f0: mac web 7/7 exit 0 (vitest 276, playwright 75 passed/5 skipped); linux check 232 pass + web 8/8 exit 0 incl. install-deps in container
+- 2026-11-22T10:41:39Z gate — ask gate_dc47a0a7bcef on task_c2a8a3ee57ea (status completed): PR #13 pnpm verdict
