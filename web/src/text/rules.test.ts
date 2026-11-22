@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import type {
+  Action,
   DocGate,
   DocState,
+  Field,
   ItemView,
   Needs,
   Pre,
@@ -10,8 +12,18 @@ import type {
   PreFailure,
   RuleError,
   Status,
+  TextField,
 } from "../api";
-import { docsApprovedRows, preFailureText, preText, ruleText, targetHint } from "./rules";
+import {
+  actionText,
+  docsApprovedRows,
+  fieldLabel,
+  preFailureText,
+  preText,
+  ruleText,
+  targetHint,
+  textFieldLabel,
+} from "./rules";
 
 type Tag<T> = T extends string ? T : keyof T;
 type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
@@ -253,4 +265,128 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
 test("unknown variant at runtime returns generic text", () => {
   expect(ruleText("later" as RuleError)).toBe("Not allowed");
   expect(ruleText({ later: 1 } as unknown as RuleError)).toBe("Not allowed");
+});
+
+test("unknown variant falls back to the refusal's Error.message when given", () => {
+  expect(ruleText({ later: 1 } as unknown as RuleError, {}, "From daemon.")).toBe("From daemon.");
+  expect(ruleText("later" as RuleError, {}, "From daemon.")).toBe("From daemon.");
+});
+
+const actions = variants<Action>()(
+  "create",
+  { move: "qa" },
+  "start",
+  "override",
+  "edit-title",
+  "edit-description",
+  "edit-agent-model",
+  "edit-effort",
+  "edit-type",
+  "add-dependency",
+  "remove-dependency",
+  "set-skips",
+  "set-auto-approve",
+  "set-auto-merge",
+  "grant-merge",
+  "revoke-merge",
+  "add-attachment",
+  "upload-doc",
+  "submit-doc",
+  "approve-doc",
+  "add-note",
+  "edit-note",
+  "delete-note",
+  "request-changes",
+  "open-thread",
+  "reply",
+  "resolve-thread",
+  "reopen-thread",
+  "record-branch",
+  "record-push",
+  "record-review",
+  "record-qa-cases",
+  "record-case-review",
+  "record-run",
+  "waive-case",
+  "record-ci",
+  "record-conflict",
+  "record-merged",
+  "record-verdict",
+  "record-cleanup",
+  "end-assignment",
+  "pause",
+  "resume",
+  "record-ruling",
+  "mint-session",
+  "revoke-session",
+  "set-push-policy",
+  "bind-login",
+  "set-logins",
+);
+true satisfies Covers<Action, typeof actions>;
+const textFields = variants<TextField>()(
+  "title",
+  "reason",
+  "quote",
+  "body",
+  "branch",
+  "worktree-path",
+  "qa-case-path",
+  "file-name",
+  "handle",
+  "agent-name",
+  "model-name",
+  "dispatch-id",
+  "task-id",
+  "repo-key",
+  "project-key",
+  "idem-key",
+  "git-sha",
+  "content-hash",
+);
+true satisfies Covers<TextField, typeof textFields>;
+const fields = variants<Field>()(
+  "type",
+  "project",
+  "repo",
+  "agent",
+  "model",
+  "effort",
+  "assignee",
+  "title",
+  "description",
+  "dependency",
+  { skip: "qa" },
+  { "auto-approve": "design" },
+  "auto-merge",
+);
+true satisfies Covers<Field, typeof fields>;
+
+const raw = /\b[a-z]+-[a-z]+\b/;
+test("actions, text fields and fields read as words, never raw ids", () => {
+  for (const a of actions) expect(actionText(a)).not.toMatch(raw);
+  for (const f of textFields) expect(textFieldLabel(f)).not.toMatch(raw);
+  for (const f of fields) expect(fieldLabel(f)).not.toMatch(raw);
+  expect(actionText("record-ci")).toBe("record CI");
+  expect(textFieldLabel("idem-key")).toBe("Request key");
+  expect(ruleText({ "actor-not-allowed": { role: "AS", action: "mint-session" } })).toBe(
+    "The assignee may not open a UI session.",
+  );
+  expect(ruleText({ text: { "too-short": { field: "idem-key", min: 8 } } })).toBe(
+    "Request key needs at least 8 characters.",
+  );
+  expect(ruleText({ "field-locked": { field: "auto-merge", status: "pr" } })).toBe(
+    "Auto Merge is locked in PR.",
+  );
+});
+
+test("invalid-transition names the predecessor after skips", () => {
+  const skips = (k: ItemView["skips"]) => ({ item: { ...item("it_3f9a01c2d4"), skips: k } });
+  const to = (t: Status) =>
+    ({ "invalid-transition": { ty: "one-off", from: "planned", to: t } }) as RuleError;
+  expect(ruleText(to("qa"), skips(["code-review"]))).toBe("Only after In Progress");
+  expect(ruleText(to("pr"), skips(["qa"]))).toBe("Only after Code Review");
+  expect(ruleText(to("done"), skips(["qa", "pr"]))).toBe("Only after Code Review");
+  expect(ruleText(to("done"), skips(["code-review", "qa", "pr"]))).toBe("Only after In Progress");
+  expect(ruleText(to("qa"))).toBe("Only after Code Review");
 });

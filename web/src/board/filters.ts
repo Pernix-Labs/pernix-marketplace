@@ -21,15 +21,15 @@ export const EMPTY: Filters = {
 };
 
 const KEY = "pernix.board.filters";
-const TYPES: readonly ItemType[] = ["one-off", "spec"];
-const FLAGS: readonly FlagKind[] = [
-  "tampered",
-  "attention",
-  "waiting-human",
-  "waiting-foreman",
-  "blocked",
-  "paused",
-];
+const TYPES = Object.keys({ "one-off": 0, spec: 1 } satisfies Record<ItemType, number>);
+const FLAGS = Object.keys({
+  tampered: 0,
+  attention: 1,
+  "waiting-human": 2,
+  "waiting-foreman": 3,
+  blocked: 4,
+  paused: 5,
+} satisfies Record<FlagKind, number>);
 
 const isMine = (e: BoardEntry) =>
   e.assignee === "human" || e.flags.some((f) => f.kind === "waiting-human");

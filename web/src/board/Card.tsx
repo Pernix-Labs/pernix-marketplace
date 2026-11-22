@@ -13,14 +13,14 @@ import { cardKeyDown, prefetch } from "./drag";
 export const MOVE_HINT_ID = "px-move-hint";
 
 // FlagKind declaration order is severity order (R2.2).
-const SEVERITY: readonly FlagKind[] = [
-  "tampered",
-  "attention",
-  "waiting-human",
-  "waiting-foreman",
-  "blocked",
-  "paused",
-];
+const SEVERITY = Object.keys({
+  tampered: 0,
+  attention: 1,
+  "waiting-human": 2,
+  "waiting-foreman": 3,
+  blocked: 4,
+  paused: 5,
+} satisfies Record<FlagKind, number>) as readonly FlagKind[];
 const DOCS = ["requirements", "design", "tasks"] as const;
 
 export type CardProps = {

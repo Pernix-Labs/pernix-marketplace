@@ -17,15 +17,18 @@ export const DIM_LABEL: Record<Dim, string> = {
   type: "Type",
   flag: "Flag",
 };
-const TYPES: ItemType[] = ["spec", "one-off"];
-const FLAGS: FlagKind[] = [
-  "blocked",
-  "waiting-human",
-  "waiting-foreman",
-  "attention",
-  "paused",
-  "tampered",
-];
+const TYPES = Object.keys({ spec: 0, "one-off": 1 } satisfies Record<
+  ItemType,
+  number
+>) as ItemType[];
+const FLAGS = Object.keys({
+  blocked: 0,
+  "waiting-human": 1,
+  "waiting-foreman": 2,
+  attention: 3,
+  paused: 4,
+  tampered: 5,
+} satisfies Record<FlagKind, number>) as FlagKind[];
 
 const field = { project: "projects", repo: "repos", type: "types", flag: "flags" } as const;
 

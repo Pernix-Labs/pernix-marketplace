@@ -1,4 +1,4 @@
-import type { ActorView, Assignee, Channel, ItemView, Op } from "../api";
+import type { ActorView, Assignee, Channel, EndReason, ItemView, Op } from "../api";
 import {
   ciLabel,
   docLabel,
@@ -20,7 +20,7 @@ export function actorText(a: ActorView): string {
     case "human":
       return "you";
     case "system":
-      return "pernixd";
+      return "system";
     default:
       return assertNever(a, String(a));
   }
@@ -38,6 +38,21 @@ export function channelText(c: Channel): string {
       return "";
     default:
       return assertNever(c, "");
+  }
+}
+
+export function endReasonText(r: EndReason): string {
+  switch (r) {
+    case "done":
+      return "finished";
+    case "dropped":
+      return "was dropped";
+    case "failed":
+      return "failed";
+    case "superseded":
+      return "was superseded";
+    default:
+      return assertNever(r, "ended");
   }
 }
 
@@ -76,11 +91,16 @@ export function opText(op: Op, item: ItemView): string {
   if ("outcome" in op) {
     const o = op.outcome;
     if (typeof o === "object") return `Abandoned: superseded by ${o.superseded}`;
-    return o === "dropped"
-      ? "Abandoned: dropped"
-      : o === "merged"
-        ? "Done: merged"
-        : "Done: report only";
+    switch (o) {
+      case "dropped":
+        return "Abandoned: dropped";
+      case "merged":
+        return "Done: merged";
+      case "report":
+        return "Done: report only";
+      default:
+        return assertNever(o, "Closed");
+    }
   }
   if ("assignee" in op) return assigneeText(op.assignee.to, item);
   if ("title" in op) return `Title: ${op.title.to}`;
@@ -129,7 +149,7 @@ export function opText(op: Op, item: ItemView): string {
   if ("assignment-ended" in op) {
     const { index, reason } = op["assignment-ended"];
     const a = item.assignments[index]?.actor;
-    return `Assignment of ${typeof a === "object" ? a.agent.agent : who(a)} ended: ${reason}`;
+    return `Assignment of ${typeof a === "object" ? a.agent.agent : who(a)} ${endReasonText(reason)}`;
   }
   if ("paused" in op) {
     const sha = op.paused.sha;

@@ -20,15 +20,17 @@ test("a card whose fields change keeps its slot", () => {
   expect(next.get("qa")).toEqual(["a", "b"]);
 });
 
-test("a card leaving drops out, a card entering re-sorts the column", () => {
+test("a card leaving or entering re-sorts the column (R1.8)", () => {
   const prev = columns([e("a", "qa", 1), e("b", "qa", 2), e("c", "qa", 3)]);
   const kept = columns([e("a", "qa", 9), e("b", "qa", 2), e("c", "qa", 3)], prev);
   expect(kept.get("qa")).toEqual(["a", "b", "c"]);
   const left = columns([e("a", "qa", 9), e("c", "qa", 3), e("b", "pr", 4)], kept);
-  expect(left.get("qa")).toEqual(["a", "c"]);
+  expect(left.get("qa")).toEqual(["c", "a"]);
   expect(left.get("pr")).toEqual(["b"]);
   const entered = columns([e("a", "qa", 9), e("c", "qa", 3), e("d", "qa", 5)], left);
   expect(entered.get("qa")).toEqual(["c", "d", "a"]);
+  const untouched = columns([e("a", "qa", 1), e("c", "qa", 3), e("d", "qa", 5)], entered);
+  expect(untouched.get("qa")).toEqual(["c", "d", "a"]); // field change only: slots kept
 });
 
 test("filter change resets to sort order", () => {

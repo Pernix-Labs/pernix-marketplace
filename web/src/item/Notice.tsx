@@ -28,7 +28,13 @@ export function noticeFor(v: ItemView): NoticeData | null {
   if (attention)
     return { tone: "error", title: "Needs attention", body: flagReasonText(attention.reason) };
   const paused = v.flags.find((f) => f.kind === "paused");
-  if (paused) return { tone: "warning", title: "Paused", body: flagReasonText(paused.reason) };
+  if (paused) {
+    const sha = v.assignments.find((a) => a.end === null)?.pause?.sha;
+    const body = sha
+      ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
+      : flagReasonText(paused.reason);
+    return { tone: "warning", title: "Paused", body };
+  }
   const lww = lwwNotice(v);
   if (lww)
     return {

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
-import type { ActorView, Approval, Channel, ItemView, Op } from "../api";
-import { actorText, channelText, opText } from "./history";
+import type { ActorView, Approval, Channel, EndReason, ItemView, Op } from "../api";
+import { actorText, channelText, endReasonText, opText } from "./history";
 
 type Tag<T> = T extends string ? T : keyof T;
 type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
@@ -123,11 +123,17 @@ test("design strings (03 History)", () => {
   expect(opText(ops[2], view)).toBe("Abandoned: superseded by it_c41d9e2b07");
   expect(opText(ops[3], view)).toBe("Assigned opencode · gpt-5.5");
   expect(opText({ "assignment-ended": { index: 0, reason: "dropped" } }, view)).toBe(
-    "Assignment of opencode ended: dropped",
+    "Assignment of opencode was dropped",
   );
   expect(actorText("human")).toBe("you");
-  expect(actorText("system")).toBe("pernixd");
+  expect(actorText("system")).toBe("system");
   expect(actorText(actors[2])).toBe("foreman · term_0b7a11");
   expect(actorText(opencode)).toBe("opencode · gpt-5.5 · term_0b7a11");
   expect(channels.map(channelText)).toEqual(["in the UI", "in the CLI", "in the CLI", "", ""]);
+});
+
+const ends = variants<EndReason>()("done", "dropped", "failed", "superseded");
+true satisfies Covers<EndReason, typeof ends>;
+test("end reasons read as words", () => {
+  expect(ends.map(endReasonText)).toEqual(["finished", "was dropped", "failed", "was superseded"]);
 });

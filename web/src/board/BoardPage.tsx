@@ -226,9 +226,9 @@ function Loaded({
   const counts = new Map(STATUSES.map((s) => [s, cols.get(s)?.length ?? 0]));
 
   const firstPick = useRef<Status | null>(null);
-  firstPick.current ??= initialStatus(shown);
+  if (firstPick.current === null && shown.length > 0) firstPick.current = initialStatus(shown);
   const [pick, setPick] = useState<Status | null>(null);
-  const status = pick ?? firstPick.current;
+  const status = pick ?? firstPick.current ?? "draft";
 
   const k = active(filters);
   const bar = (

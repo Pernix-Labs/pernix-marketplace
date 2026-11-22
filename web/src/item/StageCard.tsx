@@ -1,11 +1,10 @@
-import type { ItemView, Stage } from "../api";
-import { stageLabel, statusLabel } from "../text/labels";
+import type { ItemView } from "../api";
+import { stageLabel, stagesOf, statusLabel } from "../text/labels";
 import { age } from "../time";
 import { Kv } from "./Details";
 import { Panel } from "./HistoryList";
 import { prView } from "./pr";
 
-const STAGES: Stage[] = ["code-review", "qa", "pr"];
 const short = (sha: string) => sha.slice(0, 7);
 const ago = (ms: number, now: number) => {
   const a = age(ms, now);
@@ -13,7 +12,7 @@ const ago = (ms: number, now: number) => {
 };
 
 export function nextStageText(v: ItemView): string {
-  const s = STAGES.find((x) => !v.skips.includes(x));
+  const s = stagesOf(v.skips)[0];
   if (!s) return statusLabel("done");
   if (s === "code-review" && v.agent) return `${stageLabel(s)} by an agent other than ${v.agent}.`;
   return stageLabel(s);

@@ -2,6 +2,7 @@ import type {
   Action,
   DocGate,
   DocKind,
+  Field,
   ItemType,
   ItemView,
   Needs,
@@ -9,20 +10,206 @@ import type {
   PreFailure,
   Role,
   RuleError,
+  Stage,
   Status,
   TextField,
   Until,
 } from "../api";
-import { docLabel, gateLabel, stageLabel, statusLabel, untilLabel } from "./labels";
+import {
+  docLabel,
+  gateLabel,
+  STAGES,
+  stageLabel,
+  stagesOf,
+  statusLabel,
+  untilLabel,
+} from "./labels";
 import { assertNever } from "./never";
 
 export type RuleCtx = { item?: ItemView | null };
 
-const words = (s: string) => s.replace(/-/g, " ");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const actionText = (a: Action) =>
-  typeof a === "object" ? `move to ${statusLabel(a.move)}` : words(a);
-const fieldText = (f: TextField) => cap(words(f));
+
+/** Verb phrase after "may not", "Can't" or "can". */
+export function actionText(a: Action): string {
+  if (typeof a === "object") return `move to ${statusLabel(a.move)}`;
+  switch (a) {
+    case "create":
+      return "create items";
+    case "start":
+      return "start it";
+    case "override":
+      return "override a cap";
+    case "edit-title":
+      return "edit the title";
+    case "edit-description":
+      return "edit the description";
+    case "edit-agent-model":
+      return "change the agent and model";
+    case "edit-effort":
+      return "change the effort";
+    case "edit-type":
+      return "change the type";
+    case "add-dependency":
+      return "add a dependency";
+    case "remove-dependency":
+      return "remove a dependency";
+    case "set-skips":
+      return "change skipped stages";
+    case "set-auto-approve":
+      return "change Auto Approve";
+    case "set-auto-merge":
+      return "change Auto Merge";
+    case "grant-merge":
+      return "grant merge permission";
+    case "revoke-merge":
+      return "revoke merge permission";
+    case "add-attachment":
+      return "add a file";
+    case "upload-doc":
+      return "upload a doc";
+    case "submit-doc":
+      return "submit a doc";
+    case "approve-doc":
+      return "approve a doc";
+    case "add-note":
+      return "add a note";
+    case "edit-note":
+      return "edit a note";
+    case "delete-note":
+      return "delete a note";
+    case "request-changes":
+      return "request changes";
+    case "open-thread":
+      return "open a thread";
+    case "reply":
+      return "reply";
+    case "resolve-thread":
+      return "resolve a thread";
+    case "reopen-thread":
+      return "reopen a thread";
+    case "record-branch":
+      return "record a branch";
+    case "record-push":
+      return "record a push";
+    case "record-review":
+      return "record a review";
+    case "record-qa-cases":
+      return "record QA cases";
+    case "record-case-review":
+      return "review QA cases";
+    case "record-run":
+      return "record a QA run";
+    case "waive-case":
+      return "waive a QA case";
+    case "record-ci":
+      return "record CI";
+    case "record-conflict":
+      return "record a conflict";
+    case "record-merged":
+      return "record the merge";
+    case "record-verdict":
+      return "record a PR verdict";
+    case "record-cleanup":
+      return "record cleanup";
+    case "end-assignment":
+      return "end the assignment";
+    case "pause":
+      return "pause";
+    case "resume":
+      return "resume";
+    case "record-ruling":
+      return "record a ruling";
+    case "mint-session":
+      return "open a UI session";
+    case "revoke-session":
+      return "end a UI session";
+    case "set-push-policy":
+      return "change the push policy";
+    case "bind-login":
+      return "bind a login";
+    case "set-logins":
+      return "change logins";
+    default:
+      return assertNever(a, "do that");
+  }
+}
+
+export function textFieldLabel(f: TextField): string {
+  switch (f) {
+    case "title":
+      return "Title";
+    case "reason":
+      return "Reason";
+    case "quote":
+      return "Quote";
+    case "body":
+      return "Text";
+    case "branch":
+      return "Branch";
+    case "worktree-path":
+      return "Worktree path";
+    case "qa-case-path":
+      return "QA case path";
+    case "file-name":
+      return "File name";
+    case "handle":
+      return "Handle";
+    case "agent-name":
+      return "Agent name";
+    case "model-name":
+      return "Model name";
+    case "dispatch-id":
+      return "Dispatch id";
+    case "task-id":
+      return "Task id";
+    case "repo-key":
+      return "Repo key";
+    case "project-key":
+      return "Project key";
+    case "idem-key":
+      return "Request key";
+    case "git-sha":
+      return "Commit SHA";
+    case "content-hash":
+      return "Content hash";
+    default:
+      return assertNever(f, "The text");
+  }
+}
+
+export function fieldLabel(f: Field): string {
+  if (typeof f === "object")
+    return "skip" in f
+      ? `Skip ${stageLabel(f.skip)}`
+      : `Auto Approve ${docLabel(f["auto-approve"])}`;
+  switch (f) {
+    case "type":
+      return "Type";
+    case "project":
+      return "Project";
+    case "repo":
+      return "Repo";
+    case "agent":
+      return "Agent";
+    case "model":
+      return "Model";
+    case "effort":
+      return "Effort";
+    case "assignee":
+      return "Assignee";
+    case "title":
+      return "Title";
+    case "description":
+      return "Description";
+    case "dependency":
+      return "Dependencies";
+    case "auto-merge":
+      return "Auto Merge";
+    default:
+      return assertNever(f, "This field");
+  }
+}
 
 function roleText(r: Role): string {
   switch (r) {
@@ -45,8 +232,8 @@ function roleText(r: Role): string {
   }
 }
 
-/** The forward status before `to` ("Only after <previous status>"). */
-function previous(ty: ItemType, to: Status): Status | null {
+/** The forward status before `to` ("Only after <previous status>"), past skipped stages. */
+function previous(ty: ItemType, to: Status, skips: readonly Stage[]): Status | null {
   switch (to) {
     case "draft":
     case "abandoned":
@@ -60,11 +247,12 @@ function previous(ty: ItemType, to: Status): Status | null {
     case "code-review":
       return "in-progress";
     case "qa":
-      return "code-review";
     case "pr":
-      return "qa";
-    case "done":
-      return "pr";
+    case "done": {
+      const at = to === "done" ? STAGES.length : STAGES.indexOf(to);
+      const before = stagesOf(skips).filter((s) => STAGES.indexOf(s) < at);
+      return before[before.length - 1] ?? "in-progress";
+    }
     default:
       assertNever(to, "");
       return null;
@@ -129,7 +317,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("invalid-transition" in e) {
     const { ty, from, to } = e["invalid-transition"];
-    const p = previous(ty, to);
+    const p = previous(ty, to, ctx.item?.skips ?? []);
     return p ? `Only after ${statusLabel(p)}` : `Not from ${statusLabel(from)}`;
   }
   if ("actor-not-allowed" in e) {
@@ -139,19 +327,20 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   if ("human-only" in e) return `Only you may ${actionText(e["human-only"].action)}.`;
   if ("field-locked" in e) {
     const { field, status } = e["field-locked"];
-    const f =
-      typeof field === "object"
-        ? "skip" in field
-          ? `Skip ${stageLabel(field.skip)}`
-          : `Auto Approve ${docLabel(field["auto-approve"])}`
-        : cap(words(field));
-    return `${f} is locked in ${statusLabel(status)}.`;
+    return `${fieldLabel(field)} is locked in ${statusLabel(status)}.`;
   }
   if ("preconditions" in e) return preFailureText(e.preconditions.primary, ctx);
-  if ("not-independent" in e)
-    return e["not-independent"].role === "implementer"
-      ? "The reviewer must not be the implementer."
-      : "QA must not be run by the case author.";
+  if ("not-independent" in e) {
+    const r = e["not-independent"].role;
+    switch (r) {
+      case "implementer":
+        return "The reviewer must not be the implementer.";
+      case "case-author":
+        return "QA must not be run by the case author.";
+      default:
+        return assertNever(r, fallback);
+    }
+  }
   if ("dependency-cycle" in e)
     return `That creates a dependency cycle: ${e["dependency-cycle"].path.join(" → ")}.`;
   if ("doc-hash-mismatch" in e)
@@ -162,19 +351,26 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("report-exists" in e) return `Round ${e["report-exists"].round} already has a report.`;
   if ("body-too-large" in e) return `The text is over ${e["body-too-large"].limit} bytes.`;
-  if ("image-rejected" in e)
-    return e["image-rejected"].reason === "too-large"
-      ? "That image is too large."
-      : "That image type is not supported.";
+  if ("image-rejected" in e) {
+    const r = e["image-rejected"].reason;
+    switch (r) {
+      case "too-large":
+        return "That image is too large.";
+      case "media-type":
+        return "That image type is not supported.";
+      default:
+        return assertNever(r, fallback);
+    }
+  }
   if ("attachment-too-large" in e)
     return `The file is over ${e["attachment-too-large"].limit} bytes.`;
   if ("text" in e) {
     const t = e.text;
     if ("too-short" in t)
-      return `${fieldText(t["too-short"].field)} needs at least ${t["too-short"].min} characters.`;
+      return `${textFieldLabel(t["too-short"].field)} needs at least ${t["too-short"].min} characters.`;
     if ("too-long" in t)
-      return `${fieldText(t["too-long"].field)} allows at most ${t["too-long"].max} characters.`;
-    if ("shape" in t) return `${fieldText(t.shape.field)} is not valid.`;
+      return `${textFieldLabel(t["too-long"].field)} allows at most ${t["too-long"].max} characters.`;
+    if ("shape" in t) return `${textFieldLabel(t.shape.field)} is not valid.`;
     return assertNever(t, "That text is not valid.");
   }
   if ("id" in e) return "That id is not valid.";

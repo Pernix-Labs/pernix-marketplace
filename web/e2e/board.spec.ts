@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Status } from "../src/api";
-import { boardOf } from "./fake/fixtures";
+import { boardOf, event } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -172,6 +172,22 @@ test("mobile switcher opens on the status of the latest change", async ({ fake, 
   expect(s).toBe("qa");
   await expect(page.locator(".px-switch__name")).toHaveText(LABEL[s]);
   await expect(page.locator(".px-col")).toHaveAttribute("data-status", s);
+});
+
+test("mobile switcher: an empty first snapshot does not pin the initial status", async ({
+  fake,
+  page,
+}) => {
+  test.skip(!isMobile(page), "mobile switcher only");
+  fake.setBoard({ entries: [], at: 0 });
+  await ready(page, fake);
+  await expect(page.getByText("No items yet")).toBeVisible();
+  const b = boardOf(24);
+  const qa = b.entries.find((e) => e.status === "qa");
+  if (qa) qa.statusSince = Math.max(...b.entries.map((e) => e.statusSince)) + 1;
+  fake.setBoard(b);
+  fake.emit(event(b.entries[0].id));
+  await expect(page.locator(".px-switch__name")).toHaveText(LABEL.qa);
 });
 
 test("no horizontal page scroll at 1440, 393 and 320", async ({ fake, page }) => {

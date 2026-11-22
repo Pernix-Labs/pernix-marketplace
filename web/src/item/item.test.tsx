@@ -98,6 +98,19 @@ describe("notice precedence", () => {
       tone: "warning",
       title: "Paused",
     }));
+  test("paused body: the open assignment's pause SHA, else the flag text", () => {
+    const a = (end: unknown, sha: string | null) =>
+      ({ end, pause: { at: 0, sha, note: null } }) as unknown as ItemView["assignments"][number];
+    const paused = { flags: [flag("paused", "paused")] };
+    expect(noticeFor(v({ ...paused, assignments: [a(null, "4e1b9c0aa11ce5")] }))?.body).toBe(
+      "Last pushed 4e1b9c0. Resume from the foreman.",
+    );
+    expect(
+      noticeFor(v({ ...paused, assignments: [a({ at: 0 }, "4e1b9c0aa11ce5"), a(null, null)] }))
+        ?.body,
+    ).toBe(noticeFor(v(paused))?.body);
+    expect(noticeFor(v(paused))?.body).not.toContain("Last pushed");
+  });
   test("lww beats red CI and links to History", () =>
     expect(
       noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" } }), history: [ev(lww, 1, 0)] })),

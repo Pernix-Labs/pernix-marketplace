@@ -135,6 +135,7 @@ function becomeReady() {
     loginAsked = true;
     void client.system().then((r) => {
       if (r.ok) patch({ login: r.value.sync.ownLogins[0] ?? null, system: r.value });
+      else loginAsked = false;
     });
   }
 }

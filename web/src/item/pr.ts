@@ -1,4 +1,5 @@
-import type { ItemView, Millis } from "../api";
+import type { Ci, ItemView, Millis } from "../api";
+import { assertNever } from "../text/never";
 
 export type PrView = {
   checks: { name: string; result: "PASS" | "FAIL" | "Running"; age: Millis | null }[];
@@ -10,6 +11,18 @@ export type PrView = {
 export function prView(v: ItemView): PrView | null {
   if (!v.pr) return null;
   const { ci, ciAt } = v.pr;
-  const result = ci === "green" ? "PASS" : ci === "pending" ? "Running" : "FAIL";
-  return { checks: [{ name: "CI", result, age: ciAt }], prUrl: null, runUrl: null };
+  return { checks: [{ name: "CI", result: ciResult(ci), age: ciAt }], prUrl: null, runUrl: null };
+}
+
+function ciResult(ci: Ci): "PASS" | "FAIL" | "Running" {
+  if (typeof ci === "object") return "FAIL";
+  switch (ci) {
+    case "green":
+      return "PASS";
+    case "pending":
+      return "Running";
+    default:
+      assertNever(ci, "");
+      return "Running";
+  }
 }
