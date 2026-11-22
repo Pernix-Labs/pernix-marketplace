@@ -121,6 +121,8 @@ enum Mode {
     TokenOnly,
     /// `/healthz` answered 503 `unavailable` (daemon drain) with a body over 256 B.
     Draining,
+    /// Health ok, `POST /api/items` answers a created id, then closes on the next request.
+    CreateThenClose,
 }
 
 struct Case {
@@ -209,7 +211,7 @@ where
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let mut buf = Vec::new();
     loop {
-        // One GET head (no body) per request.
+        // One request head, then its `content-length` body (skipped).
         let end = loop {
             if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 break i + 4;
@@ -221,12 +223,25 @@ where
             }
         };
         let req: Vec<u8> = buf.drain(..end).collect();
-        let line = String::from_utf8_lossy(&req)
-            .lines()
-            .next()
-            .unwrap_or("")
-            .to_owned();
+        let head = String::from_utf8_lossy(&req).into_owned();
+        let line = head.lines().next().unwrap_or("").to_owned();
         seen.lock().unwrap().push(line.clone());
+        let len: usize = head
+            .lines()
+            .find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("content-length:")
+                    .map(|v| v.trim().parse().unwrap())
+            })
+            .unwrap_or(0);
+        while buf.len() < len {
+            let mut chunk = [0u8; 1024];
+            match s.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        buf.drain(..len);
         if mode == Mode::Silent {
             std::future::pending::<()>().await;
         }
@@ -259,6 +274,12 @@ where
                 ui: UiState::Ok,
             })
             .unwrap();
+            [response_head(body.len()), body].concat()
+        } else if mode == Mode::CreateThenClose {
+            if !line.starts_with("POST /api/items ") {
+                return;
+            }
+            let body = br#"{"item":"it_0123456789"}"#.to_vec();
             [response_head(body.len()), body].concat()
         } else if mode == Mode::Stall {
             [response_head(BODY_LEN), vec![b'x'; BODY_LEN / 2]].concat()
@@ -484,4 +505,73 @@ fn unreadable_pipe_file_is_not_connected_to() {
         String::from_utf8_lossy(&o.stderr)
     );
     assert_eq!(std::fs::read_to_string(&pipe).unwrap(), junk);
+}
+
+/// Transport lost after the create: one stderr line naming the created id and the key to
+/// rerun with, nothing on stdout (R5.2, R14.4).
+#[test]
+fn lost_after_create_names_the_created_id_on_one_line() {
+    let c = case(Some(Mode::CreateThenClose));
+    let a = c.data.join("a.md");
+    std::fs::write(&a, "a\n").unwrap();
+    let o = pernix_at(
+        &c,
+        &[
+            "--key",
+            "lost",
+            "item",
+            "create",
+            "--type",
+            "one-off",
+            "--title",
+            "Lost",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--attach",
+            a.to_str().unwrap(),
+        ],
+    );
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(3), "{err}");
+    assert!(o.stdout.is_empty());
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("created it_0123456789"), "{err}");
+    assert!(err.contains("rerun with --key lost"), "{err}");
+}
+
+/// Local pre-flight errors win over an unresolvable listener (no daemon, no `run/pipe` on
+/// Windows): the same exit class on every OS (R8.2, R15.1).
+#[test]
+fn local_checks_run_before_the_listener_is_resolved() {
+    let c = case(None);
+    let big = c.data.join("big.zip");
+    std::fs::File::create(&big)
+        .unwrap()
+        .set_len(pernix_model::FILE_MAX + 1)
+        .unwrap();
+    let missing = c.data.join("missing.md");
+    for (args, code) in [
+        (
+            vec!["item", "attach", "it_0123456789", big.to_str().unwrap()],
+            17,
+        ),
+        (
+            vec![
+                "item",
+                "edit",
+                "it_0123456789",
+                "--description-file",
+                missing.to_str().unwrap(),
+            ],
+            5,
+        ),
+    ] {
+        let o = pernix_at(&c, &args);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(code), "{args:?}: {err}");
+        assert!(o.stdout.is_empty());
+        assert_eq!(err.lines().count(), 1, "{err}");
+    }
 }

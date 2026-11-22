@@ -36,14 +36,7 @@ pub fn execute(
         let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
         return Local::Unreachable.code();
     };
-    let listener = match conn::listener(&data) {
-        Ok(l) => l,
-        Err(e) => {
-            // Never connect to the `run/pipe` file itself: it would get the token (R1.2).
-            conn::unreachable(err, &data.join("run").join("pipe"), &e);
-            return Local::Unreachable.code();
-        }
-    };
+    // Local checks first: the listener can fail on Windows only, and must not change the exit (R15.1).
     if let Err((code, line)) = check_uploads(plan) {
         let _ = writeln!(err, "{line}");
         return code;
@@ -53,6 +46,14 @@ pub fn execute(
         Err((code, line)) => {
             let _ = writeln!(err, "{line}");
             return code;
+        }
+    };
+    let listener = match conn::listener(&data) {
+        Ok(l) => l,
+        Err(e) => {
+            // Never connect to the `run/pipe` file itself: it would get the token (R1.2).
+            conn::unreachable(err, &data.join("run").join("pipe"), &e);
+            return Local::Unreachable.code();
         }
     };
     let token = match conn::token(&data) {

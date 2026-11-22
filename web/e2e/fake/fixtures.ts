@@ -93,6 +93,7 @@ export const system = {
     {
       repo: "repo-1",
       name: "pernix",
+      path: "/scratch/clones/pernix",
       project: "pernix",
       login: "octo",
       lastPush: T0,

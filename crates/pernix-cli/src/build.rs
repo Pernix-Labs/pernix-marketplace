@@ -1370,7 +1370,9 @@ mod tests {
             &["item", "pause", ID, "--note", &big][..],
             &["thread", "resolve", ID, "th_0123456789", "--note", &big],
             &["repo", "login", "r1", "--login", "bad login"],
-            &["repo", "login", "r1", "--login", "-alice"],
+            &["repo", "login", "r1", "--login=-alice"],
+            &["repo", "login", "r1", "--login", "alice-"],
+            &["logins", "set", "alice-"],
             &["logins", "set", "alice", "a_b"],
         ] {
             assert!(plan_of(a, &env(&[])).is_err(), "{a:?}");
@@ -1382,6 +1384,21 @@ mod tests {
             &["logins", "set", "alice", "bob"],
         ] {
             assert!(plan_of(a, &env(&[])).is_ok(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn login_rule_matches_the_store() {
+        let long = "a".repeat(39);
+        let longer = "a".repeat(40);
+        for s in [
+            "", &long, &longer, "-a", "a-", "A-1", "a_b", "é", "a", "a--b",
+        ] {
+            assert_eq!(
+                check_login("--login", s).is_ok(),
+                pernix_store::validate_login(s).is_ok(),
+                "{s:?}"
+            );
         }
     }
 
