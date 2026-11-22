@@ -15,7 +15,7 @@ const base: LiveState = {
   lastDataAt: null,
   board,
   needsYou: 7,
-  login: "aps",
+  login: "avery",
   sessionDialog: false,
   retryAt: null,
 };
