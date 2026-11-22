@@ -47,6 +47,17 @@ const GH_ENV: [(&str, &str); 3] = [
     ("GH_NO_UPDATE_NOTIFIER", "1"),
     ("NO_COLOR", "1"),
 ];
+/// Copied from the caller's env when set: gh config/keyring (APPDATA, GH_CONFIG_DIR,
+/// XDG_*, DBUS), Go networking on Windows (SystemRoot). Never GH_TOKEN or GITHUB_TOKEN.
+const PASS_THROUGH: [&str; 7] = [
+    "APPDATA",
+    "LOCALAPPDATA",
+    "SystemRoot",
+    "GH_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+];
 const POLL: Duration = Duration::from_millis(10);
 
 /// Absolute path of `prog` from `PATH` entries only (Windows: `<name>.exe`).
@@ -77,7 +88,8 @@ fn command(exe: &Path) -> Command {
 }
 
 /// Runs `prog` with null stdin, `env_add` on top of a cleared env; killed after `timeout`.
-/// The cleared env keeps `HOME`, `USERPROFILE` and `PATH` from `env` so `gh` finds its config.
+/// The cleared env keeps `HOME`, `USERPROFILE` and `PATH` from `env` plus [`PASS_THROUGH`]
+/// from the process env, so `gh` finds its config and keyring. A token reaches only via `env_add`.
 pub fn run(
     prog: Prog,
     args: &[&OsStr],
@@ -97,6 +109,11 @@ pub fn run(
         ("PATH", &env.path),
     ] {
         if let Some(v) = v {
+            cmd.env(k, v);
+        }
+    }
+    for k in PASS_THROUGH {
+        if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
         }
     }
@@ -214,6 +231,24 @@ mod tests {
         }
         assert_eq!(news, 1, "exactly one {new}");
         assert_eq!(Prog::ALL.len(), 3);
+    }
+
+    #[test]
+    fn pass_through_is_fixed_and_tokenless() {
+        assert_eq!(
+            PASS_THROUGH,
+            [
+                "APPDATA",
+                "LOCALAPPDATA",
+                "SystemRoot",
+                "GH_CONFIG_DIR",
+                "XDG_CONFIG_HOME",
+                "XDG_RUNTIME_DIR",
+                "DBUS_SESSION_BUS_ADDRESS",
+            ]
+        );
+        assert!(!PASS_THROUGH.contains(&"GH_TOKEN"));
+        assert!(!PASS_THROUGH.contains(&"GITHUB_TOKEN"));
     }
 
     #[test]
