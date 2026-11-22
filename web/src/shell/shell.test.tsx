@@ -70,7 +70,7 @@ describe("desktop", () => {
     expect(html).toContain('aria-label="Main"');
     for (const w of ["Pernix", "Mission Control", "Board", "Needs you", "Project", "System"])
       expect(html).toContain(w);
-    expect(text(html)).toContain("Needs you 7 , 7 waiting");
+    expect(html).toContain('aria-label="Needs you, 7 waiting"');
     expect(html).toContain('aria-current="page"');
     expect(html).toMatch(
       /<button type="button" class="px-btn px-btn--secondary px-btn--md">New item/,
@@ -158,7 +158,7 @@ describe("mobile", () => {
     expect(html).not.toContain("Mission Control");
     expect(html).toContain('aria-label="New item"');
     expect(html).toContain('class="px-tabbar" aria-label="Main"');
-    expect(text(html)).toContain("Needs you , 7 waiting");
+    expect(html).toContain('aria-label="Needs you, 7 waiting"');
     expect(html).not.toContain("Account menu");
   });
 

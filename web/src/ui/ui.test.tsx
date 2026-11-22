@@ -55,7 +55,7 @@ test("NavItem folds the count into its name", () => {
   const html = renderToString(
     <NavItem href="/needs-you" icon="inbox" label="Needs you" count={7} />,
   );
-  expect(html).toContain('<span class="px-sr-only">, 7 waiting</span>');
+  expect(html).toContain('aria-label="Needs you, 7 waiting"');
 });
 
 test("BottomSheet stacks the Dialog footer with the primary action on top", () => {

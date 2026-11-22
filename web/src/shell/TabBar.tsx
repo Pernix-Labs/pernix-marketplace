@@ -25,6 +25,7 @@ export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: n
             href={d.href}
             class={on ? "px-tab px-tab--active" : "px-tab"}
             aria-current={on ? "page" : undefined}
+            aria-label={count > 0 ? `${d.label}, ${count} waiting` : undefined}
           >
             <span class="px-tab__icon">
               <Icon name={d.icon} />
@@ -35,7 +36,6 @@ export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: n
               )}
             </span>
             <span>{d.label}</span>
-            {count > 0 && <span class="px-sr-only">, {count} waiting</span>}
           </Link>
         );
       })}

@@ -18,16 +18,14 @@ export function NavItem({ href, onClick, icon, label, active = false, count }: N
       onClick={onClick}
       class={active ? "px-nav px-nav--active" : "px-nav"}
       aria-current={active ? "page" : undefined}
+      aria-label={count !== undefined ? `${label}, ${count} waiting` : undefined}
     >
       <Icon name={icon} />
       <span>{label}</span>
       {count !== undefined && (
-        <>
-          <span aria-hidden="true">
-            <CountBadge count={count} tone="alert" />
-          </span>
-          <span class="px-sr-only">, {count} waiting</span>
-        </>
+        <span aria-hidden="true">
+          <CountBadge count={count} tone="alert" />
+        </span>
       )}
     </a>
   );

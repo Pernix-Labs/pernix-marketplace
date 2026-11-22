@@ -56,10 +56,14 @@ test("down: Offline banner with data time, recovers on the next 5 s retry", asyn
   await page.evaluate(() => {
     (window as unknown as { px: number }).px = 1;
   });
-  await expect(async () => {
+  for (let i = 0; i < 2 && !(await page.locator(connected).isVisible()); i++) {
     await advance(page, fake, 5_000);
-    await expect(page.locator(connected)).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 10_000 });
+    await page
+      .locator(connected)
+      .waitFor({ timeout: 1_000 })
+      .catch(() => {});
+  }
+  await expect(page.locator(connected)).toBeVisible({ timeout: 1_000 });
   await expect(banner).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { px?: number }).px)).toBe(1);
 });
