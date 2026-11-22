@@ -53,6 +53,8 @@ pub fn build<'a>(
                 .iter()
                 .find(|r| r.id == s.orca_id)
                 .map_or(&*s.orca_id, |r| &*r.name),
+            // Slot paths come from Orca's JSON strings, so they are UTF-8.
+            path: s.path.to_str().unwrap_or_default(),
             project: snap
                 .projects
                 .rows

@@ -132,6 +132,7 @@ async fn two_daemons_one_remote() {
     // Routes take the Orca id as `repo`; `name` is for display.
     assert_eq!(main_row(&s)["repo"], REPO, "{s}");
     assert_eq!(main_row(&s)["name"], "repo-1", "{s}");
+    assert_eq!(main_row(&s)["path"], mb.to_str().expect("utf-8"), "{s}");
     assert_eq!(s["repos"][1]["state"], "skipped-not-git", "{s}");
     assert_eq!(ok(&hb.get("/api/board").await)["entries"], json!([]));
 

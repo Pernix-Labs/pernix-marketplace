@@ -929,6 +929,8 @@ pub struct RepoRow<'a> {
     pub repo: &'a str,
     /// Orca display name (the id when Orca does not list the repo).
     pub name: &'a str,
+    /// Main checkout path of the clone (AM4).
+    pub path: &'a str,
     pub project: Option<&'a str>,
     pub login: Option<&'a str>,
     pub last_push: Option<Millis>,

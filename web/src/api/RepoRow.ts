@@ -10,4 +10,8 @@ repo: string,
 /**
  * Orca display name (the id when Orca does not list the repo).
  */
-name: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, };
+name: string, 
+/**
+ * Main checkout path of the clone (AM4).
+ */
+path: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, };
