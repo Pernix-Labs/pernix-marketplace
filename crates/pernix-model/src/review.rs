@@ -18,7 +18,7 @@ pub enum Verdict {
 
 /// Code Review sub-state. `rejections`/`overrides` drive the round cap (design D11).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewState {
     pub rounds: Vec<ReviewRound>,
@@ -30,7 +30,7 @@ pub struct ReviewState {
 
 /// Round `n` reviews `from..to` (`from` = None means branch base).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewRound {
     pub n: u16,

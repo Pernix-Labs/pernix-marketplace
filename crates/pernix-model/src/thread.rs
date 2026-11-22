@@ -1,13 +1,13 @@
 //! Comment threads and posts (R14).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::actor::ActorRef;
 use crate::id::{AttachmentId, ItemId, PostId, ThreadId};
 use crate::time::Millis;
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub id: ThreadId,
@@ -18,7 +18,7 @@ pub struct Thread {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ThreadState {
     Open,
@@ -30,7 +30,7 @@ pub enum ThreadState {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Post {
     pub id: PostId,

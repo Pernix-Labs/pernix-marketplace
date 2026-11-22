@@ -1,6 +1,7 @@
 //! `Core`: open repos, the index, derived data, event log, logins, config. Every write =
 //! verify actor -> channel table -> load -> rules -> save -> index -> events (design "Overview").
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read as _;
@@ -591,7 +592,7 @@ impl Core {
             wire::Applied {
                 item: item.id,
                 replayed,
-                events: &events,
+                events: Cow::Borrowed(&events),
                 item_view: Some(v),
             },
             out,
@@ -865,11 +866,11 @@ impl Core {
                     _ => AssigneeView::None,
                 },
             },
-            deps: &item.deps,
+            deps: Cow::Borrowed(&item.deps),
             skips: item.skips,
             auto_approve: item.auto_approve,
             auto_merge: item.auto_merge,
-            docs: item.docs.as_deref(),
+            docs: item.docs.as_deref().map(Cow::Borrowed),
             branch: item.branch.as_deref(),
             head: item.head,
             review: ReviewView {
@@ -906,14 +907,14 @@ impl Core {
                         by: av(r.by),
                         head: r.head,
                         at: r.at,
-                        cases: &r.cases,
+                        cases: Cow::Borrowed(&r.cases),
                     })
                     .collect(),
                 rejections: item.qa.rejections,
                 overrides: item.qa.overrides,
                 held_since: item.qa.held_since,
             },
-            pr: item.pr.as_ref(),
+            pr: item.pr.as_ref().map(Cow::Borrowed),
             assignments: item
                 .assignments
                 .iter()
@@ -923,10 +924,10 @@ impl Core {
                     worktree: &a.worktree,
                     actor: av(pernix_model::ActorRef::Agent(a.actor)),
                     started: a.started,
-                    end: a.end.as_ref(),
+                    end: a.end.as_ref().map(Cow::Borrowed),
                     last_pushed: a.last_pushed,
-                    pause: a.pause.as_ref(),
-                    worktree_fate: a.worktree_fate.as_ref(),
+                    pause: a.pause.as_ref().map(Cow::Borrowed),
+                    worktree_fate: a.worktree_fate.as_ref().map(Cow::Borrowed),
                 })
                 .collect(),
             attachments: item
@@ -935,7 +936,7 @@ impl Core {
                 .map(|a| AttachmentView {
                     id: a.id,
                     name: &a.name,
-                    media: &a.media,
+                    media: Cow::Borrowed(&a.media),
                     size: a.size,
                     hash: a.hash,
                     lines: a.lines,
@@ -970,8 +971,8 @@ impl Core {
                             body: &p.body,
                             body_html: posts.next().map_or("", |h| h),
                             needs_reply: p.needs_reply,
-                            images: &p.images,
-                            cites: &p.cites,
+                            images: Cow::Borrowed(&p.images),
+                            cites: Cow::Borrowed(&p.cites),
                         })
                         .collect(),
                 })
@@ -988,7 +989,7 @@ impl Core {
                     by: av(s.by),
                     at: s.at,
                     target: s.target,
-                    notes: &s.notes,
+                    notes: Cow::Borrowed(&s.notes),
                 })
                 .collect(),
             actors: (0..item.actors.len())
@@ -1000,7 +1001,7 @@ impl Core {
                 .collect(),
             created_by: av(item.created_by),
             human_go: item.human_go,
-            relates_to: &item.relates_to,
+            relates_to: Cow::Borrowed(&item.relates_to),
             outcome: item.outcome,
             history: order
                 .into_iter()
@@ -1013,7 +1014,7 @@ impl Core {
                     at: h[i].at,
                     actor: av(h[i].actor),
                     channel: h[i].channel,
-                    op: &h[i].op,
+                    op: Cow::Borrowed(&h[i].op),
                 })
                 .collect(),
             moves: t.moves.each_ref().map(|m| MoveView {
@@ -1024,7 +1025,7 @@ impl Core {
                         needs: needs_view(*needs),
                     },
                     MoveVerdict::Rejected { error, needs } => MoveVerdictView::Rejected {
-                        error,
+                        error: Cow::Borrowed(error),
                         needs: needs_view(*needs),
                     },
                 },

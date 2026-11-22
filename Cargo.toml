@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["json", "query"] } # routing and extractors on own hyper conns (P5 DE8)
 bytes = { version = "=1.12.1", default-features = false, features = ["std"] } # encode SSE frames once, share by refcount (P5 perf)
+clap = { version = "=4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] } # pernix arg tree, per-command help, parity walk (P6 DC2)
 getrandom = { version = "=0.4.3", default-features = false, features = ["std"] } # entropy for ids, tokens, session ids, boot id (P5)
 http-body-util = { version = "=0.1.5", default-features = false } # StreamBody for SSE frames without per-event alloc (P5)
 hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"] } # HTTP/1.1 conns on own accept loops, TCP, unix, pipe (P5 DE8)

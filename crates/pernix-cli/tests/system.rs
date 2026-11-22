@@ -1,0 +1,113 @@
+//! System status and its actions through the binary (R11, design 12 "the CLI reports the
+//! same"): every block, per-section read path and age, repo path; push, sync, read-now, health.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::support::Daemon;
+use common::support::world::{FIXTURES, one_repo};
+use common::{expect, world};
+use pernix_model::wire::SystemStatus;
+use serde_json::Value;
+
+#[test]
+fn system_blocks_and_actions() {
+    let (d, fakes) = world("cli-system", &["a1"]);
+    let run = |args: &[&str]| expect(&d, &fakes, &[], args, 0);
+
+    let v = roundtrip!(SystemStatus<'_>, run(&["--json", "system"]));
+    let text = run(&["system"]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("daemon  "), "{text}");
+    assert!(
+        lines[0].contains(v["daemon"]["cliSocket"].as_str().unwrap()),
+        "{text}"
+    );
+    assert!(lines.iter().any(|l| l.starts_with("orca  ")), "{text}");
+    assert!(
+        lines.iter().any(|l| l.starts_with("  last good read ")),
+        "{text}"
+    );
+    for s in v["orca"]["sections"].as_array().unwrap() {
+        let want = format!(
+            "  section {}  {}  ",
+            s["section"].as_str().unwrap(),
+            s["path"].as_str().unwrap()
+        );
+        assert!(lines.iter().any(|l| l.starts_with(&want)), "{want}: {text}");
+    }
+    assert!(
+        lines.iter().any(|l| l.starts_with("sync  repos ")),
+        "{text}"
+    );
+    let main = d.scratch.root.join("main");
+    let repo = format!(
+        "repo r1  {}  {}  ",
+        v["repos"][0]["name"].as_str().unwrap(),
+        main.display()
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with(&repo) && l.contains("login alice")),
+        "{repo}: {text}"
+    );
+    assert_eq!(v["repos"][0]["path"], main.to_str().unwrap());
+
+    // Actions.
+    assert_eq!(run(&["repo", "push", "r1", "off"]), "r1: push off\n");
+    let v: Value = serde_json::from_str(&run(&["--json", "repo", "push", "r1", "on"])).unwrap();
+    assert_eq!(v["push"], true);
+    assert_eq!(run(&["repo", "sync", "r1"]), "queued\n");
+    assert_eq!(run(&["orca", "read-now"]), "queued\n");
+    let health = run(&["daemon", "status"]);
+    let pid = std::process::id();
+    assert!(
+        health.starts_with("pernix ") && health.contains(&format!(" protocol 1 pid {pid} boot ")),
+        "{health}"
+    );
+    assert!(health.ends_with(" ui ok\n"), "{health}");
+    assert!(common::calls(&fakes).is_empty());
+}
+
+/// Socket shape drift routes `terminal.list` to the CLI: the state block lists it with floor.
+#[test]
+fn degraded_orca_lists_cli_routed_methods() {
+    let mut d = Daemon::new("cli-degraded");
+    d.procs = Some(common::support::outside_peer());
+    one_repo(&d, "alice", &["a1"]);
+    std::fs::write(d.fixtures.join("terminal.list.json"), r#"{"terminals":{}}"#).unwrap();
+    let cli_fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(FIXTURES)
+        .join("cli/terminal.list.json");
+    std::fs::write(
+        d.orca_cli.with_file_name("fake-orca.cfg"),
+        format!("terminal list --json\t{}\t0\n", cli_fixture.display()),
+    )
+    .unwrap();
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let v = loop {
+        let v: Value =
+            serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "system"], 0)).unwrap();
+        if v["orca"]["state"]["degraded"].is_object() {
+            break v;
+        }
+        assert!(Instant::now() < deadline, "never degraded: {v}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    for c in v["orca"]["state"]["degraded"]["cli"].as_array().unwrap() {
+        let want = format!(
+            "  cli-routed {} ({}, floor {}s)",
+            c["method"].as_str().unwrap(),
+            c["reason"].as_str().unwrap(),
+            c["floorS"]
+        );
+        assert!(text.contains(&want), "{want}: {text}");
+    }
+    assert!(text.contains("orca  degraded  "), "{text}");
+}

@@ -1,0 +1,83 @@
+# Journal: 2026-11-22-cli
+run: run_4b7aeb1b9976
+
+- 2026-11-22T07:29:13Z run-created — run_4b7aeb1b9976
+- 2026-11-22T07:29:13Z supervised — task task_c0e2a81bda81 dispatch ctx_5b7159356cc6
+- 2026-11-22T07:37:51Z gate — ask gate_56ddd70bb3d4 on task_8f3ff2940eb7 (status completed): requirements.md approve?
+- 2026-11-22T07:38:31Z gate — requirements.md approve (foreman; Q1 a env PERNIX_AGENT/PERNIX_MODEL, Q2 a RepoRow.path AM4 via xtask gen-ts only, Q3 source default, Q4 out of P6; AM1-AM3 accepted, AM3 exactly gh/git config --get/URL opener each tested, opener never runs in tests)
+- 2026-11-22T07:50:09Z gate — ask gate_45c1bbc969d5 on task_900c437c07fa (status completed): design.md approve?
+- 2026-11-22T07:50:36Z gate — design.md approve (foreman; conditions: AM1 own first task, P5 alloc/perf ceilings unchanged + TS byte-equal as acceptance, ask before raising any P5 ceiling; real Opener never executed in any test or local check, design.md names the one URL-opening command)
+- 2026-11-22T07:54:32Z gate — ask gate_784e937c7fc9 on task_f5417a6bc812 (status completed): tasks.md approve?
+- 2026-11-22T07:54:57Z gate — tasks.md approve (foreman; record-only K18 figures in design.md accepted)
+- 2026-11-22T07:55:01Z dag-materialized — 10 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_4b7aeb1b9976/dag-map.json)
+- 2026-11-22T08:10:16Z worker_done — coord 1, sha 5ae3a69, AM1 landed, P5 ceilings unchanged, TS byte-equal
+- 2026-11-22T08:10:16Z verify-minted — coord 1 round 1, task task_f44523ffddf0
+- 2026-11-22T08:21:53Z verdict — coord 1 APPROVE
+- 2026-11-22T08:24:25Z worker_done — coord 4, sha 621a313, clap =4.6.7, stubs, fake-tool, harness; extra tests/harness.rs
+- 2026-11-22T08:24:26Z verify-minted — coord 4 round 1, task task_d6160bfd46ee
+- 2026-11-22T08:33:01Z verdict — coord 4 APPROVE
+- 2026-11-22T08:33:01Z note — verify-4 nits for final review: tests/common/mod.rs:34 HOME dir never created; :47 token-leak assert skipped when cli.token absent
+- 2026-11-22T08:34:04Z worker_done — coord 2, sha 738485a, ROUTES 20 rows + source + listener tests
+- 2026-11-22T08:34:04Z verify-minted — coord 2 round 1, task task_efcdf397d960
+- 2026-11-22T08:36:14Z note — task 5 Q: transport.rs tests at library level in re-executed child processes (O1); binary-level --json and download -o stall cases moved to task 7 (send to its worker at dispatch)
+- 2026-11-22T08:41:47Z verdict — coord 2 APPROVE
+- 2026-11-22T09:01:25Z worker_done — coord 6, sha 8f681af, FORMS/plan/parity; handoff: Method::Delete, holes in run.rs, inline --body >64KiB local too-large
+- 2026-11-22T09:01:25Z verify-minted — coord 6 round 1, task task_41848cebf986
+- 2026-11-22T09:01:25Z note — task 7 handoff: fill Plan holes in run.rs, map Route.method incl. DELETE, refuse inline --body over P2 limit locally (R7.5)
+- 2026-11-22T09:10:58Z worker_done — coord 3, sha 37b8440, based on main without AM1; merged clean into spec branch, verifier gates merged HEAD
+- 2026-11-22T09:10:59Z verify-minted — coord 3 round 1, task task_5e29894b9984
+- 2026-11-22T09:12:26Z rework-minted — coord 3 round 1, task task_adae62a66796
+- 2026-11-22T09:21:30Z worker_done — coord 3, sha 8093a74, rework 1: RepoRow literals in wire_roundtrip
+- 2026-11-22T09:21:30Z verify-minted — coord 3 round 2, task task_319a139ede9f
+- 2026-11-22T09:29:17Z verdict — coord 3 APPROVE
+- 2026-11-22T09:36:15Z verdict — coord 6 APPROVE
+- 2026-11-22T09:36:15Z note — verify-6 nit for final review: build.rs:788 rejects --via without claim (stricter than R6.3)
+- 2026-11-22T09:48:07Z worker_done — coord 8, sha 9625117, spawn+login units; open point: child env cleared to HOME/USERPROFILE/PATH, Windows gh may need APPDATA/SystemRoot
+- 2026-11-22T09:48:07Z verify-minted — coord 8 round 1, task task_a2d445f952c1
+- 2026-11-22T09:50:36Z rework-minted — coord 8 round 1, task task_e13faedcf2d2
+- 2026-11-22T10:04:57Z worker_done — coord 8, sha fb4e3ed, rework 1: env pass-through list
+- 2026-11-22T10:04:57Z verify-minted — coord 8 round 2, task task_48736512e3f8
+- 2026-11-22T10:04:57Z note — flake seen: pernix-orca drift too_large_line_fails_typed_and_the_next_read_works (passed on rerun); watch in local CI record
+- 2026-11-22T10:13:23Z verdict — coord 8 APPROVE
+- 2026-11-22T10:13:23Z note — verify-8 nits for final review: spawn.rs:115 var_os bypasses read-once Env; spawn.rs:237 test asserts const equals itself
+- 2026-11-22T10:42:53Z worker_done — coord 5, sha 95e6cd3, transport; watchdog stderr-lock deadlock fixed; Body::File carries media; binary stall variants -> task 7
+- 2026-11-22T10:42:54Z verify-minted — coord 5 round 1, task task_dd9d7b36c919
+- 2026-11-22T10:50:09Z rework-minted — coord 5 round 1, task task_1b80445a1e2e
+- 2026-11-22T10:50:09Z note — verify-5 note for task 10/final: conn.rs:207 Arc on watchdog may exceed post-parse alloc budget 10
+- 2026-11-22T10:59:51Z worker_done — coord 5, sha 856856d, rework 1: send_file split, big-head + missing-socket tests
+- 2026-11-22T10:59:51Z verify-minted — coord 5 round 2, task task_c99e557451d9
+- 2026-11-22T11:07:30Z verdict — coord 5 APPROVE
+- 2026-11-22T11:07:30Z note — final review: http.rs:244 TOKEN test literal is 64 hex (token-shaped rule) - build it at runtime instead
+- 2026-11-22T11:10:59Z worker_done — coord 7, sha dd72a5c, run/out/e2e; edited tests/common (kill deadline, helpers); stall cases unix-only; needs-credentials unit-only; merged as 323e6c3 with rework-5
+- 2026-11-22T11:10:59Z verify-minted — coord 7 round 1, task task_8646fb67a71d
+- 2026-11-22T11:18:50Z verdict — coord 7 APPROVE
+- 2026-11-22T11:18:50Z note — verify-7 nits for final review: run.rs:484 single-mutation composites omit staged hashes on failure + 2 stderr lines vs R14.4; out.rs:484 omits DaemonInfo.starts_at_login (R11.1); run.rs:28 BODY_MAX duplicated; run.rs File ref unit tests only e2e. run.rs:450 gh under armed watchdog sent to task 9
+- 2026-11-22T11:26:58Z note — task 9 allowed to edit fake-tool.rs: optional sleep_ms script column for slow-gh test
+- 2026-11-22T11:34:44Z worker_done — coord 9, sha b1f1984, login/session/spawned e2e; watchdog disarmed around gh; fake-tool sleep column (approved)
+- 2026-11-22T11:34:44Z verify-minted — coord 9 round 1, task task_565cf41eb567
+- 2026-11-22T11:42:35Z note — task 10: alloc show 16/10, move 20/14 over budget; Files widened to run.rs+conn.rs to cut (no budget change); perf budgets hold (--version 2.41ms, show 2.99ms, move 14.59ms)
+- 2026-11-22T11:43:03Z verdict — coord 9 APPROVE
+- 2026-11-22T12:00:35Z note — design.md reopened (draft) in spec-10 worktree for record-only K18 figures (foreman accepted at tasks gate); coordinator re-approves after merge
+- 2026-11-22T12:01:34Z worker_done — coord 10, sha c88379c, alloc 9/13, perf within budgets, figures recorded; tests 897+919 pass
+- 2026-11-22T12:01:34Z verify-minted — coord 10 round 1, task task_db3074bbeac7
+- 2026-11-22T12:01:34Z note — design.md re-approved after record-only K18 figures
+- 2026-11-22T12:12:58Z note — design.md reopened (draft) for task 10 rework: record fake-orca release prerequisite (record-only)
+- 2026-11-22T12:12:58Z rework-minted — coord 10 round 1, task task_621160e873ab
+- 2026-11-22T12:26:08Z worker_done — coord 10, sha 2273a8f, rework 1: shared-timeout test, DC6 line, fake-orca prerequisite
+- 2026-11-22T12:26:08Z verify-minted — coord 10 round 2, task task_201c5172f48e
+- 2026-11-22T12:26:08Z note — design.md re-approved after record-only DC6 line and perf prerequisite
+- 2026-11-22T12:34:37Z verdict — coord 10 APPROVE
+- 2026-11-22T12:37:36Z closeout — all 10 coords approved; closeout 9509608 (2 stale comments)
+- 2026-11-22T12:37:53Z note — review round 1 dispatched (assisted-review, independent worker)
+- 2026-11-22T12:50:20Z note — review 1: 11 findings (F1-F11), all accepted; rework with journaled nits
+- 2026-11-22T13:13:10Z note — review 1 rework merged 338d588 (F1-F11, N1-N8); 903/925 tests pass; alloc 9/13
+- 2026-11-22T13:13:50Z note — W1 merged to main as 7834ff3; no shared files; P6 rebases onto origin/main and reruns xtask gen-ts (foreman ruling Q2)
+- 2026-11-22T13:30:00Z note — review 2: 4 findings G1-G4 (1 low bug, 2 test gaps, 1 nit), all accepted; rework dispatched; local CI at 920264c running, rerun on new head
+- 2026-11-22T13:34:58Z note — disk full (ENOSPC) stopped review-2 rework worker; removed coordinator target/ (~20 GiB freed); both workers told to resume
+- 2026-11-22T13:36:16Z gate — ask null on task_7a290979cab8 (status dispatched): web fixture RepoRow.path edit + Docker Desktop down
+- 2026-11-22T13:36:27Z note — previous gate line void: gate-create refused (task has active dispatch); ask msg_2de3f8e6edda sent without gate row (Q5 web fixture RepoRow.path, Q6 Docker Desktop down)
+- 2026-11-22T13:37:50Z note — foreman Q5 O1: web/e2e/fake/fixtures.ts RepoRow.path edit allowed (web/ diff = 2 files); Q6: Docker stays down, human asked to restart; Linux marked not run unless docker info succeeds before verdict ask; cleanup freed ~10.6 GiB (coordinator target/ 9.7 GiB + test scratch 0.9 GiB)
+- 2026-11-22T13:40:39Z note — local CI 920264c: mac cargo fail only at test --all-features (pernix-daemon events.rs ring_overflow_and_stalled_subscriber 404 vs 200, passed in default run; watch on final head), mac web fail only at typecheck (fixtures.ts RepoRow.path, fix in review-2 rework), Windows cross-clippy pass, Linux not run (Docker down); record .claude/orca-spec/runs/run_4b7aeb1b9976/local-ci-record.md
+- 2026-11-22T13:45:50Z note — human via foreman: delete this spec's temp claude session files; removed 21 disposed-worker session dirs under the spec-cli temp dir plus spec-review1 and spec-10-rework1 temp dirs (26 MiB); CI browsers were in the deleted clone's web/.cache; ~/Library/Caches/ms-playwright (Nov 12) is not ours, untouched; Docker back, Linux jobs run on final head
+- 2026-11-22T13:51:45Z note — review 2 rework merged fb64753 (G1-G4 + fixtures.ts path); 906/928 tests pass; alloc 9/13; temp dirs of disposed workers removed
+- 2026-11-22T14:24:05Z gate — ask gate_8063654e86a3 on task_d0db09a353b1 (status completed): PR #14 verdict?

@@ -1,5 +1,6 @@
 //! The axum `Router` (design "Routes") and the `Gate` / `Who` / `Idem` extractors.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -137,6 +138,50 @@ pub struct Conn {
     pub app: Arc<App>,
     pub info: ConnInfo,
 }
+
+/// Listeners a route answers on; elsewhere it is `not-found` with id `route` (R5.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    Both,
+    Ui,
+    Cli,
+}
+
+/// One row of the design "Routes" table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RouteSpec {
+    pub method: &'static str,
+    pub path: &'static str,
+    pub on: On,
+}
+
+const fn r(method: &'static str, path: &'static str, on: On) -> RouteSpec {
+    RouteSpec { method, path, on }
+}
+
+/// Every route `router()` serves, as data for the CLI parity test (R4.5); tests keep them equal.
+pub const ROUTES: &[RouteSpec] = &[
+    r("GET", "/healthz", On::Both),
+    r("POST", "/api/session/token", On::Cli),
+    r("POST", "/api/session", On::Ui),
+    r("DELETE", "/api/session", On::Cli),
+    r("GET", "/api/board", On::Both),
+    r("POST", "/api/items", On::Both),
+    r("POST", "/api/items/{id}/commands", On::Both),
+    r("GET", "/api/items/{id}", On::Both),
+    r("POST", "/api/items/{id}/uploads", On::Both),
+    r("GET", "/api/items/{id}/attachments/{at}", On::Both),
+    r("GET", "/api/items/{id}/attachments/{at}/rendered", On::Both),
+    r("GET", "/api/items/{id}/attachments/{at}/notes", On::Both),
+    r("POST", "/api/render", On::Both),
+    r("GET", "/api/events", On::Ui),
+    r("GET", "/api/system", On::Both),
+    r("POST", "/api/repos/push-policy", On::Both),
+    r("POST", "/api/repos/sync", On::Both),
+    r("POST", "/api/orca/read-now", On::Both),
+    r("POST", "/api/repos/login", On::Both),
+    r("PUT", "/api/logins", On::Both),
+];
 
 /// Every route of both listeners; `/api/*` need auth. Security headers on every response (R5.10).
 pub fn router() -> Router<Conn> {
@@ -896,7 +941,7 @@ async fn login(
         Ok(to_json(&wire::LoginBound {
             repo,
             login,
-            own_logins: core.own_logins(),
+            own_logins: Cow::Borrowed(core.own_logins()),
         }))
     })
     .await;
@@ -920,10 +965,57 @@ async fn logins(
     let r = with_core(&c.app, move |core, _| {
         core.set_logins(&lower)?;
         Ok(to_json(&wire::OwnLogins {
-            own_logins: core.own_logins(),
+            own_logins: Cow::Borrowed(core.own_logins()),
         }))
     })
     .await;
     c.app.wake.notify_one();
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ROUTES;
+
+    /// `(path, METHOD)` for every `.route("<p>", ...)` in `router()`, read from this source.
+    fn routed() -> Vec<(String, String)> {
+        let src = include_str!("routes.rs");
+        let start = src.find("pub fn router()").expect("router fn");
+        let body = &src[start..];
+        let body = &body[..body.find(".fallback(").expect("fallback")];
+        let mut out = Vec::new();
+        for chunk in body.split(".route(").skip(1) {
+            let q = chunk.find('"').expect("path literal") + 1;
+            let path = &chunk[q..q + chunk[q..].find('"').expect("closing quote")];
+            let mut n = 0;
+            for m in ["get", "post", "put", "delete", "patch"] {
+                let call = format!("{m}(");
+                let calls = chunk.match_indices(&call).filter(|(i, _)| {
+                    !chunk[..*i]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == ':')
+                });
+                for _ in calls {
+                    out.push((path.to_owned(), m.to_ascii_uppercase()));
+                    n += 1;
+                }
+            }
+            assert!(n > 0, "no method chained for {path}");
+        }
+        out
+    }
+
+    #[test]
+    fn routes_table_matches_router_source() {
+        let mut src = routed();
+        let mut table: Vec<_> = ROUTES
+            .iter()
+            .map(|r| (r.path.to_owned(), r.method.to_owned()))
+            .collect();
+        src.sort();
+        table.sort();
+        assert_eq!(src, table);
+        assert_eq!(ROUTES.len(), 20);
+    }
 }

@@ -1,5 +1,7 @@
 //! System status (R15) from `Core`, the published Orca state and daemon info.
 
+use std::borrow::Cow;
+
 use pernix_model::wire::{
     CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView, ReadPath, RepoRow,
     RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
@@ -51,6 +53,8 @@ pub fn build<'a>(
                 .iter()
                 .find(|r| r.id == s.orca_id)
                 .map_or(&*s.orca_id, |r| &*r.name),
+            // Slot paths come from Orca's JSON strings, so they are UTF-8.
+            path: s.path.to_str().unwrap_or_default(),
             project: snap
                 .projects
                 .rows
@@ -72,7 +76,7 @@ pub fn build<'a>(
             .iter()
             .filter_map(|s| s.repo.as_ref())
             .fold(0u32, |n, r| n.saturating_add(r.ahead())),
-        own_logins: core.own_logins(),
+        own_logins: Cow::Borrowed(core.own_logins()),
     };
     SystemStatus {
         daemon,

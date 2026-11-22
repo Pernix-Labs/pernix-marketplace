@@ -1,0 +1,780 @@
+//! `--json` passthrough and human text (design "Human output"). Human mode decodes through
+//! `serde_json::Value`, then `T::deserialize(&value)` (DC5), so borrowed `&str` fields work for
+//! escaped strings too. No colour, no control codes.
+
+use std::fmt::Write as _;
+use std::io::{self, Write};
+
+use pernix_model::wire::{
+    ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemView,
+    LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, Rendered, RepoState, Revoked,
+    SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+};
+use pernix_model::{FlagSet, Millis, Op, RuleError};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::exit::Local;
+
+/// Response type to format in human mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Board,
+    Item,
+    Applied,
+    Notes,
+    Staged,
+    System,
+    Health,
+    /// `html` field bytes (`render`).
+    Html,
+    Other,
+}
+
+/// `--json`: body unchanged + LF.
+pub fn json(out: &mut dyn Write, body: &[u8]) -> io::Result<()> {
+    out.write_all(body)?;
+    out.write_all(b"\n")
+}
+
+/// What a human formatter needs besides the body.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Opts {
+    /// Print the daemon's HTML instead of markdown source (`--html`).
+    pub html: bool,
+    /// `item create`: the new id goes first.
+    pub created: bool,
+    /// Local wall clock, ms since the epoch (ages of since/flag fields).
+    pub now: i64,
+}
+
+fn decode<'a, T: Deserialize<'a>>(v: &'a Value) -> Result<T, Local> {
+    T::deserialize(v).map_err(|_| Local::Internal)
+}
+
+fn w(r: io::Result<()>) -> Result<(), Local> {
+    r.map_err(|_| Local::Local)
+}
+
+pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<(), Local> {
+    if shape == Shape::Other && body.is_empty() {
+        return w(writeln!(out, "queued")); // 202 routes (R11.3)
+    }
+    let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+    match shape {
+        Shape::Board => board(out, &decode(&v)?),
+        Shape::Item => item(out, &decode(&v)?, o),
+        Shape::Applied => applied(out, &decode(&v)?, o),
+        Shape::Notes => notes(out, &decode(&v)?, o),
+        Shape::Staged => {
+            let s: Staged = decode(&v)?;
+            let lines = s.lines.map(|n| format!("  {n} lines")).unwrap_or_default();
+            w(writeln!(
+                out,
+                "{}  {}{lines}  {}",
+                name(&s.hash),
+                s.size,
+                name(&s.media)
+            ))
+        }
+        Shape::System => system(out, &decode(&v)?, o.now),
+        Shape::Health => {
+            let h: Health<'_> = decode(&v)?;
+            w(writeln!(
+                out,
+                "{} {} protocol {} pid {} boot {:x} ui {}",
+                h.app,
+                h.version,
+                h.protocol,
+                h.pid,
+                h.boot,
+                name(&h.ui)
+            ))
+        }
+        Shape::Html => {
+            let r: Rendered<'_> = decode(&v)?;
+            w(out.write_all(r.html.as_bytes()))
+        }
+        Shape::Other => other(out, &v),
+    }
+}
+
+/// One line from the fields of the small responses.
+fn other(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
+    let line = if v.get("url").is_some() {
+        decode::<SessionToken<'_>>(v)?.url.to_owned()
+    } else if v.get("revoked").is_some() {
+        format!("revoked {}", decode::<Revoked>(v)?.revoked)
+    } else if v.get("push").is_some() {
+        let p: PushPolicy<'_> = decode(v)?;
+        format!("{}: push {}", p.repo, if p.push { "on" } else { "off" })
+    } else if v.get("login").is_some() {
+        let b: LoginBound<'_> = decode(v)?;
+        format!(
+            "{}: bound to {} (own logins: {})",
+            b.repo,
+            b.login,
+            b.own_logins.join(", ")
+        )
+    } else if v.get("ownLogins").is_some() {
+        let l: OwnLogins<'_> = decode(v)?;
+        format!("own logins: {}", l.own_logins.join(", "))
+    } else {
+        return Err(Local::Internal);
+    };
+    w(writeln!(out, "{line}"))
+}
+
+// ---- names, times ----
+
+/// Kebab serde name of a value: `"x"` -> `x`, `{"a": b}` -> `a:b`, else compact JSON.
+pub fn name<T: Serialize + ?Sized>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(Value::String(s)) => s,
+        Ok(Value::Object(m)) if m.len() == 1 => {
+            let (k, v) = m.into_iter().next().unwrap_or_default();
+            match v {
+                Value::String(s) => format!("{k}:{s}"),
+                Value::Null => k,
+                v => format!("{k}:{v}"),
+            }
+        }
+        Ok(v) => v.to_string(),
+        Err(_) => "?".into(),
+    }
+}
+
+/// `45s`, `12m`, `6h`, `3d`.
+pub fn age(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        3600..86_400 => format!("{}h", s / 3600),
+        _ => format!("{}d", s / 86_400),
+    }
+}
+
+fn since(now: i64, t: Millis) -> String {
+    age(now - t.0)
+}
+
+/// UTC ISO 8601 to the second.
+pub fn utc(t: Millis) -> String {
+    let secs = t.0.div_euclid(1000);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil from days (H. Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn actor(a: &ActorView<'_>) -> String {
+    match a {
+        ActorView::Human => "human".into(),
+        ActorView::System => "system".into(),
+        ActorView::Agent {
+            handle,
+            agent,
+            model,
+            ..
+        } => format!("{handle} ({agent} {model})"),
+    }
+}
+
+fn assignee(a: &AssigneeView<'_>) -> String {
+    match a {
+        AssigneeView::None => "-".into(),
+        AssigneeView::Human => "human".into(),
+        AssigneeView::Agent { handle, .. } => (*handle).into(),
+    }
+}
+
+fn flags(f: &FlagSet, now: i64) -> String {
+    let mut s = String::new();
+    for f in f.iter() {
+        let _ = write!(s, "  {} {}", name(&f.kind), since(now, f.raised_at));
+    }
+    s
+}
+
+fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
+    v.map_or_else(|| "-".into(), |v| v.to_string())
+}
+
+// ---- formatters ----
+
+fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
+    for e in &b.entries {
+        let model = e.model.unwrap_or("-");
+        let ro = if e.writable { "" } else { "  [ro]" };
+        let err = e.error.map(|x| format!("  ! {x}")).unwrap_or_default();
+        w(writeln!(
+            out,
+            "{}  {}  {}  {}  {}  [{} · {model}]{}{ro}{err}",
+            e.id,
+            name(&e.ty),
+            name(&e.status),
+            since(b.at.0, e.status_since),
+            e.title,
+            assignee(&e.assignee),
+            flags(&e.flags, b.at.0),
+        ))?;
+    }
+    Ok(())
+}
+
+fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
+    let n = o.now;
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "{}  {}  {} {}\n{}",
+        v.id,
+        name(&v.ty),
+        name(&v.status),
+        since(n, v.status_since),
+        v.title
+    );
+    let _ = writeln!(
+        s,
+        "project {}  repo {}  login {}",
+        v.project, v.repo, v.login
+    );
+    let _ = writeln!(
+        s,
+        "agent {}  model {}  effort {}  assignee {}",
+        opt(v.agent),
+        opt(v.model),
+        v.effort.map_or_else(|| "-".into(), |e| name(&e)),
+        assignee(&v.assignee)
+    );
+    s.push_str("\nDescription\n");
+    s.push_str(if o.html {
+        v.description_html
+    } else {
+        v.description
+    });
+    if !s.ends_with('\n') {
+        s.push('\n');
+    }
+    if !v.deps.is_empty() {
+        s.push_str("\nDependencies\n");
+        for d in v.deps.iter() {
+            let _ = writeln!(s, "{}  until {}", d.target, name(&d.until));
+        }
+    }
+    if !v.attachments.is_empty() {
+        s.push_str("\nAttachments\n");
+        for a in &v.attachments {
+            let _ = writeln!(
+                s,
+                "{}  {}  {}  {}  {}",
+                a.id,
+                a.name,
+                a.size,
+                name(&a.kind),
+                name(&a.origin)
+            );
+        }
+    }
+    if let Some(docs) = &v.docs {
+        s.push_str("\nDocs\n");
+        for (kind, d) in ["requirements", "design", "tasks"].iter().zip(docs.iter()) {
+            let _ = writeln!(s, "{kind}  {}  {}", name(&d.gate), opt(d.current));
+        }
+    }
+    let _ = writeln!(
+        s,
+        "\nReview  rounds {}  rejections {}  overrides {}",
+        v.review.rounds.len(),
+        v.review.rejections,
+        v.review.overrides
+    );
+    let _ = writeln!(
+        s,
+        "QA  {}  runs {}  rejections {}  overrides {}",
+        name(&v.qa.phase),
+        v.qa.runs.len(),
+        v.qa.rejections,
+        v.qa.overrides
+    );
+    if let Some(pr) = &v.pr {
+        let _ = writeln!(
+            s,
+            "PR  #{}  head {}  ci {}  conflict {}  verdict {}",
+            pr.number,
+            pr.head,
+            name(&pr.ci),
+            pr.conflict,
+            name(&pr.verdict)
+        );
+    }
+    if !v.assignments.is_empty() {
+        s.push_str("\nAssignments\n");
+        for a in &v.assignments {
+            let end = a
+                .end
+                .as_ref()
+                .map(|e| format!("  ended {}", name(&e.reason)))
+                .unwrap_or_default();
+            let pause = if a.pause.is_some() { "  paused" } else { "" };
+            let _ = writeln!(
+                s,
+                "{}  {}  {}  {}{end}{pause}",
+                a.dispatch,
+                a.task,
+                actor(&a.actor),
+                utc(a.started)
+            );
+        }
+    }
+    if !v.threads.is_empty() {
+        s.push_str("\nThreads\n");
+        for t in &v.threads {
+            let state = match t.state {
+                ThreadStateView::Open => "open",
+                ThreadStateView::Resolved { .. } => "resolved",
+            };
+            let _ = writeln!(s, "{}  {state}", t.id);
+            for p in &t.posts {
+                let _ = writeln!(s, "  {}  {}", actor(&p.author), utc(p.at));
+                let body = if o.html { p.body_html } else { p.body };
+                for l in body.lines() {
+                    let _ = writeln!(s, "    {l}");
+                }
+            }
+        }
+    }
+    s.push_str("\nHistory\n");
+    for h in &v.history {
+        let _ = writeln!(
+            s,
+            "{}  {}  {}  {}",
+            utc(h.at),
+            actor(&h.actor),
+            name(&h.channel),
+            variant(&*h.op)
+        );
+    }
+    if !v.flags.is_empty() {
+        let _ = writeln!(s, "\nFlags{}", flags(&v.flags, n));
+    }
+    s.push_str("\nMoves\n");
+    for m in &v.moves {
+        let verdict = match &m.verdict {
+            MoveVerdictView::Unreachable => continue,
+            MoveVerdictView::Allowed { needs } => format!("allowed{}", needs_text(*needs)),
+            MoveVerdictView::Rejected { error, .. } => format!("rejected: {error}"),
+        };
+        let _ = writeln!(s, "{}: {verdict}", name(&m.to));
+    }
+    w(out.write_all(s.as_bytes()))
+}
+
+fn needs_text(n: pernix_model::wire::Needs) -> String {
+    let all = [
+        (n.reason, "reason"),
+        (n.quote, "quote"),
+        (n.override_, "override"),
+        (n.confirm_drop, "confirm-drop"),
+        (n.superseded_by, "superseded-by"),
+        (n.pr_ref, "pr"),
+    ];
+    let names: Vec<&str> = all.iter().filter(|(b, _)| *b).map(|(_, s)| *s).collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!(", needs {}", names.join(", "))
+    }
+}
+
+fn applied(out: &mut dyn Write, a: &Applied<'_>, o: Opts) -> Result<(), Local> {
+    if o.created {
+        w(writeln!(out, "{}", a.item))?;
+    }
+    let replay = if a.replayed { " (replay)" } else { "" };
+    if a.events.is_empty() {
+        return w(writeln!(out, "{}: no change{replay}", a.item));
+    }
+    for e in a.events.iter() {
+        let extra = match &e.detail {
+            EventDetail::Op(op) => match &**op {
+                Op::AttachmentAdded(at) | Op::DocUploaded { attachment: at, .. } => {
+                    format!("  {at}")
+                }
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        w(writeln!(out, "{}{extra}{replay}", e.summary))?;
+        if let EventDetail::ChangesRequested {
+            op,
+            attachment,
+            submission,
+            notes,
+            read,
+            ..
+        } = &e.detail
+        {
+            w(writeln!(out, "submission {submission}  notes {notes}"))?;
+            if let Op::ChangesRequested { doc: Some(d), .. } = &**op
+                && let Some(docs) = a.item_view.as_ref().and_then(|v| v.docs.as_ref())
+                && let Some(st) = docs.get(*d as usize)
+            {
+                w(writeln!(
+                    out,
+                    "gate {}: {}  ({attachment})",
+                    name(d),
+                    name(&st.gate)
+                ))?;
+            }
+            w(writeln!(out, "read: {read}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn notes(out: &mut dyn Write, n: &Notes<'_>, o: Opts) -> Result<(), Local> {
+    let mut list: Vec<_> = n.notes.iter().collect();
+    list.sort_by_key(|x| x.number);
+    for x in list {
+        let lines = if x.lines.start == x.lines.end {
+            x.lines.start.to_string()
+        } else {
+            format!("{}-{}", x.lines.start, x.lines.end)
+        };
+        w(writeln!(
+            out,
+            "{}:{lines}  #{}  {}  {}  {}",
+            x.file,
+            x.number,
+            actor(&x.author),
+            utc(x.at),
+            name(&x.state)
+        ))?;
+        for l in x.excerpt.lines() {
+            w(writeln!(out, "> {l}"))?;
+        }
+        let body = if o.html { x.body_html } else { x.body };
+        w(out.write_all(body.as_bytes()))?;
+        if !body.ends_with('\n') {
+            w(writeln!(out))?;
+        }
+    }
+    Ok(())
+}
+
+fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Local> {
+    use pernix_model::wire::OrcaStateView as O;
+    let d = &s.daemon;
+    let mut t = String::new();
+    let _ = writeln!(
+        t,
+        "daemon  {} ({})  up {}  ui {} {}  cli {}  starts at login {}  orca install {}",
+        d.version,
+        d.build,
+        age(i64::try_from(d.uptime_ms).unwrap_or(i64::MAX)),
+        d.ui_addr,
+        name(&d.ui),
+        d.cli_socket,
+        opt(d.starts_at_login),
+        opt(d.orca_install_dir)
+    );
+    let ms = |x: u64| age(i64::try_from(x).unwrap_or(i64::MAX));
+    let state = match &s.orca.state {
+        O::Connected {
+            app_version,
+            runtime_id,
+            protocol,
+            last_read,
+        } => format!(
+            "connected  app {app_version}  runtime {runtime_id}  protocol {}  last read {} ago",
+            opt(*protocol),
+            ms(*last_read)
+        ),
+        O::Degraded {
+            app_version,
+            protocol,
+            cli,
+            off,
+            partial,
+            last_read,
+        } => {
+            let mut x = format!(
+                "degraded  app {app_version}  protocol {}  last read {} ago",
+                opt(*protocol),
+                ms(*last_read)
+            );
+            for c in cli {
+                let _ = write!(
+                    x,
+                    "\n  cli-routed {} ({}, floor {}s)",
+                    c.method, c.reason, c.floor_s
+                );
+            }
+            for m in off {
+                let _ = write!(x, "\n  off {} ({})", m.method, m.reason);
+            }
+            for m in partial {
+                let _ = write!(x, "\n  partial {} ({})", m.method, m.reason);
+            }
+            x
+        }
+        O::Unsupported {
+            app_version,
+            reasons,
+        } => {
+            let mut x = format!("unsupported  app {}", opt(*app_version));
+            for m in reasons {
+                let _ = write!(x, "\n  {} ({})", m.method, m.reason);
+            }
+            x
+        }
+        O::Unavailable { reason, since } => {
+            format!("unavailable  {reason}  for {}", ms(*since))
+        }
+    };
+    let o = &s.orca;
+    let _ = writeln!(
+        t,
+        "orca  {state}\n  last good read {}  terminals {}  projects {}",
+        o.last_good_read.map_or_else(|| "-".into(), ms),
+        o.terminals,
+        o.projects
+    );
+    for sec in &o.sections {
+        let _ = writeln!(
+            t,
+            "  section {}  {}  {}",
+            sec.section,
+            name(&sec.path),
+            sec.age_ms.map_or_else(|| "-".into(), ms)
+        );
+    }
+    let y = &s.sync;
+    let when = |m: Option<Millis>| m.map_or_else(|| "-".into(), |m| since(now, m));
+    let _ = writeln!(
+        t,
+        "sync  repos {}  last push {}  last fetch {}  commits waiting {}  own logins {}",
+        y.repos_scanned,
+        when(y.last_push),
+        when(y.last_fetch),
+        y.commits_waiting,
+        y.own_logins.join(", ")
+    );
+    for r in &s.repos {
+        let _ = writeln!(
+            t,
+            "repo {}  {}  {}  project {}  login {}  push {}  fetch {}  items {}  {}",
+            r.repo,
+            r.name,
+            r.path,
+            opt(r.project),
+            opt(r.login),
+            when(r.last_push),
+            when(r.last_fetch),
+            r.items,
+            repo_state(&r.state)
+        );
+        if let RepoState::PushNeedsCredentials { command }
+        | RepoState::FetchNeedsCredentials { command } = r.state
+        {
+            let _ = writeln!(t, "  run: {command}");
+        }
+    }
+    w(out.write_all(t.as_bytes()))
+}
+
+/// Variant name, with the reason of the failing states.
+fn repo_state(s: &RepoState<'_>) -> String {
+    let v = variant(s);
+    match s {
+        RepoState::PushFailing { reason }
+        | RepoState::FetchFailing { reason }
+        | RepoState::Unreadable { reason } => format!("{v} ({reason})"),
+        _ => v,
+    }
+}
+
+/// Kebab variant name of an externally tagged enum value.
+fn variant<T: Serialize>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(Value::String(s)) => s,
+        Ok(Value::Object(m)) => m.keys().next().cloned().unwrap_or_default(),
+        _ => "?".into(),
+    }
+}
+
+/// `wire::Error` body -> `<kind>: <message>` plus detail lines; returns the exit code.
+pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+    let e: Error<'_> = decode(&v)?;
+    w(writeln!(err, "{}: {}", name(&e.kind), e.message))?;
+    match &e.detail {
+        ErrorDetail::Rule(r) => {
+            if let RuleError::Preconditions(p) = &**r {
+                for f in p.failed.iter() {
+                    w(writeln!(err, "  failed: {}", name(&f)))?;
+                }
+            }
+        }
+        ErrorDetail::NotVerified {
+            reason,
+            data_age_ms,
+        } => {
+            w(writeln!(err, "  reason: {}", variant(reason)))?;
+            if let VerifyReason::InOrcaTerminalWithoutClaim { handle: Some(h) } = reason {
+                w(writeln!(err, "  handle: {h}"))?;
+            }
+            if let Some(ms) = data_age_ms {
+                w(writeln!(err, "  data age {}s", ms / 1000))?;
+            }
+        }
+        _ => {}
+    }
+    Ok(crate::exit::code(e.kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ages_and_utc() {
+        assert_eq!(age(45_000), "45s");
+        assert_eq!(age(12 * 60_000), "12m");
+        assert_eq!(age(6 * 3_600_000), "6h");
+        assert_eq!(age(3 * 86_400_000), "3d");
+        assert_eq!(age(-5), "0s");
+        assert_eq!(utc(Millis(1_767_225_600_000)), "2026-01-01T00:00:00Z");
+        assert_eq!(
+            utc(Millis(951_782_400_000 + 3_661_000)),
+            "2000-02-29T01:01:01Z"
+        );
+        assert_eq!(utc(Millis(0)), "1970-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn error_lines() {
+        let body = br#"{"kind":"not-verified","detail":{"not-verified":{"reason":"stale","dataAgeMs":42000}},"message":"terminal claim not verified"}"#;
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, body), Ok(13));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "not-verified: terminal claim not verified\n  reason: stale\n  data age 42s\n"
+        );
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, b"nope"), Err(Local::Internal));
+        // A reason with data prints its name only; the handle gets its own line.
+        let body = br#"{"kind":"not-verified","detail":{"not-verified":{"reason":{"in-orca-terminal-without-claim":{"handle":"term_ab"}},"dataAgeMs":null}},"message":"m"}"#;
+        let mut e = Vec::new();
+        assert_eq!(error(&mut e, body), Ok(13));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "not-verified: m\n  reason: in-orca-terminal-without-claim\n  handle: term_ab\n"
+        );
+    }
+
+    #[test]
+    fn system_prints_the_needs_credentials_command() {
+        use pernix_model::wire::{
+            DaemonInfo, OrcaStateView, OrcaView, ReadPath, RepoRow, SectionAge, SyncView, UiState,
+        };
+        use std::borrow::Cow;
+        let sec = SectionAge {
+            section: "terminals",
+            path: ReadPath::Cli,
+            age_ms: Some(3000),
+        };
+        let row = |repo, state| RepoRow {
+            repo,
+            name: repo,
+            path: "/scratch/main",
+            project: Some("proj"),
+            login: None,
+            last_push: None,
+            last_fetch: None,
+            items: 2,
+            state,
+        };
+        let s = SystemStatus {
+            daemon: DaemonInfo {
+                version: "0.0.1",
+                build: "b",
+                uptime_ms: 61_000,
+                ui_addr: "127.0.0.1:1",
+                ui: UiState::Ok,
+                cli_socket: "/scratch/sock",
+                starts_at_login: None,
+                orca_install_dir: None,
+            },
+            orca: OrcaView {
+                state: OrcaStateView::Unavailable {
+                    reason: "no-socket",
+                    since: 5000,
+                },
+                last_good_read: None,
+                terminals: 0,
+                projects: 0,
+                sections: [sec; 9],
+            },
+            sync: SyncView {
+                repos_scanned: 1,
+                last_push: None,
+                last_fetch: None,
+                commits_waiting: 0,
+                own_logins: Cow::Borrowed(&[]),
+            },
+            repos: vec![
+                row(
+                    "r1",
+                    RepoState::PushNeedsCredentials {
+                        command: "git -C /scratch/main push",
+                    },
+                ),
+                row(
+                    "r2",
+                    RepoState::FetchNeedsCredentials {
+                        command: "git -C /x fetch",
+                    },
+                ),
+            ],
+        };
+        let body = serde_json::to_vec(&s).unwrap();
+        let mut o = Vec::new();
+        human(&mut o, Shape::System, &body, Opts::default()).unwrap();
+        let t = String::from_utf8(o).unwrap();
+        assert!(t.contains("\n  section terminals  cli  3s\n"), "{t}");
+        assert!(
+            t.contains("repo r1  r1  /scratch/main  project proj  login -"),
+            "{t}"
+        );
+        assert!(
+            t.contains("push-needs-credentials\n  run: git -C /scratch/main push\n"),
+            "{t}"
+        );
+        assert!(t.contains("  run: git -C /x fetch\n"), "{t}");
+        assert!(t.contains("orca  unavailable  no-socket"), "{t}");
+        assert!(t.contains("  starts at login -  "), "{t}");
+    }
+
+    #[test]
+    fn empty_body_is_queued() {
+        let mut o = Vec::new();
+        human(&mut o, Shape::Other, b"", Opts::default()).unwrap();
+        assert_eq!(o, b"queued\n");
+    }
+}

@@ -1,5 +1,7 @@
 //! `ApiError` -> status + `wire::Error` (R6.5).
 
+use std::borrow::Cow;
+
 use axum::http::StatusCode;
 use axum::http::header::{CONTENT_TYPE, HeaderValue};
 use axum::response::{IntoResponse, Response};
@@ -124,13 +126,17 @@ impl ApiError {
                         id = i;
                         (ErrorKind::NotFound, ErrorDetail::NotFound { id: &id }, &msg)
                     }
-                    None => (ErrorKind::Rule, ErrorDetail::Rule(e), &msg),
+                    None => (ErrorKind::Rule, ErrorDetail::Rule(Cow::Borrowed(e)), &msg),
                 }
             }
             ApiError::Image(reason) => {
                 image = RuleError::ImageRejected { reason: *reason };
                 msg = image.to_string();
-                (ErrorKind::Rule, ErrorDetail::Rule(&image), &msg)
+                (
+                    ErrorKind::Rule,
+                    ErrorDetail::Rule(Cow::Borrowed(&image)),
+                    &msg,
+                )
             }
             ApiError::Core(CoreError::Store(e)) => {
                 code = store_code(e);

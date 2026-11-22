@@ -1,6 +1,6 @@
 //! Bounded text: `InlineStr<N>`, shape and limit validators, hashes (R1.4-1.6, R15.1, design D4).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use core::fmt;
 
@@ -8,7 +8,7 @@ use crate::id::decode_hex;
 
 /// Text field a validator checks. Named in every `TextError`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextField {
     Title,
@@ -33,7 +33,7 @@ pub enum TextField {
 
 /// Which limit the input broke.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum TextError {
     /// Shorter than `min` (bytes, or chars for a title).

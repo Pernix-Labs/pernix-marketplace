@@ -1,6 +1,6 @@
 //! Typed 5-byte ids rendered as `<prefix>_<10 lowercase hex>` (R1.1, R1.2, design D5).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use core::fmt;
 use core::marker::PhantomData;
@@ -70,7 +70,7 @@ impl<K> core::hash::Hash for Id<K> {
 
 /// Why an id string was rejected.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IdError {
     /// Missing or wrong `<prefix>_`.

@@ -1,0 +1,710 @@
+//! Every `FORMS` row through the binary against an in-process daemon (R17.3): happy path, one
+//! rejection with its exit code, `--json` decoded and re-encoded (R14.2), `--key` replay (R3),
+//! composite rerun (R3.2, R5.2), and stalled bodies under `--timeout` (DC4, DC6).
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::support::Daemon;
+use common::support::world::handle;
+use common::{claim_env, env_ref, expect, pernix, world};
+use pernix_model::wire::{
+    Applied, Board, Health, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered, Revoked,
+    SessionToken, Staged, SystemStatus,
+};
+use serde_json::Value;
+
+const A: &str = "a1"; // implementer
+const B: &str = "b2"; // reviewer
+const C: &str = "c3"; // QA case author
+const D: &str = "d4"; // QA case reviewer and runner
+
+fn sha(n: u8) -> String {
+    format!("{n:02x}").repeat(20)
+}
+
+/// One accepted mutating invocation: claim env and args.
+type Done = (Vec<(&'static str, String)>, Vec<String>);
+
+/// Runs mutating forms twice: `--json --key kN` (decoded as `Applied`), then the same key in
+/// human mode, which must print `(replay)` (R3.4).
+struct Walk<'a> {
+    d: &'a Daemon,
+    fakes: &'a Path,
+    files: PathBuf,
+    n: u32,
+    /// Every accepted mutating invocation: (env, args).
+    done: Vec<Done>,
+}
+
+impl Walk<'_> {
+    fn file(&self, name: &str, body: &[u8]) -> String {
+        let p = self.files.join(name);
+        std::fs::write(&p, body).expect("write file");
+        p.to_str().expect("utf-8 path").to_owned()
+    }
+
+    fn ok(&mut self, who: Option<&str>, args: &[&str]) -> Value {
+        self.n += 1;
+        let env = who.map(claim_env).unwrap_or_default();
+        let key = format!("k{}", self.n);
+        let mut a = vec!["--json", "--key", &key];
+        a.extend_from_slice(args);
+        let out = expect(self.d, self.fakes, &env_ref(&env), &a, 0);
+        let v = roundtrip!(Applied<'_>, out);
+        assert_eq!(v["replayed"], false, "{args:?}");
+        let human = expect(self.d, self.fakes, &env_ref(&env), &a[1..], 0);
+        assert!(human.contains("(replay)"), "{args:?}: {human}");
+        self.done
+            .push((env, args.iter().map(|s| (*s).to_owned()).collect()));
+        v
+    }
+
+    fn create(&mut self, ty: &str, title: &str) -> String {
+        let v = self.ok(
+            None,
+            &[
+                "item",
+                "create",
+                "--type",
+                ty,
+                "--title",
+                title,
+                "--project",
+                "proj",
+                "--repo",
+                "r1",
+            ],
+        );
+        v["item"].as_str().expect("item id").to_owned()
+    }
+}
+
+fn id_of(v: &Value, list: &str) -> String {
+    v["itemView"][list]
+        .as_array()
+        .and_then(|a| a.last())
+        .and_then(|x| x["id"].as_str())
+        .unwrap_or_else(|| panic!("no {list} in {v}"))
+        .to_owned()
+}
+
+#[test]
+fn every_form_happy_path_and_rejection() {
+    let (d, fakes) = world("cli-cmds", &[A, B, C, D]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let h = None;
+    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+
+    let x = w.create("one-off", "Walk");
+    let y = w.create("one-off", "Follow-up");
+
+    // Draft fields.
+    w.ok(h, &["item", "edit", &x, "--title", "Walk 2"]);
+    let desc = w.file("desc.md", b"**d**");
+    w.ok(h, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(h, &["item", "edit", &x, "--effort", "high"]);
+    w.ok(h, &["item", "edit", &x, "--type", "spec"]);
+    w.ok(h, &["item", "edit", &x, "--type", "one-off"]);
+    w.ok(
+        h,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(h, &["item", "dep", "add", &x, &y, "--until", "merge"]);
+    w.ok(h, &["item", "dep", "rm", &x, &y]);
+    w.ok(
+        h,
+        &["item", "skips", &y, "--skip", "qa", "--reason", "no cases"],
+    );
+    w.ok(h, &["item", "ruling", &x, "--quote", "ship it"]);
+
+    // Threads.
+    let t = w.ok(a, &["thread", "open", &x, "--body", "question"]);
+    let th = id_of(&t, "threads");
+    w.ok(h, &["thread", "reply", &x, &th, "--body", "answer"]);
+    w.ok(h, &["thread", "resolve", &x, &th, "--note", "ok"]);
+    w.ok(a, &["thread", "reopen", &x, &th]);
+
+    // Attachments and notes.
+    let plan = w.file("plan.md", b"one\ntwo\n");
+    let v = w.ok(h, &["item", "attach", &x, &plan]);
+    assert_eq!(v["itemView"]["attachments"][0]["name"], "plan.md");
+    let body = w.file("n.md", b"n");
+    let note_args = [
+        "item",
+        "note",
+        &x,
+        "plan.md",
+        "--lines",
+        "1-2",
+        "--body-file",
+        &body,
+    ];
+    let v = w.ok(h, &note_args);
+    let note = id_of(&v, "notes");
+    let body2 = w.file("n2.md", b"n2");
+    w.ok(
+        h,
+        &["item", "note", &x, "--edit", &note, "--body-file", &body2],
+    );
+    w.ok(h, &["item", "note", &x, "--delete", &note]);
+    w.ok(h, &note_args);
+    w.ok(h, &["item", "request-changes", &x, "plan.md"]);
+
+    // Spec-only commands.
+    let s = w.create("spec", "Spec");
+    w.ok(h, &["item", "auto-approve", &s, "tasks"]);
+    w.ok(h, &["item", "auto-merge", &s, "on"]);
+    let req = w.file("requirements.md", b"r\n");
+    w.ok(h, &["doc", "upload", &s, "requirements", &req]);
+    w.ok(h, &["doc", "submit", &s, "requirements"]);
+    let v = w.ok(h, &["doc", "approve", &s, "requirements"]);
+    assert_eq!(v["itemView"]["docs"][0]["gate"], "approved", "{v}");
+
+    // Planned, started, paused, resumed.
+    w.ok(h, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        h,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    w.ok(h, &["item", "pause", &x, "--note", "lunch"]);
+    w.ok(h, &["item", "resume", &x]);
+    w.ok(a, &["item", "branch", &x, "feat/walk"]);
+
+    // Three rejected rounds hold the cap; Override lifts it.
+    for round in 1..=3u8 {
+        w.ok(a, &["item", "pushed", &x, &sha(round)]);
+        w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+        let rep = w.file(&format!("review-{round}.md"), b"report\n");
+        w.ok(
+            b,
+            &[
+                "review",
+                "record",
+                &x,
+                &rep,
+                "--verdict",
+                "changes-requested",
+            ],
+        );
+        if round < 3 {
+            w.ok(b, &["item", "move", &x, "--to", "in-progress"]);
+        }
+    }
+    let v = w.ok(h, &["item", "override", &x, "--reason", "one more"]);
+    assert_eq!(v["itemView"]["status"], "in-progress");
+    w.ok(a, &["item", "pushed", &x, &sha(4)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-4.md", b"report\n");
+    w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
+    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+
+    // QA.
+    let (ca, cb) = (
+        "docs/test-cases/product/a.md",
+        "docs/test-cases/product/b.md",
+    );
+    let cases = w.file("cases.md", b"a\nb\n");
+    w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
+    let cr = w.file("case-review.md", b"ok\n");
+    w.ok(q, &["qa", "case-review", &x, &cr, "--verdict", "pass"]);
+    let run = w.file("run.md", b"ran\n");
+    let (pa, fb) = (format!("{ca}=pass"), format!("{cb}=fail:env"));
+    w.ok(
+        q,
+        &[
+            "qa",
+            "run",
+            &x,
+            &run,
+            "--head",
+            &sha(4),
+            "--case",
+            &pa,
+            "--case",
+            &fb,
+        ],
+    );
+    w.ok(
+        h,
+        &[
+            "qa",
+            "waive",
+            &x,
+            "--run",
+            "0",
+            "--case",
+            cb,
+            "--follow-up",
+            &y,
+            "--reason",
+            "env only",
+        ],
+    );
+    w.ok(h, &["item", "move", &x, "--to", "pr", "--pr", "7"]);
+
+    // PR sub-states; `System`-only records are refused with the rule code.
+    w.ok(h, &["pr", "verdict", &x, "approved"]);
+    w.ok(h, &["pr", "grant-merge", &x]);
+    w.ok(h, &["pr", "revoke-merge", &x]);
+    let sys: [Vec<String>; 3] = [
+        vec![
+            "pr".into(),
+            "ci".into(),
+            x.clone(),
+            "--head".into(),
+            sha(4),
+            "--ci".into(),
+            "green".into(),
+        ],
+        vec!["pr".into(), "conflict".into(), x.clone(), "off".into()],
+        vec!["pr".into(), "merged".into(), x.clone(), sha(4)],
+    ];
+    for args in &sys {
+        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = pernix(&d, &fakes, &a, &[]);
+        assert_eq!(o.status.code(), Some(10), "{a:?}");
+        assert!(o.stdout.is_empty());
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.starts_with("rule: "), "{err}");
+        let o = pernix(&d, &fakes, &[&["--json"][..], &a].concat(), &[]);
+        assert_eq!(o.status.code(), Some(10));
+        let v = roundtrip!(
+            pernix_model::wire::Error<'_>,
+            String::from_utf8(o.stdout).unwrap()
+        );
+        assert_eq!(v["kind"], "rule");
+    }
+    w.ok(h, &["item", "end", &x, "--reason", "done"]);
+    w.ok(h, &["item", "cleanup", &x, "--fate", "removed"]);
+
+    // Every CmdTag form ran (tags from the FORMS table, `item edit` once per group).
+    let mut seen: Vec<String> = w
+        .done
+        .iter()
+        .map(|(_, a)| a[..2].join(" "))
+        .chain(sys.iter().map(|a| a[..2].join(" ")))
+        .collect();
+    seen.sort();
+    seen.dedup();
+    for f in pernix_cli::forms::FORMS.iter().filter(|f| f.tag.is_some()) {
+        let words = f.words[..2].join(" ");
+        assert!(seen.contains(&words), "no happy path for {:?}", f.words);
+    }
+
+    // One rejection per mutating form: an Abandoned item refuses everything.
+    let z = w.create("one-off", "Gone");
+    w.ok(
+        h,
+        &[
+            "item",
+            "move",
+            &z,
+            "--to",
+            "abandoned",
+            "--reason",
+            "dropped",
+        ],
+    );
+    let ids = [x.as_str(), y.as_str(), s.as_str()];
+    for (env, args) in w.done.iter().filter(|(_, a)| a[1] != "create") {
+        let a: Vec<&str> = args
+            .iter()
+            .map(|s| {
+                if ids.contains(&s.as_str()) {
+                    z.as_str()
+                } else {
+                    s.as_str()
+                }
+            })
+            .collect();
+        if a[..2] == ["item", "move"] && a.contains(&"abandoned") {
+            continue;
+        }
+        let o = pernix(&d, &fakes, &a, &env_ref(env));
+        let code = o.status.code();
+        let by_name = a.contains(&"plan.md") || a[..2] == ["doc", "approve"];
+        let want = if by_name { [10, 16] } else { [10, 10] };
+        assert!(
+            code.is_some_and(|c| want.contains(&c)),
+            "{a:?}: {code:?} {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(o.stdout.is_empty(), "{a:?}");
+    }
+
+    route_forms(&d, &fakes, &w, &x);
+}
+
+/// Forms on the non-command routes: happy path, `--json` round trip, one rejection each.
+fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
+    let ok = |args: &[&str]| expect(d, fakes, &[], args, 0);
+    let json = |args: &[&str]| ok(&[&["--json"][..], args].concat());
+    let fail = |args: &[&str], code: i32| {
+        let o = pernix(d, fakes, args, &[]);
+        assert_eq!(
+            o.status.code(),
+            Some(code),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(o.stdout.is_empty(), "{args:?}");
+    };
+    let bogus = "it_0000000000";
+
+    assert!(ok(&["help"]).contains("Usage"));
+    let health = roundtrip!(Health<'_>, json(&["daemon", "status"]));
+    assert_eq!(health["app"], "pernix");
+    assert!(ok(&["daemon", "status"]).starts_with("pernix "));
+
+    let board = roundtrip!(Board<'_>, json(&["item", "list", "--project", "proj"]));
+    assert!(board["entries"].as_array().unwrap().len() >= 4);
+    assert!(ok(&["item", "list", "--repo", "r1"]).contains(x));
+    fail(&["item", "list", "--project", "Bad Project"], 2);
+
+    let item = roundtrip!(ItemView<'_>, json(&["item", "show", x]));
+    assert_eq!(item["id"], x);
+    let text = ok(&["item", "show", x]);
+    for want in ["History", "Attachments", "plan.md", "Threads", "Moves"] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    fail(&["item", "show", bogus], 16);
+
+    let f = w.file("up.bin", b"\x00\x01bytes");
+    let staged = roundtrip!(Staged, json(&["item", "upload", x, &f]));
+    assert_eq!(staged["size"], 7);
+    assert!(ok(&["item", "upload", x, &f]).contains("sha256:"));
+    fail(&["item", "upload", bogus, &f], 16);
+
+    let dl = PathBuf::from(&w.files).join("dl.md");
+    let dls = dl.to_str().unwrap();
+    ok(&["item", "download", x, "plan.md", "-o", dls]);
+    assert_eq!(std::fs::read(&dl).unwrap(), b"one\ntwo\n");
+    assert_eq!(ok(&["item", "download", x, "plan.md"]), "one\ntwo\n");
+    fail(&["item", "download", x, "nope.md"], 16);
+    fail(&["--json", "item", "download", x, "plan.md"], 2);
+
+    roundtrip!(Rendered<'_>, json(&["item", "render", x, "plan.md"]));
+    assert!(ok(&["item", "render", x, "plan.md"]).contains("<p>"));
+    fail(&["item", "render", bogus, "at_0000000000"], 16);
+
+    roundtrip!(Notes<'_>, json(&["item", "notes", x, "plan.md"]));
+    assert!(ok(&["item", "notes", x, "plan.md"]).contains("plan.md:1-2"));
+    fail(&["item", "notes", x, "missing.md"], 16);
+
+    let md = w.file("r.md", b"# Hi\n");
+    roundtrip!(Rendered<'_>, json(&["render", &md]));
+    assert!(ok(&["render", &md]).contains("<h1"));
+    fail(&["render", &w.files.join("absent.md").to_string_lossy()], 5);
+
+    let sys = roundtrip!(SystemStatus<'_>, json(&["system"]));
+    assert_eq!(sys["repos"][0]["repo"], "r1");
+    assert!(ok(&["system"]).contains("repo r1"));
+
+    roundtrip!(PushPolicy<'_>, json(&["repo", "push", "r1", "off"]));
+    assert_eq!(ok(&["repo", "push", "r1", "on"]), "r1: push on\n");
+    fail(&["repo", "push", "nope", "on"], 16);
+    assert_eq!(json(&["repo", "sync", "r1"]), "\n");
+    assert_eq!(ok(&["repo", "sync", "r1"]), "queued\n");
+    fail(&["repo", "sync", "nope"], 16);
+    assert_eq!(ok(&["orca", "read-now"]), "queued\n");
+
+    roundtrip!(
+        LoginBound<'_>,
+        json(&["repo", "login", "r1", "--login", "alice"])
+    );
+    fail(&["repo", "login", "nope", "--login", "alice"], 16);
+    roundtrip!(OwnLogins<'_>, json(&["logins", "set", "alice"]));
+    assert_eq!(ok(&["logins", "set", "alice"]), "own logins: alice\n");
+    fail(&["logins", "set", "-bad-"], 2);
+
+    let tok = roundtrip!(SessionToken<'_>, json(&["open", "--no-browser"]));
+    assert!(
+        tok["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("http://127.0.0.1:")
+    );
+    assert!(ok(&["open", "--no-browser"]).starts_with("http://127.0.0.1:"));
+    roundtrip!(Revoked, json(&["session", "revoke"]));
+    assert!(ok(&["session", "revoke"]).starts_with("revoked "));
+    assert!(common::calls(fakes).is_empty(), "nothing spawned");
+
+    // Bad CLI token: every route answers `auth` (12) on the same socket.
+    let other = d.scratch.root.join("other");
+    std::fs::create_dir_all(other.join("run")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        d.data.join("run").join("pernixd.sock"),
+        other.join("run").join("pernixd.sock"),
+    )
+    .unwrap();
+    #[cfg(windows)]
+    std::fs::copy(
+        d.data.join("run").join("pipe"),
+        other.join("run").join("pipe"),
+    )
+    .unwrap();
+    std::fs::write(other.join("cli.token"), "0".repeat(64)).unwrap();
+    let home = d.scratch.root.join("home");
+    for args in [
+        &["system"][..],
+        &["orca", "read-now"],
+        &["session", "revoke"],
+        &["open", "--no-browser"],
+    ] {
+        let o = common::run_pernix(&other, &home, fakes, args, &[], b"");
+        assert_eq!(
+            o.status.code(),
+            Some(12),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(o.stdout.is_empty());
+    }
+    // `/healthz` needs no token; no daemon at all is `daemon status`'s rejection.
+    let none = d.scratch.root.join("none");
+    std::fs::create_dir_all(&none).unwrap();
+    let o = common::run_pernix(&none, &home, fakes, &["daemon", "status"], &[], b"");
+    assert_eq!(o.status.code(), Some(3));
+}
+
+#[test]
+fn same_key_replays_without_a_new_event() {
+    let (d, fakes) = world("cli-replay", &[]);
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &[
+            "--json",
+            "item",
+            "create",
+            "--type",
+            "one-off",
+            "--title",
+            "T",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+        ],
+        0,
+    );
+    let id = roundtrip!(Applied<'_>, out)["item"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let edit = ["--key", "same", "item", "edit", &id, "--title", "T2"];
+    let first = expect(&d, &fakes, &[], &edit, 0);
+    assert!(!first.contains("(replay)"), "{first}");
+    let history = |d: &Daemon| {
+        let v: Value =
+            serde_json::from_str(&expect(d, &fakes, &[], &["--json", "item", "show", &id], 0))
+                .unwrap();
+        v["history"].as_array().unwrap().len()
+    };
+    let n = history(&d);
+    let again = expect(&d, &fakes, &[], &edit, 0);
+    assert!(again.contains("(replay)"), "{again}");
+    assert_eq!(history(&d), n);
+}
+
+#[test]
+fn composite_rerun_replays_the_done_prefix() {
+    let (d, fakes) = world("cli-composite", &[]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let (fa, fb) = (files.join("a.md"), files.join("b.md"));
+    std::fs::write(&fa, "a\n").unwrap();
+    let args = [
+        "--key",
+        "comp",
+        "item",
+        "create",
+        "--type",
+        "one-off",
+        "--title",
+        "Composite",
+        "--project",
+        "proj",
+        "--repo",
+        "r1",
+        "--attach",
+        fa.to_str().unwrap(),
+        "--attach",
+        fb.to_str().unwrap(),
+    ];
+    let count = |title: &str| {
+        let board: Value =
+            serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0)).unwrap();
+        board["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["title"] == title)
+            .count()
+    };
+    // Second file missing: refused before any request, nothing created (R8.2).
+    let o = pernix(&d, &fakes, &args, &[]);
+    assert_eq!(o.status.code(), Some(5));
+    assert!(o.stdout.is_empty());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("b.md"), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert_eq!(count("Composite"), 0);
+
+    // Same key, first attach only: create and attach a apply (keys comp-1, comp-2).
+    expect(&d, &fakes, &[], &args[..args.len() - 2], 0);
+    std::fs::write(&fb, "b\n").unwrap();
+    let mut json = vec!["--json"];
+    json.extend_from_slice(&args);
+    let v = roundtrip!(Applied<'_>, expect(&d, &fakes, &[], &json, 0));
+    assert_eq!(v["replayed"], false, "the second attach applies");
+    let names: Vec<&str> = v["itemView"]["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["a.md", "b.md"]);
+    // One item only: the create replayed.
+    assert_eq!(count("Composite"), 1);
+    // Third run: everything replays.
+    let human = expect(&d, &fakes, &[], &args, 0);
+    assert!(human.contains("(replay)"), "{human}");
+}
+
+#[test]
+fn inline_body_over_the_limit_is_too_large_before_sending() {
+    let (d, fakes) = world("cli-big", &[]);
+    let big = "x".repeat(65_537);
+    let o = pernix(
+        &d,
+        &fakes,
+        &["thread", "open", "it_0000000000", "--body", &big],
+        &[],
+    );
+    assert_eq!(
+        o.status.code(),
+        Some(17),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(o.stdout.is_empty());
+}
+
+/// Head + half the body, then silence (DC4, DC6): exit 3, nothing on stdout, no `-o` file.
+#[cfg(unix)]
+#[test]
+fn stalled_body_through_the_binary() {
+    use std::io::{Read as _, Write as _};
+    let s = common::support::Scratch::new("cli-stall");
+    let data = s.root.join("data");
+    std::fs::create_dir_all(data.join("run")).unwrap();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::fs::write(data.join("cli.token"), format!("{nanos:064x}")).unwrap();
+    let l = std::os::unix::net::UnixListener::bind(data.join("run").join("pernixd.sock")).unwrap();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let Ok(mut c) = c else { return };
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut n = 0;
+                loop {
+                    let mut chunk = [0u8; 1024];
+                    let Ok(k) = c.read(&mut chunk) else { return };
+                    if k == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..k]);
+                    while let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        buf.drain(..i + 4);
+                        n += 1;
+                        let reply = if n == 1 {
+                            let b = br#"{"app":"pernix","version":"0","protocol":1,"pid":1,"boot":"7","ui":"ok"}"#;
+                            [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
+                        } else {
+                            [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
+                        };
+                        let _ = c.write_all(&reply);
+                    }
+                }
+            });
+        }
+    });
+    let fakes = s.root.join("fakes");
+    std::fs::create_dir_all(&fakes).unwrap();
+    let home = s.root.join("home");
+    let o = common::run_pernix(
+        &data,
+        &home,
+        &fakes,
+        &["--timeout", "1", "--json", "item", "show", "it_0123456789"],
+        &[],
+        b"",
+    );
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(o.stdout.is_empty());
+    assert_eq!(String::from_utf8_lossy(&o.stderr), "no answer within 1s\n");
+    let p = s.root.join("out.bin");
+    let o = common::run_pernix(
+        &data,
+        &home,
+        &fakes,
+        &[
+            "--timeout",
+            "1",
+            "item",
+            "download",
+            "it_0123456789",
+            "at_0123456789",
+            "-o",
+            p.to_str().unwrap(),
+        ],
+        &[],
+        b"",
+    );
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(o.stdout.is_empty());
+    assert!(!p.exists());
+}

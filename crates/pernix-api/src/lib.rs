@@ -10,6 +10,8 @@ pub mod routes;
 pub mod sse;
 pub mod upload;
 
+pub use routes::{On, ROUTES, RouteSpec};
+
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;

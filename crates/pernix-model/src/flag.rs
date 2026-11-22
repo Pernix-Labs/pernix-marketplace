@@ -1,6 +1,6 @@
 //! Derived flags and the observations they read (R13).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::docs::DocKind;
 use crate::id::{ItemId, ThreadId};
@@ -10,7 +10,7 @@ use crate::time::Millis;
 
 /// Flag kind, declared in severity order (R13.8): most severe first.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum FlagKind {
@@ -24,7 +24,7 @@ pub enum FlagKind {
 
 /// Why a flag is raised. The kind fixes which reasons apply (design "Flags").
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum FlagReason {
     Dependency {
@@ -50,7 +50,7 @@ pub enum FlagReason {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Flag {
     pub kind: FlagKind,
@@ -124,6 +124,16 @@ crate::ts_as!(FlagSet => Vec<Flag>);
 impl Serialize for FlagSet {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.collect_seq(self.iter())
+    }
+}
+
+impl<'de> Deserialize<'de> for FlagSet {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut set = Self::EMPTY;
+        for f in Vec::<Flag>::deserialize(d)? {
+            set.insert(f);
+        }
+        Ok(set)
     }
 }
 

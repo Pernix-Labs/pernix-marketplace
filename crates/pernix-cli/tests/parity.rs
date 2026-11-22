@@ -1,0 +1,157 @@
+//! R4 route parity (K14): the daemon's own `ROUTES` (AM2), every `CmdTag`, the `FORMS` table and
+//! the clap tree agree. Each failure names the route, tag or command.
+
+use clap::CommandFactory;
+use pernix_api::{On, ROUTES};
+use pernix_cli::cli::Cli;
+use pernix_cli::forms::FORMS;
+use pernix_model::wire::CmdTag;
+
+/// UI-only routes and why (R4.3); P7 removes the events row.
+const UI_ONLY: [(&str, &str, &str); 2] = [
+    ("POST", "/api/session", "UI-only token exchange (P5 R5.7)"),
+    (
+        "GET",
+        "/api/events",
+        "UI-only SSE in P5; P7 adds the CLI stream",
+    ),
+];
+
+/// Forms that never reach the daemon (R4.4).
+const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
+
+#[test]
+fn every_cli_route_has_a_form() {
+    let missing: Vec<_> = ROUTES
+        .iter()
+        .filter(|r| r.on != On::Ui)
+        .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
+        .map(|r| format!("{} {}", r.method, r.path))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "routes without a pernix command: {missing:?}"
+    );
+}
+
+#[test]
+fn ui_only_routes_are_exactly_the_exemptions() {
+    let mut ui: Vec<_> = ROUTES
+        .iter()
+        .filter(|r| r.on == On::Ui)
+        .map(|r| (r.method, r.path))
+        .collect();
+    ui.sort_unstable();
+    let mut want: Vec<_> = UI_ONLY.iter().map(|(m, p, _)| (*m, *p)).collect();
+    want.sort_unstable();
+    assert_eq!(ui, want, "UI-only routes differ from the R4.3 exemptions");
+    for (m, p, why) in UI_ONLY {
+        assert!(!why.is_empty(), "exemption {m} {p} has no reason");
+        assert!(
+            !FORMS.iter().any(|f| f.route == Some((m, p))),
+            "exempt route {m} {p} has a form"
+        );
+    }
+}
+
+#[test]
+fn every_tag_in_exactly_one_form() {
+    for tag in CmdTag::ALL {
+        let rows: Vec<_> = FORMS.iter().filter(|f| f.tag == Some(tag)).collect();
+        assert_eq!(
+            rows.len(),
+            1,
+            "tag {tag:?} has {} forms: {rows:?}",
+            rows.len()
+        );
+    }
+    for f in FORMS {
+        if let Some(tag) = f.tag {
+            let want = if tag == CmdTag::Create {
+                ("POST", "/api/items")
+            } else {
+                ("POST", "/api/items/{id}/commands")
+            };
+            assert_eq!(
+                f.route,
+                Some(want),
+                "tag {tag:?} form {:?} on the wrong route",
+                f.words
+            );
+        }
+    }
+}
+
+#[test]
+fn every_form_route_is_in_routes() {
+    for f in FORMS {
+        match f.route {
+            Some((m, p)) => assert!(
+                ROUTES
+                    .iter()
+                    .any(|r| r.on != On::Ui && (r.method, r.path) == (m, p)),
+                "command {:?} declares {m} {p}, not a CLI route",
+                f.words.join(" ")
+            ),
+            None => assert!(
+                f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none(),
+                "command {:?} has no route and is not local-only",
+                f.words.join(" ")
+            ),
+        }
+    }
+    for l in LOCAL_ONLY {
+        assert!(
+            FORMS.iter().any(|f| f.words == [l] && f.route.is_none()),
+            "local-only {l} not listed"
+        );
+    }
+}
+
+/// Leaf word paths of the clap tree (`help` subcommands included).
+fn leaves(cmd: &clap::Command, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    let subs: Vec<_> = cmd.get_subcommands().collect();
+    if subs.is_empty() {
+        out.push(path.clone());
+    }
+    for s in subs {
+        path.push(s.get_name().to_owned());
+        leaves(s, path, out);
+        path.pop();
+    }
+}
+
+#[test]
+fn clap_leaves_match_forms() {
+    let mut root = Cli::command();
+    root.build();
+    let mut all = Vec::new();
+    leaves(&root, &mut Vec::new(), &mut all);
+    let mut seen = Vec::new();
+    for leaf in &all {
+        let words: Vec<&str> = leaf.iter().map(String::as_str).collect();
+        if words.contains(&"help") {
+            continue; // clap help at every level (and its mirror tree) = the local-only `help` row
+        }
+        assert!(
+            FORMS.iter().any(|f| f.words == words.as_slice()),
+            "command {:?} has no FORMS row",
+            words.join(" ")
+        );
+        seen.push(words.join(" "));
+    }
+    for f in FORMS.iter().filter(|f| f.route.is_some()) {
+        let w = f.words.join(" ");
+        assert!(seen.contains(&w), "FORMS row {w:?} is no pernix command");
+    }
+    assert!(
+        root.get_subcommands().any(|s| s.get_name() == "help"),
+        "clap help subcommand missing"
+    );
+    assert!(
+        !root
+            .get_arguments()
+            .any(|a| a.get_long() == Some("version")),
+        "--version must stay the main.rs fast path"
+    );
+}
