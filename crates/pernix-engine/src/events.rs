@@ -1,5 +1,6 @@
 //! Event log: ring of encoded frames plus broadcast (R3, arch §9.5).
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::collections::vec_deque;
 use std::io::Write as _;
@@ -154,14 +155,14 @@ pub fn view<'a>(
     let parts = &*parts;
     let detail = match cr {
         Some((s, a)) => EventDetail::ChangesRequested {
-            op: &ev.op,
+            op: Cow::Borrowed(&ev.op),
             attachment: a.id,
             file: &a.name,
             submission: s.id,
             notes: u16::try_from(s.notes.len()).unwrap_or(u16::MAX),
             read: &parts.read,
         },
-        None => EventDetail::Op(&ev.op),
+        None => EventDetail::Op(Cow::Borrowed(&ev.op)),
     };
     EventView {
         id: EventId {

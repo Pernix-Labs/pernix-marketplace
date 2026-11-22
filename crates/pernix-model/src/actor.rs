@@ -6,7 +6,7 @@ use crate::text::{AgentName, Handle, ModelName};
 
 /// Who issued a command. Rules trust it as given (R4.1).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Actor {
     Human,
@@ -27,7 +27,7 @@ pub struct AgentActor {
 
 /// Compact actor stored in history: `Agent(i)` indexes `Item.actors` (design D6). 4 B.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ActorRef {
     Human,
@@ -38,7 +38,7 @@ pub enum ActorRef {
 /// Role an actor holds on an item.
 #[allow(clippy::upper_case_acronyms)] // role codes are the spec's vocabulary
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Role {
     /// Human.

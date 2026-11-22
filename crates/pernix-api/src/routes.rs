@@ -1,5 +1,6 @@
 //! The axum `Router` (design "Routes") and the `Gate` / `Who` / `Idem` extractors.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -896,7 +897,7 @@ async fn login(
         Ok(to_json(&wire::LoginBound {
             repo,
             login,
-            own_logins: core.own_logins(),
+            own_logins: Cow::Borrowed(core.own_logins()),
         }))
     })
     .await;
@@ -920,7 +921,7 @@ async fn logins(
     let r = with_core(&c.app, move |core, _| {
         core.set_logins(&lower)?;
         Ok(to_json(&wire::OwnLogins {
-            own_logins: core.own_logins(),
+            own_logins: Cow::Borrowed(core.own_logins()),
         }))
     })
     .await;

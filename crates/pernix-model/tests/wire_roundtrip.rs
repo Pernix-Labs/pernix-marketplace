@@ -1,0 +1,596 @@
+//! AM1 / DC5: every response type decodes from `serde_json::Value` and re-encodes to the same bytes.
+
+use std::borrow::Cow;
+
+use pernix_model::error::PreFailure;
+use pernix_model::text::parse_handle;
+use pernix_model::wire::*;
+use pernix_model::*;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// `to_vec` -> `Value` -> `T::deserialize(&value)` -> `to_vec` equals the first bytes.
+macro_rules! roundtrip {
+    ($ty:ident, $v:expr) => {{
+        let v = $v;
+        let first = serde_json::to_vec(&v).unwrap();
+        let value: Value = serde_json::from_slice(&first).unwrap();
+        let back = $ty::deserialize(&value).unwrap();
+        assert_eq!(back, v, stringify!($ty));
+        assert_eq!(
+            String::from_utf8(serde_json::to_vec(&back).unwrap()).unwrap(),
+            String::from_utf8(first).unwrap(),
+            stringify!($ty)
+        );
+    }};
+}
+
+/// Newline, quote, backslash, tab, control char (`\u0001`), non-ASCII.
+const TRICKY: &str = "say \"hi\"\nback\\slash\ttab \u{1} caf\u{e9} \u{1F600}";
+
+fn item() -> ItemId {
+    ItemId::from_raw([1, 2, 3, 4, 5])
+}
+fn att() -> AttachmentId {
+    AttachmentId::from_raw([6, 7, 8, 9, 10])
+}
+fn sha() -> GitSha {
+    GitSha::parse(&"ab".repeat(20)).unwrap()
+}
+fn hash() -> ContentHash {
+    ContentHash::parse(&format!("sha256:{}", "cd".repeat(32))).unwrap()
+}
+fn agent() -> ActorView<'static> {
+    ActorView::Agent {
+        handle: "term_ab",
+        agent: "claude",
+        model: TRICKY,
+        foreman: true,
+    }
+}
+fn flags() -> FlagSet {
+    let mut f = FlagSet::EMPTY;
+    f.insert(Flag {
+        kind: FlagKind::Blocked,
+        reason: FlagReason::Dependency {
+            target: item(),
+            until: Until::Merge,
+            abandoned: false,
+        },
+        raised_at: Millis(3),
+    });
+    f.insert(Flag {
+        kind: FlagKind::Paused,
+        reason: FlagReason::Paused,
+        raised_at: Millis(4),
+    });
+    f
+}
+fn op() -> Op {
+    Op::Created {
+        status: Status::Planned,
+        quote: Some(TRICKY.into()),
+    }
+}
+fn rule_error() -> RuleError {
+    RuleError::Preconditions(PreconditionReport {
+        row: RowId::T4,
+        checked: PreSet::of(Pre::AssigneeResolved).with(Pre::Capacity),
+        failed: PreSet::of(Pre::AssigneeResolved),
+        primary: PreFailure::AssigneeRequired,
+    })
+}
+fn event_view<'a>(op: &'a Op) -> EventView<'a> {
+    EventView {
+        id: EventId {
+            item: item(),
+            key: "k-1",
+            group: 2,
+        },
+        pos: 9,
+        boot: u64::MAX,
+        at: Millis(5),
+        actor: agent(),
+        channel: Channel::CliTerminal,
+        kind: EventKind::Created,
+        summary: TRICKY,
+        detail: EventDetail::ChangesRequested {
+            op: Cow::Borrowed(op),
+            attachment: att(),
+            file: "design.md",
+            submission: SubmissionId::from_raw([1, 1, 1, 1, 1]),
+            notes: 2,
+            read: "pernix item notes x design.md",
+        },
+    }
+}
+fn note_view() -> NoteView<'static> {
+    NoteView {
+        id: NoteId::from_raw([2, 2, 2, 2, 2]),
+        number: 1,
+        file: "design.md",
+        lines: LineRange { start: 3, end: 7 },
+        excerpt: TRICKY,
+        author: ActorView::Human,
+        at: Millis(6),
+        body: TRICKY,
+        body_html: "<p>x</p>",
+        state: NoteState::Sent,
+        submission: None,
+    }
+}
+
+#[allow(clippy::too_many_lines)] // one literal per field of the largest view
+fn item_view<'a>(
+    op: &'a Op,
+    err: &'a RuleError,
+    docs: &'a [DocState; 3],
+    cases: &'a [CaseResult],
+) -> ItemView<'a> {
+    let moves = std::array::from_fn(|i| MoveView {
+        to: Status::Qa,
+        verdict: match i {
+            0 => MoveVerdictView::Rejected {
+                error: Cow::Borrowed(err),
+                needs: Needs {
+                    reason: true,
+                    ..Needs::default()
+                },
+            },
+            1 => MoveVerdictView::Allowed {
+                needs: Needs::default(),
+            },
+            _ => MoveVerdictView::Unreachable,
+        },
+    });
+    ItemView {
+        id: item(),
+        ty: ItemType::Spec,
+        status: Status::InProgress,
+        status_since: Millis(1),
+        title: TRICKY,
+        description: TRICKY,
+        description_html: "<p>a &amp; b</p>",
+        project: "p",
+        repo: "r",
+        login: "octo",
+        agent: Some("claude"),
+        model: None,
+        effort: Some(Effort::High),
+        assignee: AssigneeView::Agent {
+            handle: "term_ab",
+            agent: "claude",
+            model: "m",
+        },
+        deps: Cow::Owned(vec![Dependency {
+            target: item(),
+            until: Until::Implement,
+            added_at: Millis(2),
+        }]),
+        skips: Skips::NONE.with(Stage::Qa),
+        auto_approve: DocSet::NONE.with(DocKind::Design),
+        auto_merge: true,
+        docs: Some(Cow::Borrowed(docs)),
+        branch: Some("feat/x"),
+        head: Some(sha()),
+        review: ReviewView {
+            rounds: vec![RoundView {
+                n: 1,
+                from: None,
+                to: sha(),
+                report: Some(att()),
+                reviewer: Some(agent()),
+                verdict: Some(Verdict::ChangesRequested),
+            }],
+            rejections: 1,
+            overrides: 0,
+            held_since: None,
+            last_reviewed: Some(sha()),
+        },
+        qa: QaView {
+            phase: QaPhase::Execution,
+            case_author: Some(ActorView::System),
+            cases: Some(att()),
+            case_reviewer: None,
+            case_verdict: Some(Verdict::Pass),
+            runs: vec![RunView {
+                attachment: att(),
+                by: agent(),
+                head: sha(),
+                at: Millis(3),
+                cases: Cow::Borrowed(cases),
+            }],
+            rejections: 0,
+            overrides: 1,
+            held_since: Some(Millis(4)),
+        },
+        pr: Some(Cow::Owned(PrState {
+            number: 12,
+            head: sha(),
+            ci: Ci::Red(RedCause::Flake),
+            ci_at: Millis(5),
+            conflict: false,
+            verdict: PrVerdict::Approved,
+            verdict_at: Some(Millis(6)),
+            permission: None,
+            merged: None,
+            cleanup_done: false,
+        })),
+        assignments: vec![AssignmentView {
+            dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
+            task: text::parse_task_id("task_0123456789ab").unwrap(),
+            worktree: "/w/x",
+            actor: agent(),
+            started: Millis(1),
+            end: Some(Cow::Owned(AssignmentEnd {
+                at: Millis(2),
+                reason: EndReason::Failed,
+                cause: Some(TRICKY.into()),
+            })),
+            last_pushed: Some(sha()),
+            pause: Some(Cow::Owned(Pause {
+                at: Millis(3),
+                sha: None,
+                note: Some("n".into()),
+            })),
+            worktree_fate: Some(Cow::Owned(WorktreeFate::Kept("/w/k".into()))),
+        }],
+        attachments: vec![AttachmentView {
+            id: att(),
+            name: TRICKY,
+            media: Cow::Owned(MediaType::Other("text/plain".into())),
+            size: 10,
+            hash: hash(),
+            lines: Some(2),
+            kind: AttachmentKind::SpecDoc(DocKind::Tasks),
+            origin: Origin::Post {
+                thread: ThreadId::from_raw([3, 3, 3, 3, 3]),
+                post: PostId::from_raw([4, 4, 4, 4, 4]),
+            },
+            by: ActorView::Human,
+            at: Millis(7),
+        }],
+        threads: vec![ThreadView {
+            id: ThreadId::from_raw([3, 3, 3, 3, 3]),
+            opened_by: ActorView::Human,
+            at: Millis(8),
+            state: ThreadStateView::Resolved {
+                by: agent(),
+                at: Millis(9),
+                note: Some(TRICKY),
+            },
+            posts: vec![PostView {
+                id: PostId::from_raw([4, 4, 4, 4, 4]),
+                author: agent(),
+                at: Millis(9),
+                body: TRICKY,
+                body_html: "<p>x</p>",
+                needs_reply: true,
+                images: Cow::Owned(vec![att()]),
+                cites: Cow::Owned(vec![item()]),
+            }],
+        }],
+        notes: vec![note_view()],
+        submissions: vec![SubmissionView {
+            id: SubmissionId::from_raw([1, 1, 1, 1, 1]),
+            by: ActorView::Human,
+            at: Millis(10),
+            target: att(),
+            notes: Cow::Owned(vec![NoteId::from_raw([2, 2, 2, 2, 2])]),
+        }],
+        actors: vec![ActorView::Human, agent()],
+        created_by: ActorView::Human,
+        human_go: true,
+        relates_to: Cow::Owned(vec![item()]),
+        outcome: Some(Outcome::Superseded(item())),
+        history: vec![HistoryView {
+            id: EventId {
+                item: item(),
+                key: "k-1",
+                group: 0,
+            },
+            at: Millis(1),
+            actor: ActorView::System,
+            channel: Channel::Ui,
+            op: Cow::Borrowed(op),
+        }],
+        moves,
+        flags: flags(),
+        seal: SealView::Mismatch,
+        writable: false,
+    }
+}
+
+#[test]
+fn small_responses() {
+    roundtrip!(
+        Health,
+        Health {
+            app: "pernix",
+            version: "0.0.1",
+            protocol: 1,
+            pid: 7,
+            boot: u64::MAX,
+            ui: UiState::AddrInUse,
+        }
+    );
+    roundtrip!(
+        SessionToken,
+        SessionToken {
+            url: "http://127.0.0.1:1/#t=x",
+            expires_at: Millis(1),
+        }
+    );
+    roundtrip!(Revoked, Revoked { revoked: 3 });
+    roundtrip!(
+        Rendered,
+        Rendered {
+            html: TRICKY,
+            lines: None,
+        }
+    );
+    roundtrip!(
+        Rendered,
+        Rendered {
+            html: "<p/>",
+            lines: Some(4),
+        }
+    );
+    roundtrip!(
+        PushPolicy,
+        PushPolicy {
+            repo: "r",
+            push: true,
+        }
+    );
+    let logins: Box<[Box<str>]> = Box::new(["octo".into(), "cat".into()]);
+    roundtrip!(
+        LoginBound,
+        LoginBound {
+            repo: "r",
+            login: "octo",
+            own_logins: Cow::Borrowed(&logins),
+        }
+    );
+    roundtrip!(
+        OwnLogins,
+        OwnLogins {
+            own_logins: Cow::Borrowed(&logins),
+        }
+    );
+    roundtrip!(
+        Staged,
+        Staged {
+            hash: hash(),
+            size: 1,
+            lines: Some(1),
+            media: MediaType::Png,
+        }
+    );
+}
+
+#[test]
+fn item_board_events() {
+    let op = op();
+    let err = rule_error();
+    let docs: [DocState; 3] = [
+        DocState {
+            gate: DocGate::Approved,
+            current: Some(att()),
+            submitted_at: Some(Millis(1)),
+            approval: Some(Approval {
+                by: Approver::Foreman,
+                via: Via::Cli,
+                quote: Some(TRICKY.into()),
+                at: Millis(2),
+                hash: hash(),
+            }),
+            changes_on: None,
+        },
+        DocState::default(),
+        DocState::default(),
+    ];
+    let cases = [CaseResult {
+        case: TRICKY.into(),
+        outcome: CaseOutcome::Fail(FailClass::Env),
+        waiver: Some(Waiver {
+            reason: "r".into(),
+            follow_up: item(),
+        }),
+    }];
+    roundtrip!(ItemView, item_view(&op, &err, &docs, &cases));
+    let events = [event_view(&op)];
+    roundtrip!(
+        Applied,
+        Applied {
+            item: item(),
+            replayed: false,
+            events: Cow::Borrowed(&events),
+            item_view: Some(item_view(&op, &err, &docs, &cases)),
+        }
+    );
+    roundtrip!(EventView, event_view(&op));
+    roundtrip!(
+        EventView,
+        EventView {
+            detail: EventDetail::Op(Cow::Borrowed(&op)),
+            ..event_view(&op)
+        }
+    );
+    roundtrip!(
+        EventView,
+        EventView {
+            detail: EventDetail::Report(StoreErrorView {
+                code: "parse",
+                item: Some(item()),
+                path: Some(TRICKY),
+            }),
+            ..event_view(&op)
+        }
+    );
+    roundtrip!(
+        Board,
+        Board {
+            entries: vec![BoardEntry {
+                id: item(),
+                ty: ItemType::OneOff,
+                title: TRICKY,
+                status: Status::Pr,
+                status_since: Millis(1),
+                assignee: AssigneeView::Human,
+                agent: None,
+                model: Some("m"),
+                repo: "r",
+                project: "p",
+                login: "octo",
+                gates: Some([DocGate::Draft, DocGate::Missing, DocGate::ChangesRequested]),
+                seal: SealView::Match,
+                flags: flags(),
+                writable: true,
+                error: Some(TRICKY),
+            }],
+            at: Millis(2),
+        }
+    );
+    roundtrip!(
+        Notes,
+        Notes {
+            attachment: att(),
+            file: TRICKY,
+            notes: vec![note_view()],
+        }
+    );
+}
+
+#[test]
+fn system_status() {
+    let logins: Box<[Box<str>]> = Box::new(["octo".into()]);
+    let section = SectionAge {
+        section: "terminals",
+        path: ReadPath::Cli,
+        age_ms: Some(1),
+    };
+    let mr = MethodReason {
+        method: "m",
+        reason: "r",
+    };
+    let status = |state| SystemStatus {
+        daemon: DaemonInfo {
+            version: "0.0.1",
+            build: "b",
+            uptime_ms: 1,
+            ui_addr: "127.0.0.1:1",
+            ui: UiState::Ok,
+            cli_socket: TRICKY,
+            starts_at_login: None,
+            orca_install_dir: Some("/o"),
+        },
+        orca: OrcaView {
+            state,
+            last_good_read: Some(2),
+            terminals: 3,
+            projects: 4,
+            sections: [section; 9],
+        },
+        sync: SyncView {
+            repos_scanned: 1,
+            last_push: Some(Millis(1)),
+            last_fetch: None,
+            commits_waiting: 2,
+            own_logins: Cow::Borrowed(&logins),
+        },
+        repos: vec![
+            RepoRow {
+                repo: "r",
+                name: TRICKY,
+                project: Some("p"),
+                login: None,
+                last_push: None,
+                last_fetch: Some(Millis(3)),
+                items: 4,
+                state: RepoState::PushNeedsCredentials {
+                    command: "git push",
+                },
+            },
+            RepoRow {
+                repo: "r2",
+                name: "n",
+                project: None,
+                login: Some("octo"),
+                last_push: None,
+                last_fetch: None,
+                items: 0,
+                state: RepoState::InSync,
+            },
+        ],
+    };
+    roundtrip!(
+        SystemStatus,
+        status(OrcaStateView::Degraded {
+            app_version: "1.0",
+            protocol: Some(2),
+            cli: vec![CliRouted {
+                method: "m",
+                reason: "r",
+                floor_s: 5,
+            }],
+            off: vec![mr],
+            partial: vec![mr],
+            last_read: 6,
+        })
+    );
+    roundtrip!(
+        SystemStatus,
+        status(OrcaStateView::Unsupported {
+            app_version: None,
+            reasons: vec![mr],
+        })
+    );
+}
+
+#[test]
+fn errors() {
+    let err = rule_error();
+    for detail in [
+        ErrorDetail::Rule(Cow::Borrowed(&err)),
+        ErrorDetail::Rule(Cow::Owned(RuleError::DependencyCycle {
+            path: Box::new([item(), item()]),
+        })),
+        ErrorDetail::Store(StoreErrorView {
+            code: "c",
+            item: None,
+            path: None,
+        }),
+        ErrorDetail::NotVerified {
+            reason: VerifyReason::InOrcaTerminalWithoutClaim {
+                handle: parse_handle("term_ab").ok(),
+            },
+            data_age_ms: Some(1),
+        },
+        ErrorDetail::ChannelNotAllowed {
+            kind: CmdTag::ApproveDoc,
+            channel: Channel::CliHuman,
+        },
+        ErrorDetail::BadRequest {
+            field: "title",
+            reason: Some(TRICKY),
+        },
+        ErrorDetail::BadRequest {
+            field: "title",
+            reason: None,
+        },
+        ErrorDetail::NotFound { id: "it_x" },
+        ErrorDetail::TooLarge { limit: 9 },
+        ErrorDetail::Auth(AuthReason::NoSession),
+        ErrorDetail::Unavailable { reason: TRICKY },
+    ] {
+        roundtrip!(
+            Error,
+            Error {
+                kind: ErrorKind::Rule,
+                detail,
+                message: TRICKY,
+            }
+        );
+    }
+}

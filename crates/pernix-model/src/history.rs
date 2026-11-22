@@ -32,7 +32,7 @@ pub enum Channel {
 /// One accepted mutation. `key` and `fingerprint` identify the command (design D9).
 /// `channel` is not part of the fingerprint, so a retry from another channel replays (P5 DE7).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     /// Per-clone position derived from file order at load (1, 2, 3, ...); never an identity and never persisted. Key on the idempotency key and group index instead (P3 D17).
@@ -48,7 +48,7 @@ pub struct Event {
 /// One variant per command effect (R17.3). Edits carry `from` and `to`. Added
 /// records are referenced by id or index into the item; removed data moves in.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Op {
     Created {
@@ -212,7 +212,7 @@ pub enum Op {
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LwwLoss {
     pub won_at: Millis,
@@ -222,7 +222,7 @@ pub struct LwwLoss {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentModelChange {
     pub from: (Option<AgentName>, Option<ModelName>),
     pub to: (Option<AgentName>, Option<ModelName>),
@@ -230,7 +230,7 @@ pub struct AgentModelChange {
 
 /// What an override lifted.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OverrideOf {
     RoundCap(Stage),
