@@ -1,0 +1,376 @@
+import type { Page } from "@playwright/test";
+import type { BoardEntry, Status } from "../src/api";
+import { boardOf, itemOf, type MoveScenario, movesFor, ruleError } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { collectErrors, expect, test as shared } from "./test";
+
+type Post = { key: string | undefined; body: unknown };
+
+const test = shared.extend<{ expected: string[]; posts: Post[] }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  expected: async ({}, use) => use([]),
+  page: async ({ context, expected }, use) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await use(page);
+    for (const x of expected) {
+      const i = errors.indexOf(x);
+      expect(i, `expected console error: ${x}`).toBeGreaterThanOrEqual(0);
+      errors.splice(i, 1);
+    }
+    expect(errors, "console errors, page errors or CSP violations").toEqual([]);
+  },
+  posts: [
+    async ({ page }, use) => {
+      const posts: Post[] = [];
+      page.on("request", (r) => {
+        if (r.method() === "POST" && /\/api\/items\/[^/]+\/commands$/.test(r.url()))
+          posts.push({ key: r.headers()["idempotency-key"], body: r.postDataJSON() });
+      });
+      await use(posts);
+      for (const p of posts) expect(p.key, "Idempotency-Key").toBeTruthy();
+      expect(new Set(posts.map((p) => p.key)).size).toBe(posts.length);
+    },
+    { auto: true },
+  ],
+});
+
+test.skip(({ isMobile }) => isMobile, "drag is desktop only");
+
+const REFUSED = "Failed to load resource: the server responded with a status of 409 (Conflict)";
+const reads = (fake: Fake, r: string) => fake.requests.filter((x) => x === r).length;
+const col = (page: Page, s: Status) => page.locator(`.px-col[data-status="${s}"]`);
+const inCol = (page: Page, s: Status, id: string) =>
+  col(page, s).locator(`.px-card[data-id="${id}"]`);
+
+async function box(l: ReturnType<Page["locator"]>) {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+}
+
+function setup(fake: Fake, from: Status = "in-progress", scenario?: MoveScenario) {
+  const b = boardOf(24);
+  fake.setBoard(b);
+  const e = b.entries.find((x) => x.status === from) as BoardEntry;
+  fake.setItem(itemOf(e, { moves: movesFor(from, scenario) }));
+  return { b, e };
+}
+
+async function ready(page: Page, fake: Fake) {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+}
+
+const scrollEnd = (page: Page) =>
+  page
+    .locator(".px-board__cols")
+    .evaluate((el) => el.scrollTo({ left: el.scrollWidth, behavior: "instant" }));
+
+async function lift(page: Page, e: BoardEntry) {
+  await expect(page.locator("[inert]")).toHaveCount(0); // a closed dialog lifts inert a frame later
+  const b = await box(inCol(page, e.status, e.id));
+  await page.mouse.move(b.x + 20, b.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 30, b.y + 30, { steps: 2 });
+  await expect(page.locator(".px-card--ghost")).toHaveCount(1);
+}
+
+async function over(page: Page, s: Status) {
+  const b = await box(col(page, s));
+  await page.mouse.move(b.x + b.width / 2, b.y + 20, { steps: 4 });
+}
+
+async function drop(page: Page, e: BoardEntry, to: Status) {
+  await lift(page, e);
+  await over(page, to);
+  await page.mouse.up();
+}
+
+const commands = (fake: Fake, id: string) => reads(fake, `POST /api/items/${id}/commands`);
+const toast = (page: Page, text: string) => page.locator(".px-toasts").getByText(text);
+
+test("allowed columns accent with hint; rejected text only under the pointer; drop there returns", async ({
+  fake,
+  page,
+}) => {
+  const { e } = setup(fake, "in-progress", "assignee-required");
+  await ready(page, fake);
+  await lift(page, e);
+  await expect(col(page, "specifying")).toHaveClass(/px-col--accept/);
+  await expect(col(page, "specifying").locator(".px-col__drop")).toHaveText(
+    "Drop to move back to Specifying",
+  );
+  await expect(col(page, "abandoned").locator(".px-col__drop")).toHaveText(
+    "Drop to move to Abandoned",
+  );
+  const rejected = col(page, "code-review");
+  await expect(rejected).not.toHaveClass(/px-col--reject/);
+  await expect(rejected.locator(".px-col__drop")).toHaveCount(0);
+  await expect(col(page, "qa").locator(".px-col__drop")).toHaveCount(0);
+
+  await over(page, "code-review");
+  await expect(rejected).toHaveClass(/px-col--reject/);
+  await expect(rejected.locator(".px-col__drop")).toHaveText(
+    "Needs an assignee. Assign it first, or ask the foreman to start it.",
+  );
+  await over(page, "planned");
+  await expect(rejected.locator(".px-col__drop")).toHaveCount(0);
+
+  await over(page, "code-review");
+  await page.mouse.up();
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(commands(fake, e.id)).toBe(0);
+});
+
+test("moves in flight: columns stay neutral, the drop waits, then resolves", async ({
+  fake,
+  page,
+}) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  const release = fake.hold(`/api/items/${e.id}`);
+  await lift(page, e);
+  await over(page, "code-review");
+  await expect(page.locator("html")).toHaveClass(/px-drag--wait/);
+  await expect(page.locator(".px-col--accept, .px-col--reject, .px-col__drop")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await expect.poll(() => reads(fake, `GET /api/items/${e.id}`)).toBe(1);
+  expect(commands(fake, e.id)).toBe(0);
+  release();
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  await expect.poll(() => commands(fake, e.id)).toBe(1);
+});
+
+test("optimistic move, then Applied, then the next board read wins", async ({
+  fake,
+  page,
+  posts,
+}) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  const release = fake.hold(`/api/items/${e.id}/commands`);
+  await drop(page, e, "code-review");
+  await expect.poll(() => commands(fake, e.id)).toBe(1);
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  await expect(inCol(page, "in-progress", e.id)).toHaveCount(0);
+  expect(posts[0].body).toEqual({
+    kind: "move",
+    to: "code-review",
+    reason: null,
+    quote: null,
+    supersededBy: null,
+    pr: null,
+  });
+
+  release();
+  await expect(page.locator(".px-sr-only[role=status]")).toHaveText(
+    `Moved ${e.id} to Code Review.`,
+  );
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+
+  const n = reads(fake, "GET /api/board");
+  fake.dropStreams();
+  await expect.poll(() => reads(fake, "GET /api/board")).toBeGreaterThan(n);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  await expect(inCol(page, "code-review", e.id)).toHaveCount(0);
+});
+
+test("preconditions refusal opens Failed precondition and rolls back", async ({
+  fake,
+  page,
+  expected,
+}) => {
+  expected.push(REFUSED);
+  const { e } = setup(fake);
+  fake.onCommand(() => ({
+    status: 409,
+    body: ruleError({
+      preconditions: {
+        row: "T4",
+        checked: ["title-valid", "description-set"],
+        failed: ["description-set"],
+        primary: "description-missing",
+      },
+    }),
+  }));
+  await ready(page, fake);
+  await drop(page, e, "code-review");
+  const dialog = page.getByRole("dialog", { name: "Can't move to Code Review" });
+  await expect(dialog).toContainText("The daemon rejected the move. Nothing changed.");
+  await expect(dialog).toContainText(`Moving ${e.id} to Code Review needs:`);
+  await expect(dialog.locator(".mv-check")).toHaveText([
+    "Pass: A valid title",
+    "Fail: A description",
+  ]);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  await dialog.getByRole("button", { name: "Got it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+});
+
+test("other rule refusal shows an Error toast and rolls back", async ({ fake, page, expected }) => {
+  expected.push(REFUSED);
+  const { e } = setup(fake);
+  fake.onCommand(() => ({ status: 409, body: ruleError("item-terminal") }));
+  await ready(page, fake);
+  await drop(page, e, "code-review");
+  await expect(toast(page, "This item is read-only.")).toBeVisible();
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  await expect(inCol(page, "code-review", e.id)).toHaveCount(0);
+});
+
+test("network failure rolls back with an Error toast", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  fake.onCommand(() => "destroy");
+  await ready(page, fake);
+  await drop(page, e, "code-review");
+  await expect(toast(page, `Couldn't move ${e.id}. Nothing changed.`)).toBeVisible();
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  await expect(inCol(page, "code-review", e.id)).toHaveCount(0);
+});
+
+test("Abandon: reason required, then reason and supersededBy sent", async ({
+  fake,
+  page,
+  posts,
+}) => {
+  const { b, e } = setup(fake, "pr", "superseded-by");
+  const other = b.entries.find((x) => x.id !== e.id) as BoardEntry;
+  await ready(page, fake);
+  await scrollEnd(page);
+  await drop(page, e, "abandoned");
+  const dialog = page.getByRole("dialog", { name: `Abandon ${e.id}?` });
+  await expect(dialog).toContainText(
+    "It becomes read-only. Threads freeze and the assignment ends.",
+  );
+  const primary = dialog.getByRole("button", { name: "Abandon item" });
+  await expect(primary).toBeDisabled();
+  await dialog.getByLabel("Superseded by (optional)").selectOption(other.id);
+  await expect(primary).toBeDisabled();
+  await dialog.getByLabel("Reason").fill("Replaced");
+  await primary.click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].body).toEqual({
+    kind: "move",
+    to: "abandoned",
+    reason: "Replaced",
+    quote: null,
+    supersededBy: other.id,
+    pr: null,
+  });
+});
+
+test("Move back asks to confirm with a reason", async ({ fake, page, posts }) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  await drop(page, e, "specifying");
+  const dialog = page.getByRole("dialog", { name: `Move ${e.id} back to Specifying?` });
+  await expect(dialog).toContainText("This drops the current assignment.");
+  const primary = dialog.getByRole("button", { name: "Move to Specifying" });
+  await expect(primary).toBeDisabled();
+  await dialog.getByLabel("Reason").fill("Scope changed");
+  await primary.click();
+  await expect(inCol(page, "specifying", e.id)).toBeVisible();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].body).toEqual({
+    kind: "move",
+    to: "specifying",
+    reason: "Scope changed",
+    quote: null,
+    supersededBy: null,
+    pr: null,
+  });
+});
+
+test("Override sends an override command with its reason", async ({ fake, page, posts }) => {
+  const { e } = setup(fake, "in-progress", "override");
+  await ready(page, fake);
+  await drop(page, e, "code-review");
+  const dialog = page.getByRole("dialog", { name: "Override the round cap" });
+  await expect(dialog).toContainText(`Lets ${e.id} enter Code Review round 1.`);
+  await expect(dialog).toContainText("Round cap reached");
+  const primary = dialog.getByRole("button", { name: "Override" });
+  await expect(primary).toBeDisabled();
+  await dialog.getByLabel("Reason").fill("Reviewer is wrong");
+  await primary.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].body).toEqual({ kind: "override", reason: "Reviewer is wrong" });
+});
+
+test("Cancel and Escape in a dialog change nothing", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  await drop(page, e, "specifying");
+  const dialog = page.getByRole("dialog", { name: `Move ${e.id} back to Specifying?` });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await drop(page, e, "specifying");
+  // Preact runs the modal's focus effect after paint; a user's Escape comes after it.
+  await expect.poll(() => dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  expect(commands(fake, e.id)).toBe(0);
+});
+
+test("Escape cancels a drag", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  await lift(page, e);
+  await over(page, "code-review");
+  await expect(col(page, "code-review")).toHaveClass(/px-col--accept/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveClass(/px-drag/);
+  await expect(page.locator(".px-col--accept")).toHaveCount(0);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+  // Not asserted after release: the click is not suppressed past Escape and can open the item (defect).
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(commands(fake, e.id)).toBe(0);
+});
+
+async function expectNoDrag(page: Page, fake: Fake, e: BoardEntry) {
+  const n = reads(fake, `GET /api/items/${e.id}`);
+  const b = await box(inCol(page, e.status, e.id));
+  await page.mouse.move(b.x + 20, b.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 80, b.y + 60, { steps: 5 });
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveClass(/px-drag/);
+  expect(reads(fake, `GET /api/items/${e.id}`)).toBe(n);
+  await page.mouse.up();
+}
+
+test("not draggable when offline", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  await page.clock.install();
+  await ready(page, fake);
+  fake.down(true);
+  await expect(page.locator(".px-conn--reconnecting, .px-toasts").first()).toBeVisible();
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("alert")).toContainText("Can't reach pernixd");
+  await expectNoDrag(page, fake, e);
+});
+
+test("not draggable when the entry is not writable, or Done", async ({ fake, page }) => {
+  const b = boardOf(24);
+  const locked = b.entries.find((x) => x.status === "in-progress") as BoardEntry;
+  locked.writable = false;
+  const done = b.entries.find((x) => x.status === "done") as BoardEntry;
+  fake.setBoard(b);
+  await ready(page, fake);
+  await expect(inCol(page, "in-progress", locked.id)).not.toHaveClass(/px-card--movable/);
+  await expectNoDrag(page, fake, locked);
+  if (!page.url().endsWith("/board")) await page.goBack();
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await scrollEnd(page);
+  await expect(inCol(page, "done", done.id)).toHaveClass(/px-card--readonly/);
+  await expectNoDrag(page, fake, done);
+});
