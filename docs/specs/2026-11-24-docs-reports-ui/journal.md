@@ -27,3 +27,4 @@ run: run_7337d647eaea
 - 2026-11-23T23:05:03Z verify-minted — coord 3 round 1, task task_9c86a632597e
 - 2026-11-23T23:05:22Z verdict — coord 4 APPROVE
 - 2026-11-23T23:06:53Z verdict — coord 3 APPROVE
+- 2026-11-23T23:08:29Z note — coord 6 Q msg_63b5fabc3d4a: READ_ONLY import splits threads/title.ts into a shared 290 B chunk (Composer +30, /items/:id +4, threads+compose +9, +stage +1; entry 40903). Ruled O1 keep import (no forks; chunking overhead), C raises caps at measured+128; O2 string copy rejected (duplication)
