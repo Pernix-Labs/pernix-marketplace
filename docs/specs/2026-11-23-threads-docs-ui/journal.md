@@ -18,3 +18,13 @@ run: run_bc9f5a809339
 - 2026-11-23T14:39:22Z gate — tasks.md approve (foreman); start 2-5 now; tasks 0 and 1 held until foreman nudge with the human's sentence (existing and new caps one decision)
 - 2026-11-23T14:39:29Z dag-materialized — 16 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_bc9f5a809339/dag-map.json)
 - 2026-11-23T14:39:46Z note — A disposed (ctx_73166cf5e7e2). DAG materialized (16 tasks). Hold gate gate_dec7de7c3a7d on coord 0 (task_a07c9699599a, prior status ready) until foreman nudge; coord 1 depends on 0
+- 2026-11-23T14:41:45Z worker_done — coord 2, sha 5a71d93, thread model; turnOf null for resolved; domText e2e-only (task 12)
+- 2026-11-23T14:41:45Z verify-minted — coord 2 round 1, task task_7622dd50203c
+- 2026-11-23T14:42:22Z worker_done — coord 3, sha 81beaee, pending queue; 401 keeps Failed; local Io type until panels.tsx
+- 2026-11-23T14:42:22Z verify-minted — coord 3 round 1, task task_a846c0d03967
+- 2026-11-23T14:42:55Z verdict — coord 2 APPROVE
+- 2026-11-23T14:43:47Z verdict — coord 3 APPROVE
+- 2026-11-23T14:43:47Z note — carry to coord 8/9 workers: send.ts has no in-flight guard per key, UI must hide Retry while Sending; add a test for the 401-keeps-Failed branch (send.ts:96)
+- 2026-11-23T14:45:39Z worker_done — coord 4, sha a285f06, display rule + mediaText; non-image/markdown media = File; bytes base 1024
+- 2026-11-23T14:45:40Z verify-minted — coord 4 round 1, task task_62420a19bb4a
+- 2026-11-23T14:46:44Z verdict — coord 4 APPROVE
