@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
 import { useLive } from "../live";
@@ -11,26 +10,12 @@ import { Button } from "../ui/Button";
 import { Toggle } from "../ui/Toggle";
 import { terminal } from "./Header";
 import { dayTimeText, Panel } from "./HistoryList";
+import { Kv } from "./kv";
 import { part } from "./panels";
 
-const approvals = part<typeof import("./approvals")>("Approvals", () => import("./approvals"));
+export { Kv };
 
-export function Kv({
-  k,
-  mono,
-  children,
-}: {
-  k: string;
-  mono?: boolean;
-  children: ComponentChildren;
-}) {
-  return (
-    <div class="px-kv">
-      <dt class="px-kv__key">{k}</dt>
-      <dd class={mono ? "px-kv__val px-kv__val--mono" : "px-kv__val"}>{children}</dd>
-    </div>
-  );
-}
+const approvals = part<typeof import("./approvals")>("Approvals", () => import("./approvals"));
 
 export function agentText(v: ItemView): string {
   const am = [v.agent, v.model].filter(Boolean).join(" · ");
