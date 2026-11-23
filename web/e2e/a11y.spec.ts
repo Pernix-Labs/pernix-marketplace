@@ -1,5 +1,13 @@
 import type { Page } from "@playwright/test";
-import { createRefused, itemFor } from "./fake/fixtures";
+import {
+  applied,
+  attachment,
+  createRefused,
+  itemFor,
+  post,
+  refusal,
+  thread,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -249,4 +257,190 @@ test.describe("item form", () => {
       }
     });
   }
+});
+
+test.describe("threads tab", () => {
+  const ID = "it_0000000001";
+  const TH = "th_000000000a";
+  const BASE = `/items/${ID}/threads`;
+  const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const shot = attachment({
+    id: "at_0000000001",
+    name: "shot.png",
+    media: "png",
+    size: PNG.length,
+    origin: { post: { thread: TH, post: "po_0000000002" } },
+  });
+  const AGENT = { agent: { handle: "w-1", agent: "claude", model: "opus", foreman: false } };
+  const region = (page: Page) => page.getByRole("region", { name: "Pick a database?" });
+  const reply = (page: Page) => page.getByLabel("Reply", { exact: true });
+
+  async function open(page: Page, fake: Fake, path = `${BASE}?thread=${TH}`) {
+    let v = itemFor("in-progress", {
+      id: ID,
+      title: "Threads a11y",
+      attachments: [shot],
+      threads: [
+        thread({
+          id: TH,
+          posts: [
+            post({ body: "Pick a database?", bodyHtml: "<p>Pick a database?</p>" }),
+            post({
+              id: "po_0000000002",
+              author: AGENT,
+              body: "Screenshot",
+              bodyHtml: "<p>Screenshot</p>",
+              images: [shot.id],
+            }),
+          ],
+        }),
+      ],
+    });
+    fake.setItem(v);
+    fake.addAttachment(ID, shot, PNG);
+    fake.onCommand((_id, body) => {
+      const c = body as { kind: string; thread: string; post: { body: string } };
+      if (c.kind !== "reply") return { status: 200, body: applied(v) };
+      const np = post({
+        id: "po_0000000099",
+        body: c.post.body,
+        bodyHtml: `<p>${c.post.body}</p>`,
+      });
+      v = {
+        ...v,
+        threads: v.threads.map((t) => (t.id === c.thread ? { ...t, posts: [...t.posts, np] } : t)),
+      };
+      fake.setItem(v);
+      return { status: 200, body: applied(v, [{ post: { thread: c.thread, post: np.id } }]) };
+    });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(path);
+    await expect(region(page)).toBeVisible();
+  }
+
+  test("tabs mark the current page with aria-current", async ({ fake, page }) => {
+    await open(page, fake);
+    const nav = page.getByRole("navigation", { name: "Item" });
+    const overview = nav.getByRole("link", { name: "Overview" });
+    const threads = nav.getByRole("link", { name: /^Threads/ });
+    await expect(threads).toHaveAttribute("aria-current", "page");
+    await expect(overview).not.toHaveAttribute("aria-current");
+    await overview.click();
+    await expect(overview).toHaveAttribute("aria-current", "page");
+    await expect(threads).not.toHaveAttribute("aria-current");
+  });
+
+  test("posts are articles labelled by author and time; the thread has a polite live region", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    const posts = region(page).getByRole("article");
+    await expect(posts).toHaveCount(2);
+    await expect(posts.nth(0)).toHaveAccessibleName(/^You, .*\d\d:\d\d$/);
+    await expect(posts.nth(1)).toHaveAccessibleName(/^claude · opus, .*\d\d:\d\d$/);
+    const live = region(page).locator('[role="status"][aria-live="polite"]');
+    await expect(live).toHaveCount(1);
+    await expect(live).toHaveText("");
+  });
+
+  test("upload rows: progressbar while uploading, alert on refusal", async ({ fake, context }) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await open(page, fake);
+    await reply(page).click();
+    await expect(page.locator(".px-ed")).toBeVisible();
+    const paste = (name: string, bytes: number[]) =>
+      reply(page).evaluate(
+        (el, f) => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: "image/png" }));
+          el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
+        },
+        { name, bytes },
+      );
+    const release = fake.hold(`/api/items/${ID}/uploads`);
+    await paste("held.png", [...PNG]);
+    await expect(page.getByRole("progressbar")).toHaveAccessibleName(/\S/);
+    release();
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    fake.onUpload(() => refusal({ "too-large": 1024 }));
+    await paste("big.png", Array(2048).fill(1));
+    await expect(page.locator(".px-upload").getByRole("alert")).toHaveText("2 KB · limit is 1 KB");
+    expect(errors.filter((e) => !e.includes("status of 413"))).toEqual([]);
+  });
+
+  test("keyboard-only reply: Tab to Reply, type, Tab to the button, Enter", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "keyboard-only reply is desktop only");
+    await open(page, fake);
+    const tabTo = async (done: () => Promise<boolean>) => {
+      for (let i = 0; i < 100 && !(await done()); i++) await page.keyboard.press("Tab");
+    };
+    await tabTo(() => reply(page).evaluate((el) => el === document.activeElement));
+    await expect(reply(page)).toBeFocused();
+    await expect(page.locator(".px-ed")).toBeVisible();
+    await expect(reply(page)).toBeFocused();
+    await page.keyboard.type("Postgres, by keyboard.");
+    const send = page.getByRole("button", { name: "Reply", exact: true });
+    await tabTo(() => send.evaluate((el) => el === document.activeElement));
+    await expect(send).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(region(page).getByRole("article")).toHaveCount(3);
+    await expect(region(page).getByRole("article").last()).toContainText("Postgres, by keyboard.");
+    await expect(region(page).locator('[role="status"][aria-live="polite"]')).toHaveText(
+      "New post from You",
+    );
+  });
+
+  test("ImageView: Escape closes, focus returns to the thumbnail", async ({ fake, page }) => {
+    await open(page, fake);
+    const thumb = region(page).getByRole("button", { name: "shot.png" });
+    await thumb.focus();
+    await page.keyboard.press("Enter");
+    const view = page.getByRole("dialog", { name: "shot.png" });
+    await expect(view).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(view).toHaveCount(0);
+    await expect(thumb).toBeFocused();
+  });
+
+  test("Discard: Escape keeps the draft, focus returns to the link", async ({ fake, page }) => {
+    await open(page, fake);
+    await reply(page).click();
+    await expect(page.locator(".px-ed")).toBeVisible();
+    await reply(page).pressSequentially("Unsent");
+    const overview = page.getByRole("navigation", { name: "Item" }).getByRole("link", {
+      name: "Overview",
+    });
+    await overview.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Discard changes?" });
+    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(overview).toBeFocused();
+    await expect(page).toHaveURL(`${BASE}?thread=${TH}`);
+    await expect(reply(page)).toHaveValue("Unsent");
+  });
+
+  test("no horizontal scroll at 1440, 393 and 320", async ({ fake, page }) => {
+    await open(page, fake);
+    for (const width of [1440, 393, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator(width < 640 ? ".px-mhead" : ".px-topbar")).toBeVisible();
+      await expect(region(page)).toBeVisible();
+      const [scroll, inner] = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        innerWidth,
+      ]);
+      expect(scroll, `scrollWidth at ${width}`).toBeLessThanOrEqual(inner);
+    }
+  });
 });

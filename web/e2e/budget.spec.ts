@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { advance } from "./clock";
-import { boardOf } from "./fake/fixtures";
+import { boardOf, itemFor, post, thread } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -34,20 +34,24 @@ test("first render: median pernix:ready of 5 cold loads <= 1500 ms", async ({ fa
 });
 
 const api = (fake: Fake) => fake.requests.filter((r) => / \/api\//.test(r));
-const ITEM_CHUNK = /\/assets\/ItemPage-[^/]*\.js$/;
-const FORM_CHUNK = /\/assets\/FormPage-[^/]*\.js$/;
+const CHUNKS = {
+  item: /\/assets\/ItemPage-[^/]*\.js$/,
+  form: /\/assets\/FormPage-[^/]*\.js$/,
+  threads: /\/assets\/ThreadsTab-[^/]*\.js$/,
+  upload: /\/assets\/upload-[^/]*\.js$/,
+  compose: /\/assets\/(Composer|MarkdownEditor)-[^/]*\.js$/,
+};
 
 function chunkFetches(page: Page) {
-  const seen = { item: 0, form: 0 };
+  const seen = { item: 0, form: 0, threads: 0, upload: 0, compose: 0 };
   page.on("request", (r) => {
     const path = new URL(r.url()).pathname;
-    if (ITEM_CHUNK.test(path)) seen.item++;
-    if (FORM_CHUNK.test(path)) seen.form++;
+    for (const [k, re] of Object.entries(CHUNKS)) if (re.test(path)) seen[k as keyof typeof seen]++;
   });
   return seen;
 }
 
-test("B8 idle /board: no /api/* requests, one stream, one item and no form chunk over 120 s", async ({
+test("B8 idle /board: no /api/* requests, one stream, one item and no form, threads or upload chunk over 120 s", async ({
   fake,
   page,
 }) => {
@@ -62,11 +66,11 @@ test("B8 idle /board: no /api/* requests, one stream, one item and no form chunk
   await advance(page, fake, 120_000);
   expect(api(fake)).toEqual(before);
   expect(fake.streams()).toBe(1);
-  expect(chunks).toEqual({ item: 1, form: 0 });
+  expect(chunks).toEqual({ item: 1, form: 0, threads: 0, upload: 0, compose: 0 });
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
 
-test("B8 idle /items/:id: no /api/* requests, one stream, one item and no form chunk over 120 s", async ({
+test("B8 idle /items/:id: no /api/* requests, one stream, one item and no form, threads or upload chunk over 120 s", async ({
   fake,
   page,
 }) => {
@@ -84,6 +88,34 @@ test("B8 idle /items/:id: no /api/* requests, one stream, one item and no form c
   await advance(page, fake, 120_000);
   expect(api(fake)).toEqual(before);
   expect(fake.streams()).toBe(1);
-  expect(chunks).toEqual({ item: 1, form: 0 });
+  expect(chunks).toEqual({ item: 1, form: 0, threads: 0, upload: 0, compose: 0 });
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+});
+
+test("B8 idle thread read: no /api/* requests, one stream and no compose or upload chunk over 120 s", async ({
+  fake,
+  page,
+}) => {
+  const chunks = chunkFetches(page);
+  const id = "it_0000000001";
+  const th = "th_000000000a";
+  fake.setItem(
+    itemFor("in-progress", {
+      id,
+      title: "Idle thread",
+      threads: [thread({ id: th, posts: [post({ body: "Idle?", bodyHtml: "<p>Idle?</p>" })] })],
+    }),
+  );
+  await page.clock.install();
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${id}/threads?thread=${th}`);
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Idle?" }).getByRole("article")).toHaveCount(1);
+  await expect.poll(() => fake.requests).toContain("GET /api/system");
+  const before = api(fake);
+  await advance(page, fake, 120_000);
+  expect(api(fake)).toEqual(before);
+  expect(fake.streams()).toBe(1);
+  expect(chunks).toEqual({ item: 1, form: 0, threads: 1, upload: 0, compose: 0 });
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
