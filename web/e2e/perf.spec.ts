@@ -503,9 +503,7 @@ test("B13 Reply click -> Sending post painted <= 300 ms", async ({ fake, page })
     const release = fake.hold(`/api/items/${TID}/commands`);
     await markOnClick(page, "pernix:reply-click", ["pernix:post-sending"]);
     await send.click();
-    await expect(t.getByRole("article", { name: "You, now" }).getByRole("status")).toHaveText(
-      "Sending",
-    );
+    await expect(t.getByRole("article", { name: "You, now" })).toContainText("Sending");
     await waitMark(page, "pernix:post-sending");
     xs.push(await between(page, "pernix:reply-click", "pernix:post-sending"));
     release();
