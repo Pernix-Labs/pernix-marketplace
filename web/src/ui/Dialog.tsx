@@ -1,5 +1,5 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useId, useRef } from "preact/hooks";
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { IconButton } from "./IconButton";
 
 const FOCUSABLE =
@@ -28,7 +28,9 @@ export function useModal(ref: RefObject<HTMLElement | null>, onClose: () => void
   const close = useRef(onClose);
   close.current = onClose;
 
-  useEffect(() => {
+  // Layout, not passive: Preact defers passive unmount cleanups past paint, so a passive release
+  // would leave the page inert while a child's focus restore (Menu, Select) runs.
+  useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     const opener = document.activeElement as HTMLElement | null;
