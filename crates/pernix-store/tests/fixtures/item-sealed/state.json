@@ -1,0 +1,68 @@
+{
+  "docs": [
+    {
+      "kind": "requirements",
+      "gate": "approved",
+      "current": "at_0909090900",
+      "submittedAt": "1970-01-01T00:00:00.005Z",
+      "approval": {
+        "by": "human",
+        "via": "ui",
+        "at": "1970-01-01T00:00:00.006Z",
+        "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "kind": "design",
+      "gate": "approved",
+      "current": "at_0909090901",
+      "submittedAt": "1970-01-01T00:00:00.005Z",
+      "approval": {
+        "by": "human",
+        "via": "ui",
+        "at": "1970-01-01T00:00:00.006Z",
+        "hash": "sha256:0101010101010101010101010101010101010101010101010101010101010101"
+      }
+    },
+    {
+      "kind": "tasks",
+      "gate": "approved",
+      "current": "at_0909090902",
+      "submittedAt": "1970-01-01T00:00:00.005Z",
+      "approval": {
+        "by": "human",
+        "via": "ui",
+        "at": "1970-01-01T00:00:00.006Z",
+        "hash": "sha256:0202020202020202020202020202020202020202020202020202020202020202"
+      }
+    }
+  ],
+  "review": {
+    "rejections": 0,
+    "overrides": 0,
+    "lastReviewed": "0101010101010101010101010101010101010101"
+  },
+  "qa": {
+    "phase": "execution",
+    "caseAuthor": "term_c0 claude opus-5",
+    "cases": "at_090909090b",
+    "caseReview": [
+      "term_c0 claude opus-5",
+      "pass"
+    ],
+    "rejections": 0,
+    "overrides": 0
+  },
+  "pr": {
+    "number": 7,
+    "head": "0202020202020202020202020202020202020202",
+    "ci": "green",
+    "ciAt": "1970-01-01T00:00:00.060Z",
+    "conflict": false,
+    "verdict": "approved",
+    "verdictAt": "1970-01-01T00:00:00.061Z",
+    "permission": "1970-01-01T00:00:00.062Z",
+    "merged": "0202020202020202020202020202020202020202",
+    "cleanupDone": true
+  }
+}
