@@ -1,6 +1,6 @@
 import type { VNode } from "preact";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { item, post, thread } from "../../e2e/fake/fixtures";
 import type { ItemView } from "../api";
 import type { Upload } from "../attach/upload";
 
@@ -69,8 +69,15 @@ const { Composer, submit } = await import("./Composer");
 const { enqueue, queue, send } = await import("./send");
 const { ThreadsTab } = await import("./ThreadsTab");
 const { NewThread } = await import("./NewThread");
+const { Thread } = await import("./Thread");
 const { useLeaveGuard } = await import("../ui/guard");
 const { EDITOR_FAILED, RECONNECT } = await import("./text");
+
+globalThis.DOMParser = class {
+  parseFromString(html: string) {
+    return { body: { textContent: html.replace(/<[^>]*>/g, "") } };
+  }
+} as unknown as typeof DOMParser;
 
 const ID = "it_0123456789";
 const K = S.draftKey(ID, "th_1");
@@ -152,6 +159,7 @@ afterEach(() => {
   drafts().set({});
   queue(ID).set([]);
   H.sent = [];
+  H.effects = [];
   vi.restoreAllMocks();
 });
 const drafts = () => S.drafts;
@@ -337,23 +345,64 @@ describe("Composer", () => {
     expect(text(alert)).toBe("This item is read-only.");
   });
 
-  test("thread-resolved refusal shows the error and drops the draft (F6)", async () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("done")] });
-    H.reply = {
-      ok: false,
-      fail: {
-        type: "api",
-        status: 409,
-        error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
-      },
-    };
-    await submit(ID, "th_1", io());
+  const resolvedRefusal = {
+    ok: false,
+    fail: {
+      type: "api",
+      status: 409,
+      error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
+    },
+  };
+  test("thread-resolved refusal gives the text back ahead of text typed since (F1)", async () => {
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [] });
+    H.reply = resolvedRefusal;
+    const done = submit(ID, "th_1", io());
+    S.edit(K, { body: "more" });
+    await done;
     expect(S.draftOf(K)).toMatchObject({
-      body: "",
-      uploads: [],
+      body: "hi\n\nmore",
       error: "That thread is resolved.",
     });
+    expect(S.dirty(ID)).toBe(true);
+    S.edit(K, { body: "" });
     expect(S.dirty(ID)).toBe(false);
+  });
+
+  test("thread-resolved refusal keeps newer text once when it equals the sent text (F1)", async () => {
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [] });
+    H.reply = resolvedRefusal;
+    const done = submit(ID, "th_1", io());
+    S.edit(K, { body: "hi" });
+    await done;
+    expect(S.draftOf(K).body).toBe("hi");
+  });
+
+  test("closed (resolved) thread with text: editable, Reply disabled (F1)", () => {
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], error: "That thread is resolved." });
+    const { out, b } = button({ closed: true });
+    expect(b.disabled).toBe(true);
+    expect((pr(find(out, (n) => "onFiles" in pr(n))) as P & { readOnly?: boolean }).readOnly).toBe(
+      false,
+    );
+    expect(text(find(out, (n) => pr(n).role === "alert"))).toBe("That thread is resolved.");
+  });
+
+  test("resolved Thread: composer editable while it holds text, read-only once cleared (F1)", () => {
+    const t = {
+      ...thread({ id: "th_1" }),
+      state: { resolved: { by: "human" as const, at: 1, note: null } },
+    };
+    const stub = () =>
+      pr(
+        find(
+          mount(Thread)({ t, io: io(), ro: false, online: true, now: 1, mobile: false }).out,
+          (n) => n.type === S.ComposerStub,
+        ),
+      ) as unknown as { ro: boolean; closed: boolean };
+    S.setDraft(K, { ...S.EMPTY, body: "hi" });
+    expect(stub()).toMatchObject({ ro: false, closed: true });
+    S.setDraft(K, S.EMPTY);
+    expect(stub()).toMatchObject({ ro: true, closed: true });
   });
 
   test("refusal on Retry of a failed reply restores text and image rows", async () => {
@@ -390,19 +439,20 @@ describe("Composer", () => {
   });
 });
 
-describe("Retry of a failed new thread (F3)", () => {
+describe("a failed new thread (F2, F3, F5)", () => {
   const ok = {
     ok: true,
     status: 200,
     value: { item: ID, replayed: false, events: [], itemView: null },
   };
+  const img = { media: "png" as const, size: 10, hash: "h", lines: null, name: "a.png" };
   const fail = (body: string) =>
     enqueue(ID, {
       key: "k1",
       thread: "new",
       body,
       needsReply: true,
-      images: [],
+      images: [img] as never,
       state: "failed",
       at: 1,
     });
@@ -413,22 +463,49 @@ describe("Retry of a failed new thread (F3)", () => {
     await Promise.resolve();
   };
 
-  test("edited text: sends the card text under a new key, the old post leaves", async () => {
-    fail("foo");
-    S.edit(S.draftKey(ID, "new"), { body: "food" });
-    H.reply = ok;
-    await retry();
-    expect(H.sent[0].body).toMatchObject({ kind: "open-thread", body: "food" });
-    expect(H.sent[0].key).not.toBe("k1");
-    await vi.waitFor(() => expect(queue(ID).get()).toEqual([]));
-  });
-
-  test("unchanged text: same key", async () => {
+  test("Retry resends exactly the failed post with the same key", async () => {
     fail("foo");
     S.edit(S.draftKey(ID, "new"), { body: "foo" });
     H.reply = ok;
     await retry();
-    expect(H.sent[0]).toMatchObject({ key: "k1", body: { body: "foo" } });
+    expect(H.sent[0]).toEqual({
+      key: "k1",
+      body: { kind: "open-thread", body: "foo", needsReply: true, images: [img], cites: [] },
+    });
+    await vi.waitFor(() => expect(queue(ID).get()).toEqual([]));
+  });
+
+  test("the card is read-only while the post is pending", () => {
+    fail("foo");
+    const k = S.draftKey(ID, "new");
+    S.edit(k, { body: "foo" });
+    const card = mount(NewThread)({ io: io(), online: true, mobile: false }).out;
+    expect(
+      pr(find(card, (n) => n.type === S.ComposerStub)) as unknown as { ro: boolean },
+    ).toMatchObject({ ro: true });
+    const out = mount(Composer)(props({ thread: "new", ro: true }) as never).out;
+    const ed = pr(find(out, (n) => "onFiles" in pr(n))) as P & {
+      readOnly: boolean;
+      onFiles?: unknown;
+    };
+    expect(ed.readOnly).toBe(true);
+    expect(ed.onFiles).toBeUndefined();
+    expect(pr(find(out, (n) => "checked" in pr(n))).disabled).toBe(true);
+  });
+
+  test("Couldn't send. goes through one persistent polite region (F5)", () => {
+    const card = mount(NewThread);
+    const p = { io: io(), online: true, mobile: false };
+    const region = () => {
+      const r = card(p);
+      r.flush();
+      return find(card(p).out, (n) => pr(n).role === "status");
+    };
+    expect(text(region())).toBe("");
+    fail("foo");
+    const r = region();
+    expect(text(r)).toBe("Couldn't send.");
+    expect((pr(r) as P & { "aria-live": string })["aria-live"]).toBe("polite");
   });
 });
 
@@ -481,6 +558,46 @@ describe("dirty and the leave guard", () => {
   });
 });
 
+test("ThreadsTab clears a landed queued post of a thread that is not open (F4)", () => {
+  enqueue(ID, {
+    key: "q",
+    thread: "th_2",
+    body: "x",
+    needsReply: true,
+    images: [],
+    state: "failed",
+    at: 1,
+  });
+  const v = {
+    ...view(),
+    threads: [
+      thread({ id: "th_1" }),
+      thread({ id: "th_2", posts: [post({ id: "po_2", body: "x", at: 2 })] }),
+    ],
+  };
+  vi.stubGlobal("requestAnimationFrame", () => 0);
+  const r = mount(ThreadsTab)(io(v));
+  r.flush();
+  vi.unstubAllGlobals();
+  expect(queue(ID).get()).toEqual([]);
+  expect(S.dirty(ID)).toBe(false);
+});
+
+test("the stub cancels dragover and dragenter for file drags only (F6)", () => {
+  const ta = pr(find(mount(S.ComposerStub)(props()).out, tag("textarea"))) as unknown as Record<
+    string,
+    (e: unknown) => void
+  >;
+  for (const on of ["onDragOver", "onDragEnter"]) {
+    const files = { dataTransfer: { types: ["Files"] }, preventDefault: vi.fn() };
+    const words = { dataTransfer: { types: ["text/plain"] }, preventDefault: vi.fn() };
+    ta[on](files);
+    ta[on](words);
+    expect(files.preventDefault).toHaveBeenCalled();
+    expect(words.preventDefault).not.toHaveBeenCalled();
+  }
+});
+
 // Last: loading the upload module sticks for the rest of the file.
 describe("composer upload rows (DS12)", () => {
   test.each([
@@ -503,4 +620,10 @@ describe("composer upload rows (DS12)", () => {
         RECONNECT,
       );
   });
+});
+
+test("a locked card's image rows are read-only: no Remove or Retry (F2)", () => {
+  S.setDraft(S.draftKey(ID, "new"), { body: "hi", needsReply: true, uploads: [upload("done")] });
+  const { out } = mount(Composer)(props({ thread: "new", ro: true }));
+  expect((find(out, (n) => "u" in pr(n)) as VNode<{ ro?: boolean }>).props.ro).toBe(true);
 });

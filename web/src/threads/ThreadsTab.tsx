@@ -9,9 +9,9 @@ import { Banner } from "../ui/Banner";
 import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
 import { useMobile } from "../ui/media";
-import { composer, dirty, drafts } from "./ComposerStub";
+import { composer, dirty, drafts, sentRows } from "./ComposerStub";
 import { NewThread } from "./NewThread";
-import { type Io, queue } from "./send";
+import { type Io, landed, queue } from "./send";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
 import {
@@ -47,7 +47,11 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
   const io: Io = { view, set, fresh };
   useStore(drafts);
-  useStore(queue(view.id));
+  const all = useStore(queue(view.id));
+  // F4: a queued post whose real post landed leaves, in every thread, so dirty() clears.
+  useEffect(() => {
+    for (const x of view.threads) for (const p of landed(view.id, x)) sentRows.delete(p.key);
+  }, [view.threads, all]);
   // R3.8: drafts survive a thread switch, so moves inside the tab pass.
   const { dialog } = useLeaveGuard(dirty(view.id), false, (to) => to.split(/[?#]/)[0] === base);
   const size = mobile ? "touch" : "sm";

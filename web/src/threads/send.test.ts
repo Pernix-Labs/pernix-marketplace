@@ -128,8 +128,9 @@ describe("send", () => {
     expect(dirty(item)).toBe(false);
   });
 
-  it("does not restore a reply refused because the thread is resolved (F6)", async () => {
-    const done = send(item, pending(), io());
+  it("restores a reply refused because the thread is resolved (R3.6, F1)", async () => {
+    const p = pending();
+    const done = send(item, p, io());
     await settle({
       ok: false,
       fail: {
@@ -138,7 +139,7 @@ describe("send", () => {
         error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
       },
     });
-    expect(await done).toEqual({ error: "That thread is resolved." });
+    expect(await done).toEqual({ restore: p, error: "That thread is resolved." });
   });
 
   it("uses the error message when the refusal is not a rule", async () => {
