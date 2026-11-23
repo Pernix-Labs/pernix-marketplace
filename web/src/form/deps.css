@@ -18,6 +18,8 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--hairline);
 }
 .px-deps-form__cite {
   display: inline-flex;
@@ -96,5 +98,12 @@
 @media (max-width: 639.98px) {
   .px-deps-form__add > .px-btn {
     width: 100%;
+  }
+  .px-deps-form__title {
+    display: -webkit-box;
+    font: var(--type-touch-15-strong);
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 }
