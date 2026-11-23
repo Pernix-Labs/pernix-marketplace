@@ -1,6 +1,7 @@
 import "./board.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Board, BoardEntry, Needs, PreconditionReport, Stage, Status } from "../api";
+import { prefetchForm } from "../form/lazy";
 import { live, useLive } from "../live";
 import type { InputKind } from "../move/dialogs";
 import { announcement, beginMove, choose, current, type Gesture } from "../move/flow";
@@ -263,6 +264,8 @@ function Loaded({
               <Link
                 href="/items/new"
                 class={`px-btn px-btn--primary px-btn--${mobile ? "touch" : "md"}`}
+                onPointerEnter={prefetchForm}
+                onFocus={prefetchForm}
               >
                 New item
               </Link>

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { options } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Board } from "../api";
@@ -8,6 +9,12 @@ import { match } from "../router";
 import { toast, toastStore } from "../ui/toasts";
 import { hhmm } from "./OfflineBanner";
 import { ShellView } from "./Shell";
+
+vi.mock("../form/lazy", async (orig) => ({
+  ...(await orig<typeof import("../form/lazy")>()),
+  prefetchForm: vi.fn(),
+}));
+const { prefetchForm } = await import("../form/lazy");
 
 const board = { entries: [] } as unknown as Board;
 const base: LiveState = {
@@ -249,4 +256,27 @@ describe("mobile", () => {
     expect(html).toContain("px-tabbar");
     expect(html).toContain("Retry now");
   });
+});
+
+describe("New item prefetch (DS1)", () => {
+  test.each([false, true])(
+    "mobile=%s: pointerenter and focus prefetch the form; render does not",
+    (mobile) => {
+      const seen: Record<string, unknown>[] = [];
+      const prev = options.vnode;
+      options.vnode = (n) => {
+        if (typeof n.type === "function") seen.push(n.props);
+        prev?.(n);
+      };
+      try {
+        render({}, "/board", mobile);
+      } finally {
+        options.vnode = prev;
+      }
+      const btn = seen.find((p) => p.children === "New item" || p.label === "New item");
+      expect(btn?.onPointerEnter).toBe(prefetchForm);
+      expect(btn?.onFocus).toBe(prefetchForm);
+      expect(prefetchForm).not.toHaveBeenCalled();
+    },
+  );
 });

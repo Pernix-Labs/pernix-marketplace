@@ -10,8 +10,10 @@ import type {
 } from "../api";
 import { sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
+import { prefetchForm } from "../form/lazy";
 import { beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
+import { Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
 import {
   docLabel,
@@ -37,13 +39,14 @@ const DOCS = ["requirements", "design", "tasks"] as const;
 export const terminal = (v: ItemView) => v.status === "done" || v.status === "abandoned";
 
 type Open = { g: Gesture; anchor?: HTMLElement; to?: Status };
-export type HeaderAction = "planned" | "move" | "pr";
+export type HeaderAction = "planned" | "move" | "edit" | "pr";
 
 export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
   const move = canMove && !terminal(v);
   const out: HeaderAction[] = [];
   if (move && v.status === "draft" && plannedAllowed) out.push("planned");
   if (move && v.status !== "draft") out.push("move");
+  if (!terminal(v) && v.writable) out.push("edit");
   if (prView(v)?.prUrl) out.push("pr");
   return out;
 }
@@ -178,6 +181,17 @@ export function Header({
       >
         Move to…
       </Button>
+    ),
+    has.includes("edit") && (
+      <Link
+        key="edit"
+        class={`px-btn px-btn--secondary px-btn--${size}`}
+        href={`/items/${v.id}/edit`}
+        onPointerEnter={prefetchForm}
+        onFocus={prefetchForm}
+      >
+        Edit
+      </Link>
     ),
     has.includes("pr") && pr?.prUrl && (
       <a
