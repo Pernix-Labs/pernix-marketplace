@@ -1,15 +1,21 @@
+import { createHash } from "node:crypto";
 import type { BoardEntry, Status } from "../src/api";
 import {
+  applied,
+  attachment,
   boardOf,
   createRefused,
   event,
   itemFor,
   itemOf,
   movesFor,
+  post,
+  refusal,
   renderPayload,
   ruleError,
   systemNullProjects,
   textRefused,
+  thread,
   withEvents,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -401,4 +407,99 @@ test("form fixtures: textRefused, itemFor, systemNullProjects", async ({ fake })
   expect(
     (await (await fetch(`${fake.url}/api/system`, { headers: { cookie } })).json()).repos,
   ).toEqual(s.repos);
+});
+
+const upload = (fake: Fake, cookie: string, type: string, body: string, key: string) =>
+  fetch(`${fake.url}/api/items/it_1/uploads`, {
+    method: "POST",
+    headers: { cookie, "Content-Type": type, "Idempotency-Key": key },
+    body,
+  });
+
+test("upload default answers Staged; onUpload gets id, media, bytes and key", async ({ fake }) => {
+  const cookie = await session(fake);
+  const res = await upload(fake, cookie, "text/markdown; charset=utf-8", "a\nb", "u1");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({
+    hash: `sha256:${createHash("sha256").update("a\nb").digest("hex")}`,
+    size: 3,
+    lines: 2,
+    media: "markdown",
+  });
+  expect(
+    (await (await upload(fake, cookie, "IMAGE/SVG+XML", "<svg/>", "u2")).json()).media,
+  ).toEqual({ other: "image/svg+xml" });
+  const seen: unknown[] = [];
+  fake.onUpload((id, media, bytes, key) => {
+    seen.push([id, media, bytes.toString(), key]);
+    return refusal({ "too-large": 10 });
+  });
+  const big = await upload(fake, cookie, "image/png", "x", "u3");
+  expect(big.status).toBe(413);
+  expect((await big.json()).detail).toEqual({ "too-large": { limit: 10 } });
+  expect(seen).toEqual([["it_1", "png", "x", "u3"]]);
+  expect(fake.mutations().map((m) => [m.path, m.key])).toEqual([
+    ["/api/items/it_1/uploads", "u1"],
+    ["/api/items/it_1/uploads", "u2"],
+    ["/api/items/it_1/uploads", "u3"],
+  ]);
+});
+
+test("attachment bytes carry daemon headers per media", async ({ fake }) => {
+  const cookie = await session(fake);
+  const get = (at: string) =>
+    fetch(`${fake.url}/api/items/it_1/attachments/${at}`, { headers: { cookie } });
+  const svg = '<svg onload="window.__px=2"><script>window.__px=1</script></svg>';
+  fake.addAttachment(
+    "it_1",
+    attachment({ id: "at_00000000s1", name: "x.svg", media: { other: "image/svg+xml" } }),
+    Buffer.from(svg),
+  );
+  fake.addAttachment("it_1", attachment({ id: "at_00000000p1", media: "png" }), Buffer.from("PNG"));
+  fake.addAttachment("it_1", attachment({ id: "at_00000000m1" }), Buffer.from("# hi"));
+  const cases = [
+    ["at_00000000s1", "image/svg+xml", "attachment", svg],
+    ["at_00000000p1", "image/png", "inline", "PNG"],
+    ["at_00000000m1", "text/plain; charset=utf-8", "inline", "# hi"],
+  ];
+  for (const [at, type, disposition, body] of cases) {
+    const res = await get(at);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe(type);
+    expect(res.headers.get("content-disposition")).toBe(disposition);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'self'");
+    expect(await res.text()).toBe(body);
+  }
+  const staged = await (await upload(fake, cookie, "text/html", "<p>x</p>", "u1")).json();
+  fake.setItem({
+    ...itemFor("in-progress", { id: "it_1" }),
+    attachments: [attachment({ id: "at_00000000h1", media: staged.media, hash: staged.hash })],
+  });
+  const html = await get("at_00000000h1");
+  expect(html.headers.get("content-type")).toBe("text/html");
+  expect(html.headers.get("content-disposition")).toBe("attachment");
+  expect(await html.text()).toBe("<p>x</p>");
+});
+
+test("thread fixtures, applied ops and refusals", () => {
+  const p = post({ author: "system", body: "b", needsReply: true, images: ["at_1"] });
+  const t = thread({ id: "th_0000000002", posts: [p] });
+  expect(t).toMatchObject({ id: "th_0000000002", openedBy: "system", state: "open", posts: [p] });
+  expect(attachment({ media: "gif" })).toMatchObject({ kind: "image", lines: null });
+  const v = { ...itemFor("in-progress", { id: "it_1" }), threads: [t] };
+  const a = applied(v, [
+    { "thread-opened": { thread: t.id, post: p.id } },
+    { post: { thread: t.id, post: p.id } },
+    { "attachment-added": "at_1" },
+  ]);
+  expect(a.itemView).toBe(v);
+  expect(a.events.map((e) => e.kind)).toEqual(["thread-open", "thread-post", "attach"]);
+  expect(new Set(a.events.map((e) => e.id.key)).size).toBe(3);
+  expect(applied("it_2")).toMatchObject({ item: "it_2", events: [] });
+  expect(refusal("image-rejected")).toEqual({
+    status: 422,
+    body: ruleError({ "image-rejected": { reason: "media-type" } }),
+  });
+  expect(refusal("thread-resolved").status).toBe(409);
 });

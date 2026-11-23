@@ -2,6 +2,7 @@ import type {
   Error as ApiError,
   Applied,
   AssigneeView,
+  AttachmentView,
   Board,
   BoardEntry,
   DocGate,
@@ -13,13 +14,16 @@ import type {
   FlagReason,
   Health,
   HistoryView,
+  ImageReject,
   ItemView,
   LoginBound,
   MoveVerdictView,
   MoveView,
   Needs,
   Notes,
+  Op,
   OwnLogins,
+  PostView,
   Pre,
   PreFailure,
   PrState,
@@ -33,6 +37,7 @@ import type {
   Status,
   SystemStatus,
   TextField,
+  ThreadView,
 } from "../../src/api";
 
 const T0 = 1_795_000_000_000;
@@ -176,8 +181,94 @@ export const item = (id: string) =>
     writable: true,
   }) satisfies ItemView;
 
-export const applied = (id: string) =>
-  ({ item: id, replayed: false, events: [], itemView: item(id) }) satisfies Applied;
+export type ThreadOp = Extract<
+  Op,
+  { "thread-opened": unknown } | { post: unknown } | { "attachment-added": unknown }
+>;
+
+const KIND = {
+  "thread-opened": "thread-open",
+  post: "thread-post",
+  "attachment-added": "attach",
+} as const;
+
+/** By id: no events, the fixture item. By view: one event per thread op, returning that view. */
+export const applied = (x: string | ItemView, ops: ThreadOp[] = []) => {
+  const v = typeof x === "string" ? item(x) : x;
+  const events = ops.map((op, i) => {
+    const kind = KIND[Object.keys(op)[0] as keyof typeof KIND];
+    return {
+      ...event(v.id, kind),
+      id: { item: v.id, key: `key-${v.id}-${i}`, group: 0 },
+      detail: { op },
+    } satisfies EventView;
+  });
+  return { item: v.id, replayed: false, events, itemView: v } satisfies Applied;
+};
+
+export const post = (o: Partial<PostView> = {}) =>
+  ({
+    id: "po_0000000001",
+    author: "human",
+    at: T0,
+    body: "Fixture post",
+    bodyHtml: "<p>Fixture post</p>",
+    needsReply: false,
+    images: [],
+    cites: [],
+    ...o,
+  }) satisfies PostView;
+
+export const thread = (o: Partial<ThreadView> = {}): ThreadView => {
+  const posts = o.posts ?? [post()];
+  return {
+    id: "th_0000000001",
+    openedBy: posts[0]?.author ?? "human",
+    at: posts[0]?.at ?? T0,
+    state: "open",
+    posts,
+    ...o,
+  };
+};
+
+const IMAGES = new Set<unknown>(["png", "jpeg", "gif", "webp"]);
+
+export const attachment = (o: Partial<AttachmentView> = {}): AttachmentView => {
+  const media = o.media ?? "markdown";
+  return {
+    id: "at_0000000001",
+    name: "notes.md",
+    media,
+    size: 0,
+    hash: `sha256:${"0".repeat(64)}`,
+    lines: media === "markdown" ? 0 : null,
+    kind: IMAGES.has(media) ? "image" : "file",
+    origin: "item",
+    by: "human",
+    at: T0,
+    ...o,
+  };
+};
+
+export type Refusal =
+  | "image-rejected"
+  | { "image-rejected": ImageReject }
+  | { "too-large": number }
+  | "thread-resolved";
+
+/** Daemon refusal replies (errors.rs): image 422 rule, body cap 413 too-large, resolved thread 409 rule. */
+export const refusal = (r: Refusal): { status: number; body: ApiError } => {
+  if (r === "thread-resolved") return { status: 409, body: ruleError("thread-resolved") };
+  if (typeof r === "object" && "too-large" in r) {
+    const limit = r["too-large"];
+    return {
+      status: 413,
+      body: { kind: "too-large", detail: { "too-large": { limit } }, message: "body too large" },
+    };
+  }
+  const reason = r === "image-rejected" ? "media-type" : r["image-rejected"];
+  return { status: 422, body: ruleError({ "image-rejected": { reason } }) };
+};
 
 export const staged = {
   hash: `sha256:${"0".repeat(64)}`,
