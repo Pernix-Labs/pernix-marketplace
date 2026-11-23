@@ -91,7 +91,7 @@ Setup steps ran as root: apt (`jq`, `build-essential`, `git`, `curl`, `xz-utils`
 | L16 | `cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans` | 0 | 1s | bans ok |
 | L17 | `cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s | bans ok |
 
-L2 to L5 tails were not kept by the first run. L2 is the host rerun of the same deterministic check at `83e2184`. L3 is the fixed output of the `--check-tools` branch of `scripts/install.sh` for a container with git, node and jq and without opencode or agy. L5 has no recoverable tail.
+L2 to L6 tails were not kept by the first run. L2 is the host rerun of the same deterministic check at `83e2184`. L3 is the fixed output of the `--check-tools` branch of `scripts/install.sh` for a container with git, node and jq and without opencode or agy. L5 has no recoverable tail.
 
 ## History
 
