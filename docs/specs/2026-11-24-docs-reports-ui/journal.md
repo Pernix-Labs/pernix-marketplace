@@ -73,3 +73,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:31:23Z verdict — coord 7 APPROVE
 - 2026-11-23T23:31:23Z note — coord 7 verify follow-up F4: DocHead.tsx:148 sets header banner for refusals after close (DS9: toast only) -> into the F1-F4 fix one-off
 - 2026-11-23T23:31:50Z note — coord 12 done 9a90b07 merged (Notes.tsx -> NotesPanel.tsx); overs own: AnnotateView, NoteEditor 6207/4774, at, at+note; entry 40939 in its tree; DocHead set/fresh/at wiring routed to coord 13
+- 2026-11-23T23:33:02Z note — caps raised 6be19c4 after coord 12: AnnotateView ->10243, NoteEditor 4774->6338, at ->61815, at+note ->66659; entry 40937 (23 B headroom)
+- 2026-11-23T23:33:02Z worker_done — coord 12, sha 9a90b07, notes panel + editor (Notes.tsx -> NotesPanel.tsx); caps in 6be19c4; verify on head
+- 2026-11-23T23:33:02Z verify-minted — coord 12 round 1, task task_65e3371259ed
