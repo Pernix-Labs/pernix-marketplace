@@ -74,3 +74,4 @@ run: run_f338934135dc
 - 2026-11-23T16:06:30Z note — foreman msg_94782b61da42: keep repo refusal + marker rule; ancestor .git walk stops below home (dotfiles home allowed, tested); after round-2 fixes a scoped verification of the fix diff only (not a third review); verdict ask gets its result + full findings table
 - 2026-11-23T16:25:48Z note — round-2 fixes d31e4fe (SA18-SA20; tests red before). Scoped verification (foreman) task_a083436c2743 on d31e4fe only
 - 2026-11-23T16:32:03Z note — scoped verification d31e4fe: V1-V4 PASS; V2 gap (test covers TaskScheduler/RunKey only) -> final worker task_9061e284c9c4 adds all-Kind test then reruns full local CI evidence
+- 2026-11-23T16:38:44Z note — final evidence: Part A a3bcd31; macOS cargo test hit race in watch_loop.rs calls() (partial calls.jsonl line) -> fix test-first, rerun Part B from scratch
