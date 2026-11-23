@@ -101,3 +101,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:49:21Z verify-minted — coord 13 round 1, task task_dd85aee2baf1
 - 2026-11-23T23:50:45Z verdict — coord 13 APPROVE
 - 2026-11-23T23:50:45Z note — coord 13 verify edge F5: remount within a flush RTT then Delete on the same note leaves a stuck Undo toast (deletes.ts:29 hide early return, NotesPanel.tsx:38 done() targets unmounted hook) -> task 14 addition
+- 2026-11-23T23:51:17Z note — coord 9 item 4 numbers: COPY entry 40149, stages 4271; IMPORT entry 40205 (+56), ItemPage +956, many groups +1..4 KB (Details/HistoryList split). Asked for O3: extract Panel+Kv into item/kv.tsx shared by HistoryList, Details, stages; then foreman
+- 2026-11-23T23:52:39Z note — coord 9 ruled O3 (C, cap rule, no duplication): Panel+Kv moved to item/kv.tsx shared by HistoryList, Details, stages; entry 40154, ItemPage 13173 (under), stages 4173; overs stages, +stage, Docs/Reports/Annotate + at routes (shared-chunk overhead)
