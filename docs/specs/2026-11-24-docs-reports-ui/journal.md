@@ -109,3 +109,8 @@ run: run_7337d647eaea
 - 2026-11-23T23:54:58Z note — caps raised 4c7d536 after coord 9: DocsTab ->8068, ReportsTab ->6746, AnnotateView ->12130, stages 291->4301, +stage ->59981, at ->63372, at+note ->68296; entry 40154
 - 2026-11-23T23:54:58Z worker_done — coord 9, sha 16fee6d, stage cards, O3 item/kv.tsx; Files widened kv.tsx, HistoryList.tsx, Details.tsx; caps 4c7d536
 - 2026-11-23T23:54:58Z verify-minted — coord 9 round 1, task task_a733b702a88b
+- 2026-11-23T23:55:46Z note — caps raised f5881c7 after coord 14: AnnotateView ->12856, at ->64110, at+note ->69041; entry 40158
+- 2026-11-23T23:55:46Z worker_done — coord 14, sha dec9f66, RequestBar, markdown links, F5 fix in deletes.ts; Files widened deletes.ts, deletes.test.ts; caps f5881c7
+- 2026-11-23T23:55:46Z verify-minted — coord 14 round 1, task task_baa492cb81e2
+- 2026-11-23T23:55:46Z worker_done — coord 8, sha 31fad15, Approvals panel, O3 Toggle split; caps c470c59
+- 2026-11-23T23:55:46Z verify-minted — coord 8 round 1, task task_22658f791479
