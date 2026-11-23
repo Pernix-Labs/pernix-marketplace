@@ -53,3 +53,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:22:08Z note — caps raised f9c900b after coord 15: DocsTab ->5728, ReportsTab 295->5338, AnnotateView ->6767, /docs ->57266, /reports 52801->56876, at ->58305, at+note ->61870; entry 40924
 - 2026-11-23T23:22:08Z worker_done — coord 15, sha 4cd2567, Reports tab; Files widened per ruling A (Notice.tsx, reports/model.ts, reports/cap.ts); caps raised in f9c900b; verify on head
 - 2026-11-23T23:22:08Z verify-minted — coord 15 round 1, task task_022ad8fc90ea
+- 2026-11-23T23:23:37Z verdict — coord 15 APPROVE
+- 2026-11-23T23:23:37Z note — coord 15 verify notes for task 18 reports.spec: assert unknown ?report replace; mobile unknown ?report falls back to list
