@@ -123,3 +123,4 @@ run: run_bc9f5a809339
 - 2026-11-23T21:17:26Z note — review round 2 fixes merged (8011564): 869 unit, e2e 509/52/0, no cap change; ThreadsTab 8767/8881, entry 40892/40960. Leftover: Sent.restore always set, no longer read (dead field, nit)
 - 2026-11-23T21:58:18Z note — final local CI at 5ac9cdb all green (record .claude/orca-spec/runs/run_bc9f5a809339/ci-record-5ac9cdb.md): Mac cargo 2316/0/7, Linux cargo non-root 2317/0/5, vitest 869, Playwright 509/52/0 both, node --test 232, Windows cross-clippy 0. sweep --worktrees exit 7 on spec-2: coord 2 merged (5a71d93), but that path now holds another run's api-gaps branch (3862eb7) with uncommitted Rust work; left untouched
 - 2026-11-23T22:00:31Z gate — PR opened https://github.com/Pernix-Labs/pernix-marketplace/pull/19; closeout refresh 2e3c1f0/934faae; awaiting foreman verdict
+- 2026-11-23T22:00:53Z gate — PR verdict asked msg_02e7f237f763 (PR #19, local CI record 5ac9cdb)
