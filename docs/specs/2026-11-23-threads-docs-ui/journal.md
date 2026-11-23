@@ -71,3 +71,6 @@ run: run_bc9f5a809339
 - 2026-11-23T18:59:24Z decision — form group cap (foreman msg_adbf63b2989a): O1, 17920 -> 18048, route caps unchanged. Standing delegation to C: a cap miss under 256 B with routes passing -> C sets cap = measured + 128, quotes the human sentence, reports in next status; ask only above that or when a route cap is hit
 - 2026-11-23T19:00:10Z worker_done — coord 11, sha 3a72ebe, rework 1: chunk-fail toast, same add key on Retry, rows in upload store; cap 955d432 FormPage 18048 (17971)
 - 2026-11-23T19:00:10Z verify-minted — coord 11 round 2, task task_64c8e7e1085f
+- 2026-11-23T19:00:39Z note — task 9 pre-commit: C sent L1 (thread switch must not trigger guard, Files += ui/guard.tsx + test), L2 (refusal restores image rows), L3 (Reply disabled while an upload row is failed); commit as plain git commit
+- 2026-11-23T19:01:32Z verdict — coord 11 APPROVE
+- 2026-11-23T19:01:32Z note — open nit for final review: attach/upload.tsx:155 in-flight addImage re-adds a row after unmount (stale row on next edit visit)
