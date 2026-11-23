@@ -93,3 +93,5 @@ run: run_9263a4596c54
 - 2026-11-23T00:11:24Z note — CI-F1 (ratio check 2500 vs 10000, <7x; release 5 ms kept; fails with old scan at 10.7x) and CI-F2 (cfg(unix) imports) fixed d7fcb24, merged
 - 2026-11-23T00:55:11Z gate — ask gate_3ee7785cfc0e on task_ad7684ef7db1 (status completed): PR #16 verdict; local CI all green on c830190
 - 2026-11-23T07:23:47Z gate — PR #16 review-comments (foreman): review passed, no code objections; rebase on origin/main after board-ui PR #15 (e2d325a), gen-ts, rerun web (macOS), cargo test and check jobs, ask again
+- 2026-11-23T07:24:44Z note — rebase onto main conflicts (7 internal merge commits); chose git merge origin/main instead (no common files), to be reported in the PR updated ask
+- 2026-11-23T08:06:36Z gate — ask gate_0fd5d3117327 on task_ad7684ef7db1 (status completed): PR #16 updated (merged origin/main at d552f2d, gen-ts no diff, local CI 34/34 green)
