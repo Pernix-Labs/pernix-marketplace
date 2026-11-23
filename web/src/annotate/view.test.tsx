@@ -79,6 +79,14 @@ test("spec doc: DocHead above the blocks, no custom title row", () => {
   expect(h).not.toContain("px-annotate__file");
 });
 
+test("spec doc: Approve on the doc's current version only", () => {
+  expect(view(spec, AT.design)).toContain(">Approve<");
+  const old = attachment({ id: "at_old", name: "design.md", kind: { "spec-doc": "design" } });
+  const h = view({ ...spec, attachments: [...spec.attachments, old] }, "at_old");
+  expect(h).toContain("px-dochead__title");
+  expect(h).not.toContain(">Approve<");
+});
+
 test("custom file: title row with name, detail and Close", () => {
   const h = view(oneOff, AT.file);
   expect(h).not.toContain('aria-label="Spec docs"');

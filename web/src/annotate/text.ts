@@ -21,6 +21,7 @@ export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}
 export const addedText = (actor: string, size: string) =>
   `Attachment · added by ${actor} · ${size}`;
 export const EDIT = "Edit";
+export const DELETE = "Delete";
 export const SAVE = "Save";
 export const CANCEL = "Cancel";
 export const RETRY = "Retry";

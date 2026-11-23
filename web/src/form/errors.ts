@@ -1,6 +1,7 @@
 import type { Field, Pre, RuleError, TextField } from "../api";
 import type { Fail } from "../client/http";
-import { preText, ruleText } from "../text/rules";
+import { preText } from "../text/pre";
+import { ruleText } from "../text/rules";
 import type { FieldKey } from "./state";
 import { CREATE_FAILED, fieldKeyLabel, lockedIn, noItem, SAVE_FAILED } from "./text";
 

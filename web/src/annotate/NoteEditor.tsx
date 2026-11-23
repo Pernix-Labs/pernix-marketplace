@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
 import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
@@ -6,7 +6,7 @@ import { useLive } from "../live";
 import { ruleText } from "../text/rules";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
-import { useLeaveGuard } from "../ui/guard";
+import { Discard, useLeaveGuard } from "../ui/guard";
 import { CANCEL, RETRY, SAVE, SAVE_FAILED } from "./text";
 
 export type Saved = { ok: true; view: ItemView | null } | { ok: false; text: string | null };
@@ -39,9 +39,26 @@ export type EditorProps = {
   mobile: boolean;
   onSaved(view: ItemView | null): void;
   onCancel(): void;
+  /** Reports unsaved text, so the view asks before moving the editor elsewhere. */
+  onDirty?(dirty: boolean): void;
+  /** The view asked to move the editor while dirty: Discard dialog. */
+  asking?: boolean;
+  onKeep?(): void;
+  onDiscard?(): void;
 };
 
-export function NoteEditor({ item, at, target, mobile, onSaved, onCancel }: EditorProps) {
+export function NoteEditor({
+  item,
+  at,
+  target,
+  mobile,
+  onSaved,
+  onCancel,
+  onDirty,
+  asking,
+  onKeep,
+  onDiscard,
+}: EditorProps) {
   const first = "note" in target ? target.note.body : "";
   const [text, setText] = useState(first);
   const [busy, setBusy] = useState(false);
@@ -50,7 +67,12 @@ export function NoteEditor({ item, at, target, mobile, onSaved, onCancel }: Edit
   const sent = useRef<{ key: string; body: string } | null>(null);
   const { writable: online } = useLive();
   const hint = useId();
-  const { dialog } = useLeaveGuard(text !== first, busy);
+  const dirty = text !== first;
+  const { dialog } = useLeaveGuard(dirty, busy);
+  useEffect(() => {
+    onDirty?.(dirty);
+    return () => onDirty?.(false);
+  }, [dirty]);
 
   const send = async (p: { key: string; body: string }) => {
     sent.current = p;
@@ -106,6 +128,7 @@ export function NoteEditor({ item, at, target, mobile, onSaved, onCancel }: Edit
         </p>
       )}
       {dialog}
+      {asking && onKeep && onDiscard && <Discard onKeep={onKeep} onDiscard={onDiscard} />}
     </section>
   );
 }
