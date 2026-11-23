@@ -46,3 +46,11 @@ run: run_bc9f5a809339
 - 2026-11-23T18:38:59Z verify-minted — coord 7 round 1, task task_043901f009b2
 - 2026-11-23T18:39:12Z note — verifiers share the spec worktree (web/dist); C runs one verifier at a time
 - 2026-11-23T18:39:52Z verdict — coord 6 APPROVE
+- 2026-11-23T18:41:07Z rework-minted — coord 7 round 1, task task_5f99c00e92e3
+- 2026-11-23T18:41:18Z note — coord 7 rejected by C on verifier notes (per-gesture insert position, selection growth, wiring tests); rework task_5f99c00e92e3 dispatched; coord 11 (uses insertAt) held by C until the rework is verified
+- 2026-11-23T18:44:11Z worker_done — coord 7, sha 68b5743, rework 1: per-gesture insert spots, no selection growth; wiring tested via spots() tracker
+- 2026-11-23T18:44:11Z verify-minted — coord 7 round 2, task task_ea7b587a986f
+- 2026-11-23T18:45:03Z note — task 8 question msg_84c3835dea9c: ThreadsTab group 15071 > 7803 because groups() walks into the ItemPage dynamic-entry chunk (text/history hoisted there); threads-only 5031 B, routes pass. Asked foreman msg_663362afa283 (O1 groups() skips other dynamic-entry chunks, recommended)
+- 2026-11-23T18:45:30Z decision — size-check accounting (foreman msg_663362afa283): O1 + guard. groups() skips a statically imported chunk only when it is a dynamic entry with its own capped group; check fails if a route contains the importing group without counting the imported group's chunk. Tests a/b/c. No cap change. Amendment to item-form DS18, recorded in this spec's design.md by task 8
+- 2026-11-23T18:46:12Z verdict — coord 7 APPROVE
+- 2026-11-23T18:46:12Z note — coord 7 contract shipped: onFiles(files, spot), insertAt(text, spot) (differs from design.md DS10 interface); record as amendment at closeout; tasks 9 and 11 told to pass spot. Form group headroom 311 B after 7 (17609/17920) for task 11
