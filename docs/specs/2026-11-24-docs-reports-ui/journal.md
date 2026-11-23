@@ -69,3 +69,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:29:37Z note — caps raised dcd2f6f after coord 7: DocsTab ->7000, ReportsTab ->5540, AnnotateView ->9213, confirm ->2421, ConfirmDialog new 1446 (1318), /docs ->58550, /reports ->57090, at ->60763, at+note ->64329; entry 40923
 - 2026-11-23T23:29:37Z worker_done — coord 7, sha 84b34b4, Approve, confirm lazy on gesture, current-version guard; Files widened DocsTab.tsx; caps in dcd2f6f; verify on head
 - 2026-11-23T23:29:37Z verify-minted — coord 7 round 1, task task_caa76ba698ed
+- 2026-11-23T23:30:54Z note — coord 12 Q msg_24250f2f9f93: annotate/Notes.tsx collides with notes.ts on case-insensitive FS -> renamed NotesPanel.tsx (shipped amendment; task 13 Files use NotesPanel.tsx)
+- 2026-11-23T23:31:23Z verdict — coord 7 APPROVE
+- 2026-11-23T23:31:23Z note — coord 7 verify follow-up F4: DocHead.tsx:148 sets header banner for refusals after close (DS9: toast only) -> into the F1-F4 fix one-off
