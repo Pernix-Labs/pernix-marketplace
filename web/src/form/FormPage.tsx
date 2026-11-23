@@ -383,6 +383,7 @@ function Form({
           {actions}
         </div>
       )}
+      {guard.dialog}
     </div>
   );
 }
