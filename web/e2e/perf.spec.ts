@@ -299,3 +299,89 @@ test("B9 warm cache: card click -> item paint <= 600 ms, no chunk request", asyn
   }
   expect(report("B9 item-click -> item-paint", xs)).toBeLessThanOrEqual(600);
 });
+
+const FORM_CHUNK = /\/assets\/FormPage-[^/]*\.js$/;
+
+/** Runs `click` RUNS times on a warm form chunk; returns pernix:form-click -> pernix:form-paint. */
+async function formClicks(page: Page, open: () => Promise<void>, back: () => Promise<void>) {
+  const assets: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/assets/")) assets.push(r.url());
+  });
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await page.evaluate(() => {
+      performance.clearMarks("pernix:form-click");
+      performance.clearMarks("pernix:form-paint");
+      window.addEventListener("click", () => performance.mark("pernix:form-click"), {
+        capture: true,
+        once: true,
+      });
+    });
+    const before = assets.length;
+    await open();
+    await waitMark(page, "pernix:form-paint");
+    xs.push(
+      await page.evaluate(
+        () =>
+          performance.getEntriesByName("pernix:form-paint")[0].startTime -
+          performance.getEntriesByName("pernix:form-click")[0].startTime,
+      ),
+    );
+    expect(assets.slice(before), "no chunk request between click and paint").toEqual([]);
+    await back();
+  }
+  return xs;
+}
+
+test("B10 warm form chunk: New item click -> form h1 <= 600 ms", async ({ fake, page }) => {
+  await ready(page, fake, boardOf(300));
+  const newItem = page.getByRole("banner").getByRole("button", { name: "New item" });
+  const warm = page.waitForResponse((r) => FORM_CHUNK.test(new URL(r.url()).pathname));
+  await newItem.hover();
+  await warm;
+  const xs = await formClicks(
+    page,
+    async () => {
+      await newItem.click();
+      await expect(page.getByRole("heading", { level: 1, name: "New item" })).toBeVisible();
+    },
+    async () => {
+      await page.goBack();
+      await expect(newItem).toBeEnabled();
+    },
+  );
+  expect(report("B10 form-click -> form-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+test("B11 warm form chunk: Edit click -> filled form incl. item read <= 600 ms", async ({
+  fake,
+  page,
+}) => {
+  const board = boardOf(300);
+  const e = board.entries.find((x) => x.status === "planned");
+  if (!e) throw new Error("no planned entry");
+  fake.setItem(itemOf(e));
+  await ready(page, fake, board);
+  await page.goto(`/items/${e.id}`);
+  await expect(page.locator("main h1")).toContainText(e.title);
+  const edit = page.getByRole("link", { name: "Edit", exact: true });
+  const warm = page.waitForResponse((r) => FORM_CHUNK.test(new URL(r.url()).pathname));
+  await edit.hover();
+  await warm;
+  const reads = () => fake.requests.filter((r) => r === `GET /api/items/${e.id}`).length;
+  const before = reads();
+  const xs = await formClicks(
+    page,
+    async () => {
+      await edit.click();
+      await expect(page.getByLabel("Title", { exact: true })).toHaveValue(e.title);
+    },
+    async () => {
+      await page.goBack();
+      await expect(edit).toBeVisible();
+    },
+  );
+  expect(reads() - before, "each edit page reads the item").toBeGreaterThanOrEqual(RUNS);
+  expect(report("B11 form-click -> filled form-paint", xs)).toBeLessThanOrEqual(600);
+});

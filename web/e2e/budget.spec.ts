@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { advance } from "./clock";
 import { boardOf } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -34,15 +35,23 @@ test("first render: median pernix:ready of 5 cold loads <= 1500 ms", async ({ fa
 
 const api = (fake: Fake) => fake.requests.filter((r) => / \/api\//.test(r));
 const ITEM_CHUNK = /\/assets\/ItemPage-[^/]*\.js$/;
+const FORM_CHUNK = /\/assets\/FormPage-[^/]*\.js$/;
 
-test("B8 idle /board: no /api/* requests, one stream, one item-chunk fetch over 120 s", async ({
+function chunkFetches(page: Page) {
+  const seen = { item: 0, form: 0 };
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (ITEM_CHUNK.test(path)) seen.item++;
+    if (FORM_CHUNK.test(path)) seen.form++;
+  });
+  return seen;
+}
+
+test("B8 idle /board: no /api/* requests, one stream, one item and no form chunk over 120 s", async ({
   fake,
   page,
 }) => {
-  const chunks: string[] = [];
-  page.on("request", (r) => {
-    if (ITEM_CHUNK.test(new URL(r.url()).pathname)) chunks.push(r.url());
-  });
+  const chunks = chunkFetches(page);
   await page.clock.install();
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board");
@@ -53,11 +62,15 @@ test("B8 idle /board: no /api/* requests, one stream, one item-chunk fetch over 
   await advance(page, fake, 120_000);
   expect(api(fake)).toEqual(before);
   expect(fake.streams()).toBe(1);
-  expect(chunks).toHaveLength(1);
+  expect(chunks).toEqual({ item: 1, form: 0 });
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
 
-test("B8 idle /items/:id: no /api/* requests and one stream over 120 s", async ({ fake, page }) => {
+test("B8 idle /items/:id: no /api/* requests, one stream, one item and no form chunk over 120 s", async ({
+  fake,
+  page,
+}) => {
+  const chunks = chunkFetches(page);
   const board = boardOf(24);
   const id = board.entries[0].id;
   fake.setBoard(board);
@@ -71,5 +84,6 @@ test("B8 idle /items/:id: no /api/* requests and one stream over 120 s", async (
   await advance(page, fake, 120_000);
   expect(api(fake)).toEqual(before);
   expect(fake.streams()).toBe(1);
+  expect(chunks).toEqual({ item: 1, form: 0 });
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
