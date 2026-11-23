@@ -34,3 +34,15 @@ export function bytes(n: number): string {
   if (kb < 1024) return `${kb} KB`;
   return `${Number((n / 1024 / 1024).toFixed(1))} MB`;
 }
+
+export const RETRY = "Retry";
+export const REMOVE = "Remove";
+export const COULDNT_UPLOAD = "Couldn't upload.";
+
+export function uploadingText(size: number): string {
+  return `Uploading · ${bytes(size)}`;
+}
+
+export function limitText(size: number, limit: number): string {
+  return `${bytes(size)} · limit is ${bytes(limit)}`;
+}
