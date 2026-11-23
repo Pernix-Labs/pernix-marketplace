@@ -21,7 +21,7 @@ import {
   TO_OVERVIEW,
 } from "./text";
 
-export function DocsTab({ view }: PartProps) {
+export function DocsTab({ view, set, fresh }: PartProps) {
   const { url } = useRoute();
   const mobile = useMobile();
   const base = `/items/${view.id}`;
@@ -66,7 +66,7 @@ export function DocsTab({ view }: PartProps) {
   };
   return (
     <section class="px-docs" aria-label="Docs">
-      <DocHead view={view} doc={doc} mobile={mobile} head={!missing} />
+      <DocHead view={view} doc={doc} mobile={mobile} head={!missing} set={set} fresh={fresh} />
       {missing ? (
         prev ? (
           <EmptyState

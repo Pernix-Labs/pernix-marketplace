@@ -1,14 +1,72 @@
-import type { DocKind, ItemView } from "../api";
+import { useRef, useState } from "preact/hooks";
+import type { Applied, DocKind, EventView, ItemView } from "../api";
+import { action, command } from "../client/routes";
+import { part } from "../item/panels";
+import { useLive } from "../live";
+import { announcement } from "../move/flow";
 import { Link } from "../router";
 import { docLabel } from "../text/labels";
-import { READ_ONLY } from "../threads/title";
+import { ruleText } from "../text/rules";
+import { READ_ONLY, RECONNECT } from "../threads/title";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
-import { docState, recordText } from "./model";
-import { APPROVE, docStateText, OPEN_NOTES, REQUEST_CHANGES } from "./text";
+import { toast } from "../ui/toasts";
+import { docState, recordText, shownHash } from "./model";
+import {
+  APPROVE,
+  APPROVE_FAILED,
+  APPROVING,
+  approvedText,
+  confirmBody,
+  confirmButton,
+  confirmTitle,
+  docStateText,
+  MISMATCH,
+  OPEN_FAILED,
+  OPEN_NOTES,
+  REQUEST_CHANGES,
+} from "./text";
 
 export const KINDS: readonly DocKind[] = ["requirements", "design", "tasks"];
+
+export type ApproveAnswer =
+  | { ok: true; applied: Applied }
+  | { ok: false; error: string; refused: boolean; mismatch: boolean };
+
+/** DS5: one key per opening; every Retry of this opening reuses it. `hash` is the version shown when it opened. */
+export function approveOpening(
+  id: string,
+  doc: DocKind,
+  hash: string,
+): () => Promise<ApproveAnswer> {
+  const send = action((key: string) =>
+    command(id, { kind: "approve-doc", doc, hash, via: "ui", quote: null }, key),
+  );
+  return async () => {
+    const r = await send();
+    if (r.ok) return { ok: true, applied: r.value };
+    const f = r.fail;
+    if (f.type === "api" && f.status < 500 && f.status !== 401) {
+      const d = f.error.detail;
+      const rule = "rule" in d ? d.rule : null;
+      const mismatch = typeof rule === "object" && rule !== null && "doc-hash-mismatch" in rule;
+      const text = rule ? ruleText(rule, {}, f.error.message) : f.error.message;
+      return { ok: false, refused: true, mismatch, error: mismatch ? `${text} ${MISMATCH}` : text };
+    }
+    return { ok: false, refused: false, mismatch: false, error: APPROVE_FAILED };
+  };
+}
+
+const dialog = part("ConfirmDialog", () => import("../item/ConfirmDialog"));
+
+type Ask = {
+  doc: DocKind;
+  hash: string;
+  send: () => Promise<ApproveAnswer>;
+  busy: boolean;
+  error: string | null;
+};
 
 /** DS4 switcher + header (shared with annotate). `head` false = switcher only (missing doc). */
 export function DocHead({
@@ -16,11 +74,19 @@ export function DocHead({
   doc,
   mobile,
   head = true,
+  at,
+  set,
+  fresh,
 }: {
   view: ItemView;
   doc: DocKind;
   mobile: boolean;
   head?: boolean;
+  /** Attachment on screen; Approve only when it is the doc's `current` (D6). Defaults to `current`. */
+  at?: string;
+  /** `useItem` set/fresh; Approve shows only when both are given. */
+  set?(v: ItemView, events: EventView[]): void;
+  fresh?(): Promise<ItemView | null>;
 }) {
   const now = useNow();
   const base = `/items/${view.id}`;
@@ -29,6 +95,61 @@ export function DocHead({
   const state = docState(view, doc);
   const rec = head ? recordText(view, doc, now) : null;
   const current = view.docs?.[KINDS.indexOf(doc)].current;
+  const { writable } = useLive();
+  const [ask, setAskState] = useState<Ask | null>(null);
+  const [banner, setBanner] = useState<{ doc: DocKind; text: string } | null>(null);
+  const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
+  const [lost, setLost] = useState(false);
+  const askRef = useRef(ask);
+  // The ref moves with the setter, so a reply landing before the next render sees a close.
+  const setAsk = (a: Ask | null) => {
+    askRef.current = a;
+    setAskState(a);
+  };
+  const canApprove = !!(set && fresh && current && (at ?? current) === current);
+  const openAsk = () => {
+    const shown = shownHash(view, doc);
+    if (!shown) return;
+    setLost(false);
+    // DS1: the dialog chunk loads on the gesture; a failed load keeps the gesture for Retry.
+    dialog.load().then(
+      (m) => {
+        setMod(m);
+        setBanner(null);
+        setAsk({
+          doc,
+          hash: shown.hash,
+          send: approveOpening(view.id, doc, shown.hash),
+          busy: false,
+          error: null,
+        });
+      },
+      () => setLost(true),
+    );
+  };
+  // DS9: the send promise lives here, so a 200 or refusal after the dialog closed still lands.
+  const sendAsk = async () => {
+    const a = askRef.current;
+    if (!a || a.busy || !set || !fresh) return;
+    setAsk({ ...a, busy: true, error: null });
+    const r = await a.send();
+    const open = askRef.current?.send === a.send;
+    if (r.ok) {
+      const { itemView, events } = r.applied;
+      if (itemView) set(itemView, events);
+      else void fresh();
+      announcement.set(approvedText(a.doc));
+      if (open) setAsk(null);
+      return;
+    }
+    if (r.refused) {
+      if (open) setAsk(null);
+      else toast("error", r.error);
+      setBanner({ doc: a.doc, text: r.error });
+      if (r.mismatch) void fresh();
+    } else if (open) setAsk({ ...a, busy: false, error: r.error });
+    else toast("error", r.error);
+  };
   return (
     <div class="px-dochead">
       {!view.writable && (
@@ -77,13 +198,56 @@ export function DocHead({
               >
                 {REQUEST_CHANGES}
               </Link>
-              {/* Task 7 wires Approve (DS5). */}
-              <Button variant="primary" size={size} disabled>
-                {APPROVE}
-              </Button>
+              {canApprove && (
+                <Button
+                  variant="primary"
+                  size={size}
+                  disabled={!writable}
+                  title={writable ? undefined : RECONNECT}
+                  onClick={openAsk}
+                  onPointerEnter={dialog.prefetch}
+                  onFocus={dialog.prefetch}
+                >
+                  {APPROVE}
+                </Button>
+              )}
             </div>
           )}
         </header>
+      )}
+      {head && banner?.doc === doc && (
+        <Banner
+          tone="error"
+          title={banner.text}
+          size={mobile ? "mobile" : "desktop"}
+          role="alert"
+        />
+      )}
+      {lost && (
+        <Banner
+          tone="error"
+          role="alert"
+          title={OPEN_FAILED}
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button variant="secondary" size={size} onClick={openAsk}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {mod && ask && (
+        <mod.Confirm
+          title={confirmTitle(ask.doc)}
+          body={confirmBody(ask.doc, ask.hash)}
+          confirm={confirmButton(ask.doc)}
+          busyLabel={APPROVING}
+          tone="primary"
+          busy={ask.busy}
+          error={ask.error}
+          onConfirm={sendAsk}
+          onClose={() => setAsk(null)}
+        />
       )}
     </div>
   );
