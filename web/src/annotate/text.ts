@@ -11,3 +11,12 @@ export const linesText = (s: number, e: number) => (s === e ? `Line ${s}` : `Lin
 export const notesText = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 export const sentText = (id: string) => `Changes requested. Agents watching ${id} were notified.`;
 export const cliLine = (id: string, file: string) => `pernix item notes ${id} ${file}`;
+export const NOT_FOUND = "File not found";
+export const NOT_MARKDOWN = "This file can't be annotated.";
+export const DOWNLOAD = "Download";
+export const TO_OVERVIEW = "Go to Overview";
+export const CLOSE = "Close";
+export const LOAD_FAILED = "Couldn't load this file.";
+export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}`;
+export const addedText = (actor: string, size: string) =>
+  `Attachment · added by ${actor} · ${size}`;
