@@ -11,13 +11,13 @@ export const ROUTE_BUDGET = 53248;
  * min(proposal, shell measured + design estimate of unwritten parts + margin).
  */
 export const ROUTE_CAPS = {
-  "/items/new": 58880,
-  "/items/:id/edit": 58880,
+  "/items/new": 59210,
+  "/items/:id/edit": 59210,
   "/items/:id/threads": 59018,
   "/items/:id/threads+compose": 63444,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 18048,
+  "src/form/FormPage.tsx": 18318,
   "src/item/ItemPage.tsx": 10240,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,

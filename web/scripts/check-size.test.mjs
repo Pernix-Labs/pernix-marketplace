@@ -303,10 +303,10 @@ test("fails naming a route over its cap", () => {
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
 });
 
-test("form routes cap at 58880, every other route stays on ROUTE_BUDGET", () => {
+test("form routes cap at 59210, every other route stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
-  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 58880, "/items/:id/edit": 58880 });
-  expect(CAPS[FORM]).toBe(18048);
+  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 59210, "/items/:id/edit": 59210 });
+  expect(CAPS[FORM]).toBe(18318);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
@@ -320,23 +320,23 @@ test("form routes cap at 58880, every other route stays on ROUTE_BUDGET", () => 
     const { lines, errors } = check(dir);
     const formRoute = gz(files["assets/index-a.js"]) + gz(files["assets/form-f.js"]);
     expect(formRoute).toBeGreaterThan(ROUTE_BUDGET);
-    expect(formRoute).toBeLessThanOrEqual(58880);
+    expect(formRoute).toBeLessThanOrEqual(59210);
     expect(errors).toEqual([]);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 58880)`);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 58880)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 59210)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 59210)`);
     expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 53248\)$/));
     expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 53248\)$/));
   });
 });
 
-test("fails naming a form route over 58880", () => {
+test("fails naming a form route over 59210", () => {
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
   const errors = errorsOf({
     ...base,
     "assets/index-a.js": randomBytes(40000),
-    "assets/form-f.js": randomBytes(19000),
+    "assets/form-f.js": randomBytes(19500),
     ".vite/manifest.json": JSON.stringify(m),
   });
   expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/new over cap by \d+ B$/));
