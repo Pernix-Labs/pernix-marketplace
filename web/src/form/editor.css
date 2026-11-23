@@ -1,0 +1,81 @@
+.px-ed__box {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+}
+.px-ed__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-inset);
+}
+.px-ed__div {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--hairline);
+}
+.px-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-lg);
+  background: var(--sunken);
+}
+.px-seg__opt {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-seg__opt[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+.px-ed__body {
+  box-sizing: border-box;
+  height: 300px;
+  padding: 10px 12px;
+  overflow: auto;
+}
+.px-ed__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--ink);
+  font: var(--type-body-14);
+}
+.px-ed__note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+}
+.px-ed__note p {
+  margin: 0;
+}
+.px-ed--touch .px-ed__bar {
+  padding: 2px 4px 2px 6px;
+}
+.px-ed--touch .px-seg__opt {
+  height: 36px;
+}
+.px-ed--touch .px-ed__body {
+  height: 340px;
+}
+.px-ed--touch textarea.px-ed__body {
+  font: var(--type-touch-16);
+}
