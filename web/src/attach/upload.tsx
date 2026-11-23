@@ -1,9 +1,10 @@
 import "./upload.css";
-import { useEffect } from "preact/hooks";
+import { useEffect, useId } from "preact/hooks";
 import type { Applied, EventView, ItemView, NewAttachment, Staged } from "../api";
 import type { Fail, Result } from "../client/http";
 import { command, upload } from "../client/routes";
 import type { EditorApi, Spot } from "../editor/MarkdownEditor";
+import { useLive } from "../live";
 import { store, useStore } from "../store";
 import { ruleText } from "../text/rules";
 import { Button } from "../ui/Button";
@@ -12,6 +13,7 @@ import {
   COULDNT_UPLOAD,
   IMAGES_ADDED,
   limitText,
+  RECONNECT,
   REMOVE,
   RETRY,
   uploadingText,
@@ -83,17 +85,22 @@ export async function addFile(
   return { r, id: r.ok ? addedId(r.value.events) : undefined };
 }
 
-/** No local thumbnail: pasted images show name + size only (DV2). */
+/** No local thumbnail: pasted images show name + size only (DV2). `off`: id of the offline hint (DS12). */
 export function UploadRow({
   u,
   onRetry,
   onRemove,
+  ro,
+  off,
 }: {
   u: Upload;
   onRetry: () => void;
   onRemove: () => void;
+  ro?: boolean;
+  off?: string;
 }) {
   const size = u.file.size;
+  const dis = { disabled: !!off, "aria-describedby": off };
   return (
     <div class="px-upload">
       <span class="px-upload__name">{u.file.name || "pasted-image"}</span>
@@ -105,14 +112,16 @@ export function UploadRow({
       ) : (
         <>
           <span>{bytes(size)}</span>
-          {u.state === "failed" && (
-            <Button size="sm" onClick={onRetry}>
+          {!ro && u.state === "failed" && (
+            <Button size="sm" onClick={onRetry} {...dis}>
               {RETRY}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={onRemove}>
-            {REMOVE}
-          </Button>
+          {!ro && (
+            <Button size="sm" variant="ghost" onClick={onRemove} {...dis}>
+              {REMOVE}
+            </Button>
+          )}
           {u.state === "failed" && (
             <p class="px-upload__err" role="alert">
               {u.error}
@@ -136,6 +145,8 @@ type Row = Upload & {
 /** Module store so the form group holds only the trigger; rows leave when their editor unmounts. */
 const rows = store<Record<string, Row>>({});
 const put = (r: Row) => rows.set({ ...rows.get(), [r.id]: r });
+/** Later results only update a row still in the store, so Remove and an owner's unmount stick. */
+const update = (r: Row) => void (rows.get()[r.id] && put(r));
 const drop = (keep: (r: Row) => boolean) =>
   rows.set(Object.fromEntries(Object.entries(rows.get()).filter(([, r]) => keep(r))));
 
@@ -149,11 +160,16 @@ export function addImages(item: string, files: File[], spot: Spot, api: Row["api
 }
 
 export async function addImage(row: Row) {
-  const u = await start(row.item, row.file, (u) => put({ ...row, ...u }), row.id);
+  const u = await start(
+    row.item,
+    row.file,
+    (u) => (u.state === "uploading" ? put : update)({ ...row, ...u }),
+    row.id,
+  );
   if (u.state !== "done") return;
   const { r, id: at } = await addFile(row.item, u, row.key);
   if (!at)
-    return put({
+    return update({
       ...row,
       ...u,
       state: "failed",
@@ -178,7 +194,7 @@ export function addFiles(item: string, files: File[], set?: SetView) {
 }
 
 /** Attachments card rows of `item`; kept in the module store across unmount (R9.3). */
-export function FileRows({ item }: { item: string }) {
+export function FileRows({ item, ro, off }: { item: string; ro?: boolean; off?: string }) {
   const list = Object.values(useStore(rows)).filter((r) => r.item === item && !r.api);
   return (
     <>
@@ -186,6 +202,8 @@ export function FileRows({ item }: { item: string }) {
         <UploadRow
           key={u.id}
           u={u}
+          ro={ro}
+          off={off}
           onRetry={() => addImage(u)}
           onRemove={() => drop((r) => r.id !== u.id)}
         />
@@ -197,6 +215,8 @@ export function FileRows({ item }: { item: string }) {
 /** Description image rows of `item`; a removed row's attachment stays on the item. */
 export function ImageRows({ item }: { item: string }) {
   const list = Object.values(useStore(rows)).filter((r) => r.item === item && r.api);
+  const hint = useId();
+  const off = useLive().writable || !list.length ? undefined : hint;
   useEffect(() => () => drop((r) => r.item !== item || !r.api), [item]);
   return (
     <>
@@ -204,11 +224,17 @@ export function ImageRows({ item }: { item: string }) {
         <UploadRow
           key={u.id}
           u={u}
+          off={off}
           onRetry={() => addImage(u)}
           onRemove={() => drop((r) => r.id !== u.id)}
         />
       ))}
       {list.length > 0 && <p class="px-field__helper">{IMAGES_ADDED}</p>}
+      {off && (
+        <p id={off} class="px-field__helper">
+          {RECONNECT}
+        </p>
+      )}
     </>
   );
 }

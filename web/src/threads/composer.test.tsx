@@ -230,6 +230,25 @@ describe("Composer", () => {
     expect(button(o).b.disabled).toBe(true);
   });
 
+  test.each([
+    ["sending", true],
+    ["failed", false],
+  ] as const)("Post aria-busy with a %s new-thread post: %s", (state, busy) => {
+    enqueue(ID, {
+      key: "p",
+      thread: "new",
+      body: "x",
+      needsReply: true,
+      images: [],
+      state,
+      at: 1,
+    });
+    S.edit(S.draftKey(ID, "new"), { body: "x" });
+    const b = button({ thread: "new" }).b as P & { "aria-busy": boolean };
+    expect(b["aria-busy"]).toBe(busy);
+    expect(b.disabled).toBe(true);
+  });
+
   test("offline: disabled with Reconnect to send.", () => {
     S.edit(K, { body: "hi" });
     const { out, b } = button({ online: false });

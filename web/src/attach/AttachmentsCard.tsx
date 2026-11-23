@@ -13,7 +13,15 @@ import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";
 import { display } from "./display";
-import { ADD_FILE, ATTACHMENTS, bytes, fromThread, mediaText, NO_ATTACHMENTS } from "./text";
+import {
+  ADD_FILE,
+  ATTACHMENTS,
+  bytes,
+  fromThread,
+  mediaText,
+  NO_ATTACHMENTS,
+  OPEN_FAILED,
+} from "./text";
 
 type Mod = typeof import("./upload");
 
@@ -30,7 +38,7 @@ function Thumb({ item, a }: { item: string; a: AttachmentView }) {
         onClick={() =>
           import("./upload").then(
             (m) => setV(() => m.ImageView),
-            () => toast("error", START_FAILED),
+            () => toast("error", OPEN_FAILED),
           )
         }
       >
@@ -106,7 +114,7 @@ export function AttachmentsCard({ view, set }: TabProps) {
           ))}
         </ul>
       )}
-      {Mod && <Mod.FileRows item={view.id} />}
+      {Mod && <Mod.FileRows item={view.id} ro={ro} off={online ? undefined : "px-att-offline"} />}
       {!ro && (
         <div class="px-att__add">
           <input
