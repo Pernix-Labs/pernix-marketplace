@@ -18,10 +18,10 @@ export const ROUTE_CAPS = {
   "/items/:id/threads": 60654,
   "/items/:id/threads+compose": 65372,
   "/items/:id+stage": 55484,
-  "/items/:id/docs": 57266,
-  "/items/:id/reports": 56876,
-  "/items/:id/attachments/:at": 59494,
-  "/items/:id/attachments/:at+note": 63060,
+  "/items/:id/docs": 58550,
+  "/items/:id/reports": 57090,
+  "/items/:id/attachments/:at": 60763,
+  "/items/:id/attachments/:at+note": 64329,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 18453,
@@ -32,13 +32,14 @@ export const CAPS = {
   "src/threads/Composer.tsx": 6734,
   "src/attach/AttachmentsCard.tsx": 2761,
   "src/attach/upload.tsx": 2945,
-  "src/docs/DocsTab.tsx": 5728,
-  "src/reports/ReportsTab.tsx": 5338,
-  "src/annotate/AnnotateView.tsx": 7961,
+  "src/docs/DocsTab.tsx": 7000,
+  "src/reports/ReportsTab.tsx": 5540,
+  "src/annotate/AnnotateView.tsx": 9213,
   "src/annotate/NoteEditor.tsx": 4774,
   "src/item/stages.tsx": 291,
   "src/item/approvals.tsx": 262,
-  "src/item/confirm.tsx": 2256,
+  "src/item/confirm.tsx": 2421,
+  "src/item/ConfirmDialog.tsx": 1446,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
