@@ -367,7 +367,7 @@ fn daemon_io_around_gh_shares_one_timeout() {
                 serde_json::to_vec(&pernix_model::wire::Health {
                     app: "pernix",
                     version: "0.0.0",
-                    protocol: 1,
+                    protocol: pernix_api::PROTOCOL,
                     pid: 1,
                     boot: 7,
                     ui: pernix_model::wire::UiState::Ok,

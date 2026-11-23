@@ -16,6 +16,8 @@ pub enum Local {
     Internal,
     /// `pernix watch` replaced by another watch of the same key.
     Replaced,
+    /// Install lock held by another live process.
+    Locked,
 }
 
 impl Local {
@@ -27,6 +29,7 @@ impl Local {
             Local::Local => 5,
             Local::Internal => 1,
             Local::Replaced => 6,
+            Local::Locked => 75,
         }
     }
 }
@@ -76,6 +79,7 @@ mod tests {
             (Local::Protocol, 4),
             (Local::Local, 5),
             (Local::Replaced, 6),
+            (Local::Locked, 75),
         ] {
             assert_eq!(l.code(), want, "{l:?}");
         }

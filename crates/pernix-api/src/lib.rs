@@ -26,7 +26,7 @@ use pernix_engine::roots::{self, Root};
 use pernix_engine::sched::{self, Op, SlotIx};
 use pernix_engine::{Clock, Core, DataDir, Entropy};
 use pernix_model::Millis;
-use pernix_model::wire::UiState;
+use pernix_model::wire::{StartsAtLogin, UiState};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::auth::{CliToken, OpenTokens, Sessions};
@@ -34,7 +34,7 @@ use crate::markdown::Cache;
 use crate::routes::App;
 
 /// Bumped when a route, field or meaning is removed or changed (R7.2).
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// How long start waits for Orca's first `repos` section before using `<data>/repos` (R12.2).
 pub const REPOS_WAIT: Duration = Duration::from_secs(2);
@@ -54,6 +54,7 @@ pub struct Opts {
     /// Test seam: runs after a watch ack is journaled, before its 204 (gate C3); `None` in production.
     #[doc(hidden)]
     pub ack_hook: Option<watch::AckHook>,
+    pub starts_at_login: Option<StartsAtLogin>,
 }
 
 /// A started daemon: own thread, `current_thread` runtime, blocking pool of 2.
@@ -82,6 +83,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         signals,
         procs,
         ack_hook,
+        starts_at_login,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -134,6 +136,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         sync: wake_tx,
         minter: minter.clone(),
         ack_hook,
+        starts_at_login,
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -218,6 +221,7 @@ struct Parts {
     sync: mpsc::UnboundedSender<Box<str>>,
     minter: routes::Minter,
     ack_hook: Option<watch::AckHook>,
+    starts_at_login: Option<StartsAtLogin>,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -400,6 +404,8 @@ async fn serve(
         wake: Arc::clone(&wake),
         sync: p.sync,
         ack_hook: p.ack_hook,
+        starts_at_login: p.starts_at_login,
+        stop: Notify::new(),
     });
     let router = routes::router();
 
@@ -442,6 +448,7 @@ async fn serve(
     tokio::select! {
         _ = stop_rx => {}
         () = signal(signals) => {}
+        () = app.stop.notified() => {}
     }
     // Stop accept: dropping the accept futures closes both listeners.
     ui_task.abort();

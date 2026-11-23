@@ -1,0 +1,222 @@
+//! R4, C3, C4: `pernix daemon install` over the recording fake; the fake's `start` runs the
+//! installed scratch `pernixd` for real, so swap and identity checks run end to end.
+#![cfg(unix)]
+
+mod support;
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use support::Svc;
+
+fn src_arg(s: &Svc) -> String {
+    s.src.to_string_lossy().into_owned()
+}
+
+fn mode(p: &Path) -> u32 {
+    std::fs::metadata(p)
+        .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+#[test]
+fn fresh_install_registers_starts_and_records() {
+    let s = Svc::new("inst-fresh");
+    let o = s.install();
+    let lines: Vec<&str> = o.out.lines().collect();
+    assert!(
+        lines[0].starts_with("binaries: installed 0.0.1 to "),
+        "{o:?}"
+    );
+    assert!(lines[1].starts_with("definition: written "), "{o:?}");
+    assert!(lines[2].ends_with(" loaded, enabled"), "{o:?}");
+    let rec = s.record().expect("record");
+    assert_eq!(rec.version, env!("CARGO_PKG_VERSION"));
+    assert!(rec.enabled);
+    let inst = s.instance().expect("daemon up");
+    assert!(
+        o.out.contains(&format!(
+            "daemon: running pid {} boot {:016x}",
+            inst.pid, inst.boot
+        )),
+        "{o:?}"
+    );
+    for n in ["pernixd", "pernix"] {
+        assert_eq!(
+            std::fs::read(s.bin.join(n)).unwrap(),
+            std::fs::read(s.src.join(n)).unwrap()
+        );
+    }
+    assert_eq!(s.calls(), ["query", "register", "enable", "start"]);
+    let st = s.fake_state();
+    assert_eq!(st["enabled"], true, "{st}");
+    let def = s.def();
+    let file = def.file.expect("definition file");
+    assert!(file.starts_with(&s.home), "definition under scratch HOME");
+    let text = std::fs::read_to_string(&file).unwrap();
+    if cfg!(target_os = "macos") {
+        assert!(text.contains(pernix_svc::paths::LABEL), "{text}");
+    } else {
+        assert!(
+            file.ends_with(pernix_svc::paths::UNIT),
+            "{}",
+            file.display()
+        );
+        assert!(text.contains("run --service systemd"), "{text}");
+    }
+}
+
+#[test]
+fn upgrade_replaces_bytes_and_boot() {
+    let s = Svc::new("inst-upgrade");
+    s.install();
+    let old = s.instance().expect("old daemon");
+    std::fs::write(s.src.join("pernix"), b"pernix cli placeholder v2\n").unwrap();
+    let o = s.install();
+    assert!(
+        o.out.starts_with("binaries: replaced 0.0.1 with 0.0.1 in "),
+        "{o:?}"
+    );
+    assert!(o.out.contains("definition: unchanged"), "{o:?}");
+    let new = s.instance().expect("new daemon");
+    assert_ne!(new.boot, old.boot);
+    assert_ne!(new.pid, old.pid);
+    Svc::wait_dead(old.pid);
+    assert_eq!(
+        std::fs::read(s.bin.join("pernix")).unwrap(),
+        b"pernix cli placeholder v2\n"
+    );
+    for n in ["pernixd.old", "pernix.old", "pernixd.new", "pernix.new"] {
+        assert!(!s.bin.join(n).exists(), "{n} left");
+    }
+}
+
+#[test]
+fn second_install_is_a_no_op() {
+    let s = Svc::new("inst-noop");
+    s.install();
+    let before = s.instance().expect("daemon");
+    let file = s.def().file.expect("definition");
+    let mtime = std::fs::metadata(&file).unwrap().modified().unwrap();
+    s.clear_calls();
+    let o = s.install();
+    assert!(o.out.starts_with("unchanged\n"), "{o:?}");
+    assert_eq!(s.instance().expect("daemon").boot, before.boot);
+    assert_eq!(s.calls(), ["query"], "nothing but the one query");
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), mtime);
+}
+
+#[test]
+fn rollback_start_restores_running_old() {
+    let s = Svc::new("inst-rollback");
+    s.install();
+    let old = s.instance().expect("old daemon");
+    let bin_before: Vec<Vec<u8>> = ["pernixd", "pernix"]
+        .iter()
+        .map(|n| std::fs::read(s.bin.join(n)).unwrap())
+        .collect();
+    std::fs::write(s.src.join("pernix"), b"pernix cli placeholder v2\n").unwrap();
+    s.clear_calls();
+    s.faults("start-noop\n");
+    // The new start spawns nothing; the fault goes before rollback restarts the old daemon.
+    let fake = s.fake.clone();
+    let lifter = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < end {
+            let calls = std::fs::read_to_string(fake.join("calls.jsonl")).unwrap_or_default();
+            if calls.contains("\"op\":\"start\"") {
+                let _ = std::fs::remove_file(fake.join("faults"));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
+    lifter.join().unwrap();
+    assert_eq!(o.code, 5, "{o:?}");
+    assert!(
+        o.err.starts_with("install failed at identity: ") && o.err.contains("rolled back to 0.0.1"),
+        "{o:?}"
+    );
+    let bin_after: Vec<Vec<u8>> = ["pernixd", "pernix"]
+        .iter()
+        .map(|n| std::fs::read(s.bin.join(n)).unwrap())
+        .collect();
+    assert_eq!(bin_after, bin_before, "bin dir byte-equal");
+    let calls = s.calls();
+    assert_eq!(
+        calls.iter().filter(|c| *c == "start").count(),
+        2,
+        "{calls:?}"
+    );
+    // Rollback does not wait for the restarted old binary; the killed one left its record.
+    let back = s.wait_instance(|r| r.boot != old.boot);
+    assert!(Svc::alive(back.pid));
+    assert_eq!(s.record().expect("record").version, "0.0.1");
+}
+
+#[test]
+fn lock_busy_exits_75_and_changes_nothing() {
+    let s = Svc::new("inst-busy");
+    std::fs::create_dir_all(&s.data).unwrap();
+    let _held = pernix_svc::InstallLock::acquire(&s.data, "test holder").expect("lock");
+    let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
+    assert_eq!(o.code, 75, "{o:?}");
+    assert!(
+        o.err.starts_with(&format!(
+            "another install is in progress (pid {}, test holder, ",
+            std::process::id()
+        )) && o.err.ends_with("); nothing changed\n"),
+        "{o:?}"
+    );
+    assert!(!s.bin.exists());
+    assert!(s.record().is_none());
+    assert_eq!(s.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn version_probe_mismatch_exits_2() {
+    let s = Svc::new("inst-version");
+    let d = s.src.join("pernixd");
+    std::fs::write(&d, "#!/bin/sh\necho 'pernixd 9.9.9'\n").unwrap();
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = s.cli(&["daemon", "install", "--from", &src_arg(&s)]);
+    assert_eq!(o.code, 2, "{o:?}");
+    assert!(
+        o.err.contains("--version prints 9.9.9, pernix is 0.0.1"),
+        "{o:?}"
+    );
+    assert!(!s.bin.exists());
+    assert!(s.calls().is_empty());
+}
+
+#[test]
+fn file_modes() {
+    let s = Svc::new("inst-modes");
+    s.install();
+    // The daemon's logger creates the log on start.
+    let log = pernix_svc::paths::log_file(&s.data);
+    let end = Instant::now() + Duration::from_secs(30);
+    while !log.exists() {
+        assert!(Instant::now() < end, "no log file");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(mode(&s.def().file.expect("definition")), 0o644);
+    for f in [
+        s.data.join("service.json"),
+        s.data.join("install.lock"),
+        s.data.join("run").join("pernixd.pid"),
+        log,
+    ] {
+        assert_eq!(mode(&f), 0o600, "{}", f.display());
+    }
+    for d in [s.data.join("logs"), s.data.join("run")] {
+        assert_eq!(mode(&d), 0o700, "{}", d.display());
+    }
+    for b in ["pernixd", "pernix"] {
+        assert_eq!(mode(&s.bin.join(b)), 0o755, "{b}");
+    }
+}

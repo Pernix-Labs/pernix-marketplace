@@ -23,6 +23,7 @@ use crate::login;
 use crate::media::{self, Refused};
 use crate::out::{self, Shape};
 use crate::spawn;
+use crate::svc;
 
 /// `pernix watch`: clap flags plus the global ones into `WatchOpts`; the loop owns the exit code.
 pub fn watch(
@@ -49,6 +50,16 @@ pub fn watch(
     crate::watch::run(env, &opts, out, err)
 }
 
+pub fn daemon(
+    d: &crate::cli::Daemon,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    crate::svc::run(d, global, env, out, err)
+}
+
 /// Runs every step in order; returns the exit code.
 pub fn execute(
     plan: &Plan,
@@ -56,6 +67,18 @@ pub fn execute(
     env: &Env,
     out: &mut dyn Write,
     err: &mut dyn Write,
+) -> u8 {
+    execute_once(plan, global, env, out, err, false)
+}
+
+/// `restarted`: the R11.2 restart already ran in this process (at most once, R11.3).
+fn execute_once(
+    plan: &Plan,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    restarted: bool,
 ) -> u8 {
     let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
         let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
@@ -77,14 +100,14 @@ pub fn execute(
         Ok(l) => l,
         Err(e) => {
             // Never connect to the `run/pipe` file itself: it would get the token (R1.2).
-            conn::unreachable(err, &data.join("run").join("pipe"), &e);
+            conn::unreachable(err, &data, &data.join("run").join("pipe"), &e);
             return Local::Unreachable.code();
         }
     };
     let token = match conn::token(&data) {
         Ok(t) => t,
         Err(e) => {
-            conn::unreachable(err, &listener, &e);
+            conn::unreachable(err, &data, &listener, &e);
             return Local::Unreachable.code();
         }
     };
@@ -109,7 +132,7 @@ pub fn execute(
         Ok(c) => c,
         Err(e) => {
             wd.disarm();
-            conn::unreachable(err, &listener, &e);
+            conn::unreachable(err, &data, &listener, &e);
             return Local::Unreachable.code();
         }
     };
@@ -134,7 +157,15 @@ pub fn execute(
     };
     let end = r.steps();
     r.wd.disarm();
-    finish(&r, end, global, out, err, &listener)
+    if let End::Mismatch = end {
+        // Nothing was sent past `/healthz`: rerunning the whole plan is safe.
+        drop(r);
+        return match svc::mismatch(&data, env, err, restarted) {
+            Ok(()) => execute_once(plan, global, env, out, err, true),
+            Err(code) => code,
+        };
+    }
+    finish(&r, end, global, out, err, &listener, &data)
 }
 
 /// How the step loop stopped.
@@ -145,6 +176,8 @@ enum End {
     Local(u8, String),
     /// Transport failed; `sent` = a keyed mutation was written.
     Lost,
+    /// `/healthz` answered another protocol (R11.2).
+    Mismatch,
 }
 
 struct Runner<'a> {
@@ -243,10 +276,7 @@ impl Runner<'_> {
         match http::healthz(&mut self.conn, &h, &mut sink) {
             Ok(None) => {}
             Ok(Some((head, body))) => return End::Body(head, body, "/healthz"),
-            Err(Local::Protocol) => {
-                let line = String::from_utf8_lossy(&sink).trim_end().to_owned();
-                return local(Local::Protocol.code(), line);
-            }
+            Err(Local::Protocol) => return End::Mismatch,
             Err(e) => return transport(e),
         }
         let last = self.plan.steps.len().saturating_sub(1);
@@ -588,7 +618,7 @@ fn transport(e: Local) -> End {
         Local::Unreachable => End::Lost,
         Local::Local => local(5, "local: file changed while uploading"),
         Local::Protocol => local(4, "protocol mismatch"),
-        Local::Usage | Local::Internal | Local::Replaced => bad_response(),
+        Local::Usage | Local::Internal | Local::Replaced | Local::Locked => bad_response(),
     }
 }
 
@@ -738,6 +768,7 @@ fn finish(
     out: &mut dyn Write,
     err: &mut dyn Write,
     listener: &Path,
+    data: &Path,
 ) -> u8 {
     // A local failure is one stderr line: what is done is folded into it (R14.4, R5.2).
     let done = r.done();
@@ -759,12 +790,14 @@ fn finish(
                     r.base
                 ),
                 (None, false) => {
-                    conn::unreachable(err, listener, &io::Error::other("lost"));
+                    conn::unreachable(err, data, listener, &io::Error::other("lost"));
                     Ok(())
                 }
             };
             return Local::Unreachable.code();
         }
+        // Handled in `execute_once` before `finish`.
+        End::Mismatch => return Local::Protocol.code(),
     };
     let code = answer(r, head, &body, path, global, out, err);
     if code != 0

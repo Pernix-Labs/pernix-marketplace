@@ -379,7 +379,7 @@ fn unknown_event_variants_print_generically_and_ack() {
         r#"{{"id":{{"item":"{IT}","key":"k_new","group":0}},"pos":1,"boot":7,"at":1,"actor":{{"robot":{{"name":"r2"}}}},"channel":"future-channel","kind":"future-kind","summary":"news","detail":{{"future":{{"a":[1,{{"b":2}}]}}}},"thread":null}}"#
     );
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![
                 hello(1),
@@ -412,7 +412,7 @@ fn unknown_event_variants_print_generically_and_ack() {
 fn burst_coalesces_into_one_write_then_acks() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![
                 hello(0xab),
@@ -459,7 +459,7 @@ fn burst_coalesces_into_one_write_then_acks() {
 fn lost_ack_is_resent_before_rearm_and_replay_is_deduped() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([
                 vec![
@@ -520,7 +520,7 @@ fn lost_ack_is_resent_before_rearm_and_replay_is_deduped() {
 fn outage_and_ok_lines_print_once() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![hello(1), ev("k_a", "a"), Act::Pause(200), replaced()]]),
             ..Script::default()
@@ -553,7 +553,13 @@ fn protocol_mismatch_exits_4() {
     let out = Out::default();
     let (code, err) = finish(start(stub.env(), stub.opts(), &out), 10);
     assert_eq!(code, 4, "{err}");
-    assert_eq!(out.text(), "pernix: protocol mismatch: daemon 99, cli 1\n");
+    assert_eq!(
+        out.text(),
+        format!(
+            "pernix: protocol mismatch: daemon 99, cli {}\n",
+            pernix_api::PROTOCOL
+        )
+    );
     assert_eq!(stub.log(), ["GET /healthz"]);
 }
 
@@ -561,7 +567,7 @@ fn protocol_mismatch_exits_4() {
 fn sigterm_sends_pending_acks_and_exits_143() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![hello(5), ev("k_a", "a")]]),
             acks: VecDeque::from([500]),
@@ -590,7 +596,7 @@ fn sigterm_sends_pending_acks_and_exits_143() {
 fn sigterm_during_healthz_prints_only_stopped_by() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             hang_healthz: true,
             ..Script::default()
@@ -612,7 +618,7 @@ fn sigterm_during_healthz_prints_only_stopped_by() {
 fn closed_stdout_exits_1_without_ack() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![hello(1), ev("k_a", "a")]]),
             ..Script::default()
@@ -639,18 +645,14 @@ fn fake_agy(dir: &Path, exit: u8) {
 }
 
 fn calls(dir: &Path) -> Vec<Value> {
-    std::fs::read_to_string(dir.join("calls.jsonl"))
-        .unwrap_or_default()
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect()
+    common::calls(dir)
 }
 
 #[test]
 fn agy_sends_each_line_then_acks() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![
                 hello(1),
@@ -696,7 +698,7 @@ fn agy_sends_each_line_then_acks() {
 fn failed_agy_send_retries_twice_then_acks() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![hello(1), ev("k_a", "a")]]),
             ..Script::default()
@@ -733,7 +735,7 @@ fn failed_agy_send_retries_twice_then_acks() {
 #[test]
 fn bad_conversation_id_exits_2_before_connecting() {
     let _g = serial();
-    let stub = Stub::new(1, Script::default());
+    let stub = Stub::new(pernix_api::PROTOCOL, Script::default());
     stub.serve();
     let env = Env {
         antigravity_conversation_id: Some(OsString::from("not ok!")),
@@ -759,7 +761,7 @@ fn replay_of_1000_events_writes_bursts_of_at_most_256_each_acked() {
     acts.extend((0..1000).map(|i| ev(&format!("k_{i:04}"), "r")));
     acts.extend([Act::Pause(300), replaced()]);
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([acts]),
             ..Script::default()
@@ -785,7 +787,7 @@ fn replay_of_1000_events_writes_bursts_of_at_most_256_each_acked() {
 fn refused_ack_batch_is_dropped_not_resent() {
     let _g = serial();
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([vec![
                 hello(1),
@@ -825,7 +827,7 @@ fn pending_acks_over_one_mib_split_into_batches() {
     acts.extend((0..N).map(|i| ev(&key(i), "s")));
     acts.extend([Act::Pause(500), replaced()]);
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([acts]),
             acks: std::iter::repeat_n(500, FAILS).collect(),
@@ -857,7 +859,7 @@ fn sigterm_during_agy_flush_exits_143_within_3_s() {
     let mut acts = vec![hello(1)];
     acts.extend((0..5).map(|i| ev(&format!("k_{i}"), "a")));
     let stub = Stub::new(
-        1,
+        pernix_api::PROTOCOL,
         Script {
             arms: VecDeque::from([acts]),
             ..Script::default()

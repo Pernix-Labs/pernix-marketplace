@@ -1,0 +1,82 @@
+# Journal: 2026-11-23-service
+run: run_f338934135dc
+
+- 2026-11-23T08:11:24Z run-created — run_f338934135dc
+- 2026-11-23T08:11:24Z supervised — task task_3427381a5456 dispatch ctx_b9af68993a77
+- 2026-11-23T08:11:56Z note — A dispatched: requirements task_bc320009e4cc dispatch ctx_43febc8ad5e7 terminal term_666e4dd5-a46c-41aa-a58d-9b67916a766c
+- 2026-11-23T08:18:05Z gate — ask gate_e2729aa81cd5 on task_bc320009e4cc (status completed): requirements.md approve?
+- 2026-11-23T08:18:31Z gate — requirements.md approve (foreman msg_cad1c741101f): Q1-Q4 = (a); design conditions C1-C6 recorded in design task
+- 2026-11-23T08:18:42Z note — A dispatched: design task_a530ca11bbbf
+- 2026-11-23T08:29:17Z note — design review: objection O1 (daemon stop form vs R6 sequence) -> A task_31217bc056a1
+- 2026-11-23T08:30:14Z gate — ask gate_28c916ad53c6 on task_a530ca11bbbf (status completed): design.md approve? (O1 fixed in task_31217bc056a1)
+- 2026-11-23T08:31:42Z gate — design.md approve (foreman msg_8d17a96d6a5b, msg_26840c9b87ae): DQ1=a, DQ2=a+quoted path-only cmd test, DS4 log line only (human question in verdict ask), PROTOCOL 2, kill verifies start time+exe; A records rulings task_3bb5bf4fbeb3 before approved flip
+- 2026-11-23T08:34:16Z note — design.md flipped approved after rulings recorded (task_3bb5bf4fbeb3)
+- 2026-11-23T08:34:18Z note — A dispatched: dag task_b2d08a3a7bed
+- 2026-11-23T08:38:04Z note — dag review: objection O1 (one shared CARGO_TARGET_DIR) -> A task_25458277489e
+- 2026-11-23T08:38:52Z gate — ask gate_01fdb33dfff5 on task_b2d08a3a7bed (status completed): tasks.md approve? (O1 shared target fixed in task_25458277489e)
+- 2026-11-23T08:39:28Z gate — tasks.md approve (foreman msg_308281d45748)
+- 2026-11-23T08:39:35Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_f338934135dc/dag-map.json)
+- 2026-11-23T08:40:06Z note — dispatched T1 ctx_780ff2092519 (spec-1), T2 ctx_a07624144cca (spec-2)
+- 2026-11-23T08:45:36Z note — T2 question: allowed conn.rs PROTOCOL 2 and gen-ts web/src/api/index.ts beyond Files (no overlap with T1; T5 ordered after)
+- 2026-11-23T08:49:45Z worker_done — coord 1, sha b79b186, interface deviations: Def carries data_dir, definition() takes non-default data dir, sun_len_ok takes Os; owner.rs Windows + exec.rs compile-checked only
+- 2026-11-23T08:49:45Z verify-minted — coord 1 round 1, task task_8f50463fa31f
+- 2026-11-23T08:52:10Z verdict — coord 1 APPROVE
+- 2026-11-23T08:52:10Z note — T1 verify notes (non-blocking): fake.rs stop kills only same-process children (fine under DS12); argv.rs launchd start always runs failure-tolerant bootstrap (real error via kickstart; MT-SVC-1/RK2)
+- 2026-11-23T08:52:26Z note — dispatched T3 ctx_c364c0a0269e (spec-3, base spec head 53cb1aa)
+- 2026-11-23T09:10:06Z worker_done — coord 3, sha 2a5c1b8, fixed hard-link rename no-op in rollback; try_lock retries WouldBlock 50 ms (fd inheritance window); Daemon trait/Identity in swap.rs for T5
+- 2026-11-23T09:10:06Z verify-minted — coord 3 round 1, task task_6b8c45740787
+- 2026-11-23T09:13:40Z rework-minted — coord 3 round 1, task task_f2a664cf1cdc
+- 2026-11-23T09:13:49Z note — T3 advisories promoted to rework (NotInstalled on absent data dir; purge fail-closed on unknown home per C2)
+- 2026-11-23T09:16:49Z worker_done — coord 3, sha f764cb9, rework1: NotInstalled before lock; purge home-unknown fail-closed
+- 2026-11-23T09:16:49Z verify-minted — coord 3 round 2, task task_eba33483a7f1
+- 2026-11-23T09:18:07Z verdict — coord 3 APPROVE
+- 2026-11-23T09:24:00Z worker_done — coord 2, sha 9b5b761, also conn.rs PROTOCOL 2 + gen-ts index.ts (approved); watch_alloc dispatch_total_is_independent_of_stream_count failed once under load, passed 3/3 alone and full rerun; merged into spec head 9125f68 with T1+T3
+- 2026-11-23T09:24:01Z verify-minted — coord 2 round 1, task task_c66f3e6d83a3
+- 2026-11-23T09:39:30Z verdict — coord 2 APPROVE
+- 2026-11-23T09:39:51Z note — coordinator context message to T2 verifier became dispatch ctx_810c401cf4eb (task_276a7dd855b9); duplicate APPROVE, disposed. Lesson: send context before verify, not to a running verifier
+- 2026-11-23T09:40:00Z note — dispatched T4 (spec-4, base spec head)
+- 2026-11-23T09:53:43Z worker_done — coord 4, sha 10e9647, perl setsid peer for process tests (Orca terminal classifier); shortcut: 200 ms sleep before exit when logger active (no Logger::close in pernix-svc)
+- 2026-11-23T09:53:43Z verify-minted — coord 4 round 1, task task_10ca7522b8f3
+- 2026-11-23T10:04:07Z rework-minted — coord 4 round 1, task task_56551afe3404
+- 2026-11-23T10:04:16Z note — shared CARGO_TARGET_DIR reuses test binaries across worktrees with stale CARGO_MANIFEST_DIR (nospawn failed; cargo clean -p workspace members fixed it, 16.4 GiB freed). Remaining tasks are serial: dispatched in worktree current (spec checkout) instead of new-child. T4 rework: R8.2 log rotation before instance lock, perl peer alarm
+- 2026-11-23T10:13:49Z worker_done — coord 4, sha 207c994, rework1: rotate only after instance lock (test red first); perl peer alarm(20) + PeerGuard kill (manual check only); note: daemon tests need fake-orca built (cargo build -p pernix-orca --features fake) after a clean
+- 2026-11-23T10:13:50Z verify-minted — coord 4 round 2, task task_ae37975933e4
+- 2026-11-23T10:19:29Z verdict — coord 4 APPROVE
+- 2026-11-23T10:19:29Z note — T4 rework edit of crates/pernix-svc/src/log.rs was allowed in rework-4.md (coordinator). Record-only amendment for closeout: design.md Logger section says Logger::install rotates at start; shipped: Logger::rotate after Instance::acquire (R8.2)
+- 2026-11-23T10:19:38Z note — dispatched T5 in worktree current (serial tail)
+- 2026-11-23T10:32:13Z note — T5 question msg_204cec8f7be4 (peer classifier refuses in-process test CLI) escalated to foreman ask msg_141201fcb52c
+- 2026-11-23T10:32:39Z note — foreman msg_141201fcb52c: no peer-identity env switch in pernixd; O3 real pernix binary via T4 setsid peer for stop-log/no-lost-write/mismatch-continue; DS12 record-only amendment; O2 fallback only if O3 fails, listed in verdict ask
+- 2026-11-23T10:32:53Z note — foreman msg_141201fcb52c: no peer-identity env switch in pernixd; O3 real pernix binary via T4 setsid peer for stop-log/no-lost-write/mismatch-continue; DS12 record-only amendment; O2 fallback only if O3 fails, listed in verdict ask. Relayed to T5 by send.
+- 2026-11-23T11:07:26Z worker_done — coord 5, sha 7744928, O3 used (real pernix via setsid peer for stop-log/no-lost-write/mismatch-continue); one unconfirmed all-features failure, 2 reruns green; status without record keeps P6 health line; fs-root/not-owned refusals unit-only; run-key fallback compile-only
+- 2026-11-23T11:07:27Z verify-minted — coord 5 round 1, task task_4016f842d6e3
+- 2026-11-23T11:22:26Z rework-minted — coord 5 round 1, task task_ab043249364a
+- 2026-11-23T11:40:19Z worker_done — coord 5, sha 53e9367, rework1: R7 status shape without record, uninstall stopped line, tripwire reaches select; also updated pernix-cli tests commands.rs, system.rs (allowed in rework-5.md)
+- 2026-11-23T11:40:19Z verify-minted — coord 5 round 2, task task_9604f3bedc5a
+- 2026-11-23T11:54:41Z verdict — coord 5 APPROVE
+- 2026-11-23T11:54:41Z note — pending for review round: svc_tripwire.rs lost the assertion that install/uninstall write no service.json (restore before its own record write)
+- 2026-11-23T12:34:14Z note — T6 escalation: Windows cross-clippy red (owner::euid unix-only), Linux svc_install 2 tests red; fix one-off task_abff6825c8f3 ctx_541a8db76980 in spec checkout; T6 ctx_26c29ae6a111 idle waiting for new head
+- 2026-11-23T12:44:50Z note — F2(b) root cause: instance lock freed before process exit (200 ms logger drain) so halt() saw gone early; fix Instance::hold_until_exit + main.rs call (allowed)
+- 2026-11-23T13:50:48Z note — F1/F2 fixed at ce03062 (lock held until exit, test lock_held_until_process_exit red->green; Windows euid; per-OS assertions; tripwire service.json). Linux container must run tests as non-root. Remaining: install returns before run/pernixd.pid is published (flake kill_through_kill_proven_when_both_hang) -> fix task
+- 2026-11-23T14:10:17Z note — race fix 71223ea (identity waits for matching run/pernixd.pid; red test identity_waits_for_instance_record). T6 told to rerun on 71223ea, Linux as non-root
+- 2026-11-23T14:54:04Z worker_done — coord 6, sha 498d3ab, all CI steps green at b814869 (after fix tasks for Windows euid, Linux lock-until-exit, per-OS asserts, instance-record race)
+- 2026-11-23T14:54:04Z verify-minted — coord 6 round 1, task task_d5925dfc1a41
+- 2026-11-23T14:55:38Z rework-minted — coord 6 round 1, task task_ed5eb49b4803
+- 2026-11-23T14:56:43Z worker_done — coord 6, sha 46827be, rework1: row 24 Windows live clippy exit 0; L5 rustup tail marked not captured
+- 2026-11-23T14:56:43Z verify-minted — coord 6 round 2, task task_b8a66ad905f1
+- 2026-11-23T14:57:49Z verdict — coord 6 APPROVE
+- 2026-11-23T14:58:12Z note — all coords approved; closeout worker task_3f44a5d2f22c ctx_20cfdc6f833e (MT-SVC-1..11, record-only amendments, ci-evidence L6 note)
+- 2026-11-23T15:02:16Z note — closeout: approved docs frozen by hook; record-only amendments go to amendments.md (SA1-SA11 + superseded merged-spec lines), no status flips; to list in verdict ask
+- 2026-11-23T15:03:09Z closeout — closeout docs d8ef548 (MT-SVC-1..11, amendments.md SA1-SA11, ci-evidence note)
+- 2026-11-23T15:03:33Z note — review round 1: assisted-review worker task_8604f16d3e92 ctx_8c5b90161e1f on origin/main...HEAD (85 files)
+- 2026-11-23T15:12:18Z note — review round 1: 4 important (tripwire without fake in live build, Windows old_managed, rollback halt, record manager switch) + 3 nits -> fix worker task_752964a0b783
+- 2026-11-23T15:49:52Z note — review round 1 fixed 0708377 (F1-F7 test-first; Windows HOME guard unix-only; failed cross-manager Windows upgrade does not restart old daemon). Round 2 reviewer task_8e51088f7e8e
+- 2026-11-23T15:58:52Z note — review round 2: F1-F7 verified; 2 important (purge on non-pernix dir; F2 regression re-enables disabled task) + 1 nit (C5 guard paths) -> fix worker task_73c5bbdc9907; rulings: marker rule, no ancestor .git check. No third review round; list in verdict ask
+- 2026-11-23T16:06:30Z note — foreman msg_94782b61da42: keep repo refusal + marker rule; ancestor .git walk stops below home (dotfiles home allowed, tested); after round-2 fixes a scoped verification of the fix diff only (not a third review); verdict ask gets its result + full findings table
+- 2026-11-23T16:25:48Z note — round-2 fixes d31e4fe (SA18-SA20; tests red before). Scoped verification (foreman) task_a083436c2743 on d31e4fe only
+- 2026-11-23T16:32:03Z note — scoped verification d31e4fe: V1-V4 PASS; V2 gap (test covers TaskScheduler/RunKey only) -> final worker task_9061e284c9c4 adds all-Kind test then reruns full local CI evidence
+- 2026-11-23T16:38:44Z note — final evidence: Part A a3bcd31; macOS cargo test hit race in watch_loop.rs calls() (partial calls.jsonl line) -> fix test-first, rerun Part B from scratch
+- 2026-11-23T16:54:47Z note — fa33676 watch_loop race fixed; same race in common::calls (session.rs) -> fix the class across all calls.jsonl readers, then one Part B restart
+- 2026-11-23T17:59:41Z gate — ask gate_071ebdfa1d1d on task_3f44a5d2f22c (status completed): PR #18 verdict
+- 2026-11-23T18:01:14Z gate — PR #18 review-comments (foreman msg_0712ae1da225): no code objections; merge origin/main (#17 item-form), gen-ts, rerun macOS web + cargo test + clippy, push, ask again
+- 2026-11-23T18:01:27Z note — PR rework worker task_adbad753e913 ctx_2f3f23874495: merge origin/main 93faa6c, gen-ts, rerun web + cargo test/clippy; coordinator pushes
+- 2026-11-23T18:24:20Z gate — ask gate_5c3c58c794dd on task_3f44a5d2f22c (status completed): PR #18 updated (main 93faa6c merged), verdict
