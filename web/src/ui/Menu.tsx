@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "./Icon";
 
 export type MenuItem = {
@@ -30,7 +30,9 @@ export function Menu({
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  // Layout, not passive: Preact defers passive unmount cleanups past paint, so a late focus
+  // restore would pull focus back from wherever the user moved after the menu closed.
+  useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     const opener = document.activeElement as HTMLElement | null;

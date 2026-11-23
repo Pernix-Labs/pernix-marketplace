@@ -496,6 +496,20 @@ test("offline disables Create with Reconnect to save.", async ({ fake, page }) =
   expect(creates(fake)).toHaveLength(0);
 });
 
+test("a menu choice keeps focus where Tab moved it next", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "keyboard flow");
+  await ready(page, fake);
+  await tabTo(page, select(page, "Project"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitemradio", { name: "pernix", exact: true })).toBeFocused();
+  // Frozen timers hold every deferred effect, so a late focus restore would land after the Tab.
+  await page.clock.install();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.clock.runFor(1000);
+  await expect(select(page, "Repo")).toBeFocused();
+});
+
 test("keyboard-only create", async ({ fake, page, isMobile }) => {
   test.skip(isMobile, "keyboard-only create is a desktop flow");
   createsFromBody(fake);
