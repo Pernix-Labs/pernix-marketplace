@@ -436,6 +436,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "pernix-api",
+ "pernix-cli",
  "pernix-engine",
  "pernix-orca",
  "pernix-store",

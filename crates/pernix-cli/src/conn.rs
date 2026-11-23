@@ -14,18 +14,12 @@ pub const PROTOCOL: u32 = 2;
 /// Response head buffer (`http.rs`); bytes read past the head stay here for the body.
 pub(crate) const HEAD_MAX: usize = 4096;
 
-/// `--data-dir`, else `HOME` (`USERPROFILE` on Windows) + `.pernix`.
+/// `--data-dir`, else [`pernix_svc::paths::data_dir`] over the injected env (one source, DS10).
 pub fn data_dir(flag: Option<&Path>, env: &Env) -> Option<PathBuf> {
     if let Some(p) = flag {
         return Some(p.to_path_buf());
     }
-    let home = if cfg!(windows) {
-        env.userprofile.as_ref()
-    } else {
-        env.home.as_ref()
-    };
-    home.filter(|h| !h.is_empty())
-        .map(|h| Path::new(h).join(".pernix"))
+    pernix_svc::paths::data_dir(&env.base())
 }
 
 /// CLI listener: `<data>/run/pernixd.sock`, Windows pipe name from `<data>/run/pipe`.
@@ -76,21 +70,26 @@ fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
 }
 
-/// R1.3 line: `pernixd not reachable at <path>[: <reason>]; check: pernix daemon status`.
-/// The reason is printed only for a socket path over `SUN_LEN`.
-pub fn unreachable(err: &mut dyn Write, listener: &Path, e: &io::Error) {
+/// R1.3 line: `pernixd not reachable at <path>[: <reason>]; next: <command>`, the command from
+/// the install record of `data` (R11.1, no spawn). The reason is printed only for a socket path
+/// over `SUN_LEN`.
+pub fn unreachable(err: &mut dyn Write, data: &Path, listener: &Path, e: &io::Error) {
     let path = listener.display();
+    let next = next(data);
     let _ = if e.kind() == io::ErrorKind::InvalidInput {
-        writeln!(
-            err,
-            "pernixd not reachable at {path}: {e}; check: pernix daemon status"
-        )
+        writeln!(err, "pernixd not reachable at {path}: {e}; next: {next}")
     } else {
-        writeln!(
-            err,
-            "pernixd not reachable at {path}; check: pernix daemon status"
-        )
+        writeln!(err, "pernixd not reachable at {path}; next: {next}")
     };
+}
+
+/// R11.1 / R7.2: installed and enabled -> `status`, installed and stopped -> `start`, else `install`.
+pub fn next(data: &Path) -> &'static str {
+    match pernix_svc::record::read(data) {
+        None => "pernix daemon install",
+        Some(r) if r.enabled => "pernix daemon status",
+        Some(_) => "pernix daemon start",
+    }
 }
 
 /// One keep-alive connection to the CLI listener.
@@ -269,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn default_data_dir_matches_engine() {
+    fn default_data_dir_matches_svc() {
         let env = Env {
             home: std::env::var_os("HOME"),
             userprofile: std::env::var_os("USERPROFILE"),
@@ -277,7 +276,7 @@ mod tests {
         };
         assert_eq!(
             data_dir(None, &env),
-            pernix_engine::DataDir::from_home().map(|d| d.0)
+            pernix_svc::paths::data_dir(&pernix_svc::Base::from_os())
         );
         assert_eq!(
             data_dir(Some(Path::new("x")), &env),
@@ -317,10 +316,10 @@ mod tests {
         let e = connect(&p, Duration::from_secs(1)).unwrap_err();
         assert_eq!(e.to_string(), "socket path too long (201 bytes)");
         let mut line = Vec::new();
-        unreachable(&mut line, &p, &e);
+        unreachable(&mut line, Path::new("/nonexistent-pernix-data"), &p, &e);
         let line = String::from_utf8(line).unwrap();
         assert!(
-            line.ends_with(": socket path too long (201 bytes); check: pernix daemon status\n")
+            line.ends_with(": socket path too long (201 bytes); next: pernix daemon install\n")
         );
     }
 }

@@ -40,14 +40,6 @@ use crate::watch::{ArmCtx, Armed, KeyRef, Watch, WatchArgs};
 pub struct DataDir(pub PathBuf);
 
 impl DataDir {
-    /// `$HOME/.pernix` (`%USERPROFILE%\.pernix`).
-    pub fn from_home() -> Option<DataDir> {
-        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        std::env::var_os(var)
-            .filter(|h| !h.is_empty())
-            .map(|h| DataDir(PathBuf::from(h).join(".pernix")))
-    }
-
     /// Creates the dir owner-only (0700; owner-only DACL on Windows).
     pub fn create(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.0)?;

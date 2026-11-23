@@ -32,6 +32,13 @@ pub struct Env {
     pub pernix_agent: Option<OsString>,
     pub pernix_model: Option<OsString>,
     pub antigravity_conversation_id: Option<OsString>,
+    pub localappdata: Option<OsString>,
+    pub xdg_config_home: Option<OsString>,
+    pub systemroot: Option<OsString>,
+    pub userdomain: Option<OsString>,
+    pub username: Option<OsString>,
+    /// Recording fake service manager dir (tests; refused by live builds, DS2).
+    pub pernix_svc_fake: Option<OsString>,
 }
 
 impl Env {
@@ -47,6 +54,28 @@ impl Env {
             pernix_agent: var("PERNIX_AGENT"),
             pernix_model: var("PERNIX_MODEL"),
             antigravity_conversation_id: var("ANTIGRAVITY_CONVERSATION_ID"),
+            localappdata: var("LOCALAPPDATA"),
+            xdg_config_home: var("XDG_CONFIG_HOME"),
+            systemroot: var("SystemRoot"),
+            userdomain: var("USERDOMAIN"),
+            username: var("USERNAME"),
+            pernix_svc_fake: var("PERNIX_SVC_FAKE"),
+        }
+    }
+}
+
+impl Env {
+    /// The path table's view of this env (borrowed: no allocation).
+    pub fn base(&self) -> pernix_svc::Base<'_> {
+        fn b(v: &Option<OsString>) -> Option<std::borrow::Cow<'_, std::ffi::OsStr>> {
+            v.as_deref().map(std::borrow::Cow::Borrowed)
+        }
+        pernix_svc::Base {
+            os: pernix_svc::Os::HOST,
+            home: b(&self.home),
+            userprofile: b(&self.userprofile),
+            localappdata: b(&self.localappdata),
+            xdg_config_home: b(&self.xdg_config_home),
         }
     }
 }

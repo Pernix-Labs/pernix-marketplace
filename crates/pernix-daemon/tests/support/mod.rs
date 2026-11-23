@@ -511,6 +511,15 @@ where
     send.send_request(req).await.expect("send request")
 }
 
+/// `pernixd` built for this test binary; set only in `pernix-daemon` tests (`pernix-cli`
+/// tests share this module but never spawn processes).
+pub fn pernixd_exe() -> &'static str {
+    match option_env!("CARGO_BIN_EXE_pernixd") {
+        Some(p) => p,
+        None => panic!("pernixd: only pernix-daemon tests spawn it"),
+    }
+}
+
 /// One real `pernixd run` process over scratch state: `env_clear` + [`Scratch::vars`], UI on
 /// `127.0.0.1:0`, fake `orca` CLI, empty scratch Orca user data. Killed on drop.
 pub struct Proc {
@@ -535,7 +544,7 @@ impl Proc {
         let orca_cli = fake_orca(&scratch.root);
         let user_data = scratch.root.join("orca-user-data");
         std::fs::create_dir_all(&user_data).expect("orca user data");
-        let child = Command::new(env!("CARGO_BIN_EXE_pernixd"))
+        let child = Command::new(pernixd_exe())
             .arg("run")
             .arg("--data-dir")
             .arg(data)
@@ -726,5 +735,344 @@ pub fn wait_line(file: &Path, suffix: &str) -> String {
             log_lines(file)
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// `pernix daemon ...` world (DS12): scratch HOME (default data dir `<home>/.pernix`), the
+/// recording fake manager in `<root>/fake` (its `start` spawns the installed `pernixd` with
+/// scratch env, fake `orca`, UI on `127.0.0.1:0`), install sources in `<root>/src`. The CLI runs
+/// in process through `pernix_cli::run`. Drop stops the fake's child, then removes the scratch.
+pub struct Svc {
+    pub home: PathBuf,
+    pub data: PathBuf,
+    pub fake: PathBuf,
+    pub src: PathBuf,
+    pub bin: PathBuf,
+    pub env: pernix_cli::Env,
+    pub scratch: Scratch,
+}
+
+/// Output of one in-process CLI call.
+#[derive(Debug)]
+pub struct CliOut {
+    pub code: u8,
+    pub out: String,
+    pub err: String,
+}
+
+impl Svc {
+    pub fn new(tag: &str) -> Svc {
+        Svc::with_orca(tag, None)
+    }
+
+    /// `orca_user_data`: a [`FakeRuntime`] user data dir (repos for item writes), else empty.
+    pub fn with_orca(tag: &str, orca_user_data: Option<&Path>) -> Svc {
+        let scratch = Scratch::new(tag);
+        let home = scratch.root.join("home");
+        let fake = scratch.root.join("fake");
+        let src = scratch.root.join("src");
+        std::fs::create_dir_all(&fake).expect("fake dir");
+        std::fs::create_dir_all(&src).expect("src dir");
+        std::fs::copy(pernixd_exe(), src.join("pernixd")).expect("copy pernixd");
+        std::fs::write(src.join("pernix"), b"pernix cli placeholder v1\n").expect("pernix");
+        let orca_cli = fake_orca(&scratch.root);
+        let user_data = match orca_user_data {
+            Some(u) => u.to_path_buf(),
+            None => scratch.root.join("orca-user-data"),
+        };
+        std::fs::create_dir_all(&user_data).expect("orca user data");
+        let args = [
+            OsString::from("--ui-addr"),
+            "127.0.0.1:0".into(),
+            "--orca-cli".into(),
+            orca_cli.into(),
+            "--orca-user-data".into(),
+            user_data.into(),
+        ];
+        let mut extra = String::new();
+        for a in &args {
+            extra.push_str(&a.to_string_lossy());
+            extra.push('\n');
+        }
+        std::fs::write(fake.join("extra-args"), extra).expect("extra-args");
+        let mut env_lines = String::new();
+        for (k, v) in scratch.vars() {
+            env_lines.push_str(&k.to_string_lossy());
+            env_lines.push('=');
+            env_lines.push_str(&v.to_string_lossy());
+            env_lines.push('\n');
+        }
+        std::fs::write(fake.join("env"), env_lines).expect("fake env");
+        let env = pernix_cli::Env {
+            home: Some(home.clone().into()),
+            userprofile: Some(home.clone().into()),
+            path: std::env::var_os("PATH"),
+            pernix_svc_fake: Some(fake.clone().into()),
+            ..pernix_cli::Env::default()
+        };
+        Svc {
+            data: home.join(".pernix"),
+            bin: home.join(".local").join("bin"),
+            home,
+            fake,
+            src,
+            env,
+            scratch,
+        }
+    }
+
+    /// `pernix <args>` in process.
+    pub fn cli(&self, args: &[&str]) -> CliOut {
+        self.cli_env(&self.env, args)
+    }
+
+    pub fn cli_env(&self, env: &pernix_cli::Env, args: &[&str]) -> CliOut {
+        let argv = std::iter::once(OsString::from("pernix")).chain(args.iter().map(OsString::from));
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = pernix_cli::run(argv, env, &mut out, &mut err);
+        CliOut {
+            code,
+            out: String::from_utf8_lossy(&out).into_owned(),
+            err: String::from_utf8_lossy(&err).into_owned(),
+        }
+    }
+
+    /// `pernix daemon install --from <src>`, asserted exit 0.
+    pub fn install(&self) -> CliOut {
+        let src = self.src.to_string_lossy().into_owned();
+        let o = self.cli(&["daemon", "install", "--from", &src]);
+        assert_eq!(o.code, 0, "{o:?}");
+        o
+    }
+
+    /// `<fake>/faults` content.
+    pub fn faults(&self, text: &str) {
+        std::fs::write(self.fake.join("faults"), text).expect("faults");
+    }
+
+    /// Ops of `<fake>/calls.jsonl` in order, `op` or `op!` when it failed.
+    pub fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.fake.join("calls.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| {
+                let v: serde_json::Value = serde_json::from_str(l).expect("call line");
+                let op = v["op"].as_str().expect("op").to_owned();
+                if v["ok"] == true { op } else { op + "!" }
+            })
+            .collect()
+    }
+
+    pub fn clear_calls(&self) {
+        let _ = std::fs::remove_file(self.fake.join("calls.jsonl"));
+    }
+
+    pub fn fake_state(&self) -> serde_json::Value {
+        std::fs::read(self.fake.join("state.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or(serde_json::Value::Null)
+    }
+
+    pub fn record(&self) -> Option<pernix_svc::Record> {
+        pernix_svc::record::read(&self.data)
+    }
+
+    pub fn instance(&self) -> Option<pernix_svc::InstanceRec> {
+        pernix_svc::InstanceRec::read(&self.data)
+    }
+
+    /// The launchd/systemd definition this host's default manager uses.
+    pub fn def(&self) -> pernix_svc::Def {
+        let base = self.env.base();
+        pernix_svc::paths::definition(&base, base.os.default_kind(), None).expect("def")
+    }
+
+    /// Polls `run/pernixd.pid` until `want` holds (a SIGKILLed daemon leaves its record).
+    pub fn wait_instance(
+        &self,
+        want: impl Fn(&pernix_svc::InstanceRec) -> bool,
+    ) -> pernix_svc::InstanceRec {
+        let end = std::time::Instant::now() + PROC_WAIT;
+        loop {
+            if let Some(r) = self.instance().filter(|r| want(r))
+                && pernix_svc::lock::instance_held(&self.data).unwrap_or(false)
+            {
+                return r;
+            }
+            assert!(
+                std::time::Instant::now() < end,
+                "no matching daemon in time"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// Polls until no process holds `run/pernixd.lock` (a reaped or zombie daemon both count).
+    pub fn wait_down(&self) {
+        let end = std::time::Instant::now() + PROC_WAIT;
+        while pernix_svc::lock::instance_held(&self.data).unwrap_or(true) {
+            assert!(
+                std::time::Instant::now() < end,
+                "daemon still holds its lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// The env the real `pernix` binary gets from [`outside_cli`]: scratch HOME, PATH, fake dir.
+    pub fn bin_env(&self) -> Vec<(OsString, OsString)> {
+        let mut v: Vec<(OsString, OsString)> = self
+            .scratch
+            .vars()
+            .into_iter()
+            .filter(|(k, _)| k == "PATH" || k == "HOME" || k == "USERPROFILE")
+            .collect();
+        v.push(("PERNIX_SVC_FAKE".into(), self.fake.clone().into()));
+        v
+    }
+
+    /// `pernix <args>` as a peer the daemon classifies `Outside` ([`outside_cli`]).
+    pub fn outside(&self, args: &[&str]) -> CliOut {
+        outside_cli(&self.scratch, &self.bin_env(), args)
+    }
+
+    /// Process `pid` is alive (signal 0 through `/bin/kill`; no `libc` in this crate).
+    pub fn alive(pid: u32) -> bool {
+        Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// Polls until `pid` is gone (bounded).
+    pub fn wait_dead(pid: u32) {
+        let end = std::time::Instant::now() + PROC_WAIT;
+        while Svc::alive(pid) {
+            assert!(std::time::Instant::now() < end, "pid {pid} still alive");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Svc {
+    fn drop(&mut self) {
+        // The fake kills only the child it spawned in this process.
+        use pernix_svc::Manager as _;
+        let _ = std::fs::remove_file(self.fake.join("faults"));
+        let mut f = pernix_svc::Fake::new(&self.fake, self.def().kind);
+        let _ = f.stop(&self.def());
+        // A daemon started by an `outside` CLI process is no child of ours: kill it only
+        // through the identity proof (DS13), never by name.
+        if pernix_svc::lock::instance_held(&self.data).unwrap_or(false) {
+            let _ = pernix_svc::kill_proven(&self.data, &Unanswered);
+        }
+    }
+}
+
+/// A `pernix_svc::Daemon` that never answers (cleanup: the proof then rests on the record).
+struct Unanswered;
+
+impl pernix_svc::Daemon for Unanswered {
+    fn identity(&self) -> Option<pernix_svc::Identity> {
+        None
+    }
+    fn request_stop(&self) -> Result<(), pernix_svc::StopErr> {
+        Err(pernix_svc::StopErr("cleanup".into()))
+    }
+    fn gone(&self) -> bool {
+        false
+    }
+}
+
+/// `pernix` built into this target dir (`cargo test -p pernix-cli` builds it; else
+/// `cargo build -p pernix-cli --bin pernix`), found like [`fake_orca`].
+pub fn pernix_bin() -> PathBuf {
+    let exe = std::env::current_exe().expect("test exe");
+    let name = format!("pernix{}", std::env::consts::EXE_SUFFIX);
+    exe.ancestors()
+        .skip(1)
+        .map(|d| d.join(&name))
+        .find(|p| p.is_file())
+        .expect("pernix not built: run `cargo build -p pernix-cli --bin pernix`")
+}
+
+/// Seconds the [`OUTSIDE_PL`] alarm allows one CLI call (below [`PROC_WAIT`]).
+const OUTSIDE_ALARM: u32 = 25;
+
+/// T4's setsid peer shape for the real `pernix` binary: perl forks, the child calls `setsid`,
+/// waits until re-parented, then runs `pernix` with a cleared env plus `KEY=VALUE` args and
+/// stays its session leader, so the daemon classifies the call `Outside` wherever the suite
+/// runs. The child's alarm SIGKILLs a hung `pernix`; the launcher prints the child pid
+/// ([`PeerGuard`]). Result files: `<out>.stdout`, `<out>.stderr`, `<out>` = exit code.
+const OUTSIDE_PL: &str = r#"
+use strict; use warnings; use POSIX ();
+my $alarm = shift @ARGV; my $out = shift @ARGV; my @env; my @cmd;
+while (@ARGV) { my $a = shift @ARGV; last if $a eq '--'; push @env, $a; }
+@cmd = @ARGV;
+my $me = $$;
+my $pid = fork(); die "fork: $!" unless defined $pid;
+if ($pid) { print "$pid
+"; exit 0; }
+open(STDOUT, ">", "/dev/null"); open(STDERR, ">", "/dev/null");
+POSIX::setsid();
+while (getppid() == $me) { select(undef, undef, undef, 0.01); }
+my $k = fork(); exit 1 unless defined $k;
+if (!$k) {
+    %ENV = (); for my $kv (@env) { my ($n, $v) = split(/=/, $kv, 2); $ENV{$n} = $v; }
+    open(STDOUT, ">", "$out.stdout"); open(STDERR, ">", "$out.stderr");
+    exec { $cmd[0] } @cmd; exit 127;
+}
+$SIG{ALRM} = sub { kill 9, $k; };
+alarm($alarm);
+waitpid($k, 0);
+my $code = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
+open(my $o, '>', "$out.tmp") or die; print $o $code; close $o; rename("$out.tmp", $out);
+"#;
+
+/// `pernix <args>` from an `Outside` peer; bounded by the perl alarm and [`PROC_WAIT`].
+pub fn outside_cli(scratch: &Scratch, env: &[(OsString, OsString)], args: &[&str]) -> CliOut {
+    let out = scratch.root.join(format!(
+        "outside-{}",
+        PEER_N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut cmd = Command::new("/usr/bin/perl");
+    cmd.arg("-e")
+        .arg(OUTSIDE_PL)
+        .arg(OUTSIDE_ALARM.to_string())
+        .arg(&out);
+    for (k, v) in env {
+        let mut kv = k.clone();
+        kv.push("=");
+        kv.push(v);
+        cmd.arg(kv);
+    }
+    cmd.arg("--").arg(pernix_bin()).args(args).env_clear();
+    let st = cmd.output().expect("spawn perl");
+    assert!(st.status.success(), "outside launcher: {}", st.status);
+    let _guard = PeerGuard(String::from_utf8_lossy(&st.stdout).trim().to_owned());
+    let end = std::time::Instant::now() + PROC_WAIT;
+    let code = loop {
+        if let Ok(c) = std::fs::read_to_string(&out) {
+            break c.trim().parse::<u8>().expect("exit code");
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "outside pernix {args:?} hung"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let read = |ext: &str| {
+        let p = out.with_extension(ext);
+        let t = std::fs::read_to_string(&p).unwrap_or_default();
+        let _ = std::fs::remove_file(&p);
+        t
+    };
+    let _ = std::fs::remove_file(&out);
+    CliOut {
+        code,
+        out: read("stdout"),
+        err: read("stderr"),
     }
 }
