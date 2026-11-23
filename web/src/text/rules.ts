@@ -1,19 +1,15 @@
 import type {
   Action,
-  DocGate,
-  DocKind,
   Field,
   ItemType,
   ItemView,
   Needs,
-  Pre,
   PreFailure,
   Role,
   RuleError,
   Stage,
   Status,
   TextField,
-  Until,
 } from "../api";
 import {
   docLabel,
@@ -259,12 +255,6 @@ function previous(ty: ItemType, to: Status, skips: readonly Stage[]): Status | n
   }
 }
 
-function depsText(u: Until, ctx: RuleCtx): string {
-  const deps = ctx.item?.deps.filter((d) => d.until === u) ?? [];
-  if (deps.length === 0) return `Dependencies ${untilLabel(u)} (until ${u})`;
-  return deps.map((d) => `${d.target} ${untilLabel(u)} (dependency, until ${u})`).join(", ");
-}
-
 export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowed"): string {
   if (typeof e === "string") {
     switch (e) {
@@ -401,123 +391,6 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   if ("duplicate-dispatch" in e)
     return `Dispatch ${e["duplicate-dispatch"].dispatch} is already recorded.`;
   return assertNever(e, fallback);
-}
-
-const listText = (xs: string[]) =>
-  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
-
-/** Rows for `docs-approved`, one per run of consecutive docs sharing a gate; `pass` drives the check or cross. */
-export function docsApprovedRows(ctx: RuleCtx = {}): { text: string; pass: boolean }[] {
-  const docs = ctx.item?.docs;
-  if (!docs) return [{ text: "Requirements, Design and Tasks approved", pass: false }];
-  const kinds: DocKind[] = ["requirements", "design", "tasks"];
-  const runs: { gate: DocGate; names: string[] }[] = [];
-  docs.forEach((d, i) => {
-    const last = runs[runs.length - 1];
-    if (last?.gate === d.gate) last.names.push(docLabel(kinds[i]));
-    else runs.push({ gate: d.gate, names: [docLabel(kinds[i])] });
-  });
-  return runs.map(({ gate, names }) => {
-    const row = `${listText(names)} approved`;
-    const it = names.length > 1 ? "They are" : "It is";
-    switch (gate) {
-      case "missing":
-      case "draft":
-        return { text: row, pass: false };
-      case "pending-review":
-        return { text: `${row}. ${it} pending your review.`, pass: false };
-      case "changes-requested":
-        return { text: `${row}. ${it} waiting on requested changes.`, pass: false };
-      case "approved":
-        return { text: row, pass: true };
-      default:
-        return { text: assertNever(gate, row), pass: false };
-    }
-  });
-}
-
-export function preText(p: Pre, ctx: RuleCtx = {}): string {
-  switch (p) {
-    case "title-valid":
-      return "A valid title";
-    case "description-set":
-      return "A description";
-    case "agent-set":
-      return "An agent";
-    case "model-set":
-      return "A model";
-    case "human-quote":
-      return "Your quote";
-    case "assignee-resolved": {
-      const a = ctx.item?.assignee;
-      if (a === "human") return "An assignee: you";
-      return a && typeof a === "object"
-        ? `An assignee: ${a.agent.agent} · ${a.agent.model}`
-        : "An assignee";
-    }
-    case "start-edges":
-      return depsText("start", ctx);
-    case "implement-edges":
-      return depsText("implement", ctx);
-    case "merge-edges":
-      return depsText("merge", ctx);
-    case "capacity":
-      return "A free slot under the running cap";
-    case "docs-approved":
-      return docsApprovedRows(ctx)
-        .map((r) => r.text)
-        .reduce((a, b) => `${a}${a.endsWith(".") ? " " : ". "}${b}`);
-    case "branch-recorded":
-      return "A branch";
-    case "head-recorded":
-      return "A pushed head";
-    case "round-cap":
-      return "Under the round cap";
-    case "report-present":
-      return "A review report";
-    case "verdict-changes-requested":
-      return "A report asking for changes";
-    case "verdict-pass":
-      return "A passing verdict";
-    case "code-fail":
-      return "A FAIL classified as a code defect";
-    case "code-review-not-skipped":
-      return "Code Review not skipped";
-    case "head-changed":
-      return "A new push since the last round";
-    case "cases-reviewed-pass":
-      return "QA cases reviewed and passed";
-    case "run-on-head":
-      return "A QA run on the current head";
-    case "cases-pass-or-waived":
-      return "Every case passed or waived";
-    case "reason":
-      return "A reason";
-    case "merged-recorded":
-      return "The merge recorded";
-    case "cleanup-done":
-      return "Cleanup done";
-    case "assignment-ended":
-      return "The assignment ended";
-    case "assignment-ended-done":
-      return "The assignment ended as done";
-    case "all-stages-skipped":
-      return "Code Review, QA and PR skipped";
-    case "superseded-by":
-      return "A valid superseding item";
-    case "pr-ref":
-      return "A PR reference";
-    case "ci-green":
-      return "CI green";
-    case "no-conflict":
-      return "No merge conflict";
-    case "verdict-approved":
-      return "PR approved";
-    case "merge-permission":
-      return "Your merge permission";
-    default:
-      return assertNever(p, String(p));
-  }
 }
 
 export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {

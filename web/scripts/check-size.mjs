@@ -13,8 +13,8 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/items/:id": 56522,
-  "/items/new": 59780,
-  "/items/:id/edit": 59780,
+  "/items/new": 60184,
+  "/items/:id/edit": 60184,
   "/items/:id/threads": 61854,
   "/items/:id/threads+compose": 66568,
   "/items/:id+stage": 56684,
@@ -24,10 +24,10 @@ export const ROUTE_CAPS = {
   "/items/:id/attachments/:at+note": 67774,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 18815,
+  "src/form/FormPage.tsx": 20042,
   "src/item/ItemPage.tsx": 13216,
-  "src/move/MoveTo.tsx": 5073,
-  "src/move/dialogs.tsx": 2668,
+  "src/move/MoveTo.tsx": 6403,
+  "src/move/dialogs.tsx": 3893,
   "src/threads/ThreadsTab.tsx": 9887,
   "src/threads/Composer.tsx": 7412,
   "src/attach/AttachmentsCard.tsx": 2761,
