@@ -14,7 +14,7 @@ vi.mock("../live", () => ({
     return () => subs.resync.delete(fn);
   },
 }));
-const { itemReader, DEBOUNCE_MS } = await import("./useItem");
+const { itemReader, seed, DEBOUNCE_MS } = await import("./useItem");
 
 const ID = "it_0123456789";
 const emit = (id: string) => {
@@ -164,4 +164,20 @@ test("own event arriving before the 200: applied() cancels the re-read it schedu
   await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
   expect(read).toHaveBeenCalledTimes(2);
   r.close();
+});
+
+test("a seeded id skips its first GET once, then reads on events", async () => {
+  const { read } = reads();
+  const got = vi.fn();
+  const v = item(ID);
+  seed(v);
+  const r = itemReader(ID, got, read);
+  expect(read).not.toHaveBeenCalled();
+  expect(got).toHaveBeenCalledWith({ ok: true, value: v, status: 200 });
+  emit(ID);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(read).toHaveBeenCalledTimes(1);
+  r.close();
+  itemReader(ID, () => {}, read).close();
+  expect(read).toHaveBeenCalledTimes(2);
 });

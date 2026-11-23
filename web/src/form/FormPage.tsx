@@ -4,7 +4,7 @@ import type { EventView, ItemView } from "../api";
 import { load } from "../board/filters";
 import type { Fail } from "../client/http";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "../item/lazy";
-import { useItem } from "../item/useItem";
+import { seed, useItem } from "../item/useItem";
 import { useBoard, useLive } from "../live";
 import { beginMove, choose } from "../move/flow";
 import { Link, navigate, useRoute } from "../router";
@@ -46,6 +46,7 @@ import {
   RETRY,
   SAVE,
   SAVE_FAILED,
+  sealedReadOnly,
 } from "./text";
 
 const notFound = (f: Fail) =>
@@ -219,7 +220,10 @@ function Form({
     if (!base) return setBusy(false);
     const r = await save(id, values, base, keys);
     const o = r.outcome;
-    if (!o.errors && !o.failure && o.unsaved.length === 0) return leave(`/items/${id}`);
+    if (!o.errors && !o.failure && o.unsaved.length === 0) {
+      seed(r.view);
+      return leave(`/items/${id}`);
+    }
     const k = o.errors?.locked;
     if (k) setLearned((m) => new Map(m).set(k, o.errors?.fields[k] ?? lockedIn(r.view.status)));
     onView?.(r.view);
@@ -352,8 +356,7 @@ function Form({
           mobile={mobile}
           item={id}
           followUp={from}
-          sealed={sealed}
-          readOnly={ro}
+          roHelp={view && sealed ? sealedReadOnly(statusLabel(view.status)) : ro ? READ_ONLY : null}
         />
         <SidePanels
           values={values}

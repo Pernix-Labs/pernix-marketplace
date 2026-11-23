@@ -123,7 +123,7 @@ export const PREVIEW = "Preview";
 export const PREVIEW_FAILED = "Couldn't render the preview.";
 export const PREVIEW_EMPTY = "Nothing to preview.";
 
-export const DONE_READ_ONLY = "Done items are read-only.";
+export const sealedReadOnly = (status: string) => `${status} items are read-only.`;
 export const ASSIGNEE = "Assignee";
 export const CHOOSE_PROJECT = "Choose a project";
 export const CHOOSE_REPO = "Choose a repo";

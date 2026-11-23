@@ -169,6 +169,7 @@ describe("edit", () => {
     expect(html).toContain(`Open ${ID}`);
     expect(html).toContain("Done items are read-only.");
     expect(html).not.toContain("Save changes");
+    expect(edit({ status: "abandoned" })).toContain("Abandoned items are read-only.");
   });
 
   test("other login: Info banner, no Save, fields read-only", () => {
@@ -176,6 +177,7 @@ describe("edit", () => {
     expect(html).toContain("This item is on another login's board. It can't be edited here.");
     expect(html).not.toContain("Save changes");
     expect(html).toMatch(/value="Fixture[^"]*" readonly/);
+    expect(html).toContain('<p class="px-form__rohelp">This item is read-only.</p>');
   });
 
   test("handoff: Warning banner, field errors, count, read once", () => {

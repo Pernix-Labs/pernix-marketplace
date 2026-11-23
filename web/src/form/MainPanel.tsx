@@ -5,7 +5,7 @@ import { Radio } from "../ui/Radio";
 import { TextField } from "../ui/TextField";
 import { MarkdownEditor } from "./MarkdownEditor";
 import type { FieldKey, FormValues } from "./state";
-import { DONE_READ_ONLY, fieldKeyLabel, followUpOf, TITLE_HELPER, TYPE_HELPER } from "./text";
+import { fieldKeyLabel, followUpOf, TITLE_HELPER, TYPE_HELPER } from "./text";
 
 /** Read-only flag, helper (lock, live note or default) and error of one field, decided by the page. */
 export type FieldState = { readOnly: boolean; helper?: string; error?: string };
@@ -25,13 +25,12 @@ export function MainPanel({
   mobile,
   item,
   followUp,
-  sealed,
-  readOnly,
+  roHelp,
 }: PanelProps & {
   item: string | null;
   followUp: string | null;
-  sealed: boolean;
-  readOnly: boolean;
+  /** Helper under a read-only description (Done, Abandoned or another login's item). */
+  roHelp: string | null;
 }) {
   const type = field("type", TYPE_HELPER);
   const title = field("title", TITLE_HELPER);
@@ -62,7 +61,7 @@ export function MainPanel({
           </p>
         )}
       </div>
-      <div data-field="description" class={readOnly ? "px-form__ro" : undefined}>
+      <div data-field="description" class={roHelp ? "px-form__ro" : undefined}>
         <MarkdownEditor
           value={v.description}
           item={item}
@@ -70,9 +69,7 @@ export function MainPanel({
           readOnly={desc.readOnly}
           onInput={(description) => set({ description })}
         />
-        {(sealed || desc.helper) && (
-          <p class="px-form__rohelp">{sealed ? DONE_READ_ONLY : desc.helper}</p>
-        )}
+        {(roHelp ?? desc.helper) && <p class="px-form__rohelp">{roHelp ?? desc.helper}</p>}
       </div>
     </section>
   );

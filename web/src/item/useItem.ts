@@ -6,6 +6,10 @@ import { onResync, subscribe } from "../live";
 
 export const DEBOUNCE_MS = 300;
 
+const seeds = new Map<string, ItemView>();
+/** R6.3: the form hands its last applied view over, and the next reader of that id skips its first GET. */
+export const seed = (v: ItemView) => seeds.set(v.id, v);
+
 export type ItemReader = {
   now(): void;
   close(): void;
@@ -66,7 +70,10 @@ export function itemReader(
     if (e.id.item === id && !own.has(e.id.key)) later(e.id.key);
   });
   const offResync = onResync(() => later());
-  void now();
+  const first = seeds.get(id);
+  seeds.delete(id);
+  if (first) onResult({ ok: true, value: first, status: 200 });
+  else void now();
   return {
     now,
     close() {

@@ -50,7 +50,8 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
   else if (noData || route.header === "root" || route.header === "none")
     head = { variant: "root", connection, ready };
   else if (route.header === "detail") head = { variant: "detail", id: params.id };
-  else head = { variant: "form", title: route.key === "item-new" ? "New item" : "Edit item" };
+  else
+    head = { variant: "form", title: route.key === "item-new" ? "New item" : `Edit ${params.id}` };
   const tabs = mobile && head.variant === "root";
 
   let body: ComponentChildren = children;
