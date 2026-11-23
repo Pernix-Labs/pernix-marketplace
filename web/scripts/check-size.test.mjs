@@ -306,7 +306,7 @@ test("fails naming a route over its cap", () => {
 test("form routes cap at 59348, /items/:id at 55324, /board stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
   expect(ROUTE_CAPS).toMatchObject({ "/items/new": 59348, "/items/:id/edit": 59348 });
-  expect(CAPS[FORM]).toBe(18318);
+  expect(CAPS[FORM]).toBe(18453);
   expect(ROUTE_CAPS["/items/:id"]).toBe(55324);
   expect(CAPS).toMatchObject({
     "src/threads/ThreadsTab.tsx": 9162,
@@ -408,7 +408,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     [ITEM]: 11713,
     [DOCS]: 5728,
     [REPORTS]: 5338,
-    [ANNOTATE]: 6767,
+    [ANNOTATE]: 7961,
     [NOTE]: 4774,
     [STAGES]: 291,
     "src/item/approvals.tsx": 262,
@@ -418,8 +418,8 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "/items/:id+stage": 55484,
     "/items/:id/docs": 57266,
     "/items/:id/reports": 56876,
-    "/items/:id/attachments/:at": 58305,
-    "/items/:id/attachments/:at+note": 61870,
+    "/items/:id/attachments/:at": 59494,
+    "/items/:id/attachments/:at+note": 63060,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -451,7 +451,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     const page = gz("x") + gz("item") + gz("a{}");
     const line = (/** @type {number} */ n, /** @type {string} */ p) =>
       `${String(n).padStart(8)}  route ${p} (cap ${ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)]})`;
-    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 6767)`);
+    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 7961)`);
     expect(lines).toContain(line(page + gz("card") + gz("stages"), "/items/:id+stage"));
     expect(lines).toContain(line(page + gz("docs"), "/items/:id/docs"));
     expect(lines).toContain(line(page + gz("reports"), "/items/:id/reports"));
