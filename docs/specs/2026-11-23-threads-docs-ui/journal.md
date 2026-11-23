@@ -69,3 +69,5 @@ run: run_bc9f5a809339
 - 2026-11-23T18:55:04Z note — coord 11 REJECT (verify): FormPage 17967/17920 at spec head (build red), missing upload-chunk failure toast, add-attachment retry uses new key; rework task_66763d94a55c dispatched. Spec head build red until it lands
 - 2026-11-23T18:59:03Z note — task 11 rework question msg_47c998a1199d: FormPage 17971/17920 after smallest code (Vite mapDeps preload list, text/display now shared chunks); asked foreman msg_adbf63b2989a, O1 raise form group to 18048 recommended
 - 2026-11-23T18:59:24Z decision — form group cap (foreman msg_adbf63b2989a): O1, 17920 -> 18048, route caps unchanged. Standing delegation to C: a cap miss under 256 B with routes passing -> C sets cap = measured + 128, quotes the human sentence, reports in next status; ask only above that or when a route cap is hit
+- 2026-11-23T19:00:10Z worker_done — coord 11, sha 3a72ebe, rework 1: chunk-fail toast, same add key on Retry, rows in upload store; cap 955d432 FormPage 18048 (17971)
+- 2026-11-23T19:00:10Z verify-minted — coord 11 round 2, task task_64c8e7e1085f
