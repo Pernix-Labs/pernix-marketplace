@@ -1,5 +1,7 @@
-import { describe, expect, test } from "vitest";
-import { prefix, wrap } from "./MarkdownEditor";
+import { h } from "preact";
+import { renderToString } from "preact-render-to-string";
+import { describe, expect, test, vi } from "vitest";
+import { insert, MarkdownEditor, prefix, takeFiles, wrap } from "./MarkdownEditor";
 
 describe("wrap", () => {
   test("empty selection inserts the pair and puts the caret between", () =>
@@ -31,4 +33,94 @@ describe("prefix", () => {
     expect(prefix("a\n", 2, 2, "- ")).toEqual({ text: "a\n- ", start: 4, end: 4 }));
   test("start of text that begins with a newline", () =>
     expect(prefix("\nabc", 0, 0, "## ")).toEqual({ text: "## \nabc", start: 3, end: 3 }));
+});
+
+describe("image button", () => {
+  const ed = (p: Record<string, unknown>) =>
+    renderToString(
+      h(MarkdownEditor, { value: "", onInput: () => {}, item: "i1", label: "Description", ...p }),
+    );
+  const button = (s: string) => s.match(/<button[^>]*aria-label="Attach image"[^>]*>/)?.[0];
+
+  test("hidden without onFiles or imageOff", () => expect(button(ed({}))).toBeUndefined());
+  test("enabled with onFiles, file input without accept", () => {
+    const s = ed({ onFiles: () => {} });
+    expect(button(s)).not.toContain("disabled");
+    expect(button(s)).not.toContain("aria-describedby");
+    expect(s).toMatch(/<input type="file" multiple hidden\/?>/);
+    expect(s).not.toContain("accept");
+  });
+  test("disabled with imageOff, described by its helper", () => {
+    const s = ed({ imageOff: "Add images after the item is created." });
+    const b = button(s) ?? "";
+    expect(b).toContain("disabled");
+    const id = b.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(s).toContain(`id="${id}">Add images after the item is created.</div>`);
+    expect(s).not.toContain('type="file"');
+  });
+  test("hidden when read-only", () => {
+    const s = ed({ readOnly: true, onFiles: () => {}, imageOff: "x" });
+    expect(button(s)).toBeUndefined();
+    expect(s).not.toContain('type="file"');
+  });
+});
+
+describe("takeFiles", () => {
+  const f = new File(["x"], "a.png", { type: "image/png" });
+  const ev = (files: File[], key: "clipboardData" | "dataTransfer" = "clipboardData") => ({
+    preventDefault: vi.fn(),
+    [key]: { files } as unknown as DataTransfer,
+  });
+
+  test("paste with files calls onFiles and keeps the text", () => {
+    const e = ev([f]);
+    const on = vi.fn();
+    expect(takeFiles(e, false, on)).toBe(true);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(on).toHaveBeenCalledWith([f]);
+  });
+  test("drop with files calls onFiles", () => {
+    const e = ev([f, f], "dataTransfer");
+    const on = vi.fn();
+    takeFiles(e, false, on);
+    expect(on).toHaveBeenCalledWith([f, f]);
+  });
+  test("files without onFiles are refused, text unchanged", () => {
+    const e = ev([f]);
+    expect(takeFiles(e, false, undefined)).toBe(true);
+    expect(e.preventDefault).toHaveBeenCalled();
+  });
+  test("text paste stays native", () => {
+    const e = ev([]);
+    const on = vi.fn();
+    expect(takeFiles(e, false, on)).toBe(false);
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(on).not.toHaveBeenCalled();
+  });
+  test("read-only ignores the files", () => {
+    const e = ev([f], "dataTransfer");
+    const on = vi.fn();
+    takeFiles(e, true, on);
+    expect(on).not.toHaveBeenCalled();
+  });
+});
+
+describe("insert", () => {
+  test("inserts at the saved point and keeps a later selection on the same text", () =>
+    expect(insert("ab cd", 2, "![x](a1)", 3, 5)).toEqual({
+      text: "ab![x](a1) cd",
+      at: 10,
+      start: 11,
+      end: 13,
+    }));
+  test("selection before the point is untouched", () =>
+    expect(insert("abcd", 3, "!", 0, 1)).toEqual({ text: "abc!d", at: 4, start: 0, end: 1 }));
+  test("caret at the point moves past the insert", () =>
+    expect(insert("ab", 1, "X", 1, 1)).toEqual({ text: "aXb", at: 2, start: 2, end: 2 }));
+  test("point past a shortened text clamps to the end", () =>
+    expect(insert("ab", 9, "X", 0, 0)).toEqual({ text: "abX", at: 3, start: 0, end: 0 }));
+  test("two inserts keep their order", () => {
+    const a = insert("t", 1, "A", 1, 1);
+    expect(insert(a.text, a.at, "B", a.start, a.end).text).toBe("tAB");
+  });
 });

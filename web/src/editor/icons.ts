@@ -18,6 +18,10 @@ export const TOOL_ICONS = {
     d: "M2.5 3 L6.5 3 L6.5 7 L2.5 7 Z M3.5 5 L4.3 5.8 L5.7 4.2 M9 5 L13.5 5 M2.5 9.5 L6.5 9.5 L6.5 13.5 L2.5 13.5 Z M9 11.5 L13.5 11.5",
     filled: false,
   },
+  image: {
+    d: "M2.5 3.5 L13.5 3.5 L13.5 12.5 L2.5 12.5 Z M2.5 10.5 L6 7.5 L9 10 L11 8.5 L13.5 10.5 M10.3 6 L10.31 6",
+    filled: false,
+  },
 } as const;
 
 export type ToolIcon = keyof typeof TOOL_ICONS;
