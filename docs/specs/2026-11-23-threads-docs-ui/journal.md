@@ -99,3 +99,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:21:29Z note — final-review fix list add: e2e/threads-compose.spec.ts:7-17 allows net::ERR_FAILED file-wide, scope to the aborted-chunk test. Caps above brief numbers are per foreman rulings (journal decisions)
 - 2026-11-23T19:23:02Z worker_done — coord 13, sha 3b74595, attachments, form images, upload safety e2e (22 tests, repeat-each 5); confirms R9.3 bug upload.tsx:109,113
 - 2026-11-23T19:23:02Z verify-minted — coord 13 round 1, task task_e0cf5f0a836b
+- 2026-11-23T19:24:38Z verdict — coord 13 APPROVE
+- 2026-11-23T19:24:43Z note — one-off fix list dispatched (task_affdefa83e42): R9.3 upload row buttons offline/read-only, stale row after unmount, Composer aria-busy, image-open toast text, threads-compose ERR_FAILED scope
