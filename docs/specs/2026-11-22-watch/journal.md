@@ -87,3 +87,7 @@ run: run_9263a4596c54
 - 2026-11-22T22:45:02Z note — round 2 fixes merged 73728df (engine dab3d2c + api/cli/docs); gate 1029/3, 1051/4, orca 236, 0 failed; no web change in round 2; design.md re-approved
 - 2026-11-22T23:13:31Z note — scoped verify of round 2: (a)-(d) pass; V1 docs nit (design.md:218 write_op -> encode)
 - 2026-11-22T23:14:21Z note — V1 fixed 107faa0; design.md re-approved; head final for PR
+- 2026-11-22T23:15:33Z note — PR #16 opened at bf511ba; CI evidence worker dispatched (macOS cargo + web, Linux cargo + check in ubuntu:24.04, Windows cross-clippy)
+- 2026-11-22T23:56:46Z note — local CI on bf511ba: mac cargo 2316/0, mac web vitest 276 + e2e 75, linux check 232 pass; linux cargo FAIL flaky long_item_replay_linear debug bound; windows cross-clippy FAIL unused imports watch_stream.rs; fix worker spec-cifix dispatched; full CI rerun on the new head follows
+- 2026-11-22T23:57:02Z note — coordinator state saved to run dir coordinator-state.md
+- 2026-11-23T00:11:24Z note — CI-F1 (ratio check 2500 vs 10000, <7x; release 5 ms kept; fails with old scan at 10.7x) and CI-F2 (cfg(unix) imports) fixed d7fcb24, merged
