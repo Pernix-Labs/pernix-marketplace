@@ -2,9 +2,18 @@ import "./upload.css";
 import type { Applied, EventView, NewAttachment, Staged } from "../api";
 import type { Fail, Result } from "../client/http";
 import { command, upload } from "../client/routes";
+import type { EditorApi, Spot } from "../editor/MarkdownEditor";
 import { ruleText } from "../text/rules";
 import { Button } from "../ui/Button";
-import { bytes, COULDNT_UPLOAD, limitText, REMOVE, RETRY, uploadingText } from "./text";
+import {
+  bytes,
+  COULDNT_UPLOAD,
+  IMAGES_ADDED,
+  limitText,
+  REMOVE,
+  RETRY,
+  uploadingText,
+} from "./text";
 
 export { display } from "./display";
 export { ImageView } from "./ImageView";
@@ -110,5 +119,54 @@ export function UploadRow({
         </>
       )}
     </div>
+  );
+}
+
+export type Rows = Record<string, Upload & { spot: Spot }>;
+type SetRows = (f: (r: Rows) => Rows) => void;
+
+/** DS10/D5: upload, add to the item (its itemView stays out of the form), insert at the gesture's spot. */
+export async function addImage(
+  item: string,
+  file: File,
+  spot: Spot,
+  api: EditorApi | undefined,
+  rows: SetRows,
+  id?: string,
+) {
+  const put = (u: Upload) => rows((r) => ({ ...r, [u.id]: { ...u, spot } }));
+  const u = await start(item, file, put, id);
+  if (u.state !== "done") return;
+  // Own key: the upload's id keys a different route.
+  const { r, id: at } = await addFile(item, u, crypto.randomUUID());
+  if (at) api?.insertAt(`![${toNew(u).name}](${at})`, spot);
+  else put({ ...u, state: "failed", error: r.ok ? "" : uploadError(r.fail, file.size) });
+}
+
+/** Description image rows (form edit page); a removed row's attachment stays on the item. */
+export function ImageRows({
+  item,
+  rows,
+  set,
+  api,
+}: {
+  item: string;
+  rows: Rows;
+  set: SetRows;
+  api: { current?: EditorApi };
+}) {
+  const list = Object.values(rows);
+  return (
+    <>
+      {list.map((u) => (
+        <UploadRow
+          key={u.id}
+          u={u}
+          onRetry={() => addImage(item, u.file, u.spot, api.current, set, u.id)}
+          onRemove={() => set(({ [u.id]: _, ...r }) => r)}
+        />
+      ))}
+      {list.length > 0 && <p class="px-field__helper">{IMAGES_ADDED}</p>}
+    </>
   );
 }

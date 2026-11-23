@@ -22,7 +22,8 @@ vi.mock("../client/routes", async (orig) => ({
   },
 }));
 
-const { addFile, start, toNew, UploadRow } = await import("./upload");
+const { addFile, addImage, ImageRows, start, toNew, UploadRow } = await import("./upload");
+type Rows = import("./upload").Rows;
 type Upload = import("./upload").Upload;
 
 const staged: Staged = { hash: "h1", size: 2048, lines: null, media: "png" };
@@ -100,6 +101,43 @@ test("addFile sends add-attachment and reads the id from the event", async () =>
     id: "I-1",
     key: "key1",
     body: { kind: "add-attachment", name: "shot.png" },
+  });
+});
+
+describe("addImage / ImageRows (R8)", () => {
+  const run = async (reply: Result<unknown>) => {
+    let rows: Rows = {};
+    const insertAt = vi.fn();
+    f.reply = { ok: true, status: 200, value: staged };
+    const spot = { at: 2 };
+    // Upload succeeds; the add-attachment reply is the case under test.
+    await addImage("I-1", file(), spot, { insertAt }, (g) => {
+      rows = g(rows);
+      if (f.uploads.length) f.reply = reply;
+    });
+    return { rows, insertAt, spot };
+  };
+
+  test("add refused: failed row with the daemon text, nothing inserted, helper under rows", async () => {
+    const { rows, insertAt } = await run(
+      apiFail(422, { "bad-request": { field: "name" } }, "bad name"),
+    );
+    expect(insertAt).not.toHaveBeenCalled();
+    const [u] = Object.values(rows);
+    expect(u).toMatchObject({ state: "failed", error: "bad name" });
+    expect(f.commands[0].key).not.toBe(u.id);
+    const html = renderToString(<ImageRows item="I-1" rows={rows} set={() => {}} api={{}} />);
+    expect(html).toMatch(/role="alert"[^>]*>bad name/);
+    expect(html).toContain("Images are added to the item when they upload.");
+  });
+
+  test("added: inserts markdown at the spot; no rows, no helper", async () => {
+    const ev = { detail: { op: { "attachment-added": "at_9" } } } as unknown as EventView;
+    const value: Applied = { item: "I-1", replayed: false, events: [ev], itemView: null };
+    const { rows, insertAt, spot } = await run({ ok: true, status: 200, value });
+    expect(insertAt).toHaveBeenCalledWith("![shot.png](at_9)", spot);
+    expect(Object.values(rows)[0].state).toBe("done");
+    expect(renderToString(<ImageRows item="I-1" rows={{}} set={() => {}} api={{}} />)).toBe("");
   });
 });
 

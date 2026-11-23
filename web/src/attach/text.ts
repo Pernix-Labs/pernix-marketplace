@@ -38,6 +38,7 @@ export function bytes(n: number): string {
 export const RETRY = "Retry";
 export const REMOVE = "Remove";
 export const COULDNT_UPLOAD = "Couldn't upload.";
+export const IMAGES_ADDED = "Images are added to the item when they upload.";
 
 export function uploadingText(size: number): string {
   return `Uploading · ${bytes(size)}`;
