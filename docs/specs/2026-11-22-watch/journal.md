@@ -91,3 +91,4 @@ run: run_9263a4596c54
 - 2026-11-22T23:56:46Z note — local CI on bf511ba: mac cargo 2316/0, mac web vitest 276 + e2e 75, linux check 232 pass; linux cargo FAIL flaky long_item_replay_linear debug bound; windows cross-clippy FAIL unused imports watch_stream.rs; fix worker spec-cifix dispatched; full CI rerun on the new head follows
 - 2026-11-22T23:57:02Z note — coordinator state saved to run dir coordinator-state.md
 - 2026-11-23T00:11:24Z note — CI-F1 (ratio check 2500 vs 10000, <7x; release 5 ms kept; fails with old scan at 10.7x) and CI-F2 (cfg(unix) imports) fixed d7fcb24, merged
+- 2026-11-23T00:55:11Z gate — ask gate_3ee7785cfc0e on task_ad7684ef7db1 (status completed): PR #16 verdict; local CI all green on c830190
