@@ -7,8 +7,8 @@ import { gzipSync } from "node:zlib";
 export const ENTRY_BUDGET = 40960;
 export const ROUTE_BUDGET = 53248;
 /**
- * Routes whose cap differs from ROUTE_BUDGET (ruling msg_3a0cf208a2a7). New caps (task 1):
- * min(proposal, shell measured + design estimate of unwritten parts + margin).
+ * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
+ * docs/specs/2026-11-23-threads-docs-ui/closeout.md "Bundle caps".
  */
 export const ROUTE_CAPS = {
   "/items/:id": 53607,

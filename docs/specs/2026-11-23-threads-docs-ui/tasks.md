@@ -22,7 +22,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
 
 ## Tasks
 
-- [ ] 0 HELD until foreman nudge: existing caps per human ruling (item group, form group, form routes)
+- [x] 0 HELD until foreman nudge: existing caps per human ruling (item group, form group, form routes)
   - Files: web/scripts/check-size.mjs, web/scripts/check-size.test.mjs
   - Isolation: worktree
   - Verify: pnpm --dir web test scripts/check-size.test.mjs && pnpm --dir web run build; commit message quotes the human ruling sentence verbatim; `git diff --name-only` shows only Files
@@ -34,7 +34,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 1 Lazy shells, editor and guard moves, tabs, new caps (measure first)
+- [x] 1 Lazy shells, editor and guard moves, tabs, new caps (measure first)
   - Deps: 0
   - Files: web/scripts/check-size.mjs, web/scripts/check-size.test.mjs, web/src/routes.ts, web/src/router.test.ts, web/e2e/routes.spec.ts, web/src/item/ItemPage.tsx, web/src/item/panels.tsx, web/src/item/item.css, web/src/item/item.test.tsx, web/src/threads/ThreadsTab.tsx, web/src/threads/Composer.tsx, web/src/attach/AttachmentsCard.tsx, web/src/attach/upload.tsx, web/src/editor/MarkdownEditor.tsx, web/src/editor/icons.ts, web/src/editor/icons.test.ts, web/src/editor/text.ts, web/src/editor/editor.css, web/src/editor/editor.test.ts, web/src/form/MarkdownEditor.tsx, web/src/form/icons.ts, web/src/form/icons.test.ts, web/src/form/editor.css, web/src/form/editor.test.ts, web/src/form/MainPanel.tsx, web/src/form/text.ts, web/src/form/FormPage.tsx, web/src/form/guard.tsx, web/src/form/guard.test.ts, web/src/ui/guard.tsx, web/src/ui/guard.test.ts
   - Isolation: worktree
@@ -51,7 +51,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 2 Thread model: title, excerpt, turn, sort (pure)
+- [x] 2 Thread model: title, excerpt, turn, sort (pure)
   - Files: web/src/threads/model.ts, web/src/threads/model.test.ts, web/src/threads/text.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web test src/threads/model.test.ts && pnpm --dir web run build; `git diff --name-only` shows only Files
@@ -64,7 +64,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must still pass today's caps (entry <= 40 960 B, item group <= 9 630 B, form group <= 16 384 B, Move to <= 5 073 B, dialogs <= 2 668 B, `/board` and `/items/:id` <= 53 248 B, `/items/new` and `/items/:id/edit` <= 57 344 B). Never edit a cap.
 
-- [ ] 3 Pending-post queue with idempotency keys (pure)
+- [x] 3 Pending-post queue with idempotency keys (pure)
   - Files: web/src/threads/send.ts, web/src/threads/send.test.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web test src/threads/send.test.ts && pnpm --dir web run build; `git diff --name-only` shows only Files
@@ -77,7 +77,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must still pass today's caps (entry <= 40 960 B, item group <= 9 630 B, form group <= 16 384 B, Move to <= 5 073 B, dialogs <= 2 668 B, `/board` and `/items/:id` <= 53 248 B, `/items/new` and `/items/:id/edit` <= 57 344 B). Never edit a cap.
 
-- [ ] 4 Attachment display rule and media text (pure)
+- [x] 4 Attachment display rule and media text (pure)
   - Files: web/src/attach/display.ts, web/src/attach/display.test.ts, web/src/attach/text.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web test src/attach/display.test.ts && pnpm --dir web run build; `git diff --name-only` shows only Files
@@ -89,7 +89,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must still pass today's caps (entry <= 40 960 B, item group <= 9 630 B, form group <= 16 384 B, Move to <= 5 073 B, dialogs <= 2 668 B, `/board` and `/items/:id` <= 53 248 B, `/items/new` and `/items/:id/edit` <= 57 344 B). Never edit a cap.
 
-- [ ] 5 Fake server: uploads, attachment bytes with daemon headers, thread fixtures
+- [x] 5 Fake server: uploads, attachment bytes with daemon headers, thread fixtures
   - Files: web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/fake.spec.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web run build && pnpm --dir web run e2e fake.spec.ts; `git diff --name-only` shows only Files
@@ -102,7 +102,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must still pass today's caps (entry <= 40 960 B, item group <= 9 630 B, form group <= 16 384 B, Move to <= 5 073 B, dialogs <= 2 668 B, `/board` and `/items/:id` <= 53 248 B, `/items/new` and `/items/:id/edit` <= 57 344 B). Never edit a cap.
 
-- [ ] 6 Upload module: state machine, UploadRow, ImageView
+- [x] 6 Upload module: state machine, UploadRow, ImageView
   - Deps: 1, 4
   - Files: web/src/attach/upload.tsx, web/src/attach/upload.test.tsx, web/src/attach/ImageView.tsx, web/src/attach/upload.css, web/src/attach/text.ts
   - Isolation: worktree
@@ -115,7 +115,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 7 Editor image hooks: onFiles, imageOff, image button
+- [x] 7 Editor image hooks: onFiles, imageOff, image button
   - Deps: 1
   - Files: web/src/editor/MarkdownEditor.tsx, web/src/editor/icons.ts, web/src/editor/icons.test.ts, web/src/editor/text.ts, web/src/editor/editor.css, web/src/editor/editor.test.ts
   - Isolation: worktree
@@ -127,7 +127,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 8 Threads tab read path: list, thread, posts, resolve/reopen, read-only
+- [x] 8 Threads tab read path: list, thread, posts, resolve/reopen, read-only
   - Deps: 1, 2, 3, 4, 6
   - Files: web/src/threads/ThreadsTab.tsx, web/src/threads/ThreadList.tsx, web/src/threads/Thread.tsx, web/src/threads/Post.tsx, web/src/threads/text.ts, web/src/threads/threads.css, web/src/threads/threads.test.tsx
   - Isolation: worktree
@@ -143,7 +143,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 9 Composer: lazy editor stub, reply, new thread, images, leave guard
+- [x] 9 Composer: lazy editor stub, reply, new thread, images, leave guard
   - Deps: 6, 7, 8
   - Files: web/src/threads/ComposerStub.tsx, web/src/threads/Composer.tsx, web/src/threads/NewThread.tsx, web/src/threads/composer.css, web/src/threads/composer.test.tsx, web/src/threads/ThreadsTab.tsx, web/src/threads/Thread.tsx, web/src/threads/text.ts
   - Isolation: worktree
@@ -159,7 +159,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 10 Attachments card on Overview
+- [x] 10 Attachments card on Overview
   - Deps: 1, 6
   - Files: web/src/attach/AttachmentsCard.tsx, web/src/attach/attach.css, web/src/attach/card.test.tsx
   - Isolation: worktree
@@ -173,7 +173,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 11 Description images on the edit form (07 DV1 closed)
+- [x] 11 Description images on the edit form (07 DV1 closed)
   - Deps: 1, 6, 7
   - Files: web/src/form/MainPanel.tsx, web/src/form/text.ts, web/src/form/page.test.tsx
   - Isolation: worktree
@@ -187,7 +187,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 12 E2E: threads states, lazy composer, leave guard and storage
+- [x] 12 E2E: threads states, lazy composer, leave guard and storage
   - Deps: 5, 9
   - Files: web/e2e/threads.spec.ts, web/e2e/threads-compose.spec.ts, web/e2e/threads-guard.spec.ts
   - Isolation: worktree
@@ -201,7 +201,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 13 E2E: attachments card, description images, upload safety
+- [x] 13 E2E: attachments card, description images, upload safety
   - Deps: 5, 10, 11
   - Files: web/e2e/attachments.spec.ts, web/e2e/form-images.spec.ts, web/e2e/upload-safety.spec.ts
   - Isolation: worktree
@@ -214,7 +214,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 14 E2E: lazy tabs, accessibility, perf and idle budgets
+- [x] 14 E2E: lazy tabs, accessibility, perf and idle budgets
   - Deps: 5, 9, 10
   - Files: web/e2e/threads-lazy.spec.ts, web/e2e/a11y.spec.ts, web/e2e/perf.spec.ts, web/e2e/budget.spec.ts
   - Isolation: worktree
@@ -227,7 +227,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`.
   - Size: `pnpm --dir web run build` must pass `check-size.mjs`: entry <= 40 960 B; existing caps as set by task 0 from the human ruling (O1 proposal: item group 10 240 B, form group 17 920 B, `/items/new` and `/items/:id/edit` 58 880 B; `/board` and `/items/:id` <= 53 248 B, Move to 5 073 B, dialogs 2 668 B unchanged); new caps as set by task 1 (never above: threads read group 8 192 B, compose group 6 144 B, attachments group 2 048 B, upload group 2 048 B, route `/items/:id/threads` read 59 392 B, compose 64 512 B). Quote the group and route lines in worker_done. Over a cap -> stop and `orca orchestration ask` with numbers; never raise or edit a cap.
 
-- [ ] 15 Local run of every web CI step (record)
+- [x] 15 Local run of every web CI step (record)
   - Deps: 12, 13, 14
   - Files: none (record only: scratch checkout and logs outside the repo, deleted before worker_done; no commit)
   - Isolation: worktree
