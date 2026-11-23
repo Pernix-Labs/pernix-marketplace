@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { Error as ApiError, Applied, CommandKind, EventView, Staged } from "../api";
+import type { Error as ApiError, Applied, CommandKind, EventView, ItemView, Staged } from "../api";
 import type { Result } from "../client/http";
 
 const f = vi.hoisted(() => ({
@@ -24,9 +24,8 @@ vi.mock("../client/routes", async (orig) => ({
   },
 }));
 
-const { addFile, addImage, addImages, ImageRows, start, toNew, UploadRow } = await import(
-  "./upload"
-);
+const { addFile, addFiles, addImage, addImages, FileRows, ImageRows, start, toNew, UploadRow } =
+  await import("./upload");
 type Upload = import("./upload").Upload;
 
 const staged: Staged = { hash: "h1", size: 2048, lines: null, media: "png" };
@@ -157,6 +156,51 @@ describe("addImages / ImageRows (R8)", () => {
     expect(f.uploads.map((u) => u.key)).toEqual(["u1", "u1"]);
     expect(f.commands.map((c) => c.key)).toEqual(["k1", "k1"]);
     expect(insertAt).toHaveBeenCalledWith("![shot.png](at_9)", spot);
+  });
+});
+
+describe("addFiles / FileRows (R7.3)", () => {
+  const ev = { detail: { op: { "attachment-added": "at_9" } } } as unknown as EventView;
+  const view = { id: "I-5" } as ItemView;
+  const added: Result<unknown> = {
+    ok: true,
+    status: 200,
+    value: { item: "I-5", replayed: false, events: [ev], itemView: view } as Applied,
+  };
+  const cards = (item = "I-5") => renderToString(<FileRows item={item} />);
+
+  test("added: row leaves and set gets itemView + events; one add key per file", async () => {
+    f.reply = { ok: true, status: 200, value: staged };
+    f.cmd = added;
+    const set = vi.fn();
+    addFiles("I-5", [file("a.md"), file("b.png")], set);
+    await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(2));
+    expect(set).toHaveBeenCalledWith(view, [ev]);
+    expect(new Set(f.commands.map((c) => c.key)).size).toBe(2);
+    expect(cards()).toBe("");
+  });
+
+  test("refused: failed row in the card only; Retry reuses upload id and add key", async () => {
+    f.reply = { ok: true, status: 200, value: staged };
+    f.cmd = apiFail(422, { "bad-request": { field: "name" } }, "bad name");
+    const set = vi.fn();
+    const row = {
+      item: "I-6",
+      file: file(),
+      id: "u6",
+      key: "k6",
+      state: "uploading" as const,
+      set,
+    };
+    await addImage(row);
+    expect(cards("I-6")).toMatch(/role="alert"[^>]*>bad name/);
+    expect(renderToString(<ImageRows item="I-6" />)).toBe("");
+    f.cmd = added;
+    await addImage(row);
+    expect(f.uploads.map((u) => u.key)).toEqual(["u6", "u6"]);
+    expect(f.commands.map((c) => c.key)).toEqual(["k6", "k6"]);
+    expect(set).toHaveBeenCalledWith(view, [ev]);
+    expect(cards("I-6")).toBe("");
   });
 });
 

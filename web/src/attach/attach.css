@@ -1,0 +1,31 @@
+.px-att__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.px-att__thumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.px-att__thumb img,
+.px-att__icon {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+}
+.px-att__body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.px-att__body > * {
+  display: block;
+}
+.px-att__icon,
+.px-att__detail {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}

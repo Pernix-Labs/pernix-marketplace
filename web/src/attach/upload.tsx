@@ -1,6 +1,6 @@
 import "./upload.css";
 import { useEffect } from "preact/hooks";
-import type { Applied, EventView, NewAttachment, Staged } from "../api";
+import type { Applied, EventView, ItemView, NewAttachment, Staged } from "../api";
 import type { Fail, Result } from "../client/http";
 import { command, upload } from "../client/routes";
 import type { EditorApi, Spot } from "../editor/MarkdownEditor";
@@ -124,8 +124,15 @@ export function UploadRow({
   );
 }
 
-/** A description image row (form edit page): upload state plus where its markdown goes. */
-type Row = Upload & { item: string; spot: Spot; api: { current?: EditorApi }; key: string };
+type SetView = (v: ItemView, e?: EventView[]) => void;
+/** A description image row (form edit page, `api` + `spot`: where its markdown goes) or an Attachments card row (`set`). */
+type Row = Upload & {
+  item: string;
+  key: string;
+  spot?: Spot;
+  api?: { current?: EditorApi };
+  set?: SetView;
+};
 /** Module store so the form group holds only the trigger; rows leave when their editor unmounts. */
 const rows = store<Record<string, Row>>({});
 const put = (r: Row) => rows.set({ ...rows.get(), [r.id]: r });
@@ -145,14 +152,52 @@ export async function addImage(row: Row) {
   const u = await start(row.item, row.file, (u) => put({ ...row, ...u }), row.id);
   if (u.state !== "done") return;
   const { r, id: at } = await addFile(row.item, u, row.key);
-  if (at) row.api.current?.insertAt(`![${toNew(u).name}](${at})`, row.spot);
-  else put({ ...row, ...u, state: "failed", error: r.ok ? "" : uploadError(r.fail, u.file.size) });
+  if (!at)
+    return put({
+      ...row,
+      ...u,
+      state: "failed",
+      error: r.ok ? "" : uploadError(r.fail, u.file.size),
+    });
+  if (row.api) return row.api.current?.insertAt(`![${toNew(u).name}](${at})`, row.spot as Spot);
+  drop((x) => x.id !== row.id);
+  if (r.ok && r.value.itemView) row.set?.(r.value.itemView, r.value.events);
+}
+
+/** DS9: Attachments card "Add file", one add key per file; on success the row leaves and the view is set. */
+export function addFiles(item: string, files: File[], set?: SetView) {
+  for (const file of files)
+    addImage({
+      item,
+      file,
+      id: crypto.randomUUID(),
+      key: crypto.randomUUID(),
+      state: "uploading",
+      set,
+    });
+}
+
+/** Attachments card rows of `item`; kept in the module store across unmount (R9.3). */
+export function FileRows({ item }: { item: string }) {
+  const list = Object.values(useStore(rows)).filter((r) => r.item === item && !r.api);
+  return (
+    <>
+      {list.map((u) => (
+        <UploadRow
+          key={u.id}
+          u={u}
+          onRetry={() => addImage(u)}
+          onRemove={() => drop((r) => r.id !== u.id)}
+        />
+      ))}
+    </>
+  );
 }
 
 /** Description image rows of `item`; a removed row's attachment stays on the item. */
 export function ImageRows({ item }: { item: string }) {
-  const list = Object.values(useStore(rows)).filter((r) => r.item === item);
-  useEffect(() => () => drop((r) => r.item !== item), [item]);
+  const list = Object.values(useStore(rows)).filter((r) => r.item === item && r.api);
+  useEffect(() => () => drop((r) => r.item !== item || !r.api), [item]);
   return (
     <>
       {list.map((u) => (
