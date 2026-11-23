@@ -7,7 +7,7 @@
 
 pub mod world;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -509,4 +509,206 @@ where
         .expect("handshake");
     tokio::spawn(conn);
     send.send_request(req).await.expect("send request")
+}
+
+/// One real `pernixd run` process over scratch state: `env_clear` + [`Scratch::vars`], UI on
+/// `127.0.0.1:0`, fake `orca` CLI, empty scratch Orca user data. Killed on drop.
+pub struct Proc {
+    pub child: std::process::Child,
+    pub data: PathBuf,
+}
+
+/// Bound for every wait on a daemon process (start, publish, exit, peer reply).
+pub const PROC_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl Proc {
+    pub fn spawn(scratch: &Scratch, data: &Path, extra: &[&OsStr]) -> Proc {
+        Proc::spawn_env(scratch, data, extra, &[])
+    }
+
+    pub fn spawn_env(
+        scratch: &Scratch,
+        data: &Path,
+        extra: &[&OsStr],
+        env: &[(&str, &str)],
+    ) -> Proc {
+        let orca_cli = fake_orca(&scratch.root);
+        let user_data = scratch.root.join("orca-user-data");
+        std::fs::create_dir_all(&user_data).expect("orca user data");
+        let child = Command::new(env!("CARGO_BIN_EXE_pernixd"))
+            .arg("run")
+            .arg("--data-dir")
+            .arg(data)
+            .args(["--ui-addr", "127.0.0.1:0", "--orca-cli"])
+            .arg(&orca_cli)
+            .arg("--orca-user-data")
+            .arg(&user_data)
+            .args(extra)
+            .env_clear()
+            .envs(scratch.vars())
+            .envs(env.iter().copied())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn pernixd");
+        Proc {
+            child,
+            data: data.to_path_buf(),
+        }
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Waits until this process published `run/pernixd.pid` (listeners are up by then).
+    pub fn wait_up(&mut self) -> &mut Proc {
+        let end = std::time::Instant::now() + PROC_WAIT;
+        loop {
+            if pernix_svc::InstanceRec::read(&self.data).is_some_and(|r| r.pid == self.pid()) {
+                return self;
+            }
+            if let Some(s) = self.child.try_wait().expect("try_wait") {
+                panic!("pernixd exited before publishing: {s}");
+            }
+            assert!(std::time::Instant::now() < end, "pernixd not up in time");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    pub fn wait_exit(&mut self) -> std::process::ExitStatus {
+        wait_exit(&mut self.child)
+    }
+}
+
+pub fn wait_exit(child: &mut std::process::Child) -> std::process::ExitStatus {
+    let end = std::time::Instant::now() + PROC_WAIT;
+    loop {
+        if let Some(s) = child.try_wait().expect("try_wait") {
+            return s;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "process did not exit in time"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A CLI peer the real OS classifier calls `Outside` (`Human`, `cli-human`) wherever the suite
+/// runs, even inside an Orca terminal: perl forks, the child calls `setsid` and waits until it is
+/// re-parented, then sends one request with the CLI token (env cleared, no claim headers). This is
+/// the R4.11 residual-risk shape, used here on purpose.
+const PEER_PL: &str = r#"
+use strict; use warnings; use POSIX (); use Socket; use IO::Socket::UNIX;
+my ($sock, $tokf, $method, $path, $out) = @ARGV;
+my $me = $$;
+my $pid = fork(); die "fork: $!" unless defined $pid;
+exit 0 if $pid;
+POSIX::setsid();
+while (getppid() == $me) { select(undef, undef, undef, 0.01); }
+my $resp = eval {
+    open(my $t, '<', $tokf) or die "token: $!";
+    my $tok = <$t>; $tok =~ s/\s+$//;
+    my $s = IO::Socket::UNIX->new(Type => SOCK_STREAM, Peer => $sock) or die "connect: $!";
+    print $s "$method $path HTTP/1.1\r\nHost: localhost\r\nX-Pernix-Token: $tok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    local $/; my $r = <$s>; $r;
+} // "ERR $@";
+open(my $o, '>', "$out.tmp") or die; print $o $resp; close $o; rename("$out.tmp", $out);
+"#;
+
+static PEER_N: AtomicU32 = AtomicU32::new(0);
+
+/// `(status, body)` of one request from an `Outside` CLI peer to the daemon of `data`.
+pub fn peer(data: &Path, method: &str, path: &str) -> (u16, String) {
+    let out = data.with_file_name(format!(
+        "peer-{}.out",
+        PEER_N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let st = Command::new("/usr/bin/perl")
+        .arg("-e")
+        .arg(PEER_PL)
+        .arg(pernix_svc::paths::cli_socket(data))
+        .arg(data.join("cli.token"))
+        .args([method, path])
+        .arg(&out)
+        .env_clear()
+        .status()
+        .expect("spawn perl");
+    assert!(st.success(), "peer launcher: {st}");
+    let end = std::time::Instant::now() + PROC_WAIT;
+    let raw = loop {
+        if let Ok(b) = std::fs::read_to_string(&out) {
+            break b;
+        }
+        assert!(std::time::Instant::now() < end, "peer reply missing");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let _ = std::fs::remove_file(&out);
+    let status = raw
+        .split(' ')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("peer reply: {raw}"));
+    let body = raw.split_once("\r\n\r\n").map_or("", |(_, b)| b).to_owned();
+    (status, body)
+}
+
+/// JSON body of a peer reply; tolerates chunked framing by cutting to the outer braces.
+pub fn peer_json(data: &Path, path: &str) -> serde_json::Value {
+    let (status, body) = peer(data, "GET", path);
+    assert_eq!(status, 200, "{body}");
+    let (a, b) = (
+        body.find('{').expect("json"),
+        body.rfind('}').expect("json"),
+    );
+    serde_json::from_str(&body[a..=b]).expect("json body")
+}
+
+/// Log lines (timestamp prefix kept); empty when the file is absent.
+pub fn log_lines(file: &Path) -> Vec<String> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ ` prefix (R9.4).
+pub fn timestamped(line: &str) -> bool {
+    let b = line.as_bytes();
+    b.len() > 25
+        && b[..24].iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b'T',
+            13 | 16 => *c == b':',
+            19 => *c == b'.',
+            23 => *c == b'Z',
+            _ => c.is_ascii_digit(),
+        })
+        && b[24] == b' '
+}
+
+/// Polls `file` until a line ends with `suffix`; returns the line.
+pub fn wait_line(file: &Path, suffix: &str) -> String {
+    let end = std::time::Instant::now() + PROC_WAIT;
+    loop {
+        if let Some(l) = log_lines(file).into_iter().find(|l| l.ends_with(suffix)) {
+            return l;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "no log line ending {suffix:?} in {}: {:?}",
+            file.display(),
+            log_lines(file)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }

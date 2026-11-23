@@ -1,5 +1,4 @@
-// Graph edges fixed by design.md; used by later specs.
-use pernix_svc as _;
+#![cfg_attr(windows, windows_subsystem = "windows")]
 // The runtime lives in pernix-api; the daemon names no tokio item.
 use tokio as _;
 
@@ -9,13 +8,16 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pernix_engine::clock::{OsEntropy, SystemClock};
+use pernix_engine::model::wire::{ServiceManager, StartsAtLogin};
 use pernix_engine::{Config, DataDir};
 use pernix_store::GitEnv;
+use pernix_svc::{Base, Instance, InstanceError, Kind, Logger};
 
 const VERSION_LINE: &str = concat!("pernixd ", env!("CARGO_PKG_VERSION"), "\n");
-const USAGE: &str = "usage: pernixd --version | pernixd run [--data-dir P] [--ui-addr 127.0.0.1:4417] [--cap N] [--orca-user-data P] [--orca-cli P] [--orca-install-dir P]\n";
+const USAGE: &str = "usage: pernixd --version | pernixd run [--data-dir P] [--ui-addr 127.0.0.1:4417] [--cap N] [--orca-user-data P] [--orca-cli P] [--orca-install-dir P] [--service launchd|task-scheduler|run-key|systemd] [--log-file P]\n";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -48,6 +50,8 @@ struct Flags {
     orca_user_data: Option<PathBuf>,
     orca_cli: Option<PathBuf>,
     orca_install_dir: Option<PathBuf>,
+    service: Option<Kind>,
+    log_file: Option<PathBuf>,
 }
 
 fn parse(args: &[OsString]) -> Result<Flags, String> {
@@ -64,17 +68,66 @@ fn parse(args: &[OsString]) -> Result<Flags, String> {
             "--orca-user-data" => f.orca_user_data = Some(v.into()),
             "--orca-cli" => f.orca_cli = Some(v.into()),
             "--orca-install-dir" => f.orca_install_dir = Some(v.into()),
+            "--service" => {
+                let v = s()?;
+                let kind = Kind::ALL.into_iter().find(|m| m.as_str() == v);
+                f.service = Some(kind.ok_or_else(|| format!("--service: unknown manager {v}"))?);
+            }
+            "--log-file" => f.log_file = Some(v.into()),
             _ => return Err(format!("unknown flag {k}\n{USAGE}")),
         }
     }
     Ok(f)
 }
 
-fn run(f: Flags) -> Result<(), String> {
-    let data = match f.data_dir {
-        Some(d) => DataDir(d),
-        None => DataDir::from_home().ok_or("no HOME (USERPROFILE): pass --data-dir")?,
+fn run(mut f: Flags) -> Result<(), String> {
+    let data = match f.data_dir.take() {
+        Some(d) => d,
+        None => pernix_svc::paths::data_dir(&Base::from_os())
+            .ok_or("no HOME (USERPROFILE): pass --data-dir")?,
     };
+    let data = DataDir(data);
+    data.create()
+        .map_err(|e| format!("data dir {}: {e}", data.0.display()))?;
+    let log_file = f
+        .log_file
+        .take()
+        .or_else(|| f.service.map(|_| pernix_svc::paths::log_file(&data.0)));
+    let logger = match &log_file {
+        Some(p) => {
+            let l = Logger::install(p).map_err(|e| format!("log file {}: {e}", p.display()))?;
+            pernix_svc::log::panic_hook(p.clone());
+            Some(l)
+        }
+        None => None,
+    };
+    #[cfg(debug_assertions)]
+    if std::env::var_os("PERNIXD_TEST_PANIC").is_some() {
+        panic!("PERNIXD_TEST_PANIC set");
+    }
+    let r = serve(f, data);
+    if logger.is_some() {
+        // shortcut: Logger has no flush, so give the drain thread time for the last lines;
+        // upgrade when pernix-svc grows a Logger close that joins the thread.
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    r
+}
+
+fn serve(f: Flags, data: DataDir) -> Result<(), String> {
+    let mut instance = match Instance::acquire(&data.0) {
+        Ok(i) => i,
+        Err(InstanceError::Held { rec }) => {
+            let pid = rec.map_or_else(|| "unknown".to_owned(), |r| r.pid.to_string());
+            eprintln!(
+                "pernixd: already running for {} (pid {pid})",
+                data.0.display()
+            );
+            return Ok(());
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    let record = pernix_svc::record::read(&data.0).map(|r| r.manager);
     let opts = pernix_api::Opts {
         engine: Config {
             data,
@@ -94,10 +147,36 @@ fn run(f: Flags) -> Result<(), String> {
         signals: true,
         procs: None,
         ack_hook: None,
-        starts_at_login: None,
+        starts_at_login: starts_at_login(record, f.service),
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
+    if let Err(e) = instance.publish(running.boot) {
+        eprintln!("pernixd: instance record: {e}");
+    }
     running.wait().map_err(|e| e.to_string())
+}
+
+/// R12: the install record wins over `--service`; a mismatch is logged once, at start.
+fn starts_at_login(record: Option<Kind>, service: Option<Kind>) -> Option<StartsAtLogin> {
+    if let (Some(r), Some(s)) = (record, service)
+        && r != s
+    {
+        eprintln!(
+            "pernixd: --service {} does not match install record manager {}; using the record",
+            s.as_str(),
+            r.as_str()
+        );
+    }
+    let kind = record?;
+    Some(StartsAtLogin {
+        manager: match kind {
+            Kind::Launchd => ServiceManager::Launchd,
+            Kind::TaskScheduler => ServiceManager::TaskScheduler,
+            Kind::RunKey => ServiceManager::RunKey,
+            Kind::Systemd => ServiceManager::Systemd,
+        },
+        crash_restart: kind != Kind::RunKey,
+    })
 }
 
 /// Orca config: child env and discovered user data from the process env, flags override.
@@ -123,5 +202,13 @@ mod tests {
         assert_eq!(flagged.user_data_dir, Some(PathBuf::from("/u")));
         assert_eq!(flagged.orca_cli, Some(PathBuf::from("/c")));
         assert!(flagged.cli_env.0.iter().any(|(k, _)| k == "PATH"));
+    }
+
+    #[test]
+    fn record_wins_over_service() {
+        let s = starts_at_login(Some(Kind::RunKey), Some(Kind::Launchd)).expect("record");
+        assert_eq!(s.manager, ServiceManager::RunKey);
+        assert!(!s.crash_restart);
+        assert_eq!(starts_at_login(None, Some(Kind::Systemd)), None);
     }
 }
