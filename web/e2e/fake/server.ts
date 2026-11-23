@@ -1,14 +1,17 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import type {
   Error as ApiError,
+  AttachmentView,
   AuthReason,
   Board,
   EventView,
   ItemView,
+  MediaType,
+  Staged,
   Status,
   SystemStatus,
 } from "../../src/api";
@@ -30,6 +33,11 @@ export type Fake = {
   onCommand(fn: (id: string, body: unknown) => CommandReply): void;
   onCreate(fn: (body: unknown, key: string | null) => CommandReply): void;
   onRender(fn: (body: unknown) => CommandReply): void;
+  onUpload(
+    fn: (id: string, media: MediaType, bytes: Buffer, key: string | null) => CommandReply,
+  ): void;
+  /** Serves `bytes` at `GET /api/items/{item}/attachments/{view.id}` with daemon headers. */
+  addAttachment(item: string, view: AttachmentView, bytes: Uint8Array): void;
   /** Mutating API requests the fake received, in order; body is parsed JSON or null. */
   mutations(): Mutation[];
   /** Matching `/api/*` requests wait until the returned release runs. */
@@ -61,6 +69,34 @@ const TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
+
+// Daemon `upload::media`: Content-Type essence -> MediaType; null = 400 content-type.
+const mediaOf = (ct: string | undefined): MediaType | null => {
+  const e = (ct ?? "").split(";")[0].trim().toLowerCase();
+  if (!e) return null;
+  const known: Record<string, MediaType> = {
+    "image/png": "png",
+    "image/jpeg": "jpeg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "text/markdown": "markdown",
+    "text/x-markdown": "markdown",
+  };
+  return known[e] ?? { other: e };
+};
+
+// Daemon `attachment` route (routes.rs:765-789): Content-Type and disposition per media.
+const fileHeaders = (m: MediaType) =>
+  typeof m === "object"
+    ? { "Content-Type": m.other, "Content-Disposition": "attachment" }
+    : {
+        "Content-Type": m === "markdown" ? "text/plain; charset=utf-8" : `image/${m}`,
+        "Content-Disposition": "inline",
+      };
+
+// Store `line_count`: newlines, plus one for a trailing partial line.
+const lineCount = (b: Buffer) =>
+  b.filter((c) => c === 10).length + (b.length > 0 && b[b.length - 1] !== 10 ? 1 : 0);
 
 const RING = 2048;
 const hex = () => randomBytes(8).toString("hex");
@@ -131,6 +167,18 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return { status: 200, body: applied(id) };
   };
   let onRender = (_body: unknown): CommandReply => ({ status: 200, body: fx.renderedPreview });
+  const files = new Map<string, { media: MediaType; bytes: Buffer }>(); // `${item}/${at}` or hash
+  let onUpload = (
+    _id: string,
+    media: MediaType,
+    bytes: Buffer,
+    _key: string | null,
+  ): CommandReply => {
+    const hash = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+    files.set(hash, { media, bytes });
+    const lines = media === "markdown" ? lineCount(bytes) : null;
+    return { status: 200, body: { hash, size: bytes.length, lines, media } satisfies Staged };
+  };
   const mutations: Mutation[] = [];
   const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
@@ -175,13 +223,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     /(?:^|;\s*)pernix_session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
 
   const readBody = (req: IncomingMessage) =>
-    new Promise<string>((ok, fail) => {
-      let s = "";
-      req.setEncoding("utf8");
-      req.on("data", (c) => {
-        s += c;
-      });
-      req.on("end", () => ok(s));
+    new Promise<Buffer>((ok, fail) => {
+      const parts: Buffer[] = [];
+      req.on("data", (c: Buffer) => parts.push(c));
+      req.on("end", () => ok(Buffer.concat(parts)));
       req.on("error", fail);
     });
 
@@ -232,7 +277,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     const { pathname: p } = url;
     const method = req.method ?? "GET";
-    const body = method === "GET" ? "" : await readBody(req);
+    const raw = method === "GET" ? Buffer.alloc(0) : await readBody(req);
+    const body = raw.toString("utf8");
     if (method === "GET" && p === "/healthz") return send(res, 200, fx.health(boot));
     if (method === "POST" && p === "/api/session") {
       let token: unknown;
@@ -291,17 +337,29 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       if (method === "POST" && sub === "commands" && !at) {
         return reply(onCommand(id, parsed));
       }
-      if (method === "POST" && sub === "uploads" && !at) return send(res, 200, fx.staged);
+      if (method === "POST" && sub === "uploads" && !at) {
+        const media = mediaOf(req.headers["content-type"]);
+        if (!media) {
+          return send(res, 400, {
+            kind: "bad-request",
+            detail: { "bad-request": { field: "content-type" } },
+            message: "bad request",
+          } satisfies ApiError);
+        }
+        return reply(onUpload(id, media, raw, k));
+      }
       if (method === "GET" && sub === "attachments" && at) {
         if (leaf === "rendered") return send(res, 200, fx.rendered);
         if (leaf === "notes") return send(res, 200, fx.notes(at));
         if (leaf === undefined) {
-          res.writeHead(200, {
-            ...SECURITY,
-            "Cache-Control": "no-store",
-            "Content-Type": "text/markdown",
-          });
-          return res.end("fixture\n");
+          const hash = items.get(id)?.attachments.find((a) => a.id === at)?.hash;
+          const f = files.get(`${id}/${at}`) ??
+            (hash ? files.get(hash) : undefined) ?? {
+              media: "markdown" as const,
+              bytes: Buffer.from("fixture\n"),
+            };
+          res.writeHead(200, { ...SECURITY, "Cache-Control": "no-store", ...fileHeaders(f.media) });
+          return res.end(f.bytes);
         }
       }
     }
@@ -357,6 +415,12 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onRender(fn) {
       onRender = fn;
+    },
+    onUpload(fn) {
+      onUpload = fn;
+    },
+    addAttachment(item, view, bytes) {
+      files.set(`${item}/${view.id}`, { media: view.media, bytes: Buffer.from(bytes) });
     },
     mutations: () => [...mutations],
     hold(prefix) {
