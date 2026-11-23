@@ -61,3 +61,7 @@ run: run_f338934135dc
 - 2026-11-23T14:54:04Z worker_done — coord 6, sha 498d3ab, all CI steps green at b814869 (after fix tasks for Windows euid, Linux lock-until-exit, per-OS asserts, instance-record race)
 - 2026-11-23T14:54:04Z verify-minted — coord 6 round 1, task task_d5925dfc1a41
 - 2026-11-23T14:55:38Z rework-minted — coord 6 round 1, task task_ed5eb49b4803
+- 2026-11-23T14:56:43Z worker_done — coord 6, sha 46827be, rework1: row 24 Windows live clippy exit 0; L5 rustup tail marked not captured
+- 2026-11-23T14:56:43Z verify-minted — coord 6 round 2, task task_b8a66ad905f1
+- 2026-11-23T14:57:49Z verdict — coord 6 APPROVE
+- 2026-11-23T14:58:12Z note — all coords approved; closeout worker task_3f44a5d2f22c ctx_20cfdc6f833e (MT-SVC-1..11, record-only amendments, ci-evidence L6 note)
