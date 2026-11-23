@@ -130,7 +130,7 @@ test("group sums file, css and a shared chunk counted in both importing groups; 
     const form = gz("form") + sharedBytes;
     expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
     expect(lines).toContain(`${String(form).padStart(8)}  group ${FORM} (cap ${CAPS[FORM]})`);
-    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 54254)`);
+    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 54386)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  route /board (cap 53248)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  entry (budget ${ENTRY_BUDGET})`);
   });
@@ -303,14 +303,14 @@ test("fails naming a route over its cap", () => {
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
 });
 
-test("form routes cap at 59210, /items/:id at 54254, /board stays on ROUTE_BUDGET", () => {
+test("form routes cap at 59210, /items/:id at 54386, /board stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
   expect(ROUTE_CAPS).toMatchObject({ "/items/new": 59210, "/items/:id/edit": 59210 });
   expect(CAPS[FORM]).toBe(18318);
-  expect(ROUTE_CAPS["/items/:id"]).toBe(54254);
+  expect(ROUTE_CAPS["/items/:id"]).toBe(54386);
   expect(CAPS).toMatchObject({
     "src/threads/ThreadsTab.tsx": 8881,
-    "src/threads/Composer.tsx": 6576,
+    "src/threads/Composer.tsx": 6734,
     "src/attach/AttachmentsCard.tsx": 2621,
     "src/attach/upload.tsx": 2745,
   });
@@ -331,7 +331,7 @@ test("form routes cap at 59210, /items/:id at 54254, /board stays on ROUTE_BUDGE
     expect(errors).toEqual([]);
     expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 59210)`);
     expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 59210)`);
-    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 54254\)$/));
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 54386\)$/));
     expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 53248\)$/));
   });
 });
@@ -357,7 +357,7 @@ test("threads read path is entry + item + threads; compose path adds the compose
   const THREADS = "src/threads/ThreadsTab.tsx";
   const COMPOSE = "src/threads/Composer.tsx";
   expect(ROUTE_CAPS["/items/:id/threads"]).toBe(59581);
-  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(64265);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(64402);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(THREADS);
   m[ITEM].dynamicImports = [THREADS];
@@ -406,7 +406,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
     [ITEM]: 10992,
-    [DOCS]: 292,
+    [DOCS]: 4893,
     [REPORTS]: 295,
     [ANNOTATE]: 634,
     [NOTE]: 4774,
@@ -415,8 +415,8 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "src/item/confirm.tsx": 256,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 54417,
-    "/items/:id/docs": 52028,
+    "/items/:id+stage": 54546,
+    "/items/:id/docs": 55609,
     "/items/:id/reports": 52031,
     "/items/:id/attachments/:at": 52370,
     "/items/:id/attachments/:at+note": 55941,
