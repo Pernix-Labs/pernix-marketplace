@@ -17,3 +17,9 @@ run: run_f338934135dc
 - 2026-11-23T08:39:28Z gate — tasks.md approve (foreman msg_308281d45748)
 - 2026-11-23T08:39:35Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_f338934135dc/dag-map.json)
 - 2026-11-23T08:40:06Z note — dispatched T1 ctx_780ff2092519 (spec-1), T2 ctx_a07624144cca (spec-2)
+- 2026-11-23T08:45:36Z note — T2 question: allowed conn.rs PROTOCOL 2 and gen-ts web/src/api/index.ts beyond Files (no overlap with T1; T5 ordered after)
+- 2026-11-23T08:49:45Z worker_done — coord 1, sha b79b186, interface deviations: Def carries data_dir, definition() takes non-default data dir, sun_len_ok takes Os; owner.rs Windows + exec.rs compile-checked only
+- 2026-11-23T08:49:45Z verify-minted — coord 1 round 1, task task_8f50463fa31f
+- 2026-11-23T08:52:10Z verdict — coord 1 APPROVE
+- 2026-11-23T08:52:10Z note — T1 verify notes (non-blocking): fake.rs stop kills only same-process children (fine under DS12); argv.rs launchd start always runs failure-tolerant bootstrap (real error via kickstart; MT-SVC-1/RK2)
+- 2026-11-23T08:52:26Z note — dispatched T3 ctx_c364c0a0269e (spec-3, base spec head 53cb1aa)
