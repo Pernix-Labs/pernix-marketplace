@@ -101,3 +101,6 @@ run: run_bc9f5a809339
 - 2026-11-23T19:23:02Z verify-minted — coord 13 round 1, task task_e0cf5f0a836b
 - 2026-11-23T19:24:38Z verdict — coord 13 APPROVE
 - 2026-11-23T19:24:43Z note — one-off fix list dispatched (task_affdefa83e42): R9.3 upload row buttons offline/read-only, stale row after unmount, Composer aria-busy, image-open toast text, threads-compose ERR_FAILED scope
+- 2026-11-23T19:29:19Z note — task 14 question msg_8651dc4b6f0c: B9 (perf.spec.ts:273) saw AttachmentsCard chunks after click; C ruled O1 (B9 = no ItemPage chunk request + card requested only after item paint), amendment to board-ui B9 for closeout; item.spec.ts:107 strict-mode fix added to task 14 Files. B12 median 32.4 ms, B13 11.0 ms
+- 2026-11-23T19:29:47Z note — fix list cb8faca: RECONNECT duplicated in attach/text.ts (against foreman msg_4e69f715eba4); follow-up sent: import from threads/title.ts, composer upload rows offline rule, upload cap = measured + 128 under standing rule
+- 2026-11-23T19:29:53Z note — state: coords 0-13 approved; 14 running (ctx_737254f1de93, B9 narrowed O1 + item.spec.ts fix); fix-list follow-up ctx_6a471fb33c21 running; then verify fix list + 14, then 15 CI record, closeout (cap table, requirement-to-test table, amendments: editor spot contract, DS18 group rules, B9), review, PR
