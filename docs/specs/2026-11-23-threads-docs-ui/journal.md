@@ -95,3 +95,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:17:21Z note — final-review fix list: (a) attach/upload.tsx:189 FileRows and ImageRows Retry/Remove not disabled offline/read-only (R9.3, DS12); (b) AttachmentsCard.tsx:33 thumb chunk failure reuses upload-start toast text; (c) AttachmentsCard non-image mark is text not icon (acceptable); plus earlier: upload.tsx:155 stale row after unmount, Composer.tsx aria-busy on Failed
 - 2026-11-23T19:20:19Z worker_done — coord 12, sha 33029ab, threads e2e 64 tests (192/192 repeat-each 3), no product bugs
 - 2026-11-23T19:20:19Z verify-minted — coord 12 round 1, task task_b402f1cb0f63
+- 2026-11-23T19:21:29Z verdict — coord 12 APPROVE
+- 2026-11-23T19:21:29Z note — final-review fix list add: e2e/threads-compose.spec.ts:7-17 allows net::ERR_FAILED file-wide, scope to the aborted-chunk test. Caps above brief numbers are per foreman rulings (journal decisions)
