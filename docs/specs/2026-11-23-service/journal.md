@@ -23,3 +23,10 @@ run: run_f338934135dc
 - 2026-11-23T08:52:10Z verdict — coord 1 APPROVE
 - 2026-11-23T08:52:10Z note — T1 verify notes (non-blocking): fake.rs stop kills only same-process children (fine under DS12); argv.rs launchd start always runs failure-tolerant bootstrap (real error via kickstart; MT-SVC-1/RK2)
 - 2026-11-23T08:52:26Z note — dispatched T3 ctx_c364c0a0269e (spec-3, base spec head 53cb1aa)
+- 2026-11-23T09:10:06Z worker_done — coord 3, sha 2a5c1b8, fixed hard-link rename no-op in rollback; try_lock retries WouldBlock 50 ms (fd inheritance window); Daemon trait/Identity in swap.rs for T5
+- 2026-11-23T09:10:06Z verify-minted — coord 3 round 1, task task_6b8c45740787
+- 2026-11-23T09:13:40Z rework-minted — coord 3 round 1, task task_f2a664cf1cdc
+- 2026-11-23T09:13:49Z note — T3 advisories promoted to rework (NotInstalled on absent data dir; purge fail-closed on unknown home per C2)
+- 2026-11-23T09:16:49Z worker_done — coord 3, sha f764cb9, rework1: NotInstalled before lock; purge home-unknown fail-closed
+- 2026-11-23T09:16:49Z verify-minted — coord 3 round 2, task task_eba33483a7f1
+- 2026-11-23T09:18:07Z verdict — coord 3 APPROVE
