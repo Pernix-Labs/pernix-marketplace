@@ -99,3 +99,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:49:21Z note — caps raised 163eab2 after coord 13: AnnotateView 10965->11796 (11668); entry 40150 (810 B headroom)
 - 2026-11-23T23:49:21Z worker_done — coord 13, sha ef7806a, delete Undo + A1-A4 (Approve on current version in annotate, Discard on editor switch/delete, notes skeleton); extra Files NoteEditor.tsx, text.ts, view.test.tsx, notes.test.tsx; D1 beforeunload listener; caps 163eab2
 - 2026-11-23T23:49:21Z verify-minted — coord 13 round 1, task task_dd85aee2baf1
+- 2026-11-23T23:50:45Z verdict — coord 13 APPROVE
+- 2026-11-23T23:50:45Z note — coord 13 verify edge F5: remount within a flush RTT then Delete on the same note leaves a stuck Undo toast (deletes.ts:29 hide early return, NotesPanel.tsx:38 done() targets unmounted hook) -> task 14 addition
