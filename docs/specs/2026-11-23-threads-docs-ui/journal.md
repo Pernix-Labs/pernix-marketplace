@@ -54,3 +54,6 @@ run: run_bc9f5a809339
 - 2026-11-23T18:45:30Z decision — size-check accounting (foreman msg_663362afa283): O1 + guard. groups() skips a statically imported chunk only when it is a dynamic entry with its own capped group; check fails if a route contains the importing group without counting the imported group's chunk. Tests a/b/c. No cap change. Amendment to item-form DS18, recorded in this spec's design.md by task 8
 - 2026-11-23T18:46:12Z verdict — coord 7 APPROVE
 - 2026-11-23T18:46:12Z note — coord 7 contract shipped: onFiles(files, spot), insertAt(text, spot) (differs from design.md DS10 interface); record as amendment at closeout; tasks 9 and 11 told to pass spot. Form group headroom 311 B after 7 (17609/17920) for task 11
+- 2026-11-23T18:47:45Z worker_done — coord 8, sha 2ef0246, read path + check-size O1 guard fe312f2; MoveTo group hole (2513 vs true 4844); panels passes only view
+- 2026-11-23T18:47:45Z verify-minted — coord 8 round 1, task task_1e59bf4e4899
+- 2026-11-23T18:47:45Z note — task 8 sizes: ThreadsTab 6097/7803, Composer 4260/6144, AttachmentsCard 647/2048, upload 1539/2048, ItemPage 10040/10240, FormPage 17365/17920, MoveTo 2513/5073 (was 4844: skips dialogs, no route covers MoveTo), /items/:id 51553/53248, /items/:id/threads 55937/59018, +compose 59131/63444, form routes 58231/58880, entry 40866/40960
