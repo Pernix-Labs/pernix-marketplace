@@ -160,10 +160,12 @@ export function addImages(item: string, files: File[], spot: Spot, api: Row["api
 }
 
 export async function addImage(row: Row) {
+  // A staged file stays "uploading" until its add lands: the form's Save waits on it (F2).
   const u = await start(
     row.item,
     row.file,
-    (u) => (u.state === "uploading" ? put : update)({ ...row, ...u }),
+    (u) =>
+      (u.state === "uploading" ? put : u.state === "failed" ? update : () => {})({ ...row, ...u }),
     row.id,
   );
   if (u.state !== "done") return;
@@ -175,7 +177,12 @@ export async function addImage(row: Row) {
       state: "failed",
       error: r.ok ? "" : uploadError(r.fail, u.file.size),
     });
-  if (row.api) return row.api.current?.insertAt(`![${toNew(u).name}](${at})`, row.spot as Spot);
+  if (row.api) {
+    // Removed, or its editor unmounted: never write into an editor that is gone.
+    if (!rows.get()[row.id]) return;
+    update({ ...row, ...u });
+    return row.api.current?.insertAt(`![${toNew(u).name}](${at})`, row.spot as Spot);
+  }
   drop((x) => x.id !== row.id);
   if (r.ok && r.value.itemView) row.set?.(r.value.itemView, r.value.events);
 }
@@ -213,10 +220,12 @@ export function FileRows({ item, ro, off }: { item: string; ro?: boolean; off?: 
 }
 
 /** Description image rows of `item`; a removed row's attachment stays on the item. */
-export function ImageRows({ item }: { item: string }) {
+export function ImageRows({ item, onBusy }: { item: string; onBusy?: (b: boolean) => void }) {
   const list = Object.values(useStore(rows)).filter((r) => r.item === item && r.api);
   const hint = useId();
   const off = useLive().writable || !list.length ? undefined : hint;
+  const busy = list.some((r) => r.state === "uploading");
+  useEffect(() => onBusy?.(busy), [busy]);
   useEffect(() => () => drop((r) => r.item !== item || !r.api), [item]);
   return (
     <>

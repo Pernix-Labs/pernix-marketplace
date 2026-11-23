@@ -123,6 +123,7 @@ export const READ_ONLY = "This item is read-only.";
 export const openItem = (id: string) => `Open ${id}`;
 export const OTHER_LOGIN = "This item is on another login's board. It can't be edited here.";
 export const RECONNECT = "Reconnect to save.";
+export const WAIT_UPLOADS = "Wait for images to upload.";
 export const changedTo = (value: string) => `Changed to ${value} since you opened it.`;
 export const CHANGED = "Changed since you opened it.";
 export const followUpOf = (id: string) => `Follow-up of ${id}`;
