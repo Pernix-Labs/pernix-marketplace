@@ -99,7 +99,7 @@ describe("ThreadList", () => {
 
 describe("ThreadsTab", () => {
   test("empty state with Start a thread", () => {
-    const out = html(<ThreadsTab view={v()} />);
+    const out = html(<ThreadsTab {...io(v())} />);
     expect(out).toContain("No threads yet");
     expect(out).toContain("the assignee is notified.");
     expect(out).toContain(`href="/items/${ID}/threads?thread=new"`);
@@ -108,29 +108,29 @@ describe("ThreadsTab", () => {
 
   test("mobile empty state uses the shorter body", () => {
     f.mobile = true;
-    const out = html(<ThreadsTab view={v()} />);
+    const out = html(<ThreadsTab {...io(v())} />);
     expect(out).toContain("Each comment starts its own thread.");
     expect(out).not.toContain("assignee is notified");
   });
 
   test("desktop with no open thread shows Pick a thread beside the list", () => {
-    const out = html(<ThreadsTab view={v({ threads: [thread()] })} />);
+    const out = html(<ThreadsTab {...io(v({ threads: [thread()] }))} />);
     expect(out).toContain("Pick a thread");
     expect(out).toContain("New thread");
   });
 
   test("open thread shows header, posts and the composer slot", () => {
     f.url = `/items/${ID}/threads?thread=th_0000000001`;
-    const out = html(<ThreadsTab view={v({ threads: [thread()] })} />);
+    const out = html(<ThreadsTab {...io(v({ threads: [thread()] }))} />);
     expect(out).toContain("1 post");
     expect(out).toContain("Resolve");
-    expect(out).toContain('aria-label="Message"');
+    expect(out).toContain(">Reply</label>");
   });
 
   test("mobile thread screen has a back link and no list", () => {
     f.mobile = true;
     f.url = `/items/${ID}/threads?thread=th_0000000001`;
-    const out = html(<ThreadsTab view={v({ threads: [thread()] })} />);
+    const out = html(<ThreadsTab {...io(v({ threads: [thread()] }))} />);
     expect(out).toContain(`href="/items/${ID}/threads"`);
     expect(out).toContain(">Threads</a>");
     expect(out).not.toContain("Thread list");
@@ -138,15 +138,15 @@ describe("ThreadsTab", () => {
 
   test.each(["done", "abandoned"] as const)("%s item: no actions, no banner", (status) => {
     f.url = `/items/${ID}/threads?thread=th_0000000001`;
-    const out = html(<ThreadsTab view={v({ status, threads: [thread()] })} />);
+    const out = html(<ThreadsTab {...io(v({ status, threads: [thread()] }))} />);
     expect(out).not.toContain("New thread");
     expect(out).not.toContain("Resolve");
-    expect(out).not.toContain('aria-label="Message"');
+    expect(out).toMatch(/<textarea[^>]*readonly/);
     expect(out).not.toContain("another login");
   });
 
   test("another login's item: info banner, no actions, no Start a thread", () => {
-    const out = html(<ThreadsTab view={v({ writable: false })} />);
+    const out = html(<ThreadsTab {...io(v({ writable: false }))} />);
     expect(out).toContain("This item is on another login's board. It can't be changed here.");
     expect(out).not.toContain("Start a thread");
   });
@@ -154,7 +154,7 @@ describe("ThreadsTab", () => {
   test("shell offline: Resolve disabled with Reconnect to send.", () => {
     f.online = false;
     f.url = `/items/${ID}/threads?thread=th_0000000001`;
-    const out = html(<ThreadsTab view={v({ threads: [thread()] })} />);
+    const out = html(<ThreadsTab {...io(v({ threads: [thread()] }))} />);
     expect(out).toMatch(/<button[^>]*disabled[^>]*>Resolve/);
     expect(out).toContain("Reconnect to send.");
   });

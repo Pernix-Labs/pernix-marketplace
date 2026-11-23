@@ -143,3 +143,13 @@ test("Discard dialog: strings, Keep editing first and Danger Discard", () => {
   discard.props.onClick();
   expect(onDiscard).toHaveBeenCalled();
 });
+
+test("stay lets in-page moves pass; other targets still open the dialog", () => {
+  slot = 0;
+  useLeaveGuard(true, false, (to) => to.startsWith("/items/x/threads"));
+  for (const f of pending) f();
+  pending = [];
+  expect(guardFn()("/items/x/threads?thread=t2")).toBe(true);
+  expect(guardFn()("/board")).toBe(false);
+  expect(add).toHaveBeenCalledWith("beforeunload", expect.any(Function));
+});

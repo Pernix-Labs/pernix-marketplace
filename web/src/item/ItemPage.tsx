@@ -85,7 +85,7 @@ export function ItemPage({ params }: { params: Params }) {
       active: onThreads,
     },
   ];
-  const props = { view };
+  const props = { view, set, fresh };
   const threadsPanel = (
     <Panel of={threads} props={props} failed="Can't load this tab" key="threads" />
   );

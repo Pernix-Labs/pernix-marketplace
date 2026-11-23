@@ -1,18 +1,22 @@
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { ItemView } from "../api";
+import type { EventView, ItemView } from "../api";
 import { Button } from "../ui/Button";
 import { ErrorPage } from "../ui/ErrorPage";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 
-export type PartProps = { view: ItemView };
+export type PartProps = {
+  view: ItemView;
+  set(v: ItemView, e?: EventView[]): void;
+  fresh(): Promise<ItemView | null>;
+};
 type Mod = Record<string, ComponentType<PartProps>>;
-export type Part = { name: string; load(): Promise<Mod>; prefetch(): void };
+export type Part<M = Mod> = { name: string; load(): Promise<M>; prefetch(): void };
 
 /** DS1: memoised chunk load (memo cleared on rejection, like item/lazy.tsx); prefetch once, failure swallowed. */
-export function part(name: string, imp: () => Promise<Mod>): Part {
-  let memo: Promise<Mod> | null = null;
+export function part<M = Mod>(name: string, imp: () => Promise<M>): Part<M> {
+  let memo: Promise<M> | null = null;
   let prefetched = false;
   const load = () => {
     if (!memo) {
