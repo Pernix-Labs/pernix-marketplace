@@ -275,6 +275,9 @@ export function MarkdownEditor({
   const onFileEvent = (e: ClipboardEvent | DragEvent) => {
     takeFiles(e, readOnly, onFiles && ((f) => onFiles(f, gesture())));
   };
+  // A file drag must be cancelled, or drop never fires and the browser opens the file.
+  const onDragOver = (e: DragEvent) =>
+    e.dataTransfer?.types.includes("Files") && e.preventDefault();
   const image = !readOnly && (onFiles || imageOff);
 
   const size = mobile ? "touch" : "sm";
@@ -393,6 +396,8 @@ export function MarkdownEditor({
             onKeyDown={onKeyDown}
             onPaste={onFileEvent}
             onDrop={onFileEvent}
+            onDragEnter={onDragOver}
+            onDragOver={onDragOver}
           />
         )}
       </div>

@@ -17,6 +17,8 @@ export type StubProps = {
   online: boolean;
   mobile: boolean;
   eager?: boolean;
+  /** R3.6: the thread is resolved; text a refusal gave back stays editable, but nothing sends. */
+  closed?: boolean;
   onSent?: (r: Sent) => void;
 };
 export type ComposerProps = StubProps & { sel?: Sel };
@@ -29,22 +31,20 @@ export const draftOf = (k: string) => drafts.get()[k] ?? EMPTY;
 export const setDraft = (k: string, d: Draft) => drafts.set({ ...drafts.get(), [k]: d });
 export const edit = (k: string, d: Partial<Draft>) => setDraft(k, { ...draftOf(k), ...d });
 
-/** After `send`: a refusal gives the text back (merged ahead of anything typed since) unless the thread is resolved; a new thread's 200 clears it. */
+/** After `send`: a refusal gives the text back (merged ahead of anything typed since, once if equal); a new thread's 200 clears it. */
 export function settle(k: string, r: Sent, sent: Draft | null): void {
   const cur = draftOf(k);
   if (r.error)
     setDraft(
       k,
-      !r.restore
-        ? { ...EMPTY, error: r.error }
-        : sent
-          ? {
-              body: cur.body ? `${sent.body}\n\n${cur.body}` : sent.body,
-              needsReply: sent.needsReply,
-              uploads: [...sent.uploads, ...cur.uploads],
-              error: r.error,
-            }
-          : { ...cur, error: r.error },
+      sent
+        ? {
+            body: cur.body && cur.body !== sent.body ? `${sent.body}\n\n${cur.body}` : sent.body,
+            needsReply: sent.needsReply,
+            uploads: [...sent.uploads, ...cur.uploads],
+            error: r.error,
+          }
+        : { ...cur, error: r.error },
     );
   else if ("thread" in r) setDraft(k, EMPTY);
 }
@@ -110,6 +110,8 @@ export function ComposerStub(props: StubProps) {
   useEffect(() => {
     if (eager) load();
   }, []);
+  // F6: a file drag must be cancelled here, or drop never fires and the browser opens the file.
+  const over = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
   // F4: files never become a browser navigation; once the editor loads they go to its upload flow.
   const take = (e: ClipboardEvent | DragEvent) => {
     const fs = ("clipboardData" in e ? e.clipboardData : e.dataTransfer)?.files;
@@ -144,6 +146,8 @@ export function ComposerStub(props: StubProps) {
           onFocus={load}
           onPaste={take}
           onDrop={take}
+          onDragEnter={over}
+          onDragOver={over}
           onInput={(e) => {
             edit(k, { body: e.currentTarget.value });
             load();

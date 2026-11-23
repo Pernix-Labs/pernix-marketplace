@@ -430,22 +430,98 @@ test("a refusal after Retry restores the text and the image rows", async ({
   await expect(page.locator(".px-composer__err[role=alert]")).not.toBeEmpty();
 });
 
-test("thread-resolved refusal shows the rule message and drops the text (F6)", async ({
+test("thread-resolved refusal gives the text back; Reply stays off until Reopen (F1)", async ({
   fake,
   page,
   allowed,
 }) => {
   allowed.push(status(409));
-  world(fake);
-  fake.onCommand(() => refusal("thread-resolved"));
+  const w = world(fake);
+  fake.onCommand((id, b) =>
+    (b as CommandKind).kind === "reply" ? refusal("thread-resolved") : w.apply(id, b),
+  );
   await signIn(page, fake, `${BASE}?thread=${YOURS}`);
+  await expect.poll(() => fake.streams()).toBe(1);
   await compose(page, "Too late?");
   await replyButton(page).click();
   await expect(page.locator(".px-composer__err[role=alert]")).toHaveText(
     "That thread is resolved.",
   );
-  await expect(reply(page)).toHaveValue("");
+  await expect(reply(page)).toHaveValue("Too late?");
   await expect(page.getByRole("article", { name: "You, now" })).toHaveCount(0);
+  w.apply(ID, { kind: "resolve-thread", thread: YOURS, note: null });
+  fake.emit({ ...event(ID, "thread-state"), id: { item: ID, key: "live-r", group: 0 } });
+  const t = opened(page, "Which database should we use?");
+  await expect(t.getByRole("button", { name: "Reopen" })).toBeVisible();
+  await expect(reply(page)).not.toHaveAttribute("readonly", "");
+  await expect(replyButton(page)).toBeDisabled();
+  await reply(page).fill("Too late? Reopening.");
+  await t.getByRole("button", { name: "Reopen" }).click();
+  await expect(replyButton(page)).toBeEnabled();
+  await reply(page).fill("");
+  await page.getByRole("link", { name: "Overview" }).click();
+  await expect(page).toHaveURL(`/items/${ID}`);
+});
+
+test("a file dragged onto the reply box drops into the upload flow, stub and editor (F6)", async ({
+  fake,
+  page,
+}) => {
+  world(fake);
+  await signIn(page, fake, `${BASE}?thread=${YOURS}`);
+  const drop = (name: string) =>
+    reply(page).evaluate((el, n) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], n, { type: "image/png" }));
+      const init = { dataTransfer: dt, bubbles: true, cancelable: true };
+      el.dispatchEvent(new DragEvent("dragenter", init));
+      const over = new DragEvent("dragover", init);
+      el.dispatchEvent(over);
+      const fired = el.dispatchEvent(new DragEvent("drop", init));
+      return { over: over.defaultPrevented, drop: !fired };
+    }, name);
+  expect(await drop("one.png"), "the stub cancels dragover and takes the drop").toEqual({
+    over: true,
+    drop: true,
+  });
+  await expect(page.locator(".px-ed")).toBeVisible();
+  await expect(page.locator(".px-upload")).toContainText("one.png");
+  expect(await drop("two.png"), "the editor cancels dragover and takes the drop").toEqual({
+    over: true,
+    drop: true,
+  });
+  await expect(page.locator(".px-upload")).toHaveCount(2);
+  await expect(reply(page)).toHaveValue("");
+});
+
+test("a lost-response Post then Retry opens one thread; the card is locked meanwhile (F2, F3)", async ({
+  fake,
+  page,
+}) => {
+  const w = world(fake);
+  // The daemon applies the post but the response is lost; a resend of the key replays it.
+  let first: CommandReply | null = null;
+  let losing = true;
+  fake.onCommand((id, b) => {
+    if ((b as CommandKind).kind !== "open-thread") return w.apply(id, b);
+    first ??= w.apply(id, b);
+    return losing ? "destroy" : first;
+  });
+  await signIn(page, fake, `${BASE}?thread=new`);
+  const msg = page.getByLabel("Message", { exact: true });
+  await expect(page.locator(".px-ed")).toBeVisible();
+  await msg.fill("foo");
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  const card = page.getByRole("region", { name: "New thread" });
+  await expect(card.locator('[role="status"][aria-live="polite"]')).toHaveText("Couldn't send.");
+  await expect(msg).toHaveAttribute("readonly", "");
+  await expect(card.getByRole("checkbox")).toBeDisabled();
+  losing = false;
+  await card.getByRole("button", { name: "Retry" }).click();
+  await expect(page).toHaveURL(/\?thread=th_\d{10}$/);
+  const opens = fake.mutations().filter((m) => (m.body as { kind: string }).kind === "open-thread");
+  expect(new Set(opens.map((m) => m.key)).size, "every send of one post uses one key").toBe(1);
+  expect(w.view().threads).toHaveLength(THREADS.length + 1);
 });
 
 test("a live post appends without losing the draft", async ({ fake, page }) => {

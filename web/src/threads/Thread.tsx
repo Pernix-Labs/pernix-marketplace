@@ -7,10 +7,10 @@ import { ruleText } from "../text/rules";
 import { age } from "../time";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
-import { ComposerStub, sentRows, settleReply } from "./ComposerStub";
+import { ComposerStub, draftKey, draftOf, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
-import { type Io, landed, type Pending, queue, send, shownPending } from "./send";
+import { type Io, type Pending, queue, send, shownPending } from "./send";
 import {
   newPostText,
   postsText,
@@ -79,9 +79,6 @@ export function Thread({
     t,
     all.filter((p) => p.thread === t.id),
   );
-  useEffect(() => {
-    for (const p of landed(view.id, t)) sentRows.delete(p.key);
-  }, [t, all]);
   // R15.2: one persistent polite region says Sending/Failed; a per-row status mounted with its text is often skipped (F8).
   const states = useRef<Map<string, Pending["state"]> | null>(null);
   const sig = pending.map((p) => p.key + p.state).join();
@@ -179,7 +176,14 @@ export function Thread({
           </li>
         ))}
       </ol>
-      <ComposerStub io={io} thread={t.id} ro={ro || !!resolved} online={online} mobile={mobile} />
+      <ComposerStub
+        io={io}
+        thread={t.id}
+        ro={ro || (!!resolved && !draftOf(draftKey(view.id, t.id)).body)}
+        closed={!!resolved}
+        online={online}
+        mobile={mobile}
+      />
       <div class="px-sr-only" role="status" aria-live="polite">
         {said}
       </div>

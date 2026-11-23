@@ -66,7 +66,7 @@ export async function submit(item: string, thread: string, io: Io): Promise<Sent
   return r;
 }
 
-export function Composer({ io, thread, ro, online, mobile, sel, onSent }: ComposerProps) {
+export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }: ComposerProps) {
   const item = io.view.id;
   const k = draftKey(item, thread);
   const d = useStore(drafts)[k] ?? EMPTY;
@@ -82,7 +82,12 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
     el.setSelectionRange(sel.start, sel.end);
   }, []);
   const off =
-    !d.body.trim() || d.uploads.some((u) => u.state !== "done") || ro || !online || posting;
+    !d.body.trim() ||
+    d.uploads.some((u) => u.state !== "done") ||
+    ro ||
+    closed ||
+    !online ||
+    posting;
   return (
     <div class="px-composer" ref={box}>
       {d.error && (
@@ -106,6 +111,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
             <m.UploadRow
               key={u.id}
               u={u}
+              ro={ro}
               off={online ? undefined : hint}
               onRetry={() => void m.start(item, u.file, (x) => putUpload(k, x), u.id)}
               onRemove={() => edit(k, { uploads: draftOf(k).uploads.filter((x) => x.id !== u.id) })}
