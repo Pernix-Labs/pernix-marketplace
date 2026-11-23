@@ -156,7 +156,9 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
     if let Err(e) = instance.publish(running.boot) {
         eprintln!("pernixd: instance record: {e}");
     }
-    running.wait().map_err(|e| e.to_string())
+    let r = running.wait().map_err(|e| e.to_string());
+    instance.hold_until_exit();
+    r
 }
 
 /// R12: the install record wins over `--service`; a mismatch is logged once, at start.

@@ -304,6 +304,14 @@ impl Instance {
         self.published = true;
         Ok(())
     }
+
+    /// Removes the record but keeps the lock until the process exits, so lock free means exited.
+    pub fn hold_until_exit(self) {
+        if self.published {
+            let _ = std::fs::remove_file(InstanceRec::path(&self.data));
+        }
+        std::mem::forget(self);
+    }
 }
 
 impl Drop for Instance {

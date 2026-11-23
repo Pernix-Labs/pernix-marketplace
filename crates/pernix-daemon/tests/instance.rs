@@ -113,3 +113,33 @@ fn second_start_never_rotates_holder_log() {
     assert!(last.ends_with(&want), "{last}");
     assert_eq!(after.len(), before.len() + last.len() as u64 + 1);
 }
+
+/// `gone` (lock free) must mean exited: a manager `start` on a still-running old daemon is a
+/// no-op, so a lock freed before exit breaks install S9 and restart.
+#[test]
+fn lock_held_until_process_exit() {
+    let s = Scratch::new("inst-exit");
+    let data = s.root.join("data");
+    let log = s.root.join("d.log");
+    let mut p = Proc::spawn(&s, &data, &[OsStr::new("--log-file"), log.as_os_str()]);
+    p.wait_up();
+    let st = std::process::Command::new("kill")
+        .args(["-TERM", &p.pid().to_string()])
+        .status()
+        .expect("kill");
+    assert!(st.success());
+    let end = std::time::Instant::now() + support::PROC_WAIT;
+    while pernix_svc::lock::instance_held(&data).unwrap() {
+        assert!(std::time::Instant::now() < end, "lock still held");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    // The kernel frees the lock during exit; allow the reap a moment, far below the 200 ms log drain.
+    let freed = std::time::Instant::now();
+    while p.child.try_wait().expect("try_wait").is_none() {
+        assert!(
+            freed.elapsed() < std::time::Duration::from_millis(50),
+            "lock free while pernixd still runs"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}

@@ -72,6 +72,10 @@ fn binary_refuses_real_managers() {
 
     // With an install record each verb reaches `pernix_svc::select` and is refused there.
     let data = home.join(".pernix");
+    assert!(
+        !data.join("service.json").exists(),
+        "install/uninstall wrote service.json"
+    );
     std::fs::create_dir_all(&data).unwrap();
     let rec = format!(
         r#"{{"schema":1,"manager":"{}","name":"pernixd","definition":"{}","binDir":"{}","version":"0.0.1","protocol":1,"enabled":true,"installedAt":0}}"#,

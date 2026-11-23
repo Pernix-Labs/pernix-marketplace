@@ -56,11 +56,13 @@ fn fresh_install_registers_starts_and_records() {
     let def = s.def();
     let file = def.file.expect("definition file");
     assert!(file.starts_with(&s.home), "definition under scratch HOME");
-    assert!(
-        std::fs::read_to_string(&file)
-            .unwrap()
-            .contains("io.github.pernix-labs.pernixd")
-    );
+    let text = std::fs::read_to_string(&file).unwrap();
+    if cfg!(target_os = "macos") {
+        assert!(text.contains(pernix_svc::paths::LABEL), "{text}");
+    } else {
+        assert!(file.ends_with(pernix_svc::paths::UNIT), "{}", file.display());
+        assert!(text.contains("run --service systemd"), "{text}");
+    }
 }
 
 #[test]

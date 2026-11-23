@@ -10,6 +10,13 @@ pub fn euid() -> u32 {
     }
 }
 
+/// No uid on Windows: `purge::resolve` ignores it and compares the owner SID
+/// with the token user SID (`owned_by_me`).
+#[cfg(windows)]
+pub const fn euid() -> u32 {
+    0
+}
+
 /// `true` when `path` (not followed) is owned by `uid`.
 #[cfg(unix)]
 pub fn owned_by(path: &std::path::Path, uid: u32) -> std::io::Result<bool> {
