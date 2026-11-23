@@ -20,3 +20,16 @@ export const LOAD_FAILED = "Couldn't load this file.";
 export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}`;
 export const addedText = (actor: string, size: string) =>
   `Attachment · added by ${actor} · ${size}`;
+export const EDIT = "Edit";
+export const SAVE = "Save";
+export const CANCEL = "Cancel";
+export const RETRY = "Retry";
+export const SAVE_FAILED = "Couldn't save the note. Try again.";
+export const NOTE_SAVED = "Note saved";
+export const NOTES_FAILED = "Couldn't load notes.";
+export const EDITOR_FAILED = "Can't load the note editor.";
+export const metaText = (actor: string, time: string) => `${actor} · ${time}`;
+export const countsText = (drafts: number, sent: number) =>
+  [drafts && `${drafts} ${drafts === 1 ? "draft" : "drafts"}`, sent && `${sent} sent`]
+    .filter(Boolean)
+    .join(" · ");

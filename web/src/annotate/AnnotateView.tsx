@@ -1,10 +1,11 @@
 import "./annotate.css";
 import { useMemo, useRef, useState } from "preact/hooks";
+import type { NoteView } from "../api";
 import { bytes } from "../attach/text";
 import { attachmentUrl } from "../client/routes";
 import { DocHead } from "../docs/DocHead";
 import { useRendered } from "../docs/rendered";
-import { Panel, type PartProps, part } from "../item/panels";
+import { type PartProps, part, useGesture } from "../item/panels";
 import { Link } from "../router";
 import { actorText } from "../text/history";
 import { READ_ONLY } from "../threads/title";
@@ -15,16 +16,22 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { parseBlocks } from "./blocks";
+import type { EditorProps } from "./NoteEditor";
+import { cardId, Notes } from "./NotesPanel";
+import { useNotes } from "./notes";
 import { snap } from "./range";
 import { gutterKey, SelectionBar, useSelection } from "./Selection";
 import {
   addedText,
   CLOSE,
   DOWNLOAD,
+  EDITOR_FAILED,
   gutterLabel,
   LOAD_FAILED,
   NOT_FOUND,
   NOT_MARKDOWN,
+  NOTE_SAVED,
+  NOTES_FAILED,
   TO_OVERVIEW,
 } from "./text";
 
@@ -32,12 +39,16 @@ const editor = part("NoteEditor", () => import("./NoteEditor"));
 
 /** DS10: one grid row per daemon block (DV7), gutter = block line range. */
 export function AnnotateView(props: PartProps) {
-  const { view, at } = props;
+  const { view, at, set, fresh } = props;
   const mobile = useMobile();
-  const [note, setNote] = useState(false);
+  const [ed, setEd] = useState<EditorProps["target"] | null>(null);
+  const [said, setSaid] = useState("");
+  const [mod, load] = useGesture(editor);
   const a = view.attachments.find((x) => x.id === at);
   const md = a?.media === "markdown";
   const body = useRendered(view.id, md ? a.id : null);
+  const notes = useNotes(view.id, md ? a.id : null, view);
+  const list = notes.state === "ok" ? notes.notes : [];
   const base = `/items/${view.id}`;
   const size = mobile ? "mobile" : "page";
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
@@ -45,7 +56,19 @@ export function AnnotateView(props: PartProps) {
   const blocks = useMemo(() => (html ? parseBlocks(html) : []), [html]);
   const docRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useSelection(blocks, docRef, md && !ro);
-  const add = () => setNote(true);
+  const open = (t: EditorProps["target"]) => {
+    setEd(t);
+    setSaid("");
+    if (mod === null || mod === "failed") void load();
+  };
+  const add = () => range && open({ lines: { start: range.start, end: range.end } });
+  const saved = (v: typeof view | null) => {
+    if (v) set(v);
+    else void fresh();
+    setEd(null);
+    setRange(null);
+    setSaid(NOTE_SAVED);
+  };
   const btn = `px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`;
 
   if (!a || !md)
@@ -104,6 +127,7 @@ export function AnnotateView(props: PartProps) {
           <div class="px-annotate__doc" ref={docRef}>
             {blocks.map((b, i) => {
               const on = !!range && b.from >= range.start && b.to <= range.end;
+              const hits = list.filter((n) => n.lines.start <= b.to && n.lines.end >= b.from);
               return (
                 <div key={b.from} class="px-annotate__row" data-row={i}>
                   <button
@@ -113,6 +137,7 @@ export function AnnotateView(props: PartProps) {
                     data-row={i}
                     disabled={ro}
                     aria-pressed={ro ? undefined : on}
+                    aria-describedby={hits.length ? hits.map(cardId).join(" ") : undefined}
                     onClick={() => setRange(snap(blocks, i, i))}
                     onKeyDown={(e) => {
                       const r = gutterKey(range, blocks, i, e);
@@ -123,10 +148,17 @@ export function AnnotateView(props: PartProps) {
                     }}
                   >
                     {b.from}
+                    {hits
+                      .filter((n) => n.lines.start >= b.from)
+                      .map((n) => (
+                        <span key={n.id} class="px-note__num" aria-hidden="true">
+                          {n.number}
+                        </span>
+                      ))}
                   </button>
                   <MarkdownHtml
                     html={b.html}
-                    class={`px-annotate__block${on ? " px-annotate__block--on" : ""}`}
+                    class={`px-annotate__block${on ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
                   />
                   {!mobile && range?.end === b.to && bar}
                 </div>
@@ -151,22 +183,46 @@ export function AnnotateView(props: PartProps) {
           </div>
         )}
         {mobile && bar}
-        {/* Task 12 fills the notes panel (DS12). */}
         <aside class="px-annotate__notes" aria-label="Notes">
-          {note ? (
-            <Panel of={editor} props={props} failed="Can't load the note editor" />
-          ) : (
-            !ro && (
-              <Button
-                variant="secondary"
-                size={mobile ? "touch" : "md"}
-                onClick={() => setNote(true)}
-                onPointerEnter={editor.prefetch}
-              >
-                Add note
+          {ed &&
+            (mod && mod !== "failed" ? (
+              <mod.NoteEditor
+                key={"note" in ed ? ed.note.id : "add"}
+                item={view.id}
+                at={a.id}
+                target={ed}
+                mobile={mobile}
+                onSaved={saved}
+                onCancel={() => setEd(null)}
+              />
+            ) : mod === "failed" ? (
+              <p class="px-noteed__err" role="alert">
+                {EDITOR_FAILED}{" "}
+                <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={load}>
+                  Retry
+                </Button>
+              </p>
+            ) : (
+              <Skeleton />
+            ))}
+          {notes.state === "failed" ? (
+            <p class="px-noteed__err" role="alert">
+              {NOTES_FAILED}{" "}
+              <Button variant="secondary" size={mobile ? "touch" : "sm"} onClick={notes.retry}>
+                Retry
               </Button>
-            )
+            </p>
+          ) : (
+            <Notes
+              notes={list}
+              ro={ro}
+              mobile={mobile}
+              onEdit={(n: NoteView) => open({ note: n })}
+            />
           )}
+          <div class="px-sr-only" role="status" aria-live="polite">
+            {said}
+          </div>
         </aside>
       </div>
     </section>
