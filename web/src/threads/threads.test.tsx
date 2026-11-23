@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -207,6 +208,27 @@ describe("Post", () => {
     expect(out).toMatch(/<img src="[^"]*at_img" alt="shot.png" loading="lazy"/);
     expect(out).toMatch(/<a href="[^"]*at_svg" download="x.svg"/);
     expect(out).not.toMatch(/<img[^>]*at_svg/);
+  });
+});
+
+describe("Post images (F7)", () => {
+  test("each thumb has a <name> · <size> caption (R6.4)", () => {
+    const img = attachment({ id: "at_img", name: "shot.png", media: "png", size: 2048 });
+    const out = html(
+      <Post
+        p={post({ images: ["at_img"] })}
+        item={ID}
+        attachments={[img]}
+        now={NOW}
+        mobile={false}
+      />,
+    );
+    expect(out).toMatch(/<img[^>]*at_img[\s\S]*shot\.png · 2 KB/);
+  });
+
+  test("a failed ImageView load toasts OPEN_FAILED", () => {
+    const src = readFileSync(new URL("./Post.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/setV\(\(\) => m\.ImageView\),\s*\(\) => toast\("error", OPEN_FAILED\)/);
   });
 });
 

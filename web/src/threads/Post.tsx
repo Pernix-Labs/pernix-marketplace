@@ -2,12 +2,14 @@ import type { ComponentType } from "preact";
 import { useState } from "preact/hooks";
 import type { AttachmentView, PostView } from "../api";
 import { display } from "../attach/display";
+import { bytes, OPEN_FAILED } from "../attach/text";
 import { attachmentUrl } from "../client/routes";
 import { useBoard } from "../live";
 import { Link } from "../router";
 import { Avatar, LOGOS } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { toast } from "../ui/toasts";
 import { authorText } from "./text";
 
 type View = ComponentType<{ item: string; a: AttachmentView; onClose(): void }>;
@@ -27,16 +29,24 @@ export function timeText(ms: number, now: number): string {
 function Image({ item, a }: { item: string; a: AttachmentView }) {
   const [V, setV] = useState<View | null>(null);
   return (
-    <>
+    <span class="px-post__image">
       <button
         type="button"
         class="px-post__thumb"
-        onClick={() => import("../attach/upload").then((m) => setV(() => m.ImageView))}
+        onClick={() =>
+          import("../attach/upload").then(
+            (m) => setV(() => m.ImageView),
+            () => toast("error", OPEN_FAILED),
+          )
+        }
       >
         <img src={attachmentUrl(item, a.id)} alt={a.name} loading="lazy" />
       </button>
+      <span class="px-post__cap">
+        {a.name} · {bytes(a.size)}
+      </span>
       {V && <V item={item} a={a} onClose={() => setV(null)} />}
-    </>
+    </span>
   );
 }
 
