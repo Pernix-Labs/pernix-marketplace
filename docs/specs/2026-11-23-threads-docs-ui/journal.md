@@ -35,3 +35,6 @@ run: run_bc9f5a809339
 - 2026-11-23T18:27:42Z worker_done — coord 0, sha 3a13131, existing caps raised per ruling; ROUTE_CAPS comment still cites old ruling msg_154d4cebf643 (task 1 may update)
 - 2026-11-23T18:27:42Z verify-minted — coord 0 round 1, task task_40bd4089cabb
 - 2026-11-23T18:28:21Z verdict — coord 0 APPROVE
+- 2026-11-23T18:32:59Z note — task 1 sizes (shell measured / cap): entry 40835/40960; groups FormPage 16902/17920, ItemPage 9868/10240, MoveTo 4844/5073, dialogs 2329/2668, ThreadsTab 474/7803, Composer 3812/6144, AttachmentsCard 346/2048, upload 99/2048; routes /board 40835/53248, /items/:id 51049/53248, /items/:id/threads read 51177/59018, +compose 53920/63444, /items/new and /items/:id/edit 57737/58880. Risk: compose group shell + estimate + margin = 7074 > 6144 (MarkdownHtml 1069 B in compose group, not in design estimate); task 9 measures real bytes and asks foreman if over
+- 2026-11-23T18:32:59Z worker_done — coord 1, sha 1a85e8e, shells, editor/guard moves, Threads tab, new caps; compose cap risk noted
+- 2026-11-23T18:32:59Z verify-minted — coord 1 round 1, task task_0fba1428494d
