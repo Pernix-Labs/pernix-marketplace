@@ -62,7 +62,8 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
   const k = draftKey(item, thread);
   const d = useStore(drafts)[k] ?? EMPTY;
   const isNew = thread === "new";
-  const posting = useStore(queue(item)).some((p) => isNew && p.thread === "new");
+  const pend = useStore(queue(item)).find((p) => isNew && p.thread === "new");
+  const posting = !!pend;
   const box = useRef<HTMLDivElement>(null);
   const hint = useId();
   useLayoutEffect(() => {
@@ -103,6 +104,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
             <m.UploadRow
               key={u.id}
               u={u}
+              off={online ? undefined : hint}
               onRetry={() => void m.start(item, u.file, (x) => putUpload(k, x), u.id)}
               onRemove={() => edit(k, { uploads: draftOf(k).uploads.filter((x) => x.id !== u.id) })}
             />
@@ -119,7 +121,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
           variant="primary"
           size={mobile ? "touch" : "md"}
           disabled={off}
-          aria-busy={posting}
+          aria-busy={pend?.state === "sending"}
           aria-describedby={online ? undefined : hint}
           onClick={() => void submit(item, thread, io).then((r) => onSent?.(r))}
         >

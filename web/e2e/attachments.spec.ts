@@ -131,6 +131,30 @@ test.describe("refused upload", () => {
   });
 });
 
+test.describe("offline upload row", () => {
+  test.use({ allowed: [/Failed to load resource.*413/] });
+  test("Retry and Remove are disabled with Reconnect to send.", async ({ page, fake }) => {
+    fake.onUpload(() => refusal({ "too-large": 1024 * 1024 }));
+    await ready(page, fake, view());
+    await card(page)
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "big.bin",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.alloc(1536 * 1024, 1),
+      });
+    await expect(card(page).getByRole("alert")).toHaveText("1.5 MB · limit is 1 MB");
+    for (const name of ["Retry", "Remove"])
+      await expect(card(page).getByRole("button", { name })).toBeEnabled();
+    fake.down(true);
+    for (const name of ["Retry", "Remove"]) {
+      const b = card(page).getByRole("button", { name });
+      await expect(b).toBeDisabled();
+      await expect(b).toHaveAccessibleDescription("Reconnect to send.");
+    }
+  });
+});
+
 test("image thumb opens the overlay; Escape closes it and focus returns", async ({
   page,
   fake,

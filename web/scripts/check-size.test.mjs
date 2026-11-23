@@ -312,7 +312,7 @@ test("form routes cap at 59210, /items/:id at 53607, /board stays on ROUTE_BUDGE
     "src/threads/ThreadsTab.tsx": 8113,
     "src/threads/Composer.tsx": 6576,
     "src/attach/AttachmentsCard.tsx": 2621,
-    "src/attach/upload.tsx": 2350,
+    "src/attach/upload.tsx": 2745,
   });
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);

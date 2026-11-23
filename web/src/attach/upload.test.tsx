@@ -10,12 +10,26 @@ const f = vi.hoisted(() => ({
   reply: null as unknown as Result<unknown>,
   /** Command reply when it differs from the upload's. */
   cmd: undefined as Result<unknown> | undefined,
+  online: true,
+  gate: undefined as Promise<void> | undefined,
+  effects: [] as (() => (() => void) | undefined)[],
+}));
+
+vi.mock("preact/hooks", async (orig) => ({
+  ...(await orig<typeof import("preact/hooks")>()),
+  useEffect: (fn: () => (() => void) | undefined) => void f.effects.push(fn),
+}));
+
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  useLive: () => ({ writable: f.online }),
 }));
 
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
   upload: async (id: string, _b: Blob, media: string, key: string) => {
     f.uploads.push({ id, media, key });
+    await f.gate;
     return f.reply;
   },
   command: async (id: string, body: CommandKind, key: string) => {
@@ -40,6 +54,8 @@ beforeEach(() => {
   f.uploads = [];
   f.commands = [];
   f.cmd = undefined;
+  f.gate = undefined;
+  f.effects = [];
 });
 
 describe("start", () => {
@@ -159,6 +175,32 @@ describe("addImages / ImageRows (R8)", () => {
   });
 });
 
+describe("rows of an unmounted owner (R8)", () => {
+  test("an image that settles after ImageRows unmounts does not come back", async () => {
+    let finish = () => {};
+    f.gate = new Promise<void>((r) => {
+      finish = r;
+    });
+    f.reply = { ok: true, status: 200, value: staged };
+    f.cmd = apiFail(422, { "bad-request": { field: "name" } }, "bad name");
+    const p = addImage({
+      item: "I-7",
+      spot: { at: 0 },
+      api: { current: { insertAt: vi.fn() } },
+      file: file(),
+      id: "u7",
+      key: "k7",
+      state: "uploading",
+    });
+    expect(renderToString(<ImageRows item="I-7" />)).toContain("shot.png");
+    const unmount = f.effects.pop()?.();
+    unmount?.();
+    finish();
+    await p;
+    expect(renderToString(<ImageRows item="I-7" />)).toBe("");
+  });
+});
+
 describe("addFiles / FileRows (R7.3)", () => {
   const ev = { detail: { op: { "attachment-added": "at_9" } } } as unknown as EventView;
   const view = { id: "I-5" } as ItemView;
@@ -224,6 +266,51 @@ describe("UploadRow", () => {
     expect(html).toContain("Remove");
     expect(html).not.toContain("Retry");
     expect(html).not.toContain("progressbar");
+  });
+});
+
+describe("offline and read-only rows (R9.3, DS12)", () => {
+  const failed = {
+    item: "I-8",
+    file: file(),
+    id: "u8",
+    key: "k8",
+    state: "uploading" as const,
+  };
+  const refuse = async () => {
+    f.reply = { ok: true, status: 200, value: staged };
+    f.cmd = apiFail(422, { "bad-request": { field: "name" } }, "bad name");
+    await addImage(failed);
+    await addImage({ ...failed, id: "u9", api: { current: undefined }, spot: { at: 0 } });
+  };
+  const buttons = (html: string) => html.match(/<button[^>]*>(Retry|Remove)/g) ?? [];
+
+  test("offline: Retry and Remove disabled, described by Reconnect to send.", async () => {
+    await refuse();
+    f.online = false;
+    const card = renderToString(<FileRows item="I-8" off="hint" />);
+    const img = renderToString(<ImageRows item="I-8" />);
+    f.online = true;
+    expect(buttons(card)).toHaveLength(2);
+    for (const b of buttons(card)) expect(b).toMatch(/disabled[^>]*aria-describedby="hint"/);
+    expect(buttons(img)).toHaveLength(2);
+    const id = img.match(/aria-describedby="([^"]+)"/)?.[1];
+    for (const b of buttons(img)) expect(b).toMatch(/disabled/);
+    expect(img).toMatch(new RegExp(`id="${id}"[^>]*>Reconnect to send.`));
+  });
+
+  test("online: enabled, no hint", async () => {
+    await refuse();
+    const img = renderToString(<ImageRows item="I-8" />);
+    expect(buttons(img).join("")).not.toContain("disabled");
+    expect(img).not.toContain("Reconnect to send.");
+  });
+
+  test("read-only: Retry and Remove hidden, the row stays", async () => {
+    await refuse();
+    const card = renderToString(<FileRows item="I-8" ro />);
+    expect(card).toContain("bad name");
+    expect(buttons(card)).toEqual([]);
   });
 });
 

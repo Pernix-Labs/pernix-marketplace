@@ -5,13 +5,14 @@ import { collectErrors, expect, test as shared } from "./test";
 
 // The aborted compose chunk logs one resource error per load attempt.
 const ABORTED = "Failed to load resource: net::ERR_FAILED";
-const test = shared.extend({
-  page: async ({ context }, use) => {
+const test = shared.extend<{ aborted: boolean }>({
+  aborted: [false, { option: true }],
+  page: async ({ context, aborted }, use) => {
     const page = await context.newPage();
     const errors = await collectErrors(page);
     await use(page);
     expect(
-      errors.filter((e) => e !== ABORTED),
+      errors.filter((e) => !(aborted && e === ABORTED)),
       "console errors, page errors or CSP violations",
     ).toEqual([]);
   },
@@ -103,23 +104,26 @@ test("New thread loads the compose chunk without a focus", async ({ fake, page }
   expect(seen).toHaveLength(1);
 });
 
-test("an aborted compose chunk shows Can't load the editor; Retry renders it, draft kept", async ({
-  fake,
-  page,
-}) => {
-  const seen = loads(page, COMPOSER);
-  await page.route(COMPOSER, (r) => r.abort());
-  await open(page, fake);
-  await reply(page).click();
-  await reply(page).pressSequentially("keep me");
-  const alert = page.getByRole("alert").filter({ hasText: "Can't load the editor" });
-  await expect(alert).toBeVisible();
-  await expect(reply(page)).toHaveValue("keep me");
-  const failed = seen.length;
-  await page.unroute(COMPOSER);
-  await alert.getByRole("button", { name: "Retry" }).click();
-  await expect(editor(page)).toBeVisible();
-  await expect(reply(page)).toHaveValue("keep me");
-  await expect(alert).toHaveCount(0);
-  expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
+test.describe("aborted compose chunk", () => {
+  test.use({ aborted: true });
+  test("an aborted compose chunk shows Can't load the editor; Retry renders it, draft kept", async ({
+    fake,
+    page,
+  }) => {
+    const seen = loads(page, COMPOSER);
+    await page.route(COMPOSER, (r) => r.abort());
+    await open(page, fake);
+    await reply(page).click();
+    await reply(page).pressSequentially("keep me");
+    const alert = page.getByRole("alert").filter({ hasText: "Can't load the editor" });
+    await expect(alert).toBeVisible();
+    await expect(reply(page)).toHaveValue("keep me");
+    const failed = seen.length;
+    await page.unroute(COMPOSER);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(editor(page)).toBeVisible();
+    await expect(reply(page)).toHaveValue("keep me");
+    await expect(alert).toHaveCount(0);
+    expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
+  });
 });

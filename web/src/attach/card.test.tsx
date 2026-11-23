@@ -85,6 +85,13 @@ describe("AttachmentsCard", () => {
     expect(out).toContain("Reconnect to send.");
   });
 
+  test("a failed ImageView load toasts its own text, not the upload one", async () => {
+    const T = await import("./text");
+    expect(T.OPEN_FAILED).toBe("Couldn't open the image. Try again.");
+    const src = readFileSync(new URL("./AttachmentsCard.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/setV\(\(\) => m\.ImageView\),\s*\(\) => toast\("error", OPEN_FAILED\)/);
+  });
+
   test("no static import of upload or ImageView", () => {
     const src = readFileSync(new URL("./AttachmentsCard.tsx", import.meta.url), "utf8");
     expect(src).not.toMatch(/^import [^"]*from "\.\/(upload|ImageView)"/m);
