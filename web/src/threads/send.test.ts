@@ -121,11 +121,24 @@ describe("send", () => {
       fail: {
         type: "api",
         status: 409,
+        error: { kind: "rule", detail: { rule: "item-terminal" }, message: "raw" },
+      },
+    });
+    expect(await done).toEqual({ restore: p, error: "This item is read-only." });
+    expect(dirty(item)).toBe(false);
+  });
+
+  it("does not restore a reply refused because the thread is resolved (F6)", async () => {
+    const done = send(item, pending(), io());
+    await settle({
+      ok: false,
+      fail: {
+        type: "api",
+        status: 409,
         error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
       },
     });
-    expect(await done).toEqual({ restore: p, error: "That thread is resolved." });
-    expect(dirty(item)).toBe(false);
+    expect(await done).toEqual({ error: "That thread is resolved." });
   });
 
   it("uses the error message when the refusal is not a rule", async () => {

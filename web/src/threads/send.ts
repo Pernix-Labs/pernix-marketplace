@@ -20,6 +20,7 @@ export type Io = {
   fresh: () => Promise<ItemView | null>;
 };
 
+/** `restore` is absent on a refusal whose text can't go back: the thread is resolved (F6). */
 export type Sent = { thread?: string; restore?: Pending; error?: string };
 
 // Page-lifetime memory only: nothing goes to browser storage (C3).
@@ -48,7 +49,7 @@ export function dirty(item: string): boolean {
   return queue(item).get().length > 0;
 }
 
-function patch(item: string, key: string, next: Pending | null): void {
+export function patch(item: string, key: string, next: Pending | null): void {
   const s = queue(item);
   s.set(s.get().flatMap((p) => (p.key !== key ? [p] : next ? [next] : [])));
 }
@@ -96,10 +97,8 @@ export async function send(item: string, p: Pending, io: Io): Promise<Sent> {
   if (f.type === "api" && f.status < 500 && f.status !== 401) {
     patch(item, p.key, null);
     const d = f.error.detail;
-    return {
-      restore: p,
-      error: "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message,
-    };
+    const error = "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message;
+    return "rule" in d && d.rule === "thread-resolved" ? { error } : { restore: p, error };
   }
   patch(item, p.key, { ...p, state: "failed" });
   return {};

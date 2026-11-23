@@ -29,20 +29,22 @@ export const draftOf = (k: string) => drafts.get()[k] ?? EMPTY;
 export const setDraft = (k: string, d: Draft) => drafts.set({ ...drafts.get(), [k]: d });
 export const edit = (k: string, d: Partial<Draft>) => setDraft(k, { ...draftOf(k), ...d });
 
-/** After `send`: a refusal gives the text back (merged ahead of anything typed since); a new thread's 200 clears it. */
+/** After `send`: a refusal gives the text back (merged ahead of anything typed since) unless the thread is resolved; a new thread's 200 clears it. */
 export function settle(k: string, r: Sent, sent: Draft | null): void {
   const cur = draftOf(k);
   if (r.error)
     setDraft(
       k,
-      sent
-        ? {
-            body: cur.body ? `${sent.body}\n\n${cur.body}` : sent.body,
-            needsReply: sent.needsReply,
-            uploads: [...sent.uploads, ...cur.uploads],
-            error: r.error,
-          }
-        : { ...cur, error: r.error },
+      !r.restore
+        ? { ...EMPTY, error: r.error }
+        : sent
+          ? {
+              body: cur.body ? `${sent.body}\n\n${cur.body}` : sent.body,
+              needsReply: sent.needsReply,
+              uploads: [...sent.uploads, ...cur.uploads],
+              error: r.error,
+            }
+          : { ...cur, error: r.error },
     );
   else if ("thread" in r) setDraft(k, EMPTY);
 }
