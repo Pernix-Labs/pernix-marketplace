@@ -1,0 +1,80 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLive } from "../live";
+import { Button } from "../ui/Button";
+import { useMobile } from "../ui/media";
+import { Overlay } from "../ui/Overlay";
+import { Textarea } from "../ui/Textarea";
+
+export type ConfirmProps = {
+  title: string;
+  body: string;
+  confirm: string;
+  busyLabel: string;
+  tone: "primary" | "danger";
+  reason?: { label: string; helper: string };
+  busy: boolean;
+  error: string | null;
+  onConfirm(reason?: string): void;
+  onClose(): void;
+};
+
+export function initialFocus(root: ParentNode | null): void {
+  (
+    root?.querySelector<HTMLElement>("textarea") ??
+    root?.querySelector<HTMLElement>(".px-confirm__cancel")
+  )?.focus();
+}
+
+export function Confirm(p: ConfirmProps) {
+  const { writable } = useLive();
+  const mobile = useMobile();
+  const size = mobile ? "touch" : "md";
+  const [reason, setReason] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  // Runs after the modal's own focus (child layout effects first), so this one wins.
+  useLayoutEffect(() => initialFocus(box.current?.closest('[role="dialog"]') ?? null), []);
+  const ready = !p.busy && writable && (!p.reason || reason.trim() !== "");
+  return (
+    <Overlay
+      size="sm"
+      title={p.title}
+      summary={p.body}
+      onClose={p.onClose}
+      footer={[
+        <Button key="c" class="px-confirm__cancel" size={size} onClick={p.onClose}>
+          Cancel
+        </Button>,
+        <Button
+          key="p"
+          variant={p.tone}
+          size={size}
+          disabled={!ready}
+          aria-busy={p.busy || undefined}
+          onClick={() => p.onConfirm(p.reason ? reason : undefined)}
+        >
+          {p.busy ? p.busyLabel : p.confirm}
+        </Button>,
+      ]}
+    >
+      <div ref={box} class="px-confirm">
+        {p.reason && (
+          <Textarea
+            label={p.reason.label}
+            helper={p.reason.helper}
+            error={p.error ?? undefined}
+            size={size}
+            required
+            value={reason}
+            onInput={(e) => setReason(e.currentTarget.value)}
+          />
+        )}
+        {!p.reason && p.error && (
+          <p class="px-confirm__error" role="alert">
+            {p.error}
+          </p>
+        )}
+        {!writable && <p class="px-confirm__hint">Reconnect to send.</p>}
+      </div>
+    </Overlay>
+  );
+}
