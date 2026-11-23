@@ -45,3 +45,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:17:13Z verify-minted — coord 10 round 1, task task_24734a95812f
 - 2026-11-23T23:19:07Z verdict — coord 5 APPROVE
 - 2026-11-23T23:19:07Z note — coord 5 verify follow-ups queued for a one-off fix: F1 ConfirmDialog.tsx:76 hardcoded 'Reconnect to send.' -> import RECONNECT (no forks); F2 confirm.tsx:75 stage fallback code-review when flag clears; F3 Header.tsx:62 typeof flag checks -> exhaustive FlagReason narrowing (DS7)
+- 2026-11-23T23:19:50Z note — coord 15 Q msg_7cf8efa04f97: Notice.tsx (item group) pulled reports/text+model into ItemPage chunk (+667 B). Ruled A: coord 15 widens Files to item/Notice.tsx, reports/model.ts, new reports/cap.ts (single home of ordinal/capTitle/CAP_BODY/openReport); remaining shared 'rendered' chunk overs raised as chunking overhead. Amendment to record at closeout.
+- 2026-11-23T23:20:15Z verdict — coord 10 APPROVE
+- 2026-11-23T23:20:15Z note — coord 10 verify notes: (a) annotate hides DocHead Request changes link by CSS only, untested -> task 17 asserts absence; (b) annotate view of an older spec-doc version shows DocHead Approve for the current version -> task 7 must show Approve only when the displayed attachment is the doc's current version (D6: hash of the version on screen)
