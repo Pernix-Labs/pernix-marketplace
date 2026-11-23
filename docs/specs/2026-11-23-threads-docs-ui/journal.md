@@ -32,3 +32,6 @@ run: run_bc9f5a809339
 - 2026-11-23T14:49:30Z verify-minted — coord 5 round 1, task task_58a2e1eca719
 - 2026-11-23T14:51:09Z verdict — coord 5 APPROVE
 - 2026-11-23T18:26:34Z decision — cap ruling: human (th_9956dddbbe) delegated bundle caps to foreman: 'Do not sacrifice functionality for a lower bundle. Aim for the smallest bundle that meets my functional and non-functional requirements. Don't bother me with such small decisions. Make them yourself.' Foreman (msg_3a0cf208a2a7) ruled O1: item group 10240, form group 17920, form routes 58880; entry, /board, /items/:id unchanged; new caps never above threads 8192, compose 6144, attachments 2048, upload 2048, read route 59392, compose route 64512; cap commits quote both; later cap questions to foreman
+- 2026-11-23T18:27:42Z worker_done — coord 0, sha 3a13131, existing caps raised per ruling; ROUTE_CAPS comment still cites old ruling msg_154d4cebf643 (task 1 may update)
+- 2026-11-23T18:27:42Z verify-minted — coord 0 round 1, task task_40bd4089cabb
+- 2026-11-23T18:28:21Z verdict — coord 0 APPROVE
