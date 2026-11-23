@@ -63,3 +63,5 @@ run: run_bc9f5a809339
 - 2026-11-23T18:49:44Z note — carry to coord 9: Thread.tsx:143 offline Retry needs aria-describedby 'Reconnect to send.'; pass set/fresh via panels.tsx/ItemPage.tsx:90. carry to coord 14: ThreadsTab.tsx:65 threads-paint mark set even when no list renders
 - 2026-11-23T18:50:09Z note — task 11 question msg_6aa1fa78cd3c: form group 18125/17920 with DS10 wiring in MainPanel; C approved O1 (image rows + addImage + helper string into upload group, Files += attach/upload.tsx, attach/text.ts, attach/upload.test.tsx), no cap change
 - 2026-11-23T18:52:13Z note — one-off group guard 3695e88 merged (C reviewed diff: onRoute gates the skip, route guard kept, test d). MoveTo 4839/5073; all caps pass
+- 2026-11-23T18:52:59Z worker_done — coord 11, sha e8c52ed, description images on edit; FormPage 17897/17920 (23 B left); upload chunk failure silent (design error table says toast)
+- 2026-11-23T18:52:59Z verify-minted — coord 11 round 1, task task_e3070e7eec87
