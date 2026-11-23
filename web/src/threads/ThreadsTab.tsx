@@ -1,15 +1,17 @@
 import "./threads.css";
-import type { ComponentType } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { EventView, ItemView } from "../api";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { PartProps } from "../item/panels";
 import { useLive } from "../live";
 import { Link, navigate, useRoute } from "../router";
+import { useStore } from "../store";
 import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { EmptyState } from "../ui/EmptyState";
+import { useLeaveGuard } from "../ui/guard";
 import { useMobile } from "../ui/media";
-import type { Io } from "./send";
+import { composer, dirty, drafts } from "./ComposerStub";
+import { NewThread } from "./NewThread";
+import { type Io, queue } from "./send";
 import { Thread } from "./Thread";
 import { ThreadList } from "./ThreadList";
 import {
@@ -21,33 +23,7 @@ import {
   READ_ONLY,
 } from "./text";
 
-type Composer = ComponentType<{ value: string; onInput(v: string): void; item: string }>;
-
-// shortcut: `item/panels.tsx` passes only `view` today; until it adds `set`/`fresh`, the event re-read applies 200s.
-export type TabProps = PartProps & {
-  set?: (v: ItemView, e?: EventView[]) => void;
-  fresh?: () => Promise<ItemView | null>;
-};
-
-function Slot({ item }: { item: string }) {
-  const [draft, setDraft] = useState("");
-  const [C, setC] = useState<Composer | null>(null);
-  const load = () =>
-    import("./Composer").then(
-      (m) => setC(() => m.Composer),
-      () => {},
-    );
-  return C ? (
-    <C value={draft} onInput={setDraft} item={item} />
-  ) : (
-    <textarea
-      aria-label="Message"
-      value={draft}
-      onFocus={(e) => !e.currentTarget.value && load()}
-      onInput={(e) => setDraft(e.currentTarget.value)}
-    />
-  );
-}
+export type TabProps = PartProps;
 
 export function ThreadsTab({ view, set, fresh }: TabProps) {
   const { url } = useRoute();
@@ -69,7 +45,11 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   }, []);
 
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
-  const io: Io = { view, set: set ?? (() => {}), fresh: fresh ?? (async () => null) };
+  const io: Io = { view, set, fresh };
+  useStore(drafts);
+  useStore(queue(view.id));
+  // R3.8: drafts survive a thread switch, so moves inside the tab pass.
+  const { dialog } = useLeaveGuard(dirty(view.id), false, (to) => to.split(/[?#]/)[0] === base);
   const size = mobile ? "touch" : "sm";
   const startHref = `${base}?thread=new`;
   const banner = !view.writable && (
@@ -80,12 +60,17 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
     return (
       <section class="px-threads" aria-label="Threads">
         {banner}
+        {dialog}
         <EmptyState
           title={EMPTY_TITLE}
           size={mobile ? "mobile" : "page"}
           action={
             !ro && (
-              <Link href={startHref} class={`px-btn px-btn--primary px-btn--${size}`}>
+              <Link
+                href={startHref}
+                class={`px-btn px-btn--primary px-btn--${size}`}
+                onPointerEnter={composer.prefetch}
+              >
                 Start a thread
               </Link>
             )
@@ -102,7 +87,11 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
         <h2 class="px-panel__title">Threads</h2>
         <span class="px-panel__meta">{view.threads.length} threads</span>
         {!ro && (
-          <Link href={startHref} class={`px-btn px-btn--secondary px-btn--${size}`}>
+          <Link
+            href={startHref}
+            class={`px-btn px-btn--secondary px-btn--${size}`}
+            onPointerEnter={composer.prefetch}
+          >
             New thread
           </Link>
         )}
@@ -111,15 +100,9 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
     </section>
   );
   const right = t ? (
-    <>
-      <Thread key={t.id} t={t} io={io} ro={ro} online={online} now={now} mobile={mobile} />
-      {!ro && t.state === "open" && <Slot key={t.id} item={view.id} />}
-    </>
+    <Thread key={t.id} t={t} io={io} ro={ro} online={online} now={now} mobile={mobile} />
   ) : q === "new" && !ro ? (
-    <section class="px-panel" aria-label="New thread">
-      <h2 class="px-panel__title">New thread</h2>
-      <Slot key="new" item={view.id} />
-    </section>
+    <NewThread io={io} online={online} mobile={mobile} />
   ) : mobile ? null : (
     <EmptyState title={PICK_TITLE}>{PICK_BODY}</EmptyState>
   );
@@ -127,6 +110,7 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   return (
     <section class="px-threads" aria-label="Threads">
       {banner}
+      {dialog}
       {mobile ? (
         right ? (
           <>

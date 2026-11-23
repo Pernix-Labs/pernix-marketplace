@@ -43,5 +43,9 @@ export const PICK_TITLE = "Pick a thread";
 export const PICK_BODY =
   "Threads waiting on you are marked. New posts also reach the assignee's watch.";
 export const SEND_FAILED = "Couldn't send.";
+export const REPLY_PLACEHOLDER = "Reply in thread…";
+export const NEW_HELPER = "Every new comment starts its own thread.";
+export const EDITOR_FAILED = "Can't load the editor";
+export const NO_REPLY = "No reply needed";
 export const RESOLVE_FAILED = "Couldn't resolve. Try again.";
 export const REOPEN_FAILED = "Couldn't reopen. Try again.";

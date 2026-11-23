@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ItemView, ThreadView } from "../api";
 import { command } from "../client/routes";
 import { useStore } from "../store";
@@ -7,6 +7,7 @@ import { ruleText } from "../text/rules";
 import { age } from "../time";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
+import { ComposerStub, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
 import { type Io, queue, send, shownPending } from "./send";
@@ -46,6 +47,13 @@ export async function toggle(t: ThreadView, io: Io): Promise<void> {
         ? REOPEN_FAILED
         : RESOLVE_FAILED,
   );
+}
+
+function Sending() {
+  useLayoutEffect(() => {
+    requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:post-sending"), 0));
+  }, []);
+  return <>Sending</>;
 }
 
 export function Thread({
@@ -132,7 +140,7 @@ export function Thread({
               <p class="px-post__body">{p.body}</p>
               <p class="px-post__state" role="status">
                 {p.state === "sending" ? (
-                  "Sending"
+                  <Sending />
                 ) : (
                   <>
                     {SEND_FAILED}{" "}
@@ -141,7 +149,10 @@ export function Thread({
                       variant="ghost"
                       size="sm"
                       disabled={!online}
-                      onClick={() => void send(view.id, p, io)}
+                      aria-describedby={hint}
+                      onClick={() =>
+                        void send(view.id, p, io).then((r) => settleReply(view.id, p, r))
+                      }
                     >
                       Retry
                     </Button>
@@ -152,6 +163,7 @@ export function Thread({
           </li>
         ))}
       </ol>
+      <ComposerStub io={io} thread={t.id} ro={ro || !!resolved} online={online} mobile={mobile} />
       <div class="px-sr-only" role="status" aria-live="polite">
         {said}
       </div>

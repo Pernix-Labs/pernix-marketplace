@@ -1,13 +1,136 @@
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
+import { COULDNT_UPLOAD } from "../attach/text";
+import type { Upload } from "../attach/upload";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
+import { useStore } from "../store";
+import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Checkbox";
+import {
+  type ComposerProps,
+  type Draft,
+  draftKey,
+  draftOf,
+  drafts,
+  EMPTY,
+  edit,
+  sentRows,
+  settle,
+  settleReply,
+} from "./ComposerStub";
+import { type Io, type Pending, queue, type Sent, send } from "./send";
+import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER } from "./text";
 
-export function Composer({
-  value,
-  onInput,
-  item,
-}: {
-  value: string;
-  onInput(v: string): void;
-  item: string;
-}) {
-  return <MarkdownEditor value={value} onInput={onInput} item={item} label="Message" />;
+type UploadMod = typeof import("../attach/upload");
+let up: UploadMod | null = null;
+const loadUpload = async () => {
+  up ??= await import("../attach/upload");
+  return up;
+};
+
+/** `start`'s callback: the first (uploading) call adds the row, later calls only update it, so Remove sticks. */
+export function putUpload(k: string, u: Upload): void {
+  const ups = draftOf(k).uploads;
+  if (ups.some((x) => x.id === u.id)) edit(k, { uploads: ups.map((x) => (x.id === u.id ? u : x)) });
+  else if (u.state === "uploading") edit(k, { uploads: [...ups, u] });
+}
+
+/** R3.3/R4.2: one key per action. A reply clears its draft at once; a new thread keeps it until the 200. */
+export async function submit(item: string, thread: string, io: Io): Promise<Sent> {
+  const k = draftKey(item, thread);
+  const d: Draft = draftOf(k);
+  const isNew = thread === "new";
+  const images = up ? d.uploads.filter((u) => u.state === "done").map(up.toNew) : [];
+  edit(k, isNew ? { error: undefined } : { ...EMPTY, error: undefined });
+  const p: Pending = {
+    key: crypto.randomUUID(),
+    thread,
+    body: d.body,
+    needsReply: d.needsReply,
+    images,
+    state: "sending",
+    at: Date.now(),
+  };
+  if (!isNew) sentRows.set(p.key, d.uploads);
+  const r = await send(item, p, io);
+  if (isNew) settle(k, r, null);
+  else settleReply(item, p, r);
+  return r;
+}
+
+export function Composer({ io, thread, ro, online, mobile, sel, onSent }: ComposerProps) {
+  const item = io.view.id;
+  const k = draftKey(item, thread);
+  const d = useStore(drafts)[k] ?? EMPTY;
+  const isNew = thread === "new";
+  const posting = useStore(queue(item)).some((p) => isNew && p.thread === "new");
+  const box = useRef<HTMLDivElement>(null);
+  const hint = useId();
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector("textarea");
+    if (!sel || !el) return;
+    if (sel.focus) el.focus();
+    el.setSelectionRange(sel.start, sel.end);
+  }, []);
+  const files = (fs: File[]) =>
+    loadUpload().then(
+      (m) => {
+        for (const f of fs) void m.start(item, f, (u) => putUpload(k, u));
+      },
+      () => edit(k, { error: COULDNT_UPLOAD }),
+    );
+  const off =
+    !d.body.trim() || d.uploads.some((u) => u.state !== "done") || ro || !online || posting;
+  return (
+    <div class="px-composer" ref={box}>
+      {d.error && (
+        <p class="px-composer__err" role="alert">
+          {d.error}
+        </p>
+      )}
+      <MarkdownEditor
+        value={d.body}
+        onInput={(body) => edit(k, { body })}
+        item={item}
+        label={isNew ? "Message" : "Reply"}
+        placeholder={isNew ? undefined : REPLY_PLACEHOLDER}
+        readOnly={ro}
+        onFiles={ro ? undefined : (fs) => void files(fs)}
+      />
+      {up &&
+        d.uploads.map((u) => {
+          const m = up as UploadMod;
+          return (
+            <m.UploadRow
+              key={u.id}
+              u={u}
+              onRetry={() => void m.start(item, u.file, (x) => putUpload(k, x), u.id)}
+              onRemove={() => edit(k, { uploads: draftOf(k).uploads.filter((x) => x.id !== u.id) })}
+            />
+          );
+        })}
+      <div class="px-composer__foot">
+        <Checkbox
+          label={NO_REPLY}
+          checked={!d.needsReply}
+          disabled={ro}
+          onChange={(c) => edit(k, { needsReply: !c })}
+        />
+        <Button
+          variant="primary"
+          size={mobile ? "touch" : "md"}
+          disabled={off}
+          aria-busy={posting}
+          aria-describedby={online ? undefined : hint}
+          onClick={() => void submit(item, thread, io).then((r) => onSent?.(r))}
+        >
+          {isNew ? "Post" : "Reply"}
+        </Button>
+      </div>
+      {!online && (
+        <p id={hint} class="px-composer__hint">
+          {RECONNECT}
+        </p>
+      )}
+    </div>
+  );
 }
