@@ -6,6 +6,11 @@ export type MenuItem = {
   label: string;
   onSelect: () => void;
   checked?: boolean;
+  /** Shown, not choosable (`aria-disabled`); `helper` says why. */
+  disabled?: boolean;
+  helper?: string;
+  /** A checkbox row: choosing toggles it and the menu stays open. */
+  keepOpen?: boolean;
 };
 
 export type MenuGroup = { label?: string; items: MenuItem[] };
@@ -62,8 +67,9 @@ export function Menu({
   };
 
   const select = (item: MenuItem) => {
+    if (item.disabled) return;
     item.onSelect();
-    onClose();
+    if (!item.keepOpen) onClose();
   };
 
   return (
@@ -76,38 +82,31 @@ export function Menu({
               {g.label}
             </div>
           )}
-          {g.items.map((item) => {
-            const content = (
-              <>
-                <span class="px-menu__text">{item.label}</span>
-                {item.checked && <Icon name="check" />}
-              </>
-            );
-            return item.checked === undefined ? (
-              <button
-                key={item.label}
-                type="button"
-                tabIndex={-1}
-                class="px-menu__item"
-                role="menuitem"
-                onClick={() => select(item)}
-              >
-                {content}
-              </button>
-            ) : (
-              <button
-                key={item.label}
-                type="button"
-                tabIndex={-1}
-                class="px-menu__item"
-                role="menuitemradio"
-                aria-checked={item.checked}
-                onClick={() => select(item)}
-              >
-                {content}
-              </button>
-            );
-          })}
+          {g.items.map((item) => (
+            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: role is menuitemradio or menuitemcheckbox whenever aria-checked is set
+            <button
+              key={item.label}
+              type="button"
+              tabIndex={-1}
+              class="px-menu__item"
+              role={
+                item.checked === undefined
+                  ? "menuitem"
+                  : item.keepOpen
+                    ? "menuitemcheckbox"
+                    : "menuitemradio"
+              }
+              aria-checked={item.checked}
+              aria-disabled={item.disabled}
+              onClick={() => select(item)}
+            >
+              <span class="px-menu__text">
+                {item.label}
+                {item.helper && <span class="px-menu__helper">{item.helper}</span>}
+              </span>
+              {item.checked && <Icon name="check" />}
+            </button>
+          ))}
         </div>
       ))}
     </div>
