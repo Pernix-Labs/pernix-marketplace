@@ -1,0 +1,77 @@
+import type { ItemType } from "../api";
+import { Link } from "../router";
+import { typeLabel } from "../text/labels";
+import { Radio } from "../ui/Radio";
+import { TextField } from "../ui/TextField";
+import { MarkdownEditor } from "./MarkdownEditor";
+import type { FieldKey, FormValues } from "./state";
+import { fieldKeyLabel, followUpOf, TITLE_HELPER, TYPE_HELPER } from "./text";
+
+/** Read-only flag, helper (lock, live note or default) and error of one field, decided by the page. */
+export type FieldState = { readOnly: boolean; helper?: string; error?: string };
+export type PanelProps = {
+  values: FormValues;
+  set: (patch: Partial<FormValues>) => void;
+  field: (k: FieldKey, helper?: string) => FieldState;
+  mobile: boolean;
+};
+
+const TYPES: ItemType[] = ["one-off", "spec"];
+
+export function MainPanel({
+  values: v,
+  set,
+  field,
+  mobile,
+  item,
+  followUp,
+  roHelp,
+}: PanelProps & {
+  item: string | null;
+  followUp: string | null;
+  /** Helper under a read-only description (Done, Abandoned or another login's item). */
+  roHelp: string | null;
+}) {
+  const type = field("type", TYPE_HELPER);
+  const title = field("title", TITLE_HELPER);
+  const desc = field("description");
+  return (
+    <section class="px-panel px-form__panel">
+      <div data-field="type">
+        <Radio
+          label={fieldKeyLabel("type")}
+          helper={type.error ?? type.helper}
+          options={TYPES.map((t) => ({ value: t, label: typeLabel(t) }))}
+          value={v.type}
+          invalid={!!type.error}
+          readOnly={type.readOnly}
+          onChange={(t) => set({ type: t as ItemType })}
+        />
+      </div>
+      <div data-field="title">
+        <TextField
+          label={fieldKeyLabel("title")}
+          size={mobile ? "touch" : "md"}
+          value={v.title}
+          {...title}
+          onInput={(e) => set({ title: e.currentTarget.value })}
+        />
+        {followUp && (
+          <p class="px-form__caption">
+            <Link href={`/items/${followUp}`}>{followUpOf(followUp)}</Link>
+          </p>
+        )}
+      </div>
+      <div data-field="description" class={roHelp ? "px-form__ro" : undefined}>
+        <MarkdownEditor
+          value={v.description}
+          item={item}
+          error={desc.error}
+          helper={roHelp ?? desc.helper}
+          readOnly={desc.readOnly}
+          onInput={(description) => set({ description })}
+        />
+      </div>
+    </section>
+  );
+}

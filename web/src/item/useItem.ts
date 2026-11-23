@@ -6,6 +6,10 @@ import { onResync, subscribe } from "../live";
 
 export const DEBOUNCE_MS = 300;
 
+const seeds = new Map<string, { view: ItemView; at: unknown }>();
+/** R6.3: call right after navigating; the reader paints `v` first, then reads, on this history entry only. */
+export const seed = (v: ItemView) => seeds.set(v.id, { view: v, at: history.state });
+
 export type ItemReader = {
   now(): void;
   close(): void;
@@ -66,6 +70,9 @@ export function itemReader(
     if (e.id.item === id && !own.has(e.id.key)) later(e.id.key);
   });
   const offResync = onResync(() => later());
+  const first = seeds.get(id);
+  seeds.delete(id);
+  if (first && first.at === history.state) onResult({ ok: true, value: first.view, status: 200 });
   void now();
   return {
     now,

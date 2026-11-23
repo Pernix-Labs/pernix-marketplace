@@ -1,5 +1,17 @@
 import type { BoardEntry, Status } from "../src/api";
-import { boardOf, event, itemOf, movesFor, ruleError, withEvents } from "./fake/fixtures";
+import {
+  boardOf,
+  createRefused,
+  event,
+  itemFor,
+  itemOf,
+  movesFor,
+  renderPayload,
+  ruleError,
+  systemNullProjects,
+  textRefused,
+  withEvents,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -293,4 +305,100 @@ test("boardOf(300) covers every status, type, flag, assignee, project and repo",
     rejected: { error: { preconditions: { primary: "assignee-required" } } },
   });
   expect(withEvents(50)).toHaveLength(50);
+});
+
+test("onCreate gets body and key; default answers a new id with its itemView", async ({ fake }) => {
+  const cookie = await session(fake);
+  const create = (headers: Record<string, string>) =>
+    fetch(`${fake.url}/api/items`, { method: "POST", headers, body: '{"title":"t"}' });
+  const a = await (await create(keyed(cookie))).json();
+  const b = await (await create(keyed(cookie))).json();
+  expect(a.item).toMatch(/^it_[0-9a-f]{10}$/);
+  expect(a.item).not.toBe(b.item);
+  expect(a.itemView.id).toBe(a.item);
+  const got = await fetch(`${fake.url}/api/items/${a.item}`, { headers: { cookie } });
+  expect(await got.json()).toEqual(a.itemView);
+
+  const seen: [unknown, string | null][] = [];
+  const refused = createRefused(["title-valid", "model-set"]);
+  fake.onCreate((body, key) => {
+    seen.push([body, key]);
+    return seen.length === 1 ? { status: 409, body: refused } : "destroy";
+  });
+  const res = await create({ cookie, "Idempotency-Key": "k1" });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual(refused);
+  expect(refused.detail.rule).toMatchObject({
+    preconditions: { row: "T1", failed: ["title-valid", "model-set"], primary: "title-invalid" },
+  });
+  expect(seen).toEqual([[{ title: "t" }, "k1"]]);
+  await expect(create(keyed(cookie))).rejects.toThrow();
+});
+
+test("onRender gets the body; default is the fixture preview", async ({ fake }) => {
+  const cookie = await session(fake);
+  const render = () =>
+    fetch(`${fake.url}/api/render`, {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ markdown: "# x", item: null }),
+    });
+  expect(await (await render()).json()).toEqual({ html: "<p>fixture</p>" });
+  const seen: unknown[] = [];
+  fake.onRender((body) => {
+    seen.push(body);
+    return { status: 200, body: { html: renderPayload } };
+  });
+  expect(await (await render()).json()).toEqual({ html: renderPayload });
+  expect(seen).toEqual([{ markdown: "# x", item: null }]);
+});
+
+test("mutations() logs mutating requests with key and body, incl. destroyed ones", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  fake.onCommand(() => "destroy");
+  await fetch(`${fake.url}/api/items`, {
+    method: "POST",
+    headers: { cookie, "Idempotency-Key": "c1" },
+    body: '{"title":"t"}',
+  });
+  await expect(
+    fetch(`${fake.url}/api/items/it_1/commands`, {
+      method: "POST",
+      headers: { cookie, "Idempotency-Key": "c2" },
+      body: '{"kind":"edit-title"}',
+    }),
+  ).rejects.toThrow();
+  await fetch(`${fake.url}/api/items/it_1/commands`, { method: "POST", headers: { cookie } });
+  await fetch(`${fake.url}/api/render`, { method: "POST", headers: { cookie }, body: "{}" });
+  await fetch(`${fake.url}/api/board`, { headers: { cookie } });
+  expect(fake.mutations()).toEqual([
+    { method: "POST", path: "/api/items", key: "c1", body: { title: "t" } },
+    { method: "POST", path: "/api/items/it_1/commands", key: "c2", body: { kind: "edit-title" } },
+    { method: "POST", path: "/api/items/it_1/commands", key: null, body: null },
+  ]);
+  expect(fake.requests).toContain("GET /api/board");
+});
+
+test("form fixtures: textRefused, itemFor, systemNullProjects", async ({ fake }) => {
+  expect(textRefused("title", "too-long", 120)).toEqual({
+    kind: "rule",
+    detail: { rule: { text: { "too-long": { field: "title", max: 120 } } } },
+    message: "rule",
+  });
+  expect(textRefused("title", "too-short", 1).detail.rule).toEqual({
+    text: { "too-short": { field: "title", min: 1 } },
+  });
+  const v = itemFor("planned", { id: "it_0000000001", title: "T" });
+  expect(v).toMatchObject({ id: "it_0000000001", status: "planned", title: "T" });
+  expect(v.moves[2].verdict).toHaveProperty("allowed");
+  const s = systemNullProjects();
+  expect(s.repos.length).toBeGreaterThan(0);
+  expect(s.repos.every((r) => r.project === null)).toBe(true);
+  fake.setSystem(s);
+  const cookie = await session(fake);
+  expect(
+    (await (await fetch(`${fake.url}/api/system`, { headers: { cookie } })).json()).repos,
+  ).toEqual(s.repos);
 });

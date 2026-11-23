@@ -14,7 +14,10 @@ import type {
 } from "../../src/api";
 import * as fx from "./fixtures";
 
+/** "destroy" drops the socket without a reply (network failure). */
 export type CommandReply = { status: number; body?: unknown } | "destroy";
+
+export type Mutation = { method: string; path: string; key: string | null; body: unknown };
 
 export type Fake = {
   url: string;
@@ -25,6 +28,10 @@ export type Fake = {
   setSystem(s: SystemStatus): void;
   setItem(v: ItemView): void;
   onCommand(fn: (id: string, body: unknown) => CommandReply): void;
+  onCreate(fn: (body: unknown, key: string | null) => CommandReply): void;
+  onRender(fn: (body: unknown) => CommandReply): void;
+  /** Mutating API requests the fake received, in order; body is parsed JSON or null. */
+  mutations(): Mutation[];
   /** Matching `/api/*` requests wait until the returned release runs. */
   hold(pathPrefix: string): () => void;
   emit(e: EventView): void;
@@ -118,6 +125,13 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (b?.kind === "override") return override(id);
     return b?.kind === "move" && b.to ? move(id, b.to) : { status: 200, body: applied(id) };
   };
+  let onCreate = (_body: unknown, _key: string | null): CommandReply => {
+    const id = `it_${randomBytes(5).toString("hex")}`;
+    items.set(id, fx.item(id));
+    return { status: 200, body: applied(id) };
+  };
+  let onRender = (_body: unknown): CommandReply => ({ status: 200, body: fx.renderedPreview });
+  const mutations: Mutation[] = [];
   const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
   const writeAll = (frame: string) =>
@@ -239,9 +253,20 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       return send(res, 401, authError("session-ended"));
     }
     const json = () => JSON.parse(body || "{}") as { repo?: string };
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(body);
+    } catch {}
     const r = `${method} ${p}`;
+    const key = req.headers["idempotency-key"];
+    const k = typeof key === "string" ? key : null;
+    if (method !== "GET" && r !== "POST /api/render") {
+      mutations.push({ method, path: p, key: k, body: parsed });
+    }
+    const reply = (x: CommandReply) =>
+      x === "destroy" ? req.socket.destroy() : send(res, x.status, x.body);
     const isMutation = r === "POST /api/items" || /^POST \/api\/items\/[^/]+\/commands$/.test(r);
-    if (isMutation && !req.headers["idempotency-key"]) {
+    if (isMutation && !k) {
       return send(res, 400, {
         kind: "bad-request",
         detail: { "bad-request": { field: "idempotency-key" } },
@@ -251,8 +276,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "GET /api/events") return events(url, res);
     if (r === "GET /api/board") return send(res, 200, board);
     if (r === "GET /api/system") return send(res, 200, system);
-    if (r === "POST /api/items") return send(res, 200, fx.applied("item-new"));
-    if (r === "POST /api/render") return send(res, 200, fx.renderedPreview);
+    if (r === "POST /api/items") return reply(onCreate(parsed, k));
+    if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
       return send(res, 200, fx.pushPolicy(json().repo ?? ""));
     if (r === "POST /api/repos/sync" || r === "POST /api/orca/read-now") return send(res, 202);
@@ -264,13 +289,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       if (method === "GET" && sub === undefined)
         return send(res, 200, items.get(id) ?? fx.item(id));
       if (method === "POST" && sub === "commands" && !at) {
-        let parsed: unknown = null;
-        try {
-          parsed = JSON.parse(body);
-        } catch {}
-        const reply = onCommand(id, parsed);
-        if (reply === "destroy") return req.socket.destroy();
-        return send(res, reply.status, reply.body);
+        return reply(onCommand(id, parsed));
       }
       if (method === "POST" && sub === "uploads" && !at) return send(res, 200, fx.staged);
       if (method === "GET" && sub === "attachments" && at) {
@@ -333,6 +352,13 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     onCommand(fn) {
       onCommand = fn;
     },
+    onCreate(fn) {
+      onCreate = fn;
+    },
+    onRender(fn) {
+      onRender = fn;
+    },
+    mutations: () => [...mutations],
     hold(prefix) {
       let release = () => {};
       const h = { prefix, gate: new Promise<void>((ok) => (release = ok)) };

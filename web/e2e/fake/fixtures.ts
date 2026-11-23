@@ -32,6 +32,7 @@ import type {
   Staged,
   Status,
   SystemStatus,
+  TextField,
 } from "../../src/api";
 
 const T0 = 1_795_000_000_000;
@@ -442,3 +443,33 @@ export function itemOf(
     pr: o.pr ?? null,
   } satisfies ItemView;
 }
+
+const PRIMARY: Partial<Record<Pre, PreFailure>> = {
+  "title-valid": "title-invalid",
+  "description-set": "description-missing",
+  "agent-set": "agent-missing",
+  "model-set": "model-missing",
+};
+
+/** Create refused (row T1) with every pre in `pres` failed; primary is the first one's failure. */
+export const createRefused = (pres: Pre[]) =>
+  ruleError(report(PRIMARY[pres[0]] ?? "title-invalid", pres, pres, "T1"));
+
+export const textRefused = (field: TextField, kind: "too-short" | "too-long", n: number) =>
+  ruleError({
+    text:
+      kind === "too-short" ? { "too-short": { field, min: n } } : { "too-long": { field, max: n } },
+  });
+
+export const itemFor = (status: Status, opts: Partial<ItemView> = {}) =>
+  ({
+    ...item(opts.id ?? `item-${status}`),
+    status,
+    moves: movesFor(status),
+    ...opts,
+  }) satisfies ItemView;
+
+export const systemNullProjects = () =>
+  ({ ...system, repos: system.repos.map((r) => ({ ...r, project: null })) }) satisfies SystemStatus;
+
+export const renderPayload = `<script>window.__px=1</script><img src=x onerror="window.__px=2">`;

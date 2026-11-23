@@ -1,0 +1,73 @@
+import type { JSX } from "preact";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { navigate, setLeaveGuard } from "../router";
+import { Button } from "../ui/Button";
+import { useMobile } from "../ui/media";
+import { Overlay } from "../ui/Overlay";
+import { DISCARD, DISCARD_BODY, DISCARD_TITLE, KEEP_EDITING } from "./text";
+
+export function arm(open: (to: string) => void): () => void {
+  const unload = (e: Event) => e.preventDefault();
+  setLeaveGuard((to) => {
+    open(to);
+    return false;
+  });
+  addEventListener("beforeunload", unload);
+  return () => {
+    setLeaveGuard(null);
+    removeEventListener("beforeunload", unload);
+  };
+}
+
+/** R10: while `dirty`, leaving opens the Discard dialog; while `busy` it is refused. `clear()` disarms before a success navigation. */
+export function useLeaveGuard(
+  dirty: boolean,
+  busy = false,
+): { clear(): void; dialog: JSX.Element | null } {
+  const [target, setTarget] = useState<string | null>(null);
+  const off = useRef<(() => void) | null>(null);
+  const hold = useRef(busy);
+  hold.current = busy;
+  const clear = () => {
+    off.current?.();
+    off.current = null;
+  };
+  useEffect(() => {
+    if (!dirty) return;
+    off.current = arm((to) => hold.current || setTarget(to));
+    return clear;
+  }, [dirty]);
+  const dialog =
+    target === null ? null : (
+      <Discard
+        onKeep={() => setTarget(null)}
+        onDiscard={() => {
+          setTarget(null);
+          navigate(target, { force: true });
+        }}
+      />
+    );
+  return { clear, dialog };
+}
+
+export function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  const size = useMobile() ? "touch" : "md";
+  const keep = useId();
+  // Runs after the modal's own initial focus (child effects first), so Keep editing wins.
+  useEffect(() => document.getElementById(keep)?.focus(), []);
+  return (
+    <Overlay
+      title={DISCARD_TITLE}
+      summary={DISCARD_BODY}
+      onClose={onKeep}
+      footer={[
+        <Button key="k" id={keep} size={size} onClick={onKeep}>
+          {KEEP_EDITING}
+        </Button>,
+        <Button key="d" variant="danger" size={size} onClick={onDiscard}>
+          {DISCARD}
+        </Button>,
+      ]}
+    />
+  );
+}

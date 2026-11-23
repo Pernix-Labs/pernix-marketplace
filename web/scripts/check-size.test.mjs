@@ -1,12 +1,20 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { afterEach, expect, test } from "vitest";
-import { ENTRY_BUDGET, entryFiles, measure, TOTAL_BUDGET } from "./check-size.mjs";
+import { expect, test } from "vitest";
+import {
+  CAPS,
+  check,
+  ENTRY_BUDGET,
+  entryFiles,
+  measure,
+  ROUTE_BUDGET,
+  ROUTE_CAPS,
+} from "./check-size.mjs";
 
 const script = fileURLToPath(new URL("./check-size.mjs", import.meta.url));
 const gz = (/** @type {string | Uint8Array} */ s) => gzipSync(s, { level: 9 }).length;
@@ -15,93 +23,283 @@ const html =
   '<script type="module" crossorigin src="/assets/index-a.js"></script>' +
   '<link rel="modulepreload" crossorigin href="/assets/shared-b.js">' +
   '<link rel="stylesheet" crossorigin href="/assets/index-c.css">';
+const ITEM = "src/item/ItemPage.tsx";
+const FORM = "src/form/FormPage.tsx";
 
-/** @type {string[]} */
-const dirs = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-});
+/** Entry chunk plus an ItemPage dynamic entry with css; `extra` merges over it. */
+const manifest = (/** @type {Record<string, object>} */ extra = {}) =>
+  JSON.stringify({
+    "index.html": {
+      file: "assets/index-a.js",
+      src: "index.html",
+      isEntry: true,
+      dynamicImports: [ITEM],
+    },
+    [ITEM]: {
+      file: "assets/item-d.js",
+      src: ITEM,
+      isDynamicEntry: true,
+      imports: ["index.html"],
+      css: ["assets/item-e.css"],
+    },
+    ...extra,
+  });
 
-/** @param {Record<string, string | Uint8Array>} files */
-function dist(files) {
+/**
+ * Writes `files` into a fresh temp dist, runs `fn` on it, always removes the dir.
+ * @param {Record<string, string | Uint8Array>} files
+ * @param {(dir: string) => void} fn
+ */
+function withDist(files, fn) {
   const dir = mkdtempSync(join(tmpdir(), "check-size-"));
-  dirs.push(dir);
-  for (const [name, body] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), body);
+  try {
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), body);
+    }
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  return dir;
 }
 
+const base = {
+  "index.html": html,
+  "assets/index-a.js": "x",
+  "assets/item-d.js": "item",
+  "assets/item-e.css": "a{}",
+};
 /** @param {string} dir */
 const run = (dir) => spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+const errorsOf = (/** @type {Record<string, string | Uint8Array>} */ files) => {
+  /** @type {string[]} */
+  let errors = [];
+  withDist(files, (dir) => {
+    errors = check(dir).errors;
+  });
+  return errors;
+};
 
 test("sums gzip level 9 of every js and css, skips other files", () => {
   const js = "console.log('a');".repeat(50);
   const css = "a{color:red}".repeat(50);
-  const dir = dist({ "theme-boot.js": js, "assets/i.css": css, "index.html": "<p>x</p>" });
-  const { files, total } = measure(dir);
-  expect(files.map((f) => f.file)).toEqual([join("assets", "i.css"), "theme-boot.js"]);
-  expect(total).toBe(gz(js) + gz(css));
+  withDist({ "theme-boot.js": js, "assets/i.css": css, "index.html": "<p>x</p>" }, (dir) => {
+    const { files, total } = measure(dir);
+    expect(files.map((f) => f.file)).toEqual([join("assets", "i.css"), "theme-boot.js"]);
+    expect(total).toBe(gz(js) + gz(css));
+  });
 });
 
 test("entry set is script, stylesheet and modulepreload refs from index.html", () => {
-  expect([...entryFiles(dist({ "index.html": html }))].sort()).toEqual(
-    [
-      join("assets", "index-a.js"),
-      join("assets", "index-c.css"),
-      join("assets", "shared-b.js"),
-      "theme-boot.js",
-    ].sort(),
+  withDist({ "index.html": html }, (dir) => {
+    expect([...entryFiles(dir)].sort()).toEqual(
+      [
+        join("assets", "index-a.js"),
+        join("assets", "index-c.css"),
+        join("assets", "shared-b.js"),
+        "theme-boot.js",
+      ].sort(),
+    );
+  });
+});
+
+test("group sums file, css and a shared chunk counted in both importing groups; routes add entry once", () => {
+  const shared = "export const s = 1;".repeat(20);
+  const m = manifest({
+    [FORM]: { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["_shared.js"] },
+    "_shared.js": {
+      file: "assets/shared-g.js",
+      imports: ["index.html"],
+      css: ["assets/shared-h.css"],
+    },
+  });
+  const withShared = JSON.parse(m);
+  withShared[ITEM].imports.push("_shared.js");
+  const files = {
+    ...base,
+    "assets/form-f.js": "form",
+    "assets/shared-g.js": shared,
+    "assets/shared-h.css": "b{}",
+    ".vite/manifest.json": JSON.stringify(withShared),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    expect(errors).toEqual([]);
+    const sharedBytes = gz(shared) + gz("b{}");
+    const item = gz("item") + gz("a{}") + sharedBytes;
+    const form = gz("form") + sharedBytes;
+    expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
+    expect(lines).toContain(`${String(form).padStart(8)}  group ${FORM} (cap ${CAPS[FORM]})`);
+    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 53248)`);
+    expect(lines).toContain(`${String(gz("x")).padStart(8)}  route /board (cap 53248)`);
+    expect(lines).toContain(`${String(gz("x")).padStart(8)}  entry (budget ${ENTRY_BUDGET})`);
+  });
+});
+
+test("dynamically imported chunk without src is keyed by the cap matching its name", () => {
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push("_MoveTo.js");
+  m["_MoveTo.js"] = { file: "assets/move-m.js", name: "MoveTo", imports: ["index.html"] };
+  withDist(
+    { ...base, "assets/move-m.js": "mv", ".vite/manifest.json": JSON.stringify(m) },
+    (dir) => {
+      const { lines, errors } = check(dir);
+      expect(errors).toEqual([]);
+      expect(lines).toContain(
+        `${String(gz("mv")).padStart(8)}  group src/move/MoveTo.tsx (cap 5073)`,
+      );
+    },
   );
 });
 
-test("lazy chunk counts in total only, stdout has both budgets", () => {
-  const lazy = "export const x = 1;".repeat(20);
-  const dir = dist({ "index.html": html, "assets/index-a.js": "x", "assets/item-d.js": lazy });
-  const res = run(dir);
-  expect(res.status).toBe(0);
-  expect(res.stdout).toMatch(/lazy\s+assets[/\\]item-d\.js/);
-  expect(res.stdout).toMatch(new RegExp(`\\s${gz("x")}  entry \\(budget ${ENTRY_BUDGET}\\)`));
-  expect(res.stdout).toMatch(
-    new RegExp(`\\s${gz("x") + gz(lazy)}  total \\(budget ${TOTAL_BUDGET}\\)`),
+test("a static import of another dynamic target counts in the importing group", () => {
+  const m = JSON.parse(manifest());
+  const MOVE = "src/move/MoveTo.tsx";
+  m["index.html"].dynamicImports.push(MOVE);
+  m[MOVE] = { file: "assets/move-m.js", src: MOVE, isDynamicEntry: true, imports: ["index.html"] };
+  m[ITEM].imports.push(MOVE);
+  withDist(
+    {
+      ...base,
+      "assets/move-m.js": "mv",
+      "assets/item-d.js": "item",
+      "assets/item-e.css": "a{}",
+      ".vite/manifest.json": JSON.stringify(m),
+    },
+    (dir) => {
+      const { lines, errors } = check(dir);
+      expect(errors).toEqual([]);
+      const item = gz("item") + gz("a{}") + gz("mv");
+      expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
+      expect(lines).toContain(`${String(gz("mv")).padStart(8)}  group ${MOVE} (cap 5073)`);
+    },
   );
 });
 
-test("exits 1 naming entry when only entry is over budget", () => {
-  const res = run(
-    dist({ "index.html": html, "assets/index-a.js": randomBytes(ENTRY_BUDGET + 1024) }),
-  );
-  expect(res.status).toBe(1);
-  expect(res.stderr).toMatch(/entry over budget by \d+ B/);
-  expect(res.stderr).not.toMatch(/total over budget/);
+test("capped group missing from the build counts 0 and prints (not built)", () => {
+  withDist({ ...base, ".vite/manifest.json": manifest() }, (dir) => {
+    expect(check(dir).lines).toContain(`       0  group ${FORM} (cap ${CAPS[FORM]}) (not built)`);
+  });
 });
 
-test("exits 1 naming total when only total is over budget", () => {
-  const res = run(
-    dist({
-      "index.html": html,
-      "assets/index-a.js": "x",
-      "assets/item-d.js": randomBytes(TOTAL_BUDGET + 1024),
+test("total printed with no cap and never fails; dist/.vite removed; exit 0", () => {
+  const big = randomBytes(64 * 1024);
+  withDist({ ...base, "assets/big.css": big, ".vite/manifest.json": manifest() }, (dir) => {
+    const res = run(dir);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toMatch(/\s\d+ {2}total \(no cap\)/);
+    expect(existsSync(join(dir, ".vite"))).toBe(false);
+    expect(existsSync(join(dir, "index.html"))).toBe(true);
+  });
+});
+
+test("exits 1 naming entry over budget", () => {
+  withDist(
+    {
+      ...base,
+      "assets/index-a.js": randomBytes(ENTRY_BUDGET + 1024),
+      ".vite/manifest.json": manifest(),
+    },
+    (dir) => {
+      const res = run(dir);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toMatch(/entry over budget by \d+ B/);
+    },
+  );
+});
+
+test("fails naming a group over its cap", () => {
+  const errors = errorsOf({
+    ...base,
+    "assets/item-d.js": randomBytes(CAPS[ITEM] + 100),
+    ".vite/manifest.json": manifest(),
+  });
+  expect(errors).toEqual([expect.stringMatching(new RegExp(`group ${ITEM} over cap by \\d+ B`))]);
+});
+
+test("fails naming a dynamic entry with no cap", () => {
+  const errors = errorsOf({
+    ...base,
+    "assets/other.js": "o",
+    ".vite/manifest.json": manifest({
+      "src/Other.tsx": { file: "assets/other.js", src: "src/Other.tsx", isDynamicEntry: true },
     }),
-  );
-  expect(res.status).toBe(1);
-  expect(res.stderr).toMatch(/total over budget by \d+ B/);
-  expect(res.stderr).not.toMatch(/entry over budget/);
+  });
+  expect(errors).toEqual(["dynamic entry src/Other.tsx has no cap"]);
 });
 
-test("exits 1 naming both when both are over budget", () => {
-  const res = run(
-    dist({ "index.html": html, "assets/index-a.js": randomBytes(TOTAL_BUDGET + 1024) }),
-  );
-  expect(res.status).toBe(1);
-  expect(res.stderr).toMatch(/entry over budget[\s\S]*total over budget/);
+test("fails naming a non-entry chunk in no group", () => {
+  const errors = errorsOf({
+    ...base,
+    "assets/lost.js": "l",
+    ".vite/manifest.json": manifest({ "_lost.js": { file: "assets/lost.js" } }),
+  });
+  expect(errors).toEqual([`chunk ${join("assets", "lost.js")} is in no group`]);
 });
 
-test("exits 1 when index.html has no module script", () => {
-  const res = run(
-    dist({ "index.html": '<script src="/theme-boot.js"></script>', "theme-boot.js": "x" }),
+test("fails naming a route over its cap", () => {
+  const errors = errorsOf({
+    ...base,
+    "assets/index-a.js": randomBytes(ENTRY_BUDGET - 2048),
+    "assets/item-d.js": randomBytes(CAPS[ITEM] + 8192),
+    ".vite/manifest.json": manifest(),
+  });
+  expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/:id over cap by \d+ B$/));
+  expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
+});
+
+test("form routes cap at 57344, every other route stays on ROUTE_BUDGET", () => {
+  expect(ROUTE_BUDGET).toBe(53248);
+  expect(ROUTE_CAPS).toEqual({ "/items/new": 57344, "/items/:id/edit": 57344 });
+  expect(CAPS[FORM]).toBe(16384);
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(FORM);
+  m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
+  const files = {
+    ...base,
+    "assets/index-a.js": randomBytes(40000),
+    "assets/form-f.js": randomBytes(15000),
+    ".vite/manifest.json": JSON.stringify(m),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    const formRoute = gz(files["assets/index-a.js"]) + gz(files["assets/form-f.js"]);
+    expect(formRoute).toBeGreaterThan(ROUTE_BUDGET);
+    expect(formRoute).toBeLessThanOrEqual(57344);
+    expect(errors).toEqual([]);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 57344)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 57344)`);
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 53248\)$/));
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 53248\)$/));
+  });
+});
+
+test("fails naming a form route over 57344", () => {
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(FORM);
+  m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
+  const errors = errorsOf({
+    ...base,
+    "assets/index-a.js": randomBytes(40000),
+    "assets/form-f.js": randomBytes(18000),
+    ".vite/manifest.json": JSON.stringify(m),
+  });
+  expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/new over cap by \d+ B$/));
+  expect(errors).toContainEqual(
+    expect.stringMatching(/^route \/items\/:id\/edit over cap by \d+ B$/),
   );
-  expect(res.status).toBe(1);
-  expect(res.stderr).toMatch(/no <script type="module" src>/);
+  expect(errors).not.toContainEqual(expect.stringMatching(/^route \/(board|items\/:id )/));
+});
+
+test("fails when the manifest is missing", () => {
+  expect(errorsOf(base)).toEqual([expect.stringMatching(/^manifest missing: /)]);
+});
+
+test("fails when index.html has no module script", () => {
+  const errors = errorsOf({
+    "index.html": '<script src="/theme-boot.js"></script>',
+    "theme-boot.js": "x",
+    ".vite/manifest.json": manifest(),
+  });
+  expect(errors).toEqual(['index.html has no <script type="module" src>']);
 });

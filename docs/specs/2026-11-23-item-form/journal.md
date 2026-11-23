@@ -1,0 +1,132 @@
+# Journal: 2026-11-23-item-form
+run: run_429403ace442
+
+- 2026-11-23T07:24:58Z run-created — run_429403ace442
+- 2026-11-23T07:24:58Z supervised — task task_c5f43977035b dispatch ctx_7dae7e0f5215
+- 2026-11-23T07:31:49Z gate — ask gate_0116436cd1c3 on task_91049f961d39 (status completed): approve requirements.md?
+- 2026-11-23T07:32:22Z gate — requirements.md approve (foreman, ask msg_bd57253f9db4): Q1-Q6 all O1; Q2 locks and Q3 deps/skips on CreateItem go to api-gaps; Q4 reason field is a deviation; NG1, D4 deviations deferred to W3/W4 listed in verdict ask; R6 partial save names saved and unsaved fields, retry sends only unsaved; budget per-chunk numbers before design gate, overflow -> ask with numbers and options
+- 2026-11-23T07:38:08Z note — budget: A measured total cannot hold (est 63800-64600 B vs 57344); asked foreman O1-O4 (no gate: design worker live), worker question msg_c739df4b28c6 waits
+- 2026-11-23T07:38:37Z decision — budget (foreman, ask msg_5b5e08f4316a): O3 with conditions: entry <=40960 hard cap; per-lazy-chunk caps enforced (form <=12288 incl CSS, item page measured+1024, move-to/dialogs measured+512, uncapped new lazy chunk fails); per-route entry+chunks <=53248; total printed not capped; no trimming; budget amendment first in verdict ask
+- 2026-11-23T07:40:52Z note — design review: 1 objection (DS9 title text inferred from client value) sent to A as task_7b7d2bbaa4c9
+- 2026-11-23T07:41:33Z gate — ask gate_ddd397498ea9 on task_a9a736fc181b (status completed): approve design.md?
+- 2026-11-23T07:42:08Z gate — design.md approve (foreman, ask msg_1caa5f097236) with 3 record-only conditions: DV11 null-project repos never block create (No project group if API accepts, else disabled + daemon reason + link, waiting on API; test all-null system); preview HTML only via item page's sanitised path + inert script/handler test; network-failure-mid-sequence + Retry tests for two-step create and save (no command twice, banner names exactly unsaved). Tasks small and disjoint, size-check change first
+- 2026-11-23T07:43:47Z note — design conditions C1-C3 folded (task_0cd8193257f5); C1: null-project repos offered under 'No project', create sends repo id as project (CreateItem.project is non-null string); flagged to foreman with tasks gate; design flipped approved
+- 2026-11-23T07:48:10Z gate — ask on task_f5f12a131605 (status completed): approve tasks.md? (also flags C1 repo-id-as-project choice)
+- 2026-11-23T07:48:44Z gate — tasks.md approve (foreman, ask msg_051ad0a3117c). C1 ruling: never send repo id as project; null-project repos listed under 'No project' disabled, helper 'This repo has no project yet. Items need a project.' from a text table, only client read RepoRow.project === null; all-null -> create page shows that state with same text instead of empty select; deviation waiting on API (foreman adds to api-gaps); all-null test asserts disabled state
+- 2026-11-23T07:50:00Z note — C1 ruling recorded (task_74f300d680ca) in design.md + tasks.md; both flipped approved on foreman ruling msg_051ad0a3117c
+- 2026-11-23T07:50:08Z dag-materialized — 16 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_429403ace442/dag-map.json)
+- 2026-11-23T07:53:29Z worker_done — coord 1, sha 19460c0, Vite 8 drops isDynamicEntry/src for MoveTo/dialogs (also static imports): keyed by dynamicImports + basename; corepack cannot launch pnpm 12.18.0, worker used cached native binary
+- 2026-11-23T07:53:29Z verify-minted — coord 1 round 1, task task_4f4ab88aa881
+- 2026-11-23T07:53:48Z note — child worktrees default to main base; from task 4 on started with --base-branch avataraps/spec-item-form (task 1 was based on main, merged cleanly)
+- 2026-11-23T07:55:55Z note — verify 1 REJECT (msg_da7df4914ea1): check-size excludes static imports that are also dynamic targets; real cold load /items/:id 53684 > route cap 53248 on main already; asked foreman before rework
+- 2026-11-23T07:56:39Z rework-minted — coord 1 round 1, task task_ed9a856f53a1
+- 2026-11-23T07:56:39Z decision — item route (foreman, msg_424573ab9337): O1: check counts static imports truthfully; item Header loads MoveTo/dialogs by import() on gesture + prefetch, loading/error/keyboard, e2e incl failed chunk + retry; done as task 1 rework (Files: check-size, Header.tsx + tests, e2e); caps unchanged; record-only correction to board-ui DS16/DS19 in design.md; listed in verdict ask (merged board PR claim 'move dialogs load on demand' untrue on item page). Task 11 (also edits Header.tsx) held until rework 1 merges
+- 2026-11-23T07:57:30Z worker_done — coord 4, sha 3607f75
+- 2026-11-23T07:57:30Z verify-minted — coord 4 round 1, task task_2a00c5c2febc
+- 2026-11-23T07:59:06Z worker_done — coord 3, sha c05a1c6, entry 40742 (+331), 218 B headroom left
+- 2026-11-23T07:59:07Z verify-minted — coord 3 round 1, task task_261062c2b508
+- 2026-11-23T08:01:13Z verdict — coord 4 APPROVE
+- 2026-11-23T08:02:23Z note — rework 1 question msg_f4bc67f1bd81: MoveTo group truthful 4561 > cap 3023 (MoveTo statically imports dialogs); asked foreman msg_956b5084d316 (rec rebase cap 5073)
+- 2026-11-23T08:02:39Z decision — MoveTo cap (foreman, msg_956b5084d316): O1 cap 5073 (truthful 4561 + 512; old 3023 from miscount 2511); other caps unchanged; record both measurements in budget amendment
+- 2026-11-23T08:03:25Z verdict — coord 3 APPROVE
+- 2026-11-23T08:03:58Z worker_done — coord 1, sha b41f3ba, rework: truthful static-import count, lazy item Header MoveTo/dialogs, MoveTo cap 5073 per foreman; no M key path on item Header (none before)
+- 2026-11-23T08:03:58Z verify-minted — coord 1 round 2, task task_d29d7214057d
+- 2026-11-23T08:06:12Z verdict — coord 1 APPROVE
+- 2026-11-23T08:06:12Z note — verify 1 round 2 APPROVE (HEAD 685b98a): entry 40733, item 8807, MoveTo 4609/5073, dialogs 2082, /items/:id 49540. Leftovers: design.md/tasks.md still say MoveTo 3023 (record-only doc task queued); e2e/board.spec.ts:90 broken by task 3 placeholder removal -> added to task 11 Files
+- 2026-11-23T08:07:13Z worker_done — coord 5, sha 36f9338, check: unknown-item mapped to a dep row, but DS15 says an unknown follow-up 'from' (relatesTo) refusal goes to the banner; FormErrors gained locked: FieldKey|null
+- 2026-11-23T08:07:13Z verify-minted — coord 5 round 1, task task_34873b91c311
+- 2026-11-23T08:09:03Z rework-minted — coord 5 round 1, task task_4ad28827c1c6
+- 2026-11-23T08:09:16Z worker_done — coord 11, sha 25e42a7, Files expanded by coordinator: e2e/board.spec.ts (placeholder case); MoveTo cap is 5073 per foreman ruling msg_956b5084d316 (tasks.md text stale); entry 40775
+- 2026-11-23T08:09:16Z verify-minted — coord 11 round 1, task task_c9fb1c831aca
+- 2026-11-23T08:09:31Z note — doc task queue (record-only design.md/tasks.md): MoveTo cap 5073 with both measurements in budget amendment; board-ui DS16/DS19 correction (item Header static imports); DS9/DS15 unknown-item arrives as 404 not-found {id}
+- 2026-11-23T08:10:27Z worker_done — coord 5, sha 2cfe650, rule.unknown-item kept as a commented fallback (check: no commented-out code)
+- 2026-11-23T08:10:27Z verify-minted — coord 5 round 2, task task_fce155d0a596
+- 2026-11-23T08:11:06Z verdict — coord 11 APPROVE
+- 2026-11-23T08:12:17Z verdict — coord 5 APPROVE
+- 2026-11-23T08:13:06Z note — task 2 Q msg_6317ed3a6d3d: O1 extend ui/Menu.tsx (Files expanded) if entry stays <= 40960, else O2 own rows in form chunk
+- 2026-11-23T08:13:50Z worker_done — coord 6, sha e7d51b5, type named SubmitOutcome (api-guard forbids generated name Outcome); save stops if a 200 leaves the same command in the plan
+- 2026-11-23T08:13:50Z verify-minted — coord 6 round 1, task task_c36bcb00a7f4
+- 2026-11-23T08:15:21Z verdict — coord 6 APPROVE
+- 2026-11-23T08:15:21Z note — nit for review round: submit.test.ts:200 'replayed create counts as success' never returns replayed:true (R4.7 untested at unit level); errors.ts:123 comment should name only unknown-item
+- 2026-11-23T08:17:46Z worker_done — coord 9, sha 33900b6, MoveTo cap 5073 is the foreman ruling (msg_956b5084d316), not a defect
+- 2026-11-23T08:17:46Z verify-minted — coord 9 round 1, task task_2f1330357c29
+- 2026-11-23T08:18:41Z worker_done — coord 2, sha b45e95f, Files expanded by coordinator: ui/Menu.tsx (O1, entry +25 B to 40800); no +n overflow token, no >7-option filter (not in task)
+- 2026-11-23T08:18:41Z verify-minted — coord 2 round 1, task task_f9110c52ae31
+- 2026-11-23T08:19:15Z rework-minted — coord 9 round 1, task task_8d238f065657
+- 2026-11-23T08:19:40Z note — task 7 Q msg_ce638bb7bb89: toolbar icons in form/icons.ts (form chunk, drift-tested vs sheets_a.py), not ui/icons.ts (entry headroom 160 B); numbered list reuses 'list' icon -> deviation for doc task
+- 2026-11-23T08:21:54Z verdict — coord 2 APPROVE
+- 2026-11-23T08:21:54Z note — nits for review round (task 2): Select chevron should rotate when open (02.3 Open); multi-select tokens overflow if long (Auto Approve max 3); controls.test lacks lock icon + aria-disabled option asserts
+- 2026-11-23T08:22:55Z worker_done — coord 9, sha 27f0e37
+- 2026-11-23T08:22:55Z verify-minted — coord 9 round 2, task task_c56ff9ad27ed
+- 2026-11-23T08:23:07Z note — task 7 Q msg_7ecacd492a93: rolldown splits entry/form shared modules into an entry-side chunk (+354 B over entry cap when FormPage imports the editor); task 7 Files += web/vite.config.ts to keep shared modules in entry; proven with temporary full FormPage import; fallback ask foreman. Doc task: DS18 vite.config.ts note
+- 2026-11-23T08:24:33Z verdict — coord 9 APPROVE
+- 2026-11-23T08:24:59Z worker_done — coord 7, sha b320279, Files expanded by coordinator: web/vite.config.ts (codeSplitting group keeps entry-reachable modules in entry), form/icons.ts + icons.test.ts (toolbar icons in form chunk); numbered list reuses list icon; preview debounce/single-flight has no unit test (check)
+- 2026-11-23T08:24:59Z verify-minted — coord 7 round 1, task task_08cc011a4015
+- 2026-11-23T08:28:06Z worker_done — coord 8, sha ce16eed, filter reuses board/filters.ts matchesText (seams test)
+- 2026-11-23T08:28:06Z verify-minted — coord 8 round 1, task task_b5a5d66828bc
+- 2026-11-23T08:28:43Z verdict — coord 7 APPROVE
+- 2026-11-23T08:28:43Z note — task 7 verify notes: N1 06.4 8th button is quote, R8.1 says numbered list (shipped numbered on list icon) -> deviation + verdict ask; N2 editor.css heights 300/340 (06.4) vs 07 Md/Touch 120/176 -> review fix; N3 textarea placeholder from 06.4 missing -> review fix; N4 readOnly dims tabs + helper 'Done items are read-only.' -> told task 10; vite.config change proven needed (entry 41318 without)
+- 2026-11-23T08:30:58Z rework-minted — coord 8 round 1, task task_8313e82ef151
+- 2026-11-23T08:32:04Z worker_done — coord 8, sha 4e7de52
+- 2026-11-23T08:32:05Z verify-minted — coord 8 round 2, task task_425ac2f5d7d3
+- 2026-11-23T08:33:43Z rework-minted — coord 8 round 2, task task_89fa92f32b97
+- 2026-11-23T08:35:07Z worker_done — coord 8, sha 10cce9c, round 3: verify only the round-2 requests + any regression; 10px design gap kept as --space-2/--space-3 (no 10px token)
+- 2026-11-23T08:35:07Z verify-minted — coord 8 round 3, task task_856e6a54afb0
+- 2026-11-23T08:35:37Z note — task 10 Q msg_4346ae3f6639: form group 15512 > 12288, form routes 56273 > 53248 (design estimate 11250-11850 was ~4 KB low); baseline existing modules 12251; asked worker to measure gesture-split option before asking foreman
+- 2026-11-23T08:37:19Z escalation — coord 8: 3rd REJECT — human gate required
+- 2026-11-23T08:37:37Z note — coord 8 stopped after 3rd verify reject (spacing vs 07); task 10 split measured (728 B movable, still over); asked foreman msg_98729be347a1: QA re-cap form group 16384 / form routes 57344 (rec), QB task 8 one more deps.css rework or fold
+- 2026-11-23T08:38:16Z decision — form budget (foreman, msg_98729be347a1): form group cap 16384, form routes 57344, others unchanged; last raise in this spec, review fixes fit 872 B margin else dedupe shared text/CSS; record measured numbers + estimate miss (11250-11850 vs 15512) in budget amendment, first in verdict ask. Task 8: one more deps.css-only rework with exactly the three values, verified only against them, then close
+- 2026-11-23T08:38:20Z note — coord 8 one-off rework task_25a0f7001f01 created by hand (dag-event caps at 3 rejects; foreman authorized one more round); dispatches on next free slot, then impl-done round 4 verified only against the three values
+- 2026-11-23T08:38:58Z note — task 10 worker's permission classifier refused the ruled cap edit to check-size.mjs; not worked around; asked foreman msg_fe64ed6eea8e (human applies edit or allows it)
+- 2026-11-23T08:39:32Z decision — cap edit (foreman, msg_fe64ed6eea8e): task 10 commits page work without check-size.mjs; size verify red for form group + form routes only (recorded); no cap edits until human answers via foreman thread; e2e 13-15 may start, size step reported separately; human's word arrives as 'Foreman instruction?' nudge
+- 2026-11-23T08:40:57Z worker_done — coord 12, sha d3036e1, mutations() logs non-GET API calls except /api/render and /api/session
+- 2026-11-23T08:40:58Z verify-minted — coord 12 round 1, task task_6ab33a4a2506
+- 2026-11-23T08:42:16Z worker_done — coord 8, sha 0260a9b, FOREMAN RULING msg_98729be347a1: verify ONLY that commit 0260a9b applies exactly the three deps.css values of round 3 (.px-deps-form gap space-4; .px-deps-form__dep gap space-4; .px-deps-form__row padding var(--space-3) 0) and that typecheck/lint/test/build pass; APPROVE if so. No new visual findings in this round; put any as non-blocking notes.
+- 2026-11-23T08:42:16Z verify-minted — coord 8 round 4, task task_228ff8c307cb
+- 2026-11-23T08:43:00Z worker_done — coord 10, sha 5ea502f, EXPECTED: build size check fails only on FormPage group (15588 > 12288) and form routes (56346 > 53248) pending human cap decision (foreman msg_fe64ed6eea8e); judge against ruled 16384/57344 and report. Files expanded: form/text.ts (+6 lines). Check: R6.3 item page not seeded with last itemView after Save; other-login read-only lacks the editor helper sentence
+- 2026-11-23T08:43:00Z verify-minted — coord 10 round 1, task task_4868d58e6190
+- 2026-11-23T08:43:00Z note — task 10 merged 5ea502f: form group 15588 / routes 56346 (margin vs ruled caps 796 / 998 B); spec branch size check red on form caps until human decides
+- 2026-11-23T08:43:29Z verdict — coord 8 APPROVE
+- 2026-11-23T08:47:31Z rework-minted — coord 10 round 1, task task_52f6bb219db4
+- 2026-11-23T08:50:40Z worker_done — coord 10, sha bb208c5, EXPECTED: size check red only on form group (15726) and form routes (56488) under old caps; ruled 16384/57344 pass. Files expanded by coordinator: item/useItem.ts (+test), shell/Shell.tsx. Create path not seeded (R6.3 is about Save only)
+- 2026-11-23T08:50:41Z verify-minted — coord 10 round 2, task task_69e00f23e055
+- 2026-11-23T08:53:50Z note — task 13 Q msg_14eb4501c206: C3 bug (handoff drops Keys, edit-page Retry re-sends set-skips with a new key) + 'No project' rows labelled with projectLabel not repoLabel; task 13 Files += submit.ts/test, FormPage.tsx, label file; fix test-first
+- 2026-11-23T08:55:15Z verdict — coord 10 APPROVE
+- 2026-11-23T08:55:15Z note — review-round item (task 10 verify N1/N2): useItem seed never cleared if ItemPage does not mount (stale view on a later visit) and events between Save and mount are missed; fix: seed paints first, reader still does one GET in background (or seed expires on navigation); N3 seed call covered by e2e
+- 2026-11-23T08:56:48Z verdict — coord 12 APPROVE
+- 2026-11-23T08:57:13Z worker_done — coord 13, sha 64763a5, EXPECTED size step red on old form caps only. Files expanded by coordinator: submit.ts/test, FormPage.tsx, SidePanels.tsx, page.test.tsx (handoff keys + No project repoLabel fixes, test-first)
+- 2026-11-23T08:57:13Z verify-minted — coord 13 round 1, task task_b574febdc1c8
+- 2026-11-23T09:02:08Z note — task 14 Q msg_798aea1c70fb: FormPage never renders guard.dialog -> dirty leave silently blocked (missed by task 10 verify); task 14 Files += FormPage.tsx, fix test-first
+- 2026-11-23T09:04:32Z worker_done — coord 14, sha 3f58a81, EXPECTED size step red on old form caps only. Files expanded: FormPage.tsx (render guard.dialog, bug found by these e2e)
+- 2026-11-23T09:04:32Z verify-minted — coord 14 round 1, task task_38ee0f51b90f
+- 2026-11-23T09:05:57Z rework-minted — coord 13 round 1, task task_8376504ab335
+- 2026-11-23T09:11:02Z worker_done — coord 15, sha f91d447, EXPECTED size step red on old form caps only
+- 2026-11-23T09:11:02Z verify-minted — coord 15 round 1, task task_f9739fed00b7
+- 2026-11-23T09:13:06Z verdict — coord 14 APPROVE
+- 2026-11-23T09:13:06Z note — nit for review round: form-edit.spec.ts:268 Done-while-editing does not assert the leave guard is removed
+- 2026-11-23T09:18:46Z verdict — coord 15 APPROVE
+- 2026-11-23T09:19:00Z note — record-only doc task task_3b21666b4d4b dispatched (budget amendment, board-ui correction, not-found mapping, DV14/DV15, shipped names, tasks.md caps)
+- 2026-11-23T09:23:45Z worker_done — coord 13, sha 029b944, Product race in ui/Menu.tsx (focus restore after paint) fixed via useLayoutEffect, entry +5 B; regression e2e fails 5/5 before. Worker saw 2 single timeouts only under 3 concurrent full-file runs (C3 Add dependency, mobile network Retry): check with repeat-each in a single run. EXPECTED size step red on old form caps only
+- 2026-11-23T09:23:45Z verify-minted — coord 13 round 2, task task_3549a5284684
+- 2026-11-23T09:27:34Z rework-minted — coord 13 round 2, task task_976886d0a00f
+- 2026-11-23T09:27:43Z note — verify 13 round 2 REJECT: Menu useLayoutEffect (029b944) broke mobile focus return (a11y.spec.ts:211) because useModal releases inert after paint; spec branch a11y red until rework 2; Files: Menu, Dialog, Select, form-create spec
+- 2026-11-23T09:31:18Z worker_done — coord 13, sha 2fa4275, Round 3 (last before escalation): verify the round-2 request only: a11y.spec.ts both projects (repeat-each 10), form-create:499 + keyboard-only (repeat-each 20), full e2e both projects, focus return for other Dialog/BottomSheet users; entry <= 40960. EXPECTED size red on old form caps only. New visual/style findings = non-blocking notes
+- 2026-11-23T09:31:18Z verify-minted — coord 13 round 3, task task_2dbaa328d8c4
+- 2026-11-23T09:34:03Z verdict — coord 13 APPROVE
+- 2026-11-23T09:37:18Z worker_done — coord 16, sha eed82a6, build step exit 1 on old form caps is expected and recorded (human decision pending); check no home path / user name in ci-record.md
+- 2026-11-23T09:37:19Z verify-minted — coord 16 round 1, task task_a8bb3a015267
+- 2026-11-23T09:38:02Z verdict — coord 16 APPROVE
+- 2026-11-23T09:39:18Z closeout — all 16 coords approved; closeout worker: no doc changes (no docs/architecture or docs/adr, 0 stale refs); review round next
+- 2026-11-23T09:39:37Z note — independent review round 1: task_35ab3ba976de (assisted-review on main...HEAD, fresh agent)
+- 2026-11-23T09:44:07Z note — review round 1 (msg_92065ec7e601): F1 save diffs pre-merge values (silently reverts remote change), F2 5xx shows no Retry, F3 partial gate change reported as nothing saved, F4 prefix() at 0 with leading newline, F5 create Cancel ignores previous page, F6 aria-invalid/aria-readonly gaps on Type/Stages/AutoMerge, F7 follow-up prefill captured before board loads; all valid -> one fix worker with journal nits
+- 2026-11-23T09:55:55Z note — STATE for resume: all 16 coords approved, closeout b42ea74. Live: review-fix round 1 task_568f299c85f6 dispatch ctx_84b0ceecadb9 (worktree spec-review-fix1; merge its branch, then review round 2 by a fresh agent, max 2 rounds). Pending human: check-size.mjs cap edit (form 16384 / form routes 57344) via foreman thread; foreman sends 'Foreman instruction?' nudge. Then: rerun web job + both macOS jobs locally in a clean checkout at PR head, Linux cargo + check jobs in ubuntu:24.04 container only if docker info succeeds; push branch, gh pr create (account avataraps), journal commit+push, verdict ask. Verdict ask must list FIRST the budget amendments (static-import count + board-ui DS16/DS19 correction 'move dialogs load on demand' untrue on item page; MoveTo 5073; form 16384/57344 with estimate miss 11250-11850 vs 15512; vite codeSplitting), then deviations NG1/DV1 images, D4/DV2 assignee, DV3-DV15 (DV15 quote vs numbered list needs ruling), record-only amendments (cd164ee, C1 ruling), real summed test totals, Windows cross-clippy only
+- 2026-11-23T10:00:49Z note — review-fix round 1 merged e99c276: F1-F7 + N1-N6 test-first; vitest 693, e2e 369 passed/0 failed both projects; form group 16036/16384 (348 B margin), form routes 56799/57344, entry 40763; review round 2 next
+- 2026-11-23T10:07:00Z note — review round 2 (msg_c21bbff56cc0, report saved in run dir): round-1 fixes confirmed; F8 important (deps remote-change note/lock reason never rendered, Save silently removes another actor's dep), nits F9-F13; final fix round dispatched
+- 2026-11-23T10:13:45Z note — review-fix round 2 merged 577ff2d: F8-F13 test-first; vitest 695, e2e 370 passed/0 failed; form group 16166/16384, form routes 56927/57344, entry 40761; two review rounds done; next: local CI evidence at PR head
+- 2026-11-23T10:14:15Z note — CI evidence task_8c9c97eb51f3 at a7de8ab: macOS cargo + web jobs local clean checkout, Linux cargo + check in ubuntu:24.04 container (docker info OK), Windows cross-clippy only
+- 2026-11-23T10:38:00Z note — CI evidence at a7de8ab (record .claude/orca-spec/runs/run_429403ace442/ci-local-a7de8ab.md): J1 cargo macos-15 one flaky fail in crates/pernix-cli/tests/spawned.rs login_and_open_spawn_only_the_am3_set (not in this diff), rerun 0; J2 web macos-15 only expected size exit 1; J3 cargo ubuntu container PASS; J4 check container PASS; Windows cross-clippy not run (target not installed). Totals: cargo macOS 2070/0/7, Linux 2071/0/5, vitest 695, Playwright desktop 200/10 skip, mobile 170/40, perf 9, node --test 232
+- 2026-11-23T10:38:26Z gate — ask gate_c3fb438e2fc9 on task_f031aab76763 (status completed): PR #17 https://github.com/Pernix-Labs/pernix-marketplace/pull/17 verdict pending
+- 2026-11-23T13:58:57Z decision — human (via foreman msg_154d4cebf643, dashboard thread verbatim): "O1 We don't need to handle this from our dashboard. We can direct the user to add this repo to a project from the Orca UI." -> apply form caps 16384 / form routes 57344; no-project helper tells the user to add the repo to a project in Orca; DV11 no longer waiting on API; rerun full web job, push, ask again 'PR updated'
+- 2026-11-23T14:04:52Z note — caps applied per human ruling (ac6ad42, 65953aa): FormPage 16384, /items/new + /items/:id/edit 57344, others 53248, entry 40960; no-project helper points to Orca, DV11 no longer waiting on API; web job clean checkout at 65953aa all steps exit 0 (vitest 697, Playwright 379 passed/50 skipped/0 failed); FormPage 16161 (223 B headroom), routes 56925, entry 40764
+- 2026-11-23T14:04:52Z gate — ask gate_c862873cd50c on task_f031aab76763 (status completed): PR #17 updated, verdict pending (old gate_c3fb438e2fc9 superseded)
+- 2026-11-23T14:05:23Z note — verdict ask msg_0c0c33b5d712 (PR updated, head 7a234ab) pending; gate gate_c862873cd50c; on merged: gate-resolve, no journal, final worker_done to foreman task_c5f43977035b / ctx_7dae7e0f5215

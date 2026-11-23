@@ -63,15 +63,21 @@ export function ItemSkeleton({ id }: { id: string }) {
   );
 }
 
-export function ItemLoadError({ onRetry }: { onRetry(): void }) {
+export function ItemLoadError({
+  onRetry,
+  title = "Can't load this item",
+}: {
+  onRetry(): void;
+  title?: string;
+}) {
   const mobile = useMobile();
   return (
     <div class="px-item px-item--center">
       <h1 class="px-sr-only" tabindex={-1}>
-        Can't load this item
+        {title}
       </h1>
       <ErrorPage
-        title="Can't load this item"
+        title={title}
         size={mobile ? "mobile" : "desktop"}
         action={
           <Button variant="secondary" size={mobile ? "touch" : "md"} onClick={onRetry}>

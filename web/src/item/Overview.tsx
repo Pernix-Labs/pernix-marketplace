@@ -1,5 +1,6 @@
 import type { ItemView } from "../api";
 import { Link } from "../router";
+import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { Dependencies } from "./Dependencies";
 import { HistoryList } from "./HistoryList";
 import { StageCard } from "./StageCard";
@@ -15,9 +16,7 @@ export function Overview({
 }) {
   return (
     <>
-      {v.descriptionHtml && (
-        <div class="px-panel px-md" dangerouslySetInnerHTML={{ __html: v.descriptionHtml }} />
-      )}
+      {v.descriptionHtml && <MarkdownHtml class="px-panel" html={v.descriptionHtml} />}
       <StageCard view={v} now={now} />
       <Dependencies deps={v.deps} flags={v.flags} mobile={mobile} />
       {!mobile && v.history.length > 0 && (

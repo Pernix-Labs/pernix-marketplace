@@ -40,7 +40,14 @@ function sync(): void {
   url.set(path + location.search);
 }
 
-export function navigate(to: string, opts: { replace?: boolean } = {}): void {
+let guard: ((to: string) => boolean) | null = null;
+/** DS8: while set, `navigate` and back/forward ask it first; false keeps the page. */
+export function setLeaveGuard(g: ((to: string) => boolean) | null): void {
+  guard = g;
+}
+
+export function navigate(to: string, opts: { replace?: boolean; force?: boolean } = {}): void {
+  if (!opts.force && guard && !guard(to)) return;
   const u = new URL(to, location.href);
   const next = canon(u.pathname) + u.search;
   history[opts.replace ? "replaceState" : "pushState"]({ px: true }, "", next + u.hash);
@@ -52,6 +59,11 @@ export function navigate(to: string, opts: { replace?: boolean } = {}): void {
 if (hasWindow) {
   sync();
   addEventListener("popstate", () => {
+    // The browser already moved: put the current url back; the guard opens its dialog with the target.
+    if (guard && !guard(location.pathname + location.search + location.hash)) {
+      history.pushState({ px: true }, "", url.get());
+      return;
+    }
     focusNext = true;
     sync();
   });

@@ -1,0 +1,301 @@
+import { describe, expect, test } from "vitest";
+import { entry, item, system } from "../../e2e/fake/fixtures";
+import type { ItemView, RepoRow, SystemStatus } from "../api";
+import { EMPTY } from "../board/filters";
+import {
+  createPlan,
+  defaults,
+  diff,
+  equal,
+  type FormValues,
+  fromView,
+  merge,
+  projectOptions,
+  repoOptions,
+} from "./state";
+
+const row = (repo: string, project: string | null): RepoRow => ({
+  ...system.repos[0],
+  repo,
+  project,
+});
+const sys = (...repos: RepoRow[]): SystemStatus => ({ ...system, repos });
+const mixed = sys(row("r1", "alpha"), row("r2", "alpha"), row("r3", "beta"), row("r9", null));
+const f = (projects: string[], repos: string[]) => ({ ...EMPTY, projects, repos });
+
+describe("options (DS19)", () => {
+  test("non-null projects sorted, then null-project repos disabled", () => {
+    expect(projectOptions(mixed)).toEqual([
+      { value: "alpha", disabled: false },
+      { value: "beta", disabled: false },
+      { value: "r9", disabled: true },
+    ]);
+    expect(repoOptions(mixed, "alpha")).toEqual([
+      { value: "r1", disabled: false },
+      { value: "r2", disabled: false },
+      { value: "r9", disabled: true },
+    ]);
+  });
+  test("every repo null: only disabled rows", () => {
+    const s = sys(row("r8", null), row("r9", null));
+    expect(projectOptions(s).every((o) => o.disabled)).toBe(true);
+    expect(repoOptions(s, "").map((o) => o.value)).toEqual(["r8", "r9"]);
+    expect(repoOptions(s, "").every((o) => o.disabled)).toBe(true);
+  });
+  test("no system: no rows", () => {
+    expect(projectOptions(null)).toEqual([]);
+    expect(repoOptions(null, "alpha")).toEqual([]);
+  });
+});
+
+describe("defaults", () => {
+  test("One-Off, empty text, all three auto approve, auto merge off", () => {
+    const v = defaults(EMPTY, null, null, mixed);
+    expect(v).toMatchObject({
+      type: "one-off",
+      title: "",
+      description: "",
+      agent: "",
+      model: "",
+      effort: "",
+      deps: [],
+      skips: [],
+      reason: "",
+      autoApprove: ["requirements", "design", "tasks"],
+      autoMerge: false,
+      relatesTo: [],
+    });
+  });
+  test.each([
+    [[], [], "", ""],
+    [["alpha"], [], "alpha", ""],
+    [["alpha"], ["r1"], "alpha", "r1"],
+    [["alpha"], ["r1", "r2"], "alpha", ""],
+    [["alpha"], ["r1", "r3"], "alpha", "r1"],
+    [["alpha", "beta"], ["r1"], "", ""],
+  ])("filters projects %j repos %j -> %s / %s", (ps, rs, project, repo) => {
+    const v = defaults(f(ps, rs), null, null, mixed);
+    expect([v.project, v.repo]).toEqual([project, repo]);
+  });
+  test("null-project repo never prefilled", () => {
+    expect(defaults(f(["alpha"], ["r9"]), null, null, mixed).repo).toBe("");
+    expect(defaults(f([], ["r9"]), null, null, mixed).repo).toBe("");
+    const all = sys(row("r9", null));
+    expect(defaults(f([], ["r9"]), null, null, all)).toMatchObject({ project: "", repo: "" });
+  });
+  test("follow-up: project, repo and relatesTo from the entry", () => {
+    const from = { ...entry(3), project: "beta", repo: "r3" };
+    const v = defaults(f(["alpha"], ["r1"]), from, "item-3", mixed);
+    expect(v).toMatchObject({ project: "beta", repo: "r3", relatesTo: ["item-3"] });
+  });
+  test("unknown from: relatesTo kept, filters prefill", () => {
+    const v = defaults(f(["alpha"], ["r1"]), null, "item-77", mixed);
+    expect(v).toMatchObject({ project: "alpha", repo: "r1", relatesTo: ["item-77"] });
+  });
+});
+
+const values = (o: Partial<FormValues> = {}): FormValues => ({
+  ...defaults(EMPTY, null, null, null),
+  title: "T",
+  description: "D",
+  project: "alpha",
+  repo: "r1",
+  ...o,
+});
+
+describe("createPlan", () => {
+  test("One-Off body: planned, no quote, empty -> null, no approvals", () => {
+    const { body, followUps } = createPlan(values({ autoMerge: true }));
+    expect(body).toEqual({
+      type: "one-off",
+      status: "planned",
+      title: "T",
+      description: "D",
+      project: "alpha",
+      repo: "r1",
+      agent: null,
+      model: null,
+      effort: null,
+      autoApprove: null,
+      autoMerge: false,
+      relatesTo: [],
+      quote: null,
+    });
+    expect(followUps).toEqual([]);
+  });
+  test("Spec body carries approvals; deps then skips follow up", () => {
+    const { body, followUps } = createPlan(
+      values({
+        type: "spec",
+        agent: "claude",
+        model: "opus",
+        effort: "high",
+        autoApprove: ["design"],
+        autoMerge: true,
+        deps: [
+          { target: "item-1", until: "start" },
+          { target: "item-2", until: "merge" },
+        ],
+        skips: ["qa"],
+        reason: "docs only",
+      }),
+    );
+    expect(body).toMatchObject({
+      agent: "claude",
+      model: "opus",
+      effort: "high",
+      autoApprove: ["design"],
+      autoMerge: true,
+    });
+    expect(followUps).toEqual([
+      { kind: "add-dependency", target: "item-1", until: "start" },
+      { kind: "add-dependency", target: "item-2", until: "merge" },
+      { kind: "set-skips", skips: ["qa"], reason: "docs only" },
+    ]);
+  });
+  test("project sent exactly as chosen, never derived from the repo (C1)", () => {
+    expect(createPlan(values({ project: "", repo: "r9" })).body).toMatchObject({
+      project: "",
+      repo: "r9",
+    });
+    expect(createPlan(values({ project: "beta", repo: "r1" })).body.project).toBe("beta");
+  });
+});
+
+const view = (o: Partial<ItemView> = {}): ItemView => ({
+  ...item("it_1"),
+  type: "spec",
+  title: "T",
+  description: "D",
+  project: "alpha",
+  repo: "r1",
+  agent: "claude",
+  model: "opus",
+  effort: "low",
+  deps: [
+    { target: "item-1", until: "start", addedAt: 1 },
+    { target: "item-2", until: "merge", addedAt: 2 },
+  ],
+  skips: ["qa"],
+  autoApprove: ["requirements", "design"],
+  autoMerge: false,
+  relatesTo: ["item-0"],
+  ...o,
+});
+
+describe("fromView / equal", () => {
+  test("round trip", () => {
+    const v = fromView(view());
+    expect(v).toEqual({
+      type: "spec",
+      title: "T",
+      description: "D",
+      project: "alpha",
+      repo: "r1",
+      agent: "claude",
+      model: "opus",
+      effort: "low",
+      deps: [
+        { target: "item-1", until: "start" },
+        { target: "item-2", until: "merge" },
+      ],
+      skips: ["qa"],
+      reason: "",
+      autoApprove: ["requirements", "design"],
+      autoMerge: false,
+      relatesTo: ["item-0"],
+    });
+    expect(diff(v, view())).toEqual([]);
+    expect(fromView(item("it_1"))).toMatchObject({ agent: "", model: "", effort: "" });
+  });
+  test("sets compare without order; any field change is unequal", () => {
+    const v = fromView(view());
+    expect(
+      equal(v, { ...v, deps: [...v.deps].reverse(), autoApprove: ["design", "requirements"] }),
+    ).toBe(true);
+    expect(equal(v, { ...v, title: "X" })).toBe(false);
+    expect(equal(v, { ...v, reason: "r" })).toBe(false);
+    expect(equal(v, { ...v, relatesTo: [] })).toBe(false);
+  });
+});
+
+describe("diff (DS5)", () => {
+  test("every field changed: DS5 order and contents", () => {
+    const v: FormValues = {
+      ...fromView(view()),
+      title: "T2",
+      description: "D2",
+      agent: "",
+      model: "",
+      effort: "",
+      deps: [
+        { target: "item-1", until: "implement" },
+        { target: "item-3", until: "start" },
+      ],
+      skips: ["qa", "pr"],
+      reason: "why",
+      autoApprove: ["tasks"],
+      autoMerge: true,
+    };
+    expect(diff(v, view())).toEqual([
+      { cmd: { kind: "edit-title", title: "T2" }, field: "title" },
+      { cmd: { kind: "edit-description", description: "D2" }, field: "description" },
+      { cmd: { kind: "edit-agent-model", agent: null, model: null }, field: "agent" },
+      { cmd: { kind: "edit-effort", effort: null }, field: "effort" },
+      { cmd: { kind: "remove-dependency", target: "item-1" }, field: "deps" },
+      { cmd: { kind: "remove-dependency", target: "item-2" }, field: "deps" },
+      { cmd: { kind: "add-dependency", target: "item-1", until: "implement" }, field: "deps" },
+      { cmd: { kind: "add-dependency", target: "item-3", until: "start" }, field: "deps" },
+      { cmd: { kind: "set-skips", skips: ["qa", "pr"], reason: "why" }, field: "skips" },
+      { cmd: { kind: "set-auto-approve", set: ["tasks"] }, field: "autoApprove" },
+      { cmd: { kind: "set-auto-merge", on: true }, field: "autoMerge" },
+    ]);
+  });
+  test("type first; Spec-only commands omitted on One-Off", () => {
+    const v = { ...fromView(view()), type: "one-off" as const, title: "T2", autoMerge: true };
+    expect(diff(v, view()).map((d) => d.cmd.kind)).toEqual(["edit-type", "edit-title"]);
+  });
+  test("model alone changed -> edit-agent-model on model", () => {
+    expect(diff({ ...fromView(view()), model: "haiku" }, view())).toEqual([
+      { cmd: { kind: "edit-agent-model", agent: "claude", model: "haiku" }, field: "model" },
+    ]);
+  });
+  test("gate change = remove + add; reason alone sends nothing; reorder sends nothing", () => {
+    const b = fromView(view());
+    expect(
+      diff({ ...b, deps: [{ target: "item-1", until: "merge" }, b.deps[1]] }, view()).map(
+        (d) => d.cmd,
+      ),
+    ).toEqual([
+      { kind: "remove-dependency", target: "item-1" },
+      { kind: "add-dependency", target: "item-1", until: "merge" },
+    ]);
+    expect(diff({ ...b, reason: "r", deps: [...b.deps].reverse() }, view())).toEqual([]);
+  });
+  test("clearing skips sends set-skips with an empty set", () => {
+    expect(diff({ ...fromView(view()), skips: [] }, view())).toEqual([
+      { cmd: { kind: "set-skips", skips: [], reason: "" }, field: "skips" },
+    ]);
+  });
+});
+
+describe("merge (DS10)", () => {
+  test("untouched fields follow the view, touched kept, remote change reported", () => {
+    const baseline = fromView(view());
+    const values = { ...baseline, title: "mine", description: "mine too", reason: "r" };
+    const next = view({ title: "theirs", description: "D", effort: "high", status: "pr" });
+    const r = merge(values, baseline, next);
+    expect(r.values).toEqual({
+      ...fromView(next),
+      title: "mine",
+      description: "mine too",
+      reason: "r",
+    });
+    expect(r.changed).toEqual(["title"]);
+  });
+  test("no remote change: values unchanged, nothing reported", () => {
+    const baseline = fromView(view());
+    const values = { ...baseline, agent: "codex" };
+    expect(merge(values, baseline, view())).toEqual({ values, changed: [] });
+  });
+});

@@ -1,0 +1,207 @@
+.px-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-4) 0;
+}
+.px-form__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.px-form__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.px-form__h1 {
+  margin: 0;
+  font: var(--type-title-20);
+  overflow-wrap: anywhere;
+}
+.px-form__id {
+  color: var(--ink-2);
+  font: var(--type-mono-12);
+}
+.px-form__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+.px-form__hint {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-form__banner:focus {
+  outline: none;
+}
+.px-form__banner:focus-visible {
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.px-form__fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
+}
+.px-form__fix {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.px-form__cols,
+.px-form__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.px-form__panel {
+  gap: var(--space-4);
+}
+.px-form__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.px-form__title {
+  margin: 0;
+  font: var(--type-heading-14);
+}
+.px-form__meta,
+.px-form__caption,
+.px-form__note {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-form__caption {
+  margin-top: var(--space-1);
+}
+.px-form__caption a {
+  color: var(--accent-ink);
+}
+.px-form__ro .px-seg {
+  opacity: 0.5;
+}
+/* F11: the Skip rows are aria-readonly, not disabled, so atoms.css's :disabled look is mirrored. */
+.px-check:has(input[aria-readonly="true"]) {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+input[aria-readonly="true"] + .px-check__box {
+  border-color: var(--border);
+  background: var(--sunken);
+}
+input[aria-readonly="true"]:checked + .px-check__box {
+  border-color: transparent;
+  background: var(--ink-disabled);
+}
+.px-form__error {
+  margin: 0;
+  color: var(--negative-600);
+  font: var(--type-caption-12);
+}
+/* 07 Mobile: Project/Repo, Agent/Model, Effort/Assignee side by side. */
+.px-form__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+.px-form__pair > * {
+  min-width: 0;
+}
+.px-form__noproj {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-1) 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-disabled);
+  font: var(--type-body-14);
+}
+.px-form__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.px-form__checkrow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.px-form__footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.px-form__footer > .px-btn {
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .px-form {
+    gap: var(--space-5);
+    padding: var(--space-6) var(--space-8) var(--space-12);
+  }
+  .px-form__cols {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--space-6);
+  }
+  .px-form__cols > .px-panel {
+    flex: 1;
+  }
+  .px-form__side {
+    flex: 0 0 620px;
+    gap: var(--space-6);
+  }
+  .px-form__pair {
+    grid-template-columns: minmax(0, 280px);
+  }
+  .px-form__checkrow {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+}
+.px-form output.px-field__input {
+  display: flex;
+  align-items: center;
+}
+/* Three tokens plus the chevron overflow 320 px: let the box grow a row. */
+.px-form [data-field="autoApprove"] .px-field__box {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 44px;
+  padding-block: var(--space-1);
+}
+@media (min-width: 640px) {
+  .px-form [data-field="autoApprove"] .px-field__box {
+    min-height: 32px;
+  }
+}
+.px-form [data-field="autoApprove"] .px-select {
+  min-height: 30px;
+}

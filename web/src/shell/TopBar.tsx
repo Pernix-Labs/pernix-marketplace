@@ -1,3 +1,4 @@
+import { prefetchForm } from "../form/lazy";
 import { navigate } from "../router";
 import type { Route } from "../routes";
 import { Button } from "../ui/Button";
@@ -58,7 +59,12 @@ export function TopBar(props: TopBarProps | { bare: true }) {
       </nav>
       <div class="px-topbar__end">
         <Connection state={connection} />
-        <Button disabled={!ready} onClick={() => navigate("/items/new")}>
+        <Button
+          disabled={!ready}
+          onClick={() => navigate("/items/new")}
+          onPointerEnter={prefetchForm}
+          onFocus={prefetchForm}
+        >
           New item
         </Button>
         <AvatarMenu login={login} />
