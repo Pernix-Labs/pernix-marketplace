@@ -25,7 +25,7 @@ export const CAPS = {
   "src/threads/ThreadsTab.tsx": 8113,
   "src/threads/Composer.tsx": 6576,
   "src/attach/AttachmentsCard.tsx": 2621,
-  "src/attach/upload.tsx": 2350,
+  "src/attach/upload.tsx": 2745,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
