@@ -37,15 +37,43 @@ export function prefix(text: string, start: number, end: number, mark: string): 
   };
 }
 
-/** Inserts `ins` at `at` (clamped), shifting a selection at or after it; `at` moves past the insert. */
-export function insert(text: string, at: number, ins: string, start: number, end: number) {
-  const p = Math.min(at, text.length);
-  const shift = (n: number) => (n >= p ? n + ins.length : n);
+export type Spot = { at: number };
+
+/** Image insert points, one per file gesture, kept in step with every text change. */
+export function spots(text: string) {
+  let seen = text;
+  // shortcut: spots are never dropped (one tiny object per gesture), fine for an editor's lifetime.
+  const live = new Set<Spot>();
   return {
-    text: text.slice(0, p) + ins + text.slice(p),
-    at: p + ins.length,
-    start: shift(start),
-    end: shift(end),
+    gesture(at: number): Spot {
+      const s = { at: Math.min(at, seen.length) };
+      live.add(s);
+      return s;
+    },
+    /** A text change not made by `insert`; `caret` (after the change) pins its end when known. */
+    edit(next: string, caret?: number) {
+      if (next === seen) return;
+      const max = Math.min(seen.length, next.length);
+      let s = 0;
+      if (caret !== undefined) s = Math.max(0, Math.min(next.length - caret, max));
+      else while (s < max && seen[seen.length - 1 - s] === next[next.length - 1 - s]) s++;
+      let p = 0;
+      while (p < max - s && seen[p] === next[p]) p++;
+      const end = seen.length - s;
+      for (const x of live) {
+        if (x.at >= end && x.at > p) x.at += next.length - seen.length;
+        else if (x.at > p) x.at = p;
+      }
+      seen = next;
+    },
+    /** Inserts at `spot`; later spots and the selection shift, but a selection ending there never grows. */
+    insert(spot: Spot, ins: string, start: number, end: number): Edit {
+      const p = Math.min(spot.at, seen.length);
+      const move = (n: number, past: boolean) => (n > p || (n === p && past) ? n + ins.length : n);
+      for (const x of live) x.at = move(x.at, true);
+      seen = seen.slice(0, p) + ins + seen.slice(p);
+      return { text: seen, start: move(start, true), end: move(end, start === end) };
+    },
   };
 }
 
@@ -65,7 +93,8 @@ export function takeFiles(
   return true;
 }
 
-export type EditorApi = { insertAt(text: string): void };
+/** `insertAt` puts `text` where the gesture that produced `spot` (handed to `onFiles`) began. */
+export type EditorApi = { insertAt(text: string, spot: Spot): void };
 
 type Tool = {
   label: string;
@@ -154,7 +183,7 @@ export function MarkdownEditor({
   error?: string;
   helper?: string;
   readOnly?: boolean;
-  onFiles?: (f: File[]) => void;
+  onFiles?: (f: File[], spot: Spot) => void;
   imageOff?: string;
   onReady?: (api: EditorApi) => void;
 }) {
@@ -163,8 +192,11 @@ export function MarkdownEditor({
   const ta = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const sel = useRef<{ start: number; end: number; focus: boolean } | null>(null);
-  // Insert point saved when an image gesture (button, paste, drop) began.
-  const at = useRef(0);
+  const [track] = useState(() => spots(value));
+  // Any value change not seen through onInput or insertAt (tools, parent resets).
+  track.edit(value);
+  // Spot of the open file chooser, saved at the click.
+  const pick = useRef<Spot | null>(null);
   const input = useRef(onInput);
   input.current = onInput;
   const [preview, setPreview] = useState(false);
@@ -217,24 +249,16 @@ export function MarkdownEditor({
     onInput(r.text);
   };
 
-  const mark = () => {
-    at.current = ta.current?.selectionEnd ?? latest.current.length;
-  };
+  const gesture = () => track.gesture(ta.current?.selectionEnd ?? value.length);
 
   useEffect(() => {
     onReady?.({
-      insertAt(ins) {
+      insertAt(ins, spot) {
         const el = ta.current;
-        const r = insert(
-          latest.current,
-          at.current,
-          ins,
-          el?.selectionStart ?? 0,
-          el?.selectionEnd ?? 0,
-        );
-        at.current = r.at;
-        latest.current = r.text;
-        if (el) sel.current = { start: r.start, end: r.end, focus: false };
+        // A pending selection is newer than the DOM's (two inserts before a render).
+        const cur = sel.current ?? { start: el?.selectionStart ?? 0, end: el?.selectionEnd ?? 0 };
+        const r = track.insert(spot, ins, cur.start, cur.end);
+        if (el) sel.current = { start: r.start, end: r.end, focus: sel.current?.focus ?? false };
         input.current(r.text);
       },
     });
@@ -249,8 +273,7 @@ export function MarkdownEditor({
   };
   // Files never reach the text; text paste stays native.
   const onFileEvent = (e: ClipboardEvent | DragEvent) => {
-    mark();
-    takeFiles(e, readOnly, onFiles);
+    takeFiles(e, readOnly, onFiles && ((f) => onFiles(f, gesture())));
   };
   const image = !readOnly && (onFiles || imageOff);
 
@@ -303,7 +326,7 @@ export function MarkdownEditor({
                 disabled={preview || !onFiles}
                 describedBy={onFiles ? undefined : `${id}-img`}
                 onClick={() => {
-                  mark();
+                  pick.current = gesture();
                   file.current?.click();
                 }}
               />
@@ -315,7 +338,7 @@ export function MarkdownEditor({
                   hidden
                   onChange={(e) => {
                     const f = e.currentTarget.files;
-                    if (f?.length) onFiles([...f]);
+                    if (f?.length && pick.current) onFiles([...f], pick.current);
                     e.currentTarget.value = "";
                   }}
                 />
@@ -363,7 +386,10 @@ export function MarkdownEditor({
             readOnly={readOnly}
             aria-invalid={error ? true : undefined}
             aria-describedby={`${id}-help`}
-            onInput={(e) => onInput(e.currentTarget.value)}
+            onInput={(e) => {
+              track.edit(e.currentTarget.value, e.currentTarget.selectionEnd);
+              onInput(e.currentTarget.value);
+            }}
             onKeyDown={onKeyDown}
             onPaste={onFileEvent}
             onDrop={onFileEvent}

@@ -1,7 +1,7 @@
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { describe, expect, test, vi } from "vitest";
-import { insert, MarkdownEditor, prefix, takeFiles, wrap } from "./MarkdownEditor";
+import { MarkdownEditor, prefix, spots, takeFiles, wrap } from "./MarkdownEditor";
 
 describe("wrap", () => {
   test("empty selection inserts the pair and puts the caret between", () =>
@@ -105,22 +105,49 @@ describe("takeFiles", () => {
   });
 });
 
-describe("insert", () => {
-  test("inserts at the saved point and keeps a later selection on the same text", () =>
-    expect(insert("ab cd", 2, "![x](a1)", 3, 5)).toEqual({
+describe("spots (onReady insertAt)", () => {
+  test("inserts at the gesture point and keeps a later selection on the same text", () => {
+    const t = spots("ab cd");
+    expect(t.insert(t.gesture(2), "![x](a1)", 3, 5)).toEqual({
       text: "ab![x](a1) cd",
-      at: 10,
       start: 11,
       end: 13,
-    }));
-  test("selection before the point is untouched", () =>
-    expect(insert("abcd", 3, "!", 0, 1)).toEqual({ text: "abc!d", at: 4, start: 0, end: 1 }));
-  test("caret at the point moves past the insert", () =>
-    expect(insert("ab", 1, "X", 1, 1)).toEqual({ text: "aXb", at: 2, start: 2, end: 2 }));
-  test("point past a shortened text clamps to the end", () =>
-    expect(insert("ab", 9, "X", 0, 0)).toEqual({ text: "abX", at: 3, start: 0, end: 0 }));
-  test("two inserts keep their order", () => {
-    const a = insert("t", 1, "A", 1, 1);
-    expect(insert(a.text, a.at, "B", a.start, a.end).text).toBe("tAB");
+    });
+  });
+  test("caret at the point moves past the insert", () => {
+    const t = spots("ab");
+    expect(t.insert(t.gesture(1), "X", 1, 1)).toEqual({ text: "aXb", start: 2, end: 2 });
+  });
+  test("a selection ending at the point does not grow", () => {
+    const t = spots("abcd");
+    expect(t.insert(t.gesture(3), "!", 1, 3)).toEqual({ text: "abc!d", start: 1, end: 3 });
+  });
+  test("text pasted before a pending upload shifts its point; pasted after leaves it", () => {
+    const t = spots("ab cd");
+    const s = t.gesture(3);
+    t.edit("PASTEab cd", 5);
+    t.edit("PASTEab cdZZ", 12);
+    expect(t.insert(s, "!", 0, 0).text).toBe("PASTEab !cdZZ");
+  });
+  test("a newline typed before the point in repeated text still shifts it", () => {
+    const t = spots("a\n\nb");
+    const s = t.gesture(2);
+    t.edit("a\n\n\nb", 2);
+    expect(t.insert(s, "!", 0, 0).text).toBe("a\n\n!\nb");
+  });
+  test("deleting text around the point moves it to the deletion", () => {
+    const t = spots("abcdef");
+    const s = t.gesture(3);
+    t.edit("af", 1);
+    expect(t.insert(s, "!", 0, 0).text).toBe("a!f");
+  });
+  test("two overlapping uploads each insert at their own gesture point", () => {
+    const t = spots("one two");
+    const a = t.gesture(3);
+    const b = t.gesture(7);
+    const r1 = t.insert(b, "[B]", 0, 0);
+    expect(r1.text).toBe("one two[B]");
+    expect(t.insert(a, "[A]", 0, 0).text).toBe("one[A] two[B]");
+    expect(t.insert(b, "[B2]", 0, 0).text).toBe("one[A] two[B][B2]");
   });
 });
