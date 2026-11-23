@@ -105,3 +105,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:29:47Z note — fix list cb8faca: RECONNECT duplicated in attach/text.ts (against foreman msg_4e69f715eba4); follow-up sent: import from threads/title.ts, composer upload rows offline rule, upload cap = measured + 128 under standing rule
 - 2026-11-23T19:29:53Z note — state: coords 0-13 approved; 14 running (ctx_737254f1de93, B9 narrowed O1 + item.spec.ts fix); fix-list follow-up ctx_6a471fb33c21 running; then verify fix list + 14, then 15 CI record, closeout (cap table, requirement-to-test table, amendments: editor spot contract, DS18 group rules, B9), review, PR
 - 2026-11-23T19:31:53Z note — fix list merged: cb8faca, eaa20af (RECONNECT single source, composer rows offline), f965d71 (C under standing rule: upload group 2350 -> 2745, measured 2617, miss 267 B). 849 unit + 24 e2e green; entry 40891/40960. Covered by final independent review
+- 2026-11-23T19:32:21Z worker_done — coord 14, sha 0b95954, lazy/a11y/perf/budget e2e; B12 32.2 ms, B13 15.6 ms; B9 = no ItemPage chunk + item paints while card chunk held (amendment)
+- 2026-11-23T19:32:22Z verify-minted — coord 14 round 1, task task_67cd650d829b
