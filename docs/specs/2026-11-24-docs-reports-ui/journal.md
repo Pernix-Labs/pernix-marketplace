@@ -32,3 +32,4 @@ run: run_7337d647eaea
 - 2026-11-23T23:10:26Z note — caps raised 8551f89 (one-off ctx_a2742ea91f35): DocsTab 292->4893 (4765), Composer 6576->6734 (6606), /items/:id 54254->54386 (54258), threads+compose 64265->64402 (64274), +stage 54417->54546 (54418), /items/:id/docs 52028->55609 (55481); entry 40903/40960
 - 2026-11-23T23:10:26Z worker_done — coord 6, sha 322fafc, Docs tab; caps raised separately in 8551f89 (spec branch head) per O1, verify on head
 - 2026-11-23T23:10:26Z verify-minted — coord 6 round 1, task task_17b0c97a6f76
+- 2026-11-23T23:11:45Z verdict — coord 6 APPROVE
