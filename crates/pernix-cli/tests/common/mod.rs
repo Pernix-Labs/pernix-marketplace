@@ -129,11 +129,22 @@ pub const DEADLINE: Duration = Duration::from_secs(90);
 
 /// Lines of `<fakes>/calls.jsonl`, empty when nothing ran.
 pub fn calls(fakes: &Path) -> Vec<serde_json::Value> {
-    std::fs::read_to_string(fakes.join("calls.jsonl"))
-        .unwrap_or_default()
+    let text = std::fs::read_to_string(fakes.join("calls.jsonl")).unwrap_or_default();
+    support::complete_lines(&text)
         .lines()
         .map(|l| serde_json::from_str(l).expect("calls.jsonl line"))
         .collect()
+}
+
+/// The fake may still be writing its line while a test polls `calls.jsonl`.
+#[test]
+fn calls_skips_incomplete_trailing_line() {
+    let s = support::Scratch::new("calls-partial");
+    std::fs::write(s.root.join("calls.jsonl"), "{\"a\":1}\n{\"args\"").unwrap();
+    assert_eq!(calls(&s.root), vec![serde_json::json!({"a": 1})]);
+    std::fs::write(s.root.join("calls.jsonl"), "{\"a\":1}\n{\"args\"\n").unwrap();
+    let bad = std::panic::catch_unwind(|| calls(&s.root));
+    assert!(bad.is_err(), "a malformed complete line still fails");
 }
 
 // ---- CLI world (P6 task 7 tests) ----

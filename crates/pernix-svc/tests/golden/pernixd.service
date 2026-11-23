@@ -1,0 +1,12 @@
+[Unit]
+Description=Pernix daemon
+
+[Service]
+Type=simple
+ExecStart="/home/user/.local/bin/pernixd" run --service systemd
+Environment="PATH=/home/user/.orca/bin:/usr/local/bin:/usr/bin:/bin"
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target

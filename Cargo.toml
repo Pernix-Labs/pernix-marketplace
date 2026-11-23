@@ -26,7 +26,7 @@ serde_json = { version = "=1.0.154", default-features = false, features = ["std"
 sha2 = { version = "=0.11.1", default-features = false } # store content hashes and seals, runtime SHA-NI / ARMv8 (P3 R4.1, D9)
 tokio = { version = "=1.54.1", default-features = false, features = ["sync"] } # current_thread runtime, unix sockets, pipes, broadcast; members add features (P5)
 ts-rs = { version = "=12.0.1", default-features = false, features = ["serde-compat"] } # TS types from wire DTOs, model feature ts, test only (P5)
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Threading"] } # orca named-pipe overlapped I/O (P4 DD6); daemon pipe client pid, ancestry, DACL (P5 peer/)
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Threading"] } # orca named-pipe overlapped I/O (P4 DD6); daemon pipe client pid, ancestry, DACL (P5 peer/); SetStdHandle for the pernixd logger (P8)
 
 [workspace.lints.rust]
 unsafe_code = "deny"

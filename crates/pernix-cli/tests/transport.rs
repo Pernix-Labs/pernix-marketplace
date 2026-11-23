@@ -56,7 +56,7 @@ fn client(
     let token = match conn::token(data) {
         Ok(t) => t,
         Err(e) => {
-            conn::unreachable(&mut err, &listener, &e);
+            conn::unreachable(&mut err, data, &listener, &e);
             return 3;
         }
     };
@@ -72,7 +72,7 @@ fn client(
     let mut c = match conn::connect(&listener, timeout) {
         Ok(c) => c,
         Err(e) => {
-            conn::unreachable(&mut err, &listener, &e);
+            conn::unreachable(&mut err, data, &listener, &e);
             return 3;
         }
     };
@@ -268,7 +268,11 @@ where
             let body = serde_json::to_vec(&Health {
                 app: "pernix",
                 version: "0.0.0",
-                protocol: if mode == Mode::Mismatch { 999 } else { 1 },
+                protocol: if mode == Mode::Mismatch {
+                    999
+                } else {
+                    pernix_api::PROTOCOL
+                },
                 pid: 1,
                 boot: 7,
                 ui: UiState::Ok,
@@ -359,7 +363,7 @@ fn run(c: &Case, key: Option<&str>, out: Option<&Path>) -> Run {
 }
 
 #[test]
-fn no_daemon_exits_3_naming_the_listener_and_status_command() {
+fn no_daemon_exits_3_naming_the_listener_and_next_command() {
     let c = case(None);
     let r = run(&c, None, None);
     assert_eq!(r.code, Some(3), "{}", r.stderr);
@@ -369,7 +373,7 @@ fn no_daemon_exits_3_naming_the_listener_and_status_command() {
     assert_eq!(
         r.stderr,
         format!(
-            "pernixd not reachable at {}; check: pernix daemon status\n",
+            "pernixd not reachable at {}; next: pernix daemon install\n",
             listener.display()
         )
     );
@@ -389,7 +393,11 @@ fn socket_missing_with_token_exits_3_naming_the_listener() {
         "{}",
         r.stderr
     );
-    assert!(r.stderr.contains("pernix daemon status"), "{}", r.stderr);
+    assert!(
+        r.stderr.ends_with("; next: pernix daemon install\n"),
+        "{}",
+        r.stderr
+    );
 }
 
 #[test]
@@ -407,7 +415,13 @@ fn protocol_mismatch_exits_4_and_sends_nothing_after_healthz() {
     let r = run(&c, Some("k-1"), None);
     assert_eq!(r.code, Some(4), "{}", r.stderr);
     assert!(r.stdout.is_empty());
-    assert_eq!(r.stderr, "protocol mismatch: pernix 1, pernixd 999\n");
+    assert_eq!(
+        r.stderr,
+        format!(
+            "protocol mismatch: pernix {}, pernixd 999\n",
+            pernix_api::PROTOCOL
+        )
+    );
     assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 
