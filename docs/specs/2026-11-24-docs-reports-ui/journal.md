@@ -76,3 +76,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:33:02Z note — caps raised 6be19c4 after coord 12: AnnotateView ->10243, NoteEditor 4774->6338, at ->61815, at+note ->66659; entry 40937 (23 B headroom)
 - 2026-11-23T23:33:02Z worker_done — coord 12, sha 9a90b07, notes panel + editor (Notes.tsx -> NotesPanel.tsx); caps in 6be19c4; verify on head
 - 2026-11-23T23:33:02Z verify-minted — coord 12 round 1, task task_65e3371259ed
+- 2026-11-23T23:34:26Z verdict — coord 12 APPROVE
+- 2026-11-23T23:34:26Z note — coord 12 verify notes: (1) AnnotateView.tsx:190 switching Edit/Add target drops unsaved editor text without Discard (NFR note text never lost) -> task 13 addition; (2) refusal keeps text only tested at save() level -> task 17 e2e; (3) no notes loading state -> task 13 addition
