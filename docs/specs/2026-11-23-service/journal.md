@@ -65,3 +65,5 @@ run: run_f338934135dc
 - 2026-11-23T14:56:43Z verify-minted — coord 6 round 2, task task_b8a66ad905f1
 - 2026-11-23T14:57:49Z verdict — coord 6 APPROVE
 - 2026-11-23T14:58:12Z note — all coords approved; closeout worker task_3f44a5d2f22c ctx_20cfdc6f833e (MT-SVC-1..11, record-only amendments, ci-evidence L6 note)
+- 2026-11-23T15:02:16Z note — closeout: approved docs frozen by hook; record-only amendments go to amendments.md (SA1-SA11 + superseded merged-spec lines), no status flips; to list in verdict ask
+- 2026-11-23T15:03:09Z closeout — closeout docs d8ef548 (MT-SVC-1..11, amendments.md SA1-SA11, ci-evidence note)
