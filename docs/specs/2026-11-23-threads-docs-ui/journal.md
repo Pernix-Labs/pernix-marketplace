@@ -16,3 +16,5 @@ run: run_bc9f5a809339
 - 2026-11-23T14:38:01Z note — tasks.md review: objection sent to A (task_9ecb5fe42d11): no task edits journal.md; tasks 1 and 15 report numbers in worker_done, C journals
 - 2026-11-23T14:38:58Z gate — ask gate_3861d1797279 on task_82583ee94187 (status completed): tasks.md pending-review, 16 tasks, validate-dag OK
 - 2026-11-23T14:39:22Z gate — tasks.md approve (foreman); start 2-5 now; tasks 0 and 1 held until foreman nudge with the human's sentence (existing and new caps one decision)
+- 2026-11-23T14:39:29Z dag-materialized — 16 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_bc9f5a809339/dag-map.json)
+- 2026-11-23T14:39:46Z note — A disposed (ctx_73166cf5e7e2). DAG materialized (16 tasks). Hold gate gate_dec7de7c3a7d on coord 0 (task_a07c9699599a, prior status ready) until foreman nudge; coord 1 depends on 0
