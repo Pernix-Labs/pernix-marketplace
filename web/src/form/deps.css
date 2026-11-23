@@ -1,7 +1,7 @@
 .px-deps-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 .px-deps-form__empty {
   margin: 0;
@@ -11,14 +11,14 @@
 .px-deps-form__dep {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-4);
 }
 .px-deps-form__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  padding-bottom: var(--space-3);
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--hairline);
 }
 .px-deps-form__cite {
