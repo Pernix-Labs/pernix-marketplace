@@ -1,0 +1,271 @@
+import { renderToString } from "preact-render-to-string";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { board, item, system } from "../../e2e/fake/fixtures";
+import type { ItemView, SystemStatus } from "../api";
+import { EMPTY, type Filters } from "../board/filters";
+import type { Fail } from "../client/http";
+
+const ID = "it_0123456789";
+const repo = system.repos[0];
+const mixed: SystemStatus = {
+  ...system,
+  repos: [
+    { ...repo, repo: "repo-1", name: "web-repo", project: "pernix" },
+    { ...repo, repo: "repo-2", name: "orphan-repo", project: null },
+  ],
+};
+const allNull: SystemStatus = {
+  ...system,
+  repos: [{ ...repo, repo: "repo-2", name: "orphan-repo", project: null }],
+};
+
+let live: { writable: boolean; system: SystemStatus | null } = { writable: true, system: mixed };
+let url = "/items/new";
+let filters: Filters = EMPTY;
+let it: { view: ItemView | null; fail: Fail | null } = { view: null, fail: null };
+
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  useLive: () => live,
+  useBoard: () => board,
+}));
+vi.mock("../router", async (orig) => ({
+  ...(await orig<typeof import("../router")>()),
+  useRoute: () => ({ url }),
+}));
+vi.mock("../board/filters", async (orig) => ({
+  ...(await orig<typeof import("../board/filters")>()),
+  load: () => filters,
+}));
+vi.mock("../item/useItem", () => ({
+  useItem: () => ({ ...it, retry() {}, set() {}, fresh: async () => it.view }),
+}));
+
+const { FormPage, Failure } = await import("./FormPage");
+const { SidePanels, toSelect } = await import("./SidePanels");
+const { handoff } = await import("./submit");
+const { defaults, fromView, projectOptions } = await import("./state");
+
+afterEach(() => {
+  live = { writable: true, system: mixed };
+  url = "/items/new";
+  filters = EMPTY;
+  it = { view: null, fail: null };
+  handoff.set(null);
+});
+
+const create = () => renderToString(<FormPage params={{}} />);
+const edit = (v: Partial<ItemView> = {}) => {
+  it = { view: { ...item(ID), ...v }, fail: null };
+  return renderToString(<FormPage params={{ id: ID }} />);
+};
+const count = (html: string, s: string) => html.split(s).length - 1;
+const side = (sys: SystemStatus | null, type: "one-off" | "spec" = "one-off") =>
+  renderToString(
+    <SidePanels
+      values={{ ...defaults(EMPTY, null, null, sys), type }}
+      set={() => {}}
+      field={(_k, helper) => ({ readOnly: false, helper })}
+      mobile={false}
+      system={sys}
+      board={board}
+      view={null}
+      baseSkips={[]}
+      depErrors={{}}
+    />,
+  );
+
+describe("create", () => {
+  test("One-Off: header, main and side panels, no Approvals", () => {
+    const html = create();
+    expect(html).toContain("New item</h1>");
+    expect(html).toContain("Create item");
+    expect(html).toContain("Spec items get Requirements, Design and Tasks to approve.");
+    expect(html).toContain("Up to 120 characters.");
+    for (const p of ["Where", "Who works on it", "Dependencies", "Stages"])
+      expect(html).toContain(p);
+    expect(html).toContain("Skip Code Review");
+    expect(html).not.toContain("Approvals");
+    expect(html).not.toContain("Assignee");
+  });
+
+  test("Spec shows Approvals with its meta and helpers", () => {
+    const html = side(mixed, "spec");
+    expect(html).toContain("Approvals");
+    expect(html).toContain("Only you change these");
+    expect(html).toContain("Requirements, Design and Tasks: the foreman approves after reading.");
+    expect(html).toContain("The foreman asks you before it merges this item's PR.");
+    expect(html).toContain('role="switch"');
+  });
+
+  test("prefill from the board filter", () => {
+    filters = { ...EMPTY, projects: ["pernix"], repos: ["repo-1"] };
+    const html = create();
+    expect(html).toContain('px-select__value">pernix<');
+    expect(html).toContain('px-select__value">web-repo<');
+  });
+
+  test("follow-up caption only for a valid id", () => {
+    url = `/items/new?from=${ID}`;
+    expect(create()).toContain(`Follow-up of ${ID}`);
+    url = "/items/new?from=nope";
+    expect(create()).not.toContain("Follow-up of");
+  });
+
+  test("writable false disables Create with the hint", () => {
+    live = { ...live, writable: false };
+    const html = create();
+    expect(html).toContain("Reconnect to save.");
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Create item/);
+  });
+
+  test("system null shows skeleton selects; no repos shows the empty text", () => {
+    expect(side(null)).toContain('aria-busy="true"');
+    expect(side({ ...system, repos: [] })).toContain(
+      "No repos on this board. Add a repo in Orca first.",
+    );
+  });
+
+  test('"No project" rows are disabled with their text and never prefilled', () => {
+    const opts = toSelect(projectOptions(mixed), (v) => v);
+    expect(opts).toContainEqual({
+      value: "repo-2",
+      label: "repo-2",
+      group: "No project",
+      disabled: true,
+      helper: "This repo has no project yet. Items need a project.",
+    });
+    expect(opts).toContainEqual({ value: "pernix", label: "pernix" });
+    filters = { ...EMPTY, repos: ["repo-2"] };
+    expect(create()).not.toContain('px-select__value">orphan-repo<');
+  });
+
+  test("every repo without a project: disabled list and text, no select, Create enabled", () => {
+    live = { ...live, system: allNull };
+    const html = create();
+    expect(html).toContain("No project");
+    expect(html).toContain('<li aria-disabled="true">orphan-repo</li>');
+    expect(html).toContain("This repo has no project yet. Items need a project.");
+    expect(html).not.toContain("Choose a project");
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Create item/);
+  });
+});
+
+describe("edit", () => {
+  test("Project, Repo and Assignee read-only", () => {
+    const html = edit();
+    expect(html).toContain(`Edit ${ID}</h1>`);
+    expect(html).toContain("Save changes");
+    expect(count(html, "Fixed after create.")).toBe(2);
+    expect(count(html, 'aria-readonly="true"')).toBeGreaterThanOrEqual(2);
+    expect(html).toContain("Assignee");
+    expect(html).toContain("Set by the foreman's start.");
+    expect(html).toContain("px-status--in-progress");
+  });
+
+  test("Done: Sealed banner, Open link, no Save, editor helper", () => {
+    const html = edit({ status: "done" });
+    expect(html).toContain("This item is read-only.");
+    expect(html).toContain(`Open ${ID}`);
+    expect(html).toContain("Done items are read-only.");
+    expect(html).not.toContain("Save changes");
+  });
+
+  test("other login: Info banner, no Save, fields read-only", () => {
+    const html = edit({ writable: false });
+    expect(html).toContain("This item is on another login's board. It can't be edited here.");
+    expect(html).not.toContain("Save changes");
+    expect(html).toMatch(/value="Fixture[^"]*" readonly/);
+  });
+
+  test("handoff: Warning banner, field errors, count, read once", () => {
+    const v = fromView({ ...item(ID), description: "" });
+    handoff.set({
+      id: ID,
+      values: { ...v, deps: [{ target: "item-2", until: "start" }] },
+      outcome: {
+        saved: [],
+        unsaved: ["deps"],
+        failure: null,
+        errors: {
+          fields: { title: "A title is required. Up to 120 characters." },
+          deps: { "item-2": "No item item-2 on this board." },
+          banner: null,
+          locked: null,
+        },
+      },
+    });
+    const html = edit();
+    expect(html).toContain(`Created ${ID}. Not saved: Dependencies.`);
+    expect(html).toContain("2 fields need a fix");
+    expect(html).toContain("A title is required. Up to 120 characters.");
+    expect(html).toContain("No item item-2 on this board.");
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('class="px-form__fix">Title</button>');
+    expect(handoff.get()).toBeNull();
+  });
+
+  test("not found and load error states", () => {
+    it = {
+      view: null,
+      fail: {
+        type: "api",
+        status: 404,
+        error: { kind: "not-found", message: "", detail: { "not-found": { id: ID } } },
+      } as Fail,
+    };
+    expect(renderToString(<FormPage params={{ id: ID }} />)).toContain("Item not found");
+    it = { view: null, fail: { type: "network" } as Fail };
+    expect(renderToString(<FormPage params={{ id: ID }} />)).toContain("Can't load this item");
+  });
+});
+
+describe("failure banner", () => {
+  const errors = {
+    fields: { title: "A title is required.", model: "Choose a model." },
+    deps: { it_aaaaaaaaaa: "it_aaaaaaaaaa already waits on this item. That would be a cycle." },
+    banner: null,
+    locked: null,
+  };
+  const render = (kind: "create" | "save", o: object) =>
+    renderToString(
+      <Failure
+        shown={{ kind, outcome: { saved: [], unsaved: [], errors: null, failure: null, ...o } }}
+        id={null}
+        tone="desktop"
+        onRetry={() => {}}
+      />,
+    );
+
+  test("create refusal: count, Nothing was created, field buttons", () => {
+    const html = render("create", { errors });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("3 fields need a fix");
+    expect(html).toContain("Nothing was created.");
+    expect(count(html, 'class="px-form__fix"')).toBe(3);
+  });
+
+  test("network: Retry and fixed text", () => {
+    const html = render("create", {
+      failure: "network",
+      errors: {
+        fields: {},
+        deps: {},
+        banner: "Couldn't create the item. Nothing was created.",
+        locked: null,
+      },
+    });
+    expect(html).toContain("Couldn't create the item. Nothing was created.");
+    expect(html).toContain("Retry");
+  });
+
+  test("save refusal names what was saved", () => {
+    const html = render("save", {
+      saved: ["title"],
+      unsaved: ["agent", "effort"],
+      errors: { ...errors, deps: {}, fields: { agent: "Choose an agent." } },
+    });
+    expect(html).toContain("1 field needs a fix");
+    expect(html).toContain("Saved: Title. Not saved: Agent and model, Effort.");
+  });
+});
