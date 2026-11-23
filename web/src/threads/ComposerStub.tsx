@@ -110,6 +110,19 @@ export function ComposerStub(props: StubProps) {
   useEffect(() => {
     if (eager) load();
   }, []);
+  // F4: files never become a browser navigation; once the editor loads they go to its upload flow.
+  const take = (e: ClipboardEvent | DragEvent) => {
+    const fs = ("clipboardData" in e ? e.clipboardData : e.dataTransfer)?.files;
+    if (!fs?.length) return;
+    e.preventDefault();
+    if (ro) return;
+    const list = [...fs];
+    load();
+    composer.load().then(
+      (m) => m.files(io.view.id, k, list),
+      () => {},
+    );
+  };
 
   if (C) return <C {...props} sel={sel.current} />;
   const isNew = thread === "new";
@@ -129,6 +142,8 @@ export function ComposerStub(props: StubProps) {
           readOnly={ro}
           onPointerEnter={() => ro || composer.prefetch()}
           onFocus={load}
+          onPaste={take}
+          onDrop={take}
           onInput={(e) => {
             edit(k, { body: e.currentTarget.value });
             load();

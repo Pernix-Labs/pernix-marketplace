@@ -47,6 +47,7 @@ vi.mock("../store", async (orig) => ({
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
+  upload: () => new Promise(() => {}),
   command: async (_id: string, body: unknown, key: string) => {
     H.sent.push({ body, key });
     return H.reply;
@@ -144,6 +145,7 @@ const upload = (state: Upload["state"]): Upload => ({
   id: `u-${state}`,
   file: { name: "a.png", size: 10 } as File,
   state,
+  staged: { media: "png", size: 10, hash: "h", lines: null },
 });
 
 afterEach(() => {
@@ -201,6 +203,35 @@ describe("ComposerStub", () => {
     await load.mock.results[1].value;
     await Promise.resolve();
     expect(stub(props()).out.type).toBe(Composer);
+  });
+
+  const fileEvent = (kind: "clipboardData" | "dataTransfer") => ({
+    [kind]: { files: [new File(["x"], "s.png", { type: "image/png" })] },
+    preventDefault: vi.fn(),
+  });
+  test("a file pasted or dropped before the editor loads goes to the upload flow (F4)", async () => {
+    for (const [kind, on] of [
+      ["clipboardData", "onPaste"],
+      ["dataTransfer", "onDrop"],
+    ] as const) {
+      S.setDraft(K, S.EMPTY);
+      const r = mount(S.ComposerStub)(props());
+      const e = fileEvent(kind);
+      (pr(find(r.out, tag("textarea"))) as unknown as Record<string, (e: unknown) => void>)[on](e);
+      expect(e.preventDefault).toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(S.draftOf(K).uploads.map((u) => u.file.name)).toEqual(["s.png"]),
+      );
+    }
+  });
+
+  test("read-only stub: a dropped file never navigates and never uploads (F4)", () => {
+    const load = vi.spyOn(S.composer, "load");
+    const r = mount(S.ComposerStub)(props({ ro: true }));
+    const e = fileEvent("dataTransfer");
+    (pr(find(r.out, tag("textarea"))) as unknown as { onDrop(e: unknown): void }).onDrop(e);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
   });
 
   test("read-only stub never loads the editor", () => {
