@@ -116,6 +116,25 @@ describe("delete with Undo", () => {
     expect(done).toHaveBeenCalledWith({ ok: false, text: "This item is read-only." });
   });
 
+  it("hide of a note whose flush is in flight hands the result to the new subscriber", async () => {
+    const item = fresh();
+    let release = () => {};
+    f.reply = () =>
+      new Promise((r) => {
+        release = () => r({ ok: true, status: 200, value: {} });
+      });
+    const old = vi.fn();
+    const now = vi.fn();
+    hide(item, "n1", old);
+    const p = flush(item);
+    hide(item, "n1", now);
+    release();
+    await p;
+    expect(f.sent).toHaveLength(1);
+    expect(old).not.toHaveBeenCalled();
+    expect(now).toHaveBeenCalledWith({ ok: true });
+  });
+
   it("a network failure restores the note with the fallback line", async () => {
     const item = fresh();
     const done = vi.fn();

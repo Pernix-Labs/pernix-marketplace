@@ -34,3 +34,5 @@ export const countsText = (drafts: number, sent: number) =>
   [drafts && `${drafts} ${drafts === 1 ? "draft" : "drafts"}`, sent && `${sent} sent`]
     .filter(Boolean)
     .join(" · ");
+export const COPY = "Copy";
+export const COPIED = "Copied";
