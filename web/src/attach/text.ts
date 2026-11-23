@@ -37,8 +37,6 @@ export function bytes(n: number): string {
 
 export const RETRY = "Retry";
 export const REMOVE = "Remove";
-/** Same text as threads/title RECONNECT; kept here so the upload group does not pull the threads chunk. */
-export const RECONNECT = "Reconnect to send.";
 export const COULDNT_UPLOAD = "Couldn't upload.";
 export const OPEN_FAILED = "Couldn't open the image. Try again.";
 export const IMAGES_ADDED = "Images are added to the item when they upload.";

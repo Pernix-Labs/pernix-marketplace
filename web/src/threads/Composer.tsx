@@ -104,6 +104,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
             <m.UploadRow
               key={u.id}
               u={u}
+              off={online ? undefined : hint}
               onRetry={() => void m.start(item, u.file, (x) => putUpload(k, x), u.id)}
               onRemove={() => edit(k, { uploads: draftOf(k).uploads.filter((x) => x.id !== u.id) })}
             />

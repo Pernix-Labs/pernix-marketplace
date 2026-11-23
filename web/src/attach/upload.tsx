@@ -7,13 +7,13 @@ import type { EditorApi, Spot } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
 import { store, useStore } from "../store";
 import { ruleText } from "../text/rules";
+import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import {
   bytes,
   COULDNT_UPLOAD,
   IMAGES_ADDED,
   limitText,
-  RECONNECT,
   REMOVE,
   RETRY,
   uploadingText,

@@ -387,3 +387,27 @@ describe("dirty and the leave guard", () => {
     expect(stay(`/items/${ID}/history`)).toBe(false);
   });
 });
+
+// Last: loading the upload module sticks for the rest of the file.
+describe("composer upload rows (DS12)", () => {
+  test.each([
+    [false, "id"],
+    [true, undefined],
+  ] as const)("upload rows online=%s: off is %s (Reconnect to send. hint)", async (online, off) => {
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("failed")] });
+    const c = mount(Composer);
+    (
+      pr(find(c(props({ online })).out, (n) => "onFiles" in pr(n))) as unknown as {
+        onFiles(fs: File[]): void;
+      }
+    ).onFiles([]);
+    await vi.dynamicImportSettled();
+    const { out } = c(props({ online }));
+    const row = find(out, (n) => "u" in pr(n)) as VNode<{ off?: string }>;
+    expect(row.props.off).toBe(off);
+    if (off)
+      expect(pr(find(out, (n) => (pr(n) as P & { id?: string }).id === off)).children).toBe(
+        RECONNECT,
+      );
+  });
+});
