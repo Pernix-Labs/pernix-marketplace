@@ -20,7 +20,7 @@ export type Io = {
   fresh: () => Promise<ItemView | null>;
 };
 
-export type Sent = { thread?: string; restore?: Pending; error?: string };
+export type Sent = { thread?: string; error?: string };
 
 // Page-lifetime memory only: nothing goes to browser storage (C3).
 const stores = new Map<string, Store<Pending[]>>();
@@ -97,7 +97,7 @@ export async function send(item: string, p: Pending, io: Io): Promise<Sent> {
     patch(item, p.key, null);
     const d = f.error.detail;
     const error = "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message;
-    return { restore: p, error };
+    return { error };
   }
   patch(item, p.key, { ...p, state: "failed" });
   return {};

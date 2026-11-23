@@ -124,7 +124,7 @@ describe("send", () => {
         error: { kind: "rule", detail: { rule: "item-terminal" }, message: "raw" },
       },
     });
-    expect(await done).toEqual({ restore: p, error: "This item is read-only." });
+    expect(await done).toEqual({ error: "This item is read-only." });
     expect(dirty(item)).toBe(false);
   });
 
@@ -139,7 +139,7 @@ describe("send", () => {
         error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
       },
     });
-    expect(await done).toEqual({ restore: p, error: "That thread is resolved." });
+    expect(await done).toEqual({ error: "That thread is resolved." });
   });
 
   it("uses the error message when the refusal is not a rule", async () => {
