@@ -6,8 +6,10 @@ import { gzipSync } from "node:zlib";
 
 export const ENTRY_BUDGET = 40960;
 export const ROUTE_BUDGET = 53248;
+/** Routes whose cap differs from ROUTE_BUDGET (human ruling msg_154d4cebf643). */
+export const ROUTE_CAPS = { "/items/new": 57344, "/items/:id/edit": 57344 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 12288,
+  "src/form/FormPage.tsx": 16384,
   "src/item/ItemPage.tsx": 9630,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
@@ -145,8 +147,9 @@ export function check(dir) {
   for (const f of orphans) errors.push(`chunk ${f} is in no group`);
   for (const [path, srcs] of Object.entries(ROUTES)) {
     const bytes = sum(new Set([...entry, ...srcs.flatMap((s) => [...(built.get(s) ?? [])])]));
-    lines.push(`${pad(bytes)}  route ${path} (cap ${ROUTE_BUDGET})`);
-    if (bytes > ROUTE_BUDGET) errors.push(`route ${path} over cap by ${bytes - ROUTE_BUDGET} B`);
+    const cap = ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (path)] ?? ROUTE_BUDGET;
+    lines.push(`${pad(bytes)}  route ${path} (cap ${cap})`);
+    if (bytes > cap) errors.push(`route ${path} over cap by ${bytes - cap} B`);
   }
   const entryTotal = sum(entry);
   lines.push(`${pad(entryTotal)}  entry (budget ${ENTRY_BUDGET})`);

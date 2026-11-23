@@ -6,7 +6,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
-import { CAPS, check, ENTRY_BUDGET, entryFiles, measure } from "./check-size.mjs";
+import {
+  CAPS,
+  check,
+  ENTRY_BUDGET,
+  entryFiles,
+  measure,
+  ROUTE_BUDGET,
+  ROUTE_CAPS,
+} from "./check-size.mjs";
 
 const script = fileURLToPath(new URL("./check-size.mjs", import.meta.url));
 const gz = (/** @type {string | Uint8Array} */ s) => gzipSync(s, { level: 9 }).length;
@@ -238,6 +246,49 @@ test("fails naming a route over its cap", () => {
   });
   expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/:id over cap by \d+ B$/));
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
+});
+
+test("form routes cap at 57344, every other route stays on ROUTE_BUDGET", () => {
+  expect(ROUTE_BUDGET).toBe(53248);
+  expect(ROUTE_CAPS).toEqual({ "/items/new": 57344, "/items/:id/edit": 57344 });
+  expect(CAPS[FORM]).toBe(16384);
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(FORM);
+  m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
+  const files = {
+    ...base,
+    "assets/index-a.js": randomBytes(40000),
+    "assets/form-f.js": randomBytes(15000),
+    ".vite/manifest.json": JSON.stringify(m),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    const formRoute = gz(files["assets/index-a.js"]) + gz(files["assets/form-f.js"]);
+    expect(formRoute).toBeGreaterThan(ROUTE_BUDGET);
+    expect(formRoute).toBeLessThanOrEqual(57344);
+    expect(errors).toEqual([]);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 57344)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 57344)`);
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 53248\)$/));
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 53248\)$/));
+  });
+});
+
+test("fails naming a form route over 57344", () => {
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(FORM);
+  m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
+  const errors = errorsOf({
+    ...base,
+    "assets/index-a.js": randomBytes(40000),
+    "assets/form-f.js": randomBytes(18000),
+    ".vite/manifest.json": JSON.stringify(m),
+  });
+  expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/new over cap by \d+ B$/));
+  expect(errors).toContainEqual(
+    expect.stringMatching(/^route \/items\/:id\/edit over cap by \d+ B$/),
+  );
+  expect(errors).not.toContainEqual(expect.stringMatching(/^route \/(board|items\/:id )/));
 });
 
 test("fails when the manifest is missing", () => {
