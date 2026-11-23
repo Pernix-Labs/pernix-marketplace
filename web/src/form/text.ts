@@ -1,0 +1,123 @@
+import type { Status, Until } from "../api";
+import { statusLabel } from "../text/labels";
+import { assertNever } from "../text/never";
+import type { FieldKey } from "./state";
+
+export function fieldKeyLabel(k: FieldKey): string {
+  switch (k) {
+    case "type":
+      return "Type";
+    case "title":
+      return "Title";
+    case "description":
+      return "Description";
+    case "project":
+      return "Project";
+    case "repo":
+      return "Repo";
+    case "agent":
+      return "Agent";
+    case "model":
+      return "Model";
+    case "effort":
+      return "Effort";
+    case "deps":
+      return "Dependencies";
+    case "skips":
+      return "Stages";
+    case "reason":
+      return "Reason";
+    case "autoApprove":
+      return "Auto Approve";
+    case "autoMerge":
+      return "Auto Merge";
+    default:
+      return assertNever(k, "This field");
+  }
+}
+
+/** D6: the edge resolves when the target is Done; the gate picks which of this item's moves waits. */
+export function gateHelper(u: Until, id: string): string {
+  switch (u) {
+    case "start":
+      return `Start waits until ${id} is Done.`;
+    case "implement":
+      return `In Progress waits until ${id} is Done.`;
+    case "merge":
+      return `Merge waits until ${id} is Done.`;
+    default:
+      return assertNever(u, `Waits until ${id} is Done.`);
+  }
+}
+export const BLOCKED = "Blocked: ";
+
+export const NEW_ITEM = "New item";
+export const editHead = (id: string) => `Edit ${id}`;
+export const CREATE = "Create item";
+export const SAVE = "Save changes";
+export const CANCEL = "Cancel";
+export const RETRY = "Retry";
+
+export const TYPE_HELPER = "Spec items get Requirements, Design and Tasks to approve.";
+export const TITLE_HELPER = "Up to 120 characters.";
+export const DESCRIPTION_HELPER = "Markdown.";
+export const PROJECT_HELPER = "Prefilled from the board filter.";
+export const REPO_HELPER = "The item lives in this repo's board.";
+export const AGENT_HELPER = "From the Pernix agent matrix.";
+export const modelHelper = (agent: string) => `Models of ${agent}.`;
+export const EFFORT_HELPER = "Passed to the worker.";
+export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
+export const ASSIGNEE_SET = "Set by the foreman's start.";
+export const STAGES_HELPER = "Report-only items skip all three and go from In Progress to Done.";
+export const APPROVE_HELPER = "Requirements, Design and Tasks: the foreman approves after reading.";
+export const mergeHelper = (on: boolean) =>
+  on
+    ? "The foreman merges once CI is green and QA passed."
+    : "The foreman asks you before it merges this item's PR.";
+
+export const WHERE = "Where";
+export const WHO = "Who works on it";
+export const APPROVALS = "Approvals";
+export const APPROVALS_META = "Only you change these";
+export const GATE_POINT = "Gate point";
+export const DEPS_EMPTY = "None. This item can start without waiting on another.";
+export const ADD_DEP = "Add dependency";
+export const REMOVE_DEP = "Remove dependency";
+export const NO_ITEMS = "No items to add";
+export const NO_MATCH = "No items match";
+
+export const NO_PROJECT = "No project";
+export const NO_PROJECT_HELPER = "This repo has no project yet. Items need a project.";
+export const NO_REPOS = "No repos on this board. Add a repo in Orca first.";
+
+export const FIXED = "Fixed after create.";
+export const TYPE_LOCKED = "Locked once the item is assigned.";
+export const LOCKED_ASSIGNED = "Locked while assigned.";
+export const APPROVE_LOCKED = "All three docs are approved, so the set is locked.";
+export const lockedIn = (s: Status) => `Locked in ${statusLabel(s)}.`;
+export const assignedTo = (agent: string) => `Assigned to ${agent}`;
+export const ASSIGNED_BODY =
+  "Agent, model, effort and type are locked while it is assigned. Move it back to Planned to change them.";
+export const MOVE_TO_PLANNED = "Move to Planned";
+
+export const NOTHING_CREATED = "Nothing was created.";
+export const CREATE_FAILED = "Couldn't create the item. Nothing was created.";
+export const SAVE_FAILED = "Couldn't save.";
+export const created = (id: string) => `Created ${id}.`;
+export const READ_ONLY = "This item is read-only.";
+export const openItem = (id: string) => `Open ${id}`;
+export const OTHER_LOGIN = "This item is on another login's board. It can't be edited here.";
+export const RECONNECT = "Reconnect to save.";
+export const changedTo = (value: string) => `Changed to ${value} since you opened it.`;
+export const CHANGED = "Changed since you opened it.";
+export const followUpOf = (id: string) => `Follow-up of ${id}`;
+
+export const DISCARD_TITLE = "Discard changes?";
+export const DISCARD_BODY = "Your changes to this item are not saved.";
+export const KEEP_EDITING = "Keep editing";
+export const DISCARD = "Discard";
+
+export const WRITE = "Write";
+export const PREVIEW = "Preview";
+export const PREVIEW_FAILED = "Couldn't render the preview.";
+export const PREVIEW_EMPTY = "Nothing to preview.";
