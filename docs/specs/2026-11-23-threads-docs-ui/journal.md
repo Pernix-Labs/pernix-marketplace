@@ -114,3 +114,5 @@ run: run_bc9f5a809339
 - 2026-11-23T20:39:02Z verdict — coord 15 APPROVE
 - 2026-11-23T20:42:57Z note — closeout: design.md approved and hook-locked; C ruled cap table + amendments go to closeout.md (linked from traceability.md), design.md untouched
 - 2026-11-23T20:44:09Z closeout — closeout docs bb0541c (closeout.md cap table + amendments, traceability.md, 16 ticks); tasks.md completedAt 2026-11-23T20:44:09Z
+- 2026-11-23T20:44:24Z note — review round 1: assisted-review worker task_887d8595571f on main...HEAD
+- 2026-11-23T20:49:20Z note — review round 1: 4 important (F1 stale pending keeps guard armed, F2 in-flight description upload vs Save, F3 new-thread Retry sends stale text, F4 stub ignores paste/drop) + 6 nits; all F1-F10 sent to rework task_14c4bb74fab3 test-first; refactor list out of scope
