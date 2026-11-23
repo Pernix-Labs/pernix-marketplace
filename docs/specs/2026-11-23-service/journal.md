@@ -15,3 +15,5 @@ run: run_f338934135dc
 - 2026-11-23T08:38:04Z note — dag review: objection O1 (one shared CARGO_TARGET_DIR) -> A task_25458277489e
 - 2026-11-23T08:38:52Z gate — ask gate_01fdb33dfff5 on task_b2d08a3a7bed (status completed): tasks.md approve? (O1 shared target fixed in task_25458277489e)
 - 2026-11-23T08:39:28Z gate — tasks.md approve (foreman msg_308281d45748)
+- 2026-11-23T08:39:35Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_f338934135dc/dag-map.json)
+- 2026-11-23T08:40:06Z note — dispatched T1 ctx_780ff2092519 (spec-1), T2 ctx_a07624144cca (spec-2)
