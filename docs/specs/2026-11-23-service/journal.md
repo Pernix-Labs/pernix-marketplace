@@ -35,3 +35,7 @@ run: run_f338934135dc
 - 2026-11-23T09:39:30Z verdict — coord 2 APPROVE
 - 2026-11-23T09:39:51Z note — coordinator context message to T2 verifier became dispatch ctx_810c401cf4eb (task_276a7dd855b9); duplicate APPROVE, disposed. Lesson: send context before verify, not to a running verifier
 - 2026-11-23T09:40:00Z note — dispatched T4 (spec-4, base spec head)
+- 2026-11-23T09:53:43Z worker_done — coord 4, sha 10e9647, perl setsid peer for process tests (Orca terminal classifier); shortcut: 200 ms sleep before exit when logger active (no Logger::close in pernix-svc)
+- 2026-11-23T09:53:43Z verify-minted — coord 4 round 1, task task_10ca7522b8f3
+- 2026-11-23T10:04:07Z rework-minted — coord 4 round 1, task task_56551afe3404
+- 2026-11-23T10:04:16Z note — shared CARGO_TARGET_DIR reuses test binaries across worktrees with stale CARGO_MANIFEST_DIR (nospawn failed; cargo clean -p workspace members fixed it, 16.4 GiB freed). Remaining tasks are serial: dispatched in worktree current (spec checkout) instead of new-child. T4 rework: R8.2 log rotation before instance lock, perl peer alarm
