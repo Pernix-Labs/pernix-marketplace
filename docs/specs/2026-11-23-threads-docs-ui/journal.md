@@ -91,3 +91,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:13:04Z note — one-off shared title 01608cb + caps b50f338 merged: ThreadsTab 8113, Composer 6576, AttachmentsCard 2621, upload 2350, /items/:id 53607 (measured 53479); entry 40891/40960; head build green
 - 2026-11-23T19:15:53Z verdict — coord 9 APPROVE
 - 2026-11-23T19:15:53Z note — open nit for final review: threads/Composer.tsx:65,122 aria-busy on Post while a new-thread pending is Failed (should be Sending only)
+- 2026-11-23T19:17:21Z verdict — coord 10 APPROVE
+- 2026-11-23T19:17:21Z note — final-review fix list: (a) attach/upload.tsx:189 FileRows and ImageRows Retry/Remove not disabled offline/read-only (R9.3, DS12); (b) AttachmentsCard.tsx:33 thumb chunk failure reuses upload-start toast text; (c) AttachmentsCard non-image mark is text not icon (acceptable); plus earlier: upload.tsx:155 stale row after unmount, Composer.tsx aria-busy on Failed
