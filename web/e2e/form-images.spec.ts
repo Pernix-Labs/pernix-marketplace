@@ -80,6 +80,26 @@ test("07 Description · image pasted, uploading; success inserts the markdown", 
   );
 });
 
+test("an in-flight image blocks Save with a hint and arms the leave guard (F2)", async ({
+  page,
+  fake,
+}) => {
+  await edit(page, fake);
+  await box(page).focus();
+  const release = fake.hold(UPLOADS);
+  await paste(box(page), "shot.png");
+  const save = page.getByRole("button", { name: "Save" }).first();
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveAccessibleDescription("Wait for images to upload.");
+  await page.getByRole("button", { name: "Cancel" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Discard changes?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Keep editing" }).click();
+  release();
+  await expect(box(page)).toHaveValue(new RegExp(`!\\[shot\\.png\\]\\(${AT}\\)`));
+  await expect(save).toBeEnabled();
+});
+
 test.describe("refused image", () => {
   test.use({ allowed: [/Failed to load resource.*422/] });
   test("07 Description · upload failed keeps the text", async ({ page, fake }) => {

@@ -40,11 +40,13 @@ export function MainPanel({
   item,
   followUp,
   roHelp,
+  onUploading,
 }: PanelProps & {
   item: string | null;
   followUp: string | null;
   /** Helper under a read-only description (Done, Abandoned or another login's item). */
   roHelp: string | null;
+  onUploading?: (b: boolean) => void;
 }) {
   const type = field("type", TYPE_HELPER);
   const title = field("title", TITLE_HELPER);
@@ -105,7 +107,7 @@ export function MainPanel({
               : undefined
           }
         />
-        {m && <m.ImageRows item={item as string} />}
+        {m && <m.ImageRows item={item as string} onBusy={onUploading} />}
       </div>
     </section>
   );

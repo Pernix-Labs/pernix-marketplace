@@ -149,6 +149,16 @@
   margin-left: var(--space-1);
   color: var(--ink-2);
 }
+.px-post__image {
+  display: inline-flex;
+  max-width: 242px;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.px-post__cap {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
 .px-post__thumb {
   padding: 0;
   border: 1px solid var(--border);

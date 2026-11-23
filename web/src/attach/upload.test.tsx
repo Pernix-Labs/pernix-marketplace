@@ -201,6 +201,70 @@ describe("rows of an unmounted owner (R8)", () => {
   });
 });
 
+describe("in-flight description images (F2)", () => {
+  const ev = { detail: { op: { "attachment-added": "at_9" } } } as unknown as EventView;
+  const added: Result<unknown> = {
+    ok: true,
+    status: 200,
+    value: { item: "I-8", replayed: false, events: [ev], itemView: null } as Applied,
+  };
+  test("busy until the add lands, never inserted after the owner unmounts", async () => {
+    let finish = () => {};
+    f.gate = new Promise<void>((r) => {
+      finish = r;
+    });
+    f.reply = { ok: true, status: 200, value: staged };
+    let land = () => {};
+    // The mocked command awaits this, holding the add in flight.
+    f.cmd = new Promise((r) => {
+      land = () => r(added);
+    }) as never;
+    const insertAt = vi.fn();
+    const busy = vi.fn();
+    const p = addImage({
+      item: "I-8",
+      spot: { at: 0 },
+      api: { current: { insertAt } },
+      file: file(),
+      id: "u8",
+      key: "k8",
+      state: "uploading",
+    });
+    renderToString(<ImageRows item="I-8" onBusy={busy} />);
+    for (const fx of f.effects.splice(0)) fx();
+    expect(busy).toHaveBeenLastCalledWith(true);
+    finish();
+    await vi.waitFor(() => expect(f.commands).toHaveLength(1));
+    // Staged but not yet added: still in flight.
+    renderToString(<ImageRows item="I-8" onBusy={busy} />);
+    const unmount = f.effects.pop()?.();
+    unmount?.();
+    land();
+    await p;
+    expect(insertAt).not.toHaveBeenCalled();
+  });
+
+  test("done once inserted", async () => {
+    f.reply = { ok: true, status: 200, value: staged };
+    f.cmd = added;
+    const insertAt = vi.fn();
+    const busy = vi.fn();
+    await addImage({
+      item: "I-9",
+      spot: { at: 0 },
+      api: { current: { insertAt } },
+      file: file(),
+      id: "u9",
+      key: "k9",
+      state: "uploading",
+    });
+    expect(insertAt).toHaveBeenCalledOnce();
+    renderToString(<ImageRows item="I-9" onBusy={busy} />);
+    for (const fx of f.effects.splice(0)) fx();
+    expect(busy).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe("addFiles / FileRows (R7.3)", () => {
   const ev = { detail: { op: { "attachment-added": "at_9" } } } as unknown as EventView;
   const view = { id: "I-5" } as ItemView;

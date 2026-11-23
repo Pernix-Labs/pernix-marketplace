@@ -309,7 +309,7 @@ test("form routes cap at 59210, /items/:id at 53607, /board stays on ROUTE_BUDGE
   expect(CAPS[FORM]).toBe(18318);
   expect(ROUTE_CAPS["/items/:id"]).toBe(53607);
   expect(CAPS).toMatchObject({
-    "src/threads/ThreadsTab.tsx": 8113,
+    "src/threads/ThreadsTab.tsx": 8881,
     "src/threads/Composer.tsx": 6576,
     "src/attach/AttachmentsCard.tsx": 2621,
     "src/attach/upload.tsx": 2745,

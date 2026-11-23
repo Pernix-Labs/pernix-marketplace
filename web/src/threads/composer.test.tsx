@@ -47,6 +47,7 @@ vi.mock("../store", async (orig) => ({
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
+  upload: () => new Promise(() => {}),
   command: async (_id: string, body: unknown, key: string) => {
     H.sent.push({ body, key });
     return H.reply;
@@ -67,6 +68,7 @@ const S = await import("./ComposerStub");
 const { Composer, submit } = await import("./Composer");
 const { enqueue, queue, send } = await import("./send");
 const { ThreadsTab } = await import("./ThreadsTab");
+const { NewThread } = await import("./NewThread");
 const { useLeaveGuard } = await import("../ui/guard");
 const { EDITOR_FAILED, RECONNECT } = await import("./text");
 
@@ -143,6 +145,7 @@ const upload = (state: Upload["state"]): Upload => ({
   id: `u-${state}`,
   file: { name: "a.png", size: 10 } as File,
   state,
+  staged: { media: "png", size: 10, hash: "h", lines: null },
 });
 
 afterEach(() => {
@@ -200,6 +203,35 @@ describe("ComposerStub", () => {
     await load.mock.results[1].value;
     await Promise.resolve();
     expect(stub(props()).out.type).toBe(Composer);
+  });
+
+  const fileEvent = (kind: "clipboardData" | "dataTransfer") => ({
+    [kind]: { files: [new File(["x"], "s.png", { type: "image/png" })] },
+    preventDefault: vi.fn(),
+  });
+  test("a file pasted or dropped before the editor loads goes to the upload flow (F4)", async () => {
+    for (const [kind, on] of [
+      ["clipboardData", "onPaste"],
+      ["dataTransfer", "onDrop"],
+    ] as const) {
+      S.setDraft(K, S.EMPTY);
+      const r = mount(S.ComposerStub)(props());
+      const e = fileEvent(kind);
+      (pr(find(r.out, tag("textarea"))) as unknown as Record<string, (e: unknown) => void>)[on](e);
+      expect(e.preventDefault).toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(S.draftOf(K).uploads.map((u) => u.file.name)).toEqual(["s.png"]),
+      );
+    }
+  });
+
+  test("read-only stub: a dropped file never navigates and never uploads (F4)", () => {
+    const load = vi.spyOn(S.composer, "load");
+    const r = mount(S.ComposerStub)(props({ ro: true }));
+    const e = fileEvent("dataTransfer");
+    (pr(find(r.out, tag("textarea"))) as unknown as { onDrop(e: unknown): void }).onDrop(e);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
   });
 
   test("read-only stub never loads the editor", () => {
@@ -291,7 +323,7 @@ describe("Composer", () => {
       fail: {
         type: "api",
         status: 409,
-        error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
+        error: { kind: "rule", detail: { rule: "item-terminal" }, message: "raw" },
       },
     };
     await submit(ID, "th_1", io());
@@ -299,10 +331,29 @@ describe("Composer", () => {
       body: "hi",
       needsReply: true,
       uploads: ups,
-      error: "That thread is resolved.",
+      error: "This item is read-only.",
     });
     const alert = find(button().out, (n) => pr(n).role === "alert");
-    expect(text(alert)).toBe("That thread is resolved.");
+    expect(text(alert)).toBe("This item is read-only.");
+  });
+
+  test("thread-resolved refusal shows the error and drops the draft (F6)", async () => {
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("done")] });
+    H.reply = {
+      ok: false,
+      fail: {
+        type: "api",
+        status: 409,
+        error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
+      },
+    };
+    await submit(ID, "th_1", io());
+    expect(S.draftOf(K)).toMatchObject({
+      body: "",
+      uploads: [],
+      error: "That thread is resolved.",
+    });
+    expect(S.dirty(ID)).toBe(false);
   });
 
   test("refusal on Retry of a failed reply restores text and image rows", async () => {
@@ -318,7 +369,7 @@ describe("Composer", () => {
       fail: {
         type: "api",
         status: 409,
-        error: { kind: "rule", detail: { rule: "thread-resolved" }, message: "raw" },
+        error: { kind: "rule", detail: { rule: "item-terminal" }, message: "raw" },
       },
     };
     S.settleReply(ID, p, await send(ID, p, io()));
@@ -336,6 +387,48 @@ describe("Composer", () => {
     };
     await submit(ID, "new", io());
     expect(S.draftOf(k)).toMatchObject({ body: "first", error: "nope" });
+  });
+});
+
+describe("Retry of a failed new thread (F3)", () => {
+  const ok = {
+    ok: true,
+    status: 200,
+    value: { item: ID, replayed: false, events: [], itemView: null },
+  };
+  const fail = (body: string) =>
+    enqueue(ID, {
+      key: "k1",
+      thread: "new",
+      body,
+      needsReply: true,
+      images: [],
+      state: "failed",
+      at: 1,
+    });
+  const retry = async () => {
+    const out = mount(NewThread)({ io: io(), online: true, mobile: false }).out;
+    pr(find(out, (n) => text(n) === "Retry")).onClick();
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    await Promise.resolve();
+  };
+
+  test("edited text: sends the card text under a new key, the old post leaves", async () => {
+    fail("foo");
+    S.edit(S.draftKey(ID, "new"), { body: "food" });
+    H.reply = ok;
+    await retry();
+    expect(H.sent[0].body).toMatchObject({ kind: "open-thread", body: "food" });
+    expect(H.sent[0].key).not.toBe("k1");
+    await vi.waitFor(() => expect(queue(ID).get()).toEqual([]));
+  });
+
+  test("unchanged text: same key", async () => {
+    fail("foo");
+    S.edit(S.draftKey(ID, "new"), { body: "foo" });
+    H.reply = ok;
+    await retry();
+    expect(H.sent[0]).toMatchObject({ key: "k1", body: { body: "foo" } });
   });
 });
 

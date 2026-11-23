@@ -131,6 +131,30 @@ test.describe("refused upload", () => {
   });
 });
 
+test.describe("refused upload, card remounted", () => {
+  test.use({ allowed: [/Failed to load resource.*413/] });
+  test("the failed row is still there after leaving the tab and coming back (F5)", async ({
+    page,
+    fake,
+  }) => {
+    fake.onUpload(() => refusal({ "too-large": 1024 * 1024 }));
+    await ready(page, fake, view());
+    await card(page)
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "big.bin",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.alloc(1536 * 1024, 1),
+      });
+    await expect(card(page).getByRole("alert")).toHaveText("1.5 MB · limit is 1 MB");
+    const nav = page.getByRole("navigation", { name: "Item" });
+    await nav.getByRole("link", { name: /^Threads/ }).click();
+    await expect(card(page)).toHaveCount(0);
+    await nav.getByRole("link", { name: "Overview" }).click();
+    await expect(card(page).getByRole("alert")).toHaveText("1.5 MB · limit is 1 MB");
+  });
+});
+
 test.describe("offline upload row", () => {
   test.use({ allowed: [/Failed to load resource.*413/] });
   test("Retry and Remove are disabled with Reconnect to send.", async ({ page, fake }) => {

@@ -29,20 +29,22 @@ export const draftOf = (k: string) => drafts.get()[k] ?? EMPTY;
 export const setDraft = (k: string, d: Draft) => drafts.set({ ...drafts.get(), [k]: d });
 export const edit = (k: string, d: Partial<Draft>) => setDraft(k, { ...draftOf(k), ...d });
 
-/** After `send`: a refusal gives the text back (merged ahead of anything typed since); a new thread's 200 clears it. */
+/** After `send`: a refusal gives the text back (merged ahead of anything typed since) unless the thread is resolved; a new thread's 200 clears it. */
 export function settle(k: string, r: Sent, sent: Draft | null): void {
   const cur = draftOf(k);
   if (r.error)
     setDraft(
       k,
-      sent
-        ? {
-            body: cur.body ? `${sent.body}\n\n${cur.body}` : sent.body,
-            needsReply: sent.needsReply,
-            uploads: [...sent.uploads, ...cur.uploads],
-            error: r.error,
-          }
-        : { ...cur, error: r.error },
+      !r.restore
+        ? { ...EMPTY, error: r.error }
+        : sent
+          ? {
+              body: cur.body ? `${sent.body}\n\n${cur.body}` : sent.body,
+              needsReply: sent.needsReply,
+              uploads: [...sent.uploads, ...cur.uploads],
+              error: r.error,
+            }
+          : { ...cur, error: r.error },
     );
   else if ("thread" in r) setDraft(k, EMPTY);
 }
@@ -108,6 +110,19 @@ export function ComposerStub(props: StubProps) {
   useEffect(() => {
     if (eager) load();
   }, []);
+  // F4: files never become a browser navigation; once the editor loads they go to its upload flow.
+  const take = (e: ClipboardEvent | DragEvent) => {
+    const fs = ("clipboardData" in e ? e.clipboardData : e.dataTransfer)?.files;
+    if (!fs?.length) return;
+    e.preventDefault();
+    if (ro) return;
+    const list = [...fs];
+    load();
+    composer.load().then(
+      (m) => m.files(io.view.id, k, list),
+      () => {},
+    );
+  };
 
   if (C) return <C {...props} sel={sel.current} />;
   const isNew = thread === "new";
@@ -127,6 +142,8 @@ export function ComposerStub(props: StubProps) {
           readOnly={ro}
           onPointerEnter={() => ro || composer.prefetch()}
           onFocus={load}
+          onPaste={take}
+          onDrop={take}
           onInput={(e) => {
             edit(k, { body: e.currentTarget.value });
             load();

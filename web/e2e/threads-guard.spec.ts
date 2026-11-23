@@ -49,7 +49,7 @@ const STATES: {
       fake.hold(`/api/items/${ID}/commands`);
       await type(page, "Slow reply");
       await page.getByRole("button", { name: "Reply", exact: true }).click();
-      await expect(pending(page).getByRole("status")).toHaveText("Sending");
+      await expect(pending(page)).toContainText("Sending");
     },
     kept: (page) => expect(pending(page)).toContainText("Slow reply"),
   },

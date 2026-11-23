@@ -34,6 +34,15 @@ export function putUpload(k: string, u: Upload): void {
   else if (u.state === "uploading") edit(k, { uploads: [...ups, u] });
 }
 
+/** Uploads `fs` into draft `k`; also takes files the stub caught before the editor loaded (F4). */
+export const files = (item: string, k: string, fs: File[]) =>
+  loadUpload().then(
+    (m) => {
+      for (const f of fs) void m.start(item, f, (u) => putUpload(k, u));
+    },
+    () => edit(k, { error: COULDNT_UPLOAD }),
+  );
+
 /** R3.3/R4.2: one key per action. A reply clears its draft at once; a new thread keeps it until the 200. */
 export async function submit(item: string, thread: string, io: Io): Promise<Sent> {
   const k = draftKey(item, thread);
@@ -72,13 +81,6 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
     if (sel.focus) el.focus();
     el.setSelectionRange(sel.start, sel.end);
   }, []);
-  const files = (fs: File[]) =>
-    loadUpload().then(
-      (m) => {
-        for (const f of fs) void m.start(item, f, (u) => putUpload(k, u));
-      },
-      () => edit(k, { error: COULDNT_UPLOAD }),
-    );
   const off =
     !d.body.trim() || d.uploads.some((u) => u.state !== "done") || ro || !online || posting;
   return (
@@ -95,7 +97,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, onSent }: Compos
         label={isNew ? "Message" : "Reply"}
         placeholder={isNew ? undefined : REPLY_PLACEHOLDER}
         readOnly={ro}
-        onFiles={ro ? undefined : (fs) => void files(fs)}
+        onFiles={ro ? undefined : (fs) => void files(item, k, fs)}
       />
       {up &&
         d.uploads.map((u) => {

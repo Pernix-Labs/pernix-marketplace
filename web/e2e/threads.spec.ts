@@ -271,7 +271,8 @@ test.describe("05 states", () => {
     await replyButton(page).click();
     const pending = t.getByRole("article", { name: "You, now" });
     await expect(pending).toContainText("Tests pass now.");
-    await expect(pending.getByRole("status")).toHaveText("Sending");
+    await expect(pending).toContainText("Sending");
+    await expect(t.locator('[role="status"][aria-live="polite"]')).toHaveText("Sending");
     await expect(pending.getByRole("button", { name: "Retry" })).toHaveCount(0);
     await expect(reply(page)).toHaveValue("");
     release();
@@ -294,6 +295,7 @@ test.describe("05 states", () => {
     await replyButton(page).click();
     const pending = t.getByRole("article", { name: "You, now" });
     await expect(pending).toContainText("Couldn't send.");
+    await expect(t.locator('[role="status"][aria-live="polite"]')).toHaveText("Couldn't send.");
     const retry = pending.getByRole("button", { name: "Retry" });
     await expect(retry).toBeVisible();
     dropping = false;
@@ -428,7 +430,11 @@ test("a refusal after Retry restores the text and the image rows", async ({
   await expect(page.locator(".px-composer__err[role=alert]")).not.toBeEmpty();
 });
 
-test("refusal restores the text with the rule message", async ({ fake, page, allowed }) => {
+test("thread-resolved refusal shows the rule message and drops the text (F6)", async ({
+  fake,
+  page,
+  allowed,
+}) => {
   allowed.push(status(409));
   world(fake);
   fake.onCommand(() => refusal("thread-resolved"));
@@ -438,7 +444,7 @@ test("refusal restores the text with the rule message", async ({ fake, page, all
   await expect(page.locator(".px-composer__err[role=alert]")).toHaveText(
     "That thread is resolved.",
   );
-  await expect(reply(page)).toHaveValue("Too late?");
+  await expect(reply(page)).toHaveValue("");
   await expect(page.getByRole("article", { name: "You, now" })).toHaveCount(0);
 });
 

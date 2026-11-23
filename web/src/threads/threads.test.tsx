@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -210,6 +211,27 @@ describe("Post", () => {
   });
 });
 
+describe("Post images (F7)", () => {
+  test("each thumb has a <name> · <size> caption (R6.4)", () => {
+    const img = attachment({ id: "at_img", name: "shot.png", media: "png", size: 2048 });
+    const out = html(
+      <Post
+        p={post({ images: ["at_img"] })}
+        item={ID}
+        attachments={[img]}
+        now={NOW}
+        mobile={false}
+      />,
+    );
+    expect(out).toMatch(/<img[^>]*at_img[\s\S]*shot\.png · 2 KB/);
+  });
+
+  test("a failed ImageView load toasts OPEN_FAILED", () => {
+    const src = readFileSync(new URL("./Post.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/setV\(\(\) => m\.ImageView\),\s*\(\) => toast\("error", OPEN_FAILED\)/);
+  });
+});
+
 describe("Thread", () => {
   const t1 = (o: Partial<ThreadView> = {}) => thread({ id: "t1", ...o });
 
@@ -270,6 +292,8 @@ describe("Thread", () => {
     expect(out).toContain("Couldn't send.");
     expect(out.match(/Retry/g)).toHaveLength(1);
     expect(out.indexOf("Retry")).toBeGreaterThan(out.indexOf("second"));
+    // R15.2: Sending/Failed go through the thread's one persistent live region (F8).
+    expect(out.match(/role="status"/g)).toHaveLength(1);
   });
 });
 

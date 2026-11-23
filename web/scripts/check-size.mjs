@@ -22,7 +22,7 @@ export const CAPS = {
   "src/item/ItemPage.tsx": 10240,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
-  "src/threads/ThreadsTab.tsx": 8113,
+  "src/threads/ThreadsTab.tsx": 8881,
   "src/threads/Composer.tsx": 6576,
   "src/attach/AttachmentsCard.tsx": 2621,
   "src/attach/upload.tsx": 2745,

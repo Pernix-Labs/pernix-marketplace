@@ -26,6 +26,8 @@ import {
 type Mod = typeof import("./upload");
 
 const START_FAILED = "Couldn't start the upload. Try again.";
+/** Kept across remounts: its store may still hold this item's rows (F5). */
+let loaded: Mod | null = null;
 
 function Thumb({ item, a }: { item: string; a: AttachmentView }) {
   const [V, setV] = useState<Mod["ImageView"] | null>(null);
@@ -64,10 +66,11 @@ export function AttachmentsCard({ view, set }: TabProps) {
   const mobile = useMobile();
   const now = useNow();
   const input = useRef<HTMLInputElement>(null);
-  const [Mod, setMod] = useState<Mod | null>(null);
+  const [Mod, setMod] = useState<Mod | null>(loaded);
   const pick = (files: File[]) =>
     import("./upload").then(
       (m) => {
+        loaded = m;
         setMod(m);
         m.addFiles(view.id, files, set);
       },
