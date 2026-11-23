@@ -54,3 +54,6 @@ run: run_f338934135dc
 - 2026-11-23T11:40:19Z verify-minted — coord 5 round 2, task task_9604f3bedc5a
 - 2026-11-23T11:54:41Z verdict — coord 5 APPROVE
 - 2026-11-23T11:54:41Z note — pending for review round: svc_tripwire.rs lost the assertion that install/uninstall write no service.json (restore before its own record write)
+- 2026-11-23T12:34:14Z note — T6 escalation: Windows cross-clippy red (owner::euid unix-only), Linux svc_install 2 tests red; fix one-off task_abff6825c8f3 ctx_541a8db76980 in spec checkout; T6 ctx_26c29ae6a111 idle waiting for new head
+- 2026-11-23T12:44:50Z note — F2(b) root cause: instance lock freed before process exit (200 ms logger drain) so halt() saw gone early; fix Instance::hold_until_exit + main.rs call (allowed)
+- 2026-11-23T13:50:48Z note — F1/F2 fixed at ce03062 (lock held until exit, test lock_held_until_process_exit red->green; Windows euid; per-OS assertions; tripwire service.json). Linux container must run tests as non-root. Remaining: install returns before run/pernixd.pid is published (flake kill_through_kill_proven_when_both_hang) -> fix task
