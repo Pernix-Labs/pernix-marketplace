@@ -292,6 +292,8 @@ describe("Thread", () => {
     expect(out).toContain("Couldn't send.");
     expect(out.match(/Retry/g)).toHaveLength(1);
     expect(out.indexOf("Retry")).toBeGreaterThan(out.indexOf("second"));
+    // R15.2: Sending/Failed go through the thread's one persistent live region (F8).
+    expect(out.match(/role="status"/g)).toHaveLength(1);
   });
 });
 

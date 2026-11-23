@@ -394,8 +394,9 @@ test.describe("threads tab", () => {
     await page.keyboard.press("Enter");
     await expect(region(page).getByRole("article")).toHaveCount(3);
     await expect(region(page).getByRole("article").last()).toContainText("Postgres, by keyboard.");
-    await expect(region(page).locator('[role="status"][aria-live="polite"]')).toHaveText(
-      "New post from You",
+    // F8: your own post is not announced as new; the region last said Sending.
+    await expect(region(page).locator('[role="status"][aria-live="polite"]')).not.toContainText(
+      "New post from",
     );
   });
 

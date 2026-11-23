@@ -10,7 +10,7 @@ import { toast } from "../ui/toasts";
 import { ComposerStub, sentRows, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
-import { type Io, landed, queue, send, shownPending } from "./send";
+import { type Io, landed, type Pending, queue, send, shownPending } from "./send";
 import {
   newPostText,
   postsText,
@@ -82,11 +82,24 @@ export function Thread({
   useEffect(() => {
     for (const p of landed(view.id, t)) sentRows.delete(p.key);
   }, [t, all]);
+  // R15.2: one persistent polite region says Sending/Failed; a per-row status mounted with its text is often skipped (F8).
+  const states = useRef<Map<string, Pending["state"]> | null>(null);
+  const sig = pending.map((p) => p.key + p.state).join();
+  useEffect(() => {
+    const was = states.current;
+    states.current = new Map(pending.map((p) => [p.key, p.state]));
+    // Rows already there when the thread opens are not news.
+    if (!was) return;
+    const moved = pending.filter((p) => was.get(p.key) !== p.state).at(-1);
+    if (moved) setSaid(moved.state === "sending" ? "Sending" : SEND_FAILED);
+    else if (was.size > states.current.size) setSaid("");
+  }, [sig]);
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     const prev = seen.current;
     seen.current = new Set(t.posts.map((p) => p.id));
-    const last = prev && t.posts.filter((p) => !prev.has(p.id)).at(-1);
+    // Your own post is not news to you.
+    const last = prev && t.posts.filter((p) => !prev.has(p.id) && p.author !== "human").at(-1);
     if (last) setSaid(newPostText(last.author));
   }, [t]);
 
@@ -141,7 +154,7 @@ export function Thread({
           <li key={p.key}>
             <article class="px-post px-post--human px-post--pending" aria-label="You, now">
               <p class="px-post__body">{p.body}</p>
-              <p class="px-post__state" role="status">
+              <p class="px-post__state">
                 {p.state === "sending" ? (
                   <Sending />
                 ) : (
