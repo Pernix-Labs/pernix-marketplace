@@ -15,9 +15,10 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
+import { Toast, ToastHost } from "../ui/Toast";
 import { parseBlocks } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
-import { cardId, Notes } from "./NotesPanel";
+import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
 import { snap } from "./range";
 import { gutterKey, SelectionBar, useSelection } from "./Selection";
@@ -30,25 +31,33 @@ import {
   LOAD_FAILED,
   NOT_FOUND,
   NOT_MARKDOWN,
+  NOTE_DELETED,
   NOTE_SAVED,
   NOTES_FAILED,
   TO_OVERVIEW,
+  UNDO,
 } from "./text";
 
 const editor = part("NoteEditor", () => import("./NoteEditor"));
+
+type Target = EditorProps["target"];
 
 /** DS10: one grid row per daemon block (DV7), gutter = block line range. */
 export function AnnotateView(props: PartProps) {
   const { view, at, set, fresh } = props;
   const mobile = useMobile();
-  const [ed, setEd] = useState<EditorProps["target"] | null>(null);
+  const [ed, setEd] = useState<Target | null>(null);
+  // The move waiting on the Discard answer.
+  const [asking, setAsking] = useState<{ run(): void } | null>(null);
+  const edDirty = useRef(false);
+  const del = useDeletes(view.id, fresh);
   const [said, setSaid] = useState("");
   const [mod, load] = useGesture(editor);
   const a = view.attachments.find((x) => x.id === at);
   const md = a?.media === "markdown";
   const body = useRendered(view.id, md ? a.id : null);
   const notes = useNotes(view.id, md ? a.id : null, view);
-  const list = notes.state === "ok" ? notes.notes : [];
+  const list = notes.state === "ok" ? notes.notes.filter((n) => !del.gone.includes(n.id)) : [];
   const base = `/items/${view.id}`;
   const size = mobile ? "mobile" : "page";
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
@@ -56,10 +65,22 @@ export function AnnotateView(props: PartProps) {
   const blocks = useMemo(() => (html ? parseBlocks(html) : []), [html]);
   const docRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useSelection(blocks, docRef, md && !ro);
-  const open = (t: EditorProps["target"]) => {
+  const go = (t: Target) => {
     setEd(t);
     setSaid("");
     if (mod === null || mod === "failed") void load();
+  };
+  const open = (t: Target) =>
+    asks(ed, t, edDirty.current) ? setAsking({ run: () => go(t) }) : go(t);
+  // Delete of the note in the editor closes it; Undo restores the card only.
+  const remove = (n: NoteView) => {
+    const mine = editing(ed, n.id);
+    const run = () => {
+      if (mine) setEd(null);
+      del.hide(n.id);
+    };
+    if (mine && edDirty.current) setAsking({ run });
+    else run();
   };
   const add = () => range && open({ lines: { start: range.start, end: range.end } });
   const saved = (v: typeof view | null) => {
@@ -105,7 +126,7 @@ export function AnnotateView(props: PartProps) {
   return (
     <section class="px-annotate" aria-label="Annotation">
       {doc ? (
-        <DocHead view={view} doc={doc} mobile={mobile} />
+        <DocHead view={view} doc={doc} mobile={mobile} at={a.id} set={set} fresh={fresh} />
       ) : (
         <>
           {!view.writable && (
@@ -194,6 +215,16 @@ export function AnnotateView(props: PartProps) {
                 mobile={mobile}
                 onSaved={saved}
                 onCancel={() => setEd(null)}
+                onDirty={(d) => {
+                  edDirty.current = d;
+                }}
+                asking={!!asking}
+                onKeep={() => setAsking(null)}
+                onDiscard={() => {
+                  setAsking(null);
+                  edDirty.current = false;
+                  asking?.run();
+                }}
               />
             ) : mod === "failed" ? (
               <p class="px-noteed__err" role="alert">
@@ -212,12 +243,18 @@ export function AnnotateView(props: PartProps) {
                 Retry
               </Button>
             </p>
+          ) : notes.state === "loading" ? (
+            <div class="px-notes__loading" aria-busy="true">
+              <Skeleton />
+              <Skeleton />
+            </div>
           ) : (
             <Notes
               notes={list}
               ro={ro}
               mobile={mobile}
               onEdit={(n: NoteView) => open({ note: n })}
+              onDelete={remove}
             />
           )}
           <div class="px-sr-only" role="status" aria-live="polite">
@@ -225,6 +262,27 @@ export function AnnotateView(props: PartProps) {
           </div>
         </aside>
       </div>
+      {del.gone.length > 0 && (
+        <ToastHost>
+          {del.gone.map((id) => (
+            <Toast
+              key={id}
+              tone="info"
+              action={
+                <Button
+                  variant="secondary"
+                  size={mobile ? "touch" : "sm"}
+                  onClick={() => del.undo(id)}
+                >
+                  {UNDO}
+                </Button>
+              }
+            >
+              {NOTE_DELETED}
+            </Toast>
+          ))}
+        </ToastHost>
+      )}
     </section>
   );
 }

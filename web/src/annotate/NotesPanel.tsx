@@ -1,11 +1,53 @@
+import { useEffect, useState } from "preact/hooks";
 import type { NoteView } from "../api";
 import { timeText } from "../docs/text";
 import { actorText } from "../text/history";
 import { Button } from "../ui/Button";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
-import { countsText, EDIT, metaText, SENT } from "./text";
+import { toast } from "../ui/toasts";
+import * as deletes from "./deletes";
+import type { EditorProps } from "./NoteEditor";
+import { countsText, DELETE, EDIT, metaText, SENT } from "./text";
 
 export const cardId = (n: NoteView) => `px-note-${n.id}`;
+
+type Target = EditorProps["target"];
+const keyOf = (t: Target) => ("note" in t ? t.note.id : "add");
+/** Moving the editor to another note while it holds unsaved text asks first. */
+export const asks = (cur: Target | null, next: Target, dirty: boolean) =>
+  !!cur && dirty && keyOf(cur) !== keyOf(next);
+export const editing = (cur: Target | null, note: string) => !!cur && keyOf(cur) === note;
+
+/** DS13: notes hidden inside their Undo window; `deletes` sends when the window ends. */
+export function useDeletes(item: string, fresh: () => unknown) {
+  const [gone, setGone] = useState<string[]>([]);
+  const drop = (id: string) => setGone((g) => g.filter((x) => x !== id));
+  // In-app leave (unmount): send every pending delete now, not awaited.
+  useEffect(() => () => void deletes.flush(item), [item]);
+  const dirty = gone.length > 0 && deletes.pending(item);
+  // Not useLeaveGuard: its single router slot would clobber the note editor's guard.
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (e: Event) => e.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [dirty]);
+  return {
+    gone,
+    hide(id: string) {
+      setGone((g) => [...g, id]);
+      deletes.hide(item, id, (o) => {
+        drop(id);
+        if (o.ok) void fresh();
+        else toast("error", o.text);
+      });
+    },
+    undo(id: string) {
+      deletes.undo(item, id);
+      if (!deletes.hidden(item).includes(id)) drop(id);
+    },
+  };
+}
 
 /** DS12 cards: Edit only on an own draft while writable; sent notes show "Sent". */
 export function Notes(p: {
@@ -13,6 +55,7 @@ export function Notes(p: {
   ro: boolean;
   mobile: boolean;
   onEdit(n: NoteView): void;
+  onDelete(n: NoteView): void;
 }) {
   const drafts = p.notes.filter((n) => n.state === "draft").length;
   const now = Date.now();
@@ -34,13 +77,22 @@ export function Notes(p: {
           ) : (
             n.author === "human" &&
             !p.ro && (
-              <Button
-                variant="secondary"
-                size={p.mobile ? "touch" : "sm"}
-                onClick={() => p.onEdit(n)}
-              >
-                {EDIT}
-              </Button>
+              <span class="px-note__acts">
+                <Button
+                  variant="secondary"
+                  size={p.mobile ? "touch" : "sm"}
+                  onClick={() => p.onEdit(n)}
+                >
+                  {EDIT}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size={p.mobile ? "touch" : "sm"}
+                  onClick={() => p.onDelete(n)}
+                >
+                  {DELETE}
+                </Button>
+              </span>
             )
           )}
         </article>

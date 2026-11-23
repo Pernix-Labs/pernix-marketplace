@@ -91,7 +91,9 @@ test("cards: Edit only on own drafts while writable; sent shows Sent", () => {
   const agent = { ...draft, id: "nt_x", author: "system" } as NoteView;
   const notes = [draft, sent, agent];
   const html = (ro: boolean) =>
-    renderToString(<Notes notes={notes} ro={ro} mobile={false} onEdit={() => {}} />);
+    renderToString(
+      <Notes notes={notes} ro={ro} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+    );
   const w = html(false);
   expect(w.match(/>Edit</g)).toHaveLength(1);
   expect(w).toContain(">Sent<");
