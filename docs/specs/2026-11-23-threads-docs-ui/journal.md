@@ -125,3 +125,4 @@ run: run_bc9f5a809339
 - 2026-11-23T22:00:31Z gate — PR opened https://github.com/Pernix-Labs/pernix-marketplace/pull/19; closeout refresh 2e3c1f0/934faae; awaiting foreman verdict
 - 2026-11-23T22:00:53Z gate — PR verdict asked msg_02e7f237f763 (PR #19, local CI record 5ac9cdb)
 - 2026-11-23T22:01:56Z note — foreman review-comments (msg_6d07fea19af5): merge origin/main (merged e8c24ad cleanly as 60a8304), remove dead Sent.restore if pure deletion, rerun macOS web job + cargo test on merged head, push, ask 'PR updated'; leave spec-2 alone
+- 2026-11-23T22:25:00Z note — PR update: origin/main merged (60a8304), Sent.restore removed (01eb48f, pure deletion); macOS web job + 3 cargo test lines at 01eb48f all rc 0: vitest 869, Playwright 509/52/0 (265/10/0, 233/42/0, 11/0/0), cargo 1193/0/4, 1215/0/5, 236/0/0; entry 40892/40960, form routes 59168/59210, FormPage 18276/18318
