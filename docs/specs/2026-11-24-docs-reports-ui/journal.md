@@ -13,3 +13,10 @@ run: run_7337d647eaea
 - 2026-11-23T22:47:17Z gate — ask gate_9e4174cbf804 on task_bdc4205f37a0 (status completed): tasks pending-review, 19 tasks, validate-dag OK depth 10
 - 2026-11-23T22:47:36Z gate — tasks approve (foreman msg_e2700bd5b6cf): cap process accepted
 - 2026-11-23T22:47:42Z dag-materialized — 19 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7337d647eaea/dag-map.json)
+- 2026-11-23T22:48:14Z note — impl started: coord 1 ctx_6c252ba8a2a5 (worktree spec-1), coord 2 ctx_e8279ac0a550 (worktree spec-2-2)
+- 2026-11-23T22:57:54Z worker_done — coord 1, sha 426bb3b, shells+caps; entry 40872/40960; item group 10864/10992 (raised from 10240); /items/:id 54126/54254 (from 53607); threads 59453/59581 (from 59018); threads+compose 64137/64265 (from 63444); new groups docs 164/292 reports 167/295 annotate 506/634 note 4646/4774 stages 163/291 approvals 134/262 confirm 128/256; new routes +stage 54289/54417 docs 51900/52028 reports 51903/52031 at 52242/52370 at+note 55813/55941
+- 2026-11-23T22:57:54Z verify-minted — coord 1 round 1, task task_8960d088404d
+- 2026-11-23T22:58:55Z note — coord 2 done 08ca672 (branch avataraps/spec-2-2); merge held until coord 1 verify finishes in the spec worktree
+- 2026-11-23T23:00:44Z verdict — coord 1 APPROVE
+- 2026-11-23T23:00:46Z worker_done — coord 2, sha 08ca672, fake daemon handlers, fake.spec 50/50, caps unchanged
+- 2026-11-23T23:00:47Z verify-minted — coord 2 round 1, task task_ea3c6149c330
