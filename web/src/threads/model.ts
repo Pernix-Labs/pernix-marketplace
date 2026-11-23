@@ -1,30 +1,11 @@
 import type { Flag, PostView, ThreadView } from "../api";
 import { actorText } from "../text/history";
-import { threadFallback } from "./text";
+import { domText, firstLine, type TextOf } from "./title";
 
-export type TextOf = (html: string) => string;
-
-/** Text content of daemon HTML via an inert document that is never inserted, so no script runs. */
-export const domText: TextOf = (html) =>
-  new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
-
-function firstLine(text: string): string {
-  return (
-    text
-      .split("\n")
-      .map((l) => l.trim())
-      .find((l) => l !== "") ?? ""
-  );
-}
+export { titleOf } from "./title";
 
 const latest = (t: ThreadView): PostView | undefined => t.posts.at(-1);
 const latestAt = (t: ThreadView): number => latest(t)?.at ?? t.at;
-
-/** api-gaps seam: swap for the daemon's thread title when it exists. */
-export function titleOf(t: ThreadView, textOf: TextOf = domText): string {
-  const first = t.posts[0];
-  return (first && firstLine(textOf(first.bodyHtml))) || threadFallback(t.id);
-}
 
 export function excerpt(t: ThreadView, textOf: TextOf = domText): string {
   const p = latest(t);

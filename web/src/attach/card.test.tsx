@@ -21,7 +21,8 @@ globalThis.DOMParser = class {
 
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), writable: true, ...o });
-const html = (view: ItemView) => renderToString(<AttachmentsCard view={view} />);
+const html = (view: ItemView) =>
+  renderToString(<AttachmentsCard view={view} set={vi.fn()} fresh={vi.fn(async () => null)} />);
 
 const md = attachment({ id: "at_md", name: "notes.md", size: 4096, at: 1000 });
 const png = attachment({
