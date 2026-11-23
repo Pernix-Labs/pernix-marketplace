@@ -1,13 +1,111 @@
-import { useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
+import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
+import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
-import type { PartProps } from "../item/panels";
+import { useLive } from "../live";
+import { ruleText } from "../text/rules";
+import { RECONNECT } from "../threads/title";
+import { Button } from "../ui/Button";
+import { useLeaveGuard } from "../ui/guard";
+import { CANCEL, RETRY, SAVE, SAVE_FAILED } from "./text";
 
-export function NoteEditor({ view }: PartProps) {
-  const [text, setText] = useState("");
+export type Saved = { ok: true; view: ItemView | null } | { ok: false; text: string | null };
+
+/** One Save: refusal -> rule text; network, 5xx or 401 -> `text: null` (Retry with the same key). */
+export async function save(item: string, cmd: CommandKind, key: string): Promise<Saved> {
+  const r = await command(item, cmd, key);
+  if (r.ok) return { ok: true, view: r.value.itemView };
+  const f = r.fail;
+  if (f.type === "api" && f.status < 500 && f.status !== 401) {
+    const d = f.error.detail;
+    return {
+      ok: false,
+      text: "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message,
+    };
+  }
+  return { ok: false, text: null };
+}
+
+export const cmdOf = (at: string, t: EditorProps["target"], body: string): CommandKind =>
+  "note" in t
+    ? { kind: "edit-note", note: t.note.id, body }
+    : { kind: "add-note", target: at, lines: t.lines, body };
+
+export type EditorProps = {
+  item: string;
+  at: string;
+  /** Add: the selected range. Edit: the draft note. */
+  target: { lines: LineRange } | { note: NoteView };
+  mobile: boolean;
+  onSaved(view: ItemView | null): void;
+  onCancel(): void;
+};
+
+export function NoteEditor({ item, at, target, mobile, onSaved, onCancel }: EditorProps) {
+  const first = "note" in target ? target.note.body : "";
+  const [text, setText] = useState(first);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const sent = useRef<{ key: string; body: string } | null>(null);
+  const { writable: online } = useLive();
+  const hint = useId();
+  const { dialog } = useLeaveGuard(text !== first, busy);
+
+  const send = async (p: { key: string; body: string }) => {
+    sent.current = p;
+    setBusy(true);
+    setErr(null);
+    setFailed(false);
+    const r = await save(item, cmdOf(at, target, p.body), p.key);
+    setBusy(false);
+    if (r.ok) onSaved(r.view);
+    else if (r.text) setErr(r.text);
+    else setFailed(true);
+  };
+  const size = mobile ? "touch" : "sm";
   return (
-    <section class="px-panel" aria-label="Note">
-      <h2 class="px-panel__title">Note</h2>
-      <MarkdownEditor value={text} onInput={setText} item={view.id} label="Note" />
+    <section class="px-noteed" aria-label="Note">
+      <MarkdownEditor value={text} onInput={setText} item={item} label="Note" />
+      {err && (
+        <p class="px-noteed__err" role="alert">
+          {err}
+        </p>
+      )}
+      {failed && (
+        <p class="px-noteed__err" role="alert">
+          {SAVE_FAILED}{" "}
+          <Button
+            variant="secondary"
+            size={size}
+            disabled={!online || busy}
+            onClick={() => sent.current && void send(sent.current)}
+          >
+            {RETRY}
+          </Button>
+        </p>
+      )}
+      <div class="px-noteed__foot">
+        <Button variant="secondary" size={size} disabled={busy} onClick={onCancel}>
+          {CANCEL}
+        </Button>
+        <Button
+          variant="primary"
+          size={size}
+          disabled={!text.trim() || !online || busy}
+          aria-busy={busy}
+          aria-describedby={online ? undefined : hint}
+          onClick={() => void send({ key: crypto.randomUUID(), body: text })}
+        >
+          {SAVE}
+        </Button>
+      </div>
+      {!online && (
+        <p id={hint} class="px-noteed__hint">
+          {RECONNECT}
+        </p>
+      )}
+      {dialog}
     </section>
   );
 }
