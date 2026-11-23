@@ -20,3 +20,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:00:44Z verdict — coord 1 APPROVE
 - 2026-11-23T23:00:46Z worker_done — coord 2, sha 08ca672, fake daemon handlers, fake.spec 50/50, caps unchanged
 - 2026-11-23T23:00:47Z verify-minted — coord 2 round 1, task task_ea3c6149c330
+- 2026-11-23T23:03:38Z worker_done — coord 4, sha 502838a, blocks, range, deletes (send after 6 s window), text; vitest 889; caps unchanged
+- 2026-11-23T23:03:38Z verify-minted — coord 4 round 1, task task_e6106457338f
