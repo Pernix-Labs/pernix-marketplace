@@ -43,3 +43,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:17:13Z note — caps raised 760c342 (one-off ctx_285d5a04e682) after coord 10: ThreadsTab ->9162, AttachmentsCard ->2761, upload ->2945, DocsTab ->5244, AnnotateView 634->6283, /items/:id ->55324, threads ->60654, threads+compose ->65372, +stage ->55484, docs ->56736, at ->57775, at+note ->61340; entry 40919
 - 2026-11-23T23:17:13Z worker_done — coord 10, sha 75fc57e, annotation view; caps raised in 760c342; verify on head
 - 2026-11-23T23:17:13Z verify-minted — coord 10 round 1, task task_24734a95812f
+- 2026-11-23T23:19:07Z verdict — coord 5 APPROVE
+- 2026-11-23T23:19:07Z note — coord 5 verify follow-ups queued for a one-off fix: F1 ConfirmDialog.tsx:76 hardcoded 'Reconnect to send.' -> import RECONNECT (no forks); F2 confirm.tsx:75 stage fallback code-review when flag clears; F3 Header.tsx:62 typeof flag checks -> exhaustive FlagReason narrowing (DS7)
