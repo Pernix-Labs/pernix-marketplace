@@ -32,7 +32,10 @@ import { FlagChip } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
 import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
+import { part, useGesture } from "./panels";
 import { prView } from "./pr";
+
+const confirm = part("Confirm", () => import("./confirm"));
 
 const DOCS = ["requirements", "design", "tasks"] as const;
 
@@ -77,6 +80,7 @@ export function Header({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [ui, setUi] = useState<MoveUi | null>(null);
   const [lazy, setLazy] = useState<"loading" | "failed" | null>(null);
+  const [dlg, openConfirm, closeConfirm] = useGesture(confirm);
   const pending = useRef<(() => void) | null>(null);
   useEffect(() => setSlot(document.getElementById(HEADER_SLOT)), []);
 
@@ -206,6 +210,29 @@ export function Header({
     ),
   ].filter(Boolean);
   const flags = sortedFlags({ ...v, gates: null, error: null });
+  const human =
+    v.writable && !terminal(v)
+      ? v.flags.find(
+          (f) =>
+            f.reason === "merge-permission" ||
+            (typeof f.reason === "object" && "round-cap" in f.reason),
+        )
+      : undefined;
+  const merge = human?.reason === "merge-permission";
+  const confirmTitle = merge ? "Approve merge" : "Override";
+  if (human)
+    actions.push(
+      <Button
+        key="confirm"
+        variant={merge ? "primary" : "danger"}
+        size={size}
+        onClick={openConfirm}
+        onPointerEnter={confirm.prefetch}
+        onFocus={confirm.prefetch}
+      >
+        {confirmTitle}
+      </Button>,
+    );
 
   return (
     <div class="px-ihead">
@@ -283,6 +310,20 @@ export function Header({
           }
         />
       )}
+      {dlg === "failed" && (
+        <Banner
+          tone="error"
+          role="alert"
+          title="Can't load this dialog"
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button variant="secondary" size={size} onClick={openConfirm}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {dlg && dlg !== "failed" && <dlg.Confirm title={confirmTitle} onClose={closeConfirm} />}
       {ui && open && (
         <ui.MoveTo
           gesture={open.g}

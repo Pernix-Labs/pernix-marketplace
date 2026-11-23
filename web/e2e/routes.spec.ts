@@ -11,12 +11,7 @@ const ROUTES: [string, string, string][] = [
   ["/needs-you", "Needs you", "Needs you · Pernix"],
   ["/project", "Project", "Project · Pernix"],
   ["/system", "System status", "System status · Pernix"],
-  ...["docs", "reports", "assignments"].map((t): [string, string, string] => [
-    `/items/${ID}/${t}`,
-    "Item",
-    `${ID} · Pernix`,
-  ]),
-  [`/items/${ID}/attachments/at_0123456789`, "Markdown annotation", `${ID} · Pernix`],
+  [`/items/${ID}/assignments`, "Item", `${ID} · Pernix`],
 ];
 
 test("every R2.1 path loads directly into shell + its page + title", async ({ fake, page }) => {
@@ -37,7 +32,14 @@ test("every R2.1 path loads directly into shell + its page + title", async ({ fa
     await expect(page.getByText("This page is not available yet.")).toHaveCount(0);
     await expect(page).toHaveTitle(title);
   }
-  for (const path of [`/items/${ID}`, `/items/${ID}/history`, `/items/${ID}/threads`]) {
+  for (const path of [
+    `/items/${ID}`,
+    `/items/${ID}/history`,
+    `/items/${ID}/threads`,
+    `/items/${ID}/docs`,
+    `/items/${ID}/reports`,
+    `/items/${ID}/attachments/at_0123456789`,
+  ]) {
     await page.goto(path);
     await expect(page.locator("main h1")).toHaveText(`Fixture ${ID}`);
     await expect(page.getByText("This page is not available yet.")).toHaveCount(0);

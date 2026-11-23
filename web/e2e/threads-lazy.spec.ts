@@ -120,19 +120,36 @@ test("an aborted attachments chunk shows the card error; Retry renders the card"
   expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
 });
 
-test("tab row: no Docs or Reports tab; mobile has no History tab, History ends Overview", async ({
+test("tab row: Docs only for Spec, Reports always; mobile has no History tab, History ends Overview", async ({
   fake,
   page,
   isMobile,
 }) => {
   await open(page, fake);
   await expect(page.locator("main h1")).toHaveText("Lazy tabs");
-  const links = tabs(page).getByRole("link");
-  const names = isMobile ? ["Overview", "Threads"] : ["Overview", "Threads", "History"];
-  await expect(links).toHaveCount(names.length);
-  for (const [i, n] of names.entries())
-    await expect(links.nth(i)).toHaveAccessibleName(new RegExp(`^${n}`));
-  await expect(page.getByRole("link", { name: /Docs|Reports/ })).toHaveCount(0);
-  await expect(tabs(page)).not.toContainText(/Docs|Reports/);
+  const names = isMobile
+    ? ["Overview", "Threads", "Reports"]
+    : ["Overview", "Threads", "Reports", "History"];
+  const row = async (want: string[]) => {
+    const links = tabs(page).getByRole("link");
+    await expect(links).toHaveCount(want.length);
+    for (const [i, n] of want.entries())
+      await expect(links.nth(i)).toHaveAccessibleName(new RegExp(`^${n}`));
+  };
+  await row(names);
+  await expect(tabs(page)).not.toContainText(/Docs/);
   if (isMobile) await expect(page.locator(".px-item__main > :last-child h2")).toHaveText("History");
+  const doc = {
+    gate: "draft",
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  } as const;
+  fake.setItem(
+    itemFor("in-progress", { id: ID, title: "Lazy tabs", type: "spec", docs: [doc, doc, doc] }),
+  );
+  await page.reload();
+  await expect(page.locator("main h1")).toHaveText("Lazy tabs");
+  await row(["Overview", "Docs", ...names.slice(1)]);
 });

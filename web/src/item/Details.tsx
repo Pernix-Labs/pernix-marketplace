@@ -3,7 +3,13 @@ import type { ItemView, SystemStatus } from "../api";
 import { actorText } from "../text/history";
 import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { terminal } from "./Header";
 import { dayTimeText, Panel } from "./HistoryList";
+import { part, useGesture } from "./panels";
+
+const approvals = part("Approvals", () => import("./approvals"));
 
 export function Kv({
   k,
@@ -45,6 +51,8 @@ export function Details({
 }) {
   const skips = v.skips.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
+  const [ed, openEd, closeEd] = useGesture(approvals);
+  const size = mobile ? "touch" : "sm";
   return (
     <>
       <Panel title="Details">
@@ -70,6 +78,31 @@ export function Details({
             <Kv k="Auto Approve">{v.autoApprove.map(docLabel).join(", ") || "None"}</Kv>
             <Kv k="Auto Merge">{v.autoMerge ? "On" : "Off"}</Kv>
           </dl>
+          {v.writable && !terminal(v) && (
+            <Button
+              variant="secondary"
+              size={size}
+              onClick={openEd}
+              onPointerEnter={approvals.prefetch}
+              onFocus={approvals.prefetch}
+            >
+              Edit approvals
+            </Button>
+          )}
+          {ed === "failed" && (
+            <Banner
+              tone="error"
+              role="alert"
+              title="Can't load this dialog"
+              size={mobile ? "mobile" : "desktop"}
+              action={
+                <Button variant="secondary" size={size} onClick={openEd}>
+                  Retry
+                </Button>
+              }
+            />
+          )}
+          {ed && ed !== "failed" && <ed.Approvals onClose={closeEd} />}
         </Panel>
       )}
     </>
