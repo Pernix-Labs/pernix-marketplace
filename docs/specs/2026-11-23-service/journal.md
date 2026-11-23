@@ -50,3 +50,5 @@ run: run_f338934135dc
 - 2026-11-23T11:07:26Z worker_done — coord 5, sha 7744928, O3 used (real pernix via setsid peer for stop-log/no-lost-write/mismatch-continue); one unconfirmed all-features failure, 2 reruns green; status without record keeps P6 health line; fs-root/not-owned refusals unit-only; run-key fallback compile-only
 - 2026-11-23T11:07:27Z verify-minted — coord 5 round 1, task task_4016f842d6e3
 - 2026-11-23T11:22:26Z rework-minted — coord 5 round 1, task task_ab043249364a
+- 2026-11-23T11:40:19Z worker_done — coord 5, sha 53e9367, rework1: R7 status shape without record, uninstall stopped line, tripwire reaches select; also updated pernix-cli tests commands.rs, system.rs (allowed in rework-5.md)
+- 2026-11-23T11:40:19Z verify-minted — coord 5 round 2, task task_9604f3bedc5a
