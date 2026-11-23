@@ -61,6 +61,12 @@ const SEAMS: Seam[] = [
     allow: {},
   },
   {
+    name: "thread title from its first post",
+    re: /\bposts\[0\]/,
+    home: "threads/title.ts#titleOf",
+    allow: {},
+  },
+  {
     name: "field lock derivation",
     re: /\bfunction locksOf\b|\blocksOf\s*=|\.(status|assignee)\b[^\n]*\bnew Set\b/,
     home: "form/locks.ts",
