@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-23T07:35:23Z
-updatedAt: 2026-11-23T07:50:00Z
+updatedAt: 2026-11-23T09:25:00Z
 approvedAt: 2026-11-23T07:50:00Z
 ---
 
@@ -27,6 +27,13 @@ Two routes, one lazy page. `/items/new` and `/items/:id/edit` take `FormRoute` (
 - **Budget:** per-chunk gzip estimates with method below (Budgets). Total over 57 344 B -> asked; answered by the Budget amendment below.
 
 ## Budget amendment (foreman ruling O3, 2026-11-23; first item of the PR verdict ask, disclosed to the human)
+
+Amendments after the O3 ruling (record-only, listed in the PR verdict ask):
+
+1. **2026-11-23, static imports counted truthfully (ruling msg_424573ab9337).** Correction to board-ui DS16/DS19: `item/Header.tsx` statically imported `move/MoveTo` and `move/dialogs`, so the merged board PR's "move dialogs load on demand" was untrue on the item page (cold `/items/:id` 53 684 B). They now load by `import()` on gesture with prefetch (b41f3ba).
+2. **2026-11-23, Move to group cap 5 073 B (ruling msg_956b5084d316)** = truthful 4 561 + 512. The old 3 023 came from the miscount 2 511.
+3. **2026-11-23, form group cap 16 384 B and form routes `/items/new`, `/items/:id/edit` 57 344 B (ruling msg_98729be347a1).** Estimate miss: design 11 250-11 850 B vs measured 15 512 B at the ruling. Last raise in this spec. The `check-size.mjs` edit is pending the human's decision (a worker permission check refused it; foreman thread), so the size step is red on the old caps until then.
+4. **2026-11-23, entry chunk grouping (task 7).** `web/vite.config.ts` `codeSplitting` group keeps entry-reachable modules in the entry chunk (without it entry 41 318 B).
 
 Asked (msg_c739df4b28c6): total 57 344 B cannot hold (estimate 63 800-64 600 B; lean variant ~62 100 B still over and drops approved requirements). Ruling O3 with conditions, replacing board-ui B1's total cap:
 
@@ -122,13 +129,13 @@ sequenceDiagram
 - **DS6 Agent and model (Q1).** `form/agents.ts` (seam): `agentSuggestions(board): string[]`, `modelSuggestions(board, agent): string[]` = distinct non-null `agent`/`model` of board entries (models of entries with that agent), sorted. Rendered as `TextField` + native `<datalist>` (accessible, no custom listbox). `Avatar` logo left of Agent when `LOGOS.has(value)` (K26), else none. Errors from `bad-request {field: "agent"|"model"}` or `text {shape/too-long, field: agent-name|model-name}` under the field. P11 swaps only this file.
 - **DS7 Locks (Q2).** `form/locks.ts` (seam): `locksOf(view: ItemView): Set<FieldKey>` returns empty today. Page lock set = `locksOf(view)` ∪ fields refused with `field-locked` since load (`learned`, cleared on reload). Locked field: read-only, lock icon, helper `fieldLabel`-based "Locked in <Status>." (from the refusal's `status`). Assigned banner (R5.8) renders only when `locksOf` returns a lock and `assignee` is not none: dormant until api-gaps. Project/Repo always read-only on edit (D3); Done/Abandoned all read-only (R5.6); `writable` false read-only (R5.7).
 - **DS8 Leave guard (R10).** `router.ts` gains `setLeaveGuard(g: ((to: string) => boolean) | null)`. `navigate(to, {force})` calls `g(to)` unless `force`; false -> no navigation. `popstate` with a guard returning false -> `history.pushState` back to the current url (from the `url` store) and the guard's dialog opens with the popped target. `form/guard.ts` `useLeaveGuard(dirty)`: registers the guard while dirty, adds `beforeunload` (`preventDefault`) while dirty, opens Discard dialog (`Overlay`: Dialog >= 640, Sheet < 640; "Discard changes?", "Your changes to this item are not saved.", "Keep editing" autofocus, Danger "Discard"); Discard -> `navigate(target, {force: true})`. Shell `Link`s and the mobile back go through `navigate`, so one hook covers them. Success paths clear the guard before navigating.
-- **DS9 Error mapping (R4, R6, R12).** `form/errors.ts` `toErrors(fail, ctx): { fields: Partial<Record<FieldKey, string>>; deps: Record<string, string>; banner: string | null }`. `rule.preconditions`: each `failed` `Pre` -> field (`title-valid` -> title, `description-set` -> description, `agent-set` -> agent, `model-set` -> model; others -> banner via `preText`). `rule.text` -> `TextField` -> field (`title`, `reason`, `agent-name`, `model-name`; else banner). `bad-request {field}` -> field when it names a form key, else banner `Error.message`. `rule.field-locked {field, status}` -> that `Field`'s key (`skip`/`auto-approve` -> stages/approvals), adds to `learned`. `rule.dependency-cycle {path}` -> dep row `path[1]`: "<path[1]> already waits on this item. That would be a cycle." `rule.unknown-dependency`/`unknown-item` -> that dep row "No item <id> on this board." Any other rule -> banner `ruleText(e)`. Network/offline/5xx -> banner "Couldn't create the item. Nothing was created." / "Couldn't save." 401 -> shell. Field text never branches on the field's value: it comes only from the response. `rule.text` -> `ruleText(e)` (existing `text/rules.ts` branch: `TextError` kind with `min`/`max` from the response, e.g. "Title allows at most 120 characters."). Failed `Pre` (no cause given) -> one fixed sentence per `Pre`, true for every cause: `title-valid` -> "A title is required. Up to 120 characters." (07 string + its helper, covers empty, whitespace-only and too long; DV13), `description-set` -> "A description is required.", `agent-set` -> "Choose an agent.", `model-set` -> "Choose a model." `bad-request` -> its `reason` when present, else `Error.message`. Banner count = keys in `fields` + `deps`; "1 field needs a fix" / "<n> fields need a fix". Focus moves to banner (R13.2); banner lists errored fields as buttons that focus them.
+- **DS9 Error mapping (R4, R6, R12).** `form/errors.ts` `toErrors(fail, ctx): { fields: Partial<Record<FieldKey, string>>; deps: Record<string, string>; banner: string | null }`. `rule.preconditions`: each `failed` `Pre` -> field (`title-valid` -> title, `description-set` -> description, `agent-set` -> agent, `model-set` -> model; others -> banner via `preText`). `rule.text` -> `TextField` -> field (`title`, `reason`, `agent-name`, `model-name`; else banner). `bad-request {field}` -> field when it names a form key, else banner `Error.message`. `rule.field-locked {field, status}` -> that `Field`'s key (`skip`/`auto-approve` -> stages/approvals), adds to `learned`. `rule.dependency-cycle {path}` -> dep row `path[1]`: "<path[1]> already waits on this item. That would be a cycle." `rule.unknown-dependency` -> that dep row "No item <id> on this board." `rule.unknown-item` never reaches the client: the daemon sends 404 `not-found {id}`, which `toErrors` maps to the dependency row on a deps command, else to the banner ("No item <id> on this board."). Any other rule -> banner `ruleText(e)`. Network/offline/5xx -> banner "Couldn't create the item. Nothing was created." / "Couldn't save." 401 -> shell. Field text never branches on the field's value: it comes only from the response. `rule.text` -> `ruleText(e)` (existing `text/rules.ts` branch: `TextError` kind with `min`/`max` from the response, e.g. "Title allows at most 120 characters."). Failed `Pre` (no cause given) -> one fixed sentence per `Pre`, true for every cause: `title-valid` -> "A title is required. Up to 120 characters." (07 string + its helper, covers empty, whitespace-only and too long; DV13), `description-set` -> "A description is required.", `agent-set` -> "Choose an agent.", `model-set` -> "Choose a model." `bad-request` -> its `reason` when present, else `Error.message`. Banner count = keys in `fields` + `deps`; "1 field needs a fix" / "<n> fields need a fix". Focus moves to banner (R13.2); banner lists errored fields as buttons that focus them.
 - **DS10 Live while editing (R7).** `useItem` delivers new views. `merge(values, baseline, view)`: fields equal to baseline take the view's value; fields the user changed keep the user's value, and if the view's value differs from baseline the field shows "Changed to <value> since you opened it." (text fields: "Changed since you opened it." with no value echo for description). Baseline := `fromView(view)`. Status Done/Abandoned -> read-only state, guard removed.
 - **DS11 Markdown editor (R8).** `form/MarkdownEditor.tsx`: segmented Write/Preview (buttons with `aria-pressed`, not route tabs), toolbar `IconButton`s (desktop: heading, bold, italic, link, code, bulleted, task, numbered; mobile: bold, bulleted, link) calling `wrap(textarea, before, after)` / `prefix(lines, mark)` on `selectionStart/End`, then restore selection and focus. `Ctrl/Cmd+B`, `Ctrl/Cmd+I` map to bold/italic. Preview: `render({ markdown, item })` on open, re-sent 400 ms after a text change while open, single flight; HTML only via `ui/MarkdownHtml.tsx` (`<div class="px-md" dangerouslySetInnerHTML>` of a daemon-rendered string; the single place either page inserts markdown HTML, `item/Overview.tsx` switched to it; C2). Defence in depth: daemon sanitiser + CSP `default-src 'self'` (no inline script or handler runs) + `innerHTML` never executes `<script>`. Paste/drop of files: `preventDefault` on `dataTransfer.files.length > 0`, text unchanged (NG1).
 - **DS12 Dependencies (R9).** Rows: `Item cite` link (`/items/<id>`), title from board entry (id only when absent), `IconButton` More -> `Menu` "Remove dependency"; Gate point `Select` (`Until`), helper per D6, "Blocked: " prefix when `view.flags` has a `blocked` flag whose reason names that target. Add dependency: `Popover` (desktop) / `BottomSheet` (mobile) with `TextField` filter and a `listbox` of board entries (id mono, title, `StatusChip`), excluding self and listed targets; Enter/click adds `{target, until: "start"}` and focuses its Gate point. Empty: "No items to add"; filter miss: "No items match".
 - **DS13 Selects.** New `ui/Select.tsx`: button showing value (optional leading avatar), `Menu` (desktop, anchored) or `BottomSheet` with `Menu` rows (mobile); `multiple` variant renders removable tokens and checkable rows (Auto Approve). Read-only variant shows lock icon. Used for Project, Repo, Effort, Gate point, Auto Approve. New `ui/Radio.tsx` (radio group, arrow keys native) and `ui/Toggle.tsx` (`role="switch"`). Atoms only imported by the form, so they ship in the form chunk.
 - **DS14 Layout.** Desktop: header row (breadcrumb, `h1`, status chip on edit, Cancel + Primary), banner slot, two columns (main fill, side 620 px) per `form()`. < 640 px: one column, panels stacked, Where/Who pairs side by side per 07 Mobile, sticky footer (Primary + Cancel, `--surface`, top border). `Create Spec · Dark` from tokens only.
-- **DS15 Follow-up (Q6).** `Notice` Done action href `/items/new?from=<id>`. `FormPage` reads `from` from `useRoute().url`, accepts it only when it matches `PARAM.id`; board entry for it supplies project + repo; `relatesTo: [from]`; caption under Title "Follow-up of <id>" (link). Unknown `from` (not on board): caption still shows, `relatesTo` sent, daemon refusal `unknown-item` -> banner.
+- **DS15 Follow-up (Q6).** `Notice` Done action href `/items/new?from=<id>`. `FormPage` reads `from` from `useRoute().url`, accepts it only when it matches `PARAM.id`; board entry for it supplies project + repo; `relatesTo: [from]`; caption under Title "Follow-up of <id>" (link). Unknown `from` (not on board): caption still shows, `relatesTo` sent, daemon 404 `not-found {id}` -> banner "No item <id> on this board." (DS9).
 - **DS16 Edit entry (R2.2).** `item/Header.tsx` `actionsFor` gains `"edit"` when status not terminal and `v.writable`; Secondary "Edit" (`Link` styled as button, desktop row and mobile actions under title) -> `/items/<id>/edit`. Replaces board-ui DV13c.
 - **DS18 Size check per chunk group and route (budget amendment).** `vite.config.ts` sets `build.manifest: true`. `check-size.mjs` reads `dist/.vite/manifest.json`, then deletes `dist/.vite/` so embedded `dist/` (P10) is unchanged; `check-dist.mjs` scans html/css/svg only, unaffected. Group of a dynamic entry (`isDynamicEntry`, keyed by its `src` path) = its file + its `css` + every non-entry chunk in its transitive `imports` and their `css`; a shared chunk counts in each group that imports it (what a cold load of that group fetches). `CAPS = { "src/form/FormPage.tsx": 12288, "src/item/ItemPage.tsx": 9630, "src/move/MoveTo.tsx": 3023, "src/move/dialogs.tsx": 2668 }`; `ROUTES = { "/board": [], "/items/:id": ["src/item/ItemPage.tsx"], "/items/new": ["src/form/FormPage.tsx"], "/items/:id/edit": ["src/form/FormPage.tsx"] }` (Move to and dialogs load on gesture, after the route is usable); route cap `ROUTE_BUDGET = 53248` (entry is counted once). Output: per-file lines as today, then one line per group (`<bytes>  group <src> (cap <n>)`), one per route (`<bytes>  route <path> (cap 53248)`), entry (cap 40960), total (printed, no cap). Exit 1, naming each: entry over, a group over its cap, a dynamic entry with no cap, a non-entry chunk in no group, a route over 53 248 B, missing manifest, `index.html` without module script. `TOTAL_BUDGET` removed. Amends board-ui DS16 ("`vite.config.ts` stays unchanged", total capped).
 - **DS19 Repos without a project (C1).** Where panel: Project select lists distinct non-null `RepoRow.project`; Repo lists that project's repos. When any repo has `project: null`, both selects end with a group "No project" whose rows (one per such repo, `repoLabel`) are disabled (`aria-disabled`, not choosable) with helper "This repo has no project yet. Items need a project.". No project key is ever derived or sent for them. Prefill (R3.4) never selects a disabled repo. Every repo `project: null`: Where shows, instead of empty selects, the read-only list of those repos under "No project" with the same helper text; Create stays enabled (D2) and its refusal for the empty Project/Repo shows under those fields like any refusal. Single place reading the null: `form/state.ts` `projectOptions`/`repoOptions` (api-gaps seam).
@@ -237,7 +244,6 @@ Source-to-gzip ratio from the same build's sourcemaps (`sourcesContent` length p
 | Form own JS: FormPage 6 500, state 4 500, submit 4 000, errors 3 000, text 2 500, MainPanel 1 500, MarkdownEditor 4 500, SidePanels 6 000, Deps 5 000, guard 1 800, seams 700, Select 3 000, Radio + Toggle 1 200 | ~44 200 | 8 300-8 900 B | |
 | Form own CSS: `form.css` ~3 300, `controls.css` ~1 200 | ~4 500 | ~1 250 B | |
 | Form shared chunks: `TextField` + `Textarea` (2 498, from dialogs), `useItem` + `Breadcrumb` + `StatusChip` (5 006, from item page), chunk wrappers | ~7 500 | ~1 700 B | |
-| **Form group** | | **11 250-11 850 B** (margin 440-1 040) | 12 288 |
 | Item group: measured 8 606 + Header Edit, Notice href, prefetch (~700 chars) + wrappers | | ~8 840 B | 9 630 |
 | Move to group: unchanged | | 2 511 B | 3 023 |
 | Dialogs group: measured 2 156 + wrapper (TextField/Textarea now shared) | | ~2 240 B | 2 668 |
@@ -245,6 +251,23 @@ Source-to-gzip ratio from the same build's sourcemaps (`sourcesContent` length p
 | Route `/items/:id`: entry + item group | | ~49 700 B | 53 248 |
 | Route `/board`: entry | | 40 711-40 861 B | 53 248 |
 | Total (every file once, printed, no cap) | | 63 800-64 600 B | none |
+
+### Measured at merge
+
+| Part | Measured (B) | Cap (B) |
+|---|---|---|
+| Entry | 40 761 | 40 960 |
+| Form group | 15 754 | 16 384 (ruled, msg_98729be347a1) |
+| Item group | 9 234 | 9 630 |
+| Move to group | 4 837 | 5 073 |
+| Dialogs group | 2 325 | 2 668 |
+| Route `/board` | 40 761 | 53 248 |
+| Route `/items/:id` | 49 995 | 53 248 |
+| Route `/items/new`, `/items/:id/edit` | 56 515 | 57 344 (ruled, msg_98729be347a1) |
+| B10 warm form click -> paint | median ~31 ms | 100 ms local |
+| B11 edit navigation -> filled form | ~30 ms | 100 ms local |
+
+The form group estimate was 11 250-11 850 B (Budget amendment item 3).
 
 The old 57 344 B total could not hold any form meeting R1-R14 (lean variant ~62 100 B); ruling O3 replaced it (Budget amendment).
 
@@ -329,6 +352,22 @@ No new runtime or dev dependency (`preact` only at runtime). pnpm only; `check-p
 - **DV10** Gate point helper wording per D6 (resolves when target Done), not 07 "until it is implemented".
 - **DV12** Edit page validation banner shown on refusal of a single field command (07 draws it on create only).
 - **DV13** Title precondition error reads "A title is required. Up to 120 characters." (07: "A title is required."): `title-valid` gives no cause, so the sentence must hold for empty, whitespace-only and too long.
+- **DV14** The numbered-list toolbar button reuses the `list` icon: the design has no numbered-list icon.
+- **DV15** Design 06.4's eighth toolbar button is quote; approved R8.1 lists numbered list; shipped numbered list. Foreman to rule in the verdict ask.
+
+## Shipped names vs design (record, 2026-11-23)
+
+- `submit.ts` exports `SubmitOutcome` (api-guard forbids the generated name `Outcome`).
+- `FormErrors` carries `locked`.
+- Leave guard lives in `form/guard.tsx`.
+- `form/icons.ts` holds the form-chunk toolbar icons (drift-tested).
+- `createPlan` returns `{body, followUps}`.
+- The fake gained `mutations()`.
+- Per-component CSS: `editor.css`, `deps.css`, `form.css`.
+- The create handoff carries `Keys` (C3).
+- `item/useItem.ts` seeds once after Save (R6.3).
+- `ui/Menu.tsx` gained disabled, helper and checkable rows (+25 B entry).
+- `shell/Shell.tsx` mobile title "Edit <id>".
 
 ## Risks
 
