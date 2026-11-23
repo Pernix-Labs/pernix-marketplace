@@ -504,6 +504,12 @@ dependencies = [
 [[package]]
 name = "pernix-svc"
 version = "0.0.1"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "windows-sys",
+]
 
 [[package]]
 name = "pin-project-lite"
