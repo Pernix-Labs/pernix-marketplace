@@ -852,8 +852,8 @@ impl Svc {
 
     /// Ops of `<fake>/calls.jsonl` in order, `op` or `op!` when it failed.
     pub fn calls(&self) -> Vec<String> {
-        std::fs::read_to_string(self.fake.join("calls.jsonl"))
-            .unwrap_or_default()
+        let text = std::fs::read_to_string(self.fake.join("calls.jsonl")).unwrap_or_default();
+        complete_lines(&text)
             .lines()
             .map(|l| {
                 let v: serde_json::Value = serde_json::from_str(l).expect("call line");
@@ -1075,4 +1075,9 @@ pub fn outside_cli(scratch: &Scratch, env: &[(OsString, OsString)], args: &[&str
         out: read("stdout"),
         err: read("stderr"),
     }
+}
+
+/// The newline-terminated lines of `text`: a fake in another process may still be writing the last.
+pub fn complete_lines(text: &str) -> &str {
+    &text[..text.rfind('\n').map_or(0, |i| i + 1)]
 }
