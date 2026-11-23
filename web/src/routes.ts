@@ -42,9 +42,9 @@ const named = (name: string) => () => `${name} · Pernix`;
 const byId = (p: Params) => `${p.id} · Pernix`;
 const none = () => null;
 const itemPlaceholder = placeholder("Item");
-/** Only the History tab is built; Docs, Threads, Reports, Assignments keep the placeholder (DV7a, DV7b). */
+/** History and Threads are built; Docs, Reports, Assignments keep the placeholder (DV7a, DV7b, DS2). */
 export const ItemTab = ({ params }: { params: Params }) =>
-  params.tab === undefined || params.tab === "history"
+  params.tab === undefined || params.tab === "history" || params.tab === "threads"
     ? h(ItemRoute, { params })
     : h(itemPlaceholder, null);
 

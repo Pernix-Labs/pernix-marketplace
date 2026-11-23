@@ -451,4 +451,36 @@ describe("page states", () => {
     expect(h).toContain('aria-current="page"><span class="px-tabs__label">History');
     expect(h).not.toContain("Recent history");
   });
+  test("tabs: Overview, Threads with count, History; no Docs or Reports; lazy panels show skeletons", () => {
+    state.view = v({ threads: [] });
+    const s = html(<ItemPage params={{ id: ID }} />);
+    const labels = [...s.matchAll(/px-tabs__label">([A-Za-z]+)/g)].map((m) => m[1]);
+    expect(labels).toEqual(["Overview", "Threads", "History"]);
+    expect(s).toContain('px-tabs__label">Threads<span class="px-tabs__count">0</span>');
+    expect(s).toContain(`href="/items/${ID}/threads"`);
+    expect(s).toContain('aria-busy="true"');
+    const t = html(<ItemPage params={{ id: ID, tab: "threads" }} />);
+    expect(t).toContain('aria-current="page"><span class="px-tabs__label">Threads');
+    expect(t).not.toContain("Recent history");
+  });
+});
+
+describe("lazy parts", () => {
+  test("load is memoised, a rejection clears the memo, prefetch runs once and swallows failure", async () => {
+    const { part } = await import("./panels");
+    const imp = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("chunk"))
+      .mockResolvedValue({ X: () => null });
+    const p = part("X", imp);
+    p.prefetch();
+    p.prefetch();
+    expect(imp).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    const mod = await p.load();
+    expect(imp).toHaveBeenCalledTimes(2);
+    expect(await p.load()).toBe(mod);
+    expect(imp).toHaveBeenCalledTimes(2);
+  });
 });

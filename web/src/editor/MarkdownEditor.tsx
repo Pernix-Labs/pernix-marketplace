@@ -7,16 +7,7 @@ import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import "./editor.css";
 import { TOOL_ICONS, type ToolIcon } from "./icons";
-import {
-  DESCRIPTION_HELPER,
-  DESCRIPTION_PLACEHOLDER,
-  fieldKeyLabel,
-  PREVIEW,
-  PREVIEW_EMPTY,
-  PREVIEW_FAILED,
-  RETRY,
-  WRITE,
-} from "./text";
+import { PREVIEW, PREVIEW_EMPTY, PREVIEW_FAILED, RETRY, WRITE } from "./text";
 
 export type Edit = { text: string; start: number; end: number };
 
@@ -113,6 +104,8 @@ export function MarkdownEditor({
   value,
   onInput,
   item,
+  label,
+  placeholder,
   error,
   helper,
   readOnly,
@@ -120,6 +113,8 @@ export function MarkdownEditor({
   value: string;
   onInput: (v: string) => void;
   item: string | null;
+  label: string;
+  placeholder?: string;
   error?: string;
   helper?: string;
   readOnly?: boolean;
@@ -192,14 +187,14 @@ export function MarkdownEditor({
   };
 
   const size = mobile ? "touch" : "sm";
-  const help = error ?? helper ?? DESCRIPTION_HELPER;
+  const help = error ?? helper;
   const empty = !value.trim();
   return (
     <div
       class={`px-field px-ed${mobile ? " px-ed--touch" : ""}${error ? " px-field--error" : readOnly ? " px-field--readonly" : ""}`}
     >
       <label class="px-field__label" for={id}>
-        {fieldKeyLabel("description")}
+        {label}
       </label>
       <div class="px-field__box px-ed__box">
         <div class="px-ed__bar">
@@ -268,7 +263,7 @@ export function MarkdownEditor({
             id={id}
             class="px-field__input px-ed__body"
             value={value}
-            placeholder={DESCRIPTION_PLACEHOLDER}
+            placeholder={placeholder}
             readOnly={readOnly}
             aria-invalid={error ? true : undefined}
             aria-describedby={`${id}-help`}

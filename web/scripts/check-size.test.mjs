@@ -250,7 +250,7 @@ test("fails naming a route over its cap", () => {
 
 test("form routes cap at 58880, every other route stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
-  expect(ROUTE_CAPS).toEqual({ "/items/new": 58880, "/items/:id/edit": 58880 });
+  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 58880, "/items/:id/edit": 58880 });
   expect(CAPS[FORM]).toBe(17920);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
@@ -289,6 +289,50 @@ test("fails naming a form route over 58880", () => {
     expect.stringMatching(/^route \/items\/:id\/edit over cap by \d+ B$/),
   );
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/(board|items\/:id )/));
+});
+
+test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
+  const THREADS = "src/threads/ThreadsTab.tsx";
+  const COMPOSE = "src/threads/Composer.tsx";
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBeLessThanOrEqual(59392);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBeLessThanOrEqual(64512);
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(THREADS);
+  m[ITEM].dynamicImports = [THREADS];
+  m[THREADS] = {
+    file: "assets/threads-t.js",
+    src: THREADS,
+    isDynamicEntry: true,
+    imports: ["index.html", "_html.js"],
+    dynamicImports: [COMPOSE],
+  };
+  m[COMPOSE] = {
+    file: "assets/compose-c.js",
+    src: COMPOSE,
+    isDynamicEntry: true,
+    imports: ["index.html", "_html.js"],
+  };
+  m["_html.js"] = { file: "assets/html-h.js", imports: ["index.html"] };
+  const files = {
+    ...base,
+    "assets/threads-t.js": "threads",
+    "assets/compose-c.js": "compose",
+    "assets/html-h.js": "html",
+    ".vite/manifest.json": JSON.stringify(m),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    expect(errors).toEqual([]);
+    const read = gz("x") + gz("item") + gz("a{}") + gz("threads") + gz("html");
+    const compose = read + gz("compose");
+    const cap = (/** @type {string} */ p) => ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)];
+    expect(lines).toContain(
+      `${String(read).padStart(8)}  route /items/:id/threads (cap ${cap("/items/:id/threads")})`,
+    );
+    expect(lines).toContain(
+      `${String(compose).padStart(8)}  route /items/:id/threads+compose (cap ${cap("/items/:id/threads+compose")})`,
+    );
+  });
 });
 
 test("fails when the manifest is missing", () => {

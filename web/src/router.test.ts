@@ -14,7 +14,7 @@ test("board route renders BoardPage", () => {
   expect(match("/board").route.page).toBe(BoardPage);
 });
 
-test("Overview and History share one page component, so a tab switch keeps the page mounted", () => {
+test("Overview, History and Threads share one page component, so a tab switch keeps the page mounted", () => {
   const page = match(`/items/${ID}`).route.page;
   expect(match(`/items/${ID}/history`).route.page).toBe(page);
   const tab = (t: string) => {
@@ -23,7 +23,8 @@ test("Overview and History share one page component, so a tab switch keeps the p
   };
   expect(tab("")).toBe(ItemRoute);
   expect(tab("history")).toBe(ItemRoute);
-  const other = ["docs", "threads", "reports", "assignments"].map(tab);
+  expect(tab("threads")).toBe(ItemRoute);
+  const other = ["docs", "reports", "assignments"].map(tab);
   for (const t of other) expect(t).not.toBe(ItemRoute);
   expect(new Set(other).size).toBe(1);
 });

@@ -6,18 +6,36 @@ import { gzipSync } from "node:zlib";
 
 export const ENTRY_BUDGET = 40960;
 export const ROUTE_BUDGET = 53248;
-/** Routes whose cap differs from ROUTE_BUDGET (human ruling msg_154d4cebf643). */
-export const ROUTE_CAPS = { "/items/new": 58880, "/items/:id/edit": 58880 };
+/**
+ * Routes whose cap differs from ROUTE_BUDGET (ruling msg_3a0cf208a2a7). New caps (task 1):
+ * min(proposal, shell measured + design estimate of unwritten parts + margin).
+ */
+export const ROUTE_CAPS = {
+  "/items/new": 58880,
+  "/items/:id/edit": 58880,
+  "/items/:id/threads": 59018,
+  "/items/:id/threads+compose": 63444,
+};
 export const CAPS = {
   "src/form/FormPage.tsx": 17920,
   "src/item/ItemPage.tsx": 10240,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
+  "src/threads/ThreadsTab.tsx": 7803,
+  "src/threads/Composer.tsx": 6144,
+  "src/attach/AttachmentsCard.tsx": 2048,
+  "src/attach/upload.tsx": 2048,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
   "/board": [],
-  "/items/:id": ["src/item/ItemPage.tsx"],
+  "/items/:id": ["src/item/ItemPage.tsx", "src/attach/AttachmentsCard.tsx"],
+  "/items/:id/threads": ["src/item/ItemPage.tsx", "src/threads/ThreadsTab.tsx"],
+  "/items/:id/threads+compose": [
+    "src/item/ItemPage.tsx",
+    "src/threads/ThreadsTab.tsx",
+    "src/threads/Composer.tsx",
+  ],
   "/items/new": ["src/form/FormPage.tsx"],
   "/items/:id/edit": ["src/form/FormPage.tsx"],
 };

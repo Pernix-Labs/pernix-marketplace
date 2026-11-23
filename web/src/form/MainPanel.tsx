@@ -1,11 +1,18 @@
 import type { ItemType } from "../api";
+import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
 import { typeLabel } from "../text/labels";
 import { Radio } from "../ui/Radio";
 import { TextField } from "../ui/TextField";
-import { MarkdownEditor } from "./MarkdownEditor";
 import type { FieldKey, FormValues } from "./state";
-import { fieldKeyLabel, followUpOf, TITLE_HELPER, TYPE_HELPER } from "./text";
+import {
+  DESCRIPTION_HELPER,
+  DESCRIPTION_PLACEHOLDER,
+  fieldKeyLabel,
+  followUpOf,
+  TITLE_HELPER,
+  TYPE_HELPER,
+} from "./text";
 
 /** Read-only flag, helper (lock, live note or default) and error of one field, decided by the page. */
 export type FieldState = { readOnly: boolean; helper?: string; error?: string };
@@ -66,8 +73,10 @@ export function MainPanel({
         <MarkdownEditor
           value={v.description}
           item={item}
+          label={fieldKeyLabel("description")}
+          placeholder={DESCRIPTION_PLACEHOLDER}
           error={desc.error}
-          helper={roHelp ?? desc.helper}
+          helper={roHelp ?? desc.helper ?? DESCRIPTION_HELPER}
           readOnly={desc.readOnly}
           onInput={(description) => set({ description })}
         />

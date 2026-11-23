@@ -1,10 +1,14 @@
 import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { navigate, setLeaveGuard } from "../router";
-import { Button } from "../ui/Button";
-import { useMobile } from "../ui/media";
-import { Overlay } from "../ui/Overlay";
-import { DISCARD, DISCARD_BODY, DISCARD_TITLE, KEEP_EDITING } from "./text";
+import { Button } from "./Button";
+import { useMobile } from "./media";
+import { Overlay } from "./Overlay";
+
+const DISCARD_TITLE = "Discard changes?";
+const DISCARD_BODY = "Your changes to this item are not saved.";
+const KEEP_EDITING = "Keep editing";
+const DISCARD = "Discard";
 
 export function arm(open: (to: string) => void): () => void {
   const unload = (e: Event) => e.preventDefault();

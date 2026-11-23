@@ -124,16 +124,6 @@ export const changedTo = (value: string) => `Changed to ${value} since you opene
 export const CHANGED = "Changed since you opened it.";
 export const followUpOf = (id: string) => `Follow-up of ${id}`;
 
-export const DISCARD_TITLE = "Discard changes?";
-export const DISCARD_BODY = "Your changes to this item are not saved.";
-export const KEEP_EDITING = "Keep editing";
-export const DISCARD = "Discard";
-
-export const WRITE = "Write";
-export const PREVIEW = "Preview";
-export const PREVIEW_FAILED = "Couldn't render the preview.";
-export const PREVIEW_EMPTY = "Nothing to preview.";
-
 export const sealedReadOnly = (status: string) => `${status} items are read-only.`;
 export const ASSIGNEE = "Assignee";
 export const CHOOSE_PROJECT = "Choose a project";
