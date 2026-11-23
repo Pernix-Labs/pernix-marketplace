@@ -172,7 +172,7 @@ describe("create", () => {
       label: "repo:repo-2",
       group: "No project",
       disabled: true,
-      helper: "This repo has no project yet. Items need a project.",
+      helper: "This repo has no project yet. Add it to a project in Orca.",
     });
     expect(opts).toContainEqual({ value: "pernix", label: "pernix" });
     filters = { ...EMPTY, repos: ["repo-2"] };
@@ -184,7 +184,7 @@ describe("create", () => {
     const html = create();
     expect(html).toContain("No project");
     expect(html).toContain('<li aria-disabled="true">orphan-repo</li>');
-    expect(html).toContain("This repo has no project yet. Items need a project.");
+    expect(html).toContain("This repo has no project yet. Add it to a project in Orca.");
     expect(html).not.toContain("Choose a project");
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Create item/);
   });

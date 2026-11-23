@@ -99,7 +99,7 @@ export const NO_MATCH = "No items match";
 export const noItem = (id: string) => `No item ${id} on this board.`;
 
 export const NO_PROJECT = "No project";
-export const NO_PROJECT_HELPER = "This repo has no project yet. Items need a project.";
+export const NO_PROJECT_HELPER = "This repo has no project yet. Add it to a project in Orca.";
 export const NO_REPOS = "No repos on this board. Add a repo in Orca first.";
 
 export const FIXED = "Fixed after create.";

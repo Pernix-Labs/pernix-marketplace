@@ -146,7 +146,7 @@ test.describe("C1 repos without a project", () => {
     await expect(where.getByText("No project", { exact: true })).toBeVisible();
     await expect(where.locator('li[aria-disabled="true"]')).toHaveText(["pernix"]);
     await expect(
-      where.getByText("This repo has no project yet. Items need a project."),
+      where.getByText("This repo has no project yet. Add it to a project in Orca."),
     ).toBeVisible();
     await expect(select(page, "Project")).toHaveCount(0);
     await expect(select(page, "Repo")).toHaveCount(0);
@@ -183,7 +183,7 @@ test.describe("C1 repos without a project", () => {
       const row = group.getByRole("menuitemradio");
       await expect(row).toHaveCount(1);
       await expect(row).toHaveAccessibleName(
-        "orphan-repo This repo has no project yet. Items need a project.",
+        "orphan-repo This repo has no project yet. Add it to a project in Orca.",
       );
       await expect(row).toHaveAttribute("aria-disabled", "true");
       await row.click({ force: true });
