@@ -1,11 +1,26 @@
-// Fails the build when gzip (level 9) of the entry chunk or of all dist JS + CSS exceeds its budget (B1, DS16).
-import { readdirSync, readFileSync } from "node:fs";
-import { join, normalize, relative } from "node:path";
+// Fails the build when gzip (level 9) of the entry, a lazy group or a route exceeds its cap (B1, DS16, DS18).
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { basename, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 export const ENTRY_BUDGET = 40960;
-export const TOTAL_BUDGET = 57344;
+export const ROUTE_BUDGET = 53248;
+/** Routes whose cap differs from ROUTE_BUDGET (human ruling msg_154d4cebf643). */
+export const ROUTE_CAPS = { "/items/new": 57344, "/items/:id/edit": 57344 };
+export const CAPS = {
+  "src/form/FormPage.tsx": 16384,
+  "src/item/ItemPage.tsx": 9630,
+  "src/move/MoveTo.tsx": 5073,
+  "src/move/dialogs.tsx": 2668,
+};
+/** @type {Record<string, string[]>} */
+export const ROUTES = {
+  "/board": [],
+  "/items/:id": ["src/item/ItemPage.tsx"],
+  "/items/new": ["src/form/FormPage.tsx"],
+  "/items/:id/edit": ["src/form/FormPage.tsx"],
+};
 
 /** @param {string} dir */
 export function measure(dir) {
@@ -47,32 +62,107 @@ export function entryFiles(dir) {
   return refs;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dir = process.argv[2] ?? fileURLToPath(new URL("../dist", import.meta.url));
+/**
+ * @typedef {{ file: string, src?: string, name?: string, isEntry?: boolean, isDynamicEntry?: boolean,
+ *   imports?: string[], dynamicImports?: string[], css?: string[] }} Chunk
+ */
+
+/**
+ * Lazy groups from a Vite manifest: one per dynamic entry, its file + css + transitive non-entry imports.
+ * A chunk counts as a dynamic entry when flagged or dynamically imported: Vite drops the flag and `src`
+ * on a dynamic target that is also imported statically, so such a chunk is keyed by the cap whose file name matches its `name`.
+ * @param {Record<string, Chunk>} manifest
+ * @param {Set<string>} entry dist-relative files index.html loads
+ */
+export function groups(manifest, entry) {
+  const dynamic = new Set(Object.values(manifest).flatMap((c) => c.dynamicImports ?? []));
+  for (const [key, c] of Object.entries(manifest)) if (c.isDynamicEntry) dynamic.add(key);
+  const isEntry = (/** @type {string} */ key) => entry.has(normalize(manifest[key].file));
+  /** @type {Map<string, Set<string>>} */
+  const out = new Map();
+  for (const key of dynamic) {
+    const c = manifest[key];
+    const src = c.src ?? Object.keys(CAPS).find((k) => basename(k, extname(k)) === c.name) ?? key;
+    const files = new Set();
+    const seen = new Set();
+    const walk = (/** @type {string} */ k) => {
+      if (seen.has(k)) return;
+      seen.add(k);
+      const chunk = manifest[k];
+      for (const f of [chunk.file, ...(chunk.css ?? [])]) files.add(normalize(f));
+      for (const i of chunk.imports ?? []) if (!isEntry(i)) walk(i);
+    };
+    walk(key);
+    out.set(src, files);
+  }
+  const grouped = new Set([...out.values()].flatMap((s) => [...s]));
+  const orphans = Object.values(manifest)
+    .map((c) => normalize(c.file))
+    .filter((f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f));
+  return { groups: out, orphans };
+}
+
+/** @param {string} dir */
+export function check(dir) {
+  /** @type {string[]} */
+  const lines = [];
+  /** @type {string[]} */
+  const errors = [];
+  const vite = join(dir, ".vite");
+  const manifestPath = join(vite, "manifest.json");
+  let manifest;
+  if (existsSync(manifestPath)) manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  else errors.push(`manifest missing: ${manifestPath}`);
+  rmSync(vite, { recursive: true, force: true });
   let entry;
   try {
     entry = entryFiles(dir);
   } catch (e) {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
+    errors.push(e instanceof Error ? e.message : String(e));
   }
+  if (!manifest || !entry) return { lines, errors };
+
   const { files, total } = measure(dir);
-  let entryTotal = 0;
+  const size = new Map(files.map((f) => [f.file, f.gzip]));
+  const sum = (/** @type {Iterable<string>} */ fs) => {
+    let n = 0;
+    for (const f of fs) n += size.get(f) ?? 0;
+    return n;
+  };
   for (const f of files) {
-    const isEntry = entry.has(f.file);
-    if (isEntry) entryTotal += f.gzip;
-    console.log(`${String(f.gzip).padStart(8)}  ${isEntry ? "entry" : "lazy "}  ${f.file}`);
+    lines.push(
+      `${String(f.gzip).padStart(8)}  ${entry.has(f.file) ? "entry" : "lazy "}  ${f.file}`,
+    );
   }
-  console.log(`${String(entryTotal).padStart(8)}  entry (budget ${ENTRY_BUDGET})`);
-  console.log(`${String(total).padStart(8)}  total (budget ${TOTAL_BUDGET})`);
-  let fail = false;
-  if (entryTotal > ENTRY_BUDGET) {
-    console.error(`entry over budget by ${entryTotal - ENTRY_BUDGET} B`);
-    fail = true;
+  const { groups: built, orphans } = groups(manifest, entry);
+  const pad = (/** @type {number} */ n) => String(n).padStart(8);
+  for (const src of new Set([...Object.keys(CAPS), ...built.keys()])) {
+    const cap = CAPS[/** @type {keyof typeof CAPS} */ (src)];
+    const g = built.get(src);
+    const bytes = g ? sum(g) : 0;
+    lines.push(`${pad(bytes)}  group ${src} (cap ${cap ?? "none"})${g ? "" : " (not built)"}`);
+    if (cap === undefined) errors.push(`dynamic entry ${src} has no cap`);
+    else if (bytes > cap) errors.push(`group ${src} over cap by ${bytes - cap} B`);
   }
-  if (total > TOTAL_BUDGET) {
-    console.error(`total over budget by ${total - TOTAL_BUDGET} B`);
-    fail = true;
+  for (const f of orphans) errors.push(`chunk ${f} is in no group`);
+  for (const [path, srcs] of Object.entries(ROUTES)) {
+    const bytes = sum(new Set([...entry, ...srcs.flatMap((s) => [...(built.get(s) ?? [])])]));
+    const cap = ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (path)] ?? ROUTE_BUDGET;
+    lines.push(`${pad(bytes)}  route ${path} (cap ${cap})`);
+    if (bytes > cap) errors.push(`route ${path} over cap by ${bytes - cap} B`);
   }
-  if (fail) process.exit(1);
+  const entryTotal = sum(entry);
+  lines.push(`${pad(entryTotal)}  entry (budget ${ENTRY_BUDGET})`);
+  if (entryTotal > ENTRY_BUDGET) errors.push(`entry over budget by ${entryTotal - ENTRY_BUDGET} B`);
+  lines.push(`${pad(total)}  total (no cap)`);
+  return { lines, errors };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { lines, errors } = check(
+    process.argv[2] ?? fileURLToPath(new URL("../dist", import.meta.url)),
+  );
+  for (const l of lines) console.log(l);
+  for (const e of errors) console.error(e);
+  if (errors.length) process.exit(1);
 }

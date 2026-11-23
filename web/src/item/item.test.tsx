@@ -1,4 +1,4 @@
-import type { VNode } from "preact";
+import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { item, movesFor } from "../../e2e/fake/fixtures";
@@ -32,6 +32,8 @@ const { Details } = await import("./Details");
 const { StageCard, nextStageText } = await import("./StageCard");
 const { ItemPage } = await import("./ItemPage");
 const { ItemRoute } = await import("./lazy");
+const { prefetch } = await import("../board/drag");
+const { prefetchForm } = await import("../form/lazy");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -139,7 +141,7 @@ describe("notice precedence", () => {
       tone: "sealed",
       title: `Done · sealed ${dayText(5)}`,
       body: "This item is read-only. Start a follow-up item to continue.",
-      action: { label: "New follow-up", href: "/items/new" },
+      action: { label: "New follow-up", href: `/items/new?from=${ID}` },
     }));
   test("abandoned: actor, date, quoted reason, Open superseding item", () =>
     expect(
@@ -160,18 +162,52 @@ describe("notice precedence", () => {
 
 describe("header actions per status", () => {
   test.each<[ItemView["status"], boolean, string[]]>([
-    ["draft", true, ["planned"]],
-    ["draft", false, []],
-    ["planned", false, ["move"]],
-    ["in-progress", false, ["move"]],
-    ["pr", false, ["move"]],
+    ["draft", true, ["planned", "edit"]],
+    ["draft", false, ["edit"]],
+    ["planned", false, ["move", "edit"]],
+    ["in-progress", false, ["move", "edit"]],
+    ["specifying", false, ["move", "edit"]],
+    ["code-review", false, ["move", "edit"]],
+    ["qa", false, ["move", "edit"]],
+    ["pr", false, ["move", "edit"]],
     ["done", true, []],
     ["abandoned", true, []],
   ])("%s (planned allowed %s) -> %j", (status, allowed, want) =>
     expect(actionsFor(v({ status }), true, allowed)).toEqual(want),
   );
   test("no move control when the item or the shell is not writable", () => {
-    expect(actionsFor(v({ status: "in-progress" }), false, true)).toEqual([]);
+    expect(actionsFor(v({ status: "in-progress" }), false, true)).toEqual(["edit"]);
+  });
+  test("no Edit when the item is not writable", () => {
+    expect(actionsFor(v({ status: "in-progress", writable: false }), false, true)).toEqual([]);
+  });
+  test("Edit links to /items/<id>/edit and prefetches the form on pointerenter and focus", () => {
+    const seen: Record<string, unknown>[] = [];
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (typeof n.type === "function") seen.push(n.props);
+      prev?.(n);
+    };
+    let s: string;
+    try {
+      s = html(
+        <Header
+          view={v({ status: "planned" })}
+          mobile
+          canMove={false}
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    } finally {
+      options.vnode = prev;
+    }
+    expect(s).toContain(`href="/items/${ID}/edit"`);
+    const edit = seen.find((p) => p.children === "Edit");
+    expect(edit?.onPointerEnter).toBe(prefetchForm);
+    expect(edit?.onFocus).toBe(prefetchForm);
   });
   test("renders breadcrumb, chips, h1 and Move to…; W3/W4 actions absent", () => {
     const s = html(
@@ -188,7 +224,8 @@ describe("header actions per status", () => {
     expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
     expect(s).toContain('href="/project?p=pernix"');
     expect(s).toContain("Move to…");
-    for (const no of ["Start", "Edit", "Approve merge", "Review", "Open PR", "Restore"])
+    expect(s).toContain(">Edit<");
+    for (const no of ["Start", "Approve merge", "Review", "Open PR", "Restore"])
       expect(s).not.toContain(`>${no}<`);
   });
   test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
@@ -206,6 +243,35 @@ describe("header actions per status", () => {
       );
     expect(draft(movesFor("draft"))).toContain("Move to Planned");
     expect(draft(movesFor("draft", "preconditions"))).not.toContain("Move to Planned");
+  });
+  test("move controls prefetch Move to on pointerenter and focus; no load state before a gesture", () => {
+    const seen: Record<string, unknown>[] = [];
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (n.type !== "button" && typeof n.type === "function") seen.push(n.props);
+      prev?.(n);
+    };
+    let s: string;
+    try {
+      s = html(
+        <Header
+          view={v({ status: "in-progress" })}
+          mobile={false}
+          canMove
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    } finally {
+      options.vnode = prev;
+    }
+    const btn = seen.find((p) => p.children === "Move to…");
+    expect(btn?.onPointerEnter).toBe(prefetch);
+    expect(btn?.onFocus).toBe(prefetch);
+    expect(s).not.toContain("Loading Move to");
+    expect(s).not.toContain("Can't load Move to");
   });
   test("terminal: no actions", () => {
     const s = html(
