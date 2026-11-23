@@ -1,4 +1,4 @@
-import type { VNode } from "preact";
+import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { item, movesFor } from "../../e2e/fake/fixtures";
@@ -32,6 +32,7 @@ const { Details } = await import("./Details");
 const { StageCard, nextStageText } = await import("./StageCard");
 const { ItemPage } = await import("./ItemPage");
 const { ItemRoute } = await import("./lazy");
+const { prefetch } = await import("../board/drag");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -206,6 +207,35 @@ describe("header actions per status", () => {
       );
     expect(draft(movesFor("draft"))).toContain("Move to Planned");
     expect(draft(movesFor("draft", "preconditions"))).not.toContain("Move to Planned");
+  });
+  test("move controls prefetch Move to on pointerenter and focus; no load state before a gesture", () => {
+    const seen: Record<string, unknown>[] = [];
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (n.type !== "button" && typeof n.type === "function") seen.push(n.props);
+      prev?.(n);
+    };
+    let s: string;
+    try {
+      s = html(
+        <Header
+          view={v({ status: "in-progress" })}
+          mobile={false}
+          canMove
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    } finally {
+      options.vnode = prev;
+    }
+    const btn = seen.find((p) => p.children === "Move to…");
+    expect(btn?.onPointerEnter).toBe(prefetch);
+    expect(btn?.onFocus).toBe(prefetch);
+    expect(s).not.toContain("Loading Move to");
+    expect(s).not.toContain("Can't load Move to");
   });
   test("terminal: no actions", () => {
     const s = html(

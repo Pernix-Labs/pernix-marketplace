@@ -138,8 +138,32 @@ test("dynamically imported chunk without src is keyed by the cap matching its na
       const { lines, errors } = check(dir);
       expect(errors).toEqual([]);
       expect(lines).toContain(
-        `${String(gz("mv")).padStart(8)}  group src/move/MoveTo.tsx (cap 3023)`,
+        `${String(gz("mv")).padStart(8)}  group src/move/MoveTo.tsx (cap 5073)`,
       );
+    },
+  );
+});
+
+test("a static import of another dynamic target counts in the importing group", () => {
+  const m = JSON.parse(manifest());
+  const MOVE = "src/move/MoveTo.tsx";
+  m["index.html"].dynamicImports.push(MOVE);
+  m[MOVE] = { file: "assets/move-m.js", src: MOVE, isDynamicEntry: true, imports: ["index.html"] };
+  m[ITEM].imports.push(MOVE);
+  withDist(
+    {
+      ...base,
+      "assets/move-m.js": "mv",
+      "assets/item-d.js": "item",
+      "assets/item-e.css": "a{}",
+      ".vite/manifest.json": JSON.stringify(m),
+    },
+    (dir) => {
+      const { lines, errors } = check(dir);
+      expect(errors).toEqual([]);
+      const item = gz("item") + gz("a{}") + gz("mv");
+      expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
+      expect(lines).toContain(`${String(gz("mv")).padStart(8)}  group ${MOVE} (cap 5073)`);
     },
   );
 });
