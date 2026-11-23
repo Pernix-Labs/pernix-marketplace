@@ -1,3 +1,4 @@
+import { prefetchForm } from "../form/lazy";
 import { navigate } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { IconButton } from "../ui/IconButton";
@@ -38,6 +39,8 @@ export function MobileHeader(props: MobileHeaderProps) {
               size="touch"
               disabled={!props.ready}
               onClick={() => navigate("/items/new")}
+              onPointerEnter={prefetchForm}
+              onFocus={prefetchForm}
             />
           </div>
         </div>

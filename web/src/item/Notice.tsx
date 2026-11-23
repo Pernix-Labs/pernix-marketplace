@@ -1,4 +1,5 @@
 import type { ItemView, Op } from "../api";
+import { prefetchForm } from "../form/lazy";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
@@ -63,7 +64,7 @@ export function noticeFor(v: ItemView): NoticeData | null {
       tone: "sealed",
       title: `Done · sealed ${dayText(v.statusSince)}`,
       body: "This item is read-only. Start a follow-up item to continue.",
-      action: { label: "New follow-up", href: "/items/new" },
+      action: { label: "New follow-up", href: `/items/new?from=${v.id}` },
     };
   if (v.status === "abandoned") {
     const h = lastStatusTo(v, "abandoned");
@@ -82,12 +83,14 @@ export function noticeFor(v: ItemView): NoticeData | null {
 
 function ActionLink({ a }: { a: NoticeAction }) {
   const cls = "px-btn px-btn--secondary px-btn--sm";
+  // DS1: only the follow-up action leads to the form chunk.
+  const pf = a.href.startsWith("/items/new") ? prefetchForm : undefined;
   return a.external ? (
     <a class={cls} href={a.href} target="_blank" rel="noopener noreferrer">
       {a.label}
     </a>
   ) : (
-    <Link class={cls} href={a.href}>
+    <Link class={cls} href={a.href} onPointerEnter={pf} onFocus={pf}>
       {a.label}
     </Link>
   );

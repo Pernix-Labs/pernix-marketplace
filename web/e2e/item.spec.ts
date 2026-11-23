@@ -136,7 +136,11 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       await expect(
         page.getByText("This item is read-only. Start a follow-up item to continue."),
       ).toBeVisible();
-      await expect(page.getByRole("link", { name: "New follow-up" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "New follow-up" })).toHaveAttribute(
+        "href",
+        "/items/new?from=it_0000000001",
+      );
+      await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
     },
   },
@@ -207,6 +211,14 @@ test("state: dark", async ({ fake, page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await canvas()).not.toBe(light);
   await STATES[2].check(page);
+});
+
+test("Edit opens /items/<id>/edit", async ({ fake, page }) => {
+  fake.setItem(view({ status: "planned", moves: movesFor("planned") }));
+  await ready(page, fake, "/items/it_0000000001");
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page).toHaveURL(`${fake.url}/items/it_0000000001/edit`);
+  await expect(h1(page)).toHaveText("Edit it_0000000001");
 });
 
 test("description HTML is inserted as returned", async ({ fake, page }) => {

@@ -87,7 +87,6 @@ test("Empty: No items yet, New item opens /items/new", async ({ fake, page }) =>
   await page.getByRole("link", { name: "New item" }).click();
   await expect(page).toHaveURL(`${fake.url}/items/new`);
   await expect(page.locator("main h1")).toHaveText("New item");
-  await expect(page.getByText("This page is not available yet.")).toBeVisible();
 });
 
 test("Loading: skeleton while the first board read is held", async ({ fake, page }) => {
