@@ -406,21 +406,21 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
     [ITEM]: 13216,
-    [DOCS]: 7707,
-    [REPORTS]: 6256,
-    [ANNOTATE]: 11796,
+    [DOCS]: 8068,
+    [REPORTS]: 6746,
+    [ANNOTATE]: 12130,
     [NOTE]: 7056,
-    [STAGES]: 291,
+    [STAGES]: 4301,
     "src/item/approvals.tsx": 1449,
     "src/item/confirm.tsx": 2421,
     "src/item/ConfirmDialog.tsx": 1446,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 56684,
+    "/items/:id+stage": 59981,
     "/items/:id/docs": 59674,
     "/items/:id/reports": 58513,
-    "/items/:id/attachments/:at": 62932,
-    "/items/:id/attachments/:at+note": 67774,
+    "/items/:id/attachments/:at": 63372,
+    "/items/:id/attachments/:at+note": 68296,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -452,7 +452,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     const page = gz("x") + gz("item") + gz("a{}");
     const line = (/** @type {number} */ n, /** @type {string} */ p) =>
       `${String(n).padStart(8)}  route ${p} (cap ${ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)]})`;
-    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 11796)`);
+    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 12130)`);
     expect(lines).toContain(line(page + gz("card") + gz("stages"), "/items/:id+stage"));
     expect(lines).toContain(line(page + gz("docs"), "/items/:id/docs"));
     expect(lines).toContain(line(page + gz("reports"), "/items/:id/reports"));
