@@ -1,0 +1,36 @@
+import type { MediaType } from "../api";
+import { assertNever } from "../text/never";
+
+export const ATTACHMENTS = "Attachments";
+export const NO_ATTACHMENTS = "No attachments yet.";
+export const ADD_FILE = "Add file";
+
+export function fromThread(title: string): string {
+  return `from thread ${title}`;
+}
+
+export function mediaText(m: MediaType): string {
+  if (typeof m === "object") return "File";
+  switch (m) {
+    case "png":
+      return "PNG";
+    case "jpeg":
+      return "JPEG";
+    case "gif":
+      return "GIF";
+    case "webp":
+      return "WebP";
+    case "markdown":
+      return "Markdown";
+    default:
+      return assertNever(m, String(m));
+  }
+}
+
+/** "512 B", "212 KB", "11.8 MB" (1024 base, matching the daemon's limits). */
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const kb = Math.round(n / 1024);
+  if (kb < 1024) return `${kb} KB`;
+  return `${Number((n / 1024 / 1024).toFixed(1))} MB`;
+}
