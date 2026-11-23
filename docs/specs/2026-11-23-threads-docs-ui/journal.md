@@ -97,3 +97,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:20:19Z verify-minted — coord 12 round 1, task task_b402f1cb0f63
 - 2026-11-23T19:21:29Z verdict — coord 12 APPROVE
 - 2026-11-23T19:21:29Z note — final-review fix list add: e2e/threads-compose.spec.ts:7-17 allows net::ERR_FAILED file-wide, scope to the aborted-chunk test. Caps above brief numbers are per foreman rulings (journal decisions)
+- 2026-11-23T19:23:02Z worker_done — coord 13, sha 3b74595, attachments, form images, upload safety e2e (22 tests, repeat-each 5); confirms R9.3 bug upload.tsx:109,113
+- 2026-11-23T19:23:02Z verify-minted — coord 13 round 1, task task_e0cf5f0a836b
