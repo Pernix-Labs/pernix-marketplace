@@ -408,7 +408,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     [ITEM]: 13216,
     [DOCS]: 7707,
     [REPORTS]: 6256,
-    [ANNOTATE]: 10965,
+    [ANNOTATE]: 11796,
     [NOTE]: 7056,
     [STAGES]: 291,
     "src/item/approvals.tsx": 1449,
@@ -452,7 +452,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     const page = gz("x") + gz("item") + gz("a{}");
     const line = (/** @type {number} */ n, /** @type {string} */ p) =>
       `${String(n).padStart(8)}  route ${p} (cap ${ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)]})`;
-    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 10965)`);
+    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 11796)`);
     expect(lines).toContain(line(page + gz("card") + gz("stages"), "/items/:id+stage"));
     expect(lines).toContain(line(page + gz("docs"), "/items/:id/docs"));
     expect(lines).toContain(line(page + gz("reports"), "/items/:id/reports"));

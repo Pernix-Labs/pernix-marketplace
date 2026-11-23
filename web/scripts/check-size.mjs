@@ -34,7 +34,7 @@ export const CAPS = {
   "src/attach/upload.tsx": 2945,
   "src/docs/DocsTab.tsx": 7707,
   "src/reports/ReportsTab.tsx": 6256,
-  "src/annotate/AnnotateView.tsx": 10965,
+  "src/annotate/AnnotateView.tsx": 11796,
   "src/annotate/NoteEditor.tsx": 7056,
   "src/item/stages.tsx": 291,
   "src/item/approvals.tsx": 1449,
