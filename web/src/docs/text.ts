@@ -53,3 +53,4 @@ export const confirmBody = (d: DocKind, hash: string) =>
 export const confirmButton = (d: DocKind) => `Approve ${docLabel(d)}`;
 export const APPROVING = "Approving…";
 export const APPROVE_FAILED = "Couldn't approve. Try again.";
+export const OPEN_FAILED = "Couldn't open.";
