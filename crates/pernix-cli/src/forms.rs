@@ -11,6 +11,8 @@ pub struct Form {
     pub tag: Option<CmdTag>,
     /// `item edit` flag group, `item note` mode.
     pub group: Option<&'static str>,
+    /// Dispatched by `svc.rs`; `route` is the route it reaches as one step, `None` if none.
+    pub svc: bool,
 }
 
 pub const HEALTH: (&str, &str) = ("GET", "/healthz");
@@ -33,6 +35,7 @@ pub const LOGIN: (&str, &str) = ("POST", "/api/repos/login");
 pub const LOGINS: (&str, &str) = ("PUT", "/api/logins");
 pub const EVENTS: (&str, &str) = ("GET", "/api/events");
 pub const ACKS: (&str, &str) = ("POST", "/api/watch/acks");
+pub const DAEMON_STOP: (&str, &str) = ("POST", "/api/daemon/stop");
 
 const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) -> Form {
     Form {
@@ -40,6 +43,7 @@ const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) 
         route: Some(route),
         tag: None,
         group: None,
+        svc: false,
     }
 }
 
@@ -50,6 +54,7 @@ const fn c(words: &'static [&'static str], tag: CmdTag) -> Form {
         route: Some(COMMANDS),
         tag: Some(tag),
         group: None,
+        svc: false,
     }
 }
 
@@ -59,6 +64,7 @@ const fn g(words: &'static [&'static str], group: &'static str, tag: CmdTag) -> 
         route: Some(COMMANDS),
         tag: Some(tag),
         group: Some(group),
+        svc: false,
     }
 }
 
@@ -68,13 +74,29 @@ const fn local(words: &'static [&'static str]) -> Form {
         route: None,
         tag: None,
         group: None,
+        svc: false,
+    }
+}
+
+const fn svc(words: &'static [&'static str], route: Option<(&'static str, &'static str)>) -> Form {
+    Form {
+        words,
+        route,
+        tag: None,
+        group: None,
+        svc: true,
     }
 }
 
 pub const FORMS: &[Form] = &[
     local(&["help"]),
     local(&["--version"]),
-    f(&["daemon", "status"], HEALTH),
+    svc(&["daemon", "status"], Some(HEALTH)),
+    svc(&["daemon", "install"], None),
+    svc(&["daemon", "uninstall"], None),
+    svc(&["daemon", "start"], None),
+    svc(&["daemon", "stop"], Some(DAEMON_STOP)),
+    svc(&["daemon", "restart"], None),
     f(&["open"], TOKEN),
     f(&["session", "revoke"], SESSION),
     f(&["item", "list"], BOARD),
@@ -83,6 +105,7 @@ pub const FORMS: &[Form] = &[
         route: Some(CREATE),
         tag: Some(CmdTag::Create),
         group: None,
+        svc: false,
     },
     f(&["item", "show"], ITEM),
     f(&["item", "upload"], UPLOADS),
@@ -101,12 +124,14 @@ pub const FORMS: &[Form] = &[
         route: Some(EVENTS),
         tag: None,
         group: Some("stream"),
+        svc: false,
     },
     Form {
         words: &["watch"],
         route: Some(ACKS),
         tag: None,
         group: Some("ack"),
+        svc: false,
     },
     c(&["item", "move"], CmdTag::Move),
     c(&["item", "start"], CmdTag::Start),

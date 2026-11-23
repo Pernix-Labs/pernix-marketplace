@@ -94,6 +94,7 @@ fn run(f: Flags) -> Result<(), String> {
         signals: true,
         procs: None,
         ack_hook: None,
+        starts_at_login: None,
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
     running.wait().map_err(|e| e.to_string())

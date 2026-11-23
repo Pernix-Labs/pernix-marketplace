@@ -937,13 +937,32 @@ pub struct DaemonInfo<'a> {
     pub ui_addr: &'a str,
     pub ui: UiState,
     pub cli_socket: &'a str,
-    /// Always `null` until P8.
-    pub starts_at_login: Option<bool>,
+    /// `null` when no service is installed.
+    pub starts_at_login: Option<StartsAtLogin>,
     pub orca_install_dir: Option<&'a str>,
     /// Watch journal found damaged at start and moved aside (R5.9); absent when it loaded clean.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub watch_journal: Option<JournalDamage>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ServiceManager {
+    Launchd,
+    TaskScheduler,
+    RunKey,
+    Systemd,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartsAtLogin {
+    pub manager: ServiceManager,
+    /// `false` for `run-key`.
+    pub crash_restart: bool,
 }
 
 /// When the damage was found and how many bytes were moved aside.

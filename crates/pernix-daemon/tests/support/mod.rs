@@ -289,6 +289,7 @@ impl Daemon {
             signals: false,
             procs: self.procs.clone(),
             ack_hook: self.ack_hook.clone(),
+            starts_at_login: None,
         }
     }
 

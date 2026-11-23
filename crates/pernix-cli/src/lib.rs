@@ -14,6 +14,7 @@ pub mod out;
 pub mod run;
 pub mod sig;
 pub mod spawn;
+mod svc;
 pub mod watch;
 
 use std::ffi::OsString;
@@ -70,6 +71,9 @@ where
     };
     if let cli::Cmd::Watch(w) = &cli.cmd {
         return run::watch(w, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Daemon(d) = &cli.cmd {
+        return run::daemon(d, &cli.global, env, out, err);
     }
     match build::plan(&cli.cmd, &cli.global, env) {
         Ok(plan) => run::execute(&plan, &cli.global, env, out, err),

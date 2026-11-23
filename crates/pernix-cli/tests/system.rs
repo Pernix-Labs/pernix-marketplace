@@ -64,7 +64,11 @@ fn system_blocks_and_actions() {
     let health = run(&["daemon", "status"]);
     let pid = std::process::id();
     assert!(
-        health.starts_with("pernix ") && health.contains(&format!(" protocol 1 pid {pid} boot ")),
+        health.starts_with("pernix ")
+            && health.contains(&format!(
+                " protocol {} pid {pid} boot ",
+                pernix_api::PROTOCOL
+            )),
         "{health}"
     );
     assert!(health.ends_with(" ui ok\n"), "{health}");

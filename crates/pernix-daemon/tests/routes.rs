@@ -79,7 +79,7 @@ async fn healthz_on_both_listeners_without_auth() {
         let v = r.json();
         assert_eq!(v["app"], "pernix");
         assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(v["protocol"], 1);
+        assert_eq!(v["protocol"], pernix_api::PROTOCOL);
         assert_eq!(v["pid"], std::process::id());
         assert_eq!(v["boot"], boot);
         assert_eq!(v["ui"], "ok");
