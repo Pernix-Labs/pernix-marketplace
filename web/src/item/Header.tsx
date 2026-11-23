@@ -2,16 +2,18 @@ import { createPortal } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type {
   DocGate,
+  DocKind,
   EventView,
   ItemView,
   PreconditionReport,
+  Stage,
   Status,
   SystemStatus,
 } from "../api";
 import { sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
-import { beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
+import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
 import { Link } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
@@ -32,7 +34,9 @@ import { FlagChip } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
 import { StatusChip } from "../ui/StatusChip";
 import { TypeChip } from "../ui/TypeChip";
-import { part, useGesture } from "./panels";
+import { toast } from "../ui/toasts";
+import type { Answer, Kind } from "./confirm";
+import { part } from "./panels";
 import { prView } from "./pr";
 
 const confirm = part("Confirm", () => import("./confirm"));
@@ -42,6 +46,26 @@ const DOCS = ["requirements", "design", "tasks"] as const;
 export const terminal = (v: ItemView) => v.status === "done" || v.status === "abandoned";
 
 type Open = { g: Gesture; anchor?: HTMLElement; to?: Status };
+type Ask = {
+  kind: Kind;
+  send(reason?: string): Promise<Answer>;
+  busy: boolean;
+  error: string | null;
+};
+
+/** DS7: what the flags ask of the human; Approve merge and Override only on a writable, live item. */
+export function humanActions(v: ItemView) {
+  const ro = terminal(v) || !v.writable;
+  const review: DocKind[] = [];
+  let merge = false;
+  let cap: Stage | null = null;
+  for (const { reason: r } of v.flags) {
+    if (r === "merge-permission") merge = !ro;
+    else if (typeof r === "object" && "doc-approval" in r) review.push(r["doc-approval"]);
+    else if (typeof r === "object" && "round-cap" in r && !ro) cap = r["round-cap"];
+  }
+  return { review, merge, cap };
+}
 export type HeaderAction = "planned" | "move" | "edit" | "pr";
 
 export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
@@ -80,7 +104,15 @@ export function Header({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [ui, setUi] = useState<MoveUi | null>(null);
   const [lazy, setLazy] = useState<"loading" | "failed" | null>(null);
-  const [dlg, openConfirm, closeConfirm] = useGesture(confirm);
+  const [mod, setMod] = useState<typeof import("./confirm") | null>(null);
+  const [ask, setAskState] = useState<Ask | null>(null);
+  const [lost, setLost] = useState<Kind | null>(null);
+  const askRef = useRef(ask);
+  // The ref moves with the setter, so a reply landing before the next render sees a close.
+  const setAsk = (a: Ask | null) => {
+    askRef.current = a;
+    setAskState(a);
+  };
   const pending = useRef<(() => void) | null>(null);
   useEffect(() => setSlot(document.getElementById(HEADER_SLOT)), []);
 
@@ -158,6 +190,35 @@ export function Header({
     setOpen(null);
   };
 
+  // DS1: the confirm group loads on the gesture; a failed load keeps the gesture for Retry.
+  const openAsk = (kind: Kind) => {
+    setLost(null);
+    confirm.load().then(
+      (m) => {
+        setMod(m);
+        setAsk({ kind, send: m.opening(kind, v.id), busy: false, error: null });
+      },
+      () => setLost(kind),
+    );
+  };
+  // DS9: the send promise lives here, so a 200 or refusal after the dialog closed still lands.
+  const sendAsk = async (reason?: string) => {
+    const a = askRef.current;
+    if (!a || a.busy || !mod) return;
+    setAsk({ ...a, busy: true, error: null });
+    const r = await a.send(reason);
+    const shown = askRef.current?.send === a.send;
+    if (r.ok) {
+      const { itemView, events } = r.applied;
+      if (itemView) set(itemView, events);
+      else void fresh();
+      toast("success", mod.DONE[a.kind]);
+      announcement.set(mod.DONE[a.kind]);
+      if (shown) setAsk(null);
+    } else if (shown) setAsk({ ...a, busy: false, error: r.error });
+    else toast("error", r.error);
+  };
+
   const size = mobile ? "touch" : "sm";
   const pr = prView(v);
   const has = actionsFor(v, canMove, planned?.kind === "allowed");
@@ -210,29 +271,31 @@ export function Header({
     ),
   ].filter(Boolean);
   const flags = sortedFlags({ ...v, gates: null, error: null });
-  const human =
-    v.writable && !terminal(v)
-      ? v.flags.find(
-          (f) =>
-            f.reason === "merge-permission" ||
-            (typeof f.reason === "object" && "round-cap" in f.reason),
-        )
-      : undefined;
-  const merge = human?.reason === "merge-permission";
-  const confirmTitle = merge ? "Approve merge" : "Override";
-  if (human)
+  const human = humanActions(v);
+  for (const d of human.review)
     actions.push(
-      <Button
-        key="confirm"
-        variant={merge ? "primary" : "danger"}
-        size={size}
-        onClick={openConfirm}
-        onPointerEnter={confirm.prefetch}
-        onFocus={confirm.prefetch}
+      <Link
+        key={`review-${d}`}
+        class={`px-btn px-btn--primary px-btn--${size}`}
+        href={`/items/${v.id}/docs?doc=${d}`}
       >
-        {confirmTitle}
-      </Button>,
+        Review {docLabel(d)}
+      </Link>,
     );
+  const askButton = (kind: Kind, variant: "primary" | "danger", label: string) => (
+    <Button
+      key={kind}
+      variant={variant}
+      size={size}
+      onClick={() => openAsk(kind)}
+      onPointerEnter={confirm.prefetch}
+      onFocus={confirm.prefetch}
+    >
+      {label}
+    </Button>
+  );
+  if (human.merge) actions.push(askButton("merge", "primary", "Approve merge"));
+  if (human.cap) actions.push(askButton("override", "danger", "Override"));
 
   return (
     <div class="px-ihead">
@@ -310,20 +373,30 @@ export function Header({
           }
         />
       )}
-      {dlg === "failed" && (
+      {lost && (
         <Banner
           tone="error"
           role="alert"
           title="Can't load this dialog"
           size={mobile ? "mobile" : "desktop"}
           action={
-            <Button variant="secondary" size={size} onClick={openConfirm}>
+            <Button variant="secondary" size={size} onClick={() => openAsk(lost)}>
               Retry
             </Button>
           }
         />
       )}
-      {dlg && dlg !== "failed" && <dlg.Confirm title={confirmTitle} onClose={closeConfirm} />}
+      {mod && ask && (
+        <mod.ConfirmAction
+          kind={ask.kind}
+          view={v}
+          stage={human.cap}
+          busy={ask.busy}
+          error={ask.error}
+          onConfirm={sendAsk}
+          onClose={() => setAsk(null)}
+        />
+      )}
       {ui && open && (
         <ui.MoveTo
           gesture={open.g}

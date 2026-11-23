@@ -1,0 +1,19 @@
+.px-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.px-confirm:empty {
+  display: none;
+}
+.px-confirm__error,
+.px-confirm__hint {
+  margin: 0;
+  font: var(--type-caption-12);
+}
+.px-confirm__error {
+  color: var(--negative-600);
+}
+.px-confirm__hint {
+  color: var(--ink-2);
+}
