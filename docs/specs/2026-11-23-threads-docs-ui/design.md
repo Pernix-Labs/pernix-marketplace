@@ -310,3 +310,7 @@ Web job steps unchanged (`pnpm install --frozen-lockfile`, `typecheck`, `lint`, 
 - Requirements: [requirements.md](./requirements.md)
 - Related specs: `docs/specs/2026-11-22-board-ui/` (DS8, DS10, DS12, DS16, DS18, DS19, DV7a, DV10a), `docs/specs/2026-11-23-item-form/` (DS1, DS8, DS9, DS11, DS18, budget amendment, DV1), `docs/specs/2026-11-22-web-shell/`, `docs/specs/2026-11-21-engine-api/`
 - Designs: `design/INDEX.md` 03, 05, 07; `design/screens/item/build/p5_threads.py`, `p3_detail.py`, `shell.py`; `design/build/sheets_*.py` (06.2, 06.4)
+
+## Amendments
+
+- 2026-11-23, foreman ruling msg_663362afa283 (under the human's delegation): `check-size.mjs` `groups()` no longer walks a static import of a chunk that is a dynamic entry with its own capped group. As a guard, the check fails if any route includes the importing group but not the imported one. Tests: the threads group excludes the ItemPage chunk, the `/items/:id/threads` route counts ItemPage bytes once, and a group that statically imports a capped group missing from its route fails. No cap value changes. This amends item-form DS18's group rule for chunks that are dynamic entries with their own capped group.

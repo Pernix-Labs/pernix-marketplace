@@ -152,26 +152,46 @@ test("dynamically imported chunk without src is keyed by the cap matching its na
   );
 });
 
-test("a static import of another dynamic target counts in the importing group", () => {
+test("(c) a group statically importing another capped group not on its route fails", () => {
   const m = JSON.parse(manifest());
   const MOVE = "src/move/MoveTo.tsx";
   m["index.html"].dynamicImports.push(MOVE);
   m[MOVE] = { file: "assets/move-m.js", src: MOVE, isDynamicEntry: true, imports: ["index.html"] };
   m[ITEM].imports.push(MOVE);
   withDist(
-    {
-      ...base,
-      "assets/move-m.js": "mv",
-      "assets/item-d.js": "item",
-      "assets/item-e.css": "a{}",
-      ".vite/manifest.json": JSON.stringify(m),
+    { ...base, "assets/move-m.js": "mv", ".vite/manifest.json": JSON.stringify(m) },
+    (dir) => {
+      const { lines, errors } = check(dir);
+      const item = gz("item") + gz("a{}");
+      expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
+      expect(lines).toContain(`${String(gz("mv")).padStart(8)}  group ${MOVE} (cap 5073)`);
+      expect(errors).toContain(`route /items/:id has ${ITEM} without ${MOVE}, which it imports`);
     },
+  );
+});
+
+test("(a) threads group skips the ItemPage chunk it imports; (b) the threads route counts ItemPage once", () => {
+  const THREADS = "src/threads/ThreadsTab.tsx";
+  const m = JSON.parse(manifest());
+  m[ITEM].dynamicImports = [THREADS];
+  m[THREADS] = {
+    file: "assets/threads-t.js",
+    src: THREADS,
+    isDynamicEntry: true,
+    imports: ["index.html", ITEM],
+  };
+  withDist(
+    { ...base, "assets/threads-t.js": "threads", ".vite/manifest.json": JSON.stringify(m) },
     (dir) => {
       const { lines, errors } = check(dir);
       expect(errors).toEqual([]);
-      const item = gz("item") + gz("a{}") + gz("mv");
-      expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
-      expect(lines).toContain(`${String(gz("mv")).padStart(8)}  group ${MOVE} (cap 5073)`);
+      expect(lines).toContain(
+        `${String(gz("threads")).padStart(8)}  group ${THREADS} (cap ${CAPS[THREADS]})`,
+      );
+      const read = gz("x") + gz("item") + gz("a{}") + gz("threads");
+      expect(lines).toContain(
+        `${String(read).padStart(8)}  route /items/:id/threads (cap ${ROUTE_CAPS["/items/:id/threads"]})`,
+      );
     },
   );
 });

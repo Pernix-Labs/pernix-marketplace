@@ -89,6 +89,8 @@ export function entryFiles(dir) {
  * Lazy groups from a Vite manifest: one per dynamic entry, its file + css + transitive non-entry imports.
  * A chunk counts as a dynamic entry when flagged or dynamically imported: Vite drops the flag and `src`
  * on a dynamic target that is also imported statically, so such a chunk is keyed by the cap whose file name matches its `name`.
+ * A static import of another dynamic entry with its own cap is not walked: it is listed in `skips`,
+ * and `check` fails any route that has the importing group without the imported one (foreman msg_663362afa283).
  * @param {Record<string, Chunk>} manifest
  * @param {Set<string>} entry dist-relative files index.html loads
  */
@@ -96,28 +98,40 @@ export function groups(manifest, entry) {
   const dynamic = new Set(Object.values(manifest).flatMap((c) => c.dynamicImports ?? []));
   for (const [key, c] of Object.entries(manifest)) if (c.isDynamicEntry) dynamic.add(key);
   const isEntry = (/** @type {string} */ key) => entry.has(normalize(manifest[key].file));
+  const srcOf = (/** @type {string} */ key) => {
+    const c = manifest[key];
+    return c.src ?? Object.keys(CAPS).find((k) => basename(k, extname(k)) === c.name) ?? key;
+  };
+  const capped = (/** @type {string} */ key) => dynamic.has(key) && srcOf(key) in CAPS;
   /** @type {Map<string, Set<string>>} */
   const out = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const skips = new Map();
   for (const key of dynamic) {
-    const c = manifest[key];
-    const src = c.src ?? Object.keys(CAPS).find((k) => basename(k, extname(k)) === c.name) ?? key;
+    const src = srcOf(key);
     const files = new Set();
+    const skipped = new Set();
     const seen = new Set();
     const walk = (/** @type {string} */ k) => {
       if (seen.has(k)) return;
       seen.add(k);
       const chunk = manifest[k];
       for (const f of [chunk.file, ...(chunk.css ?? [])]) files.add(normalize(f));
-      for (const i of chunk.imports ?? []) if (!isEntry(i)) walk(i);
+      for (const i of chunk.imports ?? []) {
+        if (isEntry(i)) continue;
+        if (i !== key && capped(i)) skipped.add(srcOf(i));
+        else walk(i);
+      }
     };
     walk(key);
     out.set(src, files);
+    if (skipped.size) skips.set(src, skipped);
   }
   const grouped = new Set([...out.values()].flatMap((s) => [...s]));
   const orphans = Object.values(manifest)
     .map((c) => normalize(c.file))
     .filter((f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f));
-  return { groups: out, orphans };
+  return { groups: out, orphans, skips };
 }
 
 /** @param {string} dir */
@@ -152,7 +166,7 @@ export function check(dir) {
       `${String(f.gzip).padStart(8)}  ${entry.has(f.file) ? "entry" : "lazy "}  ${f.file}`,
     );
   }
-  const { groups: built, orphans } = groups(manifest, entry);
+  const { groups: built, orphans, skips } = groups(manifest, entry);
   const pad = (/** @type {number} */ n) => String(n).padStart(8);
   for (const src of new Set([...Object.keys(CAPS), ...built.keys()])) {
     const cap = CAPS[/** @type {keyof typeof CAPS} */ (src)];
@@ -168,6 +182,9 @@ export function check(dir) {
     const cap = ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (path)] ?? ROUTE_BUDGET;
     lines.push(`${pad(bytes)}  route ${path} (cap ${cap})`);
     if (bytes > cap) errors.push(`route ${path} over cap by ${bytes - cap} B`);
+    for (const s of srcs)
+      for (const i of skips.get(s) ?? [])
+        if (!srcs.includes(i)) errors.push(`route ${path} has ${s} without ${i}, which it imports`);
   }
   const entryTotal = sum(entry);
   lines.push(`${pad(entryTotal)}  entry (budget ${ENTRY_BUDGET})`);
