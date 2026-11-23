@@ -175,17 +175,13 @@ function DepRow({
       <Select
         label={GATE_POINT}
         helper={helper}
+        error={error}
         options={GATES}
         value={dep.until}
         size={touch ? "touch" : "md"}
         readOnly={readOnly}
         onChange={(v) => onUntil(v as Until)}
       />
-      {error && (
-        <p class="px-deps-form__error" role="alert">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

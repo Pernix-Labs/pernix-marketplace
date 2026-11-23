@@ -72,7 +72,18 @@ describe("Deps", () => {
     expect(s).not.toContain("None. This item");
   });
 
-  test("blocked prefix and row error render", () => {
+  test("blocked prefix renders", () => {
+    const s = renderToString(
+      <Deps
+        {...base}
+        view={viewWith([blocked("item-2")])}
+        deps={[{ target: "item-2", until: "implement" }]}
+      />,
+    );
+    expect(s).toContain("Blocked: In Progress waits until item-2 is Done.");
+  });
+
+  test("row error flags the Gate point and replaces the helper", () => {
     const s = renderToString(
       <Deps
         {...base}
@@ -81,10 +92,9 @@ describe("Deps", () => {
         deps={[{ target: "item-2", until: "implement" }]}
       />,
     );
-    expect(s).toContain("Blocked: In Progress waits until item-2 is Done.");
-    expect(s).toContain(
-      '<p class="px-deps-form__error" role="alert">item-2 already waits on this item. That would be a cycle.</p>',
-    );
+    expect(s).toContain("item-2 already waits on this item. That would be a cycle.");
+    expect(s).toContain('aria-invalid="true"');
+    expect(s).not.toContain("waits until item-2 is Done.");
   });
 
   test("read-only hides Add dependency and the row menu", () => {
