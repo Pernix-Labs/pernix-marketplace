@@ -76,3 +76,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:01:32Z note — open nit for final review: attach/upload.tsx:155 in-flight addImage re-adds a row after unmount (stale row on next edit visit)
 - 2026-11-23T19:04:17Z worker_done — coord 9, sha 401c08f, composer, new thread, images, guard (L1-L3 fixed); committed by C after worker's git commit was blocked; ThreadsTab 7782/7803
 - 2026-11-23T19:04:17Z verify-minted — coord 9 round 1, task task_a3328ffbe493
+- 2026-11-23T19:05:41Z note — task 10 question msg_4ed0d1cd9047: card 2554/2048, upload 2122/2048, /items/:id 53474/53248 with card-local upload rows; C rejected O2/O3 (trim requirements), ordered O4: rows/add flow into upload group behind import() per DS9 (Files += attach/upload.tsx + test), re-measure, then ask if a route is still over
+- 2026-11-23T19:06:40Z note — coord 9 verify REJECT on size only (form routes 59082/58880, FormPage 18190/18048 after guard shared chunk); verdict held until foreman ruling msg_204f1dad75b2, then rework = cap commit
