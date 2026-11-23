@@ -234,10 +234,6 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             p.steps.push(Step::Read(Route::new(forms::SYSTEM, None)));
             p.shape = Shape::System;
         }
-        Cmd::Daemon(cli::Daemon::Status) => {
-            p.steps.push(Step::Read(Route::new(forms::HEALTH, None)));
-            p.shape = Shape::Health;
-        }
         Cmd::Open(o) => {
             p.steps.push(empty(forms::TOKEN));
             p.browser = !o.no_browser;
@@ -254,6 +250,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         }
         // `lib::run` hands `watch` to `run::watch` before planning.
         Cmd::Watch(_) => return Err(Usage("watch: not a request form".into())),
+        Cmd::Daemon(_) => return Err(Usage("daemon: not a request form".into())),
     }
     Ok(p)
 }

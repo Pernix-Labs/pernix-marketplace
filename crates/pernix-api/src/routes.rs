@@ -23,7 +23,7 @@ use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
     self, AuthReason, BoardQuery, EventsQuery, LoginRequest, LoginsRequest, PushPolicyRequest,
-    RenderRequest, RepoRequest, SessionExchange, UiState, VerifyReason,
+    RenderRequest, RepoRequest, SessionExchange, StartsAtLogin, UiState, VerifyReason,
 };
 use pernix_model::{
     Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
@@ -83,6 +83,8 @@ pub struct App {
     pub sync: mpsc::UnboundedSender<Box<str>>,
     /// Test seam (`Opts::ack_hook`); `None` in production.
     pub ack_hook: Option<watch::AckHook>,
+    pub starts_at_login: Option<StartsAtLogin>,
+    pub stop: Notify,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -184,6 +186,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/orca/read-now", On::Both),
     r("POST", "/api/repos/login", On::Both),
     r("PUT", "/api/logins", On::Both),
+    r("POST", "/api/daemon/stop", On::Cli),
 ];
 
 /// Every route of both listeners; `/api/*` need auth. Security headers on every response (R5.10).
@@ -215,6 +218,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/orca/read-now", post(read_now))
         .route("/api/repos/login", post(login))
         .route("/api/logins", put(logins))
+        .route("/api/daemon/stop", post(daemon_stop))
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -635,6 +639,29 @@ async fn session_revoke(
     }))
 }
 
+/// CLI only, any authenticated actor (DS4): wakes `serve` into the normal shutdown path.
+async fn daemon_stop(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+) -> Result<StatusCode, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    eprintln!("pernixd: stop requested by {}", stop_line(who));
+    c.app.stop.notify_one();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn stop_line(who: Who) -> String {
+    let actor = match who.actor {
+        Actor::Human => "human".to_owned(),
+        Actor::System => "system".to_owned(),
+        Actor::Agent(a) => format!("agent {}", a.handle),
+    };
+    let channel = serde_json::to_value(who.channel).unwrap_or_default();
+    format!("{actor} ({})", channel.as_str().unwrap_or("unknown"))
+}
+
 async fn board(
     _g: Gate,
     State(c): State<Conn>,
@@ -940,7 +967,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
             ui_addr: &app.ui_addr,
             ui: *lock(&app.ui),
             cli_socket: &app.cli_path,
-            starts_at_login: None,
+            starts_at_login: app.starts_at_login,
             orca_install_dir: install,
             watch_journal: core
                 .watch_journal_damage()
@@ -1099,6 +1126,27 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 21);
+        assert_eq!(ROUTES.len(), 22);
+    }
+
+    #[test]
+    fn stop_line_names_actor_and_channel() {
+        use pernix_model::text::{parse_agent_name, parse_handle, parse_model_name};
+        use pernix_model::{Actor, AgentActor, Channel};
+        let human = super::Who {
+            actor: Actor::Human,
+            channel: Channel::CliHuman,
+        };
+        assert_eq!(super::stop_line(human), "human (cli-human)");
+        let agent = super::Who {
+            actor: Actor::Agent(AgentActor {
+                handle: parse_handle("term_a1").unwrap(),
+                agent: parse_agent_name("claude").unwrap(),
+                model: parse_model_name("m").unwrap(),
+                foreman: false,
+            }),
+            channel: Channel::CliTerminal,
+        };
+        assert_eq!(super::stop_line(agent), "agent term_a1 (cli-terminal)");
     }
 }

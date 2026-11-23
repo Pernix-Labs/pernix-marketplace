@@ -64,6 +64,60 @@ fn watch_forms_on_both_routes() {
 }
 
 #[test]
+fn stop_route_covered_by_daemon_stop_svc_row() {
+    assert_eq!(ROUTES.len(), 22);
+    let rows: Vec<_> = FORMS
+        .iter()
+        .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].words, ["daemon", "stop"]);
+    assert!(rows[0].svc, "daemon stop must run the svc stop sequence");
+}
+
+#[test]
+fn daemon_verbs_are_svc_forms() {
+    let daemon: Vec<_> = FORMS.iter().filter(|f| f.words[0] == "daemon").collect();
+    let mut verbs: Vec<_> = daemon.iter().map(|f| f.words[1]).collect();
+    verbs.sort_unstable();
+    assert_eq!(
+        verbs,
+        ["install", "restart", "start", "status", "stop", "uninstall"]
+    );
+    for f in &daemon {
+        assert!(f.svc, "{:?} is not an svc form", f.words);
+    }
+    assert!(
+        FORMS
+            .iter()
+            .filter(|f| f.svc)
+            .all(|f| f.words[0] == "daemon")
+    );
+    let env = pernix_cli::Env::default();
+    for argv in [
+        &["daemon", "status"][..],
+        &["daemon", "install"],
+        &["daemon", "install", "--from", "/scratch/bin"],
+        &["daemon", "uninstall"],
+        &["daemon", "uninstall", "--purge"],
+        &["daemon", "start"],
+        &["daemon", "stop"],
+        &["daemon", "restart"],
+    ] {
+        let args = std::iter::once("pernix")
+            .chain(argv.iter().copied())
+            .map(Into::into);
+        let Ok(cli) = pernix_cli::cli::parse(args) else {
+            panic!("{argv:?} does not parse");
+        };
+        assert!(
+            pernix_cli::build::plan(&cli.cmd, &cli.global, &env).is_err(),
+            "{argv:?} planned as a route call"
+        );
+    }
+}
+
+#[test]
 fn every_tag_in_exactly_one_form() {
     for tag in CmdTag::ALL {
         let rows: Vec<_> = FORMS.iter().filter(|f| f.tag == Some(tag)).collect();
@@ -103,7 +157,8 @@ fn every_form_route_is_in_routes() {
                 f.words.join(" ")
             ),
             None => assert!(
-                f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none(),
+                f.svc
+                    || (f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none()),
                 "command {:?} has no route and is not local-only",
                 f.words.join(" ")
             ),
@@ -149,7 +204,7 @@ fn clap_leaves_match_forms() {
         );
         seen.push(words.join(" "));
     }
-    for f in FORMS.iter().filter(|f| f.route.is_some()) {
+    for f in FORMS.iter().filter(|f| f.route.is_some() || f.svc) {
         let w = f.words.join(" ");
         assert!(seen.contains(&w), "FORMS row {w:?} is no pernix command");
     }

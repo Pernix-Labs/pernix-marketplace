@@ -49,6 +49,16 @@ pub fn watch(
     crate::watch::run(env, &opts, out, err)
 }
 
+pub fn daemon(
+    d: &crate::cli::Daemon,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    crate::svc::run(d, global, env, out, err)
+}
+
 /// Runs every step in order; returns the exit code.
 pub fn execute(
     plan: &Plan,

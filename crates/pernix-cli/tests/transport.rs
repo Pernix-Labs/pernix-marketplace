@@ -268,7 +268,11 @@ where
             let body = serde_json::to_vec(&Health {
                 app: "pernix",
                 version: "0.0.0",
-                protocol: if mode == Mode::Mismatch { 999 } else { 1 },
+                protocol: if mode == Mode::Mismatch {
+                    999
+                } else {
+                    pernix_api::PROTOCOL
+                },
                 pid: 1,
                 boot: 7,
                 ui: UiState::Ok,
@@ -407,7 +411,13 @@ fn protocol_mismatch_exits_4_and_sends_nothing_after_healthz() {
     let r = run(&c, Some("k-1"), None);
     assert_eq!(r.code, Some(4), "{}", r.stderr);
     assert!(r.stdout.is_empty());
-    assert_eq!(r.stderr, "protocol mismatch: pernix 1, pernixd 999\n");
+    assert_eq!(
+        r.stderr,
+        format!(
+            "protocol mismatch: pernix {}, pernixd 999\n",
+            pernix_api::PROTOCOL
+        )
+    );
     assert_eq!(*c.seen.lock().unwrap(), ["GET /healthz HTTP/1.1"]);
 }
 

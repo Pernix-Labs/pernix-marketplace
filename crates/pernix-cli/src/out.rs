@@ -483,14 +483,15 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     let mut t = String::new();
     let _ = writeln!(
         t,
-        "daemon  {} ({})  up {}  ui {} {}  cli {}  starts at login {}  orca install {}",
+        "daemon  {} ({})  up {}  ui {} {}  cli {}  Starts at login: {}  orca install {}",
         d.version,
         d.build,
         age(i64::try_from(d.uptime_ms).unwrap_or(i64::MAX)),
         d.ui_addr,
         name(&d.ui),
         d.cli_socket,
-        opt(d.starts_at_login),
+        d.starts_at_login
+            .map_or_else(|| "No".into(), |s| format!("Yes · {}", name(&s.manager))),
         opt(d.orca_install_dir)
     );
     let ms = |x: u64| age(i64::try_from(x).unwrap_or(i64::MAX));
@@ -769,7 +770,17 @@ mod tests {
         );
         assert!(t.contains("  run: git -C /x fetch\n"), "{t}");
         assert!(t.contains("orca  unavailable  no-socket"), "{t}");
-        assert!(t.contains("  starts at login -  "), "{t}");
+        assert!(t.contains("  Starts at login: No  "), "{t}");
+        let mut s = s;
+        s.daemon.starts_at_login = Some(pernix_model::wire::StartsAtLogin {
+            manager: pernix_model::wire::ServiceManager::Launchd,
+            crash_restart: true,
+        });
+        let mut o = Vec::new();
+        let body = serde_json::to_vec(&s).unwrap();
+        human(&mut o, Shape::System, &body, Opts::default()).unwrap();
+        let t = String::from_utf8(o).unwrap();
+        assert!(t.contains("  Starts at login: Yes · launchd  "), "{t}");
     }
 
     #[test]

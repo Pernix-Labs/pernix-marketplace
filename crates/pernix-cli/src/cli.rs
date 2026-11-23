@@ -166,7 +166,7 @@ pub enum Cmd {
     Orca(Orca),
     /// System status. GET /api/system
     System,
-    /// Daemon health.
+    /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
     /// Mint a one-time UI URL, print it and open it. POST /api/session/token
@@ -797,8 +797,26 @@ pub enum Orca {
 
 #[derive(Debug, Subcommand)]
 pub enum Daemon {
-    /// GET /healthz
+    /// Daemon health. GET /healthz
     Status,
+    /// Install the binaries and register the daemon to start at login.
+    Install {
+        /// Directory holding the `pernix` and `pernixd` binaries to install.
+        #[arg(long, value_name = "dir")]
+        from: Option<PathBuf>,
+    },
+    /// Remove the login service and installed binaries.
+    Uninstall {
+        /// Also delete the data directory.
+        #[arg(long)]
+        purge: bool,
+    },
+    /// Enable the login service and start the daemon.
+    Start,
+    /// Disable the login service and stop the daemon.
+    Stop,
+    /// Stop, then start the daemon.
+    Restart,
 }
 
 #[derive(Debug, Args)]

@@ -583,7 +583,10 @@ fn system_status() {
             ui_addr: "127.0.0.1:1",
             ui: UiState::Ok,
             cli_socket: TRICKY,
-            starts_at_login: None,
+            starts_at_login: Some(StartsAtLogin {
+                manager: ServiceManager::TaskScheduler,
+                crash_restart: true,
+            }),
             orca_install_dir: Some("/o"),
             watch_journal: Some(JournalDamage {
                 at: Millis(9),
@@ -653,6 +656,26 @@ fn system_status() {
             reasons: vec![mr],
         })
     );
+}
+
+#[test]
+fn starts_at_login_wire_shape() {
+    for (m, name) in [
+        (ServiceManager::Launchd, "launchd"),
+        (ServiceManager::TaskScheduler, "task-scheduler"),
+        (ServiceManager::RunKey, "run-key"),
+        (ServiceManager::Systemd, "systemd"),
+    ] {
+        let s = StartsAtLogin {
+            manager: m,
+            crash_restart: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            format!(r#"{{"manager":"{name}","crashRestart":false}}"#)
+        );
+        roundtrip!(StartsAtLogin, s);
+    }
 }
 
 #[test]
