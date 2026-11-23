@@ -4,6 +4,7 @@ import { navigate, setLeaveGuard } from "../router";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
+import { DISCARD, DISCARD_BODY, DISCARD_TITLE, KEEP_EDITING } from "./text";
 
 export function arm(open: (to: string) => void): () => void {
   const unload = (e: Event) => e.preventDefault();
@@ -51,15 +52,15 @@ export function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: 
   useEffect(() => document.getElementById(keep)?.focus(), []);
   return (
     <Overlay
-      title="Discard changes?"
-      summary="Your changes to this item are not saved."
+      title={DISCARD_TITLE}
+      summary={DISCARD_BODY}
       onClose={onKeep}
       footer={[
         <Button key="k" id={keep} size={size} onClick={onKeep}>
-          Keep editing
+          {KEEP_EDITING}
         </Button>,
         <Button key="d" variant="danger" size={size} onClick={onDiscard}>
-          Discard
+          {DISCARD}
         </Button>,
       ]}
     />
