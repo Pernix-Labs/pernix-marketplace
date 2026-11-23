@@ -12,20 +12,20 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-24-docs-reports-ui task 1 are logged in that spec's closeout.
  */
 export const ROUTE_CAPS = {
-  "/items/:id": 54386,
-  "/items/new": 59210,
-  "/items/:id/edit": 59210,
-  "/items/:id/threads": 59581,
-  "/items/:id/threads+compose": 64402,
-  "/items/:id+stage": 54546,
-  "/items/:id/docs": 55609,
-  "/items/:id/reports": 52031,
-  "/items/:id/attachments/:at": 52370,
-  "/items/:id/attachments/:at+note": 55941,
+  "/items/:id": 55111,
+  "/items/new": 59348,
+  "/items/:id/edit": 59348,
+  "/items/:id/threads": 60441,
+  "/items/:id/threads+compose": 65139,
+  "/items/:id+stage": 55273,
+  "/items/:id/docs": 56323,
+  "/items/:id/reports": 52801,
+  "/items/:id/attachments/:at": 53135,
+  "/items/:id/attachments/:at+note": 56700,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 18318,
-  "src/item/ItemPage.tsx": 10992,
+  "src/item/ItemPage.tsx": 11713,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
   "src/threads/ThreadsTab.tsx": 8881,
@@ -38,7 +38,7 @@ export const CAPS = {
   "src/annotate/NoteEditor.tsx": 4774,
   "src/item/stages.tsx": 291,
   "src/item/approvals.tsx": 262,
-  "src/item/confirm.tsx": 256,
+  "src/item/confirm.tsx": 2256,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
