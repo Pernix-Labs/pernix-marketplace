@@ -86,3 +86,4 @@ run: run_bc9f5a809339
 - 2026-11-23T19:09:00Z worker_done — coord 9, sha d6b0c25, rework 1: form routes 59210, form group 18318 per foreman
 - 2026-11-23T19:09:00Z verify-minted — coord 9 round 2, task task_69ad32036d49
 - 2026-11-23T19:09:00Z decision — foreman msg_4e69f715eba4: O2, one source for titleOf + READ_ONLY/RECONNECT/fallback strings in a tiny shared module, copy removed; card, threads, upload caps = measured + 128; /items/:id route = measured + 128 if over 53248 (report number); entry cap stays. Dispatched as one-off with task 10 caps
+- 2026-11-23T19:09:30Z note — one-off shared title module + caps dispatched (task_de686c8c03f2). Verifiers for coords 9 (task_69ad32036d49) and 10 (task_c8c3af4a4d40) and e2e tasks held until it lands (spec head build red on card/upload caps)
