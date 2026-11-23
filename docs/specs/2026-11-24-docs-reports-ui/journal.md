@@ -34,3 +34,9 @@ run: run_7337d647eaea
 - 2026-11-23T23:10:26Z verify-minted — coord 6 round 1, task task_17b0c97a6f76
 - 2026-11-23T23:11:45Z verdict — coord 6 APPROVE
 - 2026-11-23T23:14:41Z note — coord 5 done a6a188f merged; over on own lines: item group 11542/10992, confirm group 2127/256 (dialogs + css + shared Textarea/TextField chunks), 8 item routes +561..577 B; entry 40899; MoveTo/dialogs +189 under cap (chunk split)
+- 2026-11-23T23:15:08Z note — coord 10 Q msg_e2cc584f8854: DocHead/useRendered sharing splits a 'rendered' chunk (DocsTab +228, /docs +270, threads +40, /items/new +4, /edit +4): raise as chunking overhead; bytes() copy rejected (duplication) -> import attach/text, accept raises; annotate.css hide of DocHead Request changes link accepted
+- 2026-11-23T23:15:16Z note — cap one-off ctx_7aed667b64ed Q: /items/new, /items/:id/edit 59220/59210 (+10, Textarea/TextField chunk split) -> raise to 59348; entry 40921
+- 2026-11-23T23:15:44Z note — coord 10 done 75fc57e (branch avataraps/spec-10); merge held until task 5 cap raise lands; over lines: FormPage 18334/18318, ThreadsTab 9032/8881, AttachmentsCard 2644/2621, upload 2839/2745, DocsTab 5124/4893, AnnotateView 6169/634, 9 item/form routes; entry 40898
+- 2026-11-23T23:16:09Z note — caps raised 145367a (one-off ctx_7aed667b64ed) after coord 5: ItemPage 10992->11713, confirm 256->2256, /items/:id ->55111, threads ->60441, threads+compose ->65139, +stage ->55273, docs ->56323, reports ->52801, at ->53135, at+note ->56700, /items/new and /edit ->59348; entry 40921
+- 2026-11-23T23:16:09Z worker_done — coord 5, sha a6a188f, confirm dialog, header actions, banner; caps raised in 145367a; verify on head
+- 2026-11-23T23:16:09Z verify-minted — coord 5 round 1, task task_1481dcb3eca3
