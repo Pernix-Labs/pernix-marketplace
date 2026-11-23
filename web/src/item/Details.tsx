@@ -1,15 +1,19 @@
 import type { ComponentChildren } from "preact";
-import type { ItemView, SystemStatus } from "../api";
+import { useRef, useState } from "preact/hooks";
+import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
+import { useLive } from "../live";
 import { actorText } from "../text/history";
 import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
+import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { Toggle } from "../ui/Toggle";
 import { terminal } from "./Header";
 import { dayTimeText, Panel } from "./HistoryList";
-import { part, useGesture } from "./panels";
+import { part } from "./panels";
 
-const approvals = part("Approvals", () => import("./approvals"));
+const approvals = part<typeof import("./approvals")>("Approvals", () => import("./approvals"));
 
 export function Kv({
   k,
@@ -40,19 +44,135 @@ export function createdText(v: ItemView): string {
   return at === undefined ? by : `${by} · ${dayTimeText(at)}`;
 }
 
+type Mod = typeof import("./approvals");
+
+/** DS6: rows are plain until writable and live; the first gesture loads `./approvals`. Not optimistic (DV8). */
+function Approvals({
+  view: v,
+  mobile,
+  set,
+}: {
+  view: ItemView;
+  mobile: boolean;
+  set?(v: ItemView, events: EventView[]): void;
+}) {
+  const { writable } = useLive();
+  const [mod, setMod] = useState<Mod | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState({ approve: false, merge: false });
+  const [lost, setLost] = useState<(() => void) | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const size = mobile ? "touch" : "sm";
+  const approve =
+    (["requirements", "design", "tasks"] as const)
+      .filter((k) => v.autoApprove.includes(k))
+      .map(docLabel)
+      .join(", ") || "None";
+  const edit = v.writable && !terminal(v);
+  const gesture = (run: (m: Mod) => void) => {
+    const go = () =>
+      approvals.load().then(
+        (m) => {
+          setLost(null);
+          setMod(m);
+          run(m);
+        },
+        () => setLost(() => go),
+      );
+    go();
+  };
+  const send = async (m: Mod, k: "approve" | "merge", c: CommandKind) => {
+    setBusy((b) => ({ ...b, [k]: true }));
+    const a = await m.save(v.id, c);
+    setBusy((b) => ({ ...b, [k]: false }));
+    if (a?.itemView) set?.(a.itemView, a.events);
+  };
+  const off = writable ? undefined : RECONNECT;
+  return (
+    <Panel title="Approvals">
+      <dl class="px-kvs">
+        {v.type === "spec" &&
+          (edit ? (
+            <Kv k="Auto Approve">
+              <span class="px-approvals__anchor">
+                <Button
+                  ref={opener}
+                  variant="secondary"
+                  size={size}
+                  aria-haspopup={mobile ? "dialog" : "menu"}
+                  aria-expanded={open}
+                  aria-busy={busy.approve}
+                  disabled={!writable || busy.approve}
+                  title={off}
+                  onPointerEnter={approvals.prefetch}
+                  onFocus={approvals.prefetch}
+                  onClick={() => (open ? setOpen(false) : gesture(() => setOpen(true)))}
+                >
+                  {approve}
+                </Button>
+                {open && mod && (
+                  <mod.AutoApprove
+                    view={v}
+                    mobile={mobile}
+                    opener={opener}
+                    onClose={(s) => {
+                      setOpen(false);
+                      if (s) void send(mod, "approve", { kind: "set-auto-approve", set: s });
+                    }}
+                  />
+                )}
+              </span>
+            </Kv>
+          ) : (
+            <Kv k="Auto Approve">{approve}</Kv>
+          ))}
+        {edit ? (
+          <div aria-busy={busy.merge} title={off}>
+            <Toggle
+              label="Auto Merge"
+              size={mobile ? "touch" : "md"}
+              checked={v.autoMerge}
+              disabled={!writable || busy.merge}
+              onChange={() =>
+                gesture((m) => send(m, "merge", { kind: "set-auto-merge", on: !v.autoMerge }))
+              }
+            />
+          </div>
+        ) : (
+          <Kv k="Auto Merge">{v.autoMerge ? "On" : "Off"}</Kv>
+        )}
+      </dl>
+      {lost && (
+        <Banner
+          tone="error"
+          role="alert"
+          title="Can't load this dialog"
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button variant="secondary" size={size} onClick={lost}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+    </Panel>
+  );
+}
+
 export function Details({
   view: v,
   system,
   mobile,
+  set,
 }: {
   view: ItemView;
   system: SystemStatus | null;
   mobile?: boolean;
+  /** `useItem().set`: a 200's `Applied.itemView` replaces the view. */
+  set?(v: ItemView, events: EventView[]): void;
 }) {
   const skips = v.skips.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
-  const [ed, openEd, closeEd] = useGesture(approvals);
-  const size = mobile ? "touch" : "sm";
   return (
     <>
       <Panel title="Details">
@@ -72,39 +192,7 @@ export function Details({
           {!mobile && <Kv k="Created">{createdText(v)}</Kv>}
         </dl>
       </Panel>
-      {v.type === "spec" && (
-        <Panel title="Approvals">
-          <dl class="px-kvs">
-            <Kv k="Auto Approve">{v.autoApprove.map(docLabel).join(", ") || "None"}</Kv>
-            <Kv k="Auto Merge">{v.autoMerge ? "On" : "Off"}</Kv>
-          </dl>
-          {v.writable && !terminal(v) && (
-            <Button
-              variant="secondary"
-              size={size}
-              onClick={openEd}
-              onPointerEnter={approvals.prefetch}
-              onFocus={approvals.prefetch}
-            >
-              Edit approvals
-            </Button>
-          )}
-          {ed === "failed" && (
-            <Banner
-              tone="error"
-              role="alert"
-              title="Can't load this dialog"
-              size={mobile ? "mobile" : "desktop"}
-              action={
-                <Button variant="secondary" size={size} onClick={openEd}>
-                  Retry
-                </Button>
-              }
-            />
-          )}
-          {ed && ed !== "failed" && <ed.Approvals onClose={closeEd} />}
-        </Panel>
-      )}
+      <Approvals view={v} mobile={!!mobile} set={set} />
     </>
   );
 }

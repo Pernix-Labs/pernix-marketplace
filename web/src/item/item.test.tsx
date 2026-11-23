@@ -364,11 +364,12 @@ describe("details", () => {
     ])
       expect(s).toContain(want);
   });
-  test("defaults: None, Created on start, no Approvals for One-Off", () => {
+  test("defaults: None, Created on start, One-Off Approvals has Auto Merge only", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s).toContain(">None<");
     expect(s).toContain("Created on start");
-    expect(s).not.toContain("Approvals");
+    expect(s).toContain("Auto Merge");
+    expect(s).not.toContain("Auto Approve");
   });
 });
 

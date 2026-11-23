@@ -1,0 +1,12 @@
+.px-approvals__anchor {
+  position: relative;
+  display: inline-block;
+}
+.px-approvals__anchor .px-menu {
+  top: 100%;
+  left: 0;
+}
+.px-approvals__checks {
+  display: grid;
+  gap: var(--px-space-3, 12px);
+}
