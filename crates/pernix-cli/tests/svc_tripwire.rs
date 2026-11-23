@@ -8,6 +8,14 @@ use std::process::Command;
 
 #[test]
 fn binary_refuses_real_managers() {
+    // A live build would reach the real launchctl (absolute paths bypass the scratch PATH):
+    // such a build cannot compile this test.
+    const {
+        assert!(
+            !pernix_svc::LIVE,
+            "never build this test with PERNIX_LIVE_SVC"
+        )
+    };
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

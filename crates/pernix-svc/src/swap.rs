@@ -276,6 +276,12 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
 }
 
+/// The registration runs the daemon. Task Scheduler and the `Run` key report no pid, so for
+/// them loaded (plus the old identity answering, checked by callers) counts as running.
+fn managed(kind: Kind, s: State) -> bool {
+    s.loaded && (s.running.is_some() || matches!(kind, Kind::TaskScheduler | Kind::RunKey))
+}
+
 /// Polls `identity` until it is the new daemon: `pernix`, `version`, a boot other than `old`,
 /// and `run/pernixd.pid` names it.
 fn wait_new(
@@ -336,7 +342,7 @@ impl Run<'_, '_> {
     }
 
     fn old_managed(&self) -> bool {
-        self.old.is_some() && self.prev_state.loaded && self.prev_state.running.is_some()
+        self.old.is_some() && managed(self.p.def.kind, self.prev_state)
     }
 
     fn bins_equal(&self) -> bool {
@@ -465,12 +471,13 @@ impl Run<'_, '_> {
             );
         }
         if at >= Step::Register {
-            // Stop whatever the new registration started before unregistering it.
-            let _ = mgr.stop(def);
-            let deadline = Instant::now() + self.p.bounds.manager;
-            while !daemon.gone() && Instant::now() < deadline {
-                std::thread::sleep(self.p.bounds.poll);
-            }
+            // Stop whatever the new registration started before unregistering it; the `Run`
+            // key has no manager stop, so the graceful request and the proven kill are needed.
+            note(
+                halt(self.p.data, def, mgr, daemon, self.p.bounds)
+                    .map(drop)
+                    .map_err(|e| e.to_string()),
+            );
             note(mgr.unregister(def).map_err(|e| e.to_string()));
         }
         if at >= Step::Definition
@@ -543,6 +550,22 @@ pub fn install(
         }
         Err(e) => return Err(Failed::Usage(e.to_string())),
     }
+    let d = p.def;
+    for path in [
+        Some(p.data),
+        Some(d.exe.as_path()),
+        d.file.as_deref(),
+        d.data_dir.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if crate::render::has_control(path.as_os_str()) {
+            return Err(Failed::Usage(format!(
+                "path holds a control character: {path:?}"
+            )));
+        }
+    }
     let sock = cli_socket(p.data);
     if !sun_len_ok(p.os, &sock) {
         return Err(Failed::Usage(format!(
@@ -606,8 +629,7 @@ pub fn install(
         .is_some_and(|r| r.version == p.version && r.enabled)
         && run.bins_equal()
         && run.prev_bytes.as_deref() == Some(p.bytes)
-        && prev_state.loaded
-        && prev_state.running.is_some()
+        && managed(p.def.kind, prev_state)
         && let Some(id) = run.old.clone().filter(|i| i.version == p.version)
     {
         drop(lock);
@@ -656,6 +678,32 @@ pub fn install(
             })
         }
     }
+}
+
+/// After an install under another manager than the record's: disable the old registration
+/// (so `pernix daemon stop` stays stopped, Q2), then unregister it if still loaded, and remove
+/// its definition file. Never stops the daemon. Each failure is a warning line.
+pub fn retire(def: &Def, mgr: &mut dyn Manager) -> Vec<String> {
+    let mut w = Vec::new();
+    let what = def.kind.as_str();
+    if let Err(e) = mgr.disable(def) {
+        w.push(format!("old {what} registration: {e}"));
+    }
+    match mgr.query(def) {
+        Ok(s) if s.loaded => {
+            if let Err(e) = mgr.unregister(def) {
+                w.push(format!("old {what} registration: {e}"));
+            }
+        }
+        Ok(_) => {}
+        Err(e) => w.push(format!("old {what} registration: {e}")),
+    }
+    if let Some(f) = &def.file
+        && let Err(e) = remove(f)
+    {
+        w.push(format!("could not delete {}: {e}", f.display()));
+    }
+    w
 }
 
 /// S3-S10; the error names the step to roll back from.
@@ -807,19 +855,26 @@ pub(crate) mod tests {
             }
             Ok(())
         }
-        fn stop(&mut self, _def: &Def) -> Result<(), SvcError> {
+        fn stop(&mut self, def: &Def) -> Result<(), SvcError> {
             self.ev("stop");
             let mut w = self.0.borrow_mut();
-            if !w.by_hand {
+            // The `Run` key has no stop command (argv is empty).
+            if !w.by_hand && def.kind != Kind::RunKey {
                 w.running = None;
             }
             Ok(())
         }
-        fn query(&mut self, _def: &Def) -> Result<State, SvcError> {
+        fn query(&mut self, def: &Def) -> Result<State, SvcError> {
             let w = self.0.borrow();
+            // Task Scheduler and the `Run` key report no pid (exec.rs).
+            let pid = !matches!(def.kind, Kind::TaskScheduler | Kind::RunKey);
             Ok(State {
                 loaded: w.registered.is_some(),
-                running: w.running.as_ref().filter(|_| !w.by_hand).map(|i| i.pid),
+                running: w
+                    .running
+                    .as_ref()
+                    .filter(|_| !w.by_hand && pid)
+                    .map(|i| i.pid),
             })
         }
     }
@@ -882,6 +937,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn env(name: &str) -> Env {
+        env_kind(name, Kind::Systemd)
+    }
+
+    /// `kind` definition paths on a Linux base (Windows kinds: text paths only).
+    pub(crate) fn env_kind(name: &str, kind: Kind) -> Env {
         // Short root: the socket path must fit `sun_path` (`sun_len_ok`).
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -898,7 +958,7 @@ pub(crate) mod tests {
             xdg_config_home: None,
         };
         let bin = bin_dir(&base).unwrap();
-        let def = definition(&base, Kind::Systemd, None).unwrap();
+        let def = definition(&base, kind, None).unwrap();
         let world = Rc::new(RefCell::new(World {
             exe: def.exe.clone(),
             data: home.join(".pernix"),
@@ -939,7 +999,7 @@ pub(crate) mod tests {
                 os: Os::Linux,
                 def: &self.def,
                 bytes: bytes.as_bytes(),
-                run_value: None,
+                run_value: (self.def.kind == Kind::RunKey).then_some(bytes.as_str()),
                 version,
                 protocol: 2,
                 command: "pernix daemon install",
@@ -1116,7 +1176,6 @@ pub(crate) mod tests {
                 "request_stop",
                 "register unit 0.0.2",
                 "enable",
-                "stop",
                 "unregister",
                 "register unit 0.0.1",
                 "enable",
@@ -1306,6 +1365,103 @@ pub(crate) mod tests {
         );
         assert!(!e.bin.path().exists(), "nothing changed");
         let _ = &e.home;
+    }
+
+    /// F2: Task Scheduler and the `Run` key report no pid; a loaded registration with an
+    /// answering old daemon is managed (R4.5 no-op, C3 restart old).
+    #[test]
+    fn windows_old_daemon_counts_as_managed() {
+        for kind in [Kind::TaskScheduler, Kind::RunKey] {
+            let e = env_kind("win-managed", kind);
+            e.install("0.0.1", &Faults::none()).unwrap();
+            e.events();
+            let r = e.install("0.0.1", &Faults::none()).unwrap();
+            assert!(r.unchanged, "{kind:?}: R4.5 no-op");
+            assert_eq!(e.events(), Vec::<String>::new(), "{kind:?}");
+            let err = e.install("0.0.2", &fail(Step::Stop)).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "install failed at stop: fault injected; rolled back to 0.0.1",
+                "{kind:?}"
+            );
+            assert_eq!(
+                e.running().as_deref(),
+                Some("0.0.1"),
+                "{kind:?}: old restarted"
+            );
+        }
+    }
+
+    /// F3: rollback after S8 stops the new daemon even when the manager cannot (`Run` key).
+    #[test]
+    fn run_key_rollback_halts_new_daemon() {
+        for step in [Step::Start, Step::Identity, Step::Record] {
+            let e = env_kind("runkey-rb", Kind::RunKey);
+            e.install("0.0.1", &Faults::none()).unwrap();
+            let before = e.bin_snapshot();
+            let err = e.install("0.0.2", &fail(step)).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                format!("install failed at {step}: fault injected; rolled back to 0.0.1")
+            );
+            assert_eq!(e.bin_snapshot(), before, "{step}");
+            assert_eq!(e.running().as_deref(), Some("0.0.1"), "{step}: old running");
+        }
+    }
+
+    /// F4: the registration of the record's other manager is disabled, then unregistered,
+    /// and its definition file removed.
+    #[test]
+    fn retire_disables_then_unregisters() {
+        let e = env_kind("retire", Kind::TaskScheduler);
+        e.install("0.0.1", &Faults::none()).unwrap();
+        e.events();
+        let mut m = Mgr(Rc::clone(&e.world));
+        assert_eq!(retire(&e.def, &mut m), Vec::<String>::new());
+        assert_eq!(e.events(), ["disable", "unregister"]);
+        assert!(e.world.borrow().registered.is_none());
+        assert_eq!(e.unit(), None, "task XML copy removed");
+        assert_eq!(
+            e.running().as_deref(),
+            Some("0.0.1"),
+            "never stops the daemon"
+        );
+        // Disable already removed it (`Run` key): no unregister.
+        assert_eq!(retire(&e.def, &mut m), Vec::<String>::new());
+        assert_eq!(e.events(), ["disable"]);
+    }
+
+    /// F5: a control character in a definition path is refused before anything changes.
+    #[test]
+    fn control_char_paths_refused() {
+        let e = env("ctl");
+        e.source("0.0.1");
+        let mut def = e.def.clone();
+        def.data_dir = Some(e.root.join("a\nb"));
+        let plan = Plan {
+            from: &e.from,
+            bin: &e.bin,
+            data: &e.data,
+            os: Os::Linux,
+            def: &def,
+            bytes: b"u",
+            run_value: None,
+            version: "0.0.1",
+            protocol: 2,
+            command: "pernix daemon install",
+            bounds: FAST,
+            probe,
+        };
+        let mut m = Mgr(Rc::clone(&e.world));
+        let err = install(&plan, &mut m, &Dmn(Rc::clone(&e.world)), &Faults::none()).unwrap_err();
+        assert!(
+            matches!(&err, Failed::Usage(m) if m.starts_with("path holds a control character: ")),
+            "{err}"
+        );
+        assert!(
+            !e.bin.path().exists() && !e.data.exists(),
+            "nothing changed"
+        );
     }
 
     #[test]

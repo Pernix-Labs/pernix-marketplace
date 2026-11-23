@@ -31,7 +31,7 @@ pub fn path_env(
         return None;
     }
     let dirs: Vec<PathBuf> = std::env::split_paths(installer_path)
-        .filter(|d| d.is_absolute())
+        .filter(|d| d.is_absolute() && !crate::render::has_control(d.as_os_str()))
         .collect();
     let mut found: Vec<&Path> = Vec::new();
     for tool in TOOLS {
@@ -121,6 +121,17 @@ mod tests {
             "/opt/orca:/usr/local/bin:/usr/bin:/bin"
         );
         assert_eq!(path_env(&p, Os::Windows, |_| true), None);
+    }
+
+    /// F5: a dir holding a control character never enters a definition.
+    #[test]
+    fn control_char_dirs_skipped() {
+        let p = path(&["/opt/a\nExecStart=/x", "/opt/orca"]);
+        let is = exes(&["/opt/a\nExecStart=/x/git", "/opt/orca/git"]);
+        assert_eq!(
+            path_env(&p, Os::Linux, &is).unwrap(),
+            "/opt/orca:/usr/local/bin:/usr/bin:/bin"
+        );
     }
 
     const CHILD: &str = "PERNIX_SVC_TEST_CAPTURE_CHILD";

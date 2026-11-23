@@ -36,7 +36,6 @@ fn full_uninstall_leaves_no_service_files() {
     for p in [
         plist,
         s.data.join("service.json"),
-        s.data.join("install.lock"),
         s.data.join("install.lock.json"),
         s.data.join("logs"),
         s.data.join("run"),
@@ -46,6 +45,10 @@ fn full_uninstall_leaves_no_service_files() {
         assert!(!exists(&p), "{} left", p.display());
     }
     assert!(s.bin.is_dir(), "~/.local/bin itself stays");
+    assert!(
+        s.data.join("install.lock").is_file(),
+        "install.lock stays without --purge"
+    );
     assert!(
         s.data.join("cli.token").is_file(),
         "tokens stay without --purge"
@@ -91,11 +94,13 @@ fn purge_removes_known_and_keeps_unknown() {
             .ends_with(&format!("kept 1 unknown entries in {}\n", s.data.display())),
         "{o:?}"
     );
-    let left: Vec<_> = std::fs::read_dir(&s.data)
+    let mut left: Vec<_> = std::fs::read_dir(&s.data)
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(left, ["notes.txt"]);
+    left.sort();
+    // install.lock goes only with an otherwise empty dir (SA12).
+    assert_eq!(left, ["install.lock", "notes.txt"]);
 
     std::fs::remove_file(s.data.join("notes.txt")).unwrap();
     let o = s.cli(&["daemon", "uninstall", "--purge"]);

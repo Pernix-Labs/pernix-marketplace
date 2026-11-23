@@ -17,6 +17,52 @@ pub const fn euid() -> u32 {
     0
 }
 
+/// Home dir of the effective user from the account database, not from `HOME`.
+#[cfg(unix)]
+#[allow(unsafe_code, reason = "FFI: getpwuid_r(3) into local buffers")]
+pub fn account_home() -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt as _;
+    // shortcut: a fixed 16 KiB buffer; ERANGE yields None (callers fail closed).
+    let mut buf = vec![0 as libc::c_char; 16 * 1024];
+    let mut pw = std::mem::MaybeUninit::<libc::passwd>::uninit();
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: every pointer is a live local and `buf.len()` is its size.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            euid(),
+            pw.as_mut_ptr(),
+            buf.as_mut_ptr(),
+            buf.len(),
+            &raw mut out,
+        )
+    };
+    if rc != 0 || out.is_null() {
+        return None;
+    }
+    // SAFETY: on success `out` points to `pw`, initialised by getpwuid_r.
+    let dir = unsafe { (*out).pw_dir };
+    if dir.is_null() {
+        return None;
+    }
+    // SAFETY: `pw_dir` is a NUL-terminated string inside `buf`, alive here.
+    let bytes = unsafe { std::ffi::CStr::from_ptr(dir) }.to_bytes();
+    Some(std::ffi::OsStr::from_bytes(bytes).into())
+}
+
+/// `Ok` only when `env_home` (`HOME`) is the account home: a scratch HOME (tests) never
+/// reaches a real service manager (C5).
+pub fn real_home(
+    env_home: Option<&std::ffi::OsStr>,
+    account: Option<&std::path::Path>,
+) -> Result<(), String> {
+    match (env_home, account) {
+        (Some(h), Some(a)) if std::path::Path::new(h) == a => Ok(()),
+        (h, a) => Err(format!(
+            "HOME is not the account home ({h:?} vs {a:?}); refusing to reach a service manager"
+        )),
+    }
+}
+
 /// `true` when `path` (not followed) is owned by `uid`.
 #[cfg(unix)]
 pub fn owned_by(path: &std::path::Path, uid: u32) -> std::io::Result<bool> {
@@ -129,5 +175,18 @@ mod tests {
         assert!(owned_by(&tmp, me).unwrap());
         assert!(!owned_by(&tmp, me.wrapping_add(1)).unwrap());
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    /// F1: a scratch HOME is refused; only the account home passes.
+    #[test]
+    fn scratch_home_refused() {
+        let account = account_home().expect("account home");
+        assert!(account.is_absolute());
+        assert_eq!(real_home(Some(account.as_os_str()), Some(&account)), Ok(()));
+        let scratch = std::env::temp_dir().join("pnx-scratch-home");
+        let err = real_home(Some(scratch.as_os_str()), Some(&account)).unwrap_err();
+        assert!(err.starts_with("HOME is not the account home"), "{err}");
+        assert!(real_home(None, Some(&account)).is_err());
+        assert!(real_home(Some(account.as_os_str()), None).is_err());
     }
 }

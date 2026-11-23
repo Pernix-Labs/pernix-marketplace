@@ -49,6 +49,11 @@ fn xml(s: &str) -> String {
     o
 }
 
+/// A newline or other control character would inject unit directives or break the XML.
+pub fn has_control(p: &OsStr) -> bool {
+    p.to_string_lossy().chars().any(char::is_control)
+}
+
 fn lossy(p: &OsStr) -> String {
     p.to_string_lossy().into_owned()
 }

@@ -31,7 +31,7 @@
    ls $HOME/.pernix
    ```
 
-   Expected: no output; `Could not find service ...`; `no matches found` / `No such file or directory`; the data dir still holds tokens and sessions (`cli.token`, `session.key`, `sessions`, ...) and has no `logs`, `run`, `service`, `service.json`, `install.lock`.
+   Expected: no output; `Could not find service ...`; `no matches found` / `No such file or directory`; the data dir still holds tokens and sessions (`cli.token`, `session.key`, `sessions`, ...) still holds `install.lock`, and has no `logs`, `run`, `service`, `service.json`, `install.lock.json`.
 
    Undo: none (read only).
 

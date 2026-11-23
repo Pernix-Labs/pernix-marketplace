@@ -39,6 +39,15 @@ impl Real {
 
     /// Runs one command; `Ok(output)` whatever its exit status.
     fn run(&self, op: Op, def: &Def, c: &Cmd) -> Result<Output, SvcError> {
+        // C5: a scratch HOME means a test; the label and uid domain are not scratch-scoped.
+        // Windows is unchecked: the token profile dir needs a windows-sys feature (Win32_UI_Shell)
+        // the workspace does not enable.
+        #[cfg(unix)]
+        crate::owner::real_home(
+            std::env::var_os("HOME").as_deref(),
+            crate::owner::account_home().as_deref(),
+        )
+        .map_err(|e| Self::fail(op, e))?;
         let prog = c.prog.path(def, self.system_root.as_deref(), Path::exists);
         if c.prog == Prog::Daemon {
             return spawn_detached(&prog, &c.args)

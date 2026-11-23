@@ -358,6 +358,7 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
     ctx.manager(kind)?;
     let daemon = ctx.daemon();
     let faults = Faults::read(ctx.fake);
+    let prev = record::read(&ctx.data);
     let attempt = |kind: Kind| -> Result<(swap::Report, Def), Failed> {
         let def = ctx
             .def(kind, ctx.custom.as_deref())
@@ -411,6 +412,18 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
         Failed::Busy(b) => (Local::Locked, b.to_string()),
         f @ Failed::Step { .. } => local(f),
     })?;
+    // Windows only: a Run key fallback before (or now) leaves the other manager's registration,
+    // which would restart a stopped daemon at login (Q2) or outlive uninstall (R5).
+    let mut warnings = rep.warnings.clone();
+    if let Some(old) = prev.filter(|r| r.manager != def.kind) {
+        match ctx
+            .def(old.manager, old.data_dir.as_deref())
+            .and_then(|d| Ok((ctx.manager(old.manager)?, d)))
+        {
+            Ok((mut m, d)) => warnings.extend(swap::retire(&d, &mut *m)),
+            Err((_, line)) => warnings.push(line),
+        }
+    }
     let mut lines = Vec::new();
     if rep.unchanged {
         lines.push("unchanged".to_owned());
@@ -435,7 +448,7 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
         });
     }
     lines.push(running(&rep.identity));
-    lines.extend(rep.warnings.iter().map(|w| format!("warning: {w}")));
+    lines.extend(warnings.iter().map(|w| format!("warning: {w}")));
     lines.push("open the board: pernix open".to_owned());
     Ok(SvcReport {
         verb: "install",

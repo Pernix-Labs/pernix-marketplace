@@ -24,6 +24,8 @@ pub enum Reason {
     Exe,
     /// healthz answers with another pid or boot.
     Boot,
+    /// Pid 0 (the process group) or this process.
+    Pid,
     /// The pid could not be read or signalled.
     Process(String),
 }
@@ -35,6 +37,7 @@ impl Reason {
             Reason::NoRecord => "no-record",
             Reason::StartTime => "start-time",
             Reason::Exe => "exe",
+            Reason::Pid => "pid",
             Reason::Boot => "boot",
             Reason::Process(e) => e,
         }
@@ -67,7 +70,7 @@ impl fmt::Display for NotProven {
 impl std::error::Error for NotProven {}
 
 /// Kill the daemon of `data` only when: the instance lock is held, `run/pernixd.pid` exists,
-/// the live start time and exe equal the record, and healthz is unreachable or answers the
+/// the pid is neither 0 nor ours, the live start time and exe equal the record, and healthz is unreachable or answers the
 /// record's pid and boot.
 pub fn kill_proven(data: &Path, daemon: &dyn Daemon) -> Result<Killed, NotProven> {
     let no = |pid, reason| NotProven { pid, reason };
@@ -78,6 +81,9 @@ pub fn kill_proven(data: &Path, daemon: &dyn Daemon) -> Result<Killed, NotProven
     }
     let rec = InstanceRec::read(data).ok_or_else(|| no(None, Reason::NoRecord))?;
     let pid = Some(rec.pid);
+    if rec.pid == 0 || rec.pid == std::process::id() {
+        return Err(no(pid, Reason::Pid));
+    }
     if let Some(id) = daemon.identity()
         && (id.pid, id.boot) != (rec.pid, rec.boot)
     {
@@ -264,6 +270,22 @@ mod tests {
         assert_eq!(e.reason, Reason::Boot);
         let e = kill_proven(&d, &Health(Some((rec.pid + 1, rec.boot)))).unwrap_err();
         assert_eq!(e.reason, Reason::Boot);
+        assert!(alive(&mut c));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// F6: pid 0 (the process group) and our own pid are never signalled.
+    #[test]
+    fn refused_on_pid_zero_or_self() {
+        let (d, _i, mut c, mut rec) = setup("kill-pid0");
+        for pid in [0, std::process::id()] {
+            rec.pid = pid;
+            // A wrong start time keeps the pre-fix path harmless (it fails the start check).
+            rec.start += 1;
+            rec.write(&d).unwrap();
+            let e = kill_proven(&d, &Health(None)).unwrap_err();
+            assert_eq!(e.reason, Reason::Pid, "{pid}");
+        }
         assert!(alive(&mut c));
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -13,15 +13,10 @@ use crate::record;
 use crate::stop::{Bounds, OpError, Stopped, halt};
 use crate::swap::Daemon;
 
-/// Data dir entries plain uninstall deletes (step 4).
-pub const UNINSTALL: [&str; 6] = [
-    "logs",
-    RUN_DIR,
-    "service",
-    record::FILE,
-    INSTALL_LOCK,
-    INSTALL_SIDECAR,
-];
+/// Data dir entries plain uninstall deletes (step 4). `install.lock` stays: unlinking it would
+/// let a concurrent install lock an unlinked inode while a third run locks a new file. Its
+/// sidecar goes with our own lock.
+pub const UNINSTALL: [&str; 4] = ["logs", RUN_DIR, "service", record::FILE];
 
 /// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*` and `*.tmp`.
 pub const KNOWN: [&str; 6] = [
@@ -268,16 +263,11 @@ pub fn uninstall(
         }
     }
 
-    // 4-5. Data dir. The lock file goes after the lock is released.
-    drop(lock);
+    // 4-5. Data dir, under the lock. `install.lock` goes only with an otherwise empty
+    // `--purge` dir, last, while still held.
     if u.resolved.exists {
         for n in UNINSTALL {
-            if n == INSTALL_LOCK {
-                // Our own lock file from step 2: not something that was installed.
-                let _ = std::fs::remove_file(data.join(n));
-            } else {
-                rm_any(&data.join(n), &mut r)?;
-            }
+            rm_any(&data.join(n), &mut r)?;
         }
         if u.purge {
             for e in std::fs::read_dir(data)? {
@@ -285,6 +275,9 @@ pub fn uninstall(
                 let p = e.path();
                 let name = e.file_name();
                 let is_dir = e.file_type()?.is_dir();
+                if name == INSTALL_LOCK || name == INSTALL_SIDECAR {
+                    continue;
+                }
                 // A KNOWN name that is a directory is not ours: keep it.
                 if name.to_str().is_some_and(known) && !is_dir {
                     rm_file(&p, &mut r)?;
@@ -293,6 +286,8 @@ pub fn uninstall(
                 }
             }
             if r.kept.is_empty() {
+                std::fs::remove_file(data.join(INSTALL_LOCK))?;
+                drop(lock);
                 std::fs::remove_dir(data)?;
                 r.removed.push(data.to_path_buf());
             } else {
@@ -502,6 +497,8 @@ mod tests {
         for gone in UNINSTALL {
             assert!(!e.data.join(gone).exists(), "{gone}");
         }
+        // F7: the lock file stays, so a concurrent install never locks an unlinked inode.
+        assert!(e.data.join(INSTALL_LOCK).exists(), "install.lock kept");
         for kept in KNOWN {
             assert!(e.data.join(kept).exists(), "{kept}");
         }
@@ -530,6 +527,10 @@ mod tests {
             .collect();
         kept.sort();
         assert_eq!(kept, ["notes.txt", "repos", "repos.d"]);
+        assert!(
+            e.data.join(INSTALL_LOCK).exists(),
+            "kept entries: install.lock kept"
+        );
         assert_eq!(
             r.notes,
             [format!("kept 3 unknown entries in {}", e.data.display())]
