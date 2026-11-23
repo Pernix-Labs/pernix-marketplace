@@ -1,5 +1,7 @@
+import { useRef, useState } from "preact/hooks";
 import type { ItemType } from "../api";
-import { MarkdownEditor } from "../editor/MarkdownEditor";
+import type { Rows } from "../attach/upload";
+import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
 import { typeLabel } from "../text/labels";
 import { Radio } from "../ui/Radio";
@@ -10,6 +12,8 @@ import {
   DESCRIPTION_PLACEHOLDER,
   fieldKeyLabel,
   followUpOf,
+  IMAGES_AFTER_CREATE,
+  IMAGES_HELPER,
   TITLE_HELPER,
   TYPE_HELPER,
 } from "./text";
@@ -24,6 +28,8 @@ export type PanelProps = {
 };
 
 const TYPES: ItemType[] = ["one-off", "spec"];
+
+type Mod = typeof import("../attach/upload");
 
 export function MainPanel({
   values: v,
@@ -42,6 +48,9 @@ export function MainPanel({
   const type = field("type", TYPE_HELPER);
   const title = field("title", TITLE_HELPER);
   const desc = field("description");
+  const [m, setM] = useState<Mod | null>(null);
+  const [rows, setRows] = useState<Rows>({});
+  const api = useRef<EditorApi>(undefined);
   return (
     <section class="px-panel px-form__panel">
       <div data-field="type">
@@ -76,10 +85,24 @@ export function MainPanel({
           label={fieldKeyLabel("description")}
           placeholder={DESCRIPTION_PLACEHOLDER}
           error={desc.error}
-          helper={roHelp ?? desc.helper ?? DESCRIPTION_HELPER}
+          helper={roHelp ?? desc.helper ?? (item ? IMAGES_HELPER : DESCRIPTION_HELPER)}
           readOnly={desc.readOnly}
           onInput={(description) => set({ description })}
+          imageOff={item ? undefined : IMAGES_AFTER_CREATE}
+          onReady={(a) => {
+            api.current = a;
+          }}
+          onFiles={
+            item
+              ? (files, spot) =>
+                  import("../attach/upload").then((x) => {
+                    setM(x);
+                    for (const f of files) x.addImage(item, f, spot, api.current, setRows);
+                  })
+              : undefined
+          }
         />
+        {m && item && <m.ImageRows item={item} rows={rows} set={setRows} api={api} />}
       </div>
     </section>
   );
