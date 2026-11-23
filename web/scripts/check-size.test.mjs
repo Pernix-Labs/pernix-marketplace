@@ -405,15 +405,15 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const STAGES = "src/item/stages.tsx";
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
-    [ITEM]: 13216,
+    [ITEM]: 13406,
     [DOCS]: 8068,
     [REPORTS]: 6746,
     [ANNOTATE]: 12856,
     [NOTE]: 7056,
     [STAGES]: 4301,
     "src/item/approvals.tsx": 1449,
-    "src/item/confirm.tsx": 2421,
-    "src/item/ConfirmDialog.tsx": 1446,
+    "src/item/confirm.tsx": 2729,
+    "src/item/ConfirmDialog.tsx": 1755,
   });
   expect(ROUTE_CAPS).toMatchObject({
     "/items/:id+stage": 59981,

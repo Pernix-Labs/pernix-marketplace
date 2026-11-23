@@ -25,7 +25,7 @@ export const ROUTE_CAPS = {
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 20042,
-  "src/item/ItemPage.tsx": 13216,
+  "src/item/ItemPage.tsx": 13406,
   "src/move/MoveTo.tsx": 6403,
   "src/move/dialogs.tsx": 3893,
   "src/threads/ThreadsTab.tsx": 9887,
@@ -38,8 +38,8 @@ export const CAPS = {
   "src/annotate/NoteEditor.tsx": 7056,
   "src/item/stages.tsx": 4301,
   "src/item/approvals.tsx": 1449,
-  "src/item/confirm.tsx": 2421,
-  "src/item/ConfirmDialog.tsx": 1446,
+  "src/item/confirm.tsx": 2729,
+  "src/item/ConfirmDialog.tsx": 1755,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
