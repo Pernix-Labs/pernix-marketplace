@@ -1,5 +1,5 @@
 import { useId } from "preact/hooks";
-import "./controls.css";
+import "./toggle.css";
 
 export function Toggle({
   label,
