@@ -1,0 +1,122 @@
+import { Component } from "preact";
+import type { BoardEntry, FlagKind } from "../api";
+import { Link } from "../router";
+import { docLabel, flagLabel, gateLabel, statusLabel, typeLabel } from "../text/labels";
+import { age } from "../time";
+import { Assignee } from "../ui/Assignee";
+import { DocPips } from "../ui/DocPips";
+import { FlagChip } from "../ui/FlagChip";
+import { Icon } from "../ui/Icon";
+import { TypeChip } from "../ui/TypeChip";
+import { cardKeyDown, prefetch } from "./drag";
+
+export const MOVE_HINT_ID = "px-move-hint";
+
+// FlagKind declaration order is severity order (R2.2).
+const SEVERITY = Object.keys({
+  tampered: 0,
+  attention: 1,
+  "waiting-human": 2,
+  "waiting-foreman": 3,
+  blocked: 4,
+  paused: 5,
+} satisfies Record<FlagKind, number>) as readonly FlagKind[];
+const DOCS = ["requirements", "design", "tasks"] as const;
+
+export type CardProps = {
+  entry: BoardEntry;
+  sig: string;
+  /** 0 for cards without flags so they skip the minute tick. */
+  now: number;
+};
+
+export const sortedFlags = (e: BoardEntry) =>
+  [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
+
+export function cardName(e: BoardEntry): string {
+  if (e.error !== null) return `${e.id}, Can't read this item`;
+  return [
+    e.id,
+    e.title,
+    statusLabel(e.status),
+    ...sortedFlags(e).map((f) => flagLabel(f.kind)),
+  ].join(", ");
+}
+
+function CardView({ entry: e, now }: CardProps) {
+  const href = `/items/${e.id}`;
+  if (e.error !== null)
+    return (
+      <Link
+        href={href}
+        class="px-card px-card--error"
+        draggable={false}
+        aria-label={cardName(e)}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
+        <span class="px-card__top">
+          <span class="px-card__id">{e.id}</span>
+        </span>
+        <span class="px-card__title">Can't read this item</span>
+        <span class="px-card__err">{e.error}</span>
+      </Link>
+    );
+  const terminal = e.status === "done" || e.status === "abandoned";
+  const flags = sortedFlags(e);
+  const movable = e.writable && !terminal;
+  return (
+    <Link
+      href={href}
+      class={
+        terminal ? "px-card px-card--readonly" : movable ? "px-card px-card--movable" : "px-card"
+      }
+      draggable={false}
+      aria-label={cardName(e)}
+      aria-describedby={movable ? MOVE_HINT_ID : undefined}
+      data-id={e.id}
+      data-status={e.status}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+      onKeyDown={movable ? cardKeyDown : undefined}
+    >
+      <span class="px-card__top">
+        <span class="px-card__id">{e.id}</span>
+        {terminal && e.seal === "match" && <Icon name="seal" />}
+        <TypeChip type={e.type} label={typeLabel(e.type)} />
+      </span>
+      <span class="px-card__title">{e.title}</span>
+      {flags.length > 0 && (
+        <span class="px-card__flags">
+          {flags.map((f) => (
+            <FlagChip
+              key={f.kind}
+              kind={f.kind}
+              label={flagLabel(f.kind)}
+              age={age(f.raisedAt, now)}
+            />
+          ))}
+        </span>
+      )}
+      <span class="px-card__foot">
+        <Assignee assignee={e.assignee} />
+        {e.type === "spec" && e.gates && (
+          <DocPips
+            gates={e.gates}
+            label={e.gates.map((g, i) => `${docLabel(DOCS[i])} ${gateLabel(g)}`).join(", ")}
+          />
+        )}
+      </span>
+    </Link>
+  );
+}
+
+// DS14 memo without preact/compat.
+export class Card extends Component<CardProps> {
+  shouldComponentUpdate(n: CardProps) {
+    return n.sig !== this.props.sig || n.now !== this.props.now;
+  }
+  render() {
+    return <CardView {...this.props} />;
+  }
+}

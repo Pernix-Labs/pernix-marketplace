@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Board } from "../api";
 import { type LiveState, live } from "../live";
 import { match } from "../router";
+import { toast, toastStore } from "../ui/toasts";
 import { hhmm } from "./OfflineBanner";
 import { ShellView } from "./Shell";
 
@@ -16,6 +17,8 @@ const base: LiveState = {
   board,
   needsYou: 7,
   login: "avery",
+  system: null,
+  boardSeq: 1,
   sessionDialog: false,
   retryAt: null,
 };
@@ -86,12 +89,48 @@ describe("desktop", () => {
     expect(html).toContain('aria-label="Y"');
   });
 
-  test("starting: logo only, busy empty main", () => {
-    const html = render({ conn: "starting", board: null });
+  test("starting: logo only, busy empty main on routes without loading", () => {
+    const html = render({ conn: "starting", board: null }, "/needs-you");
     expect(html).toContain("Mission Control");
     expect(html).not.toContain('aria-label="Main"');
     expect(html).toContain('aria-busy="true"');
     expect(html).not.toContain("PAGE");
+  });
+
+  test.each(["/board", "/items/it_0123456789", "/items/it_0123456789/history"])(
+    "starting: %s renders its page under the bare top bar",
+    (path) => {
+      const html = render({ conn: "starting", board: null }, path);
+      expect(html).toContain("Mission Control");
+      expect(html).not.toContain('aria-label="Main"');
+      expect(html).not.toContain("aria-busy");
+      expect(html).toContain("PAGE");
+    },
+  );
+
+  test("toast: latest shown beside shell toasts, dismissed after its time", () => {
+    vi.useFakeTimers();
+    try {
+      toast("error", "first");
+      toast("error", "Couldn't move it_0123456789. Nothing changed.", 1000);
+      const html = render({ conn: "reconnecting" });
+      expect(html).toContain("Connection dropped. Reconnecting to pernixd…");
+      expect(html).toContain("px-toast--error");
+      expect(html).toContain("Couldn't move it_0123456789. Nothing changed.");
+      expect(html).not.toContain("first");
+      vi.advanceTimersByTime(999);
+      expect(toastStore.get()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(toastStore.get()).toBeNull();
+      expect(render({})).not.toContain("px-toast--error");
+      toast("info", "x");
+      vi.advanceTimersByTime(5999);
+      expect(toastStore.get()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(toastStore.get()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("reconnecting: connection word, toast, New item disabled", () => {

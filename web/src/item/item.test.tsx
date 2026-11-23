@@ -1,0 +1,388 @@
+import type { VNode } from "preact";
+import { renderToString } from "preact-render-to-string";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { item, movesFor } from "../../e2e/fake/fixtures";
+import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
+import type { Fail } from "../client/http";
+
+const board = {
+  at: 0,
+  entries: [
+    { id: "it_aaaaaaaaaa", title: "Store bootstrap", status: "done" },
+    { id: "it_bbbbbbbbbb", title: "Engine API", status: "qa" },
+  ],
+};
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  useBoard: () => board,
+  useLive: () => ({ writable: true, system: null }),
+  subscribe: () => () => {},
+  onResync: () => () => {},
+}));
+const state: { view: ItemView | null; fail: Fail | null } = { view: null, fail: null };
+vi.mock("./useItem", () => ({
+  useItem: () => ({ ...state, loading: !state.view && !state.fail, retry() {}, set() {} }),
+}));
+
+const { noticeFor } = await import("./Notice");
+const { actionsFor, Header } = await import("./Header");
+const { HistoryList, dayText, dayTimeText } = await import("./HistoryList");
+const { Dependencies } = await import("./Dependencies");
+const { Details } = await import("./Details");
+const { StageCard, nextStageText } = await import("./StageCard");
+const { ItemPage } = await import("./ItemPage");
+const { ItemRoute } = await import("./lazy");
+
+const ID = "it_0123456789";
+const html = (v: VNode) => renderToString(v);
+const ev = (op: Op, at: number, i: number, actor: HistoryView["actor"] = "human"): HistoryView => ({
+  id: { item: ID, key: `k${i}`, group: i },
+  at,
+  actor,
+  channel: "ui",
+  op,
+});
+const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), ...o });
+const flag = (kind: Flag["kind"], reason: Flag["reason"]): Flag => ({ kind, reason, raisedAt: 0 });
+const pr = (o: Partial<PrState> = {}): PrState => ({
+  number: 41,
+  head: "9d41ac7aaaa",
+  ci: "pending",
+  ciAt: 0,
+  conflict: false,
+  verdict: "pending",
+  verdictAt: null,
+  permission: null,
+  merged: null,
+  cleanupDone: false,
+  ...o,
+});
+const lww: Op = { lww: { wonAt: 2, lostAt: 1, itemMd: "", state: "" } };
+const abandon: Op = {
+  status: { from: "planned", to: "abandoned", reason: "Superseded by it_c41d9e2b07.", quote: null },
+};
+
+afterEach(() => {
+  state.view = null;
+  state.fail = null;
+});
+
+describe("notice precedence", () => {
+  const title = (x: ItemView) => noticeFor(x)?.title ?? null;
+  test("none for a plain item", () => expect(title(v())).toBeNull());
+  test("tampered beats attention, paused, lww and done", () =>
+    expect(
+      title(
+        v({
+          seal: "mismatch",
+          status: "done",
+          flags: [flag("attention", "dispatch-failed"), flag("paused", "paused")],
+          history: [ev(lww, 1, 0)],
+        }),
+      ),
+    ).toBe("Tampered after sealing"));
+  test("attention beats paused and lww; body from flag reason", () => {
+    const n = noticeFor(
+      v({
+        flags: [flag("paused", "paused"), flag("attention", "no-heartbeat")],
+        history: [ev(lww, 1, 0)],
+      }),
+    );
+    expect(n).toMatchObject({ tone: "error", title: "Needs attention" });
+    expect(n?.body).toBe("No heartbeat within 5 min of spawn.");
+  });
+  test("paused beats lww", () =>
+    expect(
+      noticeFor(v({ flags: [flag("paused", "paused")], history: [ev(lww, 1, 0)] })),
+    ).toMatchObject({
+      tone: "warning",
+      title: "Paused",
+    }));
+  test("paused body: the open assignment's pause SHA, else the flag text", () => {
+    const a = (end: unknown, sha: string | null) =>
+      ({ end, pause: { at: 0, sha, note: null } }) as unknown as ItemView["assignments"][number];
+    const paused = { flags: [flag("paused", "paused")] };
+    expect(noticeFor(v({ ...paused, assignments: [a(null, "4e1b9c0aa11ce5")] }))?.body).toBe(
+      "Last pushed 4e1b9c0. Resume from the foreman.",
+    );
+    expect(
+      noticeFor(v({ ...paused, assignments: [a({ at: 0 }, "4e1b9c0aa11ce5"), a(null, null)] }))
+        ?.body,
+    ).toBe(noticeFor(v(paused))?.body);
+    expect(noticeFor(v(paused))?.body).not.toContain("Last pushed");
+  });
+  test("lww beats red CI and links to History", () =>
+    expect(
+      noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" } }), history: [ev(lww, 1, 0)] })),
+    ).toMatchObject({
+      tone: "info",
+      title: "Edited on two machines",
+      action: { label: "View history", href: `/items/${ID}/history` },
+    }));
+  test("red CI: warning, no Open run without a run URL", () => {
+    const n = noticeFor(v({ status: "pr", pr: pr({ ci: { red: "infra" } }) }));
+    expect(n).toMatchObject({
+      tone: "warning",
+      title: "CI failed",
+      body: "CI infrastructure failed.",
+    });
+    expect(n?.action).toBeUndefined();
+  });
+  test("merged: success", () =>
+    expect(noticeFor(v({ status: "pr", pr: pr({ ci: "green", merged: "a91c3e2ff" }) }))).toEqual({
+      tone: "success",
+      title: "Merged",
+      body: "PR #41 merged. Cleanup is running.",
+    }));
+  test("done: sealed with New follow-up", () =>
+    expect(noticeFor(v({ status: "done", statusSince: 5 }))).toEqual({
+      tone: "sealed",
+      title: `Done · sealed ${dayText(5)}`,
+      body: "This item is read-only. Start a follow-up item to continue.",
+      action: { label: "New follow-up", href: "/items/new" },
+    }));
+  test("abandoned: actor, date, quoted reason, Open superseding item", () =>
+    expect(
+      noticeFor(
+        v({
+          status: "abandoned",
+          outcome: { superseded: "it_c41d9e2b07" },
+          history: [ev(abandon, 7, 0)],
+        }),
+      ),
+    ).toEqual({
+      tone: "sealed",
+      title: `Abandoned by you · ${dayText(7)}`,
+      body: "“Superseded by it_c41d9e2b07.” This item is read-only.",
+      action: { label: "Open it_c41d9e2b07", href: "/items/it_c41d9e2b07" },
+    }));
+});
+
+describe("header actions per status", () => {
+  test.each<[ItemView["status"], boolean, string[]]>([
+    ["draft", true, ["planned"]],
+    ["draft", false, []],
+    ["planned", false, ["move"]],
+    ["in-progress", false, ["move"]],
+    ["pr", false, ["move"]],
+    ["done", true, []],
+    ["abandoned", true, []],
+  ])("%s (planned allowed %s) -> %j", (status, allowed, want) =>
+    expect(actionsFor(v({ status }), true, allowed)).toEqual(want),
+  );
+  test("no move control when the item or the shell is not writable", () => {
+    expect(actionsFor(v({ status: "in-progress" }), false, true)).toEqual([]);
+  });
+  test("renders breadcrumb, chips, h1 and Move to…; W3/W4 actions absent", () => {
+    const s = html(
+      <Header
+        view={v({ title: "Watch command" })}
+        mobile={false}
+        canMove
+        system={null}
+        now={0}
+        set={() => {}}
+        fresh={async () => null}
+      />,
+    );
+    expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
+    expect(s).toContain('href="/project?p=pernix"');
+    expect(s).toContain("Move to…");
+    for (const no of ["Start", "Edit", "Approve merge", "Review", "Open PR", "Restore"])
+      expect(s).not.toContain(`>${no}<`);
+  });
+  test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
+    const draft = (moves: ItemView["moves"]) =>
+      html(
+        <Header
+          view={v({ status: "draft", moves })}
+          mobile={false}
+          canMove
+          system={null}
+          now={0}
+          set={() => {}}
+          fresh={async () => null}
+        />,
+      );
+    expect(draft(movesFor("draft"))).toContain("Move to Planned");
+    expect(draft(movesFor("draft", "preconditions"))).not.toContain("Move to Planned");
+  });
+  test("terminal: no actions", () => {
+    const s = html(
+      <Header
+        view={v({ status: "done" })}
+        mobile={false}
+        canMove
+        system={null}
+        now={0}
+        set={() => {}}
+        fresh={async () => null}
+      />,
+    );
+    expect(s).not.toContain("px-ihead__actions");
+  });
+});
+
+describe("history", () => {
+  const view = v({
+    history: [
+      ev({ push: "aaaaaaa1" }, 5, 0),
+      ev({ push: "bbbbbbb2" }, 5, 1),
+      ev({ push: "ccccccc3" }, 1, 2),
+    ],
+  });
+  test("API order reversed, never re-sorted (equal and older at)", () => {
+    const s = html(<HistoryList view={view} now={0} />);
+    const order = ["ccccccc", "bbbbbbb", "aaaaaaa"].map((x) => s.indexOf(`Pushed ${x}`));
+    expect(order.every((x) => x >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+  test("limit keeps the newest; actor line with channel", () => {
+    const s = html(<HistoryList view={view} now={0} limit={1} />);
+    expect(s).toContain("Pushed ccccccc");
+    expect(s).not.toContain("Pushed bbbbbbb");
+    expect(s).toContain("you · in the UI");
+  });
+});
+
+describe("dependencies", () => {
+  const deps = [
+    { target: "it_aaaaaaaaaa", until: "implement", addedAt: 0 },
+    { target: "it_bbbbbbbbbb", until: "merge", addedAt: 0 },
+    { target: "it_cccccccccc", until: "start", addedAt: 0 },
+  ] as const;
+  const blocked = flag("blocked", {
+    dependency: { target: "it_bbbbbbbbbb", until: "merge", abandoned: false },
+  });
+  const rows = (s: string) => s.split('<li class="px-dep">').slice(1);
+  test("lock on the blocking target, check on Done, id only when absent from board", () => {
+    const [a, b, c] = rows(html(<Dependencies deps={[...deps]} flags={[blocked]} />));
+    expect(a).toContain("Store bootstrap");
+    expect(a).toContain("until implement");
+    expect(a).toContain('aria-label="Resolved"');
+    expect(b).toContain("Engine API");
+    expect(b).toContain('aria-label="Still holds"');
+    expect(c).toContain('href="/items/it_cccccccccc"');
+    expect(c).not.toContain("px-status");
+    expect(c).not.toContain("aria-label");
+  });
+  test("no card without deps", () => expect(html(<Dependencies deps={[]} flags={[]} />)).toBe(""));
+});
+
+describe("details", () => {
+  test("values", () => {
+    const s = html(
+      <Details
+        view={v({
+          type: "spec",
+          agent: "claude",
+          model: "opus-5.5",
+          effort: "medium",
+          branch: "pernix/watch",
+          skips: ["qa", "pr"],
+          autoApprove: ["tasks"],
+          history: [ev({ created: { status: "draft", quote: null } }, 9, 0)],
+        })}
+        system={null}
+      />,
+    );
+    for (const want of [
+      "claude · opus-5.5 · effort medium",
+      "pernix",
+      "repo-1",
+      "pernix/watch",
+      "QA, PR",
+      `by you · ${dayTimeText(9)}`,
+      "Auto Approve",
+      "Auto Merge",
+    ])
+      expect(s).toContain(want);
+  });
+  test("defaults: None, Created on start, no Approvals for One-Off", () => {
+    const s = html(<Details view={v()} system={null} />);
+    expect(s).toContain(">None<");
+    expect(s).toContain("Created on start");
+    expect(s).not.toContain("Approvals");
+  });
+});
+
+describe("stage card", () => {
+  test("In Progress: Implementation with last push and next stage", () => {
+    const view = v({
+      agent: "claude",
+      head: "4e1b9c0ffff",
+      history: [ev({ push: "4e1b9c0ffff" }, 0, 0)],
+    });
+    const s = html(<StageCard view={view} now={6 * 60_000} />);
+    expect(s).toContain("Implementation");
+    expect(s).toContain("4e1b9c0 · 6m ago");
+    expect(s).toContain("Code Review by an agent other than claude.");
+  });
+  test("next stage follows skips", () => {
+    expect(nextStageText(v({ skips: ["code-review"] }))).toBe("QA");
+    expect(nextStageText(v({ skips: ["code-review", "qa", "pr"] }))).toBe("Done");
+  });
+  test("PR: number, CI row, conflict, merged and cleanup", () => {
+    const s = html(
+      <StageCard
+        view={v({ status: "pr", pr: pr({ ci: "green", conflict: true, merged: "a91c3e2ff" }) })}
+        now={0}
+      />,
+    );
+    for (const want of [
+      "Pull request #41",
+      ">CI<",
+      ">PASS<",
+      "Conflict",
+      "a91c3e2",
+      "Cleanup",
+      ">Running<",
+    ])
+      expect(s).toContain(want);
+  });
+  test("other statuses: none", () => {
+    for (const status of ["draft", "planned", "specifying", "code-review", "qa", "done"] as const)
+      expect(html(<StageCard view={v({ status })} now={0} />)).toBe("");
+  });
+});
+
+describe("page states", () => {
+  test("not found", () => {
+    state.fail = {
+      type: "api",
+      status: 404,
+      error: { kind: "not-found", message: "", detail: {} } as never,
+    };
+    const s = html(<ItemPage params={{ id: ID }} />);
+    expect(s).toContain("Item not found");
+    expect(s).toContain(`There is no item ${ID} on this board.`);
+    expect(s).toContain("Go to board");
+  });
+  test("other failure: Can't load this item + Retry", () => {
+    state.fail = { type: "network" };
+    const s = html(<ItemPage params={{ id: ID }} />);
+    expect(s).toContain("Can't load this item</h2>");
+    expect(s).toContain("Retry");
+  });
+  test("ItemRoute: ItemSkeleton before the chunk resolves", () => {
+    const s = html(<ItemRoute params={{ id: ID }} />);
+    expect(s).toContain('aria-busy="true"');
+    expect(s).toContain(`>${ID}</h1>`);
+  });
+  test("loading: skeleton", () => {
+    expect(html(<ItemPage params={{ id: ID }} />)).toContain('aria-busy="true"');
+  });
+  test("loaded: description HTML as returned, tabs, history tab", () => {
+    state.view = v({
+      descriptionHtml: "<p>Hi <em>there</em></p>",
+      history: [ev({ push: "abcdef12" }, 0, 0)],
+    });
+    const s = html(<ItemPage params={{ id: ID }} />);
+    expect(s).toContain("<p>Hi <em>there</em></p>");
+    expect(s).toContain("Recent history");
+    expect(s).toContain('aria-current="page"><span class="px-tabs__label">Overview');
+    const h = html(<ItemPage params={{ id: ID, tab: "history" }} />);
+    expect(h).toContain('aria-current="page"><span class="px-tabs__label">History');
+    expect(h).not.toContain("Recent history");
+  });
+});

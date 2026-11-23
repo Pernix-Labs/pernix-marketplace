@@ -1,0 +1,152 @@
+.px-mv-menu {
+  position: fixed;
+  z-index: 20;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--elevation-2);
+}
+.px-mv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  outline: none;
+}
+.px-mv-list--touch {
+  gap: var(--space-2);
+}
+.px-mv-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: var(--type-label-13);
+  text-align: left;
+}
+.px-mv-row:hover,
+.px-mv-row:focus-visible {
+  background: var(--sunken);
+}
+.px-mv-row[data-state="current"] {
+  background: var(--accent-25);
+}
+.px-mv-row[data-state="rejected"] {
+  color: var(--ink-disabled);
+  cursor: not-allowed;
+}
+.px-mv-row--skel {
+  height: 32px;
+}
+.px-mv-list--touch .px-mv-row {
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3);
+  font: var(--type-touch-15-strong);
+}
+.px-mv-list--touch .px-mv-row[data-state="rejected"] {
+  background: var(--sunken);
+}
+.px-mv-row__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.px-mv-row__hint {
+  color: var(--ink-3);
+  font: var(--type-caption-12);
+}
+.px-mv-list--touch .px-mv-row__hint {
+  font: var(--type-label-13);
+}
+.px-mv-row[data-state="rejected"] .px-mv-row__hint {
+  color: inherit;
+}
+.px-mv-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.px-mv-row[data-state="rejected"] .px-mv-dot {
+  opacity: 0.4;
+}
+.px-mv-dot--draft {
+  background: var(--status-draft-ink);
+}
+.px-mv-dot--planned {
+  background: var(--status-planned-ink);
+}
+.px-mv-dot--specifying {
+  background: var(--status-specifying-ink);
+}
+.px-mv-dot--in-progress {
+  background: var(--status-in-progress-ink);
+}
+.px-mv-dot--code-review {
+  background: var(--status-code-review-ink);
+}
+.px-mv-dot--qa {
+  background: var(--status-qa-ink);
+}
+.px-mv-dot--pr {
+  background: var(--status-pr-ink);
+}
+.px-mv-dot--done {
+  background: var(--status-done-ink);
+}
+.px-mv-dot--abandoned {
+  background: var(--status-abandoned-ink);
+}
+.px-mv-sub {
+  color: var(--ink-2);
+  font: var(--type-mono-13);
+}
+.px-mv-needs {
+  font: var(--type-label-13-strong);
+}
+.px-mv-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--type-label-13);
+}
+.px-mv-checks--touch {
+  font: var(--type-body-14);
+}
+.px-mv-check {
+  display: flex;
+  gap: var(--space-2);
+}
+.px-mv-check .px-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--positive-600);
+}
+.px-mv-check--fail,
+.px-mv-check--fail .px-icon {
+  color: var(--negative-600);
+}
+.px-mv-drop {
+  color: var(--ink-2);
+  font: var(--type-body-14);
+}
+.px-mv-drop--label {
+  font: var(--type-label-13);
+}
+.px-mv-select {
+  appearance: none;
+  outline: none;
+  cursor: pointer;
+}
+.px-mv-select--empty {
+  color: var(--ink-3);
+}

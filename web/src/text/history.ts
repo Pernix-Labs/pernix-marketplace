@@ -1,0 +1,183 @@
+import type { ActorView, Assignee, Channel, EndReason, ItemView, Op } from "../api";
+import {
+  ciLabel,
+  docLabel,
+  effortLabel,
+  prVerdictLabel,
+  stageLabel,
+  statusLabel,
+  typeLabel,
+  verdictLabel,
+} from "./labels";
+import { assertNever } from "./never";
+
+export function actorText(a: ActorView): string {
+  if (typeof a === "object") {
+    const { handle, agent, model, foreman } = a.agent;
+    return foreman ? `foreman · ${handle}` : `${agent} · ${model} · ${handle}`;
+  }
+  switch (a) {
+    case "human":
+      return "you";
+    case "system":
+      return "system";
+    default:
+      return assertNever(a, String(a));
+  }
+}
+
+export function channelText(c: Channel): string {
+  switch (c) {
+    case "ui":
+      return "in the UI";
+    case "cli-human":
+    case "cli-terminal":
+      return "in the CLI";
+    case "system":
+    case "unknown":
+      return "";
+    default:
+      return assertNever(c, "");
+  }
+}
+
+export function endReasonText(r: EndReason): string {
+  switch (r) {
+    case "done":
+      return "finished";
+    case "dropped":
+      return "was dropped";
+    case "failed":
+      return "failed";
+    case "superseded":
+      return "was superseded";
+    default:
+      return assertNever(r, "ended");
+  }
+}
+
+function who(a: ActorView | undefined): string {
+  if (a === undefined) return "an agent";
+  return typeof a === "object" ? `${a.agent.agent} · ${a.agent.model}` : actorText(a);
+}
+
+function assigneeText(a: Assignee, item: ItemView): string {
+  if (a === "none") return "Unassigned";
+  return `Assigned ${a === "human" ? "you" : who(item.actors[a.agent])}`;
+}
+
+const short = (sha: string) => sha.slice(0, 7);
+const list = (xs: string[]) => xs.join(", ") || "None";
+const why = (reason: string | null) => (reason ? `: ${reason}` : "");
+
+export function opText(op: Op, item: ItemView): string {
+  if (typeof op === "string") {
+    switch (op) {
+      case "merge-granted":
+        return "Merge permission granted";
+      case "merge-revoked":
+        return "Merge permission revoked";
+      case "cleanup":
+        return "Cleanup done";
+      default:
+        return assertNever(op, "Changed");
+    }
+  }
+  if ("created" in op) return `Created as ${statusLabel(op.created.status)}`;
+  if ("status" in op) {
+    const { from, to, reason } = op.status;
+    return `${statusLabel(from)} → ${statusLabel(to)}${why(reason)}`;
+  }
+  if ("outcome" in op) {
+    const o = op.outcome;
+    if (typeof o === "object") return `Abandoned: superseded by ${o.superseded}`;
+    switch (o) {
+      case "dropped":
+        return "Abandoned: dropped";
+      case "merged":
+        return "Done: merged";
+      case "report":
+        return "Done: report only";
+      default:
+        return assertNever(o, "Closed");
+    }
+  }
+  if ("assignee" in op) return assigneeText(op.assignee.to, item);
+  if ("title" in op) return `Title: ${op.title.to}`;
+  if ("description" in op) return "Description edited";
+  if ("agent-model" in op) {
+    const [agent, model] = op["agent-model"].to;
+    return `Agent and model: ${agent ?? "none"} · ${model ?? "none"}`;
+  }
+  if ("effort" in op) {
+    const e = op.effort.to;
+    return `Effort: ${e ? effortLabel(e) : "none"}`;
+  }
+  if ("type" in op) return `${typeLabel(op.type.from)} → ${typeLabel(op.type.to)}`;
+  if ("dependency-added" in op) {
+    const d = op["dependency-added"];
+    return `Depends on ${d.target} until ${d.until}`;
+  }
+  if ("dependency-removed" in op) return `Dependency on ${op["dependency-removed"].target} removed`;
+  if ("skips" in op) return `Skips: ${list(op.skips.to.map(stageLabel))}${why(op.skips.reason)}`;
+  if ("auto-approve" in op) return `Auto Approve: ${list(op["auto-approve"].to.map(docLabel))}`;
+  if ("auto-merge" in op) return `Auto Merge ${op["auto-merge"].to ? "on" : "off"}`;
+  if ("attachment-added" in op) {
+    const id = op["attachment-added"];
+    return `Added ${item.attachments.find((a) => a.id === id)?.name ?? id}`;
+  }
+  if ("doc-uploaded" in op) return `${docLabel(op["doc-uploaded"].doc)} uploaded`;
+  if ("doc-submitted" in op) return `${docLabel(op["doc-submitted"])} submitted`;
+  if ("doc-approved" in op) {
+    const { doc, approval } = op["doc-approved"];
+    return `${docLabel(doc)} approved by ${approval.by === "human" ? "you" : "the foreman"}`;
+  }
+  if ("doc-reset" in op) return `${docLabel(op["doc-reset"].doc)} approval reset`;
+  if ("changes-requested" in op) {
+    const d = op["changes-requested"].doc;
+    return d ? `Changes requested on ${docLabel(d)}` : "Changes requested";
+  }
+  if ("note-added" in op) return "Note added";
+  if ("note-edited" in op) return "Note edited";
+  if ("note-deleted" in op) return "Note deleted";
+  if ("thread-opened" in op) return "Thread opened";
+  if ("post" in op) return "Posted in a thread";
+  if ("thread-resolved" in op) return "Thread resolved";
+  if ("thread-reopened" in op) return "Thread reopened";
+  if ("assignment-started" in op)
+    return `Assigned ${who(item.assignments[op["assignment-started"].index]?.actor)}`;
+  if ("assignment-ended" in op) {
+    const { index, reason } = op["assignment-ended"];
+    const a = item.assignments[index]?.actor;
+    return `Assignment of ${typeof a === "object" ? a.agent.agent : who(a)} ${endReasonText(reason)}`;
+  }
+  if ("paused" in op) {
+    const sha = op.paused.sha;
+    return sha ? `Paused at ${short(sha)}` : "Paused";
+  }
+  if ("resumed" in op) return "Resumed";
+  if ("branch" in op) return `Branch ${op.branch.to}`;
+  if ("push" in op) return `Pushed ${short(op.push)}`;
+  if ("review-opened" in op) return `Code Review round ${op["review-opened"].round} opened`;
+  if ("review-report" in op) {
+    const { round, verdict } = op["review-report"];
+    return `Code Review round ${round}: ${verdictLabel(verdict)}`;
+  }
+  if ("qa-cases" in op) return `QA cases recorded: ${op["qa-cases"].paths.length}`;
+  if ("qa-case-review" in op) return `QA cases reviewed: ${verdictLabel(op["qa-case-review"])}`;
+  if ("qa-run" in op) return "QA run recorded";
+  if ("waiver" in op) return "QA case waived";
+  if ("pr-opened" in op) return `PR #${op["pr-opened"].number} opened`;
+  if ("pr-ci" in op) return `CI ${ciLabel(op["pr-ci"].ci)}`;
+  if ("pr-conflict" in op)
+    return op["pr-conflict"] ? "PR has a merge conflict" : "PR conflict cleared";
+  if ("pr-verdict" in op) return `PR verdict: ${prVerdictLabel(op["pr-verdict"])}`;
+  if ("merged" in op) return `Merged ${short(op.merged)}`;
+  if ("override" in op) {
+    const { of, reason } = op.override;
+    return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "running cap"}: ${reason}`;
+  }
+  if ("ruling" in op) return `Ruling: “${op.ruling.quote}”`;
+  if ("lww" in op) return "Edited on two machines";
+  return assertNever(op, "Changed");
+}

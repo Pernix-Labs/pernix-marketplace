@@ -17,6 +17,7 @@
   border-radius: var(--r-sm);
   font: var(--type-label-13-strong);
   white-space: nowrap;
+  text-decoration: none;
   transition: background-color 0.12s;
 }
 .px-btn--sm {
@@ -417,7 +418,8 @@
   gap: var(--space-0-5);
   min-width: 0;
 }
-.px-banner--mobile {
+/* W1 design 00: the shell's mobile Offline banner is full-bleed and square. */
+.px-header .px-banner--mobile {
   border-radius: 0;
 }
 .px-banner--mobile .px-banner__text {
@@ -445,6 +447,16 @@
 .px-banner--success {
   background: var(--positive-50);
   color: var(--positive-600);
+}
+.px-banner--sealed {
+  background: var(--sunken);
+  color: var(--ink-2);
+}
+.px-banner > .px-btn {
+  flex: none;
+}
+.px-banner__action {
+  display: flex;
 }
 
 .px-empty,

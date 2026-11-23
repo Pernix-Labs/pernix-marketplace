@@ -1,4 +1,4 @@
-import type { Board, EventKind, EventView } from "./api";
+import type { Board, EventKind, EventView, SystemStatus } from "./api";
 import { configureClient } from "./client/http";
 import * as client from "./client/routes";
 import { openStream } from "./client/stream";
@@ -12,6 +12,9 @@ export type LiveState = {
   board: Board | null;
   needsYou: number;
   login: string | null;
+  system: SystemStatus | null;
+  /** Number of the board read that produced `board` (DS3); 0 before any. */
+  boardSeq: number;
   sessionDialog: boolean;
   retryAt: number | null;
 };
@@ -32,6 +35,8 @@ const state = store<LiveState>({
   board: null,
   needsYou: 0,
   login: null,
+  system: null,
+  boardSeq: 0,
   sessionDialog: false,
   retryAt: null,
 });
@@ -57,6 +62,7 @@ let reading = false;
 let readPending = false;
 let debounce: ReturnType<typeof setTimeout> | undefined;
 let firstEvAt = 0; // first ev not yet served by a board read
+let reads = 0; // board reads started (DS3)
 
 type Sub<A> = { fn: (a: A) => void; kinds?: EventKind[]; failed: boolean };
 const evSubs = new Set<Sub<EventView>>();
@@ -125,12 +131,17 @@ function becomeReady() {
   noDataFails = 0;
   readyAt = Date.now();
   patch({ conn: "ready", sessionDialog: false, retryAt: null });
-  if (!loginAsked) {
-    loginAsked = true;
-    void client.system().then((r) => {
-      if (r.ok) patch({ login: r.value.sync.ownLogins[0] ?? null });
-    });
-  }
+  askSystem();
+}
+
+// Once; a failed read is retried at the next good board read.
+function askSystem() {
+  if (loginAsked) return;
+  loginAsked = true;
+  void client.system().then((r) => {
+    if (r.ok) patch({ login: r.value.sync.ownLogins[0] ?? null, system: r.value });
+    else loginAsked = false;
+  });
 }
 
 /** Stream or board read failed (not 401). */
@@ -187,6 +198,7 @@ async function readBoard() {
   }
   reading = true;
   const g = gen;
+  const seq = ++reads;
   const r = await client.board();
   reading = false;
   if (r.ok) {
@@ -194,9 +206,10 @@ async function readBoard() {
     const needsYou = board.entries.filter((e) =>
       e.flags.some((f) => f.kind === "waiting-human"),
     ).length;
-    patch({ board, needsYou, lastDataAt: Date.now() });
+    patch({ board, boardSeq: seq, needsYou, lastDataAt: Date.now() });
     if (g === gen && opened) reconnectSince = 0;
     if (g === gen && opened && conn() !== "ready") becomeReady();
+    else if (conn() === "ready") askSystem();
   } else if (g === gen && opened && conn() !== "ready") fail(); // a 401 already closed the stream via onAuth
   if (readPending) {
     readPending = false;
@@ -263,6 +276,7 @@ export const live: {
   sessionEnded(): void;
   dismissSessionDialog(): void;
   writable(): boolean;
+  boardReads(): number;
 } = {
   state,
   start() {
@@ -279,6 +293,7 @@ export const live: {
     patch({ sessionDialog: false });
   },
   writable: () => state.get().writable,
+  boardReads: () => reads,
 };
 
 configureClient({ writable: live.writable, onAuth: () => live.sessionEnded() });

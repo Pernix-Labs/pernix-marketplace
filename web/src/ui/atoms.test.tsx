@@ -1,0 +1,194 @@
+import { renderToString } from "preact-render-to-string";
+import { describe, expect, test } from "vitest";
+import type { AssigneeView, DocGate, FlagKind, Status } from "../api";
+import { Assignee } from "./Assignee";
+import { Avatar } from "./Avatar";
+import { Breadcrumb } from "./Breadcrumb";
+import { Checkbox } from "./Checkbox";
+import { DocPips } from "./DocPips";
+import { FlagChip } from "./FlagChip";
+import { StatusChip } from "./StatusChip";
+import { Tabs } from "./Tabs";
+import { Textarea } from "./Textarea";
+import { TextField } from "./TextField";
+import { TypeChip } from "./TypeChip";
+
+const noop = () => {};
+const agent = (name: string): AssigneeView => ({
+  agent: { handle: "term_8ca9cf", agent: name, model: "opus-5.5" },
+});
+
+test.each<Status>([
+  "draft",
+  "planned",
+  "specifying",
+  "in-progress",
+  "code-review",
+  "qa",
+  "pr",
+  "done",
+  "abandoned",
+])("StatusChip %s is a word-only chip", (s) => {
+  expect(renderToString(<StatusChip status={s} label="Word" />)).toBe(
+    `<span class="px-status px-status--${s}">Word</span>`,
+  );
+});
+
+test.each<FlagKind>([
+  "tampered",
+  "attention",
+  "waiting-human",
+  "waiting-foreman",
+  "blocked",
+  "paused",
+])("FlagChip %s carries a dot, its label and age", (k) => {
+  const html = renderToString(<FlagChip kind={k} label="Blocked" age="3h" />);
+  expect(html).toContain(`class="px-flag px-flag--${k}"`);
+  expect(html).toContain('<span class="px-flag__dot" aria-hidden="true"></span>Blocked');
+  expect(html).toContain('<span class="px-flag__age">3h</span>');
+});
+
+test("DocPips renders R D T with each gate", () => {
+  const gates: [DocGate, DocGate, DocGate] = ["approved", "pending-review", "missing"];
+  const html = renderToString(<DocPips gates={gates} label="Design waits on you" />);
+  expect(html).toContain('aria-label="Design waits on you"');
+  expect(html).toContain('<span class="px-pip px-pip--approved">R</span>');
+  expect(html).toContain('<span class="px-pip px-pip--pending-review">D</span>');
+  expect(html).toContain('<span class="px-pip px-pip--missing">T</span>');
+});
+
+test.each(["one-off", "spec"] as const)("TypeChip %s", (t) => {
+  expect(renderToString(<TypeChip type={t} label="Spec" />)).toBe(
+    `<span class="px-type px-type--${t}">Spec</span>`,
+  );
+});
+
+describe("Avatar", () => {
+  test("human keeps the letter circle", () => {
+    expect(renderToString(<Avatar name="octo" />)).toBe(
+      '<span class="px-avatar px-avatar--md" role="img" aria-label="octo">O</span>',
+    );
+  });
+  test.each(["claude", "antigravity"])("%s shows its logo", (a) => {
+    expect(renderToString(<Avatar name={a} agent={a} size="sm" />)).toContain(
+      `src="/agents/${a}.png"`,
+    );
+  });
+  test("opencode is the masked mark", () => {
+    expect(renderToString(<Avatar name="opencode" agent="opencode" />)).toContain(
+      "px-avatar--opencode",
+    );
+  });
+  test("codex gets its colour tile, others a neutral tile", () => {
+    expect(renderToString(<Avatar name="codex" agent="codex" />)).toMatch(
+      /px-avatar--codex[^>]*>C</,
+    );
+    expect(renderToString(<Avatar name="gemini" agent="gemini" />)).toMatch(
+      /px-avatar--other[^>]*>G</,
+    );
+    expect(renderToString(<Avatar name="x" agent="constructor" />)).toContain("px-avatar--other");
+  });
+});
+
+describe("Assignee", () => {
+  test("logo agent shows the model only", () => {
+    const html = renderToString(<Assignee assignee={agent("claude")} />);
+    expect(html).toContain("/agents/claude.png");
+    expect(html).toContain('<span class="px-assignee__name">opus-5.5</span>');
+  });
+  test("letter agent shows agent · model", () => {
+    const html = renderToString(<Assignee assignee={agent("codex")} />);
+    expect(html).toContain("px-avatar--codex");
+    expect(html).toContain(">codex · opus-5.5</span>");
+  });
+  test("human is You", () => {
+    const html = renderToString(<Assignee assignee="human" />);
+    expect(html).toContain(
+      '<span class="px-avatar px-avatar--sm" role="img" aria-label="You">Y</span>',
+    );
+    expect(html).toContain(">You</span>");
+  });
+  test("none is a dashed avatar and Unassigned", () => {
+    const html = renderToString(<Assignee assignee="none" />);
+    expect(html).toContain("px-avatar--empty");
+    expect(html).toContain("px-assignee--none");
+    expect(html).toContain(">Unassigned</span>");
+  });
+  test("full density adds the handle", () => {
+    const html = renderToString(<Assignee assignee={agent("claude")} full />);
+    expect(html).toContain("px-assignee--full");
+    expect(html).toContain("px-avatar--md");
+    expect(html).toContain('<span class="px-assignee__detail">term_8ca9cf</span>');
+  });
+});
+
+test("Tabs mark the active tab and show counts", () => {
+  const html = renderToString(
+    <Tabs
+      label="Item"
+      tabs={[
+        { href: "/items/a", label: "Overview", active: true },
+        { href: "/items/a/history", label: "History", count: 4 },
+      ]}
+    />,
+  );
+  expect(html).toContain('aria-label="Item"');
+  expect(html).toMatch(/href="\/items\/a" aria-current="page"/);
+  expect(html).toContain('<span class="px-tabs__count">4</span>');
+  // Shell tab bar owns .px-tab*; the atom must not reuse it.
+  expect(html).not.toMatch(/px-tab[_"]/);
+  expect(html.match(/aria-current/g)).toHaveLength(1);
+});
+
+test("Breadcrumb links each step and ends on the current id", () => {
+  const html = renderToString(
+    <Breadcrumb
+      items={[
+        { label: "Board", href: "/board" },
+        { label: "pernix", href: "/project?p=pernix" },
+        { label: "it_3f9a01c2d4" },
+      ]}
+    />,
+  );
+  expect(html).toContain('<a href="/board">Board</a>');
+  expect(html).toContain('<a href="/project?p=pernix">pernix</a>');
+  expect(html).toContain(
+    '<span class="px-crumbs__current" aria-current="page">it_3f9a01c2d4</span>',
+  );
+  expect(html.match(/<svg/g)).toHaveLength(2);
+});
+
+test("Checkbox wraps a native input with its label", () => {
+  const html = renderToString(<Checkbox label="Code Review" checked onChange={noop} />);
+  expect(html).toMatch(/<label class="px-check"><input type="checkbox" class="px-sr-only" checked/);
+  expect(html).toContain("</span>Code Review</label>");
+});
+
+describe("TextField and Textarea", () => {
+  test("label is tied to the input and the helper describes it", () => {
+    const html = renderToString(<TextField label="Title" helper="Up to 120 characters." />);
+    const id = html.match(/<input[^>]* id="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`for="${id}"`);
+    expect(html).toContain(`aria-describedby="${id}-help"`);
+    expect(html).toContain("px-field--md");
+    expect(html).toContain(">Up to 120 characters.</div>");
+  });
+  test("error replaces the helper and marks the field", () => {
+    const html = renderToString(<TextField label="Title" helper="h" error="Title is required." />);
+    expect(html).toContain("px-field--error");
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain(">Title is required.</div>");
+  });
+  test("read-only shows the lock", () => {
+    const html = renderToString(<TextField label="Title" readOnly size="touch" />);
+    expect(html).toContain("px-field--readonly");
+    expect(html).toContain("px-field--touch");
+    expect(html).toContain("<svg");
+  });
+  test("Textarea takes the area sizes", () => {
+    const html = renderToString(<Textarea label="Description" size="tall" disabled />);
+    expect(html).toContain("px-field--tall px-field--area px-field--disabled");
+    expect(html).toContain("<textarea");
+  });
+});

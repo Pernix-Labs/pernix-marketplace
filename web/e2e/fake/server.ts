@@ -3,8 +3,18 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
-import type { Error as ApiError, AuthReason, Board, EventView, SystemStatus } from "../../src/api";
+import type {
+  Error as ApiError,
+  AuthReason,
+  Board,
+  EventView,
+  ItemView,
+  Status,
+  SystemStatus,
+} from "../../src/api";
 import * as fx from "./fixtures";
+
+export type CommandReply = { status: number; body?: unknown } | "destroy";
 
 export type Fake = {
   url: string;
@@ -13,6 +23,10 @@ export type Fake = {
   endSessions(): void;
   setBoard(b: Board): void;
   setSystem(s: SystemStatus): void;
+  setItem(v: ItemView): void;
+  onCommand(fn: (id: string, body: unknown) => CommandReply): void;
+  /** Matching `/api/*` requests wait until the returned release runs. */
+  hold(pathPrefix: string): () => void;
   emit(e: EventView): void;
   resync(): void;
   newBoot(): void;
@@ -56,6 +70,55 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let next = 1;
   let ring: { pos: number; frame: string }[] = [];
   let isDown = false;
+  const items = new Map<string, ItemView>();
+  const applied = (id: string) => ({ ...fx.applied(id), itemView: items.get(id) ?? fx.item(id) });
+  const move = (id: string, to: Status): CommandReply => {
+    const v = items.get(id) ?? fx.item(id);
+    const moved = { ...v, status: to };
+    items.set(id, moved);
+    board = {
+      ...board,
+      entries: board.entries.map((e) => (e.id === id ? { ...e, status: to } : e)),
+    };
+    const ev = {
+      ...fx.event(id, "status"),
+      id: { item: id, key: hex(), group: 0 },
+      detail: { op: { status: { from: v.status, to, reason: null, quote: null } } },
+    } satisfies EventView;
+    setTimeout(() => emit(ev), 0);
+    return { status: 200, body: { ...fx.applied(id), events: [ev], itemView: moved } };
+  };
+  // Engine check_override/commit_override: lift the hold; only in the held stage also move back (T8/T10).
+  const override = (id: string): CommandReply => {
+    const v = items.get(id) ?? fx.item(id);
+    const { status, review, qa } = v;
+    const stage =
+      status === "qa" && qa.heldSince !== null
+        ? "qa"
+        : review.heldSince !== null
+          ? "code-review"
+          : qa.heldSince !== null
+            ? "qa"
+            : null;
+    if (!stage) return { status: 409, body: fx.ruleError("nothing-held") };
+    const lifted = {
+      heldSince: null,
+      overrides: v[stage === "qa" ? "qa" : "review"].overrides + 1,
+    };
+    items.set(
+      id,
+      stage === "qa"
+        ? { ...v, qa: { ...qa, ...lifted } }
+        : { ...v, review: { ...review, ...lifted } },
+    );
+    return stage === status ? move(id, "in-progress") : { status: 200, body: applied(id) };
+  };
+  let onCommand = (id: string, body: unknown): CommandReply => {
+    const b = body as { kind?: string; to?: Status } | null;
+    if (b?.kind === "override") return override(id);
+    return b?.kind === "move" && b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+  };
+  const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
   const writeAll = (frame: string) =>
     Promise.all(
@@ -65,6 +128,14 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     for (const res of open) res.socket?.destroy();
     open.clear();
   };
+
+  function emit(e: EventView) {
+    const pos = next++;
+    const frame = `id: ${boot}-${pos}\nevent: ev\ndata: ${JSON.stringify({ ...e, pos, boot })}\n\n`;
+    ring.push({ pos, frame });
+    if (ring.length > RING) ring.shift();
+    void writeAll(frame);
+  }
 
   const send = (res: ServerResponse, status: number, body?: unknown, headers = {}) => {
     res.writeHead(status, {
@@ -190,8 +261,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
-      if (method === "GET" && sub === undefined) return send(res, 200, fx.item(id));
-      if (method === "POST" && sub === "commands" && !at) return send(res, 200, fx.applied(id));
+      if (method === "GET" && sub === undefined)
+        return send(res, 200, items.get(id) ?? fx.item(id));
+      if (method === "POST" && sub === "commands" && !at) {
+        let parsed: unknown = null;
+        try {
+          parsed = JSON.parse(body);
+        } catch {}
+        const reply = onCommand(id, parsed);
+        if (reply === "destroy") return req.socket.destroy();
+        return send(res, reply.status, reply.body);
+      }
       if (method === "POST" && sub === "uploads" && !at) return send(res, 200, fx.staged);
       if (method === "GET" && sub === "attachments" && at) {
         if (leaf === "rendered") return send(res, 200, fx.rendered);
@@ -218,7 +298,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     }
     requests.push(`${req.method} ${req.url}`);
     if (isDown) return req.socket.destroy();
-    api(req, res, url).catch(() => send(res, 500));
+    const held = [...holds].filter((h) => url.pathname.startsWith(h.prefix));
+    Promise.all(held.map((h) => h.gate))
+      .then(() => api(req, res, url))
+      .catch(() => send(res, 500));
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   const { port } = server.address() as AddressInfo;
@@ -244,13 +327,22 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     setSystem(s) {
       system = s;
     },
-    emit(e) {
-      const pos = next++;
-      const frame = `id: ${boot}-${pos}\nevent: ev\ndata: ${JSON.stringify({ ...e, pos, boot })}\n\n`;
-      ring.push({ pos, frame });
-      if (ring.length > RING) ring.shift();
-      void writeAll(frame);
+    setItem(v) {
+      items.set(v.id, v);
     },
+    onCommand(fn) {
+      onCommand = fn;
+    },
+    hold(prefix) {
+      let release = () => {};
+      const h = { prefix, gate: new Promise<void>((ok) => (release = ok)) };
+      holds.add(h);
+      return () => {
+        holds.delete(h);
+        release();
+      };
+    },
+    emit,
     // Lagged: resync frame, then a clean end (engine-api closes the stream).
     resync() {
       for (const res of open) res.end("event: resync\ndata: {}\n\n");

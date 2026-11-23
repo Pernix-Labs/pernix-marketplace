@@ -24,8 +24,10 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
     info.project.name === "mobile"
       ? ["Skip to content", "New item", "Board", "Needs you", "Project", "System"]
       : ["Skip to content", "Board", "Needs you", "Project", "System", "New item", "Account menu"];
+  const inMain = () => page.evaluate(() => document.activeElement?.closest("main") != null);
   for (const name of order) {
     await page.keyboard.press("Tab");
+    for (let i = 0; i < 100 && (await inMain()); i++) await page.keyboard.press("Tab");
     await expect(page.locator(":focus")).toHaveAccessibleName(new RegExp(`^${name}`));
   }
 });

@@ -1,4 +1,6 @@
-import type { ComponentType } from "preact";
+import { type ComponentType, h } from "preact";
+import { BoardPage } from "./board/BoardPage";
+import { ItemRoute } from "./item/lazy";
 import { NotFound } from "./pages/NotFound";
 import { Open } from "./pages/Open";
 import { placeholder } from "./pages/Placeholder";
@@ -24,6 +26,8 @@ export type Route = {
   nav: "board" | "needs-you" | "project" | "system" | null;
   header: "root" | "detail" | "form" | "none";
   page: ComponentType<{ params: Params }>;
+  /** Page renders its own loading state while `starting` (DS11). */
+  loads?: boolean;
 };
 
 /** Every `:name` segment must pass its check, else the path is not found (R2.3). */
@@ -36,6 +40,12 @@ export const PARAM: Record<string, RegExp> = {
 const named = (name: string) => () => `${name} · Pernix`;
 const byId = (p: Params) => `${p.id} · Pernix`;
 const none = () => null;
+const itemPlaceholder = placeholder("Item");
+/** Only the History tab is built; Docs, Threads, Reports, Assignments keep the placeholder (DV7a, DV7b). */
+export const ItemTab = ({ params }: { params: Params }) =>
+  params.tab === undefined || params.tab === "history"
+    ? h(ItemRoute, { params })
+    : h(itemPlaceholder, null);
 
 /** W2-W4 replace a `placeholder(...)` with their page (R2.7). Order is match precedence. */
 export const routes: Route[] = [
@@ -47,7 +57,8 @@ export const routes: Route[] = [
     title: named("Board"),
     nav: "board",
     header: "root",
-    page: placeholder("Board"),
+    page: BoardPage,
+    loads: true,
   },
   {
     key: "needs-you",
@@ -103,7 +114,8 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: placeholder("Item"),
+    page: ItemTab,
+    loads: true,
   },
   {
     key: "item-tab",
@@ -111,7 +123,8 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: placeholder("Item"),
+    page: ItemTab,
+    loads: true,
   },
 ];
 
