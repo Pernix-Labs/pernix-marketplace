@@ -33,3 +33,4 @@ run: run_7337d647eaea
 - 2026-11-23T23:10:26Z worker_done — coord 6, sha 322fafc, Docs tab; caps raised separately in 8551f89 (spec branch head) per O1, verify on head
 - 2026-11-23T23:10:26Z verify-minted — coord 6 round 1, task task_17b0c97a6f76
 - 2026-11-23T23:11:45Z verdict — coord 6 APPROVE
+- 2026-11-23T23:14:41Z note — coord 5 done a6a188f merged; over on own lines: item group 11542/10992, confirm group 2127/256 (dialogs + css + shared Textarea/TextField chunks), 8 item routes +561..577 B; entry 40899; MoveTo/dialogs +189 under cap (chunk split)
