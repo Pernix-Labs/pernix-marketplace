@@ -170,6 +170,41 @@ test("(c) a group statically importing another capped group not on its route fai
   );
 });
 
+test("(d) a group on no route counts the capped group it statically imports", () => {
+  const MOVE = "src/move/MoveTo.tsx";
+  const DIALOGS = "src/move/dialogs.tsx";
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(MOVE, DIALOGS);
+  m[MOVE] = {
+    file: "assets/move-m.js",
+    src: MOVE,
+    isDynamicEntry: true,
+    imports: ["index.html", DIALOGS],
+  };
+  m[DIALOGS] = {
+    file: "assets/dialogs-g.js",
+    src: DIALOGS,
+    isDynamicEntry: true,
+    imports: ["index.html"],
+  };
+  const files = {
+    ...base,
+    "assets/move-m.js": "mv",
+    "assets/dialogs-g.js": "dialogs",
+    ".vite/manifest.json": JSON.stringify(m),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    expect(errors).toEqual([]);
+    expect(lines).toContain(
+      `${String(gz("mv") + gz("dialogs")).padStart(8)}  group ${MOVE} (cap ${CAPS[MOVE]})`,
+    );
+    expect(lines).toContain(
+      `${String(gz("dialogs")).padStart(8)}  group ${DIALOGS} (cap ${CAPS[DIALOGS]})`,
+    );
+  });
+});
+
 test("(a) threads group skips the ItemPage chunk it imports; (b) the threads route counts ItemPage once", () => {
   const THREADS = "src/threads/ThreadsTab.tsx";
   const m = JSON.parse(manifest());

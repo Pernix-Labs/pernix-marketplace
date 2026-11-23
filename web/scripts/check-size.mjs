@@ -89,8 +89,9 @@ export function entryFiles(dir) {
  * Lazy groups from a Vite manifest: one per dynamic entry, its file + css + transitive non-entry imports.
  * A chunk counts as a dynamic entry when flagged or dynamically imported: Vite drops the flag and `src`
  * on a dynamic target that is also imported statically, so such a chunk is keyed by the cap whose file name matches its `name`.
- * A static import of another dynamic entry with its own cap is not walked: it is listed in `skips`,
- * and `check` fails any route that has the importing group without the imported one (foreman msg_663362afa283).
+ * A static import of another dynamic entry with its own cap is not walked when the importing group is on a route:
+ * it is listed in `skips`, and `check` fails any route that has the importing group without the imported one
+ * (foreman msg_663362afa283). A group on no route walks it, so its cap counts the imported bytes (foreman msg_e01fca2417da).
  * @param {Record<string, Chunk>} manifest
  * @param {Set<string>} entry dist-relative files index.html loads
  */
@@ -109,6 +110,7 @@ export function groups(manifest, entry) {
   const skips = new Map();
   for (const key of dynamic) {
     const src = srcOf(key);
+    const onRoute = Object.values(ROUTES).some((srcs) => srcs.includes(src));
     const files = new Set();
     const skipped = new Set();
     const seen = new Set();
@@ -119,7 +121,7 @@ export function groups(manifest, entry) {
       for (const f of [chunk.file, ...(chunk.css ?? [])]) files.add(normalize(f));
       for (const i of chunk.imports ?? []) {
         if (isEntry(i)) continue;
-        if (i !== key && capped(i)) skipped.add(srcOf(i));
+        if (onRoute && i !== key && capped(i)) skipped.add(srcOf(i));
         else walk(i);
       }
     };
