@@ -9,7 +9,7 @@ export const ROUTE_BUDGET = 53248;
 export const CAPS = {
   "src/form/FormPage.tsx": 12288,
   "src/item/ItemPage.tsx": 9630,
-  "src/move/MoveTo.tsx": 3023,
+  "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
 };
 /** @type {Record<string, string[]>} */
@@ -88,7 +88,7 @@ export function groups(manifest, entry) {
       seen.add(k);
       const chunk = manifest[k];
       for (const f of [chunk.file, ...(chunk.css ?? [])]) files.add(normalize(f));
-      for (const i of chunk.imports ?? []) if (!isEntry(i) && !dynamic.has(i)) walk(i);
+      for (const i of chunk.imports ?? []) if (!isEntry(i)) walk(i);
     };
     walk(key);
     out.set(src, files);

@@ -9,9 +9,8 @@ import type {
   SystemStatus,
 } from "../api";
 import { sortedFlags } from "../board/Card";
-import { FailedDialog } from "../move/dialogs";
+import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
-import { MoveTo } from "../move/MoveTo";
 import { dialogFor } from "../move/needs";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
 import {
@@ -23,6 +22,7 @@ import {
   typeLabel,
 } from "../text/labels";
 import { age } from "../time";
+import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
 import { DocPips } from "../ui/DocPips";
@@ -72,6 +72,9 @@ export function Header({
   const [open, setOpen] = useState<Open | null>(null);
   const [failed, setFailed] = useState<{ g: Gesture; report: PreconditionReport } | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [ui, setUi] = useState<MoveUi | null>(null);
+  const [lazy, setLazy] = useState<"loading" | "failed" | null>(null);
+  const pending = useRef<(() => void) | null>(null);
   useEffect(() => setSlot(document.getElementById(HEADER_SLOT)), []);
 
   const seeded = () => beginMove(v.id, v.status, { item: v, onApplied: set, fresh });
@@ -84,18 +87,53 @@ export function Header({
     o.g.close();
     setOpen({ ...o, g: seeded() });
   }, [v]);
-  useEffect(() => () => openRef.current?.g.close(), []);
+  useEffect(
+    () => () => {
+      pending.current = null;
+      openRef.current?.g.close();
+    },
+    [],
+  );
   useEffect(() => {
     if (canMove) return;
+    pending.current = null;
+    setLazy(null);
     openRef.current?.g.close();
     setOpen(null);
   }, [canMove]);
 
-  const moveTo = (e: MouseEvent) =>
-    setOpen({ g: seeded(), anchor: e.currentTarget as HTMLElement });
-  const toPlanned = async (e: MouseEvent) => {
+  // DS18: Move to and its dialogs load on the first gesture; a failed load keeps the gesture for Retry.
+  const withUi = (run: () => void) => {
+    if (ui) return run();
+    pending.current = run;
+    setLazy("loading");
+    loadMoveUi().then(
+      (m) => {
+        if (pending.current !== run) return;
+        pending.current = null;
+        setUi(m);
+        setLazy(null);
+        run();
+      },
+      () => {
+        if (pending.current === run) setLazy("failed");
+      },
+    );
+  };
+  const retry = () => {
+    const run = pending.current;
+    if (run) withUi(run);
+  };
+  const moveTo = (e: MouseEvent) => {
+    const anchor = e.currentTarget as HTMLElement;
+    withUi(() => setOpen({ g: seeded(), anchor }));
+  };
+  const toPlanned = (e: MouseEvent) => {
     if (planned?.kind !== "allowed") return;
     const anchor = e.currentTarget as HTMLElement;
+    withUi(() => void planTo(anchor));
+  };
+  const planTo = async (anchor: HTMLElement) => {
     const g = seeded();
     await current(g);
     const t = g.targets?.find((x) => x.to === "planned");
@@ -118,12 +156,26 @@ export function Header({
   const has = actionsFor(v, canMove, planned?.kind === "allowed");
   const actions = [
     has.includes("planned") && (
-      <Button key="planned" variant="primary" size={size} onClick={toPlanned}>
+      <Button
+        key="planned"
+        variant="primary"
+        size={size}
+        onClick={toPlanned}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
         Move to Planned
       </Button>
     ),
     has.includes("move") && (
-      <Button key="move" variant="secondary" size={size} onClick={moveTo}>
+      <Button
+        key="move"
+        variant="secondary"
+        size={size}
+        onClick={moveTo}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
         Move to…
       </Button>
     ),
@@ -190,15 +242,44 @@ export function Header({
             icon="more"
             label="More"
             size="touch"
-            onClick={() => setOpen({ g: seeded() })}
+            onClick={() => withUi(() => setOpen({ g: seeded() }))}
+            onPointerEnter={prefetch}
+            onFocus={prefetch}
           />,
           slot,
         )}
-      {open && (
-        <MoveTo gesture={open.g} to={open.to} anchor={open.anchor} mobile={mobile} onDone={close} />
+      {lazy === "loading" && (
+        <Banner
+          tone="info"
+          role="status"
+          title="Loading Move to…"
+          size={mobile ? "mobile" : "desktop"}
+        />
       )}
-      {failed && (
-        <FailedDialog
+      {lazy === "failed" && (
+        <Banner
+          tone="error"
+          role="alert"
+          title="Can't load Move to"
+          size={mobile ? "mobile" : "desktop"}
+          action={
+            <Button variant="secondary" size={size} onClick={retry}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {ui && open && (
+        <ui.MoveTo
+          gesture={open.g}
+          to={open.to}
+          anchor={open.anchor}
+          mobile={mobile}
+          onDone={close}
+        />
+      )}
+      {ui && failed && (
+        <ui.FailedDialog
           id={v.id}
           to="planned"
           report={failed.report}
