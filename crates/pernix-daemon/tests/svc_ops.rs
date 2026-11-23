@@ -227,10 +227,26 @@ fn status_up_down_and_not_installed() {
     let s = Svc::new("ops-status");
     let none = s.cli(&["daemon", "status"]);
     assert_eq!(none.code, 3, "{none:?}");
+    let lines: Vec<&str> = none.out.lines().collect();
+    assert_eq!(lines.len(), 5, "{none:?}");
     assert!(
-        none.err.ends_with("; next: pernix daemon install\n"),
+        lines[0].starts_with("pernixd not reachable at "),
         "{none:?}"
     );
+    assert_eq!(lines[1], "service   not installed");
+    assert_eq!(
+        lines[2],
+        format!("binaries  {} · cli 0.0.1", s.bin.display())
+    );
+    assert!(lines[3].starts_with(&format!("data      {} · log ", s.data.display())));
+    assert_eq!(lines[4], "next: pernix daemon install");
+    let j = s.cli(&["--json", "daemon", "status"]);
+    assert_eq!(j.code, 3, "{j:?}");
+    let v: serde_json::Value = serde_json::from_str(&j.out).expect("status json");
+    assert_eq!(v["health"], serde_json::Value::Null);
+    assert_eq!(v["service"], serde_json::Value::Null);
+    assert_eq!(v["installedVersion"], serde_json::Value::Null);
+    assert_eq!(v["next"], "pernix daemon install");
     assert!(s.calls().is_empty(), "no record: no manager query");
 
     s.install();

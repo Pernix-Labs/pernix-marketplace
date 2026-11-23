@@ -61,17 +61,19 @@ fn system_blocks_and_actions() {
     assert_eq!(v["push"], true);
     assert_eq!(run(&["repo", "sync", "r1"]), "queued\n");
     assert_eq!(run(&["orca", "read-now"]), "queued\n");
-    let health = run(&["daemon", "status"]);
+    let status = run(&["daemon", "status"]);
+    let health = status.lines().next().unwrap_or_default();
     let pid = std::process::id();
     assert!(
-        health.starts_with("pernix ")
+        health.starts_with("pernixd   ")
             && health.contains(&format!(
-                " protocol {} pid {pid} boot ",
+                " · protocol {} · pid {pid} · boot ",
                 pernix_api::PROTOCOL
             )),
-        "{health}"
+        "{status}"
     );
-    assert!(health.ends_with(" ui ok\n"), "{health}");
+    assert!(health.ends_with(" · ui ok"), "{status}");
+    assert!(status.contains("\nservice   not installed\n"), "{status}");
     assert!(common::calls(&fakes).is_empty());
 }
 

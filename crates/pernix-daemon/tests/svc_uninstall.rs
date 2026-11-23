@@ -19,6 +19,11 @@ fn full_uninstall_leaves_no_service_files() {
     let plist = s.def().file.expect("definition");
     let o = s.cli(&["daemon", "uninstall"]);
     assert_eq!(o.code, 0, "{o:?}");
+    let first = o.out.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("stopped") && !first.contains("disabled"),
+        "no disable on uninstall: {o:?}"
+    );
     assert!(
         o.out
             .contains("unregistered launchd io.github.pernix-labs.pernixd"),

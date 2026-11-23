@@ -10,7 +10,7 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
-    Applied, Board, Health, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered, Revoked,
+    Applied, Board, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered, Revoked,
     SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
@@ -379,9 +379,12 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
     let bogus = "it_0000000000";
 
     assert!(ok(&["help"]).contains("Usage"));
-    let health = roundtrip!(Health<'_>, json(&["daemon", "status"]));
-    assert_eq!(health["app"], "pernix");
-    assert!(ok(&["daemon", "status"]).starts_with("pernix "));
+    let status: Value = serde_json::from_str(&json(&["daemon", "status"])).unwrap();
+    assert_eq!(status["health"]["app"], "pernix");
+    assert_eq!(status["service"], Value::Null);
+    let text = ok(&["daemon", "status"]);
+    assert!(text.starts_with("pernixd   "), "{text}");
+    assert!(text.contains("\nservice   not installed\n"), "{text}");
 
     let board = roundtrip!(Board<'_>, json(&["item", "list", "--project", "proj"]));
     assert!(board["entries"].as_array().unwrap().len() >= 4);

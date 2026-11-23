@@ -4,7 +4,6 @@
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
 use std::process::Command;
 
 #[test]
@@ -69,7 +68,32 @@ fn binary_refuses_real_managers() {
     }
     let (c, e) = run(&["daemon", "status"]);
     assert_eq!(c, Some(3), "{e}");
-    assert!(e.ends_with("; next: pernix daemon install\n"), "{e}");
+    assert!(e.is_empty(), "{e}");
+
+    // With an install record each verb reaches `pernix_svc::select` and is refused there.
+    let data = home.join(".pernix");
+    std::fs::create_dir_all(&data).unwrap();
+    let rec = format!(
+        r#"{{"schema":1,"manager":"{}","name":"pernixd","definition":"{}","binDir":"{}","version":"0.0.1","protocol":1,"enabled":true,"installedAt":0}}"#,
+        if cfg!(target_os = "macos") {
+            "launchd"
+        } else {
+            "systemd"
+        },
+        root.join("def").display(),
+        home.join(".local/bin").display(),
+    );
+    std::fs::write(data.join("service.json"), &rec).unwrap();
+    for verb in ["start", "stop", "restart"] {
+        let (c, e) = run(&["daemon", verb]);
+        assert_eq!((c, e.as_str()), (Some(5), not_live), "{verb}");
+    }
+    let (c, e) = run(&["daemon", "status"]);
+    assert_eq!(c, Some(3), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(data.join("service.json")).unwrap(),
+        rec
+    );
 
     assert!(
         !marker.exists(),
@@ -79,6 +103,5 @@ fn binary_refuses_real_managers() {
     for p in ["Library/LaunchAgents", ".config/systemd", ".local/bin"] {
         assert!(!home.join(p).exists(), "{p} created");
     }
-    assert!(!Path::new(&home.join(".pernix").join("service.json")).exists());
     std::fs::remove_dir_all(&root).unwrap();
 }

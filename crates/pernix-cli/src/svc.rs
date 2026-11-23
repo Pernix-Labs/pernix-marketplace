@@ -38,7 +38,7 @@ pub fn run(d: &Daemon, global: &Global, env: &Env, out: &mut dyn Write, err: &mu
         Err(line) => return fail(err, Local::Usage, &line),
     };
     let r = match d {
-        Daemon::Status => return status(&ctx, global, env, out, err),
+        Daemon::Status => return status(&ctx, global, out, err),
         Daemon::Install { from } => install(&ctx, from.as_deref()),
         Daemon::Uninstall { purge } => uninstall(&ctx, *purge),
         Daemon::Start => op(&ctx, Verb::Start),
@@ -491,7 +491,7 @@ fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
         lines.push("nothing to uninstall".to_owned());
     } else {
         if let Some(s) = rep.stopped.filter(|s| *s != Stopped::NotRunning) {
-            lines.push(stopped_line(s));
+            lines.push(stopped_line(s, ""));
         }
         if rep.unregistered {
             lines.push(format!("unregistered {} {}", kind.as_str(), def.name));
@@ -511,12 +511,12 @@ fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
     })
 }
 
-fn stopped_line(s: Stopped) -> String {
+fn stopped_line(s: Stopped, how: &str) -> String {
     match s {
-        Stopped::NotRunning => "stopped (disabled); it was not running".to_owned(),
-        Stopped::Graceful => "stopped (disabled)".to_owned(),
-        Stopped::Manager => "stopped (disabled) by the service manager".to_owned(),
-        Stopped::Killed(pid) => format!("stopped (disabled): killed pid {pid}"),
+        Stopped::NotRunning => format!("stopped{how}; it was not running"),
+        Stopped::Graceful => format!("stopped{how}"),
+        Stopped::Manager => format!("stopped{how} by the service manager"),
+        Stopped::Killed(pid) => format!("stopped{how}: killed pid {pid}"),
     }
 }
 
@@ -560,7 +560,11 @@ fn op(ctx: &Ctx<'_>, verb: Verb) -> Res {
             (Some(s), Some(id))
         }
     };
-    let mut lines: Vec<String> = stopped.map(stopped_line).into_iter().collect();
+    // R6: stop and restart disable first; uninstall stops without disable.
+    let mut lines: Vec<String> = stopped
+        .map(|s| stopped_line(s, " (disabled)"))
+        .into_iter()
+        .collect();
     lines.extend(id.as_ref().map(running));
     Ok(SvcReport {
         verb: name,
@@ -570,15 +574,17 @@ fn op(ctx: &Ctx<'_>, verb: Verb) -> Res {
     })
 }
 
-/// `--json` document of `daemon status` with an install record (R7.1).
+/// `--json` document of `daemon status` (R7.1).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SvcStatus {
     /// `None` when unreachable.
     health: Option<HealthOut>,
-    service: ServiceOut,
-    bin_dir: PathBuf,
-    installed_version: String,
+    /// `None` when not installed.
+    service: Option<ServiceOut>,
+    /// `None` without HOME (USERPROFILE) and no install record.
+    bin_dir: Option<PathBuf>,
+    installed_version: Option<String>,
     cli_version: &'static str,
     data_dir: PathBuf,
     log_file: PathBuf,
@@ -616,43 +622,20 @@ struct ServiceOut {
     definition_present: Option<bool>,
 }
 
-/// R7: one healthz, one manager query; no record → the P6 health line (nothing installed).
-fn status(
-    ctx: &Ctx<'_>,
-    global: &Global,
-    env: &Env,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
-    let Some(rec) = record::read(&ctx.data) else {
-        return health_only(global, env, out, err);
-    };
+/// R7: one healthz, one manager query (none without an install record).
+fn status(ctx: &Ctx<'_>, global: &Global, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let rec = record::read(&ctx.data);
     let health = ctx.daemon().healthz();
-    let (loaded, running, error) = match recorded(ctx, Some(&rec))
-        .and_then(|(kind, def)| Ok((ctx.manager(kind)?, def)))
-        .and_then(|(mut m, def)| m.query(&def).map_err(local))
-    {
-        Ok(s) => (Some(s.loaded), s.running, None),
-        Err((_, e)) => (None, None, Some(e)),
-    };
-    let def_file = (rec.manager != Kind::RunKey).then(|| PathBuf::from(&rec.definition));
-    let exe = if ctx.os() == Os::Windows {
-        "pernixd.exe"
-    } else {
-        "pernixd"
-    };
-    let interrupted = rec.bin_dir.join(format!("{exe}.old")).exists();
-    let next = health.is_none().then_some("pernix daemon start");
-    let s = SvcStatus {
-        health: health.as_ref().map(|h| HealthOut {
-            app: h.id.app.clone(),
-            version: h.id.version.clone(),
-            protocol: h.id.protocol,
-            pid: h.id.pid,
-            boot: format!("{:016x}", h.id.boot),
-            ui: h.ui.clone(),
-        }),
-        service: ServiceOut {
+    let service = rec.as_ref().map(|rec| {
+        let (loaded, running, error) = match recorded(ctx, Some(rec))
+            .and_then(|(kind, def)| Ok((ctx.manager(kind)?, def)))
+            .and_then(|(mut m, def)| m.query(&def).map_err(local))
+        {
+            Ok(s) => (Some(s.loaded), s.running, None),
+            Err((_, e)) => (None, None, Some(e)),
+        };
+        let def_file = (rec.manager != Kind::RunKey).then(|| PathBuf::from(&rec.definition));
+        ServiceOut {
             manager: rec.manager,
             name: rec.name.clone(),
             enabled: rec.enabled,
@@ -662,9 +645,37 @@ fn status(
             error,
             definition: rec.definition.clone(),
             definition_present: def_file.as_ref().map(|f| f.is_file()),
-        },
-        bin_dir: rec.bin_dir.clone(),
-        installed_version: rec.version,
+        }
+    });
+    let bin_dir = rec.as_ref().map_or_else(
+        || paths::bin_dir(&ctx.base).map(|b| b.path().to_owned()),
+        |r| Some(r.bin_dir.clone()),
+    );
+    let exe = if ctx.os() == Os::Windows {
+        "pernixd.exe"
+    } else {
+        "pernixd"
+    };
+    let interrupted = bin_dir
+        .as_ref()
+        .is_some_and(|b| b.join(format!("{exe}.old")).exists());
+    let next = health.is_none().then_some(if rec.is_some() {
+        "pernix daemon start"
+    } else {
+        "pernix daemon install"
+    });
+    let s = SvcStatus {
+        health: health.as_ref().map(|h| HealthOut {
+            app: h.id.app.clone(),
+            version: h.id.version.clone(),
+            protocol: h.id.protocol,
+            pid: h.id.pid,
+            boot: format!("{:016x}", h.id.boot),
+            ui: h.ui.clone(),
+        }),
+        service,
+        bin_dir,
+        installed_version: rec.map(|r| r.version),
         cli_version: VERSION,
         data_dir: ctx.data.clone(),
         log_file: paths::log_file(&ctx.data),
@@ -698,7 +709,38 @@ fn status_lines(out: &mut dyn Write, s: &SvcStatus) -> io::Result<()> {
         )?,
         None => writeln!(out, "pernixd not reachable at {}", s.socket.display())?,
     }
-    let v = &s.service;
+    match &s.service {
+        Some(v) => service_lines(out, v)?,
+        None => writeln!(out, "service   not installed")?,
+    }
+    if let Some(bin) = &s.bin_dir {
+        match &s.installed_version {
+            Some(v) => writeln!(
+                out,
+                "binaries  {} · installed {v} · cli {}",
+                bin.display(),
+                s.cli_version
+            )?,
+            None => writeln!(out, "binaries  {} · cli {}", bin.display(), s.cli_version)?,
+        }
+    }
+    writeln!(
+        out,
+        "data      {} · log {} · socket {}",
+        s.data_dir.display(),
+        s.log_file.display(),
+        s.socket.display()
+    )?;
+    if s.interrupted {
+        writeln!(out, "interrupted install: run pernix daemon install")?;
+    }
+    if let Some(n) = s.next {
+        writeln!(out, "next: {n}")?;
+    }
+    Ok(())
+}
+
+fn service_lines(out: &mut dyn Write, v: &ServiceOut) -> io::Result<()> {
     let enabled = if v.enabled { "enabled" } else { "disabled" };
     let state = match (&v.error, v.loaded, v.running) {
         (Some(e), _, _) => format!("query failed: {e}"),
@@ -722,31 +764,10 @@ fn status_lines(out: &mut dyn Write, s: &SvcStatus) -> io::Result<()> {
     } else {
         ""
     };
-    writeln!(out, "          definition {}{missing}", v.definition)?;
-    writeln!(
-        out,
-        "binaries  {} · installed {} · cli {}",
-        s.bin_dir.display(),
-        s.installed_version,
-        s.cli_version
-    )?;
-    writeln!(
-        out,
-        "data      {} · log {} · socket {}",
-        s.data_dir.display(),
-        s.log_file.display(),
-        s.socket.display()
-    )?;
-    if s.interrupted {
-        writeln!(out, "interrupted install: run pernix daemon install")?;
-    }
-    if let Some(n) = s.next {
-        writeln!(out, "next: {n}")?;
-    }
-    Ok(())
+    writeln!(out, "          definition {}{missing}", v.definition)
 }
 
-/// Nothing installed: the P6 health read (R1.4), whose unreachable line names `pernix daemon install`.
+/// No data dir: the P6 health read (R1.4), whose unreachable line names `pernix daemon install`.
 fn health_only(global: &Global, env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let (method, path) = forms::HEALTH;
     let plan = Plan {
