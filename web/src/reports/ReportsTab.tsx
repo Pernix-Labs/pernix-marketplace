@@ -1,9 +1,252 @@
+import "./reports.css";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import type { ActorView, AttachmentView, RunView, Verdict } from "../api";
+import { useRendered } from "../docs/rendered";
+import { timeText } from "../docs/text";
 import type { PartProps } from "../item/panels";
+import { Link, navigate, useRoute } from "../router";
+import { phaseText, verdictText } from "../text/review";
+import { useNow } from "../time";
+import { Assignee } from "../ui/Assignee";
+import { Button } from "../ui/Button";
+import { EmptyState } from "../ui/EmptyState";
+import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { useMobile } from "../ui/media";
+import { Skeleton } from "../ui/Skeleton";
+import { defaultReport, reportRows, runSummary } from "./model";
+import { Chip, RunTable } from "./RunTable";
+import {
+  BACK,
+  CODE_REVIEW,
+  EMPTY_BODY,
+  EMPTY_TITLE,
+  FAIL_ROUTES,
+  headText,
+  LOAD_FAILED,
+  QA,
+  RUNNING,
+  reviewedBy,
+  roundText,
+  runText,
+  runTitle,
+  summaryText,
+} from "./text";
 
-export function ReportsTab(_: PartProps) {
+const VerdictChip = ({ v }: { v: Verdict | null }) =>
+  v ? (
+    <Chip tone={v === "pass" ? "pass" : "fail"} text={verdictText(v)} />
+  ) : (
+    <Chip tone="running" text={RUNNING} />
+  );
+
+const Actor = ({ a }: { a: ActorView | null }) =>
+  a === null ? null : a === "system" ? <span>system</span> : <Assignee assignee={a} />;
+
+const name = (a: ActorView) => (typeof a === "object" ? a.agent.agent : a);
+
+function runTone(run: RunView) {
+  const s = runSummary(run);
+  return s.fail ? "FAIL" : s.blocked ? "BLOCKED" : "PASS";
+}
+
+type RowProps = {
+  href: string | null;
+  on: boolean;
+  head: ComponentChildren;
+  who: ComponentChildren;
+  file: string | null;
+};
+
+/** A row links only once its report exists (R13.4). */
+function Row({ href, on, head, who, file }: RowProps) {
+  const body = (
+    <>
+      <span class="px-rlist__head">{head}</span>
+      {who}
+      {file && <span class="px-rlist__file">{file}</span>}
+    </>
+  );
   return (
-    <section class="px-panel" aria-label="Reports">
-      <h2 class="px-panel__title">Reports</h2>
+    <li>
+      {href ? (
+        <Link class="px-rlist__row" href={href} aria-current={on ? "true" : undefined}>
+          {body}
+        </Link>
+      ) : (
+        <div class="px-rlist__row">{body}</div>
+      )}
+    </li>
+  );
+}
+
+export function ReportsTab({ view }: PartProps) {
+  const { url } = useRoute();
+  const mobile = useMobile();
+  const now = useNow();
+  const base = `/items/${view.id}/reports`;
+  const rows = reportRows(view);
+  const reports = [
+    ...rows.rounds.map((r) => r.file),
+    rows.cases?.review ?? null,
+    ...rows.runs.map((r) => r.file),
+  ].filter((a): a is AttachmentView => a !== null);
+  const q = new URLSearchParams(url.split("?")[1] ?? "").get("report");
+  const known = reports.some((a) => a.id === q);
+  const sel = known ? q : mobile ? null : defaultReport(view);
+  useEffect(() => {
+    if (q !== null && !known) navigate(base, { replace: true });
+  }, [q, known, base]);
+  const painted = useRef(false);
+  useLayoutEffect(() => {
+    if (painted.current) return;
+    painted.current = true;
+    requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:reports-paint"), 0));
+  }, []);
+  const body = useRendered(view.id, sel);
+  const size = mobile ? "mobile" : "page";
+
+  if (!rows.rounds.length && !rows.cases && !rows.runs.length)
+    return (
+      <section class="px-reports" aria-label="Reports">
+        <EmptyState title={EMPTY_TITLE} size={size}>
+          {EMPTY_BODY}
+        </EmptyState>
+      </section>
+    );
+
+  const href = (a: AttachmentView | null) => (a ? `${base}?report=${a.id}` : null);
+  const fileText = (a: AttachmentView | null) => (a ? `${a.name} · ${timeText(a.at, now)}` : null);
+  const c = rows.cases;
+  const list = (
+    <div class="px-reports__list">
+      {rows.rounds.length > 0 && (
+        <section class="px-panel" aria-label={CODE_REVIEW}>
+          <h2 class="px-panel__title">{CODE_REVIEW}</h2>
+          <ul class="px-rlist">
+            {rows.rounds.map((r) => (
+              <Row
+                key={r.n}
+                href={href(r.file)}
+                on={!!r.file && r.file.id === sel}
+                head={
+                  <>
+                    {roundText(r.n)}
+                    <VerdictChip v={r.report ? r.verdict : null} />
+                  </>
+                }
+                who={<Actor a={r.reviewer} />}
+                file={fileText(r.file)}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+      {(c || rows.runs.length > 0) && (
+        <section class="px-panel" aria-label={QA}>
+          <header class="px-panel__head">
+            <h2 class="px-panel__title">{QA}</h2>
+            <span class="px-panel__meta">{phaseText(view.qa.phase)}</span>
+          </header>
+          <ul class="px-rlist">
+            {c && (
+              <Row
+                href={href(c.review)}
+                on={!!c.review && c.review.id === sel}
+                head={
+                  <>
+                    {phaseText("cases")}
+                    <VerdictChip v={c.caseVerdict} />
+                    {c.caseReviewer && (
+                      <span class="px-rlist__meta">{reviewedBy(name(c.caseReviewer))}</span>
+                    )}
+                  </>
+                }
+                who={<Actor a={c.caseAuthor} />}
+                file={c.cases?.name ?? null}
+              />
+            )}
+            {rows.runs.map((r) => {
+              const t = runTone(r.run);
+              return (
+                <Row
+                  key={r.n}
+                  href={href(r.file)}
+                  on={!!r.file && r.file.id === sel}
+                  head={
+                    <>
+                      {runText(r.n)}
+                      <Chip tone={t.toLowerCase()} text={t} />
+                      <span class="px-rlist__meta">{headText(r.run.head)}</span>
+                    </>
+                  }
+                  who={<Actor a={r.run.by} />}
+                  file={fileText(r.file)}
+                />
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+
+  const run = rows.runs.find((r) => r.file && r.file.id === sel);
+  const report =
+    body.state === "ok" ? (
+      <MarkdownHtml html={body.html} />
+    ) : body.state === "failed" ? (
+      <EmptyState
+        title={LOAD_FAILED}
+        size={size}
+        action={
+          <Button size={mobile ? "touch" : "sm"} onClick={body.retry}>
+            Retry
+          </Button>
+        }
+      />
+    ) : (
+      <div aria-busy="true">
+        <Skeleton />
+        <Skeleton />
+        <Skeleton />
+      </div>
+    );
+  const right = sel && (
+    <section class="px-panel px-reports__open" aria-label="Report">
+      {run && (
+        <>
+          <header class="px-panel__head">
+            <h2 class="px-panel__title">{runTitle(run.n, run.run.head)}</h2>
+            <span class="px-panel__meta">{summaryText(runSummary(run.run))}</span>
+          </header>
+          <RunTable cases={run.run.cases} stacked={mobile} />
+          <p class="px-reports__note">{FAIL_ROUTES}</p>
+        </>
+      )}
+      {report}
+    </section>
+  );
+
+  return (
+    <section class="px-reports" aria-label="Reports">
+      {mobile ? (
+        right ? (
+          <>
+            <Link href={base} class="px-reports__back">
+              {BACK}
+            </Link>
+            {right}
+          </>
+        ) : (
+          list
+        )
+      ) : (
+        <div class="px-reports__split">
+          {list}
+          {right}
+        </div>
+      )}
     </section>
   );
 }

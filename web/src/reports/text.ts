@@ -1,7 +1,3 @@
-import type { Stage } from "../api";
-import { stageLabel } from "../text/labels";
-import { ordinal } from "./model";
-
 export const CODE_REVIEW = "Code Review";
 export const QA = "QA";
 export const RUNNING = "Running";
@@ -23,8 +19,3 @@ export const EMPTY_TITLE = "No reports yet";
 export const EMPTY_BODY = "Code Review and QA reports show here once agents attach them.";
 export const LOAD_FAILED = "Couldn't load this report.";
 export const BACK = "Reports";
-
-export const capTitle = (n: number, s: Stage) => `${ordinal(n)} rejection from ${stageLabel(s)}`;
-export const CAP_BODY =
-  "The foreman decides: override with a reason, or move the item back to Planned.";
-export const openReport = (name: string) => `Open ${name}`;

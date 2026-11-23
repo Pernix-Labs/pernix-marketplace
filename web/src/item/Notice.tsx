@@ -1,6 +1,6 @@
 import type { AttachmentView, ItemView, Op, Stage } from "../api";
 import { prefetchForm } from "../form/lazy";
-import { CAP_BODY, capTitle, openReport } from "../reports/text";
+import { CAP_BODY, capTitle, openReport } from "../reports/cap";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";

@@ -66,6 +66,3 @@ export function runSummary(run: RunView): {
   }
   return s;
 }
-
-const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth"];
-export const ordinal = (n: number) => ORDINALS[n - 1] ?? `${n}th`;

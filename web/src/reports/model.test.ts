@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { attachment, item } from "../../e2e/fake/fixtures";
 import type { ItemView, RunView } from "../api";
-import { defaultReport, ordinal, reportCount, reportRows, runSummary } from "./model";
-import { capTitle, summaryText } from "./text";
+import { defaultReport, reportCount, reportRows, runSummary } from "./model";
+import { summaryText } from "./text";
 
 const CODEX = {
   agent: { handle: "h2", agent: "codex", model: "gpt-5.5", foreman: false },
@@ -97,17 +97,4 @@ test("runSummary counts a waived case only as waived (R13.2)", () => {
   const s = runSummary(run);
   expect(s).toEqual({ pass: 2, fail: 1, blocked: 1, waived: 1 });
   expect(summaryText(s)).toBe("2 pass · 1 fail · 1 blocked · 1 waived");
-});
-
-test("ordinal: First..Fifth, else <n>th", () => {
-  expect([1, 2, 3, 4, 5, 6, 12].map(ordinal)).toEqual([
-    "First",
-    "Second",
-    "Third",
-    "Fourth",
-    "Fifth",
-    "6th",
-    "12th",
-  ]);
-  expect(capTitle(3, "code-review")).toBe("Third rejection from Code Review");
 });
