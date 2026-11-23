@@ -9,6 +9,7 @@ import "./editor.css";
 import { TOOL_ICONS, type ToolIcon } from "./icons";
 import {
   DESCRIPTION_HELPER,
+  DESCRIPTION_PLACEHOLDER,
   fieldKeyLabel,
   PREVIEW,
   PREVIEW_EMPTY,
@@ -34,7 +35,8 @@ export function wrap(
 }
 
 export function prefix(text: string, start: number, end: number, mark: string): Edit {
-  const from = text.lastIndexOf("\n", start - 1) + 1;
+  // lastIndexOf clamps -1 to 0, so cursor 0 would find a leading newline.
+  const from = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
   const lines = text.slice(from, end).split("\n");
   const body = lines.map((l) => mark + l).join("\n");
   return {
@@ -264,6 +266,7 @@ export function MarkdownEditor({
             id={id}
             class="px-field__input px-ed__body"
             value={value}
+            placeholder={DESCRIPTION_PLACEHOLDER}
             readOnly={readOnly}
             aria-invalid={error ? true : undefined}
             aria-describedby={`${id}-help`}

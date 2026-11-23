@@ -133,7 +133,6 @@ function Form({
     const base = view ? fromView(view) : defaults(load(), entry, from, system);
     return {
       from,
-      entry,
       base,
       values: mine?.values ?? base,
       outcome: mine?.outcome ?? null,
@@ -158,16 +157,16 @@ function Form({
   const guard = useLeaveGuard(dirty);
   const set = (patch: Partial<FormValues>) => setValues((v) => ({ ...v, ...patch }));
 
-  // R11.3: create defaults read `system.repos`, so the prefill waits for the first system read.
-  const prefilled = useRef(view !== null || system !== null);
+  // R11.3: defaults read `system.repos` and the followed board entry.
+  const prefilled = useRef(view !== null || (system !== null && board !== null));
   useEffect(() => {
-    if (prefilled.current || !system) return;
+    if (prefilled.current || !system || !board) return;
     prefilled.current = true;
-    const d = defaults(load(), init.entry, from, system);
+    const d = defaults(load(), board.entries.find((e) => e.id === from) ?? null, from, system);
     const where = { project: d.project, repo: d.repo };
     set(where);
     setBaseline((b) => ({ ...b, ...where }));
-  }, [system]);
+  }, [system, board]);
 
   const seen = useRef(view);
   useEffect(() => {
@@ -225,11 +224,11 @@ function Form({
     }
     const base = (await fresh?.()) ?? view;
     if (!base) return setBusy(false);
-    const r = await save(id, values, base, keys);
+    const r = await save(id, values, base, keys, baseline);
     const o = r.outcome;
     if (!o.errors && !o.failure && o.unsaved.length === 0) {
-      seed(r.view);
-      return leave(`/items/${id}`);
+      leave(`/items/${id}`);
+      return seed(r.view);
     }
     const k = o.errors?.locked;
     if (k) setLearned((m) => new Map(m).set(k, o.errors?.fields[k] ?? lockedIn(r.view.status)));
@@ -246,7 +245,9 @@ function Form({
       key="c"
       variant="secondary"
       size={size}
-      onClick={() => navigate(id ? `/items/${id}` : "/board")}
+      onClick={() =>
+        id ? navigate(`/items/${id}`) : history.state?.px ? history.back() : navigate("/board")
+      }
     >
       {CANCEL}
     </Button>,

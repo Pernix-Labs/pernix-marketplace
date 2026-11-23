@@ -4,7 +4,7 @@ import type { Board, DocKind, Effort, ItemView, Stage, SystemStatus } from "../a
 import { docLabel, effortLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
 import { Avatar, LOGOS } from "../ui/Avatar";
-import { Checkbox } from "../ui/Checkbox";
+import { Icon } from "../ui/Icon";
 import { Select, type SelectOption } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { FieldShell, helpAttrs, TextField } from "../ui/TextField";
@@ -341,23 +341,36 @@ export function SidePanels(
         </div>
       </Panel>
       <Panel title={fieldKeyLabel("skips")}>
-        <fieldset class="px-form__checks" data-field="skips" aria-describedby={`${uid}-skips`}>
+        <fieldset
+          class="px-form__checks"
+          data-field="skips"
+          aria-describedby={`${uid}-skips`}
+          aria-invalid={!!skips.error || undefined}
+        >
           <legend class="px-sr-only">{fieldKeyLabel("skips")}</legend>
           <div class="px-form__checkrow">
             {STAGES.map((s) => (
-              <Checkbox
-                key={s}
-                label={`Skip ${stageLabel(s)}`}
-                checked={v.skips.includes(s)}
-                disabled={skips.readOnly}
-                onChange={(on) =>
-                  set({
-                    skips: on
-                      ? STAGES.filter((x) => x === s || v.skips.includes(x))
-                      : v.skips.filter((x) => x !== s),
-                  })
-                }
-              />
+              // ui/Checkbox has no read-only state and is an entry file, so the row is inline.
+              <label key={s} class="px-check">
+                <input
+                  type="checkbox"
+                  class="px-sr-only"
+                  aria-readonly={skips.readOnly || undefined}
+                  checked={v.skips.includes(s)}
+                  onClick={(e) => skips.readOnly && e.preventDefault()}
+                  onChange={(e) =>
+                    set({
+                      skips: e.currentTarget.checked
+                        ? STAGES.filter((x) => x === s || v.skips.includes(x))
+                        : v.skips.filter((x) => x !== s),
+                    })
+                  }
+                />
+                <span class="px-check__box" aria-hidden="true">
+                  <Icon name="check" />
+                </span>
+                {`Skip ${stageLabel(s)}`}
+              </label>
             ))}
           </div>
           <p id={`${uid}-skips`} class={`px-field__helper${skips.error ? " px-form__error" : ""}`}>
@@ -396,7 +409,8 @@ export function SidePanels(
               label={fieldKeyLabel("autoMerge")}
               description={merge.error ?? merge.helper}
               checked={v.autoMerge}
-              disabled={merge.readOnly}
+              invalid={!!merge.error}
+              readOnly={merge.readOnly}
               size={mobile ? "touch" : "md"}
               onChange={(autoMerge) => set({ autoMerge })}
             />

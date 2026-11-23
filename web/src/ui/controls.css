@@ -105,6 +105,9 @@ input.px-select {
   width: 12px;
   height: 12px;
 }
+.px-select[aria-expanded="true"] .px-icon {
+  transform: rotate(180deg);
+}
 .px-token__remove:hover {
   color: var(--ink);
 }
@@ -199,7 +202,8 @@ input.px-select {
   outline: none;
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
-.px-radio:has(:disabled) {
+.px-radio:has(:disabled),
+[aria-readonly="true"] .px-radio {
   color: var(--ink-disabled);
   cursor: default;
 }
@@ -270,10 +274,12 @@ input.px-select {
   outline: none;
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
-.px-toggle:disabled {
+.px-toggle:disabled,
+.px-toggle[aria-readonly="true"] {
   background: var(--sunken);
   cursor: default;
 }
-.px-toggle[aria-checked="true"]:disabled {
+.px-toggle[aria-checked="true"]:disabled,
+.px-toggle[aria-checked="true"][aria-readonly="true"] {
   background: var(--ink-disabled);
 }

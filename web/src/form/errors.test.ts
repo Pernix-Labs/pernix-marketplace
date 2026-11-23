@@ -189,4 +189,7 @@ test("saved and unsaved sentence", () => {
   );
   expect(savedText(["title"], [])).toBe("Saved: Title.");
   expect(savedText([], ["title"])).toBe("Nothing was saved.");
+  expect(savedText(["deps"], ["deps"])).toBe(
+    "Saved: Dependencies (partly). Not saved: Dependencies.",
+  );
 });

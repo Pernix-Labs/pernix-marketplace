@@ -6,9 +6,9 @@ import { onResync, subscribe } from "../live";
 
 export const DEBOUNCE_MS = 300;
 
-const seeds = new Map<string, ItemView>();
-/** R6.3: the form hands its last applied view over, and the next reader of that id skips its first GET. */
-export const seed = (v: ItemView) => seeds.set(v.id, v);
+const seeds = new Map<string, { view: ItemView; at: unknown }>();
+/** R6.3: call right after navigating; the reader paints `v` first, then reads, on this history entry only. */
+export const seed = (v: ItemView) => seeds.set(v.id, { view: v, at: history.state });
 
 export type ItemReader = {
   now(): void;
@@ -72,8 +72,8 @@ export function itemReader(
   const offResync = onResync(() => later());
   const first = seeds.get(id);
   seeds.delete(id);
-  if (first) onResult({ ok: true, value: first, status: 200 });
-  else void now();
+  if (first && first.at === history.state) onResult({ ok: true, value: first.view, status: 200 });
+  void now();
   return {
     now,
     close() {

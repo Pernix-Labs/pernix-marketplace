@@ -6,6 +6,8 @@ export function Toggle({
   description,
   checked,
   disabled,
+  invalid,
+  readOnly,
   size = "md",
   onChange,
 }: {
@@ -13,6 +15,8 @@ export function Toggle({
   description?: string;
   checked: boolean;
   disabled?: boolean;
+  invalid?: boolean;
+  readOnly?: boolean;
   size?: "md" | "touch";
   onChange: (checked: boolean) => void;
 }) {
@@ -37,7 +41,9 @@ export function Toggle({
         aria-labelledby={id}
         aria-describedby={description && `${id}-d`}
         disabled={disabled}
-        onClick={() => onChange(!checked)}
+        aria-invalid={invalid || undefined}
+        aria-readonly={readOnly || undefined}
+        onClick={() => readOnly || onChange(!checked)}
       />
     </div>
   );

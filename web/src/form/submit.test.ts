@@ -12,6 +12,7 @@ const f = vi.hoisted(() => ({
   /** Per mutating call, in order: a failure to return, or undefined for 200. */
   fails: [] as (Fail | undefined)[],
   withView: true,
+  replayed: false,
   effect: (v: ItemView) => v,
 }));
 
@@ -47,7 +48,7 @@ function reply(path: string, body: unknown, key: string, next: () => ItemView): 
   return {
     ok: true,
     status: 200,
-    value: { item: f.view.id, replayed: false, events: [], itemView },
+    value: { item: f.view.id, replayed: f.replayed, events: [], itemView },
   };
 }
 
@@ -104,6 +105,7 @@ beforeEach(() => {
   f.gets = 0;
   f.fails = [];
   f.withView = true;
+  f.replayed = false;
   f.effect = (v) => v;
   f.view = { ...item("PX-7"), status: "planned", deps: [], skips: [] };
   handoff.set(null);
@@ -226,9 +228,18 @@ describe("create", () => {
     const keys = new Keys();
     f.fails = [net];
     await create(values(), keys);
+    f.replayed = true;
     const r = await create(values(), keys);
-    expect(r.id).toBe("PX-7");
+    expect(r).toEqual({
+      id: "PX-7",
+      outcome: { saved: [], unsaved: [], errors: null, failure: null },
+    });
     expect(f.log[1].key).toBe(f.log[0].key);
+  });
+
+  test("a 5xx create offers Retry", async () => {
+    f.fails = [{ type: "http", status: 503 }];
+    expect((await create(values(), new Keys())).outcome.failure).toBe("network");
   });
 });
 
@@ -257,6 +268,38 @@ describe("save", () => {
     f.fails = [cycle];
     const r = await save("PX-7", v, f.view, new Keys());
     expect(Object.keys(r.outcome.errors?.deps ?? {})).toEqual(["PX-2"]);
+  });
+
+  test("an untouched field changed remotely is never sent back", async () => {
+    const base = item("PX-7");
+    const mine = fromView(base);
+    f.view = { ...base, model: "sonnet" };
+    f.effect = (x) => ({ ...x, effort: "high" });
+    const r = await save("PX-7", { ...mine, title: "new" }, f.view, new Keys(), mine);
+    expect(kinds()).toEqual(["edit-title"]);
+    expect(r.outcome).toMatchObject({ saved: ["title"], unsaved: [] });
+    expect(r.view).toMatchObject({ model: "sonnet", effort: "high" });
+  });
+
+  test("a 5xx save offers Retry", async () => {
+    const base = item("PX-7");
+    f.view = base;
+    f.fails = [{ ...cycle, status: 502 } as Fail];
+    const r = await save("PX-7", { ...fromView(base), title: "new" }, base, new Keys());
+    expect(r.outcome.failure).toBe("network");
+  });
+
+  test("a gate point change that fails after the remove reports Dependencies as partly saved", async () => {
+    const base = {
+      ...item("PX-7"),
+      deps: [{ target: "PX-2", until: "merge" as const, addedAt: 0 }],
+    };
+    f.view = base;
+    f.fails = [undefined, net];
+    const v = { ...fromView(base), deps: [{ target: "PX-2", until: "start" as const }] };
+    const r = await save("PX-7", v, base, new Keys());
+    expect(kinds()).toEqual(["remove-dependency", "add-dependency"]);
+    expect(r.outcome).toMatchObject({ saved: ["deps"], unsaved: ["deps"], failure: "network" });
   });
 
   for (const withView of [true, false])

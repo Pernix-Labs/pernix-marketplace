@@ -180,17 +180,9 @@
     gap: var(--space-2) var(--space-5);
   }
 }
-.px-form .px-ed textarea.px-ed__body {
-  min-height: 176px;
-}
 .px-form output.px-field__input {
   display: flex;
   align-items: center;
-}
-@media (min-width: 640px) {
-  .px-form .px-ed textarea.px-ed__body {
-    min-height: 120px;
-  }
 }
 /* Three tokens plus the chevron overflow 320 px: let the box grow a row. */
 .px-form [data-field="autoApprove"] .px-field__box {

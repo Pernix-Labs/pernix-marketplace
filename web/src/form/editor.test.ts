@@ -29,4 +29,6 @@ describe("prefix", () => {
     expect(prefix("a\nb", 0, 0, "- [ ] ")).toEqual({ text: "- [ ] a\nb", start: 6, end: 6 }));
   test("end of text after a trailing newline", () =>
     expect(prefix("a\n", 2, 2, "- ")).toEqual({ text: "a\n- ", start: 4, end: 4 }));
+  test("start of text that begins with a newline", () =>
+    expect(prefix("\nabc", 0, 0, "## ")).toEqual({ text: "## \nabc", start: 3, end: 3 }));
 });

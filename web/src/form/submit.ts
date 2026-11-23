@@ -1,8 +1,9 @@
 import type { CommandKind, ItemView } from "../api";
+import type { Fail } from "../client/http";
 import * as client from "../client/routes";
 import { type Store, store } from "../store";
 import { type FormErrors, toErrors } from "./errors";
-import { createPlan, diff, type FieldKey, type FormValues } from "./state";
+import { createPlan, diff, type FieldKey, type FormValues, merge } from "./state";
 
 export type SubmitOutcome = {
   saved: FieldKey[];
@@ -36,16 +37,17 @@ export const handoff: Store<{
   keys: Keys;
 } | null> = store(null);
 
-/** A field counts as saved only when none of its commands is left unsent. */
 function outcome(
   saved: FieldKey[],
   unsaved: FieldKey[],
   errors: FormErrors | null,
   failure: SubmitOutcome["failure"],
 ): SubmitOutcome {
-  const u = [...new Set(unsaved)];
-  return { saved: [...new Set(saved)].filter((k) => !u.includes(k)), unsaved: u, errors, failure };
+  return { saved: [...new Set(saved)], unsaved: [...new Set(unsaved)], errors, failure };
 }
+
+const retryable = (f: Fail) =>
+  f.type === "network" || ("status" in f && f.status >= 500) ? "network" : null;
 
 const followField = (c: CommandKind): FieldKey => (c.kind === "set-skips" ? "skips" : "deps");
 
@@ -58,12 +60,7 @@ export async function create(
   if (!r.ok)
     return {
       id: null,
-      outcome: outcome(
-        [],
-        [],
-        toErrors(r.fail, null),
-        r.fail.type === "network" ? "network" : null,
-      ),
+      outcome: outcome([], [], toErrors(r.fail, null), retryable(r.fail)),
     };
   keys.done(body);
   const id = r.value.item;
@@ -76,7 +73,7 @@ export async function create(
         saved,
         followUps.slice(i).map(followField),
         toErrors(c.fail, field),
-        c.fail.type === "network" ? "network" : null,
+        retryable(c.fail),
       );
       handoff.set({ id, values: v, outcome: out, keys });
       return { id, outcome: out };
@@ -87,17 +84,18 @@ export async function create(
   return { id, outcome: outcome(saved, [], null, null) };
 }
 
-/** DS5: one command at a time, plan recomputed from the latest view after every 200. */
+/** DS5: one command at a time, plan recomputed from the latest view after every 200; untouched fields follow it (R7.1). */
 export async function save(
   id: string,
   v: FormValues,
   view: ItemView,
   keys: Keys,
+  baseline?: FormValues,
 ): Promise<{ view: ItemView; outcome: SubmitOutcome }> {
   const saved: FieldKey[] = [];
   let last = "";
   for (;;) {
-    const plan = diff(v, view);
+    const plan = diff(baseline ? merge(v, baseline, view).values : v, view);
     const rest = plan.map((p) => p.field);
     if (plan.length === 0) return { view, outcome: outcome(saved, [], null, null) };
     const { cmd, field } = plan[0];
@@ -107,12 +105,7 @@ export async function save(
     if (!r.ok)
       return {
         view,
-        outcome: outcome(
-          saved,
-          rest,
-          toErrors(r.fail, field),
-          r.fail.type === "network" ? "network" : null,
-        ),
+        outcome: outcome(saved, rest, toErrors(r.fail, field), retryable(r.fail)),
       };
     keys.done(cmd);
     saved.push(field);
@@ -123,12 +116,7 @@ export async function save(
       if (!g.ok)
         return {
           view,
-          outcome: outcome(
-            saved,
-            rest.slice(1),
-            toErrors(g.fail, field),
-            g.fail.type === "network" ? "network" : null,
-          ),
+          outcome: outcome(saved, rest.slice(1), toErrors(g.fail, field), retryable(g.fail)),
         };
       view = g.value;
     }

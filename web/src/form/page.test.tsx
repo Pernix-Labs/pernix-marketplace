@@ -43,6 +43,7 @@ vi.mock("../item/useItem", () => ({
 
 const { FormPage, Failure } = await import("./FormPage");
 const { SidePanels, toSelect } = await import("./SidePanels");
+const { MainPanel } = await import("./MainPanel");
 const { handoff, Keys } = await import("./submit");
 const { defaults, fromView, projectOptions } = await import("./state");
 
@@ -74,6 +75,40 @@ const side = (sys: SystemStatus | null, type: "one-off" | "spec" = "one-off") =>
       depErrors={{}}
     />,
   );
+
+test("F6: errors mark Type, Stages and Auto Merge invalid; locks are aria-readonly, not disabled", () => {
+  const values = {
+    ...defaults(EMPTY, null, null, mixed),
+    type: "spec" as const,
+    skips: ["qa" as const],
+  };
+  const field = () => ({ readOnly: true, helper: "Locked in In Progress.", error: "Bad." });
+  const p = { values, set: () => {}, field, mobile: false };
+  const html =
+    renderToString(<MainPanel {...p} item={ID} followUp={null} roHelp={null} />) +
+    renderToString(
+      <SidePanels {...p} system={mixed} board={board} view={null} baseSkips={[]} depErrors={{}} />,
+    );
+  const tag = (re: RegExp) => html.match(re)?.[0] ?? "";
+  for (const t of [
+    tag(/<fieldset class="px-radios"[^>]*>/),
+    tag(/<fieldset class="px-form__checks"[^>]*>/),
+    tag(/<button[^>]*role="switch"[^>]*>/),
+  ]) {
+    expect(t).toContain('aria-invalid="true"');
+    expect(t).not.toContain("disabled");
+  }
+  expect(tag(/<fieldset class="px-radios"[^>]*>/)).toContain('aria-readonly="true"');
+  expect(tag(/<button[^>]*role="switch"[^>]*>/)).toContain('aria-readonly="true"');
+  expect(count(html, 'type="checkbox"')).toBe(3);
+  expect(html).not.toMatch(/type="checkbox"[^>]*disabled/);
+  expect(count(html, 'type="checkbox" class="px-sr-only" aria-readonly="true"')).toBe(3);
+});
+
+test("N4: description placeholder (06.4)", () =>
+  expect(create()).toContain(
+    'placeholder="Describe the outcome, constraints and how to verify it."',
+  ));
 
 describe("create", () => {
   test("One-Off: header, main and side panels, no Approvals", () => {

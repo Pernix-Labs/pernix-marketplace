@@ -166,18 +166,23 @@ test("own event arriving before the 200: applied() cancels the re-read it schedu
   r.close();
 });
 
-test("a seeded id skips its first GET once, then reads on events", async () => {
-  const { read } = reads();
+test("a seed paints first, then one background GET; a seed from an older history entry is dropped", async () => {
+  const { read, release } = reads();
+  const h = { state: {} };
+  vi.stubGlobal("history", h);
   const got = vi.fn();
-  const v = item(ID);
+  const v = { ...item(ID), title: "seeded" };
   seed(v);
   const r = itemReader(ID, got, read);
-  expect(read).not.toHaveBeenCalled();
-  expect(got).toHaveBeenCalledWith({ ok: true, value: v, status: 200 });
-  emit(ID);
-  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(got).toHaveBeenNthCalledWith(1, { ok: true, value: v, status: 200 });
   expect(read).toHaveBeenCalledTimes(1);
+  await release();
+  expect(got).toHaveBeenLastCalledWith({ ok: true, value: item(ID), status: 200 });
   r.close();
-  itemReader(ID, () => {}, read).close();
-  expect(read).toHaveBeenCalledTimes(2);
+  seed(v);
+  h.state = {};
+  const late = vi.fn();
+  itemReader(ID, late, read).close();
+  expect(late).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });

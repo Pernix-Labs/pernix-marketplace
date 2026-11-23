@@ -420,6 +420,71 @@ test("follow-up from the Done banner sends relatesTo", async ({ fake, page }) =>
   expect(createBodies(fake)[0]).toMatchObject({ relatesTo: [done], repo: "repo-1" });
 });
 
+test("Cancel on a follow-up goes back to the item", async ({ fake, page }) => {
+  const done = "it_00000000d1";
+  fake.setBoard({ ...board, entries: [{ ...entry(1), id: done, status: "done" }] });
+  fake.setItem(itemFor("done", { id: done, title: "Finished work" }));
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${done}`);
+  await expect.poll(() => fake.streams()).toBe(1);
+  await page.getByRole("link", { name: "New follow-up" }).click();
+  await expect(page).toHaveURL(new RegExp(`/items/new\\?from=${done}$`));
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(new RegExp(`/items/${done}$`));
+});
+
+test("Cancel on a direct load goes to the board", async ({ fake, page }) => {
+  await ready(page, fake);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/\/board$/);
+});
+
+test("cold load of a follow-up prefills from the followed item, not the filter", async ({
+  fake,
+  page,
+}) => {
+  const done = "it_00000000d1";
+  fake.setSystem(mixed);
+  fake.setBoard({
+    ...board,
+    entries: [{ ...entry(1), id: done, status: "done", project: "pernix", repo: "repo-1" }],
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "pernix.board.filters",
+      JSON.stringify({
+        v: 1,
+        projects: ["other"],
+        repos: [],
+        mine: false,
+        types: [],
+        flags: [],
+        text: "",
+      }),
+    ),
+  );
+  const release = fake.hold("/api/board");
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/new?from=${done}`);
+  await expect(page.getByRole("heading", { level: 1, name: "New item" })).toBeAttached();
+  release();
+  await expect(select(page, "Project")).toHaveText("pernix");
+  await expect(select(page, "Repo")).toHaveText("alpha-repo");
+});
+
+test("description editor is 07 Md 120 / Touch 176 in Write and Preview", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await ready(page, fake);
+  const h = isMobile ? 176 : 120;
+  const body = page.locator(".px-ed__body");
+  expect((await body.boundingBox())?.height).toBe(h);
+  await page.getByRole("button", { name: "Preview" }).click();
+  expect((await body.boundingBox())?.height).toBe(h);
+});
+
 test("success opens the item page", async ({ fake, page }) => {
   createsFromBody(fake);
   await ready(page, fake);

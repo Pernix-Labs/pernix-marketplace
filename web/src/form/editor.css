@@ -45,7 +45,8 @@
 }
 .px-ed__body {
   box-sizing: border-box;
-  height: 300px;
+  flex: none;
+  height: 120px;
   padding: 10px 12px;
   overflow: auto;
 }
@@ -74,7 +75,7 @@
   height: 36px;
 }
 .px-ed--touch .px-ed__body {
-  height: 340px;
+  height: 176px;
 }
 .px-ed--touch textarea.px-ed__body {
   font: var(--type-touch-16);

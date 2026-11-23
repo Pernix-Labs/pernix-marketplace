@@ -43,7 +43,8 @@ export function MainPanel({
           helper={type.error ?? type.helper}
           options={TYPES.map((t) => ({ value: t, label: typeLabel(t) }))}
           value={v.type}
-          disabled={type.readOnly}
+          invalid={!!type.error}
+          readOnly={type.readOnly}
           onChange={(t) => set({ type: t as ItemType })}
         />
       </div>

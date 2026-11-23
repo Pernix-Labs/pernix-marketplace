@@ -61,6 +61,7 @@ export const RETRY = "Retry";
 export const TYPE_HELPER = "Spec items get Requirements, Design and Tasks to approve.";
 export const TITLE_HELPER = "Up to 120 characters.";
 export const DESCRIPTION_HELPER = "Markdown.";
+export const DESCRIPTION_PLACEHOLDER = "Describe the outcome, constraints and how to verify it.";
 export const PROJECT_HELPER = "Prefilled from the board filter.";
 export const REPO_HELPER = "The item lives in this repo's board.";
 export const AGENT_HELPER = "From the Pernix agent matrix.";

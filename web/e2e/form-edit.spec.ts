@@ -76,6 +76,10 @@ function engine(fake: Fake, v: ItemView, refuse?: (c: CommandKind) => "destroy" 
     fake.setItem(cur);
     return { status: 200, body: { item: id, replayed: false, events: [], itemView: cur } };
   });
+  return (p: Partial<ItemView>) => {
+    cur = { ...cur, ...p };
+    fake.setItem(cur);
+  };
 }
 
 const commands = (fake: Fake) =>
@@ -87,6 +91,9 @@ const gets = (fake: Fake) => fake.requests.filter((r) => r === `GET /api/items/$
 const save = (page: Page) => page.getByRole("button", { name: "Save changes" });
 const banner = (page: Page) => page.locator(".px-form__banner");
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
+
+const live = (fake: Fake, key: string) =>
+  fake.emit({ ...event(ID), id: { item: ID, key, group: 0 } });
 
 async function pick(page: Page, label: string, option: string) {
   await field(page, label).click();
@@ -135,7 +142,7 @@ test("C3: dropped edit-agent-model, Retry resends only it with its key", async (
   expect(new Set(log.map((c) => c.key)).size).toBe(3);
 });
 
-test("Save success lands on the item page with saved values and no second GET", async ({
+test("Save success paints the saved view, then reads once in the background", async ({
   fake,
   page,
 }) => {
@@ -143,11 +150,37 @@ test("Save success lands on the item page with saved values and no second GET", 
   await ready(page, fake);
   await field(page, "Title").fill("Saved title");
   const before = gets(fake);
+  let held = () => {};
+  const gate = new Promise<void>((ok) => (held = ok));
+  let asked = 0;
+  await page.route(`**/api/items/${ID}`, async (r) => {
+    if (r.request().method() === "GET") {
+      asked++;
+      await gate;
+    }
+    await r.continue();
+  });
   await save(page).click();
   await expect(page).toHaveURL(`/items/${ID}`);
   await expect(page.getByText("Saved title").first()).toBeVisible();
+  await expect.poll(() => asked).toBe(1);
+  held();
   await page.waitForTimeout(500); // longer than the item reader debounce
-  expect(gets(fake)).toBe(before);
+  expect(gets(fake)).toBe(before + 1);
+  expect(commands(fake).map((c) => c.kind)).toEqual(["edit-title"]);
+});
+
+test("Save during the re-read keeps another actor's change to an untouched field", async ({
+  fake,
+  page,
+}) => {
+  const other = engine(fake, base());
+  await ready(page, fake);
+  await field(page, "Title").fill("Mine");
+  other({ model: "sonnet" });
+  live(fake, "k-live-model");
+  await save(page).click(); // before the 300 ms debounce fires
+  await expect(page).toHaveURL(`/items/${ID}`);
   expect(commands(fake).map((c) => c.kind)).toEqual(["edit-title"]);
 });
 
@@ -248,9 +281,6 @@ test("gate change sends remove + add", async ({ fake, page }) => {
   ]);
 });
 
-const live = (fake: Fake, key: string) =>
-  fake.emit({ ...event(ID), id: { item: ID, key, group: 0 } });
-
 test("live change: edited field keeps mine with a note, untouched field follows", async ({
   fake,
   page,
@@ -274,4 +304,7 @@ test("item turns Done while editing -> read-only", async ({ fake, page }) => {
   await expect(page.getByText("This item is read-only.").first()).toBeVisible();
   await expect(save(page)).toHaveCount(0);
   await expect(field(page, "Title")).not.toBeEditable();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(`/items/${ID}`);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import { Overview } from "../item/Overview";
+import { Icon } from "./Icon";
 import { MarkdownHtml } from "./MarkdownHtml";
+import { Menu } from "./Menu";
 import { Radio } from "./Radio";
 import { Select, type SelectOption } from "./Select";
 import { Toggle } from "./Toggle";
@@ -87,6 +90,26 @@ describe("Select", () => {
     expect(s).not.toContain("aria-expanded");
     expect(s).not.toContain("px-token__remove");
     expect(s).not.toContain("chevron");
+    expect(s).toContain(renderToString(<Icon name="lock" />));
+  });
+
+  test("a disabled option is aria-disabled", () => {
+    const s = renderToString(
+      <Menu
+        label="Project"
+        groups={[{ items: [{ label: "orphan", disabled: true, onSelect: noop }] }]}
+        onClose={noop}
+        opener={{ current: null }}
+      />,
+    );
+    expect(s).toContain('aria-disabled="true"');
+  });
+
+  test("the chevron points up while open (02.3 Open)", () => {
+    const css = readFileSync(new URL("./controls.css", import.meta.url), "utf8");
+    expect(css).toMatch(
+      /\.px-select\[aria-expanded="true"\] \.px-icon \{\s*transform: rotate\(180deg\);/,
+    );
   });
 });
 
@@ -104,12 +127,31 @@ describe("Radio", () => {
         onChange={noop}
       />,
     );
-    expect(s).toMatch(/^<fieldset class="px-radios" aria-describedby="[^"]+-help">/);
+    expect(s).toMatch(
+      /^<fieldset class="px-radios" aria-describedby="[^"]+-help" role="radiogroup">/,
+    );
     expect(s).toContain('<legend class="px-field__label">Type</legend>');
     expect(count(s, 'type="radio"')).toBe(2);
     expect(s).toMatch(/value="one-off" checked/);
     expect(s).toMatch(/value="spec" disabled/);
     expect(count(s, " checked")).toBe(1);
+  });
+
+  test("invalid and readOnly: aria-invalid and aria-readonly, never disabled", () => {
+    const s = renderToString(
+      <Radio
+        label="Type"
+        options={[{ value: "one-off", label: "One-Off" }]}
+        value="one-off"
+        invalid
+        readOnly
+        onChange={noop}
+      />,
+    );
+    expect(s).toContain('role="radiogroup"');
+    expect(s).toContain('aria-invalid="true"');
+    expect(s).toContain('aria-readonly="true"');
+    expect(s).not.toContain("disabled");
   });
 });
 
@@ -123,6 +165,15 @@ describe("Toggle", () => {
     const id = s.match(/aria-labelledby="([^"]+)"/)?.[1];
     expect(s).toContain(`<span id="${id}" class="px-toggle-row__label">Auto Merge</span>`);
     expect(s).toContain(`aria-describedby="${id}-d"`);
+  });
+
+  test("invalid and readOnly: aria-invalid and aria-readonly, never disabled", () => {
+    const s = renderToString(
+      <Toggle label="Auto Merge" checked invalid readOnly onChange={noop} />,
+    );
+    expect(s).toContain('aria-invalid="true"');
+    expect(s).toContain('aria-readonly="true"');
+    expect(s).not.toContain("disabled");
   });
 });
 

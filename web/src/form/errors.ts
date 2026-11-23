@@ -120,7 +120,7 @@ function fromRule(e: RuleError, out: FormErrors): void {
         : "unknown-item" in e
           ? e["unknown-item"]
           : null;
-    // The daemon sends unknown targets as `not-found`; kept because the type still allows it.
+    // The daemon sends `unknown-item` as 404 `not-found`; kept because the type still allows it.
     if (id !== null) {
       out.deps[id] = noItem(id);
       return;
@@ -166,9 +166,11 @@ export const countText = (n: number) =>
   n === 1 ? "1 field needs a fix" : `${n} fields need a fix`;
 
 /** One name per command: Agent and Model are saved together by `edit-agent-model`. */
-function names(keys: FieldKey[]): string {
+function names(keys: FieldKey[], partly: FieldKey[] = []): string {
   const out = keys.map((k) =>
-    k === "agent" || k === "model" ? "Agent and model" : fieldKeyLabel(k),
+    k === "agent" || k === "model"
+      ? "Agent and model"
+      : fieldKeyLabel(k) + (partly.includes(k) ? " (partly)" : ""),
   );
   return [...new Set(out)].join(", ");
 }
@@ -177,9 +179,9 @@ export function notSavedText(unsaved: FieldKey[]): string {
   return `Not saved: ${names(unsaved)}.`;
 }
 
-/** "Saved: Title, Description. Not saved: Agent and model." or "Nothing was saved." (R6.4). */
+/** "Saved: Title, Dependencies (partly). Not saved: Dependencies." or "Nothing was saved." (R6.4). */
 export function savedText(saved: FieldKey[], unsaved: FieldKey[]): string {
   if (saved.length === 0) return "Nothing was saved.";
-  const s = `Saved: ${names(saved)}.`;
+  const s = `Saved: ${names(saved, unsaved)}.`;
   return unsaved.length ? `${s} ${notSavedText(unsaved)}` : s;
 }
