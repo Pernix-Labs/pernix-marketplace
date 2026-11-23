@@ -1,5 +1,5 @@
 import "./annotate.css";
-import { useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { bytes } from "../attach/text";
 import { attachmentUrl } from "../client/routes";
 import { DocHead } from "../docs/DocHead";
@@ -15,6 +15,8 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { parseBlocks } from "./blocks";
+import { snap } from "./range";
+import { gutterKey, SelectionBar, useSelection } from "./Selection";
 import {
   addedText,
   CLOSE,
@@ -38,6 +40,12 @@ export function AnnotateView(props: PartProps) {
   const body = useRendered(view.id, md ? a.id : null);
   const base = `/items/${view.id}`;
   const size = mobile ? "mobile" : "page";
+  const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
+  const html = body.state === "ok" ? body.html : "";
+  const blocks = useMemo(() => (html ? parseBlocks(html) : []), [html]);
+  const docRef = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useSelection(blocks, docRef, md && !ro);
+  const add = () => setNote(true);
   const btn = `px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`;
 
   if (!a || !md)
@@ -67,7 +75,9 @@ export function AnnotateView(props: PartProps) {
       </section>
     );
 
-  const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
+  const bar = range && (
+    <SelectionBar range={range} mobile={mobile} onAdd={add} prefetch={editor.prefetch} />
+  );
   const doc = typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
   return (
     <section class="px-annotate" aria-label="Annotation">
@@ -91,21 +101,37 @@ export function AnnotateView(props: PartProps) {
       )}
       <div class="px-annotate__main">
         {body.state === "ok" ? (
-          <div class="px-annotate__doc">
-            {parseBlocks(body.html).map((b, i) => (
-              <div key={b.from} class="px-annotate__row" data-row={i}>
-                <button
-                  type="button"
-                  class="px-annotate__gutter"
-                  aria-label={gutterLabel(b.from, b.to)}
-                  data-row={i}
-                  disabled={ro}
-                >
-                  {b.from}
-                </button>
-                <MarkdownHtml html={b.html} class="px-annotate__block" />
-              </div>
-            ))}
+          <div class="px-annotate__doc" ref={docRef}>
+            {blocks.map((b, i) => {
+              const on = !!range && b.from >= range.start && b.to <= range.end;
+              return (
+                <div key={b.from} class="px-annotate__row" data-row={i}>
+                  <button
+                    type="button"
+                    class="px-annotate__gutter"
+                    aria-label={gutterLabel(b.from, b.to)}
+                    data-row={i}
+                    disabled={ro}
+                    aria-pressed={ro ? undefined : on}
+                    onClick={() => setRange(snap(blocks, i, i))}
+                    onKeyDown={(e) => {
+                      const r = gutterKey(range, blocks, i, e);
+                      if (!r) return;
+                      e.preventDefault();
+                      if (r === "add") add();
+                      else setRange(r);
+                    }}
+                  >
+                    {b.from}
+                  </button>
+                  <MarkdownHtml
+                    html={b.html}
+                    class={`px-annotate__block${on ? " px-annotate__block--on" : ""}`}
+                  />
+                  {!mobile && range?.end === b.to && bar}
+                </div>
+              );
+            })}
           </div>
         ) : body.state === "failed" ? (
           <EmptyState
@@ -124,6 +150,7 @@ export function AnnotateView(props: PartProps) {
             <Skeleton />
           </div>
         )}
+        {mobile && bar}
         {/* Task 12 fills the notes panel (DS12). */}
         <aside class="px-annotate__notes" aria-label="Notes">
           {note ? (
