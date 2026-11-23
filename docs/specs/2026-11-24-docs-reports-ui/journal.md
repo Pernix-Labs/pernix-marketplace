@@ -49,3 +49,7 @@ run: run_7337d647eaea
 - 2026-11-23T23:20:15Z verdict — coord 10 APPROVE
 - 2026-11-23T23:20:15Z note — coord 10 verify notes: (a) annotate hides DocHead Request changes link by CSS only, untested -> task 17 asserts absence; (b) annotate view of an older spec-doc version shows DocHead Approve for the current version -> task 7 must show Approve only when the displayed attachment is the doc's current version (D6: hash of the version on screen)
 - 2026-11-23T23:20:56Z note — coord 15 done 4cd2567 merged (Files widened per ruling A: item/Notice.tsx, reports/model.ts, reports/cap.ts + tests); over: ThreadsTab 8883/8881, DocsTab 5312/4893, ReportsTab 5210/295, /docs 56786/56323, /reports 56684/52801; entry 40920
+- 2026-11-23T23:21:24Z note — cap one-off ctx_052b94864f22 Q: shared docs/rendered+text/review chunk +356 B also puts AnnotateView, attachments/:at, at+note over; raise all 7 at measured+128 (chunking overhead); ThreadsTab back under
+- 2026-11-23T23:22:08Z note — caps raised f9c900b after coord 15: DocsTab ->5728, ReportsTab 295->5338, AnnotateView ->6767, /docs ->57266, /reports 52801->56876, at ->58305, at+note ->61870; entry 40924
+- 2026-11-23T23:22:08Z worker_done — coord 15, sha 4cd2567, Reports tab; Files widened per ruling A (Notice.tsx, reports/model.ts, reports/cap.ts); caps raised in f9c900b; verify on head
+- 2026-11-23T23:22:08Z verify-minted — coord 15 round 1, task task_022ad8fc90ea
