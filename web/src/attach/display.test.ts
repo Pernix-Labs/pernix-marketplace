@@ -47,3 +47,10 @@ describe("bytes", () => {
     [Math.round(11.8 * 1024 * 1024), "11.8 MB"],
   ])("%d -> %s", (n, s) => expect(bytes(n)).toBe(s));
 });
+
+test("isImage is an exhaustive switch ending in assertNever, so a new MediaType fails tsc (R14, F9)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./display.ts", import.meta.url), "utf8");
+  expect(src).toMatch(/switch \(m\)[\s\S]*default:[\s\S]*?assertNever\(m,/);
+  expect(src).not.toMatch(/m === "(png|jpeg|gif|webp)"/);
+});
