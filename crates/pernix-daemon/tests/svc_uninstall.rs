@@ -25,8 +25,11 @@ fn full_uninstall_leaves_no_service_files() {
         "no disable on uninstall: {o:?}"
     );
     assert!(
-        o.out
-            .contains("unregistered launchd io.github.pernix-labs.pernixd"),
+        o.out.contains(&format!(
+            "unregistered {} {}",
+            s.def().kind.as_str(),
+            s.def().name
+        )),
         "{o:?}"
     );
     s.wait_down();

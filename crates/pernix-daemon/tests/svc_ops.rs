@@ -266,10 +266,11 @@ fn status_up_down_and_not_installed() {
             inst.boot
         )
     );
+    let (kind, name) = (s.env.base().os.default_kind().as_str(), s.def().name);
     assert_eq!(
         lines[1],
         format!(
-            "service   launchd io.github.pernix-labs.pernixd · enabled · running pid {}",
+            "service   {kind} {name} · enabled · running pid {}",
             inst.pid
         )
     );
@@ -284,7 +285,7 @@ fn status_up_down_and_not_installed() {
     assert_eq!(j.code, 0, "{j:?}");
     let v: serde_json::Value = serde_json::from_str(&j.out).expect("status json");
     assert_eq!(v["health"]["pid"], inst.pid);
-    assert_eq!(v["service"]["manager"], "launchd");
+    assert_eq!(v["service"]["manager"], kind);
     assert_eq!(v["service"]["enabled"], true);
     assert_eq!(v["next"], serde_json::Value::Null);
     assert_eq!(s.calls(), ["query"]);
