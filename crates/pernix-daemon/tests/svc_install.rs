@@ -60,7 +60,11 @@ fn fresh_install_registers_starts_and_records() {
     if cfg!(target_os = "macos") {
         assert!(text.contains(pernix_svc::paths::LABEL), "{text}");
     } else {
-        assert!(file.ends_with(pernix_svc::paths::UNIT), "{}", file.display());
+        assert!(
+            file.ends_with(pernix_svc::paths::UNIT),
+            "{}",
+            file.display()
+        );
         assert!(text.contains("run --service systemd"), "{text}");
     }
 }
