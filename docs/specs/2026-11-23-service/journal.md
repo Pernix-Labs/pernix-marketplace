@@ -58,3 +58,6 @@ run: run_f338934135dc
 - 2026-11-23T12:44:50Z note — F2(b) root cause: instance lock freed before process exit (200 ms logger drain) so halt() saw gone early; fix Instance::hold_until_exit + main.rs call (allowed)
 - 2026-11-23T13:50:48Z note — F1/F2 fixed at ce03062 (lock held until exit, test lock_held_until_process_exit red->green; Windows euid; per-OS assertions; tripwire service.json). Linux container must run tests as non-root. Remaining: install returns before run/pernixd.pid is published (flake kill_through_kill_proven_when_both_hang) -> fix task
 - 2026-11-23T14:10:17Z note — race fix 71223ea (identity waits for matching run/pernixd.pid; red test identity_waits_for_instance_record). T6 told to rerun on 71223ea, Linux as non-root
+- 2026-11-23T14:54:04Z worker_done — coord 6, sha 498d3ab, all CI steps green at b814869 (after fix tasks for Windows euid, Linux lock-until-exit, per-OS asserts, instance-record race)
+- 2026-11-23T14:54:04Z verify-minted — coord 6 round 1, task task_d5925dfc1a41
+- 2026-11-23T14:55:38Z rework-minted — coord 6 round 1, task task_ed5eb49b4803
