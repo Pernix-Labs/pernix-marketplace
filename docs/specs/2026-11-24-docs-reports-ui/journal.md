@@ -25,3 +25,5 @@ run: run_7337d647eaea
 - 2026-11-23T23:03:52Z note — child worktrees default to main as base; later impl dispatches pass --base-branch avataraps/spec-docs-reports-ui; one verifier at a time in the spec worktree
 - 2026-11-23T23:05:02Z worker_done — coord 3, sha 6ee02fd, review text switches, rendered cache, doc/reports models; vitest 904; caps unchanged; useRendered glue left to e2e
 - 2026-11-23T23:05:03Z verify-minted — coord 3 round 1, task task_9c86a632597e
+- 2026-11-23T23:05:22Z verdict — coord 4 APPROVE
+- 2026-11-23T23:06:53Z verdict — coord 3 APPROVE
