@@ -645,11 +645,23 @@ fn fake_agy(dir: &Path, exit: u8) {
 }
 
 fn calls(dir: &Path) -> Vec<Value> {
-    std::fs::read_to_string(dir.join("calls.jsonl"))
-        .unwrap_or_default()
+    let text = std::fs::read_to_string(dir.join("calls.jsonl")).unwrap_or_default();
+    // Only newline-terminated lines: the fake may be mid-write.
+    text[..text.rfind('\n').map_or(0, |i| i + 1)]
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect()
+}
+
+/// The fake may still be writing its line while a test polls `calls.jsonl`.
+#[test]
+fn calls_skips_incomplete_trailing_line() {
+    let s = Scratch::new("calls-partial");
+    std::fs::write(s.root.join("calls.jsonl"), "{\"a\":1}\n{\"args\"").unwrap();
+    assert_eq!(calls(&s.root), vec![serde_json::json!({"a": 1})]);
+    std::fs::write(s.root.join("calls.jsonl"), "{\"a\":1}\n{\"args\"\n").unwrap();
+    let bad = std::panic::catch_unwind(|| calls(&s.root));
+    assert!(bad.is_err(), "a malformed complete line still fails");
 }
 
 #[test]
