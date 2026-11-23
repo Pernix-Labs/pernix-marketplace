@@ -1,0 +1,230 @@
+import type {
+  BoardEntry,
+  CommandKind,
+  CreateItem,
+  DocKind,
+  Effort,
+  ItemType,
+  ItemView,
+  Stage,
+  SystemStatus,
+  Until,
+} from "../api";
+import type { Filters } from "../board/filters";
+
+export type FieldKey =
+  | "type"
+  | "title"
+  | "description"
+  | "project"
+  | "repo"
+  | "agent"
+  | "model"
+  | "effort"
+  | "deps"
+  | "skips"
+  | "reason"
+  | "autoApprove"
+  | "autoMerge";
+export type Dep = { target: string; until: Until };
+export type FormValues = {
+  type: ItemType;
+  title: string;
+  description: string;
+  project: string;
+  repo: string;
+  agent: string;
+  model: string;
+  effort: Effort | "";
+  deps: Dep[];
+  skips: Stage[];
+  reason: string;
+  autoApprove: DocKind[];
+  autoMerge: boolean;
+  relatesTo: string[];
+};
+/** A select row; `disabled` rows are the "No project" group (DS19). */
+export type Option = { value: string; disabled: boolean };
+
+const KEYS = Object.keys({
+  type: 0,
+  title: 0,
+  description: 0,
+  project: 0,
+  repo: 0,
+  agent: 0,
+  model: 0,
+  effort: 0,
+  deps: 0,
+  skips: 0,
+  reason: 0,
+  autoApprove: 0,
+  autoMerge: 0,
+} satisfies Record<FieldKey, 0>) as FieldKey[];
+
+const sorted = (xs: string[]) => [...xs].sort();
+
+/** Comparable form of a field; sets (deps, skips, autoApprove) compare without order. */
+function norm(v: FormValues, k: FieldKey | "relatesTo"): string {
+  if (k === "deps") return JSON.stringify(sorted(v.deps.map((d) => `${d.target} ${d.until}`)));
+  if (k === "skips" || k === "autoApprove") return JSON.stringify(sorted(v[k]));
+  return JSON.stringify(v[k]);
+}
+const same = (a: FormValues, b: FormValues, k: FieldKey | "relatesTo") => norm(a, k) === norm(b, k);
+
+/** DS19 api-gaps seam: the only place reading `RepoRow.project === null`. */
+function nullRepos(system: SystemStatus | null): Option[] {
+  return (system?.repos ?? [])
+    .filter((r) => r.project === null)
+    .map((r) => ({ value: r.repo, disabled: true }));
+}
+
+export function projectOptions(system: SystemStatus | null): Option[] {
+  const ps = new Set<string>();
+  for (const r of system?.repos ?? []) if (r.project !== null) ps.add(r.project);
+  return [...sorted([...ps]).map((value) => ({ value, disabled: false })), ...nullRepos(system)];
+}
+
+export function repoOptions(system: SystemStatus | null, project: string): Option[] {
+  const rs = (system?.repos ?? []).filter((r) => r.project !== null && r.project === project);
+  return [...rs.map((r) => ({ value: r.repo, disabled: false })), ...nullRepos(system)];
+}
+
+export function defaults(
+  f: Filters,
+  from: BoardEntry | null,
+  fromId: string | null,
+  system: SystemStatus | null,
+): FormValues {
+  const project = from ? from.project : f.projects.length === 1 ? f.projects[0] : "";
+  const ok = repoOptions(system, project)
+    .filter((o) => !o.disabled)
+    .map((o) => o.value);
+  const picked = from ? [from.repo] : f.repos;
+  const repos = picked.filter((r) => ok.includes(r));
+  return {
+    type: "one-off",
+    title: "",
+    description: "",
+    project,
+    repo: repos.length === 1 ? repos[0] : "",
+    agent: "",
+    model: "",
+    effort: "",
+    deps: [],
+    skips: [],
+    reason: "",
+    autoApprove: ["requirements", "design", "tasks"],
+    autoMerge: false,
+    relatesTo: fromId === null ? [] : [fromId],
+  };
+}
+
+/** Create body plus follow-up commands (DS4, Q3). The project is sent exactly as chosen. */
+export function createPlan(v: FormValues): { body: CreateItem; followUps: CommandKind[] } {
+  const spec = v.type === "spec";
+  const body: CreateItem = {
+    type: v.type,
+    status: "planned",
+    title: v.title,
+    description: v.description,
+    project: v.project,
+    repo: v.repo,
+    agent: v.agent || null,
+    model: v.model || null,
+    effort: v.effort || null,
+    autoApprove: spec ? v.autoApprove : null,
+    autoMerge: spec && v.autoMerge,
+    relatesTo: v.relatesTo,
+    quote: null,
+  };
+  const followUps: CommandKind[] = v.deps.map((d) => ({
+    kind: "add-dependency",
+    target: d.target,
+    until: d.until,
+  }));
+  if (v.skips.length > 0) followUps.push({ kind: "set-skips", skips: v.skips, reason: v.reason });
+  return { body, followUps };
+}
+
+export function fromView(v: ItemView): FormValues {
+  return {
+    type: v.type,
+    title: v.title,
+    description: v.description,
+    project: v.project,
+    repo: v.repo,
+    agent: v.agent ?? "",
+    model: v.model ?? "",
+    effort: v.effort ?? "",
+    deps: v.deps.map(({ target, until }) => ({ target, until })),
+    skips: [...v.skips],
+    reason: "",
+    autoApprove: [...v.autoApprove],
+    autoMerge: v.autoMerge,
+    relatesTo: [...v.relatesTo],
+  };
+}
+
+export function equal(a: FormValues, b: FormValues): boolean {
+  return [...KEYS, "relatesTo" as const].every((k) => same(a, b, k));
+}
+
+export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: FieldKey }[] {
+  const b = fromView(view);
+  const out: { cmd: CommandKind; field: FieldKey }[] = [];
+  if (v.type !== b.type) out.push({ cmd: { kind: "edit-type", type: v.type }, field: "type" });
+  if (v.title !== b.title)
+    out.push({ cmd: { kind: "edit-title", title: v.title }, field: "title" });
+  if (v.description !== b.description)
+    out.push({
+      cmd: { kind: "edit-description", description: v.description },
+      field: "description",
+    });
+  if (v.agent !== b.agent || v.model !== b.model)
+    out.push({
+      cmd: { kind: "edit-agent-model", agent: v.agent || null, model: v.model || null },
+      field: v.agent !== b.agent ? "agent" : "model",
+    });
+  if (v.effort !== b.effort)
+    out.push({ cmd: { kind: "edit-effort", effort: v.effort || null }, field: "effort" });
+  const has = (ds: Dep[], d: Dep) => ds.some((x) => x.target === d.target && x.until === d.until);
+  for (const d of b.deps)
+    if (!has(v.deps, d))
+      out.push({ cmd: { kind: "remove-dependency", target: d.target }, field: "deps" });
+  for (const d of v.deps)
+    if (!has(b.deps, d))
+      out.push({
+        cmd: { kind: "add-dependency", target: d.target, until: d.until },
+        field: "deps",
+      });
+  if (!same(v, b, "skips"))
+    out.push({ cmd: { kind: "set-skips", skips: v.skips, reason: v.reason }, field: "skips" });
+  if (v.type === "spec") {
+    if (!same(v, b, "autoApprove"))
+      out.push({ cmd: { kind: "set-auto-approve", set: v.autoApprove }, field: "autoApprove" });
+    if (v.autoMerge !== b.autoMerge)
+      out.push({ cmd: { kind: "set-auto-merge", on: v.autoMerge }, field: "autoMerge" });
+  }
+  return out;
+}
+
+/** DS10: untouched fields follow `view`; touched fields keep the user's value and report a remote change. */
+export function merge(
+  values: FormValues,
+  baseline: FormValues,
+  view: ItemView,
+): { values: FormValues; changed: FieldKey[] } {
+  const next = fromView(view);
+  const out: FormValues = { ...next };
+  const keep = <K extends FieldKey>(k: K) => {
+    out[k] = values[k];
+  };
+  const changed: FieldKey[] = [];
+  for (const k of KEYS) {
+    if (same(values, baseline, k)) continue;
+    keep(k);
+    if (!same(next, baseline, k)) changed.push(k);
+  }
+  return { values: out, changed };
+}

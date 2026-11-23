@@ -54,6 +54,18 @@ const SEAMS: Seam[] = [
     home: "board/filters.ts#matchesText",
     allow: {},
   },
+  {
+    name: "agent/model suggestions from board entries",
+    re: /\bentries\b[^\n]*\.(agent|model)\b/,
+    home: "form/agents.ts",
+    allow: {},
+  },
+  {
+    name: "field lock derivation",
+    re: /\bfunction locksOf\b|\blocksOf\s*=|\.(status|assignee)\b[^\n]*\bnew Set\b/,
+    home: "form/locks.ts",
+    allow: {},
+  },
 ];
 
 /** `src` with the body of `export function fn` blanked out (to the first line that is a lone `}`). */
