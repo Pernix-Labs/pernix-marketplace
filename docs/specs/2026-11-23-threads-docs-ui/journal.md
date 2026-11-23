@@ -28,3 +28,6 @@ run: run_bc9f5a809339
 - 2026-11-23T14:45:39Z worker_done — coord 4, sha a285f06, display rule + mediaText; non-image/markdown media = File; bytes base 1024
 - 2026-11-23T14:45:40Z verify-minted — coord 4 round 1, task task_62420a19bb4a
 - 2026-11-23T14:46:44Z verdict — coord 4 APPROVE
+- 2026-11-23T14:49:30Z worker_done — coord 5, sha 6d9fd51, fake uploads + attachment headers + fixtures; e2e 385/385
+- 2026-11-23T14:49:30Z verify-minted — coord 5 round 1, task task_58a2e1eca719
+- 2026-11-23T14:51:09Z verdict — coord 5 APPROVE
