@@ -103,3 +103,29 @@ L1 totals: tests 232, pass 232, fail 0.
 - First attempt, at `a3bcd31`: macOS step 8 (`cargo test --workspace --locked`) exited 101. `crates/pernix-cli/tests/watch_loop.rs` `sigterm_during_agy_flush_exits_143_within_3_s` panicked in its `calls()` helper with `EOF while parsing an object, line 1, column 7`. Cause: the test polled `calls.jsonl` while the fake `agy` was still writing its first line, and the helper parsed the partial line. Fixed in `fa33676`.
 - Second attempt, at `fa33676`: macOS step 9 (`cargo test --workspace --all-features --locked`) exited 101. `crates/pernix-cli/tests/session.rs` `open_hands_the_printed_url_to_the_fake_opener` panicked at `crates/pernix-cli/tests/common/mod.rs:135` with `calls.jsonl line: EOF while parsing an object, line 1, column 129`. Cause: the same race in the shared `common::calls()`. Fixed in `902920a`: `common::calls()` and the daemon `support` `calls()` read only newline-terminated lines (shared `support::complete_lines`), `watch_loop.rs` delegates to `common::calls()`, and a malformed complete line still fails.
 - Third attempt, at `902920a`: the first Linux container failed L1 and L2 because the macOS tar added `._*` AppleDouble files to the copied repo (`build.mjs --check`: `extra: pernix/._agy` and 3 more). The container was removed and the Linux job was rerun in a new container from a tar without them. The results above are from that rerun.
+
+## Merge of main (PR updated)
+
+Merged head: `903712f7aead8d12904ff8a6927912a886212bf1` (`git merge --no-ff origin/main`, no conflicts). origin/main merged: `93faa6c6354ef28091eff028f6128d1e1a8f31f0` (item-form, #17). `cargo xtask gen-ts` (600 s) exited 0 and changed no files.
+
+Run in the spec checkout under `env -i` with a scratch HOME (no `ORCA_*`, no `CLAUDE_CONFIG_DIR`, no `PERNIX_*` except the compile-only live clippy line), shared `CARGO_TARGET_DIR`, each step under `perl -e 'alarm shift; exec @ARGV' <bound>`. `cargo clean -p` ran for every workspace member before the first cargo step. pnpm 12.18.0 through the same scratch PATH shim as above. No npm or npx.
+
+| # | Command | Exit | Time | Totals | Last lines |
+|---|---|---|---|---|---|
+| M1 | `pnpm install --frozen-lockfile` | 0 | 7s |  | Done in 7.7s using pnpm v12.18.0 |
+| M2 | `pnpm run typecheck` | 0 | 1s |  | $ tsc |
+| M3 | `pnpm run lint` | 0 | 2s |  | Checked 350 files in 76ms. No fixes applied. |
+| M4 | `pnpm test` | 0 | 2s | vitest: 48 files, 697 passed | Test Files 48 passed (48)<br>Tests 697 passed (697) |
+| M5 | `pnpm run build` | 0 | 1s |  | 40764  entry (budget 40960)<br>69510  total (no cap) |
+| M6 | `pnpm run e2e:install` | 0 | 13s |  | FFmpeg (playwright ffmpeg v1013) downloaded to <repo>/web/.cache/ms-playwright/ffmpeg-1013 |
+| M7 | `pnpm run e2e` | 0 | 62s | 379 passed, 50 skipped | 50 skipped<br>379 passed (1.0m) |
+| M8 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 9s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 8.19s |
+| M9 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 9s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 8.66s |
+| M10 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 1s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 1.08s |
+| M11 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 0s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 0.30s |
+| M12 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 1s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 0.59s |
+| M13 | `cargo test --workspace --locked` | 0 | 565s | 117 result lines: passed 1193, failed 0, ignored 4 | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s |
+| M14 | `cargo test --workspace --all-features --locked` | 0 | 558s | 118 result lines: passed 1215, failed 0, ignored 5 | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s |
+| M15 | `cargo test -p pernix-orca --all-features --locked` | 0 | 20s | 15 result lines: passed 236, failed 0, ignored 0 | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s |
+| M16 | `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings` | 0 | 7s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 7.08s |
+| M17 | `cargo clippy --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc -- -D warnings` | 0 | 8s |  | Finished 'dev' profile [unoptimized + debuginfo] target(s) in 8.31s |
