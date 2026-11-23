@@ -1788,47 +1788,54 @@ fn long_item_replay_linear() {
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
     let id = create(&mut core, "c1");
-    let index = Index::default();
-    let board = IndexBoard { index: &index };
-    let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
-    let ctx = pernix_rules::Ctx {
-        now: Millis(10),
-        entropy: &e,
-        board: &board,
-        cap: 2,
-        channel: Channel::Ui,
+    let mut run = 0;
+    let mut replay = |n: i64| {
+        let index = Index::default();
+        let board = IndexBoard { index: &index };
+        let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
+        let ctx = pernix_rules::Ctx {
+            now: Millis(10),
+            entropy: &e,
+            board: &board,
+            cap: 2,
+            channel: Channel::Ui,
+        };
+        let mut item =
+            pernix_rules::create(new_item(Status::Draft, "x"), key("c1"), &Actor::Human, &ctx)
+                .unwrap();
+        item.id = id;
+        let op = item.history.as_slice()[0].op.clone();
+        for n in 0..n {
+            let k = key(&format!("k{}", n % 7));
+            item.history.append(
+                Millis(20 + n),
+                ActorRef::Human,
+                Channel::Ui,
+                k,
+                0,
+                op.clone(),
+            );
+        }
+        run += 1;
+        let path = env.s.root.join(format!("w{run}.jsonl"));
+        let mut w = Watch::load(&path, Millis(0), |_| true);
+        let ictx = ArmCtx {
+            index: core.index(),
+            boot: 7,
+            now: Millis(0),
+            orca: None,
+            entropy: &pernix_engine::clock::OsEntropy,
+        };
+        let (tx, _rx) = mpsc::channel(CHANNEL);
+        let armed = w
+            .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ictx, tx)
+            .unwrap();
+        w.max_hold = Duration::ZERO;
+        assert!(!w.arm_slice(armed.sid, &ictx, &mut |_| Some(item.clone()), SLICE));
+        let got: Vec<_> = w.arm_finish(armed.sid).iter().map(parse).collect();
+        (w.max_hold, item, got)
     };
-    let mut item =
-        pernix_rules::create(new_item(Status::Draft, "x"), key("c1"), &Actor::Human, &ctx).unwrap();
-    item.id = id;
-    let op = item.history.as_slice()[0].op.clone();
-    for n in 0..5000_i64 {
-        let k = key(&format!("k{}", n % 7));
-        item.history.append(
-            Millis(20 + n),
-            ActorRef::Human,
-            Channel::Ui,
-            k,
-            0,
-            op.clone(),
-        );
-    }
-    let mut w = Watch::load(&env.s.root.join("w.jsonl"), Millis(0), |_| true);
-    let ictx = ArmCtx {
-        index: core.index(),
-        boot: 7,
-        now: Millis(0),
-        orca: None,
-        entropy: &pernix_engine::clock::OsEntropy,
-    };
-    let (tx, _rx) = mpsc::channel(CHANNEL);
-    let armed = w
-        .arm_begin(kref(&agent("term_fa"), None), &items(&[id]), &ictx, tx)
-        .unwrap();
-    w.max_hold = Duration::ZERO;
-    assert!(!w.arm_slice(armed.sid, &ictx, &mut |_| Some(item.clone()), SLICE));
-    let hold = w.max_hold;
-    let got: Vec<_> = w.arm_finish(armed.sid).iter().map(parse).collect();
+    let (hold, item, got) = replay(5000);
     let want: Vec<(String, u16)> = (0..item.history.len())
         .map(|ix| {
             let k = item.history.as_slice()[ix].key.as_str().to_owned();
@@ -1840,13 +1847,20 @@ fn long_item_replay_linear() {
         .map(|i| (i.key.as_str().to_owned(), i.group))
         .collect();
     assert_eq!(have, want, "identities unchanged");
-    // Measured: linear 69 ms debug / 3.3 ms release; per-event rescan 248 ms / 18 ms.
-    let bound = if cfg!(debug_assertions) {
-        Duration::from_millis(160)
-    } else {
-        Duration::from_millis(5)
-    };
-    assert!(hold <= bound, "{hold:?}");
+    // Gate C2. Measured: linear 3.3 ms release; per-event rescan 18 ms.
+    #[cfg(not(debug_assertions))]
+    assert!(hold <= Duration::from_millis(5), "{hold:?}");
+    #[cfg(debug_assertions)]
+    let _ = hold;
+    // Load-independent shape check: 4x the events costs ~4x linear, ~10x with the per-event
+    // rescan. Best of 3 per size drops scheduler noise.
+    let mut best = |n| (0..3).map(|_| replay(n).0).min().unwrap();
+    let (small, large) = (best(2500), best(10000));
+    assert!(
+        large < small * 7,
+        "4x events took {:.1}x: {small:?} -> {large:?}",
+        large.as_secs_f64() / small.as_secs_f64()
+    );
 }
 
 /// Q2, R5.5: a board event delivered live but never acked replays once after the stream drops,

@@ -4,7 +4,9 @@
 mod support;
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use pernix_api::sse;
 use pernix_engine::model::text::{parse_agent_name, parse_handle, parse_model_name};
@@ -13,11 +15,16 @@ use pernix_engine::model::{Actor, AgentActor};
 use pernix_engine::pernix_orca::Snapshot;
 use pernix_engine::verify::TermIndex;
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
+#[cfg(unix)]
+use support::Daemon;
+use support::Scratch;
+#[cfg(unix)]
 use support::world::*;
-use support::{Daemon, Scratch};
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::mpsc;
 
+#[cfg(unix)]
 const A: &str = "a1";
 
 fn agent_actor() -> Actor {
