@@ -55,3 +55,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:22:08Z verify-minted — coord 15 round 1, task task_022ad8fc90ea
 - 2026-11-23T23:23:37Z verdict — coord 15 APPROVE
 - 2026-11-23T23:23:37Z note — coord 15 verify notes for task 18 reports.spec: assert unknown ?report replace; mobile unknown ?report falls back to list
+- 2026-11-23T23:23:52Z note — coord 7 started ctx_07f348374fcc with addition msg_283928895b93 (Approve only when displayed attachment == current; prop on DocHead; unit test). coord 11 Q: AnnotateView +1064 own; FormPage +7 chunk-hash noise -> raise as chunking overhead
+- 2026-11-23T23:24:22Z note — coord 7 Q msg_a558b3c4ce0b: widened Files with docs/DocsTab.tsx (pass set/fresh); DocHead set/fresh optional, Approve only when present -> task 12 must pass set, fresh and at=params.at from AnnotateView
+- 2026-11-23T23:24:28Z note — coord 11 done b310367 merged; over: AnnotateView +1064, at/at+note +~1068, FormPage +7 (hash noise); entry 40924
