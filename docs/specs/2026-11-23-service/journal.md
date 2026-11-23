@@ -30,3 +30,8 @@ run: run_f338934135dc
 - 2026-11-23T09:16:49Z worker_done — coord 3, sha f764cb9, rework1: NotInstalled before lock; purge home-unknown fail-closed
 - 2026-11-23T09:16:49Z verify-minted — coord 3 round 2, task task_eba33483a7f1
 - 2026-11-23T09:18:07Z verdict — coord 3 APPROVE
+- 2026-11-23T09:24:00Z worker_done — coord 2, sha 9b5b761, also conn.rs PROTOCOL 2 + gen-ts index.ts (approved); watch_alloc dispatch_total_is_independent_of_stream_count failed once under load, passed 3/3 alone and full rerun; merged into spec head 9125f68 with T1+T3
+- 2026-11-23T09:24:01Z verify-minted — coord 2 round 1, task task_c66f3e6d83a3
+- 2026-11-23T09:39:30Z verdict — coord 2 APPROVE
+- 2026-11-23T09:39:51Z note — coordinator context message to T2 verifier became dispatch ctx_810c401cf4eb (task_276a7dd855b9); duplicate APPROVE, disposed. Lesson: send context before verify, not to a running verifier
+- 2026-11-23T09:40:00Z note — dispatched T4 (spec-4, base spec head)
