@@ -5,6 +5,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,27 +15,47 @@ pub const LOG_MAX: u64 = 4 << 20;
 const BUF: usize = 8192;
 
 /// The running drain thread; stderr stays redirected for the process life.
-#[derive(Debug)]
 pub struct Logger {
+    sink: Arc<Mutex<Sink>>,
     _thread: JoinHandle<()>,
 }
 
+impl std::fmt::Debug for Logger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Logger").finish_non_exhaustive()
+    }
+}
+
 impl Logger {
-    /// Creates the log dir (0700), rotates an oversized file, redirects fd 2 / the Windows
-    /// stderr handle into a pipe and starts the drain thread.
+    /// Creates the log dir (0700), redirects fd 2 / the Windows stderr handle into a pipe and
+    /// starts the drain thread. Lines are only appended until [`Logger::rotate`] (R8.2: a second
+    /// start on a held data dir must not rotate the holder's live log).
     pub fn install(file: &Path) -> io::Result<Logger> {
         if let Some(dir) = file.parent() {
             crate::lock::private_dir(dir)?;
         }
-        rotate_if_over(file, LOG_MAX)?;
-        let mut sink = Sink::open(file, LOG_MAX)?;
+        let sink = Arc::new(Mutex::new(Sink::open(file, u64::MAX)?));
         let (reader, writer) = io::pipe()?;
         redirect(writer)?;
+        let s = Arc::clone(&sink);
         let thread = std::thread::Builder::new()
             .name("pernixd-log".to_owned())
-            .spawn(move || drain(reader, &mut sink))?;
-        Ok(Logger { _thread: thread })
+            .spawn(move || drain(reader, &s))?;
+        Ok(Logger {
+            sink,
+            _thread: thread,
+        })
     }
+
+    /// Call once the instance lock is held: rotates a file over [`LOG_MAX`] and turns on
+    /// rotation past it from here on.
+    pub fn rotate(&self) {
+        lock(&self.sink).arm(LOG_MAX);
+    }
+}
+
+fn lock(sink: &Mutex<Sink>) -> std::sync::MutexGuard<'_, Sink> {
+    sink.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(unix)]
@@ -86,16 +107,6 @@ fn rotated(path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// `path` → `path.1` (replacing) when larger than `max`.
-fn rotate_if_over(path: &Path, max: u64) -> io::Result<()> {
-    match std::fs::metadata(path) {
-        Ok(m) if m.len() > max => std::fs::rename(path, rotated(path)),
-        Ok(_) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
 /// Where the drain thread writes.
 struct Sink {
     path: PathBuf,
@@ -116,6 +127,14 @@ impl Sink {
             max,
             dropped: 0,
         })
+    }
+
+    /// `path` → `path.1` (replacing) when larger than `max`, then rotate past `max`.
+    fn arm(&mut self, max: u64) {
+        self.max = max;
+        if self.size > max {
+            self.rotate();
+        }
     }
 
     fn rotate(&mut self) {
@@ -160,7 +179,7 @@ impl Sink {
 }
 
 /// Reads until EOF, one [`Sink::line`] per `\n`-terminated line (longer lines split at 8 KiB).
-fn drain(mut r: impl Read, sink: &mut Sink) {
+fn drain(mut r: impl Read, sink: &Mutex<Sink>) {
     let mut buf = [0u8; BUF];
     let mut len = 0;
     loop {
@@ -173,11 +192,11 @@ fn drain(mut r: impl Read, sink: &mut Sink) {
         len += n;
         let mut start = 0;
         while let Some(i) = buf[start..len].iter().position(|&b| b == b'\n') {
-            sink.line(SystemTime::now(), &buf[start..start + i]);
+            lock(sink).line(SystemTime::now(), &buf[start..start + i]);
             start += i + 1;
         }
         if start == 0 && len == BUF {
-            sink.line(SystemTime::now(), &buf[..len]);
+            lock(sink).line(SystemTime::now(), &buf[..len]);
             len = 0;
         } else {
             buf.copy_within(start..len, 0);
@@ -185,7 +204,7 @@ fn drain(mut r: impl Read, sink: &mut Sink) {
         }
     }
     if len > 0 {
-        sink.line(SystemTime::now(), &buf[..len]);
+        lock(sink).line(SystemTime::now(), &buf[..len]);
     }
 }
 
@@ -238,7 +257,6 @@ pub fn utc(t: SystemTime, out: &mut [u8; 24]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
@@ -278,8 +296,8 @@ mod tests {
     fn drain_prefixes_each_line() {
         let d = scratch("drain");
         let f = d.join("pernixd.log");
-        let mut sink = Sink::open(&f, LOG_MAX).unwrap();
-        drain(&b"one\ntwo\npartial"[..], &mut sink);
+        let sink = Mutex::new(Sink::open(&f, LOG_MAX).unwrap());
+        drain(&b"one\ntwo\npartial"[..], &sink);
         let text = std::fs::read_to_string(&f).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 3);
@@ -288,7 +306,7 @@ mod tests {
             assert_eq!(&l[24..], format!(" {want}"));
         }
         let long = vec![b'x'; BUF + 10];
-        drain(&long[..], &mut sink);
+        drain(&long[..], &sink);
         let text = std::fs::read_to_string(&f).unwrap();
         assert_eq!(text.lines().count(), 5, "long line split at 8 KiB");
         let _ = std::fs::remove_dir_all(&d);
@@ -299,10 +317,14 @@ mod tests {
         let d = scratch("rotate");
         let f = d.join("pernixd.log");
         std::fs::write(&f, vec![b'a'; 101]).unwrap();
-        rotate_if_over(&f, 100).unwrap();
-        assert_eq!(std::fs::read(rotated(&f)).unwrap().len(), 101);
-        assert!(!f.exists());
-        rotate_if_over(&f, 100).unwrap();
+        let mut held = Sink::open(&f, u64::MAX).unwrap();
+        held.line(UNIX_EPOCH, b"held");
+        assert!(!rotated(&f).exists(), "no rotation before arm");
+        held.arm(100);
+        assert_eq!(std::fs::read(rotated(&f)).unwrap().len(), 101 + 30);
+        assert_eq!(std::fs::metadata(&f).unwrap().len(), 0);
+        drop(held);
+        std::fs::remove_file(&f).unwrap();
 
         let mut sink = Sink::open(&f, 100).unwrap();
         for _ in 0..4 {
@@ -339,7 +361,7 @@ mod tests {
     fn drop_counting() {
         let fail = Arc::new(AtomicBool::new(true));
         let out = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut sink = Sink {
+        let sink = Mutex::new(Sink {
             path: PathBuf::from("unused"),
             out: Box::new(Flaky {
                 fail: Arc::clone(&fail),
@@ -348,12 +370,12 @@ mod tests {
             size: 0,
             max: LOG_MAX,
             dropped: 0,
-        };
-        drain(&b"a\nb\nc\n"[..], &mut sink);
-        assert_eq!(sink.dropped, 3);
+        });
+        drain(&b"a\nb\nc\n"[..], &sink);
+        assert_eq!(lock(&sink).dropped, 3);
         fail.store(false, Ordering::SeqCst);
-        drain(&b"d\n"[..], &mut sink);
-        assert_eq!(sink.dropped, 0);
+        drain(&b"d\n"[..], &sink);
+        assert_eq!(lock(&sink).dropped, 0);
         let text = String::from_utf8(out.lock().unwrap().clone()).unwrap();
         let lines: Vec<&str> = text.lines().map(|l| &l[25..]).collect();
         assert_eq!(lines, ["pernixd: dropped 3 log lines", "d"]);

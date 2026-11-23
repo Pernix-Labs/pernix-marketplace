@@ -6,6 +6,7 @@ mod support;
 
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt as _;
+use std::path::Path;
 
 use support::{Proc, Scratch, log_lines, peer_json, timestamped};
 
@@ -69,4 +70,46 @@ fn two_data_dirs_side_by_side() {
     pb.wait_up();
     assert_eq!(peer_json(&a, "/healthz")["pid"], pa.pid());
     assert_eq!(peer_json(&b, "/healthz")["pid"], pb.pid());
+}
+
+/// R8.2: a second start touches the holder's oversized live log only by appending its one line.
+#[test]
+fn second_start_never_rotates_holder_log() {
+    use std::io::Write as _;
+    let s = Scratch::new("inst-norot");
+    let data = s.root.join("data");
+    let log = s.root.join("pernixd.log");
+    let flag = [OsStr::new("--log-file"), log.as_os_str()];
+    let mut first = Proc::spawn(&s, &data, &flag);
+    first.wait_up();
+    let pad = usize::try_from(pernix_svc::LOG_MAX).expect("fits") + 1;
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&log)
+        .expect("holder log");
+    f.write_all(&[b'x'; 1].repeat(pad)).expect("pad");
+    f.write_all(b"\n").expect("pad");
+    drop(f);
+    let before = std::fs::metadata(&log).expect("log");
+
+    let mut second = Proc::spawn(&s, &data, &flag);
+    assert_eq!(second.wait_exit().code(), Some(0));
+
+    let mut rotated = log.as_os_str().to_owned();
+    rotated.push(".1");
+    assert!(
+        !Path::new(&rotated).exists(),
+        "second start rotated the log"
+    );
+    let after = std::fs::metadata(&log).expect("log");
+    assert_eq!(after.ino(), before.ino(), "log replaced");
+    let lines = log_lines(&log);
+    let last = lines.last().expect("line");
+    let want = format!(
+        "pernixd: already running for {} (pid {})",
+        data.display(),
+        first.pid()
+    );
+    assert!(last.ends_with(&want), "{last}");
+    assert_eq!(after.len(), before.len() + last.len() as u64 + 1);
 }

@@ -66,14 +66,17 @@ fn oversized_log_rotates_at_start() {
     let log = s.root.join("pernixd.log");
     let old = usize::try_from(pernix_svc::LOG_MAX).expect("fits") + 1;
     std::fs::write(&log, vec![b'x'; old]).expect("old log");
-    held_line(&s, &log);
+    // The lock holder rotates; a held second start only appends (instance.rs, R8.2).
+    let mut holder = Proc::spawn(&s, &s.root.join("data"), &log_flag(&log));
+    holder.wait_up();
     let mut rotated = log.as_os_str().to_owned();
     rotated.push(".1");
     let rotated_len = std::fs::metadata(&rotated).expect("pernixd.log.1").len();
     assert_eq!(rotated_len, pernix_svc::LOG_MAX + 1);
-    let lines = log_lines(&log);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains("already running"), "{lines:?}");
+    assert!(
+        !std::fs::read(&log).unwrap_or_default().contains(&b'x'),
+        "old bytes left in pernixd.log"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]

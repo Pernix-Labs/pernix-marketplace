@@ -105,7 +105,7 @@ fn run(mut f: Flags) -> Result<(), String> {
     if std::env::var_os("PERNIXD_TEST_PANIC").is_some() {
         panic!("PERNIXD_TEST_PANIC set");
     }
-    let r = serve(f, data);
+    let r = serve(f, data, logger.as_ref());
     if logger.is_some() {
         // shortcut: Logger has no flush, so give the drain thread time for the last lines;
         // upgrade when pernix-svc grows a Logger close that joins the thread.
@@ -114,7 +114,7 @@ fn run(mut f: Flags) -> Result<(), String> {
     r
 }
 
-fn serve(f: Flags, data: DataDir) -> Result<(), String> {
+fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String> {
     let mut instance = match Instance::acquire(&data.0) {
         Ok(i) => i,
         Err(InstanceError::Held { rec }) => {
@@ -127,6 +127,9 @@ fn serve(f: Flags, data: DataDir) -> Result<(), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
+    if let Some(l) = logger {
+        l.rotate();
+    }
     let record = pernix_svc::record::read(&data.0).map(|r| r.manager);
     let opts = pernix_api::Opts {
         engine: Config {

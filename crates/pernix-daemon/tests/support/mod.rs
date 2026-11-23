@@ -605,13 +605,16 @@ impl Drop for Proc {
 /// A CLI peer the real OS classifier calls `Outside` (`Human`, `cli-human`) wherever the suite
 /// runs, even inside an Orca terminal: perl forks, the child calls `setsid` and waits until it is
 /// re-parented, then sends one request with the CLI token (env cleared, no claim headers). This is
-/// the R4.11 residual-risk shape, used here on purpose.
+/// the R4.11 residual-risk shape, used here on purpose. The parent prints the child pid (killed by
+/// [`PeerGuard`]); the child's alarm stays below `PROC_WAIT` so a hung daemon leaves no orphan.
 const PEER_PL: &str = r#"
 use strict; use warnings; use POSIX (); use Socket; use IO::Socket::UNIX;
 my ($sock, $tokf, $method, $path, $out) = @ARGV;
 my $me = $$;
 my $pid = fork(); die "fork: $!" unless defined $pid;
-exit 0 if $pid;
+if ($pid) { print "$pid\n"; exit 0; }
+open(STDOUT, ">", "/dev/null"); open(STDERR, ">", "/dev/null"); # output() waits for EOF
+alarm(20);
 POSIX::setsid();
 while (getppid() == $me) { select(undef, undef, undef, 0.01); }
 my $resp = eval {
@@ -625,6 +628,18 @@ open(my $o, '>', "$out.tmp") or die; print $o $resp; close $o; rename("$out.tmp"
 "#;
 
 static PEER_N: AtomicU32 = AtomicU32::new(0);
+
+/// SIGKILLs the setsid perl peer on drop (a no-op once it has exited).
+struct PeerGuard(String);
+
+impl Drop for PeerGuard {
+    fn drop(&mut self) {
+        let _ = Command::new("/bin/kill")
+            .args(["-9", &self.0])
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
 
 /// `(status, body)` of one request from an `Outside` CLI peer to the daemon of `data`.
 pub fn peer(data: &Path, method: &str, path: &str) -> (u16, String) {
@@ -640,9 +655,10 @@ pub fn peer(data: &Path, method: &str, path: &str) -> (u16, String) {
         .args([method, path])
         .arg(&out)
         .env_clear()
-        .status()
+        .output()
         .expect("spawn perl");
-    assert!(st.success(), "peer launcher: {st}");
+    assert!(st.status.success(), "peer launcher: {}", st.status);
+    let _guard = PeerGuard(String::from_utf8_lossy(&st.stdout).trim().to_owned());
     let end = std::time::Instant::now() + PROC_WAIT;
     let raw = loop {
         if let Ok(b) = std::fs::read_to_string(&out) {
