@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useLive } from "../live";
+import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
@@ -73,7 +74,7 @@ export function Confirm(p: ConfirmProps) {
             {p.error}
           </p>
         )}
-        {!writable && <p class="px-confirm__hint">Reconnect to send.</p>}
+        {!writable && <p class="px-confirm__hint">{RECONNECT}</p>}
       </div>
     </Overlay>
   );

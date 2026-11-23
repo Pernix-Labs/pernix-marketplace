@@ -143,9 +143,11 @@ export function DocHead({
       return;
     }
     if (r.refused) {
-      if (open) setAsk(null);
-      else toast("error", r.error);
-      setBanner({ doc: a.doc, text: r.error });
+      // DS9: after close a refusal is a toast only; the header banner is for the open dialog.
+      if (open) {
+        setAsk(null);
+        setBanner({ doc: a.doc, text: r.error });
+      } else toast("error", r.error);
       if (r.mismatch) void fresh();
     } else if (open) setAsk({ ...a, busy: false, error: r.error });
     else toast("error", r.error);

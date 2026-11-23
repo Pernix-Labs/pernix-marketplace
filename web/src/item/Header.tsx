@@ -25,6 +25,7 @@ import {
   statusLabel,
   typeLabel,
 } from "../text/labels";
+import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
@@ -48,6 +49,8 @@ export const terminal = (v: ItemView) => v.status === "done" || v.status === "ab
 type Open = { g: Gesture; anchor?: HTMLElement; to?: Status };
 type Ask = {
   kind: Kind;
+  /** Round-cap stage when this opening started; kept if the flag clears while open (DS7). */
+  stage: Stage | null;
   send(reason?: string): Promise<Answer>;
   busy: boolean;
   error: string | null;
@@ -60,9 +63,31 @@ export function humanActions(v: ItemView) {
   let merge = false;
   let cap: Stage | null = null;
   for (const { reason: r } of v.flags) {
-    if (r === "merge-permission") merge = !ro;
-    else if (typeof r === "object" && "doc-approval" in r) review.push(r["doc-approval"]);
-    else if (typeof r === "object" && "round-cap" in r && !ro) cap = r["round-cap"];
+    if (typeof r === "object") {
+      if ("doc-approval" in r) review.push(r["doc-approval"]);
+      else if ("round-cap" in r) cap = ro ? cap : r["round-cap"];
+      else if (!("dependency" in r || "thread-turn" in r)) assertNever(r, "");
+      continue;
+    }
+    switch (r) {
+      case "merge-permission":
+        merge = !ro;
+        break;
+      case "capacity":
+      case "proposal":
+      case "agent-blocked":
+      case "pr-verdict":
+      case "qa-env":
+      case "dispatch-failed":
+      case "dispatch-lost":
+      case "terminal-gone":
+      case "no-heartbeat":
+      case "paused":
+      case "seal-mismatch":
+        break;
+      default:
+        assertNever(r, "");
+    }
   }
   return { review, merge, cap };
 }
@@ -192,11 +217,12 @@ export function Header({
 
   // DS1: the confirm group loads on the gesture; a failed load keeps the gesture for Retry.
   const openAsk = (kind: Kind) => {
+    const stage = humanActions(v).cap;
     setLost(null);
     confirm.load().then(
       (m) => {
         setMod(m);
-        setAsk({ kind, send: m.opening(kind, v.id), busy: false, error: null });
+        setAsk({ kind, stage, send: m.opening(kind, v.id), busy: false, error: null });
       },
       () => setLost(kind),
     );
@@ -390,7 +416,7 @@ export function Header({
         <mod.ConfirmAction
           kind={ask.kind}
           view={v}
-          stage={human.cap}
+          stage={ask.stage}
           busy={ask.busy}
           error={ask.error}
           onConfirm={sendAsk}

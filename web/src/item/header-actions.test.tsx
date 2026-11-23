@@ -191,6 +191,16 @@ describe("send owned by Header", () => {
     expect(H.sent).toHaveLength(1);
   });
 
+  test("Override keeps the stage captured at open when the round-cap flag clears", async () => {
+    const qa = { ...all, status: "qa" as const, flags: [flag({ "round-cap": "qa" })] };
+    const btn = find(render(qa), (n) => n.props?.children === "Override");
+    if (!btn) throw new Error("no button");
+    (btn.props.onClick as () => void)();
+    await tick();
+    const d = find(render({ ...qa, flags: [] }), (n) => n.type === confirm.ConfirmAction);
+    expect(d?.props.stage).toBe("qa");
+  });
+
   test("open: refusal shows in the dialog, nothing applied", async () => {
     const d = await open();
     const done = d.onConfirm();
