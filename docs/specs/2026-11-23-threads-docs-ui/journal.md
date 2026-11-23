@@ -40,3 +40,9 @@ run: run_bc9f5a809339
 - 2026-11-23T18:32:59Z verify-minted — coord 1 round 1, task task_0fba1428494d
 - 2026-11-23T18:36:01Z verdict — coord 1 APPROVE
 - 2026-11-23T18:36:01Z note — carry to coord 14 (a11y e2e): test the mobile tab row (Overview, Threads, no History) - task 1 verify N4. web/.cache (playwright browsers, gitignored) in spec worktree: delete at closeout
+- 2026-11-23T18:38:45Z worker_done — coord 6, sha dd2ae82, upload module; upload group 1848/2048, /items/:id 51372/53248
+- 2026-11-23T18:38:46Z verify-minted — coord 6 round 1, task task_0b984b58e6c1
+- 2026-11-23T18:38:59Z worker_done — coord 7, sha b1fd457, editor image hooks; FormPage 17356/17920, Composer 4265/6144
+- 2026-11-23T18:38:59Z verify-minted — coord 7 round 1, task task_043901f009b2
+- 2026-11-23T18:39:12Z note — verifiers share the spec worktree (web/dist); C runs one verifier at a time
+- 2026-11-23T18:39:52Z verdict — coord 6 APPROVE
