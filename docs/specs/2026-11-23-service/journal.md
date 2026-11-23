@@ -43,3 +43,9 @@ run: run_f338934135dc
 - 2026-11-23T10:13:50Z verify-minted — coord 4 round 2, task task_ae37975933e4
 - 2026-11-23T10:19:29Z verdict — coord 4 APPROVE
 - 2026-11-23T10:19:29Z note — T4 rework edit of crates/pernix-svc/src/log.rs was allowed in rework-4.md (coordinator). Record-only amendment for closeout: design.md Logger section says Logger::install rotates at start; shipped: Logger::rotate after Instance::acquire (R8.2)
+- 2026-11-23T10:19:38Z note — dispatched T5 in worktree current (serial tail)
+- 2026-11-23T10:32:13Z note — T5 question msg_204cec8f7be4 (peer classifier refuses in-process test CLI) escalated to foreman ask msg_141201fcb52c
+- 2026-11-23T10:32:39Z note — foreman msg_141201fcb52c: no peer-identity env switch in pernixd; O3 real pernix binary via T4 setsid peer for stop-log/no-lost-write/mismatch-continue; DS12 record-only amendment; O2 fallback only if O3 fails, listed in verdict ask
+- 2026-11-23T10:32:53Z note — foreman msg_141201fcb52c: no peer-identity env switch in pernixd; O3 real pernix binary via T4 setsid peer for stop-log/no-lost-write/mismatch-continue; DS12 record-only amendment; O2 fallback only if O3 fails, listed in verdict ask. Relayed to T5 by send.
+- 2026-11-23T11:07:26Z worker_done — coord 5, sha 7744928, O3 used (real pernix via setsid peer for stop-log/no-lost-write/mismatch-continue); one unconfirmed all-features failure, 2 reruns green; status without record keeps P6 health line; fs-root/not-owned refusals unit-only; run-key fallback compile-only
+- 2026-11-23T11:07:27Z verify-minted — coord 5 round 1, task task_4016f842d6e3
