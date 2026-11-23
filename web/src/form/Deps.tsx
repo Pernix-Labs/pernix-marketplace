@@ -23,11 +23,12 @@ import {
   NO_ITEMS,
   NO_MATCH,
   REMOVE_DEP,
+  untilLabel,
 } from "./text";
 import "./deps.css";
 
 const UNTILS: Until[] = ["start", "implement", "merge"];
-const GATES: SelectOption[] = UNTILS.map((u) => ({ value: u, label: `until ${u}` }));
+const GATES: SelectOption[] = UNTILS.map((u) => ({ value: u, label: untilLabel(u) }));
 
 export const candidates = (entries: BoardEntry[], self: string | null, deps: Dep[]) =>
   entries.filter((e) => e.id !== self && !deps.some((d) => d.target === e.id));
@@ -60,30 +61,37 @@ export type DepsProps = {
 export function Deps({ deps, onChange, board, view, self, errors, readOnly }: DepsProps) {
   const mobile = useMobile();
   const [picking, setPicking] = useState(false);
-  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const [focusSel, setFocusSel] = useState<string | null>(null);
   const add = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const entries = board?.entries ?? [];
 
-  // Runs after the picker's own cleanup returned focus to "Add dependency", so the new Gate point wins.
+  // Runs after the picker's or menu's own cleanup restored focus, so this target wins.
   useEffect(() => {
-    if (focusTarget === null) return;
-    list.current
-      ?.querySelector<HTMLElement>(`[data-dep="${CSS.escape(focusTarget)}"] .px-select`)
-      ?.focus();
-    setFocusTarget(null);
-  }, [focusTarget]);
+    if (focusSel === null) return;
+    list.current?.querySelector<HTMLElement>(focusSel)?.focus();
+    setFocusSel(null);
+  }, [focusSel]);
+  const row = (t: string) => `[data-dep="${CSS.escape(t)}"]`;
 
   const pick = (target: string) => {
     onChange([...deps, { target, until: "start" }]);
     setPicking(false);
-    setFocusTarget(target);
+    setFocusSel(`${row(target)} .px-select`);
+  };
+  // R13.4: the removed row held the menu's opener; focus the next row's More, else Add dependency.
+  const remove = (i: number) => {
+    const next = deps[i + 1] ?? deps[i - 1];
+    onChange(deps.filter((_, j) => j !== i));
+    setFocusSel(
+      next ? `${row(next.target)} .px-deps-form__more button` : ".px-deps-form__add button",
+    );
   };
 
   return (
     <div class="px-deps-form" ref={list}>
       {deps.length === 0 && <p class="px-deps-form__empty">{DEPS_EMPTY}</p>}
-      {deps.map((d) => (
+      {deps.map((d, i) => (
         <DepRow
           key={d.target}
           dep={d}
@@ -93,7 +101,7 @@ export function Deps({ deps, onChange, board, view, self, errors, readOnly }: De
           readOnly={readOnly}
           touch={mobile}
           onUntil={(until) => onChange(deps.map((x) => (x === d ? { ...x, until } : x)))}
-          onRemove={() => onChange(deps.filter((x) => x !== d))}
+          onRemove={() => remove(i)}
         />
       ))}
       {!readOnly && (

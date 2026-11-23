@@ -80,7 +80,6 @@
 }
 .px-form__meta,
 .px-form__caption,
-.px-form__rohelp,
 .px-form__note {
   margin: 0;
   color: var(--ink-2);
@@ -92,14 +91,21 @@
 .px-form__caption a {
   color: var(--accent-ink);
 }
-.px-form__rohelp {
-  margin-top: var(--space-1);
-}
-.px-form__ro .px-ed .px-field__helper {
-  display: none;
-}
 .px-form__ro .px-seg {
   opacity: 0.5;
+}
+/* F11: the Skip rows are aria-readonly, not disabled, so atoms.css's :disabled look is mirrored. */
+.px-check:has(input[aria-readonly="true"]) {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+input[aria-readonly="true"] + .px-check__box {
+  border-color: var(--border);
+  background: var(--sunken);
+}
+input[aria-readonly="true"]:checked + .px-check__box {
+  border-color: transparent;
+  background: var(--ink-disabled);
 }
 .px-form__error {
   margin: 0;

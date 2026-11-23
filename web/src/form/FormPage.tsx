@@ -154,7 +154,7 @@ function Form({
   const sealed = view?.status === "done" || view?.status === "abandoned";
   const ro = sealed || view?.writable === false;
   const dirty = !ro && !equal(values, baseline);
-  const guard = useLeaveGuard(dirty);
+  const guard = useLeaveGuard(dirty, busy);
   const set = (patch: Partial<FormValues>) => setValues((v) => ({ ...v, ...patch }));
 
   // R11.3: defaults read `system.repos` and the followed board entry.
@@ -169,6 +169,8 @@ function Form({
   }, [system, board]);
 
   const seen = useRef(view);
+  // Fields the last save wrote: their move in the next view is the user's own, not a remote change.
+  const own = useRef<FieldKey[]>([]);
   useEffect(() => {
     if (!view || view === seen.current) return;
     seen.current = view;
@@ -180,7 +182,9 @@ function Form({
     setNotes((n) => {
       const out: Partial<Record<FieldKey, string>> = {};
       for (const k of Object.keys(n) as FieldKey[]) if (differs(k)) out[k] = n[k];
-      for (const k of m.changed) if (differs(k)) out[k] = noteFor(k, next);
+      for (const k of m.changed)
+        if (differs(k) && !own.current.includes(k)) out[k] = noteFor(k, next);
+      own.current = [];
       return out;
     });
   }, [view]);
@@ -232,6 +236,7 @@ function Form({
     }
     const k = o.errors?.locked;
     if (k) setLearned((m) => new Map(m).set(k, o.errors?.fields[k] ?? lockedIn(r.view.status)));
+    own.current = o.saved;
     onView?.(r.view);
     setBusy(false);
     setShown({ outcome: o, kind: "save" });

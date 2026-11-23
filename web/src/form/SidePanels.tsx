@@ -337,7 +337,11 @@ export function SidePanels(
             errors={p.depErrors}
             readOnly={deps.readOnly}
           />
-          {deps.error && <p class="px-form__error">{deps.error}</p>}
+          {(deps.error ?? deps.helper) && (
+            <p class={deps.error ? "px-form__error" : "px-field__helper"}>
+              {deps.error ?? deps.helper}
+            </p>
+          )}
         </div>
       </Panel>
       <Panel title={fieldKeyLabel("skips")}>

@@ -216,7 +216,14 @@ describe("edit", () => {
     expect(html).toContain("This item is on another login's board. It can't be edited here.");
     expect(html).not.toContain("Save changes");
     expect(html).toMatch(/value="Fixture[^"]*" readonly/);
-    expect(html).toContain('<p class="px-form__rohelp">This item is read-only.</p>');
+    expect(html).toContain("This item is read-only.");
+  });
+
+  test("F10: description's read-only reason is in the textarea's aria-describedby", () => {
+    const html = edit({ writable: false });
+    const ids = html.match(/<textarea[^>]*aria-describedby="([^"]+)"/)?.[1].split(" ") ?? [];
+    const said = ids.map((x) => html.match(new RegExp(`id="${x}"[^>]*>([^<]*)<`))?.[1]);
+    expect(said).toContain("This item is read-only.");
   });
 
   test("handoff: Warning banner, field errors, count, read once", () => {

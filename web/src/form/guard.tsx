@@ -19,17 +19,22 @@ export function arm(open: (to: string) => void): () => void {
   };
 }
 
-/** R10: while `dirty`, leaving opens the Discard dialog. `clear()` disarms before a success navigation. */
-export function useLeaveGuard(dirty: boolean): { clear(): void; dialog: JSX.Element | null } {
+/** R10: while `dirty`, leaving opens the Discard dialog; while `busy` it is refused. `clear()` disarms before a success navigation. */
+export function useLeaveGuard(
+  dirty: boolean,
+  busy = false,
+): { clear(): void; dialog: JSX.Element | null } {
   const [target, setTarget] = useState<string | null>(null);
   const off = useRef<(() => void) | null>(null);
+  const hold = useRef(busy);
+  hold.current = busy;
   const clear = () => {
     off.current?.();
     off.current = null;
   };
   useEffect(() => {
     if (!dirty) return;
-    off.current = arm(setTarget);
+    off.current = arm((to) => hold.current || setTarget(to));
     return clear;
   }, [dirty]);
   const dialog =

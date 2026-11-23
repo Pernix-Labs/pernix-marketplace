@@ -114,12 +114,14 @@ export function MarkdownEditor({
   onInput,
   item,
   error,
+  helper,
   readOnly,
 }: {
   value: string;
   onInput: (v: string) => void;
   item: string | null;
   error?: string;
+  helper?: string;
   readOnly?: boolean;
 }) {
   const id = useId();
@@ -190,7 +192,7 @@ export function MarkdownEditor({
   };
 
   const size = mobile ? "touch" : "sm";
-  const help = error ?? DESCRIPTION_HELPER;
+  const help = error ?? helper ?? DESCRIPTION_HELPER;
   const empty = !value.trim();
   return (
     <div

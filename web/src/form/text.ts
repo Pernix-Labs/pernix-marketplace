@@ -49,6 +49,16 @@ export function gateHelper(u: Until, id: string): string {
       return assertNever(u, `Waits until ${id} is Done.`);
   }
 }
+export function untilLabel(u: Until): string {
+  switch (u) {
+    case "start":
+    case "implement":
+    case "merge":
+      return `until ${u}`;
+    default:
+      return assertNever(u, "until");
+  }
+}
 export const BLOCKED = "Blocked: ";
 
 export const NEW_ITEM = "New item";

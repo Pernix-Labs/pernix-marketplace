@@ -67,10 +67,10 @@ export function MainPanel({
           value={v.description}
           item={item}
           error={desc.error}
+          helper={roHelp ?? desc.helper}
           readOnly={desc.readOnly}
           onInput={(description) => set({ description })}
         />
-        {(roHelp ?? desc.helper) && <p class="px-form__rohelp">{roHelp ?? desc.helper}</p>}
       </div>
     </section>
   );

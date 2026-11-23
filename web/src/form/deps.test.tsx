@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { board, entry, item } from "../../e2e/fake/fixtures";
 import type { Flag, ItemView } from "../api";
 import { blockedOn, candidates, Deps, depHelper, matching, Picker } from "./Deps";
+import { untilLabel } from "./text";
 
 const noop = () => {};
 const blocked = (target: string): Flag => ({
@@ -44,6 +45,10 @@ describe("pure helpers", () => {
       "Merge waits until item-3 is Done.",
     );
   });
+});
+
+test("F13: gate labels come from the text table", () => {
+  expect(untilLabel("merge")).toBe("until merge");
 });
 
 describe("Deps", () => {

@@ -308,3 +308,103 @@ test("item turns Done while editing -> read-only", async ({ fake, page }) => {
   await expect(page).toHaveURL(`/items/${ID}`);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+const DEP2 = "it_0000000003";
+const DEPS = [
+  { target: DEP, until: "start" as const, addedAt: T0 },
+  { target: DEP2, until: "start" as const, addedAt: T0 },
+];
+const depsField = (page: Page) => page.locator('[data-field="deps"]');
+
+async function removeDep(page: Page, target: string) {
+  await page.getByRole("button", { name: `More for ${target}` }).click();
+  await page.getByRole("menuitem", { name: "Remove dependency" }).click();
+}
+
+test("F8: another actor's dependency change shows the note under Dependencies", async ({
+  fake,
+  page,
+}) => {
+  engine(fake, base({ deps: [DEPS[0]] }));
+  await ready(page, fake);
+  await removeDep(page, DEP);
+  fake.setItem(base({ deps: DEPS }));
+  live(fake, "k-live-deps");
+  await expect(depsField(page)).toContainText("Changed since you opened it.");
+  await save(page).click();
+  await expect(page).toHaveURL(`/items/${ID}`);
+});
+
+test("F8: a partial dependency save shows no remote-change note for my own write", async ({
+  fake,
+  page,
+  allowed,
+}) => {
+  allowed.push(CONFLICT);
+  engine(fake, base({ deps: DEPS }), (c) =>
+    c.kind === "add-dependency" ? ruleError({ "unknown-dependency": DEP2 }) : null,
+  );
+  await ready(page, fake);
+  await removeDep(page, DEP);
+  await pick(page, "Gate point", "until merge");
+  await save(page).click();
+  await expect(banner(page)).toContainText("Not saved: Dependencies.");
+  await expect(depsField(page)).not.toContainText("Changed since you opened it.");
+});
+
+test("F9: leaving while Save is in flight is refused; the save then finishes", async ({
+  fake,
+  page,
+}) => {
+  engine(fake, base());
+  await ready(page, fake);
+  await field(page, "Title").fill("Mine");
+  let held = () => {};
+  const gate = new Promise<void>((ok) => (held = ok));
+  await page.route(`**/api/items/${ID}/commands`, async (r) => {
+    await gate;
+    await r.continue();
+  });
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(EDIT);
+  held();
+  await expect(page).toHaveURL(`/items/${ID}`);
+  expect(commands(fake).map((c) => c.kind)).toEqual(["edit-title"]);
+});
+
+test("F11: read-only Skip checkboxes look inactive", async ({ fake, page }) => {
+  engine(fake, base({ status: "done" }));
+  await ready(page, fake);
+  const check = page.locator(".px-check").first();
+  await expect(check).toHaveCSS("cursor", "default");
+  const want = await page.evaluate(() => {
+    const s = document.createElement("span");
+    s.style.color = "var(--ink-disabled)";
+    document.body.append(s);
+    const c = getComputedStyle(s).color;
+    s.remove();
+    return c;
+  });
+  await expect(check).toHaveCSS("color", want);
+});
+
+test("F12: Remove dependency from the row menu moves focus, Save sends the removals", async ({
+  fake,
+  page,
+}) => {
+  engine(fake, base({ deps: DEPS }));
+  await ready(page, fake);
+  await removeDep(page, DEP);
+  await expect(page.getByRole("button", { name: `More for ${DEP2}` })).toBeFocused();
+  await removeDep(page, DEP2);
+  await expect(page.getByRole("button", { name: "Add dependency" })).toBeFocused();
+  await save(page).click();
+  await expect(page).toHaveURL(`/items/${ID}`);
+  expect(commands(fake).map((c) => c.body)).toEqual([
+    { kind: "remove-dependency", target: DEP },
+    { kind: "remove-dependency", target: DEP2 },
+  ]);
+});
