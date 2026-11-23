@@ -8,9 +8,16 @@ import type {
   AttachmentView,
   AuthReason,
   Board,
+  CommandKind,
+  DocKind,
+  DocState,
   EventView,
+  FlagReason,
   ItemView,
   MediaType,
+  NoteView,
+  Rendered,
+  RuleError,
   Staged,
   Status,
   SystemStatus,
@@ -21,6 +28,10 @@ import * as fx from "./fixtures";
 export type CommandReply = { status: number; body?: unknown } | "destroy";
 
 export type Mutation = { method: string; path: string; key: string | null; body: unknown };
+
+type Refused = { status: number; body: ApiError };
+
+export type CommandLog = { item: string; key: string | null; body: CommandKind | null };
 
 export type Fake = {
   url: string;
@@ -42,6 +53,10 @@ export type Fake = {
   mutations(): Mutation[];
   /** Matching `/api/*` requests wait until the returned release runs. */
   hold(pathPrefix: string): () => void;
+  /** POST .../commands the fake received, in order, with their Idempotency-Key. */
+  commands(): CommandLog[];
+  /** New current version of `doc` (same gate, new id, hash and HTML); returns it. */
+  swapDoc(doc: DocKind, item?: string): AttachmentView;
   emit(e: EventView): void;
   resync(): void;
   newBoot(): void;
@@ -100,6 +115,9 @@ const lineCount = (b: Buffer) =>
 
 const RING = 2048;
 const hex = () => randomBytes(8).toString("hex");
+const id10 = (prefix: string) => `${prefix}_${randomBytes(5).toString("hex")}`;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export async function startFake(opts: { dist: string; keepaliveMs?: number }): Promise<Fake> {
   const dist = normalize(opts.dist);
@@ -113,8 +131,14 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let next = 1;
   let ring: { pos: number; frame: string }[] = [];
   let isDown = false;
-  const items = new Map<string, ItemView>();
-  const applied = (id: string) => ({ ...fx.applied(id), itemView: items.get(id) ?? fx.item(id) });
+  const items = new Map<string, ItemView>(
+    [fx.spec, fx.oneOff, fx.payloadSpec].map((v) => [v.id, v]),
+  );
+  const view = (id: string) => items.get(id) ?? fx.item(id);
+  const applied = (id: string) => ({ ...fx.applied(id), itemView: view(id) });
+  const rendered = new Map<string, Rendered>(Object.entries(fx.renderedOf)); // `${item}/${at}`
+  const noteAt = new Map<string, string>(Object.entries(fx.noteTarget)); // note id -> attachment id
+  const done = new Map<string, unknown>(); // Idempotency-Key -> 200 body
   const move = (id: string, to: Status): CommandReply => {
     const v = items.get(id) ?? fx.item(id);
     const moved = { ...v, status: to };
@@ -148,19 +172,139 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       heldSince: null,
       overrides: v[stage === "qa" ? "qa" : "review"].overrides + 1,
     };
+    const flags = unflag(v, { "round-cap": stage });
     items.set(
       id,
       stage === "qa"
-        ? { ...v, qa: { ...qa, ...lifted } }
-        : { ...v, review: { ...review, ...lifted } },
+        ? { ...v, flags, qa: { ...qa, ...lifted } }
+        : { ...v, flags, review: { ...review, ...lifted } },
     );
     return stage === status ? move(id, "in-progress") : { status: 200, body: applied(id) };
   };
-  let onCommand = (id: string, body: unknown): CommandReply => {
-    const b = body as { kind?: string; to?: Status } | null;
-    if (b?.kind === "override") return override(id);
-    return b?.kind === "move" && b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+  const unflag = (v: ItemView, r: FlagReason) => v.flags.filter((f) => !same(f.reason, r));
+  const save = (v: ItemView): CommandReply => {
+    items.set(v.id, v);
+    return { status: 200, body: fx.applied(v) };
   };
+  // Engine status per rule (errors.rs rule_status): text/line-range 422, unknown id 404, rest 409.
+  const rule = (r: RuleError, status = 409): Refused => ({ status, body: fx.ruleError(r) });
+  const missing = (id: string): Refused => ({ status: 404, body: notFound(id) });
+  const tooShort = (field: "reason" | "body") =>
+    rule({ text: { "too-short": { field, min: 1 } } }, 422);
+  const withDoc = (v: ItemView, i: number, d: Partial<DocState>) =>
+    v.docs?.map((x, j) => (j === i ? { ...x, ...d } : x)) as ItemView["docs"];
+  const markdown = (v: ItemView, at: string): Refused | AttachmentView => {
+    const a = v.attachments.find((x) => x.id === at);
+    if (!a) return missing(at);
+    return a.media === "markdown" ? a : rule("not-markdown");
+  };
+  const draft = (v: ItemView, id: string): Refused | NoteView => {
+    const n = v.notes.find((x) => x.id === id);
+    if (!n) return missing(id);
+    return n.state === "sent" ? rule("note-sent") : n;
+  };
+  const isReply = (x: object): x is Refused => "status" in x;
+
+  const review = (id: string, b: CommandKind): CommandReply => {
+    const v = view(id);
+    switch (b.kind) {
+      case "approve-doc": {
+        const i = fx.DOCS.indexOf(b.doc);
+        const d = v.docs?.[i];
+        if (!d) return rule({ "spec-only": { action: "approve-doc" } });
+        if (d.gate !== "pending-review")
+          return rule({ "doc-gate-invalid": { doc: b.doc, gate: d.gate } });
+        if (b.hash !== v.attachments.find((a) => a.id === d.current)?.hash)
+          return rule({ "doc-hash-mismatch": { doc: b.doc } });
+        const approval = {
+          by: "human",
+          via: "ui",
+          quote: null,
+          at: Date.now(),
+          hash: b.hash,
+        } as const;
+        return save({
+          ...v,
+          docs: withDoc(v, i, { gate: "approved", approval }),
+          flags: unflag(v, { "doc-approval": b.doc }),
+        });
+      }
+      case "set-auto-approve":
+        return save({ ...v, autoApprove: b.set });
+      case "set-auto-merge":
+        return save({ ...v, autoMerge: b.on });
+      case "grant-merge":
+        return save({
+          ...v,
+          pr: v.pr && { ...v.pr, permission: Date.now() },
+          flags: unflag(v, "merge-permission"),
+        });
+      case "override":
+        return b.reason?.trim() ? override(id) : tooShort("reason");
+      case "add-note": {
+        const a = markdown(v, b.target);
+        if (isReply(a)) return a;
+        const { start, end } = b.lines;
+        if (start < 1 || end < start || end > (a.lines ?? 0))
+          return rule("line-range-invalid", 422);
+        if (!b.body.trim()) return tooShort("body");
+        const mine = v.notes.filter((n) => noteAt.get(n.id) === a.id);
+        const n: NoteView = {
+          id: id10("nt"),
+          number: Math.max(0, ...mine.map((x) => x.number)) + 1,
+          file: a.name,
+          lines: b.lines,
+          excerpt: "",
+          author: "human",
+          at: Date.now(),
+          body: b.body,
+          bodyHtml: `<p>${esc(b.body)}</p>`,
+          state: "draft",
+          submission: null,
+        };
+        noteAt.set(n.id, a.id);
+        return save({ ...v, notes: [...v.notes, n] });
+      }
+      case "edit-note": {
+        const n = draft(v, b.note);
+        if (isReply(n)) return n;
+        if (!b.body.trim()) return tooShort("body");
+        const e = { ...n, body: b.body, bodyHtml: `<p>${esc(b.body)}</p>` };
+        return save({ ...v, notes: v.notes.map((x) => (x === n ? e : x)) });
+      }
+      case "delete-note": {
+        const n = draft(v, b.note);
+        return isReply(n) ? n : save({ ...v, notes: v.notes.filter((x) => x !== n) });
+      }
+      case "request-changes": {
+        const a = markdown(v, b.target);
+        if (isReply(a)) return a;
+        const drafts = v.notes.filter((n) => n.state === "draft" && noteAt.get(n.id) === a.id);
+        if (drafts.length === 0) return rule("no-notes");
+        const sub = id10("rc");
+        const i = v.docs?.findIndex((d) => d.current === a.id) ?? -1;
+        return save({
+          ...v,
+          notes: v.notes.map((n) =>
+            drafts.includes(n) ? { ...n, state: "sent", submission: sub } : n,
+          ),
+          submissions: [
+            ...v.submissions,
+            { id: sub, by: "human", at: Date.now(), target: a.id, notes: drafts.map((n) => n.id) },
+          ],
+          docs: i < 0 ? v.docs : withDoc(v, i, { gate: "changes-requested", changesOn: a.id }),
+        });
+      }
+      case "move":
+        return b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+      default:
+        return { status: 200, body: applied(id) };
+    }
+  };
+  let onCommand = (id: string, body: unknown): CommandReply =>
+    body && typeof body === "object" && "kind" in body
+      ? review(id, body as CommandKind)
+      : { status: 200, body: applied(id) };
   let onCreate = (_body: unknown, _key: string | null): CommandReply => {
     const id = `it_${randomBytes(5).toString("hex")}`;
     items.set(id, fx.item(id));
@@ -335,7 +479,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       if (method === "GET" && sub === undefined)
         return send(res, 200, items.get(id) ?? fx.item(id));
       if (method === "POST" && sub === "commands" && !at) {
-        return reply(onCommand(id, parsed));
+        if (k && done.has(k)) return send(res, 200, { ...(done.get(k) as object), replayed: true });
+        const x = onCommand(id, parsed);
+        if (k && x !== "destroy" && x.status === 200) done.set(k, x.body);
+        return reply(x);
       }
       if (method === "POST" && sub === "uploads" && !at) {
         const media = mediaOf(req.headers["content-type"]);
@@ -349,8 +496,20 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         return reply(onUpload(id, media, raw, k));
       }
       if (method === "GET" && sub === "attachments" && at) {
-        if (leaf === "rendered") return send(res, 200, fx.rendered);
-        if (leaf === "notes") return send(res, 200, fx.notes(at));
+        if (leaf === "rendered" || leaf === "notes") {
+          const v = view(id);
+          const a = markdown(v, at);
+          if (isReply(a)) return reply(a);
+          if (leaf === "notes") {
+            const notes = v.notes.filter((n) => noteAt.get(n.id) === at);
+            return send(res, 200, { attachment: at, file: a.name, notes });
+          }
+          return send(
+            res,
+            200,
+            rendered.get(`${id}/${at}`) ?? { ...fx.rendered, lines: a.lines ?? 0 },
+          );
+        }
         if (leaf === undefined) {
           const hash = items.get(id)?.attachments.find((a) => a.id === at)?.hash;
           const f = files.get(`${id}/${at}`) ??
@@ -423,6 +582,36 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       files.set(`${item}/${view.id}`, { media: view.media, bytes: Buffer.from(bytes) });
     },
     mutations: () => [...mutations],
+    commands: () =>
+      mutations
+        .filter((m) => /^\/api\/items\/[^/]+\/commands$/.test(m.path))
+        .map((m) => ({
+          item: decodeURIComponent(m.path.split("/")[3]),
+          key: m.key,
+          body: m.body as CommandKind | null,
+        })),
+    swapDoc(doc, item = fx.SPEC) {
+      const v = view(item);
+      const i = fx.DOCS.indexOf(doc);
+      const old = v.attachments.find((a) => a.id === v.docs?.[i].current);
+      if (!old) throw new Error(`swapDoc: ${item} has no current ${doc}`);
+      const a = {
+        ...old,
+        id: id10("at"),
+        hash: `sha256:${randomBytes(32).toString("hex")}`,
+        at: Date.now(),
+      };
+      rendered.set(`${item}/${a.id}`, {
+        html: fx.docBody(`${old.name} (new version)`),
+        lines: a.lines ?? 0,
+      });
+      items.set(item, {
+        ...v,
+        attachments: [...v.attachments, a],
+        docs: withDoc(v, i, { current: a.id, submittedAt: a.at }),
+      });
+      return a;
+    },
     hold(prefix) {
       let release = () => {};
       const h = { prefix, gate: new Promise<void>((ok) => (release = ok)) };

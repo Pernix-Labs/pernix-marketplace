@@ -1,4 +1,5 @@
 import type {
+  ActorView,
   Error as ApiError,
   Applied,
   AssigneeView,
@@ -6,6 +7,7 @@ import type {
   Board,
   BoardEntry,
   DocGate,
+  DocKind,
   DocState,
   EventKind,
   EventView,
@@ -20,7 +22,7 @@ import type {
   MoveVerdictView,
   MoveView,
   Needs,
-  Notes,
+  NoteView,
   Op,
   OwnLogins,
   PostView,
@@ -279,8 +281,6 @@ export const staged = {
 
 export const rendered = { html: "<p>fixture</p>", lines: 1 } satisfies Rendered;
 export const renderedPreview = { html: "<p>fixture</p>" } satisfies Rendered;
-export const notes = (at: string) =>
-  ({ attachment: at, file: "doc.md", notes: [] }) satisfies Notes;
 export const pushPolicy = (repo: string) => ({ repo, push: true }) satisfies PushPolicy;
 export const loginBound = (repo: string) =>
   ({ repo, login: "octo", ownLogins: ["octo"] }) satisfies LoginBound;
@@ -564,3 +564,214 @@ export const systemNullProjects = () =>
   ({ ...system, repos: system.repos.map((r) => ({ ...r, project: null })) }) satisfies SystemStatus;
 
 export const renderPayload = `<script>window.__px=1</script><img src=x onerror="window.__px=2">`;
+
+export const SPEC = "it_5bec000001";
+export const ONE_OFF = "it_0ff0000001";
+/** Same shape as SPEC; every rendered body and note carries `payload` (R16.6). */
+export const PAYLOAD = "it_0000000bad";
+
+export const AT = {
+  requirements: "at_00000d0001",
+  design: "at_00000d0002",
+  tasks: "at_00000d0003",
+  review1: "at_00000e0001",
+  cases: "at_00000c0001",
+  caseReview: "at_00000c0002",
+  run1: "at_00000f0001",
+  file: "at_00000a0001",
+  image: "at_00000b0001",
+} as const;
+
+export const DOCS = ["requirements", "design", "tasks"] as const satisfies readonly DocKind[];
+
+export const hashOf = (at: string) => `sha256:${at.slice(3).padStart(64, "0")}`;
+
+export const payload = `${renderPayload}<a href="javascript:window.__px=3">open</a>`;
+
+const claude = {
+  agent: { handle: "claude-1", agent: "claude", model: "opus", foreman: false },
+} satisfies ActorView;
+const codex = {
+  agent: { handle: "codex-1", agent: "codex", model: "gpt-5", foreman: false },
+} satisfies ActorView;
+
+/** Daemon `markdown.rs` shape: one `<div data-l="from-to">` per depth-0 block; 12 lines. */
+export const docBody = (title: string) =>
+  [
+    [1, 1, `<h1>${title}</h1>`],
+    [3, 4, "<p>First paragraph<br />\nsecond line.</p>"],
+    [6, 8, "<ul>\n<li>one</li>\n<li>two</li>\n<li>three</li>\n</ul>"],
+    [10, 12, "<pre><code>code\n</code></pre>"],
+  ]
+    .map(([a, b, h]) => `<div data-l="${a}-${b}">\n${h}\n</div>\n`)
+    .join("");
+
+const md = (
+  id: string,
+  name: string,
+  kind: AttachmentView["kind"],
+  at: number,
+  by: ActorView = claude,
+) => attachment({ id, name, kind, by, at, lines: 12, size: 400, hash: hashOf(id) });
+
+const note = (id: string, number: number, file: string, o: Partial<NoteView> = {}): NoteView => ({
+  id,
+  number,
+  file,
+  lines: { start: 3, end: 4 },
+  excerpt: "First paragraph",
+  author: "human",
+  at: T0,
+  body: `Note ${number}`,
+  bodyHtml: `<p>Note ${number}</p>`,
+  state: "draft",
+  submission: null,
+  ...o,
+});
+
+export const flag = {
+  docApproval: (d: DocKind = "design") =>
+    ({ kind: "waiting-human", reason: { "doc-approval": d }, raisedAt: T0 }) satisfies Flag,
+  mergePermission: {
+    kind: "waiting-human",
+    reason: "merge-permission",
+    raisedAt: T0,
+  } satisfies Flag,
+  roundCap: (s: Stage = "code-review") =>
+    ({ kind: "waiting-foreman", reason: { "round-cap": s }, raisedAt: T0 }) satisfies Flag,
+};
+
+export const spec: ItemView = {
+  ...item(SPEC),
+  type: "spec",
+  status: "specifying",
+  title: "Spec fixture",
+  docs: [
+    {
+      gate: "approved",
+      current: AT.requirements,
+      submittedAt: T0,
+      approval: {
+        by: "human",
+        via: "cli",
+        quote: null,
+        at: T0 + 1000,
+        hash: hashOf(AT.requirements),
+      },
+      changesOn: null,
+    },
+    {
+      gate: "pending-review",
+      current: AT.design,
+      submittedAt: T0 + 2000,
+      approval: null,
+      changesOn: null,
+    },
+    { gate: "draft", current: AT.tasks, submittedAt: null, approval: null, changesOn: null },
+  ],
+  attachments: [
+    md(AT.requirements, "requirements.md", { "spec-doc": "requirements" }, T0),
+    md(AT.design, "design.md", { "spec-doc": "design" }, T0 + 2000),
+    md(AT.tasks, "tasks.md", { "spec-doc": "tasks" }, T0 + 3000),
+    md(AT.review1, "review-1.md", { "review-report": 1 }, T0 + 4000, codex),
+    md(AT.cases, "qa-cases.md", "qa-cases", T0 + 5000),
+    md(AT.caseReview, "qa-case-review.md", "qa-case-review", T0 + 6000, codex),
+    md(AT.run1, "qa-run-1.md", "qa-run", T0 + 7000),
+  ],
+  notes: [
+    note("nt_0000000001", 1, "design.md", { state: "sent", submission: "rc_0000000001" }),
+    note("nt_0000000002", 2, "design.md", { lines: { start: 6, end: 8 }, excerpt: "one" }),
+  ],
+  submissions: [
+    {
+      id: "rc_0000000001",
+      by: "human",
+      at: T0 + 1500,
+      target: AT.design,
+      notes: ["nt_0000000001"],
+    },
+  ],
+  review: {
+    rounds: [
+      {
+        n: 1,
+        from: null,
+        to: "aaaaaaa1",
+        report: AT.review1,
+        reviewer: codex,
+        verdict: "changes-requested",
+      },
+      { n: 2, from: "aaaaaaa1", to: "bbbbbbb2", report: null, reviewer: codex, verdict: null },
+    ],
+    rejections: 1,
+    overrides: 0,
+    heldSince: null,
+    lastReviewed: "aaaaaaa1",
+  },
+  qa: {
+    phase: "execution",
+    caseAuthor: claude,
+    cases: AT.cases,
+    caseReviewer: codex,
+    caseVerdict: "pass",
+    runs: [
+      {
+        attachment: AT.run1,
+        by: claude,
+        head: "bbbbbbb2cccc",
+        at: T0 + 7000,
+        cases: [
+          { case: "cases/login.md", outcome: "pass", waiver: null },
+          { case: "cases/upload.md", outcome: { fail: "code" }, waiver: null },
+          { case: "cases/offline.md", outcome: "blocked", waiver: null },
+          {
+            case: "cases/env.md",
+            outcome: { fail: "env" },
+            waiver: { reason: "Staging is down", followUp: "it_0000000002" },
+          },
+        ],
+      },
+    ],
+    rejections: 1,
+    overrides: 0,
+    heldSince: null,
+  },
+  flags: [flag.docApproval("design")],
+};
+
+export const oneOff: ItemView = {
+  ...item(ONE_OFF),
+  title: "One-off fixture",
+  attachments: [
+    md(AT.file, "plan.md", "file", T0, "human"),
+    attachment({ id: AT.image, name: "shot.png", media: "png", hash: hashOf(AT.image) }),
+  ],
+  notes: [note("nt_0000000003", 1, "plan.md")],
+};
+
+export const payloadSpec: ItemView = {
+  ...spec,
+  id: PAYLOAD,
+  notes: spec.notes.map((n) => ({ ...n, bodyHtml: payload })),
+};
+
+/** Note id -> target attachment id (NoteView has only the file name). */
+export const noteTarget: Record<string, string> = {
+  nt_0000000001: AT.design,
+  nt_0000000002: AT.design,
+  nt_0000000003: AT.file,
+};
+
+export const renderedOf: Record<string, Rendered> = Object.fromEntries(
+  [spec, oneOff, payloadSpec].flatMap((v) =>
+    v.attachments
+      .filter((a) => a.media === "markdown")
+      .map((a) => [
+        `${v.id}/${a.id}`,
+        {
+          html: v.id === PAYLOAD ? `<div data-l="1-12">\n${payload}\n</div>\n` : docBody(a.name),
+          lines: a.lines ?? 0,
+        },
+      ]),
+  ),
+);
