@@ -65,3 +65,5 @@ run: run_bc9f5a809339
 - 2026-11-23T18:52:13Z note — one-off group guard 3695e88 merged (C reviewed diff: onRoute gates the skip, route guard kept, test d). MoveTo 4839/5073; all caps pass
 - 2026-11-23T18:52:59Z worker_done — coord 11, sha e8c52ed, description images on edit; FormPage 17897/17920 (23 B left); upload chunk failure silent (design error table says toast)
 - 2026-11-23T18:52:59Z verify-minted — coord 11 round 1, task task_e3070e7eec87
+- 2026-11-23T18:54:54Z rework-minted — coord 11 round 1, task task_66763d94a55c
+- 2026-11-23T18:55:04Z note — coord 11 REJECT (verify): FormPage 17967/17920 at spec head (build red), missing upload-chunk failure toast, add-attachment retry uses new key; rework task_66763d94a55c dispatched. Spec head build red until it lands
