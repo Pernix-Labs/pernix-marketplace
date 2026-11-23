@@ -58,3 +58,7 @@ run: run_7337d647eaea
 - 2026-11-23T23:23:52Z note — coord 7 started ctx_07f348374fcc with addition msg_283928895b93 (Approve only when displayed attachment == current; prop on DocHead; unit test). coord 11 Q: AnnotateView +1064 own; FormPage +7 chunk-hash noise -> raise as chunking overhead
 - 2026-11-23T23:24:22Z note — coord 7 Q msg_a558b3c4ce0b: widened Files with docs/DocsTab.tsx (pass set/fresh); DocHead set/fresh optional, Approve only when present -> task 12 must pass set, fresh and at=params.at from AnnotateView
 - 2026-11-23T23:24:28Z note — coord 11 done b310367 merged; over: AnnotateView +1064, at/at+note +~1068, FormPage +7 (hash noise); entry 40924
+- 2026-11-23T23:25:00Z note — denied cap one-off ctx_b5f616a951a2 command ending in rm -rf "$HOME" (unsafe if mktemp fails); told to use a separate scratch var
+- 2026-11-23T23:25:28Z note — caps raised 9dc7188 after coord 11: AnnotateView 6767->7961, at 58305->59494, at+note 61870->63060, FormPage 18318->18453; entry 40921
+- 2026-11-23T23:25:28Z worker_done — coord 11, sha b310367, selection; caps raised in 9dc7188; verify on head
+- 2026-11-23T23:25:29Z verify-minted — coord 11 round 1, task task_c2bd01b9c6fc
