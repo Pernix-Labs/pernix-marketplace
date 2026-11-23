@@ -130,7 +130,7 @@ test("group sums file, css and a shared chunk counted in both importing groups; 
     const form = gz("form") + sharedBytes;
     expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
     expect(lines).toContain(`${String(form).padStart(8)}  group ${FORM} (cap ${CAPS[FORM]})`);
-    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 53248)`);
+    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 53607)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  route /board (cap 53248)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  entry (budget ${ENTRY_BUDGET})`);
   });
@@ -152,26 +152,81 @@ test("dynamically imported chunk without src is keyed by the cap matching its na
   );
 });
 
-test("a static import of another dynamic target counts in the importing group", () => {
+test("(c) a group statically importing another capped group not on its route fails", () => {
   const m = JSON.parse(manifest());
   const MOVE = "src/move/MoveTo.tsx";
   m["index.html"].dynamicImports.push(MOVE);
   m[MOVE] = { file: "assets/move-m.js", src: MOVE, isDynamicEntry: true, imports: ["index.html"] };
   m[ITEM].imports.push(MOVE);
   withDist(
-    {
-      ...base,
-      "assets/move-m.js": "mv",
-      "assets/item-d.js": "item",
-      "assets/item-e.css": "a{}",
-      ".vite/manifest.json": JSON.stringify(m),
+    { ...base, "assets/move-m.js": "mv", ".vite/manifest.json": JSON.stringify(m) },
+    (dir) => {
+      const { lines, errors } = check(dir);
+      const item = gz("item") + gz("a{}");
+      expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
+      expect(lines).toContain(`${String(gz("mv")).padStart(8)}  group ${MOVE} (cap 5073)`);
+      expect(errors).toContain(`route /items/:id has ${ITEM} without ${MOVE}, which it imports`);
     },
+  );
+});
+
+test("(d) a group on no route counts the capped group it statically imports", () => {
+  const MOVE = "src/move/MoveTo.tsx";
+  const DIALOGS = "src/move/dialogs.tsx";
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(MOVE, DIALOGS);
+  m[MOVE] = {
+    file: "assets/move-m.js",
+    src: MOVE,
+    isDynamicEntry: true,
+    imports: ["index.html", DIALOGS],
+  };
+  m[DIALOGS] = {
+    file: "assets/dialogs-g.js",
+    src: DIALOGS,
+    isDynamicEntry: true,
+    imports: ["index.html"],
+  };
+  const files = {
+    ...base,
+    "assets/move-m.js": "mv",
+    "assets/dialogs-g.js": "dialogs",
+    ".vite/manifest.json": JSON.stringify(m),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    expect(errors).toEqual([]);
+    expect(lines).toContain(
+      `${String(gz("mv") + gz("dialogs")).padStart(8)}  group ${MOVE} (cap ${CAPS[MOVE]})`,
+    );
+    expect(lines).toContain(
+      `${String(gz("dialogs")).padStart(8)}  group ${DIALOGS} (cap ${CAPS[DIALOGS]})`,
+    );
+  });
+});
+
+test("(a) threads group skips the ItemPage chunk it imports; (b) the threads route counts ItemPage once", () => {
+  const THREADS = "src/threads/ThreadsTab.tsx";
+  const m = JSON.parse(manifest());
+  m[ITEM].dynamicImports = [THREADS];
+  m[THREADS] = {
+    file: "assets/threads-t.js",
+    src: THREADS,
+    isDynamicEntry: true,
+    imports: ["index.html", ITEM],
+  };
+  withDist(
+    { ...base, "assets/threads-t.js": "threads", ".vite/manifest.json": JSON.stringify(m) },
     (dir) => {
       const { lines, errors } = check(dir);
       expect(errors).toEqual([]);
-      const item = gz("item") + gz("a{}") + gz("mv");
-      expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
-      expect(lines).toContain(`${String(gz("mv")).padStart(8)}  group ${MOVE} (cap 5073)`);
+      expect(lines).toContain(
+        `${String(gz("threads")).padStart(8)}  group ${THREADS} (cap ${CAPS[THREADS]})`,
+      );
+      const read = gz("x") + gz("item") + gz("a{}") + gz("threads");
+      expect(lines).toContain(
+        `${String(read).padStart(8)}  route /items/:id/threads (cap ${ROUTE_CAPS["/items/:id/threads"]})`,
+      );
     },
   );
 });
@@ -248,10 +303,17 @@ test("fails naming a route over its cap", () => {
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
 });
 
-test("form routes cap at 57344, every other route stays on ROUTE_BUDGET", () => {
+test("form routes cap at 59210, /items/:id at 53607, /board stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
-  expect(ROUTE_CAPS).toEqual({ "/items/new": 57344, "/items/:id/edit": 57344 });
-  expect(CAPS[FORM]).toBe(16384);
+  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 59210, "/items/:id/edit": 59210 });
+  expect(CAPS[FORM]).toBe(18318);
+  expect(ROUTE_CAPS["/items/:id"]).toBe(53607);
+  expect(CAPS).toMatchObject({
+    "src/threads/ThreadsTab.tsx": 8881,
+    "src/threads/Composer.tsx": 6576,
+    "src/attach/AttachmentsCard.tsx": 2621,
+    "src/attach/upload.tsx": 2745,
+  });
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
@@ -265,23 +327,23 @@ test("form routes cap at 57344, every other route stays on ROUTE_BUDGET", () => 
     const { lines, errors } = check(dir);
     const formRoute = gz(files["assets/index-a.js"]) + gz(files["assets/form-f.js"]);
     expect(formRoute).toBeGreaterThan(ROUTE_BUDGET);
-    expect(formRoute).toBeLessThanOrEqual(57344);
+    expect(formRoute).toBeLessThanOrEqual(59210);
     expect(errors).toEqual([]);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 57344)`);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 57344)`);
-    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 53248\)$/));
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 59210)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 59210)`);
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 53607\)$/));
     expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 53248\)$/));
   });
 });
 
-test("fails naming a form route over 57344", () => {
+test("fails naming a form route over 59210", () => {
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
   const errors = errorsOf({
     ...base,
     "assets/index-a.js": randomBytes(40000),
-    "assets/form-f.js": randomBytes(18000),
+    "assets/form-f.js": randomBytes(19500),
     ".vite/manifest.json": JSON.stringify(m),
   });
   expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/new over cap by \d+ B$/));
@@ -289,6 +351,50 @@ test("fails naming a form route over 57344", () => {
     expect.stringMatching(/^route \/items\/:id\/edit over cap by \d+ B$/),
   );
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/(board|items\/:id )/));
+});
+
+test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
+  const THREADS = "src/threads/ThreadsTab.tsx";
+  const COMPOSE = "src/threads/Composer.tsx";
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBeLessThanOrEqual(59392);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBeLessThanOrEqual(64512);
+  const m = JSON.parse(manifest());
+  m["index.html"].dynamicImports.push(THREADS);
+  m[ITEM].dynamicImports = [THREADS];
+  m[THREADS] = {
+    file: "assets/threads-t.js",
+    src: THREADS,
+    isDynamicEntry: true,
+    imports: ["index.html", "_html.js"],
+    dynamicImports: [COMPOSE],
+  };
+  m[COMPOSE] = {
+    file: "assets/compose-c.js",
+    src: COMPOSE,
+    isDynamicEntry: true,
+    imports: ["index.html", "_html.js"],
+  };
+  m["_html.js"] = { file: "assets/html-h.js", imports: ["index.html"] };
+  const files = {
+    ...base,
+    "assets/threads-t.js": "threads",
+    "assets/compose-c.js": "compose",
+    "assets/html-h.js": "html",
+    ".vite/manifest.json": JSON.stringify(m),
+  };
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    expect(errors).toEqual([]);
+    const read = gz("x") + gz("item") + gz("a{}") + gz("threads") + gz("html");
+    const compose = read + gz("compose");
+    const cap = (/** @type {string} */ p) => ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)];
+    expect(lines).toContain(
+      `${String(read).padStart(8)}  route /items/:id/threads (cap ${cap("/items/:id/threads")})`,
+    );
+    expect(lines).toContain(
+      `${String(compose).padStart(8)}  route /items/:id/threads+compose (cap ${cap("/items/:id/threads+compose")})`,
+    );
+  });
 });
 
 test("fails when the manifest is missing", () => {

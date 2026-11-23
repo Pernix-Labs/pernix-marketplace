@@ -14,10 +14,10 @@ import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { useLeaveGuard } from "../ui/guard";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { countText, errorCount, notSavedText, savedText } from "./errors";
-import { useLeaveGuard } from "./guard";
 import { locksOf } from "./locks";
 import { type FieldState, MainPanel } from "./MainPanel";
 import { SidePanels } from "./SidePanels";
@@ -47,6 +47,7 @@ import {
   SAVE,
   SAVE_FAILED,
   sealedReadOnly,
+  WAIT_UPLOADS,
 } from "./text";
 
 const notFound = (f: Fail) =>
@@ -145,6 +146,8 @@ function Form({
   const [notes, setNotes] = useState<Partial<Record<FieldKey, string>>>({});
   const [learned, setLearned] = useState(new Map<FieldKey, string>());
   const [busy, setBusy] = useState(false);
+  // F2: a description image still uploading or adding blocks Save and counts as unsaved.
+  const [uploading, setUploading] = useState(false);
   const [shown, setShown] = useState<Shown | null>(
     init.outcome && { outcome: init.outcome, kind: "handoff" },
   );
@@ -153,7 +156,7 @@ function Form({
 
   const sealed = view?.status === "done" || view?.status === "abandoned";
   const ro = sealed || view?.writable === false;
-  const dirty = !ro && !equal(values, baseline);
+  const dirty = !ro && (uploading || !equal(values, baseline));
   const guard = useLeaveGuard(dirty, busy);
   const set = (patch: Partial<FormValues>) => setValues((v) => ({ ...v, ...patch }));
 
@@ -216,7 +219,7 @@ function Form({
     navigate(to, { replace: true });
   };
   const submit = async () => {
-    if (busy || !writable || ro) return;
+    if (busy || !writable || ro || uploading) return;
     setBusy(true);
     if (id === null) {
       const r = await create(values, keys);
@@ -244,7 +247,7 @@ function Form({
 
   const size = mobile ? "touch" : "md";
   const head = id ? editHead(id) : NEW_ITEM;
-  const hint = !writable && !ro;
+  const hint = !ro && (!writable || uploading);
   const actions = [
     <Button
       key="c"
@@ -261,7 +264,7 @@ function Form({
         key="p"
         variant="primary"
         size={size}
-        disabled={busy || !writable}
+        disabled={busy || !writable || uploading}
         aria-busy={busy || undefined}
         aria-describedby={hint ? "px-form-hint" : undefined}
         onClick={submit}
@@ -273,7 +276,7 @@ function Form({
   if (mobile) actions.reverse();
   const reconnect = hint && (
     <span id="px-form-hint" class="px-form__hint">
-      {RECONNECT}
+      {writable ? WAIT_UPLOADS : RECONNECT}
     </span>
   );
   const project = view?.project ?? values.project;
@@ -369,6 +372,7 @@ function Form({
           mobile={mobile}
           item={id}
           followUp={from}
+          onUploading={setUploading}
           roHelp={view && sealed ? sealedReadOnly(statusLabel(view.status)) : ro ? READ_ONLY : null}
         />
         <SidePanels

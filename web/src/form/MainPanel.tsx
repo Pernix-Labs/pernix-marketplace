@@ -1,11 +1,23 @@
+import { useRef, useState } from "preact/hooks";
 import type { ItemType } from "../api";
+import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
 import { typeLabel } from "../text/labels";
 import { Radio } from "../ui/Radio";
 import { TextField } from "../ui/TextField";
-import { MarkdownEditor } from "./MarkdownEditor";
+import { toast } from "../ui/toasts";
 import type { FieldKey, FormValues } from "./state";
-import { fieldKeyLabel, followUpOf, TITLE_HELPER, TYPE_HELPER } from "./text";
+import {
+  DESCRIPTION_HELPER,
+  DESCRIPTION_PLACEHOLDER,
+  fieldKeyLabel,
+  followUpOf,
+  IMAGES_AFTER_CREATE,
+  IMAGES_HELPER,
+  TITLE_HELPER,
+  TYPE_HELPER,
+  UPLOAD_LOAD_FAILED,
+} from "./text";
 
 /** Read-only flag, helper (lock, live note or default) and error of one field, decided by the page. */
 export type FieldState = { readOnly: boolean; helper?: string; error?: string };
@@ -18,6 +30,8 @@ export type PanelProps = {
 
 const TYPES: ItemType[] = ["one-off", "spec"];
 
+type Mod = typeof import("../attach/upload");
+
 export function MainPanel({
   values: v,
   set,
@@ -26,15 +40,19 @@ export function MainPanel({
   item,
   followUp,
   roHelp,
+  onUploading,
 }: PanelProps & {
   item: string | null;
   followUp: string | null;
   /** Helper under a read-only description (Done, Abandoned or another login's item). */
   roHelp: string | null;
+  onUploading?: (b: boolean) => void;
 }) {
   const type = field("type", TYPE_HELPER);
   const title = field("title", TITLE_HELPER);
   const desc = field("description");
+  const [m, setM] = useState<Mod | null>(null);
+  const api = useRef<EditorApi>(undefined);
   return (
     <section class="px-panel px-form__panel">
       <div data-field="type">
@@ -66,11 +84,30 @@ export function MainPanel({
         <MarkdownEditor
           value={v.description}
           item={item}
+          label={fieldKeyLabel("description")}
+          placeholder={DESCRIPTION_PLACEHOLDER}
           error={desc.error}
-          helper={roHelp ?? desc.helper}
+          helper={roHelp ?? desc.helper ?? (item ? IMAGES_HELPER : DESCRIPTION_HELPER)}
           readOnly={desc.readOnly}
           onInput={(description) => set({ description })}
+          imageOff={item ? undefined : IMAGES_AFTER_CREATE}
+          onReady={(a) => {
+            api.current = a;
+          }}
+          onFiles={
+            item
+              ? (files, spot) =>
+                  import("../attach/upload").then(
+                    (x) => {
+                      setM(x);
+                      x.addImages(item, files, spot, api);
+                    },
+                    () => toast("error", UPLOAD_LOAD_FAILED),
+                  )
+              : undefined
+          }
         />
+        {m && <m.ImageRows item={item as string} onBusy={onUploading} />}
       </div>
     </section>
   );

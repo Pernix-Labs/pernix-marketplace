@@ -16,11 +16,16 @@ import { HistoryList } from "./HistoryList";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
+import { attachments, Panel, prefetchThreads, threads } from "./panels";
 import { useItem } from "./useItem";
 
 export const notFound = (f: Fail) =>
   (f.type === "api" && (f.status === 404 || f.error.kind === "not-found")) ||
   (f.type === "http" && f.status === 404);
+
+/** DS1: pointer or focus on the Threads tab link prefetches its chunk (delegated: `Tabs` links take no handlers). */
+const warmThreads = (e: Event) =>
+  (e.target as Element).closest?.('a[href$="/threads"]') && prefetchThreads();
 
 export function ItemPage({ params }: { params: Params }) {
   const id = params.id;
@@ -69,6 +74,24 @@ export function ItemPage({ params }: { params: Params }) {
   if (!view) return <ItemSkeleton id={id} />;
 
   const history = params.tab === "history";
+  const onThreads = params.tab === "threads";
+  const overview = !history && !onThreads;
+  const tabs = [
+    { href: `/items/${id}`, label: "Overview", active: overview },
+    {
+      href: `/items/${id}/threads`,
+      label: "Threads",
+      count: view.threads.length,
+      active: onThreads,
+    },
+  ];
+  const props = { view, set, fresh };
+  const threadsPanel = (
+    <Panel of={threads} props={props} failed="Can't load this tab" key="threads" />
+  );
+  const attachmentsPanel = (
+    <Panel of={attachments} props={props} failed="Can't load attachments" key="attachments" />
+  );
   const canMove = view.writable && writable;
   return (
     <div class="px-item">
@@ -85,28 +108,41 @@ export function ItemPage({ params }: { params: Params }) {
         fresh={fresh}
       />
       <Notice view={view} mobile={mobile} />
-      {!mobile && (
-        <Tabs
-          label="Item"
-          tabs={[
-            { href: `/items/${id}`, label: "Overview", active: !history },
-            { href: `/items/${id}/history`, label: "History", active: history },
-          ]}
-        />
-      )}
+      <div class="px-item__tabs" onPointerOver={warmThreads} onFocusCapture={warmThreads}>
+        {mobile ? (
+          <Tabs label="Item" size="touch" tabs={tabs} />
+        ) : (
+          <Tabs
+            label="Item"
+            tabs={[...tabs, { href: `/items/${id}/history`, label: "History", active: history }]}
+          />
+        )}
+      </div>
       {mobile ? (
         <div class="px-item__main">
-          <Overview view={view} now={now} mobile />
-          <Details view={view} system={system} mobile />
-          {view.history.length > 0 && <HistoryList view={view} now={now} />}
+          {onThreads ? (
+            threadsPanel
+          ) : (
+            <>
+              <Overview view={view} now={now} mobile />
+              {attachmentsPanel}
+              <Details view={view} system={system} mobile />
+              {view.history.length > 0 && <HistoryList view={view} now={now} />}
+            </>
+          )}
         </div>
       ) : (
         <div class="px-item__cols">
           <div class="px-item__main">
             {history ? (
               <HistoryList view={view} now={now} />
+            ) : onThreads ? (
+              threadsPanel
             ) : (
-              <Overview view={view} now={now} mobile={false} />
+              <>
+                <Overview view={view} now={now} mobile={false} />
+                {attachmentsPanel}
+              </>
             )}
           </div>
           <aside class="px-item__side">

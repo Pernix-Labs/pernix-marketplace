@@ -1,0 +1,129 @@
+# Journal: 2026-11-23-threads-docs-ui
+run: run_bc9f5a809339
+
+- 2026-11-23T14:12:56Z run-created — run_bc9f5a809339
+- 2026-11-23T14:12:56Z supervised — task task_b5e393e9457e dispatch ctx_c77609bed744
+- 2026-11-23T14:13:28Z note — architect A: dispatch ctx_bf84b089912f terminal term_4bf50ea3-b3ac-4ae3-861a-3e362f10eaa2, requirements task task_dd5287a0e710
+- 2026-11-23T14:19:44Z gate — ask gate_cf1a1768870a on task_dd5287a0e710 (status completed): requirements.md pending-review, 16 reqs, Q1-Q5 open
+- 2026-11-23T14:20:19Z gate — requirements.md approve with changes (foreman): Q1 split into two spec runs, this run = PR A (R1 tab shell + Threads + attachments route, R2-R9, matching R14-R16); R10-R13 moved verbatim to 'Deferred to spec docs-reports-ui'; Docs/Reports tabs absent until then. Q2-Q5 O1; Q5e indeterminate progress deviation. Limits only from daemon refusals; sanitised display path + test that SVG/HTML upload cannot run script.
+- 2026-11-23T14:23:05Z note — requirements revision (task_47f956c0b26c) checked against foreman ruling: matches; status approved
+- 2026-11-23T14:26:34Z note — task_dd5287a0e710 restored to completed (gate-resolve had set ready)
+- 2026-11-23T14:26:34Z note — A question msg_ecaea63ca4da: existing caps cannot hold PR A (measured); cap raise asked of foreman (no gate: live dispatch)
+- 2026-11-23T14:27:11Z note — foreman on cap raise: human asked in dashboard thread, no ruling yet; design continues on O1 (shared web/src/editor/) as working assumption, O2/O3 numbers kept in Budgets; no cap edit and no check-size.mjs task dispatched until foreman sends the human's sentence; cap edit is its own first task
+- 2026-11-23T14:30:38Z gate — ask gate_a8ea7c101127 on task_3d78afa71832 (status completed): design.md pending-review, DS1-DS16 on O1 working assumption, new caps proposed
+- 2026-11-23T14:31:27Z gate — design.md approve with conditions (foreman), budgets provisional until human answers thread th_9956dddbbe: (1) task 1 re-measures, each new cap = measured + margin, never above proposal (threads 13312, attachments 2048, upload 2048, /items/:id/threads 64512), over -> foreman; (2) composer editor loads on first composer focus or New thread, check output reports read path and compose path; (3) test: reload/tab close with Failed post shows leave guard, nothing in localStorage/sessionStorage; (4) confirm from API that non-image attachments are served Content-Disposition attachment + nosniff, else ask foreman; cap edit = task 0 held until foreman nudge
+- 2026-11-23T14:33:28Z note — design amendment (task_f7a6e98f65df) checked against conditions C1-C4: matches; C4 verified routes.rs:772-787 + headers.rs apply(); status approved. New cap proposals: threads read group 8192, compose group 6144, attachments 2048, upload 2048, /items/:id/threads read 59392, compose path 64512
+- 2026-11-23T14:38:01Z note — tasks.md review: objection sent to A (task_9ecb5fe42d11): no task edits journal.md; tasks 1 and 15 report numbers in worker_done, C journals
+- 2026-11-23T14:38:58Z gate — ask gate_3861d1797279 on task_82583ee94187 (status completed): tasks.md pending-review, 16 tasks, validate-dag OK
+- 2026-11-23T14:39:22Z gate — tasks.md approve (foreman); start 2-5 now; tasks 0 and 1 held until foreman nudge with the human's sentence (existing and new caps one decision)
+- 2026-11-23T14:39:29Z dag-materialized — 16 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_bc9f5a809339/dag-map.json)
+- 2026-11-23T14:39:46Z note — A disposed (ctx_73166cf5e7e2). DAG materialized (16 tasks). Hold gate gate_dec7de7c3a7d on coord 0 (task_a07c9699599a, prior status ready) until foreman nudge; coord 1 depends on 0
+- 2026-11-23T14:41:45Z worker_done — coord 2, sha 5a71d93, thread model; turnOf null for resolved; domText e2e-only (task 12)
+- 2026-11-23T14:41:45Z verify-minted — coord 2 round 1, task task_7622dd50203c
+- 2026-11-23T14:42:22Z worker_done — coord 3, sha 81beaee, pending queue; 401 keeps Failed; local Io type until panels.tsx
+- 2026-11-23T14:42:22Z verify-minted — coord 3 round 1, task task_a846c0d03967
+- 2026-11-23T14:42:55Z verdict — coord 2 APPROVE
+- 2026-11-23T14:43:47Z verdict — coord 3 APPROVE
+- 2026-11-23T14:43:47Z note — carry to coord 8/9 workers: send.ts has no in-flight guard per key, UI must hide Retry while Sending; add a test for the 401-keeps-Failed branch (send.ts:96)
+- 2026-11-23T14:45:39Z worker_done — coord 4, sha a285f06, display rule + mediaText; non-image/markdown media = File; bytes base 1024
+- 2026-11-23T14:45:40Z verify-minted — coord 4 round 1, task task_62420a19bb4a
+- 2026-11-23T14:46:44Z verdict — coord 4 APPROVE
+- 2026-11-23T14:49:30Z worker_done — coord 5, sha 6d9fd51, fake uploads + attachment headers + fixtures; e2e 385/385
+- 2026-11-23T14:49:30Z verify-minted — coord 5 round 1, task task_58a2e1eca719
+- 2026-11-23T14:51:09Z verdict — coord 5 APPROVE
+- 2026-11-23T18:26:34Z decision — cap ruling: human (th_9956dddbbe) delegated bundle caps to foreman: 'Do not sacrifice functionality for a lower bundle. Aim for the smallest bundle that meets my functional and non-functional requirements. Don't bother me with such small decisions. Make them yourself.' Foreman (msg_3a0cf208a2a7) ruled O1: item group 10240, form group 17920, form routes 58880; entry, /board, /items/:id unchanged; new caps never above threads 8192, compose 6144, attachments 2048, upload 2048, read route 59392, compose route 64512; cap commits quote both; later cap questions to foreman
+- 2026-11-23T18:27:42Z worker_done — coord 0, sha 3a13131, existing caps raised per ruling; ROUTE_CAPS comment still cites old ruling msg_154d4cebf643 (task 1 may update)
+- 2026-11-23T18:27:42Z verify-minted — coord 0 round 1, task task_40bd4089cabb
+- 2026-11-23T18:28:21Z verdict — coord 0 APPROVE
+- 2026-11-23T18:32:59Z note — task 1 sizes (shell measured / cap): entry 40835/40960; groups FormPage 16902/17920, ItemPage 9868/10240, MoveTo 4844/5073, dialogs 2329/2668, ThreadsTab 474/7803, Composer 3812/6144, AttachmentsCard 346/2048, upload 99/2048; routes /board 40835/53248, /items/:id 51049/53248, /items/:id/threads read 51177/59018, +compose 53920/63444, /items/new and /items/:id/edit 57737/58880. Risk: compose group shell + estimate + margin = 7074 > 6144 (MarkdownHtml 1069 B in compose group, not in design estimate); task 9 measures real bytes and asks foreman if over
+- 2026-11-23T18:32:59Z worker_done — coord 1, sha 1a85e8e, shells, editor/guard moves, Threads tab, new caps; compose cap risk noted
+- 2026-11-23T18:32:59Z verify-minted — coord 1 round 1, task task_0fba1428494d
+- 2026-11-23T18:36:01Z verdict — coord 1 APPROVE
+- 2026-11-23T18:36:01Z note — carry to coord 14 (a11y e2e): test the mobile tab row (Overview, Threads, no History) - task 1 verify N4. web/.cache (playwright browsers, gitignored) in spec worktree: delete at closeout
+- 2026-11-23T18:38:45Z worker_done — coord 6, sha dd2ae82, upload module; upload group 1848/2048, /items/:id 51372/53248
+- 2026-11-23T18:38:46Z verify-minted — coord 6 round 1, task task_0b984b58e6c1
+- 2026-11-23T18:38:59Z worker_done — coord 7, sha b1fd457, editor image hooks; FormPage 17356/17920, Composer 4265/6144
+- 2026-11-23T18:38:59Z verify-minted — coord 7 round 1, task task_043901f009b2
+- 2026-11-23T18:39:12Z note — verifiers share the spec worktree (web/dist); C runs one verifier at a time
+- 2026-11-23T18:39:52Z verdict — coord 6 APPROVE
+- 2026-11-23T18:41:07Z rework-minted — coord 7 round 1, task task_5f99c00e92e3
+- 2026-11-23T18:41:18Z note — coord 7 rejected by C on verifier notes (per-gesture insert position, selection growth, wiring tests); rework task_5f99c00e92e3 dispatched; coord 11 (uses insertAt) held by C until the rework is verified
+- 2026-11-23T18:44:11Z worker_done — coord 7, sha 68b5743, rework 1: per-gesture insert spots, no selection growth; wiring tested via spots() tracker
+- 2026-11-23T18:44:11Z verify-minted — coord 7 round 2, task task_ea7b587a986f
+- 2026-11-23T18:45:03Z note — task 8 question msg_84c3835dea9c: ThreadsTab group 15071 > 7803 because groups() walks into the ItemPage dynamic-entry chunk (text/history hoisted there); threads-only 5031 B, routes pass. Asked foreman msg_663362afa283 (O1 groups() skips other dynamic-entry chunks, recommended)
+- 2026-11-23T18:45:30Z decision — size-check accounting (foreman msg_663362afa283): O1 + guard. groups() skips a statically imported chunk only when it is a dynamic entry with its own capped group; check fails if a route contains the importing group without counting the imported group's chunk. Tests a/b/c. No cap change. Amendment to item-form DS18, recorded in this spec's design.md by task 8
+- 2026-11-23T18:46:12Z verdict — coord 7 APPROVE
+- 2026-11-23T18:46:12Z note — coord 7 contract shipped: onFiles(files, spot), insertAt(text, spot) (differs from design.md DS10 interface); record as amendment at closeout; tasks 9 and 11 told to pass spot. Form group headroom 311 B after 7 (17609/17920) for task 11
+- 2026-11-23T18:47:45Z worker_done — coord 8, sha 2ef0246, read path + check-size O1 guard fe312f2; MoveTo group hole (2513 vs true 4844); panels passes only view
+- 2026-11-23T18:47:45Z verify-minted — coord 8 round 1, task task_1e59bf4e4899
+- 2026-11-23T18:47:45Z note — task 8 sizes: ThreadsTab 6097/7803, Composer 4260/6144, AttachmentsCard 647/2048, upload 1539/2048, ItemPage 10040/10240, FormPage 17365/17920, MoveTo 2513/5073 (was 4844: skips dialogs, no route covers MoveTo), /items/:id 51553/53248, /items/:id/threads 55937/59018, +compose 59131/63444, form routes 58231/58880, entry 40866/40960
+- 2026-11-23T18:48:01Z note — asked foreman msg_e01fca2417da: MoveTo group hole under O1 (group-level guard recommended). carry to coord 9: pass set/fresh through item/panels.tsx (TabProps), add panels.tsx to its Files
+- 2026-11-23T18:48:18Z decision — size-check group guard (foreman msg_e01fca2417da): O1. A group on no route counts the skipped group's bytes in its own cap check; the skip applies only when every route listing the importing group also lists the imported one. MoveTo-like fixture test. No cap change. Commit quotes human sentence + ruling; record in design.md DS18 amendment. C dispatches it as a one-off fix when a slot frees (after task 8 verify)
+- 2026-11-23T18:49:44Z verdict — coord 8 APPROVE
+- 2026-11-23T18:49:44Z note — carry to coord 9: Thread.tsx:143 offline Retry needs aria-describedby 'Reconnect to send.'; pass set/fresh via panels.tsx/ItemPage.tsx:90. carry to coord 14: ThreadsTab.tsx:65 threads-paint mark set even when no list renders
+- 2026-11-23T18:50:09Z note — task 11 question msg_6aa1fa78cd3c: form group 18125/17920 with DS10 wiring in MainPanel; C approved O1 (image rows + addImage + helper string into upload group, Files += attach/upload.tsx, attach/text.ts, attach/upload.test.tsx), no cap change
+- 2026-11-23T18:52:13Z note — one-off group guard 3695e88 merged (C reviewed diff: onRoute gates the skip, route guard kept, test d). MoveTo 4839/5073; all caps pass
+- 2026-11-23T18:52:59Z worker_done — coord 11, sha e8c52ed, description images on edit; FormPage 17897/17920 (23 B left); upload chunk failure silent (design error table says toast)
+- 2026-11-23T18:52:59Z verify-minted — coord 11 round 1, task task_e3070e7eec87
+- 2026-11-23T18:54:54Z rework-minted — coord 11 round 1, task task_66763d94a55c
+- 2026-11-23T18:55:04Z note — coord 11 REJECT (verify): FormPage 17967/17920 at spec head (build red), missing upload-chunk failure toast, add-attachment retry uses new key; rework task_66763d94a55c dispatched. Spec head build red until it lands
+- 2026-11-23T18:59:03Z note — task 11 rework question msg_47c998a1199d: FormPage 17971/17920 after smallest code (Vite mapDeps preload list, text/display now shared chunks); asked foreman msg_adbf63b2989a, O1 raise form group to 18048 recommended
+- 2026-11-23T18:59:24Z decision — form group cap (foreman msg_adbf63b2989a): O1, 17920 -> 18048, route caps unchanged. Standing delegation to C: a cap miss under 256 B with routes passing -> C sets cap = measured + 128, quotes the human sentence, reports in next status; ask only above that or when a route cap is hit
+- 2026-11-23T19:00:10Z worker_done — coord 11, sha 3a72ebe, rework 1: chunk-fail toast, same add key on Retry, rows in upload store; cap 955d432 FormPage 18048 (17971)
+- 2026-11-23T19:00:10Z verify-minted — coord 11 round 2, task task_64c8e7e1085f
+- 2026-11-23T19:00:39Z note — task 9 pre-commit: C sent L1 (thread switch must not trigger guard, Files += ui/guard.tsx + test), L2 (refusal restores image rows), L3 (Reply disabled while an upload row is failed); commit as plain git commit
+- 2026-11-23T19:01:32Z verdict — coord 11 APPROVE
+- 2026-11-23T19:01:32Z note — open nit for final review: attach/upload.tsx:155 in-flight addImage re-adds a row after unmount (stale row on next edit visit)
+- 2026-11-23T19:04:17Z worker_done — coord 9, sha 401c08f, composer, new thread, images, guard (L1-L3 fixed); committed by C after worker's git commit was blocked; ThreadsTab 7782/7803
+- 2026-11-23T19:04:17Z verify-minted — coord 9 round 1, task task_a3328ffbe493
+- 2026-11-23T19:05:41Z note — task 10 question msg_4ed0d1cd9047: card 2554/2048, upload 2122/2048, /items/:id 53474/53248 with card-local upload rows; C rejected O2/O3 (trim requirements), ordered O4: rows/add flow into upload group behind import() per DS9 (Files += attach/upload.tsx + test), re-measure, then ask if a route is still over
+- 2026-11-23T19:06:40Z note — coord 9 verify REJECT on size only (form routes 59082/58880, FormPage 18190/18048 after guard shared chunk); verdict held until foreman ruling msg_204f1dad75b2, then rework = cap commit
+- 2026-11-23T19:07:24Z decision — foreman msg_204f1dad75b2: form routes 58880 -> 59210, form group 18048 -> 18318 (guard shared chunk overhead). Standing rule widened: lazy group or route cap (not entry) miss < 512 B from chunk/preload overhead or approved feature code -> C sets measured + 128, quotes sentence + ruling, lists in next status; ask on entry cap, >= 512 B, duplication or eager loading. Closeout: table of every cap start/end/reason; requirement-to-test table
+- 2026-11-23T19:07:24Z rework-minted — coord 9 round 1, task task_87756ec55f0a
+- 2026-11-23T19:08:01Z worker_done — coord 10, sha b20d4c7, card + add flow in upload group (O4); card 2288/2048, upload 2221/2048 -> C sets caps under standing rule; inlined titleOf copy (shortcut)
+- 2026-11-23T19:08:01Z verify-minted — coord 10 round 1, task task_c8c3af4a4d40
+- 2026-11-23T19:08:37Z note — task 10 b20d4c7 merged: card 2288/2048 (+240, 140 B duplication of titleOf + strings), upload 2221/2048 (+173, feature + chunk split: C sets 2349 under standing rule). Card duplication asked of foreman msg_4e69f715eba4. Task 10 verify (task_c8c3af4a4d40) held until caps land; caps go into the task 9 cap rework worker
+- 2026-11-23T19:09:00Z worker_done — coord 9, sha d6b0c25, rework 1: form routes 59210, form group 18318 per foreman
+- 2026-11-23T19:09:00Z verify-minted — coord 9 round 2, task task_69ad32036d49
+- 2026-11-23T19:09:00Z decision — foreman msg_4e69f715eba4: O2, one source for titleOf + READ_ONLY/RECONNECT/fallback strings in a tiny shared module, copy removed; card, threads, upload caps = measured + 128; /items/:id route = measured + 128 if over 53248 (report number); entry cap stays. Dispatched as one-off with task 10 caps
+- 2026-11-23T19:09:30Z note — one-off shared title module + caps dispatched (task_de686c8c03f2). Verifiers for coords 9 (task_69ad32036d49) and 10 (task_c8c3af4a4d40) and e2e tasks held until it lands (spec head build red on card/upload caps)
+- 2026-11-23T19:11:53Z note — C under standing rule msg_204f1dad75b2: Composer group 6144 -> 6576 (6448 + 128; shared title chunk). Pending caps in same commit: ThreadsTab 8113, AttachmentsCard 2621, upload 2350, /items/:id 53607 (report to foreman)
+- 2026-11-23T19:13:04Z note — one-off shared title 01608cb + caps b50f338 merged: ThreadsTab 8113, Composer 6576, AttachmentsCard 2621, upload 2350, /items/:id 53607 (measured 53479); entry 40891/40960; head build green
+- 2026-11-23T19:15:53Z verdict — coord 9 APPROVE
+- 2026-11-23T19:15:53Z note — open nit for final review: threads/Composer.tsx:65,122 aria-busy on Post while a new-thread pending is Failed (should be Sending only)
+- 2026-11-23T19:17:21Z verdict — coord 10 APPROVE
+- 2026-11-23T19:17:21Z note — final-review fix list: (a) attach/upload.tsx:189 FileRows and ImageRows Retry/Remove not disabled offline/read-only (R9.3, DS12); (b) AttachmentsCard.tsx:33 thumb chunk failure reuses upload-start toast text; (c) AttachmentsCard non-image mark is text not icon (acceptable); plus earlier: upload.tsx:155 stale row after unmount, Composer.tsx aria-busy on Failed
+- 2026-11-23T19:20:19Z worker_done — coord 12, sha 33029ab, threads e2e 64 tests (192/192 repeat-each 3), no product bugs
+- 2026-11-23T19:20:19Z verify-minted — coord 12 round 1, task task_b402f1cb0f63
+- 2026-11-23T19:21:29Z verdict — coord 12 APPROVE
+- 2026-11-23T19:21:29Z note — final-review fix list add: e2e/threads-compose.spec.ts:7-17 allows net::ERR_FAILED file-wide, scope to the aborted-chunk test. Caps above brief numbers are per foreman rulings (journal decisions)
+- 2026-11-23T19:23:02Z worker_done — coord 13, sha 3b74595, attachments, form images, upload safety e2e (22 tests, repeat-each 5); confirms R9.3 bug upload.tsx:109,113
+- 2026-11-23T19:23:02Z verify-minted — coord 13 round 1, task task_e0cf5f0a836b
+- 2026-11-23T19:24:38Z verdict — coord 13 APPROVE
+- 2026-11-23T19:24:43Z note — one-off fix list dispatched (task_affdefa83e42): R9.3 upload row buttons offline/read-only, stale row after unmount, Composer aria-busy, image-open toast text, threads-compose ERR_FAILED scope
+- 2026-11-23T19:29:19Z note — task 14 question msg_8651dc4b6f0c: B9 (perf.spec.ts:273) saw AttachmentsCard chunks after click; C ruled O1 (B9 = no ItemPage chunk request + card requested only after item paint), amendment to board-ui B9 for closeout; item.spec.ts:107 strict-mode fix added to task 14 Files. B12 median 32.4 ms, B13 11.0 ms
+- 2026-11-23T19:29:47Z note — fix list cb8faca: RECONNECT duplicated in attach/text.ts (against foreman msg_4e69f715eba4); follow-up sent: import from threads/title.ts, composer upload rows offline rule, upload cap = measured + 128 under standing rule
+- 2026-11-23T19:29:53Z note — state: coords 0-13 approved; 14 running (ctx_737254f1de93, B9 narrowed O1 + item.spec.ts fix); fix-list follow-up ctx_6a471fb33c21 running; then verify fix list + 14, then 15 CI record, closeout (cap table, requirement-to-test table, amendments: editor spot contract, DS18 group rules, B9), review, PR
+- 2026-11-23T19:31:53Z note — fix list merged: cb8faca, eaa20af (RECONNECT single source, composer rows offline), f965d71 (C under standing rule: upload group 2350 -> 2745, measured 2617, miss 267 B). 849 unit + 24 e2e green; entry 40891/40960. Covered by final independent review
+- 2026-11-23T19:32:21Z worker_done — coord 14, sha 0b95954, lazy/a11y/perf/budget e2e; B12 32.2 ms, B13 15.6 ms; B9 = no ItemPage chunk + item paints while card chunk held (amendment)
+- 2026-11-23T19:32:22Z verify-minted — coord 14 round 1, task task_67cd650d829b
+- 2026-11-23T19:34:57Z verdict — coord 14 APPROVE
+- 2026-11-23T20:37:37Z worker_done — coord 15, sha 9dd8d76, local CI record, no commit
+- 2026-11-23T20:37:37Z verify-minted — coord 15 round 1, task task_c58bcad8b1ad
+- 2026-11-23T20:37:37Z note — local CI at 9dd8d76 (full record .claude/orca-spec/runs/run_bc9f5a809339/ci-record-9dd8d76.md): web job Mac+Linux all steps 0 (vitest 849, Playwright 501 passed/52 skipped/0 failed each); check job Linux 0 (node --test 232); cargo job Mac+Linux all steps 0 (Mac 2316/0/7 ign, Linux non-root 2317/0/5 ign); Windows cross-clippy only (x86_64-pc-windows-gnu, 4 lines 0). Notes: Linux cargo test as root fails pernix-engine tests/core.rs:357 (root ignores 0o500), passes as non-root like GitHub runners; Mac rustup toolchain install not run (classifier; 1.100.0 already active); Mac needs short TMPDIR for unix sockets. Images/toolchains: node 22.18.0, pnpm 12.18.0, Playwright 1.65.0, rustc 1.100.0, cargo-deny 0.20.2, ubuntu@sha256:9c7f200c...
+- 2026-11-23T20:39:02Z verdict — coord 15 APPROVE
+- 2026-11-23T20:42:57Z note — closeout: design.md approved and hook-locked; C ruled cap table + amendments go to closeout.md (linked from traceability.md), design.md untouched
+- 2026-11-23T20:44:09Z closeout — closeout docs bb0541c (closeout.md cap table + amendments, traceability.md, 16 ticks); tasks.md completedAt 2026-11-23T20:44:09Z
+- 2026-11-23T20:44:24Z note — review round 1: assisted-review worker task_887d8595571f on main...HEAD
+- 2026-11-23T20:49:20Z note — review round 1: 4 important (F1 stale pending keeps guard armed, F2 in-flight description upload vs Save, F3 new-thread Retry sends stale text, F4 stub ignores paste/drop) + 6 nits; all F1-F10 sent to rework task_14c4bb74fab3 test-first; refactor list out of scope
+- 2026-11-23T20:59:59Z note — review round 1 fixes F1-F10 at ea1d172 (rework worktree spec-review1, 862 unit green); ThreadsTab group 8753/8113 (+640, F7 caption imports attach/text); asked foreman msg_ffa621cbf57b, O1 cap 8881 recommended
+- 2026-11-23T21:00:16Z decision — foreman msg_ffa621cbf57b: O1, ThreadsTab group 8113 -> 8881 (review-fix bug fixes + R6.4 captions). Standing: review-fix bytes that keep every route under its cap -> C sets measured + 128 whatever the size; ask only on a route or entry cap hit
+- 2026-11-23T21:03:41Z note — review round 1 fixes merged (be64115..b6da542, cap 1a0fa54 ThreadsTab 8881): 862 unit, e2e 505/52/0, B13 14.7 ms; entry 40893/40960, /items/:id 53336/53607, threads 58642/59018, compose 63274/63444, form routes 59113/59210
+- 2026-11-23T21:08:03Z note — review round 2 (final): 2 important (F1 thread-resolved refusal drops text, regression of round-1 F6 vs R3.6; F2 new-thread Retry ignores image edits) + 4 nits (F3 new key on edited Retry vs R4.3, F4 landed only for open thread, F5 status region, F6 no dragover cancel). C: requirements win; failed new-thread card locked + same-key Retry; refused reply text restored editable. Rework task_a4676d14ccc8 test-first; no third review round
+- 2026-11-23T21:17:26Z note — review round 2 fixes merged (8011564): 869 unit, e2e 509/52/0, no cap change; ThreadsTab 8767/8881, entry 40892/40960. Leftover: Sent.restore always set, no longer read (dead field, nit)
+- 2026-11-23T21:58:18Z note — final local CI at 5ac9cdb all green (record .claude/orca-spec/runs/run_bc9f5a809339/ci-record-5ac9cdb.md): Mac cargo 2316/0/7, Linux cargo non-root 2317/0/5, vitest 869, Playwright 509/52/0 both, node --test 232, Windows cross-clippy 0. sweep --worktrees exit 7 on spec-2: coord 2 merged (5a71d93), but that path now holds another run's api-gaps branch (3862eb7) with uncommitted Rust work; left untouched
+- 2026-11-23T22:00:31Z gate — PR opened https://github.com/Pernix-Labs/pernix-marketplace/pull/19; closeout refresh 2e3c1f0/934faae; awaiting foreman verdict
+- 2026-11-23T22:00:53Z gate — PR verdict asked msg_02e7f237f763 (PR #19, local CI record 5ac9cdb)
+- 2026-11-23T22:01:56Z note — foreman review-comments (msg_6d07fea19af5): merge origin/main (merged e8c24ad cleanly as 60a8304), remove dead Sent.restore if pure deletion, rerun macOS web job + cargo test on merged head, push, ask 'PR updated'; leave spec-2 alone
+- 2026-11-23T22:25:00Z note — PR update: origin/main merged (60a8304), Sent.restore removed (01eb48f, pure deletion); macOS web job + 3 cargo test lines at 01eb48f all rc 0: vitest 869, Playwright 509/52/0 (265/10/0, 233/42/0, 11/0/0), cargo 1193/0/4, 1215/0/5, 236/0/0; entry 40892/40960, form routes 59168/59210, FormPage 18276/18318
+- 2026-11-23T22:25:23Z gate — PR updated, verdict asked again msg_5d70f06906eb (head 5d77a52); GitHub jobs on all OSes not started (billing), not rerun
