@@ -40,3 +40,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:16:09Z note — caps raised 145367a (one-off ctx_7aed667b64ed) after coord 5: ItemPage 10992->11713, confirm 256->2256, /items/:id ->55111, threads ->60441, threads+compose ->65139, +stage ->55273, docs ->56323, reports ->52801, at ->53135, at+note ->56700, /items/new and /edit ->59348; entry 40921
 - 2026-11-23T23:16:09Z worker_done — coord 5, sha a6a188f, confirm dialog, header actions, banner; caps raised in 145367a; verify on head
 - 2026-11-23T23:16:09Z verify-minted — coord 5 round 1, task task_1481dcb3eca3
+- 2026-11-23T23:17:13Z note — caps raised 760c342 (one-off ctx_285d5a04e682) after coord 10: ThreadsTab ->9162, AttachmentsCard ->2761, upload ->2945, DocsTab ->5244, AnnotateView 634->6283, /items/:id ->55324, threads ->60654, threads+compose ->65372, +stage ->55484, docs ->56736, at ->57775, at+note ->61340; entry 40919
+- 2026-11-23T23:17:13Z worker_done — coord 10, sha 75fc57e, annotation view; caps raised in 760c342; verify on head
+- 2026-11-23T23:17:13Z verify-minted — coord 10 round 1, task task_24734a95812f
