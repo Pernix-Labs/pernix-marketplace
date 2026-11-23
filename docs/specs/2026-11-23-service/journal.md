@@ -76,3 +76,4 @@ run: run_f338934135dc
 - 2026-11-23T16:32:03Z note — scoped verification d31e4fe: V1-V4 PASS; V2 gap (test covers TaskScheduler/RunKey only) -> final worker task_9061e284c9c4 adds all-Kind test then reruns full local CI evidence
 - 2026-11-23T16:38:44Z note — final evidence: Part A a3bcd31; macOS cargo test hit race in watch_loop.rs calls() (partial calls.jsonl line) -> fix test-first, rerun Part B from scratch
 - 2026-11-23T16:54:47Z note — fa33676 watch_loop race fixed; same race in common::calls (session.rs) -> fix the class across all calls.jsonl readers, then one Part B restart
+- 2026-11-23T17:59:41Z gate — ask gate_071ebdfa1d1d on task_3f44a5d2f22c (status completed): PR #18 verdict
