@@ -111,3 +111,13 @@ export function shownPending(thread: ThreadView, pending: Pending[]): Pending[] 
     (p) => !thread.posts.some((r) => r.author === "human" && r.body === p.body && r.at >= p.at),
   );
 }
+
+/** Removes queued posts of `thread` whose real post has landed, so dirty() clears; returns them. */
+export function landed(item: string, thread: ThreadView): Pending[] {
+  const s = queue(item);
+  const mine = s.get().filter((p) => p.thread === thread.id);
+  const shown = shownPending(thread, mine);
+  const gone = mine.filter((p) => !shown.includes(p));
+  if (gone.length) s.set(s.get().filter((p) => !gone.includes(p)));
+  return gone;
+}

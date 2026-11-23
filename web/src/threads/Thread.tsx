@@ -7,10 +7,10 @@ import { ruleText } from "../text/rules";
 import { age } from "../time";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
-import { ComposerStub, settleReply } from "./ComposerStub";
+import { ComposerStub, sentRows, settleReply } from "./ComposerStub";
 import { titleOf, turnOf } from "./model";
 import { Post } from "./Post";
-import { type Io, queue, send, shownPending } from "./send";
+import { type Io, landed, queue, send, shownPending } from "./send";
 import {
   newPostText,
   postsText,
@@ -79,6 +79,9 @@ export function Thread({
     t,
     all.filter((p) => p.thread === t.id),
   );
+  useEffect(() => {
+    for (const p of landed(view.id, t)) sentRows.delete(p.key);
+  }, [t, all]);
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     const prev = seen.current;

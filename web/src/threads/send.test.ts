@@ -14,7 +14,7 @@ vi.mock("../client/routes", async (orig) => ({
     new Promise((res) => f.sent.push({ id, body, key, res })),
 }));
 
-const { dirty, enqueue, pendingFor, queue, send, shownPending } = await import("./send");
+const { dirty, enqueue, landed, pendingFor, queue, send, shownPending } = await import("./send");
 
 const thread = (id: string, posts: Partial<ThreadView["posts"][number]>[] = []) =>
   ({ id, posts }) as unknown as ThreadView;
@@ -198,6 +198,18 @@ describe("shownPending", () => {
     { author: "system", body: "same", at: 200 },
   ])("keeps it for $author/$body/$at", (post) => {
     expect(shownPending(thread("t1", [post as never]), [p])).toEqual([p]);
+  });
+});
+
+describe("landed (F1)", () => {
+  it("drops a failed reply once its real post arrives, so dirty() clears", () => {
+    enqueue(item, pending({ key: "a", body: "same", at: 100, state: "failed" }));
+    enqueue(item, pending({ key: "b", body: "other", at: 100, state: "failed" }));
+    const gone = landed(item, thread("t1", [{ author: "human", body: "same", at: 150 }]));
+    expect(gone.map((p) => p.key)).toEqual(["a"]);
+    expect(pendingFor(item, "t1").map((p) => p.key)).toEqual(["b"]);
+    landed(item, thread("t1", [{ author: "human", body: "other", at: 150 }]));
+    expect(dirty(item)).toBe(false);
   });
 });
 
