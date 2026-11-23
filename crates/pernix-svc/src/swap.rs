@@ -1400,10 +1400,11 @@ pub(crate) mod tests {
     }
 
     /// Round 2: after `daemon stop` (disabled, record `enabled=false`) and `pernixd run` by
-    /// hand, a failed upgrade leaves the registration disabled and keeps the by-hand note.
+    /// hand, a failed upgrade leaves the registration disabled and keeps the by-hand note, on
+    /// every manager.
     #[test]
-    fn windows_stopped_then_by_hand_stays_disabled() {
-        for kind in [Kind::TaskScheduler, Kind::RunKey] {
+    fn stopped_then_by_hand_stays_disabled() {
+        for kind in Kind::ALL {
             let e = env_kind("win-byhand", kind);
             e.install("0.0.1", &Faults::none()).unwrap();
             let mut rec = record::read(&e.data).unwrap();
