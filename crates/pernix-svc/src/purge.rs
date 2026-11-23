@@ -28,6 +28,16 @@ pub const KNOWN: [&str; 6] = [
     "watch.jsonl",
 ];
 
+/// Entries that make a data dir pernix's; `resolve` refuses an existing dir with none.
+pub const MARKERS: [&str; 6] = [
+    record::FILE,
+    "cli.token",
+    "session.key",
+    INSTALL_LOCK,
+    "run/pernixd.lock",
+    "run/pernixd.pid",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
     Symlink,
@@ -37,6 +47,8 @@ pub enum Reason {
     /// Home unset or not canonicalizable: the home/ancestor check cannot run (fail closed).
     HomeUnknown,
     Repo,
+    /// No [`MARKERS`] entry: not a dir pernix created.
+    NotAPernixDir,
     Io(String),
 }
 
@@ -49,6 +61,7 @@ impl Reason {
             Reason::Home => "home",
             Reason::HomeUnknown => "home-unknown",
             Reason::Repo => "repo",
+            Reason::NotAPernixDir => "not-a-pernix-dir",
             Reason::Io(e) => e,
         }
     }
@@ -72,6 +85,17 @@ impl fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
+
+impl Refusal {
+    /// `not-a-pernix-dir` only: the data dir as absent, so uninstall still removes binaries
+    /// and definitions but never locks or deletes in the dir.
+    pub fn skip_data(&self) -> Option<Resolved> {
+        (self.reason == Reason::NotAPernixDir).then(|| Resolved {
+            data: self.path.clone(),
+            exists: false,
+        })
+    }
+}
 
 /// A data dir `resolve` accepted for deletion.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,8 +160,21 @@ pub fn resolve(data: &Path, base: &Base<'_>, euid: u32) -> Result<Resolved, Refu
     if h.starts_with(&canon) {
         return Err(refuse(Reason::Home));
     }
-    if std::fs::symlink_metadata(data.join(".git")).is_ok() {
+    // `.git` in the dir or any ancestor; under home the walk stops before home, so a home
+    // kept in git (dotfiles) still uninstalls `~/.pernix`.
+    let stop = canon.starts_with(&h).then_some(h.as_path());
+    if canon
+        .ancestors()
+        .take_while(|a| Some(*a) != stop)
+        .any(|a| std::fs::symlink_metadata(a.join(".git")).is_ok())
+    {
         return Err(refuse(Reason::Repo));
+    }
+    if !MARKERS
+        .iter()
+        .any(|m| std::fs::symlink_metadata(data.join(m)).is_ok())
+    {
+        return Err(refuse(Reason::NotAPernixDir));
     }
     Ok(Resolved {
         data: data.to_path_buf(),
@@ -378,6 +415,7 @@ mod tests {
     fn purge_refuses_not_owned() {
         let e = env("p-own");
         std::fs::create_dir_all(&e.data).unwrap();
+        std::fs::write(e.data.join(record::FILE), b"{}").unwrap();
         assert_eq!(
             refused(&e.data, &e.home, me().wrapping_add(1)),
             Reason::NotOwned
@@ -443,6 +481,52 @@ mod tests {
         std::fs::create_dir_all(&e.data).unwrap();
         let missing = e.root.join("no-such-home");
         assert_eq!(refused(&e.data, &missing, me()), Reason::HomeUnknown);
+    }
+
+    /// Round 2: an owned dir without a pernix marker is never deleted, nested in a repo or not.
+    #[test]
+    fn purge_refuses_not_a_pernix_dir() {
+        let e = env("p-marker");
+        for n in ["logs", RUN_DIR, "service"] {
+            std::fs::create_dir_all(e.data.join(n)).unwrap();
+        }
+        let err = resolve(&e.data, &base(&e.home), me()).unwrap_err();
+        assert_eq!(err.reason, Reason::NotAPernixDir);
+        assert_eq!(
+            err.to_string(),
+            format!("refusing to remove {}: not-a-pernix-dir", e.data.display())
+        );
+        std::fs::remove_dir(e.data.join(RUN_DIR)).unwrap();
+        for m in MARKERS {
+            let p = e.data.join(m);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"m").unwrap();
+            assert!(resolve(&e.data, &base(&e.home), me()).is_ok(), "{m}");
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    /// Ruling change: a `.git` in any ancestor refuses (`repo`), up to but not including home
+    /// for a dir under home, up to `/` outside it. A git-tracked home still uninstalls.
+    #[test]
+    fn purge_refuses_dir_inside_checkout() {
+        let e = env("p-anc-git");
+        let inside = e.home.join("work/sub/data");
+        let outside = e.root.join("mono/sub/data");
+        for (repo, d) in [
+            (e.home.join("work"), &inside),
+            (e.root.join("mono"), &outside),
+        ] {
+            std::fs::create_dir_all(repo.join(".git")).unwrap();
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join(record::FILE), b"{}").unwrap();
+            assert_eq!(refused(d, &e.home, me()), Reason::Repo, "{}", d.display());
+        }
+        // Dotfiles: home is a work tree; `~/.pernix` with a marker resolves.
+        std::fs::create_dir_all(e.home.join(".git")).unwrap();
+        std::fs::create_dir_all(&e.data).unwrap();
+        std::fs::write(e.data.join(record::FILE), b"{}").unwrap();
+        assert!(resolve(&e.data, &base(&e.home), me()).is_ok());
     }
 
     fn uninstall_env(e: &Env, purge: bool) -> Report {

@@ -277,9 +277,11 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
 }
 
 /// The registration runs the daemon. Task Scheduler and the `Run` key report no pid, so for
-/// them loaded (plus the old identity answering, checked by callers) counts as running.
-fn managed(kind: Kind, s: State) -> bool {
-    s.loaded && (s.running.is_some() || matches!(kind, Kind::TaskScheduler | Kind::RunKey))
+/// them loaded and recorded enabled (plus the old identity answering, checked by callers)
+/// counts as running: a stopped (disabled) registration never runs a by-hand daemon.
+fn managed(kind: Kind, s: State, enabled: bool) -> bool {
+    s.loaded
+        && (s.running.is_some() || (enabled && matches!(kind, Kind::TaskScheduler | Kind::RunKey)))
 }
 
 /// Polls `identity` until it is the new daemon: `pernix`, `version`, a boot other than `old`,
@@ -342,7 +344,12 @@ impl Run<'_, '_> {
     }
 
     fn old_managed(&self) -> bool {
-        self.old.is_some() && managed(self.p.def.kind, self.prev_state)
+        self.old.is_some()
+            && managed(
+                self.p.def.kind,
+                self.prev_state,
+                self.prev_record.as_ref().is_some_and(|r| r.enabled),
+            )
     }
 
     fn bins_equal(&self) -> bool {
@@ -629,7 +636,7 @@ pub fn install(
         .is_some_and(|r| r.version == p.version && r.enabled)
         && run.bins_equal()
         && run.prev_bytes.as_deref() == Some(p.bytes)
-        && managed(p.def.kind, prev_state)
+        && managed(p.def.kind, prev_state, true)
         && let Some(id) = run.old.clone().filter(|i| i.version == p.version)
     {
         drop(lock);
@@ -1389,6 +1396,40 @@ pub(crate) mod tests {
                 Some("0.0.1"),
                 "{kind:?}: old restarted"
             );
+        }
+    }
+
+    /// Round 2: after `daemon stop` (disabled, record `enabled=false`) and `pernixd run` by
+    /// hand, a failed upgrade leaves the registration disabled and keeps the by-hand note.
+    #[test]
+    fn windows_stopped_then_by_hand_stays_disabled() {
+        for kind in [Kind::TaskScheduler, Kind::RunKey] {
+            let e = env_kind("win-byhand", kind);
+            e.install("0.0.1", &Faults::none()).unwrap();
+            let mut rec = record::read(&e.data).unwrap();
+            rec.enabled = false;
+            record::write(&e.data, &rec).unwrap();
+            {
+                let mut w = e.world.borrow_mut();
+                w.enabled = false;
+                w.by_hand = true;
+                w.boot();
+            }
+            e.events();
+            let err = e.install("0.0.2", &fail(Step::Stop)).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "install failed at stop: fault injected; rolled back to 0.0.1; \
+                 pernixd was running by hand; start it again with pernixd run",
+                "{kind:?}"
+            );
+            let ev = e.events();
+            assert!(
+                !ev.iter().any(|x| x == "enable" || x == "start"),
+                "{kind:?}: {ev:?}"
+            );
+            assert!(!e.world.borrow().enabled, "{kind:?}: still disabled");
+            assert!(!record::read(&e.data).unwrap().enabled, "{kind:?}");
         }
     }
 

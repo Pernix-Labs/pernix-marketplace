@@ -49,18 +49,32 @@ pub fn account_home() -> Option<std::path::PathBuf> {
     Some(std::ffi::OsStr::from_bytes(bytes).into())
 }
 
-/// `Ok` only when `env_home` (`HOME`) is the account home: a scratch HOME (tests) never
-/// reaches a real service manager (C5).
-pub fn real_home(
-    env_home: Option<&std::ffi::OsStr>,
+/// `Ok` only when every path resolves under the canonical `account` home: a service placed
+/// from a scratch home (tests) never reaches a real service manager (C5). A missing tail is
+/// appended to its deepest existing ancestor, canonicalized; `..` and relative paths fail.
+pub fn under_home<'a>(
+    paths: impl IntoIterator<Item = &'a std::path::Path>,
     account: Option<&std::path::Path>,
 ) -> Result<(), String> {
-    match (env_home, account) {
-        (Some(h), Some(a)) if std::path::Path::new(h) == a => Ok(()),
-        (h, a) => Err(format!(
-            "HOME is not the account home ({h:?} vs {a:?}); refusing to reach a service manager"
-        )),
+    let home = account.and_then(|a| a.canonicalize().ok()).ok_or_else(|| {
+        format!("account home {account:?} does not resolve; refusing to reach a service manager")
+    })?;
+    for p in paths {
+        let plain =
+            p.is_absolute() && !p.components().any(|c| c == std::path::Component::ParentDir);
+        let canon = p.ancestors().filter(|_| plain).find_map(|a| {
+            let tail = p.strip_prefix(a).ok()?;
+            Some(a.canonicalize().ok()?.join(tail))
+        });
+        if !canon.is_some_and(|c| c.starts_with(&home)) {
+            return Err(format!(
+                "{} is not under the account home {}; refusing to reach a service manager",
+                p.display(),
+                home.display()
+            ));
+        }
     }
+    Ok(())
 }
 
 /// `true` when `path` (not followed) is owned by `uid`.
@@ -177,16 +191,32 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
-    /// F1: a scratch HOME is refused; only the account home passes.
+    /// F1, round 2: the service paths must resolve under the canonical account home; a scratch
+    /// HOME's paths are refused and a symlinked home prefix passes.
     #[test]
-    fn scratch_home_refused() {
+    fn paths_outside_account_home_refused() {
+        use std::path::Path;
+        let root = std::env::temp_dir().join(format!("pnx-uh-{}", std::process::id()));
+        let real = root.join("real");
+        std::fs::create_dir_all(real.join("Library")).unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let exe = link.join(".local/bin/pernixd");
+        let file = real.join("Library/x.plist");
+        assert_eq!(
+            under_home([exe.as_path(), file.as_path()], Some(&link)),
+            Ok(())
+        );
+        assert_eq!(under_home([exe.as_path()], Some(&real)), Ok(()));
+        let scratch = root.join("scratch/.local/bin/pernixd");
+        let err = under_home([exe.as_path(), scratch.as_path()], Some(&link)).unwrap_err();
+        assert!(err.contains("is not under the account home"), "{err}");
+        let up = link.join("nope/../../scratch/pernixd");
+        assert!(under_home([up.as_path()], Some(&link)).is_err());
+        assert!(under_home([Path::new("rel/pernixd")], Some(&link)).is_err());
+        assert!(under_home([exe.as_path()], None).is_err());
         let account = account_home().expect("account home");
         assert!(account.is_absolute());
-        assert_eq!(real_home(Some(account.as_os_str()), Some(&account)), Ok(()));
-        let scratch = std::env::temp_dir().join("pnx-scratch-home");
-        let err = real_home(Some(scratch.as_os_str()), Some(&account)).unwrap_err();
-        assert!(err.starts_with("HOME is not the account home"), "{err}");
-        assert!(real_home(None, Some(&account)).is_err());
-        assert!(real_home(Some(account.as_os_str()), None).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

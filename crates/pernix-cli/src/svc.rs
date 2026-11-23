@@ -475,9 +475,16 @@ fn recorded(ctx: &Ctx<'_>, rec: Option<&Record>) -> Result<(Kind, Def), (Local, 
 }
 
 fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
-    // C2 checks run before anything else, for plain uninstall too.
-    let resolved =
-        purge::resolve(&ctx.data, &ctx.base, pernix_svc::owner::euid()).map_err(local)?;
+    // C2 checks run before anything else, for plain uninstall too. A default data dir with no
+    // pernix marker: plain uninstall skips only the data dir step and prints the refusal.
+    let (resolved, skipped) = match purge::resolve(&ctx.data, &ctx.base, pernix_svc::owner::euid())
+    {
+        Ok(r) => (r, None),
+        Err(e) => match e.skip_data().filter(|_| !purge && ctx.custom.is_none()) {
+            Some(r) => (r, Some(e.to_string())),
+            None => return Err(local(e)),
+        },
+    };
     let rec = record::read(&ctx.data);
     let (kind, def) = recorded(ctx, rec.as_ref())?;
     let bin = paths::bin_dir(&ctx.base).ok_or_else(|| {
@@ -516,6 +523,7 @@ fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
         );
     }
     lines.extend(rep.notes.iter().cloned());
+    lines.extend(skipped);
     Ok(SvcReport {
         verb: "uninstall",
         unchanged: rep.nothing(),

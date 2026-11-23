@@ -191,3 +191,63 @@ fn repo_dir_untouched_by_bytes_and_mtime() {
         dir_mtime
     );
 }
+
+/// Round 2: an owned dir with no pernix marker is refused before any change, plain and
+/// `--purge`; a dir inside a checkout (monorepo subdir) is refused as `repo`.
+#[test]
+fn non_pernix_dir_refused() {
+    let s = Svc::new("un-marker");
+    std::fs::create_dir_all(&s.bin).unwrap();
+    std::fs::write(s.bin.join("pernixd"), "x").unwrap();
+    let own = s.scratch.root.join("own");
+    let sub = s.scratch.root.join("mono").join("sub");
+    std::fs::create_dir_all(s.scratch.root.join("mono").join(".git")).unwrap();
+    for (d, reason) in [(&own, "not-a-pernix-dir"), (&sub, "repo")] {
+        for n in ["logs", "run", "service"] {
+            std::fs::create_dir_all(d.join(n)).unwrap();
+        }
+        std::fs::write(d.join("service.json.bak"), "{}").unwrap();
+        refused(&s, d, false, reason);
+        refused(&s, d, true, reason);
+        for n in ["logs", "run", "service", "service.json.bak"] {
+            assert!(exists(&d.join(n)), "{n} kept");
+        }
+    }
+    assert!(s.bin.join("pernixd").is_file(), "nothing changed");
+}
+
+/// Ruling change: a home kept in git (dotfiles) still uninstalls `~/.pernix`.
+#[test]
+fn dotfiles_home_uninstalls() {
+    let s = Svc::new("un-dotfiles");
+    s.install();
+    s.wait_instance(|_| true);
+    std::fs::create_dir_all(s.home.join(".git")).unwrap();
+    let o = s.cli(&["daemon", "uninstall"]);
+    assert_eq!(o.code, 0, "{o:?}");
+    s.wait_down();
+    assert!(!exists(&s.data.join("service.json")), "{o:?}");
+}
+
+/// Round 2: a default data dir without a marker: plain uninstall still removes binaries and
+/// definitions, skips the data dir with the refusal line, exit 0; `--purge` exits 5.
+#[test]
+fn default_dir_without_marker_skips_data_step() {
+    let s = Svc::new("un-nomark");
+    std::fs::create_dir_all(s.data.join("logs")).unwrap();
+    std::fs::create_dir_all(&s.bin).unwrap();
+    std::fs::write(s.bin.join("pernixd"), "x").unwrap();
+    let line = format!("refusing to remove {}: not-a-pernix-dir", s.data.display());
+    let o = s.cli(&["daemon", "uninstall", "--purge"]);
+    assert_eq!((o.code, o.err.clone()), (5, format!("{line}\n")), "{o:?}");
+    assert!(s.bin.join("pernixd").is_file(), "--purge: nothing changed");
+    let o = s.cli(&["daemon", "uninstall"]);
+    assert_eq!(o.code, 0, "{o:?}");
+    assert_eq!(
+        o.out,
+        format!("removed {}\n{line}\n", s.bin.join("pernixd").display())
+    );
+    assert!(!exists(&s.bin.join("pernixd")));
+    assert!(s.data.join("logs").is_dir(), "data dir untouched");
+    assert!(!exists(&s.data.join("install.lock")), "no lock created");
+}
