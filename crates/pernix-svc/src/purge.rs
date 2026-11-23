@@ -39,6 +39,8 @@ pub enum Reason {
     NotOwned,
     FilesystemRoot,
     Home,
+    /// Home unset or not canonicalizable: the home/ancestor check cannot run (fail closed).
+    HomeUnknown,
     Repo,
     Io(String),
 }
@@ -50,6 +52,7 @@ impl Reason {
             Reason::NotOwned => "not-owned",
             Reason::FilesystemRoot => "filesystem-root",
             Reason::Home => "home",
+            Reason::HomeUnknown => "home-unknown",
             Reason::Repo => "repo",
             Reason::Io(e) => e,
         }
@@ -132,9 +135,10 @@ pub fn resolve(data: &Path, base: &Base<'_>, euid: u32) -> Result<Resolved, Refu
     if canon.parent().is_none() {
         return Err(refuse(Reason::FilesystemRoot));
     }
-    if let Some(h) = home(base).and_then(|h| h.canonicalize().ok())
-        && h.starts_with(&canon)
-    {
+    let h = home(base)
+        .and_then(|h| h.canonicalize().ok())
+        .ok_or_else(|| refuse(Reason::HomeUnknown))?;
+    if h.starts_with(&canon) {
         return Err(refuse(Reason::Home));
     }
     if std::fs::symlink_metadata(data.join(".git")).is_ok() {
@@ -417,6 +421,33 @@ mod tests {
         std::fs::remove_dir(e.data.join(".git")).unwrap();
         std::fs::write(e.data.join(".git"), "gitdir: x").unwrap();
         assert_eq!(refused(&e.data, &e.home, me()), Reason::Repo);
+    }
+
+    #[test]
+    fn purge_refuses_when_home_unset() {
+        let e = env("p-nohome");
+        std::fs::create_dir_all(&e.data).unwrap();
+        let mut b = base(&e.home);
+        b.home = None;
+        let err = resolve(&e.data, &b, me()).unwrap_err();
+        assert_eq!(err.reason, Reason::HomeUnknown);
+        assert_eq!(
+            err.to_string(),
+            format!("refusing to remove {}: home-unknown", e.data.display())
+        );
+        b.home = Some(Cow::Borrowed("".as_ref()));
+        assert_eq!(
+            resolve(&e.data, &b, me()).unwrap_err().reason,
+            Reason::HomeUnknown
+        );
+    }
+
+    #[test]
+    fn purge_refuses_when_home_unresolvable() {
+        let e = env("p-badhome");
+        std::fs::create_dir_all(&e.data).unwrap();
+        let missing = e.root.join("no-such-home");
+        assert_eq!(refused(&e.data, &missing, me()), Reason::HomeUnknown);
     }
 
     fn uninstall_env(e: &Env, purge: bool) -> Report {

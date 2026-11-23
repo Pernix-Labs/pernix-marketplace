@@ -147,8 +147,13 @@ pub(crate) fn halt(
     Err(OpError::Timeout("exit after kill"))
 }
 
-fn installed(data: &Path) -> Result<Record, OpError> {
-    record::read(data).ok_or(OpError::NotInstalled)
+/// Record check before the lock, so a missing data dir or record creates nothing; re-read
+/// under the lock.
+fn installed(t: &Target<'_>) -> Result<(InstallLock, Record), OpError> {
+    record::read(t.data).ok_or(OpError::NotInstalled)?;
+    let lock = InstallLock::acquire(t.data, t.command)?;
+    let rec = record::read(t.data).ok_or(OpError::NotInstalled)?;
+    Ok((lock, rec))
 }
 
 fn set_enabled(data: &Path, rec: &mut Record, on: bool) -> Result<(), OpError> {
@@ -194,8 +199,7 @@ pub fn stop(
     mgr: &mut dyn Manager,
     daemon: &dyn Daemon,
 ) -> Result<Stopped, OpError> {
-    let _lock = InstallLock::acquire(t.data, t.command)?;
-    let mut rec = installed(t.data)?;
+    let (_lock, mut rec) = installed(t)?;
     stop_locked(t, &mut rec, mgr, daemon)
 }
 
@@ -205,8 +209,7 @@ pub fn start(
     mgr: &mut dyn Manager,
     daemon: &dyn Daemon,
 ) -> Result<Identity, OpError> {
-    let _lock = InstallLock::acquire(t.data, t.command)?;
-    let mut rec = installed(t.data)?;
+    let (_lock, mut rec) = installed(t)?;
     start_locked(t, &mut rec, mgr, daemon)
 }
 
@@ -216,8 +219,7 @@ pub fn restart(
     mgr: &mut dyn Manager,
     daemon: &dyn Daemon,
 ) -> Result<(Stopped, Identity), OpError> {
-    let _lock = InstallLock::acquire(t.data, t.command)?;
-    let mut rec = installed(t.data)?;
+    let (_lock, mut rec) = installed(t)?;
     let s = stop_locked(t, &mut rec, mgr, daemon)?;
     let id = start_locked(t, &mut rec, mgr, daemon)?;
     Ok((s, id))
@@ -420,8 +422,31 @@ mod tests {
         let err = stop(&t, &mut m, &d).unwrap_err();
         assert_eq!(err.to_string(), "not installed; run pernix daemon install");
         assert!(matches!(start(&t, &mut m, &d), Err(OpError::NotInstalled)));
+        e.install("0.0.1", &crate::swap::Faults::none()).unwrap();
         let _held = InstallLock::acquire(&e.data, "pernix daemon install").unwrap();
         assert!(matches!(restart(&t, &mut m, &d), Err(OpError::Busy(_))));
+    }
+
+    #[test]
+    fn not_installed_without_data_dir() {
+        let e = env("stop-nodir");
+        assert!(!e.data.exists());
+        let mut m = Mgr(Rc::clone(&e.world));
+        let d = Dmn(Rc::clone(&e.world));
+        let t = Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon stop",
+            bounds: FAST,
+        };
+        assert!(matches!(stop(&t, &mut m, &d), Err(OpError::NotInstalled)));
+        assert!(matches!(start(&t, &mut m, &d), Err(OpError::NotInstalled)));
+        assert!(matches!(
+            restart(&t, &mut m, &d),
+            Err(OpError::NotInstalled)
+        ));
+        assert!(!e.data.exists(), "no data dir created");
+        assert!(e.world.borrow().events.is_empty());
     }
 
     #[test]
