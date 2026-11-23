@@ -72,3 +72,4 @@ run: run_f338934135dc
 - 2026-11-23T15:49:52Z note — review round 1 fixed 0708377 (F1-F7 test-first; Windows HOME guard unix-only; failed cross-manager Windows upgrade does not restart old daemon). Round 2 reviewer task_8e51088f7e8e
 - 2026-11-23T15:58:52Z note — review round 2: F1-F7 verified; 2 important (purge on non-pernix dir; F2 regression re-enables disabled task) + 1 nit (C5 guard paths) -> fix worker task_73c5bbdc9907; rulings: marker rule, no ancestor .git check. No third review round; list in verdict ask
 - 2026-11-23T16:06:30Z note — foreman msg_94782b61da42: keep repo refusal + marker rule; ancestor .git walk stops below home (dotfiles home allowed, tested); after round-2 fixes a scoped verification of the fix diff only (not a third review); verdict ask gets its result + full findings table
+- 2026-11-23T16:25:48Z note — round-2 fixes d31e4fe (SA18-SA20; tests red before). Scoped verification (foreman) task_a083436c2743 on d31e4fe only
