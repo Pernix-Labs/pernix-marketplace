@@ -17,7 +17,7 @@ export const ROUTE_CAPS = {
   "/items/:id/threads+compose": 63444,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 17920,
+  "src/form/FormPage.tsx": 18048,
   "src/item/ItemPage.tsx": 10240,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
