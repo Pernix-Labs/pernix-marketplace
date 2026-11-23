@@ -116,3 +116,4 @@ run: run_7337d647eaea
 - 2026-11-23T23:55:46Z verify-minted — coord 8 round 1, task task_22658f791479
 - 2026-11-23T23:57:12Z verdict — coord 14 APPROVE
 - 2026-11-23T23:57:16Z note — coord 14 APPROVE. F1-F4 fixes done 8e13af5 (branch avataraps/spec-fix, worktree spec-fix, dispatch ctx_443dfdff6912): F1 RECONNECT import, F2 stage captured at open, F3 FlagReason exhaustive narrowing, F4 toast-only after close; 3 group caps over (re-measure after merge)
+- 2026-11-23T23:57:28Z note — F1-F4 merged; cap one-off started; handoff note at .spec-workflow/27b883f9-946c-4938-a947-fd4617e52791/handoff.md
