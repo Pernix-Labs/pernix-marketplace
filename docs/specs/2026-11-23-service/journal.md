@@ -39,3 +39,7 @@ run: run_f338934135dc
 - 2026-11-23T09:53:43Z verify-minted — coord 4 round 1, task task_10ca7522b8f3
 - 2026-11-23T10:04:07Z rework-minted — coord 4 round 1, task task_56551afe3404
 - 2026-11-23T10:04:16Z note — shared CARGO_TARGET_DIR reuses test binaries across worktrees with stale CARGO_MANIFEST_DIR (nospawn failed; cargo clean -p workspace members fixed it, 16.4 GiB freed). Remaining tasks are serial: dispatched in worktree current (spec checkout) instead of new-child. T4 rework: R8.2 log rotation before instance lock, perl peer alarm
+- 2026-11-23T10:13:49Z worker_done — coord 4, sha 207c994, rework1: rotate only after instance lock (test red first); perl peer alarm(20) + PeerGuard kill (manual check only); note: daemon tests need fake-orca built (cargo build -p pernix-orca --features fake) after a clean
+- 2026-11-23T10:13:50Z verify-minted — coord 4 round 2, task task_ae37975933e4
+- 2026-11-23T10:19:29Z verdict — coord 4 APPROVE
+- 2026-11-23T10:19:29Z note — T4 rework edit of crates/pernix-svc/src/log.rs was allowed in rework-4.md (coordinator). Record-only amendment for closeout: design.md Logger section says Logger::install rotates at start; shipped: Logger::rotate after Instance::acquire (R8.2)
