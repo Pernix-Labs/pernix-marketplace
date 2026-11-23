@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import type { VNode } from "preact";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { BoardPage } from "./board/BoardPage";
+import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
-import { canon, match, navigate } from "./router";
+import { canon, match, navigate, setLeaveGuard } from "./router";
 import { type Params, routes } from "./routes";
 
 const ID = "it_0123456789";
@@ -32,8 +33,24 @@ test("routes.ts has no static import of the item page (DS18)", () => {
   expect(src).not.toMatch(/item\/ItemPage/);
 });
 
-test("loads flag only on board, item and item tab", () => {
-  expect(routes.filter((r) => r.loads).map((r) => r.key)).toEqual(["board", "item", "item-tab"]);
+test("new and edit render the lazy form route (DS1)", () => {
+  expect(match("/items/new").route.page).toBe(FormRoute);
+  expect(match(`/items/${ID}/edit`).route.page).toBe(FormRoute);
+});
+
+test("routes.ts has no static import of the form page (DS1)", () => {
+  const src = readFileSync(new URL("./routes.ts", import.meta.url), "utf8");
+  expect(src).not.toMatch(/form\/FormPage/);
+});
+
+test("loads flag only on board, form, item and item tab", () => {
+  expect(routes.filter((r) => r.loads).map((r) => r.key)).toEqual([
+    "board",
+    "item-new",
+    "item-edit",
+    "item",
+    "item-tab",
+  ]);
   expect(routes.every((r) => r.loads === true || r.loads === undefined)).toBe(true);
 });
 
@@ -158,4 +175,51 @@ describe("navigate", () => {
       [{ px: true }, "", "/board"],
     ]);
   });
+
+  test("a guard returning false blocks navigate, force bypasses, null clears (DS8)", () => {
+    const { h } = stub();
+    const g = vi.fn(() => false);
+    setLeaveGuard(g);
+    navigate("/system");
+    expect(g).toHaveBeenCalledWith("/system");
+    expect(h.pushState).not.toHaveBeenCalled();
+    navigate("/system", { force: true });
+    expect(h.pushState).toHaveBeenCalledTimes(1);
+    expect(g).toHaveBeenCalledTimes(1);
+    setLeaveGuard(null);
+    navigate("/board");
+    expect(h.pushState).toHaveBeenCalledTimes(2);
+  });
+});
+
+test("popstate with a blocking guard pushes the current url back (DS8)", async () => {
+  let pop = () => {};
+  const loc = { pathname: `/items/${ID}/edit`, search: "", hash: "", href: "" };
+  const h = {
+    state: null,
+    pushState: vi.fn(),
+    replaceState: vi.fn(),
+  };
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("location", loc);
+  vi.stubGlobal("history", h);
+  vi.stubGlobal("addEventListener", (t: string, fn: () => void) => {
+    if (t === "popstate") pop = fn;
+  });
+  vi.resetModules();
+  try {
+    const r = await import("./router");
+    const g = vi.fn(() => false);
+    r.setLeaveGuard(g);
+    loc.pathname = "/board";
+    pop();
+    expect(g).toHaveBeenCalledWith("/board");
+    expect(h.pushState).toHaveBeenCalledWith({ px: true }, "", `/items/${ID}/edit`);
+    r.setLeaveGuard(null);
+    pop();
+    expect(h.pushState).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
 });

@@ -1,5 +1,6 @@
 import { type ComponentType, h } from "preact";
 import { BoardPage } from "./board/BoardPage";
+import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
 import { NotFound } from "./pages/NotFound";
 import { Open } from "./pages/Open";
@@ -90,7 +91,8 @@ export const routes: Route[] = [
     title: named("New item"),
     nav: "board",
     header: "form",
-    page: placeholder("New item"),
+    page: FormRoute,
+    loads: true,
   },
   {
     key: "item-edit",
@@ -98,7 +100,8 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "form",
-    page: placeholder("Edit item"),
+    page: FormRoute,
+    loads: true,
   },
   {
     key: "annotate",
