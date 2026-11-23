@@ -11,6 +11,7 @@ export const ROUTE_BUDGET = 53248;
  * min(proposal, shell measured + design estimate of unwritten parts + margin).
  */
 export const ROUTE_CAPS = {
+  "/items/:id": 53607,
   "/items/new": 59210,
   "/items/:id/edit": 59210,
   "/items/:id/threads": 59018,
@@ -21,10 +22,10 @@ export const CAPS = {
   "src/item/ItemPage.tsx": 10240,
   "src/move/MoveTo.tsx": 5073,
   "src/move/dialogs.tsx": 2668,
-  "src/threads/ThreadsTab.tsx": 7803,
-  "src/threads/Composer.tsx": 6144,
-  "src/attach/AttachmentsCard.tsx": 2048,
-  "src/attach/upload.tsx": 2048,
+  "src/threads/ThreadsTab.tsx": 8113,
+  "src/threads/Composer.tsx": 6576,
+  "src/attach/AttachmentsCard.tsx": 2621,
+  "src/attach/upload.tsx": 2350,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

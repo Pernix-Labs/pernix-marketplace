@@ -1,9 +1,7 @@
 import type { ActorView, ThreadStateView } from "../api";
 import { assertNever } from "../text/never";
 
-export function threadFallback(id: string): string {
-  return `Thread ${id}`;
-}
+export { READ_ONLY, RECONNECT, threadFallback } from "./title";
 
 export function threadStateText(s: ThreadStateView): string {
   if (typeof s === "object") return "Resolved";
@@ -32,8 +30,6 @@ export const turnText = (t: "you" | { agent: string | null }) =>
   t === "you" ? "Your turn" : `${t.agent ?? "Agent"}'s turn`;
 export const newPostText = (a: ActorView) => `New post from ${authorText(a)}`;
 
-export const READ_ONLY = "This item is on another login's board. It can't be changed here.";
-export const RECONNECT = "Reconnect to send.";
 export const EMPTY_TITLE = "No threads yet";
 export const EMPTY_BODY =
   "Ask a question or leave a decision here. Each comment starts its own thread and the assignee is notified.";

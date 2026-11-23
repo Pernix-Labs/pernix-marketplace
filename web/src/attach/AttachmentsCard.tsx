@@ -1,11 +1,12 @@
 import "./attach.css";
 import { useRef, useState } from "preact/hooks";
-import type { AttachmentView, ItemView, ThreadView } from "../api";
+import type { AttachmentView, ItemView } from "../api";
 import { attachmentUrl } from "../client/routes";
 import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText } from "../text/history";
 import type { TabProps } from "../threads/ThreadsTab";
+import { READ_ONLY, RECONNECT, titleOf } from "../threads/title";
 import { age, useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -17,15 +18,6 @@ import { ADD_FILE, ATTACHMENTS, bytes, fromThread, mediaText, NO_ATTACHMENTS } f
 type Mod = typeof import("./upload");
 
 const START_FAILED = "Couldn't start the upload. Try again.";
-// shortcut: copies of threads/text strings and threads/model titleOf; importing those pulls the threads model chunk (992 B gzip) into this 2048 B group. Share once a lighter seam exists.
-const READ_ONLY = "This item is on another login's board. It can't be changed here.";
-const RECONNECT = "Reconnect to send.";
-const titleOf = (t: ThreadView) =>
-  new DOMParser()
-    .parseFromString(t.posts[0]?.bodyHtml ?? "", "text/html")
-    .body.textContent?.split("\n")
-    .map((l) => l.trim())
-    .find((l) => l) || `Thread ${t.id}`;
 
 function Thumb({ item, a }: { item: string; a: AttachmentView }) {
   const [V, setV] = useState<Mod["ImageView"] | null>(null);

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { ActorView, Flag, PostView, ThreadStateView, ThreadView } from "../api";
-import { excerpt, sortThreads, titleOf, turnOf } from "./model";
-import { threadFallback, threadStateText } from "./text";
+import { excerpt, sortThreads, turnOf } from "./model";
+import { threadStateText } from "./text";
+import { threadFallback, titleOf } from "./title";
 
 // Node has no DOMParser; this stub mirrors textContent for daemon HTML (tags dropped, entities decoded). e2e covers domText.
 const text = (html: string) =>
