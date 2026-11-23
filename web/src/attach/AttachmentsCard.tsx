@@ -103,6 +103,10 @@ export function AttachmentsCard({ view, set }: TabProps) {
               <div class="px-att__body">
                 {display(a) === "image" ? (
                   <span class="px-att__name">{a.name}</span>
+                ) : a.media === "markdown" ? (
+                  <Link class="px-att__name" href={`/items/${view.id}/attachments/${a.id}`}>
+                    {a.name}
+                  </Link>
                 ) : (
                   <a class="px-att__name" href={attachmentUrl(view.id, a.id)} download={a.name}>
                     {a.name}

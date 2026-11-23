@@ -52,11 +52,16 @@ describe("AttachmentsCard", () => {
     expect(out).toContain("from thread Watch cursor");
   });
 
-  test("image is a thumb button, other files download", () => {
-    const out = html(v({ attachments: [md, png] }));
+  test("image is a thumb button, markdown opens the annotation view, other files download", () => {
+    const pdf = attachment({ id: "at_pdf", name: "r.pdf", media: { other: "application/pdf" } });
+    const out = html(v({ attachments: [md, png, pdf] }));
     expect(out).toMatch(/<button[^>]*class="px-att__thumb"[^>]*aria-label="shot.png"/);
-    expect(out).toContain(`href="/api/items/${ID}/attachments/at_md"`);
-    expect(out).toContain('download="notes.md"');
+    expect(out).toMatch(
+      /<a class="px-att__name" href="\/items\/it_0123456789\/attachments\/at_md">notes.md/,
+    );
+    expect(out).not.toContain('download="notes.md"');
+    expect(out).toContain(`href="/api/items/${ID}/attachments/at_pdf"`);
+    expect(out).toContain('download="r.pdf"');
     expect(out).not.toContain('download="shot.png"');
   });
 

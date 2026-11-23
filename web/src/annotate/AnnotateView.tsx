@@ -20,6 +20,7 @@ import { parseBlocks } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
 import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
+import { drafts, RequestBar } from "./RequestBar";
 import { snap } from "./range";
 import { gutterKey, SelectionBar, useSelection } from "./Selection";
 import {
@@ -255,6 +256,17 @@ export function AnnotateView(props: PartProps) {
               mobile={mobile}
               onEdit={(n: NoteView) => open({ note: n })}
               onDelete={remove}
+            />
+          )}
+          {!ro && notes.state === "ok" && (
+            <RequestBar
+              view={view}
+              at={a.id}
+              file={a.name}
+              drafts={drafts(notes.notes, del.gone)}
+              mobile={mobile}
+              set={set}
+              fresh={fresh}
             />
           )}
           <div class="px-sr-only" role="status" aria-live="polite">

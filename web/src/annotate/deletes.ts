@@ -26,7 +26,12 @@ const of = (item: string) => {
 };
 
 export function hide(item: string, note: string, done: (o: Deleted) => void): void {
-  if (of(item).has(note)) return;
+  const cur = of(item).get(note);
+  // Already hidden (e.g. flush in flight from an unmounted view): the result goes to the latest caller.
+  if (cur) {
+    cur.done = done;
+    return;
+  }
   const e: Entry = { key: crypto.randomUUID(), timer: null, sending: null, done };
   e.timer = setTimeout(() => void flush(item, [note]), WINDOW_MS);
   of(item).set(note, e);
