@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::lock::{Busy, InstallLock, LockError, now_ms, private_dir, write_atomic};
+use crate::lock::{Busy, InstallLock, InstanceRec, LockError, now_ms, private_dir, write_atomic};
 use crate::manager::{Def, Kind, Manager, State, SvcError};
 use crate::paths::{BinDir, Os, cli_socket, sun_len_ok};
 use crate::record::{self, Record};
@@ -276,9 +276,11 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
 }
 
-/// Polls `identity` until it is the new daemon: `pernix`, `version`, a boot other than `old`.
+/// Polls `identity` until it is the new daemon: `pernix`, `version`, a boot other than `old`,
+/// and `run/pernixd.pid` names it.
 fn wait_new(
     daemon: &dyn Daemon,
+    data: &Path,
     version: &str,
     old: Option<u64>,
     b: Bounds,
@@ -288,7 +290,17 @@ fn wait_new(
     loop {
         if let Some(id) = daemon.identity() {
             if id.app == "pernix" && id.version == version && Some(id.boot) != old {
-                return Ok(id);
+                if InstanceRec::names(data, id.pid, id.boot) {
+                    return Ok(id);
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "daemon pid {} boot {:016x} has no matching {}",
+                        id.pid,
+                        id.boot,
+                        InstanceRec::path(data).display()
+                    ));
+                }
             }
             last = Some(id);
         }
@@ -689,6 +701,7 @@ fn steps(
 
     let id = wait_new(
         daemon,
+        p.data,
         p.version,
         run.old.as_ref().map(|o| o.boot),
         p.bounds,
@@ -727,6 +740,10 @@ pub(crate) mod tests {
         /// Identity answers this version instead of the real one.
         pub(crate) lie_version: Option<String>,
         pub(crate) exe: PathBuf,
+        /// The daemon's data dir, where it publishes `run/pernixd.pid`.
+        pub(crate) data: PathBuf,
+        /// Identity answers before the running daemon publishes its record.
+        pub(crate) unpublished: u32,
     }
 
     impl World {
@@ -809,8 +826,21 @@ pub(crate) mod tests {
 
     impl Daemon for Dmn {
         fn identity(&self) -> Option<Identity> {
-            let w = self.0.borrow();
+            let mut w = self.0.borrow_mut();
             let mut id = w.running.clone()?;
+            if w.unpublished > 0 {
+                w.unpublished -= 1;
+            } else {
+                std::fs::create_dir_all(w.data.join(crate::lock::RUN_DIR)).unwrap();
+                InstanceRec {
+                    pid: id.pid,
+                    start: 0,
+                    exe: w.exe.clone(),
+                    boot: id.boot,
+                }
+                .write(&w.data)
+                .unwrap();
+            }
             if let Some(v) = &w.lie_version {
                 id.version.clone_from(v);
             }
@@ -871,6 +901,7 @@ pub(crate) mod tests {
         let def = definition(&base, Kind::Systemd, None).unwrap();
         let world = Rc::new(RefCell::new(World {
             exe: def.exe.clone(),
+            data: home.join(".pernix"),
             ..World::default()
         }));
         let from = root.join("from");
@@ -1091,6 +1122,43 @@ pub(crate) mod tests {
                 "enable",
                 "start"
             ]
+        );
+    }
+
+    /// healthz answers before `run/pernixd.pid` exists: install and start wait for the record.
+    #[test]
+    fn identity_waits_for_instance_record() {
+        let published = |e: &Env, id: &Identity| {
+            InstanceRec::read(&e.data).is_some_and(|r| (r.pid, r.boot) == (id.pid, id.boot))
+        };
+        let e = env("published");
+        e.world.borrow_mut().unpublished = 2;
+        let r = e.install("0.0.1", &Faults::none()).unwrap();
+        assert!(published(&e, &r.identity), "install");
+        let t = crate::stop::Target {
+            data: &e.data,
+            def: &e.def,
+            command: "pernix daemon start",
+            bounds: FAST,
+        };
+        let mut m = Mgr(Rc::clone(&e.world));
+        let d = Dmn(Rc::clone(&e.world));
+        crate::stop::stop(&t, &mut m, &d).unwrap();
+        e.world.borrow_mut().unpublished = 2;
+        let id = crate::stop::start(&t, &mut m, &d).unwrap();
+        assert!(published(&e, &id), "start");
+        // Never published: install fails at identity.
+        e.world.borrow_mut().unpublished = u32::MAX;
+        let err = e.install("0.0.2", &Faults::none()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Failed::Step {
+                    step: Step::Identity,
+                    ..
+                }
+            ),
+            "{err}"
         );
     }
 

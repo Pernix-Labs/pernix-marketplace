@@ -241,6 +241,12 @@ impl InstanceRec {
             .and_then(|b| serde_json::from_slice(&b).ok())
     }
 
+    /// `run/pernixd.pid` names this daemon. `pernixd` publishes it after healthz first answers,
+    /// so identity waits on both: a stop right after would refuse the kill (S9, DS13).
+    pub fn names(data: &Path, pid: u32, boot: u64) -> bool {
+        Self::read(data).is_some_and(|r| (r.pid, r.boot) == (pid, boot))
+    }
+
     pub(crate) fn write(&self, data: &Path) -> io::Result<()> {
         let bytes = serde_json::to_vec(self).map_err(io::Error::other)?;
         write_atomic(&Self::path(data), &bytes, 0o600)

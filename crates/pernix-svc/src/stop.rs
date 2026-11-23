@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::kill::{NotProven, kill_proven};
-use crate::lock::{Busy, InstallLock, LockError};
+use crate::lock::{Busy, InstallLock, InstanceRec, LockError};
 use crate::manager::{Def, Manager, SvcError};
 use crate::record::{self, Record};
 use crate::swap::{Daemon, Identity};
@@ -183,7 +183,10 @@ fn start_locked(
     mgr.start(t.def)?;
     let deadline = Instant::now() + t.bounds.identity;
     loop {
-        if let Some(id) = daemon.identity().filter(|i| i.app == "pernix") {
+        if let Some(id) = daemon
+            .identity()
+            .filter(|i| i.app == "pernix" && InstanceRec::names(t.data, i.pid, i.boot))
+        {
             return Ok(id);
         }
         if Instant::now() >= deadline {
@@ -228,7 +231,7 @@ pub fn restart(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::lock::{Instance, InstanceRec, instance_held};
+    use crate::lock::{Instance, instance_held};
     use crate::manager::{Kind, State};
     use crate::swap::StopErr;
     use crate::swap::tests::{Dmn, FAST, Mgr, env};
