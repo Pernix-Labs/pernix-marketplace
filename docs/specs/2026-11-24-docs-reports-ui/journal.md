@@ -72,3 +72,4 @@ run: run_7337d647eaea
 - 2026-11-23T23:30:54Z note — coord 12 Q msg_24250f2f9f93: annotate/Notes.tsx collides with notes.ts on case-insensitive FS -> renamed NotesPanel.tsx (shipped amendment; task 13 Files use NotesPanel.tsx)
 - 2026-11-23T23:31:23Z verdict — coord 7 APPROVE
 - 2026-11-23T23:31:23Z note — coord 7 verify follow-up F4: DocHead.tsx:148 sets header banner for refusals after close (DS9: toast only) -> into the F1-F4 fix one-off
+- 2026-11-23T23:31:50Z note — coord 12 done 9a90b07 merged (Notes.tsx -> NotesPanel.tsx); overs own: AnnotateView, NoteEditor 6207/4774, at, at+note; entry 40939 in its tree; DocHead set/fresh/at wiring routed to coord 13
