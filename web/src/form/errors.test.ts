@@ -131,9 +131,15 @@ test("dependency-cycle and unknown targets go to the dependency row", () => {
   expect(toErrors(rule({ "unknown-dependency": "it_x" }), "deps").deps).toEqual({
     it_x: "No item it_x on this board.",
   });
-  expect(toErrors(rule({ "unknown-item": "it_y" }), null).deps).toEqual({
-    it_y: "No item it_y on this board.",
-  });
+});
+
+test("not-found: dependency row on a deps edit, plain banner otherwise", () => {
+  const dep = toErrors(api({ "not-found": { id: "it_y" } }, 404, "unknown item it_y"), "deps");
+  expect(dep.deps).toEqual({ it_y: "No item it_y on this board." });
+  expect(dep.banner).toBeNull();
+  const from = toErrors(api({ "not-found": { id: "it_y" } }, 404, "unknown item it_y"), null);
+  expect(from.banner).toBe("No item it_y on this board.");
+  expect(errorCount(from)).toBe(0);
 });
 
 test("other rule refusals go to the banner with rules text", () => {

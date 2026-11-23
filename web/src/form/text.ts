@@ -85,6 +85,7 @@ export const ADD_DEP = "Add dependency";
 export const REMOVE_DEP = "Remove dependency";
 export const NO_ITEMS = "No items to add";
 export const NO_MATCH = "No items match";
+export const noItem = (id: string) => `No item ${id} on this board.`;
 
 export const NO_PROJECT = "No project";
 export const NO_PROJECT_HELPER = "This repo has no project yet. Items need a project.";

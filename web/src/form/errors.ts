@@ -2,7 +2,7 @@ import type { Field, Pre, RuleError, TextField } from "../api";
 import type { Fail } from "../client/http";
 import { preText, ruleText } from "../text/rules";
 import type { FieldKey } from "./state";
-import { CREATE_FAILED, fieldKeyLabel, lockedIn, SAVE_FAILED } from "./text";
+import { CREATE_FAILED, fieldKeyLabel, lockedIn, noItem, SAVE_FAILED } from "./text";
 
 /** `locked`: the field a `field-locked` refusal named, for the page's learned lock set (DS7). */
 export type FormErrors = {
@@ -120,8 +120,9 @@ function fromRule(e: RuleError, out: FormErrors): void {
         : "unknown-item" in e
           ? e["unknown-item"]
           : null;
+    // The daemon sends unknown targets as `not-found`; kept because the type still allows it.
     if (id !== null) {
-      out.deps[id] = `No item ${id} on this board.`;
+      out.deps[id] = noItem(id);
       return;
     }
   }
@@ -148,6 +149,11 @@ export function toErrors(fail: Fail, field: FieldKey | null): FormErrors {
     const text = reason ?? message;
     if (KEYS.includes(f)) out.fields[f as FieldKey] = text;
     else out.banner = text;
+  } else if ("not-found" in detail) {
+    // Unknown dependency target or follow-up `from` (RuleError::UnknownItem arrives as 404 not-found).
+    const { id } = detail["not-found"];
+    if (field === "deps") out.deps[id] = noItem(id);
+    else out.banner = noItem(id);
   } else out.banner = message;
   return out;
 }
