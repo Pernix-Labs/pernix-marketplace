@@ -24,6 +24,10 @@ vi.mock("../live", async (orig) => ({
   useLive: () => ({ writable: H.writable }),
 }));
 vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../threads/title", async (orig) => ({
+  ...(await orig<typeof import("../threads/title")>()),
+  RECONNECT: "Shared reconnect hint.",
+}));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
   command: async (_id: string, body: unknown, key: string) => {
@@ -162,7 +166,7 @@ describe("confirm enabled", () => {
     expect(disabled("x", { busy: true })).toBe(true);
     H.writable = false;
     expect(disabled("x")).toBe(true);
-    expect(parts({ ...base }).html).toContain("Reconnect to send.");
+    expect(parts({ ...base }).html).toContain("Shared reconnect hint.");
   });
   test("passes the raw reason; no reason for Approve merge", () => {
     const onConfirm = vi.fn();

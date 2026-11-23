@@ -204,6 +204,19 @@ describe("Approve", () => {
     H.pending[0](refuse("item-terminal"));
     await done;
     expect(toastStore.get()).toEqual({ tone: "error", text: "This item is read-only." });
+    expect(text(render())).not.toContain("This item is read-only.");
+    expect(H.sent).toHaveLength(1);
+  });
+
+  test("doc-hash-mismatch after close: Error toast and re-fetch, no banner", async () => {
+    const d = await open();
+    const done = d.onConfirm();
+    d.onClose();
+    H.pending[0](refuse({ "doc-hash-mismatch": { doc: "requirements" } }));
+    await done;
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(toastStore.get()?.tone).toBe("error");
+    expect(text(render())).not.toContain("A newer version is shown.");
     expect(H.sent).toHaveLength(1);
   });
 
