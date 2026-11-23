@@ -24,6 +24,31 @@ use crate::media::{self, Refused};
 use crate::out::{self, Shape};
 use crate::spawn;
 
+/// `pernix watch`: clap flags plus the global ones into `WatchOpts`; the loop owns the exit code.
+pub fn watch(
+    a: &crate::cli::WatchArgs,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let opts = crate::watch::WatchOpts {
+        data_dir: global.data_dir.clone(),
+        timeout: global.timeout,
+        items: a.items.clone(),
+        threads: a.threads.clone(),
+        board: a.board.into(),
+        project: a.project.clone(),
+        repo: a.repo.clone(),
+        no_board: a.no_board.into(),
+        mail: a.mail.into(),
+        mail_types: a.mail_types.clone(),
+        json: global.json.into(),
+        agy: a.agy.into(),
+    };
+    crate::watch::run(env, &opts, out, err)
+}
+
 /// Runs every step in order; returns the exit code.
 pub fn execute(
     plan: &Plan,
@@ -563,7 +588,7 @@ fn transport(e: Local) -> End {
         Local::Unreachable => End::Lost,
         Local::Local => local(5, "local: file changed while uploading"),
         Local::Protocol => local(4, "protocol mismatch"),
-        Local::Usage | Local::Internal => bad_response(),
+        Local::Usage | Local::Internal | Local::Replaced => bad_response(),
     }
 }
 

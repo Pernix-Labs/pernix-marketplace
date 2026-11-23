@@ -23,6 +23,8 @@ pernix-svc = { path = "../pernix-svc" }
 tokio = { workspace = true, features = ["rt", "net", "io-util", "time", "sync", "macros", "signal"] }
 
 [dev-dependencies]
+pernix-engine = { path = "../pernix-engine", features = ["seams"] }
+tokio = { workspace = true, features = ["test-util"] }
 bytes = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["client"] }

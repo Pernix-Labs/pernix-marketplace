@@ -413,6 +413,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "pernix-api",
  "pernix-cli",
  "pernix-engine",
@@ -423,6 +424,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "windows-sys",
 ]
 
 [[package]]
@@ -448,6 +450,7 @@ version = "0.0.1"
 dependencies = [
  "bytes",
  "getrandom",
+ "pernix-engine",
  "pernix-model",
  "pernix-orca",
  "pernix-rules",

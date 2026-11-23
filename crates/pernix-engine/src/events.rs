@@ -6,8 +6,10 @@ use std::collections::vec_deque;
 use std::io::Write as _;
 
 use bytes::Bytes;
-use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, StoreErrorView};
-use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op};
+use pernix_model::wire::{
+    ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
+};
+use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ThreadId};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -29,6 +31,26 @@ pub enum ActorKey {
 pub enum Audience {
     All,
     Author(ActorKey),
+}
+
+/// What a watch filter needs of one appended event, built without allocation (P7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Meta {
+    pub id: EventIdent,
+    pub actor: ActorKey,
+    pub thread: Option<ThreadId>,
+    pub audience: Audience,
+    pub at: Millis,
+}
+
+pub fn thread(op: &Op) -> Option<ThreadId> {
+    match op {
+        Op::ThreadOpened { thread, .. }
+        | Op::Post { thread, .. }
+        | Op::ThreadResolved { thread, .. }
+        | Op::ThreadReopened(thread) => Some(*thread),
+        _ => None,
+    }
 }
 
 /// One encoded SSE frame.
@@ -101,6 +123,21 @@ pub fn group(item: &Item, ix: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
 }
 
+/// `group` of every history event in one pass (replay of a whole item stays linear).
+pub fn groups(item: &Item) -> Vec<u16> {
+    let mut n: std::collections::HashMap<&str, u16> = std::collections::HashMap::new();
+    item.history
+        .as_slice()
+        .iter()
+        .map(|e| {
+            let c = n.entry(e.key.as_str()).or_insert(0);
+            let g = *c;
+            *c = c.saturating_add(1);
+            g
+        })
+        .collect()
+}
+
 /// Draft note changes reach their author only (R3.9).
 pub fn audience(item: &Item, ix: usize) -> Audience {
     let h = item.history.as_slice();
@@ -135,6 +172,18 @@ pub fn view<'a>(
     boot: u64,
     parts: &'a mut Parts,
 ) -> EventView<'a> {
+    view_in(item, ix, group(item, ix), pos, boot, parts)
+}
+
+/// `view` with the event's `group` already known.
+pub fn view_in<'a>(
+    item: &'a Item,
+    ix: usize,
+    group: u16,
+    pos: u64,
+    boot: u64,
+    parts: &'a mut Parts,
+) -> EventView<'a> {
     let ev = &item.history.as_slice()[ix];
     summary(item, &ev.op, &mut parts.summary);
     parts.read.clear();
@@ -157,10 +206,10 @@ pub fn view<'a>(
         Some((s, a)) => EventDetail::ChangesRequested {
             op: Cow::Borrowed(&ev.op),
             attachment: a.id,
-            file: &a.name,
+            file: (&*a.name).into(),
             submission: s.id,
             notes: u16::try_from(s.notes.len()).unwrap_or(u16::MAX),
-            read: &parts.read,
+            read: (&*parts.read).into(),
         },
         None => EventDetail::Op(Cow::Borrowed(&ev.op)),
     };
@@ -168,7 +217,7 @@ pub fn view<'a>(
         id: EventId {
             item: item.id,
             key: ev.key.as_str(),
-            group: group(item, ix),
+            group,
         },
         pos,
         boot,
@@ -176,8 +225,9 @@ pub fn view<'a>(
         actor: actor_view(item, ev.actor),
         channel: ev.channel,
         kind: kind(&ev.op),
-        summary: &parts.summary,
+        summary: (&*parts.summary).into(),
         detail,
+        thread: thread(&ev.op),
     }
 }
 
@@ -217,17 +267,31 @@ impl EventLog {
         self.boot
     }
 
-    /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns its `pos`.
-    pub fn append(&mut self, item: &Item, ix: usize) -> u64 {
+    /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns `(pos, meta, frame)`.
+    pub fn append(&mut self, item: &Item, ix: usize) -> (u64, Meta, Bytes) {
         let pos = self.next;
         let audience = audience(item, ix);
+        let ev = &item.history.as_slice()[ix];
+        let meta = Meta {
+            id: EventIdent {
+                item: item.id,
+                key: ev.key,
+                group: group(item, ix),
+            },
+            actor: actor_key(item, ev.actor),
+            thread: thread(&ev.op),
+            audience,
+            at: ev.at,
+        };
         let v = view(item, ix, pos, self.boot, &mut self.parts);
         let frame = encode(self.boot, pos, &v);
+        let out = frame.clone();
         self.push(Ev {
             pos,
             frame,
             audience,
-        })
+        });
+        (pos, meta, out)
     }
 
     /// Item-scoped store report (`report` kind, R12.5); not history.
@@ -246,12 +310,13 @@ impl EventLog {
             actor: ActorView::System,
             channel: Channel::System,
             kind: EventKind::Report,
-            summary: &code,
+            summary: (&*code).into(),
             detail: EventDetail::Report(StoreErrorView {
                 code: &code,
                 item: Some(item),
                 path: None,
             }),
+            thread: None,
         };
         let frame = encode(self.boot, pos, &v);
         self.push(Ev {

@@ -160,6 +160,18 @@ impl Conn {
         self.end += n;
         Ok(n)
     }
+
+    /// Socket read timeout (`pernix watch` burst window and outage).
+    pub(crate) fn set_read_timeout(&self, t: Option<Duration>) -> io::Result<()> {
+        #[cfg(unix)]
+        return self.io.set_read_timeout(t);
+        // shortcut: no read timeout on a Windows pipe (watch flushes after each read, outage = EOF only); upgrade with overlapped reads if Windows watch ships.
+        #[cfg(windows)]
+        {
+            let _ = t;
+            Ok(())
+        }
+    }
 }
 
 impl Read for Conn {

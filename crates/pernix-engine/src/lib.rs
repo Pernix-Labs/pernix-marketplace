@@ -6,6 +6,7 @@ pub mod clock;
 pub mod core;
 pub mod derived;
 pub mod events;
+pub mod journal;
 pub mod kind;
 pub mod logins;
 pub mod orca;
@@ -13,6 +14,7 @@ pub mod roots;
 pub mod sched;
 pub mod status;
 pub mod verify;
+pub mod watch;
 
 pub use pernix_model as model;
 pub use pernix_model::wire::CmdTag;

@@ -213,6 +213,8 @@ pub struct Message {
     pub from: Option<Box<str>>,
     pub to: Option<Box<str>>,
     pub run_id: Option<Box<str>>,
+    pub subject: Option<Box<str>>,
+    pub read: Option<bool>,
 }
 
 /// Immutable view of every section. Clones share the `Arc`ed rows (R7.2).

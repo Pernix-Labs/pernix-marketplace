@@ -345,6 +345,8 @@ const MESSAGE: Table = Table {
         opt("run_id", Ty::StrN(ID), 3),
         opt("from_handle", Ty::StrN(HANDLE), 4),
         opt("to_handle", Ty::StrN(HANDLE), 5),
+        opt("subject", Ty::StrN(PATH), 6),
+        opt("read", Ty::Num, 7),
     ],
 };
 
@@ -1025,6 +1027,8 @@ impl Walk<'_, '_> {
                 run_id: o(r[3])?,
                 from: o(r[4])?,
                 to: o(r[5])?,
+                subject: o(r[6])?,
+                read: num(r[7]).map(|n| n != 0),
             }),
             Kind::Worktree => {
                 let id = s(r[0])?;
@@ -1568,7 +1572,7 @@ mod tests {
 
     // ---- orchestration.inbox ----
 
-    const MSGS: &str = r#"{"messages":[{"id":"msg_1","type":"worker_done","sequence":4,"from_handle":"term_1","to_handle":null,"run_id":"run_1","subject":"s","body":"b","payload":{"x":1},"read":false},{"id":"msg_2","type":"ask","sequence":9}]}"#;
+    const MSGS: &str = r#"{"messages":[{"id":"msg_1","type":"worker_done","sequence":4,"from_handle":"term_1","to_handle":null,"run_id":"run_1","subject":"s","body":"b","payload":{"x":1},"read":0},{"id":"msg_2","type":"ask","sequence":9}]}"#;
 
     #[test]
     fn inbox_builds_newest_and_rows() {
@@ -1587,16 +1591,21 @@ mod tests {
                 from: Some("term_1".into()),
                 to: None,
                 run_id: Some("run_1".into()),
+                subject: Some("s".into()),
+                read: Some(false),
             }
         );
+        assert_eq!((i.rows[1].subject.as_deref(), i.rows[1].read), (None, None));
     }
 
     #[test]
     fn inbox_drops_and_ignored_fields() {
         let frac = MSGS.replace(r#""sequence":9"#, r#""sequence":9.5"#);
         assert_eq!(chk(Method::Inbox, &frac).0.dropped, 1);
-        let body = MSGS.replace(r#""body":"b""#, r#""body":"changed","read":true"#);
+        let body = MSGS.replace(r#""body":"b""#, r#""body":"changed""#);
         assert!(same(Method::Inbox, MSGS, &body));
+        let read = MSGS.replace(r#""read":0"#, r#""read":1"#);
+        assert!(!same(Method::Inbox, MSGS, &read));
         assert_eq!(
             shape(Method::Inbox, r#"{"messages":[{"id":"m","type":"t"}]}"#),
             (

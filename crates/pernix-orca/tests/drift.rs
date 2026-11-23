@@ -210,6 +210,8 @@ fn recorded_methods_build_expected_snapshot() {
             from: st(m, "from_handle"),
             to: st(m, "to_handle"),
             run_id: st(m, "run_id"),
+            subject: st(m, "subject"),
+            read: m["read"].as_i64().map(|n| n != 0),
         })
         .collect();
     let inbox = &snap.inbox.rows;

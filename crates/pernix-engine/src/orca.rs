@@ -5,6 +5,7 @@ use std::sync::{Arc, RwLock};
 use std::thread::Thread;
 
 use pernix_orca::{OrcaState, Path, Reader, Sections, Snapshot};
+use tokio::sync::Notify;
 
 use crate::verify::TermIndex;
 
@@ -86,6 +87,8 @@ pub struct Shared {
     pub read_now: AtomicBool,
     /// The Orca thread, unparked on `read_now` or `watched` changes.
     pub thread: Thread,
+    /// Notified when terminals, inbox, runs or workers changed (watch mail, DW7).
+    pub orca_changed: Notify,
 }
 
 /// One loop turn: apply `watched` / `read_now`, tick, publish on change; returns the next wake (ms).
@@ -106,6 +109,15 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
         let prev = Arc::clone(&*shared.cur.read().unwrap_or_else(|e| e.into_inner()));
         let next = Arc::new(Published::of(reader, t.changed, Some(&prev), now));
         *shared.cur.write().unwrap_or_else(|e| e.into_inner()) = next;
+        let watched = [
+            Sections::TERMINALS,
+            Sections::INBOX,
+            Sections::RUNS,
+            Sections::WORKERS,
+        ];
+        if watched.iter().any(|&s| t.changed.contains(s)) {
+            shared.orca_changed.notify_one();
+        }
     }
     reader.next_due(now)
 }
@@ -138,6 +150,7 @@ mod tests {
             watched: AtomicBool::new(false),
             read_now: AtomicBool::new(false),
             thread: std::thread::current(),
+            orca_changed: Notify::new(),
         };
         let cur = || Arc::clone(&*shared.cur.read().unwrap());
 

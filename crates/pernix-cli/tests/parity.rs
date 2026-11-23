@@ -7,15 +7,9 @@ use pernix_cli::cli::Cli;
 use pernix_cli::forms::FORMS;
 use pernix_model::wire::CmdTag;
 
-/// UI-only routes and why (R4.3); P7 removes the events row.
-const UI_ONLY: [(&str, &str, &str); 2] = [
-    ("POST", "/api/session", "UI-only token exchange (P5 R5.7)"),
-    (
-        "GET",
-        "/api/events",
-        "UI-only SSE in P5; P7 adds the CLI stream",
-    ),
-];
+/// UI-only routes and why (R4.3).
+const UI_ONLY: [(&str, &str, &str); 1] =
+    [("POST", "/api/session", "UI-only token exchange (P5 R5.7)")];
 
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
@@ -50,6 +44,21 @@ fn ui_only_routes_are_exactly_the_exemptions() {
         assert!(
             !FORMS.iter().any(|f| f.route == Some((m, p))),
             "exempt route {m} {p} has a form"
+        );
+    }
+}
+
+#[test]
+fn watch_forms_on_both_routes() {
+    for (group, route) in [
+        ("stream", ("GET", "/api/events")),
+        ("ack", ("POST", "/api/watch/acks")),
+    ] {
+        assert!(
+            FORMS
+                .iter()
+                .any(|f| f.words == ["watch"] && f.group == Some(group) && f.route == Some(route)),
+            "watch {group} form missing"
         );
     }
 }

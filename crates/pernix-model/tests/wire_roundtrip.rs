@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::parse_handle;
+use pernix_model::text::{parse_handle, parse_idem_key};
 use pernix_model::wire::*;
 use pernix_model::*;
 use serde::Deserialize;
@@ -93,15 +93,16 @@ fn event_view<'a>(op: &'a Op) -> EventView<'a> {
         actor: agent(),
         channel: Channel::CliTerminal,
         kind: EventKind::Created,
-        summary: TRICKY,
+        summary: TRICKY.into(),
         detail: EventDetail::ChangesRequested {
             op: Cow::Borrowed(op),
             attachment: att(),
-            file: "design.md",
+            file: "design.md".into(),
             submission: SubmissionId::from_raw([1, 1, 1, 1, 1]),
             notes: 2,
-            read: "pernix item notes x design.md",
+            read: "pernix item notes x design.md".into(),
         },
+        thread: None,
     }
 }
 fn note_view() -> NoteView<'static> {
@@ -370,6 +371,106 @@ fn small_responses() {
 }
 
 #[test]
+fn watch_lines() {
+    let op = op();
+    let th = ThreadId::from_raw([3, 3, 3, 3, 3]);
+    let none = serde_json::to_string(&event_view(&op)).unwrap();
+    assert!(!none.contains("\"thread\""), "{none}");
+    roundtrip!(
+        EventView,
+        EventView {
+            thread: Some(th),
+            ..event_view(&op)
+        }
+    );
+    let ident = EventIdent {
+        item: item(),
+        key: parse_idem_key("k_7a2f-9").unwrap(),
+        group: 3,
+    };
+    roundtrip!(EventIdent, ident);
+    let mail = MailView {
+        id: "msg_1".into(),
+        kind: "worker_done".into(),
+        from: None,
+        to: "run:r1".into(),
+        subject: TRICKY.into(),
+        sequence: -1,
+    };
+    roundtrip!(MailView, mail.clone());
+    roundtrip!(
+        MailView,
+        MailView {
+            from: Some("term_1".into()),
+            ..mail.clone()
+        }
+    );
+    let sample = [item(), ItemId::from_raw([9; 5])];
+    let states = [
+        WatchState::DaemonUnavailable {
+            reason: TRICKY.into(),
+        },
+        WatchState::DaemonOk,
+        WatchState::Replaced,
+        WatchState::StateReset,
+        WatchState::MailGap,
+        WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
+        WatchState::NotVerified {
+            reason: "no claim".into(),
+        },
+        WatchState::Exit {
+            signal: "SIGTERM".into(),
+        },
+        WatchState::Resumed {
+            since: Millis(7),
+            items: 4,
+            threads: 1,
+            board: true,
+            sample: Cow::Borrowed(&sample),
+        },
+    ];
+    for st in &states {
+        roundtrip!(WatchState, st.clone());
+        roundtrip!(WatchLine, WatchLine::State { state: st.clone() });
+    }
+    roundtrip!(
+        WatchLine,
+        WatchLine::Event {
+            event: EventView {
+                thread: Some(th),
+                ..event_view(&op)
+            }
+        }
+    );
+    roundtrip!(WatchLine, WatchLine::Mail { mail: mail.clone() });
+    let line = serde_json::to_string(&WatchLine::Mail { mail }).unwrap();
+    assert!(line.starts_with(r#"{"type":"mail","mail":{"#), "{line}");
+    roundtrip!(WatchHello, WatchHello { watch: u64::MAX });
+    assert_eq!(
+        serde_json::to_string(&WatchHello { watch: 0xab }).unwrap(),
+        r#"{"watch":"00000000000000ab"}"#
+    );
+    let idents = [ident];
+    let ids = [Cow::Borrowed("msg_1"), Cow::Borrowed("msg_2")];
+    roundtrip!(
+        WatchAck,
+        WatchAck {
+            watch: 1,
+            events: Cow::Borrowed(&idents),
+            mail: Cow::Borrowed(&ids),
+        }
+    );
+    roundtrip!(
+        WatchAck,
+        WatchAck {
+            watch: u64::MAX,
+            events: Cow::Borrowed(&[]),
+            mail: Cow::Borrowed(&[]),
+        }
+    );
+}
+
+#[test]
 fn item_board_events() {
     let op = op();
     let err = rule_error();
@@ -423,7 +524,7 @@ fn item_board_events() {
             detail: EventDetail::Report(StoreErrorView {
                 code: "parse",
                 item: Some(item()),
-                path: Some(TRICKY),
+                path: Some(TRICKY.into()),
             }),
             ..event_view(&op)
         }
@@ -484,6 +585,10 @@ fn system_status() {
             cli_socket: TRICKY,
             starts_at_login: None,
             orca_install_dir: Some("/o"),
+            watch_journal: Some(JournalDamage {
+                at: Millis(9),
+                bytes: 4096,
+            }),
         },
         orca: OrcaView {
             state,
@@ -595,4 +700,78 @@ fn errors() {
             }
         );
     }
+}
+
+/// R6.6: `--json` mail and state lines decode straight from text, escapes included; acks with
+/// an escaped mail id decode too. Unescaped strings stay borrowed.
+#[test]
+fn watch_lines_decode_from_str_with_escapes() {
+    let mail = MailView {
+        id: "msg_\"1\"".into(),
+        kind: "worker_done".into(),
+        from: Some("term_\\1".into()),
+        to: "run:r1".into(),
+        subject: TRICKY.into(),
+        sequence: 2,
+    };
+    let s = serde_json::to_string(&WatchLine::Mail { mail: mail.clone() }).unwrap();
+    assert_eq!(
+        serde_json::from_str::<WatchLine<'_>>(&s).unwrap(),
+        WatchLine::Mail { mail }
+    );
+    for st in [
+        WatchState::DaemonUnavailable {
+            reason: TRICKY.into(),
+        },
+        WatchState::NotVerified {
+            reason: "a \"b\"".into(),
+        },
+        WatchState::Exit {
+            signal: "SIG\tTERM".into(),
+        },
+    ] {
+        let s = serde_json::to_string(&WatchLine::State { state: st.clone() }).unwrap();
+        assert_eq!(
+            serde_json::from_str::<WatchLine<'_>>(&s).unwrap(),
+            WatchLine::State { state: st }
+        );
+    }
+    let op = op();
+    // Actor handle/agent/model and the event key keep `&str`: their grammars (text.rs) hold no
+    // char JSON escapes, so only the fixture's TRICKY model needs replacing.
+    let actor = ActorView::Agent {
+        handle: "term_ab",
+        agent: "claude",
+        model: "opus-4.5",
+        foreman: true,
+    };
+    for ev in [
+        EventView {
+            actor,
+            ..event_view(&op)
+        },
+        EventView {
+            actor,
+            detail: EventDetail::Report(StoreErrorView {
+                code: "parse",
+                item: Some(item()),
+                path: Some("C:\\x \"y\"\n".into()),
+            }),
+            ..event_view(&op)
+        },
+    ] {
+        let s = serde_json::to_string(&WatchLine::Event { event: ev.clone() }).unwrap();
+        assert_eq!(
+            serde_json::from_str::<WatchLine<'_>>(&s).unwrap(),
+            WatchLine::Event { event: ev }
+        );
+    }
+    let plain = r#"{"id":"msg_1","kind":"k","from":"term_1","to":"t","subject":"s","sequence":1}"#;
+    let m: MailView<'_> = serde_json::from_str(plain).unwrap();
+    assert!(matches!(m.subject, Cow::Borrowed(_)), "subject");
+    assert!(matches!(m.from, Some(Cow::Borrowed(_))), "from");
+    let a: WatchAck<'_> =
+        serde_json::from_str(r#"{"watch":"01","events":[],"mail":["msg_\"x\"","msg_2"]}"#).unwrap();
+    assert_eq!(&*a.mail[0], "msg_\"x\"");
+    assert!(matches!(a.mail[1], Cow::Borrowed("msg_2")));
 }

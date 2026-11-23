@@ -1,4 +1,5 @@
 //! `/api/events`: replay from the ring, then the broadcast; keepalive 15 s; lag -> `resync` and close.
+//! CLI watch streams (P7): [`channel`] body and [`pump`] with their own keepalive interval.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -13,6 +14,9 @@ use tokio::sync::{broadcast, mpsc};
 pub const KEEPALIVE: Duration = Duration::from_secs(15);
 pub const KEEPALIVE_FRAME: &[u8] = b":\n\n";
 pub const RESYNC_FRAME: &[u8] = b"event: resync\ndata: {}\n\n";
+
+/// A CLI watch stream whose frame waited this long for a reader is closed (R11.5).
+pub const STALL: Duration = Duration::from_secs(30);
 
 /// Frames buffered between the forwarder and a slow connection; beyond it the broadcast lags.
 const BUFFER: usize = 64;
@@ -43,6 +47,50 @@ pub fn body<G: Send + Unpin + 'static>(
         rx: out,
         _guard: guard,
     })
+}
+
+/// A body fed by `tx` of the returned channel (CLI watch stream).
+pub fn channel() -> (mpsc::Sender<Bytes>, Body) {
+    let (tx, rx) = mpsc::channel(BUFFER);
+    (tx, Body::new(Stream { rx, _guard: () }))
+}
+
+/// `tx.send(f)` within `stall`; `Ok(false)` = the body is gone, `Err` = no reader for `stall`.
+pub async fn send(
+    tx: &mpsc::Sender<Bytes>,
+    f: Bytes,
+    stall: Duration,
+) -> Result<bool, tokio::time::error::Elapsed> {
+    Ok(tokio::time::timeout(stall, tx.send(f)).await?.is_ok())
+}
+
+/// Forwards `rx` to `tx` with a keepalive after `keepalive` without a frame; ends when either
+/// side closes, `Err` when a frame waited `stall` for the reader (R11.5). Idle: one timer reset
+/// per frame, no allocation.
+pub async fn pump(
+    mut rx: mpsc::Receiver<Bytes>,
+    tx: &mpsc::Sender<Bytes>,
+    keepalive: Duration,
+    stall: Duration,
+) -> Result<(), tokio::time::error::Elapsed> {
+    let timer = tokio::time::sleep(keepalive);
+    tokio::pin!(timer);
+    loop {
+        let frame = tokio::select! {
+            f = rx.recv() => match f {
+                Some(f) => f,
+                None => return Ok(()),
+            },
+            () = &mut timer => Bytes::from_static(KEEPALIVE_FRAME),
+            () = tx.closed() => return Ok(()),
+        };
+        if !send(tx, frame, stall).await? {
+            return Ok(());
+        }
+        timer
+            .as_mut()
+            .reset(tokio::time::Instant::now() + keepalive);
+    }
 }
 
 async fn forward(
@@ -185,6 +233,35 @@ mod tests {
         });
         let f = tokio::time::timeout(KEEPALIVE + Duration::from_secs(1), next(&mut b)).await;
         assert_eq!(f.expect("no keepalive"), KEEPALIVE_FRAME);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pump_forwards_then_keeps_alive_at_its_interval() {
+        let (tx, rx) = mpsc::channel(4);
+        let (out, mut b) = channel();
+        let every = Duration::from_secs(60);
+        tokio::spawn(async move { pump(rx, &out, every, STALL).await });
+        tx.send(Bytes::from_static(b"f\n\n")).await.unwrap();
+        assert_eq!(next(&mut b).await, "f\n\n");
+        let early = tokio::time::timeout(every - Duration::from_secs(1), next(&mut b)).await;
+        assert!(early.is_err(), "keepalive before its interval");
+        assert_eq!(next(&mut b).await, KEEPALIVE_FRAME);
+        drop(tx);
+        assert!(b.frame().await.is_none());
+    }
+
+    /// R2-F8: a reader that stops reading ends the pump with `Err` once a frame waited `STALL`.
+    #[tokio::test(start_paused = true)]
+    async fn pump_gives_up_on_a_stalled_reader() {
+        let (tx, rx) = mpsc::channel(4);
+        let (out, _body) = channel();
+        let t = tokio::time::Instant::now();
+        let pump = tokio::spawn(async move { pump(rx, &out, KEEPALIVE, STALL).await });
+        for _ in 0..=BUFFER {
+            tx.send(Bytes::from_static(b"f\n\n")).await.unwrap();
+        }
+        assert!(pump.await.unwrap().is_err());
+        assert!(t.elapsed() >= STALL && t.elapsed() < STALL + Duration::from_secs(1));
     }
 
     #[tokio::test]

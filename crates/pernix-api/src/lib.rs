@@ -9,6 +9,7 @@ pub mod peer;
 pub mod routes;
 pub mod sse;
 pub mod upload;
+pub mod watch;
 
 pub use routes::{On, ROUTES, RouteSpec};
 
@@ -50,6 +51,9 @@ pub struct Opts {
     /// Test seam: scripted process table for CLI peer classification; `None` reads the OS.
     #[doc(hidden)]
     pub procs: Option<Arc<dyn peer::ProcInfo + Send + Sync>>,
+    /// Test seam: runs after a watch ack is journaled, before its 204 (gate C3); `None` in production.
+    #[doc(hidden)]
+    pub ack_hook: Option<watch::AckHook>,
 }
 
 /// A started daemon: own thread, `current_thread` runtime, blocking pool of 2.
@@ -77,6 +81,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         ui_addr,
         signals,
         procs,
+        ack_hook,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -128,6 +133,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         install_dir,
         sync: wake_tx,
         minter: minter.clone(),
+        ack_hook,
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -211,6 +217,7 @@ struct Parts {
     install_dir: Option<PathBuf>,
     sync: mpsc::UnboundedSender<Box<str>>,
     minter: routes::Minter,
+    ack_hook: Option<watch::AckHook>,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -231,6 +238,7 @@ fn orca_thread(
                 watched: AtomicBool::new(false),
                 read_now: AtomicBool::new(false),
                 thread: std::thread::current(),
+                orca_changed: Notify::new(),
             });
             if tx.send(Arc::clone(&shared)).is_err() {
                 return;
@@ -391,6 +399,7 @@ async fn serve(
         watchers: AtomicUsize::new(0),
         wake: Arc::clone(&wake),
         sync: p.sync,
+        ack_hook: p.ack_hook,
     });
     let router = routes::router();
 
@@ -416,6 +425,11 @@ async fn serve(
     let core = Arc::clone(&p.core);
     // After listeners answer (P3 NFR).
     let seals = tokio::task::spawn_blocking(move || lock(&core).verify_seals());
+    let orca_task = tokio::spawn(watch::orca_changes(
+        Arc::clone(&p.core),
+        Arc::clone(&p.shared),
+    ));
+
     let sched = tokio::spawn(scheduler(
         Arc::clone(&p.core),
         Arc::clone(&p.clock),
@@ -433,6 +447,7 @@ async fn serve(
     ui_task.abort();
     cli_task.abort();
     sched.abort();
+    orca_task.abort();
     app.stopping.store(true, Ordering::SeqCst);
     let t0 = Instant::now();
     while app.inflight.load(Ordering::SeqCst) > 0 && t0.elapsed() < DRAIN {

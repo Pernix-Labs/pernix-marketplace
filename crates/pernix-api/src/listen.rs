@@ -31,6 +31,10 @@ pub enum Listener {
     Cli,
 }
 
+/// Request extension: notified, it closes its connection (a stalled CLI watch reader, R11.5).
+#[derive(Clone, Debug)]
+pub struct Abort(pub Arc<tokio::sync::Notify>);
+
 /// Per-connection facts the routes read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnInfo {
@@ -278,12 +282,20 @@ fn spawn_conn<I>(io: I, router: Router)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let svc = hyper::service::service_fn(move |req: Request<Incoming>| call(&router, req));
+    let abort = Arc::new(tokio::sync::Notify::new());
+    let a = Arc::clone(&abort);
+    let svc = hyper::service::service_fn(move |mut req: Request<Incoming>| {
+        req.extensions_mut().insert(Abort(Arc::clone(&a)));
+        call(&router, req)
+    });
     tokio::spawn(async move {
-        // A client that hangs up mid-request is not a daemon error.
-        let _ = hyper::server::conn::http1::Builder::new()
-            .serve_connection(TokioIo::new(io), svc)
-            .await;
+        let conn =
+            hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(io), svc);
+        // A client that hangs up mid-request is not a daemon error. Abort drops the socket.
+        tokio::select! {
+            _ = conn => {}
+            () = abort.notified() => {}
+        }
     });
 }
 

@@ -195,3 +195,136 @@ macro_rules! roundtrip {
         v
     }};
 }
+
+// ---- watch (P7 task 5) ----
+
+/// A running `pernix watch` child: stdout lines arrive on a channel, stderr is kept.
+pub struct Watcher {
+    pub child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+    err: Option<std::thread::JoinHandle<Vec<u8>>>,
+    /// stderr once joined: every [`Watcher::stderr`] call returns it.
+    err_text: String,
+}
+
+impl Watcher {
+    /// `pernix --data-dir <d.data> watch <args>`, cleared env as [`run_pernix`].
+    pub fn spawn(d: &Daemon, fakes: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Watcher {
+        Watcher::spawn_at(
+            &d.data,
+            &d.scratch.root.join("home"),
+            fakes,
+            args,
+            extra_env,
+        )
+    }
+
+    pub fn spawn_at(
+        data: &Path,
+        home: &Path,
+        fakes: &Path,
+        args: &[&str],
+        extra_env: &[(&str, &str)],
+    ) -> Watcher {
+        std::fs::create_dir_all(home).expect("scratch HOME");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_pernix"))
+            .arg("--data-dir")
+            .arg(data)
+            .arg("watch")
+            .args(args)
+            .env_clear()
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("PATH", fakes)
+            .envs(extra_env.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn pernix watch");
+        let (tx, lines) = std::sync::mpsc::channel();
+        let out = child.stdout.take().expect("stdout");
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for l in std::io::BufReader::new(out).lines() {
+                let Ok(l) = l else { return };
+                if tx.send(l).is_err() {
+                    return;
+                }
+            }
+        });
+        let err = Some(drain(child.stderr.take()));
+        Watcher {
+            child,
+            lines,
+            err,
+            err_text: String::new(),
+        }
+    }
+
+    /// Next stdout line within `wait`.
+    pub fn line(&self, wait: Duration) -> Option<String> {
+        self.lines.recv_timeout(wait).ok()
+    }
+
+    /// Next line or a panic naming `what`.
+    pub fn expect(&self, what: &str) -> String {
+        self.line(Duration::from_secs(20))
+            .unwrap_or_else(|| panic!("no watch line: {what}"))
+    }
+
+    /// Lines until `quiet` passes without one.
+    pub fn quiet(&self, quiet: Duration) -> Vec<String> {
+        let mut v = Vec::new();
+        while let Some(l) = self.line(quiet) {
+            v.push(l);
+        }
+        v
+    }
+
+    /// Sends `sig` (unix) and waits for the exit; Windows: kill.
+    pub fn signal(&mut self, sig: i32) -> std::process::ExitStatus {
+        #[cfg(unix)]
+        {
+            let pid = i32::try_from(self.child.id()).expect("pid");
+            // SAFETY: plain kill(2) on our own child's pid.
+            #[allow(unsafe_code)]
+            unsafe {
+                libc::kill(pid, sig);
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = sig;
+            let _ = self.child.kill();
+        }
+        self.wait()
+    }
+
+    /// Waits for the exit (parent-side deadline).
+    pub fn wait(&mut self) -> std::process::ExitStatus {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            if let Some(s) = self.child.try_wait().expect("wait watch") {
+                return s;
+            }
+            assert!(Instant::now() < deadline, "pernix watch hung");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// stderr after the exit; the same text on every call.
+    pub fn stderr(&mut self) -> String {
+        if let Some(t) = self.err.take() {
+            self.err_text = String::from_utf8_lossy(&t.join().expect("stderr")).into_owned();
+        }
+        self.err_text.clone()
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

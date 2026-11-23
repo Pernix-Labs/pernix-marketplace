@@ -235,6 +235,8 @@ pub struct Daemon {
     pub running: Option<Running>,
     /// `Opts::procs`: `None` classifies CLI peers on the real OS; `outside_peer()` makes them `Human`.
     pub procs: Option<Arc<dyn ProcInfo + Send + Sync>>,
+    /// `Opts::ack_hook` (gate C3 ack-loss seam).
+    pub ack_hook: Option<pernix_api::watch::AckHook>,
     /// Last field: removed after the fake runtime and daemon are gone.
     pub scratch: Scratch,
 }
@@ -256,6 +258,7 @@ impl Daemon {
             data,
             running: None,
             procs: None,
+            ack_hook: None,
             scratch,
         }
     }
@@ -285,6 +288,7 @@ impl Daemon {
             ui_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             signals: false,
             procs: self.procs.clone(),
+            ack_hook: self.ack_hook.clone(),
         }
     }
 

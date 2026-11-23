@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::{BytesRejection, QueryRejection};
-use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, RawQuery, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -38,7 +38,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PeerClass};
-use crate::{headers, sse, upload};
+use crate::{headers, sse, upload, watch};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -81,6 +81,8 @@ pub struct App {
     pub wake: Arc<Notify>,
     /// `POST /api/repos/sync` to the scheduler.
     pub sync: mpsc::UnboundedSender<Box<str>>,
+    /// Test seam (`Opts::ack_hook`); `None` in production.
+    pub ack_hook: Option<watch::AckHook>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -174,7 +176,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/items/{id}/attachments/{at}/rendered", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}/notes", On::Both),
     r("POST", "/api/render", On::Both),
-    r("GET", "/api/events", On::Ui),
+    r("GET", "/api/events", On::Both),
+    r("POST", "/api/watch/acks", On::Cli),
     r("GET", "/api/system", On::Both),
     r("POST", "/api/repos/push-policy", On::Both),
     r("POST", "/api/repos/sync", On::Both),
@@ -205,6 +208,7 @@ pub fn router() -> Router<Conn> {
             post(render).layer(DefaultBodyLimit::max(cap(RENDER_MAX))),
         )
         .route("/api/events", get(events))
+        .route("/api/watch/acks", post(watch_acks))
         .route("/api/system", get(system))
         .route("/api/repos/push-policy", post(push_policy))
         .route("/api/repos/sync", post(repo_sync))
@@ -310,13 +314,7 @@ impl FromRequestParts<Conn> for Who {
                 }
             }
             Listener::Cli => {
-                let token = parts
-                    .headers
-                    .get("x-pernix-token")
-                    .ok_or(ApiError::Auth(AuthReason::MissingToken))?;
-                if !app.cli_token.check(token.as_bytes()) {
-                    return Err(ApiError::Auth(AuthReason::BadToken));
-                }
+                cli_token(parts, app)?;
                 match claim(&parts.headers) {
                     Some(c) => verified(app, &c).await.map(|a| Who {
                         actor: Actor::Agent(a),
@@ -326,6 +324,65 @@ impl FromRequestParts<Conn> for Who {
                 }
             }
         }
+    }
+}
+
+fn cli_token(parts: &Parts, app: &App) -> Result<(), ApiError> {
+    let token = parts
+        .headers
+        .get("x-pernix-token")
+        .ok_or(ApiError::Auth(AuthReason::MissingToken))?;
+    if !app.cli_token.check(token.as_bytes()) {
+        return Err(ApiError::Auth(AuthReason::BadToken));
+    }
+    Ok(())
+}
+
+/// Caller of `POST /api/watch/acks`. A claim is verified once, with no read-now wait. After
+/// handle churn (R2.2) the claim's handle has no row: the claim is verified again with the
+/// handle of the row its pane key names, so rules a/b, tab and worktree still hold and only
+/// handle equality is dropped. The engine then accepts only the stream's own key.
+/// Claim-less: the `Who` peer path (human).
+pub struct AckWho(pub Who);
+
+impl FromRequestParts<Conn> for AckWho {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Conn) -> Result<AckWho, ApiError> {
+        let app = &state.app;
+        let Some(c) = claim(&parts.headers) else {
+            return Who::from_request_parts(parts, state).await.map(AckWho);
+        };
+        gate_check(parts, state)?;
+        cli_token(parts, app)?;
+        let p = app.published();
+        let now = app.clock.mono_ms();
+        verify_claim(&c, &p, now)
+            .or_else(|e| {
+                let pane = &*c.pane;
+                let row =
+                    p.snap.terminals.rows.iter().find(|t| {
+                        *t.pane_key == *pane || t.recorded_pane_key.as_deref() == Some(pane)
+                    });
+                match row.and_then(|t| parse_handle(&t.handle).ok()) {
+                    Some(handle) if handle != c.handle => verify_claim(
+                        &Claim {
+                            handle,
+                            ..c.clone()
+                        },
+                        &p,
+                        now,
+                    ),
+                    _ => Err(e),
+                }
+            })
+            .map(|a| {
+                AckWho(Who {
+                    actor: Actor::Agent(a),
+                    channel: Channel::CliTerminal,
+                })
+            })
+            .map_err(ApiError::NotVerified)
     }
 }
 
@@ -809,15 +866,19 @@ fn set_watched(flag: &AtomicBool, orca: &Shared, on: bool) {
     orca.thread.unpark();
 }
 
-/// UI only (P7 adds a CLI stream); replay by `Last-Event-ID` or `?since=` (R3.5, R3.6).
+/// UI: P5 SSE, replay by `Last-Event-ID` or `?since=` (R3.5, R3.6). CLI: watch stream (DW6).
 async fn events(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Who,
     headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+    abort: Option<axum::Extension<crate::listen::Abort>>,
     q: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    only(&c, Listener::Ui)?;
+    if c.info.listener == Listener::Cli {
+        return watch::arm(&c.app, who, raw.as_deref(), abort.map(|e| e.0)).await;
+    }
     let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
     let cursor = headers
         .get("last-event-id")
@@ -848,6 +909,25 @@ async fn events(
     Ok(r)
 }
 
+/// CLI only: watch acks (design "Arm query"), journal write before the 204.
+async fn watch_acks(
+    g: Gate,
+    State(c): State<Conn>,
+    who: Result<AckWho, ApiError>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let AckWho(who) = who?;
+    match watch::ack(&c.app, who, json_body(body, JSON_MAX)?).await {
+        Ok(r) => Ok(r),
+        Err(Some(e)) => Err(e),
+        Err(None) => {
+            drop(g); // out of the shutdown drain: the "dead" daemon must still stop
+            std::future::pending().await
+        }
+    }
+}
+
 async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
     let app = Arc::clone(&c.app);
     with_core(&c.app, move |core, _| {
@@ -862,6 +942,9 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
             cli_socket: &app.cli_path,
             starts_at_login: None,
             orca_install_dir: install,
+            watch_journal: core
+                .watch_journal_damage()
+                .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(
@@ -1016,6 +1099,6 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 20);
+        assert_eq!(ROUTES.len(), 21);
     }
 }

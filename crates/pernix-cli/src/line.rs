@@ -1,0 +1,850 @@
+//! `pernix watch` stdout lines (design "Line format", R6). Stable: a change is a `protocol`
+//! change (R6.7). Human lines are written into a reused `Vec` (no allocation when no string
+//! field carries a JSON escape); `--json` splices the frame's `data` bytes into a `WatchLine`.
+
+use std::borrow::Cow;
+use std::io::Write as _;
+
+use pernix_model::text::parse_idem_key;
+use pernix_model::wire::{EventIdent, MailView, WatchLine, WatchState};
+use pernix_model::{ItemId, ThreadId};
+use serde::Deserialize;
+use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
+
+/// Longest summary and subject, in chars.
+pub const CUT: usize = 200;
+
+/// The fields of an `EventView` frame a line needs, borrowed from the frame.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Event<'a> {
+    pub ident: EventIdent,
+    pub actor: Actor<'a>,
+    pub kind: &'a str,
+    pub summary: Cow<'a, str>,
+    pub thread: Option<ThreadId>,
+    /// `changes-requested` file name; the line builds the read command from it (R6.2).
+    pub file: Option<Cow<'a, str>>,
+}
+
+/// [`ActorView`] plus `Other(variant)`: an actor kind from a newer daemon prints by name (R2-F14).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Actor<'a> {
+    Human,
+    System,
+    Agent { handle: &'a str, foreman: bool },
+    Other(&'a str),
+}
+
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct EvWire<'a> {
+    id: IdWire<'a>,
+    #[serde(deserialize_with = "actor")]
+    actor: Actor<'a>,
+    kind: &'a str,
+    #[serde(deserialize_with = "summary")]
+    summary: Cow<'a, str>,
+    /// The `changes-requested` file; `None` for every other detail variant, known or not.
+    #[serde(deserialize_with = "detail")]
+    detail: Option<Cow<'a, str>>,
+    #[serde(default)]
+    thread: Option<ThreadId>,
+}
+
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct IdWire<'a> {
+    item: ItemId,
+    key: &'a str,
+    group: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct CrWire<'a> {
+    #[serde(borrow)]
+    file: Cow<'a, str>,
+    /// Nested: an unknown field would be skipped by `IgnoredAny`.
+    #[serde(rename = "op")]
+    _op: Skip,
+}
+
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct AgentWire<'a> {
+    handle: &'a str,
+    foreman: bool,
+}
+
+/// Externally tagged `ActorView`, any unknown variant kept by name.
+fn actor<'de, D: Deserializer<'de>>(d: D) -> Result<Actor<'de>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Actor<'de>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an actor")
+        }
+        fn visit_borrowed_str<E>(self, s: &'de str) -> Result<Actor<'de>, E> {
+            Ok(match s {
+                "human" => Actor::Human,
+                "system" => Actor::System,
+                _ => Actor::Other(s),
+            })
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Actor<'de>, A::Error> {
+            let Some(tag) = a.next_key::<&'de str>()? else {
+                return Err(serde::de::Error::custom("empty actor"));
+            };
+            let v = if tag == "agent" {
+                let w: AgentWire<'de> = a.next_value()?;
+                Actor::Agent {
+                    handle: w.handle,
+                    foreman: w.foreman,
+                }
+            } else {
+                a.next_value::<Skip>()?;
+                Actor::Other(tag)
+            };
+            while a.next_entry::<Skip, Skip>()?.is_some() {}
+            Ok(v)
+        }
+    }
+    d.deserialize_any(V)
+}
+
+/// Externally tagged `EventDetail`: the `changes-requested` file, any other variant skipped.
+fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Cow<'de, str>>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Option<Cow<'de, str>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an event detail")
+        }
+        fn visit_borrowed_str<E>(self, _: &'de str) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+            let mut file = None;
+            while let Some(tag) = a.next_key::<&'de str>()? {
+                if tag == "changes-requested" {
+                    file = Some(a.next_value::<CrWire<'de>>()?.file);
+                } else {
+                    a.next_value::<Skip>()?;
+                }
+            }
+            Ok(file)
+        }
+    }
+    d.deserialize_any(V)
+}
+
+thread_local! {
+    /// Reused buffer of an escaped summary: taken by [`summary`], given back when the `Event`
+    /// drops, so an escaped summary costs only serde_json's scratch (K18: +1 per escaped field).
+    static SUMMARY: std::cell::Cell<String> = const { std::cell::Cell::new(String::new()) };
+}
+
+fn summary<'de, D: Deserializer<'de>>(d: D) -> Result<Cow<'de, str>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Cow<'de, str>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a string")
+        }
+        fn visit_borrowed_str<E>(self, s: &'de str) -> Result<Cow<'de, str>, E> {
+            Ok(Cow::Borrowed(s))
+        }
+        fn visit_str<E>(self, s: &str) -> Result<Cow<'de, str>, E> {
+            let mut b = SUMMARY.take();
+            b.clear();
+            b.push_str(s);
+            Ok(Cow::Owned(b))
+        }
+    }
+    d.deserialize_str(V)
+}
+
+impl Drop for Event<'_> {
+    fn drop(&mut self) {
+        if let Cow::Owned(s) = std::mem::take(&mut self.summary) {
+            SUMMARY.set(s);
+        }
+    }
+}
+
+/// Skips any JSON value level by level. `IgnoredAny` makes serde_json push onto a fresh scratch
+/// `Vec` for values nested 2+ deep (1 allocation per event, K18 budget 0); this visits each level
+/// instead, so only an escaped string (decoded into scratch) allocates.
+struct Skip;
+
+impl<'de> Deserialize<'de> for Skip {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Skip, D::Error> {
+        d.deserialize_any(Skip)
+    }
+}
+
+impl<'de> Visitor<'de> for Skip {
+    type Value = Skip;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("any value")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_str<E>(self, _: &str) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_unit<E>(self) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_none<E>(self) -> Result<Skip, E> {
+        Ok(Skip)
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Skip, D::Error> {
+        Skip::deserialize(d)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Skip, A::Error> {
+        while a.next_element::<Skip>()?.is_some() {}
+        Ok(Skip)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Skip, A::Error> {
+        while a.next_entry::<Skip, Skip>()?.is_some() {}
+        Ok(Skip)
+    }
+}
+
+/// Decodes an `ev` frame's `data`; `None` = not an `EventView`.
+pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
+    let w: EvWire<'_> = serde_json::from_slice(data).ok()?;
+    Some(Event {
+        ident: EventIdent {
+            item: w.id.item,
+            key: parse_idem_key(w.id.key).ok()?,
+            group: w.id.group,
+        },
+        actor: w.actor,
+        kind: w.kind,
+        summary: w.summary,
+        thread: w.thread,
+        file: w.detail,
+    })
+}
+
+/// A `mail` frame's `MailView`, borrowed where no escape forces a copy.
+pub fn decode_mail(data: &[u8]) -> Option<MailView<'_>> {
+    serde_json::from_slice(data).ok()
+}
+
+/// CR, LF, TAB -> one space each; at most `max` chars.
+fn clean(out: &mut Vec<u8>, s: &str, max: usize) {
+    let mut b = [0u8; 4];
+    for c in s.chars().take(max) {
+        let c = if matches!(c, '\r' | '\n' | '\t') {
+            ' '
+        } else {
+            c
+        };
+        out.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
+    }
+}
+
+const THREAD_KINDS: [&str; 3] = ["thread-open", "thread-post", "thread-state"];
+
+/// `<item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]\n`
+pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
+    let id = &e.ident;
+    // Writes into a `Vec` cannot fail.
+    let _ = write!(out, "{} ", id.item);
+    clean(out, e.kind, usize::MAX);
+    let _ = write!(out, " {}/{} by=", id.key, id.group);
+    match e.actor {
+        Actor::Human => out.extend_from_slice(b"human"),
+        Actor::System => out.extend_from_slice(b"system"),
+        Actor::Agent { handle, foreman } => {
+            clean(out, handle, usize::MAX);
+            if foreman {
+                out.push(b'*');
+            }
+        }
+        Actor::Other(name) => clean(out, name, usize::MAX),
+    }
+    out.push(b' ');
+    if let Some(th) = e.thread.filter(|_| THREAD_KINDS.contains(&e.kind)) {
+        let _ = write!(out, "th={th} ");
+    }
+    clean(out, &e.summary, CUT);
+    if let Some(file) = &e.file {
+        let _ = write!(out, " | read: pernix item notes {} ", id.item);
+        if file.starts_with('-') {
+            out.extend_from_slice(b"-- "); // else the name parses as a flag
+        }
+        quote(out, file);
+    }
+    out.push(b'\n');
+}
+
+/// Display-only POSIX shell quoting of a file name (P2 names may hold any char but `/` and
+/// `\`): bare when only `[A-Za-z0-9._/-]`, else `'...'` with `'` as `'\''`, or `$'...'` with
+/// escapes when it holds a control char, so the line stays one line.
+fn quote(out: &mut Vec<u8>, s: &str) {
+    let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-');
+    if !s.is_empty() && s.chars().all(bare) {
+        out.extend_from_slice(s.as_bytes());
+    } else if !s.chars().any(char::is_control) {
+        out.push(b'\'');
+        for &x in s.as_bytes() {
+            if x == b'\'' {
+                out.extend_from_slice(b"'\\''");
+            } else {
+                out.push(x);
+            }
+        }
+        out.push(b'\'');
+    } else {
+        out.extend_from_slice(b"$'");
+        let mut b = [0u8; 4];
+        for c in s.chars() {
+            match c {
+                '\\' => out.extend_from_slice(b"\\\\"),
+                '\'' => out.extend_from_slice(b"\\'"),
+                '\n' => out.extend_from_slice(b"\\n"),
+                '\r' => out.extend_from_slice(b"\\r"),
+                '\t' => out.extend_from_slice(b"\\t"),
+                c if c.is_control() => {
+                    for x in c.encode_utf8(&mut b).bytes() {
+                        let _ = write!(out, "\\x{x:02x}");
+                    }
+                }
+                c => out.extend_from_slice(c.encode_utf8(&mut b).as_bytes()),
+            }
+        }
+        out.push(b'\'');
+    }
+}
+
+/// `mail <type> <message_id> from=<handle> <subject>\n`
+pub fn mail(out: &mut Vec<u8>, m: &MailView<'_>) {
+    out.extend_from_slice(b"mail ");
+    clean(out, &m.kind, usize::MAX);
+    out.push(b' ');
+    clean(out, &m.id, usize::MAX);
+    out.extend_from_slice(b" from=");
+    if let Some(f) = &m.from {
+        clean(out, f, usize::MAX);
+    }
+    out.push(b' ');
+    clean(out, &m.subject, CUT);
+    out.push(b'\n');
+}
+
+/// `pernix: <state text>\n`
+pub fn state(out: &mut Vec<u8>, s: &WatchState<'_>) {
+    out.extend_from_slice(b"pernix: ");
+    match s {
+        WatchState::DaemonUnavailable { reason } => {
+            out.extend_from_slice(b"daemon unavailable: ");
+            clean(out, reason, CUT);
+        }
+        WatchState::DaemonOk => out.extend_from_slice(b"daemon ok"),
+        WatchState::Replaced => out.extend_from_slice(b"replaced by another watch"),
+        WatchState::StateReset => {
+            out.extend_from_slice(b"watch state was reset; earlier events may repeat or be missing")
+        }
+        WatchState::MailGap => {
+            out.extend_from_slice(b"mail may be missed; run orca orchestration check");
+        }
+        WatchState::ProtocolMismatch { daemon, cli } => {
+            let _ = write!(out, "protocol mismatch: daemon {daemon}, cli {cli}");
+        }
+        WatchState::NotVerified { reason } => {
+            out.extend_from_slice(b"not verified: ");
+            clean(out, reason, CUT);
+        }
+        WatchState::Exit { signal } => {
+            out.extend_from_slice(b"stopped by ");
+            clean(out, signal, CUT);
+        }
+        WatchState::Resumed {
+            since,
+            items,
+            threads,
+            board,
+            sample,
+        } => {
+            let since = crate::out::utc(*since);
+            let _ = write!(
+                out,
+                "resumed under a new watcher key; the previous key for this worktree \
+                 (last used {since}) watched {items} items, {threads} threads"
+            );
+            if *board {
+                out.extend_from_slice(b", a board query");
+            }
+            let _ = write!(
+                out,
+                "; changes after {since} were not replayed: check them with pernix item show <id>"
+            );
+            if !sample.is_empty() {
+                out.extend_from_slice(b" (");
+                for (i, id) in sample.iter().enumerate() {
+                    if i > 0 {
+                        out.push(b' ');
+                    }
+                    let _ = write!(out, "{id}");
+                }
+                let more = (*items as usize).saturating_sub(sample.len());
+                if more > 0 {
+                    let _ = write!(out, " +{more} more");
+                }
+                out.push(b')');
+            }
+        }
+    }
+    out.push(b'\n');
+}
+
+/// `--json`: `{"type":<ty>,<ty>:<data>}\n`, `data` = the frame's JSON byte for byte.
+pub fn splice(out: &mut Vec<u8>, ty: &str, data: &[u8]) {
+    let _ = write!(out, "{{\"type\":\"{ty}\",\"{ty}\":");
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"}\n");
+}
+
+/// `--json` for a state the CLI decides itself.
+pub fn state_json(out: &mut Vec<u8>, s: &WatchState<'_>) {
+    let line = WatchLine::State { state: s.clone() };
+    // shortcut: `WatchState` has no fallible serialize path.
+    let _ = serde_json::to_writer(&mut *out, &line);
+    out.push(b'\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView};
+    use pernix_model::{AttachmentId, Channel, Millis, Op, Status, SubmissionId};
+    use serde_json::Value;
+
+    fn it() -> ItemId {
+        ItemId::parse("it_3f9a01c2d4").unwrap()
+    }
+    fn th() -> ThreadId {
+        ThreadId::parse("th_0200000000").unwrap()
+    }
+
+    fn frame(
+        kind: EventKind,
+        actor: ActorView<'_>,
+        summary: &str,
+        detail: EventDetail<'_>,
+        thread: Option<ThreadId>,
+    ) -> Vec<u8> {
+        let v = EventView {
+            id: EventId {
+                item: it(),
+                key: "k_7a2f",
+                group: 0,
+            },
+            pos: 0,
+            boot: 7,
+            at: Millis(1),
+            actor,
+            channel: Channel::CliTerminal,
+            kind,
+            summary: summary.into(),
+            detail,
+            thread,
+        };
+        serde_json::to_vec(&v).unwrap()
+    }
+
+    fn op() -> Op {
+        Op::Created {
+            status: Status::Planned,
+            quote: None,
+        }
+    }
+
+    fn human(data: &[u8]) -> String {
+        let mut out = Vec::new();
+        event(&mut out, &decode_event(data).unwrap());
+        String::from_utf8(out).unwrap()
+    }
+
+    fn agent(handle: &str, foreman: bool) -> ActorView<'_> {
+        ActorView::Agent {
+            handle,
+            agent: "claude",
+            model: "opus",
+            foreman,
+        }
+    }
+
+    #[test]
+    fn event_lines() {
+        let op = op();
+        let d = || EventDetail::Op(Cow::Borrowed(&op));
+        assert_eq!(
+            human(&frame(
+                EventKind::ThreadPost,
+                agent("term_1b2c", false),
+                "Can we split the cursor work?",
+                d(),
+                Some(th())
+            )),
+            "it_3f9a01c2d4 thread-post k_7a2f/0 by=term_1b2c th=th_0200000000 Can we split the cursor work?\n"
+        );
+        for k in [EventKind::ThreadOpen, EventKind::ThreadState] {
+            assert!(
+                human(&frame(k, ActorView::Human, "s", d(), Some(th())))
+                    .contains(" th=th_0200000000 s\n")
+            );
+        }
+        // `th=` only on thread kinds.
+        assert_eq!(
+            human(&frame(
+                EventKind::Status,
+                ActorView::System,
+                "planned -> doing",
+                d(),
+                Some(th())
+            )),
+            "it_3f9a01c2d4 status k_7a2f/0 by=system planned -> doing\n"
+        );
+        assert_eq!(
+            human(&frame(
+                EventKind::Created,
+                agent("term_9f", true),
+                "created",
+                d(),
+                None
+            )),
+            "it_3f9a01c2d4 created k_7a2f/0 by=term_9f* created\n"
+        );
+        let cr = EventDetail::ChangesRequested {
+            op: Cow::Borrowed(&op),
+            attachment: AttachmentId::from_raw([1; 5]),
+            file: "design.md".into(),
+            submission: SubmissionId::from_raw([2; 5]),
+            notes: 2,
+            read: "pernix item notes it_3f9a01c2d4 design.md".into(),
+        };
+        assert_eq!(
+            human(&frame(
+                EventKind::ChangesRequested,
+                ActorView::Human,
+                "2 notes on design.md",
+                cr,
+                None
+            )),
+            "it_3f9a01c2d4 changes-requested k_7a2f/0 by=human 2 notes on design.md | read: pernix item notes it_3f9a01c2d4 design.md\n"
+        );
+        // CR/LF/TAB -> space, quotes and non-ASCII kept (escaped in JSON: `Cow::Owned`), 200-char cut.
+        let tricky = format!("a\r\nb\tc \"q\" caf\u{e9}{}", "x".repeat(300));
+        let line = human(&frame(
+            EventKind::Field,
+            ActorView::Human,
+            &tricky,
+            d(),
+            None,
+        ));
+        let want = format!("a  b c \"q\" caf\u{e9}{}", "x".repeat(CUT - 15));
+        assert_eq!(
+            line,
+            format!("it_3f9a01c2d4 field k_7a2f/0 by=human {want}\n")
+        );
+        assert_eq!(want.chars().count(), CUT);
+    }
+
+    /// F15: the read command quotes the file name for display; it never runs a shell.
+    #[test]
+    fn read_suffix_quotes_file_names() {
+        let op = op();
+        let line = |file: &str| {
+            let cr = EventDetail::ChangesRequested {
+                op: Cow::Borrowed(&op),
+                attachment: AttachmentId::from_raw([1; 5]),
+                file: file.into(),
+                submission: SubmissionId::from_raw([2; 5]),
+                notes: 1,
+                // The engine's unquoted form is ignored.
+                read: format!("pernix item notes it_3f9a01c2d4 {file}").into(),
+            };
+            let l = human(&frame(
+                EventKind::ChangesRequested,
+                ActorView::Human,
+                "s",
+                cr,
+                None,
+            ));
+            assert_eq!(l.matches('\n').count(), 1, "{l:?}");
+            let (_, cmd) = l
+                .split_once(" | read: pernix item notes it_3f9a01c2d4 ")
+                .unwrap();
+            cmd.strip_suffix('\n').unwrap().to_owned()
+        };
+        for (file, want) in [
+            ("plan_v2.md", "plan_v2.md"),
+            ("a b.md", "'a b.md'"),
+            ("a$(cmd).md", "'a$(cmd).md'"),
+            ("it's.md", r"'it'\''s.md'"),
+            ("say \"hi\".md", r#"'say "hi".md'"#),
+            ("a;rm x.md", "'a;rm x.md'"),
+            ("`id`.md", "'`id`.md'"),
+            ("$HOME.md", "'$HOME.md'"),
+            ("a\nb.md", r"$'a\nb.md'"),
+            ("x'\t\u{1}.md", r"$'x\'\t\x01.md'"),
+            ("caf\u{e9}.md", "'caf\u{e9}.md'"),
+            // R2-F12: a leading `-` would parse as a flag.
+            ("-v.md", "-- -v.md"),
+            ("-a b.md", "-- '-a b.md'"),
+        ] {
+            assert_eq!(line(file), want, "{file:?}");
+        }
+        // The printed command parses back to the same file name.
+        let argv = ["pernix", "item", "notes", "it_3f9a01c2d4", "--", "-v.md"];
+        let cli = crate::cli::parse(argv.map(std::ffi::OsString::from)).unwrap();
+        let crate::cli::Cmd::Item(crate::cli::Item::Notes(n)) = cli.cmd else {
+            panic!("not item notes");
+        };
+        assert_eq!(n.file.file, "-v.md");
+    }
+
+    #[test]
+    fn event_decode_ident_and_misc() {
+        let op = op();
+        let f = frame(
+            EventKind::Doc,
+            ActorView::Human,
+            "s",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        );
+        let e = decode_event(&f).unwrap();
+        assert_eq!(e.ident.item, it());
+        assert_eq!(e.ident.key.as_str(), "k_7a2f");
+        assert_eq!(e.ident.group, 0);
+        assert!(matches!(e.summary, Cow::Borrowed(_)));
+        assert!(decode_event(b"{}").is_none());
+        assert!(decode_event(b"not json").is_none());
+    }
+
+    /// R2-F14: unknown actor and detail variants (string or map form) still decode.
+    #[test]
+    fn unknown_actor_and_detail_variants_decode() {
+        let f = |actor: &str, detail: &str| {
+            format!(
+                r#"{{"id":{{"item":"it_3f9a01c2d4","key":"k_7a2f","group":0}},"actor":{actor},"kind":"new-kind","summary":"s","detail":{detail}}}"#
+            )
+        };
+        for (actor, detail, by) in [
+            (r#""alien""#, r#""flat""#, "alien"),
+            (
+                r#"{"robot":{"x":[1,{"y":2}]}}"#,
+                r#"{"future":{"a":[1]}}"#,
+                "robot",
+            ),
+        ] {
+            let data = f(actor, detail);
+            let e = decode_event(data.as_bytes()).unwrap();
+            assert_eq!(e.actor, Actor::Other(by));
+            assert_eq!(e.file, None);
+            assert_eq!(
+                human(data.as_bytes()),
+                format!("it_3f9a01c2d4 new-kind k_7a2f/0 by={by} s\n")
+            );
+        }
+    }
+
+    fn mail_line(data: &str) -> String {
+        let mut out = Vec::new();
+        mail(&mut out, &decode_mail(data.as_bytes()).unwrap());
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn mail_lines() {
+        assert_eq!(
+            mail_line(
+                r#"{"id":"msg_0a1b2c3d4e5f","kind":"worker_done","from":"term_8ca9","to":"run:r1","subject":"requirements drafted","sequence":4}"#
+            ),
+            "mail worker_done msg_0a1b2c3d4e5f from=term_8ca9 requirements drafted\n"
+        );
+        let long = "y".repeat(250);
+        assert_eq!(
+            mail_line(&format!(
+                r#"{{"id":"msg_1","kind":"status","from":null,"to":"dispatch:d","subject":"a\r\nb\tc{long}","sequence":5}}"#
+            )),
+            format!("mail status msg_1 from= a  b c{}\n", "y".repeat(CUT - 6))
+        );
+    }
+
+    fn state_line(s: &WatchState<'_>) -> String {
+        let mut out = Vec::new();
+        state(&mut out, s);
+        String::from_utf8(out).unwrap()
+    }
+
+    fn ids(n: usize) -> Vec<ItemId> {
+        (0..n)
+            .map(|i| ItemId::from_raw([0, 0, 0, 0, i as u8]))
+            .collect()
+    }
+
+    #[test]
+    fn state_lines() {
+        for (s, want) in [
+            (
+                WatchState::DaemonUnavailable {
+                    reason: "connection\nrefused".into(),
+                },
+                "daemon unavailable: connection refused",
+            ),
+            (WatchState::DaemonOk, "daemon ok"),
+            (WatchState::Replaced, "replaced by another watch"),
+            (
+                WatchState::StateReset,
+                "watch state was reset; earlier events may repeat or be missing",
+            ),
+            (
+                WatchState::MailGap,
+                "mail may be missed; run orca orchestration check",
+            ),
+            (
+                WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
+                "protocol mismatch: daemon 2, cli 1",
+            ),
+            (
+                WatchState::NotVerified {
+                    reason: "terminal-gone".into(),
+                },
+                "not verified: terminal-gone",
+            ),
+            (
+                WatchState::Exit {
+                    signal: "SIGTERM".into(),
+                },
+                "stopped by SIGTERM",
+            ),
+        ] {
+            assert_eq!(state_line(&s), format!("pernix: {want}\n"));
+        }
+        let head = "pernix: resumed under a new watcher key; the previous key for this worktree \
+                    (last used 2026-11-22T15:00:00Z) watched";
+        let tail = "changes after 2026-11-22T15:00:00Z were not replayed: check them with pernix item show <id>";
+        let since = Millis(1_795_359_600_000);
+        let none: Vec<ItemId> = ids(0);
+        let five = ids(5);
+        for (items, threads, board, sample, want) in [
+            (
+                0,
+                2,
+                true,
+                &none,
+                format!("{head} 0 items, 2 threads, a board query; {tail}\n"),
+            ),
+            (
+                5,
+                0,
+                false,
+                &five,
+                format!(
+                    "{head} 5 items, 0 threads; {tail} (it_0000000000 it_0000000001 it_0000000002 it_0000000003 it_0000000004)\n"
+                ),
+            ),
+            (
+                7,
+                1,
+                true,
+                &five,
+                format!(
+                    "{head} 7 items, 1 threads, a board query; {tail} (it_0000000000 it_0000000001 it_0000000002 it_0000000003 it_0000000004 +2 more)\n"
+                ),
+            ),
+        ] {
+            let s = WatchState::Resumed {
+                since,
+                items,
+                threads,
+                board,
+                sample: Cow::Borrowed(sample),
+            };
+            assert_eq!(state_line(&s), want);
+        }
+    }
+
+    /// R6.6: every line decodes straight to `WatchLine` with `from_str`.
+    fn json_line(out: &[u8]) -> Value {
+        let s = std::str::from_utf8(out).unwrap();
+        assert!(s.ends_with('\n') && s.matches('\n').count() == 1, "{s}");
+        serde_json::from_str::<WatchLine<'_>>(s).unwrap();
+        serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn json_lines_decode_to_watch_line() {
+        let op = op();
+        let f = frame(
+            EventKind::ThreadPost,
+            agent("term_1b2c", true),
+            "say \"hi\" back\\slash \u{1}\n",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            Some(th()),
+        );
+        let mut out = Vec::new();
+        splice(&mut out, "event", &f);
+        assert_eq!(
+            out,
+            [&br#"{"type":"event","event":"#[..], &f, b"}\n"].concat(),
+            "event bytes spliced verbatim"
+        );
+        let v = json_line(&out);
+        assert_eq!(v["type"], "event");
+        assert_eq!(v["event"]["id"]["key"], "k_7a2f");
+
+        let m = br#"{"id":"msg_1","kind":"status","from":"term_8","to":"run:r","subject":"tab\there","sequence":3}"#;
+        out.clear();
+        splice(&mut out, "mail", m);
+        assert_eq!(json_line(&out)["mail"]["subject"], "tab\there");
+
+        let sample = ids(2);
+        for s in [
+            WatchState::DaemonUnavailable {
+                reason: "stream \"closed\"".into(),
+            },
+            WatchState::DaemonOk,
+            WatchState::Replaced,
+            WatchState::ProtocolMismatch { daemon: 3, cli: 1 },
+            WatchState::Exit {
+                signal: "SIGTERM".into(),
+            },
+            WatchState::Resumed {
+                since: Millis(1),
+                items: 2,
+                threads: 0,
+                board: false,
+                sample: Cow::Borrowed(&sample),
+            },
+        ] {
+            out.clear();
+            state_json(&mut out, &s);
+            let v = json_line(&out);
+            assert_eq!(v["type"], "state");
+            let back: WatchLine<'_> = serde_json::from_slice(&out).unwrap();
+            assert_eq!(back, WatchLine::State { state: s.clone() });
+        }
+        out.clear();
+        splice(&mut out, "state", br#""mail-gap""#);
+        assert_eq!(json_line(&out)["state"], "mail-gap");
+    }
+}
