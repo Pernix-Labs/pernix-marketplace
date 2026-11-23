@@ -1,0 +1,521 @@
+import type { Locator, Page } from "@playwright/test";
+import type { CreateItem, SystemStatus } from "../src/api";
+import {
+  applied,
+  board,
+  createRefused,
+  entry,
+  itemFor,
+  renderPayload,
+  ruleError,
+  system,
+  systemNullProjects,
+  textRefused,
+} from "./fake/fixtures";
+import type { CommandReply, Fake } from "./fake/server";
+import { collectErrors, expect, test as shared } from "./test";
+
+const test = shared.extend<{ allowed: RegExp[] }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  allowed: async ({}, use) => use([]),
+  page: async ({ context, allowed }, use) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await use(page);
+    for (const x of allowed) {
+      expect(
+        errors.some((e) => x.test(e)),
+        `expected console error: ${x}`,
+      ).toBe(true);
+    }
+    expect(
+      errors.filter((e) => !allowed.some((x) => x.test(e))),
+      "console errors, page errors or CSP violations",
+    ).toEqual([]);
+  },
+});
+
+const ID = /^it_[0-9a-f]{10}$/;
+const refusal = (status: number) =>
+  new RegExp(`^Failed to load resource: the server responded with a status of ${status} `);
+const mixed = {
+  ...system,
+  repos: [
+    { ...system.repos[0], repo: "repo-1", name: "alpha-repo", project: "pernix" },
+    { ...system.repos[0], repo: "repo-2", name: "orphan-repo", project: null },
+  ],
+} satisfies SystemStatus;
+
+async function ready(page: Page, fake: Fake, path = "/items/new") {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(path);
+  await expect.poll(() => fake.streams()).toBe(1);
+  await expect(page.getByRole("heading", { level: 1, name: "New item" })).toBeAttached();
+}
+
+type View = ReturnType<typeof itemFor>;
+
+function createsFromBody(fake: Fake, views = new Map<string, View>()) {
+  let n = 0;
+  fake.onCreate((body) => {
+    const b = body as CreateItem;
+    const id = `it_${(0xc0 + ++n).toString(16).padStart(10, "0")}`;
+    const v = itemFor("planned", {
+      id,
+      type: b.type,
+      title: b.title,
+      description: b.description,
+      project: b.project,
+      repo: b.repo,
+      agent: b.agent,
+      model: b.model,
+      effort: b.effort,
+      autoApprove: b.autoApprove ?? [],
+      autoMerge: b.autoMerge,
+      relatesTo: b.relatesTo,
+    });
+    views.set(id, v);
+    fake.setItem(v);
+    return { status: 200, body: { ...applied(id), itemView: v } };
+  });
+}
+
+function commandsApply(fake: Fake, views: Map<string, View>) {
+  return (id: string, body: unknown): CommandReply => {
+    const c = body as { kind: string; target?: string; until?: string; skips?: string[] };
+    const v = views.get(id) ?? itemFor("planned", { id });
+    const next =
+      c.kind === "add-dependency"
+        ? {
+            ...v,
+            deps: [...v.deps, { target: c.target ?? "", until: c.until ?? "start", addedAt: 0 }],
+          }
+        : c.kind === "set-skips"
+          ? { ...v, skips: c.skips ?? [] }
+          : v;
+    views.set(id, next as View);
+    fake.setItem(next as View);
+    return { status: 200, body: { ...applied(id), itemView: next } };
+  };
+}
+
+const creates = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/items");
+const createBodies = (fake: Fake) => creates(fake).map((m) => m.body as CreateItem);
+
+async function choose(page: Page, label: string, option: string) {
+  await select(page, label).click();
+  await page.getByRole("menuitemradio", { name: option, exact: true }).click();
+}
+
+async function fillRequired(page: Page, title = "Ship the form") {
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await choose(page, "Project", "pernix");
+  await choose(page, "Repo", "pernix");
+}
+
+const select = (page: Page, label: string) =>
+  page.locator(`[data-field="${label.toLowerCase()}"] button.px-select`);
+const createButton = (page: Page) => page.getByRole("button", { name: "Create item" });
+const banner = (page: Page) => page.locator(".px-form__banner");
+const helperOf = (page: Page, field: string) =>
+  page.locator(`[data-field="${field}"] .px-field__helper`).first();
+
+async function addDep(page: Page, id: string) {
+  await page.getByRole("button", { name: "Add dependency" }).click();
+  await page.getByRole("option", { name: new RegExp(`^${id}\\b`) }).click();
+}
+
+async function tabTo(page: Page, target: Locator, key = "Tab") {
+  for (let i = 0; i < 80; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(key);
+  }
+  throw new Error(`could not reach ${target} with ${key}`);
+}
+
+test.describe("C1 repos without a project", () => {
+  test("every repo null: disabled No project state, no select, no invented project", async ({
+    fake,
+    page,
+    allowed,
+  }) => {
+    allowed.push(refusal(400));
+    fake.setSystem(systemNullProjects());
+    await ready(page, fake);
+    const where = page.locator('[data-field="project"]');
+    await expect(where.getByText("No project", { exact: true })).toBeVisible();
+    await expect(where.locator('li[aria-disabled="true"]')).toHaveText(["pernix"]);
+    await expect(
+      where.getByText("This repo has no project yet. Items need a project."),
+    ).toBeVisible();
+    await expect(select(page, "Project")).toHaveCount(0);
+    await expect(select(page, "Repo")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Choose a project" })).toHaveCount(0);
+
+    fake.onCreate(() => ({
+      status: 400,
+      body: {
+        kind: "bad-request",
+        detail: { "bad-request": { field: "project", reason: "Choose a project." } },
+        message: "bad request",
+      },
+    }));
+    await page.getByLabel("Title", { exact: true }).fill("No project here");
+    await expect(createButton(page)).toBeEnabled();
+    await createButton(page).click();
+    await expect(where.getByText("Choose a project.")).toBeVisible();
+    const bodies = createBodies(fake);
+    expect(bodies).toHaveLength(1);
+    expect(bodies.every((b) => b.project === "" && b.repo === "")).toBe(true);
+  });
+
+  test("mixed system: null-project repos listed disabled under No project", async ({
+    fake,
+    page,
+  }) => {
+    fake.setSystem(mixed);
+    await ready(page, fake);
+    for (const label of ["Project", "Repo"]) {
+      if (label === "Repo") await choose(page, "Project", "pernix");
+      await select(page, label).click();
+      const menu = page.getByRole("menu", { name: label });
+      const group = menu.getByRole("group", { name: "No project" });
+      const row = group.getByRole("menuitemradio");
+      await expect(row).toHaveCount(1);
+      await expect(row).toHaveAccessibleName(
+        "orphan-repo This repo has no project yet. Items need a project.",
+      );
+      await expect(row).toHaveAttribute("aria-disabled", "true");
+      await row.click({ force: true });
+      await expect(select(page, label)).not.toContainText("orphan-repo");
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+    }
+    await page.getByLabel("Title", { exact: true }).fill("Mixed");
+    await choose(page, "Repo", "alpha-repo");
+    createsFromBody(fake);
+    await createButton(page).click();
+    await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}$/);
+    expect(createBodies(fake).map((b) => [b.project, b.repo])).toEqual([["pernix", "repo-1"]]);
+  });
+});
+
+test.describe("C2 preview", () => {
+  test("render payload stays inert", async ({ fake, page, allowed }) => {
+    // The blocked onerror handler is the one expected violation (event and browser report).
+    allowed.push(/^CSP violation: script-src-attr|inline event handler violates/);
+    fake.onRender(() => ({ status: 200, body: { html: renderPayload } }));
+    await ready(page, fake);
+    await page.getByLabel("Description", { exact: true }).fill("anything");
+    await page.getByRole("button", { name: "Preview" }).click();
+    const preview = page.locator(".px-ed__preview .px-md");
+    await expect(preview.locator("img")).toBeAttached();
+    await expect.poll(() => page.evaluate(() => "__px" in window)).toBe(false);
+    expect(await page.evaluate(() => (window as { __px?: number }).__px)).toBeUndefined();
+  });
+});
+
+test("C3 network failure on the 2nd follow-up, Retry repeats no command", async ({
+  fake,
+  page,
+}) => {
+  const views = new Map<string, View>();
+  createsFromBody(fake, views);
+  const apply = commandsApply(fake, views);
+  // Chrome resends a POST once on a dropped socket, so drop until the banner shows.
+  let dropping = true;
+  fake.onCommand((id, body) =>
+    (body as { kind: string }).kind === "set-skips" && dropping ? "destroy" : apply(id, body),
+  );
+  await ready(page, fake);
+  await fillRequired(page);
+  await addDep(page, "item-2");
+  await page.getByText("Skip QA", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Skip QA" })).toBeChecked();
+  await page.getByLabel("Reason", { exact: true }).fill("Report only");
+  await createButton(page).click();
+
+  await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}\/edit$/);
+  const id = new URL(page.url()).pathname.split("/")[2];
+  await expect(banner(page).locator(".px-banner__title")).toHaveText(
+    `Created ${id}. Not saved: Stages.`,
+  );
+  dropping = false;
+  await banner(page).getByRole("button", { name: "Retry" }).click();
+  await expect(page).toHaveURL(new RegExp(`/items/${id}$`));
+
+  const log = fake.mutations();
+  const kinds = log.map((m) => (m.body as { kind?: string }).kind ?? "create");
+  expect(kinds.slice(0, 2)).toEqual(["create", "add-dependency"]);
+  expect(kinds.slice(2).every((k) => k === "set-skips")).toBe(true);
+  expect(kinds.length).toBeGreaterThan(3);
+  const byBody = new Map<string, Set<string | null>>();
+  for (const m of log) {
+    const b = JSON.stringify(m.body);
+    byBody.set(b, (byBody.get(b) ?? new Set()).add(m.key));
+  }
+  expect(byBody.size).toBe(3);
+  for (const [b, keys] of byBody) expect(keys.size, b).toBe(1);
+});
+
+test.describe("07 states", () => {
+  test("Create One-Off", async ({ fake, page, isMobile }) => {
+    createsFromBody(fake);
+    await ready(page, fake);
+    if (!isMobile)
+      await expect(
+        page.locator(".px-breadcrumb, nav[aria-label='Breadcrumb']").first(),
+      ).toContainText("New item");
+    await expect(page.getByRole("radio", { name: "One-Off" })).toBeChecked();
+    await expect(
+      page.getByText("Spec items get Requirements, Design and Tasks to approve."),
+    ).toBeVisible();
+    for (const h of ["Where", "Who works on it", "Dependencies", "Stages"])
+      await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toHaveCount(0);
+    for (const s of ["Skip Code Review", "Skip QA", "Skip PR"])
+      await expect(page.getByRole("checkbox", { name: s })).not.toBeChecked();
+    await expect(
+      page.getByText("Report-only items skip all three and go from In Progress to Done."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await fillRequired(page);
+    await createButton(page).click();
+    await expect(page).toHaveURL(/\/items\/it_/);
+    const [b] = createBodies(fake);
+    expect(b).toMatchObject({
+      type: "one-off",
+      status: "planned",
+      autoApprove: null,
+      autoMerge: false,
+      quote: null,
+      relatesTo: [],
+    });
+  });
+
+  for (const dark of [false, true]) {
+    test(`Create Spec${dark ? " · Dark" : ""}`, async ({ fake, page }) => {
+      if (dark) await page.addInitScript(() => localStorage.setItem("pernix.theme", "dark"));
+      createsFromBody(fake);
+      await ready(page, fake);
+      if (dark) await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await page.getByText("Spec", { exact: true }).click();
+      await expect(page.getByRole("radio", { name: "Spec" })).toBeChecked();
+      await expect(page.getByRole("heading", { level: 2, name: "Approvals" })).toBeVisible();
+      await expect(page.getByText("Only you change these")).toBeVisible();
+      const approve = page.locator('[data-field="autoApprove"]');
+      await expect(approve.locator(".px-token")).toHaveText(["Requirements", "Design", "Tasks"]);
+      await expect(
+        approve.getByText("Requirements, Design and Tasks: the foreman approves after reading."),
+      ).toBeVisible();
+      await expect(page.getByRole("switch", { name: "Auto Merge" })).not.toBeChecked();
+      await expect(
+        page.getByText("The foreman asks you before it merges this item's PR."),
+      ).toBeVisible();
+      await fillRequired(page);
+      await createButton(page).click();
+      await expect(page).toHaveURL(/\/items\/it_/);
+      expect(createBodies(fake)[0]).toMatchObject({
+        type: "spec",
+        autoApprove: ["requirements", "design", "tasks"],
+        autoMerge: false,
+      });
+    });
+  }
+
+  test("Description · preview", async ({ fake, page }) => {
+    const renders: unknown[] = [];
+    fake.onRender((body) => {
+      renders.push(body);
+      return { status: 200, body: { html: "<p><strong>bold</strong> text</p>" } };
+    });
+    await ready(page, fake);
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByText("Nothing to preview.")).toBeVisible();
+    await page.getByRole("button", { name: "Write" }).click();
+    await page.getByLabel("Description", { exact: true }).fill("**bold** text");
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByRole("button", { name: "Preview" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.locator(".px-ed__preview strong")).toHaveText("bold");
+    expect(renders).toContainEqual({ markdown: "**bold** text", item: null });
+    await page.getByRole("button", { name: "Write" }).click();
+    await expect(page.getByLabel("Description", { exact: true })).toHaveValue("**bold** text");
+  });
+
+  test("Validation errors", async ({ fake, page, allowed }) => {
+    allowed.push(refusal(409));
+    fake.onCreate(() => ({ status: 409, body: createRefused(["title-valid", "model-set"]) }));
+    await ready(page, fake);
+    await choose(page, "Project", "pernix");
+    await choose(page, "Repo", "pernix");
+    const title = page.getByLabel("Title", { exact: true });
+    for (const t of ["", "   "]) {
+      await title.fill(t);
+      await createButton(page).click();
+      await expect(banner(page)).toBeFocused();
+      await expect(banner(page).locator(".px-banner__title")).toHaveText("2 fields need a fix");
+      await expect(banner(page).locator(".px-banner__body")).toContainText("Nothing was created.");
+      await expect(helperOf(page, "title")).toHaveText(
+        "A title is required. Up to 120 characters.",
+      );
+      await expect(title).toHaveAttribute("aria-invalid", "true");
+      await expect(helperOf(page, "model")).toHaveText("Choose a model.");
+    }
+    expect(createBodies(fake).map((b) => b.title)).toEqual(["", "   "]);
+
+    fake.onCreate(() => ({ status: 409, body: textRefused("title", "too-long", 120) }));
+    await title.fill("x".repeat(121));
+    await createButton(page).click();
+    await expect(helperOf(page, "title")).toHaveText("Title allows at most 120 characters.");
+    await expect(banner(page).locator(".px-banner__title")).toHaveText("1 field needs a fix");
+    await expect(helperOf(page, "model")).not.toHaveText("Choose a model.");
+    await expect(page).toHaveURL(/\/items\/new$/);
+  });
+});
+
+test("prefill from the board filter", async ({ fake, page }) => {
+  fake.setSystem(mixed);
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "pernix.board.filters",
+      JSON.stringify({
+        v: 1,
+        projects: ["pernix"],
+        repos: ["repo-1"],
+        mine: false,
+        types: [],
+        flags: [],
+        text: "",
+      }),
+    ),
+  );
+  createsFromBody(fake);
+  await ready(page, fake);
+  await expect(select(page, "Project")).toHaveText("pernix");
+  await expect(select(page, "Repo")).toHaveText("alpha-repo");
+  await page.getByLabel("Title", { exact: true }).fill("Prefilled");
+  await createButton(page).click();
+  await expect(page).toHaveURL(/\/items\/it_/);
+  expect(createBodies(fake)[0]).toMatchObject({ project: "pernix", repo: "repo-1" });
+});
+
+test("follow-up from the Done banner sends relatesTo", async ({ fake, page }) => {
+  const done = "it_00000000d1";
+  fake.setBoard({ ...board, entries: [{ ...entry(1), id: done, status: "done" }] });
+  fake.setItem(itemFor("done", { id: done, title: "Finished work" }));
+  createsFromBody(fake);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${done}`);
+  await expect.poll(() => fake.streams()).toBe(1);
+  await page.getByRole("link", { name: "New follow-up" }).click();
+  await expect(page).toHaveURL(new RegExp(`/items/new\\?from=${done}$`));
+  await expect(page.getByRole("link", { name: `Follow-up of ${done}` })).toBeVisible();
+  await expect(select(page, "Project")).toHaveText("pernix");
+  await page.getByLabel("Title", { exact: true }).fill("Follow it up");
+  await createButton(page).click();
+  await expect(page).toHaveURL(/\/items\/it_/);
+  expect(createBodies(fake)[0]).toMatchObject({ relatesTo: [done], repo: "repo-1" });
+});
+
+test("success opens the item page", async ({ fake, page }) => {
+  createsFromBody(fake);
+  await ready(page, fake);
+  await fillRequired(page, "Lands on the item");
+  await createButton(page).click();
+  await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Lands on the item");
+  expect(creates(fake)).toHaveLength(1);
+  expect(creates(fake)[0].key).toBeTruthy();
+});
+
+test("refused follow-up opens the edit page with the handoff banner", async ({
+  fake,
+  page,
+  allowed,
+}) => {
+  allowed.push(refusal(409));
+  createsFromBody(fake);
+  fake.onCommand(() => ({
+    status: 409,
+    body: ruleError({ "unknown-dependency": "item-2" }),
+  }));
+  await ready(page, fake);
+  await fillRequired(page);
+  await addDep(page, "item-2");
+  await createButton(page).click();
+  await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}\/edit$/);
+  const id = new URL(page.url()).pathname.split("/")[2];
+  expect(id).toMatch(ID);
+  await expect(banner(page).locator(".px-banner__title")).toHaveText(
+    `Created ${id}. Not saved: Dependencies.`,
+  );
+  await expect(banner(page).getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(page.locator('[data-dep="item-2"]')).toContainText("No item item-2 on this board.");
+  expect(creates(fake)).toHaveLength(1);
+});
+
+test("create network failure, Retry sends one create with the same key", async ({ fake, page }) => {
+  // Chrome resends a POST once on a dropped socket, so drop until the banner shows.
+  let dropping = true;
+  fake.onCreate((body) => {
+    if (dropping) return "destroy";
+    const id = "it_00000000aa";
+    const v = itemFor("planned", { id, title: (body as CreateItem).title });
+    fake.setItem(v);
+    return { status: 200, body: { ...applied(id), itemView: v } };
+  });
+  await ready(page, fake);
+  await fillRequired(page);
+  await createButton(page).click();
+  await expect(banner(page).locator(".px-banner__title")).toHaveText(
+    "Couldn't create the item. Nothing was created.",
+  );
+  await expect(page).toHaveURL(/\/items\/new$/);
+  const failed = creates(fake).length;
+  dropping = false;
+  await banner(page).getByRole("button", { name: "Retry" }).click();
+  await expect(page).toHaveURL(/\/items\/it_00000000aa$/);
+  const log = creates(fake);
+  expect(log).toHaveLength(failed + 1);
+  expect(new Set(log.map((m) => m.key)).size).toBe(1);
+  expect(new Set(log.map((m) => JSON.stringify(m.body))).size).toBe(1);
+});
+
+test("offline disables Create with Reconnect to save.", async ({ fake, page }) => {
+  await ready(page, fake);
+  await fillRequired(page);
+  fake.down(true);
+  await expect(createButton(page)).toBeDisabled();
+  await expect(page.getByText("Reconnect to save.")).toBeVisible();
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Still editable");
+  await expect(title).toHaveValue("Still editable");
+  expect(creates(fake)).toHaveLength(0);
+});
+
+test("keyboard-only create", async ({ fake, page, isMobile }) => {
+  test.skip(isMobile, "keyboard-only create is a desktop flow");
+  createsFromBody(fake);
+  await ready(page, fake);
+  await tabTo(page, page.getByLabel("Title", { exact: true }));
+  await page.keyboard.type("Typed only");
+  for (const label of ["Project", "Repo"]) {
+    await tabTo(page, select(page, label));
+    await page.keyboard.press("Enter");
+    const item = page.getByRole("menuitemradio", { name: "pernix", exact: true });
+    await expect(item).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(select(page, label)).toHaveText("pernix");
+  }
+  await tabTo(page, createButton(page), "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/items\/it_/);
+  expect(createBodies(fake)[0]).toMatchObject({
+    title: "Typed only",
+    project: "pernix",
+    repo: "repo-1",
+  });
+});

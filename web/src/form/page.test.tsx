@@ -43,7 +43,7 @@ vi.mock("../item/useItem", () => ({
 
 const { FormPage, Failure } = await import("./FormPage");
 const { SidePanels, toSelect } = await import("./SidePanels");
-const { handoff } = await import("./submit");
+const { handoff, Keys } = await import("./submit");
 const { defaults, fromView, projectOptions } = await import("./state");
 
 afterEach(() => {
@@ -127,10 +127,14 @@ describe("create", () => {
   });
 
   test('"No project" rows are disabled with their text and never prefilled', () => {
-    const opts = toSelect(projectOptions(mixed), (v) => v);
+    const opts = toSelect(
+      projectOptions(mixed),
+      (v) => v,
+      (r) => `repo:${r}`,
+    );
     expect(opts).toContainEqual({
       value: "repo-2",
-      label: "repo-2",
+      label: "repo:repo-2",
       group: "No project",
       disabled: true,
       helper: "This repo has no project yet. Items need a project.",
@@ -185,6 +189,7 @@ describe("edit", () => {
     handoff.set({
       id: ID,
       values: { ...v, deps: [{ target: "item-2", until: "start" }] },
+      keys: new Keys(),
       outcome: {
         saved: [],
         unsaved: ["deps"],

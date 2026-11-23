@@ -131,7 +131,14 @@ function Form({
     const from = id === null && q && PARAM.id.test(q) ? q : null;
     const entry = board?.entries.find((e) => e.id === from) ?? null;
     const base = view ? fromView(view) : defaults(load(), entry, from, system);
-    return { from, entry, base, values: mine?.values ?? base, outcome: mine?.outcome ?? null };
+    return {
+      from,
+      entry,
+      base,
+      values: mine?.values ?? base,
+      outcome: mine?.outcome ?? null,
+      keys: mine?.keys ?? new Keys(),
+    };
   });
   const from = init.from;
   const [values, setValues] = useState(init.values);
@@ -142,7 +149,7 @@ function Form({
   const [shown, setShown] = useState<Shown | null>(
     init.outcome && { outcome: init.outcome, kind: "handoff" },
   );
-  const keys = useRef(new Keys()).current;
+  const keys = init.keys;
   const banner = useRef<HTMLDivElement>(null);
 
   const sealed = view?.status === "done" || view?.status === "abandoned";

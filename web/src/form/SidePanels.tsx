@@ -109,12 +109,17 @@ function Suggest({
   );
 }
 
-export const toSelect = (os: Option[], label: (v: string) => string): SelectOption[] =>
+/** `repo` labels the "No project" rows, which are repos (DS19). */
+export const toSelect = (
+  os: Option[],
+  label: (v: string) => string,
+  repo: (r: string) => string = label,
+): SelectOption[] =>
   os.map((o) =>
     o.disabled
       ? {
           value: o.value,
-          label: label(o.value),
+          label: repo(o.value),
           group: NO_PROJECT,
           disabled: true,
           helper: NO_PROJECT_HELPER,
@@ -197,7 +202,7 @@ function Where({
       <div data-field="project">
         <Select
           label={fieldKeyLabel("project")}
-          options={toSelect(projects, project)}
+          options={toSelect(projects, project, repo)}
           value={v.project || null}
           placeholder={CHOOSE_PROJECT}
           size={size}

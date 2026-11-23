@@ -138,6 +138,22 @@ describe("C3: Retry never repeats a command", () => {
     expect(new Set(f.log.map((s) => s.key)).size).toBe(4);
   });
 
+  test("handoff carries the create keys, so the edit page Retry reuses the failed key", async () => {
+    f.fails = [undefined, undefined, undefined, net];
+    await create(twoStep, new Keys());
+    const h = handoff.get();
+    if (!h) throw new Error("no handoff");
+    await save("PX-7", h.values, f.view, h.keys);
+    expect(kinds()).toEqual([
+      "create",
+      "add-dependency",
+      "add-dependency",
+      "set-skips",
+      "set-skips",
+    ]);
+    expect(f.log[4].key).toBe(f.log[3].key);
+  });
+
   test("save of 3 commands, network failure on the 2nd, Retry skips the 1st and reuses the 2nd key", async () => {
     const keys = new Keys();
     const base = item("PX-7");
@@ -199,8 +215,9 @@ describe("create", () => {
       undefined,
       refuse({ "field-locked": { field: { skip: "pr" }, status: "planned" } } as never),
     ];
-    const r = await create(v, new Keys());
-    expect(handoff.get()).toEqual({ id: "PX-7", values: v, outcome: r.outcome });
+    const keys = new Keys();
+    const r = await create(v, keys);
+    expect(handoff.get()).toEqual({ id: "PX-7", values: v, outcome: r.outcome, keys });
     expect(r.outcome).toMatchObject({ saved: ["deps"], unsaved: ["skips"], failure: null });
     expect(kinds()).toEqual(["create", "add-dependency", "set-skips"]);
   });

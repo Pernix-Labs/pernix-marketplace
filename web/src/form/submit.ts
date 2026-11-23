@@ -28,8 +28,13 @@ export class Keys {
   }
 }
 
-export const handoff: Store<{ id: string; values: FormValues; outcome: SubmitOutcome } | null> =
-  store(null);
+/** `keys` go with the handoff so the edit page's Retry resends with the failed command's key (C3). */
+export const handoff: Store<{
+  id: string;
+  values: FormValues;
+  outcome: SubmitOutcome;
+  keys: Keys;
+} | null> = store(null);
 
 /** A field counts as saved only when none of its commands is left unsent. */
 function outcome(
@@ -73,7 +78,7 @@ export async function create(
         toErrors(c.fail, field),
         c.fail.type === "network" ? "network" : null,
       );
-      handoff.set({ id, values: v, outcome: out });
+      handoff.set({ id, values: v, outcome: out, keys });
       return { id, outcome: out };
     }
     keys.done(cmd);
