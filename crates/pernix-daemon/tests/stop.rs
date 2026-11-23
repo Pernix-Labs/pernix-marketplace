@@ -1,4 +1,5 @@
 //! C1: `POST /api/daemon/stop` needs the CLI listener and token, then drains and commits.
+//! `stop_logs_actor_line` runs a real `pernixd` process with `--log-file`.
 
 mod support;
 
@@ -7,6 +8,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use support::world::*;
 use support::{Client, Daemon};
+#[cfg(unix)]
+use support::{Proc, Scratch, peer, peer_json, wait_line};
 
 const STOP: &str = "/api/daemon/stop";
 
@@ -93,4 +96,47 @@ async fn stop_with_token_drains_and_commits() {
         .expect("daemon thread ended")
         .expect("clean exit");
     assert_ne!(pernix(&d), before, "final commit on shutdown");
+}
+
+/// `DaemonInfo` keys before P8 plus `startsAtLogin`'s new type only (DS4: no stop field).
+#[cfg(unix)]
+const DAEMON_KEYS: [&str; 8] = [
+    "build",
+    "cliSocket",
+    "orcaInstallDir",
+    "startsAtLogin",
+    "ui",
+    "uiAddr",
+    "uptimeMs",
+    "version",
+];
+
+/// DS4 ruling: one exact log line per stop, nothing new in System status.
+#[cfg(unix)]
+#[test]
+fn stop_logs_actor_line() {
+    let s = Scratch::new("stop-line");
+    let data = s.root.join("data");
+    let log = s.root.join("pernixd.log");
+    let mut p = Proc::spawn(
+        &s,
+        &data,
+        &[std::ffi::OsStr::new("--log-file"), log.as_os_str()],
+    );
+    p.wait_up();
+    let before = peer_json(&data, "/api/system");
+    let mut keys: Vec<&str> = before["daemon"]
+        .as_object()
+        .expect("daemon")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, DAEMON_KEYS, "{before}");
+
+    let (status, body) = peer(&data, "POST", STOP);
+    assert_eq!(status, 204, "{body}");
+    assert!(p.wait_exit().success());
+    let line = wait_line(&log, "pernixd: stop requested by human (cli-human)");
+    assert!(support::timestamped(&line), "{line}");
 }
