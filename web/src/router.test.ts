@@ -1,9 +1,41 @@
+import { readFileSync } from "node:fs";
+import type { VNode } from "preact";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { BoardPage } from "./board/BoardPage";
+import { ItemRoute } from "./item/lazy";
 import { canon, match, navigate } from "./router";
 import { type Params, routes } from "./routes";
 
 const ID = "it_0123456789";
 const AT = "at_abcdef0123";
+
+test("board route renders BoardPage", () => {
+  expect(match("/board").route.page).toBe(BoardPage);
+});
+
+test("Overview and History share one page component, so a tab switch keeps the page mounted", () => {
+  const page = match(`/items/${ID}`).route.page;
+  expect(match(`/items/${ID}/history`).route.page).toBe(page);
+  const tab = (t: string) => {
+    const m = match(t ? `/items/${ID}/${t}` : `/items/${ID}`);
+    return (m.route.page as (p: { params: Params }) => VNode)({ params: m.params }).type;
+  };
+  expect(tab("")).toBe(ItemRoute);
+  expect(tab("history")).toBe(ItemRoute);
+  const other = ["docs", "threads", "reports", "assignments"].map(tab);
+  for (const t of other) expect(t).not.toBe(ItemRoute);
+  expect(new Set(other).size).toBe(1);
+});
+
+test("routes.ts has no static import of the item page (DS18)", () => {
+  const src = readFileSync(new URL("./routes.ts", import.meta.url), "utf8");
+  expect(src).not.toMatch(/item\/ItemPage/);
+});
+
+test("loads flag only on board, item and item tab", () => {
+  expect(routes.filter((r) => r.loads).map((r) => r.key)).toEqual(["board", "item", "item-tab"]);
+  expect(routes.every((r) => r.loads === true || r.loads === undefined)).toBe(true);
+});
 
 describe("match", () => {
   test.each<[string, string, Params]>([

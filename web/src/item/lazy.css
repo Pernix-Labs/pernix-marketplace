@@ -1,0 +1,43 @@
+/* Item Loading and chunk-error states ship in the entry chunk (DS18). */
+.px-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4) var(--space-4) var(--space-6);
+}
+.px-item--center {
+  padding-top: var(--space-12);
+}
+.px-item__skel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 480px;
+}
+.px-item__skelcard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.px-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@media (min-width: 640px) {
+  .px-item {
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-8) var(--space-12);
+  }
+  .px-panel {
+    padding: var(--space-5);
+  }
+}

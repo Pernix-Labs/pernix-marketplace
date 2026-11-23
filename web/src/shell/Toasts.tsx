@@ -4,9 +4,11 @@ import { copyStore } from "../pages/Open";
 import { useStore } from "../store";
 import { useMobile } from "../ui/media";
 import { Toast, ToastHost } from "../ui/Toast";
+import { toastStore } from "../ui/toasts";
 
 export function Toasts() {
   const copy = useStore(copyStore);
+  const t = useStore(toastStore);
   const { conn } = useStore(live.state);
   const mobile = useMobile();
   // R7.7: announce a return to ready once, never the first ready.
@@ -25,6 +27,7 @@ export function Toasts() {
       )}
       {back.current && <span class="px-sr-only">Connected to pernixd</span>}
       {copy && <Toast tone={copy.tone}>{copy.text}</Toast>}
+      {t && <Toast tone={t.tone}>{t.text}</Toast>}
     </ToastHost>
   );
 }

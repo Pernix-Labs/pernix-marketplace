@@ -24,9 +24,11 @@ export function OfflineBanner({
       role="alert"
       size={mobile ? "mobile" : "desktop"}
       action={
-        <Button size="sm" onClick={live.retryNow}>
-          Retry
-        </Button>
+        mobile ? undefined : (
+          <Button size="sm" onClick={live.retryNow}>
+            Retry
+          </Button>
+        )
       }
     >
       {lastDataAt === null

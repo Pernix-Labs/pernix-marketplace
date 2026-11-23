@@ -76,7 +76,8 @@ test("watchdog: 36 s of silence reconnects without a keepalive", async ({ fake, 
   await page.clock.install();
   await ready(page, fake);
   await page.evaluate(() => {
-    const seen: string[] = [];
+    // Seeded and deduped: board renders after ready mutate the DOM without changing the badge.
+    const seen: string[] = [document.querySelector(".px-conn")?.className ?? ""];
     (window as unknown as { seen: string[] }).seen = seen;
     new MutationObserver(() => {
       const t = document.querySelector(".px-conn")?.className ?? "";
@@ -94,7 +95,11 @@ test("watchdog: 36 s of silence reconnects without a keepalive", async ({ fake, 
   expect(count(fake, "GET /api/events")).toBe(opened + 1);
   expect(fake.streams()).toBe(1);
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-  expect(seen).toEqual(["px-conn px-conn--reconnecting", "px-conn px-conn--connected"]);
+  expect(seen).toEqual([
+    "px-conn px-conn--connected",
+    "px-conn px-conn--reconnecting",
+    "px-conn px-conn--connected",
+  ]);
 });
 
 test("replay: reconnect carries since and delivers the missed event, no resync read", async ({

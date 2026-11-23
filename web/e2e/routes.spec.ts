@@ -8,13 +8,11 @@ async function session(page: Page, fake: Fake) {
 
 const ID = "it_0123456789";
 const ROUTES: [string, string, string][] = [
-  ["/board", "Board", "Board · Pernix"],
   ["/needs-you", "Needs you", "Needs you · Pernix"],
   ["/project", "Project", "Project · Pernix"],
   ["/system", "System status", "System status · Pernix"],
   ["/items/new", "New item", "New item · Pernix"],
-  [`/items/${ID}`, "Item", `${ID} · Pernix`],
-  ...["docs", "threads", "reports", "history", "assignments"].map((t): [string, string, string] => [
+  ...["docs", "threads", "reports", "assignments"].map((t): [string, string, string] => [
     `/items/${ID}/${t}`,
     "Item",
     `${ID} · Pernix`,
@@ -23,7 +21,7 @@ const ROUTES: [string, string, string][] = [
   [`/items/${ID}/attachments/at_0123456789`, "Markdown annotation", `${ID} · Pernix`],
 ];
 
-test("every R2.1 path loads directly into shell + placeholder + title", async ({ fake, page }) => {
+test("every R2.1 path loads directly into shell + its page + title", async ({ fake, page }) => {
   await session(page, fake);
   for (const [path, heading, title] of ROUTES) {
     await page.goto(path);
@@ -32,9 +30,31 @@ test("every R2.1 path loads directly into shell + placeholder + title", async ({
     await expect(page.getByText("This page is not available yet.")).toBeVisible();
     await expect(page).toHaveTitle(title);
   }
-  await page.goto("/");
-  await expect(page).toHaveURL(`${fake.url}/board`);
-  await expect(page.locator("main h1")).toHaveText("Board");
+  for (const path of [`/items/${ID}`, `/items/${ID}/history`]) {
+    await page.goto(path);
+    await expect(page.locator("main h1")).toHaveText(`Fixture ${ID}`);
+    await expect(page.getByText("This page is not available yet.")).toHaveCount(0);
+    await expect(page).toHaveTitle(`${ID} · Pernix`);
+  }
+  for (const path of ["/board", "/"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(`${fake.url}/board`);
+    await expect(page.locator("main h1")).toHaveText("Board");
+    await expect(page).toHaveTitle("Board · Pernix");
+    await expect(page.getByText("This page is not available yet.")).toHaveCount(0);
+  }
+});
+
+test("rail marks in-view columns again after a filter remounts them", async ({ fake, page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 640, "desktop rail only");
+  await session(page, fake);
+  await page.goto("/board");
+  const on = page.locator(".px-rail__seg--on");
+  await expect(on).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Mine" }).click();
+  await expect(page.getByRole("button", { name: "Mine" })).toHaveAttribute("aria-pressed", "true");
+  await expect(on).not.toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next column" })).toBeEnabled();
 });
 
 test("unknown and invalid paths render not-found", async ({ fake, page }) => {

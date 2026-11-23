@@ -1,0 +1,398 @@
+import { expect, test } from "vitest";
+import { item } from "../../e2e/fake/fixtures";
+import type {
+  Action,
+  DocGate,
+  DocState,
+  Field,
+  ItemView,
+  Needs,
+  Pre,
+  PreconditionReport,
+  PreFailure,
+  RuleError,
+  Status,
+  TextField,
+} from "../api";
+import {
+  actionText,
+  docsApprovedRows,
+  fieldLabel,
+  preFailureText,
+  preText,
+  ruleText,
+  targetHint,
+  textFieldLabel,
+} from "./rules";
+
+type Tag<T> = T extends string ? T : keyof T;
+type Covers<T, A extends readonly unknown[]> = [Exclude<Tag<T>, Tag<A[number]>>] extends [never]
+  ? true
+  : false;
+// Covers fails tsc on a missing variant; the tuple keeps object variants typed (satisfies widens them).
+const variants =
+  <T>() =>
+  <A extends T[]>(...a: A) =>
+    a;
+
+const report: PreconditionReport = {
+  row: "T4",
+  checked: ["assignee-resolved"],
+  failed: ["assignee-resolved"],
+  primary: "assignee-required",
+};
+const errors = variants<RuleError>()(
+  "item-terminal",
+  { "invalid-transition": { ty: "one-off", from: "planned", to: "code-review" } },
+  { "actor-not-allowed": { role: "FM", action: { move: "done" } } },
+  { "human-only": { action: "grant-merge" } },
+  { "field-locked": { field: { skip: "qa" }, status: "pr" } },
+  { preconditions: report },
+  { "not-independent": { role: "implementer" } },
+  { "dependency-cycle": { path: ["it_a", "it_b", "it_a"] } },
+  { "doc-hash-mismatch": { doc: "design" } },
+  { "doc-order": { doc: "tasks", needs: "design" } },
+  { "report-exists": { round: 2 } },
+  "case-path-invalid",
+  "fail-unclassified",
+  "waiver-invalid",
+  "assignment-open",
+  "thread-resolved",
+  "note-sent",
+  "no-notes",
+  "line-range-invalid",
+  "not-markdown",
+  "nothing-held",
+  { "body-too-large": { limit: 1024 } },
+  { "image-rejected": { reason: "media-type" } },
+  { "attachment-too-large": { limit: 1024 } },
+  { text: { "too-long": { field: "title", max: 120 } } },
+  { id: "hex" },
+  { "unknown-item": "it_x" },
+  { "unknown-thread": "th_x" },
+  { "unknown-note": "nt_x" },
+  { "unknown-attachment": "at_x" },
+  "idempotency-conflict",
+  "id-collision",
+  "entropy-exhausted",
+  { "doc-not-approved": { doc: "requirements" } },
+  { "wrong-stage": { action: "record-review", status: "qa" } },
+  { "no-open-assignment": { action: "pause" } },
+  { "stale-head": { head: "4e1b9c0aa" } },
+  "cleanup-recorded",
+  { "fates-mismatch": { expected: 2, got: 1 } },
+  { "unknown-dependency": "it_y" },
+  "already-paused",
+  "not-paused",
+  { "already-merged": { action: "record-ci" } },
+  { "doc-gate-invalid": { doc: "design", gate: "missing" } },
+  "quote-required",
+  "quote-not-allowed",
+  "line-count-required",
+  "unknown-case",
+  "case-passed",
+  { "spec-only": { action: "submit-doc" } },
+  { "duplicate-dispatch": { dispatch: "ctx_1" } },
+);
+true satisfies Covers<RuleError, typeof errors>;
+
+const pres = variants<Pre>()(
+  "title-valid",
+  "description-set",
+  "agent-set",
+  "model-set",
+  "human-quote",
+  "assignee-resolved",
+  "start-edges",
+  "implement-edges",
+  "capacity",
+  "docs-approved",
+  "branch-recorded",
+  "head-recorded",
+  "round-cap",
+  "report-present",
+  "verdict-changes-requested",
+  "verdict-pass",
+  "code-fail",
+  "code-review-not-skipped",
+  "head-changed",
+  "cases-reviewed-pass",
+  "run-on-head",
+  "cases-pass-or-waived",
+  "reason",
+  "merged-recorded",
+  "cleanup-done",
+  "assignment-ended",
+  "assignment-ended-done",
+  "all-stages-skipped",
+  "superseded-by",
+  "pr-ref",
+  "ci-green",
+  "no-conflict",
+  "verdict-approved",
+  "merge-permission",
+  "merge-edges",
+);
+true satisfies Covers<Pre, typeof pres>;
+
+const failures = variants<PreFailure>()(
+  "title-invalid",
+  "description-missing",
+  "agent-missing",
+  "model-missing",
+  "quote-required",
+  "assignee-required",
+  { "dependency-unresolved": { target: "it_e2d94a0c6b", until: "implement" } },
+  { "capacity-full": { running: 2, cap: 2 } },
+  { "doc-not-approved": { doc: "design" } },
+  "branch-missing",
+  "head-missing",
+  { "round-cap-reached": { stage: "qa" } },
+  "report-missing",
+  "verdict-not-changes-requested",
+  "verdict-not-pass",
+  "no-code-fail",
+  "code-review-skipped",
+  "head-unchanged",
+  "cases-not-reviewed",
+  "run-not-on-head",
+  "case-not-passed",
+  "reason-required",
+  "not-merged",
+  "cleanup-pending",
+  "assignment-not-ended",
+  "assignment-not-done",
+  "stages-not-skipped",
+  "superseded-by-invalid",
+  "pr-ref-missing",
+  "ci-not-green",
+  "conflict",
+  "verdict-not-approved",
+  "merge-permission-missing",
+);
+true satisfies Covers<PreFailure, typeof failures>;
+
+const statuses = variants<Status>()(
+  "draft",
+  "planned",
+  "specifying",
+  "in-progress",
+  "code-review",
+  "qa",
+  "pr",
+  "done",
+  "abandoned",
+);
+true satisfies Covers<Status, typeof statuses>;
+
+const none: Needs = {
+  reason: false,
+  quote: false,
+  override: false,
+  confirmDrop: false,
+  supersededBy: false,
+  prRef: false,
+};
+
+test("every variant maps to non-empty text", () => {
+  for (const e of errors) expect(ruleText(e)).not.toBe("");
+  for (const p of pres) expect(preText(p)).not.toBe("");
+  for (const f of failures) expect(preFailureText(f)).not.toBe("");
+});
+
+test("design strings (01 Move to, 09 Failed precondition)", () => {
+  expect(ruleText({ preconditions: report })).toBe(
+    "Needs an assignee. Assign it first, or ask the foreman to start it.",
+  );
+  expect(ruleText(errors[1])).toBe("Only after In Progress");
+  expect(ruleText({ "invalid-transition": { ty: "spec", from: "draft", to: "in-progress" } })).toBe(
+    "Only after Specifying",
+  );
+  expect(targetHint("draft", { ...none, reason: true })).toBe("Reopens scope");
+  expect(targetHint("abandoned", { ...none, reason: true })).toBe("Asks for a reason");
+  expect(targetHint("planned", { ...none, confirmDrop: true })).toBe("Asks to confirm");
+  expect(targetHint("planned", none)).toBe("");
+
+  const it: ItemView = {
+    ...item("it_3f9a01c2d4"),
+    assignee: { agent: { handle: "term_1", agent: "claude", model: "opus-5.5" } },
+    deps: [{ target: "it_e2d94a0c6b", until: "implement", addedAt: 0 }],
+  };
+  expect(preText("assignee-resolved", { item: it })).toBe("An assignee: claude · opus-5.5");
+  expect(preText("implement-edges", { item: it })).toBe(
+    "it_e2d94a0c6b implemented (dependency, until implement)",
+  );
+
+  const doc = (gate: DocGate): DocState => ({
+    gate,
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  });
+  const spec: ItemView = { ...it, docs: [doc("pending-review"), doc("draft"), doc("draft")] };
+  expect(docsApprovedRows({ item: spec })).toEqual([
+    { text: "Requirements approved. It is pending your review.", pass: false },
+    { text: "Design and Tasks approved", pass: false },
+  ]);
+  expect(preText("docs-approved", { item: spec })).toBe(
+    "Requirements approved. It is pending your review. Design and Tasks approved",
+  );
+  const mixed: ItemView = {
+    ...it,
+    docs: [doc("approved"), doc("changes-requested"), doc("changes-requested")],
+  };
+  expect(docsApprovedRows({ item: mixed })).toEqual([
+    { text: "Requirements approved", pass: true },
+    { text: "Design and Tasks approved. They are waiting on requested changes.", pass: false },
+  ]);
+  expect(preText("docs-approved", { item: mixed })).toBe(
+    "Requirements approved. Design and Tasks approved. They are waiting on requested changes.",
+  );
+  const review: ItemView = {
+    ...it,
+    docs: [doc("pending-review"), doc("pending-review"), doc("approved")],
+  };
+  expect(docsApprovedRows({ item: review })).toEqual([
+    { text: "Requirements and Design approved. They are pending your review.", pass: false },
+    { text: "Tasks approved", pass: true },
+  ]);
+  expect(docsApprovedRows()).toEqual([
+    { text: "Requirements, Design and Tasks approved", pass: false },
+  ]);
+});
+
+test("unknown variant at runtime returns generic text", () => {
+  expect(ruleText("later" as RuleError)).toBe("Not allowed");
+  expect(ruleText({ later: 1 } as unknown as RuleError)).toBe("Not allowed");
+});
+
+test("unknown variant falls back to the refusal's Error.message when given", () => {
+  expect(ruleText({ later: 1 } as unknown as RuleError, {}, "From daemon.")).toBe("From daemon.");
+  expect(ruleText("later" as RuleError, {}, "From daemon.")).toBe("From daemon.");
+});
+
+const actions = variants<Action>()(
+  "create",
+  { move: "qa" },
+  "start",
+  "override",
+  "edit-title",
+  "edit-description",
+  "edit-agent-model",
+  "edit-effort",
+  "edit-type",
+  "add-dependency",
+  "remove-dependency",
+  "set-skips",
+  "set-auto-approve",
+  "set-auto-merge",
+  "grant-merge",
+  "revoke-merge",
+  "add-attachment",
+  "upload-doc",
+  "submit-doc",
+  "approve-doc",
+  "add-note",
+  "edit-note",
+  "delete-note",
+  "request-changes",
+  "open-thread",
+  "reply",
+  "resolve-thread",
+  "reopen-thread",
+  "record-branch",
+  "record-push",
+  "record-review",
+  "record-qa-cases",
+  "record-case-review",
+  "record-run",
+  "waive-case",
+  "record-ci",
+  "record-conflict",
+  "record-merged",
+  "record-verdict",
+  "record-cleanup",
+  "end-assignment",
+  "pause",
+  "resume",
+  "record-ruling",
+  "mint-session",
+  "revoke-session",
+  "set-push-policy",
+  "bind-login",
+  "set-logins",
+);
+true satisfies Covers<Action, typeof actions>;
+const textFields = variants<TextField>()(
+  "title",
+  "reason",
+  "quote",
+  "body",
+  "branch",
+  "worktree-path",
+  "qa-case-path",
+  "file-name",
+  "handle",
+  "agent-name",
+  "model-name",
+  "dispatch-id",
+  "task-id",
+  "repo-key",
+  "project-key",
+  "idem-key",
+  "git-sha",
+  "content-hash",
+);
+true satisfies Covers<TextField, typeof textFields>;
+const fields = variants<Field>()(
+  "type",
+  "project",
+  "repo",
+  "agent",
+  "model",
+  "effort",
+  "assignee",
+  "title",
+  "description",
+  "dependency",
+  { skip: "qa" },
+  { "auto-approve": "design" },
+  "auto-merge",
+);
+true satisfies Covers<Field, typeof fields>;
+
+const raw = /\b[a-z]+-[a-z]+\b/;
+test("actions, text fields and fields read as words, never raw ids", () => {
+  for (const a of actions) expect(actionText(a)).not.toMatch(raw);
+  for (const f of textFields) expect(textFieldLabel(f)).not.toMatch(raw);
+  for (const f of fields) expect(fieldLabel(f)).not.toMatch(raw);
+  expect(actionText("record-ci")).toBe("record CI");
+  expect(textFieldLabel("idem-key")).toBe("Request key");
+  expect(ruleText({ "actor-not-allowed": { role: "AS", action: "mint-session" } })).toBe(
+    "The assignee may not open a UI session.",
+  );
+  expect(ruleText({ text: { "too-short": { field: "idem-key", min: 8 } } })).toBe(
+    "Request key needs at least 8 characters.",
+  );
+  expect(ruleText({ "field-locked": { field: "auto-merge", status: "pr" } })).toBe(
+    "Auto Merge is locked in PR.",
+  );
+});
+
+test("invalid-transition names the predecessor after skips", () => {
+  const skips = (k: ItemView["skips"]) => ({ item: { ...item("it_3f9a01c2d4"), skips: k } });
+  const to = (t: Status) =>
+    ({ "invalid-transition": { ty: "one-off", from: "planned", to: t } }) as RuleError;
+  expect(ruleText(to("qa"), skips(["code-review"]))).toBe("Only after In Progress");
+  expect(ruleText(to("pr"), skips(["qa"]))).toBe("Only after Code Review");
+  expect(ruleText(to("done"), skips(["qa", "pr"]))).toBe("Only after Code Review");
+  expect(ruleText(to("done"), skips(["code-review", "qa", "pr"]))).toBe("Only after In Progress");
+  expect(ruleText(to("qa"))).toBe("Only after Code Review");
+});
+
+test("the system actor reads 'system' (F19)", () => {
+  expect(ruleText({ "actor-not-allowed": { role: "SYS", action: "mint-session" } })).toBe(
+    "System may not open a UI session.",
+  );
+});

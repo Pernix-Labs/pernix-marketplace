@@ -82,6 +82,22 @@ test("Toast Info and Banner Info use the info icon", () => {
   expect(renderToString(<Banner tone="warning" title="Paused" />)).not.toContain(d);
 });
 
+test("Banner Sealed: sealed tone class and seal icon", () => {
+  const s = renderToString(<Banner tone="sealed" title="Done · sealed 14 Nov" />);
+  expect(s).toContain("px-banner--sealed");
+  expect(s).toContain(`d="${ICONS.seal.d}"`);
+});
+
+test("Banner action: beside the text on desktop, under it on mobile", () => {
+  const act = <button type="button">Retry</button>;
+  const desk = renderToString(<Banner tone="error" title="T" action={act} />);
+  expect(desk).toMatch(/<\/div><button[^>]*>Retry<\/button><\/div>$/);
+  const mob = renderToString(<Banner tone="error" title="T" size="mobile" action={act} />);
+  expect(mob).toContain(
+    '<div class="px-banner__action"><button type="button">Retry</button></div></div></div>',
+  );
+});
+
 test("modal inerts its outside siblings but not the toast host", () => {
   class El {
     inert = false;

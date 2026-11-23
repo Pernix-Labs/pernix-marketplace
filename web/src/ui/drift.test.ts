@@ -1,5 +1,5 @@
 // Regex over the design/build dict lines; a failure names the drifted token or icon.
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,9 +14,14 @@ const sheetsA = read("../../../design/build/sheets_a.py");
 const css = read("./tokens.css");
 
 test("read normalises a CRLF checkout to LF", () => {
-  const file = join(mkdtempSync(join(tmpdir(), "drift-")), "core.py");
-  writeFileSync(file, core.replace(/\n/g, "\r\n"));
-  expect(read(pathToFileURL(file).href)).toBe(core);
+  const dir = mkdtempSync(join(tmpdir(), "drift-"));
+  try {
+    const file = join(dir, "core.py");
+    writeFileSync(file, core.replace(/\n/g, "\r\n"));
+    expect(read(pathToFileURL(file).href)).toBe(core);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function block(src: string, start: string, close = "\n}") {
@@ -83,6 +88,12 @@ describe("tokens.css matches design/build/core.py", () => {
   const shadows = [
     ...block(core, "SHADOW = {", "}\n").matchAll(/"shadow-(\d)": \((\d+), (\d+)\)/g),
   ];
+  const agents = [...block(core, "AGENT = {", "}").matchAll(/"(\w+)": "(#\w+)"/g)];
+  test("parsed agent colours", () => expect(agents.length).toBe(4));
+  test.each(agents.map((m) => [m[1], m[2]]))("agent %s", (name, hex) => {
+    expect(light.get(`agent-${name}`), `--agent-${name}`).toBe(hex.toLowerCase());
+  });
+
   test("parsed shadows", () => expect(shadows.length).toBe(3));
   test.each(shadows.map((m) => [m[1], m[2], m[3]]))("shadow-%s", (n, y, blur) => {
     expect(light.get(`elevation-${n}`), `--elevation-${n}`).toBe(
@@ -104,6 +115,19 @@ describe("icons.ts matches design/build/sheets_a.py ICONS", () => {
   );
   test("covers the info icon Toast and Banner use", () =>
     expect(Object.keys(ICONS)).toContain("info"));
+  test("covers the icons the atoms and board use", () =>
+    expect(Object.keys(ICONS)).toEqual(
+      expect.arrayContaining([
+        "chevron-down",
+        "chevron-right",
+        "search",
+        "filter",
+        "lock",
+        "seal",
+        "history",
+        "arrow-right",
+      ]),
+    ));
   test.each(Object.entries(ICONS))("icon %s", (name, icon) => {
     expect(design.get(name), `icon ${name}`).toEqual(icon);
   });
