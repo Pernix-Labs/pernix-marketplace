@@ -96,3 +96,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:47:08Z note — coord 9: corrected gateText -> docState (R11.5, no size trims), strings imported not inlined; 15-line panel markup copy (import splits ItemPage +889, entry +56) held for numbers on post-E3 base, then foreman
 - 2026-11-23T23:47:20Z note — coord 9 worker_done 8c4b348 crossed corrections; follow-up dispatch ctx_b6a11643498c (same terminal) applies them; impl-done and disposal wait for it
 - 2026-11-23T23:48:19Z note — E3 landed f72006e (one-off ctx_15a7060acb2c): entry 40965->40142 (818 B headroom); FormPage 18815->20042, MoveTo 5073->6403, dialogs 2668->3893, /items/new and /edit 59780->60184
+- 2026-11-23T23:49:21Z note — caps raised 163eab2 after coord 13: AnnotateView 10965->11796 (11668); entry 40150 (810 B headroom)
+- 2026-11-23T23:49:21Z worker_done — coord 13, sha ef7806a, delete Undo + A1-A4 (Approve on current version in annotate, Discard on editor switch/delete, notes skeleton); extra Files NoteEditor.tsx, text.ts, view.test.tsx, notes.test.tsx; D1 beforeunload listener; caps 163eab2
+- 2026-11-23T23:49:21Z verify-minted — coord 13 round 1, task task_dd85aee2baf1
