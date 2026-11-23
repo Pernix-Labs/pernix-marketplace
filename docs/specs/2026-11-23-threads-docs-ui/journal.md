@@ -89,3 +89,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:09:30Z note — one-off shared title module + caps dispatched (task_de686c8c03f2). Verifiers for coords 9 (task_69ad32036d49) and 10 (task_c8c3af4a4d40) and e2e tasks held until it lands (spec head build red on card/upload caps)
 - 2026-11-23T19:11:53Z note — C under standing rule msg_204f1dad75b2: Composer group 6144 -> 6576 (6448 + 128; shared title chunk). Pending caps in same commit: ThreadsTab 8113, AttachmentsCard 2621, upload 2350, /items/:id 53607 (report to foreman)
 - 2026-11-23T19:13:04Z note — one-off shared title 01608cb + caps b50f338 merged: ThreadsTab 8113, Composer 6576, AttachmentsCard 2621, upload 2350, /items/:id 53607 (measured 53479); entry 40891/40960; head build green
+- 2026-11-23T19:15:53Z verdict — coord 9 APPROVE
+- 2026-11-23T19:15:53Z note — open nit for final review: threads/Composer.tsx:65,122 aria-busy on Post while a new-thread pending is Failed (should be Sending only)
