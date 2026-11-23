@@ -74,3 +74,5 @@ run: run_bc9f5a809339
 - 2026-11-23T19:00:39Z note — task 9 pre-commit: C sent L1 (thread switch must not trigger guard, Files += ui/guard.tsx + test), L2 (refusal restores image rows), L3 (Reply disabled while an upload row is failed); commit as plain git commit
 - 2026-11-23T19:01:32Z verdict — coord 11 APPROVE
 - 2026-11-23T19:01:32Z note — open nit for final review: attach/upload.tsx:155 in-flight addImage re-adds a row after unmount (stale row on next edit visit)
+- 2026-11-23T19:04:17Z worker_done — coord 9, sha 401c08f, composer, new thread, images, guard (L1-L3 fixed); committed by C after worker's git commit was blocked; ThreadsTab 7782/7803
+- 2026-11-23T19:04:17Z verify-minted — coord 9 round 1, task task_a3328ffbe493
