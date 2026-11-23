@@ -306,7 +306,7 @@ test("fails naming a route over its cap", () => {
 test("form routes cap at 58880, every other route stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
   expect(ROUTE_CAPS).toMatchObject({ "/items/new": 58880, "/items/:id/edit": 58880 });
-  expect(CAPS[FORM]).toBe(17920);
+  expect(CAPS[FORM]).toBe(18048);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };

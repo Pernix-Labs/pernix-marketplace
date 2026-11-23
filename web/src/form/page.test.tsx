@@ -395,4 +395,22 @@ describe("description images (R8)", () => {
     expect(insertAt).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
   });
+
+  test("upload chunk fails on the gesture: error toast, text kept", async () => {
+    const { toastStore } = await import("../ui/toasts");
+    vi.doMock("../attach/upload", () => {
+      throw new Error("chunk");
+    });
+    try {
+      const { insertAt, set } = await files(true);
+      expect(toastStore.get()).toEqual({
+        tone: "error",
+        text: "Couldn't start the upload. Try again.",
+      });
+      expect(insertAt).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("../attach/upload");
+    }
+  });
 });

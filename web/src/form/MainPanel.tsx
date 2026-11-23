@@ -1,11 +1,11 @@
 import { useRef, useState } from "preact/hooks";
 import type { ItemType } from "../api";
-import type { Rows } from "../attach/upload";
 import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
 import { typeLabel } from "../text/labels";
 import { Radio } from "../ui/Radio";
 import { TextField } from "../ui/TextField";
+import { toast } from "../ui/toasts";
 import type { FieldKey, FormValues } from "./state";
 import {
   DESCRIPTION_HELPER,
@@ -16,6 +16,7 @@ import {
   IMAGES_HELPER,
   TITLE_HELPER,
   TYPE_HELPER,
+  UPLOAD_LOAD_FAILED,
 } from "./text";
 
 /** Read-only flag, helper (lock, live note or default) and error of one field, decided by the page. */
@@ -49,7 +50,6 @@ export function MainPanel({
   const title = field("title", TITLE_HELPER);
   const desc = field("description");
   const [m, setM] = useState<Mod | null>(null);
-  const [rows, setRows] = useState<Rows>({});
   const api = useRef<EditorApi>(undefined);
   return (
     <section class="px-panel px-form__panel">
@@ -95,14 +95,17 @@ export function MainPanel({
           onFiles={
             item
               ? (files, spot) =>
-                  import("../attach/upload").then((x) => {
-                    setM(x);
-                    for (const f of files) x.addImage(item, f, spot, api.current, setRows);
-                  })
+                  import("../attach/upload").then(
+                    (x) => {
+                      setM(x);
+                      x.addImages(item, files, spot, api);
+                    },
+                    () => toast("error", UPLOAD_LOAD_FAILED),
+                  )
               : undefined
           }
         />
-        {m && item && <m.ImageRows item={item} rows={rows} set={setRows} api={api} />}
+        {m && <m.ImageRows item={item as string} />}
       </div>
     </section>
   );

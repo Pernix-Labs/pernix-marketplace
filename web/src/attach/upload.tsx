@@ -1,8 +1,10 @@
 import "./upload.css";
+import { useEffect } from "preact/hooks";
 import type { Applied, EventView, NewAttachment, Staged } from "../api";
 import type { Fail, Result } from "../client/http";
 import { command, upload } from "../client/routes";
 import type { EditorApi, Spot } from "../editor/MarkdownEditor";
+import { store, useStore } from "../store";
 import { ruleText } from "../text/rules";
 import { Button } from "../ui/Button";
 import {
@@ -122,48 +124,43 @@ export function UploadRow({
   );
 }
 
-export type Rows = Record<string, Upload & { spot: Spot }>;
-type SetRows = (f: (r: Rows) => Rows) => void;
+/** A description image row (form edit page): upload state plus where its markdown goes. */
+type Row = Upload & { item: string; spot: Spot; api: { current?: EditorApi }; key: string };
+/** Module store so the form group holds only the trigger; rows leave when their editor unmounts. */
+const rows = store<Record<string, Row>>({});
+const put = (r: Row) => rows.set({ ...rows.get(), [r.id]: r });
+const drop = (keep: (r: Row) => boolean) =>
+  rows.set(Object.fromEntries(Object.entries(rows.get()).filter(([, r]) => keep(r))));
 
 /** DS10/D5: upload, add to the item (its itemView stays out of the form), insert at the gesture's spot. */
-export async function addImage(
-  item: string,
-  file: File,
-  spot: Spot,
-  api: EditorApi | undefined,
-  rows: SetRows,
-  id?: string,
-) {
-  const put = (u: Upload) => rows((r) => ({ ...r, [u.id]: { ...u, spot } }));
-  const u = await start(item, file, put, id);
-  if (u.state !== "done") return;
-  // Own key: the upload's id keys a different route.
-  const { r, id: at } = await addFile(item, u, crypto.randomUUID());
-  if (at) api?.insertAt(`![${toNew(u).name}](${at})`, spot);
-  else put({ ...u, state: "failed", error: r.ok ? "" : uploadError(r.fail, file.size) });
+export function addImages(item: string, files: File[], spot: Spot, api: Row["api"]) {
+  for (const file of files) {
+    // The add key is the row's own: the upload's id keys a different route, Retry reuses both.
+    const id = crypto.randomUUID();
+    addImage({ item, spot, api, file, id, key: crypto.randomUUID(), state: "uploading" });
+  }
 }
 
-/** Description image rows (form edit page); a removed row's attachment stays on the item. */
-export function ImageRows({
-  item,
-  rows,
-  set,
-  api,
-}: {
-  item: string;
-  rows: Rows;
-  set: SetRows;
-  api: { current?: EditorApi };
-}) {
-  const list = Object.values(rows);
+export async function addImage(row: Row) {
+  const u = await start(row.item, row.file, (u) => put({ ...row, ...u }), row.id);
+  if (u.state !== "done") return;
+  const { r, id: at } = await addFile(row.item, u, row.key);
+  if (at) row.api.current?.insertAt(`![${toNew(u).name}](${at})`, row.spot);
+  else put({ ...row, ...u, state: "failed", error: r.ok ? "" : uploadError(r.fail, u.file.size) });
+}
+
+/** Description image rows of `item`; a removed row's attachment stays on the item. */
+export function ImageRows({ item }: { item: string }) {
+  const list = Object.values(useStore(rows)).filter((r) => r.item === item);
+  useEffect(() => () => drop((r) => r.item !== item), [item]);
   return (
     <>
       {list.map((u) => (
         <UploadRow
           key={u.id}
           u={u}
-          onRetry={() => addImage(item, u.file, u.spot, api.current, set, u.id)}
-          onRemove={() => set(({ [u.id]: _, ...r }) => r)}
+          onRetry={() => addImage(u)}
+          onRemove={() => drop((r) => r.id !== u.id)}
         />
       ))}
       {list.length > 0 && <p class="px-field__helper">{IMAGES_ADDED}</p>}

@@ -73,6 +73,7 @@ export const TITLE_HELPER = "Up to 120 characters.";
 export const DESCRIPTION_HELPER = "Markdown.";
 export const IMAGES_HELPER = "Markdown. Paste or drop images.";
 export const IMAGES_AFTER_CREATE = "Add images after the item is created.";
+export const UPLOAD_LOAD_FAILED = "Couldn't start the upload. Try again.";
 export const DESCRIPTION_PLACEHOLDER = "Describe the outcome, constraints and how to verify it.";
 export const PROJECT_HELPER = "Prefilled from the board filter.";
 export const REPO_HELPER = "The item lives in this repo's board.";
