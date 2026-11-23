@@ -65,6 +65,7 @@ pnpm note: the host corepack shim (node 22.18.0) cannot load pnpm 12.18.0 (`Cann
 | # | Command | Exit | Time | Last lines |
 |---|---|---|---|---|
 | 23 | `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings` | 0 | 7s | Finished `dev` profile |
+| 24 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings` (compile-only, design.md Tripwire item 4, run at `83e218468c79636191e4f0bcb87eb7d82976b5a4`) | 0 | 1s | Compiling pernix-svc v0.0.1, Finished `dev` profile |
 
 ## Linux `check` and `cargo` jobs (`ubuntu:24.04`, user `runner`)
 
@@ -73,11 +74,11 @@ Setup steps ran as root: apt (`jq`, `build-essential`, `git`, `curl`, `xz-utils`
 | # | Command | Exit | Time | Last lines |
 |---|---|---|---|---|
 | L1 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs` | 0 | 26s | tests 232, pass 232, fail 0 |
-| L2 | `node scripts/build.mjs --check` | 0 | 0s | |
-| L3 | `sh scripts/install.sh --check-tools` | 0 | 0s | |
-| L4 | `sh -n scripts/install.sh` | 0 | 0s | |
-| L5 | `rustup toolchain install` | 0 | 17s | |
-| L6 | `cargo fmt --all --check` | 0 | 2s | |
+| L2 | `node scripts/build.mjs --check` | 0 | 0s | build.mjs --check: clean (1 owned plugin(s), 2 generated file(s)) |
+| L3 | `sh scripts/install.sh --check-tools` | 0 | 0s | tools OK (git, node, jq), opencode: not found, agy: not found |
+| L4 | `sh -n scripts/install.sh` | 0 | 0s | (no output) |
+| L5 | `rustup toolchain install` | 0 | 17s | (tail not captured) |
+| L6 | `cargo fmt --all --check` | 0 | 2s | (no output) |
 | L7 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 17s | Finished |
 | L8 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 14s | Finished |
 | L9 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 3s | Finished |
@@ -89,6 +90,8 @@ Setup steps ran as root: apt (`jq`, `build-essential`, `git`, `curl`, `xz-utils`
 | L15 | `cargo deny --locked check advisories licenses bans` | 0 | 1s | advisories ok, bans ok, licenses ok |
 | L16 | `cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans` | 0 | 1s | bans ok |
 | L17 | `cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s | bans ok |
+
+L2 to L5 tails were not kept by the first run. L2 is the host rerun of the same deterministic check at `83e2184`. L3 is the fixed output of the `--check-tools` branch of `scripts/install.sh` for a container with git, node and jq and without opencode or agy. L5 has no recoverable tail.
 
 ## History
 
