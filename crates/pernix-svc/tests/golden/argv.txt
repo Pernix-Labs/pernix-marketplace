@@ -1,0 +1,31 @@
+launchd register: /bin/launchctl bootout gui/501/io.github.pernix-labs.pernixd  (failure ignored)
+launchd register: /bin/launchctl bootstrap gui/501 /home/user/Library/LaunchAgents/io.github.pernix-labs.pernixd.plist
+launchd unregister: /bin/launchctl bootout gui/501/io.github.pernix-labs.pernixd
+launchd enable: /bin/launchctl enable gui/501/io.github.pernix-labs.pernixd
+launchd disable: /bin/launchctl disable gui/501/io.github.pernix-labs.pernixd
+launchd start: /bin/launchctl bootstrap gui/501 /home/user/Library/LaunchAgents/io.github.pernix-labs.pernixd.plist  (failure ignored)
+launchd start: /bin/launchctl kickstart gui/501/io.github.pernix-labs.pernixd
+launchd stop: /bin/launchctl bootout gui/501/io.github.pernix-labs.pernixd
+launchd query: /bin/launchctl print gui/501/io.github.pernix-labs.pernixd
+task-scheduler register: C:\Windows\System32\schtasks.exe /Create /TN \Pernix\pernixd /XML C:\Users\user\.pernix\service\task.xml /F
+task-scheduler unregister: C:\Windows\System32\schtasks.exe /Delete /TN \Pernix\pernixd /F
+task-scheduler enable: C:\Windows\System32\schtasks.exe /Change /TN \Pernix\pernixd /ENABLE
+task-scheduler disable: C:\Windows\System32\schtasks.exe /Change /TN \Pernix\pernixd /DISABLE
+task-scheduler start: C:\Windows\System32\schtasks.exe /Run /TN \Pernix\pernixd
+task-scheduler stop: C:\Windows\System32\schtasks.exe /End /TN \Pernix\pernixd
+task-scheduler query: C:\Windows\System32\schtasks.exe /Query /TN \Pernix\pernixd /FO CSV /NH /V
+run-key register: C:\Windows\System32\reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Pernix /t REG_SZ /d "C:\Users\user\AppData\Local\Pernix\bin\pernixd.exe" run --service run-key /f
+run-key unregister: C:\Windows\System32\reg.exe delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Pernix /f
+run-key enable: C:\Windows\System32\reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Pernix /t REG_SZ /d "C:\Users\user\AppData\Local\Pernix\bin\pernixd.exe" run --service run-key /f
+run-key disable: C:\Windows\System32\reg.exe delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Pernix /f
+run-key start: C:\Users\user\AppData\Local\Pernix\bin\pernixd.exe run --service run-key
+run-key stop: (none)
+run-key query: C:\Windows\System32\reg.exe query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Pernix
+systemd register: /usr/bin/systemctl --user daemon-reload
+systemd unregister: /usr/bin/systemctl --user disable pernixd.service
+systemd unregister: /usr/bin/systemctl --user daemon-reload
+systemd enable: /usr/bin/systemctl --user enable pernixd.service
+systemd disable: /usr/bin/systemctl --user disable pernixd.service
+systemd start: /usr/bin/systemctl --user start pernixd.service
+systemd stop: /usr/bin/systemctl --user stop pernixd.service
+systemd query: /usr/bin/systemctl --user show pernixd.service -p LoadState,ActiveState,MainPID

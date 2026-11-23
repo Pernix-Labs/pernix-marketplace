@@ -37,6 +37,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
       - run: cargo clippy -p pernix-orca --lib --locked -- -D warnings
+      - run: PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo test --workspace --all-features --locked
       - run: cargo test -p pernix-orca --all-features --locked

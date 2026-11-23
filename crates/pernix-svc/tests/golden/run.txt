@@ -1,0 +1,1 @@
+"C:\Users\user\AppData\Local\Pernix\bin\pernixd.exe" run --service run-key
