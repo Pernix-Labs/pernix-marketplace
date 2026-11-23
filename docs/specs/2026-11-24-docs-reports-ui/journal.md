@@ -66,3 +66,6 @@ run: run_7337d647eaea
 - 2026-11-23T23:26:37Z note — coord 11 verify nit: selection-bar mark only on mount (mobile range change emits none); B16 first selection fine
 - 2026-11-23T23:26:56Z note — coord 7 Q msg_ce69d5c61660: static ConfirmDialog in DocHead loaded the Approve dialog with the tab (+~2.1 KB docs/annotate = eager gesture-only code). Ruled (b): lazy-load on Approve gesture (Header pattern). Design amendment to record at closeout: DS5/Budgets Confirm is gesture-loaded from DocHead, not in the docs group.
 - 2026-11-23T23:28:23Z note — coord 7 done 84b34b4 merged (Files widened: docs/DocsTab.tsx); ConfirmDialog now its own gesture group (1322 B, no cap yet); overs: DocsTab, AnnotateView, ReportsTab, confirm, FormPage, /docs, /reports, at, at+note; entry 40922. Task 18 must cover confirm chunk abort + Retry in DocHead and Header.
+- 2026-11-23T23:29:37Z note — caps raised dcd2f6f after coord 7: DocsTab ->7000, ReportsTab ->5540, AnnotateView ->9213, confirm ->2421, ConfirmDialog new 1446 (1318), /docs ->58550, /reports ->57090, at ->60763, at+note ->64329; entry 40923
+- 2026-11-23T23:29:37Z worker_done — coord 7, sha 84b34b4, Approve, confirm lazy on gesture, current-version guard; Files widened DocsTab.tsx; caps in dcd2f6f; verify on head
+- 2026-11-23T23:29:37Z verify-minted — coord 7 round 1, task task_caa76ba698ed
