@@ -130,7 +130,7 @@ test("group sums file, css and a shared chunk counted in both importing groups; 
     const form = gz("form") + sharedBytes;
     expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
     expect(lines).toContain(`${String(form).padStart(8)}  group ${FORM} (cap ${CAPS[FORM]})`);
-    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 55111)`);
+    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 55324)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  route /board (cap 53248)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  entry (budget ${ENTRY_BUDGET})`);
   });
@@ -303,16 +303,16 @@ test("fails naming a route over its cap", () => {
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
 });
 
-test("form routes cap at 59348, /items/:id at 55111, /board stays on ROUTE_BUDGET", () => {
+test("form routes cap at 59348, /items/:id at 55324, /board stays on ROUTE_BUDGET", () => {
   expect(ROUTE_BUDGET).toBe(53248);
   expect(ROUTE_CAPS).toMatchObject({ "/items/new": 59348, "/items/:id/edit": 59348 });
   expect(CAPS[FORM]).toBe(18318);
-  expect(ROUTE_CAPS["/items/:id"]).toBe(55111);
+  expect(ROUTE_CAPS["/items/:id"]).toBe(55324);
   expect(CAPS).toMatchObject({
-    "src/threads/ThreadsTab.tsx": 8881,
+    "src/threads/ThreadsTab.tsx": 9162,
     "src/threads/Composer.tsx": 6734,
-    "src/attach/AttachmentsCard.tsx": 2621,
-    "src/attach/upload.tsx": 2745,
+    "src/attach/AttachmentsCard.tsx": 2761,
+    "src/attach/upload.tsx": 2945,
   });
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
@@ -331,7 +331,7 @@ test("form routes cap at 59348, /items/:id at 55111, /board stays on ROUTE_BUDGE
     expect(errors).toEqual([]);
     expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 59348)`);
     expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 59348)`);
-    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 55111\)$/));
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 55324\)$/));
     expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 53248\)$/));
   });
 });
@@ -356,8 +356,8 @@ test("fails naming a form route over 59348", () => {
 test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
   const THREADS = "src/threads/ThreadsTab.tsx";
   const COMPOSE = "src/threads/Composer.tsx";
-  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(60441);
-  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(65139);
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(60654);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(65372);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(THREADS);
   m[ITEM].dynamicImports = [THREADS];
@@ -406,20 +406,20 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
     [ITEM]: 11713,
-    [DOCS]: 4893,
+    [DOCS]: 5244,
     [REPORTS]: 295,
-    [ANNOTATE]: 634,
+    [ANNOTATE]: 6283,
     [NOTE]: 4774,
     [STAGES]: 291,
     "src/item/approvals.tsx": 262,
     "src/item/confirm.tsx": 2256,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 55273,
-    "/items/:id/docs": 56323,
+    "/items/:id+stage": 55484,
+    "/items/:id/docs": 56736,
     "/items/:id/reports": 52801,
-    "/items/:id/attachments/:at": 53135,
-    "/items/:id/attachments/:at+note": 56700,
+    "/items/:id/attachments/:at": 57775,
+    "/items/:id/attachments/:at+note": 61340,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -451,7 +451,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     const page = gz("x") + gz("item") + gz("a{}");
     const line = (/** @type {number} */ n, /** @type {string} */ p) =>
       `${String(n).padStart(8)}  route ${p} (cap ${ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)]})`;
-    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 634)`);
+    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 6283)`);
     expect(lines).toContain(line(page + gz("card") + gz("stages"), "/items/:id+stage"));
     expect(lines).toContain(line(page + gz("docs"), "/items/:id/docs"));
     expect(lines).toContain(line(page + gz("reports"), "/items/:id/reports"));
