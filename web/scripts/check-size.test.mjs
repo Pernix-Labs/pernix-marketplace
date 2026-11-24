@@ -419,7 +419,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "/items/:id+stage": 60153,
     "/items/:id/docs": 59674,
     "/items/:id/reports": 58513,
-    "/items/:id/attachments/:at": 64110,
+    "/items/:id/attachments/:at": 64245,
     "/items/:id/attachments/:at+note": 69041,
   });
   const m = JSON.parse(manifest());

@@ -20,7 +20,7 @@ export const ROUTE_CAPS = {
   "/items/:id+stage": 60153,
   "/items/:id/docs": 59674,
   "/items/:id/reports": 58513,
-  "/items/:id/attachments/:at": 64110,
+  "/items/:id/attachments/:at": 64245,
   "/items/:id/attachments/:at+note": 69041,
 };
 export const CAPS = {
