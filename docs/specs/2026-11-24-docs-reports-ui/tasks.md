@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-23T22:46:26Z
-updatedAt: 2026-11-23T22:47:36Z
+updatedAt: 2026-11-24T00:56:22Z
 approvedAt: 2026-11-23T22:47:36Z
-completedAt: null
+completedAt: 2026-11-24T00:56:22Z
 ---
 
 # Tasks: Docs, approvals, annotation and reports (item page)
@@ -40,7 +40,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
 
 ## Tasks
 
-- [ ] 1 Lazy shells, tabs, annotate route, gesture loaders, new caps (measure first)
+- [x] 1 Lazy shells, tabs, annotate route, gesture loaders, new caps (measure first)
   - Files: web/scripts/check-size.mjs, web/scripts/check-size.test.mjs, web/src/routes.ts, web/src/router.test.ts, web/e2e/routes.spec.ts, web/e2e/threads-lazy.spec.ts, web/src/item/ItemPage.tsx, web/src/item/panels.tsx, web/src/item/item.css, web/src/item/item.test.tsx, web/src/item/Header.tsx, web/src/item/Details.tsx, web/src/item/StageCard.tsx, web/src/item/stages.tsx, web/src/item/approvals.tsx, web/src/item/confirm.tsx, web/src/reports/count.ts, web/src/reports/count.test.ts, web/src/docs/DocsTab.tsx, web/src/reports/ReportsTab.tsx, web/src/annotate/AnnotateView.tsx, web/src/annotate/NoteEditor.tsx
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web test && pnpm --dir web run build && pnpm --dir web run e2e routes.spec.ts item.spec.ts threads-lazy.spec.ts; worker_done body lists entry, every group and every route line (measured and cap); commit quotes the human ruling; `git diff --name-only` shows only Files
@@ -58,7 +58,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: entry <= 40 960 B hard: over -> stop and `orca orchestration ask` with numbers (design RK1: DS2 must net ~0). Every other line: set here at measured + 128 B.
 
-- [ ] 2 Fake daemon: per-attachment rendered and notes, review/QA fixtures, command handlers
+- [x] 2 Fake daemon: per-attachment rendered and notes, review/QA fixtures, command handlers
   - Files: web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/fake.spec.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web run build && pnpm --dir web run e2e fake.spec.ts; `git diff --name-only` shows only Files
@@ -70,7 +70,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must pass every cap as task 1 left it. Never edit a cap.
 
-- [ ] 3 Pure models: review text tables, rendered cache, doc state and record, reports model
+- [x] 3 Pure models: review text tables, rendered cache, doc state and record, reports model
   - Files: web/src/text/review.ts, web/src/text/review.test.ts, web/src/docs/rendered.ts, web/src/docs/rendered.test.ts, web/src/docs/model.ts, web/src/docs/model.test.ts, web/src/docs/text.ts, web/src/reports/model.ts, web/src/reports/model.test.ts, web/src/reports/text.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web test src/text/review.test.ts src/docs src/reports/model.test.ts && pnpm --dir web run build; `git diff --name-only` shows only Files
@@ -84,7 +84,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must pass every cap as task 1 left it. Never edit a cap.
 
-- [ ] 4 Annotation pure modules: blocks, range, delete-after-window store
+- [x] 4 Annotation pure modules: blocks, range, delete-after-window store
   - Files: web/src/annotate/blocks.ts, web/src/annotate/blocks.test.ts, web/src/annotate/range.ts, web/src/annotate/range.test.ts, web/src/annotate/deletes.ts, web/src/annotate/deletes.test.ts, web/src/annotate/text.ts
   - Isolation: worktree
   - Verify: pnpm --dir web run typecheck && pnpm --dir web run lint && pnpm --dir web test src/annotate && pnpm --dir web run build; `git diff --name-only` shows only Files
@@ -98,7 +98,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: adds no bundle bytes (module not imported by the app yet). `pnpm --dir web run build` must pass every cap as task 1 left it. Never edit a cap.
 
-- [ ] 5 Confirm dialog, header Review/Approve merge/Override, round-cap banner
+- [x] 5 Confirm dialog, header Review/Approve merge/Override, round-cap banner
   - Deps: 1, 3
   - Files: web/src/item/ConfirmDialog.tsx, web/src/item/confirm.tsx, web/src/item/confirm.css, web/src/item/confirm.test.tsx, web/src/item/Header.tsx, web/src/item/Notice.tsx, web/src/item/header-actions.test.tsx
   - Isolation: worktree
@@ -113,7 +113,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: item group `src/item/ItemPage.tsx`, confirm group `src/item/confirm.tsx`, routes `/items/:id`, `/items/:id+stage`, `/items/:id/docs`, `/items/:id/reports`, `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`, `/items/:id/threads`, `/items/:id/threads+compose`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 6 Docs tab: switcher, default doc, rendered body, doc header record, missing and One-Off states
+- [x] 6 Docs tab: switcher, default doc, rendered body, doc header record, missing and One-Off states
   - Deps: 1, 3
   - Files: web/src/docs/DocsTab.tsx, web/src/docs/DocHead.tsx, web/src/docs/docs.css, web/src/docs/docs.test.tsx, web/src/docs/text.ts
   - Isolation: worktree
@@ -127,7 +127,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: docs group `src/docs/DocsTab.tsx`, routes `/items/:id/docs`, `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note` (DocHead shared chunk). Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 7 Approve with confirmation, hash of the rendered version, mismatch re-render
+- [x] 7 Approve with confirmation, hash of the rendered version, mismatch re-render
   - Deps: 5, 6
   - Files: web/src/docs/DocHead.tsx, web/src/docs/approve.test.tsx, web/src/docs/text.ts
   - Isolation: worktree
@@ -139,7 +139,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: docs group `src/docs/DocsTab.tsx`, routes `/items/:id/docs`, `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 8 Approvals panel: Auto Approve menu/sheet, Auto Merge toggle
+- [x] 8 Approvals panel: Auto Approve menu/sheet, Auto Merge toggle
   - Deps: 1
   - Files: web/src/item/Details.tsx, web/src/item/approvals.tsx, web/src/item/approvals.css, web/src/item/approvals.test.tsx
   - Isolation: worktree
@@ -152,7 +152,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: item group `src/item/ItemPage.tsx`, approvals group `src/item/approvals.tsx`, routes `/items/:id`, `/items/:id+stage`, `/items/:id/docs`, `/items/:id/reports`, `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`, `/items/:id/threads`, `/items/:id/threads+compose`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 9 Stage cards: Specifying, Code Review, QA
+- [x] 9 Stage cards: Specifying, Code Review, QA
   - Deps: 1, 3
   - Files: web/src/item/StageCard.tsx, web/src/item/stages.tsx, web/src/item/stages.css, web/src/item/stages.test.tsx
   - Isolation: worktree
@@ -165,7 +165,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: item group `src/item/ItemPage.tsx`, stages group `src/item/stages.tsx`, routes `/items/:id`, `/items/:id+stage`, `/items/:id/docs`, `/items/:id/reports`, `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`, `/items/:id/threads`, `/items/:id/threads+compose`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 10 Annotation view: blocks with gutter, spec doc and custom file headers, non-markdown and unknown
+- [x] 10 Annotation view: blocks with gutter, spec doc and custom file headers, non-markdown and unknown
   - Deps: 4, 6
   - Files: web/src/annotate/AnnotateView.tsx, web/src/annotate/annotate.css, web/src/annotate/view.test.tsx, web/src/annotate/text.ts
   - Isolation: worktree
@@ -177,7 +177,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: annotate group `src/annotate/AnnotateView.tsx`, routes `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 11 Selection: mouse, long press, keyboard range, Selection bar
+- [x] 11 Selection: mouse, long press, keyboard range, Selection bar
   - Deps: 10
   - Files: web/src/annotate/AnnotateView.tsx, web/src/annotate/Selection.tsx, web/src/annotate/selection.test.tsx, web/src/annotate/annotate.css
   - Isolation: worktree
@@ -189,7 +189,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: annotate group `src/annotate/AnnotateView.tsx`, routes `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 12 Notes panel and note editor: add, edit, refusals, leave guard
+- [x] 12 Notes panel and note editor: add, edit, refusals, leave guard
   - Deps: 11
   - Files: web/src/annotate/AnnotateView.tsx, web/src/annotate/Notes.tsx, web/src/annotate/notes.ts, web/src/annotate/NoteEditor.tsx, web/src/annotate/notes.test.tsx, web/src/annotate/annotate.css, web/src/annotate/text.ts
   - Isolation: worktree
@@ -202,7 +202,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: annotate group `src/annotate/AnnotateView.tsx`, note group `src/annotate/NoteEditor.tsx`, routes `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 13 Delete with 6 s Undo (send after the window), leave-inside-window behaviour
+- [x] 13 Delete with 6 s Undo (send after the window), leave-inside-window behaviour
   - Deps: 12
   - Files: web/src/annotate/AnnotateView.tsx, web/src/annotate/Notes.tsx, web/src/annotate/undo.test.tsx, web/src/annotate/annotate.css
   - Isolation: worktree
@@ -214,7 +214,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: annotate group `src/annotate/AnnotateView.tsx`, routes `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 14 Request changes bar and Sent state; markdown attachments open the annotation view
+- [x] 14 Request changes bar and Sent state; markdown attachments open the annotation view
   - Deps: 13
   - Files: web/src/annotate/AnnotateView.tsx, web/src/annotate/RequestBar.tsx, web/src/annotate/request.test.tsx, web/src/annotate/annotate.css, web/src/annotate/text.ts, web/src/attach/AttachmentsCard.tsx, web/src/attach/card.test.tsx
   - Isolation: worktree
@@ -227,7 +227,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: annotate group `src/annotate/AnnotateView.tsx`, attachments group `src/attach/AttachmentsCard.tsx`, routes `/items/:id`, `/items/:id+stage`, `/items/:id/attachments/:at`, `/items/:id/attachments/:at+note`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 15 Reports tab: Code Review and QA cards, selection, rendered report, QA run table, empty and Running
+- [x] 15 Reports tab: Code Review and QA cards, selection, rendered report, QA run table, empty and Running
   - Deps: 1, 3
   - Files: web/src/reports/ReportsTab.tsx, web/src/reports/RunTable.tsx, web/src/reports/reports.css, web/src/reports/reports.test.tsx, web/src/reports/text.ts
   - Isolation: worktree
@@ -239,7 +239,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: `pnpm --dir web run build` passes, or fails only in `check-size.mjs` on this task's own lines: reports group `src/reports/ReportsTab.tsx`, route `/items/:id/reports`. Never edit `check-size.mjs` (C owns caps after task 1). Over on an own line from this task's feature code -> quote the `check-size.mjs` output lines in worker_done; C raises to measured + 128 (foreman standing rule msg_204f1dad75b2, human ruling quoted in C's commit). Entry over 40 960 B, any other line over, or bytes from duplication or eager gesture-only code -> stop and `orca orchestration ask` with numbers.
 
-- [ ] 16 E2E: Docs, confirmations, Approvals, stage cards, header actions
+- [x] 16 E2E: Docs, confirmations, Approvals, stage cards, header actions
   - Deps: 2, 5, 7, 8, 9
   - Files: web/e2e/docs.spec.ts, web/e2e/confirm.spec.ts, web/e2e/approvals.spec.ts, web/e2e/stages.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Isolation: worktree
@@ -253,7 +253,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: adds no bundle bytes (tests only). `pnpm --dir web run build` must pass every cap as task 1 left it. Never edit a cap.
 
-- [ ] 17 E2E: annotation view and delete Undo
+- [x] 17 E2E: annotation view and delete Undo
   - Deps: 14, 16
   - Files: web/e2e/annotate.spec.ts, web/e2e/annotate-delete.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Isolation: worktree
@@ -265,7 +265,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: adds no bundle bytes (tests only). `pnpm --dir web run build` must pass every cap as task 1 left it. Never edit a cap.
 
-- [ ] 18 E2E: Reports, payload safety, lazy loading, a11y, perf B14-B16, idle budget
+- [x] 18 E2E: Reports, payload safety, lazy loading, a11y, perf B14-B16, idle budget
   - Deps: 15, 17
   - Files: web/e2e/reports.spec.ts, web/e2e/review-safety.spec.ts, web/e2e/docs-lazy.spec.ts, web/e2e/a11y.spec.ts, web/e2e/perf.spec.ts, web/e2e/budget.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Isolation: worktree
@@ -281,7 +281,7 @@ Every task carries **Rules** (requirements.md "Standing rules", verbatim), **Sea
   - Seams (never edit): `web/src/api/*.ts` (generated), `web/src/text/labels.ts`, `web/src/board/filters.ts`, `web/src/item/pr.ts`, `web/src/item/seal.ts`, `web/src/item/lww.ts`, `web/src/move/flow.ts`, `web/src/form/locks.ts`. Read-only imports (`docLabel`, `stageLabel`) allowed.
   - Size: adds no bundle bytes (tests only). `pnpm --dir web run build` must pass every cap as task 1 left it. Never edit a cap.
 
-- [ ] 19 CI record and closeout: cap table, requirement-to-test table
+- [x] 19 CI record and closeout: cap table, requirement-to-test table
   - Deps: 18
   - Files: docs/specs/2026-11-24-docs-reports-ui/closeout.md
   - Isolation: worktree
