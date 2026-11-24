@@ -395,3 +395,39 @@ async fn routes_table_matches_listeners() {
     }
     d.stop();
 }
+
+/// R4 routes on an open item: path answers, show changes and restore refuse 409 with their
+/// reason and text; bad and unknown ids are 400 and 404 on all three (R4.3, R4.7, R4.10).
+#[tokio::test(flavor = "current_thread")]
+async fn seal_and_path_routes_on_an_open_item() {
+    use support::world::{create, err, human, ok, one_repo, seed_session};
+    let mut d = Daemon::new("seal-routes");
+    one_repo(&d, "alice", &["a1"]);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    let id = create(&h, "c1", "one-off", "Open").await;
+    let p = ok(&h.get(&format!("/api/items/{id}/path")).await);
+    let dir = Path::new(p["path"].as_str().expect("path"));
+    assert!(dir.is_absolute() && dir.join("item.md").is_file(), "{p}");
+    let e = err(&h.get(&format!("/api/items/{id}/seal")).await, 409);
+    assert_eq!(e["detail"]["store"]["code"], "seal-source-missing", "{e}");
+    let restore = format!("/api/items/{id}/seal/restore");
+    let e = err(&h.send("POST", &restore, Bytes::new()).await, 409);
+    assert_eq!(e["detail"]["store"]["code"], "not-tampered", "{e}");
+    assert_eq!(
+        e["message"],
+        "this item matches its seal; nothing to restore"
+    );
+    for (m, tail) in [("GET", "seal"), ("POST", "seal/restore"), ("GET", "path")] {
+        let r = h
+            .send(m, &format!("/api/items/bad/{tail}"), Bytes::new())
+            .await;
+        assert_eq!(r.status, 400, "{m} {tail}");
+        let r = h
+            .send(m, &format!("/api/items/it_0000000000/{tail}"), Bytes::new())
+            .await;
+        assert_eq!(err(&r, 404)["kind"], "not-found", "{m} {tail}");
+    }
+    d.stop();
+}

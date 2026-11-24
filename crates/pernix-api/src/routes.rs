@@ -174,6 +174,9 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/items", On::Both),
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
+    r("GET", "/api/items/{id}/seal", On::Both),
+    r("POST", "/api/items/{id}/seal/restore", On::Both),
+    r("GET", "/api/items/{id}/path", On::Both),
     r("POST", "/api/items/{id}/uploads", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}/rendered", On::Both),
@@ -203,6 +206,9 @@ pub fn router() -> Router<Conn> {
         .route("/api/board/search", get(search))
         .route("/api/items", post(create))
         .route("/api/items/{id}", get(item))
+        .route("/api/items/{id}/seal", get(seal))
+        .route("/api/items/{id}/seal/restore", post(restore))
+        .route("/api/items/{id}/path", get(item_path))
         .route("/api/items/{id}/commands", post(command))
         .route("/api/items/{id}/uploads", post(uploads))
         .route("/api/items/{id}/attachments/{at}", get(attachment))
@@ -808,6 +814,48 @@ async fn item(
     .await
 }
 
+/// DS8 show changes; any authenticated reader.
+async fn seal(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, _| Ok(to_json(&core.seal_changes(id)?))).await
+}
+
+/// DS9 restore: human only (Q-D1), then the store restore.
+async fn restore(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    who.human_only(Action::Override)?;
+    let r = with_core(&c.app, move |core, _| Ok(to_json(&core.restore(id)?))).await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// DS10 absolute item dir.
+async fn item_path(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, _| {
+        let p = core.item_path(id)?;
+        Ok(to_json(&wire::ItemPath {
+            path: &p.to_string_lossy(),
+        }))
+    })
+    .await
+}
+
 /// No axum body limit here: `read_capped` refuses past the media cap with 413 (R5.11, R9.1).
 async fn uploads(
     _g: Gate,
@@ -1181,7 +1229,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 23);
+        assert_eq!(ROUTES.len(), 26);
     }
 
     #[test]

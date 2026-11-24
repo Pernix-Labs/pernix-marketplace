@@ -1175,8 +1175,59 @@ impl Core {
                 let slot = self.src[usize::from(self.index.source(ix))];
                 pr_url(self.repos[slot].remote.as_deref()?, pr.number)
             }),
-            tampered: None,
+            // DS7: computed at read, not cached; a git failure leaves `[]` beside `seal: mismatch`.
+            tampered: Some(match entry.map(|e| e.seal) {
+                Some(SealState::Checked(SealCheck::Mismatch, _)) => self
+                    .slot_of(item.id)
+                    .ok()
+                    .and_then(|s| self.repos[s].repo.as_ref())
+                    .and_then(|r| r.seal_paths(item.id).ok())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            }),
         }
+    }
+
+    /// DS8 show changes of a sealed item.
+    pub fn seal_changes(&self, id: ItemId) -> Result<wire::SealChanges, CoreError> {
+        let slot = self.slot_of(id)?;
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        repo.seal_changes(id).map_err(CoreError::Store)
+    }
+
+    /// DS9 restore: sealed bytes back, seal re-checked, derived refreshed, `seal-restored`
+    /// reported to watchers. The write commits by the normal due.
+    pub fn restore(&mut self, id: ItemId) -> Result<wire::Restored, CoreError> {
+        let slot = self.slot_of(id)?;
+        let now = self.cfg.clock.now();
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let paths = repo.restore_sealed(id, now).map_err(CoreError::Store)?;
+        // shortcut: re-checks every sealed item of this repo (Index has no per-id seal setter); restore is rare.
+        self.index.verify_seals(&[&*repo], now);
+        self.rederive(&[id], false);
+        let report = StoreError::SealRestored {
+            item: id,
+            paths: paths.iter().map(|p| PathBuf::from(&*p.path)).collect(),
+        };
+        self.log.report(id, &report, now);
+        self.repos[slot].reports.push(report);
+        Ok(wire::Restored { item: id, paths })
+    }
+
+    /// DS10 absolute item dir.
+    pub fn item_path(&self, id: ItemId) -> Result<PathBuf, CoreError> {
+        let slot = self.slot_of(id)?;
+        self.repos[slot]
+            .repo
+            .as_ref()
+            .and_then(|r| r.item_dir(id))
+            .ok_or(CoreError::NotFound(id))
     }
 
     /// Stages upload bytes in the item's repo (R9.1, R9.2).

@@ -186,6 +186,12 @@ pub enum Item {
     List(List),
     /// GET /api/items/{id}
     Show(Show),
+    /// Show what changed in a tampered sealed item. GET /api/items/{id}/seal
+    Seal(IdOnly),
+    /// Restore a tampered sealed item (human only). POST /api/items/{id}/seal/restore
+    Restore(IdOnly),
+    /// Absolute path of the item dir. GET /api/items/{id}/path
+    Path(IdOnly),
     /// Move. POST /api/items/{id}/commands
     Move(Move),
     /// Start (records only). POST /api/items/{id}/commands

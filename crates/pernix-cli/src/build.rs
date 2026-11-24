@@ -457,6 +457,28 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             p.html = s.html;
             p.shape = Shape::Item;
         }
+        I::Seal(s) => {
+            p.steps
+                .push(Step::Read(Route::new(forms::SEAL, Some(Ref::Id(s.id)))));
+            p.shape = Shape::Seal;
+        }
+        I::Restore(s) => {
+            p.steps.push(Step::Mutate {
+                route: Route::new(forms::RESTORE, Some(Ref::Id(s.id))),
+                body: BodyT {
+                    json: Vec::new(),
+                    holes: Vec::new(),
+                },
+            });
+            p.shape = Shape::Restore;
+        }
+        I::Path(s) => {
+            p.steps.push(Step::Read(Route::new(
+                forms::ITEM_PATH,
+                Some(Ref::Id(s.id)),
+            )));
+            p.shape = Shape::Other;
+        }
         I::Move(m) => {
             let kind = CommandKind::Move(MoveArgs {
                 to: m.to,
