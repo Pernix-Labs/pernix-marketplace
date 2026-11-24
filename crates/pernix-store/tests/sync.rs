@@ -383,3 +383,91 @@ fn ahead_counts_unpushed_commits_also_when_push_is_forbidden() {
     drop(repo);
     assert_eq!(open(&s, &main, false, 7).ahead(), 1, "recounted at open");
 }
+
+/// R5.2: two clones resolving the same LWW pair write byte-identical `lww` lines naming the
+/// differing fields and both machines (DS12).
+#[test]
+fn two_clones_resolve_same_pair_to_identical_lww_lines() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let side = s.bare("side.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let mut a = open(&s, &a_main, true, 0);
+    let id = item(1).id;
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, true, 3);
+    let machine = |m| pernix_model::text::parse_machine_name(m).unwrap();
+    a.set_machine(&machine("linux-09bc")).unwrap();
+    b.set_machine(&machine("mac-7f3a")).unwrap();
+
+    let mut ia = a.load(id).unwrap();
+    ia.title = "title from a".into();
+    a.save(&ia, Millis(100)).unwrap();
+    let mut ib = b.load(id).unwrap();
+    ib.skips = ib.skips.with(pernix_model::Stage::Qa);
+    b.save(&ib, Millis(200)).unwrap(); // later `wrote`: B's unit wins
+    a.commit(Millis(210)).unwrap();
+    b.commit(Millis(210)).unwrap();
+    // B's commit reaches A through a side remote; A's commit reaches B through origin.
+    s.ok(
+        b.data_dir(),
+        &["push", "-q", side.to_str().unwrap(), "pernix:pernix"],
+    );
+    let push = a.push_job().unwrap();
+    a.record_push(push.run(), Millis(220)).unwrap();
+    s.ok(
+        &a_main,
+        &["remote", "set-url", "origin", side.to_str().unwrap()],
+    );
+    let job = a.fetch_job().unwrap();
+    let ra = a.merge_fetched(job.run(), Millis(230)).unwrap().reports;
+    let job = b.fetch_job().unwrap();
+    let rb = b.merge_fetched(job.run(), Millis(240)).unwrap().reports;
+    for r in [&ra, &rb] {
+        assert!(
+            matches!(&r[..], [StoreError::Lww { item, .. }] if *item == id),
+            "{r:?}"
+        );
+    }
+
+    let lww_line = |r: &Repo| {
+        let h = fs::read_to_string(r.item_dir(id).unwrap().join("history.jsonl")).unwrap();
+        let lines: Vec<String> = h
+            .lines()
+            .filter(|l| l.contains(r#""op":"lww""#))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(lines.len(), 1, "{h}");
+        lines[0].clone()
+    };
+    let (la, lb) = (lww_line(&a), lww_line(&b));
+    assert_eq!(la, lb);
+    assert!(
+        la.ends_with(r#","fields":["title","skip-qa"],"wonOn":"mac-7f3a","lostOn":"linux-09bc"}"#),
+        "{la}"
+    );
+    let loss = a
+        .load(id)
+        .unwrap()
+        .history
+        .as_slice()
+        .iter()
+        .find_map(|e| match &e.op {
+            pernix_model::Op::Lww(x) => Some(x.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        loss.fields.as_deref(),
+        Some(
+            &[
+                pernix_model::Field::Title,
+                pernix_model::Field::Skip(pernix_model::Stage::Qa)
+            ][..]
+        )
+    );
+    assert_eq!(loss.won_on, Some(machine("mac-7f3a")));
+    assert_eq!(loss.lost_on, Some(machine("linux-09bc")));
+}

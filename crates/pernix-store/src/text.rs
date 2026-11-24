@@ -7,8 +7,8 @@ use pernix_model::Op;
 use pernix_model::text::{parse_agent_name, parse_handle, parse_model_name};
 use pernix_model::{
     Actor, AgentActor, Approver, AttachmentKind, CaseOutcome, Ci, DocGate, DocKind, Effort,
-    EndReason, FailClass, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf, PrVerdict,
-    QaPhase, RedCause, Stage, Status, TextError, TextField, Until, Verdict, Via,
+    EndReason, FailClass, Field, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf,
+    PrVerdict, QaPhase, RedCause, Stage, Status, TextError, TextField, Until, Verdict, Via,
 };
 
 const DAY_MS: i64 = 86_400_000;
@@ -267,6 +267,26 @@ names!(OverrideOf, override_of_name, parse_override_of, OVERRIDE_OF {
     [OverrideOf::RoundCap(Stage::Qa)] "round-cap-qa",
     [OverrideOf::RoundCap(Stage::Pr)] "round-cap-pr",
     [OverrideOf::Capacity] "capacity",
+});
+
+names!(Field, field_name, parse_field, FIELD {
+    [Field::Type] "type",
+    [Field::Project] "project",
+    [Field::Repo] "repo",
+    [Field::Agent] "agent",
+    [Field::Model] "model",
+    [Field::Effort] "effort",
+    [Field::Assignee] "assignee",
+    [Field::Title] "title",
+    [Field::Description] "description",
+    [Field::Dependency] "dependency",
+    [Field::Skip(Stage::CodeReview)] "skip-code-review",
+    [Field::Skip(Stage::Qa)] "skip-qa",
+    [Field::Skip(Stage::Pr)] "skip-pr",
+    [Field::AutoApprove(DocKind::Requirements)] "auto-approve-requirements",
+    [Field::AutoApprove(DocKind::Design)] "auto-approve-design",
+    [Field::AutoApprove(DocKind::Tasks)] "auto-approve-tasks",
+    [Field::AutoMerge] "auto-merge",
 });
 
 /// `merged | report | dropped | superseded <item id>`.
@@ -638,8 +658,10 @@ mod tests {
             PR_VERDICT pr_verdict_name parse_pr_verdict,
             END_REASON end_reason_name parse_end_reason,
             OVERRIDE_OF override_of_name parse_override_of,
+            FIELD field_name parse_field,
         );
         assert_eq!(STATUS.len(), Status::ALL.len());
+        assert_eq!(Field::ALL.map(field_name), FIELD);
         assert_eq!(parse_status("In-Progress"), None);
     }
 
