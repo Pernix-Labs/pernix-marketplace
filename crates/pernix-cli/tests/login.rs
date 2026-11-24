@@ -77,6 +77,14 @@ fn row(d: &Daemon, fakes: &Path) -> Value {
     v["repos"][0].clone()
 }
 
+/// `repo login` text: the bound login, then the clone's machine and the command that changes it (R5.6).
+fn bound(d: &Daemon, fakes: &Path, login: &str) -> String {
+    let m = row(d, fakes)["machine"].as_str().unwrap().to_owned();
+    format!(
+        "{REPO}: bound to {login} (own logins: {login})\nmachine {m} (change: pernix repo login {REPO} --login {login} --machine <name>)\n"
+    )
+}
+
 fn create(d: &Daemon, fakes: &Path, code: i32) {
     expect(
         d,
@@ -103,10 +111,7 @@ fn bind_and_join(d: &Daemon, fakes: &Path, want: &str) {
     assert_eq!(row(d, fakes)["state"], "needs-login");
     let before = calls(fakes).len();
     let out = expect(d, fakes, &[], &["repo", "login", REPO], 0);
-    assert_eq!(
-        out,
-        format!("{REPO}: bound to {want} (own logins: {want})\n")
-    );
+    assert_eq!(out, bound(d, fakes, want));
     assert!(calls(fakes).len() > before);
     let r = row(d, fakes);
     assert_eq!(r["login"], want, "{r}");
@@ -179,7 +184,7 @@ fn s3_push_access_binds_token_only_on_gh_api() {
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&o.stdout),
-        format!("{REPO}: bound to beta (own logins: beta)\n")
+        bound(&d, &fakes, "beta")
     );
     let log = std::fs::read_to_string(fakes.join("calls.jsonl")).unwrap();
     for t in [token("beta"), token("gamma")] {
@@ -240,7 +245,7 @@ fn slow_gh_outlasts_the_request_timeout() {
         &["--timeout", "1", "repo", "login", REPO],
         0,
     );
-    assert_eq!(out, format!("{REPO}: bound to alpha (own logins: alpha)\n"));
+    assert_eq!(out, bound(&d, &fakes, "alpha"));
     let out = expect(&d, &fakes, &[], &["--timeout", "1", "logins", "set"], 0);
     assert_eq!(out, "own logins: alpha\n");
 }
@@ -255,7 +260,7 @@ fn explicit_login_spawns_nothing() {
         &["repo", "login", REPO, "--login", "Delta"],
         0,
     );
-    assert_eq!(out, format!("{REPO}: bound to delta (own logins: delta)\n"));
+    assert_eq!(out, bound(&d, &fakes, "delta"));
     assert!(!fakes.join("calls.jsonl").exists());
     assert_eq!(row(&d, &fakes)["login"], "delta");
 }
@@ -290,7 +295,7 @@ fn bound_repo_prints_login_without_spawning() {
     common::fakes(&fakes, &["gh", "git"]);
     assert_eq!(
         expect(&d, &fakes, &[], &["repo", "login", REPO], 0),
-        "r1: bound to alice (own logins: alice)\n"
+        bound(&d, &fakes, "alice")
     );
     assert!(!fakes.join("calls.jsonl").exists());
     // `--json`: the daemon's `LoginBound` body, never text (R14.1).
@@ -408,4 +413,89 @@ fn daemon_io_around_gh_shares_one_timeout() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2, "{seen:?}");
     assert!(seen[1].starts_with("PUT /api/logins "), "{seen:?}");
+}
+
+/// R5.6, R5.12: bind prints the default name; `--machine` sets it on an unbound and on a bound
+/// clone; an invalid name is a 400 (exit 15) and leaves `pernix.machine` untouched.
+#[test]
+fn machine_default_set_and_refused() {
+    let (d, fakes, main) = unbound("cli-login-machine");
+    let cfg = |clone: &Path| {
+        d.scratch
+            .ok(clone, &["config", "--local", "pernix.machine"])
+            .trim()
+            .to_owned()
+    };
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &["repo", "login", REPO, "--login", "delta"],
+        0,
+    );
+    let default = cfg(&main);
+    assert!(
+        out.contains(&format!("\nmachine {default} (change: pernix repo login {REPO} --login delta --machine <name>)\n")),
+        "{out}"
+    );
+    for bad in ["has space", "a/b", "a\\b", "", ".lead", "é"] {
+        let o = pernix(
+            &d,
+            &fakes,
+            &["repo", "login", REPO, "--login", "delta", "--machine", bad],
+            &[],
+        );
+        assert_eq!(o.status.code(), Some(15), "{bad:?}");
+        assert!(
+            String::from_utf8_lossy(&o.stderr).starts_with("bad-request"),
+            "{bad:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert_eq!(cfg(&main), default, "{bad:?}");
+    }
+    // Bound clone: later writes carry the new name.
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &[
+            "repo",
+            "login",
+            REPO,
+            "--login",
+            "delta",
+            "--machine",
+            "linux-09bc",
+        ],
+        0,
+    );
+    assert!(out.contains("\nmachine linux-09bc "), "{out}");
+    assert_eq!(cfg(&main), "linux-09bc");
+    assert_eq!(row(&d, &fakes)["machine"], "linux-09bc");
+    assert!(!fakes.join("calls.jsonl").exists());
+
+    // Unbound clone: `--machine` applies at bind, the default never shows.
+    let (d, fakes, main) = unbound("cli-login-machine-first");
+    let out = expect(
+        &d,
+        &fakes,
+        &[],
+        &[
+            "repo",
+            "login",
+            REPO,
+            "--login",
+            "delta",
+            "--machine",
+            "mac-7f3a",
+        ],
+        0,
+    );
+    assert!(out.contains("\nmachine mac-7f3a "), "{out}");
+    assert_eq!(
+        d.scratch
+            .ok(&main, &["config", "--local", "pernix.machine"])
+            .trim(),
+        "mac-7f3a"
+    );
 }

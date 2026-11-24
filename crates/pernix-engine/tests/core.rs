@@ -102,10 +102,11 @@ impl Env {
             orca_id: REPO.into(),
             path: main.to_path_buf(),
             folder: false,
+            remote: None,
         };
         let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
         if core.slots()[0].state == RepoState::NeedsLogin {
-            core.bind_login(REPO, login).unwrap();
+            core.bind_login(REPO, login, None).unwrap();
         }
         assert!(
             core.slots()[0].repo.is_some(),
@@ -1130,13 +1131,14 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
             orca_id: n.into(),
             path: m,
             folder: false,
+            remote: None,
         }
     };
     let (ra, rb) = (mk("ra"), mk("rb"));
     let roots = [ra.clone(), rb.clone()];
     let mut core = Core::open(env.config(&env.s.root.join("data")), &roots, 7);
     for r in &roots {
-        core.bind_login(&r.orca_id, "alice").unwrap();
+        core.bind_login(&r.orca_id, "alice", None).unwrap();
     }
     let (job, key) = core.fetch_job(0).unwrap();
     core.set_logins(&["bob".into()]).unwrap();
@@ -1164,6 +1166,7 @@ fn sync_job_finds_its_repo_after_reorder() {
             orca_id: name.into(),
             path: m,
             folder: false,
+            remote: None,
         }
     };
     let (ra, rb) = (mk("ra"), mk("rb"));
@@ -1173,7 +1176,7 @@ fn sync_job_finds_its_repo_after_reorder() {
         7,
     );
     for r in ["ra", "rb"] {
-        core.bind_login(r, "alice").unwrap();
+        core.bind_login(r, "alice", None).unwrap();
     }
     // Retry asked for rb at position 1; Orca reorders before the scheduler reads it (review N6).
     core.set_roots(&[rb, ra]);

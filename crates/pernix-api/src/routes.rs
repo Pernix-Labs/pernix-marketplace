@@ -1040,19 +1040,18 @@ async fn login(
     let req: LoginRequest = parse(body, JSON_MAX)?;
     let r = with_core(&c.app, move |core, _| {
         let repo = req.repo.as_str();
-        core.bind_login(repo, &req.login)?;
-        let login = core
+        core.bind_login(repo, &req.login, req.machine.as_deref())?;
+        let bound = core
             .slots()
             .iter()
             .find(|s| *s.orca_id == *repo)
-            .and_then(|s| s.repo.as_ref())
-            .map(|r| r.login())
-            .unwrap_or_default();
+            .and_then(|s| s.repo.as_ref());
+        let machine = bound.and_then(|r| r.machine());
         Ok(to_json(&wire::LoginBound {
             repo,
-            login,
+            login: bound.map(|r| r.login()).unwrap_or_default(),
             own_logins: Cow::Borrowed(core.own_logins()),
-            machine: None,
+            machine: machine.as_ref().map(|m| m.as_str()),
         }))
     })
     .await;

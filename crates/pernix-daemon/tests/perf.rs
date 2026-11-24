@@ -95,10 +95,11 @@ fn budgets_over_300_items() {
         orca_id: REPO.into(),
         path: main,
         folder: false,
+        remote: None,
     }];
     let mut core = Core::open(config(&s, &clock), &roots, 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
-        core.bind_login(REPO, "alice").expect("bind login");
+        core.bind_login(REPO, "alice", None).expect("bind login");
     }
 
     // 300 items, 1-1.2 KB descriptions; the first gets 200 more history events.

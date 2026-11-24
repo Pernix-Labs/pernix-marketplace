@@ -142,6 +142,7 @@ mod tests {
             orca_id: "r1".into(),
             path: "r1".into(),
             folder: false,
+            remote: None,
             state: RepoState::NeedsLogin,
             last: LastOps::default(),
             reports: Ring::new(),

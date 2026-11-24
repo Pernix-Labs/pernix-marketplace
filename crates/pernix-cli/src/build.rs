@@ -982,7 +982,7 @@ fn repo(p: &mut Plan, r: &cli::Repo) -> Result<(), Usage> {
                     Some(l) => check_login("--login", l)?.into(),
                     None => "".into(),
                 },
-                machine: None,
+                machine: x.machine.as_deref().map(Into::into),
             };
             p.steps.push(mutate(forms::LOGIN, None, &body, holes));
         }
