@@ -152,3 +152,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:40:59Z verify-minted — coord 17 round 2, task task_8b9577574fe6
 - 2026-11-24T00:42:21Z verdict — coord 17 APPROVE
 - 2026-11-24T00:42:21Z note — coord 17 Files widening accepted by C: web/e2e/attachments.spec.ts (markdown row now links to the annotation view after task 14); list in closeout
+- 2026-11-24T00:42:46Z note — coord 18 ruling (C, test strategy): review-safety.spec allows exactly the blocked-payload CSP reports (script-src-attr, script-src-elem), as threads.spec does; fake serves unsanitised HTML so CSP is proven as the second wall. Closeout deviation: design.md:255 / tasks.md:275 say 'no CSP violation'; list in verdict ask
