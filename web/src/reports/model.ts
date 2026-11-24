@@ -66,3 +66,9 @@ export function runSummary(run: RunView): {
   }
   return s;
 }
+
+/** One run result tone for the stage card and the Reports tab (F7). */
+export function runTone(run: RunView): "FAIL" | "BLOCKED" | "PASS" {
+  const s = runSummary(run);
+  return s.fail ? "FAIL" : s.blocked ? "BLOCKED" : "PASS";
+}

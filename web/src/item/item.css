@@ -244,6 +244,10 @@
   background: var(--info-50);
   color: var(--info-600);
 }
+.px-result--blocked {
+  background: var(--caution-50);
+  color: var(--caution-600);
+}
 
 @media (max-width: 639.98px) {
   .px-kv__key {

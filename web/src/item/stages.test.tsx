@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
@@ -130,4 +131,32 @@ test("QaCard execution phase: latest run head and result", () => {
   expect(s).toMatch(/Head (<!-- -->)?9d41ac7/);
   expect(s).toContain(">PASS<");
   expect(s).not.toContain("1111111");
+});
+
+test("ReviewCard: no rounds -> no panel (03 has no empty copy)", () => {
+  expect(html({ ...base, status: "code-review" })).toBe("");
+});
+
+test("QaCard: a blocked run shows the BLOCKED tone the Reports tab uses, styled in item.css", () => {
+  const s = html({
+    ...base,
+    status: "qa",
+    qa: {
+      ...base.qa,
+      phase: "execution",
+      runs: [
+        {
+          attachment: "at_qarun0001",
+          by: CODEX,
+          head: "9d41ac7ffff",
+          at: 1,
+          cases: [{ case: "TC-01", outcome: "blocked", waiver: null }],
+        },
+      ],
+    },
+  });
+  expect(s).toContain('<span class="px-result px-result--blocked">BLOCKED</span>');
+  expect(readFileSync(new URL("./item.css", import.meta.url), "utf8")).toContain(
+    ".px-result--blocked",
+  );
 });
