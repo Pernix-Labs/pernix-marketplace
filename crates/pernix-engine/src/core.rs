@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -132,6 +133,8 @@ pub struct Slot {
     pub path: PathBuf,
     /// Non-git Orca repo kind: `skipped-not-git`, never opened (R12.1).
     pub folder: bool,
+    /// Orca canonical remote key of the repo (`Root.remote`).
+    pub remote: Option<Box<str>>,
     pub state: RepoState,
     pub last: LastOps,
     pub reports: Ring<StoreError, 16>,
@@ -230,6 +233,7 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         orca_id: root.orca_id.clone(),
         path: root.path.clone(),
         folder: root.folder,
+        remote: root.remote.clone(),
         state: RepoState::InSync,
         last: LastOps::default(),
         reports: Ring::new(),
@@ -240,9 +244,17 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         return slot;
     }
     match Repo::open(&o, cfg.clock.now()) {
-        Ok((repo, reports)) => {
-            slot.repo = Some(repo);
+        Ok((mut repo, reports)) => {
             reports.into_iter().for_each(|r| slot.reports.push(r));
+            // Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
+            if repo.machine().is_none() {
+                let mut seed = [0u8; 2];
+                cfg.entropy.fill(&mut seed);
+                if let Err(e) = repo.ensure_machine(seed) {
+                    slot.reports.push(e);
+                }
+            }
+            slot.repo = Some(repo);
         }
         Err(e) => {
             slot.state = match &e {
@@ -297,7 +309,11 @@ impl Core {
                 .iter()
                 .position(|s| s.orca_id == r.orca_id && s.path == r.path && s.folder == r.folder)
             {
-                Some(i) => self.repos.push(old.swap_remove(i)),
+                Some(i) => {
+                    let mut s = old.swap_remove(i);
+                    s.remote.clone_from(&r.remote);
+                    self.repos.push(s);
+                }
                 None => {
                     let s = open_slot(&self.cfg, r, self.logins.own(), None);
                     self.repos.push(s);
@@ -1101,26 +1117,43 @@ impl Core {
     }
 
     /// Binds an unbound clone to `login` (R6.7); a bound clone keeps its `pernix.user`.
-    pub fn bind_login(&mut self, repo: &str, login: &str) -> Result<(), CoreError> {
+    /// `machine` sets `pernix.machine` for later writes, bound or not (R5.6).
+    pub fn bind_login(
+        &mut self,
+        repo: &str,
+        login: &str,
+        machine: Option<&str>,
+    ) -> Result<(), CoreError> {
         let login = valid_login(login).ok_or(CoreError::BadRequest("login"))?;
+        let machine = machine
+            .map(parse_machine_name)
+            .transpose()
+            .map_err(|_| CoreError::BadRequest("machine"))?;
         let ix = self
             .repos
             .iter()
             .position(|s| *s.orca_id == *repo)
             .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
-        if self.repos[ix].repo.is_some() {
+        if let Some(r) = self.repos[ix].repo.as_mut() {
+            if let Some(m) = &machine {
+                r.set_machine(m).map_err(CoreError::Store)?;
+            }
             return Ok(());
         }
         let root = Root {
             orca_id: self.repos[ix].orca_id.clone(),
             path: self.repos[ix].path.clone(),
             folder: self.repos[ix].folder,
+            remote: self.repos[ix].remote.clone(),
         };
         let slot = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
         let err = slot.repo.is_none().then(|| slot.reports.last().cloned());
         self.repos[ix] = slot;
         if let Some(e) = err {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
+        }
+        if let (Some(m), Some(r)) = (&machine, self.repos[ix].repo.as_mut()) {
+            r.set_machine(m).map_err(CoreError::Store)?;
         }
         self.rescan();
         Ok(())
@@ -1147,6 +1180,7 @@ impl Core {
                 orca_id: s.orca_id.clone(),
                 path: s.path.clone(),
                 folder: s.folder,
+                remote: s.remote.clone(),
             })
             .collect();
         let kept: Vec<_> = std::mem::take(&mut self.repos) // releases every store lock before reopening

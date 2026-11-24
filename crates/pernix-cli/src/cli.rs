@@ -770,6 +770,9 @@ pub struct RepoLogin {
     /// GitHub login; absent = resolved with `gh`.
     #[arg(long)]
     pub login: Option<String>,
+    /// Machine name written with this clone's item files (`pernix.machine`); the daemon validates it.
+    #[arg(long)]
+    pub machine: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]

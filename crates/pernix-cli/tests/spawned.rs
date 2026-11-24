@@ -77,9 +77,10 @@ fn login_and_open_spawn_only_the_am3_set() {
     );
 
     // Every spawning path: s2 miss, s3 for both accounts, s4; `logins set`; `open`.
-    assert_eq!(
-        expect(&d, &fakes, &[], &["repo", "login", REPO], 0),
-        format!("{REPO}: bound to alpha (own logins: alpha)\n")
+    // The machine line follows (R5.6, pinned in `login.rs`).
+    assert!(
+        expect(&d, &fakes, &[], &["repo", "login", REPO], 0)
+            .starts_with(&format!("{REPO}: bound to alpha (own logins: alpha)\n"))
     );
     expect(&d, &fakes, &[], &["logins", "set"], 0);
     let before = calls(&fakes).len();

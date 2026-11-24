@@ -110,12 +110,21 @@ fn other(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
         format!("{}: push {}", p.repo, if p.push { "on" } else { "off" })
     } else if v.get("login").is_some() {
         let b: LoginBound<'_> = decode(v)?;
-        format!(
+        let mut l = format!(
             "{}: bound to {} (own logins: {})",
             b.repo,
             b.login,
             b.own_logins.join(", ")
-        )
+        );
+        // R5.6: the name item files will carry, and how to change it before the first write.
+        if let Some(m) = b.machine {
+            let _ = write!(
+                l,
+                "\nmachine {m} (change: pernix repo login {} --login {} --machine <name>)",
+                b.repo, b.login
+            );
+        }
+        l
     } else if v.get("ownLogins").is_some() {
         let l: OwnLogins<'_> = decode(v)?;
         format!("own logins: {}", l.own_logins.join(", "))
@@ -556,6 +565,9 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
         o.terminals,
         o.projects
     );
+    for p in s.projects.iter().flatten() {
+        let _ = writeln!(t, "  project {}  {}", p.key, p.name);
+    }
     for sec in &o.sections {
         let _ = writeln!(
             t,
@@ -579,12 +591,13 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     for r in &s.repos {
         let _ = writeln!(
             t,
-            "repo {}  {}  {}  project {}  login {}  push {}  fetch {}  items {}  {}",
+            "repo {}  {}  {}  project {}  login {}  machine {}  push {}  fetch {}  items {}  {}",
             r.repo,
             r.name,
             r.path,
             opt(r.project),
             opt(r.login),
+            opt(r.machine),
             when(r.last_push),
             when(r.last_fetch),
             r.items,

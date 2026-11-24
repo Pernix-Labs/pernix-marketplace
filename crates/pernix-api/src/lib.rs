@@ -279,6 +279,7 @@ fn roots_of(p: &Published) -> Vec<Root> {
             path: PathBuf::from(&*r.path),
             // Older Orca sends no kind: git.
             folder: r.kind.as_deref().is_some_and(|k| k != "git"),
+            remote: r.remote.clone(),
         })
         .collect()
 }
