@@ -297,6 +297,8 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         34 => C::RecordCi {
             head: pr_head(p),
             ci: [Ci::Pending, Ci::Green, Ci::Red(RedCause::Own)][usize::from(q % 3)],
+            checks: None,
+            run_url: None,
         },
         35 => C::RecordConflict {
             conflict: p.is_multiple_of(2),

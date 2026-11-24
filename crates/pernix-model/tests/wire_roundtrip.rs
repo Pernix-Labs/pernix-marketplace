@@ -139,7 +139,10 @@ fn item_view<'a>(
                 },
             },
             1 => MoveVerdictView::Allowed {
-                needs: Needs::default(),
+                needs: Needs {
+                    assignee: Some(true),
+                    ..Needs::default()
+                },
             },
             _ => MoveVerdictView::Unreachable,
         },
@@ -216,6 +219,8 @@ fn item_view<'a>(
             permission: None,
             merged: None,
             cleanup_done: false,
+            checks: None,
+            run_url: None,
         })),
         assignments: vec![AssignmentView {
             dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
@@ -299,6 +304,9 @@ fn item_view<'a>(
         flags: flags(),
         seal: SealView::Mismatch,
         writable: false,
+        locks: None,
+        pr_url: None,
+        tampered: None,
     }
 }
 
@@ -351,6 +359,16 @@ fn small_responses() {
             repo: "r",
             login: "octo",
             own_logins: Cow::Borrowed(&logins),
+            machine: None,
+        }
+    );
+    roundtrip!(
+        LoginBound,
+        LoginBound {
+            repo: "r",
+            login: "octo",
+            own_logins: Cow::Borrowed(&logins),
+            machine: Some("mac-7f3a"),
         }
     );
     roundtrip!(
@@ -500,6 +518,32 @@ fn item_board_events() {
         }),
     }];
     roundtrip!(ItemView, item_view(&op, &err, &docs, &cases));
+    roundtrip!(
+        ItemView,
+        ItemView {
+            locks: Some(Field::ALL.to_vec()),
+            pr_url: Some("https://github.com/o/r/pull/12".into()),
+            tampered: Some(vec![
+                SealPathView {
+                    path: TRICKY.into(),
+                    change: SealChange::Changed,
+                },
+                SealPathView {
+                    path: "a/b.md".into(),
+                    change: SealChange::Removed,
+                },
+            ]),
+            ..item_view(&op, &err, &docs, &cases)
+        }
+    );
+    roundtrip!(
+        ItemView,
+        ItemView {
+            locks: Some(vec![]),
+            tampered: Some(vec![]),
+            ..item_view(&op, &err, &docs, &cases)
+        }
+    );
     let events = [event_view(&op)];
     roundtrip!(
         Applied,
@@ -529,27 +573,36 @@ fn item_board_events() {
             ..event_view(&op)
         }
     );
+    let entry = BoardEntry {
+        id: item(),
+        ty: ItemType::OneOff,
+        title: TRICKY,
+        status: Status::Pr,
+        status_since: Millis(1),
+        assignee: AssigneeView::Human,
+        agent: None,
+        model: Some("m"),
+        repo: "r",
+        project: "p",
+        login: "octo",
+        gates: Some([DocGate::Draft, DocGate::Missing, DocGate::ChangesRequested]),
+        seal: SealView::Match,
+        flags: flags(),
+        writable: true,
+        error: Some(TRICKY),
+        moves: None,
+    };
+    let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
         Board,
         Board {
-            entries: vec![BoardEntry {
-                id: item(),
-                ty: ItemType::OneOff,
-                title: TRICKY,
-                status: Status::Pr,
-                status_since: Millis(1),
-                assignee: AssigneeView::Human,
-                agent: None,
-                model: Some("m"),
-                repo: "r",
-                project: "p",
-                login: "octo",
-                gates: Some([DocGate::Draft, DocGate::Missing, DocGate::ChangesRequested]),
-                seal: SealView::Match,
-                flags: flags(),
-                writable: true,
-                error: Some(TRICKY),
-            }],
+            entries: vec![
+                entry.clone(),
+                BoardEntry {
+                    moves: Some(moves),
+                    ..entry
+                },
+            ],
             at: Millis(2),
         }
     );
@@ -620,6 +673,7 @@ fn system_status() {
                 state: RepoState::PushNeedsCredentials {
                     command: "git push",
                 },
+                machine: Some("mac-7f3a"),
             },
             RepoRow {
                 repo: "r2",
@@ -631,8 +685,19 @@ fn system_status() {
                 last_fetch: None,
                 items: 0,
                 state: RepoState::InSync,
+                machine: None,
             },
         ],
+        projects: Some(vec![
+            ProjectRow {
+                key: "p",
+                name: TRICKY,
+            },
+            ProjectRow {
+                key: "q",
+                name: "n",
+            },
+        ]),
     };
     roundtrip!(
         SystemStatus,
@@ -651,10 +716,13 @@ fn system_status() {
     );
     roundtrip!(
         SystemStatus,
-        status(OrcaStateView::Unsupported {
-            app_version: None,
-            reasons: vec![mr],
-        })
+        SystemStatus {
+            projects: None,
+            ..status(OrcaStateView::Unsupported {
+                app_version: None,
+                reasons: vec![mr],
+            })
+        }
     );
 }
 
@@ -797,4 +865,243 @@ fn watch_lines_decode_from_str_with_escapes() {
         serde_json::from_str(r#"{"watch":"01","events":[],"mail":["msg_\"x\"","msg_2"]}"#).unwrap();
     assert_eq!(&*a.mail[0], "msg_\"x\"");
     assert!(matches!(a.mail[1], Cow::Borrowed("msg_2")));
+}
+
+fn checks() -> Box<[Check]> {
+    Box::new([
+        Check {
+            name: TRICKY.into(),
+            state: CheckState::Fail,
+            url: Some("https://github.com/o/r/actions/runs/7/job/9".into()),
+            at: Millis(1),
+        },
+        Check {
+            name: "lint".into(),
+            state: CheckState::Running,
+            url: None,
+            at: Millis(2),
+        },
+    ])
+}
+
+fn absent<T: serde::Serialize>(v: &T, keys: &[&str]) {
+    let json = serde_json::to_string(v).unwrap();
+    for k in keys {
+        assert!(!json.contains(&format!("\"{k}\":")), "{k} in {json}");
+    }
+}
+
+#[test]
+fn api_gaps_responses() {
+    roundtrip!(
+        SearchHits,
+        SearchHits {
+            ids: vec![item(), ItemId::from_raw([9, 9, 9, 9, 9])],
+            at: Millis(4),
+        }
+    );
+    roundtrip!(
+        SearchHits,
+        SearchHits {
+            ids: vec![],
+            at: Millis(0),
+        }
+    );
+    let blob = |size| BlobInfo { size, oid: sha() };
+    roundtrip!(
+        SealChanges,
+        SealChanges {
+            item: item(),
+            sealed_commit: sha(),
+            paths: vec![
+                SealPathDiff {
+                    path: "item.md".into(),
+                    change: SealChange::Changed,
+                    text: Some(format!("@@ -1 +1 @@\n-a\n+{TRICKY}\n")),
+                    truncated: false,
+                    sealed: Some(blob(1)),
+                    current: Some(blob(2)),
+                },
+                SealPathDiff {
+                    path: "bin.png".into(),
+                    change: SealChange::Added,
+                    text: None,
+                    truncated: true,
+                    sealed: None,
+                    current: Some(blob(70_000)),
+                },
+                SealPathDiff {
+                    path: "gone.md".into(),
+                    change: SealChange::Removed,
+                    text: None,
+                    truncated: false,
+                    sealed: Some(blob(3)),
+                    current: None,
+                },
+            ],
+        }
+    );
+    roundtrip!(
+        Restored,
+        Restored {
+            item: item(),
+            paths: vec![SealPathView {
+                path: "attachments/a.md".into(),
+                change: SealChange::Added,
+            }],
+        }
+    );
+    roundtrip!(ItemPath, ItemPath { path: TRICKY });
+    for c in [SealChange::Changed, SealChange::Added, SealChange::Removed] {
+        roundtrip!(SealChange, c);
+    }
+    for c in [CheckState::Pass, CheckState::Fail, CheckState::Running] {
+        roundtrip!(CheckState, c);
+    }
+    assert_eq!(
+        serde_json::to_string(&SealChange::Removed).unwrap(),
+        "\"removed\""
+    );
+    assert_eq!(
+        serde_json::to_string(&CheckState::Running).unwrap(),
+        "\"running\""
+    );
+}
+
+#[test]
+fn api_gaps_model_optional_fields() {
+    let pr = PrState {
+        number: 1,
+        head: sha(),
+        ci: Ci::Green,
+        ci_at: Millis(1),
+        conflict: false,
+        verdict: PrVerdict::Pending,
+        verdict_at: None,
+        permission: None,
+        merged: None,
+        cleanup_done: false,
+        checks: None,
+        run_url: None,
+    };
+    absent(&pr, &["checks", "runUrl"]);
+    roundtrip!(
+        PrState,
+        PrState {
+            checks: Some(checks()),
+            run_url: Some("https://github.com/o/r/actions/runs/7".into()),
+            ..pr
+        }
+    );
+    roundtrip!(PrState, pr);
+
+    let ci = |checks, run_url| CommandKind::RecordCi {
+        head: sha(),
+        ci: Ci::Red(RedCause::Own),
+        checks,
+        run_url,
+    };
+    absent(&ci(None, None), &["checks", "runUrl"]);
+    roundtrip!(CommandKind, ci(None, None));
+    roundtrip!(
+        CommandKind,
+        ci(Some(checks()), Some("https://ci.example/run/1".into()))
+    );
+
+    let op_ci = |checks, run_url| Op::PrCi {
+        head: sha(),
+        ci: Ci::Pending,
+        checks,
+        run_url,
+    };
+    absent(&op_ci(None, None), &["checks", "runUrl"]);
+    roundtrip!(Op, op_ci(None, None));
+    roundtrip!(
+        Op,
+        op_ci(
+            Some(Box::new(checks().into_vec())),
+            Some(Box::new("https://ci.example/r".into()))
+        )
+    );
+
+    let lww = LwwLoss {
+        won_at: Millis(2),
+        lost_at: Millis(1),
+        item_md: TRICKY.into(),
+        state: "{}".into(),
+        fields: None,
+        won_on: None,
+        lost_on: None,
+    };
+    absent(&lww, &["fields", "wonOn", "lostOn"]);
+    roundtrip!(Op, Op::Lww(Box::new(lww.clone())));
+    roundtrip!(
+        Op,
+        Op::Lww(Box::new(LwwLoss {
+            fields: Some(Box::new([Field::Title, Field::Skip(Stage::Qa)])),
+            won_on: Some(text::parse_machine_name("mac-7f3a").unwrap()),
+            lost_on: Some(text::parse_machine_name("linux-09bc").unwrap()),
+            ..lww
+        }))
+    );
+
+    let create = CreateItem {
+        ty: ItemType::OneOff,
+        status: Status::Draft,
+        title: "t".into(),
+        description: TRICKY.into(),
+        project: text::parse_project_key("p").unwrap(),
+        repo: text::parse_repo_key("r").unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: false,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    absent(&create, &["deps", "skips", "skipsReason"]);
+    roundtrip!(
+        CreateItem,
+        CreateItem {
+            deps: Some(Box::new([NewDependency {
+                target: item(),
+                until: Until::Merge,
+            }])),
+            skips: Some(Skips::NONE.with(Stage::Qa)),
+            skips_reason: Some(TRICKY.into()),
+            ..create.clone()
+        }
+    );
+    roundtrip!(CreateItem, create);
+
+    let login = LoginRequest {
+        repo: text::parse_repo_key("r").unwrap(),
+        login: "octo".into(),
+        machine: None,
+    };
+    absent(&login, &["machine"]);
+    roundtrip!(
+        LoginRequest,
+        LoginRequest {
+            machine: Some("mac-7f3a".into()),
+            ..login.clone()
+        }
+    );
+    roundtrip!(LoginRequest, login);
+
+    let needs = Needs::default();
+    absent(&needs, &["assignee"]);
+    // An old peer's JSON (no new keys) still decodes, with every new field `None`.
+    let old: LoginBound<'_> =
+        serde_json::from_str(r#"{"repo":"r","login":"o","ownLogins":[]}"#).unwrap();
+    assert_eq!(old.machine, None);
+    let old: Needs = serde_json::from_str(
+        r#"{"reason":false,"quote":false,"override":false,"confirmDrop":false,"supersededBy":false,"prRef":false}"#,
+    )
+    .unwrap();
+    assert_eq!(old, Needs::default());
 }

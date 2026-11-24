@@ -100,6 +100,7 @@ pub type RepoKey = InlineStr<64>;
 pub type ProjectKey = InlineStr<64>;
 /// Idempotency key, `[A-Za-z0-9_-]{1,36}`.
 pub type IdemKey = InlineStr<36>;
+pub type MachineName = InlineStr<64>;
 
 /// `prefix` then `min..=max` bytes each passing `ok`.
 fn shaped<const N: usize>(
@@ -163,6 +164,18 @@ pub fn parse_project_key(s: &str) -> Result<ProjectKey, TextError> {
 pub fn parse_idem_key(s: &str) -> Result<IdemKey, TextError> {
     shaped(TextField::IdemKey, s, "", 1, 36, |c| {
         c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+    })
+}
+
+/// Refusals reuse `TextField::Body` (no new `TextField` member, R12.3).
+pub fn parse_machine_name(s: &str) -> Result<MachineName, TextError> {
+    if !s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric) {
+        return Err(TextError::Shape {
+            field: TextField::Body,
+        });
+    }
+    shaped(TextField::Body, s, "", 1, 64, |c| {
+        c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-')
     })
 }
 
@@ -415,6 +428,32 @@ impl<'de> serde::Deserialize<'de> for ContentHash {
 mod tests {
     use super::*;
     use TextError::{Shape, TooLong, TooShort};
+
+    #[test]
+    fn machine_name_table() {
+        let max = "a".repeat(64);
+        for ok in ["mac-7f3a", "a", "linux-09bc", "A1._-z", max.as_str()] {
+            assert_eq!(parse_machine_name(ok).unwrap().as_str(), ok);
+        }
+        let over = "a".repeat(65);
+        for bad in [
+            "",
+            over.as_str(),
+            "mac 7f3a",
+            "mac\t1",
+            "mac\n1",
+            "mac\u{7f}",
+            "mac/1",
+            "mac\\1",
+            "mac-\u{e9}",
+            "\u{e9}",
+            ".mac",
+            "-mac",
+            "_mac",
+        ] {
+            assert!(parse_machine_name(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn inline_str_bounds() {

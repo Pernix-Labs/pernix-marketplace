@@ -158,6 +158,9 @@ fn new_item(status: Status, title: &str) -> CreateItem {
         auto_merge: false,
         relates_to: Box::new([]),
         quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
     }
 }
 

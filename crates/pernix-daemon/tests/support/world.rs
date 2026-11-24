@@ -432,6 +432,9 @@ pub fn store_core(
             auto_merge: false,
             relates_to: Box::new([]),
             quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         ids.push(

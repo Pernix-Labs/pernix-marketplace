@@ -3,4 +3,4 @@
 /**
  * `POST /api/repos/login`; the engine validates and lowercases the login (R6.7).
  */
-export type LoginRequest = { repo: string, login: string, };
+export type LoginRequest = { repo: string, login: string, machine?: string, };

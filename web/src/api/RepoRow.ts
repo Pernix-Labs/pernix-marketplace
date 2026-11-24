@@ -14,4 +14,4 @@ name: string,
 /**
  * Main checkout path of the clone (AM4).
  */
-path: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, };
+path: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, machine?: string, };

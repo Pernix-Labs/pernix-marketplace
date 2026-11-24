@@ -101,11 +101,16 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         return;
     };
     let op = match kind {
-        CommandKind::RecordCi { head, ci } => {
+        CommandKind::RecordCi { head, ci, .. } => {
             pr.head = head;
             pr.ci = ci;
             pr.ci_at = st.at;
-            Op::PrCi { head, ci }
+            Op::PrCi {
+                head,
+                ci,
+                checks: None,
+                run_url: None,
+            }
         }
         CommandKind::RecordConflict { conflict } => {
             pr.conflict = conflict;

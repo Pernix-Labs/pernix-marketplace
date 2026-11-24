@@ -66,6 +66,7 @@ pub fn build<'a>(
             last_fetch: s.last.fetch,
             items: p.and_then(|p| items.get(p)).copied().unwrap_or(0),
             state: repo_state(&s.state),
+            machine: None,
         })
         .collect();
     let sync = SyncView {
@@ -105,6 +106,7 @@ pub fn build<'a>(
         },
         sync,
         repos,
+        projects: None,
     }
 }
 

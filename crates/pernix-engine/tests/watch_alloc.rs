@@ -132,6 +132,9 @@ fn core(s: &Scratch) -> (Core, ItemId) {
         auto_merge: false,
         relates_to: Box::new([]),
         quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
     };
     let mut out = Vec::new();
     let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);

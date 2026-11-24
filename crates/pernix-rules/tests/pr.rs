@@ -56,6 +56,8 @@ fn actor_table() {
     let ci = C::RecordCi {
         head: sha(2),
         ci: Ci::Green,
+        checks: None,
+        run_url: None,
     };
     let conflict = C::RecordConflict { conflict: true };
     let merged = C::RecordMerged { sha: sha(2) };
@@ -141,6 +143,8 @@ fn ci_per_head_and_reset_on_new_head() {
     let green = CommandKind::RecordCi {
         head: sha(2),
         ci: Ci::Green,
+        checks: None,
+        run_url: None,
     };
     run(&mut it, 1, green, &SYS, &b).unwrap();
     assert_eq!(it.pr.as_ref().unwrap().ci, Ci::Green);
@@ -160,7 +164,9 @@ fn ci_per_head_and_reset_on_new_head() {
         *last_op(&it),
         Op::PrCi {
             head: sha(3),
-            ci: Ci::Pending
+            ci: Ci::Pending,
+            checks: None,
+            run_url: None,
         }
     );
     assert_eq!(it.status, Status::Pr);
@@ -169,6 +175,8 @@ fn ci_per_head_and_reset_on_new_head() {
     let late = CommandKind::RecordCi {
         head: sha(2),
         ci: Ci::Green,
+        checks: None,
+        run_url: None,
     };
     assert_eq!(
         run(&mut it, 3, late, &SYS, &b).unwrap_err(),
@@ -182,6 +190,8 @@ fn ci_per_head_and_reset_on_new_head() {
         CommandKind::RecordCi {
             head: sha(3),
             ci: red,
+            checks: None,
+            run_url: None,
         },
         &SYS,
         &b,
@@ -231,6 +241,8 @@ fn pr_commands_need_pr_stage() {
             CommandKind::RecordCi {
                 head: sha(2),
                 ci: Ci::Green,
+                checks: None,
+                run_url: None,
             },
             SYS,
             Action::RecordCi,

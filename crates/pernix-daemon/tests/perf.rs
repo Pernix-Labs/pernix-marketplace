@@ -119,6 +119,9 @@ fn budgets_over_300_items() {
             auto_merge: false,
             relates_to: Box::new([]),
             quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         let id = core

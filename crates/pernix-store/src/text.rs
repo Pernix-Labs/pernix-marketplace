@@ -720,6 +720,9 @@ mod tests {
                 lost_at: Millis(1),
                 item_md: "".into(),
                 state: "".into(),
+                fields: None,
+                lost_on: None,
+                won_on: None,
             }))),
             "lww"
         );

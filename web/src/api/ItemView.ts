@@ -7,6 +7,7 @@ import type { Dependency } from "./Dependency";
 import type { DocKind } from "./DocKind";
 import type { DocState } from "./DocState";
 import type { Effort } from "./Effort";
+import type { Field } from "./Field";
 import type { Flag } from "./Flag";
 import type { HistoryView } from "./HistoryView";
 import type { ItemType } from "./ItemType";
@@ -17,6 +18,7 @@ import type { Outcome } from "./Outcome";
 import type { PrState } from "./PrState";
 import type { QaView } from "./QaView";
 import type { ReviewView } from "./ReviewView";
+import type { SealPathView } from "./SealPathView";
 import type { SealView } from "./SealView";
 import type { Stage } from "./Stage";
 import type { Status } from "./Status";
@@ -27,4 +29,4 @@ import type { ThreadView } from "./ThreadView";
  * `GET /api/items/{id}` (R6.2). `ActorRef`s are resolved; `Op` details keep raw
  * actor indices, resolvable through `actors`.
  */
-export type ItemView = { id: string, type: ItemType, status: Status, statusSince: Millis, title: string, description: string, descriptionHtml: string, project: string, repo: string, login: string, agent: string | null, model: string | null, effort: Effort | null, assignee: AssigneeView, deps: Array<Dependency>, skips: Array<Stage>, autoApprove: Array<DocKind>, autoMerge: boolean, docs: [DocState, DocState, DocState] | null, branch: string | null, head: string | null, review: ReviewView, qa: QaView, pr: PrState | null, assignments: Array<AssignmentView>, attachments: Array<AttachmentView>, threads: Array<ThreadView>, notes: Array<NoteView>, submissions: Array<SubmissionView>, actors: Array<ActorView>, createdBy: ActorView, humanGo: boolean, relatesTo: Array<string>, outcome: Outcome | null, history: Array<HistoryView>, moves: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], flags: Array<Flag>, seal: SealView, writable: boolean, };
+export type ItemView = { id: string, type: ItemType, status: Status, statusSince: Millis, title: string, description: string, descriptionHtml: string, project: string, repo: string, login: string, agent: string | null, model: string | null, effort: Effort | null, assignee: AssigneeView, deps: Array<Dependency>, skips: Array<Stage>, autoApprove: Array<DocKind>, autoMerge: boolean, docs: [DocState, DocState, DocState] | null, branch: string | null, head: string | null, review: ReviewView, qa: QaView, pr: PrState | null, assignments: Array<AssignmentView>, attachments: Array<AttachmentView>, threads: Array<ThreadView>, notes: Array<NoteView>, submissions: Array<SubmissionView>, actors: Array<ActorView>, createdBy: ActorView, humanGo: boolean, relatesTo: Array<string>, outcome: Outcome | null, history: Array<HistoryView>, moves: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], flags: Array<Flag>, seal: SealView, writable: boolean, locks?: Array<Field>, prUrl?: string, tampered?: Array<SealPathView>, };

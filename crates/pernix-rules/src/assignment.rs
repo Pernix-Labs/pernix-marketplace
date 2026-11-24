@@ -85,6 +85,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 Op::PrCi {
                     head: sha,
                     ci: Ci::Pending,
+                    checks: None,
+                    run_url: None,
                 }
             } else {
                 Op::Push(sha)

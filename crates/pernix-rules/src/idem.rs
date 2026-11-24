@@ -383,7 +383,7 @@ impl Fingerprint for CommandKind {
                 cases,
             } => h.tag(32).put(report).put(head).put(cases),
             C::WaiveCase { run, case, waiver } => h.tag(33).put(run).put(case).put(waiver),
-            C::RecordCi { head, ci } => h.tag(34).put(head).put(ci),
+            C::RecordCi { head, ci, .. } => h.tag(34).put(head).put(ci),
             C::RecordConflict { conflict } => h.tag(35).put(conflict),
             C::RecordMerged { sha } => h.tag(36).put(sha),
             C::RecordVerdict { verdict } => h.tag(37).put(verdict),

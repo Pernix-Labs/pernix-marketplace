@@ -616,6 +616,9 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
         auto_merge: c.auto_merge,
         relates_to: c.relates_to.clone().into(),
         quote: opt("--quote", check_quote, c.quote.as_ref())?,
+        deps: None,
+        skips: None,
+        skips_reason: None,
     };
     let holes = c
         .description_file
@@ -937,6 +940,8 @@ fn pr_cmd(p: &mut Plan, pr: &cli::Pr) {
             CommandKind::RecordCi {
                 head: c.head,
                 ci: c.ci,
+                checks: None,
+                run_url: None,
             },
         ),
         P::Conflict(t) => (t.id, CommandKind::RecordConflict { conflict: t.on }),
@@ -977,6 +982,7 @@ fn repo(p: &mut Plan, r: &cli::Repo) -> Result<(), Usage> {
                     Some(l) => check_login("--login", l)?.into(),
                     None => "".into(),
                 },
+                machine: None,
             };
             p.steps.push(mutate(forms::LOGIN, None, &body, holes));
         }

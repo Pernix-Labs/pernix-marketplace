@@ -59,8 +59,8 @@ pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};
 pub use assignment::{AssignmentEnd, AssignmentRecord, EndReason, Pause, WorktreeFate};
 pub use attachment::{Attachment, AttachmentKind, FILE_MAX, IMAGE_MAX, MediaType, Origin};
 pub use command::{
-    AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewPost, StartArgs,
-    StartAssignee,
+    AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewDependency,
+    NewPost, StartArgs, StartAssignee,
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
@@ -76,13 +76,13 @@ pub use history::{
 pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
 pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
 pub use note::{LineRange, Note, Submission};
-pub use pr::{Ci, PrState, PrVerdict, RedCause};
+pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
 pub use qa::{CaseOutcome, CaseResult, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
 pub use status::{ItemType, Skips, Stage, Status, StatusSet};
 pub use text::{
-    AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, InlineStr, ModelName, ProjectKey,
-    RepoKey, TaskId, TextError, TextField,
+    AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, InlineStr, MachineName, ModelName,
+    ProjectKey, RepoKey, TaskId, TextError, TextField,
 };
 pub use thread::{Post, Thread, ThreadState};
 pub use time::Millis;
