@@ -1,4 +1,4 @@
-/* Form controls (02.3, 02.4): Select, Radio, Toggle and the Menu rows they add. Ships with the form chunk. */
+/* Form controls (02.3, 02.4): Select, Radio and the Menu rows they add (Toggle: toggle.css). Ships with the form chunk. */
 
 .px-field__box:has(> .px-select) {
   position: relative;
