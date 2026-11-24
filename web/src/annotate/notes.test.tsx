@@ -30,7 +30,7 @@ const io = vi.hoisted(() => ({
 }));
 vi.mock("../client/routes", () => io);
 const { useNotes } = await import("./notes");
-const { cmdOf, save } = await import("./NoteEditor");
+const { cmdOf, save, sender } = await import("./NoteEditor");
 const { Notes } = await import("./NotesPanel");
 
 const draft = oneOff.notes[0] as NoteView;
@@ -85,6 +85,38 @@ test("useNotes reads once per view identity", async () => {
   expect(io.notes).toHaveBeenCalledTimes(1);
   run({ ...oneOff });
   expect(io.notes).toHaveBeenCalledTimes(2);
+});
+
+test("after a network failure the next Save resends the same key until a reply arrives", async () => {
+  io.command.mockReset();
+  const send = sender();
+  io.command.mockResolvedValueOnce({ ok: false, fail: { type: "network" } });
+  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 1, end: 1 } }, "a"));
+  io.command.mockResolvedValueOnce({ ok: true, status: 200, value: { itemView: oneOff } });
+  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 1, end: 1 } }, "a, edited"));
+  io.command.mockResolvedValueOnce({ ok: true, status: 200, value: { itemView: oneOff } });
+  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 2, end: 2 } }, "b"));
+  const keys = io.command.mock.calls.map((c) => c[2]);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+});
+
+test("useNotes: a new attachment starts loading and a failed read never shows the old cards", async () => {
+  H.slots = [];
+  H.deps = [];
+  const run = (at: string) => {
+    H.i = 0;
+    H.e = 0;
+    return useNotes(oneOff.id, at, oneOff);
+  };
+  io.notes.mockResolvedValueOnce({ ok: true, status: 200, value: { notes: [draft] } });
+  run(AT.file);
+  await Promise.resolve();
+  expect(run(AT.file)).toEqual({ state: "ok", notes: [draft] });
+  io.notes.mockResolvedValueOnce({ ok: false, fail: { type: "network" } });
+  expect(run(AT.design)).toEqual({ state: "loading" });
+  await Promise.resolve();
+  expect(run(AT.design).state).toBe("failed");
 });
 
 test("cards: Edit only on own drafts while writable; sent shows Sent", () => {

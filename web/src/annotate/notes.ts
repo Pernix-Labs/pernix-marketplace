@@ -7,9 +7,12 @@ export type NotesState =
   | { state: "ok"; notes: NoteView[] }
   | { state: "failed"; retry(): void };
 
+const LOADING: NotesState = { state: "loading" };
+
 /** DS12/D17: `.../notes` for `at`, read again whenever `view` changes identity (event re-read or own command 200). */
 export function useNotes(item: string, at: string | null, view: ItemView): NotesState {
-  const [s, setS] = useState<NotesState>({ state: "loading" });
+  // State is tagged with its attachment, so a new `at` reads as loading and never shows the old cards.
+  const [s, setS] = useState<{ at: string | null; v: NotesState }>({ at, v: LOADING });
   const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!at) return;
@@ -17,15 +20,17 @@ export function useNotes(item: string, at: string | null, view: ItemView): Notes
     notes(item, at).then((r) => {
       if (!live) return;
       // A failed re-read keeps the cards already shown.
-      if (r.ok) setS({ state: "ok", notes: r.value.notes });
+      if (r.ok) setS({ at, v: { state: "ok", notes: r.value.notes } });
       else
         setS((p) =>
-          p.state === "ok" ? p : { state: "failed", retry: () => setTries((n) => n + 1) },
+          p.at === at && p.v.state === "ok"
+            ? p
+            : { at, v: { state: "failed", retry: () => setTries((n) => n + 1) } },
         );
     });
     return () => {
       live = false;
     };
   }, [item, at, view, tries]);
-  return s;
+  return s.at === at ? s.v : LOADING;
 }

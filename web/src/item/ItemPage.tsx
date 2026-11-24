@@ -115,7 +115,12 @@ export function ItemPage({ params }: { params: Params }) {
             ? [threads, "Can't load this tab"]
             : null;
   const lazyPanel = lazyMain && (
-    <Panel of={lazyMain[0]} props={props} failed={lazyMain[1]} key={lazyMain[0].name} />
+    <Panel
+      of={lazyMain[0]}
+      props={props}
+      failed={lazyMain[1]}
+      key={lazyMain[0].name + (params.at ?? "")}
+    />
   );
   const attachmentsPanel = (
     <Panel of={attachments} props={props} failed="Can't load attachments" key="attachments" />
