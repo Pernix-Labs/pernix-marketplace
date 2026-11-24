@@ -161,3 +161,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:51:10Z worker_done — coord 19, sha f93bd76, closeout.md: cap table 26 caps, req-to-test 70 criteria, A1-A16, DV1-DV8
 - 2026-11-24T00:51:10Z verify-minted — coord 19 round 1, task task_6bfb00cdfc7e
 - 2026-11-24T00:55:08Z verdict — coord 19 APPROVE
+- 2026-11-24T00:55:22Z note — all 19 coords approved; coord 19 verify re-ran web CI on 7df22b2 all green (64 criteria mapped). Closeout worker task_e9d31a689752 started (duplicate task_d5177842be3e cancelled)
