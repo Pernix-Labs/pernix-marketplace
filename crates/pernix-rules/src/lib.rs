@@ -29,6 +29,7 @@ mod transition;
 
 pub use board::{Board, Ctx, Summary};
 pub use deps::{EdgeState, edge_state, merge_ready};
+pub use fields::locks;
 pub use flags::flags;
 pub use idem::{Fingerprint, Fnv, fingerprint};
 pub use roles::roles;
