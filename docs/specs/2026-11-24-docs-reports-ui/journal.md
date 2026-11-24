@@ -120,3 +120,4 @@ run: run_7337d647eaea
 - 2026-11-23T23:58:31Z note — caps raised 76e8e8b after F1-F4: ItemPage 13216->13406, confirm 2421->2729, ConfirmDialog 1446->1755; entry 40154; 1013 tests. Next: verifiers 9, 8, 2 one at a time
 - 2026-11-24T00:00:10Z verdict — coord 9 APPROVE
 - 2026-11-24T00:00:10Z note — coord 9 APPROVE; follow-ups F6 blocked run tone red in stages vs amber in reports, F7 runTone copied from ReportsTab.tsx:48-51 into stages.tsx:94-96 (move to reports/model.ts), F8 empty Code Review panel when rounds empty -> fix one-off
+- 2026-11-24T00:02:07Z rework-minted — coord 8 round 1, task task_ef1c17c28b93
