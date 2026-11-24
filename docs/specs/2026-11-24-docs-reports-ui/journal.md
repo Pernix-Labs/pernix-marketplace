@@ -147,3 +147,6 @@ run: run_7337d647eaea
 - 2026-11-24T00:32:43Z verify-minted — coord 17 round 1, task task_e8ad4eac1f24
 - 2026-11-24T00:32:43Z note — F11: deletes.ts drops the 200 itemView after a window-end delete; card shows again until an item event (annotate-delete.spec emits a note event to mask it). Fix one-off before coord 17 verify
 - 2026-11-24T00:35:47Z note — F11 merged 4c36061: delete 200 item view applied via set(view, []); masking e2e emit removed; files widened NotesPanel.tsx/AnnotateView.tsx (set passed in); no over lines; entry 40160
+- 2026-11-24T00:37:29Z rework-minted — coord 17 round 1, task task_de354c75e189
+- 2026-11-24T00:40:58Z worker_done — coord 17, sha 71d6630, rework 1: pauseAt clock in Undo/window end/Request changes cases; 100/100 repeat-each=10
+- 2026-11-24T00:40:59Z verify-minted — coord 17 round 2, task task_8b9577574fe6
