@@ -1,16 +1,21 @@
 //! Seal compute and check (D9, R12.1, R12.2, R12.5, R12.7).
 
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use pernix_model::SealCheck;
+use pernix_model::wire::{BlobInfo, SealChange, SealPathDiff, SealPathView};
+use pernix_model::{GitSha, SealCheck};
 use sha2::{Digest as _, Sha256};
 
 use crate::attach::io_err;
-use crate::error::StoreError;
+use crate::error::{GitOp, StoreError};
+use crate::git::Git;
 use crate::layout::{SEAL, TMP_PREFIX};
 use crate::text::{Hex, decode_hex};
+use crate::worktree::BRANCH;
 
 /// Read buffer size for content hashing (K18).
 const BUF: usize = 64 * 1024;
@@ -111,6 +116,318 @@ pub(crate) fn check(
     } else {
         SealCheck::Mismatch
     })
+}
+
+/// One path that differs between the sealed tree and the item dir (DS6).
+pub(crate) struct Diff {
+    /// Item-relative, `/` separators.
+    pub path: String,
+    /// Blob oid in the sealed tree; `None`: added since.
+    pub sealed: Option<String>,
+    /// Blob oid of the file on disk; `None`: removed since.
+    pub current: Option<String>,
+}
+
+impl Diff {
+    pub fn change(&self) -> SealChange {
+        match (&self.sealed, &self.current) {
+            (None, _) => SealChange::Added,
+            (_, None) => SealChange::Removed,
+            _ => SealChange::Changed,
+        }
+    }
+
+    pub fn view(&self) -> SealPathView<'static> {
+        SealPathView {
+            path: self.path.clone().into(),
+            change: self.change(),
+        }
+    }
+}
+
+/// Per-path text cap of show changes (DS8).
+const TEXT_MAX: u64 = 64 * 1024;
+/// Total text cap of show changes (DS8).
+const TOTAL_MAX: usize = 512 * 1024;
+/// Binary sniff window: a NUL in it means binary (DS8).
+const SNIFF: usize = 8 * 1024;
+
+/// DS6: the newest commit on the data branch that added `<rel>/seal`, when it is a store commit
+/// (`Pernix-Store: 1` trailer); `None` otherwise (R4.3).
+pub(crate) fn source(git: &Git, data: &Path, rel: &str) -> Result<Option<String>, StoreError> {
+    let seal = format!("{rel}/{SEAL}");
+    let args = [
+        "log",
+        "-1",
+        "--diff-filter=A",
+        "--format=%H%x00%(trailers:key=Pernix-Store,valueonly)",
+        BRANCH,
+        "--",
+        &seal,
+    ];
+    let out = git.run(GitOp::Commit, data, &args)?;
+    let text = String::from_utf8_lossy(&out);
+    Ok(text
+        .split_once('\0')
+        .filter(|(_, trailer)| trailer.trim() == "1")
+        .map(|(sha, _)| sha.to_owned()))
+}
+
+/// DS6: paths of `<rel>/` differing between the tree of `sealed` and the disk, `seal` excluded,
+/// sorted by path bytes.
+pub(crate) fn paths(
+    git: &Git,
+    data: &Path,
+    rel: &str,
+    sealed: &str,
+) -> Result<Vec<Diff>, StoreError> {
+    let prefix = format!("{rel}/");
+    let out = git.run(
+        GitOp::Commit,
+        data,
+        &["ls-tree", "-r", "-z", sealed, "--", &prefix],
+    )?;
+    let mut old = BTreeMap::new();
+    for rec in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+        // `<mode> SP <type> SP <oid> TAB <path>`
+        let Some(tab) = rec.iter().position(|&b| b == b'\t') else {
+            continue;
+        };
+        let oid = String::from_utf8_lossy(rec[..tab].rsplit(|&b| b == b' ').next().unwrap_or(&[]));
+        let path = String::from_utf8_lossy(&rec[tab + 1..]);
+        if let Some(p) = path.strip_prefix(&prefix).filter(|p| *p != SEAL) {
+            old.insert(p.to_owned(), oid.into_owned());
+        }
+    }
+    let mut files = Vec::new();
+    walk(&data.join(rel), &mut Vec::new(), &mut files)?;
+    files.retain(|(p, _)| p != SEAL.as_bytes());
+    let mut new = hash_files(git, data, &files)?;
+    let mut out = Vec::new();
+    for (path, oid) in old {
+        let current = new.remove(&path);
+        if current.as_ref() != Some(&oid) {
+            out.push(Diff {
+                path,
+                sealed: Some(oid),
+                current,
+            });
+        }
+    }
+    out.extend(new.into_iter().map(|(path, oid)| Diff {
+        path,
+        sealed: None,
+        current: Some(oid),
+    }));
+    out.sort_unstable_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
+    Ok(out)
+}
+
+/// Blob oids of the walked files, by item-relative path. Symlinks are hashed by their target
+/// text, never followed, so nothing outside the item dir is read.
+fn hash_files(
+    git: &Git,
+    data: &Path,
+    files: &[(Vec<u8>, PathBuf)],
+) -> Result<BTreeMap<String, String>, StoreError> {
+    let mut out = BTreeMap::new();
+    let (mut input, mut plain) = (Vec::new(), Vec::new());
+    for (rel, path) in files {
+        let rel = String::from_utf8_lossy(rel).into_owned();
+        if fs::symlink_metadata(path)
+            .map_err(io_err(path))?
+            .file_type()
+            .is_symlink()
+        {
+            let t = fs::read_link(path).map_err(io_err(path))?;
+            let oid = git.run_input(
+                GitOp::Commit,
+                data,
+                &["hash-object", "--stdin"],
+                t.as_os_str().as_encoded_bytes(),
+            )?;
+            out.insert(rel, String::from_utf8_lossy(oid.trim_ascii()).into_owned());
+        } else {
+            input.extend_from_slice(path.as_os_str().as_encoded_bytes());
+            input.push(b'\n');
+            plain.push(rel);
+        }
+    }
+    if !plain.is_empty() {
+        let args = ["hash-object", "--no-filters", "--stdin-paths"];
+        let oids = git.run_input(GitOp::Commit, data, &args, &input)?;
+        let oids = String::from_utf8_lossy(&oids);
+        out.extend(plain.into_iter().zip(oids.lines().map(str::to_owned)));
+    }
+    Ok(out)
+}
+
+/// Sealed blobs of `diffs` by oid, one `cat-file --batch`.
+/// shortcut: whole blobs in memory, bounded by the item's size; stream if items grow large.
+pub(crate) fn blobs(
+    git: &Git,
+    data: &Path,
+    diffs: &[Diff],
+) -> Result<HashMap<String, Vec<u8>>, StoreError> {
+    let oids: Vec<&str> = diffs.iter().filter_map(|d| d.sealed.as_deref()).collect();
+    if oids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(git
+        .cat_batch(GitOp::Commit, data, &oids)?
+        .into_iter()
+        .collect())
+}
+
+/// DS8 show changes: per path a unified diff sealed -> current, or sizes + oids only for binary
+/// and over-cap files; total text capped, later paths `truncated`.
+pub(crate) fn diff(
+    git: &Git,
+    data: &Path,
+    rel: &str,
+    sealed: &str,
+    diffs: &[Diff],
+) -> Result<Vec<SealPathDiff>, StoreError> {
+    let prefix = format!("{rel}/");
+    let relative = format!("--relative={prefix}");
+    let exclude = format!(":(exclude){prefix}{SEAL}");
+    let args = [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        &relative,
+        "-U3",
+        sealed,
+        "--",
+        &prefix,
+        &exclude,
+    ];
+    let out = git.run(GitOp::Commit, data, &args)?;
+    let blocks = split_diff(&out);
+    let blobs = blobs(git, data, diffs)?;
+    let dir = data.join(rel);
+    let (mut total, mut full) = (0, false);
+    let mut res = Vec::with_capacity(diffs.len());
+    for d in diffs {
+        let old = d.sealed.as_ref().map(|o| (o, &blobs[o.as_str()]));
+        let new = match &d.current {
+            Some(oid) => Some((oid, current(&dir.join(&d.path))?)),
+            None => None,
+        };
+        let small = old.is_none_or(|(_, b)| b.len() as u64 <= TEXT_MAX)
+            && new
+                .as_ref()
+                .is_none_or(|(_, (size, b))| *size <= TEXT_MAX && b.is_some());
+        let binary = old.is_some_and(|(_, b)| sniff(b))
+            || new
+                .as_ref()
+                .is_some_and(|(_, (_, b))| b.as_deref().is_some_and(sniff));
+        let mut text = (small && !binary)
+            .then(|| match blocks.get(d.path.as_str()) {
+                Some(b) => Some(String::from_utf8_lossy(b).into_owned()),
+                // Untracked added file: git diff never lists it.
+                None => new
+                    .as_ref()
+                    .and_then(|(_, (_, b))| b.as_deref())
+                    .filter(|_| old.is_none())
+                    .map(|b| added(&d.path, b)),
+            })
+            .flatten();
+        if let Some(t) = &text {
+            if full || total + t.len() > TOTAL_MAX {
+                full = true;
+                text = None;
+            } else {
+                total += t.len();
+            }
+        }
+        res.push(SealPathDiff {
+            path: d.path.as_str().into(),
+            change: d.change(),
+            text,
+            truncated: full,
+            sealed: old.map(|(o, b)| blob_info(o, b.len() as u64)).transpose()?,
+            current: new
+                .as_ref()
+                .map(|(o, (size, _))| blob_info(o, *size))
+                .transpose()?,
+        });
+    }
+    Ok(res)
+}
+
+/// Size and bytes (`None` over `TEXT_MAX`) of a file or symlink on disk, never followed.
+fn current(path: &Path) -> Result<(u64, Option<Vec<u8>>), StoreError> {
+    let meta = fs::symlink_metadata(path).map_err(io_err(path))?;
+    let bytes = if meta.file_type().is_symlink() {
+        let t = fs::read_link(path).map_err(io_err(path))?;
+        t.as_os_str().as_encoded_bytes().to_vec()
+    } else if meta.len() <= TEXT_MAX {
+        fs::read(path).map_err(io_err(path))?
+    } else {
+        return Ok((meta.len(), None));
+    };
+    Ok((bytes.len() as u64, Some(bytes)))
+}
+
+fn sniff(b: &[u8]) -> bool {
+    b[..b.len().min(SNIFF)].contains(&0)
+}
+
+fn blob_info(oid: &str, size: u64) -> Result<BlobInfo, StoreError> {
+    let oid = GitSha::parse(oid).map_err(|_| StoreError::Git {
+        op: GitOp::Commit,
+        code: None,
+        stderr: format!("bad object id {oid}").into(),
+    })?;
+    Ok(BlobInfo { size, oid })
+}
+
+/// `git diff` output split per file, keyed by the item-relative path of its header.
+fn split_diff(out: &[u8]) -> HashMap<&str, &[u8]> {
+    const HEAD: &[u8] = b"diff --git ";
+    let mut starts: Vec<usize> = (0..out.len())
+        .filter(|&i| (i == 0 || out[i - 1] == b'\n') && out[i..].starts_with(HEAD))
+        .collect();
+    starts.push(out.len());
+    let mut map = HashMap::new();
+    for w in starts.windows(2) {
+        let block = &out[w[0]..w[1]];
+        let line = block.split(|&b| b == b'\n').next().unwrap_or_default();
+        // `diff --git a/<p> b/<p>`: no renames, so both sides name the same path.
+        let Ok(names) = std::str::from_utf8(&line[HEAD.len()..]) else {
+            continue;
+        };
+        let n = names.len().saturating_sub(5) / 2;
+        if let Some(p) = names
+            .get(2..2 + n)
+            .filter(|p| names == format!("a/{p} b/{p}"))
+        {
+            map.insert(p, block);
+        }
+    }
+    map
+}
+
+/// An untracked added file as an all-`+` unified diff.
+fn added(path: &str, bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut s = format!("--- /dev/null\n+++ b/{path}\n");
+    if text.is_empty() {
+        return s;
+    }
+    let _ = writeln!(s, "@@ -0,0 +1,{} @@", text.lines().count());
+    for l in text.lines() {
+        s.push('+');
+        s.push_str(l);
+        s.push('\n');
+    }
+    if !text.ends_with('\n') {
+        s.push_str("\\ No newline at end of file\n");
+    }
+    s
 }
 
 #[cfg(test)]
