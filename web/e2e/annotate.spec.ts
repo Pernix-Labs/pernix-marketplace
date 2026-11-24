@@ -1,0 +1,298 @@
+import type { Page } from "@playwright/test";
+import type { ItemView } from "../src/api";
+import { AT, ONE_OFF, SPEC, spec } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { collectErrors, expect, test as shared } from "./test";
+
+const test = shared.extend<{ allowed: RegExp[] }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  allowed: async ({}, use) => use([]),
+  page: async ({ context, allowed }, use) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await use(page);
+    expect(
+      errors.filter((e) => !allowed.some((x) => x.test(e))),
+      "console errors, page errors or CSP violations",
+    ).toEqual([]);
+  },
+});
+
+const DESIGN = `/items/${SPEC}/attachments/${AT.design}`;
+const PLAN = `/items/${ONE_OFF}/attachments/${AT.file}`;
+
+async function open(page: Page, fake: Fake, path = DESIGN) {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(path);
+  await expect(rows(page)).toHaveCount(4);
+}
+
+const rows = (page: Page) => page.locator(".px-annotate__row");
+const gutter = (page: Page, from: number, to: number) =>
+  page.getByRole("button", { name: `Lines ${from} to ${to}`, exact: true });
+const cards = (page: Page) => page.locator(".px-note");
+const card = (page: Page, n: number) =>
+  cards(page).filter({ has: page.locator(".px-note__num", { hasText: new RegExp(`^${n}$`) }) });
+const count = (page: Page) => page.locator(".px-notes__count");
+const selbar = (page: Page) => page.locator(".px-selbar");
+const reqbar = (page: Page) => page.locator(".px-reqbar");
+const requestBtn = (page: Page) =>
+  reqbar(page).getByRole("button", { name: /^(Request changes|Sending…)$/ });
+const editor = (page: Page) => page.getByRole("textbox", { name: "Note" });
+const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true });
+const kinds = (fake: Fake) => fake.commands().map((c) => c.body?.kind);
+const canvas = (page: Page) =>
+  page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim(),
+  );
+
+async function addNote(page: Page, text: string) {
+  await gutter(page, 3, 4).click();
+  await selbar(page).getByRole("button", { name: "Add note" }).click();
+  await editor(page).fill(text);
+}
+
+test.describe("14 states", () => {
+  test("Empty: tasks.md has no notes and no Request changes bar", async ({ page, fake }) => {
+    await open(page, fake, `/items/${SPEC}/attachments/${AT.tasks}`);
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    await expect(cards(page)).toHaveCount(0);
+    await expect(reqbar(page)).toHaveCount(0);
+    await expect(selbar(page)).toHaveCount(0);
+  });
+
+  test("Selecting a passage: gutter, Shift+Arrow extend, Escape clears", async ({
+    page,
+    fake,
+  }, info) => {
+    await open(page, fake);
+    await gutter(page, 3, 4).click();
+    await expect(gutter(page, 3, 4)).toHaveAttribute("aria-pressed", "true");
+    await expect(selbar(page)).toContainText("Lines 3–4");
+    await expect(selbar(page).getByRole("button", { name: "Add note" })).toBeVisible();
+    await gutter(page, 3, 4).press("Shift+ArrowDown");
+    await expect(selbar(page)).toContainText("Lines 3–8");
+    await expect(gutter(page, 6, 8)).toHaveAttribute("aria-pressed", "true");
+    if (info.project.name === "mobile") await expect(selbar(page)).toHaveClass(/px-selbar--dock/);
+    else await expect(selbar(page)).not.toHaveClass(/px-selbar--dock/);
+    await page.keyboard.press("Escape");
+    await expect(selbar(page)).toHaveCount(0);
+    await expect(gutter(page, 3, 4)).toHaveAttribute("aria-pressed", "false");
+
+    if (info.project.name === "mobile") return;
+    const from = await rows(page).nth(1).locator(".px-annotate__block").boundingBox();
+    const to = await rows(page).nth(2).locator(".px-annotate__block").boundingBox();
+    if (!from || !to) throw new Error("no block boxes");
+    await page.mouse.move(from.x + 4, from.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + to.height - 6, { steps: 5 });
+    await page.mouse.up();
+    await expect(selbar(page)).toContainText("Lines 3–8");
+  });
+
+  test("Adding a note: add-note with target and lines, card numbered", async ({ page, fake }) => {
+    await open(page, fake);
+    await expect(page.getByRole("link", { name: "Request changes" })).toHaveCount(0);
+    await addNote(page, "Third note");
+    await save(page).click();
+    await expect(card(page, 3)).toContainText("Third note");
+    await expect(editor(page)).toHaveCount(0);
+    const add = fake.commands().find((c) => c.body?.kind === "add-note");
+    expect(add?.body).toEqual({
+      kind: "add-note",
+      target: AT.design,
+      lines: { start: 3, end: 4 },
+      body: "Third note",
+    });
+    expect(add?.key).toBeTruthy();
+    await expect(count(page)).toHaveText("2 drafts · 1 sent");
+    await expect(reqbar(page)).toContainText("2 notes");
+  });
+
+  test("With notes: sent and draft cards, counts, highlights", async ({ page, fake }) => {
+    await open(page, fake);
+    await expect(cards(page)).toHaveCount(2);
+    await expect(count(page)).toHaveText("1 draft · 1 sent");
+    await expect(card(page, 1)).toContainText("Note 1");
+    await expect(card(page, 1).locator(".px-note__sent")).toHaveText("Sent");
+    await expect(card(page, 1).getByRole("button")).toHaveCount(0);
+    await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect(card(page, 2).getByRole("button", { name: "Delete" })).toBeVisible();
+    await expect(gutter(page, 6, 8)).toHaveAttribute("aria-describedby", "px-note-nt_0000000002");
+    await expect(page.locator(".px-annotate__block--note")).toHaveCount(2);
+    await expect(reqbar(page)).toContainText("1 note");
+    await expect(requestBtn(page)).toHaveText("Request changes");
+  });
+
+  test("Editing a note: edit-note with the new body", async ({ page, fake }) => {
+    await open(page, fake);
+    await card(page, 2).getByRole("button", { name: "Edit" }).click();
+    await expect(editor(page)).toHaveValue("Note 2");
+    await editor(page).fill("Note 2 edited");
+    await save(page).click();
+    await expect(card(page, 2)).toContainText("Note 2 edited");
+    expect(fake.commands().find((c) => c.body?.kind === "edit-note")?.body).toEqual({
+      kind: "edit-note",
+      note: "nt_0000000002",
+      body: "Note 2 edited",
+    });
+  });
+
+  test("Sending (held), then Sent with copyable CLI line", async ({ page, fake }, info) => {
+    await open(page, fake);
+    if (info.project.name === "mobile") {
+      await expect(reqbar(page)).toHaveClass(/px-reqbar--dock/);
+      const notes = page.getByRole("complementary", { name: "Notes" });
+      await expect(notes.locator(".px-reqbar")).toHaveCount(1);
+      await expect(reqbar(page)).toHaveCSS("position", "sticky");
+      await expect(reqbar(page)).toHaveCSS("bottom", "0px");
+    }
+    const release = fake.hold(`/api/items/${SPEC}/commands`);
+    await requestBtn(page).click();
+    await expect(requestBtn(page)).toHaveText("Sending…");
+    await expect(reqbar(page)).toHaveAttribute("aria-busy", "true");
+    await expect(requestBtn(page)).toBeDisabled();
+    release();
+    const sent = page.locator(".px-reqsent");
+    await expect(sent).toContainText(`Changes requested. Agents watching ${SPEC} were notified.`);
+    const line = `pernix item notes ${SPEC} design.md`;
+    await expect(sent).toContainText(line);
+    await sent.getByRole("button", { name: "Copy" }).click();
+    await expect(sent.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line);
+    expect(fake.commands().map((c) => c.body)).toEqual([
+      { kind: "request-changes", target: AT.design },
+    ]);
+    await expect(card(page, 2).locator(".px-note__sent")).toHaveText("Sent");
+    await expect(reqbar(page)).toHaveCount(0);
+    await expect(page.locator(".px-docswitch .px-pip--changes-requested")).toHaveCount(1);
+  });
+
+  test("Custom markdown file: file header, no doc pip, same notes flow", async ({ page, fake }) => {
+    await open(page, fake, PLAN);
+    await expect(page.locator(".px-annotate__name")).toHaveText("plan.md");
+    await expect(page.locator(".px-annotate__detail")).toContainText("Attachment · added by");
+    await expect(page.getByRole("link", { name: "Close" })).toHaveAttribute(
+      "href",
+      `/items/${ONE_OFF}`,
+    );
+    await expect(page.getByRole("navigation", { name: "Spec docs" })).toHaveCount(0);
+    await expect(page.locator(".px-pip")).toHaveCount(0);
+    await expect(card(page, 1)).toContainText("Note 1");
+    await expect(reqbar(page)).toContainText("1 note");
+    await addNote(page, "Plan note");
+    await save(page).click();
+    await expect(card(page, 2)).toContainText("Plan note");
+    expect(fake.commands().map((c) => c.item)).toEqual([ONE_OFF]);
+  });
+
+  test("Read-only item Done: notes and highlights show, nothing can be added or sent", async ({
+    page,
+    fake,
+  }) => {
+    fake.setItem({ ...spec, status: "done" });
+    await open(page, fake);
+    await expect(cards(page)).toHaveCount(2);
+    await expect(page.locator(".px-annotate__block--note")).toHaveCount(2);
+    await expect(cards(page).getByRole("button")).toHaveCount(0);
+    await expect(reqbar(page)).toHaveCount(0);
+    await expect(gutter(page, 3, 4)).toBeDisabled();
+    await rows(page).nth(1).locator(".px-annotate__block").click();
+    await expect(selbar(page)).toHaveCount(0);
+    expect(fake.commands()).toEqual([]);
+  });
+
+  test("With notes · Dark", async ({ page, fake }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open(page, fake);
+    await expect(cards(page)).toHaveCount(2);
+    await expect(reqbar(page)).toContainText("1 note");
+    const dark = await canvas(page);
+    await page.emulateMedia({ colorScheme: "light" });
+    expect(await canvas(page)).not.toBe(dark);
+  });
+});
+
+test.describe("refusals keep text and drafts", () => {
+  test.use({ allowed: [/status of (409|422) /] });
+
+  test("add-note line-range-invalid: rule text under the editor, text kept", async ({
+    page,
+    fake,
+  }) => {
+    await open(page, fake);
+    // The daemon's design.md shrank after render: lines 3-4 are now out of range.
+    fake.setItem({
+      ...spec,
+      attachments: spec.attachments.map((a) => (a.id === AT.design ? { ...a, lines: 2 } : a)),
+    });
+    await addNote(page, "Keep me");
+    await save(page).click();
+    await expect(page.locator(".px-noteed").getByRole("alert")).toHaveText(
+      "That line range is not valid.",
+    );
+    await expect(editor(page)).toHaveValue("Keep me");
+    await expect(cards(page)).toHaveCount(2);
+  });
+
+  test("edit-note note-sent: rule text, text kept", async ({ page, fake }) => {
+    await open(page, fake);
+    fake.setItem({ ...spec, notes: spec.notes.map((n) => ({ ...n, state: "sent" as const })) });
+    await card(page, 2).getByRole("button", { name: "Edit" }).click();
+    await editor(page).fill("Too late");
+    await save(page).click();
+    await expect(page.locator(".px-noteed").getByRole("alert")).toHaveText(
+      "That note was already sent.",
+    );
+    await expect(editor(page)).toHaveValue("Too late");
+  });
+
+  test("request-changes no-notes: error banner, notes stay drafts", async ({ page, fake }) => {
+    await open(page, fake);
+    const other: ItemView = { ...spec, notes: [spec.notes[0]] };
+    fake.setItem(other);
+    await requestBtn(page).click();
+    await expect(page.getByRole("alert")).toContainText("There are no notes to send.");
+    await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect(card(page, 2).locator(".px-note__sent")).toHaveCount(0);
+    await expect(page.locator(".px-reqsent")).toHaveCount(0);
+  });
+});
+
+test.describe("entry points", () => {
+  test("Attachments card markdown row opens the view", async ({ page, fake }) => {
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${ONE_OFF}`);
+    await page.getByRole("link", { name: "plan.md" }).click();
+    await expect(page).toHaveURL(PLAN);
+    await expect(page.locator(".px-annotate__name")).toHaveText("plan.md");
+    await expect(rows(page)).toHaveCount(4);
+  });
+
+  test("Docs body click opens the view", async ({ page, fake }, info) => {
+    test.skip(info.project.name === "mobile", "body click is a desktop pointer shortcut");
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${SPEC}/docs?doc=design`);
+    await page.locator(".px-docs__body p").first().click();
+    await expect(page).toHaveURL(DESIGN);
+    await expect(rows(page)).toHaveCount(4);
+  });
+});
+
+test("leave guard: unsaved note text asks Discard changes?", async ({ page, fake }) => {
+  await open(page, fake);
+  await addNote(page, "Unsaved");
+  const link = page.getByRole("navigation", { name: "Spec docs" }).getByRole("link", {
+    name: /Requirements/,
+  });
+  await link.click();
+  const dialog = page.getByRole("dialog", { name: "Discard changes?" });
+  await dialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(DESIGN);
+  await expect(editor(page)).toHaveValue("Unsaved");
+  await link.click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect(page).toHaveURL(`/items/${SPEC}/docs?doc=requirements`);
+  expect(kinds(fake)).toEqual([]);
+});
