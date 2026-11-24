@@ -2,7 +2,7 @@ import "./stages.css";
 import type { ActorView, DocKind, ItemView, RunView, Verdict } from "../api";
 import { docState } from "../docs/model";
 import { docStateText } from "../docs/text";
-import { runSummary } from "../reports/model";
+import { runTone } from "../reports/model";
 import { headText, RUNNING, roundText } from "../reports/text";
 import { Link } from "../router";
 import { actorText } from "../text/history";
@@ -43,6 +43,7 @@ export function SpecCard({ view: v }: { view: ItemView }) {
 
 /** DS8 Code Review: one row per round; no finding counts (DV1). */
 export function ReviewCard({ view: v }: { view: ItemView }) {
+  if (!v.review.rounds.length) return null;
   return (
     <Panel title="Code Review">
       <ul class="px-stage">
@@ -92,12 +93,10 @@ export function QaCard({ view: v }: { view: ItemView }) {
 }
 
 function Run({ run }: { run: RunView }) {
-  const s = runSummary(run);
-  const r = s.fail ? "FAIL" : s.blocked ? "BLOCKED" : "PASS";
+  const r = runTone(run);
   return (
     <>
-      {headText(run.head)}{" "}
-      <span class={`px-result px-result--${r === "PASS" ? "pass" : "fail"}`}>{r}</span>
+      {headText(run.head)} <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
     </>
   );
 }

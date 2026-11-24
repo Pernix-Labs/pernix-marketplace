@@ -67,10 +67,6 @@ a.px-rlist__row:hover {
   font: var(--type-mono-12);
   overflow-wrap: anywhere;
 }
-.px-result--blocked {
-  background: var(--caution-50);
-  color: var(--caution-600);
-}
 .px-result--waived {
   background: var(--fill-hover);
   color: var(--ink-2);

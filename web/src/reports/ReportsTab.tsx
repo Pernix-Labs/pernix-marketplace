@@ -1,7 +1,7 @@
 import "./reports.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import type { ActorView, AttachmentView, RunView, Verdict } from "../api";
+import type { ActorView, AttachmentView, Verdict } from "../api";
 import { useRendered } from "../docs/rendered";
 import { timeText } from "../docs/text";
 import type { PartProps } from "../item/panels";
@@ -14,7 +14,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { defaultReport, reportRows, runSummary } from "./model";
+import { defaultReport, reportRows, runSummary, runTone } from "./model";
 import { Chip, RunTable } from "./RunTable";
 import {
   BACK,
@@ -44,11 +44,6 @@ const Actor = ({ a }: { a: ActorView | null }) =>
   a === null ? null : a === "system" ? <span>system</span> : <Assignee assignee={a} />;
 
 const name = (a: ActorView) => (typeof a === "object" ? a.agent.agent : a);
-
-function runTone(run: RunView) {
-  const s = runSummary(run);
-  return s.fail ? "FAIL" : s.blocked ? "BLOCKED" : "PASS";
-}
 
 type RowProps = {
   href: string | null;

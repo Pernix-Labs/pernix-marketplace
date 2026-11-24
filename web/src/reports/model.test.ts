@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { attachment, item } from "../../e2e/fake/fixtures";
 import type { ItemView, RunView } from "../api";
-import { defaultReport, reportCount, reportRows, runSummary } from "./model";
+import { defaultReport, reportCount, reportRows, runSummary, runTone } from "./model";
 import { summaryText } from "./text";
 
 const CODEX = {
@@ -97,4 +97,17 @@ test("runSummary counts a waived case only as waived (R13.2)", () => {
   const s = runSummary(run);
   expect(s).toEqual({ pass: 2, fail: 1, blocked: 1, waived: 1 });
   expect(summaryText(s)).toBe("2 pass · 1 fail · 1 blocked · 1 waived");
+});
+
+test("runTone: any fail is FAIL, else any blocked is BLOCKED, else PASS", () => {
+  expect(runTone(run)).toBe("FAIL");
+  const only = (outcome: RunView["cases"][number]["outcome"]): RunView => ({
+    ...run,
+    cases: [
+      { case: "TC-01", outcome: "pass", waiver: null },
+      { case: "TC-02", outcome, waiver: null },
+    ],
+  });
+  expect(runTone(only("blocked"))).toBe("BLOCKED");
+  expect(runTone(only("pass"))).toBe("PASS");
 });
