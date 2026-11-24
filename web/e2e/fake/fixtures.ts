@@ -606,6 +606,13 @@ export const docBody = (title: string) =>
     .map(([a, b, h]) => `<div data-l="${a}-${b}">\n${h}\n</div>\n`)
     .join("");
 
+/** `n` one-line daemon blocks with a blank line between: lines 1, 3, 5, ... (2n - 1 lines). */
+export const blocksDoc = (n: number) =>
+  Array.from(
+    { length: n },
+    (_, i) => `<div data-l="${2 * i + 1}-${2 * i + 1}">\n<p>Block ${i + 1}</p>\n</div>\n`,
+  ).join("");
+
 const md = (
   id: string,
   name: string,
@@ -639,6 +646,33 @@ export const flag = {
   } satisfies Flag,
   roundCap: (s: Stage = "code-review") =>
     ({ kind: "waiting-foreman", reason: { "round-cap": s }, raisedAt: T0 }) satisfies Flag,
+};
+
+export const merging: ItemView = itemFor("pr", {
+  id: "it_ae00000001",
+  title: "Merge fixture",
+  pr: {
+    number: 42,
+    head: "abcdef0123456789",
+    ci: "pending",
+    ciAt: T0,
+    conflict: false,
+    verdict: "pending",
+    verdictAt: null,
+    permission: null,
+    merged: null,
+    cleanupDone: false,
+  },
+  flags: [flag.mergePermission],
+});
+
+export const capped = (status: Status = "code-review"): ItemView => {
+  const v = itemFor(status, {
+    id: "it_ae00000002",
+    title: "Cap fixture",
+    flags: [flag.roundCap()],
+  });
+  return { ...v, review: { ...v.review, rejections: 3, heldSince: T0 } };
 };
 
 export const spec: ItemView = {

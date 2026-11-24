@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { advance } from "./clock";
-import { boardOf, itemFor, post, thread } from "./fake/fixtures";
+import { AT, boardOf, itemFor, post, SPEC, thread } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -119,3 +119,34 @@ test("B8 idle thread read: no /api/* requests, one stream and no compose or uplo
   expect(chunks).toEqual({ item: 1, form: 0, threads: 1, upload: 0, compose: 0 });
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 });
+
+const GESTURE_CHUNKS =
+  /\/assets\/(ConfirmDialog|confirm|approvals|NoteEditor|MarkdownEditor)-[^/]*\.js$/;
+
+for (const [name, path, shown] of [
+  ["docs", `/items/${SPEC}/docs`, ".px-docs__body h1"],
+  ["reports", `/items/${SPEC}/reports`, ".px-reports__open h1"],
+  ["annotation", `/items/${SPEC}/attachments/${AT.design}`, ".px-note"],
+] as const)
+  test(`B8 idle ${name}: no /api/* requests, one stream and no approvals, confirm or note chunk over 120 s`, async ({
+    fake,
+    page,
+  }) => {
+    const gestures: string[] = [];
+    page.on("request", (r) => {
+      if (GESTURE_CHUNKS.test(new URL(r.url()).pathname)) gestures.push(r.url());
+    });
+    await page.clock.install();
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(path);
+    await expect(page.locator(".px-conn--connected")).toBeVisible();
+    await expect(page.locator(shown).first()).toBeVisible();
+    await expect.poll(() => fake.requests).toContain("GET /api/system");
+    const before = api(fake);
+    await advance(page, fake, 120_000);
+    expect(api(fake)).toEqual(before);
+    expect(fake.streams()).toBe(1);
+    expect(gestures).toEqual([]);
+    await expect(page.locator(shown).first()).toBeVisible();
+    await expect(page.locator(".px-conn--connected")).toBeVisible();
+  });

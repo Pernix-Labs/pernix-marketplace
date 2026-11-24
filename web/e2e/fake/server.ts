@@ -57,6 +57,7 @@ export type Fake = {
   commands(): CommandLog[];
   /** New current version of `doc` (same gate, new id, hash and HTML); returns it. */
   swapDoc(doc: DocKind, item?: string): AttachmentView;
+  setRendered(item: string, at: string, r: Rendered): void;
   emit(e: EventView): void;
   resync(): void;
   newBoot(): void;
@@ -611,6 +612,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         docs: withDoc(v, i, { current: a.id, submittedAt: a.at }),
       });
       return a;
+    },
+    setRendered(item, at, r) {
+      rendered.set(`${item}/${at}`, r);
     },
     hold(prefix) {
       let release = () => {};
