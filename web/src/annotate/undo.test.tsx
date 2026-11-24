@@ -49,9 +49,10 @@ const { WINDOW_MS } = await import("./deletes");
 let n = 0;
 let item = "";
 const fresh = vi.fn();
+const set = vi.fn();
 function render() {
   H.i = 0;
-  const r = useDeletes(item, fresh);
+  const r = useDeletes(item, set, fresh);
   for (const q of H.queue) q();
   H.queue = [];
   return r;
@@ -68,6 +69,7 @@ beforeEach(() => {
   f.reply = null;
   f.toasts = [];
   fresh.mockReset();
+  set.mockReset();
   on.mockReset();
   off.mockReset();
 });
@@ -96,6 +98,15 @@ test("window end sends one delete-note, then notes re-fetch", async () => {
   expect(fresh).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(WINDOW_MS * 2);
   expect(f.sent).toHaveLength(1);
+});
+
+test("window end 200 with item view: set(view, []), no fresh()", async () => {
+  const view = { id: item, notes: [] };
+  f.reply = async () => ({ ok: true, status: 200, value: { itemView: view, events: [] } });
+  render().hide("n1");
+  await vi.advanceTimersByTimeAsync(WINDOW_MS);
+  expect(set).toHaveBeenCalledWith(view, []);
+  expect(fresh).not.toHaveBeenCalled();
 });
 
 test("failure: card back + Error toast", async () => {

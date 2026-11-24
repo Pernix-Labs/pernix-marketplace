@@ -42,9 +42,19 @@ describe("delete with Undo", () => {
     expect(f.sent[0].key).toMatch(/[0-9a-f-]{36}/);
     expect(pending(item)).toBe(false);
     expect(hidden(item)).toEqual([]);
-    expect(done).toHaveBeenCalledWith({ ok: true });
+    expect(done).toHaveBeenCalledWith({ ok: true, view: null });
     await vi.advanceTimersByTimeAsync(WINDOW_MS * 2);
     expect(f.sent).toHaveLength(1);
+  });
+
+  it("a 200 hands its item view to the caller, so the card stays gone with no event", async () => {
+    const item = fresh();
+    const done = vi.fn();
+    const view = { id: item, notes: [] };
+    f.reply = async () => ({ ok: true, status: 200, value: { itemView: view, events: [] } });
+    hide(item, "n1", done);
+    await vi.advanceTimersByTimeAsync(WINDOW_MS);
+    expect(done).toHaveBeenCalledWith({ ok: true, view });
   });
 
   it("undo inside the window never sends", async () => {
@@ -132,7 +142,7 @@ describe("delete with Undo", () => {
     await p;
     expect(f.sent).toHaveLength(1);
     expect(old).not.toHaveBeenCalled();
-    expect(now).toHaveBeenCalledWith({ ok: true });
+    expect(now).toHaveBeenCalledWith({ ok: true, view: null });
   });
 
   it("a network failure restores the note with the fallback line", async () => {

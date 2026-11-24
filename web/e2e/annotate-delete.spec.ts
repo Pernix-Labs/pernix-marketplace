@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { NoteView } from "../src/api";
 import { advance } from "./clock";
-import { AT, event, SPEC } from "./fake/fixtures";
+import { AT, SPEC } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -58,8 +58,10 @@ test("window end: exactly one delete-note", async ({ page, fake }) => {
   expect(deletes(fake)[0].body).toEqual({ kind: "delete-note", note: "nt_0000000002" });
   await advance(page, fake, 10_000);
   expect(deletes(fake)).toHaveLength(1);
-  fake.emit({ ...event(SPEC, "note"), id: { item: SPEC, key: "note-deleted", group: 0 } });
+  // No item event: the 200 item view alone keeps the card gone (F11).
   await expect.poll(() => shown(page)).toEqual(["1"]);
+  await advance(page, fake, 1_000);
+  expect(await shown(page)).toEqual(["1"]);
 });
 
 test("in-app link inside the window: one request at once, return equals the fake", async ({

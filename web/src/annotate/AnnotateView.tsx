@@ -51,7 +51,7 @@ export function AnnotateView(props: PartProps) {
   // The move waiting on the Discard answer.
   const [asking, setAsking] = useState<{ run(): void } | null>(null);
   const edDirty = useRef(false);
-  const del = useDeletes(view.id, fresh);
+  const del = useDeletes(view.id, set, fresh);
   const [said, setSaid] = useState("");
   const [mod, load] = useGesture(editor);
   const a = view.attachments.find((x) => x.id === at);

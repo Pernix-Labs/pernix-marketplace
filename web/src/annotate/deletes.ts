@@ -1,8 +1,9 @@
+import type { ItemView } from "../api";
 import { command } from "../client/routes";
 import { ruleText } from "../text/rules";
 import { DELETE_FAILED } from "./text";
 
-export type Deleted = { ok: true } | { ok: false; text: string };
+export type Deleted = { ok: true; view: ItemView | null } | { ok: false; text: string };
 
 type Entry = {
   key: string;
@@ -56,7 +57,7 @@ function send(item: string, note: string, e: Entry, m: Map<string, Entry>): Prom
   e.timer = null;
   e.sending ??= command(item, { kind: "delete-note", note }, e.key).then((r) => {
     m.delete(note);
-    if (r.ok) return e.done({ ok: true });
+    if (r.ok) return e.done({ ok: true, view: r.value.itemView ?? null });
     const f = r.fail;
     const d = f.type === "api" ? f.error.detail : null;
     const text = d && "rule" in d ? ruleText(d.rule, {}, DELETE_FAILED) : DELETE_FAILED;

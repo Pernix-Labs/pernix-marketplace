@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { NoteView } from "../api";
+import type { ItemView, NoteView } from "../api";
 import { timeText } from "../docs/text";
 import { actorText } from "../text/history";
 import { Button } from "../ui/Button";
@@ -19,7 +19,7 @@ export const asks = (cur: Target | null, next: Target, dirty: boolean) =>
 export const editing = (cur: Target | null, note: string) => !!cur && keyOf(cur) === note;
 
 /** DS13: notes hidden inside their Undo window; `deletes` sends when the window ends. */
-export function useDeletes(item: string, fresh: () => unknown) {
+export function useDeletes(item: string, set: (v: ItemView, e: []) => void, fresh: () => unknown) {
   const [gone, setGone] = useState<string[]>([]);
   const drop = (id: string) => setGone((g) => g.filter((x) => x !== id));
   // In-app leave (unmount): send every pending delete now, not awaited.
@@ -38,7 +38,9 @@ export function useDeletes(item: string, fresh: () => unknown) {
       setGone((g) => [...g, id]);
       deletes.hide(item, id, (o) => {
         drop(id);
-        if (o.ok) void fresh();
+        // R12 / D8: apply the 200 view; fresh() does not re-read, so the card would come back.
+        if (o.ok && o.view) set(o.view, []);
+        else if (o.ok) void fresh();
         else toast("error", o.text);
       });
     },
