@@ -126,11 +126,8 @@ test.describe("Approve doc", () => {
       await expect(page.locator(".px-docs__body h1")).toHaveText("design.md");
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await expect(dialog(page)).toContainText("version 0000000");
-      // A new version lands while the dialog shows the old one: the daemon refuses the old hash.
+      // A new version lands with no doc event: only the refusal can bring it on screen.
       const a = fake.swapDoc("design");
-      fake.emit({ ...event(SPEC, "doc"), id: { item: SPEC, key: "swap", group: 0 } });
-      await expect(page.locator(".px-docs__body h1")).toHaveText("design.md (new version)");
-      await expect(dialog(page)).toContainText("version 0000000");
       await dialog(page).getByRole("button", { name: "Approve Design" }).click();
       await expect(dialog(page)).toHaveCount(0);
       await expect(page.getByRole("alert")).toContainText(
