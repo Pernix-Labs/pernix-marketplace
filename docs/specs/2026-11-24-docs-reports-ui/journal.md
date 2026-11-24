@@ -130,3 +130,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:07:17Z note — caps raised 6182149 after coord 8 rework: /items/:id/attachments/:at 64110->64245
 - 2026-11-24T00:07:17Z worker_done — coord 8, sha b4befc0, rework 1: trigger-close sends changed set; busy controls stay focusable; caps 6182149
 - 2026-11-24T00:07:18Z verify-minted — coord 8 round 2, task task_0361edc29579
+- 2026-11-24T00:08:24Z verdict — coord 8 APPROVE
