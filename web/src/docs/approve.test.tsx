@@ -279,6 +279,26 @@ describe("Approve", () => {
     expect(approveBtn(bare)).toBeUndefined();
   });
 
+  test("changed after approval and resubmitted: Approve and Request changes show (R10.4)", () => {
+    const prev = { by: "human", via: "ui", quote: null, at: 1, hash: HASH } as const;
+    const n = render(
+      view({
+        history: [
+          {
+            id: { item: ID, key: "k1", group: 0 },
+            at: 2,
+            actor: "human",
+            channel: "ui",
+            op: { "doc-reset": { doc: "requirements", previous: prev } },
+          },
+        ],
+      }),
+    );
+    expect(text(n)).toContain("Changed after approval");
+    expect(approveBtn(n)).toBeDefined();
+    expect(text(n)).toContain("Request changes");
+  });
+
   test("offline: Approve disabled with the reconnect hint", () => {
     H.writable = false;
     const b = approveBtn(render());

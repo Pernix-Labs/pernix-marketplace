@@ -1,6 +1,6 @@
 import type { AttachmentView, ItemView, Op, Stage } from "../api";
 import { prefetchForm } from "../form/lazy";
-import { CAP_BODY, capTitle, openReport } from "../reports/cap";
+import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
@@ -23,10 +23,7 @@ function lastStatusTo(v: ItemView, to: string) {
   return undefined;
 }
 
-const ofStage = (s: Stage) => (a: AttachmentView) =>
-  s === "qa"
-    ? a.kind === "qa-case-review" || a.kind === "qa-run"
-    : typeof a.kind === "object" && "review-report" in a.kind;
+const ofStage = (s: Stage) => (a: AttachmentView) => reportOf(a) === (s === "qa" ? "qa" : "review");
 
 /** DS7 (DV2): ordinal from the stage's rejections, link to that stage's latest report. */
 function capNotice(v: ItemView, s: Stage): NoticeData {

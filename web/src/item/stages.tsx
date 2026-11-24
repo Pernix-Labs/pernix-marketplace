@@ -1,5 +1,6 @@
 import "./stages.css";
-import type { ActorView, DocKind, ItemView, RunView, Verdict } from "../api";
+import type { ActorView, ItemView, RunView, Verdict } from "../api";
+import { KINDS } from "../board/Card";
 import { docState } from "../docs/model";
 import { docStateText } from "../docs/text";
 import { runTone } from "../reports/model";
@@ -11,7 +12,6 @@ import { phaseText, verdictText } from "../text/review";
 import { Kv, Panel } from "./kv";
 import type { PartProps } from "./panels";
 
-const KINDS: readonly DocKind[] = ["requirements", "design", "tasks"];
 const gate = (v: ItemView, i: number) => v.docs?.[i].gate ?? "missing";
 
 const Chip = ({ v }: { v: Verdict | null }) =>
