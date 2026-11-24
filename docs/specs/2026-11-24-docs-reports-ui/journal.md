@@ -131,3 +131,6 @@ run: run_7337d647eaea
 - 2026-11-24T00:07:17Z worker_done — coord 8, sha b4befc0, rework 1: trigger-close sends changed set; busy controls stay focusable; caps 6182149
 - 2026-11-24T00:07:18Z verify-minted — coord 8 round 2, task task_0361edc29579
 - 2026-11-24T00:08:24Z verdict — coord 8 APPROVE
+- 2026-11-24T00:20:29Z worker_done — coord 16, sha b10e7e3, e2e docs/confirm/approvals/stages 72 passed; found F9 R10.9 gap (fresh() no forced GET after mismatch)
+- 2026-11-24T00:20:29Z verify-minted — coord 16 round 1, task task_305d3b1cf9d1
+- 2026-11-24T00:20:29Z note — F9: DocHead doc-hash-mismatch calls useItem.fresh(), which only awaits the reader and never forces a GET; with no doc event the old version stays (R10.9). Fix one-off dispatched
