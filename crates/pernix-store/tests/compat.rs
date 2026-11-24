@@ -1,5 +1,6 @@
 //! Q3 compatibility: item files written before spec api-gaps load, render byte-identical
-//! and keep their seal (R12.7, test 1).
+//! and keep their seal (R12.7, test 1); files carrying every new key round-trip byte-stable
+//! (R12.8, test 2).
 
 #[allow(dead_code)]
 mod support;
@@ -12,7 +13,11 @@ mod rules;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use pernix_model::{ItemType, Millis, SealCheck, Status};
+use pernix_model::text::{parse_idem_key, parse_machine_name};
+use pernix_model::{
+    ActorRef, Channel, Check, CheckState, Ci, Field, ItemType, LwwLoss, Millis, Op, SealCheck,
+    Stage, Status,
+};
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
 use support::testutil::Scratch;
@@ -135,4 +140,111 @@ fn main_era_files_load() {
             );
         }
     }
+}
+
+/// R12.8: an item written by this spec with every F1 key (`state.json` PR `checks`, `runUrl`;
+/// `pr-ci` op `checks`, `runUrl`) and every F3 key (`item.md` `machine`; `lww` line `fields`,
+/// `wonOn`, `lostOn`) loads and re-renders byte-identical.
+#[test]
+fn new_keys_round_trip() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main);
+    let (mac, linux) = (
+        parse_machine_name("mac-7f3a").unwrap(),
+        parse_machine_name("linux-09bc").unwrap(),
+    );
+    repo.set_machine(&mac).unwrap();
+
+    let checks = vec![
+        Check {
+            name: "build \u{b7} linux".into(),
+            state: CheckState::Fail,
+            url: Some("https://ci.example/j/1".into()),
+            at: Millis(55),
+        },
+        Check {
+            name: "lint".into(),
+            state: CheckState::Pass,
+            url: None,
+            at: Millis(56),
+        },
+    ];
+    let run_url = "https://github.com/o/r/actions/runs/7";
+    let mut it = rules::fixture(ItemType::OneOff, Status::Pr);
+    let pr = it.pr.as_mut().unwrap();
+    pr.checks = Some(checks.clone().into_boxed_slice());
+    pr.run_url = Some(run_url.into());
+    let mut ev = |key: &str, actor, channel, op| {
+        let fp = it.history.len() as u64 + 1;
+        it.history.append(
+            Millis(60),
+            actor,
+            channel,
+            parse_idem_key(key).unwrap(),
+            fp,
+            op,
+        );
+    };
+    ev(
+        "ci-1",
+        ActorRef::System,
+        Channel::System,
+        Op::PrCi {
+            head: rules::sha(2),
+            ci: Ci::Green,
+            checks: Some(Box::new(checks)),
+            run_url: Some(Box::new(run_url.into())),
+        },
+    );
+    ev(
+        "lww-00112233445566aa",
+        ActorRef::System,
+        Channel::System,
+        Op::Lww(Box::new(LwwLoss {
+            won_at: Millis(70),
+            lost_at: Millis(65),
+            item_md: "---\nid: it_3f9a01c2d4\nmachine: linux-09bc\n---\n".into(),
+            state: "{}\n".into(),
+            fields: Some(Box::new([
+                Field::Title,
+                Field::Skip(Stage::Qa),
+                Field::AutoMerge,
+            ])),
+            won_on: Some(mac),
+            lost_on: Some(linux),
+        })),
+    );
+    repo.create(&it, Millis(80)).unwrap();
+
+    let dir = repo.item_dir(it.id).unwrap();
+    let want = files(&dir);
+    let text = |name: &str| {
+        let (_, b) = want.iter().find(|(p, _)| p == name).unwrap();
+        String::from_utf8_lossy(b).into_owned()
+    };
+    assert!(text("item.md").contains("\nmachine: mac-7f3a\n"), "F3a");
+    let state = text("state.json");
+    assert!(
+        state.contains("\"checks\"") && state.contains("\"runUrl\""),
+        "F1a: {state}"
+    );
+    let history = text("history.jsonl");
+    for key in [
+        "\"checks\"",
+        "\"runUrl\"",
+        "\"fields\"",
+        "\"wonOn\"",
+        "\"lostOn\"",
+    ] {
+        assert!(history.contains(key), "F1b/F3b {key}: {history}");
+    }
+
+    let mut buf = Vec::new();
+    let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, it);
+    let staging = s.root.join("staging");
+    let t = save_dir(&dir, &got, &mut p, &staging, Millis(90), &mut buf, None).unwrap();
+    assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
+    assert_eq!(files(&dir), want);
 }
