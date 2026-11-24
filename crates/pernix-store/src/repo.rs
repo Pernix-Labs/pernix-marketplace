@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use pernix_model::text::parse_machine_name;
+use pernix_model::wire::{SealChanges, SealPathView};
 use pernix_model::{
-    AttachmentId, ContentHash, Item, ItemId, MachineName, MediaType, Millis, SealCheck,
+    AttachmentId, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis, SealCheck,
 };
 
 use crate::attach::{self, io_err};
@@ -28,6 +29,7 @@ use crate::remote::{
     FetchJob, FetchResult, ORIGIN, PushFail, PushJob, PushPolicy, PushResult, RemoteInfo,
     host_owner,
 };
+use crate::seal;
 use crate::text::{TimeText, parse_status};
 use crate::worktree::{self, BRANCH, Paths, REMOTE_BRANCH};
 
@@ -375,7 +377,115 @@ impl Repo {
                     .filter_map(|s| std::str::from_utf8(s).ok())
                     .any(|s| parse_status(s).is_some_and(|s| s.is_terminal()))
             });
-        Ok((crate::seal::check(&dir, terminal, &mut buf)?, now))
+        Ok((seal::check(&dir, terminal, &mut buf)?, now))
+    }
+
+    /// DS6/DS7: paths of a sealed item differing from the tree that sealed it.
+    pub fn seal_paths(&self, id: ItemId) -> Result<Vec<SealPathView<'static>>, StoreError> {
+        let (rel, sealed) = self.seal_source(id)?;
+        let diffs = seal::paths(&self.git, &self.paths.data, &rel, &sealed)?;
+        Ok(diffs.iter().map(seal::Diff::view).collect())
+    }
+
+    /// DS8 show changes of a sealed item.
+    pub fn seal_changes(&self, id: ItemId) -> Result<SealChanges, StoreError> {
+        let (rel, sealed) = self.seal_source(id)?;
+        let data = &self.paths.data;
+        let diffs = seal::paths(&self.git, data, &rel, &sealed)?;
+        let sealed_commit =
+            GitSha::parse(&sealed).map_err(|_| StoreError::SealSourceMissing { item: id })?;
+        Ok(SealChanges {
+            item: id,
+            sealed_commit,
+            paths: seal::diff(&self.git, data, &rel, &sealed, &diffs)?,
+        })
+    }
+
+    /// DS9 restore: writes the sealed bytes of every differing path back through the journal,
+    /// deletes added files, then requires `Match`. Commit by the normal due (R4.4-R4.9).
+    pub fn restore_sealed(
+        &mut self,
+        id: ItemId,
+        now: Millis,
+    ) -> Result<Vec<SealPathView<'static>>, StoreError> {
+        self.writable()?;
+        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        if !self.own.contains(&login) {
+            return Err(StoreError::NotOwnItem { login });
+        }
+        if fs::symlink_metadata(dir.join(SEAL)).is_err()
+            || self.seal_check(id, now)?.0 == SealCheck::Match
+        {
+            return Err(StoreError::NotTampered { item: id });
+        }
+        let rel = item_dir(&login, id);
+        let prefix = format!("{rel}/");
+        let args = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--",
+            &prefix,
+        ];
+        let out = self.git.run(GitOp::Commit, &self.paths.data, &args)?;
+        let unclean: Vec<PathBuf> = out
+            .split(|&b| b == 0)
+            .filter(|r| r.len() > 3)
+            .map(|r| {
+                let p = String::from_utf8_lossy(&r[3..]);
+                PathBuf::from(p.strip_prefix(&prefix).unwrap_or(&p))
+            })
+            .collect();
+        if !unclean.is_empty() || self.dirty.contains(&id) {
+            return Err(StoreError::Unclean {
+                item: id,
+                paths: unclean.into(),
+            });
+        }
+        let (_, sealed) = self.seal_source(id)?;
+        let diffs = seal::paths(&self.git, &self.paths.data, &rel, &sealed)?;
+        let blobs = seal::blobs(&self.git, &self.paths.data, &diffs)?;
+        let crash = self.crash;
+        self.journal(&[&rel], now, Some(id), |_, touched| {
+            // Deletions first: an added file or symlink may stand where a sealed dir goes.
+            for d in diffs.iter().filter(|d| d.sealed.is_none()) {
+                let p = dir.join(&d.path);
+                remove(&p)?;
+                touched.push(p);
+            }
+            for d in &diffs {
+                let Some(oid) = &d.sealed else { continue };
+                let p = dir.join(&d.path);
+                if let Some(parent) = p.parent() {
+                    fs::create_dir_all(parent).map_err(io_err(parent))?;
+                }
+                let mut name = std::ffi::OsString::from(TMP_PREFIX);
+                name.push(p.file_name().unwrap_or_default());
+                let tmp = p.with_file_name(name);
+                fs::write(&tmp, &blobs[oid.as_str()]).map_err(io_err(&tmp))?;
+                crash::hit(crash, CrashPoint::AfterTmpWrite);
+                fs::rename(&tmp, &p).map_err(io_err(&p))?;
+                crash::hit(crash, CrashPoint::AfterRename);
+                touched.push(p);
+            }
+            Ok(())
+        })?;
+        self.persisted.remove(&id);
+        if self.seal_check(id, now)?.0 != SealCheck::Match {
+            return Err(StoreError::RestoreIncomplete { item: id });
+        }
+        Ok(diffs.iter().map(seal::Diff::view).collect())
+    }
+
+    /// Item dir (worktree-relative) and the store commit that sealed it (R4.3).
+    fn seal_source(&self, id: ItemId) -> Result<(String, String), StoreError> {
+        let (login, _) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        let rel = item_dir(&login, id);
+        let sealed = seal::source(&self.git, &self.paths.data, &rel)?
+            .ok_or(StoreError::SealSourceMissing { item: id })?;
+        Ok((rel, sealed))
     }
 
     pub fn due(&self) -> Due {
@@ -684,7 +794,7 @@ impl Repo {
             self.git.run_input(
                 GitOp::Save,
                 &self.paths.data,
-                &["update-index", "--add", "-z", "--stdin"],
+                &["update-index", "--add", "--remove", "-z", "--stdin"],
                 &input,
             )?;
             crash::hit(self.crash, CrashPoint::AfterUpdateIndex);

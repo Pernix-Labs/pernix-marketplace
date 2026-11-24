@@ -14,12 +14,13 @@ use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use pernix_model::{Item, ItemId, ItemType, Millis, Status};
+use pernix_model::{Item, ItemId, ItemType, Millis, SealCheck, Status};
 use pernix_store::{CrashPoint, GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
 use support::testutil::Scratch;
 
 const ENV_POINT: &str = "PERNIX_TEST_CRASH_POINT";
 const ENV_ROOT: &str = "PERNIX_TEST_CRASH_ROOT";
+const ENV_OP: &str = "PERNIX_TEST_CRASH_OP";
 const CRASHED: &str = "written by the crashed save";
 
 struct Push;
@@ -97,6 +98,10 @@ fn crash_child() {
     });
     let p = point(&name);
     let mut repo = open(&s, &s.root.join("a"), Some(p), 100);
+    if std::env::var(ENV_OP).as_deref() == Ok("restore") {
+        let r = repo.restore_sealed(rules::id(9), Millis(100));
+        panic!("{p:?} was never reached: {r:?}");
+    }
     match p {
         CrashPoint::AfterTmpWrite | CrashPoint::AfterRename | CrashPoint::AfterUpdateIndex => {
             let mut it = repo.load(rules::id(1)).unwrap();
@@ -132,9 +137,15 @@ fn names(dir: &Path, out: &mut Vec<String>) {
 
 /// Re-runs this test binary as `crash_child`, which must abort at `p`.
 fn kill(s: &Scratch, p: CrashPoint) {
+    kill_op(s, p, "");
+}
+
+/// `kill` running operation `op` (empty: the one `p` belongs to).
+fn kill_op(s: &Scratch, p: CrashPoint, op: &str) {
     let status = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "crash_child", "--nocapture"])
         .env(ENV_POINT, format!("{p:?}"))
+        .env(ENV_OP, op)
         .env(ENV_ROOT, &s.root)
         .output()
         .unwrap();
@@ -369,4 +380,82 @@ fn after_merge_update_ref_then_hand_edit() {
         let id: ItemId = rules::id(n);
         assert_eq!(a.load(id).unwrap(), b.load(id).unwrap(), "item {n}");
     }
+}
+
+/// R4.9: restore killed at each write crash point. Reopen leaves the sealed state or a
+/// tampered one (seal `Mismatch`) that a second restore brings to `Match`; the tampered bytes
+/// stay reachable on the data branch.
+fn crash_restore(p: CrashPoint) {
+    let s = Scratch::new();
+    let main = s.repo("a");
+    let id = rules::id(9);
+    let mut a = open(&s, &main, None, 0);
+    let mut done = item(9);
+    done.status = Status::Done;
+    a.create(&done, Millis(1)).unwrap();
+    a.commit(Millis(2)).unwrap();
+    let data = a.data_dir().to_path_buf();
+    let dir = a.item_dir(id).unwrap();
+    drop(a);
+    let sealed = fs::read(dir.join("item.md")).unwrap();
+    // A foreign commit changes two files and adds one.
+    let tampered = [&sealed[..], b"\nhand\n"].concat();
+    fs::write(dir.join("item.md"), &tampered).unwrap();
+    fs::write(dir.join("state.json"), "{}\n").unwrap();
+    fs::write(dir.join("extra.txt"), "added\n").unwrap();
+    s.ok(&data, &["add", "-A"]);
+    s.ok(&data, &["commit", "-q", "-m", "tamper"]);
+    let sha = s.ok(&data, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    kill_op(&s, p, "restore");
+
+    let mut a = open(&s, &main, None, 200);
+    let mut all = Vec::new();
+    names(&data, &mut all);
+    assert!(
+        !all.iter().any(|n| n.starts_with(".~px")),
+        "{p:?}: temp file left"
+    );
+    assert!(
+        !main.join(".git/pernix/intent").exists(),
+        "{p:?}: intent left"
+    );
+    a.commit(Millis(210)).unwrap();
+    assert_eq!(
+        s.ok(&data, &["status", "--porcelain", "--untracked-files=all"]),
+        "",
+        "{p:?}"
+    );
+    s.ok(&data, &["merge-base", "--is-ancestor", &sha, "pernix"]);
+    let rel = dir
+        .strip_prefix(&data)
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    let kept = s.git(&data, &["show", &format!("{sha}:{rel}/item.md")]);
+    assert_eq!(kept.stdout, tampered, "{p:?}: tampered bytes lost");
+    match a.seal_check(id, Millis(220)).unwrap().0 {
+        SealCheck::Match => {}
+        SealCheck::Mismatch => {
+            a.restore_sealed(id, Millis(220)).unwrap();
+            assert_eq!(a.seal_check(id, Millis(221)).unwrap().0, SealCheck::Match);
+        }
+    }
+    assert_eq!(fs::read(dir.join("item.md")).unwrap(), sealed, "{p:?}");
+    assert!(!dir.join("extra.txt").exists(), "{p:?}");
+}
+
+#[test]
+fn restore_after_tmp_write() {
+    crash_restore(CrashPoint::AfterTmpWrite);
+}
+
+#[test]
+fn restore_after_rename() {
+    crash_restore(CrashPoint::AfterRename);
+}
+
+#[test]
+fn restore_after_update_index() {
+    crash_restore(CrashPoint::AfterUpdateIndex);
 }
