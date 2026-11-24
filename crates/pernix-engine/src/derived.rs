@@ -1,7 +1,7 @@
 //! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
 
 use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations};
-use pernix_rules::{Board, Fnv, flags};
+use pernix_rules::{Board, Fnv, MoveOption, flags, moves};
 use pernix_store::Index;
 
 use crate::events::group;
@@ -14,6 +14,8 @@ pub struct Derived {
     pub seen: Box<[u64]>,
     /// Lowercased description, the search text (R2, DS3).
     pub text: Box<str>,
+    /// `moves` for the Human viewer (R6, DS13); the board borrows it.
+    pub moves_h: [MoveOption; 9],
 }
 
 /// `fnv64(item id ‖ key ‖ group index)` (DE5).
@@ -35,7 +37,7 @@ pub fn seen(item: &Item) -> Box<[u64]> {
     v.into_boxed_slice()
 }
 
-/// Gates, flags and seen ids of one loaded item.
+/// Gates, flags, seen ids, search text and Human moves of one loaded item.
 pub fn derive<B: Board>(
     item: &Item,
     board: &B,
@@ -48,6 +50,7 @@ pub fn derive<B: Board>(
         flags: flags(item, board, obs, cap, now),
         seen: seen(item),
         text: item.description.to_lowercase().into(),
+        moves_h: moves(item, &pernix_model::Actor::Human, board, cap),
     }
 }
 

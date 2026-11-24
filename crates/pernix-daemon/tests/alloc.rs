@@ -193,8 +193,8 @@ fn engine_rows_meet_their_bounds() {
     // each errored entry adds one code `String`.
     let q = BoardQuery::default();
     let mut body = Vec::new();
-    core.board(&q, &mut body).expect("board");
-    let ((a, r), ()) = counted(|| core.board(&q, &mut body).expect("board"));
+    core.board(&q, &Actor::Human, &mut body).expect("board");
+    let ((a, r), ()) = counted(|| core.board(&q, &Actor::Human, &mut body).expect("board"));
     let len = serde_json::from_slice::<Value>(&body).expect("board json")["entries"]
         .as_array()
         .expect("entries")

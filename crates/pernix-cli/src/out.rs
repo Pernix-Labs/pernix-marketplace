@@ -411,6 +411,7 @@ fn needs_text(n: pernix_model::wire::Needs) -> String {
         (n.confirm_drop, "confirm-drop"),
         (n.superseded_by, "superseded-by"),
         (n.pr_ref, "pr"),
+        (n.assignee == Some(true), "assignee"),
     ];
     let names: Vec<&str> = all.iter().filter(|(b, _)| *b).map(|(_, s)| *s).collect();
     if names.is_empty() {
@@ -675,6 +676,16 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_moves_show_needs_assignee() {
+        let n = pernix_model::wire::Needs {
+            assignee: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(needs_text(n), ", needs assignee");
+        assert_eq!(needs_text(pernix_model::wire::Needs::default()), "");
+    }
 
     #[test]
     fn ages_and_utc() {

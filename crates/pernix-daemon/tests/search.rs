@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use pernix_engine::model::wire::BoardQuery;
-use pernix_engine::model::{ItemId, RuleError, TextError, TextField};
+use pernix_engine::model::{Actor, ItemId, RuleError, TextError, TextField};
 use pernix_engine::{Core, CoreError};
 use serde_json::{Value, json};
 use support::world::*;
@@ -78,9 +78,9 @@ fn search_matches_id_title_description_any_case() {
 
     // Board payload carries no description (R2.2).
     let mut board = Vec::new();
-    core.board(&all, &mut board).expect("board");
+    core.board(&all, &Actor::Human, &mut board).expect("board");
     let board = String::from_utf8(board).expect("utf-8");
-    assert!(!board.contains("description"), "{board}");
+    assert!(!board.contains("\"description\":"), "{board}");
     assert!(!board.to_lowercase().contains("needle"), "{board}");
 
     // Empty or over 200 chars: reused text refusals on `Body` (R2.4).

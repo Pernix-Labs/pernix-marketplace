@@ -216,7 +216,8 @@ fn log_frames(core: &Core) -> Vec<String> {
 
 fn board(core: &Core) -> Value {
     let mut out = Vec::new();
-    core.board(&BoardQuery::default(), &mut out).unwrap();
+    core.board(&BoardQuery::default(), &Actor::Human, &mut out)
+        .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 

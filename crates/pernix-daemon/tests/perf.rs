@@ -10,10 +10,13 @@ use std::time::{Duration, Instant};
 
 use pernix_engine::core::RepoState;
 use pernix_engine::events::EventLog;
-use pernix_engine::model::text::{parse_idem_key, parse_project_key, parse_repo_key};
+use pernix_engine::model::text::{
+    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+    parse_repo_key,
+};
 use pernix_engine::model::wire::{BoardQuery, UiState};
 use pernix_engine::model::{
-    Actor, Channel, Command, CommandKind, CreateItem, ItemId, ItemType, Millis, Status,
+    Actor, AgentActor, Channel, Command, CommandKind, CreateItem, ItemId, ItemType, Millis, Status,
 };
 use pernix_engine::pernix_orca::{CliEnv, Timeouts};
 use pernix_engine::roots::Root;
@@ -145,10 +148,56 @@ fn budgets_over_300_items() {
 
     let q = BoardQuery::default();
     let mut body = Vec::new();
-    core.board(&q, &mut body).expect("board");
-    let took = mean(20, || core.board(&q, &mut body).expect("board"));
+    core.board(&q, &Actor::Human, &mut body).expect("board");
+    let took = mean(20, || {
+        core.board(&q, &Actor::Human, &mut body).expect("board")
+    });
     eprintln!("board body: {} B", body.len());
-    check("board read, 300 items", took, Duration::from_millis(2));
+    assert!(body.len() <= 400_000, "board body {} B", body.len());
+    check(
+        "board read, 300 items, Human viewer with moves",
+        took,
+        Duration::from_millis(4),
+    );
+
+    // Agent viewer: sliced read; each step is one core-lock hold in the route (K18, RK2).
+    let viewer = Actor::Agent(AgentActor {
+        handle: parse_handle("term_00000000-0000-4000-8000-0000000000a1").expect("handle"),
+        agent: parse_agent_name("claude").expect("agent"),
+        model: parse_model_name("opus-5").expect("model"),
+        foreman: false,
+    });
+    let t = Instant::now();
+    let held = Instant::now();
+    let mut read = core.board_begin(&q, &viewer);
+    let mut max = held.elapsed();
+    check("agent board_begin hold", max, Duration::from_millis(5));
+    let mut slices = 0;
+    loop {
+        let held = Instant::now();
+        let more = core.board_load(&mut read, pernix_engine::watch::SLICE);
+        let took = held.elapsed();
+        max = max.max(took);
+        assert!(
+            took <= ceiling(Duration::from_millis(5)),
+            "board_load slice {slices}: {took:?}"
+        );
+        slices += 1;
+        read.compute();
+        if !more {
+            break;
+        }
+    }
+    let agent_body = read.finish();
+    check(
+        &format!("agent board read, 300 items ({slices} slices, max hold {max:?})"),
+        t.elapsed(),
+        Duration::from_millis(400),
+    );
+    let v: serde_json::Value = serde_json::from_slice(&agent_body).expect("agent board json");
+    let entries = v["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), ITEMS);
+    assert!(entries.iter().all(|e| e["moves"].is_array()));
 
     let mut hit = render();
     core.item(long, &Actor::Human, &mut hit, &mut body)
@@ -170,7 +219,7 @@ fn budgets_over_300_items() {
     let mut core = Core::open(config(&s, &clock), &roots, 8);
     let took = t.elapsed();
     let mut board = Vec::new();
-    core.board(&q, &mut board).expect("board");
+    core.board(&q, &Actor::Human, &mut board).expect("board");
     let entries =
         serde_json::from_slice::<serde_json::Value>(&board).expect("board json")["entries"]
             .as_array()

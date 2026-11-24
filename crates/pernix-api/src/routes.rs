@@ -667,16 +667,40 @@ fn stop_line(who: Who) -> String {
 async fn board(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Who,
     q: Result<Query<BoardQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
-    with_core(&c.app, move |core, _| {
-        let mut out = Vec::new();
-        core.board(&q, &mut out)?;
-        Ok(json(out))
-    })
-    .await
+    if matches!(who.actor, Actor::Human) {
+        return with_core(&c.app, move |core, _| {
+            let mut out = Vec::new();
+            core.board(&q, &Actor::Human, &mut out)?;
+            Ok(json(out))
+        })
+        .await;
+    }
+    // Other viewers: sliced, each step its own core-lock hold; moves computed after the lock
+    // is released, on the blocking pool (DS13, RK2).
+    let unavailable = |_| ApiError::Unavailable("core");
+    let app = Arc::clone(&c.app);
+    let viewer = who.actor;
+    let mut r = tokio::task::spawn_blocking(move || lock(&app.core).board_begin(&q, &viewer))
+        .await
+        .map_err(unavailable)?;
+    loop {
+        let app = Arc::clone(&c.app);
+        let (more, next) = tokio::task::spawn_blocking(move || {
+            let more = lock(&app.core).board_load(&mut r, pernix_engine::watch::SLICE);
+            r.compute();
+            (more, r)
+        })
+        .await
+        .map_err(unavailable)?;
+        r = next;
+        if !more {
+            return Ok(json(r.finish()));
+        }
+    }
 }
 
 /// `GET /api/board/search?text=&project=&repo=` (R2); a missing `text` is empty (422).

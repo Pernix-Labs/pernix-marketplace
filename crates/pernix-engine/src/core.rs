@@ -713,8 +713,16 @@ impl Core {
                 .any(|l| **l == *self.index.name(u32::from(e.login)))
     }
 
-    /// Writes `wire::Board` JSON from the index (R2.5, R2.6).
-    pub fn board(&self, q: &BoardQuery, out: &mut Vec<u8>) -> Result<(), CoreError> {
+    /// Writes `wire::Board` JSON from the index (R2.5, R2.6). Human viewer: each readable entry
+    /// carries the moves derived for it (R6, DS13); other viewers get no moves here, the route
+    /// reads theirs sliced (`board_begin` / `board_load`).
+    pub fn board(
+        &self,
+        q: &BoardQuery,
+        viewer: &Actor,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        let human = matches!(viewer, Actor::Human);
         let codes: Vec<Option<String>> = (0..self.index.len())
             .map(|ix| self.index.get(ix).error.as_deref().map(store_code))
             .collect();
@@ -722,39 +730,10 @@ impl Core {
         let mut entries = Vec::with_capacity(self.index.len() as usize);
         entries.extend(
             (0..self.index.len())
-                .map(|ix| (ix, self.index.get(ix)))
-                .filter(|(_, e)| board::matches(&self.index, e, q))
-                .map(|(ix, e)| {
-                    let d = self.derived.get(&e.id);
-                    let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
-                    wire::BoardEntry {
-                        id: e.id,
-                        ty: e.ty,
-                        title: &e.title,
-                        status: e.status,
-                        status_since: e.status_since,
-                        assignee: match e.assignee {
-                            Who::None => AssigneeView::None,
-                            Who::Human => AssigneeView::Human,
-                            Who::Agent(h) => AssigneeView::Agent {
-                                handle: self.index.name(h),
-                                agent: name(e.agent).unwrap_or("unknown"),
-                                model: name(e.model).unwrap_or("unknown"),
-                            },
-                        },
-                        agent: name(e.agent),
-                        model: name(e.model),
-                        repo: self.index.repo_key(e).as_str(),
-                        project: self.index.project(e).as_str(),
-                        login: self.index.name(u32::from(e.login)),
-                        gates: d.and_then(|d| d.gates),
-                        seal: seal_view(e.seal),
-                        flags: d.map(|d| d.flags).unwrap_or_default(),
-                        writable: self.writable(e),
-                        error: codes[ix as usize].as_deref(),
-                        moves: None,
-                    }
-                }),
+                .map(|ix| self.index.get(ix))
+                .zip(&codes)
+                .filter(|(e, _)| board::matches(&self.index, e, q))
+                .map(|(e, code)| self.entry(e, code.as_deref(), human)),
         );
         json!(
             wire::Board {
@@ -764,6 +743,99 @@ impl Core {
             out,
         );
         Ok(())
+    }
+
+    fn entry<'a>(
+        &'a self,
+        e: &'a Entry,
+        error: Option<&'a str>,
+        human: bool,
+    ) -> wire::BoardEntry<'a> {
+        let d = self.derived.get(&e.id);
+        let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
+        wire::BoardEntry {
+            id: e.id,
+            ty: e.ty,
+            title: &e.title,
+            status: e.status,
+            status_since: e.status_since,
+            assignee: match e.assignee {
+                Who::None => AssigneeView::None,
+                Who::Human => AssigneeView::Human,
+                Who::Agent(h) => AssigneeView::Agent {
+                    handle: self.index.name(h),
+                    agent: name(e.agent).unwrap_or("unknown"),
+                    model: name(e.model).unwrap_or("unknown"),
+                },
+            },
+            agent: name(e.agent),
+            model: name(e.model),
+            repo: self.index.repo_key(e).as_str(),
+            project: self.index.project(e).as_str(),
+            login: self.index.name(u32::from(e.login)),
+            gates: d.and_then(|d| d.gates),
+            seal: seal_view(e.seal),
+            flags: d.map(|d| d.flags).unwrap_or_default(),
+            writable: self.writable(e),
+            error,
+            moves: d
+                .filter(|_| human && e.error.is_none())
+                .map(|d| d.moves_h.each_ref().map(move_view)),
+        }
+    }
+
+    /// Agent-viewer board read, step 1 (one core-lock hold, DS13): entries JSON without moves,
+    /// the readable entries to load, and a `SnapBoard` copy for `moves`.
+    pub fn board_begin(&self, q: &BoardQuery, viewer: &Actor) -> BoardRead {
+        let mut json = Vec::new();
+        let mut todo = Vec::new();
+        json.extend_from_slice(b"{\"entries\":[");
+        let mut first = true;
+        for e in (0..self.index.len()).map(|ix| self.index.get(ix)) {
+            if !board::matches(&self.index, e, q) {
+                continue;
+            }
+            if !std::mem::take(&mut first) {
+                json.push(b',');
+            }
+            let code = e.error.as_deref().map(store_code);
+            let _ = serde_json::to_writer(&mut json, &self.entry(e, code.as_deref(), false));
+            if e.error.is_none() {
+                // Offset of the entry's closing `}`: moves are spliced in before it.
+                todo.push((e.id, json.len() - 1));
+            }
+        }
+        json.extend_from_slice(b"],\"at\":");
+        let _ = serde_json::to_writer(&mut json, &self.cfg.clock.now());
+        json.push(b'}');
+        BoardRead {
+            out: Vec::with_capacity(json.len() * 4),
+            json,
+            todo,
+            next: 0,
+            loaded: Vec::new(),
+            cursor: 0,
+            snap: board::SnapBoard::new(&IndexBoard { index: &self.index }),
+            cap: self.cfg.cap,
+            viewer: *viewer,
+        }
+    }
+
+    /// Agent-viewer board read, step 2 (its own core-lock hold): loads whole items until the
+    /// slice crosses `budget` (`watch::SLICE`); `true` = more left. An item gone or unreadable
+    /// is skipped: its entry gets no moves.
+    pub fn board_load(&mut self, r: &mut BoardRead, budget: Duration) -> bool {
+        let t = std::time::Instant::now();
+        while let Some(&(id, _)) = r.todo.get(r.next) {
+            if let Ok((_, item)) = self.load(id) {
+                r.loaded.push((r.next, item));
+            }
+            r.next += 1;
+            if t.elapsed() >= budget {
+                break;
+            }
+        }
+        r.next < r.todo.len()
     }
 
     /// Writes `wire::SearchHits` JSON: ids of the board entries for `q` whose id, title or
@@ -1089,19 +1161,7 @@ impl Core {
                     op: Cow::Borrowed(&h[i].op),
                 })
                 .collect(),
-            moves: t.moves.each_ref().map(|m| MoveView {
-                to: m.to,
-                verdict: match &m.verdict {
-                    MoveVerdict::Unreachable => MoveVerdictView::Unreachable,
-                    MoveVerdict::Allowed { needs } => MoveVerdictView::Allowed {
-                        needs: needs_view(*needs),
-                    },
-                    MoveVerdict::Rejected { error, needs } => MoveVerdictView::Rejected {
-                        error: Cow::Borrowed(error),
-                        needs: needs_view(*needs),
-                    },
-                },
-            }),
+            moves: t.moves.each_ref().map(move_view),
             flags: self
                 .derived
                 .get(&item.id)
@@ -1109,7 +1169,7 @@ impl Core {
                 .unwrap_or_default(),
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
             writable: entry.is_some_and(|e| self.writable(e)),
-            locks: None,
+            locks: Some(pernix_rules::locks(item)),
             pr_url: item.pr.as_ref().and_then(|pr| {
                 let ix = self.index.index(item.id)?;
                 let slot = self.src[usize::from(self.index.source(ix))];
@@ -1668,7 +1728,64 @@ fn needs_view(i: Inputs) -> Needs {
         confirm_drop: i.contains(Inputs::CONFIRM_DROP),
         superseded_by: i.contains(Inputs::SUPERSEDED_BY),
         pr_ref: i.contains(Inputs::PR_REF),
-        assignee: None,
+        assignee: i.contains(Inputs::ASSIGNEE).then_some(true),
+    }
+}
+
+fn move_view(m: &pernix_rules::MoveOption) -> MoveView<'_> {
+    MoveView {
+        to: m.to,
+        verdict: match &m.verdict {
+            MoveVerdict::Unreachable => MoveVerdictView::Unreachable,
+            MoveVerdict::Allowed { needs } => MoveVerdictView::Allowed {
+                needs: needs_view(*needs),
+            },
+            MoveVerdict::Rejected { error, needs } => MoveVerdictView::Rejected {
+                error: Cow::Borrowed(error),
+                needs: needs_view(*needs),
+            },
+        },
+    }
+}
+
+/// An agent-viewer board read in progress (DS13): `Core::board_begin`, then `Core::board_load`
+/// under the lock and `compute` outside it per slice, then `finish`.
+pub struct BoardRead {
+    /// Entries JSON without moves.
+    json: Vec<u8>,
+    /// Readable entries in output order: id and offset of the entry's closing `}` in `json`.
+    todo: Vec<(ItemId, usize)>,
+    /// Next `todo` position to load.
+    next: usize,
+    /// Items the last slice loaded, with their `todo` position.
+    loaded: Vec<(usize, Item)>,
+    /// Assembled body: `json[..cursor]` with moves spliced in.
+    out: Vec<u8>,
+    cursor: usize,
+    snap: board::SnapBoard,
+    cap: u16,
+    viewer: Actor,
+}
+
+impl BoardRead {
+    /// Outside the lock: moves of each loaded item against the begin-time board, spliced into
+    /// its entry; items dropped after.
+    pub fn compute(&mut self) {
+        for (at, item) in std::mem::take(&mut self.loaded) {
+            let end = self.todo[at].1;
+            let m = moves(&item, &self.viewer, &self.snap, self.cap);
+            self.out.extend_from_slice(&self.json[self.cursor..end]);
+            self.out.extend_from_slice(b",\"moves\":");
+            let _ = serde_json::to_writer(&mut self.out, &m.each_ref().map(move_view));
+            self.cursor = end;
+        }
+    }
+
+    /// The `wire::Board` body.
+    pub fn finish(mut self) -> Vec<u8> {
+        self.compute();
+        self.out.extend_from_slice(&self.json[self.cursor..]);
+        self.out
     }
 }
 
