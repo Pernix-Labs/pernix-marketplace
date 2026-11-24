@@ -124,3 +124,5 @@ run: run_7337d647eaea
 - 2026-11-24T00:03:25Z note — F6-F8 merged 2ec7650 (blocked tone in item.css, runTone in reports/model.ts, no Code Review panel without rounds); +stage route over by 44 B -> cap one-off
 - 2026-11-24T00:04:15Z note — caps raised b8c7df2 after F6-F8: +stage 59981->60153 (60025); entry 40161
 - 2026-11-24T00:04:28Z note — coord 8 rework 1 done b4befc0 (branch avataraps/spec-8-rework1, dispatch ctx_361d2550d067); +stage over by 26 B; merge held until coord 2 verify (ctx_9b18cfbda70d) finishes in spec worktree; then cap one-off, impl-done 8 --sha b4befc0, verify 8 round 2
+- 2026-11-24T00:06:12Z verdict — coord 2 APPROVE
+- 2026-11-24T00:06:14Z note — coord 2 APPROVE (notes for task 16: fake replays only 200s per key; round-cap/merge-permission flags only via flag.* helpers). coord 8 rework b4befc0 merged; cap one-off for +stage next
