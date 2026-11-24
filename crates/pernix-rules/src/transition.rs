@@ -2,10 +2,10 @@
 //! effects (R3, R5, R12.1, R12.4, design D11, D12).
 
 use pernix_model::{
-    Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, Ci, CreateItem, DocSet,
-    EndReason, History, IdemKey, Item, ItemType, MoveArgs, Op, Outcome, OverrideOf, PrState,
-    PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role, RowId, RuleError, Stage, StartArgs,
-    StartAssignee, Status,
+    Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, Ci, CommandKind,
+    CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs, Op, Outcome,
+    OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role, RowId, RuleError,
+    Skips, Stage, StartArgs, StartAssignee, Status,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -17,6 +17,7 @@ use crate::table::{
     AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
     row_by_id,
 };
+use crate::{deps, fields};
 
 /// T1/T2: a new item in Draft or Planned.
 pub fn create<B: Board>(
@@ -73,9 +74,8 @@ pub fn create<B: Board>(
         }),
     )
     .map_err(RuleError::Preconditions)?;
-    let id = mint_item(ctx)?;
-
-    // Commit: build the item; nothing below fails.
+    // Commit builds a provisional item, then deps and skips run through the same checks
+    // as `add-dependency` / `set-skips` on it (R13.2); any error drops it before minting.
     let fp = fingerprint(&cmd);
     let (created_by, actors) = match actor {
         Actor::Human => (ActorRef::Human, Vec::new()),
@@ -100,8 +100,9 @@ pub fn create<B: Board>(
             quote: cmd.quote,
         },
     );
-    Ok(Item {
-        id,
+    let mut item = Item {
+        // Placeholder until minted: not on the board, so no edge can reach it.
+        id: ItemId::from_raw([0; 5]),
         ty: cmd.ty,
         status: cmd.status,
         status_since: ctx.now,
@@ -114,7 +115,7 @@ pub fn create<B: Board>(
         effort: cmd.effort,
         assignee: Assignee::None,
         deps: Vec::new(),
-        skips: pernix_model::Skips::NONE,
+        skips: Skips::NONE,
         auto_approve: if spec {
             cmd.auto_approve.unwrap_or(DocSet::ALL)
         } else {
@@ -138,7 +139,29 @@ pub fn create<B: Board>(
         relates_to: cmd.relates_to,
         outcome: None,
         history,
-    })
+    };
+    let st = Stamp {
+        at: ctx.now,
+        actor: created_by,
+        channel: ctx.channel,
+        key,
+        fp,
+    };
+    for d in cmd.deps.iter().flatten() {
+        let by = By::new(&item, actor);
+        let plan = deps::check_add(&item, d.target, d.until, &by, ctx)?;
+        deps::commit_add(&mut item, plan, &st);
+    }
+    if let Some(skips) = cmd.skips.filter(|s| *s != Skips::NONE) {
+        let kind = CommandKind::SetSkips {
+            skips,
+            reason: cmd.skips_reason.unwrap_or_default(),
+        };
+        let plan = fields::check(&item, &kind, &By::new(&item, actor), ctx)?;
+        fields::commit(&mut item, plan, kind, &st);
+    }
+    item.id = mint_item(ctx)?;
+    Ok(item)
 }
 
 #[derive(Clone, Copy, Debug)]

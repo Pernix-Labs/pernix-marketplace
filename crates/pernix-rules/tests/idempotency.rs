@@ -92,3 +92,63 @@ fn pinned_fingerprints() {
 const PIN_ADD_DEP: u64 = 0xa218_2967_4520_397a;
 /// Tag 0, `Pr` 6, `Some` + u32-le len + "because", `Some` + "go ahead", `None`, `Some` + 7u32-le.
 const PIN_MOVE: u64 = 0x403e_268e_4d40_93c9;
+
+#[test]
+fn create_fingerprint_covers_deps_skips_and_reason() {
+    let base = create_args(ItemType::OneOff, Status::Draft);
+    let with = |deps: Option<&[NewDependency]>, skips: Option<Skips>, reason: Option<&str>| {
+        fingerprint(&CreateItem {
+            deps: deps.map(Into::into),
+            skips,
+            skips_reason: reason.map(Into::into),
+            ..base.clone()
+        })
+    };
+    let d = |n: u8, until: Until| NewDependency {
+        target: id(n),
+        until,
+    };
+    let qa = Some(Skips::NONE.with(Stage::Qa));
+    let first = with(Some(&[d(2, Until::Start)]), qa, Some("r"));
+    // Same key, different deps / skips / reason: a different fingerprint, so the replay
+    // check in the engine refuses it with `IdempotencyConflict` (R13.4).
+    for other in [
+        with(Some(&[d(3, Until::Start)]), qa, Some("r")),
+        with(Some(&[d(2, Until::Merge)]), qa, Some("r")),
+        with(
+            Some(&[d(2, Until::Start), d(3, Until::Start)]),
+            qa,
+            Some("r"),
+        ),
+        with(Some(&[]), qa, Some("r")),
+        with(Some(&[d(2, Until::Start)]), Some(Skips::ALL), Some("r")),
+        with(Some(&[d(2, Until::Start)]), qa, Some("s")),
+        with(Some(&[d(2, Until::Start)]), qa, None),
+    ] {
+        assert_ne!(first, other);
+    }
+    assert_eq!(first, with(Some(&[d(2, Until::Start)]), qa, Some("r")));
+}
+
+/// Commands without the fields added by spec api-gaps keep their stored fingerprints.
+#[test]
+fn added_fields_absent_keep_old_fingerprints() {
+    let mut h = pernix_rules::Fnv::new();
+    h.tag(34).put(&sha(2)).put(&Ci::Green);
+    let ci = CommandKind::RecordCi {
+        head: sha(2),
+        ci: Ci::Green,
+        checks: None,
+        run_url: None,
+    };
+    assert_eq!(fingerprint(&ci), h.finish());
+    assert_ne!(
+        fingerprint(&ci),
+        fingerprint(&CommandKind::RecordCi {
+            head: sha(2),
+            ci: Ci::Green,
+            checks: None,
+            run_url: Some("https://ci.io/1".into()),
+        })
+    );
+}

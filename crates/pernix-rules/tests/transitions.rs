@@ -380,3 +380,209 @@ fn moves_query_matches_apply() {
         }
     }
 }
+
+mod create_with_deps_and_skips {
+    use super::*;
+    use pernix_model::{
+        Actor, CreateItem, Dependency, Item, ItemId, NewDependency, Op, Skips, Stage, TextError,
+        TextField, Until,
+    };
+
+    fn board() -> VecBoard {
+        let mut b = VecBoard::default();
+        b.add(2, Status::Planned);
+        b.add(3, Status::InProgress);
+        b.add(4, Status::Done);
+        b.add(5, Status::Abandoned);
+        b
+    }
+
+    fn dep(n: u8, until: Until) -> NewDependency {
+        NewDependency {
+            target: id(n),
+            until,
+        }
+    }
+
+    fn args(deps: &[NewDependency], skips: Option<Skips>, reason: Option<&str>) -> CreateItem {
+        CreateItem {
+            deps: Some(deps.into()),
+            skips,
+            skips_reason: reason.map(Into::into),
+            ..create_args(ItemType::OneOff, Status::Draft)
+        }
+    }
+
+    fn ops(item: &Item) -> Vec<Op> {
+        item.history
+            .as_slice()
+            .iter()
+            .map(|e| e.op.clone())
+            .collect()
+    }
+
+    fn edge(n: u8, until: Until) -> Dependency {
+        Dependency {
+            target: id(n),
+            until,
+            added_at: NOW,
+        }
+    }
+
+    fn refuse(cmd: CreateItem, actor: &Actor) -> RuleError {
+        let b = board();
+        create(cmd, key("c1"), actor, &ctx(&b)).expect_err("refused")
+    }
+
+    #[test]
+    fn success_appends_group_in_input_order() {
+        let b = board();
+        let skips = Skips::NONE.with(Stage::CodeReview);
+        let cmd = args(
+            &[dep(3, Until::Merge), dep(2, Until::Start)],
+            Some(skips),
+            Some("small fix"),
+        );
+        let fp = pernix_rules::fingerprint(&cmd);
+        let item = create(cmd, key("c1"), &H, &ctx(&b)).unwrap();
+        assert_eq!(item.id, ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14]));
+        assert_eq!(item.deps, [edge(3, Until::Merge), edge(2, Until::Start)]);
+        assert_eq!(item.skips, skips);
+        assert!(matches!(ops(&item)[0], Op::Created { .. }));
+        assert_eq!(
+            ops(&item)[1..],
+            [
+                Op::DependencyAdded(edge(3, Until::Merge)),
+                Op::DependencyAdded(edge(2, Until::Start)),
+                Op::Skips {
+                    from: Skips::NONE,
+                    to: skips,
+                    reason: "small fix".into(),
+                },
+            ]
+        );
+        assert!(
+            item.history
+                .as_slice()
+                .iter()
+                .all(|e| e.key == key("c1") && e.fingerprint == fp && e.at == NOW)
+        );
+    }
+
+    #[test]
+    fn absent_or_empty_behaves_as_today() {
+        let b = board();
+        for cmd in [
+            create_args(ItemType::OneOff, Status::Draft),
+            args(&[], Some(Skips::NONE), None),
+        ] {
+            let item = create(cmd, key("c1"), &H, &ctx(&b)).unwrap();
+            assert_eq!(item.history.as_slice().len(), 1);
+            assert!(item.deps.is_empty());
+            assert_eq!(item.skips, Skips::NONE);
+        }
+    }
+
+    #[test]
+    fn terminal_targets_follow_add_dependency() {
+        // `add-dependency` accepts Done (resolved) and Abandoned (unresolved, D8) targets.
+        let b = board();
+        let cmd = args(&[dep(4, Until::Start), dep(5, Until::Merge)], None, None);
+        let item = create(cmd, key("c1"), &H, &ctx(&b)).unwrap();
+        assert_eq!(item.deps, [edge(4, Until::Start), edge(5, Until::Merge)]);
+    }
+
+    #[test]
+    fn duplicate_target_is_a_second_add() {
+        // Same as a second `add-dependency` on a Draft item: the later edge replaces the first.
+        let b = board();
+        let cmd = args(&[dep(2, Until::Start), dep(2, Until::Merge)], None, None);
+        let item = create(cmd, key("c1"), &H, &ctx(&b)).unwrap();
+        assert_eq!(item.deps, [edge(2, Until::Merge)]);
+        assert_eq!(
+            ops(&item)[1..],
+            [
+                Op::DependencyAdded(edge(2, Until::Start)),
+                Op::DependencyRemoved(edge(2, Until::Start)),
+                Op::DependencyAdded(edge(2, Until::Merge)),
+            ]
+        );
+    }
+
+    #[test]
+    fn self_and_cycle_are_impossible() {
+        // The new id is on no board, so naming it is an unknown target, and no edge on the
+        // board can point back at the new item.
+        let own = ItemId::from_raw([0x10, 0x11, 0x12, 0x13, 0x14]);
+        let cmd = args(
+            &[NewDependency {
+                target: own,
+                until: Until::Start,
+            }],
+            None,
+            None,
+        );
+        assert_eq!(refuse(cmd, &H), RuleError::UnknownItem(own));
+        let mut b = board();
+        let mut back = fixture(ItemType::OneOff, Status::Planned);
+        back.id = id(6);
+        back.deps = vec![Dependency {
+            target: own,
+            until: Until::Start,
+            added_at: NOW,
+        }];
+        b.put(&back);
+        let cmd = args(&[dep(6, Until::Start)], None, None);
+        assert!(create(cmd, key("c1"), &H, &ctx(&b)).is_ok());
+    }
+
+    #[test]
+    fn each_refusal_creates_nothing() {
+        let reason = RuleError::Text(TextError::TooShort {
+            field: TextField::Reason,
+            min: 1,
+        });
+        let qa = Some(Skips::NONE.with(Stage::Qa));
+        let cases: [(CreateItem, Actor, RuleError); 6] = [
+            (
+                args(&[dep(2, Until::Start), dep(9, Until::Start)], qa, Some("r")),
+                H,
+                RuleError::UnknownItem(id(9)),
+            ),
+            (args(&[dep(2, Until::Start)], qa, None), H, reason.clone()),
+            (args(&[], qa, Some(" ")), H, reason),
+            (
+                args(&[], qa, Some("r")),
+                fm(),
+                RuleError::HumanOnly {
+                    action: Action::SetSkips,
+                },
+            ),
+            (
+                args(&[dep(2, Until::Start)], None, None),
+                ag(),
+                RuleError::ActorNotAllowed {
+                    role: Role::AG,
+                    action: Action::AddDependency,
+                },
+            ),
+            (
+                args(&[], Some(Skips::ALL), Some("r")),
+                ag(),
+                RuleError::ActorNotAllowed {
+                    role: Role::AG,
+                    action: Action::SetSkips,
+                },
+            ),
+        ];
+        // `create` returns no item on error: nothing is minted or committed (R13.2).
+        for (cmd, actor, want) in cases {
+            assert_eq!(refuse(cmd, &actor), want);
+        }
+        // FM may make a One-Off report-only (R6.2), with deps.
+        let b = board();
+        let ok = args(&[dep(2, Until::Start)], Some(Skips::ALL), Some("report"));
+        let item = create(ok, key("c1"), &fm(), &ctx(&b)).unwrap();
+        assert_eq!(item.skips, Skips::ALL);
+    }
+}

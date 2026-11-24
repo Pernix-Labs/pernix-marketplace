@@ -3,7 +3,8 @@
 //! Commands: RecordCi, RecordConflict, RecordMerged, RecordVerdict, GrantMerge, RevokeMerge, RecordCleanup.
 
 use pernix_model::{
-    Action, CommandKind, Item, Op, Role, RuleError, WorktreeFate, text::check_reason,
+    Action, CommandKind, Item, Op, Role, RuleError, TextError, TextField, WorktreeFate,
+    text::{check_reason, check_title},
 };
 
 use crate::board::{Board, Ctx, Stamp};
@@ -79,7 +80,71 @@ pub fn check<B: Board>(
     if human_only && pr.merged.is_some() {
         return Err(RuleError::AlreadyMerged { action });
     }
+    if let C::RecordCi {
+        checks, run_url, ..
+    } = kind
+    {
+        check_ci_extras(checks.as_deref(), run_url.as_deref())?;
+    }
     Ok(Plan)
+}
+
+/// Per-job checks and run URL (R3.5, design DS5, "Reused refusals").
+fn check_ci_extras(
+    checks: Option<&[pernix_model::Check]>,
+    run_url: Option<&str>,
+) -> Result<(), RuleError> {
+    let checks = checks.unwrap_or_default();
+    if checks.len() > MAX_CHECKS {
+        return Err(TextError::TooLong {
+            field: TextField::Body,
+            max: MAX_CHECKS,
+        }
+        .into());
+    }
+    for c in checks {
+        check_title(&c.name)?;
+        if let Some(u) = &c.url {
+            check_url(u)?;
+        }
+    }
+    run_url.map_or(Ok(()), check_url)
+}
+
+const MAX_CHECKS: usize = 64;
+const MAX_URL: usize = 2048;
+
+/// `https://` + host `[A-Za-z0-9.-]+` + optional `:port` + path, no space or control char.
+fn check_url(u: &str) -> Result<(), RuleError> {
+    let field = TextField::Body;
+    if u.len() > MAX_URL {
+        return Err(TextError::TooLong {
+            field,
+            max: MAX_URL,
+        }
+        .into());
+    }
+    let shape = || RuleError::from(TextError::Shape { field });
+    if u.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(shape());
+    }
+    let rest = u.strip_prefix("https://").ok_or_else(shape)?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = rest.get(..end).unwrap_or_default();
+    let (host, port) = match authority.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (authority, None),
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    let port_ok = port.is_none_or(|p| p.parse::<u16>().is_ok_and(|n| n > 0));
+    if host_ok && port_ok {
+        Ok(())
+    } else {
+        Err(shape())
+    }
 }
 
 pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
@@ -101,15 +166,23 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         return;
     };
     let op = match kind {
-        CommandKind::RecordCi { head, ci, .. } => {
+        CommandKind::RecordCi {
+            head,
+            ci,
+            checks,
+            run_url,
+        } => {
             pr.head = head;
             pr.ci = ci;
             pr.ci_at = st.at;
+            // R3.2: the recorded head's list replaces the previous one; absent clears it.
+            pr.checks.clone_from(&checks);
+            pr.run_url.clone_from(&run_url);
             Op::PrCi {
                 head,
                 ci,
-                checks: None,
-                run_url: None,
+                checks: checks.map(|c| Box::new(c.into_vec())),
+                run_url: run_url.map(|u| Box::new(String::from(u))),
             }
         }
         CommandKind::RecordConflict { conflict } => {

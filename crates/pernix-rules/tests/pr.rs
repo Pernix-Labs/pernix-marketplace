@@ -429,3 +429,182 @@ fn rework_drops_pr_flags() {
     let f = flags(&it, &b, &obs, CAP, NOW).get(FlagKind::WaitingForeman);
     assert_ne!(f.map(|f| f.reason), Some(FlagReason::PrVerdict));
 }
+
+fn check(name: &str, url: Option<&str>) -> Check {
+    Check {
+        name: name.into(),
+        state: CheckState::Pass,
+        url: url.map(Into::into),
+        at: Millis(5),
+    }
+}
+
+fn ci_with(checks: Option<Vec<Check>>, run_url: Option<&str>) -> CommandKind {
+    CommandKind::RecordCi {
+        head: sha(2),
+        ci: Ci::Green,
+        checks: checks.map(Vec::into_boxed_slice),
+        run_url: run_url.map(Into::into),
+    }
+}
+
+#[test]
+fn record_ci_validation_table() {
+    let shape = RuleError::Text(TextError::Shape {
+        field: TextField::Body,
+    });
+    let long_url = format!("https://h.io/{}", "a".repeat(2048 - 13 + 1));
+    let max_url = format!("https://h.io/{}", "a".repeat(2048 - 13));
+    let title_long = "x".repeat(121);
+    let ok = |c: CommandKind| {
+        let mut it = pr_item();
+        let b = VecBoard::of(&[&it]);
+        run(&mut it, 1, c, &SYS, &b)
+    };
+    // Run URL.
+    for (url, want) in [
+        ("https://github.com/o/r/actions/runs/1", None),
+        ("https://ci.example-1.io:8443/x?y=1#z", None),
+        ("https://h", None),
+        (max_url.as_str(), None),
+        ("http://github.com/x", Some(shape.clone())),
+        ("https://", Some(shape.clone())),
+        ("https:///path", Some(shape.clone())),
+        ("https://user@host/x", Some(shape.clone())),
+        ("https://host:/x", Some(shape.clone())),
+        ("https://host:0/x", Some(shape.clone())),
+        ("https://host:99999/x", Some(shape.clone())),
+        ("https://host/a b", Some(shape.clone())),
+        ("https://host/a\u{7}", Some(shape.clone())),
+        ("ftp://host/x", Some(shape)),
+        (
+            long_url.as_str(),
+            Some(RuleError::Text(TextError::TooLong {
+                field: TextField::Body,
+                max: 2048,
+            })),
+        ),
+    ] {
+        let got = ok(ci_with(None, Some(url)));
+        assert_eq!(got.err(), want, "run url {url:?}");
+        // Same rule for a check's own URL.
+        let got = ok(ci_with(Some(vec![check("build", Some(url))]), None));
+        assert_eq!(got.err(), want, "check url {url:?}");
+    }
+    // Check names: `check_title` rule.
+    for (name, want) in [
+        ("build", None),
+        ("  lint  ", None),
+        (
+            "",
+            Some(RuleError::Text(TextError::TooShort {
+                field: TextField::Title,
+                min: 1,
+            })),
+        ),
+        (
+            "   ",
+            Some(RuleError::Text(TextError::TooShort {
+                field: TextField::Title,
+                min: 1,
+            })),
+        ),
+        (
+            title_long.as_str(),
+            Some(RuleError::Text(TextError::TooLong {
+                field: TextField::Title,
+                max: 120,
+            })),
+        ),
+    ] {
+        let got = ok(ci_with(Some(vec![check(name, None)]), None));
+        assert_eq!(got.err(), want, "name {name:?}");
+    }
+    // Count: 64 fits, 65 refused.
+    let n = |k: usize| Some((0..k).map(|i| check(&format!("job-{i}"), None)).collect());
+    assert_eq!(ok(ci_with(n(64), None)).err(), None);
+    assert_eq!(
+        ok(ci_with(n(65), None)).err(),
+        Some(RuleError::Text(TextError::TooLong {
+            field: TextField::Body,
+            max: 64,
+        }))
+    );
+}
+
+#[test]
+fn record_ci_replaces_checks_and_run_url_on_head() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let first = vec![check("build", None), check("test", Some("https://ci.io/1"))];
+    let run_url = "https://github.com/o/r/actions/runs/7";
+    run(
+        &mut it,
+        1,
+        ci_with(Some(first.clone()), Some(run_url)),
+        &SYS,
+        &b,
+    )
+    .unwrap();
+    let pr = it.pr.as_ref().unwrap();
+    assert_eq!(pr.checks.as_deref(), Some(first.as_slice()));
+    assert_eq!(pr.run_url.as_deref(), Some(run_url));
+    assert_eq!(
+        *last_op(&it),
+        Op::PrCi {
+            head: sha(2),
+            ci: Ci::Green,
+            checks: Some(Box::new(first)),
+            run_url: Some(Box::new(run_url.into())),
+        }
+    );
+
+    // A second record replaces the list.
+    let second = vec![check("lint", None)];
+    run(&mut it, 2, ci_with(Some(second.clone()), None), &SYS, &b).unwrap();
+    let pr = it.pr.as_ref().unwrap();
+    assert_eq!(pr.checks.as_deref(), Some(second.as_slice()));
+    assert_eq!(pr.run_url, None);
+
+    // No checks and no run URL: today's single CI state, nothing kept (R3.4).
+    run(&mut it, 3, ci_with(None, None), &SYS, &b).unwrap();
+    let pr = it.pr.as_ref().unwrap();
+    assert_eq!((pr.checks.as_ref(), pr.run_url.as_ref()), (None, None));
+    assert_eq!(
+        *last_op(&it),
+        Op::PrCi {
+            head: sha(2),
+            ci: Ci::Green,
+            checks: None,
+            run_url: None,
+        }
+    );
+}
+
+#[test]
+fn record_ci_fingerprint_covers_checks_and_run_url() {
+    let mut it = pr_item();
+    let b = VecBoard::of(&[&it]);
+    let c = Ctx {
+        now: NOW,
+        entropy: &[1; 5],
+        board: &b,
+        cap: CAP,
+        channel: Channel::Ui,
+    };
+    let first = ci_with(Some(vec![check("build", None)]), Some("https://ci.io/1"));
+    apply(&mut it, cmd("ci", first.clone()), &SYS, &c).unwrap();
+    let after = it.clone();
+    // Same key, same body: replay.
+    assert!(apply(&mut it, cmd("ci", first), &SYS, &c).unwrap().replayed);
+    // Same key, other checks or other run URL: conflict, nothing changes (R3.6).
+    for other in [
+        ci_with(Some(vec![check("test", None)]), Some("https://ci.io/1")),
+        ci_with(Some(vec![check("build", None)]), Some("https://ci.io/2")),
+        ci_with(None, None),
+    ] {
+        let got = apply(&mut it, cmd("ci", other), &SYS, &c);
+        assert_eq!(got, Err(RuleError::IdempotencyConflict));
+        assert_eq!(it, after);
+    }
+}
