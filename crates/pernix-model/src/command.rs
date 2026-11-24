@@ -10,7 +10,7 @@ use crate::docs::{DocKind, DocSet, Via};
 use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
 use crate::item::{Effort, Until};
 use crate::note::LineRange;
-use crate::pr::{Ci, PrVerdict};
+use crate::pr::{Check, Ci, PrVerdict};
 use crate::qa::{CaseResult, Waiver};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
@@ -49,6 +49,23 @@ pub struct CreateItem {
     pub relates_to: Box<[ItemId]>,
     /// Human quote when FM creates in Planned (T2).
     pub quote: Option<Box<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub deps: Option<Box<[NewDependency]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub skips: Option<Skips>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub skips_reason: Option<Box<str>>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDependency {
+    pub target: ItemId,
+    pub until: Until,
 }
 
 /// One variant per command in design "Command actors", plus moves.
@@ -177,6 +194,12 @@ pub enum CommandKind {
     RecordCi {
         head: GitSha,
         ci: Ci,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        checks: Option<Box<[Check]>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        run_url: Option<Box<str>>,
     },
     RecordConflict {
         conflict: bool,

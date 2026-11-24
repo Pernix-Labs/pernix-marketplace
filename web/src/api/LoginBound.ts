@@ -3,4 +3,4 @@
 /**
  * `POST /api/repos/login` response.
  */
-export type LoginBound = { repo: string, login: string, ownLogins: Array<string>, };
+export type LoginBound = { repo: string, login: string, ownLogins: Array<string>, machine?: string, };

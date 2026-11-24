@@ -2,6 +2,8 @@
 import type { DocKind } from "./DocKind";
 import type { Effort } from "./Effort";
 import type { ItemType } from "./ItemType";
+import type { NewDependency } from "./NewDependency";
+import type { Stage } from "./Stage";
 import type { Status } from "./Status";
 
 /**
@@ -19,4 +21,4 @@ autoApprove: Array<DocKind> | null, autoMerge: boolean, relatesTo: Array<string>
 /**
  * Human quote when FM creates in Planned (T2).
  */
-quote: string | null, };
+quote: string | null, deps?: Array<NewDependency>, skips?: Array<Stage>, skipsReason?: string, };

@@ -710,6 +710,7 @@ mod tests {
             last_fetch: None,
             items: 2,
             state,
+            machine: None,
         };
         let s = SystemStatus {
             daemon: DaemonInfo {
@@ -754,6 +755,7 @@ mod tests {
                     },
                 ),
             ],
+            projects: None,
         };
         let body = serde_json::to_vec(&s).unwrap();
         let mut o = Vec::new();

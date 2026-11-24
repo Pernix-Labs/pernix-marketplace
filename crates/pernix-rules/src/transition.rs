@@ -442,6 +442,8 @@ fn enter(
                     permission: None,
                     merged: None,
                     cleanup_done: false,
+                    checks: None,
+                    run_url: None,
                 });
                 st.push(item, Op::PrOpened { number, head });
             }

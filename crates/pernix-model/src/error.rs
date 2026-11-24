@@ -325,6 +325,28 @@ pub enum Field {
     AutoMerge,
 }
 
+impl Field {
+    pub const ALL: [Self; 17] = [
+        Self::Type,
+        Self::Project,
+        Self::Repo,
+        Self::Agent,
+        Self::Model,
+        Self::Effort,
+        Self::Assignee,
+        Self::Title,
+        Self::Description,
+        Self::Dependency,
+        Self::Skip(Stage::CodeReview),
+        Self::Skip(Stage::Qa),
+        Self::Skip(Stage::Pr),
+        Self::AutoApprove(DocKind::Requirements),
+        Self::AutoApprove(DocKind::Design),
+        Self::AutoApprove(DocKind::Tasks),
+        Self::AutoMerge,
+    ];
+}
+
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

@@ -736,6 +736,7 @@ impl Core {
                         flags: d.map(|d| d.flags).unwrap_or_default(),
                         writable: self.writable(e),
                         error: codes[ix as usize].as_deref(),
+                        moves: None,
                     }
                 }),
         );
@@ -1051,6 +1052,9 @@ impl Core {
                 .unwrap_or_default(),
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
             writable: entry.is_some_and(|e| self.writable(e)),
+            locks: None,
+            pr_url: None,
+            tampered: None,
         }
     }
 
@@ -1577,6 +1581,7 @@ fn needs_view(i: Inputs) -> Needs {
         confirm_drop: i.contains(Inputs::CONFIRM_DROP),
         superseded_by: i.contains(Inputs::SUPERSEDED_BY),
         pr_ref: i.contains(Inputs::PR_REF),
+        assignee: None,
     }
 }
 

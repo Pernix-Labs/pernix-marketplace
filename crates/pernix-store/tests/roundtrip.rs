@@ -643,6 +643,9 @@ fn op(s: &OpSeed, item: &Item) -> Option<Op> {
             lost_at: Millis(at.0.wrapping_sub(1)),
             item_md: t.clone(),
             state: "{}\n".into(),
+            fields: None,
+            lost_on: None,
+            won_on: None,
         })),
         7 => Op::DependencyAdded(Dependency {
             target: item.id,
@@ -844,6 +847,8 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 permission,
                 merged,
                 cleanup_done,
+                checks: None,
+                run_url: None,
             },
         ),
         assignments: if n == 0 {
@@ -1283,6 +1288,8 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         34 => C::RecordCi {
             head: pr_head(p),
             ci: [Ci::Pending, Ci::Green, Ci::Red(RedCause::Own)][usize::from(q % 3)],
+            checks: None,
+            run_url: None,
         },
         35 => C::RecordConflict {
             conflict: p.is_multiple_of(2),

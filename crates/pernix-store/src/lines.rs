@@ -875,7 +875,7 @@ fn op_dto<'e>(
             number: *number,
             head: o(head),
         },
-        Op::PrCi { head, ci } => D::PrCi {
+        Op::PrCi { head, ci, .. } => D::PrCi {
             head: o(head),
             ci: b(ci_name(*ci)),
         },
@@ -1129,6 +1129,8 @@ fn op_model(
         D::PrCi { head, ci } => Op::PrCi {
             head: head.sha()?,
             ci: ci.name(parse_ci)?,
+            checks: None,
+            run_url: None,
         },
         D::PrConflict { conflict } => Op::PrConflict(conflict),
         D::PrVerdict { verdict } => Op::PrVerdict(verdict.name(parse_pr_verdict)?),
@@ -1151,6 +1153,9 @@ fn op_model(
             lost_at: lost_at.time()?,
             item_md: item_md.0.into(),
             state: state.0.into(),
+            fields: None,
+            won_on: None,
+            lost_on: None,
         })),
     })
 }
@@ -1175,6 +1180,9 @@ pub(crate) fn lww_event(won_at: Millis, lost_at: Millis, item_md: &str, state: &
             lost_at,
             item_md: item_md.into(),
             state: state.into(),
+            fields: None,
+            won_on: None,
+            lost_on: None,
         })),
     }
 }
@@ -1940,6 +1948,8 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             permission: opt(p.permission, |s| s.time())?,
             merged: opt(p.merged, |s| s.sha())?,
             cleanup_done: p.cleanup_done,
+            checks: None,
+            run_url: None,
         })
     })?;
     Ok(())
@@ -2233,6 +2243,8 @@ mod tests {
                 permission: Some(Millis(i64::MAX)),
                 merged: None,
                 cleanup_done: false,
+                checks: None,
+                run_url: None,
             }),
             assignments: vec![],
             attachments: vec![],

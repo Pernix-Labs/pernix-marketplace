@@ -1052,6 +1052,7 @@ async fn login(
             repo,
             login,
             own_logins: Cow::Borrowed(core.own_logins()),
+            machine: None,
         }))
     })
     .await;

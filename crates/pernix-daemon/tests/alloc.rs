@@ -138,6 +138,9 @@ fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId) {
             auto_merge: false,
             relates_to: Box::new([]),
             quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         let id = core

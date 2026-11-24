@@ -5,14 +5,15 @@ use serde::{Deserialize, Serialize};
 use crate::actor::ActorRef;
 use crate::assignment::EndReason;
 use crate::docs::{Approval, DocKind, DocSet, DocState};
+use crate::error::Field;
 use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
 use crate::item::{Assignee, Dependency, Effort, Outcome};
 use crate::note::Note;
-use crate::pr::{Ci, PrVerdict};
+use crate::pr::{Check, Ci, PrVerdict};
 use crate::qa::Waiver;
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Stage, Status};
-use crate::text::{AgentName, GitSha, IdemKey, ModelName};
+use crate::text::{AgentName, GitSha, IdemKey, MachineName, ModelName};
 use crate::time::Millis;
 
 /// How the actor reached the daemon (P5 R4.12). `System` = store-made events. 1 B.
@@ -191,9 +192,17 @@ pub enum Op {
         number: u32,
         head: GitSha,
     },
+    /// `checks`/`run_url` are thin boxes so `Event` stays <= 128 bytes; same JSON and TS.
+    #[allow(clippy::box_collection)]
     PrCi {
         head: GitSha,
         ci: Ci,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        checks: Option<Box<Vec<Check>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        run_url: Option<Box<String>>,
     },
     PrConflict(bool),
     PrVerdict(PrVerdict),
@@ -219,6 +228,15 @@ pub struct LwwLoss {
     pub lost_at: Millis,
     pub item_md: Box<str>,
     pub state: Box<str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub fields: Option<Box<[Field]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub won_on: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub lost_on: Option<MachineName>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

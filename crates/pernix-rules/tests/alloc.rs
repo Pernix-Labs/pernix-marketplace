@@ -115,6 +115,8 @@ fn payload_free_commands_allocate_nothing() {
     let ci = CommandKind::RecordCi {
         head: sha(3),
         ci: Ci::Pending,
+        checks: None,
+        run_url: None,
     };
     assert_eq!(apply_allocs(it.clone(), ci, &SYS, &b), 0, "RecordCi");
     assert_eq!(

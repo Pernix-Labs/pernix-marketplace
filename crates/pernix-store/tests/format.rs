@@ -217,6 +217,8 @@ fn first() -> Item {
             permission: Some(T1),
             merged: None,
             cleanup_done: false,
+            checks: None,
+            run_url: None,
         }),
         assignments: vec![
             AssignmentRecord {
@@ -445,6 +447,9 @@ fn second() -> Item {
         lost_at: T1,
         item_md: "---\nid: it_3f9a01c2d4\n---\n".into(),
         state: "{}\n".into(),
+        fields: None,
+        lost_on: None,
+        won_on: None,
     }));
     ev(&mut item, "lww-00112233445566aa", ActorRef::System, lww);
     item
