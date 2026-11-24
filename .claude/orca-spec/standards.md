@@ -1,2 +1,4 @@
 # Worker standards — coordinator-curated human feedback only
 <!-- folded verbatim into every rendered worker/verifier spec; keep terse; nothing derivable from code/specs/ADRs belongs here -->
+- Generated types commits (foreman, 2026-11-24): agent sessions cannot commit with [comment-verbosity-ok] (permission check refuses). Keep each commit at 8 or fewer new generated web/src/api/*.ts files where task boundaries allow; if a commit would add more, stop and escalate before committing. Never split a commit only to pass the hook.
+- Shared target dir (all worktrees of this spec share one CARGO_TARGET_DIR, and workspace crates get identical artifact hashes across worktrees): before every gate run, run `cargo clean -p <member>` for each workspace member the gate builds, so you never test another worktree's build. If a test fails in code you did not touch, clean those members and rerun once before reporting it.

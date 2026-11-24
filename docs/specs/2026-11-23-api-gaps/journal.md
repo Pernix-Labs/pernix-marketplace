@@ -15,3 +15,103 @@ run: run_255b5f3b9732
 - 2026-11-23T19:00:04Z gate — ask gate_6f8cedbe9a0c on task_450b3faaa53c (status completed): tasks.md 15 tasks, validate-dag OK
 - 2026-11-23T19:00:23Z gate — tasks.md approve (foreman msg_8d25ea746646); verdict ask must include a requirement-to-test table (R1.1..R13.x -> test name + file; untested says why) from closeout
 - 2026-11-23T19:00:28Z dag-materialized — 15 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_255b5f3b9732/dag-map.json)
+- 2026-11-23T19:01:02Z note — impl started: coord 1 ctx_cd11ff5ca81d (spec-1), coord 2 ctx_da2ee5ce21c1 (spec-2); architect disposed
+- 2026-11-23T19:01:13Z note — child worktrees spec-1/spec-2 were created from main; fast-forwarded to 3862eb7 before edits. Later new-child dispatches: fast-forward to the spec branch right after worker-start
+- 2026-11-23T19:07:37Z worker_done — coord 1, sha 01f8da6, sealed fixture + compat test 1
+- 2026-11-23T19:07:37Z verify-minted — coord 1 round 1, task task_c72d685a4410
+- 2026-11-23T19:07:46Z note — coord 1 merged 01f8da6, worktree removed; verify task_c72d685a4410 started
+- 2026-11-23T19:07:54Z note — coord 2 question: allowed crates/pernix-model/tests/ts.rs (gen-ts roots for new DTOs)
+- 2026-11-23T19:14:26Z verdict — coord 1 APPROVE
+- 2026-11-23T19:42:50Z note — coord 2: approved [comment-verbosity-ok] (12 generated ts-rs headers + 3 one-line WHY comments)
+- 2026-11-23T19:43:40Z note — coord 2 blocked: classifier refused [comment-verbosity-ok] commit twice (12 generated ts-rs headers); escalated to foreman ask msg_4763b4080005; worker idle, staged
+- 2026-11-23T19:44:15Z note — foreman msg_4763b4080005: do not commit, do not split; foreman asks human in a thread whether [comment-verbosity-ok] may be used for generated files; spec-2 index stays untouched; answer comes by Foreman instruction nudge
+- 2026-11-24T04:27:20Z note — resumed after usage-limit reset; asked foreman msg_d0aca6780ce1 for the comment-verbosity ruling
+- 2026-11-24T04:28:05Z note — human ruling (thread th_2d93f5dbff via foreman msg_d0aca6780ce1): agents may put [comment-verbosity-ok] in a commit message when every counted comment line is a generator header in web/src/api/*.ts; message states the reason and quotes the human; worker commits
+- 2026-11-24T04:28:05Z standards — generated-types commit override rule added
+- 2026-11-24T04:28:57Z note — coord 2: classifier refused the ruled override commit (3rd); escalated to foreman msg_d19b2772f12e; index untouched
+- 2026-11-24T04:29:47Z note — foreman msg_d19b2772f12e: human commits task 2 staged index by hand (O2); verify commit tree == staged tree 76f414f86046708c10b1da561df86d214f324d72; later generated-type commits <=8 new generated files or escalate first
+- 2026-11-24T19:17:22Z worker_done — coord 2, sha d4e2c0a, model/wire shapes + gen-ts; tree == staged 76f414f8; Op::PrCi Box<Vec<Check>>/Box<String> for Event<=128B
+- 2026-11-24T19:17:22Z verify-minted — coord 2 round 1, task task_b4b662246b05
+- 2026-11-24T19:17:56Z note — coord 2 merged d4e2c0a (tree == recorded staged tree), verify task_b4b662246b05 started; coord 5 started ctx_749db0c3bd99, spec-5 reset from main ff9a746 to spec branch 2d27d68. main moved: threads-docs-ui PR A (#19) merged; merge main + regen before PR
+- 2026-11-24T19:18:02Z note — later new-child dispatches use --base-branch avataraps/spec-api-gaps (brief requires it)
+- 2026-11-24T19:36:30Z worker_done — coord 5, sha 652f62a, store F1 + machine; engine ensure_machine in task 8
+- 2026-11-24T19:36:31Z verify-minted — coord 5 round 1, task task_4bad70dab1ea
+- 2026-11-24T19:37:03Z note — coord 5 merged 652f62a, verify task_4bad70dab1ea queued; coord 8 started (spec-8)
+- 2026-11-24T19:39:11Z note — coord 8: allowed api lib.rs roots_of + remote: None literals in sched.rs, engine watch tests, daemon perf/alloc/world (no parallel task edits them)
+- 2026-11-24T19:56:12Z verdict — coord 2 APPROVE
+- 2026-11-24T19:56:18Z note — coord 2 verify APPROVE (1099/1124 tests); coord 3 started (spec-3, critical path 3->4->9)
+- 2026-11-24T19:56:22Z note — env: nvm corepack shim cannot launch pnpm@12.18.0 (expects bin/pnpm.cjs); gates ran via node ~/.cache/node/corepack/v1/pnpm/12.18.0/bin/pnpm.mjs. Record in PR-verdict CI evidence. Stale binaries after worktree removal: cargo clean -p for touched members before first test
+- 2026-11-24T20:03:06Z worker_done — coord 3, sha 772577c, R7 ASSIGNEE + R8 locks; Needs.assignee mapping is task 11
+- 2026-11-24T20:03:06Z verify-minted — coord 3 round 1, task task_718baa8eef32
+- 2026-11-24T20:03:19Z note — coord 3 merged 772577c, verify task_718baa8eef32 queued; coord 4 started (spec-4)
+- 2026-11-24T20:08:27Z worker_done — coord 4, sha 0704dfe, worker-reported gap: RecordPush to a new head (assignment.rs) keeps the old head's checks/run_url on PrState; R3.2 says checks are kept for that head. Judge whether task 4 must clear them (add assignment.rs to Files) and REJECT with that change if so
+- 2026-11-24T20:08:27Z verify-minted — coord 4 round 1, task task_a766cb12fea0
+- 2026-11-24T20:08:37Z note — coord 4 merged 0704dfe; verify-4 started first (stale checks on new head gap flagged)
+- 2026-11-24T20:10:14Z rework-minted — coord 4 round 1, task task_5bd21ca677e0
+- 2026-11-24T20:10:26Z note — coord 4 rework 1 started (clear checks/run_url on RecordPush new head)
+- 2026-11-24T20:11:32Z worker_done — coord 4, sha 9508a6d, rework 1: clear checks/run_url on RecordPush new head + test
+- 2026-11-24T20:11:32Z verify-minted — coord 4 round 2, task task_794097a85cf6
+- 2026-11-24T20:11:39Z note — coord 4 rework merged 9508a6d; verify round 2 started
+- 2026-11-24T20:14:43Z verdict — coord 4 APPROVE
+- 2026-11-24T20:14:43Z note — coord 4 approved round 2. Follow-ups: (a) check_url accepts '+'-prefixed port (pr.rs:142, u16::parse) -> fix with test before PR; (b) duplicate dep in create replaces like add-dependency (DS16 says 'refused') -> record in amendments.md
+- 2026-11-24T20:15:15Z note — verify-5 started
+- 2026-11-24T20:17:34Z worker_done — coord 8, sha 976ca3d, outside Files (C-approved): api lib.rs, sched.rs, engine watch tests, daemon perf/alloc/world remote literals; plus cli tests/spawned.rs login assert exact->prefix (judge whether the new machine line should be asserted instead)
+- 2026-11-24T20:17:34Z verify-minted — coord 8 round 1, task task_410c69dfd77d
+- 2026-11-24T20:17:45Z note — coord 8 merged f39fa3d (976ca3d), verify-8 queued; coord 9 started (spec-9)
+- 2026-11-24T20:19:45Z verdict — coord 5 APPROVE
+- 2026-11-24T20:19:49Z note — coord 5 approved (nit: item_io.rs:126 Machine struct split Touched from its doc comment -> fix before PR); verify-8 started with Error Handling 6 check
+- 2026-11-24T20:20:27Z note — coord 9: record-ci is System-only, unreachable over HTTP/CLI; approved test plan P1-P3 (System in-process, 403 over HTTP, CLI body unit test); role question to foreman msg_e790f7bb9296
+- 2026-11-24T20:21:14Z note — foreman msg_e790f7bb9296: O1 record-ci System-only; deviation in amendments.md + closeout; new pr ci flags --check/--run-url not added (told coord 9). Add .gitattributes 'web/src/api/*.ts linguist-generated' at closeout (verified: every web/src/api/*.ts is generated, index.ts by xtask; biome.json is the only other file)
+- 2026-11-24T20:37:07Z verdict — coord 8 APPROVE
+- 2026-11-24T20:37:13Z note — coord 8 approved (note: no test forces git config write failure at open); coord 7 started (spec-7)
+- 2026-11-24T20:41:04Z worker_done — coord 9, sha 6ac3da1, prUrl + no-gh proof; per foreman O1 no new pr ci flags, record-ci 403 over HTTP by existing role rule (deviation)
+- 2026-11-24T20:41:05Z verify-minted — coord 9 round 1, task task_e34861d19231
+- 2026-11-24T20:41:15Z note — coord 9 merged 6ac3da1, verify-9 queued; coord 10 started (spec-10)
+- 2026-11-24T20:43:26Z note — coord 10: allowed crates/pernix-cli/src/run.rs (search ids filter board rows)
+- 2026-11-24T20:50:39Z worker_done — coord 7, sha c4e6ed1, worker-reported: a crash mid-restore can leave a partly restored Mismatch state that a second restore fixes. Judge against R4.9 ('either the tampered or the sealed state, tampered bytes reachable') and design Error Handling 3 (intent completed by next scan); REJECT if the partial state violates them
+- 2026-11-24T20:50:39Z verify-minted — coord 7 round 1, task task_6387bca9732f
+- 2026-11-24T20:50:47Z note — coord 7 merged b7ba7b3 (c4e6ed1); verify-7 started (partial-restore crash question)
+- 2026-11-24T20:54:52Z rework-minted — coord 7 round 1, task task_5d72c056d419
+- 2026-11-24T20:55:01Z note — coord 7 REJECT 1 (partial restore on crash, crash test hides it, quoted diff headers); rework 1 started
+- 2026-11-24T21:01:19Z worker_done — coord 7, sha 6e9bd84, rework 1: restore intent carries seal source and reopen completes it; exact-set crash asserts; quotePath=false. Leftover: names with quote/backslash/control chars still quoted by git -> text None (judge vs R4.2)
+- 2026-11-24T21:01:19Z verify-minted — coord 7 round 2, task task_8fad9298b794
+- 2026-11-24T21:01:26Z note — coord 7 rework merged 6e9bd84; verify-7 round 2 started
+- 2026-11-24T21:04:56Z verdict — coord 7 APPROVE
+- 2026-11-24T21:05:15Z worker_done — coord 10, sha 1e3b179, search route + CLI --text (run.rs approved); K18 search ceilings asserted in task 15
+- 2026-11-24T21:05:16Z verify-minted — coord 10 round 1, task task_4382707972c4
+- 2026-11-24T21:05:25Z note — coord 7 approved round 2; coord 10 merged 1e3b179; coord 11 started (spec-11); verify-9 started. Flaky under parallel load so far: cli replay_after_sigkill, store format all-features, cli login slow_gh_outlasts_the_request_timeout -> list in PR-verdict evidence
+- 2026-11-24T21:35:47Z rework-minted — coord 9 round 1, task task_5aa356d22e77
+- 2026-11-24T21:35:47Z standards — shared target dir: cargo clean -p members before each gate; rerun once after clean on failures in untouched code
+- 2026-11-24T21:35:59Z note — coord 9 REJECT 1 (gh stub marker env dropped by child spawns); rework started ctx_88e2aa27ae34; shared-target standard sent to live workers
+- 2026-11-24T21:36:42Z worker_done — coord 11, sha 9851c33, outside Files: daemon tests/alloc.rs, tests/search.rs, engine tests/core.rs got only the Core::board viewer arg; search.rs no-description check now matches the "description": key (moves carry precondition description-set) - judge both
+- 2026-11-24T21:36:42Z verify-minted — coord 11 round 1, task task_c5e6961bed2d
+- 2026-11-24T21:36:53Z note — coord 11 merged 9851c33 (perf: Human board 0.35 ms, agent max hold 4.07 ms, agent read 25 ms); spurious no-op follow-up ctx_249a2f7131ce disposed (lesson: never send notes to a finished worker); coord 12 started (spec-12)
+- 2026-11-24T21:46:32Z note — coord 12: allowed one line in crates/pernix-cli/src/run.rs (restore-specific refusal text, Q-D1)
+- 2026-11-24T22:06:17Z worker_done — coord 9, sha b602c82, rework 1: gh stub bakes absolute marker path, sanity check under env_clear
+- 2026-11-24T22:06:17Z verify-minted — coord 9 round 2, task task_77c9fd6e763e
+- 2026-11-24T22:06:28Z note — coord 9 rework merged 90d1049 (b602c82), verify-9 r2 queued; verify-3 started (rules crate, disjoint from coord 12's crates to limit shared-target interference)
+- 2026-11-24T22:07:55Z verdict — coord 3 APPROVE
+- 2026-11-24T22:08:00Z note — coord 3 approved; coord 6 started (spec-6, store crate)
+- 2026-11-24T22:14:33Z worker_done — coord 12, sha ce5b958, errors.rs sends Display text for 4 restore codes (R4.6); restore re-checks all sealed items in repo (shortcut); merge leaves seal unchecked until restart (existing store behaviour); run.rs one line approved
+- 2026-11-24T22:14:33Z verify-minted — coord 12 round 1, task task_0d2d94b43164
+- 2026-11-24T22:14:43Z note — coord 12 merged 8bb9371 (ce5b958), verify-12 queued; coord 14 started (spec-14)
+- 2026-11-24T22:18:16Z worker_done — coord 6, sha 29140b0, LWW fields + wonOn/lostOn, dedupe key unchanged
+- 2026-11-24T22:18:16Z verify-minted — coord 6 round 1, task task_5773d70b072f
+- 2026-11-24T22:18:24Z note — coord 6 merged 75c5d33 (29140b0); verify-6 started (store, disjoint from coord 14)
+- 2026-11-24T22:23:00Z verdict — coord 6 APPROVE
+- 2026-11-24T22:23:00Z note — coord 6 approved (nit: merge.rs:138 item_dir doc comment sits above Unit -> fix before PR with the other nits)
+- 2026-11-24T22:31:41Z worker_done — coord 13, sha 12fb18e, SVG upload refused 422 by the API; test asserts that and serves SVG bytes staged as text/xml (attachment) - amendment
+- 2026-11-24T22:31:41Z verify-minted — coord 13 round 1, task task_1eb513c7fc54
+- 2026-11-24T22:31:46Z note — coord 13 merged (12fb18e); SVG upload refused 422 -> amendment; verify-9 r2 started
+- 2026-11-24T22:48:44Z verdict — coord 9 APPROVE
+- 2026-11-24T22:48:44Z note — coord 9 approved r2. Pre-PR fix list: (a) pr.rs '+' port; (b) item_io.rs:126 doc comment; (c) merge.rs:138 doc comment; (d) pr_data.rs: run the successful System record-ci under the gh stub too (R3.7); (e) .gitattributes linguist-generated (closeout)
+- 2026-11-24T23:00:38Z worker_done — coord 14, sha 721a8d3, all-features commands every_form failed once from shared-target binary race (target/debug/pernix overwritten), passed after rebuild; rules leftovers: dep on it_0000000000 reads as self-cycle (provisional id zero); terminal-target/duplicate behaviour per add-dependency (amendment)
+- 2026-11-24T23:00:38Z verify-minted — coord 14 round 1, task task_460363024525
+- 2026-11-24T23:00:38Z note — coord 14 merged (721a8d3). Fix list (f): create with dep on it_0000000000 refused as self-cycle because provisional id is zero (pernix-rules transition.rs) -> fix with test. Amendments: R13.2 terminal target accepted and duplicate replaces, same as add-dependency. CARGO_BIN_EXE_pernix race on shared target -> final evidence from clean checkout
+- 2026-11-24T23:00:52Z note — coord 15 started (spec-15). Deviations beyond task 15's amendments (record-ci System-only/no flags, Op::PrCi Box types, SVG 422, R13.2 terminal/duplicate, F2 dropped) go to the pre-PR fix worker with fix list a-f
+- 2026-11-24T23:12:26Z rework-minted — coord 10 round 1, task task_e5d07c916c3a
+- 2026-11-24T23:12:34Z note — coord 10 REJECT 1 (case fold mismatch: final sigma); rework started
+- 2026-11-24T23:29:59Z worker_done — coord 10, sha 334c550, rework 1: per-char fold on needle and Derived.text + Greek sigma test
+- 2026-11-24T23:29:59Z verify-minted — coord 10 round 2, task task_3ca6c66a7b90
+- 2026-11-24T23:30:06Z note — coord 10 rework merged 334c550; verify-11 started
+- 2026-11-24T23:40:14Z note — state: 1-9 approved; 10 verify r2 pending; 11-14 verify r1 pending (11 running); 15 impl running (ctx_aa4837d5681e, spec-15). Next after DAG: pre-PR fix worker (fix list a-f + deviation amendments), closeout (.gitattributes, R5.10 note, req-to-test table), merge main (threads-docs-ui #19) + gen-ts, assisted-review, local CI evidence (macOS jobs + ubuntu:24.04 docker if docker info ok), verdict ask
