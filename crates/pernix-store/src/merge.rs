@@ -10,12 +10,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use pernix_model::{GitSha, ItemId, Millis};
+use pernix_model::text::parse_machine_name;
+use pernix_model::{Field, GitSha, ItemId, MachineName, Millis};
 
 use crate::attach::io_err;
 use crate::crash::{self, CrashPoint};
 use crate::error::{GitOp, StoreError};
-use crate::frontmatter::{Reader, split};
+use crate::frontmatter::{Reader, Value, split};
 use crate::git::Git;
 use crate::layout::{
     HISTORY, ITEM_MD, ITEMS_DIR, SEAL, STATE_JSON, quarantine_blob, quarantine_manifest,
@@ -23,7 +24,7 @@ use crate::layout::{
 use crate::lines::{lww_event, write_event};
 use crate::quarantine::{Why, address, manifest_line};
 use crate::repo::Outcome;
-use crate::text::parse_time;
+use crate::text::{doc_kind_name, parse_time, stage_name};
 use crate::worktree::{BRANCH, Paths};
 
 const LOCAL: Duration = Duration::from_secs(30);
@@ -135,6 +136,59 @@ fn stamp(md: &[u8]) -> (Millis, u64) {
 }
 
 /// `<login>/items/<id>` prefix and id of an item path.
+/// Frontmatter values by key and the description of one `item.md`; `None` if it does not parse.
+type Unit<'a> = (HashMap<&'static str, Value<'a>>, &'a [u8]);
+
+fn read_unit(md: &[u8]) -> Option<Unit<'_>> {
+    let (fm, desc) = split(md).ok()?;
+    let vals = Reader::new(fm)
+        .map(|f| f.ok().map(|f| (f.key, f.value)))
+        .collect::<Option<_>>()?;
+    Some((vals, desc))
+}
+
+/// DS12: item fields that differ between winner `w` and loser `l` in `Field::ALL` order (none
+/// when a side does not parse; keys without a `Field` are not listed), then each side's machine.
+fn lww_diff(w: &[u8], l: &[u8]) -> (Vec<Field>, Option<MachineName>, Option<MachineName>) {
+    let (w, l) = (read_unit(w), read_unit(l));
+    let machine = |u: &Option<Unit<'_>>| {
+        let m = u.as_ref()?.0.get("machine")?.as_str()?;
+        parse_machine_name(m).ok()
+    };
+    let has = |u: &Unit<'_>, key, name| matches!(u.0.get(key), Some(Value::List(x)) if x.iter().any(|e| e.as_str() == Some(name)));
+    let differs = |w: &Unit<'_>, l: &Unit<'_>, f: Field| {
+        let key = match f {
+            Field::Description => return w.1 != l.1,
+            Field::Skip(s) => {
+                return has(w, "skips", stage_name(s)) != has(l, "skips", stage_name(s));
+            }
+            Field::AutoApprove(d) => {
+                let d = doc_kind_name(d);
+                return has(w, "autoApprove", d) != has(l, "autoApprove", d);
+            }
+            Field::Type => "type",
+            Field::Project => "project",
+            Field::Repo => "repo",
+            Field::Agent => "agent",
+            Field::Model => "model",
+            Field::Effort => "effort",
+            Field::Assignee => "assignee",
+            Field::Title => "title",
+            Field::Dependency => "blockedBy",
+            Field::AutoMerge => "autoMerge",
+        };
+        w.0.get(key) != l.0.get(key)
+    };
+    let fields = match (&w, &l) {
+        (Some(wu), Some(lu)) => Field::ALL
+            .into_iter()
+            .filter(|&f| differs(wu, lu, f))
+            .collect(),
+        _ => Vec::new(),
+    };
+    (fields, machine(&w), machine(&l))
+}
+
 fn item_dir(p: &[u8]) -> Option<(&[u8], ItemId)> {
     let mut it = p.splitn(4, |&b| b == b'/');
     let (login, items, id, rest) = (it.next()?, it.next()?, it.next()?, it.next()?);
@@ -317,11 +371,15 @@ impl<'b> Merger<'_, 'b> {
                 self.set(&p, to);
             }
         }
+        let (fields, won_on, lost_on) = lww_diff(w.2, l.2);
         let ev = lww_event(
             w.0,
             l.0,
             &String::from_utf8_lossy(l.2),
             &String::from_utf8_lossy(l.3),
+            fields,
+            won_on,
+            lost_on,
         );
         let mut line = Vec::new();
         // System actor and no index fields: rendering cannot fail.
@@ -924,6 +982,161 @@ mod tests {
         assert_eq!(pl4.reports.len(), 1);
         // Disjoint: one side only → no LWW.
         assert!(run(&b, &b, &t).reports.is_empty());
+    }
+
+    /// `item.md` in key order from `BASE` with `over` replacing values, plus `machine` and `desc`.
+    fn fm(over: &[(&str, &str)], machine: Option<&str>, desc: &str) -> String {
+        const BASE: [(&str, &str); 13] = [
+            ("type", "spec"),
+            ("status", "draft"),
+            ("title", "a"),
+            ("project", "p"),
+            ("repo", "r"),
+            ("agent", "claude"),
+            ("model", "m"),
+            ("effort", "low"),
+            ("assignee", "human"),
+            ("blockedBy", "[]"),
+            ("skips", "[]"),
+            ("autoApprove", "[]"),
+            ("autoMerge", "false"),
+        ];
+        let mut s = String::from("---\n");
+        for (k, v) in BASE {
+            let v = over.iter().find(|o| o.0 == k).map_or(v, |o| o.1);
+            for part in [k, ": ", v, "\n"] {
+                s.push_str(part);
+            }
+        }
+        s.push_str("rev: 1\nwrote: 2026-11-17T00:00:00.000Z\n");
+        if let Some(m) = machine {
+            s = s + "machine: " + m + "\n";
+        }
+        s + "---\n" + desc
+    }
+
+    #[test]
+    fn lww_diff_fields_in_field_order_and_machines() {
+        use pernix_model::{DocKind, Stage};
+        let mac = Some("mac-7f3a");
+        let w = fm(&[], mac, "d");
+        let dep = "[it_3f9a01c210 start 2025-11-17T08:40:02.113Z]";
+        for (over, desc, want) in [
+            (&[("type", "one-off")][..], "d", &[Field::Type][..]),
+            (&[("project", "q")], "d", &[Field::Project]),
+            (&[("repo", "s")], "d", &[Field::Repo]),
+            (&[("agent", "codex")], "d", &[Field::Agent]),
+            (&[("model", "m2")], "d", &[Field::Model]),
+            (&[("effort", "high")], "d", &[Field::Effort]),
+            (&[("assignee", "foreman")], "d", &[Field::Assignee]),
+            (&[("title", "b")], "d", &[Field::Title]),
+            (&[], "e", &[Field::Description]),
+            (&[("blockedBy", dep)], "d", &[Field::Dependency]),
+            (
+                &[("skips", "[code-review]")],
+                "d",
+                &[Field::Skip(Stage::CodeReview)],
+            ),
+            (&[("skips", "[qa]")], "d", &[Field::Skip(Stage::Qa)]),
+            (&[("skips", "[pr]")], "d", &[Field::Skip(Stage::Pr)]),
+            (
+                &[("autoApprove", "[requirements]")],
+                "d",
+                &[Field::AutoApprove(DocKind::Requirements)],
+            ),
+            (
+                &[("autoApprove", "[design]")],
+                "d",
+                &[Field::AutoApprove(DocKind::Design)],
+            ),
+            (
+                &[("autoApprove", "[tasks]")],
+                "d",
+                &[Field::AutoApprove(DocKind::Tasks)],
+            ),
+            (&[("autoMerge", "true")], "d", &[Field::AutoMerge]),
+            // Keys without a `Field` are not listed.
+            (&[("status", "planned")], "d", &[]),
+            (
+                &[
+                    ("autoMerge", "true"),
+                    ("skips", "[qa, pr]"),
+                    ("title", "b"),
+                    ("type", "one-off"),
+                ],
+                "e",
+                &[
+                    Field::Type,
+                    Field::Title,
+                    Field::Description,
+                    Field::Skip(Stage::Qa),
+                    Field::Skip(Stage::Pr),
+                    Field::AutoMerge,
+                ],
+            ),
+        ] {
+            let l = fm(over, Some("linux-09bc"), desc);
+            let (fields, won, lost) = lww_diff(w.as_bytes(), l.as_bytes());
+            assert_eq!(fields, want, "{over:?} {desc}");
+            assert_eq!(won.as_ref().map(|m| m.as_str()), mac);
+            assert_eq!(lost.as_ref().map(|m| m.as_str()), Some("linux-09bc"));
+        }
+        let l = fm(&[("title", "b")], None, "d");
+        assert_eq!(
+            lww_diff(w.as_bytes(), l.as_bytes()),
+            (
+                vec![Field::Title],
+                parse_machine_name("mac-7f3a").ok(),
+                None
+            )
+        );
+        let w0 = fm(&[], None, "d");
+        assert_eq!(
+            lww_diff(w0.as_bytes(), l.as_bytes()),
+            (vec![Field::Title], None, None)
+        );
+        // Unparseable side: no fields; the other side's machine is still read.
+        for bad in [
+            "",
+            "no frontmatter",
+            "---\nbogus: 1\n---\n",
+            "---\ntitle: a\n",
+        ] {
+            let (f, won, lost) = lww_diff(w.as_bytes(), bad.as_bytes());
+            assert!(f.is_empty() && lost.is_none(), "{bad:?}");
+            assert_eq!(won.as_ref().map(|m| m.as_str()), mac);
+            let (f, won, lost) = lww_diff(bad.as_bytes(), w.as_bytes());
+            assert!(f.is_empty() && won.is_none(), "{bad:?}");
+            assert_eq!(lost.as_ref().map(|m| m.as_str()), mac);
+        }
+    }
+
+    #[test]
+    fn lww_line_carries_fields_and_machines() {
+        let unit = |md: &str| {
+            tree(&[
+                (&p("item.md"), md),
+                (&p("state.json"), "{}\n"),
+                (&p("history.jsonl"), "h0\n"),
+            ])
+        };
+        let b = unit(&fm(&[], None, "d"));
+        let o = unit(&fm(&[("title", "o")], Some("linux-09bc"), "d").replace(
+            "wrote: 2026-11-17T00:00:00.000Z",
+            "wrote: 2026-11-17T00:00:05.000Z",
+        ));
+        let t = unit(&fm(&[("skips", "[qa]")], Some("mac-7f3a"), "d").replace(
+            "wrote: 2026-11-17T00:00:00.000Z",
+            "wrote: 2026-11-17T00:00:09.000Z",
+        ));
+        let r = result(&o, &run(&b, &o, &t));
+        let last = r[&p("history.jsonl")].lines().last().unwrap().to_owned();
+        assert!(
+            last.ends_with(
+                r#","fields":["title","skip-qa"],"wonOn":"mac-7f3a","lostOn":"linux-09bc"}"#
+            ),
+            "{last}"
+        );
     }
 
     #[test]

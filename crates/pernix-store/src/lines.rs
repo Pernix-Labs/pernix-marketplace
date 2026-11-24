@@ -15,14 +15,14 @@ use pernix_model::id::Kind;
 use pernix_model::text::{
     check_body, check_branch, check_file_name, check_qa_case_path, check_quote, check_reason,
     check_title, check_worktree_path, parse_agent_name, parse_dispatch_id, parse_idem_key,
-    parse_model_name, parse_task_id,
+    parse_machine_name, parse_model_name, parse_task_id,
 };
 use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dependency,
-    DocKind, DocSet, DocState, Event, GitSha, History, Id, Item, LineRange, LwwLoss, MediaType,
-    Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound, RunReport, Skips, Stage,
-    Submission, TextError, ThreadState, Waiver, WorktreeFate,
+    DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange, LwwLoss,
+    MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound,
+    RunReport, Skips, Stage, Submission, TextError, ThreadState, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -31,12 +31,13 @@ use sha2::{Digest, Sha256};
 use crate::error::{Corruption, StoreError};
 use crate::text::{
     ActorText, Hex, KindText, OutcomeText, TimeText, approver_name, case_outcome_name, ci_name,
-    decode_hex, doc_gate_name, doc_kind_name, effort_name, end_reason_name, item_type_name,
-    media_name, override_of_name, parse_actor, parse_approver, parse_attachment_kind,
-    parse_case_outcome, parse_ci, parse_doc_gate, parse_doc_kind, parse_effort, parse_end_reason,
-    parse_item_type, parse_media, parse_outcome, parse_override_of, parse_pr_verdict,
-    parse_qa_phase, parse_stage, parse_status, parse_time, parse_until, parse_verdict, parse_via,
-    pr_verdict_name, qa_phase_name, stage_name, status_name, until_name, verdict_name, via_name,
+    decode_hex, doc_gate_name, doc_kind_name, effort_name, end_reason_name, field_name,
+    item_type_name, media_name, override_of_name, parse_actor, parse_approver,
+    parse_attachment_kind, parse_case_outcome, parse_ci, parse_doc_gate, parse_doc_kind,
+    parse_effort, parse_end_reason, parse_field, parse_item_type, parse_media, parse_outcome,
+    parse_override_of, parse_pr_verdict, parse_qa_phase, parse_stage, parse_status, parse_time,
+    parse_until, parse_verdict, parse_via, pr_verdict_name, qa_phase_name, stage_name, status_name,
+    until_name, verdict_name, via_name,
 };
 
 type R<T> = Result<T, Corruption>;
@@ -683,6 +684,12 @@ enum OpDto<'a> {
         lost_at: S<'a>,
         item_md: S<'a>,
         state: S<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fields: Option<Vec<S<'a>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        won_on: O<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        lost_on: O<'a>,
     },
 }
 
@@ -906,6 +913,12 @@ fn op_dto<'e>(
             lost_at: t(x.lost_at),
             item_md: b(&x.item_md),
             state: b(&x.state),
+            fields: x
+                .fields
+                .as_deref()
+                .map(|f| f.iter().map(|&f| b(field_name(f))).collect()),
+            won_on: x.won_on.as_ref().map(|m| b(m.as_str())),
+            lost_on: x.lost_on.as_ref().map(|m| b(m.as_str())),
         },
     })
 }
@@ -1164,21 +1177,33 @@ fn op_model(
             lost_at,
             item_md,
             state,
+            fields,
+            won_on,
+            lost_on,
         } => Op::Lww(Box::new(LwwLoss {
             won_at: won_at.time()?,
             lost_at: lost_at.time()?,
             item_md: item_md.0.into(),
             state: state.0.into(),
-            fields: None,
-            won_on: None,
-            lost_on: None,
+            fields: opt(fields, |f| f.iter().map(|f| f.name(parse_field)).collect())?,
+            won_on: opt(won_on, |m| m.val(parse_machine_name))?,
+            lost_on: opt(lost_on, |m| m.val(parse_machine_name))?,
         })),
     })
 }
 
 /// The `lww` event of D8: actor `system`, key `lww-<16 hex of sha256(loser unit)>`, fp 0,
 /// `at = max(wrote)`. Same loser bytes give the same line on every clone, so union dedupes it.
-pub(crate) fn lww_event(won_at: Millis, lost_at: Millis, item_md: &str, state: &str) -> Event {
+/// `fields` (empty = omitted) and the machines come from the two units (DS12); the key does not.
+pub(crate) fn lww_event(
+    won_at: Millis,
+    lost_at: Millis,
+    item_md: &str,
+    state: &str,
+    fields: Vec<Field>,
+    won_on: Option<MachineName>,
+    lost_on: Option<MachineName>,
+) -> Event {
     let h = Sha256::new()
         .chain_update(item_md)
         .chain_update(state)
@@ -1196,9 +1221,9 @@ pub(crate) fn lww_event(won_at: Millis, lost_at: Millis, item_md: &str, state: &
             lost_at,
             item_md: item_md.into(),
             state: state.into(),
-            fields: None,
-            won_on: None,
-            lost_on: None,
+            fields: (!fields.is_empty()).then(|| fields.into()),
+            won_on,
+            lost_on,
         })),
     }
 }
@@ -2228,7 +2253,7 @@ mod tests {
             assert!(read(&l).is_err(), "{l}");
         }
         assert_eq!(
-            lww_event(Millis(2), Millis(1), "a", "b").channel,
+            lww_event(Millis(2), Millis(1), "a", "b", vec![], None, None).channel,
             Channel::System
         );
     }
@@ -2383,15 +2408,40 @@ mod tests {
         };
         let md = "---\nid: it_0000000000\n---\nbody \"q\"\n";
         let st = "{}\n";
-        let a = lww_event(Millis(20), Millis(10), md, st);
-        let b2 = lww_event(Millis(20), Millis(10), md, st);
+        let m = |s| Some(parse_machine_name(s).unwrap());
+        let ev = |st| {
+            let f = vec![Field::Title, Field::Skip(Stage::Qa)];
+            lww_event(
+                Millis(20),
+                Millis(10),
+                md,
+                st,
+                f,
+                m("mac-7f3a"),
+                m("linux-09bc"),
+            )
+        };
+        let a = ev(st);
+        let b2 = ev(st);
         assert_eq!(line_of(&a), line_of(&b2));
+        assert!(String::from_utf8(line_of(&a)).unwrap().ends_with(
+            r#""fields":["title","skip-qa"],"wonOn":"mac-7f3a","lostOn":"linux-09bc"}
+"#
+        ));
         assert_eq!(a.at, Millis(20));
         assert_eq!(a.actor, ActorRef::System);
         assert_eq!(a.fingerprint, 0);
         assert!(a.key.as_str().starts_with("lww-") && a.key.as_str().len() == 20);
-        let other = lww_event(Millis(20), Millis(10), md, "{ }\n");
+        let other = ev("{ }\n");
         assert_ne!(a.key, other.key);
+        // Key hashes the loser unit only; empty fields and no machines are omitted.
+        let bare = lww_event(Millis(20), Millis(10), md, st, vec![], None, None);
+        assert_eq!(bare.key, a.key);
+        assert!(
+            !String::from_utf8(line_of(&bare))
+                .unwrap()
+                .contains("fields")
+        );
         let back = read_event(
             line_of(&a).strip_suffix(b"\n").unwrap(),
             &mut ActorTable::default(),
