@@ -410,6 +410,20 @@ fn file_ref(p: &mut Plan, id: ItemId, file: &str, version: Option<AttachmentId>,
     p.file = Some(FileRef { pick, markdown: md });
 }
 
+/// Percent-encodes every byte outside the URL unreserved set (query values).
+fn pct(s: &str) -> String {
+    use std::fmt::Write as _;
+    let mut o = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            o.push(char::from(b));
+        } else {
+            let _ = write!(o, "%{b:02X}");
+        }
+    }
+    o
+}
+
 const AT0: AttachmentId = AttachmentId::from_raw([0; 5]);
 
 // ---- groups ----
@@ -425,6 +439,13 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             }
             if let Some(v) = &l.repo {
                 q.push(format!("repo={}", v.as_str()));
+            }
+            if let Some(t) = &l.text {
+                let mut s = Route::new(forms::SEARCH, None);
+                let mut sq = q.clone();
+                sq.push(format!("text={}", pct(t)));
+                s.query = Some(sq.join("&").into());
+                p.steps.push(Step::Read(s));
             }
             let mut r = Route::new(forms::BOARD, None);
             r.query = (!q.is_empty()).then(|| q.join("&").into());
@@ -1584,6 +1605,18 @@ mod tests {
             ("/api/board", Some("project=p&repo=o/r"))
         );
         assert_eq!(p.shape, Shape::Board);
+        let p = ok(&["item", "list", "--repo", "o/r", "--text", "a b&ä"]);
+        let [Step::Read(s), Step::Read(r)] = &p.steps[..] else {
+            panic!("{:?}", p.steps)
+        };
+        assert_eq!(
+            (s.path, s.query.as_deref()),
+            ("/api/board/search", Some("repo=o/r&text=a%20b%26%C3%A4"))
+        );
+        assert_eq!(
+            (r.path, r.query.as_deref()),
+            ("/api/board", Some("repo=o/r"))
+        );
         let p = ok(&["open", "--no-browser"]);
         assert!(!p.browser);
         assert!(ok(&["open"]).browser);

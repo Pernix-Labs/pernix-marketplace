@@ -390,6 +390,19 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
     assert!(board["entries"].as_array().unwrap().len() >= 4);
     assert!(ok(&["item", "list", "--repo", "r1"]).contains(x));
     fail(&["item", "list", "--project", "Bad Project"], 2);
+    // `--text`: search, then board filtered to the hits, in both output modes (R2.7).
+    let hits = roundtrip!(Board<'_>, json(&["item", "list", "--text", "WALK 2"]));
+    let ids: Vec<_> = hits["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [x]);
+    let text = ok(&["item", "list", "--project", "proj", "--text", "walk 2"]);
+    assert!(text.contains(x), "{text}");
+    assert!(!text.contains("Follow-up"), "{text}");
+    fail(&["item", "list", "--text", ""], 10);
 
     let item = roundtrip!(ItemView<'_>, json(&["item", "show", x]));
     assert_eq!(item["id"], x);

@@ -65,7 +65,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 22);
+    assert_eq!(ROUTES.len(), 23);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -73,6 +73,33 @@ fn stop_route_covered_by_daemon_stop_svc_row() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].words, ["daemon", "stop"]);
     assert!(rows[0].svc, "daemon stop must run the svc stop sequence");
+}
+
+/// `item list --text` reaches the search route, then the board (R2.7).
+#[test]
+fn search_route_is_item_list_text() {
+    let rows: Vec<_> = FORMS
+        .iter()
+        .filter(|f| f.route == Some(("GET", "/api/board/search")))
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        (rows[0].words, rows[0].group),
+        (&["item", "list"][..], Some("text"))
+    );
+    let args = ["pernix", "item", "list", "--text", "x"].map(Into::into);
+    let cli = pernix_cli::cli::parse(args).expect("parses");
+    let plan =
+        pernix_cli::build::plan(&cli.cmd, &cli.global, &pernix_cli::Env::default()).expect("plans");
+    let paths: Vec<_> = plan
+        .steps
+        .iter()
+        .map(|s| match s {
+            pernix_cli::build::Step::Read(r) => r.path,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(paths, ["/api/board/search", "/api/board"]);
 }
 
 #[test]

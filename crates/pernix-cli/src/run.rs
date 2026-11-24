@@ -151,6 +151,7 @@ fn execute_once(
         at: None,
         item: None,
         system: None,
+        hits: None,
         wd,
         timeout,
         line,
@@ -197,6 +198,8 @@ struct Runner<'a> {
     at: Option<String>,
     item: Option<Value>,
     system: Option<Value>,
+    /// `item list --text`: the search response that filters the final board body (R2.7).
+    hits: Option<Value>,
     /// Request timeout: covers daemon I/O only, paused around `gh`/`git` spawns (DC6).
     wd: Watchdog,
     /// Request budget left: `--timeout` minus daemon I/O time already spent (DC6).
@@ -296,6 +299,12 @@ impl Runner<'_> {
                 },
             };
             if i == last || head.status >= 300 {
+                if let Some(h) = self.hits.as_ref().filter(|_| head.status < 300) {
+                    return match out::keep(&body, h) {
+                        Some(body) => End::Body(head, body, path),
+                        None => bad_response(),
+                    };
+                }
                 return End::Body(head, body, path);
             }
             if let Err(e) = self.feed(step, &body) {
@@ -314,6 +323,7 @@ impl Runner<'_> {
                 self.resolve_file()?;
             }
             Step::Read(r) if r.path == forms::SYSTEM.1 => self.system = Some(v),
+            Step::Read(r) if r.path == forms::SEARCH.1 => self.hits = Some(v),
             Step::Read(_) => {}
             Step::Upload { .. } => self.staged.push(v),
             Step::Mutate { route, .. } => {

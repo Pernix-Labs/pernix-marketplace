@@ -182,7 +182,7 @@ pub enum Cmd {
 pub enum Item {
     /// POST /api/items
     Create(Create),
-    /// GET /api/board
+    /// GET /api/board; with --text, GET /api/board/search first
     List(List),
     /// GET /api/items/{id}
     Show(Show),
@@ -275,6 +275,9 @@ pub struct List {
     pub project: Option<ProjectKey>,
     #[arg(long, value_parser = de::<RepoKey>)]
     pub repo: Option<RepoKey>,
+    /// Only items whose id, title or description contains this text (any case).
+    #[arg(long)]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Args)]

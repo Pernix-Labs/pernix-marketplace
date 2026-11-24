@@ -17,7 +17,7 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
-    MediaType, Millis, Observations, Op, RuleError, SealCheck, ThreadState,
+    MediaType, Millis, Observations, Op, RuleError, SealCheck, TextError, TextField, ThreadState,
 };
 use pernix_rules::{Inputs, MoveVerdict, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
@@ -759,6 +759,47 @@ impl Core {
         json!(
             wire::Board {
                 entries,
+                at: self.cfg.clock.now(),
+            },
+            out,
+        );
+        Ok(())
+    }
+
+    /// Writes `wire::SearchHits` JSON: ids of the board entries for `q` whose id, title or
+    /// description contains `text`, lowercase fold both sides; unreadable items match on id only
+    /// (R2, DS3).
+    pub fn search(&self, q: &BoardQuery, text: &str, out: &mut Vec<u8>) -> Result<(), CoreError> {
+        let field = TextField::Body;
+        let refuse = |e| CoreError::Rule(RuleError::Text(e));
+        match text.chars().count() {
+            0 => return Err(refuse(TextError::TooShort { field, min: 1 })),
+            201.. => return Err(refuse(TextError::TooLong { field, max: 200 })),
+            _ => {}
+        }
+        let needle = text.to_lowercase();
+        let mut ids = Vec::new();
+        let mut id_buf = [0u8; 16];
+        for e in (0..self.index.len()).map(|ix| self.index.get(ix)) {
+            if !board::matches(&self.index, e, q) {
+                continue;
+            }
+            let mut w = std::io::Cursor::new(&mut id_buf[..]);
+            let _ = std::io::Write::write_fmt(&mut w, format_args!("{}", e.id));
+            let n = usize::try_from(w.position()).unwrap_or_default();
+            let id = std::str::from_utf8(&id_buf[..n]).unwrap_or_default();
+            let hit = id.contains(&needle)
+                || match self.derived.get(&e.id).filter(|_| e.error.is_none()) {
+                    Some(d) => folded_contains(&e.title, &needle) || d.text.contains(&needle),
+                    None => false,
+                };
+            if hit {
+                ids.push(e.id);
+            }
+        }
+        json!(
+            wire::SearchHits {
+                ids,
                 at: self.cfg.clock.now(),
             },
             out,
@@ -1595,6 +1636,14 @@ fn note_views<'a>(
             )
         })
         .collect()
+}
+
+/// `hay.to_lowercase().contains(needle)` without allocating; `needle` already lowercased.
+fn folded_contains(hay: &str, needle: &str) -> bool {
+    hay.char_indices().any(|(i, _)| {
+        let mut h = hay[i..].chars().flat_map(char::to_lowercase);
+        needle.chars().all(|c| h.next() == Some(c))
+    })
 }
 
 /// Source lines `start..=end` (1-based) of `src`, without the final newline.

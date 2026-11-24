@@ -12,6 +12,8 @@ pub struct Derived {
     pub flags: FlagSet,
     /// Sorted `identity` of every history event.
     pub seen: Box<[u64]>,
+    /// Lowercased description, the search text (R2, DS3).
+    pub text: Box<str>,
 }
 
 /// `fnv64(item id ‖ key ‖ group index)` (DE5).
@@ -45,6 +47,7 @@ pub fn derive<B: Board>(
         gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
         flags: flags(item, board, obs, cap, now),
         seen: seen(item),
+        text: item.description.to_lowercase().into(),
     }
 }
 
