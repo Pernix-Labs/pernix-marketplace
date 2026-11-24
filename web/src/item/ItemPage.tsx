@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Fail } from "../client/http";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
+import { reportCount } from "../reports/count";
 import { Link } from "../router";
 import type { Params } from "../routes";
 import { useStore } from "../store";
@@ -16,16 +17,21 @@ import { HistoryList } from "./HistoryList";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
-import { attachments, Panel, prefetchThreads, threads } from "./panels";
+import { annotate, attachments, docs, Panel, type Part, reports, threads } from "./panels";
 import { useItem } from "./useItem";
 
 export const notFound = (f: Fail) =>
   (f.type === "api" && (f.status === 404 || f.error.kind === "not-found")) ||
   (f.type === "http" && f.status === 404);
 
-/** DS1: pointer or focus on the Threads tab link prefetches its chunk (delegated: `Tabs` links take no handlers). */
-const warmThreads = (e: Event) =>
-  (e.target as Element).closest?.('a[href$="/threads"]') && prefetchThreads();
+/** DS1: pointer or focus on a lazy tab link prefetches its chunk (delegated: `Tabs` links take no handlers). */
+const warm = (e: Event) => {
+  const a = (e.target as Element).closest?.(
+    'a[href$="/docs"], a[href$="/reports"], a[href$="/threads"]',
+  );
+  const t = a?.getAttribute("href")?.split("/").pop() as "docs" | "reports" | "threads" | undefined;
+  if (t) ({ docs, reports, threads })[t].prefetch();
+};
 
 export function ItemPage({ params }: { params: Params }) {
   const id = params.id;
@@ -73,21 +79,48 @@ export function ItemPage({ params }: { params: Params }) {
   if (!view && fail) return <ItemLoadError onRetry={retry} />;
   if (!view) return <ItemSkeleton id={id} />;
 
-  const history = params.tab === "history";
-  const onThreads = params.tab === "threads";
-  const overview = !history && !onThreads;
+  const at = view.attachments.find((a) => a.id === params.at);
+  const tab =
+    params.at === undefined
+      ? (params.tab ?? "overview")
+      : at && typeof at.kind === "object" && "spec-doc" in at.kind
+        ? "docs"
+        : "overview";
+  const history = tab === "history";
   const tabs = [
-    { href: `/items/${id}`, label: "Overview", active: overview },
+    { href: `/items/${id}`, label: "Overview", active: tab === "overview" },
+    ...(view.docs ? [{ href: `/items/${id}/docs`, label: "Docs", active: tab === "docs" }] : []),
     {
       href: `/items/${id}/threads`,
       label: "Threads",
       count: view.threads.length,
-      active: onThreads,
+      active: tab === "threads",
+    },
+    {
+      href: `/items/${id}/reports`,
+      label: "Reports",
+      count: reportCount(view),
+      active: tab === "reports",
     },
   ];
-  const props = { view, set, fresh };
-  const threadsPanel = (
-    <Panel of={threads} props={props} failed="Can't load this tab" key="threads" />
+  const props = { view, set, fresh, at: params.at };
+  const lazyMain: [Part, string] | null =
+    params.at !== undefined
+      ? [annotate, "Can't load this tab"]
+      : tab === "docs"
+        ? [docs, "Can't load this tab"]
+        : tab === "reports"
+          ? [reports, "Can't load this tab"]
+          : tab === "threads"
+            ? [threads, "Can't load this tab"]
+            : null;
+  const lazyPanel = lazyMain && (
+    <Panel
+      of={lazyMain[0]}
+      props={props}
+      failed={lazyMain[1]}
+      key={lazyMain[0].name + (params.at ?? "")}
+    />
   );
   const attachmentsPanel = (
     <Panel of={attachments} props={props} failed="Can't load attachments" key="attachments" />
@@ -108,7 +141,7 @@ export function ItemPage({ params }: { params: Params }) {
         fresh={fresh}
       />
       <Notice view={view} mobile={mobile} />
-      <div class="px-item__tabs" onPointerOver={warmThreads} onFocusCapture={warmThreads}>
+      <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
         {mobile ? (
           <Tabs label="Item" size="touch" tabs={tabs} />
         ) : (
@@ -120,13 +153,11 @@ export function ItemPage({ params }: { params: Params }) {
       </div>
       {mobile ? (
         <div class="px-item__main">
-          {onThreads ? (
-            threadsPanel
-          ) : (
+          {lazyPanel ?? (
             <>
               <Overview view={view} now={now} mobile />
               {attachmentsPanel}
-              <Details view={view} system={system} mobile />
+              <Details view={view} system={system} mobile set={set} fresh={fresh} />
               {view.history.length > 0 && <HistoryList view={view} now={now} />}
             </>
           )}
@@ -134,19 +165,18 @@ export function ItemPage({ params }: { params: Params }) {
       ) : (
         <div class="px-item__cols">
           <div class="px-item__main">
-            {history ? (
-              <HistoryList view={view} now={now} />
-            ) : onThreads ? (
-              threadsPanel
-            ) : (
-              <>
-                <Overview view={view} now={now} mobile={false} />
-                {attachmentsPanel}
-              </>
-            )}
+            {lazyPanel ??
+              (history ? (
+                <HistoryList view={view} now={now} />
+              ) : (
+                <>
+                  <Overview view={view} now={now} mobile={false} />
+                  {attachmentsPanel}
+                </>
+              ))}
           </div>
           <aside class="px-item__side">
-            <Details view={view} system={system} />
+            <Details view={view} system={system} set={set} fresh={fresh} />
           </aside>
         </div>
       )}

@@ -1,0 +1,113 @@
+import "./docs.css";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import type { DocKind } from "../api";
+import type { PartProps } from "../item/panels";
+import { Link, navigate, useRoute } from "../router";
+import { Button } from "../ui/Button";
+import { EmptyState } from "../ui/EmptyState";
+import { MarkdownHtml } from "../ui/MarkdownHtml";
+import { useMobile } from "../ui/media";
+import { Skeleton } from "../ui/Skeleton";
+import { DocHead, KINDS } from "./DocHead";
+import { defaultDoc } from "./model";
+import { useRendered } from "./rendered";
+import {
+  afterBody,
+  afterTitle,
+  LOAD_FAILED,
+  NO_DOCS,
+  NO_REQUIREMENTS,
+  openDoc,
+  TO_OVERVIEW,
+} from "./text";
+
+export function DocsTab({ view, set, fresh }: PartProps) {
+  const { url } = useRoute();
+  const mobile = useMobile();
+  const base = `/items/${view.id}`;
+  const q = new URLSearchParams(url.split("?")[1] ?? "").get("doc");
+  const known = KINDS.includes(q as DocKind);
+  const doc = known ? (q as DocKind) : view.docs ? defaultDoc(view.docs) : "requirements";
+  useEffect(() => {
+    if (q !== null && !known) navigate(`${base}/docs`, { replace: true });
+  }, [q, known, base]);
+  const painted = useRef(false);
+  useLayoutEffect(() => {
+    if (painted.current) return;
+    painted.current = true;
+    requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:docs-paint"), 0));
+  }, []);
+  const i = KINDS.indexOf(doc);
+  const current = view.docs?.[i].current ?? null;
+  const body = useRendered(view.id, current);
+  const size = mobile ? "mobile" : "page";
+
+  if (!view.docs)
+    return (
+      <section class="px-docs" aria-label="Docs">
+        <EmptyState
+          title={NO_DOCS}
+          size={size}
+          action={
+            <Link href={base} class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`}>
+              {TO_OVERVIEW}
+            </Link>
+          }
+        />
+      </section>
+    );
+
+  const missing = view.docs[i].gate === "missing";
+  const prev = KINDS[i - 1];
+  const open = (e: MouseEvent) => {
+    if (mobile || !current) return;
+    if ((e.target as Element).closest("a") || getSelection()?.toString()) return;
+    navigate(`${base}/attachments/${current}`);
+  };
+  return (
+    <section class="px-docs" aria-label="Docs">
+      <DocHead view={view} doc={doc} mobile={mobile} head={!missing} set={set} fresh={fresh} />
+      {missing ? (
+        prev ? (
+          <EmptyState
+            title={afterTitle(doc, prev)}
+            size={size}
+            action={
+              <Link
+                href={`${base}/docs?doc=${prev}`}
+                class={`px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`}
+              >
+                {openDoc(prev)}
+              </Link>
+            }
+          >
+            {afterBody(doc, prev, view.agent ?? "The agent")}
+          </EmptyState>
+        ) : (
+          <EmptyState title={NO_REQUIREMENTS} size={size} />
+        )
+      ) : body.state === "ok" ? (
+        // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: desktop pointer shortcut; Request changes and the record link reach the same view.
+        <div class="px-docs__body" onClick={open}>
+          <MarkdownHtml html={body.html} />
+        </div>
+      ) : body.state === "failed" ? (
+        <EmptyState
+          title={LOAD_FAILED}
+          size={size}
+          action={
+            <Button size={mobile ? "touch" : "sm"} onClick={body.retry}>
+              Retry
+            </Button>
+          }
+        />
+      ) : (
+        <div class="px-docs__body" aria-busy="true">
+          <Skeleton />
+          <Skeleton />
+          <Skeleton />
+        </div>
+      )}
+    </section>
+  );
+}

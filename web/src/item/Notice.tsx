@@ -1,5 +1,6 @@
-import type { ItemView, Op } from "../api";
+import type { AttachmentView, ItemView, Op, Stage } from "../api";
 import { prefetchForm } from "../form/lazy";
+import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
@@ -22,6 +23,22 @@ function lastStatusTo(v: ItemView, to: string) {
   return undefined;
 }
 
+const ofStage = (s: Stage) => (a: AttachmentView) => reportOf(a) === (s === "qa" ? "qa" : "review");
+
+/** DS7 (DV2): ordinal from the stage's rejections, link to that stage's latest report. */
+function capNotice(v: ItemView, s: Stage): NoticeData {
+  const last = v.attachments.filter(ofStage(s)).sort((a, b) => b.at - a.at)[0];
+  return {
+    tone: "warning",
+    title: capTitle(s === "qa" ? v.qa.rejections : v.review.rejections, s),
+    body: CAP_BODY,
+    action: last && {
+      label: openReport(last.name),
+      href: `/items/${v.id}/reports?report=${encodeURIComponent(last.id)}`,
+    },
+  };
+}
+
 export function noticeFor(v: ItemView): NoticeData | null {
   const seal = sealView(v);
   if (seal) return { tone: "error", title: seal.title, body: seal.body };
@@ -36,6 +53,8 @@ export function noticeFor(v: ItemView): NoticeData | null {
       : flagReasonText(paused.reason);
     return { tone: "warning", title: "Paused", body };
   }
+  for (const { reason: r } of v.flags)
+    if (typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
   const lww = lwwNotice(v);
   if (lww)
     return {

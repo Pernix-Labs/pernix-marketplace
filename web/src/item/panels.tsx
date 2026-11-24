@@ -10,6 +10,8 @@ export type PartProps = {
   view: ItemView;
   set(v: ItemView, e?: EventView[]): void;
   fresh(): Promise<ItemView | null>;
+  /** Attachment id on `/items/:id/attachments/:at`. */
+  at?: string;
 };
 type Mod = Record<string, ComponentType<PartProps>>;
 export type Part<M = Mod> = { name: string; load(): Promise<M>; prefetch(): void };
@@ -41,7 +43,17 @@ export function part<M = Mod>(name: string, imp: () => Promise<M>): Part<M> {
 
 export const threads = part("ThreadsTab", () => import("../threads/ThreadsTab"));
 export const attachments = part("AttachmentsCard", () => import("../attach/AttachmentsCard"));
-export const prefetchThreads = () => threads.prefetch();
+export const docs = part("DocsTab", () => import("../docs/DocsTab"));
+export const reports = part("ReportsTab", () => import("../reports/ReportsTab"));
+export const annotate = part("AnnotateView", () => import("../annotate/AnnotateView"));
+export const stages = part("Stages", () => import("./stages"));
+
+/** DS1 gesture loader: the chunk loads on the gesture; a failure stays until Retry runs it again. */
+export function useGesture<M>(p: Part<M>) {
+  const [m, setM] = useState<M | "failed" | null>(null);
+  const run = () => p.load().then(setM, () => setM("failed"));
+  return [m, run, () => setM(null)] as const;
+}
 
 export function Panel({ of, props, failed }: { of: Part; props: PartProps; failed: string }) {
   const mobile = useMobile();

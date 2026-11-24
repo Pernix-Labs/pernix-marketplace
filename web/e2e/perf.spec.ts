@@ -1,12 +1,16 @@
 import type { Page } from "@playwright/test";
 import type { Board, Status } from "../src/api";
 import {
+  AT,
   applied,
+  blocksDoc,
   boardOf,
   event,
   itemFor,
   itemOf,
   post,
+  SPEC,
+  spec,
   thread,
   withEvents,
 } from "./fake/fixtures";
@@ -511,4 +515,105 @@ test("B13 Reply click -> Sending post painted <= 300 ms", async ({ fake, page })
     await expect(t.getByRole("article")).toHaveCount(i + 2);
   }
   expect(report("B13 reply-click -> post-sending", xs)).toBeLessThanOrEqual(300);
+});
+
+async function tabClicks(page: Page, fake: Fake, tab: string, chunk: RegExp, shown: string) {
+  const assets: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/assets/")) assets.push(r.url());
+  });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${SPEC}`);
+  await expect(page.locator("main h1")).toHaveText("Spec fixture");
+  const nav = page.getByRole("navigation", { name: "Item" });
+  const link = nav.getByRole("link", { name: new RegExp(`^${tab}`) });
+  const overview = nav.getByRole("link", { name: "Overview" });
+  const warm = page.waitForResponse((r) => chunk.test(new URL(r.url()).pathname));
+  await link.hover();
+  await warm;
+  const key = tab.toLowerCase();
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await markOnClick(page, `pernix:${key}-click`, [`pernix:${key}-paint`]);
+    const before = assets.length;
+    await link.click();
+    await expect(page.locator(shown)).toBeVisible();
+    await waitMark(page, `pernix:${key}-paint`);
+    xs.push(await between(page, `pernix:${key}-click`, `pernix:${key}-paint`));
+    expect(assets.slice(before), "no chunk request between click and paint").toEqual([]);
+    await overview.click();
+    await expect(page.locator(shown)).toHaveCount(0);
+  }
+  return xs;
+}
+
+test("B14 warm Docs chunk: tab click -> doc header painted <= 600 ms", async ({ fake, page }) => {
+  const xs = await tabClicks(
+    page,
+    fake,
+    "Docs",
+    /\/assets\/DocsTab-[^/]*\.js$/,
+    ".px-dochead__head",
+  );
+  expect(report("B14 docs-click -> docs-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+test("B15 warm Reports chunk: tab click -> report list painted <= 600 ms", async ({
+  fake,
+  page,
+}) => {
+  const xs = await tabClicks(
+    page,
+    fake,
+    "Reports",
+    /\/assets\/ReportsTab-[^/]*\.js$/,
+    ".px-reports__list",
+  );
+  expect(report("B15 reports-click -> reports-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", async ({
+  fake,
+  page,
+}) => {
+  fake.setItem({
+    ...spec,
+    attachments: spec.attachments.map((a) => (a.id === AT.design ? { ...a, lines: 399 } : a)),
+  });
+  fake.setRendered(SPEC, AT.design, { html: blocksDoc(200), lines: 399 });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${SPEC}/attachments/${AT.design}`);
+  const rows = page.locator(".px-annotate__row");
+  await expect(rows).toHaveCount(200);
+  const bar = page.locator(".px-selbar");
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const from = await rows
+      .nth(2 + i)
+      .locator(".px-annotate__block")
+      .boundingBox();
+    const to = await rows
+      .nth(4 + i)
+      .locator(".px-annotate__block")
+      .boundingBox();
+    if (!from || !to) throw new Error("no block boxes");
+    // The test marks the selection end; the bar marks its own paint once per mount.
+    await page.evaluate(() => {
+      for (const m of ["pernix:selection-end", "pernix:selection-bar"]) performance.clearMarks(m);
+      window.addEventListener("pointerup", () => performance.mark("pernix:selection-end"), {
+        capture: true,
+        once: true,
+      });
+    });
+    await page.mouse.move(from.x + 4, from.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + to.height - 4, { steps: 5 });
+    await page.mouse.up();
+    await expect(bar).toContainText(`Lines ${2 * (2 + i) + 1}–${2 * (4 + i) + 1}`);
+    await waitMark(page, "pernix:selection-bar");
+    xs.push(await between(page, "pernix:selection-end", "pernix:selection-bar"));
+    await page.keyboard.press("Escape");
+    await expect(bar).toHaveCount(0);
+  }
+  expect(report("B16 selection-end -> selection-bar", xs)).toBeLessThanOrEqual(300);
 });

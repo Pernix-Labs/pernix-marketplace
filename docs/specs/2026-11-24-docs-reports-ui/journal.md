@@ -1,0 +1,181 @@
+# Journal: 2026-11-24-docs-reports-ui
+run: run_7337d647eaea
+
+- 2026-11-23T22:27:30Z run-created — run_7337d647eaea
+- 2026-11-23T22:27:30Z supervised — task task_0fe2339f2815 dispatch ctx_e5fa975a2ad8
+- 2026-11-23T22:28:04Z note — architect dispatched: task task_e65ab93c85a0 dispatch ctx_ec754a3fc772 terminal term_4afee8a7-9b6b-4bf6-9869-6019495caf6a (requirements)
+- 2026-11-23T22:32:51Z gate — ask gate_c16a11cc13d6 on task_e65ab93c85a0 (status completed): requirements pending-review, Q1 split O1 one PR recommended
+- 2026-11-23T22:33:22Z gate — requirements approve (foreman msg_171d5886ee76): Q1 O1 one PR; D6 correction accepted; conditions C1 confirm step for Approve/Approve merge/Override, non-optimistic, Override non-empty reason; C2 doc+note same sanitised path, script/handler test; C3 note delete Undo mechanism at design + leave-inside-window test; C4 req-to-test table; plus test approve-doc sends hash and stale doc refused + re-rendered. Folding conditions via architect amendment before flip.
+- 2026-11-23T22:35:08Z note — requirements amended (task task_d15d6427b63d) with C1-C4 + D6 test; flipped approved per foreman msg_171d5886ee76
+- 2026-11-23T22:40:39Z gate — ask gate_6dc88773090c on task_76d3f22c798d (status completed): design pending-review
+- 2026-11-23T22:41:09Z gate — design approve (foreman msg_810a92f71a67): DV7, DV8 accepted (list in verdict ask, DV7 note for api-gaps-2 per-line marks); addition: Override focus starts on reason field, Escape always cancels, a11y tests; tasks: shells+caps first, disjoint files, req-to-test table
+- 2026-11-23T22:41:50Z note — design amended (task task_6c69512800ff) with focus/Escape addition; flipped approved per foreman msg_810a92f71a67
+- 2026-11-23T22:47:17Z gate — ask gate_9e4174cbf804 on task_bdc4205f37a0 (status completed): tasks pending-review, 19 tasks, validate-dag OK depth 10
+- 2026-11-23T22:47:36Z gate — tasks approve (foreman msg_e2700bd5b6cf): cap process accepted
+- 2026-11-23T22:47:42Z dag-materialized — 19 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7337d647eaea/dag-map.json)
+- 2026-11-23T22:48:14Z note — impl started: coord 1 ctx_6c252ba8a2a5 (worktree spec-1), coord 2 ctx_e8279ac0a550 (worktree spec-2-2)
+- 2026-11-23T22:57:54Z worker_done — coord 1, sha 426bb3b, shells+caps; entry 40872/40960; item group 10864/10992 (raised from 10240); /items/:id 54126/54254 (from 53607); threads 59453/59581 (from 59018); threads+compose 64137/64265 (from 63444); new groups docs 164/292 reports 167/295 annotate 506/634 note 4646/4774 stages 163/291 approvals 134/262 confirm 128/256; new routes +stage 54289/54417 docs 51900/52028 reports 51903/52031 at 52242/52370 at+note 55813/55941
+- 2026-11-23T22:57:54Z verify-minted — coord 1 round 1, task task_8960d088404d
+- 2026-11-23T22:58:55Z note — coord 2 done 08ca672 (branch avataraps/spec-2-2); merge held until coord 1 verify finishes in the spec worktree
+- 2026-11-23T23:00:44Z verdict — coord 1 APPROVE
+- 2026-11-23T23:00:46Z worker_done — coord 2, sha 08ca672, fake daemon handlers, fake.spec 50/50, caps unchanged
+- 2026-11-23T23:00:47Z verify-minted — coord 2 round 1, task task_ea3c6149c330
+- 2026-11-23T23:03:38Z worker_done — coord 4, sha 502838a, blocks, range, deletes (send after 6 s window), text; vitest 889; caps unchanged
+- 2026-11-23T23:03:38Z verify-minted — coord 4 round 1, task task_e6106457338f
+- 2026-11-23T23:03:52Z note — child worktrees default to main as base; later impl dispatches pass --base-branch avataraps/spec-docs-reports-ui; one verifier at a time in the spec worktree
+- 2026-11-23T23:05:02Z worker_done — coord 3, sha 6ee02fd, review text switches, rendered cache, doc/reports models; vitest 904; caps unchanged; useRendered glue left to e2e
+- 2026-11-23T23:05:03Z verify-minted — coord 3 round 1, task task_9c86a632597e
+- 2026-11-23T23:05:22Z verdict — coord 4 APPROVE
+- 2026-11-23T23:06:53Z verdict — coord 3 APPROVE
+- 2026-11-23T23:08:29Z note — coord 6 Q msg_63b5fabc3d4a: READ_ONLY import splits threads/title.ts into a shared 290 B chunk (Composer +30, /items/:id +4, threads+compose +9, +stage +1; entry 40903). Ruled O1 keep import (no forks; chunking overhead), C raises caps at measured+128; O2 string copy rejected (duplication)
+- 2026-11-23T23:09:24Z note — coord 6 done 322fafc merged 3a8d5c0; build over on 6 size lines per O1 (DocsTab 4765/292, /items/:id/docs 55481/52028, Composer 6606/6576, /items/:id 54258/54254, threads+compose 64274/64265, +stage 54418/54417; entry 40903); cap-raise one-off ctx_a2742ea91f35 before verify
+- 2026-11-23T23:10:26Z note — caps raised 8551f89 (one-off ctx_a2742ea91f35): DocsTab 292->4893 (4765), Composer 6576->6734 (6606), /items/:id 54254->54386 (54258), threads+compose 64265->64402 (64274), +stage 54417->54546 (54418), /items/:id/docs 52028->55609 (55481); entry 40903/40960
+- 2026-11-23T23:10:26Z worker_done — coord 6, sha 322fafc, Docs tab; caps raised separately in 8551f89 (spec branch head) per O1, verify on head
+- 2026-11-23T23:10:26Z verify-minted — coord 6 round 1, task task_17b0c97a6f76
+- 2026-11-23T23:11:45Z verdict — coord 6 APPROVE
+- 2026-11-23T23:14:41Z note — coord 5 done a6a188f merged; over on own lines: item group 11542/10992, confirm group 2127/256 (dialogs + css + shared Textarea/TextField chunks), 8 item routes +561..577 B; entry 40899; MoveTo/dialogs +189 under cap (chunk split)
+- 2026-11-23T23:15:08Z note — coord 10 Q msg_e2cc584f8854: DocHead/useRendered sharing splits a 'rendered' chunk (DocsTab +228, /docs +270, threads +40, /items/new +4, /edit +4): raise as chunking overhead; bytes() copy rejected (duplication) -> import attach/text, accept raises; annotate.css hide of DocHead Request changes link accepted
+- 2026-11-23T23:15:16Z note — cap one-off ctx_7aed667b64ed Q: /items/new, /items/:id/edit 59220/59210 (+10, Textarea/TextField chunk split) -> raise to 59348; entry 40921
+- 2026-11-23T23:15:44Z note — coord 10 done 75fc57e (branch avataraps/spec-10); merge held until task 5 cap raise lands; over lines: FormPage 18334/18318, ThreadsTab 9032/8881, AttachmentsCard 2644/2621, upload 2839/2745, DocsTab 5124/4893, AnnotateView 6169/634, 9 item/form routes; entry 40898
+- 2026-11-23T23:16:09Z note — caps raised 145367a (one-off ctx_7aed667b64ed) after coord 5: ItemPage 10992->11713, confirm 256->2256, /items/:id ->55111, threads ->60441, threads+compose ->65139, +stage ->55273, docs ->56323, reports ->52801, at ->53135, at+note ->56700, /items/new and /edit ->59348; entry 40921
+- 2026-11-23T23:16:09Z worker_done — coord 5, sha a6a188f, confirm dialog, header actions, banner; caps raised in 145367a; verify on head
+- 2026-11-23T23:16:09Z verify-minted — coord 5 round 1, task task_1481dcb3eca3
+- 2026-11-23T23:17:13Z note — caps raised 760c342 (one-off ctx_285d5a04e682) after coord 10: ThreadsTab ->9162, AttachmentsCard ->2761, upload ->2945, DocsTab ->5244, AnnotateView 634->6283, /items/:id ->55324, threads ->60654, threads+compose ->65372, +stage ->55484, docs ->56736, at ->57775, at+note ->61340; entry 40919
+- 2026-11-23T23:17:13Z worker_done — coord 10, sha 75fc57e, annotation view; caps raised in 760c342; verify on head
+- 2026-11-23T23:17:13Z verify-minted — coord 10 round 1, task task_24734a95812f
+- 2026-11-23T23:19:07Z verdict — coord 5 APPROVE
+- 2026-11-23T23:19:07Z note — coord 5 verify follow-ups queued for a one-off fix: F1 ConfirmDialog.tsx:76 hardcoded 'Reconnect to send.' -> import RECONNECT (no forks); F2 confirm.tsx:75 stage fallback code-review when flag clears; F3 Header.tsx:62 typeof flag checks -> exhaustive FlagReason narrowing (DS7)
+- 2026-11-23T23:19:50Z note — coord 15 Q msg_7cf8efa04f97: Notice.tsx (item group) pulled reports/text+model into ItemPage chunk (+667 B). Ruled A: coord 15 widens Files to item/Notice.tsx, reports/model.ts, new reports/cap.ts (single home of ordinal/capTitle/CAP_BODY/openReport); remaining shared 'rendered' chunk overs raised as chunking overhead. Amendment to record at closeout.
+- 2026-11-23T23:20:15Z verdict — coord 10 APPROVE
+- 2026-11-23T23:20:15Z note — coord 10 verify notes: (a) annotate hides DocHead Request changes link by CSS only, untested -> task 17 asserts absence; (b) annotate view of an older spec-doc version shows DocHead Approve for the current version -> task 7 must show Approve only when the displayed attachment is the doc's current version (D6: hash of the version on screen)
+- 2026-11-23T23:20:56Z note — coord 15 done 4cd2567 merged (Files widened per ruling A: item/Notice.tsx, reports/model.ts, reports/cap.ts + tests); over: ThreadsTab 8883/8881, DocsTab 5312/4893, ReportsTab 5210/295, /docs 56786/56323, /reports 56684/52801; entry 40920
+- 2026-11-23T23:21:24Z note — cap one-off ctx_052b94864f22 Q: shared docs/rendered+text/review chunk +356 B also puts AnnotateView, attachments/:at, at+note over; raise all 7 at measured+128 (chunking overhead); ThreadsTab back under
+- 2026-11-23T23:22:08Z note — caps raised f9c900b after coord 15: DocsTab ->5728, ReportsTab 295->5338, AnnotateView ->6767, /docs ->57266, /reports 52801->56876, at ->58305, at+note ->61870; entry 40924
+- 2026-11-23T23:22:08Z worker_done — coord 15, sha 4cd2567, Reports tab; Files widened per ruling A (Notice.tsx, reports/model.ts, reports/cap.ts); caps raised in f9c900b; verify on head
+- 2026-11-23T23:22:08Z verify-minted — coord 15 round 1, task task_022ad8fc90ea
+- 2026-11-23T23:23:37Z verdict — coord 15 APPROVE
+- 2026-11-23T23:23:37Z note — coord 15 verify notes for task 18 reports.spec: assert unknown ?report replace; mobile unknown ?report falls back to list
+- 2026-11-23T23:23:52Z note — coord 7 started ctx_07f348374fcc with addition msg_283928895b93 (Approve only when displayed attachment == current; prop on DocHead; unit test). coord 11 Q: AnnotateView +1064 own; FormPage +7 chunk-hash noise -> raise as chunking overhead
+- 2026-11-23T23:24:22Z note — coord 7 Q msg_a558b3c4ce0b: widened Files with docs/DocsTab.tsx (pass set/fresh); DocHead set/fresh optional, Approve only when present -> task 12 must pass set, fresh and at=params.at from AnnotateView
+- 2026-11-23T23:24:28Z note — coord 11 done b310367 merged; over: AnnotateView +1064, at/at+note +~1068, FormPage +7 (hash noise); entry 40924
+- 2026-11-23T23:25:00Z note — denied cap one-off ctx_b5f616a951a2 command ending in rm -rf "$HOME" (unsafe if mktemp fails); told to use a separate scratch var
+- 2026-11-23T23:25:28Z note — caps raised 9dc7188 after coord 11: AnnotateView 6767->7961, at 58305->59494, at+note 61870->63060, FormPage 18318->18453; entry 40921
+- 2026-11-23T23:25:28Z worker_done — coord 11, sha b310367, selection; caps raised in 9dc7188; verify on head
+- 2026-11-23T23:25:29Z verify-minted — coord 11 round 1, task task_c2bd01b9c6fc
+- 2026-11-23T23:26:37Z verdict — coord 11 APPROVE
+- 2026-11-23T23:26:37Z note — coord 11 verify nit: selection-bar mark only on mount (mobile range change emits none); B16 first selection fine
+- 2026-11-23T23:26:56Z note — coord 7 Q msg_ce69d5c61660: static ConfirmDialog in DocHead loaded the Approve dialog with the tab (+~2.1 KB docs/annotate = eager gesture-only code). Ruled (b): lazy-load on Approve gesture (Header pattern). Design amendment to record at closeout: DS5/Budgets Confirm is gesture-loaded from DocHead, not in the docs group.
+- 2026-11-23T23:28:23Z note — coord 7 done 84b34b4 merged (Files widened: docs/DocsTab.tsx); ConfirmDialog now its own gesture group (1322 B, no cap yet); overs: DocsTab, AnnotateView, ReportsTab, confirm, FormPage, /docs, /reports, at, at+note; entry 40922. Task 18 must cover confirm chunk abort + Retry in DocHead and Header.
+- 2026-11-23T23:29:37Z note — caps raised dcd2f6f after coord 7: DocsTab ->7000, ReportsTab ->5540, AnnotateView ->9213, confirm ->2421, ConfirmDialog new 1446 (1318), /docs ->58550, /reports ->57090, at ->60763, at+note ->64329; entry 40923
+- 2026-11-23T23:29:37Z worker_done — coord 7, sha 84b34b4, Approve, confirm lazy on gesture, current-version guard; Files widened DocsTab.tsx; caps in dcd2f6f; verify on head
+- 2026-11-23T23:29:37Z verify-minted — coord 7 round 1, task task_caa76ba698ed
+- 2026-11-23T23:30:54Z note — coord 12 Q msg_24250f2f9f93: annotate/Notes.tsx collides with notes.ts on case-insensitive FS -> renamed NotesPanel.tsx (shipped amendment; task 13 Files use NotesPanel.tsx)
+- 2026-11-23T23:31:23Z verdict — coord 7 APPROVE
+- 2026-11-23T23:31:23Z note — coord 7 verify follow-up F4: DocHead.tsx:148 sets header banner for refusals after close (DS9: toast only) -> into the F1-F4 fix one-off
+- 2026-11-23T23:31:50Z note — coord 12 done 9a90b07 merged (Notes.tsx -> NotesPanel.tsx); overs own: AnnotateView, NoteEditor 6207/4774, at, at+note; entry 40939 in its tree; DocHead set/fresh/at wiring routed to coord 13
+- 2026-11-23T23:33:02Z note — caps raised 6be19c4 after coord 12: AnnotateView ->10243, NoteEditor 4774->6338, at ->61815, at+note ->66659; entry 40937 (23 B headroom)
+- 2026-11-23T23:33:02Z worker_done — coord 12, sha 9a90b07, notes panel + editor (Notes.tsx -> NotesPanel.tsx); caps in 6be19c4; verify on head
+- 2026-11-23T23:33:02Z verify-minted — coord 12 round 1, task task_65e3371259ed
+- 2026-11-23T23:34:26Z verdict — coord 12 APPROVE
+- 2026-11-23T23:34:26Z note — coord 12 verify notes: (1) AnnotateView.tsx:190 switching Edit/Add target drops unsaved editor text without Discard (NFR note text never lost) -> task 13 addition; (2) refusal keeps text only tested at save() level -> task 17 e2e; (3) no notes loading state -> task 13 addition
+- 2026-11-23T23:35:39Z note — coord 8 Q msg_24253ddbc7d5: Q2 yes widen Files item/ItemPage.tsx (set to Details); Q3 yes item/item.test.tsx One-Off assertion; Q1 Toggle chunk split escalated to foreman
+- 2026-11-23T23:35:49Z note — ask msg_e89e430dc536 to foreman: Toggle O1 (chunk split, +1.3 KB on 19 lines, entry 40950) vs O2 (role=switch button + item css, entry 40938); recommended O2
+- 2026-11-23T23:36:16Z note — foreman msg_e89e430dc536: Toggle O3 - own module ui/Toggle.tsx + ui/toggle.css split from controls.css, keep Breadcrumb/StatusChip out of the chunk, caps measured+128; back to foreman if entry > 40930 or toggle chunk > ~500 B gz; no second switch copy. Forwarded to coord 8 (Files widened to ui/Toggle.tsx, ui/toggle.css, ui/controls.css, offending importer)
+- 2026-11-23T23:37:59Z note — coord 8 O3 measured: entry 40943 (+20 preload paths), Toggle joins existing FormPage+ItemPage shared chunk (1297 B, +224), toggle.css 497 B; asked foreman msg_ec9f94e04634 P1 accept (rec) / P2 no title import / P3 manualChunks / P4 O2
+- 2026-11-23T23:38:26Z note — foreman msg_ec9f94e04634: P1 accept O3 (entry 40943); rules: (1) no task adds an entry static import or entry preload path without telling C first (added to .claude/orca-spec/standards.md); (2) new report-only one-off before e2e tasks 16-18: find recoverable entry bytes with numbers, foreman rules before any change; cannot fit -> ask with numbers, no feature trims
+- 2026-11-23T23:38:26Z standards — entry static graph / preload path rule (foreman msg_ec9f94e04634)
+- 2026-11-23T23:39:15Z note — coord 8 done 31fad15 merged (Files widened: item/ItemPage.tsx, item/item.test.tsx, ui/Toggle.tsx, ui/toggle.css, ui/controls.css); entry 40943; 19 lines over (Toggle in shared chunk per P1)
+- 2026-11-23T23:39:31Z note — coord 13 near done: D1 beforeunload listener not useLeaveGuard (single router slot), D2 Discard dialog inside lazy NoteEditor, D3 extra Files NoteEditor.tsx, text.ts, view.test.tsx, notes.test.tsx; entry 40956 in its tree (watch on merge with coord 8's 40943); asked to cover delete of the note open in the editor
+- 2026-11-23T23:39:50Z note — ENTRY OVER: merged head 3f12d7b (coords 8+12) entry 40965 > 40960 (+5). Cap one-off raises other 19 lines only; entry audit one-off (report-only, per foreman msg_ec9f94e04634) next; verifies held until entry ruling
+- 2026-11-23T23:41:05Z note — caps raised c470c59 after coord 8 (19 lines, quoting human sentence + foreman P1); build fails only on entry 40965/40960
+- 2026-11-23T23:41:15Z note — coord 13 Q msg_4609ab73efb0: entry +24 B from entry export list growth (Toast, ToastHost, toast imported by lazy annotate); told to commit as is; O2 (view-local ToastHost, drop global toast import) folded into entry audit ctx_82bf3d27851b for foreman
+- 2026-11-23T23:42:06Z note — coord 13 done ef7806a (branch avataraps/spec-13; extra Files NoteEditor.tsx, text.ts, view.test.tsx, notes.test.tsx); merge held while entry audit runs in spec worktree; own overs annotate +701, at +717, at+note +809; entry +24 (export list); O2 measured -5
+- 2026-11-23T23:45:34Z note — entry audit ctx_82bf3d27851b: head 40965 (main 40892; +73 B all in index js: entry preload list 12->15 paths Toggle js/css, Textarea js, routes.ts). Candidates: E4a -95 (labels.ts seam -> history.ts), E4 -155, E3 -823 (text/rules.ts pre* -> text/pre.ts; form groups +1.1 KB, form routes +276), E1 -29 (vite modulePreload), E2 -104 (vite). Coord 13 pending adds +24; O2 -5.
+- 2026-11-23T23:46:02Z note — foreman msg_d2fd85881c0d: A, E3 alone as one-off before coord 13 merges; relocated-code caps at measured+128 quoting human sentence + ruling; tests show identical render, no snapshot loosened; no seam/vite.config; report entry after; >= 600 B entry headroom at closeout
+- 2026-11-23T23:46:45Z note — coord 9 Q msg_382bd02eba63: stages group 2166 own; shared text/review + reports/model chunk overhead on Docs/Reports/Annotate (+2..+216) accepted; told to import reports/text instead of inlining copies; entry -2 vs head
+- 2026-11-23T23:47:08Z note — coord 9: corrected gateText -> docState (R11.5, no size trims), strings imported not inlined; 15-line panel markup copy (import splits ItemPage +889, entry +56) held for numbers on post-E3 base, then foreman
+- 2026-11-23T23:47:20Z note — coord 9 worker_done 8c4b348 crossed corrections; follow-up dispatch ctx_b6a11643498c (same terminal) applies them; impl-done and disposal wait for it
+- 2026-11-23T23:48:19Z note — E3 landed f72006e (one-off ctx_15a7060acb2c): entry 40965->40142 (818 B headroom); FormPage 18815->20042, MoveTo 5073->6403, dialogs 2668->3893, /items/new and /edit 59780->60184
+- 2026-11-23T23:49:21Z note — caps raised 163eab2 after coord 13: AnnotateView 10965->11796 (11668); entry 40150 (810 B headroom)
+- 2026-11-23T23:49:21Z worker_done — coord 13, sha ef7806a, delete Undo + A1-A4 (Approve on current version in annotate, Discard on editor switch/delete, notes skeleton); extra Files NoteEditor.tsx, text.ts, view.test.tsx, notes.test.tsx; D1 beforeunload listener; caps 163eab2
+- 2026-11-23T23:49:21Z verify-minted — coord 13 round 1, task task_dd85aee2baf1
+- 2026-11-23T23:50:45Z verdict — coord 13 APPROVE
+- 2026-11-23T23:50:45Z note — coord 13 verify edge F5: remount within a flush RTT then Delete on the same note leaves a stuck Undo toast (deletes.ts:29 hide early return, NotesPanel.tsx:38 done() targets unmounted hook) -> task 14 addition
+- 2026-11-23T23:51:17Z note — coord 9 item 4 numbers: COPY entry 40149, stages 4271; IMPORT entry 40205 (+56), ItemPage +956, many groups +1..4 KB (Details/HistoryList split). Asked for O3: extract Panel+Kv into item/kv.tsx shared by HistoryList, Details, stages; then foreman
+- 2026-11-23T23:52:39Z note — coord 9 ruled O3 (C, cap rule, no duplication): Panel+Kv moved to item/kv.tsx shared by HistoryList, Details, stages; entry 40154, ItemPage 13173 (under), stages 4173; overs stages, +stage, Docs/Reports/Annotate + at routes (shared-chunk overhead)
+- 2026-11-23T23:53:34Z note — coord 9 done 16fee6d (O3, Files widened kv.tsx, HistoryList.tsx, Details.tsx) merged; entry 40154; overs DocsTab +233, ReportsTab +362, AnnotateView +206, stages +3882, +stage +3169, at +312, at+note +394
+- 2026-11-23T23:53:45Z note — RESUME STATE 23:53Z: approved coords 1,3,4,5,6,7,10,11,12,13,15. Impl-done pending verify: coord 8 (31fad15, caps c470c59; verify task ready), coord 2 (verify task_ea3c6149c330 ready). Coord 9 merged, cap one-off ctx_d1eef2b8f253 running, then impl-done 9 (sha 16fee6d) + verify. Coord 14 running ctx_9e1103c9b882 (worktree spec-14, + F5 addition). Queued one-off: F1-F4 fixes spec in scratchpad fixes-f1-f4.txt (ConfirmDialog RECONNECT, confirm stage capture, Header FlagReason narrowing, DocHead toast-only after close). Then 16,17,18 (e2e; 17 must assert annotate hides Request changes link and editor keeps text on refusal; 18 must cover confirm chunk abort+Retry in DocHead and Header, reports unknown ?report replace), 19 closeout. Shipped amendments for closeout: ConfirmDialog.tsx name, NotesPanel.tsx name, item/kv.tsx (O3), reports/cap.ts (ruling A), text/pre.ts (E3), ui/toggle.css (O3 Toggle), DocHead lazy ConfirmDialog, Files widenings. Foreman wants >= 600 B entry headroom at closeout (now 40154). One verifier at a time in the spec worktree; impl tasks in new-child worktrees with --base-branch avataraps/spec-docs-reports-ui.
+- 2026-11-23T23:54:22Z note — coord 14 done dec9f66 (branch avataraps/spec-14; F5 fixed in deletes.ts; Files widened deletes.ts, deletes.test.ts); merge held until coord 9 cap one-off finishes; overs AnnotateView +608, at +655, at+note +739; entry 40155. Task 17 must update web/e2e/attachments.spec.ts:201 (notes.md now links to annotation view). Mobile Request changes bar docks at the bottom of the notes panel, not under the focused note: record as deviation at closeout.
+- 2026-11-23T23:54:58Z note — caps raised 4c7d536 after coord 9: DocsTab ->8068, ReportsTab ->6746, AnnotateView ->12130, stages 291->4301, +stage ->59981, at ->63372, at+note ->68296; entry 40154
+- 2026-11-23T23:54:58Z worker_done — coord 9, sha 16fee6d, stage cards, O3 item/kv.tsx; Files widened kv.tsx, HistoryList.tsx, Details.tsx; caps 4c7d536
+- 2026-11-23T23:54:58Z verify-minted — coord 9 round 1, task task_a733b702a88b
+- 2026-11-23T23:55:46Z note — caps raised f5881c7 after coord 14: AnnotateView ->12856, at ->64110, at+note ->69041; entry 40158
+- 2026-11-23T23:55:46Z worker_done — coord 14, sha dec9f66, RequestBar, markdown links, F5 fix in deletes.ts; Files widened deletes.ts, deletes.test.ts; caps f5881c7
+- 2026-11-23T23:55:46Z verify-minted — coord 14 round 1, task task_baa492cb81e2
+- 2026-11-23T23:55:46Z worker_done — coord 8, sha 31fad15, Approvals panel, O3 Toggle split; caps c470c59
+- 2026-11-23T23:55:46Z verify-minted — coord 8 round 1, task task_22658f791479
+- 2026-11-23T23:57:12Z verdict — coord 14 APPROVE
+- 2026-11-23T23:57:16Z note — coord 14 APPROVE. F1-F4 fixes done 8e13af5 (branch avataraps/spec-fix, worktree spec-fix, dispatch ctx_443dfdff6912): F1 RECONNECT import, F2 stage captured at open, F3 FlagReason exhaustive narrowing, F4 toast-only after close; 3 group caps over (re-measure after merge)
+- 2026-11-23T23:57:28Z note — F1-F4 merged; cap one-off started; handoff note at .spec-workflow/27b883f9-946c-4938-a947-fd4617e52791/handoff.md
+- 2026-11-23T23:58:31Z note — caps raised 76e8e8b after F1-F4: ItemPage 13216->13406, confirm 2421->2729, ConfirmDialog 1446->1755; entry 40154; 1013 tests. Next: verifiers 9, 8, 2 one at a time
+- 2026-11-24T00:00:10Z verdict — coord 9 APPROVE
+- 2026-11-24T00:00:10Z note — coord 9 APPROVE; follow-ups F6 blocked run tone red in stages vs amber in reports, F7 runTone copied from ReportsTab.tsx:48-51 into stages.tsx:94-96 (move to reports/model.ts), F8 empty Code Review panel when rounds empty -> fix one-off
+- 2026-11-24T00:02:07Z rework-minted — coord 8 round 1, task task_ef1c17c28b93
+- 2026-11-24T00:03:25Z note — F6-F8 merged 2ec7650 (blocked tone in item.css, runTone in reports/model.ts, no Code Review panel without rounds); +stage route over by 44 B -> cap one-off
+- 2026-11-24T00:04:15Z note — caps raised b8c7df2 after F6-F8: +stage 59981->60153 (60025); entry 40161
+- 2026-11-24T00:04:28Z note — coord 8 rework 1 done b4befc0 (branch avataraps/spec-8-rework1, dispatch ctx_361d2550d067); +stage over by 26 B; merge held until coord 2 verify (ctx_9b18cfbda70d) finishes in spec worktree; then cap one-off, impl-done 8 --sha b4befc0, verify 8 round 2
+- 2026-11-24T00:06:12Z verdict — coord 2 APPROVE
+- 2026-11-24T00:06:14Z note — coord 2 APPROVE (notes for task 16: fake replays only 200s per key; round-cap/merge-permission flags only via flag.* helpers). coord 8 rework b4befc0 merged; cap one-off for +stage next
+- 2026-11-24T00:06:43Z note — coord 8 rework cap: only /items/:id/attachments/:at over (+7, chunk noise) -> 64245; +stage under
+- 2026-11-24T00:07:17Z note — caps raised 6182149 after coord 8 rework: /items/:id/attachments/:at 64110->64245
+- 2026-11-24T00:07:17Z worker_done — coord 8, sha b4befc0, rework 1: trigger-close sends changed set; busy controls stay focusable; caps 6182149
+- 2026-11-24T00:07:18Z verify-minted — coord 8 round 2, task task_0361edc29579
+- 2026-11-24T00:08:24Z verdict — coord 8 APPROVE
+- 2026-11-24T00:20:29Z worker_done — coord 16, sha b10e7e3, e2e docs/confirm/approvals/stages 72 passed; found F9 R10.9 gap (fresh() no forced GET after mismatch)
+- 2026-11-24T00:20:29Z verify-minted — coord 16 round 1, task task_305d3b1cf9d1
+- 2026-11-24T00:20:29Z note — F9: DocHead doc-hash-mismatch calls useItem.fresh(), which only awaits the reader and never forces a GET; with no doc event the old version stays (R10.9). Fix one-off dispatched
+- 2026-11-24T00:22:44Z rework-minted — coord 16 round 1, task task_364efef4654b
+- 2026-11-24T00:22:48Z note — coord 16 REJECT CR1 (confirm.spec.ts:131-132 SSE emit masks R10.9). CR1 folded into F9 one-off ctx_07cea05e99c3 (same file); rework task task_364efef4654b not dispatched: on F9 worker_done, merge, run impl-done coord 16 --sha <F9 sha>, mark task_364efef4654b completed, verify round 2
+- 2026-11-24T00:24:13Z note — F9 + coord 16 CR1 merged 2f13a3f (DocHead GETs item on mismatch, set(); stale-doc e2e without event). +note route over 25 B -> cap one-off
+- 2026-11-24T00:25:21Z note — caps raised d9b3cbd after F9: at+note 69041->69194 (69066); entry 40157
+- 2026-11-24T00:25:21Z worker_done — coord 16, sha 2f13a3f, rework 1 via F9 one-off: stale-doc e2e without event; caps d9b3cbd
+- 2026-11-24T00:25:21Z verify-minted — coord 16 round 2, task task_978c4d414aed
+- 2026-11-24T00:26:33Z verdict — coord 16 APPROVE
+- 2026-11-24T00:26:33Z note — closeout amendment: DS5 mismatch path = item GET + set(view, []) instead of fresh(). Follow-up F10: if that GET fails, banner still says 'A newer version is shown' -> fix one-off (DocHead.tsx:152)
+- 2026-11-24T00:28:30Z note — F10 merged a9bc2e6: mismatch awaits item GET, MISMATCH copy only if applied, else LOAD_FAILED; no caps over; entry 40156
+- 2026-11-24T00:32:42Z worker_done — coord 17, sha f48bee1, annotate e2e 55/55; F11 found: delete 200 itemView dropped, card reappears until event (test emits note event)
+- 2026-11-24T00:32:43Z verify-minted — coord 17 round 1, task task_e8ad4eac1f24
+- 2026-11-24T00:32:43Z note — F11: deletes.ts drops the 200 itemView after a window-end delete; card shows again until an item event (annotate-delete.spec emits a note event to mask it). Fix one-off before coord 17 verify
+- 2026-11-24T00:35:47Z note — F11 merged 4c36061: delete 200 item view applied via set(view, []); masking e2e emit removed; files widened NotesPanel.tsx/AnnotateView.tsx (set passed in); no over lines; entry 40160
+- 2026-11-24T00:37:29Z rework-minted — coord 17 round 1, task task_de354c75e189
+- 2026-11-24T00:40:58Z worker_done — coord 17, sha 71d6630, rework 1: pauseAt clock in Undo/window end/Request changes cases; 100/100 repeat-each=10
+- 2026-11-24T00:40:59Z verify-minted — coord 17 round 2, task task_8b9577574fe6
+- 2026-11-24T00:42:21Z verdict — coord 17 APPROVE
+- 2026-11-24T00:42:21Z note — coord 17 Files widening accepted by C: web/e2e/attachments.spec.ts (markdown row now links to the annotation view after task 14); list in closeout
+- 2026-11-24T00:42:46Z note — coord 18 ruling (C, test strategy): review-safety.spec allows exactly the blocked-payload CSP reports (script-src-attr, script-src-elem), as threads.spec does; fake serves unsanitised HTML so CSP is proven as the second wall. Closeout deviation: design.md:255 / tasks.md:275 say 'no CSP violation'; list in verdict ask
+- 2026-11-24T00:43:46Z worker_done — coord 18, sha a952315, reports/review-safety/docs-lazy e2e + a11y/perf/budget; 706 passed; B14 31.0 B15 31.0 B16 16.5 ms
+- 2026-11-24T00:43:46Z verify-minted — coord 18 round 1, task task_318c5cdc541b
+- 2026-11-24T00:45:59Z verdict — coord 18 APPROVE
+- 2026-11-24T00:46:24Z note — coord 18 APPROVE (706 e2e passed, B14 27.8 B15 29.1 B16 16.2 ms). coord 19 dispatched ctx_f25dde7dc00a (worktree spec-19)
+- 2026-11-24T00:51:10Z note — coord 19 web CI at ad7ea12 (scratch HOME, scrubbed env), all exit 0: install --frozen-lockfile 7s, typecheck 1s, lint 1s, test 3s (1021 passed), build 1s (entry 40160/40960, 800 B headroom), e2e:install 13s, e2e 89s (706 passed, 70 skipped; B14 29.5 B15 32.9 B16 18.2 ms)
+- 2026-11-24T00:51:10Z worker_done — coord 19, sha f93bd76, closeout.md: cap table 26 caps, req-to-test 70 criteria, A1-A16, DV1-DV8
+- 2026-11-24T00:51:10Z verify-minted — coord 19 round 1, task task_6bfb00cdfc7e
+- 2026-11-24T00:55:08Z verdict — coord 19 APPROVE
+- 2026-11-24T00:55:22Z note — all 19 coords approved; coord 19 verify re-ran web CI on 7df22b2 all green (64 criteria mapped). Closeout worker task_e9d31a689752 started (duplicate task_d5177842be3e cancelled)
+- 2026-11-24T00:56:22Z closeout — all 19 coords approved; closeout worker 5631d6c (stale controls.css header); completedAt 2026-11-24T00:56:22Z
+- 2026-11-24T01:02:51Z note — review round 1 (independent, assisted-review): RV1-RV4 bugs, RV5 a11y, RV6-RV12 nits. Fixing RV1-RV9, RV11, RV12 in two workers (spec-rva, spec-rvb). RV10 (refusal check and ask state machine duplicated across 5 modules) not fixed: refactor of tested working code, listed in verdict ask
+- 2026-11-24T01:07:05Z note — RV2 RV3 merged 80a8804 (sender() holds one key until reply; useNotes tagged by at; Panel keyed name+at); no over lines; entry 40158
+- 2026-11-24T01:11:17Z note — RV1 RV4-RV9 RV11 RV12 merged a9b0f47; KINDS exported from board/Card.tsx (entry already held the array; lazy chunks import it, entry gains no import, +4 B export), reportOf in reports/cap.ts; widened board/Card.tsx, item/Header.tsx (accepted by C). RV4 wiring in ItemPage pending; entry 40164
+- 2026-11-24T01:13:00Z note — RV4 wiring d87e6ae; over: ItemPage +3, +stage +3, at +39, at+note +26 (review fixes feature code and chunking) -> cap one-off
+- 2026-11-24T01:14:07Z note — caps raised 9a3d013 after review fixes: ItemPage 13406->13537, +stage 60153->60284, at 64245->64412, at+note 69194->69348; entry 40165. closeout.md cap table and amendments need refresh after review round 2
+- 2026-11-24T01:20:20Z note — review round 2 (final): round 1 fixes verified (RV8 false positive). New: RV13 bug (same key across changed note body), RV14 R14.1 text tables, RV15 actorText, RV16 pre.ts doc order copy, RV17 skeleton flash on attachment change (not fixed: key reset needed), RV18 useNow. Fixing RV13-RV16, RV18 in spec-rvc; no third review round (rule: max two, list in verdict ask)
+- 2026-11-24T01:24:33Z note — RV13-RV16, RV18 merged dae0429 (sender keyed by body, noteStateText, actorText, pre.ts reuses KINDS, useNow); no over lines; entry 40170. kindText stays unused (no call site in scope)
+- 2026-11-24T01:27:32Z note — closeout.md refreshed 92e2c78 (caps, review section, A17-A20); NoteEditor group 3 B headroom. Local CI run next on frozen head
+- 2026-11-24T04:28:08Z note — CI attempt 1 stopped at usage limit (worker stopped, scratch and ci worktree deleted). Partial Linux: check job all exit 0 (232/232 node tests); cargo fmt/clippy/deny exit 0; cargo test --workspace 1 failure pernix-daemon svc_uninstall (no Rust in this spec). macOS cargo tests broke on long TMPDIR (SUN_LEN). Attempt 2 dispatched
+- 2026-11-24T09:20:24Z note — CI attempt 2 blocked: Mac in battery maintenance sleep since 09:13; macOS results so far all exit 0 except cargo test --workspace (2 different failures across sleeps) and e2e (25 failed across a sleep). Asked foreman (msg_fe0915b72313) for an awake Mac on AC; CI worker ctx_8837c77a2b9a idle holding ci-wt, main-wt, target
+- 2026-11-24T09:33:47Z note — foreman answer msg_fe0915b72313: hold long CI steps until the Mac is on AC; sleep-spanned failures do not count; caffeinate -s allowed for the CI worker (no pmset, no sudo); foreman nudges when the human answers
+- 2026-11-24T19:12:52Z note — foreman msg_758c584d8b0a: Mac on AC (human 'awake'); rerun cargo test --workspace, e2e, Linux jobs with caffeinate -s at current head; Rust failure -> name test, compare on main; then verdict ask
+- 2026-11-24T20:58:17Z note — local CI record at 53cdc5a (code = d0eb047): macOS cargo all 0 (test --workspace 1193/0/4, --all-features 1215/0/5, orca 236/0); macOS web all 0 (vitest 1034/1034, e2e 710 passed 70 skipped 0 failed); Windows cross-clippy only, 0; Linux check all 0 (node 232/232); Linux cargo all 0 as unprivileged user (1193/0/3, 1215/0/4, orca 237/0); as root svc_uninstall::purge_refusals fails identically on main ff9a746 (pre-existing, root-only). Full record .claude/orca-spec/runs/run_7337d647eaea/ci-record.md
+- 2026-11-24T20:58:54Z note — worktree sweep: only refusal is ctx_f2580f66a16d (spec-10): my coord 10 (75fc57e) is merged; the path and branch avataraps/spec-10 were reused by the api-gaps spec (live, uncommitted Rust) -> left untouched
+- 2026-11-24T20:59:24Z gate — ask  on task_e9d31a689752 (status completed): PR https://github.com/Pernix-Labs/pernix-marketplace/pull/20 verdict
+- 2026-11-24T20:59:58Z note — verdict gate id gate_5db506f7fb32 (previous gate line lost the id)

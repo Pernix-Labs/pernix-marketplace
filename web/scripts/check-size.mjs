@@ -8,24 +8,38 @@ export const ENTRY_BUDGET = 40960;
 export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
- * docs/specs/2026-11-23-threads-docs-ui/closeout.md "Bundle caps".
+ * docs/specs/2026-11-23-threads-docs-ui/closeout.md "Bundle caps"; caps added or raised by
+ * docs/specs/2026-11-24-docs-reports-ui task 1 are logged in that spec's closeout.
  */
 export const ROUTE_CAPS = {
-  "/items/:id": 53607,
-  "/items/new": 59210,
-  "/items/:id/edit": 59210,
-  "/items/:id/threads": 59018,
-  "/items/:id/threads+compose": 63444,
+  "/items/:id": 56522,
+  "/items/new": 60184,
+  "/items/:id/edit": 60184,
+  "/items/:id/threads": 61854,
+  "/items/:id/threads+compose": 66568,
+  "/items/:id+stage": 60284,
+  "/items/:id/docs": 59674,
+  "/items/:id/reports": 58513,
+  "/items/:id/attachments/:at": 64412,
+  "/items/:id/attachments/:at+note": 69348,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 18318,
-  "src/item/ItemPage.tsx": 10240,
-  "src/move/MoveTo.tsx": 5073,
-  "src/move/dialogs.tsx": 2668,
-  "src/threads/ThreadsTab.tsx": 8881,
-  "src/threads/Composer.tsx": 6576,
-  "src/attach/AttachmentsCard.tsx": 2621,
-  "src/attach/upload.tsx": 2745,
+  "src/form/FormPage.tsx": 20042,
+  "src/item/ItemPage.tsx": 13537,
+  "src/move/MoveTo.tsx": 6403,
+  "src/move/dialogs.tsx": 3893,
+  "src/threads/ThreadsTab.tsx": 9887,
+  "src/threads/Composer.tsx": 7412,
+  "src/attach/AttachmentsCard.tsx": 2761,
+  "src/attach/upload.tsx": 2945,
+  "src/docs/DocsTab.tsx": 8068,
+  "src/reports/ReportsTab.tsx": 6746,
+  "src/annotate/AnnotateView.tsx": 12856,
+  "src/annotate/NoteEditor.tsx": 7056,
+  "src/item/stages.tsx": 4301,
+  "src/item/approvals.tsx": 1449,
+  "src/item/confirm.tsx": 2729,
+  "src/item/ConfirmDialog.tsx": 1755,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
@@ -36,6 +50,19 @@ export const ROUTES = {
     "src/item/ItemPage.tsx",
     "src/threads/ThreadsTab.tsx",
     "src/threads/Composer.tsx",
+  ],
+  "/items/:id+stage": [
+    "src/item/ItemPage.tsx",
+    "src/attach/AttachmentsCard.tsx",
+    "src/item/stages.tsx",
+  ],
+  "/items/:id/docs": ["src/item/ItemPage.tsx", "src/docs/DocsTab.tsx"],
+  "/items/:id/reports": ["src/item/ItemPage.tsx", "src/reports/ReportsTab.tsx"],
+  "/items/:id/attachments/:at": ["src/item/ItemPage.tsx", "src/annotate/AnnotateView.tsx"],
+  "/items/:id/attachments/:at+note": [
+    "src/item/ItemPage.tsx",
+    "src/annotate/AnnotateView.tsx",
+    "src/annotate/NoteEditor.tsx",
   ],
   "/items/new": ["src/form/FormPage.tsx"],
   "/items/:id/edit": ["src/form/FormPage.tsx"],

@@ -1,6 +1,9 @@
 import type { ComponentChildren } from "preact";
 import type { ItemView } from "../api";
 import { actorText, channelText, opText } from "../text/history";
+import { Panel } from "./kv";
+
+export { Panel };
 
 const DAY = { day: "numeric", month: "short" } as const;
 const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
@@ -13,30 +16,6 @@ export function whenText(ms: number, now: number): string {
   return d.toDateString() === new Date(now).toDateString()
     ? d.toLocaleTimeString("en-GB", HM)
     : dayText(ms);
-}
-
-export function Panel({
-  title,
-  meta,
-  children,
-  class: cls,
-}: {
-  title?: string;
-  meta?: ComponentChildren;
-  children: ComponentChildren;
-  class?: string;
-}) {
-  return (
-    <section class={`px-panel${cls ? ` ${cls}` : ""}`}>
-      {title && (
-        <header class="px-panel__head">
-          <h2 class="px-panel__title">{title}</h2>
-          {meta && <span class="px-panel__meta">{meta}</span>}
-        </header>
-      )}
-      {children}
-    </section>
-  );
 }
 
 /** D4: API order reversed, never re-sorted by `at`. */

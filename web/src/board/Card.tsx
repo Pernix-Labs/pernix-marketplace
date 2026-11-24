@@ -1,5 +1,5 @@
 import { Component } from "preact";
-import type { BoardEntry, FlagKind } from "../api";
+import type { BoardEntry, DocKind, FlagKind } from "../api";
 import { Link } from "../router";
 import { docLabel, flagLabel, gateLabel, statusLabel, typeLabel } from "../text/labels";
 import { age } from "../time";
@@ -21,7 +21,8 @@ const SEVERITY = Object.keys({
   blocked: 4,
   paused: 5,
 } satisfies Record<FlagKind, number>) as readonly FlagKind[];
-const DOCS = ["requirements", "design", "tasks"] as const;
+/** The one doc order; `ItemView.docs` is indexed by it. */
+export const KINDS = ["requirements", "design", "tasks"] as const satisfies readonly DocKind[];
 
 export type CardProps = {
   entry: BoardEntry;
@@ -103,7 +104,7 @@ function CardView({ entry: e, now }: CardProps) {
         {e.type === "spec" && e.gates && (
           <DocPips
             gates={e.gates}
-            label={e.gates.map((g, i) => `${docLabel(DOCS[i])} ${gateLabel(g)}`).join(", ")}
+            label={e.gates.map((g, i) => `${docLabel(KINDS[i])} ${gateLabel(g)}`).join(", ")}
           />
         )}
       </span>

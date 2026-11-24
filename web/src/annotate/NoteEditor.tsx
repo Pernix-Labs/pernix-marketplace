@@ -1,0 +1,145 @@
+import { useEffect, useId, useState } from "preact/hooks";
+import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
+import { command } from "../client/routes";
+import { MarkdownEditor } from "../editor/MarkdownEditor";
+import { useLive } from "../live";
+import { ruleText } from "../text/rules";
+import { RECONNECT } from "../threads/title";
+import { Button } from "../ui/Button";
+import { Discard, useLeaveGuard } from "../ui/guard";
+import { CANCEL, RETRY, SAVE, SAVE_FAILED } from "./text";
+
+export type Saved = { ok: true; view: ItemView | null } | { ok: false; text: string | null };
+
+/** One Save: refusal -> rule text; network, 5xx or 401 -> `text: null` (Retry with the same key). */
+export async function save(item: string, cmd: CommandKind, key: string): Promise<Saved> {
+  const r = await command(item, cmd, key);
+  if (r.ok) return { ok: true, view: r.value.itemView };
+  const f = r.fail;
+  if (f.type === "api" && f.status < 500 && f.status !== 401) {
+    const d = f.error.detail;
+    return {
+      ok: false,
+      text: "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message,
+    };
+  }
+  return { ok: false, text: null };
+}
+
+/** One key per body until the daemon replies: the same Save after a lost reply resends it (no duplicate note), a changed body gets a new key (no idempotency-conflict). */
+export function sender() {
+  let held: { body: string; key: string } | null = null;
+  return async (item: string, cmd: CommandKind): Promise<Saved> => {
+    const body = JSON.stringify([item, cmd]);
+    if (held?.body !== body) held = { body, key: crypto.randomUUID() };
+    const r = await save(item, cmd, held.key);
+    if (r.ok || r.text) held = null;
+    return r;
+  };
+}
+
+export const cmdOf = (at: string, t: EditorProps["target"], body: string): CommandKind =>
+  "note" in t
+    ? { kind: "edit-note", note: t.note.id, body }
+    : { kind: "add-note", target: at, lines: t.lines, body };
+
+export type EditorProps = {
+  item: string;
+  at: string;
+  /** Add: the selected range. Edit: the draft note. */
+  target: { lines: LineRange } | { note: NoteView };
+  mobile: boolean;
+  onSaved(view: ItemView | null): void;
+  onCancel(): void;
+  /** Reports unsaved text, so the view asks before moving the editor elsewhere. */
+  onDirty?(dirty: boolean): void;
+  /** The view asked to move the editor while dirty: Discard dialog. */
+  asking?: boolean;
+  onKeep?(): void;
+  onDiscard?(): void;
+};
+
+export function NoteEditor({
+  item,
+  at,
+  target,
+  mobile,
+  onSaved,
+  onCancel,
+  onDirty,
+  asking,
+  onKeep,
+  onDiscard,
+}: EditorProps) {
+  const first = "note" in target ? target.note.body : "";
+  const [text, setText] = useState(first);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [post] = useState(sender);
+  const { writable: online } = useLive();
+  const hint = useId();
+  const dirty = text !== first;
+  const { dialog } = useLeaveGuard(dirty, busy);
+  useEffect(() => {
+    onDirty?.(dirty);
+    return () => onDirty?.(false);
+  }, [dirty]);
+
+  const send = async () => {
+    setBusy(true);
+    setErr(null);
+    setFailed(false);
+    const r = await post(item, cmdOf(at, target, text));
+    setBusy(false);
+    if (r.ok) onSaved(r.view);
+    else if (r.text) setErr(r.text);
+    else setFailed(true);
+  };
+  const size = mobile ? "touch" : "sm";
+  return (
+    <section class="px-noteed" aria-label="Note">
+      <MarkdownEditor value={text} onInput={setText} item={item} label="Note" />
+      {err && (
+        <p class="px-noteed__err" role="alert">
+          {err}
+        </p>
+      )}
+      {failed && (
+        <p class="px-noteed__err" role="alert">
+          {SAVE_FAILED}{" "}
+          <Button
+            variant="secondary"
+            size={size}
+            disabled={!online || busy}
+            onClick={() => void send()}
+          >
+            {RETRY}
+          </Button>
+        </p>
+      )}
+      <div class="px-noteed__foot">
+        <Button variant="secondary" size={size} disabled={busy} onClick={onCancel}>
+          {CANCEL}
+        </Button>
+        <Button
+          variant="primary"
+          size={size}
+          disabled={!text.trim() || !online || busy}
+          aria-busy={busy}
+          aria-describedby={online ? undefined : hint}
+          onClick={() => void send()}
+        >
+          {SAVE}
+        </Button>
+      </div>
+      {!online && (
+        <p id={hint} class="px-noteed__hint">
+          {RECONNECT}
+        </p>
+      )}
+      {dialog}
+      {asking && onKeep && onDiscard && <Discard onKeep={onKeep} onDiscard={onDiscard} />}
+    </section>
+  );
+}

@@ -1,7 +1,7 @@
 import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { item, movesFor } from "../../e2e/fake/fixtures";
+import { attachment, item, movesFor } from "../../e2e/fake/fixtures";
 import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
@@ -20,8 +20,17 @@ vi.mock("../live", async (orig) => ({
   onResync: () => () => {},
 }));
 const state: { view: ItemView | null; fail: Fail | null } = { view: null, fail: null };
+const fresh = vi.fn(async () => null);
 vi.mock("./useItem", () => ({
-  useItem: () => ({ ...state, loading: !state.view && !state.fail, retry() {}, set() {} }),
+  useItem: () => ({ ...state, loading: !state.view && !state.fail, retry() {}, set() {}, fresh }),
+}));
+vi.mock("../client/routes", async (orig) => ({
+  ...(await orig<typeof import("../client/routes")>()),
+  command: async () => ({
+    ok: true,
+    status: 200,
+    value: { item: ID, replayed: false, events: [], itemView: null },
+  }),
 }));
 
 const { noticeFor } = await import("./Notice");
@@ -34,6 +43,7 @@ const { ItemPage } = await import("./ItemPage");
 const { ItemRoute } = await import("./lazy");
 const { prefetch } = await import("../board/drag");
 const { prefetchForm } = await import("../form/lazy");
+const { Toggle } = await import("../ui/Toggle");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -364,11 +374,12 @@ describe("details", () => {
     ])
       expect(s).toContain(want);
   });
-  test("defaults: None, Created on start, no Approvals for One-Off", () => {
+  test("defaults: None, Created on start, One-Off Approvals has Auto Merge only", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s).toContain(">None<");
     expect(s).toContain("Created on start");
-    expect(s).not.toContain("Approvals");
+    expect(s).toContain("Auto Merge");
+    expect(s).not.toContain("Auto Approve");
   });
 });
 
@@ -406,8 +417,12 @@ describe("stage card", () => {
     ])
       expect(s).toContain(want);
   });
+  test("Specifying, Code Review, QA: the stages part (skeleton until its chunk loads)", () => {
+    for (const status of ["specifying", "code-review", "qa"] as const)
+      expect(html(<StageCard view={v({ status })} now={0} />)).toContain('aria-busy="true"');
+  });
   test("other statuses: none", () => {
-    for (const status of ["draft", "planned", "specifying", "code-review", "qa", "done"] as const)
+    for (const status of ["draft", "planned", "done"] as const)
       expect(html(<StageCard view={v({ status })} now={0} />)).toBe("");
   });
 });
@@ -451,17 +466,102 @@ describe("page states", () => {
     expect(h).toContain('aria-current="page"><span class="px-tabs__label">History');
     expect(h).not.toContain("Recent history");
   });
-  test("tabs: Overview, Threads with count, History; no Docs or Reports; lazy panels show skeletons", () => {
+  const labels = (s: string) => [...s.matchAll(/px-tabs__label">([A-Za-z]+)/g)].map((m) => m[1]);
+  const active = (s: string) =>
+    s.match(/aria-current="page"><span class="px-tabs__label">(\w+)/)?.[1];
+  const doc = {
+    gate: "draft",
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  } as const;
+  const spec = () => v({ type: "spec", docs: [doc, doc, doc] });
+  test("desktop tabs: Overview, Threads, Reports, History for One-Off; Docs for Spec; counts", () => {
     state.view = v({ threads: [] });
     const s = html(<ItemPage params={{ id: ID }} />);
-    const labels = [...s.matchAll(/px-tabs__label">([A-Za-z]+)/g)].map((m) => m[1]);
-    expect(labels).toEqual(["Overview", "Threads", "History"]);
+    expect(labels(s)).toEqual(["Overview", "Threads", "Reports", "History"]);
     expect(s).toContain('px-tabs__label">Threads<span class="px-tabs__count">0</span>');
+    expect(s).toContain('px-tabs__label">Reports<span class="px-tabs__count">0</span>');
     expect(s).toContain(`href="/items/${ID}/threads"`);
+    expect(s).toContain(`href="/items/${ID}/reports"`);
     expect(s).toContain('aria-busy="true"');
-    const t = html(<ItemPage params={{ id: ID, tab: "threads" }} />);
-    expect(t).toContain('aria-current="page"><span class="px-tabs__label">Threads');
-    expect(t).not.toContain("Recent history");
+    state.view = spec();
+    expect(labels(html(<ItemPage params={{ id: ID }} />))).toEqual([
+      "Overview",
+      "Docs",
+      "Threads",
+      "Reports",
+      "History",
+    ]);
+  });
+  test("mobile tabs: Overview, Docs (Spec), Threads, Reports; no History tab", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    try {
+      state.view = v();
+      const s = html(<ItemPage params={{ id: ID }} />);
+      expect(labels(s)).toEqual(["Overview", "Threads", "Reports"]);
+      expect(s).toContain("px-tabs--touch");
+      state.view = spec();
+      expect(labels(html(<ItemPage params={{ id: ID }} />))).toEqual([
+        "Overview",
+        "Docs",
+        "Threads",
+        "Reports",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  test("Reports count is reportCount(view)", () => {
+    const attachments = (["qa-run", "qa-case-review", "file"] as const).map((kind, i) =>
+      attachment({ id: `at_000000000${i}`, kind }),
+    );
+    state.view = v({ attachments });
+    expect(html(<ItemPage params={{ id: ID }} />)).toContain(
+      'px-tabs__label">Reports<span class="px-tabs__count">2</span>',
+    );
+  });
+  test("tab routes: Threads, Docs and Reports show their lazy panel, not Overview", () => {
+    state.view = spec();
+    for (const tab of ["threads", "docs", "reports"]) {
+      const s = html(<ItemPage params={{ id: ID, tab }} />);
+      expect(active(s)).toBe(tab[0].toUpperCase() + tab.slice(1));
+      expect(s).toContain('aria-busy="true"');
+      expect(s).not.toContain("Recent history");
+    }
+  });
+  test("annotation view: lazy main; Docs active for a spec doc, else Overview", () => {
+    const doc = attachment({ id: "at_00000000d0", kind: { "spec-doc": "design" } });
+    const file = attachment({ id: "at_00000000f0" });
+    state.view = { ...spec(), attachments: [doc, file] };
+    const d = html(<ItemPage params={{ id: ID, at: doc.id }} />);
+    expect(active(d)).toBe("Docs");
+    expect(d).toContain('aria-busy="true"');
+    expect(active(html(<ItemPage params={{ id: ID, at: file.id }} />))).toBe("Overview");
+  });
+});
+
+describe("approvals", () => {
+  test("ItemPage Toggle: a 200 with itemView null re-reads the item with fresh()", async () => {
+    state.view = v({ writable: true, status: "planned" });
+    let toggle: { onChange(c: boolean): void } | undefined;
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (n.type === Toggle) toggle = n.props as unknown as typeof toggle;
+      prev?.(n);
+    };
+    try {
+      html(<ItemPage params={{ id: ID }} />);
+    } finally {
+      options.vnode = prev;
+    }
+    toggle?.onChange(true);
+    await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
   });
 });
 

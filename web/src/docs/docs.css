@@ -1,0 +1,104 @@
+.px-docs,
+.px-dochead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.px-docswitch {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  overflow-x: auto;
+}
+.px-docswitch__tab {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-md);
+  color: var(--ink-2);
+  font: var(--type-label-13);
+  text-decoration: none;
+}
+.px-docswitch__tab:hover {
+  background: var(--fill-hover);
+}
+.px-docswitch__tab[aria-current] {
+  background: var(--fill-active);
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+.px-docswitch__tab:focus-visible {
+  outline: 2px solid var(--accent-ring);
+}
+.px-dochead__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.px-dochead__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.px-dochead__title {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-title-20);
+}
+.px-dochead__state {
+  color: var(--ink-2);
+  font: var(--type-label-13-strong);
+}
+.px-dochead__state--approved,
+.px-dochead__state--approved-verbally {
+  color: var(--positive-600);
+}
+.px-dochead__state--pending-review,
+.px-dochead__state--changed-after-approval {
+  color: var(--caution-600);
+}
+.px-dochead__state--changes-requested {
+  color: var(--negative-600);
+}
+.px-dochead__record {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-label-13);
+  overflow-wrap: anywhere;
+}
+.px-dochead__record a {
+  color: var(--accent-ink);
+}
+.px-dochead__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.px-docs__body {
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  cursor: text;
+}
+@media (max-width: 639.98px) {
+  .px-dochead__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .px-docs__body {
+    padding: var(--space-4);
+  }
+}

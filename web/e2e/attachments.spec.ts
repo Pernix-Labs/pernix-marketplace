@@ -198,7 +198,10 @@ test("image thumb opens the overlay; Escape closes it and focus returns", async 
   await expect(thumb).toBeFocused();
 });
 
-test("markdown and other files are download links; the page stays put", async ({ page, fake }) => {
+test("other files are download links; markdown opens the annotation view", async ({
+  page,
+  fake,
+}) => {
   const md = attachment({ id: "at_0000000004", name: "notes.md", size: 8 });
   const pdf = attachment({
     id: "at_0000000005",
@@ -211,13 +214,18 @@ test("markdown and other files are download links; the page stays put", async ({
   fake.addAttachment(ID, pdf, Buffer.from("%PDF"));
   await ready(page, fake, view({ attachments: [md, pdf] }));
   const url = page.url();
-  for (const a of [md, pdf]) {
-    const link = card(page).getByRole("link", { name: a.name });
-    await expect(link).toHaveAttribute("download", a.name);
-    await expect(link).toHaveAttribute("href", `/api/items/${ID}/attachments/${a.id}`);
-    const [dl] = await Promise.all([page.waitForEvent("download"), link.click()]);
-    expect(dl.suggestedFilename()).toBe(a.name);
-    expect(page.url()).toBe(url);
-  }
+  const link = card(page).getByRole("link", { name: pdf.name });
+  await expect(link).toHaveAttribute("download", pdf.name);
+  await expect(link).toHaveAttribute("href", `/api/items/${ID}/attachments/${pdf.id}`);
+  const [dl] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  expect(dl.suggestedFilename()).toBe(pdf.name);
+  expect(page.url()).toBe(url);
   await expect(card(page).locator("img")).toHaveCount(0);
+
+  const open = card(page).getByRole("link", { name: md.name });
+  await expect(open).not.toHaveAttribute("download");
+  await expect(open).toHaveAttribute("href", `/items/${ID}/attachments/${md.id}`);
+  await open.click();
+  await expect(page).toHaveURL(`/items/${ID}/attachments/${md.id}`);
+  await expect(page.getByRole("region", { name: "Annotation" })).toBeVisible();
 });
