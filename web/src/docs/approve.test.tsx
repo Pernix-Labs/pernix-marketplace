@@ -13,6 +13,7 @@ const H = vi.hoisted(() => ({
   pending: [] as ((r: unknown) => void)[],
   gets: [] as string[],
   got: null as unknown,
+  getFails: false,
 }));
 
 // DocHead is called as a plain function, so its state lives in these slots between calls.
@@ -60,6 +61,7 @@ vi.mock("../client/routes", async (orig) => ({
   },
   item: async (id: string) => {
     H.gets.push(id);
+    if (H.getFails) return { ok: false, fail: { type: "network" } };
     return { ok: true, status: 200, value: H.got };
   },
 }));
@@ -142,6 +144,7 @@ const refuse = (rule: unknown) => ({
 beforeEach(() => {
   H.slots = new Map();
   H.writable = true;
+  H.getFails = false;
   H.sent = [];
   H.pending = [];
   H.gets = [];
@@ -204,6 +207,21 @@ describe("Approve", () => {
     expect(text(render())).toContain(
       "Requirements changed since you read it. A newer version is shown. Review it before approving.",
     );
+  });
+
+  test("doc-hash-mismatch + failing item GET: load-failed copy, no newer-version claim, one request", async () => {
+    H.getFails = true;
+    const d = await open();
+    const done = d.onConfirm();
+    H.pending[0](refuse({ "doc-hash-mismatch": { doc: "requirements" } }));
+    await done;
+    expect(H.sent).toHaveLength(1);
+    expect(H.gets).toEqual([ID]);
+    expect(set).not.toHaveBeenCalled();
+    expect(dialog()).toBeUndefined();
+    const t = text(render());
+    expect(t).toContain("Requirements changed since you read it. Couldn't load this doc.");
+    expect(t).not.toContain("A newer version is shown.");
   });
 
   test("refusal after close -> Error toast", async () => {

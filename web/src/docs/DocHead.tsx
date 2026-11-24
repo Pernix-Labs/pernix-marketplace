@@ -22,6 +22,7 @@ import {
   confirmButton,
   confirmTitle,
   docStateText,
+  LOAD_FAILED,
   MISMATCH,
   OPEN_FAILED,
   OPEN_NOTES,
@@ -52,7 +53,7 @@ export function approveOpening(
       const rule = "rule" in d ? d.rule : null;
       const mismatch = typeof rule === "object" && rule !== null && "doc-hash-mismatch" in rule;
       const text = rule ? ruleText(rule, {}, f.error.message) : f.error.message;
-      return { ok: false, refused: true, mismatch, error: mismatch ? `${text} ${MISMATCH}` : text };
+      return { ok: false, refused: true, mismatch, error: text };
     }
     return { ok: false, refused: false, mismatch: false, error: APPROVE_FAILED };
   };
@@ -143,13 +144,19 @@ export function DocHead({
       return;
     }
     if (r.refused) {
-      // DS9: after close a refusal is a toast only; the header banner is for the open dialog.
-      if (open) {
-        setAsk(null);
-        setBanner({ doc: a.doc, text: r.error });
-      } else toast("error", r.error);
+      let text = r.error;
       // DS5: the newer version may arrive with no doc event, so read the item now.
-      if (r.mismatch) await item(view.id).then((g) => g.ok && set(g.value, []));
+      // Claim the newer version only once it is applied; a failed read says so instead.
+      if (r.mismatch) {
+        const g = await item(view.id);
+        if (g.ok) set(g.value, []);
+        text = `${text} ${g.ok ? MISMATCH : LOAD_FAILED}`;
+      }
+      // DS9: after close a refusal is a toast only; the header banner is for the open dialog.
+      if (askRef.current?.send === a.send) {
+        setAsk(null);
+        setBanner({ doc: a.doc, text });
+      } else toast("error", text);
     } else if (open) setAsk({ ...a, busy: false, error: r.error });
     else toast("error", r.error);
   };
