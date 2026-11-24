@@ -140,3 +140,5 @@ run: run_7337d647eaea
 - 2026-11-24T00:25:21Z note — caps raised d9b3cbd after F9: at+note 69041->69194 (69066); entry 40157
 - 2026-11-24T00:25:21Z worker_done — coord 16, sha 2f13a3f, rework 1 via F9 one-off: stale-doc e2e without event; caps d9b3cbd
 - 2026-11-24T00:25:21Z verify-minted — coord 16 round 2, task task_978c4d414aed
+- 2026-11-24T00:26:33Z verdict — coord 16 APPROVE
+- 2026-11-24T00:26:33Z note — closeout amendment: DS5 mismatch path = item GET + set(view, []) instead of fresh(). Follow-up F10: if that GET fails, banner still says 'A newer version is shown' -> fix one-off (DocHead.tsx:152)
