@@ -157,7 +157,7 @@ export function ItemPage({ params }: { params: Params }) {
             <>
               <Overview view={view} now={now} mobile />
               {attachmentsPanel}
-              <Details view={view} system={system} mobile set={set} />
+              <Details view={view} system={system} mobile set={set} fresh={fresh} />
               {view.history.length > 0 && <HistoryList view={view} now={now} />}
             </>
           )}
@@ -176,7 +176,7 @@ export function ItemPage({ params }: { params: Params }) {
               ))}
           </div>
           <aside class="px-item__side">
-            <Details view={view} system={system} set={set} />
+            <Details view={view} system={system} set={set} fresh={fresh} />
           </aside>
         </div>
       )}

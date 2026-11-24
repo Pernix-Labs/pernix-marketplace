@@ -20,8 +20,17 @@ vi.mock("../live", async (orig) => ({
   onResync: () => () => {},
 }));
 const state: { view: ItemView | null; fail: Fail | null } = { view: null, fail: null };
+const fresh = vi.fn(async () => null);
 vi.mock("./useItem", () => ({
-  useItem: () => ({ ...state, loading: !state.view && !state.fail, retry() {}, set() {} }),
+  useItem: () => ({ ...state, loading: !state.view && !state.fail, retry() {}, set() {}, fresh }),
+}));
+vi.mock("../client/routes", async (orig) => ({
+  ...(await orig<typeof import("../client/routes")>()),
+  command: async () => ({
+    ok: true,
+    status: 200,
+    value: { item: ID, replayed: false, events: [], itemView: null },
+  }),
 }));
 
 const { noticeFor } = await import("./Notice");
@@ -34,6 +43,7 @@ const { ItemPage } = await import("./ItemPage");
 const { ItemRoute } = await import("./lazy");
 const { prefetch } = await import("../board/drag");
 const { prefetchForm } = await import("../form/lazy");
+const { Toggle } = await import("../ui/Toggle");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -533,6 +543,25 @@ describe("page states", () => {
     expect(active(d)).toBe("Docs");
     expect(d).toContain('aria-busy="true"');
     expect(active(html(<ItemPage params={{ id: ID, at: file.id }} />))).toBe("Overview");
+  });
+});
+
+describe("approvals", () => {
+  test("ItemPage Toggle: a 200 with itemView null re-reads the item with fresh()", async () => {
+    state.view = v({ writable: true, status: "planned" });
+    let toggle: { onChange(c: boolean): void } | undefined;
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (n.type === Toggle) toggle = n.props as unknown as typeof toggle;
+      prev?.(n);
+    };
+    try {
+      html(<ItemPage params={{ id: ID }} />);
+    } finally {
+      options.vnode = prev;
+    }
+    toggle?.onChange(true);
+    await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
   });
 });
 
