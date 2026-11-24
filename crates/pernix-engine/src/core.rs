@@ -1069,7 +1069,11 @@ impl Core {
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
             writable: entry.is_some_and(|e| self.writable(e)),
             locks: None,
-            pr_url: None,
+            pr_url: item.pr.as_ref().and_then(|pr| {
+                let ix = self.index.index(item.id)?;
+                let slot = self.src[usize::from(self.index.source(ix))];
+                pr_url(self.repos[slot].remote.as_deref()?, pr.number)
+            }),
             tampered: None,
         }
     }
@@ -1626,4 +1630,17 @@ fn report_item(e: &StoreError) -> Option<ItemId> {
         StoreError::LateForSealed { item, .. } | StoreError::Tampered { item } => Some(*item),
         _ => None,
     }
+}
+
+/// `https://github.com/<owner>/<repo>/pull/<n>` when the Orca remote key is `github.com/<owner>/<repo>` (R3.1); no network.
+fn pr_url(remote: &str, number: u32) -> Option<Box<str>> {
+    let part = |s: &str| {
+        (1..=100).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    let rest = remote.strip_prefix("github.com/")?;
+    let (owner, repo) = rest.split_once('/')?;
+    (part(owner) && part(repo))
+        .then(|| format!("https://github.com/{owner}/{repo}/pull/{number}").into_boxed_str())
 }
