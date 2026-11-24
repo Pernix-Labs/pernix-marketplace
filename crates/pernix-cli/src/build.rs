@@ -17,8 +17,8 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
-    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, StartArgs,
-    StartAssignee, Status, Via, Waiver,
+    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, Skips,
+    StartArgs, StartAssignee, Status, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -659,9 +659,9 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
         auto_merge: c.auto_merge,
         relates_to: c.relates_to.clone().into(),
         quote: opt("--quote", check_quote, c.quote.as_ref())?,
-        deps: None,
-        skips: None,
-        skips_reason: None,
+        deps: (!c.dep.is_empty()).then(|| c.dep.clone().into()),
+        skips: (!c.skip.is_empty()).then(|| c.skip.iter().fold(Skips::NONE, |s, &x| s.with(x))),
+        skips_reason: opt("--skip-reason", check_reason, c.skip_reason.as_ref())?,
     };
     let holes = c
         .description_file
@@ -1208,6 +1208,51 @@ mod tests {
         let (_, body) = mutations(&p)[0];
         let c: CreateItem = serde_json::from_slice(&body.json).unwrap();
         assert_eq!(c.status, Status::Draft);
+        assert_eq!((c.deps, c.skips, c.skips_reason), (None, None, None));
+    }
+
+    #[test]
+    fn create_deps_and_skips_reach_the_body() {
+        use pernix_model::{NewDependency, Stage, Until};
+        let base = ["item", "create", "--type", "one-off", "--title", "T"];
+        let mut a = base.to_vec();
+        a.extend(["--project", "p", "--repo", "r", "--dep", ID, "--dep"]);
+        let second = "it_3f9a01c2d4:merge";
+        a.extend([
+            second,
+            "--skip",
+            "qa",
+            "--skip",
+            "pr",
+            "--skip-reason",
+            "small",
+        ]);
+        let p = ok(&a);
+        let (_, body) = mutations(&p)[0];
+        let c: CreateItem = serde_json::from_slice(&body.json).unwrap();
+        let dep = |s: &str, until| NewDependency {
+            target: ItemId::parse(s).unwrap(),
+            until,
+        };
+        assert_eq!(
+            c.deps.as_deref(),
+            Some(&[dep(ID, Until::Start), dep("it_3f9a01c2d4", Until::Merge)][..])
+        );
+        let skips = Skips::NONE.with(Stage::Qa).with(Stage::Pr);
+        assert_eq!(
+            (c.skips, c.skips_reason.as_deref()),
+            (Some(skips), Some("small"))
+        );
+        for bad in [
+            ["--dep", "it_xyz"],
+            ["--dep", "it_3f9a01c2d4:never"],
+            ["--skip", "plan"],
+        ] {
+            let mut a = base.to_vec();
+            a.extend(["--project", "p", "--repo", "r"]);
+            a.extend(bad);
+            assert!(plan_of(&a, &Env::default()).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

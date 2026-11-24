@@ -8,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, LineRange};
 use pernix_model::{
     AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
-    ItemId, ItemType, ModelName, NoteId, PrVerdict, ProjectKey, RepoKey, Skips, Status, TaskId,
-    ThreadId, Until, Verdict, Via, WorktreeFate,
+    ItemId, ItemType, ModelName, NewDependency, NoteId, PrVerdict, ProjectKey, RepoKey, Skips,
+    Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -83,6 +83,15 @@ pub fn de_set<T: DeserializeOwned>(s: &str) -> Result<T, String> {
         _ => s.split(',').collect(),
     };
     T::deserialize(SeqDeserializer::<_, DeError>::new(names.into_iter())).map_err(|e| e.to_string())
+}
+
+/// `<id>[:<until>]`; until defaults to `start`.
+pub fn new_dep(s: &str) -> Result<NewDependency, String> {
+    let (id, until) = s.split_once(':').map_or((s, None), |(a, b)| (a, Some(b)));
+    Ok(NewDependency {
+        target: de(id)?,
+        until: until.map(de).transpose()?.unwrap_or_default(),
+    })
 }
 
 /// `T`, or `none` = clear.
@@ -181,7 +190,7 @@ pub enum Cmd {
 #[derive(Debug, Subcommand)]
 pub enum Item {
     /// POST /api/items
-    Create(Create),
+    Create(Box<Create>),
     /// GET /api/board; with --text, GET /api/board/search first
     List(List),
     /// GET /api/items/{id}
@@ -273,6 +282,14 @@ pub struct Create {
     /// File to attach after create (repeatable).
     #[arg(long)]
     pub attach: Vec<PathBuf>,
+    /// `<id>[:<until>]`, until = start (default), implement or merge (repeatable).
+    #[arg(long, value_parser = new_dep)]
+    pub dep: Vec<NewDependency>,
+    /// `code-review`, `qa` or `pr` (repeatable).
+    #[arg(long, value_parser = de::<Stage>)]
+    pub skip: Vec<Stage>,
+    #[arg(long)]
+    pub skip_reason: Option<String>,
 }
 
 #[derive(Debug, Args)]
