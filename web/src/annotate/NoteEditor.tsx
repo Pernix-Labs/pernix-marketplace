@@ -26,13 +26,14 @@ export async function save(item: string, cmd: CommandKind, key: string): Promise
   return { ok: false, text: null };
 }
 
-/** Holds one key until the daemon replies, so Save or Retry after a lost reply resends it (no duplicate note). */
+/** One key per body until the daemon replies: the same Save after a lost reply resends it (no duplicate note), a changed body gets a new key (no idempotency-conflict). */
 export function sender() {
-  let key: string | null = null;
+  let held: { body: string; key: string } | null = null;
   return async (item: string, cmd: CommandKind): Promise<Saved> => {
-    key ??= crypto.randomUUID();
-    const r = await save(item, cmd, key);
-    if (r.ok || r.text) key = null;
+    const body = JSON.stringify([item, cmd]);
+    if (held?.body !== body) held = { body, key: crypto.randomUUID() };
+    const r = await save(item, cmd, held.key);
+    if (r.ok || r.text) held = null;
     return r;
   };
 }

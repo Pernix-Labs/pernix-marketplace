@@ -1,4 +1,5 @@
-import type { DocGate, DocKind, Pre, Until } from "../api";
+import type { DocGate, Pre, Until } from "../api";
+import { KINDS } from "../board/Card";
 import { docLabel, untilLabel } from "./labels";
 import { assertNever } from "./never";
 import type { RuleCtx } from "./rules";
@@ -16,12 +17,11 @@ const listText = (xs: string[]) =>
 export function docsApprovedRows(ctx: RuleCtx = {}): { text: string; pass: boolean }[] {
   const docs = ctx.item?.docs;
   if (!docs) return [{ text: "Requirements, Design and Tasks approved", pass: false }];
-  const kinds: DocKind[] = ["requirements", "design", "tasks"];
   const runs: { gate: DocGate; names: string[] }[] = [];
   docs.forEach((d, i) => {
     const last = runs[runs.length - 1];
-    if (last?.gate === d.gate) last.names.push(docLabel(kinds[i]));
-    else runs.push({ gate: d.gate, names: [docLabel(kinds[i])] });
+    if (last?.gate === d.gate) last.names.push(docLabel(KINDS[i]));
+    else runs.push({ gate: d.gate, names: [docLabel(KINDS[i])] });
   });
   return runs.map(({ gate, names }) => {
     const row = `${listText(names)} approved`;

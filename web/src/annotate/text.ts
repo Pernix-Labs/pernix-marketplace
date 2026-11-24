@@ -1,10 +1,12 @@
+import type { NoteState } from "../api";
+import { noteStateText } from "../text/review";
+
 export const NOTE_DELETED = "Note deleted";
 export const UNDO = "Undo";
 export const DELETE_FAILED = "Couldn't delete the note.";
 export const ADD_NOTE = "Add note";
 export const REQUEST_CHANGES = "Request changes";
 export const SENDING = "Sending…";
-export const SENT = "Sent";
 export const SEND_FAILED = "Couldn't send. Try again.";
 
 export const linesText = (s: number, e: number) => (s === e ? `Line ${s}` : `Lines ${s}–${e}`);
@@ -30,9 +32,13 @@ export const NOTE_SAVED = "Note saved";
 export const NOTES_FAILED = "Couldn't load notes.";
 export const EDITOR_FAILED = "Can't load the note editor.";
 export const metaText = (actor: string, time: string) => `${actor} · ${time}`;
-export const countsText = (drafts: number, sent: number) =>
-  [drafts && `${drafts} ${drafts === 1 ? "draft" : "drafts"}`, sent && `${sent} sent`]
-    .filter(Boolean)
+/** "2 drafts · 1 sent": state words from noteStateText (R14.1); "sent" has no plural. */
+export const countsText = (n: Record<NoteState, number>) =>
+  (Object.keys(n) as NoteState[])
+    .filter((s) => n[s])
+    .map(
+      (s) => `${n[s]} ${noteStateText(s).toLowerCase()}${s === "draft" && n[s] !== 1 ? "s" : ""}`,
+    )
     .join(" · ");
 export const COPY = "Copy";
 export const COPIED = "Copied";
