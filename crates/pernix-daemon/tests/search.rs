@@ -32,15 +32,19 @@ fn q(project: Option<&str>, repo: Option<&str>) -> BoardQuery {
 }
 
 fn edit_description(core: &mut Core, id: ItemId, key: &str, text: &str) {
+    use pernix_engine::model::CommandKind;
+    let description = text.into();
+    edit(core, id, key, CommandKind::EditDescription { description });
+}
+
+fn edit(core: &mut Core, id: ItemId, key: &str, kind: pernix_engine::model::CommandKind) {
     use pernix_engine::model::text::parse_idem_key;
-    use pernix_engine::model::{Actor, Channel, Command, CommandKind};
+    use pernix_engine::model::{Actor, Channel, Command};
     let html: std::sync::Arc<str> = std::sync::Arc::from("<p>x</p>");
     let mut render = move |_: &str, _| std::sync::Arc::clone(&html);
     let cmd = Command {
         key: parse_idem_key(key).expect("key"),
-        kind: CommandKind::EditDescription {
-            description: text.into(),
-        },
+        kind,
     };
     core.command(
         id,
@@ -70,6 +74,14 @@ fn search_matches_id_title_description_any_case() {
     edit_description(&mut core, ids[1], "d1", "Find the Ünïcode NEEDLE here");
     assert_eq!(hits(&core, &all, "ünïcode needle"), [id(1)]);
     assert_eq!(hits(&core, &all, "LOREM IPSUM"), [id(0), id(2)]);
+
+    // Exact all-caps Greek title ending in Σ: needle, title and description fold the same way.
+    let title = "ΟΔΟΣ".into();
+    let kind = pernix_engine::model::CommandKind::EditTitle { title };
+    edit(&mut core, ids[0], "t0", kind);
+    assert_eq!(hits(&core, &all, "ΟΔΟΣ"), [id(0)]);
+    edit_description(&mut core, ids[2], "d2", "ΟΔΟΣ");
+    assert_eq!(hits(&core, &all, "ΟΔΟΣ"), [id(0), id(2)]);
 
     // Project/repo filter = the board's.
     assert_eq!(hits(&core, &q(Some("proj"), Some(REPO)), "needle"), [id(1)]);

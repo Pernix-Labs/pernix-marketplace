@@ -849,7 +849,7 @@ impl Core {
             201.. => return Err(refuse(TextError::TooLong { field, max: 200 })),
             _ => {}
         }
-        let needle = text.to_lowercase();
+        let needle: String = text.chars().flat_map(char::to_lowercase).collect();
         let mut ids = Vec::new();
         let mut id_buf = [0u8; 16];
         for e in (0..self.index.len()).map(|ix| self.index.get(ix)) {
@@ -1749,7 +1749,7 @@ fn note_views<'a>(
         .collect()
 }
 
-/// `hay.to_lowercase().contains(needle)` without allocating; `needle` already lowercased.
+/// Per-char lowercase fold of `hay` contains `needle` (folded the same way), without allocating.
 fn folded_contains(hay: &str, needle: &str) -> bool {
     hay.char_indices().any(|(i, _)| {
         let mut h = hay[i..].chars().flat_map(char::to_lowercase);

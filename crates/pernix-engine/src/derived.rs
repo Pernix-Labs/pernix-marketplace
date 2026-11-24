@@ -49,7 +49,12 @@ pub fn derive<B: Board>(
         gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
         flags: flags(item, board, obs, cap, now),
         seen: seen(item),
-        text: item.description.to_lowercase().into(),
+        text: item
+            .description
+            .chars()
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+            .into(),
         moves_h: moves(item, &pernix_model::Actor::Human, board, cap),
     }
 }
