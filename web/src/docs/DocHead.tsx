@@ -1,6 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { Applied, DocKind, EventView, ItemView } from "../api";
-import { action, command } from "../client/routes";
+import { action, command, item } from "../client/routes";
 import { part } from "../item/panels";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
@@ -148,7 +148,8 @@ export function DocHead({
         setAsk(null);
         setBanner({ doc: a.doc, text: r.error });
       } else toast("error", r.error);
-      if (r.mismatch) void fresh();
+      // DS5: the newer version may arrive with no doc event, so read the item now.
+      if (r.mismatch) await item(view.id).then((g) => g.ok && set(g.value, []));
     } else if (open) setAsk({ ...a, busy: false, error: r.error });
     else toast("error", r.error);
   };

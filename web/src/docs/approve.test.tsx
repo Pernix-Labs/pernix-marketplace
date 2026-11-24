@@ -11,6 +11,8 @@ const H = vi.hoisted(() => ({
   writable: true,
   sent: [] as { body: unknown; key: string }[],
   pending: [] as ((r: unknown) => void)[],
+  gets: [] as string[],
+  got: null as unknown,
 }));
 
 // DocHead is called as a plain function, so its state lives in these slots between calls.
@@ -55,6 +57,10 @@ vi.mock("../client/routes", async (orig) => ({
   command: (_id: string, body: unknown, key: string) => {
     H.sent.push({ body, key });
     return new Promise((r) => H.pending.push(r));
+  },
+  item: async (id: string) => {
+    H.gets.push(id);
+    return { ok: true, status: 200, value: H.got };
   },
 }));
 
@@ -138,6 +144,8 @@ beforeEach(() => {
   H.writable = true;
   H.sent = [];
   H.pending = [];
+  H.gets = [];
+  H.got = null;
   set = vi.fn();
   fresh = vi.fn(async () => null);
   announcement.set("");
@@ -183,14 +191,15 @@ describe("Approve", () => {
     expect(toastStore.get()).toBeNull();
   });
 
-  test("doc-hash-mismatch: one request, fresh, banner, dialog closed", async () => {
+  test("doc-hash-mismatch: one request, item GET applied with set, banner, dialog closed", async () => {
     const d = await open();
     const done = d.onConfirm();
+    H.got = view({ attachments: [att, { id: "at_req2", hash: "sha256:new" } as AttachmentView] });
     H.pending[0](refuse({ "doc-hash-mismatch": { doc: "requirements" } }));
     await done;
     expect(H.sent).toHaveLength(1);
-    expect(fresh).toHaveBeenCalledTimes(1);
-    expect(set).not.toHaveBeenCalled();
+    expect(H.gets).toEqual([ID]);
+    expect(set).toHaveBeenCalledWith(H.got, []);
     expect(dialog()).toBeUndefined();
     expect(text(render())).toContain(
       "Requirements changed since you read it. A newer version is shown. Review it before approving.",
@@ -212,9 +221,11 @@ describe("Approve", () => {
     const d = await open();
     const done = d.onConfirm();
     d.onClose();
+    H.got = view();
     H.pending[0](refuse({ "doc-hash-mismatch": { doc: "requirements" } }));
     await done;
-    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(H.gets).toEqual([ID]);
+    expect(set).toHaveBeenCalledWith(H.got, []);
     expect(toastStore.get()?.tone).toBe("error");
     expect(text(render())).not.toContain("A newer version is shown.");
     expect(H.sent).toHaveLength(1);
