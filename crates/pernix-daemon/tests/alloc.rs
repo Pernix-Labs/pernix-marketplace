@@ -29,6 +29,7 @@ use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_orca::fake::FakeRuntime;
 use pernix_store::{DefaultPolicy, Repo, RepoOpts};
 use serde_json::Value;
+use support::world::{actor, mv};
 use support::{Scratch, SeqEntropy, TestClock};
 
 struct CountingAlloc;
@@ -90,8 +91,10 @@ fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
     move |_, _| Arc::clone(&html)
 }
 
-/// Core over a scratch clone bound to `alice`: `ITEMS` items, the first with `EDITS` more events.
-fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId) {
+/// Core over a scratch clone bound to `alice` with a GitHub Orca remote: `ITEMS` items, the
+/// first with `EDITS` more events and then taken to PR #7 (locks + `prUrl` on read); returns
+/// it and the second item.
+fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
     let bare = s.bare("remote.git");
     let main = s.clone(&bare, "main");
     s.ok(&main, &["config", "--local", "pernix.user", "alice"]);
@@ -116,14 +119,14 @@ fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId) {
         orca_id: REPO.into(),
         path: main.clone(),
         folder: false,
-        remote: None,
+        remote: Some("github.com/o/r".into()),
     };
     let mut core = Core::open(cfg, &[root], 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
         core.bind_login(REPO, "alice", None).expect("bind login");
     }
     let mut out = Vec::new();
-    let mut first = None;
+    let mut ids = Vec::with_capacity(ITEMS);
     for i in 0..ITEMS {
         let c = CreateItem {
             ty: ItemType::OneOff,
@@ -147,15 +150,60 @@ fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId) {
         let id = core
             .create(c, key, &Actor::Human, Channel::Ui, &mut render(), &mut out)
             .expect("create");
-        first.get_or_insert(id);
+        ids.push(id);
         clock.advance(1);
     }
-    let id = first.expect("an item");
+    let id = ids[0];
     for k in 0..EDITS {
         edit(&mut core, id, k, &mut out);
         clock.advance(1);
     }
-    (core, main, clock, id)
+    to_pr(&mut core, id);
+    (core, main, clock, id, ids[1])
+}
+
+/// Takes `id` to PR #7 (the `pr_data.rs` command chain).
+fn to_pr(core: &mut Core, id: ItemId) {
+    let agent = Actor::Agent(serde_json::from_value(actor("a1")).expect("agent actor"));
+    let mut pr = mv("pr");
+    pr["pr"] = 7.into();
+    let start = serde_json::json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+        "actor": actor("a1")}}});
+    let steps = [
+        (
+            false,
+            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        ),
+        (
+            false,
+            serde_json::json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (false, mv("planned")),
+        (false, start),
+        (
+            true,
+            serde_json::json!({"kind": "record-branch", "branch": "feat/perf"}),
+        ),
+        (
+            true,
+            serde_json::json!({"kind": "record-push", "sha": "04".repeat(20)}),
+        ),
+        (true, pr),
+    ];
+    for (n, (by_agent, kind)) in steps.into_iter().enumerate() {
+        let (who, ch) = if by_agent {
+            (&agent, Channel::CliTerminal)
+        } else {
+            (&Actor::Human, Channel::Ui)
+        };
+        let cmd = Command {
+            key: parse_idem_key(&format!("p{n}")).expect("key"),
+            kind: serde_json::from_value(kind).expect("command kind"),
+        };
+        core.command(id, cmd, who, ch, &mut render(), &mut Vec::new())
+            .unwrap_or_else(|e| panic!("to_pr step {n}: {e:?}"));
+    }
 }
 
 fn edit(core: &mut Core, id: ItemId, k: usize, out: &mut Vec<u8>) {
@@ -186,7 +234,7 @@ fn repo(s: &Scratch, main: &Path) -> Repo {
 fn engine_rows_meet_their_bounds() {
     assert_eq!(counted(|| drop(Box::new(1u8))).0.0, 1, "counter is live");
     let s = Scratch::new("alloc");
-    let (mut core, main, clock, long) = world(&s);
+    let (mut core, main, clock, long, other) = world(&s);
 
     // Board read, 300 items: body reserved at the last length, entries presized; bound 2 allocs
     // (entries `Vec` + `codes` `Vec`) and 1 realloc (body growth). Holds with no errored entries:
@@ -207,19 +255,34 @@ fn engine_rows_meet_their_bounds() {
     assert!(a <= 2, "board read allocs {a}");
     assert!(r <= 1, "board read reallocs {r}");
 
-    // Item read, warm cache: bound = store load + 1 body + 1 `Vec<HistoryView>` (+0 cache misses).
+    // Search, 300 items: bound 3 allocs (lowercase needle, ids `Vec`, body); ids growth printed.
+    core.search(&q, "Fixture", &mut body).expect("search");
+    let ((a, r), ()) = counted(|| core.search(&q, "Fixture", &mut body).expect("search"));
+    let hits = serde_json::from_slice::<Value>(&body).expect("search json")["ids"]
+        .as_array()
+        .map_or(0, Vec::len);
+    eprintln!("search ({hits} hits of {ITEMS}): {a} allocs, {r} reallocs (bound 3 allocs)");
+    assert_eq!(hits, ITEMS - 1, "every item but the retitled one");
+    assert!(a <= 3, "search allocs {a}");
+
+    // Item read with locks + prUrl, warm cache: today = store load + 1 history order `Vec` + 1
+    // `Vec<HistoryView>` + 1 per non-empty view collection (assignments, actors); bound today
+    // + 1 locks `Vec` + 1 prUrl `String` (+0 cache misses).
     let viewer = Actor::Human;
     core.item(long, &viewer, &mut render(), &mut body)
         .expect("item");
+    let v = serde_json::from_slice::<Value>(&body).expect("item json");
+    assert_eq!(v["prUrl"], "https://github.com/o/r/pull/7", "{v}");
+    assert!(v["locks"].is_array(), "{v}");
     let mut hit = render();
     let ((item_a, item_r), ()) =
         counted(|| core.item(long, &viewer, &mut hit, &mut body).expect("item"));
 
     // Command (apply + save, no commit): composed of P2/P3 bounds plus a git spawn; printed.
     let mut out = Vec::with_capacity(64 << 10);
-    edit(&mut core, long, EDITS, &mut out);
+    edit(&mut core, other, EDITS, &mut out);
     clock.advance(1);
-    let ((cmd_a, cmd_r), ()) = counted(|| edit(&mut core, long, EDITS + 1, &mut out));
+    let ((cmd_a, cmd_r), ()) = counted(|| edit(&mut core, other, EDITS + 1, &mut out));
     eprintln!("command (edit title, apply + save): {cmd_a} allocs, {cmd_r} reallocs (printed)");
 
     core.commit_due(clock.now(), true);
@@ -228,9 +291,13 @@ fn engine_rows_meet_their_bounds() {
     let item = repo.load(long).expect("load");
     let ((load_a, load_r), item2) = counted(|| repo.load(long).expect("load"));
     drop(item2);
-    let bound = load_a + 2;
+    let today = load_a
+        + 2
+        + usize::from(!item.assignments.is_empty())
+        + usize::from(!item.actors.is_empty());
+    let bound = today + 2;
     eprintln!(
-        "item read ({} events): {item_a} allocs, {item_r} reallocs (bound {bound} = load {load_a} + 2; load reallocs {load_r})",
+        "item read with locks + prUrl ({} events): {item_a} allocs, {item_r} reallocs (bound {bound} = today {today} + 2; load {load_a}, load reallocs {load_r})",
         item.history.len()
     );
     assert!(item.history.len() > EDITS);

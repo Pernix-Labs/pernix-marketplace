@@ -22,6 +22,8 @@ use pernix_engine::pernix_orca::{CliEnv, Timeouts};
 use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_store::{DefaultPolicy, Repo, RepoOpts};
+use serde_json::{Value, json};
+use support::world::{actor, mv};
 use support::{Scratch, SeqEntropy, TestClock};
 
 const REPO: &str = "r1";
@@ -87,6 +89,81 @@ fn edit(core: &mut Core, id: ItemId, k: usize, out: &mut Vec<u8>) {
         .expect("edit title");
 }
 
+/// Runs `steps` on `id` in order; `true` = by agent `a1`, else Human. Keys `{tag}{n}`.
+fn run(core: &mut Core, id: ItemId, tag: &str, steps: Vec<(bool, Value)>) {
+    let agent = Actor::Agent(serde_json::from_value(actor("a1")).expect("agent actor"));
+    for (n, (by_agent, kind)) in steps.into_iter().enumerate() {
+        let (who, ch) = if by_agent {
+            (&agent, Channel::CliTerminal)
+        } else {
+            (&Actor::Human, Channel::Ui)
+        };
+        let cmd = Command {
+            key: parse_idem_key(&format!("{tag}{n}")).expect("key"),
+            kind: serde_json::from_value(kind).expect("command kind"),
+        };
+        core.command(id, cmd, who, ch, &mut render(), &mut Vec::new())
+            .unwrap_or_else(|e| panic!("{tag} step {n}: {e:?}"));
+    }
+}
+
+fn start(n: char) -> Value {
+    json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": format!("ctx_00000000000{n}"), "task": format!("task_00000000000{n}"),
+        "worktree": format!("/wt/{n}"), "actor": actor("a1")}}})
+}
+
+/// Takes `id` to PR #7 (the `pr_data.rs` command chain).
+fn to_pr(core: &mut Core, id: ItemId) {
+    let mut pr = mv("pr");
+    pr["pr"] = 7.into();
+    let steps = vec![
+        (
+            false,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        ),
+        (
+            false,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (false, mv("planned")),
+        (false, start('a')),
+        (
+            true,
+            json!({"kind": "record-branch", "branch": "feat/perf"}),
+        ),
+        (true, json!({"kind": "record-push", "sha": "04".repeat(20)})),
+        (true, pr),
+    ];
+    run(core, id, "p", steps);
+}
+
+/// Takes `id` to Done, which seals it (the `seal.rs` command chain).
+fn to_done(core: &mut Core, id: ItemId) {
+    let steps = vec![
+        (
+            false,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "r"}),
+        ),
+        (
+            false,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        ),
+        (false, mv("planned")),
+        (false, start('b')),
+        (
+            false,
+            json!({"kind": "end-assignment", "reason": "done", "cause": null}),
+        ),
+        (
+            false,
+            json!({"kind": "record-cleanup", "fates": ["removed"]}),
+        ),
+        (false, mv("done")),
+    ];
+    run(core, id, "s", steps);
+}
+
 #[test]
 fn budgets_over_300_items() {
     let s = Scratch::new("perf");
@@ -98,7 +175,7 @@ fn budgets_over_300_items() {
         orca_id: REPO.into(),
         path: main,
         folder: false,
-        remote: None,
+        remote: Some("github.com/o/r".into()),
     }];
     let mut core = Core::open(config(&s, &clock), &roots, 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
@@ -145,6 +222,7 @@ fn budgets_over_300_items() {
         t.elapsed() / u32::try_from(EDITS).expect("edits"),
         Duration::from_millis(50),
     );
+    to_pr(&mut core, long);
 
     let q = BoardQuery::default();
     let mut body = Vec::new();
@@ -159,6 +237,12 @@ fn budgets_over_300_items() {
         took,
         Duration::from_millis(4),
     );
+
+    core.search(&q, "Fixture", &mut body).expect("search");
+    let took = mean(20, || {
+        core.search(&q, "Fixture", &mut body).expect("search")
+    });
+    check("search, 300 items", took, Duration::from_millis(1));
 
     // Agent viewer: sliced read; each step is one core-lock hold in the route (K18, RK2).
     let viewer = Actor::Agent(AgentActor {
@@ -202,12 +286,18 @@ fn budgets_over_300_items() {
     let mut hit = render();
     core.item(long, &Actor::Human, &mut hit, &mut body)
         .expect("item");
+    let v: Value = serde_json::from_slice(&body).expect("item json");
+    assert_eq!(v["prUrl"], "https://github.com/o/r/pull/7", "{v}");
+    assert!(v["locks"].as_array().is_some_and(|l| !l.is_empty()), "{v}");
     let took = mean(20, || {
         core.item(long, &Actor::Human, &mut hit, &mut body)
             .expect("item");
     });
     check(
-        &format!("item read, {} events", EDITS + 1),
+        &format!(
+            "item read with locks + prUrl, {} events",
+            v["history"].as_array().map_or(0, Vec::len)
+        ),
         took,
         Duration::from_millis(5),
     );
@@ -266,4 +356,79 @@ fn budgets_over_300_items() {
     let health = Mutex::new(pernix_api::routes::health(1, UiState::Ok));
     let took = mean(1000, || drop(health.lock().expect("health").clone()));
     check("/healthz (mean of 1000)", took, Duration::from_micros(50));
+
+    tampered_rows(&s, &clock, &roots, ids[1]);
+}
+
+/// Seals `id`, commits 10 changed paths in its dir by hand (item.md changed + 9 added files of
+/// 40 KiB), then: tampered item read, show changes, restore (design Budgets).
+fn tampered_rows(s: &Scratch, clock: &Arc<TestClock>, roots: &[Root], id: ItemId) {
+    let mut core = Core::open(config(s, clock), roots, 9);
+    to_done(&mut core, id);
+    clock.advance(1);
+    core.commit_due(clock.now(), true);
+    let dir = core.item_path(id).expect("item path");
+    drop(core);
+
+    let mut md = fs::read(dir.join("item.md")).expect("item.md");
+    md.extend_from_slice(b"\nhand edit\n");
+    fs::write(dir.join("item.md"), md).expect("write item.md");
+    let line = format!("{}\n", "x".repeat(63));
+    for n in 0..9 {
+        fs::write(dir.join(format!("extra-{n}.txt")), line.repeat(640)).expect("write extra");
+    }
+    s.ok(&dir, &["add", "-A", "."]);
+    let who = [
+        "-c",
+        "user.name=Scratch",
+        "-c",
+        "user.email=scratch@example.invalid",
+    ];
+    s.ok(
+        &dir,
+        &[&who[..], &["commit", "-q", "-m", "hand edit"]].concat(),
+    );
+
+    let mut core = Core::open(config(s, clock), roots, 10);
+    core.verify_seals();
+    let mut body = Vec::new();
+    let mut hit = render();
+    core.item(id, &Actor::Human, &mut hit, &mut body)
+        .expect("item");
+    let v: Value = serde_json::from_slice(&body).expect("item json");
+    assert_eq!(v["seal"], "mismatch", "{v}");
+    assert_eq!(v["tampered"].as_array().map_or(0, Vec::len), 10, "{v}");
+    let took = mean(5, || {
+        core.item(id, &Actor::Human, &mut hit, &mut body)
+            .expect("item");
+    });
+    check(
+        "item read, tampered (10 paths)",
+        took,
+        Duration::from_millis(40),
+    );
+
+    let t = Instant::now();
+    let changes = core.seal_changes(id).expect("seal changes");
+    body.clear();
+    serde_json::to_writer(&mut body, &changes).expect("changes json");
+    let took = t.elapsed();
+    assert_eq!(changes.paths.len(), 10);
+    eprintln!("show changes body: {} B", body.len());
+    assert!(
+        body.len() <= 512 << 10,
+        "show changes body {} B",
+        body.len()
+    );
+    check("show changes, 10 paths", took, Duration::from_millis(100));
+
+    let t = Instant::now();
+    let restored = core.restore(id).expect("restore");
+    let took = t.elapsed();
+    check("restore, 10 paths", took, Duration::from_millis(500));
+    drop(restored);
+    core.item(id, &Actor::Human, &mut hit, &mut body)
+        .expect("item");
+    let v: Value = serde_json::from_slice(&body).expect("item json");
+    assert_eq!(v["seal"], "match", "{v}");
 }
