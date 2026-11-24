@@ -167,3 +167,4 @@ run: run_7337d647eaea
 - 2026-11-24T01:07:05Z note — RV2 RV3 merged 80a8804 (sender() holds one key until reply; useNotes tagged by at; Panel keyed name+at); no over lines; entry 40158
 - 2026-11-24T01:11:17Z note — RV1 RV4-RV9 RV11 RV12 merged a9b0f47; KINDS exported from board/Card.tsx (entry already held the array; lazy chunks import it, entry gains no import, +4 B export), reportOf in reports/cap.ts; widened board/Card.tsx, item/Header.tsx (accepted by C). RV4 wiring in ItemPage pending; entry 40164
 - 2026-11-24T01:13:00Z note — RV4 wiring d87e6ae; over: ItemPage +3, +stage +3, at +39, at+note +26 (review fixes feature code and chunking) -> cap one-off
+- 2026-11-24T01:14:07Z note — caps raised 9a3d013 after review fixes: ItemPage 13406->13537, +stage 60153->60284, at 64245->64412, at+note 69194->69348; entry 40165. closeout.md cap table and amendments need refresh after review round 2
