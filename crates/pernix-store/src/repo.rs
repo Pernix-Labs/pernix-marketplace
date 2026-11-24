@@ -7,14 +7,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use pernix_model::{AttachmentId, ContentHash, Item, ItemId, MediaType, Millis, SealCheck};
+use pernix_model::text::parse_machine_name;
+use pernix_model::{
+    AttachmentId, ContentHash, Item, ItemId, MachineName, MediaType, Millis, SealCheck,
+};
 
 use crate::attach::{self, io_err};
 use crate::crash::{self, CrashPoint};
 use crate::error::{GitOp, StoreError};
 use crate::frontmatter;
 use crate::git::{Git, GitEnv};
-use crate::item_io::{self, Persisted};
+use crate::item_io::{self, Machine, Persisted};
 use crate::layout::{
     ATTACHMENT_DIR, ITEM_MD, ITEMS_DIR, QUARANTINE_DIR, QUARANTINE_MANIFEST, SEAL, TMP_PREFIX,
     item_dir, validate_login,
@@ -79,6 +82,10 @@ pub struct Repo {
     buf: Vec<u8>,
     /// Scan reports not yet returned; drained into the next `Ok` outcome.
     reports: Vec<StoreError>,
+    /// `pernix.machine`, written into every `item.md` write (DS11, F3a).
+    machine: Machine,
+    /// `pernix.machine` is set (valid or not), so `ensure_machine` leaves it alone.
+    machine_set: bool,
 }
 
 /// Attachment bytes staged by `Repo::stage`; feeds `NewAttachment`.
@@ -157,6 +164,7 @@ impl Repo {
         } else {
             None
         };
+        let (machine, machine_set) = read_machine(&git, &paths.main, &mut reports)?;
         let mut repo = Self {
             git,
             paths,
@@ -181,6 +189,8 @@ impl Repo {
             persisted: HashMap::new(),
             buf: Vec::new(),
             reports: Vec::new(),
+            machine,
+            machine_set,
         };
         repo.count_ahead();
         if repo.ahead > 0 {
@@ -211,6 +221,37 @@ impl Repo {
 
     pub fn login(&self) -> &str {
         &self.login
+    }
+
+    /// `pernix.machine` of this clone; `None` when unset or invalid (DS11).
+    pub fn machine(&self) -> Option<MachineName> {
+        self.machine.0
+    }
+
+    /// Writes the default `<os>-<4 hex>` name from `seed` when `pernix.machine` is unset
+    /// (R5.5). Never reads hostname, user name or home path.
+    pub fn ensure_machine(&mut self, seed: [u8; 2]) -> Result<(), StoreError> {
+        if self.machine_set {
+            return Ok(());
+        }
+        let os = if cfg!(target_os = "macos") {
+            "mac"
+        } else if cfg!(target_os = "windows") {
+            "win"
+        } else {
+            "linux"
+        };
+        let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
+        let m = parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)?;
+        self.set_machine(&m)
+    }
+
+    /// Sets `pernix.machine`; later writes carry it (R5.6). Earlier writes keep theirs.
+    pub fn set_machine(&mut self, m: &MachineName) -> Result<(), StoreError> {
+        let args = ["config", "--local", "pernix.machine", m.as_str()];
+        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        (self.machine, self.machine_set) = (Machine(Some(*m)), true);
+        Ok(())
     }
 
     /// `<main checkout>/.pernix`.
@@ -253,9 +294,9 @@ impl Repo {
         let rel = item_dir(&self.login, item.id);
         let dir = self.paths.data.join(&rel);
         let staging = self.staging();
-        let crash = self.crash;
+        let (crash, machine) = (self.crash, self.machine);
         let p = self.journal(&[&rel], now, Some(item.id), |buf, touched| {
-            item_io::create_dir(&dir, item, &staging, now, buf, crash, touched)
+            item_io::create_dir(&dir, item, &staging, now, buf, crash, machine, touched)
         })?;
         self.persisted.insert(item.id, (self.login.clone(), p));
         Ok(())
@@ -289,10 +330,12 @@ impl Repo {
         };
         let rel = item_dir(&login, item.id);
         let staging = self.staging();
-        let crash = self.crash;
+        let (crash, machine) = (self.crash, self.machine);
         // On error `p` is dropped, so the next save rebuilds it from disk.
         self.journal(&[&rel], now, Some(item.id), |buf, touched| {
-            item_io::save_into(&dir, item, &mut p, &staging, now, buf, crash, touched)
+            item_io::save_into(
+                &dir, item, &mut p, &staging, now, buf, crash, machine, touched,
+            )
         })?;
         self.persisted.insert(item.id, (login, p));
         Ok(())
@@ -910,6 +953,28 @@ fn text(out: &[u8]) -> String {
 
 fn os_path(b: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(b).into_owned())
+}
+
+/// `git config --local pernix.machine` -> (name, set). Invalid -> `None` + `MachineInvalid`
+/// report (R5.12); unset -> `(None, false)`.
+fn read_machine(
+    git: &Git,
+    dir: &Path,
+    reports: &mut Vec<StoreError>,
+) -> Result<(Machine, bool), StoreError> {
+    let args = ["config", "--local", "--get", "pernix.machine"];
+    let out = match git.run(GitOp::Config, dir, &args) {
+        Err(StoreError::Git { code: Some(1), .. }) => return Ok((Machine(None), false)),
+        r => r?,
+    };
+    let v = std::str::from_utf8(&out)
+        .ok()
+        .and_then(|s| s.strip_suffix('\n'));
+    let m = v.and_then(|s| parse_machine_name(s).ok());
+    if m.is_none() {
+        reports.push(StoreError::MachineInvalid);
+    }
+    Ok((Machine(m), true))
 }
 
 #[cfg(test)]

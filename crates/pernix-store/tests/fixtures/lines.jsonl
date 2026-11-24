@@ -67,6 +67,8 @@
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","ch":"cli-human","op":"waiver","run":"at_0000000004","case":2}
 {"k":"k3","fp":"0000000000000000","at":"1969-12-31T23:59:59.999Z","a":"term_77aa claude claude-opus-5-5 foreman","ch":"cli-terminal","op":"pr-opened","number":12,"head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d"}
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","ch":"system","op":"pr-ci","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","ci":"red-flake"}
+{"k":"k5","fp":"0123456789abcdef","at":"2026-11-23T10:00:00.000Z","a":"system","ch":"system","op":"pr-ci","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","ci":"red-own","checks":[{"name":"build · linux","state":"fail","at":"2026-11-23T10:00:00.000Z"}],"runUrl":"https://github.com/o/r/actions/runs/7"}
+{"k":"k5","fp":"0123456789abcdef","at":"2026-11-23T10:00:00.000Z","a":"system","op":"pr-ci","head":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d","ci":"pending","checks":[{"name":"lint","state":"pass","url":"https://github.com/o/r/actions/runs/7/job/9","at":"2026-11-23T10:00:00.000Z"},{"name":"test","state":"running","at":"2026-11-23T10:00:01.000Z"}]}
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","op":"pr-conflict","conflict":true}
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","ch":"ui","op":"pr-verdict","verdict":"approved"}
 {"k":"k4","fp":"0123456789abcdef","at":"2026-11-17T09:00:00.000Z","a":"system","ch":"cli-human","op":"merged","sha":"9f2c0d4e1a7b5c3d2e1f0a9b8c7d6e5f4a3b2c1d"}

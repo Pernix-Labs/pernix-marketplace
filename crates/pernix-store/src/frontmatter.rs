@@ -31,7 +31,7 @@ pub enum FmError {
 pub(crate) type Fail = (u32, FmError);
 
 /// Every key, in the only order the writer emits and the reader accepts (design "`item.md`").
-pub(crate) const KEYS: [&str; 23] = [
+pub(crate) const KEYS: [&str; 24] = [
     "id",
     "type",
     "status",
@@ -55,6 +55,7 @@ pub(crate) const KEYS: [&str; 23] = [
     "outcome",
     "rev",
     "wrote",
+    "machine",
 ];
 
 /// Cap on the head block, opening through closing `---` line (K18).

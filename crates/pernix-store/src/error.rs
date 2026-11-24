@@ -100,6 +100,9 @@ pub enum StoreError {
     Tampered {
         item: ItemId,
     },
+    /// `pernix.machine` is set but not a valid machine name; items carry no marker (R5.12).
+    /// Never holds the configured value (R5.8).
+    MachineInvalid,
     // git and network (R10-R11, R15, R16)
     GitBusy {
         op: GitOp,
@@ -364,6 +367,9 @@ impl fmt::Display for StoreError {
             Self::Tampered { item } => write!(
                 f,
                 "sealed item {item} changed on disk — inspect its files and the pernix branch history"
+            ),
+            Self::MachineInvalid => f.write_str(
+                "git config pernix.machine is not a valid machine name — items are written without it, set a valid name",
             ),
             Self::GitBusy { op } => write!(
                 f,

@@ -19,10 +19,10 @@ use pernix_model::text::{
 };
 use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
-    AssignmentRecord, Attachment, CaseResult, Channel, ContentHash, Dependency, DocKind, DocSet,
-    DocState, Event, GitSha, History, Id, Item, LineRange, LwwLoss, MediaType, Millis, Note,
-    NoteId, Op, Origin, Pause, Post, PrState, ReviewRound, RunReport, Skips, Stage, Submission,
-    TextError, ThreadState, Waiver, WorktreeFate,
+    AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dependency,
+    DocKind, DocSet, DocState, Event, GitSha, History, Id, Item, LineRange, LwwLoss, MediaType,
+    Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound, RunReport, Skips, Stage,
+    Submission, TextError, ThreadState, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -656,6 +656,10 @@ enum OpDto<'a> {
     PrCi {
         head: S<'a>,
         ci: S<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        checks: Option<Vec<CheckDto<'a>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run_url: O<'a>,
     },
     PrConflict {
         conflict: bool,
@@ -875,9 +879,16 @@ fn op_dto<'e>(
             number: *number,
             head: o(head),
         },
-        Op::PrCi { head, ci, .. } => D::PrCi {
+        Op::PrCi {
+            head,
+            ci,
+            checks,
+            run_url,
+        } => D::PrCi {
             head: o(head),
             ci: b(ci_name(*ci)),
+            checks: checks.as_deref().map(|c| checks_dto(c)),
+            run_url: run_url.as_deref().map(|u| b(u)),
         },
         Op::PrConflict(x) => D::PrConflict { conflict: *x },
         Op::PrVerdict(x) => D::PrVerdict {
@@ -1126,11 +1137,16 @@ fn op_model(
             number,
             head: head.sha()?,
         },
-        D::PrCi { head, ci } => Op::PrCi {
+        D::PrCi {
+            head,
+            ci,
+            checks,
+            run_url,
+        } => Op::PrCi {
             head: head.sha()?,
             ci: ci.name(parse_ci)?,
-            checks: None,
-            run_url: None,
+            checks: opt(checks, checks_model)?.map(|c| Box::new(c.into_vec())),
+            run_url: otext(run_url, check_url)?.map(|u| Box::new(u.into())),
         },
         D::PrConflict { conflict } => Op::PrConflict(conflict),
         D::PrVerdict { verdict } => Op::PrVerdict(verdict.name(parse_pr_verdict)?),
@@ -1817,6 +1833,10 @@ struct PrDto<'a> {
     head: S<'a>,
     ci: S<'a>,
     ci_at: S<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checks: Option<Vec<CheckDto<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_url: O<'a>,
     conflict: bool,
     verdict: S<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1826,6 +1846,64 @@ struct PrDto<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     merged: O<'a>,
     cleanup_done: bool,
+}
+
+/// One recorded CI check (F1a, F1c).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct CheckDto<'a> {
+    name: S<'a>,
+    state: S<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: O<'a>,
+    at: S<'a>,
+}
+
+const fn check_state_name(s: CheckState) -> &'static str {
+    match s {
+        CheckState::Pass => "pass",
+        CheckState::Fail => "fail",
+        CheckState::Running => "running",
+    }
+}
+
+fn parse_check_state(s: &str) -> Option<CheckState> {
+    [CheckState::Pass, CheckState::Fail, CheckState::Running]
+        .into_iter()
+        .find(|x| check_state_name(*x) == s)
+}
+
+/// Read-side shape check for recorded URLs (design DS5): `https://`, <= 2048 B, no space or control.
+fn check_url(s: &str) -> Result<&str, TextError> {
+    let field = pernix_model::TextField::Body;
+    let ok = s.len() <= 2048
+        && s.strip_prefix("https://").is_some_and(|r| !r.is_empty())
+        && !s.chars().any(|c| c.is_whitespace() || c.is_control());
+    ok.then_some(s).ok_or(TextError::Shape { field })
+}
+
+fn checks_dto(c: &[pernix_model::Check]) -> Vec<CheckDto<'_>> {
+    c.iter()
+        .map(|c| CheckDto {
+            name: b(&c.name),
+            state: b(check_state_name(c.state)),
+            url: c.url.as_deref().map(b),
+            at: t(c.at),
+        })
+        .collect()
+}
+
+fn checks_model(c: Vec<CheckDto<'_>>) -> R<Box<[pernix_model::Check]>> {
+    c.into_iter()
+        .map(|c| {
+            Ok(pernix_model::Check {
+                name: c.name.text(check_title)?,
+                state: c.state.name(parse_check_state)?,
+                url: otext(c.url, check_url)?,
+                at: c.at.time()?,
+            })
+        })
+        .collect()
 }
 
 /// Keys omitted when default; `docs` absent iff `Item.docs == None`.
@@ -1886,6 +1964,8 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         head: o(&p.head),
         ci: b(ci_name(p.ci)),
         ci_at: t(p.ci_at),
+        checks: p.checks.as_deref().map(checks_dto),
+        run_url: p.run_url.as_deref().map(b),
         conflict: p.conflict,
         verdict: b(pr_verdict_name(p.verdict)),
         verdict_at: p.verdict_at.map(t),
@@ -1948,8 +2028,8 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             permission: opt(p.permission, |s| s.time())?,
             merged: opt(p.merged, |s| s.sha())?,
             cleanup_done: p.cleanup_done,
-            checks: None,
-            run_url: None,
+            checks: opt(p.checks, checks_model)?,
+            run_url: otext(p.run_url, check_url)?,
         })
     })?;
     Ok(())

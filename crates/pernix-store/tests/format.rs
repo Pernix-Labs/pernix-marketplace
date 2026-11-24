@@ -695,3 +695,61 @@ fn terminal_save_seals_then_refuses() {
     assert_eq!(files(&dir), before);
     assert_eq!(load_dir(&dir, &mut buf).unwrap().0.status, Status::Done);
 }
+
+/// F1a-b: `checks` after `ciAt`, `runUrl` after `checks`; both absent when `None` (golden).
+#[test]
+fn state_json_pr_checks_and_run_url() {
+    let golden = fs::read_to_string(Path::new(GOLDEN).join("state.json")).unwrap();
+    assert!(!golden.contains("\"checks\"") && !golden.contains("\"runUrl\""));
+    let s = Scratch::new();
+    let dir = s.root.join("it");
+    let mut p = write_golden(&s, &dir);
+    let mut item = second();
+    let pr = item.pr.as_mut().unwrap();
+    pr.checks = Some(
+        [
+            Check {
+                name: "build · linux".into(),
+                state: CheckState::Fail,
+                url: Some("https://github.com/o/r/actions/runs/7/job/9".into()),
+                at: T1,
+            },
+            Check {
+                name: "lint".into(),
+                state: CheckState::Running,
+                url: None,
+                at: T2,
+            },
+        ]
+        .into(),
+    );
+    pr.run_url = Some("https://github.com/o/r/actions/runs/7".into());
+    let (mut buf, staging) = (Vec::new(), s.root.join("staging"));
+    save_dir(&dir, &item, &mut p, &staging, T2, &mut buf, None).unwrap();
+    let got = fs::read_to_string(dir.join("state.json")).unwrap();
+    let want = r#"    "ciAt": "2025-11-17T08:40:02.113Z",
+    "checks": [
+      {
+        "name": "build · linux",
+        "state": "fail",
+        "url": "https://github.com/o/r/actions/runs/7/job/9",
+        "at": "2025-11-17T08:40:02.113Z"
+      },
+      {
+        "name": "lint",
+        "state": "running",
+        "at": "2025-11-17T09:40:02.113Z"
+      }
+    ],
+    "runUrl": "https://github.com/o/r/actions/runs/7",
+    "conflict": false,"#;
+    assert!(got.contains(want), "{got}");
+    assert_eq!(load_dir(&dir, &mut buf).unwrap().0, item);
+    // Back to `None`: both keys gone again.
+    save_dir(&dir, &second(), &mut p, &staging, T2, &mut buf, None).unwrap();
+    let got = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(
+        !got.contains("\"checks\"") && !got.contains("\"runUrl\""),
+        "{got}"
+    );
+}
