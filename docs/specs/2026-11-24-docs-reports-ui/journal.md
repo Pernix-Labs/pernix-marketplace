@@ -134,3 +134,5 @@ run: run_7337d647eaea
 - 2026-11-24T00:20:29Z worker_done — coord 16, sha b10e7e3, e2e docs/confirm/approvals/stages 72 passed; found F9 R10.9 gap (fresh() no forced GET after mismatch)
 - 2026-11-24T00:20:29Z verify-minted — coord 16 round 1, task task_305d3b1cf9d1
 - 2026-11-24T00:20:29Z note — F9: DocHead doc-hash-mismatch calls useItem.fresh(), which only awaits the reader and never forces a GET; with no doc event the old version stays (R10.9). Fix one-off dispatched
+- 2026-11-24T00:22:44Z rework-minted — coord 16 round 1, task task_364efef4654b
+- 2026-11-24T00:22:48Z note — coord 16 REJECT CR1 (confirm.spec.ts:131-132 SSE emit masks R10.9). CR1 folded into F9 one-off ctx_07cea05e99c3 (same file); rework task task_364efef4654b not dispatched: on F9 worker_done, merge, run impl-done coord 16 --sha <F9 sha>, mark task_364efef4654b completed, verify round 2
