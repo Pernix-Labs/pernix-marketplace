@@ -122,3 +122,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:00:10Z note — coord 9 APPROVE; follow-ups F6 blocked run tone red in stages vs amber in reports, F7 runTone copied from ReportsTab.tsx:48-51 into stages.tsx:94-96 (move to reports/model.ts), F8 empty Code Review panel when rounds empty -> fix one-off
 - 2026-11-24T00:02:07Z rework-minted — coord 8 round 1, task task_ef1c17c28b93
 - 2026-11-24T00:03:25Z note — F6-F8 merged 2ec7650 (blocked tone in item.css, runTone in reports/model.ts, no Code Review panel without rounds); +stage route over by 44 B -> cap one-off
+- 2026-11-24T00:04:15Z note — caps raised b8c7df2 after F6-F8: +stage 59981->60153 (60025); entry 40161
