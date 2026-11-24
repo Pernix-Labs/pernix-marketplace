@@ -142,3 +142,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:25:21Z verify-minted — coord 16 round 2, task task_978c4d414aed
 - 2026-11-24T00:26:33Z verdict — coord 16 APPROVE
 - 2026-11-24T00:26:33Z note — closeout amendment: DS5 mismatch path = item GET + set(view, []) instead of fresh(). Follow-up F10: if that GET fails, banner still says 'A newer version is shown' -> fix one-off (DocHead.tsx:152)
+- 2026-11-24T00:28:30Z note — F10 merged a9bc2e6: mismatch awaits item GET, MISMATCH copy only if applied, else LOAD_FAILED; no caps over; entry 40156
