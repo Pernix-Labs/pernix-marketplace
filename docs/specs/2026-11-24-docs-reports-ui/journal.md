@@ -143,3 +143,6 @@ run: run_7337d647eaea
 - 2026-11-24T00:26:33Z verdict — coord 16 APPROVE
 - 2026-11-24T00:26:33Z note — closeout amendment: DS5 mismatch path = item GET + set(view, []) instead of fresh(). Follow-up F10: if that GET fails, banner still says 'A newer version is shown' -> fix one-off (DocHead.tsx:152)
 - 2026-11-24T00:28:30Z note — F10 merged a9bc2e6: mismatch awaits item GET, MISMATCH copy only if applied, else LOAD_FAILED; no caps over; entry 40156
+- 2026-11-24T00:32:42Z worker_done — coord 17, sha f48bee1, annotate e2e 55/55; F11 found: delete 200 itemView dropped, card reappears until event (test emits note event)
+- 2026-11-24T00:32:43Z verify-minted — coord 17 round 1, task task_e8ad4eac1f24
+- 2026-11-24T00:32:43Z note — F11: deletes.ts drops the 200 itemView after a window-end delete; card shows again until an item event (annotate-delete.spec emits a note event to mask it). Fix one-off before coord 17 verify
