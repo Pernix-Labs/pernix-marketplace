@@ -6,9 +6,10 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 
 use pernix_model::wire::{
-    ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemView,
-    LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, Rendered, RepoState, Revoked,
-    SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemPath,
+    ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, Rendered, RepoState,
+    Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
+    ThreadStateView, VerifyReason,
 };
 use pernix_model::{FlagSet, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,10 @@ pub enum Shape {
     Health,
     /// `html` field bytes (`render`).
     Html,
+    /// `item seal`: per-path diffs.
+    Seal,
+    /// `item restore`; its human-only refusal gets restore text (Q-D1).
+    Restore,
     Other,
 }
 
@@ -105,13 +110,69 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let r: Rendered<'_> = decode(&v)?;
             w(out.write_all(r.html.as_bytes()))
         }
+        Shape::Seal => seal(out, &decode(&v)?),
+        Shape::Restore => {
+            let r: Restored = decode(&v)?;
+            w(writeln!(
+                out,
+                "restored {}: {}",
+                r.item,
+                seal_paths(&r.paths)
+            ))
+        }
         Shape::Other => other(out, &v),
     }
 }
 
+/// `changed a.md, added b.md`, or `-`.
+fn seal_paths(p: &[SealPathView<'_>]) -> String {
+    if p.is_empty() {
+        return "-".into();
+    }
+    p.iter()
+        .map(|p| format!("{} {}", name(&p.change), p.path))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn seal(out: &mut dyn Write, c: &SealChanges) -> Result<(), Local> {
+    let mut s = format!("{}  sealed at {}\n", c.item, c.sealed_commit);
+    for p in &c.paths {
+        let _ = writeln!(s, "\n{}  {}", name(&p.change), p.path);
+        match &p.text {
+            Some(t) => {
+                s.push_str(t);
+                if !s.ends_with('\n') {
+                    s.push('\n');
+                }
+            }
+            None => {
+                let side = |b: &Option<pernix_model::wire::BlobInfo>| {
+                    b.as_ref()
+                        .map_or_else(|| "-".into(), |b| format!("{} bytes {}", b.size, b.oid))
+                };
+                let why = if p.truncated {
+                    "output cap reached"
+                } else {
+                    "binary or over 64 KiB"
+                };
+                let _ = writeln!(
+                    s,
+                    "  {why}: sealed {}, current {}",
+                    side(&p.sealed),
+                    side(&p.current)
+                );
+            }
+        }
+    }
+    w(out.write_all(s.as_bytes()))
+}
+
 /// One line from the fields of the small responses.
 fn other(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
-    let line = if v.get("url").is_some() {
+    let line = if v.get("path").is_some() {
+        decode::<ItemPath<'_>>(v)?.path.to_owned()
+    } else if v.get("url").is_some() {
         decode::<SessionToken<'_>>(v)?.url.to_owned()
     } else if v.get("revoked").is_some() {
         format!("revoked {}", decode::<Revoked>(v)?.revoked)
@@ -391,6 +452,9 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
     if !v.flags.is_empty() {
         let _ = writeln!(s, "\nFlags{}", flags(&v.flags, n));
     }
+    if let Some(t) = v.tampered.as_deref().filter(|t| !t.is_empty()) {
+        let _ = writeln!(s, "\nTampered  {}", seal_paths(t));
+    }
     s.push_str("\nMoves\n");
     for m in &v.moves {
         let verdict = match &m.verdict {
@@ -643,6 +707,25 @@ fn variant<T: Serialize>(v: &T) -> String {
     }
 }
 
+/// [`error`], except `item restore`'s human-only refusal prints restore text (Q-D1).
+pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Local> {
+    if shape == Shape::Restore {
+        let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+        let e: Error<'_> = decode(&v)?;
+        if let ErrorDetail::Rule(r) = &e.detail
+            && let RuleError::HumanOnly { .. } = &**r
+        {
+            w(writeln!(
+                err,
+                "{}: only the human may restore a sealed item",
+                name(&e.kind)
+            ))?;
+            return Ok(crate::exit::code(e.kind));
+        }
+    }
+    error(err, body)
+}
+
 /// `wire::Error` body -> `<kind>: <message>` plus detail lines; returns the exit code.
 pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
@@ -685,6 +768,58 @@ mod tests {
         };
         assert_eq!(needs_text(n), ", needs assignee");
         assert_eq!(needs_text(pernix_model::wire::Needs::default()), "");
+    }
+
+    #[test]
+    fn seal_restore_and_path_text() {
+        let sha = "ab".repeat(20);
+        let body = format!(
+            r#"{{"item":"it_0000000000","sealedCommit":"{sha}","paths":[
+            {{"path":"a.md","change":"changed","text":"@@ -1 +1 @@\n-x\n+y\n","truncated":false,"sealed":null,"current":null}},
+            {{"path":"b.bin","change":"added","text":null,"truncated":false,"sealed":null,"current":{{"size":3,"oid":"{sha}"}}}}]}}"#
+        );
+        let mut o = Vec::new();
+        human(&mut o, Shape::Seal, body.as_bytes(), Opts::default()).unwrap();
+        assert_eq!(
+            String::from_utf8(o).unwrap(),
+            format!(
+                "it_0000000000  sealed at {sha}\n\nchanged  a.md\n@@ -1 +1 @@\n-x\n+y\n\nadded  b.bin\n  binary or over 64 KiB: sealed -, current 3 bytes {sha}\n"
+            )
+        );
+        let body = br#"{"item":"it_0000000000","paths":[{"path":"a.md","change":"changed"}]}"#;
+        let mut o = Vec::new();
+        human(&mut o, Shape::Restore, body, Opts::default()).unwrap();
+        assert_eq!(
+            String::from_utf8(o).unwrap(),
+            "restored it_0000000000: changed a.md\n"
+        );
+        let mut o = Vec::new();
+        human(
+            &mut o,
+            Shape::Other,
+            br#"{"path":"/x/items/it_1"}"#,
+            Opts::default(),
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(o).unwrap(), "/x/items/it_1\n");
+    }
+
+    /// Q-D1: restore's human-only refusal prints restore text; other shapes keep the rule text.
+    #[test]
+    fn restore_refusal_text() {
+        let body = br#"{"kind":"rule","detail":{"rule":{"human-only":{"action":"override"}}},"message":"only the human may override"}"#;
+        let mut e = Vec::new();
+        assert_eq!(refusal(&mut e, body, Shape::Restore), Ok(10));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "rule: only the human may restore a sealed item\n"
+        );
+        let mut e = Vec::new();
+        assert_eq!(refusal(&mut e, body, Shape::Applied), Ok(10));
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "rule: only the human may override\n"
+        );
     }
 
     #[test]

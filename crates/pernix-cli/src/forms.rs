@@ -23,6 +23,9 @@ pub const SEARCH: (&str, &str) = ("GET", "/api/board/search");
 pub const CREATE: (&str, &str) = ("POST", "/api/items");
 pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
+pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
+pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
+pub const ITEM_PATH: (&str, &str) = ("GET", "/api/items/{id}/path");
 pub const UPLOADS: (&str, &str) = ("POST", "/api/items/{id}/uploads");
 pub const ATTACHMENT: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}");
 pub const RENDERED: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}/rendered");
@@ -116,6 +119,9 @@ pub const FORMS: &[Form] = &[
         svc: false,
     },
     f(&["item", "show"], ITEM),
+    f(&["item", "seal"], SEAL),
+    f(&["item", "restore"], RESTORE),
+    f(&["item", "path"], ITEM_PATH),
     f(&["item", "upload"], UPLOADS),
     f(&["item", "download"], ATTACHMENT),
     f(&["item", "render"], RENDERED),

@@ -10,8 +10,8 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
-    Applied, Board, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered, Revoked,
-    SessionToken, Staged, SystemStatus,
+    Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered,
+    Revoked, SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
 
@@ -411,6 +411,25 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
         assert!(text.contains(want), "{want}: {text}");
     }
     fail(&["item", "show", bogus], 16);
+
+    // R4.10-11: item path; show changes and restore of an unsealed item refuse with the store code.
+    let p = roundtrip!(ItemPath<'_>, json(&["item", "path", x]));
+    let dir = p["path"].as_str().unwrap();
+    assert!(dir.ends_with(x), "{dir}");
+    assert_eq!(ok(&["item", "path", x]), format!("{dir}\n"));
+    fail(&["item", "path", bogus], 16);
+    fail(&["item", "seal", x], 11);
+    fail(&["item", "seal", bogus], 16);
+    fail(&["item", "restore", x], 11);
+    fail(&["item", "restore", bogus], 16);
+    // Q-D1: an agent's restore gets the CLI's own restore text.
+    let env = claim_env(A);
+    let o = pernix(d, fakes, &["item", "restore", x], &env_ref(&env));
+    assert_eq!(o.status.code(), Some(10));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "rule: only the human may restore a sealed item\n"
+    );
 
     let f = w.file("up.bin", b"\x00\x01bytes");
     let staged = roundtrip!(Staged, json(&["item", "upload", x, &f]));

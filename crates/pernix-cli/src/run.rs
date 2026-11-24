@@ -838,7 +838,7 @@ fn answer(
             let _ = out::json(out, body);
             return code.unwrap_or_else(|l| l.code());
         }
-        return match out::error(err, body) {
+        return match out::refusal(err, body, r.plan.shape) {
             Ok(c) => c,
             Err(l) => {
                 let _ = writeln!(err, "internal: undecodable error body from pernixd");
