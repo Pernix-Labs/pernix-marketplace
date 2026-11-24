@@ -150,3 +150,5 @@ run: run_7337d647eaea
 - 2026-11-24T00:37:29Z rework-minted — coord 17 round 1, task task_de354c75e189
 - 2026-11-24T00:40:58Z worker_done — coord 17, sha 71d6630, rework 1: pauseAt clock in Undo/window end/Request changes cases; 100/100 repeat-each=10
 - 2026-11-24T00:40:59Z verify-minted — coord 17 round 2, task task_8b9577574fe6
+- 2026-11-24T00:42:21Z verdict — coord 17 APPROVE
+- 2026-11-24T00:42:21Z note — coord 17 Files widening accepted by C: web/e2e/attachments.spec.ts (markdown row now links to the annotation view after task 14); list in closeout
