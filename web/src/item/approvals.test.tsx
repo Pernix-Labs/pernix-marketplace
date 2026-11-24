@@ -3,6 +3,8 @@ import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import type { Applied, ItemView } from "../api";
+import { Button } from "../ui/Button";
+import { Menu } from "../ui/Menu";
 import { Toggle } from "../ui/Toggle";
 import { toastStore } from "../ui/toasts";
 
@@ -12,6 +14,8 @@ const H = vi.hoisted(() => ({
   busy: { approve: false, merge: false } as Busy,
   sent: [] as { body: unknown; key: string }[],
   reply: null as unknown,
+  /** Values for the next plain `useState` calls, in call order. */
+  next: [] as unknown[],
 }));
 
 vi.mock("preact/hooks", async (orig) => {
@@ -21,6 +25,7 @@ vi.mock("preact/hooks", async (orig) => {
     useState: (init: unknown) => {
       if (init && typeof init === "object" && "merge" in init)
         return [H.busy, (f: (b: Busy) => Busy) => (H.busy = f(H.busy))];
+      if (H.next.length) return [H.next.shift(), () => {}];
       return [typeof init === "function" ? init() : init, () => {}];
     },
     useRef: (init: unknown) => ({ current: init }),
@@ -81,6 +86,7 @@ beforeEach(() => {
   H.busy = { approve: false, merge: false };
   H.sent = [];
   H.reply = null;
+  H.next = [];
   toastStore.set(null);
 });
 
@@ -135,7 +141,13 @@ describe("Auto Approve set", () => {
   });
   test("menu: three keepOpen checkbox rows", () => {
     const s = html(
-      <AutoApprove view={v()} mobile={false} opener={{ current: null }} onClose={() => {}} />,
+      <AutoApprove
+        view={v()}
+        mobile={false}
+        opener={{ current: null }}
+        closer={{ current: null }}
+        onClose={() => {}}
+      />,
     );
     expect(s.match(/role="menuitemcheckbox"/g)?.length).toBe(3);
     expect(s.match(/aria-checked="true"/g)?.length).toBe(2);
@@ -146,6 +158,7 @@ describe("Auto Approve set", () => {
       view: v(),
       mobile: true,
       opener: { current: null },
+      closer: { current: null },
       onClose: (s) => got.push(s),
     }) as VNode<{ footer: VNode<{ onClick(): void; children: string }>[]; title: string }>;
     expect(n.props.title).toBe("Auto Approve");
@@ -175,6 +188,34 @@ describe("sends", () => {
     expect(s.match(/aria-busy="true"/g)?.length).toBe(2);
     expect(s).toContain('aria-checked="false"');
     expect(s).toContain(">Requirements, Design</button>");
+    // Focusable while busy so overlay focus restore lands on the trigger (R14.4).
+    expect(s).not.toMatch(/ disabled/);
+    expect(s).toContain('aria-disabled="true"');
+    expect(s).toContain('aria-readonly="true"');
+  });
+  test("while busy activation is ignored", async () => {
+    H.busy = { approve: true, merge: true };
+    const p = panel(v());
+    (find(p, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
+    const t = find(p, Toggle) as unknown as VNode<Parameters<typeof Toggle>[0]>;
+    (find(Toggle(t.props), "button") as unknown as VNode<{ onClick(): void }>).props.onClick();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(H.sent).toHaveLength(0);
+  });
+  test("closing the menu via its trigger sends the changed set", async () => {
+    H.reply = ok(v());
+    H.next = [await import("./approvals"), true];
+    const p = panel(v());
+    const a = find(p, AutoApprove) as unknown as VNode<Parameters<typeof AutoApprove>[0]>;
+    const menu = AutoApprove(a.props) as VNode<{ groups: { items: { onSelect(): void }[] }[] }>;
+    expect(menu.type).toBe(Menu);
+    menu.props.groups[0].items[2].onSelect();
+    (find(p, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0].body).toEqual({
+      kind: "set-auto-approve",
+      set: ["requirements", "design", "tasks"],
+    });
   });
   test("refusal: rule text toast, nothing applied", async () => {
     H.reply = {

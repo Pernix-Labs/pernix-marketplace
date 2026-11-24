@@ -55,11 +55,14 @@ export function AutoApprove({
   view,
   mobile,
   opener,
+  closer,
   onClose,
 }: {
   view: ItemView;
   mobile: boolean;
   opener: RefObject<HTMLElement | null>;
+  /** Set to the close path, so the trigger's toggle-close sends a changed set too. */
+  closer: { current: (() => void) | null };
   onClose(set: DocKind[] | null): void;
 }) {
   const { writable } = useLive();
@@ -74,6 +77,7 @@ export function AutoApprove({
   };
   // Menu re-runs its focus effect when onClose changes, so it gets one stable function.
   const close = useRef(() => onClose(changed(view, cur.current))).current;
+  closer.current = mobile ? () => onClose(null) : close;
   if (!mobile)
     return (
       <Menu

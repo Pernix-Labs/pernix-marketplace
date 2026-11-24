@@ -47,6 +47,7 @@ function Approvals({
   const [busy, setBusy] = useState({ approve: false, merge: false });
   const [lost, setLost] = useState<(() => void) | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const closer = useRef<(() => void) | null>(null);
   const size = mobile ? "touch" : "sm";
   const approve =
     (["requirements", "design", "tasks"] as const)
@@ -87,11 +88,17 @@ function Approvals({
                   aria-haspopup={mobile ? "dialog" : "menu"}
                   aria-expanded={open}
                   aria-busy={busy.approve}
-                  disabled={!writable || busy.approve}
+                  aria-disabled={busy.approve || undefined}
+                  disabled={!writable}
                   title={off}
                   onPointerEnter={approvals.prefetch}
                   onFocus={approvals.prefetch}
-                  onClick={() => (open ? setOpen(false) : gesture(() => setOpen(true)))}
+                  onClick={() => {
+                    // Busy stays focusable (not `disabled`) so the overlay's focus restore lands here.
+                    if (busy.approve) return;
+                    if (open) closer.current?.();
+                    else gesture(() => setOpen(true));
+                  }}
                 >
                   {approve}
                 </Button>
@@ -100,6 +107,7 @@ function Approvals({
                     view={v}
                     mobile={mobile}
                     opener={opener}
+                    closer={closer}
                     onClose={(s) => {
                       setOpen(false);
                       if (s) void send(mod, "approve", { kind: "set-auto-approve", set: s });
@@ -117,7 +125,8 @@ function Approvals({
               label="Auto Merge"
               size={mobile ? "touch" : "md"}
               checked={v.autoMerge}
-              disabled={!writable || busy.merge}
+              disabled={!writable}
+              readOnly={busy.merge}
               onChange={() =>
                 gesture((m) => send(m, "merge", { kind: "set-auto-merge", on: !v.autoMerge }))
               }
