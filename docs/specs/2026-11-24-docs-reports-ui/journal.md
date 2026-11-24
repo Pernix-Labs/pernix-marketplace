@@ -165,3 +165,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:56:22Z closeout — all 19 coords approved; closeout worker 5631d6c (stale controls.css header); completedAt 2026-11-24T00:56:22Z
 - 2026-11-24T01:02:51Z note — review round 1 (independent, assisted-review): RV1-RV4 bugs, RV5 a11y, RV6-RV12 nits. Fixing RV1-RV9, RV11, RV12 in two workers (spec-rva, spec-rvb). RV10 (refusal check and ask state machine duplicated across 5 modules) not fixed: refactor of tested working code, listed in verdict ask
 - 2026-11-24T01:07:05Z note — RV2 RV3 merged 80a8804 (sender() holds one key until reply; useNotes tagged by at; Panel keyed name+at); no over lines; entry 40158
+- 2026-11-24T01:11:17Z note — RV1 RV4-RV9 RV11 RV12 merged a9b0f47; KINDS exported from board/Card.tsx (entry already held the array; lazy chunks import it, entry gains no import, +4 B export), reportOf in reports/cap.ts; widened board/Card.tsx, item/Header.tsx (accepted by C). RV4 wiring in ItemPage pending; entry 40164
