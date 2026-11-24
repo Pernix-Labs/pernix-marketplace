@@ -296,3 +296,44 @@ test("leave guard: unsaved note text asks Discard changes?", async ({ page, fake
   await expect(page).toHaveURL(`/items/${SPEC}/docs?doc=requirements`);
   expect(kinds(fake)).toEqual([]);
 });
+
+test.describe("attachment change", () => {
+  const TASKS = `/items/${SPEC}/attachments/${AT.tasks}`;
+  /** In-app move, as a record line link or browser back would make it. */
+  const go = (page: Page, to: string) =>
+    page.evaluate((to) => {
+      history.pushState({ px: true }, "", to);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, to);
+
+  test("B shows only its own notes; selection and drafts do not carry over", async ({
+    page,
+    fake,
+  }) => {
+    await open(page, fake);
+    await expect(cards(page)).toHaveCount(2);
+    await gutter(page, 3, 4).click();
+    await expect(selbar(page)).toBeVisible();
+    await go(page, TASKS);
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    await expect(cards(page)).toHaveCount(0);
+    await expect(reqbar(page)).toHaveCount(0);
+    await expect(selbar(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(DESIGN);
+    await expect(cards(page)).toHaveCount(2);
+  });
+
+  test.describe(() => {
+    test.use({ allowed: [/Failed to load resource/] });
+    test("B's notes read failing never shows A's cards", async ({ page, fake }) => {
+      await open(page, fake);
+      await expect(cards(page)).toHaveCount(2);
+      await page.route(`**/attachments/${AT.tasks}/notes`, (r) => r.abort());
+      await go(page, TASKS);
+      await expect(page.getByRole("alert").filter({ hasText: "Retry" })).toBeVisible();
+      await expect(cards(page)).toHaveCount(0);
+      await expect(reqbar(page)).toHaveCount(0);
+    });
+  });
+});

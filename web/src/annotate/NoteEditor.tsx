@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import type { CommandKind, ItemView, LineRange, NoteView } from "../api";
 import { command } from "../client/routes";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
@@ -24,6 +24,17 @@ export async function save(item: string, cmd: CommandKind, key: string): Promise
     };
   }
   return { ok: false, text: null };
+}
+
+/** Holds one key until the daemon replies, so Save or Retry after a lost reply resends it (no duplicate note). */
+export function sender() {
+  let key: string | null = null;
+  return async (item: string, cmd: CommandKind): Promise<Saved> => {
+    key ??= crypto.randomUUID();
+    const r = await save(item, cmd, key);
+    if (r.ok || r.text) key = null;
+    return r;
+  };
 }
 
 export const cmdOf = (at: string, t: EditorProps["target"], body: string): CommandKind =>
@@ -64,7 +75,7 @@ export function NoteEditor({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const sent = useRef<{ key: string; body: string } | null>(null);
+  const [post] = useState(sender);
   const { writable: online } = useLive();
   const hint = useId();
   const dirty = text !== first;
@@ -74,12 +85,11 @@ export function NoteEditor({
     return () => onDirty?.(false);
   }, [dirty]);
 
-  const send = async (p: { key: string; body: string }) => {
-    sent.current = p;
+  const send = async () => {
     setBusy(true);
     setErr(null);
     setFailed(false);
-    const r = await save(item, cmdOf(at, target, p.body), p.key);
+    const r = await post(item, cmdOf(at, target, text));
     setBusy(false);
     if (r.ok) onSaved(r.view);
     else if (r.text) setErr(r.text);
@@ -101,7 +111,7 @@ export function NoteEditor({
             variant="secondary"
             size={size}
             disabled={!online || busy}
-            onClick={() => sent.current && void send(sent.current)}
+            onClick={() => void send()}
           >
             {RETRY}
           </Button>
@@ -117,7 +127,7 @@ export function NoteEditor({
           disabled={!text.trim() || !online || busy}
           aria-busy={busy}
           aria-describedby={online ? undefined : hint}
-          onClick={() => void send({ key: crypto.randomUUID(), body: text })}
+          onClick={() => void send()}
         >
           {SAVE}
         </Button>
