@@ -170,6 +170,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/session", On::Ui),
     r("DELETE", "/api/session", On::Cli),
     r("GET", "/api/board", On::Both),
+    r("GET", "/api/board/search", On::Both),
     r("POST", "/api/items", On::Both),
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
@@ -199,6 +200,7 @@ pub fn router() -> Router<Conn> {
             post(session_exchange).delete(session_revoke),
         )
         .route("/api/board", get(board))
+        .route("/api/board/search", get(search))
         .route("/api/items", post(create))
         .route("/api/items/{id}", get(item))
         .route("/api/items/{id}/commands", post(command))
@@ -677,6 +679,35 @@ async fn board(
     .await
 }
 
+/// `GET /api/board/search?text=&project=&repo=` (R2); a missing `text` is empty (422).
+#[derive(serde::Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    text: String,
+    project: Option<pernix_model::ProjectKey>,
+    repo: Option<pernix_model::RepoKey>,
+}
+
+async fn search(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    q: Result<Query<SearchQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Query(SearchQuery {
+        text,
+        project,
+        repo,
+    }) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let q = BoardQuery { project, repo };
+    with_core(&c.app, move |core, _| {
+        let mut out = Vec::new();
+        core.search(&q, &text, &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
 async fn create(
     _g: Gate,
     State(c): State<Conn>,
@@ -1126,7 +1157,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 22);
+        assert_eq!(ROUTES.len(), 23);
     }
 
     #[test]

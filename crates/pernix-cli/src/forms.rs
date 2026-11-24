@@ -19,6 +19,7 @@ pub const HEALTH: (&str, &str) = ("GET", "/healthz");
 pub const TOKEN: (&str, &str) = ("POST", "/api/session/token");
 pub const SESSION: (&str, &str) = ("DELETE", "/api/session");
 pub const BOARD: (&str, &str) = ("GET", "/api/board");
+pub const SEARCH: (&str, &str) = ("GET", "/api/board/search");
 pub const CREATE: (&str, &str) = ("POST", "/api/items");
 pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
@@ -100,6 +101,13 @@ pub const FORMS: &[Form] = &[
     f(&["open"], TOKEN),
     f(&["session", "revoke"], SESSION),
     f(&["item", "list"], BOARD),
+    Form {
+        words: &["item", "list"],
+        route: Some(SEARCH),
+        tag: None,
+        group: Some("text"),
+        svc: false,
+    },
     Form {
         words: &["item", "create"],
         route: Some(CREATE),

@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use pernix_model::wire::{
     ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemView,
     LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, Rendered, RepoState, Revoked,
-    SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{FlagSet, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,16 @@ pub enum Shape {
     /// `html` field bytes (`render`).
     Html,
     Other,
+}
+
+/// Board body with only the entries named in `hits` (`wire::SearchHits`); `None` if either
+/// is not the expected shape.
+pub fn keep(board: &[u8], hits: &Value) -> Option<Vec<u8>> {
+    let hits = SearchHits::deserialize(hits).ok()?;
+    let v: Value = serde_json::from_slice(board).ok()?;
+    let mut b = Board::deserialize(&v).ok()?;
+    b.entries.retain(|e| hits.ids.contains(&e.id));
+    serde_json::to_vec(&b).ok()
 }
 
 /// `--json`: body unchanged + LF.
