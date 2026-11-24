@@ -405,7 +405,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const STAGES = "src/item/stages.tsx";
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
-    [ITEM]: 13406,
+    [ITEM]: 13537,
     [DOCS]: 8068,
     [REPORTS]: 6746,
     [ANNOTATE]: 12856,
@@ -416,11 +416,11 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "src/item/ConfirmDialog.tsx": 1755,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 60153,
+    "/items/:id+stage": 60284,
     "/items/:id/docs": 59674,
     "/items/:id/reports": 58513,
-    "/items/:id/attachments/:at": 64245,
-    "/items/:id/attachments/:at+note": 69194,
+    "/items/:id/attachments/:at": 64412,
+    "/items/:id/attachments/:at+note": 69348,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
