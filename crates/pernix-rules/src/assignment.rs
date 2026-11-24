@@ -81,6 +81,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 pr.head = sha;
                 pr.ci = Ci::Pending;
                 pr.ci_at = st.at;
+                pr.checks = None;
+                pr.run_url = None;
                 st.push(item, Op::Push(sha));
                 Op::PrCi {
                     head: sha,

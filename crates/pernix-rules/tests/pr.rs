@@ -140,12 +140,10 @@ fn ci_per_head_and_reset_on_new_head() {
     let mut it = pr_item();
     it.assignments[0].end = None;
     let b = VecBoard::of(&[&it]);
-    let green = CommandKind::RecordCi {
-        head: sha(2),
-        ci: Ci::Green,
-        checks: None,
-        run_url: None,
-    };
+    let green = ci_with(
+        Some(vec![check("build", None)]),
+        Some("https://github.com/o/r/actions/runs/7"),
+    );
     run(&mut it, 1, green, &SYS, &b).unwrap();
     assert_eq!(it.pr.as_ref().unwrap().ci, Ci::Green);
 
@@ -160,6 +158,7 @@ fn ci_per_head_and_reset_on_new_head() {
     .unwrap();
     let pr = it.pr.as_ref().unwrap();
     assert_eq!((pr.head, pr.ci, pr.ci_at), (sha(3), Ci::Pending, NOW));
+    assert_eq!((pr.checks.as_ref(), pr.run_url.as_ref()), (None, None));
     assert_eq!(
         *last_op(&it),
         Op::PrCi {
