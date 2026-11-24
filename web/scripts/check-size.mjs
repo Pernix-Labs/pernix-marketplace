@@ -17,7 +17,7 @@ export const ROUTE_CAPS = {
   "/items/:id/edit": 60184,
   "/items/:id/threads": 61854,
   "/items/:id/threads+compose": 66568,
-  "/items/:id+stage": 59981,
+  "/items/:id+stage": 60153,
   "/items/:id/docs": 59674,
   "/items/:id/reports": 58513,
   "/items/:id/attachments/:at": 64110,

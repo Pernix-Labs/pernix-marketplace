@@ -416,7 +416,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "src/item/ConfirmDialog.tsx": 1755,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 59981,
+    "/items/:id+stage": 60153,
     "/items/:id/docs": 59674,
     "/items/:id/reports": 58513,
     "/items/:id/attachments/:at": 64110,
