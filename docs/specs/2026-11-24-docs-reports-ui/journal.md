@@ -126,3 +126,7 @@ run: run_7337d647eaea
 - 2026-11-24T00:04:28Z note — coord 8 rework 1 done b4befc0 (branch avataraps/spec-8-rework1, dispatch ctx_361d2550d067); +stage over by 26 B; merge held until coord 2 verify (ctx_9b18cfbda70d) finishes in spec worktree; then cap one-off, impl-done 8 --sha b4befc0, verify 8 round 2
 - 2026-11-24T00:06:12Z verdict — coord 2 APPROVE
 - 2026-11-24T00:06:14Z note — coord 2 APPROVE (notes for task 16: fake replays only 200s per key; round-cap/merge-permission flags only via flag.* helpers). coord 8 rework b4befc0 merged; cap one-off for +stage next
+- 2026-11-24T00:06:43Z note — coord 8 rework cap: only /items/:id/attachments/:at over (+7, chunk noise) -> 64245; +stage under
+- 2026-11-24T00:07:17Z note — caps raised 6182149 after coord 8 rework: /items/:id/attachments/:at 64110->64245
+- 2026-11-24T00:07:17Z worker_done — coord 8, sha b4befc0, rework 1: trigger-close sends changed set; busy controls stay focusable; caps 6182149
+- 2026-11-24T00:07:18Z verify-minted — coord 8 round 2, task task_0361edc29579
