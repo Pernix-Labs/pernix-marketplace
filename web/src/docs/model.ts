@@ -1,4 +1,6 @@
 import type { ActorView, DocKind, DocState, HistoryView, ItemView } from "../api";
+import { KINDS } from "../board/Card";
+import { assertNever } from "../text/never";
 import { approverText, gateText, viaText } from "../text/review";
 import { agoText, hash7, notesText, OPEN_NOTES, timeText } from "./text";
 
@@ -11,7 +13,6 @@ export type DocView =
   | "changed-after-approval"
   | "changes-requested";
 
-const KINDS: readonly DocKind[] = ["requirements", "design", "tasks"];
 const doc = (v: ItemView, d: DocKind): DocState | null => v.docs?.[KINDS.indexOf(d)] ?? null;
 
 export function defaultDoc(docs: readonly [DocState, DocState, DocState]): DocKind {
@@ -81,9 +82,11 @@ export function recordText(
         };
       case "auto-approve":
         return { text: `${by} · ${viaText(a.via)} · ${time}` };
-      default:
+      case "ui":
+      case "cli":
         return { text: `${by} · ${time} · ${viaText(a.via)} · hash ${hash7(a.hash)}` };
     }
+    return { text: assertNever(a.via, by) };
   }
   if (s.gate === "changes-requested" && s.changesOn) {
     const sub = v.submissions.filter((x) => x.target === s.changesOn).at(-1);

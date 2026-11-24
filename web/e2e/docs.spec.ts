@@ -115,6 +115,10 @@ const STATES: State[] = [
       await expect(record(page)).toHaveText(
         "Edited by claude after approval · back to Pending review · approval kept in history",
       );
+      await expect(page.getByRole("link", { name: "Request changes" })).toBeVisible();
+      await approve(page).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Approve Requirements" }).click();
+      await expect(head(page)).toContainText("RequirementsApproved");
     },
   },
   {

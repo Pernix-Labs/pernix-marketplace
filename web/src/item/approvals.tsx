@@ -2,6 +2,7 @@ import "./approvals.css";
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { Applied, CommandKind, DocKind, ItemView } from "../api";
+import { KINDS } from "../board/Card";
 import type { Result } from "../client/http";
 import { action, command } from "../client/routes";
 import { useLive } from "../live";
@@ -14,7 +15,6 @@ import { Checkbox } from "../ui/Checkbox";
 import { Menu } from "../ui/Menu";
 import { toast } from "../ui/toasts";
 
-const KINDS: DocKind[] = ["requirements", "design", "tasks"];
 export const FAILED = "Couldn't save. Try again.";
 
 /** The chosen set in `DocKind` order, or null when it equals the daemon's. */

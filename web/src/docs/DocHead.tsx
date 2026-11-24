@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { Applied, DocKind, EventView, ItemView } from "../api";
+import { KINDS } from "../board/Card";
 import { action, command, item } from "../client/routes";
 import { part } from "../item/panels";
 import { useLive } from "../live";
@@ -29,7 +30,7 @@ import {
   REQUEST_CHANGES,
 } from "./text";
 
-export const KINDS: readonly DocKind[] = ["requirements", "design", "tasks"];
+export { KINDS };
 
 export type ApproveAnswer =
   | { ok: true; applied: Applied }
@@ -200,7 +201,7 @@ export function DocHead({
               </p>
             )}
           </div>
-          {state === "pending-review" && !ro && current && (
+          {view.docs?.[KINDS.indexOf(doc)].gate === "pending-review" && !ro && current && (
             <div class="px-dochead__actions">
               <Link
                 href={`${base}/attachments/${current}`}

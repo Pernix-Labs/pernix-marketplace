@@ -1,11 +1,8 @@
 import type { AttachmentView, ItemView, QaView, RoundView, RunView } from "../api";
 
-export { reportCount } from "./count";
+import { reportOf } from "./cap";
 
-const isReport = (a: AttachmentView) =>
-  typeof a.kind === "object"
-    ? "review-report" in a.kind
-    : a.kind === "qa-case-review" || a.kind === "qa-run";
+export { reportCount } from "./count";
 
 const latest = (xs: AttachmentView[]) =>
   xs.reduce<AttachmentView | null>((l, a) => (l && l.at > a.at ? l : a), null);
@@ -50,7 +47,7 @@ export function reportRows(v: ItemView): {
 }
 
 export const defaultReport = (v: ItemView): string | null =>
-  latest(v.attachments.filter(isReport))?.id ?? null;
+  latest(v.attachments.filter(reportOf))?.id ?? null;
 
 export function runSummary(run: RunView): {
   pass: number;

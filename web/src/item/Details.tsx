@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
+import { KINDS } from "../board/Card";
 import { useLive } from "../live";
 import { actorText } from "../text/history";
 import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
@@ -36,10 +37,12 @@ function Approvals({
   view: v,
   mobile,
   set,
+  fresh,
 }: {
   view: ItemView;
   mobile: boolean;
   set?(v: ItemView, events: EventView[]): void;
+  fresh?(): Promise<ItemView | null>;
 }) {
   const { writable } = useLive();
   const [mod, setMod] = useState<Mod | null>(null);
@@ -50,8 +53,7 @@ function Approvals({
   const closer = useRef<(() => void) | null>(null);
   const size = mobile ? "touch" : "sm";
   const approve =
-    (["requirements", "design", "tasks"] as const)
-      .filter((k) => v.autoApprove.includes(k))
+    KINDS.filter((k) => v.autoApprove.includes(k))
       .map(docLabel)
       .join(", ") || "None";
   const edit = v.writable && !terminal(v);
@@ -72,6 +74,7 @@ function Approvals({
     const a = await m.save(v.id, c);
     setBusy((b) => ({ ...b, [k]: false }));
     if (a?.itemView) set?.(a.itemView, a.events);
+    else if (a) void fresh?.();
   };
   const off = writable ? undefined : RECONNECT;
   return (
@@ -121,16 +124,19 @@ function Approvals({
           ))}
         {edit ? (
           <div aria-busy={busy.merge} title={off}>
-            <Toggle
-              label="Auto Merge"
-              size={mobile ? "touch" : "md"}
-              checked={v.autoMerge}
-              disabled={!writable}
-              readOnly={busy.merge}
-              onChange={() =>
-                gesture((m) => send(m, "merge", { kind: "set-auto-merge", on: !v.autoMerge }))
-              }
-            />
+            <dt class="px-sr-only">Auto Merge</dt>
+            <dd class="px-kv__val">
+              <Toggle
+                label="Auto Merge"
+                size={mobile ? "touch" : "md"}
+                checked={v.autoMerge}
+                disabled={!writable}
+                readOnly={busy.merge}
+                onChange={() =>
+                  gesture((m) => send(m, "merge", { kind: "set-auto-merge", on: !v.autoMerge }))
+                }
+              />
+            </dd>
           </div>
         ) : (
           <Kv k="Auto Merge">{v.autoMerge ? "On" : "Off"}</Kv>
@@ -158,12 +164,15 @@ export function Details({
   system,
   mobile,
   set,
+  fresh,
 }: {
   view: ItemView;
   system: SystemStatus | null;
   mobile?: boolean;
   /** `useItem().set`: a 200's `Applied.itemView` replaces the view. */
   set?(v: ItemView, events: EventView[]): void;
+  /** `useItem().fresh`: a 200 with no `itemView` re-reads the item. */
+  fresh?(): Promise<ItemView | null>;
 }) {
   const skips = v.skips.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
@@ -186,7 +195,7 @@ export function Details({
           {!mobile && <Kv k="Created">{createdText(v)}</Kv>}
         </dl>
       </Panel>
-      <Approvals view={v} mobile={!!mobile} set={set} />
+      <Approvals view={v} mobile={!!mobile} set={set} fresh={fresh} />
     </>
   );
 }

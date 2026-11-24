@@ -8,5 +8,5 @@
 }
 .px-approvals__checks {
   display: grid;
-  gap: var(--px-space-3, 12px);
+  gap: var(--space-3);
 }

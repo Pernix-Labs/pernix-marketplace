@@ -10,7 +10,7 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
-import { sortedFlags } from "../board/Card";
+import { KINDS, sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
@@ -41,8 +41,6 @@ import { part } from "./panels";
 import { prView } from "./pr";
 
 const confirm = part("Confirm", () => import("./confirm"));
-
-const DOCS = ["requirements", "design", "tasks"] as const;
 
 export const terminal = (v: ItemView) => v.status === "done" || v.status === "abandoned";
 
@@ -346,7 +344,9 @@ export function Header({
             {v.type === "spec" && v.docs && (
               <DocPips
                 gates={v.docs.map((d) => d.gate) as [DocGate, DocGate, DocGate]}
-                label={v.docs.map((d, i) => `${docLabel(DOCS[i])} ${gateLabel(d.gate)}`).join(", ")}
+                label={v.docs
+                  .map((d, i) => `${docLabel(KINDS[i])} ${gateLabel(d.gate)}`)
+                  .join(", ")}
               />
             )}
             {flags.map((f) => (

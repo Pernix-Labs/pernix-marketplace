@@ -75,8 +75,8 @@ function find(n: unknown, type: unknown): VNode<Record<string, never>> | null {
   }
   return null;
 }
-const panel = (view: ItemView, set = () => {}) => {
-  const frag = Details({ view, system: null, set }) as VNode<{ children: VNode[] }>;
+const panel = (view: ItemView, set = () => {}, fresh = async () => null) => {
+  const frag = Details({ view, system: null, set, fresh }) as VNode<{ children: VNode[] }>;
   const a = frag.props.children[1] as VNode<Record<string, unknown>>;
   return (a.type as (p: unknown) => VNode)(a.props);
 };
@@ -124,6 +124,16 @@ describe("rows per type and state", () => {
       expect(s).toContain("Requirements, Design");
       expect(s).toContain(">On<");
     });
+  test("every Approvals row is a dt/dd pair, the Auto Merge switch too", () => {
+    for (const view of [v(), v({ type: "one-off" }), v({ status: "done" })]) {
+      const s = html(<Details view={view} system={null} />);
+      const dl = s.slice(s.lastIndexOf("<dl"), s.lastIndexOf("</dl>"));
+      const n = view.type === "spec" ? 2 : 1;
+      expect(dl.match(/<div[^>]*><dt[^>]*>[^<]+<\/dt><dd/g)?.length).toBe(n);
+      expect(dl.match(/<dt/g)?.length).toBe(n);
+      expect(dl).toMatch(/<dt[^>]*>Auto Merge<\/dt>/);
+    }
+  });
   test("shell offline: disabled with Reconnect hint", () => {
     H.writable = false;
     const s = html(<Details view={v()} system={null} />);
@@ -181,6 +191,17 @@ describe("sends", () => {
     expect(H.sent[0].body).toEqual({ kind: "set-auto-merge", on: true });
     await vi.waitFor(() => expect(set).toHaveBeenCalledWith(daemon, []));
     expect(H.busy.merge).toBe(false);
+  });
+  test("Toggle: a 200 with itemView null re-reads the item with fresh()", async () => {
+    H.reply = ok(null);
+    const set = vi.fn();
+    const fresh = vi.fn(async () => null);
+    const toggle = find(panel(v(), set, fresh), Toggle) as unknown as VNode<{
+      onChange(c: boolean): void;
+    }>;
+    toggle.props.onChange(true);
+    await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
+    expect(set).not.toHaveBeenCalled();
   });
   test("while busy the view's value stays and the trigger is aria-busy", () => {
     H.busy = { approve: true, merge: true };

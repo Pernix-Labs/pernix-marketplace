@@ -87,6 +87,7 @@ describe("match", () => {
     "/items/it_0123456789A",
     "/items/IT_0123456789",
     `/items/${ID}/overview`,
+    `/items/${ID}/foo`,
     `/items/${ID}/Docs`,
     `/items/${ID}/attachments/at_123`,
     `/items/${ID}/attachments/${ID}`,
