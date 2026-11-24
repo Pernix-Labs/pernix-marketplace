@@ -1,13 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
-import type { ItemView, NoteView } from "../api";
+import type { ItemView, NoteState, NoteView } from "../api";
 import { timeText } from "../docs/text";
 import { actorText } from "../text/history";
+import { noteStateText } from "../text/review";
+import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { toast } from "../ui/toasts";
 import * as deletes from "./deletes";
 import type { EditorProps } from "./NoteEditor";
-import { countsText, DELETE, EDIT, metaText, SENT } from "./text";
+import { countsText, DELETE, EDIT, metaText } from "./text";
 
 export const cardId = (n: NoteView) => `px-note-${n.id}`;
 
@@ -59,13 +61,14 @@ export function Notes(p: {
   onEdit(n: NoteView): void;
   onDelete(n: NoteView): void;
 }) {
-  const drafts = p.notes.filter((n) => n.state === "draft").length;
-  const now = Date.now();
+  const counts: Record<NoteState, number> = { draft: 0, sent: 0 };
+  for (const n of p.notes) counts[n.state]++;
+  const now = useNow();
   return (
     <>
       <header class="px-notes__head">
         <h2 class="px-notes__title">Notes</h2>
-        <span class="px-notes__count">{countsText(drafts, p.notes.length - drafts)}</span>
+        <span class="px-notes__count">{countsText(counts)}</span>
       </header>
       {p.notes.map((n) => (
         <article key={n.id} id={cardId(n)} class="px-note">
@@ -75,7 +78,7 @@ export function Notes(p: {
             <p class="px-note__meta">{metaText(actorText(n.author), timeText(n.at, now))}</p>
           </div>
           {n.state === "sent" ? (
-            <span class="px-note__sent">{SENT}</span>
+            <span class="px-note__sent">{noteStateText(n.state)}</span>
           ) : (
             n.author === "human" &&
             !p.ro && (

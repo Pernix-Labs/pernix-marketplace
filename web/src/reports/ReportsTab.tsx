@@ -6,6 +6,7 @@ import { useRendered } from "../docs/rendered";
 import { timeText } from "../docs/text";
 import type { PartProps } from "../item/panels";
 import { Link, navigate, useRoute } from "../router";
+import { actorText } from "../text/history";
 import { phaseText, verdictText } from "../text/review";
 import { useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
@@ -42,8 +43,6 @@ const VerdictChip = ({ v }: { v: Verdict | null }) =>
 
 const Actor = ({ a }: { a: ActorView | null }) =>
   a === null ? null : a === "system" ? <span>system</span> : <Assignee assignee={a} />;
-
-const name = (a: ActorView) => (typeof a === "object" ? a.agent.agent : a);
 
 type RowProps = {
   href: string | null;
@@ -153,7 +152,7 @@ export function ReportsTab({ view }: PartProps) {
                     {phaseText("cases")}
                     <VerdictChip v={c.caseVerdict} />
                     {c.caseReviewer && (
-                      <span class="px-rlist__meta">{reviewedBy(name(c.caseReviewer))}</span>
+                      <span class="px-rlist__meta">{reviewedBy(actorText(c.caseReviewer))}</span>
                     )}
                   </>
                 }

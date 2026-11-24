@@ -98,7 +98,7 @@ test("rows: rounds, Running round without a link, QA phase 1 and run rows", () =
     /<div class="px-rlist__row"><span class="px-rlist__head">Round 2<span class="px-result px-result--running">Running<\/span>/,
   );
   expect(h).toContain("Phase 1 · cases");
-  expect(h).toContain("Reviewed by human");
+  expect(h).toContain("Reviewed by you");
   expect(h).toContain("cases.md");
   expect(h).toContain("Phase 2 · run 1");
   expect(h).toContain('<span class="px-result px-result--fail">FAIL</span>');

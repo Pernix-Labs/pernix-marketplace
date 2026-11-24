@@ -29,6 +29,22 @@ const io = vi.hoisted(() => ({
   command: vi.fn(),
 }));
 vi.mock("../client/routes", () => io);
+const clock = vi.hoisted(() => ({ now: 0 }));
+vi.mock("../time", async (orig) => ({
+  ...(await orig<typeof import("../time")>()),
+  useNow: () => clock.now,
+}));
+const words = vi.hoisted(() => ({ states: [] as string[] }));
+vi.mock("../text/review", async (orig) => {
+  const m = await orig<typeof import("../text/review")>();
+  return {
+    ...m,
+    noteStateText: (s: Parameters<typeof m.noteStateText>[0]) => {
+      words.states.push(s);
+      return m.noteStateText(s);
+    },
+  };
+});
 const { useNotes } = await import("./notes");
 const { cmdOf, save, sender } = await import("./NoteEditor");
 const { Notes } = await import("./NotesPanel");
@@ -87,18 +103,41 @@ test("useNotes reads once per view identity", async () => {
   expect(io.notes).toHaveBeenCalledTimes(2);
 });
 
-test("after a network failure the next Save resends the same key until a reply arrives", async () => {
+const lost = { ok: false, fail: { type: "network" } };
+const replied = { ok: true, status: 200, value: { itemView: oneOff } };
+const keysSent = () => io.command.mock.calls.map((c) => c[2]);
+
+test("lost reply then Save with the same text resends the same key", async () => {
   io.command.mockReset();
   const send = sender();
-  io.command.mockResolvedValueOnce({ ok: false, fail: { type: "network" } });
+  const add = cmdOf(AT.file, { lines: { start: 1, end: 1 } }, "a");
+  io.command.mockResolvedValueOnce(lost).mockResolvedValueOnce(replied);
+  await send(oneOff.id, add);
+  await send(oneOff.id, add);
+  const [k0, k1] = keysSent();
+  expect(k1).toBe(k0);
+});
+
+test("lost reply then edit and Save sends a new key, so no idempotency-conflict", async () => {
+  io.command.mockReset();
+  const send = sender();
+  io.command.mockResolvedValueOnce(lost).mockResolvedValueOnce(replied);
+  await send(oneOff.id, cmdOf(AT.file, { note: draft }, "a"));
+  await send(oneOff.id, cmdOf(AT.file, { note: draft }, "a, edited"));
+  const [k0, k1] = keysSent();
+  expect(k1).not.toBe(k0);
+});
+
+test("add editor moved to another range after a lost reply sends a new key", async () => {
+  io.command.mockReset();
+  const send = sender();
+  io.command.mockResolvedValueOnce(lost).mockResolvedValueOnce(lost).mockResolvedValueOnce(replied);
   await send(oneOff.id, cmdOf(AT.file, { lines: { start: 1, end: 1 } }, "a"));
-  io.command.mockResolvedValueOnce({ ok: true, status: 200, value: { itemView: oneOff } });
-  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 1, end: 1 } }, "a, edited"));
-  io.command.mockResolvedValueOnce({ ok: true, status: 200, value: { itemView: oneOff } });
-  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 2, end: 2 } }, "b"));
-  const keys = io.command.mock.calls.map((c) => c[2]);
-  expect(keys[1]).toBe(keys[0]);
-  expect(keys[2]).not.toBe(keys[0]);
+  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 2, end: 3 } }, "a"));
+  await send(oneOff.id, cmdOf(AT.file, { lines: { start: 2, end: 3 } }, "a"));
+  const [k0, k1, k2] = keysSent();
+  expect(k1).not.toBe(k0);
+  expect(k2).toBe(k1);
 });
 
 test("useNotes: a new attachment starts loading and a failed read never shows the old cards", async () => {
@@ -134,4 +173,28 @@ test("cards: Edit only on own drafts while writable; sent shows Sent", () => {
   const r = html(true);
   expect(r).not.toContain(">Edit<");
   expect(r).toContain("<p>Note 1</p>");
+});
+
+test("cards: state words come from noteStateText (R14.1)", () => {
+  words.states = [];
+  renderToString(
+    <Notes notes={[draft, sent]} ro={false} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+  );
+  expect(words.states).toContain("draft");
+  expect(words.states).toContain("sent");
+});
+
+test("cards: note times use useNow, so today's time drops the date", () => {
+  clock.now = draft.at;
+  const day = new Date(draft.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const html = renderToString(
+    <Notes notes={[draft]} ro={false} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+  );
+  expect(html).not.toContain(day);
+  clock.now = draft.at + 2 * 86_400_000;
+  expect(
+    renderToString(
+      <Notes notes={[draft]} ro={false} mobile={false} onEdit={() => {}} onDelete={() => {}} />,
+    ),
+  ).toContain(day);
 });
