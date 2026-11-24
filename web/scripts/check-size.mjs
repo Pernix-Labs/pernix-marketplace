@@ -21,7 +21,7 @@ export const ROUTE_CAPS = {
   "/items/:id/docs": 59674,
   "/items/:id/reports": 58513,
   "/items/:id/attachments/:at": 64245,
-  "/items/:id/attachments/:at+note": 69041,
+  "/items/:id/attachments/:at+note": 69194,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 20042,
