@@ -139,15 +139,17 @@ fn http_pr_data_runs_no_gh() {
     std::fs::create_dir_all(&bin).expect("stub dir");
     let marker = s.root.join("gh-ran");
     let stub = bin.join("gh");
-    std::fs::write(
-        &stub,
-        "#!/bin/sh\necho ran > \"$PNX_TEST_GH_MARKER\"\nexit 1\n",
-    )
-    .expect("stub");
+    // Absolute marker path baked in: daemon child spawns clear the env, so an env var would vanish.
+    let target = marker.to_str().expect("utf-8 marker path");
+    assert!(
+        !target.contains('\''),
+        "marker path must not contain a single quote"
+    );
+    std::fs::write(&stub, format!("#!/bin/sh\necho ran > '{target}'\nexit 1\n")).expect("stub");
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     // The stub works: run directly, it writes the marker.
     let _ = std::process::Command::new(&stub)
-        .env(MARKER_ENV, &marker)
+        .env_clear()
         .status()
         .expect("run stub");
     assert!(marker.exists(), "stub must write its marker");
