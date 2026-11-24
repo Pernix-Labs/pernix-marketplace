@@ -137,3 +137,6 @@ run: run_7337d647eaea
 - 2026-11-24T00:22:44Z rework-minted — coord 16 round 1, task task_364efef4654b
 - 2026-11-24T00:22:48Z note — coord 16 REJECT CR1 (confirm.spec.ts:131-132 SSE emit masks R10.9). CR1 folded into F9 one-off ctx_07cea05e99c3 (same file); rework task task_364efef4654b not dispatched: on F9 worker_done, merge, run impl-done coord 16 --sha <F9 sha>, mark task_364efef4654b completed, verify round 2
 - 2026-11-24T00:24:13Z note — F9 + coord 16 CR1 merged 2f13a3f (DocHead GETs item on mismatch, set(); stale-doc e2e without event). +note route over 25 B -> cap one-off
+- 2026-11-24T00:25:21Z note — caps raised d9b3cbd after F9: at+note 69041->69194 (69066); entry 40157
+- 2026-11-24T00:25:21Z worker_done — coord 16, sha 2f13a3f, rework 1 via F9 one-off: stale-doc e2e without event; caps d9b3cbd
+- 2026-11-24T00:25:21Z verify-minted — coord 16 round 2, task task_978c4d414aed
