@@ -201,6 +201,7 @@ impl Repo {
         // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
         let ttl = std::time::Duration::from_secs(24 * 3600);
         attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;
+        repo.finish_restore()?;
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
         if let Some(new) = redo {
@@ -448,35 +449,49 @@ impl Repo {
         let diffs = seal::paths(&self.git, &self.paths.data, &rel, &sealed)?;
         let blobs = seal::blobs(&self.git, &self.paths.data, &diffs)?;
         let crash = self.crash;
-        self.journal(&[&rel], now, Some(id), |_, touched| {
-            // Deletions first: an added file or symlink may stand where a sealed dir goes.
-            for d in diffs.iter().filter(|d| d.sealed.is_none()) {
-                let p = dir.join(&d.path);
-                remove(&p)?;
-                touched.push(p);
-            }
-            for d in &diffs {
-                let Some(oid) = &d.sealed else { continue };
-                let p = dir.join(&d.path);
-                if let Some(parent) = p.parent() {
-                    fs::create_dir_all(parent).map_err(io_err(parent))?;
-                }
-                let mut name = std::ffi::OsString::from(TMP_PREFIX);
-                name.push(p.file_name().unwrap_or_default());
-                let tmp = p.with_file_name(name);
-                fs::write(&tmp, &blobs[oid.as_str()]).map_err(io_err(&tmp))?;
-                crash::hit(crash, CrashPoint::AfterTmpWrite);
-                fs::rename(&tmp, &p).map_err(io_err(&p))?;
-                crash::hit(crash, CrashPoint::AfterRename);
-                touched.push(p);
-            }
-            Ok(())
+        // The tag lets a reopen finish a killed restore (R4.9).
+        let tag = format!("{RESTORE_TAG}{sealed}");
+        self.journal(&[&rel, &tag], now, Some(id), |_, touched| {
+            write_sealed(&dir, &diffs, &blobs, crash, touched)
         })?;
         self.persisted.remove(&id);
         if self.seal_check(id, now)?.0 != SealCheck::Match {
             return Err(StoreError::RestoreIncomplete { item: id });
         }
         Ok(diffs.iter().map(seal::Diff::view).collect())
+    }
+
+    /// R4.9: a restore intent left by a killed restore is finished before the scan stages its
+    /// dir, so the next commit holds exactly the sealed bytes, never a mix.
+    fn finish_restore(&mut self) -> Result<(), StoreError> {
+        let body = match fs::read(self.intent()) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io_err(&self.intent())(e)),
+        };
+        let mut recs = body.split(|&b| b == 0);
+        let (Some(rel), Some(tag)) = (recs.next(), recs.next()) else {
+            return Ok(());
+        };
+        // A torn tag means the restore never started writing.
+        let Some(sealed) = tag
+            .strip_prefix(RESTORE_TAG.as_bytes())
+            .and_then(|s| std::str::from_utf8(s).ok())
+            .filter(|s| GitSha::parse(s).is_ok())
+        else {
+            return Ok(());
+        };
+        let rel = String::from_utf8_lossy(rel);
+        let data = &self.paths.data;
+        let diffs = seal::paths(&self.git, data, &rel, sealed)?;
+        let blobs = seal::blobs(&self.git, data, &diffs)?;
+        write_sealed(
+            &data.join(&*rel),
+            &diffs,
+            &blobs,
+            self.crash,
+            &mut Vec::new(),
+        )
     }
 
     /// Item dir (worktree-relative) and the store commit that sealed it (R4.3).
@@ -1039,6 +1054,41 @@ fn no_identity(stderr: &str) -> bool {
     ]
     .iter()
     .any(|m| stderr.contains(m))
+}
+
+/// Second intent record of a restore: `:restore <sealed commit>` (no path starts with `:`).
+const RESTORE_TAG: &str = ":restore ";
+
+/// DS9 writes: deletions first (an added file or symlink may stand where a sealed dir goes),
+/// then each sealed blob via tmp + rename. Idempotent, so a reopen can rerun it.
+fn write_sealed(
+    dir: &Path,
+    diffs: &[seal::Diff],
+    blobs: &HashMap<String, Vec<u8>>,
+    crash: Option<CrashPoint>,
+    touched: &mut Vec<PathBuf>,
+) -> Result<(), StoreError> {
+    for d in diffs.iter().filter(|d| d.sealed.is_none()) {
+        let p = dir.join(&d.path);
+        remove(&p)?;
+        touched.push(p);
+    }
+    for d in diffs {
+        let Some(oid) = &d.sealed else { continue };
+        let p = dir.join(&d.path);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).map_err(io_err(parent))?;
+        }
+        let mut name = std::ffi::OsString::from(TMP_PREFIX);
+        name.push(p.file_name().unwrap_or_default());
+        let tmp = p.with_file_name(name);
+        fs::write(&tmp, &blobs[oid.as_str()]).map_err(io_err(&tmp))?;
+        crash::hit(crash, CrashPoint::AfterTmpWrite);
+        fs::rename(&tmp, &p).map_err(io_err(&p))?;
+        crash::hit(crash, CrashPoint::AfterRename);
+        touched.push(p);
+    }
+    Ok(())
 }
 
 fn remove(path: &Path) -> Result<(), StoreError> {

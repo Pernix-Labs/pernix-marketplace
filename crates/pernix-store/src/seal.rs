@@ -292,6 +292,9 @@ pub(crate) fn diff(
     let relative = format!("--relative={prefix}");
     let exclude = format!(":(exclude){prefix}{SEAL}");
     let args = [
+        // Unquoted non-ASCII names, so `split_diff` finds their headers (R4.2).
+        "-c",
+        "core.quotePath=false",
         "diff",
         "--no-color",
         "--no-ext-diff",

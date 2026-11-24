@@ -123,6 +123,8 @@ fn paths_and_diff_table() {
     tamper(&s, &data, &rel);
     fs::write(dir.join("bin.dat"), b"a\0b").unwrap();
     fs::write(dir.join("big.txt"), "x".repeat(70 * 1024)).unwrap();
+    // Quoted by git under the default core.quotePath (R4.2).
+    fs::write(dir.join("na\u{ef}ve.txt"), "caf\u{e9}\n").unwrap();
     // 9 text files of ~60 KiB: their diffs pass the 512 KiB total.
     let line = format!("{}\n", "y".repeat(63));
     for n in 0..9 {
@@ -139,6 +141,7 @@ fn paths_and_diff_table() {
         view("bin.dat", SealChange::Added),
         view("item.md", SealChange::Changed),
         view("loose.txt", SealChange::Added),
+        view("na\u{ef}ve.txt", SealChange::Added),
         view("notes.txt", SealChange::Added),
         view("state.json", SealChange::Removed),
     ];
@@ -170,6 +173,12 @@ fn paths_and_diff_table() {
     assert_eq!(
         by("loose.txt").text.as_deref(),
         Some("--- /dev/null\n+++ b/loose.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+    );
+    let uni = by("na\u{ef}ve.txt").text.as_deref().unwrap();
+    assert!(
+        uni.starts_with("diff --git a/na\u{ef}ve.txt b/na\u{ef}ve.txt\n")
+            && uni.contains("+caf\u{e9}\n"),
+        "{uni}"
     );
     let notes = by("notes.txt").text.as_deref().unwrap();
     assert!(

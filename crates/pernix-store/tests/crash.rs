@@ -9,6 +9,7 @@ mod support;
 #[path = "../../pernix-rules/tests/support/mod.rs"]
 mod rules;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
@@ -382,9 +383,27 @@ fn after_merge_update_ref_then_hand_edit() {
     }
 }
 
-/// R4.9: restore killed at each write crash point. Reopen leaves the sealed state or a
-/// tampered one (seal `Mismatch`) that a second restore brings to `Match`; the tampered bytes
-/// stay reachable on the data branch.
+/// Every file under `dir` with its bytes, keyed by item-relative path.
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let bytes = fs::read(&p).unwrap();
+                out.insert(p.strip_prefix(dir).unwrap().to_path_buf(), bytes);
+            }
+        }
+    }
+    out
+}
+
+/// R4.9: restore killed at each write crash point. After reopen and commit, with no second
+/// restore, the item dir and the committed tree hold exactly the sealed set or exactly the
+/// tampered set; the tampered bytes stay reachable on the data branch.
 fn crash_restore(p: CrashPoint) {
     let s = Scratch::new();
     let main = s.repo("a");
@@ -397,6 +416,7 @@ fn crash_restore(p: CrashPoint) {
     let data = a.data_dir().to_path_buf();
     let dir = a.item_dir(id).unwrap();
     drop(a);
+    let sealed_set = files(&dir);
     let sealed = fs::read(dir.join("item.md")).unwrap();
     // A foreign commit changes two files and adds one.
     let tampered = [&sealed[..], b"\nhand\n"].concat();
@@ -406,6 +426,7 @@ fn crash_restore(p: CrashPoint) {
     s.ok(&data, &["add", "-A"]);
     s.ok(&data, &["commit", "-q", "-m", "tamper"]);
     let sha = s.ok(&data, &["rev-parse", "HEAD"]).trim().to_owned();
+    let tampered_set = files(&dir);
 
     kill_op(&s, p, "restore");
 
@@ -434,15 +455,12 @@ fn crash_restore(p: CrashPoint) {
         .replace('\\', "/");
     let kept = s.git(&data, &["show", &format!("{sha}:{rel}/item.md")]);
     assert_eq!(kept.stdout, tampered, "{p:?}: tampered bytes lost");
-    match a.seal_check(id, Millis(220)).unwrap().0 {
-        SealCheck::Match => {}
-        SealCheck::Mismatch => {
-            a.restore_sealed(id, Millis(220)).unwrap();
-            assert_eq!(a.seal_check(id, Millis(221)).unwrap().0, SealCheck::Match);
-        }
+    let now = files(&dir);
+    if now == sealed_set {
+        assert_eq!(a.seal_check(id, Millis(220)).unwrap().0, SealCheck::Match);
+    } else {
+        assert_eq!(now, tampered_set, "{p:?}: mixed state");
     }
-    assert_eq!(fs::read(dir.join("item.md")).unwrap(), sealed, "{p:?}");
-    assert!(!dir.join("extra.txt").exists(), "{p:?}");
 }
 
 #[test]
