@@ -15,6 +15,12 @@ async function open(page: Page, fake: Fake) {
   await expect(page.locator(".px-note")).toHaveCount(2);
 }
 
+/** Freeze the page clock so only advance() moves it (a running clock races the 6 s window).
+ *  Not for navigation tests: page loads need the clock running. */
+async function pause(page: Page) {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+}
+
 const card = (page: Page, n: number) =>
   page
     .locator(".px-note")
@@ -37,6 +43,7 @@ async function remove(page: Page, fake: Fake, n: number) {
 
 test("Undo inside 6 s: no delete-note, card back with number and text", async ({ page, fake }) => {
   await open(page, fake);
+  await pause(page);
   await remove(page, fake, 2);
   await advance(page, fake, 5_000);
   expect(deletes(fake)).toEqual([]);
@@ -50,6 +57,7 @@ test("Undo inside 6 s: no delete-note, card back with number and text", async ({
 
 test("window end: exactly one delete-note", async ({ page, fake }) => {
   await open(page, fake);
+  await pause(page);
   await remove(page, fake, 2);
   await advance(page, fake, 5_800);
   expect(deletes(fake)).toEqual([]);
@@ -125,6 +133,7 @@ test("Request changes inside the window: delete completes before request-changes
   await page.clock.install();
   await page.goto(DESIGN);
   await expect(page.locator(".px-note")).toHaveCount(3);
+  await pause(page);
   await remove(page, fake, 2);
   await expect(page.locator(".px-reqbar")).toContainText("1 note");
 
