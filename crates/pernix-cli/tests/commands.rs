@@ -108,6 +108,56 @@ fn every_form_happy_path_and_rejection() {
     let x = w.create("one-off", "Walk");
     let y = w.create("one-off", "Follow-up");
 
+    // Deps, skips and reason set in the create request (R13.7).
+    let x_merge = format!("{x}:merge");
+    let v = w.ok(
+        h,
+        &[
+            "item",
+            "create",
+            "--type",
+            "one-off",
+            "--title",
+            "Gated",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--dep",
+            &y,
+            "--dep",
+            &x_merge,
+            "--skip",
+            "qa",
+            "--skip",
+            "pr",
+            "--skip-reason",
+            "small",
+        ],
+    );
+    let view = &v["itemView"];
+    let deps: Vec<_> = view["deps"]
+        .as_array()
+        .expect("deps")
+        .iter()
+        .map(|d| (d["target"].as_str(), d["until"].as_str()))
+        .collect();
+    assert_eq!(
+        deps,
+        [
+            (Some(y.as_str()), Some("start")),
+            (Some(x.as_str()), Some("merge"))
+        ],
+        "{v}"
+    );
+    assert_eq!(view["skips"], serde_json::json!(["qa", "pr"]), "{v}");
+    let last = view["history"].as_array().and_then(|h| h.last());
+    assert_eq!(
+        last.map(|e| &e["op"]["skips"]["reason"]),
+        Some(&"small".into()),
+        "{v}"
+    );
+
     // Draft fields.
     w.ok(h, &["item", "edit", &x, "--title", "Walk 2"]);
     let desc = w.file("desc.md", b"**d**");
