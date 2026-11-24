@@ -163,3 +163,4 @@ run: run_7337d647eaea
 - 2026-11-24T00:55:08Z verdict — coord 19 APPROVE
 - 2026-11-24T00:55:22Z note — all 19 coords approved; coord 19 verify re-ran web CI on 7df22b2 all green (64 criteria mapped). Closeout worker task_e9d31a689752 started (duplicate task_d5177842be3e cancelled)
 - 2026-11-24T00:56:22Z closeout — all 19 coords approved; closeout worker 5631d6c (stale controls.css header); completedAt 2026-11-24T00:56:22Z
+- 2026-11-24T01:02:51Z note — review round 1 (independent, assisted-review): RV1-RV4 bugs, RV5 a11y, RV6-RV12 nits. Fixing RV1-RV9, RV11, RV12 in two workers (spec-rva, spec-rvb). RV10 (refusal check and ask state machine duplicated across 5 modules) not fixed: refactor of tested working code, listed in verdict ask
