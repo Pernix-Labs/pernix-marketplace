@@ -789,6 +789,7 @@ impl Core {
             moves: d
                 .filter(|_| human && e.error.is_none())
                 .map(|d| d.moves_h.each_ref().map(move_view)),
+            skips: Some(e.skips),
         }
     }
 

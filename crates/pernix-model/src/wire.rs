@@ -471,6 +471,9 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub moves: Option<[MoveView<'a>; 9]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub skips: Option<Skips>,
 }
 
 /// Seal state of the item's committed files (P3 seals).

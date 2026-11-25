@@ -602,6 +602,7 @@ fn item_board_events() {
         writable: true,
         error: Some(TRICKY),
         moves: None,
+        skips: Some(Skips::NONE.with(Stage::Qa)),
     };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(

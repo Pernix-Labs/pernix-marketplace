@@ -149,3 +149,8 @@ Debug ceilings stay 10x. No ceiling was raised.
 | R6 | `web/src/annotate/blocks.ts` `parseBlocks` | add `data-sl` reading; `data-l` unchanged |
 
 Text tables note (R5.9 refusal code, mark-read refusals, `unread` absent vs false, paragraph line-number safe rule): design.md "Text tables note for the web spec (api-switch / later UI spec)".
+
+## 6. Foreman additions
+
+- **O1 `BoardEntry.skips`** shipped: always emitted (`[]` when none), so an absent key means an older daemon. Test: `board_moves_equal_item_moves_per_viewer` (`crates/pernix-daemon/tests/board_moves.rs`, y-skip step, human and agent viewers) and the `Board` roundtrip literal (`crates/pernix-model/tests/wire_roundtrip.rs`). Board budgets still hold: 300-item body 321 661 B (≤ 400 000), 2 allocs, 0 reallocs.
+- **O2 restore history op** left: the live event already exists (`report` frame `seal-restored`), and a history op needs a new `Op` union member and breaks the sealed history.
