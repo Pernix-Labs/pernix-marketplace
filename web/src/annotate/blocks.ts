@@ -1,6 +1,7 @@
 export type Block = { from: number; to: number; html: string };
 export type Unit = { from: number; to: number };
-export type DocBlock = Block & { first: number; count: number };
+/** `whole`: the block is its own single unit (no line units inside). */
+export type DocBlock = Block & { first: number; count: number; whole: boolean };
 export type Doc = { blocks: DocBlock[]; units: Unit[] };
 
 /** The slice of `Element` `parseBlocks` reads, so tests need no DOM; without `querySelectorAll` `parseDoc` keeps block units. */
@@ -106,10 +107,10 @@ export function parseDoc(html: string, parse: Parse = domParse): Doc {
     const first = all.length;
     for (const [k, x] of kept.entries())
       for (const e of x.els) e.setAttribute("data-row", String(first + k));
-    const blk = { ...b, html: el.innerHTML, first, count: Math.max(units.length, 1) };
-    // Block unit: the block object itself, so `units[b.first] === b` tells it from a line unit.
-    if (units.length) for (const u of units) all.push(u);
-    else all.push(blk);
+    const whole = !units.length;
+    const blk = { ...b, html: el.innerHTML, first, count: Math.max(units.length, 1), whole };
+    if (whole) all.push(blk);
+    else for (const u of units) all.push(u);
     blocks.push(blk);
   }
   return { blocks, units: all };

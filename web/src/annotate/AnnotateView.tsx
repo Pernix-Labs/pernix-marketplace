@@ -280,11 +280,10 @@ export function AnnotateView(props: PartProps) {
             style={{ "--px-gutter-ch": String(blocks.at(-1)?.to ?? 0).length }}
           >
             {blocks.map((b, i) => {
-              const whole = units[b.first] === b;
-              const hits = whole ? list.filter((n) => meets(n, b)) : [];
+              const hits = b.whole ? list.filter((n) => meets(n, b)) : [];
               return (
                 <div key={b.from} class="px-annotate__row" data-block={i}>
-                  {whole ? (
+                  {b.whole ? (
                     gutter(b.first, gutterLabel(b.from, b.to), "px-annotate__gutter")
                   ) : (
                     <div class="px-annotate__lines">
@@ -302,7 +301,7 @@ export function AnnotateView(props: PartProps) {
                   )}
                   <MarkdownHtml
                     html={b.html}
-                    class={`px-annotate__block${whole && inRange(b) ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
+                    class={`px-annotate__block${b.whole && inRange(b) ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
                   />
                   {!mobile && range && range.end >= b.from && range.end <= b.to && bar}
                 </div>

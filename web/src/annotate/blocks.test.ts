@@ -156,7 +156,7 @@ describe("parseDoc", () => {
     expect(ranges(BREAKS.link.html)).toEqual(["1-1", "2-2", "3-3"]);
     const code = doc(BREAKS.codeSpan.html);
     expect(code.units).toEqual([code.blocks[0]]);
-    expect(code.blocks[0]).toMatchObject({ from: 1, to: 2, first: 0, count: 1 });
+    expect(code.blocks[0]).toMatchObject({ from: 1, to: 2, first: 0, count: 1, whole: true });
     expect(ranges('<div data-l="1-3">\n<p>a\n<img src="x">\nb</p>\n</div>\n')).toEqual(["1-3"]);
     expect(
       ranges('<div data-l="2-3">\n<p>a</p>\n</div>\n<div data-l="5-5">\n<hr>\n</div>\n'),
@@ -165,6 +165,8 @@ describe("parseDoc", () => {
 
   it("containers drop, li keeps", () => {
     const { blocks, units } = doc(MIX_LINES);
+    expect(blocks.map((b) => b.whole)).toEqual(blocks.map((b) => units[b.first] === b));
+    expect(blocks.some((b) => !b.whole)).toBe(true);
     expect(blocks.map((b) => [b.from, b.first, b.count])).toEqual([
       [1, 0, 1],
       [3, 1, 3],
@@ -221,10 +223,10 @@ describe("parseDoc", () => {
   it("stub elements without children (no DOM) keep one unit per block", () => {
     const { blocks, units } = parseDoc("ignored", () => fixture);
     expect(units).toEqual(blocks);
-    expect(blocks.map((b) => [b.from, b.to, b.first, b.count])).toEqual([
-      [1, 1, 0, 1],
-      [3, 4, 1, 1],
-      [7, 9, 2, 1],
+    expect(blocks.map((b) => [b.from, b.to, b.first, b.count, b.whole])).toEqual([
+      [1, 1, 0, 1, true],
+      [3, 4, 1, 1, true],
+      [7, 9, 2, 1, true],
     ]);
   });
 });

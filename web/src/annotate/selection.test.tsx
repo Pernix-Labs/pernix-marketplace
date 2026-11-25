@@ -83,9 +83,9 @@ test("Escape clears the range and the DOM selection; other keys do nothing", () 
 
 test("domRange snaps to line units, block fallback", () => {
   const blocks = [
-    { from: 1, to: 1, html: "", first: 0, count: 1 },
-    { from: 3, to: 5, html: "", first: 1, count: 3 },
-    { from: 7, to: 9, html: "", first: 4, count: 2 },
+    { from: 1, to: 1, html: "", first: 0, count: 1, whole: true },
+    { from: 3, to: 5, html: "", first: 1, count: 3, whole: false },
+    { from: 7, to: 9, html: "", first: 4, count: 2, whole: false },
   ];
   const units = [blocks[0], ...[3, 4, 5].map((n) => ({ from: n, to: n })), { from: 7, to: 8 }];
   units.push({ from: 8, to: 8 });
