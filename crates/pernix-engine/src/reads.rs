@@ -108,7 +108,7 @@ impl Reads {
             self.marks.iter().map(|(&(i, t), &p)| (i, t, p)).collect();
         marks.sort_unstable_by_key(|&(i, t, _)| (i, t));
         // Serialized directly (no `Value` tree): allocations constant in the mark count.
-        let mut text = Vec::with_capacity(32 + marks.len() * 50);
+        let mut text = Vec::with_capacity(40 + marks.len() * 50);
         text.extend_from_slice(b"{\"baseline\":");
         serde_json::to_writer(&mut text, &self.baseline)?;
         text.extend_from_slice(b",\"marks\":");

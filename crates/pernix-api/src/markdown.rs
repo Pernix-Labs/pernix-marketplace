@@ -42,11 +42,15 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
         Vec::new()
     };
     let line = |off: usize| starts.partition_point(|&s| s <= off);
-    // R6 range: the depth-0 rule plus trailing lines of only blockquote `>` markers dropped.
-    let mark = |range: std::ops::Range<usize>| {
+    // R6 range: the depth-0 rule plus trailing lines of only blockquote `>` markers dropped. A
+    // line with more `>` than the `quotes` open around the block holds content (code `>`).
+    let mark = |range: std::ops::Range<usize>, quotes: usize| {
         let mut s = src[range.clone()].trim_end();
         while let Some(cut) = s.rfind('\n') {
-            if !s[cut..].chars().all(|c| c == '>' || c.is_whitespace()) {
+            let tail = &s[cut..];
+            if !tail.chars().all(|c| c == '>' || c.is_whitespace())
+                || tail.matches('>').count() > quotes
+            {
                 break;
             }
             s = s[..cut].trim_end();
@@ -65,6 +69,7 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
     for (ev, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
         let top = mode.lines && depth == 0;
         let in_quote = quotes.last() == Some(&true);
+        let depth_q = quotes.iter().filter(|&&q| q).count();
         if top && !matches!(ev, Event::End(_)) {
             // Lists can end past a trailing blank line; span only the block's own text.
             let end = range.start + src[range.clone()].trim_end().len();
@@ -77,7 +82,8 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
         match ev {
             Event::Start(tag) => {
                 depth += 1;
-                quotes.push(matches!(tag, Tag::BlockQuote(_)));
+                let is_quote = matches!(tag, Tag::BlockQuote(_));
+                quotes.push(is_quote);
                 let sl = match &tag {
                     Tag::Item | Tag::TableHead | Tag::TableRow => Some(""),
                     Tag::List(_) | Tag::BlockQuote(_) if in_quote => Some("\n"),
@@ -95,7 +101,9 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
                 closes.push(close);
                 out.extend(tag.map(Event::Start));
                 if let Some(nl) = sl.filter(|_| mode.lines) {
-                    out.push(Event::Html(format!("{}{nl}", mark(range)).into()));
+                    out.push(Event::Html(
+                        format!("{}{nl}", mark(range, depth_q + usize::from(is_quote))).into(),
+                    ));
                 }
             }
             Event::Text(text) if code.is_some() => {
@@ -139,7 +147,7 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
             Event::Html(s) | Event::InlineHtml(s) => out.push(Event::Text(s)),
             Event::Rule if mode.lines && in_quote => {
                 out.push(Event::Rule);
-                out.push(Event::Html(format!("{}\n", mark(range)).into()));
+                out.push(Event::Html(format!("{}\n", mark(range, depth_q)).into()));
             }
             ev => out.push(ev),
         }
@@ -553,6 +561,14 @@ mod tests {
         assert!(out.contains("<p>end</p>"), "{out}");
         assert_eq!(out.matches("data-sl=").count(), 26, "{out}");
         assert_safe(&out);
+        // A trailing code line of only `>` is content, not a quote marker line.
+        for (src, want) in [
+            ("- a\n\n      x\n      >\n", "<li data-sl=\"1-4\">"),
+            (">     x\n>     >\n", "<code data-sl=\"1-2\">"),
+        ] {
+            let out = lines(src);
+            assert!(out.contains(want), "{want:?} missing in {out}");
+        }
     }
 
     #[test]

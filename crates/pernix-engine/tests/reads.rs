@@ -448,7 +448,7 @@ fn damaged_marks_never_block_reads_or_posts() {
     let id = env.item(&mut core);
     let th = env.open(&mut core, id, &bot());
     env.reply(&mut core, id, th, &Actor::Human);
-    // Own post marks the thread read; the failed write keeps the mark in memory (R2.17).
+    // Own post marks the thread read (R2.6).
     assert_eq!(
         unread(&view(&mut core, id, &Actor::Human)).1,
         [false, false]
@@ -466,4 +466,45 @@ fn damaged_marks_never_block_reads_or_posts() {
         3
     );
     mark(&mut core, id, th, None);
+}
+
+#[test]
+fn failed_marks_write_reverts_mark_read_and_keeps_own_post_mark() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = env.item(&mut core);
+    let th = env.open(&mut core, id, &bot());
+    env.reply(&mut core, id, th, &bot());
+    let th2 = env.open(&mut core, id, &bot());
+    let p0 = post_id(&view(&mut core, id, &Actor::Human), 0);
+    assert_eq!(mark(&mut core, id, th, Some(p0)), p0);
+    let file = std::fs::read(env.reads_file()).unwrap();
+    // A directory at the tmp path makes `File::create` fail, so every save fails.
+    let tmp = env.data.join("reads.json.tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    assert!(matches!(
+        core.mark_read(id, th, None, &Actor::Human),
+        Err(CoreError::Unavailable("read-marks"))
+    ));
+    assert_eq!(std::fs::read(env.reads_file()).unwrap(), file);
+    assert_eq!(unread(&view(&mut core, id, &Actor::Human)).1, [false, true]);
+    // R2.17: the own post commits and marks its thread read in memory.
+    env.reply(&mut core, id, th, &Actor::Human);
+    assert_eq!(
+        unread(&view(&mut core, id, &Actor::Human)).1,
+        [false, false, false]
+    );
+    assert_eq!(std::fs::read(env.reads_file()).unwrap(), file);
+    std::fs::remove_dir(&tmp).unwrap();
+    mark(&mut core, id, th2, None);
+    let v: Value = serde_json::from_slice(&std::fs::read(env.reads_file()).unwrap()).unwrap();
+    let last = post_id(&view(&mut core, id, &Actor::Human), 2);
+    let marks = v["marks"].as_array().unwrap();
+    assert_eq!(marks.len(), 2, "{v}");
+    assert!(
+        marks
+            .iter()
+            .any(|m| m[1] == th.to_string() && m[2] == last.to_string()),
+        "{v}"
+    );
 }

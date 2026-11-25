@@ -26,14 +26,14 @@ Every name confirmed with `grep -n 'fn <test>' <file>` at 1d71928. No criterion 
 | R2.7 | `mark_read_emits_no_event_or_watch_hit` | `crates/pernix-daemon/tests/threads.rs` | 6 |
 | R2.8 | `mark_read_touches_no_repo_file_or_commit` | `crates/pernix-daemon/tests/threads.rs` | 6 |
 | R2.9 | `marks_written_atomically_in_data_dir` | `crates/pernix-engine/tests/reads.rs` | 5 |
-| R2.10 | `damaged_marks_moved_aside_and_reported` | `crates/pernix-engine/tests/reads.rs` | 5 |
+| R2.10 | `damaged_marks_moved_aside_and_reported`; `damaged_read_marks_show_in_system_status` (`crates/pernix-daemon/tests/auth.rs`, GET /api/system) | `crates/pernix-engine/tests/reads.rs` | 5, review |
 | R2.11 | `upgrade_baseline_reads_existing_posts` | `crates/pernix-engine/tests/reads.rs` | 5 |
 | R2.12 | `mark_read_unknown_item_or_thread_404` | `crates/pernix-daemon/tests/threads.rs` | 6 |
 | R2.13 | `never_opened_thread_shows_other_posts_unread` | `crates/pernix-engine/tests/reads.rs` | 5 |
 | R2.14 | `up_to_moves_mark_to_post` | `crates/pernix-engine/tests/reads.rs` | 5 |
 | R2.15 | `up_to_never_moves_back` | `crates/pernix-engine/tests/reads.rs` | 5 |
 | R2.16 | `mark_read_up_to_unknown_post_400` | `crates/pernix-daemon/tests/threads.rs` | 6 |
-| R2.17 | `damaged_marks_never_block_reads_or_posts` (one assertion changed in task 6: the own post marks the earlier agent post read, R2.6; verify 6 confirmed it still pins R2.17) | `crates/pernix-engine/tests/reads.rs` | 5, 6 |
+| R2.17 | `damaged_marks_never_block_reads_or_posts` (one assertion changed in task 6: the own post marks the earlier agent post read, R2.6; verify 6 confirmed it still pins R2.17); `failed_marks_write_reverts_mark_read_and_keeps_own_post_mark` (DS7 write failures) | `crates/pernix-engine/tests/reads.rs` | 5, 6, review |
 | R3.1 | `record_review_findings_served` | `crates/pernix-daemon/tests/reviews.rs` | 3 |
 | R3.2 | `findings_null_without_count_or_old_round` | `crates/pernix-daemon/tests/reviews.rs` | 3 |
 | R3.3 | `record_review_findings_in_fingerprint` | `crates/pernix-rules/tests/review.rs` | 3 |
@@ -50,7 +50,7 @@ Every name confirmed with `grep -n 'fn <test>' <file>` at 1d71928. No criterion 
 | R5.8 | `qa_case_review_case_flag` | `crates/pernix-cli/tests/commands.rs` | 4 |
 | R5.9 | `pass_with_changes_requested_case_is_422` | `crates/pernix-daemon/tests/reviews.rs` | 4 |
 | R5.10 | `no_case_data_any_verdict` | `crates/pernix-rules/tests/qa.rs` | 4 |
-| R6.1 | `per_line_marks` (unit) | `crates/pernix-api/src/markdown.rs` | 7 |
+| R6.1 | `per_line_marks` (unit; trailing code `>` line cases added in review) | `crates/pernix-api/src/markdown.rs` | 7, review |
 | R6.2 | `depth0_wrappers_unchanged` (unit) | `crates/pernix-api/src/markdown.rs` | 7 |
 | R6.3 | `no_marks_without_lines` (unit) | `crates/pernix-api/src/markdown.rs` | 7 |
 | R6.4 | `sanitizer_corpus` (unit, extended) | `crates/pernix-api/src/markdown.rs` | 7 |
@@ -108,8 +108,7 @@ NFR rows: `reads_rows_meet_their_bounds` (`crates/pernix-daemon/tests/alloc.rs`,
 
 ### Open review candidates (no test)
 
-- **RC1** DS7 write-failure paths: `mark_read` in-memory revert on save failure, and own-post marks-write failure (verify 5, verify 6).
-- **RC2** `crates/pernix-api/src/markdown.rs:46-52` trims a trailing `>`-only line; an indented code line of `>` at block end may get a range one line short (verify 7 round 2).
+None. RC1 and RC2 are pinned by tests (rows R2.17 and R6.1).
 
 ## 3. Render cost statement (RK2, design "Budgets", amendments A3)
 

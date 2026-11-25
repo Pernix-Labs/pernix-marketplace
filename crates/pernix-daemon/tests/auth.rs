@@ -438,3 +438,22 @@ async fn damaged_watch_journal_shows_in_system_status() {
     assert!(v["daemon"]["watchJournal"]["at"].as_u64().is_some(), "{v}");
     d.stop();
 }
+
+/// R2.10: read marks moved aside as damaged at start show in system status like the watch
+/// journal; a clean start leaves the field out.
+#[tokio::test(flavor = "current_thread")]
+async fn damaged_read_marks_show_in_system_status() {
+    let mut d = Daemon::new("auth-reads-damage");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    d.start();
+    let v = d.cli().get("/api/system").await.json();
+    assert!(v["daemon"].get("readMarks").is_none(), "{v}");
+    d.stop();
+    std::fs::write(d.data.join("reads.json"), "not json\n").expect("damage");
+    d.start();
+    let v = d.cli().get("/api/system").await.json();
+    assert!(v["daemon"]["readMarks"]["bytes"].as_u64() > Some(0), "{v}");
+    assert!(v["daemon"]["readMarks"]["at"].as_u64().is_some(), "{v}");
+    d.stop();
+}
