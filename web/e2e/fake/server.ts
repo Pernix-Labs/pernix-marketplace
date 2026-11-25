@@ -365,10 +365,21 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
   // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
   let onMarkRead = (id: string, th: string, body: unknown): CommandReply => {
+    // Daemon parses the body before the lookup: empty or non-JSON is `ApiError::Body`.
+    if (typeof body !== "object" || body === null) {
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "body", reason: "invalid JSON" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    }
     const t = items.get(id)?.threads.find((x) => x.id === th);
     if (!items.has(id)) return missing(id);
     if (!t) return missing(th);
-    const upTo = (body as MarkRead | null)?.upTo ?? t.posts.at(-1)?.id;
+    const upTo = (body as MarkRead).upTo ?? t.posts.at(-1)?.id;
     const at = t.posts.findIndex((p) => p.id === upTo);
     if (at < 0) {
       return {

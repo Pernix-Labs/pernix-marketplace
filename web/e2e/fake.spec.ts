@@ -945,6 +945,22 @@ test("mark-read route: 200, never back, 400 upTo, 404", async ({ fake }) => {
   ).rejects.toThrow();
 });
 
+test("mark-read empty or unparsable body is 400 body, as the daemon", async ({ fake }) => {
+  const cookie = await session(fake);
+  const th = fx.unread.threads[0].id;
+  for (const body of [undefined, "", "{", "null", "not json"]) {
+    const res = await fetch(readPath(fake, fx.UNREAD, th), {
+      method: "POST",
+      headers: { cookie, "Content-Type": "application/json" },
+      body,
+    });
+    expect([res.status, await res.json()]).toMatchObject([
+      400,
+      { kind: "bad-request", detail: { "bad-request": { field: "body" } } },
+    ]);
+  }
+});
+
 test("mark-read repeat same upTo and raced older upTo return the current mark", async ({
   fake,
 }) => {
