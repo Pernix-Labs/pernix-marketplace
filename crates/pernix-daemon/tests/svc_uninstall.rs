@@ -3,6 +3,7 @@
 
 mod support;
 
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use support::Svc;
@@ -130,8 +131,15 @@ fn purge_refusals() {
     let link = s.scratch.root.join("link-data");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     refused(&s, &link, true, "symlink");
-    // `/` is owned by root: the owner check refuses it first (filesystem-root is unit-tested).
-    refused(&s, Path::new("/"), true, "not-owned");
+    // The owner check runs first: `/` passes it only when the runner owns `/` too (root).
+    let root_reason = if std::fs::metadata("/").unwrap().uid()
+        == std::fs::metadata(&s.scratch.root).unwrap().uid()
+    {
+        "filesystem-root"
+    } else {
+        "not-owned"
+    };
+    refused(&s, Path::new("/"), true, root_reason);
     refused(&s, &s.home, true, "home");
     refused(&s, &s.scratch.root, true, "home");
     let repo = s.scratch.root.join("repo-data");
