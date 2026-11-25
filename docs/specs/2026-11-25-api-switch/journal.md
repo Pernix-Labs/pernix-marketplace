@@ -101,3 +101,4 @@ run: run_81a2f1524aba
 - 2026-11-25T06:03:39Z note — review fixes verified (independent, 4 commits fail-before/pass-after, no regression); closeout amended 12fe598; local CI record next
 - 2026-11-25T06:04:08Z note — local CI record worker task_f56e82d7e7d9 on 47d060d (macOS cargo+web, Windows cross-clippy, Linux check+cargo in ubuntu:24.04 non-root)
 - 2026-11-25T07:32:26Z note — local CI record 47d060d: macOS cargo all pass (1266/1288/236, 0 failed), macOS web all pass (vitest 1124, e2e 768 passed 77 skipped 0 failed), Windows cross-clippy 5/5 pass, Linux check pass (232), Linux cargo pass except pre-existing pernix-store ssh_default_skipped_when_user_has_one (fails identically on main 98ba47d; container git 2.43); record .claude/orca-spec/runs/run_81a2f1524aba/ci-record.md
+- 2026-11-25T07:32:58Z gate — ask gate_b4310b78b1f9 on task_c9249a6d165e (status completed): PR #22 verdict
