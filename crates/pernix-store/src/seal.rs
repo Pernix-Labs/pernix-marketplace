@@ -173,8 +173,9 @@ pub(crate) fn source(git: &Git, data: &Path, rel: &str) -> Result<Option<String>
         .map(|(sha, _)| sha.to_owned()))
 }
 
-/// DS6: paths of `<rel>/` differing between the tree of `sealed` and the disk, `seal` excluded,
-/// sorted by path bytes.
+/// DS6: paths of `<rel>/` differing between the tree of `sealed` and the disk, `seal` included
+/// so a tampered seal is restored, sorted by path bytes. A sealed path with an empty, `.` or `..`
+/// component is refused: restore writes only under the item dir (R4.8).
 pub(crate) fn paths(
     git: &Git,
     data: &Path,
@@ -195,13 +196,19 @@ pub(crate) fn paths(
         };
         let oid = String::from_utf8_lossy(rec[..tab].rsplit(|&b| b == b' ').next().unwrap_or(&[]));
         let path = String::from_utf8_lossy(&rec[tab + 1..]);
-        if let Some(p) = path.strip_prefix(&prefix).filter(|p| *p != SEAL) {
+        if let Some(p) = path.strip_prefix(&prefix) {
+            if p.split('/').any(|c| matches!(c, "" | "." | "..")) {
+                return Err(StoreError::Git {
+                    op: GitOp::Commit,
+                    code: None,
+                    stderr: format!("unsafe path in sealed tree: {path}").into(),
+                });
+            }
             old.insert(p.to_owned(), oid.into_owned());
         }
     }
     let mut files = Vec::new();
     walk(&data.join(rel), &mut Vec::new(), &mut files)?;
-    files.retain(|(p, _)| p != SEAL.as_bytes());
     let mut new = hash_files(git, data, &files)?;
     let mut out = Vec::new();
     for (path, oid) in old {
@@ -300,6 +307,9 @@ pub(crate) fn diff(
         "--no-ext-diff",
         "--no-textconv",
         "--no-renames",
+        // The user's diff.noprefix / diff.mnemonicPrefix would hide every header from `split_diff`.
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
         &relative,
         "-U3",
         sealed,

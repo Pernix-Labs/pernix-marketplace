@@ -411,7 +411,7 @@ async fn seal_and_path_routes_on_an_open_item() {
     let dir = Path::new(p["path"].as_str().expect("path"));
     assert!(dir.is_absolute() && dir.join("item.md").is_file(), "{p}");
     let e = err(&h.get(&format!("/api/items/{id}/seal")).await, 409);
-    assert_eq!(e["detail"]["store"]["code"], "seal-source-missing", "{e}");
+    assert_eq!(e["detail"]["store"]["code"], "not-tampered", "{e}");
     let restore = format!("/api/items/{id}/seal/restore");
     let e = err(&h.send("POST", &restore, Bytes::new()).await, 409);
     assert_eq!(e["detail"]["store"]["code"], "not-tampered", "{e}");

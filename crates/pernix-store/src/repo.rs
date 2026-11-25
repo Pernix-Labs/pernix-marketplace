@@ -201,7 +201,11 @@ impl Repo {
         // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
         let ttl = std::time::Duration::from_secs(24 * 3600);
         attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;
-        repo.finish_restore()?;
+        if let Err(e) = repo.finish_restore() {
+            // Never leave an intent that fails every open; the scan then reports the dir Tampered.
+            remove(&repo.intent())?;
+            repo.reports.push(e);
+        }
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
         if let Some(new) = redo {
@@ -414,9 +418,7 @@ impl Repo {
         if !self.own.contains(&login) {
             return Err(StoreError::NotOwnItem { login });
         }
-        if fs::symlink_metadata(dir.join(SEAL)).is_err()
-            || self.seal_check(id, now)?.0 == SealCheck::Match
-        {
+        if self.seal_check(id, now)?.0 == SealCheck::Match {
             return Err(StoreError::NotTampered { item: id });
         }
         let rel = item_dir(&login, id);
@@ -427,6 +429,8 @@ impl Repo {
             "-z",
             "--untracked-files=all",
             "--no-renames",
+            // Restore deletes every file the sealed tree lacks; an ignored one has no copy in git.
+            "--ignored=matching",
             "--",
             &prefix,
         ];
@@ -494,12 +498,17 @@ impl Repo {
         )
     }
 
-    /// Item dir (worktree-relative) and the store commit that sealed it (R4.3).
+    /// Item dir (worktree-relative) and the store commit that sealed it (R4.3). Never sealed
+    /// (no source, no `seal`): `NotTampered`.
     fn seal_source(&self, id: ItemId) -> Result<(String, String), StoreError> {
-        let (login, _) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
         let rel = item_dir(&login, id);
-        let sealed = seal::source(&self.git, &self.paths.data, &rel)?
-            .ok_or(StoreError::SealSourceMissing { item: id })?;
+        let Some(sealed) = seal::source(&self.git, &self.paths.data, &rel)? else {
+            return Err(match fs::symlink_metadata(dir.join(SEAL)) {
+                Err(_) => StoreError::NotTampered { item: id },
+                Ok(_) => StoreError::SealSourceMissing { item: id },
+            });
+        };
         Ok((rel, sealed))
     }
 
@@ -1060,7 +1069,8 @@ fn no_identity(stderr: &str) -> bool {
 const RESTORE_TAG: &str = ":restore ";
 
 /// DS9 writes: deletions first (an added file or symlink may stand where a sealed dir goes),
-/// then each sealed blob via tmp + rename. Idempotent, so a reopen can rerun it.
+/// then each sealed blob via tmp + rename, after removing a dir standing in its place.
+/// Idempotent, so a reopen can rerun it.
 fn write_sealed(
     dir: &Path,
     diffs: &[seal::Diff],
@@ -1076,6 +1086,10 @@ fn write_sealed(
     for d in diffs {
         let Some(oid) = &d.sealed else { continue };
         let p = dir.join(&d.path);
+        // A dir standing where a sealed file goes holds only added paths, deleted above.
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+            fs::remove_dir_all(&p).map_err(io_err(&p))?;
+        }
         if let Some(parent) = p.parent() {
             fs::create_dir_all(parent).map_err(io_err(parent))?;
         }

@@ -358,3 +358,215 @@ fn restore_success_touches_only_the_item_dir() {
         Err(StoreError::NotTampered { item: id })
     );
 }
+
+/// `git mktree` of `listing` (`ls-tree` lines) in `data`; returns the tree oid.
+fn mktree(s: &Scratch, data: &Path, listing: &str) -> String {
+    use std::io::Write as _;
+    let (_, vars) = s.env();
+    let mut c = std::process::Command::new("git")
+        .args(["mktree"])
+        .current_dir(data)
+        .env_clear()
+        .envs(vars)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin
+        .take()
+        .unwrap()
+        .write_all(listing.as_bytes())
+        .unwrap();
+    let out = c.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// Tree `tree` with `entry` (an `ls-tree` line) added in its subdir `dir`.
+fn graft(s: &Scratch, data: &Path, tree: &str, dir: &str, entry: &str) -> String {
+    let listing = s.ok(data, &["ls-tree", tree]);
+    if dir.is_empty() {
+        return mktree(s, data, &format!("{listing}{entry}\n"));
+    }
+    let (head, rest) = dir.split_once('/').unwrap_or((dir, ""));
+    let sub = s.ok(data, &["rev-parse", &format!("{tree}:{head}")]);
+    let new = graft(s, data, sub.trim(), rest, entry);
+    let tab = format!("\t{head}");
+    let dir_line = format!("040000 tree {new}{tab}");
+    let mut lines: Vec<&str> = listing.lines().filter(|l| !l.ends_with(&tab)).collect();
+    lines.push(&dir_line);
+    mktree(s, data, &(lines.join("\n") + "\n"))
+}
+
+#[test]
+fn restore_a_tampered_or_deleted_seal() {
+    let id = rules::id(1);
+    // The tamper commit rewrites the seal file itself.
+    let (s, main, data, rel) = setup();
+    let dir = data.join(&rel);
+    let sealed_files = files(&dir);
+    fs::write(dir.join("seal"), format!("sha256:{}\n", "0".repeat(64))).unwrap();
+    commit_all(&s, &data, &rel, "seal edit");
+    let mut a = open(&s, &main, 10);
+    assert_eq!(a.seal_check(id, Millis(11)).unwrap().0, SealCheck::Mismatch);
+    assert_eq!(
+        a.seal_paths(id).unwrap(),
+        vec![view("seal", SealChange::Changed)]
+    );
+    let ch = a.seal_changes(id).unwrap();
+    assert_eq!(ch.paths.len(), 1);
+    assert_eq!(
+        (&*ch.paths[0].path, ch.paths[0].text.as_deref()),
+        ("seal", None)
+    );
+    a.restore_sealed(id, Millis(12)).unwrap();
+    assert_eq!(a.seal_check(id, Millis(13)).unwrap().0, SealCheck::Match);
+    assert_eq!(files(&dir), sealed_files);
+
+    // The tamper commit deletes the seal and edits item.md.
+    let (s, main, data, rel) = setup();
+    let dir = data.join(&rel);
+    let sealed_files = files(&dir);
+    fs::remove_file(dir.join("seal")).unwrap();
+    let mut md = fs::read(dir.join("item.md")).unwrap();
+    md.extend_from_slice(b"\nhand\n");
+    fs::write(dir.join("item.md"), md).unwrap();
+    commit_all(&s, &data, &rel, "unseal");
+    let mut a = open(&s, &main, 10);
+    assert_eq!(
+        a.restore_sealed(id, Millis(11)).unwrap(),
+        vec![
+            view("item.md", SealChange::Changed),
+            view("seal", SealChange::Removed)
+        ]
+    );
+    assert_eq!(a.seal_check(id, Millis(12)).unwrap().0, SealCheck::Match);
+    assert_eq!(files(&dir), sealed_files);
+}
+
+#[test]
+fn never_sealed_item_is_not_tampered() {
+    let (s, main, _, _) = setup();
+    let a = open(&s, &main, 10);
+    let id = rules::id(2);
+    let not = Err(StoreError::NotTampered { item: id });
+    assert_eq!(a.seal_paths(id).map(|_| ()), not);
+    assert_eq!(a.seal_changes(id).map(|_| ()), not);
+}
+
+#[test]
+fn restore_replaces_a_dir_standing_where_a_sealed_file_goes() {
+    let (s, main, data, rel) = setup();
+    let dir = data.join(&rel);
+    let sealed_files = files(&dir);
+    fs::remove_file(dir.join("state.json")).unwrap();
+    fs::create_dir_all(dir.join("state.json/deep")).unwrap();
+    fs::write(dir.join("state.json/deep/y"), "y\n").unwrap();
+    commit_all(&s, &data, &rel, "file to dir");
+    let mut a = open(&s, &main, 10);
+    let id = rules::id(1);
+    a.restore_sealed(id, Millis(11)).unwrap();
+    assert_eq!(a.seal_check(id, Millis(12)).unwrap().0, SealCheck::Match);
+    assert_eq!(files(&dir), sealed_files);
+}
+
+#[test]
+fn open_reports_and_drops_a_restore_intent_it_cannot_finish() {
+    let (s, main, _, rel) = setup();
+    let intent = main.join(".git/pernix/intent");
+    fs::write(&intent, format!("{rel}\0:restore {}", "1".repeat(40))).unwrap();
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: &main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Never,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    let (_, reports) = Repo::open(&o, Millis(10)).unwrap();
+    assert!(
+        reports.iter().any(|r| matches!(r, StoreError::Git { .. })),
+        "{reports:?}"
+    );
+    assert!(!intent.exists());
+}
+
+#[test]
+fn show_changes_ignores_the_user_diff_prefix_config() {
+    let (s, main, data, rel) = setup();
+    tamper(&s, &data, &rel);
+    fs::write(
+        s.root.join("gitconfig-global"),
+        "[diff]\n\tnoprefix = true\n\tmnemonicPrefix = true\n",
+    )
+    .unwrap();
+    let a = open(&s, &main, 10);
+    let ch = a.seal_changes(rules::id(1)).unwrap();
+    let md = ch.paths.iter().find(|p| &*p.path == "item.md").unwrap();
+    assert!(
+        md.text.as_deref().is_some_and(|t| t.contains("\n+hand\n")),
+        "{md:?}"
+    );
+}
+
+#[test]
+fn restore_refuses_an_ignored_file_in_the_item_dir() {
+    let (s, main, data, rel) = setup();
+    tamper(&s, &data, &rel);
+    fs::write(main.join(".git/info/exclude"), "*.log\n").unwrap();
+    let dir = data.join(&rel);
+    fs::write(dir.join("x.log"), "kept\n").unwrap();
+    let mut a = open(&s, &main, 10);
+    let id = rules::id(1);
+    assert_eq!(
+        a.restore_sealed(id, Millis(11)),
+        Err(StoreError::Unclean {
+            item: id,
+            paths: [PathBuf::from("x.log")].into(),
+        })
+    );
+    assert_eq!(fs::read(dir.join("x.log")).unwrap(), b"kept\n");
+}
+
+#[test]
+fn sealed_tree_path_leaving_the_item_dir_is_refused() {
+    let (s, main, data, rel) = setup();
+    // Replace the sealing commit with one whose item tree holds `../evil` (R4.8).
+    let head = s.ok(&data, &["rev-parse", "HEAD"]).trim().to_owned();
+    let evil = s.ok(&data, &["rev-parse", &format!("HEAD:{rel}/item.md")]);
+    let evil = evil.trim();
+    let up = mktree(&s, &data, &format!("100644 blob {evil}\tevil\n"));
+    let tree = graft(
+        &s,
+        &data,
+        &format!("{head}^{{tree}}"),
+        &rel,
+        &format!("040000 tree {up}\t.."),
+    );
+    let parent = s.ok(&data, &["rev-parse", "HEAD^"]).trim().to_owned();
+    let c = s.ok(
+        &data,
+        &[
+            "commit-tree",
+            "-p",
+            &parent,
+            "-m",
+            "x",
+            "-m",
+            "Pernix-Store: 1",
+            &tree,
+        ],
+    );
+    s.ok(&data, &["update-ref", "refs/heads/pernix", c.trim()]);
+    let a = open(&s, &main, 10);
+    let id = rules::id(1);
+    assert!(a.seal_paths(id).is_err());
+    assert!(a.seal_changes(id).is_err());
+    assert!(!data.join(&rel).join("../evil").exists());
+}

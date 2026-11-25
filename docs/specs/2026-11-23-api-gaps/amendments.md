@@ -38,4 +38,6 @@ Host: Apple M1 Pro, macOS, release build. Times from `cargo test -p pernix-daemo
 - **DS3 search fold.** The fold is per-char `char::to_lowercase` on the needle, description and title.
 - **Store F2 dropped.** The quarantine reason (F2) was dropped because restore refuses unclean item dirs.
 - **Restore re-check.** Restore re-checks every sealed item of the repo, not only the restored one (shortcut).
+- **DS6 seal path included (review 1).** `seal::paths` includes the `seal` file, so a tampered or deleted seal is listed and restored; show changes gives it no text. Sealed-tree paths with an empty, `.` or `..` component are refused (R4.8).
+- **DS9 not-tampered (review 1).** Restore and show changes answer `not-tampered` when the seal check is `Match`, or when the item has no `seal` file and no sealing commit (never sealed); a deleted seal with a sealing commit is restored. The unclean check also refuses ignored files in the item dir.
 - **Seal after merge.** After a merge an item's seal reads `unchecked` until restart (existing store behaviour).
