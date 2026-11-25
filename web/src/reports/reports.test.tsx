@@ -159,3 +159,70 @@ test("mobile: list screen without fetch; ?report shows back link and stacked tab
   expect(h).toContain("px-runtable px-runtable--stacked");
   expect(h).not.toContain("px-rlist");
 });
+
+test("Code Review card meta shows the served round cap, none when absent", () => {
+  const meta = (v: ItemView) =>
+    tab(v).match(/<section class="px-panel" aria-label="Code Review">.*?<\/header>/)?.[0];
+  expect(meta({ ...full, review: { ...full.review, cap: 3 } })).toContain(
+    '<span class="px-panel__meta">Round cap 3</span>',
+  );
+  expect(meta(full)).not.toContain("px-panel__meta");
+  const counted: ItemView = {
+    ...full,
+    review: {
+      ...full.review,
+      rounds: [
+        { ...full.review.rounds[0], findings: 3 },
+        { ...full.review.rounds[1], findings: 1 },
+      ],
+    },
+  };
+  expect(tab(counted)).toMatch(
+    /Changes requested<\/span><span class="px-rlist__meta">3 findings<\/span>/,
+  );
+  expect(tab(counted)).not.toContain("1 finding");
+});
+
+test("Test cases card for the case review report, stacked on mobile", () => {
+  const v: ItemView = {
+    ...full,
+    qa: {
+      ...full.qa,
+      caseReviewer: CODEX,
+      caseReviews: [
+        { case: "docs/test-cases/feature/login.md", verdict: "pass", note: null },
+        {
+          case: "docs/test-cases/product/offline.md",
+          verdict: "changes-requested",
+          note: "<b>No</b> expected result",
+        },
+        { case: "cases/env.md", verdict: "pass" },
+      ],
+    },
+  };
+  const url = `/items/${ID}/reports?report=${cr.id}`;
+  const h = tab(v, url);
+  expect(h).toContain("Test cases · 3");
+  expect(h).toContain("Case review by codex · gpt-5.5 · h2");
+  expect(h).toContain('<th scope="col">Folder</th><th scope="col">Case review</th>');
+  expect(h).not.toContain(">Title<");
+  expect(h).toMatch(
+    />login<\/td><td>feature<\/td><td><span class="px-result px-result--pass">Approved/,
+  );
+  expect(h).toMatch(/>env<\/td><td>—<\/td>/);
+  expect(h).toMatch(
+    /<p class="px-reports__note">offline: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · h2, [^<]+<\/p>/,
+  );
+  expect(h.match(/px-reports__note/g)).toHaveLength(1);
+  // other reports and no case reviews: no card
+  expect(tab(v, `/items/${ID}/reports?report=${r1.id}`)).not.toContain("Test cases");
+  expect(tab(full, url)).not.toContain("Test cases");
+  f.mobile = true;
+  const m = tab(v, url);
+  expect(m).toContain("px-runtable px-casetable px-runtable--stacked");
+  expect(m).not.toContain("feature");
+  expect(m).toMatch(
+    /Changes requested<\/span><\/td><td class="px-casetable__note">&lt;b>No&lt;\/b> expected result<\/td>/,
+  );
+  expect(m).not.toContain('<p class="px-reports__note">offline');
+});

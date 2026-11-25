@@ -74,6 +74,9 @@ const SEAMS: Seam[] = [
     allow: {},
   },
   { name: ".unread", re: /\.unread\b/, home: "threads/unread.ts", allow: {} },
+  { name: ".findings", re: /\.findings\b/, home: "reports/model.ts#roundRow", allow: {} },
+  { name: "cap", re: /\b(review|qa)\.cap\b/, home: "reports/model.ts#reviewCap", allow: {} },
+  { name: ".caseReviews", re: /\.caseReviews\b/, home: "reports/model.ts#reportRows", allow: {} },
   {
     name: "field lock derivation",
     re: /\bfunction locksOf\b|\blocksOf\s*=|\.(status|assignee)\b[^\n]*\bnew Set\b/,

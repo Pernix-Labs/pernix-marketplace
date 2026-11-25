@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { AT, flag, item, ONE_OFF, SPEC, spec } from "./fake/fixtures";
+import { AT, caseReviewed, flag, item, ONE_OFF, reviewed, SPEC, spec } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -192,6 +192,55 @@ test("unknown ?report falls back with replace (desktop: default report, mobile: 
   }
   await page.goBack();
   await expect(page).toHaveURL(`/items/${SPEC}`);
+});
+
+test("Code Review rounds show finding counts and round cap", async ({ fake, page }) => {
+  await signIn(page, fake, reviewed);
+  const c = card(page, "Code Review");
+  await expect(c.locator(".px-panel__head")).toHaveText("Code ReviewRound cap 3");
+  await expect(row(page, /^Round 1/).locator(".px-rlist__meta")).toHaveText("3 findings");
+  await expect(row(page, /^Round 2/).locator(".px-rlist__meta")).toHaveText("1 finding");
+  await expect(row(page, /^Round 3/)).toContainText("Running");
+  await expect(row(page, /^Round 3/).locator(".px-rlist__meta")).toHaveCount(0);
+});
+
+test("QA phase 1 shows the per-case review table", async ({ fake, page, isMobile }) => {
+  await signIn(page, fake, caseReviewed, `${BASE}?report=${AT.caseReview}`);
+  const open = report(page);
+  await expect(open.getByRole("heading", { name: "Test cases · 6" })).toBeVisible();
+  await expect(open).toContainText("Case review by codex · gpt-5 · codex-1");
+  await expect(open.locator("h1")).toHaveText("qa-case-review.md");
+  const trs = open.locator(".px-casetable tbody tr");
+  await expect(trs).toHaveCount(6);
+  if (isMobile) {
+    await expect(open.locator(".px-casetable thead")).toBeHidden();
+    await expect(trs.nth(2)).toHaveText("offlineChanges requestedStep 3 has no expected result");
+    const [id, verdict, note] = await Promise.all(
+      [0, 1, 2].map((i) => trs.nth(2).locator("td").nth(i).boundingBox()),
+    );
+    expect(id && verdict && Math.abs(id.y - verdict.y) < 4).toBe(true);
+    expect(id && note && note.y > id.y).toBe(true);
+    await expect(trs.nth(0)).toHaveText("loginApproved");
+    await expect(open.locator("p.px-reports__note")).toHaveCount(0);
+  } else {
+    await expect(open.locator(".px-casetable").getByRole("columnheader")).toHaveText([
+      "Case",
+      "Folder",
+      "Case review",
+    ]);
+    await expect(trs.nth(0)).toHaveText("loginfeatureApproved");
+    await expect(trs.nth(2)).toHaveText("offlinefeatureChanges requested");
+    await expect(trs.nth(3)).toHaveText("onboardingproductApproved");
+    await expect(trs.nth(5)).toHaveText("env—Approved");
+    await expect(open.locator("p.px-reports__note")).toHaveText([
+      /^offline: “Step 3 has no expected result” codex · gpt-5 · codex-1, \S/,
+    ]);
+  }
+  await expect(card(page, "QA")).toHaveCount(isMobile ? 0 : 1);
+  if (!isMobile) {
+    await expect(row(page, /^Phase 1 · cases/)).toContainText("Changes requested");
+    await expect(row(page, /^Phase 1 · cases/)).toContainText("qa-cases.md");
+  }
 });
 
 test.describe("mobile", () => {

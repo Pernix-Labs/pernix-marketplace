@@ -1,13 +1,13 @@
 import "./reports.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import type { ActorView, AttachmentView, Verdict } from "../api";
+import type { ActorView, AttachmentView } from "../api";
 import { useRendered } from "../docs/rendered";
 import { timeText } from "../docs/text";
 import type { PartProps } from "../item/panels";
 import { Link, navigate, useRoute } from "../router";
 import { actorText } from "../text/history";
-import { phaseText, verdictText } from "../text/review";
+import { phaseText } from "../text/review";
 import { useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { Button } from "../ui/Button";
@@ -15,31 +15,27 @@ import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
-import { defaultReport, reportRows, runSummary, runTone } from "./model";
-import { Chip, RunTable } from "./RunTable";
+import { defaultReport, reportRows, reviewCap, runSummary, runTone } from "./model";
+import { CaseTable, Chip, RunTable, VerdictChip } from "./RunTable";
 import {
   BACK,
   CODE_REVIEW,
+  capMeta,
+  caseNote,
+  caseReviewBy,
+  casesTitle,
   EMPTY_BODY,
   EMPTY_TITLE,
   FAIL_ROUTES,
   headText,
   LOAD_FAILED,
   QA,
-  RUNNING,
   reviewedBy,
   roundText,
   runText,
   runTitle,
   summaryText,
 } from "./text";
-
-const VerdictChip = ({ v }: { v: Verdict | null }) =>
-  v ? (
-    <Chip tone={v === "pass" ? "pass" : "fail"} text={verdictText(v)} />
-  ) : (
-    <Chip tone="running" text={RUNNING} />
-  );
 
 const Actor = ({ a }: { a: ActorView | null }) =>
   a === null ? null : a === "system" ? <span>system</span> : <Assignee assignee={a} />;
@@ -112,11 +108,15 @@ export function ReportsTab({ view }: PartProps) {
   const href = (a: AttachmentView | null) => (a ? `${base}?report=${a.id}` : null);
   const fileText = (a: AttachmentView | null) => (a ? `${a.name} · ${timeText(a.at, now)}` : null);
   const c = rows.cases;
+  const cap = reviewCap(view);
   const list = (
     <div class="px-reports__list">
       {rows.rounds.length > 0 && (
         <section class="px-panel" aria-label={CODE_REVIEW}>
-          <h2 class="px-panel__title">{CODE_REVIEW}</h2>
+          <header class="px-panel__head">
+            <h2 class="px-panel__title">{CODE_REVIEW}</h2>
+            {cap !== null && <span class="px-panel__meta">{capMeta(cap)}</span>}
+          </header>
           <ul class="px-rlist">
             {rows.rounds.map((r) => (
               <Row
@@ -127,6 +127,7 @@ export function ReportsTab({ view }: PartProps) {
                   <>
                     {roundText(r.n)}
                     <VerdictChip v={r.report ? r.verdict : null} />
+                    {r.found && <span class="px-rlist__meta">{r.found}</span>}
                   </>
                 }
                 who={<Actor a={r.reviewer} />}
@@ -186,6 +187,8 @@ export function ReportsTab({ view }: PartProps) {
   );
 
   const run = rows.runs.find((r) => r.file && r.file.id === sel);
+  const caseAt = c?.review && c.review.id === sel && c.reviews.length > 0 ? c.review.at : null;
+  const by = c?.caseReviewer ? actorText(c.caseReviewer) : null;
   const report =
     body.state === "ok" ? (
       <MarkdownHtml html={body.html} />
@@ -216,6 +219,24 @@ export function ReportsTab({ view }: PartProps) {
           </header>
           <RunTable cases={run.run.cases} stacked={mobile} />
           <p class="px-reports__note">{FAIL_ROUTES}</p>
+        </>
+      )}
+      {c && caseAt !== null && (
+        <>
+          <header class="px-panel__head">
+            <h2 class="px-panel__title">{casesTitle(c.reviews.length)}</h2>
+            {by && <span class="px-panel__meta">{caseReviewBy(by)}</span>}
+          </header>
+          <CaseTable rows={c.reviews} stacked={mobile} />
+          {!mobile &&
+            c.reviews.map(
+              (r, i) =>
+                r.note && (
+                  <p key={i} class="px-reports__note">
+                    {caseNote(r.id, r.note, by, timeText(caseAt, now))}
+                  </p>
+                ),
+            )}
         </>
       )}
       {report}

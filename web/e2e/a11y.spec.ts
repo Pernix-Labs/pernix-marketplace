@@ -4,6 +4,7 @@ import {
   applied,
   attachment,
   capped,
+  caseReviewed,
   createRefused,
   itemFor,
   merging,
@@ -796,6 +797,24 @@ test.describe("docs, reports and annotation", () => {
         ]);
         expect(scroll, `scrollWidth of ${path} at ${width}`).toBeLessThanOrEqual(inner);
       }
+    }
+  });
+
+  test("no horizontal scroll with the Test cases card at 1440, 393 and 320", async ({
+    fake,
+    page,
+  }) => {
+    fake.setItem(caseReviewed);
+    await open(page, fake, `/items/${SPEC}/reports?report=${AT.caseReview}`);
+    for (const width of [1440, 393, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator(width < 640 ? ".px-mhead" : ".px-topbar")).toBeVisible();
+      await expect(page.locator(".px-casetable")).toBeVisible();
+      const [scroll, inner] = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        innerWidth,
+      ]);
+      expect(scroll, `scrollWidth at ${width}`).toBeLessThanOrEqual(inner);
     }
   });
 

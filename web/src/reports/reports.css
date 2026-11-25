@@ -118,3 +118,7 @@ a.px-rlist__row:hover {
 .px-runtable tr:last-child td {
   border-bottom: 0;
 }
+/* Stacked case rows: case + verdict share a line, the note wraps below. */
+.px-casetable td:not(.px-casetable__note) {
+  flex-basis: auto;
+}

@@ -407,18 +407,18 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   expect(CAPS).toMatchObject({
     [ITEM]: 14839,
     [DOCS]: 8617,
-    [REPORTS]: 7265,
+    [REPORTS]: 7792,
     [ANNOTATE]: 13496,
     [NOTE]: 7469,
-    [STAGES]: 4343,
+    [STAGES]: 4677,
     "src/item/approvals.tsx": 1449,
     "src/item/confirm.tsx": 3167,
     "src/item/ConfirmDialog.tsx": 1764,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 61651,
+    "/items/:id+stage": 62003,
     "/items/:id/docs": 60951,
-    "/items/:id/reports": 59890,
+    "/items/:id/reports": 60444,
     "/items/:id/attachments/:at": 65853,
     "/items/:id/attachments/:at+note": 70856,
   });

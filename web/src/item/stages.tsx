@@ -3,8 +3,8 @@ import type { ActorView, ItemView, RunView, Verdict } from "../api";
 import { KINDS } from "../board/Card";
 import { docState } from "../docs/model";
 import { docStateText } from "../docs/text";
-import { runTone } from "../reports/model";
-import { headText, RUNNING, roundText } from "../reports/text";
+import { reviewCap, roundRow, runTone } from "../reports/model";
+import { CODE_REVIEW, headText, RUNNING, roundOfText, roundText } from "../reports/text";
 import { Link } from "../router";
 import { actorText } from "../text/history";
 import { docLabel } from "../text/labels";
@@ -41,17 +41,21 @@ export function SpecCard({ view: v }: { view: ItemView }) {
   );
 }
 
-/** DS8 Code Review: one row per round; no finding counts (DV1). */
+/** DS8 Code Review: one row per round with its finding count; title carries the served cap. */
 export function ReviewCard({ view: v }: { view: ItemView }) {
-  if (!v.review.rounds.length) return null;
+  const last = v.review.rounds.at(-1);
+  if (!last) return null;
+  const cap = reviewCap(v);
   return (
-    <Panel title="Code Review">
+    <Panel title={cap === null ? CODE_REVIEW : roundOfText(last.n, cap)}>
       <ul class="px-stage">
-        {v.review.rounds.map((r) => {
+        {v.review.rounds.map((round) => {
+          const r = roundRow(v, round);
           const body = (
             <>
               <span class="px-stage__name">{roundText(r.n)}</span>
               <Chip v={r.report ? r.verdict : null} />
+              {r.found && <span class="px-stage__meta">{r.found}</span>}
               <span class="px-stage__meta">{who(r.reviewer)}</span>
             </>
           );
