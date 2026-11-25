@@ -3,6 +3,7 @@ import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { attachment, item, post, thread } from "../../e2e/fake/fixtures";
+import { MIX_LINES } from "../../e2e/fake/mix";
 import type { ActorView, Flag, ItemView, ThreadView } from "../api";
 
 const f = vi.hoisted(() => ({
@@ -168,6 +169,10 @@ describe("Post", () => {
     mobile = false,
     attachments = [] as ReturnType<typeof attachment>[],
   ) => html(<Post p={p} item={ID} attachments={attachments} now={NOW} mobile={mobile} />);
+
+  test("rendered html passed through unchanged", () => {
+    expect(P(post({ bodyHtml: MIX_LINES }))).toContain(`px-md">${MIX_LINES}</div>`);
+  });
 
   test("human is You", () => {
     expect(P(post({ at: NOW - 60_000 }))).toMatch(/aria-label="You, \d\d:\d\d"/);

@@ -670,10 +670,17 @@ test.describe("docs, reports and annotation", () => {
   }) => {
     test.skip(isMobile, "keyboard-only annotate is desktop only");
     await open(page, fake, DESIGN);
-    const gutter = page.getByRole("button", { name: "Lines 3 to 4", exact: true });
+    const gutter = page.getByRole("button", { name: "Line 3", exact: true });
     await tabTo(page, gutter);
     await page.keyboard.press("Enter");
     await expect(gutter).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".px-selbar")).toContainText("Line 3");
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(page.locator(".px-selbar")).toContainText("Lines 3–4");
+    await expect(page.getByRole("button", { name: "Line 4", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.keyboard.press("Shift+ArrowDown");
     await expect(page.locator(".px-selbar")).toContainText("Lines 3–8");
     await page.keyboard.press("Enter");

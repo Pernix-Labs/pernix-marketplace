@@ -1,36 +1,51 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { Button } from "../ui/Button";
-import type { Block } from "./blocks";
+import type { Block, Doc, Unit } from "./blocks";
 import { extend, type Range, snap } from "./range";
 import { ADD_NOTE, linesText } from "./text";
 
 type Key = { key: string; shiftKey: boolean };
 
+// range.ts reads only from/to of its Block[] argument.
+export const pick = (units: readonly Unit[], a: number, b: number) =>
+  snap(units as readonly Block[], a, b);
+
 export function gutterKey(
   r: Range | null,
-  blocks: readonly Block[],
+  units: readonly Unit[],
   row: number,
   e: Key,
 ): Range | "add" | null {
-  const b = blocks[row];
-  if (!b) return null;
+  const u = units[row];
+  if (!u) return null;
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown"))
-    return extend(r ?? snap(blocks, row, row), blocks, e.key === "ArrowUp" ? -1 : 1);
-  if (e.key === "Enter" && r && b.from >= r.start && b.to <= r.end) return "add";
-  if (e.key === "Enter" || e.key === " ") return snap(blocks, row, row);
+    return extend(
+      r ?? pick(units, row, row),
+      units as readonly Block[],
+      e.key === "ArrowUp" ? -1 : 1,
+    );
+  if (e.key === "Enter" && r && u.from >= r.start && u.to <= r.end) return "add";
+  if (e.key === "Enter" || e.key === " ") return pick(units, row, row);
   return null;
 }
 
-const rowOf = (n: Node | null) =>
-  (n instanceof Element ? n : n?.parentElement)?.closest("[data-row]") ?? null;
+function unitsAt(d: Doc, root: Element, n: Node | null): number[] | null {
+  const e = n instanceof Element ? n : n?.parentElement;
+  const u = e?.closest("[data-row]");
+  const hit = u ?? e?.closest("[data-block]");
+  if (!hit || !root.contains(hit)) return null;
+  if (u) return [Number(u.getAttribute("data-row"))];
+  const b = d.blocks[Number(hit.getAttribute("data-block"))];
+  return b ? [b.first, b.first + b.count - 1] : null;
+}
 
-export function domRange(blocks: readonly Block[], doc: Element, sel: Selection | null) {
+export function domRange(d: Doc, root: Element, sel: Selection | null) {
   if (!sel || sel.isCollapsed) return null;
-  const a = rowOf(sel.anchorNode);
-  const f = rowOf(sel.focusNode);
-  if (!a || !f || !doc.contains(a) || !doc.contains(f)) return null;
-  return snap(blocks, Number(a.getAttribute("data-row")), Number(f.getAttribute("data-row")));
+  const a = unitsAt(d, root, sel.anchorNode);
+  const f = unitsAt(d, root, sel.focusNode);
+  if (!a || !f) return null;
+  return pick(d.units, Math.min(...a, ...f), Math.max(...a, ...f));
 }
 
 export const onEscape = (set: (r: null) => void) => (e: { key: string }) => {
@@ -40,11 +55,7 @@ export const onEscape = (set: (r: null) => void) => (e: { key: string }) => {
 };
 
 // selectionchange fires mid-drag; the range settles on pointerup/keyup/touchend (DS11).
-export function useSelection(
-  blocks: readonly Block[],
-  doc: RefObject<HTMLElement | null>,
-  on: boolean,
-) {
+export function useSelection(d: Doc, doc: RefObject<HTMLElement | null>, on: boolean) {
   const [range, setRange] = useState<Range | null>(null);
   useEffect(() => {
     const el = doc.current;
@@ -56,7 +67,7 @@ export function useSelection(
     const settle = () => {
       if (!moved) return;
       moved = false;
-      const r = domRange(blocks, el, getSelection());
+      const r = domRange(d, el, getSelection());
       if (r) setRange(r);
     };
     const esc = onEscape(setRange);
@@ -68,7 +79,7 @@ export function useSelection(
       document.removeEventListener("keydown", esc);
       for (const t of ["pointerup", "keyup", "touchend"]) el.removeEventListener(t, settle);
     };
-  }, [blocks, on]);
+  }, [d, on]);
   return [on ? range : null, setRange] as const;
 }
 

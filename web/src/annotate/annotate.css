@@ -75,6 +75,26 @@
 .px-annotate__gutter:disabled {
   cursor: default;
 }
+.px-annotate__lines {
+  position: relative;
+  min-width: calc(var(--px-gutter-ch) * 1ch + 2 * var(--space-2));
+  font: var(--type-caption-12);
+  font-family: var(--font-mono);
+}
+.px-annotate__unit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  padding-block: 0;
+  line-height: 1;
+}
+.px-annotate__block [data-note] {
+  background: color-mix(in srgb, var(--accent-solid) 6%, transparent);
+}
+.px-annotate__block [data-on] {
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+}
 .px-annotate__block {
   min-width: 0;
   padding-left: var(--space-3);

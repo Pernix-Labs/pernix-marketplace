@@ -1,6 +1,7 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, expect, test, vi } from "vitest";
 import { attachment, item } from "../../e2e/fake/fixtures";
+import { MIX_LINES } from "../../e2e/fake/mix";
 import type { ItemView } from "../api";
 import type { RenderedState } from "../docs/rendered";
 
@@ -103,6 +104,11 @@ test("rows: rounds, Running round without a link, QA phase 1 and run rows", () =
   expect(h).toContain("Phase 2 · run 1");
   expect(h).toContain('<span class="px-result px-result--fail">FAIL</span>');
   expect(h).toContain("Head 9d41ac7");
+});
+
+test("rendered html passed through unchanged", () => {
+  f.body = { state: "ok", html: MIX_LINES, lines: 48 };
+  expect(tab(full)).toContain(`px-md">${MIX_LINES}</div>`);
 });
 
 test("default selection: latest report, aria-current, rendered body", () => {

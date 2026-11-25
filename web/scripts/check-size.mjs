@@ -22,8 +22,8 @@ export const ROUTE_CAPS = {
   "/items/:id+stage": 62003,
   "/items/:id/docs": 60951,
   "/items/:id/reports": 60444,
-  "/items/:id/attachments/:at": 65853,
-  "/items/:id/attachments/:at+note": 70856,
+  "/items/:id/attachments/:at": 67519,
+  "/items/:id/attachments/:at+note": 72523,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 20138,
@@ -36,7 +36,7 @@ export const CAPS = {
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 8617,
   "src/reports/ReportsTab.tsx": 7792,
-  "src/annotate/AnnotateView.tsx": 13496,
+  "src/annotate/AnnotateView.tsx": 15150,
   "src/annotate/NoteEditor.tsx": 7469,
   "src/item/stages.tsx": 4677,
   "src/item/approvals.tsx": 1449,

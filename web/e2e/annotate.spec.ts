@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { AT, ONE_OFF, SPEC, spec } from "./fake/fixtures";
+import { AT, blocksDoc, LINES, lines, ONE_OFF, SPEC, spec } from "./fake/fixtures";
+import { BREAKS } from "./fake/mix";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -30,6 +31,8 @@ async function open(page: Page, fake: Fake, path = DESIGN) {
 const rows = (page: Page) => page.locator(".px-annotate__row");
 const gutter = (page: Page, from: number, to: number) =>
   page.getByRole("button", { name: `Lines ${from} to ${to}`, exact: true });
+const line = (page: Page, n: number) =>
+  page.getByRole("button", { name: `Line ${n}`, exact: true });
 const cards = (page: Page) => page.locator(".px-note");
 const card = (page: Page, n: number) =>
   cards(page).filter({ has: page.locator(".px-note__num", { hasText: new RegExp(`^${n}$`) }) });
@@ -47,7 +50,7 @@ const canvas = (page: Page) =>
   );
 
 async function addNote(page: Page, text: string) {
-  await gutter(page, 3, 4).click();
+  await line(page, 3).click();
   await selbar(page).getByRole("button", { name: "Add note" }).click();
   await editor(page).fill(text);
 }
@@ -66,18 +69,20 @@ test.describe("14 states", () => {
     fake,
   }, info) => {
     await open(page, fake);
-    await gutter(page, 3, 4).click();
-    await expect(gutter(page, 3, 4)).toHaveAttribute("aria-pressed", "true");
-    await expect(selbar(page)).toContainText("Lines 3–4");
+    await line(page, 3).click();
+    await expect(line(page, 3)).toHaveAttribute("aria-pressed", "true");
+    await expect(selbar(page)).toContainText("Line 3");
     await expect(selbar(page).getByRole("button", { name: "Add note" })).toBeVisible();
-    await gutter(page, 3, 4).press("Shift+ArrowDown");
+    await line(page, 3).press("Shift+ArrowDown");
+    await expect(selbar(page)).toContainText("Lines 3–4");
+    await line(page, 3).press("Shift+ArrowDown");
     await expect(selbar(page)).toContainText("Lines 3–8");
     await expect(gutter(page, 6, 8)).toHaveAttribute("aria-pressed", "true");
     if (info.project.name === "mobile") await expect(selbar(page)).toHaveClass(/px-selbar--dock/);
     else await expect(selbar(page)).not.toHaveClass(/px-selbar--dock/);
     await page.keyboard.press("Escape");
     await expect(selbar(page)).toHaveCount(0);
-    await expect(gutter(page, 3, 4)).toHaveAttribute("aria-pressed", "false");
+    await expect(line(page, 3)).toHaveAttribute("aria-pressed", "false");
 
     if (info.project.name === "mobile") return;
     const from = await rows(page).nth(1).locator(".px-annotate__block").boundingBox();
@@ -101,7 +106,7 @@ test.describe("14 states", () => {
     expect(add?.body).toEqual({
       kind: "add-note",
       target: AT.design,
-      lines: { start: 3, end: 4 },
+      lines: { start: 3, end: 3 },
       body: "Third note",
     });
     expect(add?.key).toBeTruthy();
@@ -119,7 +124,8 @@ test.describe("14 states", () => {
     await expect(card(page, 2).getByRole("button", { name: "Edit" })).toBeVisible();
     await expect(card(page, 2).getByRole("button", { name: "Delete" })).toBeVisible();
     await expect(gutter(page, 6, 8)).toHaveAttribute("aria-describedby", "px-note-nt_0000000002");
-    await expect(page.locator(".px-annotate__block--note")).toHaveCount(2);
+    await expect(page.locator(".px-annotate__block--note")).toHaveCount(1);
+    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(2);
     await expect(reqbar(page)).toContainText("1 note");
     await expect(requestBtn(page)).toHaveText("Request changes");
   });
@@ -193,10 +199,11 @@ test.describe("14 states", () => {
     fake.setItem({ ...spec, status: "done" });
     await open(page, fake);
     await expect(cards(page)).toHaveCount(2);
-    await expect(page.locator(".px-annotate__block--note")).toHaveCount(2);
+    await expect(page.locator(".px-annotate__block--note")).toHaveCount(1);
+    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(2);
     await expect(cards(page).getByRole("button")).toHaveCount(0);
     await expect(reqbar(page)).toHaveCount(0);
-    await expect(gutter(page, 3, 4)).toBeDisabled();
+    await expect(line(page, 3)).toBeDisabled();
     await rows(page).nth(1).locator(".px-annotate__block").click();
     await expect(selbar(page)).toHaveCount(0);
     expect(fake.commands()).toEqual([]);
@@ -210,6 +217,171 @@ test.describe("14 states", () => {
     const dark = await canvas(page);
     await page.emulateMedia({ colorScheme: "light" });
     expect(await canvas(page)).not.toBe(dark);
+  });
+});
+
+test.describe("per-source-line gutter (R6)", () => {
+  const doc = (i: number) => `/items/${LINES}/attachments/${lines.attachments[i].id}`;
+  const units = (page: Page) => page.locator(".px-annotate__gutter");
+  const MIX = [
+    "Lines 1 to 1",
+    ...[3, 4, 5].map((n) => `Line ${n}`),
+    "Lines 7 to 8",
+    ...[
+      8, 9, 11, 13, 14, 17, 18, 21, 22, 24, 25, 27, 29, 32, 33, 36, 38, 40, 42, 43, 45, 47, 48,
+    ].map((n) => `Line ${n}`),
+  ];
+
+  async function openDoc(page: Page, fake: Fake, i: number) {
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(doc(i));
+    await expect(rows(page).first()).toBeVisible();
+  }
+
+  test("gutter numbers each list item and code line; note on one list item", async ({
+    page,
+    fake,
+  }) => {
+    await openDoc(page, fake, 0);
+    await expect(units(page)).toHaveCount(MIX.length);
+    expect(
+      await units(page).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label"))),
+    ).toEqual(MIX);
+    await expect
+      .poll(() =>
+        units(page).evaluateAll(
+          (bs) =>
+            bs
+              .map((b) => b.getBoundingClientRect())
+              .sort((a, b) => a.top - b.top)
+              .filter((r, i, rs) => i > 0 && r.top < rs[i - 1].bottom - 0.5).length,
+        ),
+      )
+      .toBe(0);
+    const qb = page.locator(".px-annotate__block li", { hasText: /^qb$/ });
+    await qb.evaluate(async (li) => {
+      getSelection()?.setBaseAndExtent(li.firstChild as Node, 0, li.firstChild as Node, 2);
+      await new Promise((r) => setTimeout(r, 50));
+      li.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    });
+    await expect(selbar(page)).toContainText("Line 25");
+    await expect(line(page, 25)).toHaveAttribute("aria-pressed", "true");
+    await expect(qb).toHaveAttribute("data-on", "");
+    await selbar(page).getByRole("button", { name: "Add note" }).click();
+    await editor(page).fill("Only qb");
+    await save(page).click();
+    await expect(cards(page).filter({ hasText: "Only qb" })).toBeVisible();
+    const add = fake.commands().find((c) => c.body?.kind === "add-note");
+    expect(add?.body).toMatchObject({ kind: "add-note", lines: { start: 25, end: 25 } });
+    await expect(page.locator(".px-annotate__block [data-note]")).toHaveCount(1);
+    await expect(qb).toHaveAttribute("data-note", "");
+    await expect(page.locator(".px-annotate__block--note")).toHaveCount(0);
+    await expect(line(page, 25)).toHaveAttribute("aria-describedby", /px-note-/);
+    await expect(line(page, 24)).not.toHaveAttribute("aria-describedby");
+  });
+
+  test("paragraph lines numbered; inline code paragraph keeps its block range", async ({
+    page,
+    fake,
+  }) => {
+    for (const [i, name] of Object.keys(BREAKS).entries()) {
+      await openDoc(page, fake, i + 1);
+      if (name === "codeSpan") {
+        await expect(units(page)).toHaveCount(1);
+        await expect(gutter(page, 1, 2)).toBeVisible();
+        continue;
+      }
+      await expect(units(page)).toHaveCount(3);
+      for (const n of [1, 2, 3]) {
+        const text = page.locator(`.px-annotate__block [data-row="${n - 1}"]`).first();
+        await expect
+          .poll(async () => {
+            const [b, t] = [await line(page, n).boundingBox(), await text.boundingBox()];
+            return b && t ? Math.abs(b.y - t.y) : 99;
+          }, name)
+          .toBeLessThan(1);
+      }
+    }
+  });
+
+  test("inline code paragraph renders as today with its block range", async ({ page, fake }) => {
+    await openDoc(page, fake, Object.keys(BREAKS).indexOf("codeSpan") + 1);
+    const served = BREAKS.codeSpan.html.replace(/^<div data-l="[^"]*">|<\/div>\n$/g, "");
+    expect(await page.locator(".px-annotate__block").evaluate((e) => e.innerHTML)).toBe(served);
+    await gutter(page, 1, 2).click();
+    await expect(selbar(page)).toContainText("Lines 1–2");
+  });
+});
+
+test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => {
+  const LAST = 599;
+  async function openBig(page: Page, fake: Fake, notes = spec.notes) {
+    fake.setItem({
+      ...spec,
+      notes,
+      attachments: spec.attachments.map((a) => (a.id === AT.design ? { ...a, lines: LAST } : a)),
+    });
+    fake.setRendered(SPEC, AT.design, { html: blocksDoc(300), lines: LAST });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(DESIGN);
+    await expect(line(page, 1)).toBeVisible();
+    await expect(line(page, LAST)).toHaveCount(0);
+  }
+  const far = (page: Page) => page.locator(".px-annotate__block").last();
+
+  test("keyboard range extension across unplaced units scrolls them in", async ({ page, fake }) => {
+    await openBig(page, fake);
+    await line(page, 1).focus();
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 299; i++) await page.keyboard.press("Shift+ArrowDown");
+    await expect(selbar(page)).toContainText(`Lines 1–${LAST}`);
+    await expect(line(page, LAST)).toBeInViewport();
+    await expect(line(page, LAST)).toHaveAttribute("aria-pressed", "true");
+    await expect(line(page, 1)).toBeFocused();
+    expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(300);
+  });
+
+  test("a note on an off-screen line shows its marker when scrolled to", async ({ page, fake }) => {
+    await openBig(
+      page,
+      fake,
+      spec.notes.map((n) =>
+        n.id === "nt_0000000002" ? { ...n, lines: { start: LAST, end: LAST } } : n,
+      ),
+    );
+    await far(page).scrollIntoViewIfNeeded();
+    await expect(line(page, LAST).locator(".px-note__num")).toHaveText("2");
+    await expect(line(page, LAST)).toHaveAttribute("aria-describedby", "px-note-nt_0000000002");
+    await expect(far(page).locator("[data-note]")).toHaveCount(1);
+  });
+
+  test("selection in a far block snaps to its line unit", async ({ page, fake }) => {
+    await openBig(page, fake);
+    await far(page).scrollIntoViewIfNeeded();
+    await far(page).evaluate(async (b) => {
+      const t = b.querySelector("[data-row]")?.firstChild as Node;
+      getSelection()?.setBaseAndExtent(t, 0, t, 5);
+      await new Promise((r) => setTimeout(r, 50));
+      b.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    });
+    await expect(selbar(page)).toContainText(`Line ${LAST}`);
+    await expect(line(page, LAST)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("units in view have screen-reader names", async ({ page, fake }) => {
+    await openBig(page, fake);
+    await far(page).scrollIntoViewIfNeeded();
+    await expect(line(page, LAST)).toBeInViewport();
+    const names = await page.locator(".px-annotate__unit").evaluateAll((bs) =>
+      bs
+        .filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.bottom > 0 && r.top < innerHeight;
+        })
+        .map((b) => [b.getAttribute("aria-label"), b.textContent]),
+    );
+    expect(names.length).toBeGreaterThan(3);
+    for (const [label, text] of names) expect(label).toBe(`Line ${text}`);
   });
 });
 
@@ -312,7 +484,7 @@ test.describe("attachment change", () => {
   }) => {
     await open(page, fake);
     await expect(cards(page)).toHaveCount(2);
-    await gutter(page, 3, 4).click();
+    await line(page, 3).click();
     await expect(selbar(page)).toBeVisible();
     await go(page, TASKS);
     await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
