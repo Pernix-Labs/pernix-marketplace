@@ -67,15 +67,13 @@ vi.mock("../item/useItem", () => ({
 const { FormPage, Failure } = await import("./FormPage");
 const { SidePanels, toSelect } = await import("./SidePanels");
 const { MainPanel } = await import("./MainPanel");
-const { handoff, Keys } = await import("./submit");
-const { defaults, fromView, projectOptions } = await import("./state");
+const { defaults, projectOptions } = await import("./state");
 
 afterEach(() => {
   live = { writable: true, system: mixed };
   url = "/items/new";
   filters = EMPTY;
   it = { view: null, fail: null };
-  handoff.set(null);
 });
 
 const create = () => renderToString(<FormPage params={{}} />);
@@ -249,32 +247,16 @@ describe("edit", () => {
     expect(said).toContain("This item is read-only.");
   });
 
-  test("handoff: Warning banner, field errors, count, read once", () => {
-    const v = fromView({ ...item(ID), description: "" });
-    handoff.set({
-      id: ID,
-      values: { ...v, deps: [{ target: "item-2", until: "start" }] },
-      keys: new Keys(),
-      outcome: {
-        saved: [],
-        unsaved: ["deps"],
-        failure: null,
-        errors: {
-          fields: { title: "A title is required. Up to 120 characters." },
-          deps: { "item-2": "No item item-2 on this board." },
-          banner: null,
-          locked: null,
-        },
-      },
+  test("in progress edit shows locks from first paint and the assigned banner", () => {
+    const html = edit({
+      status: "in-progress",
+      assignee: { agent: { handle: "h1", agent: "claude", model: "opus" } },
+      locks: ["type", "agent", "model", "effort", "assignee"],
     });
-    const html = edit();
-    expect(html).toContain(`Created ${ID}. Not saved: Dependencies.`);
-    expect(html).toContain("2 fields need a fix");
-    expect(html).toContain("A title is required. Up to 120 characters.");
-    expect(html).toContain("No item item-2 on this board.");
-    expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain('class="px-form__fix">Title</button>');
-    expect(handoff.get()).toBeNull();
+    expect(html).toContain("Assigned to claude");
+    expect(html).toContain("Move to Planned");
+    expect(count(html, "Locked in In Progress.")).toBeGreaterThanOrEqual(4);
+    expect(html).toMatch(/value="Fixture[^"]*"(?! readonly)/);
   });
 
   test("not found and load error states", () => {
@@ -303,7 +285,6 @@ describe("failure banner", () => {
     renderToString(
       <Failure
         shown={{ kind, outcome: { saved: [], unsaved: [], errors: null, failure: null, ...o } }}
-        id={null}
         tone="desktop"
         onRetry={() => {}}
       />,

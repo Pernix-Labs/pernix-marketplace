@@ -17,12 +17,12 @@ import { EmptyState } from "../ui/EmptyState";
 import { useLeaveGuard } from "../ui/guard";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
-import { countText, errorCount, notSavedText, savedText } from "./errors";
+import { countText, errorCount, savedText } from "./errors";
 import { locksOf } from "./locks";
 import { type FieldState, MainPanel } from "./MainPanel";
 import { SidePanels } from "./SidePanels";
 import { defaults, equal, type FieldKey, type FormValues, fromView, merge } from "./state";
-import { create, handoff, Keys, type SubmitOutcome, save } from "./submit";
+import { create, Keys, type SubmitOutcome, save } from "./submit";
 import {
   ASSIGNED_BODY,
   assignedTo,
@@ -31,7 +31,6 @@ import {
   CREATE,
   CREATE_FAILED,
   changedTo,
-  created,
   editHead,
   fieldKeyLabel,
   lockedIn,
@@ -89,7 +88,7 @@ function Edit({ id }: { id: string }) {
   return <Form id={id} view={it.view} onView={it.set} fresh={it.fresh} />;
 }
 
-type Shown = { outcome: SubmitOutcome; kind: "create" | "save" | "handoff" };
+type Shown = { outcome: SubmitOutcome; kind: "create" | "save" };
 
 const json = (x: unknown) => JSON.stringify(x);
 
@@ -125,32 +124,21 @@ function Form({
   const mobile = useMobile();
   const { url } = useRoute();
   const [init] = useState(() => {
-    const h = handoff.get();
-    const mine = id !== null && h?.id === id ? h : null;
-    if (mine) handoff.set(null);
     const q = new URLSearchParams(url.split("?")[1] ?? "").get("from");
     const from = id === null && q && PARAM.id.test(q) ? q : null;
     const entry = board?.entries.find((e) => e.id === from) ?? null;
     const base = view ? fromView(view) : defaults(load(), entry, from, system);
-    return {
-      from,
-      base,
-      values: mine?.values ?? base,
-      outcome: mine?.outcome ?? null,
-      keys: mine?.keys ?? new Keys(),
-    };
+    return { from, base, keys: new Keys() };
   });
   const from = init.from;
-  const [values, setValues] = useState(init.values);
+  const [values, setValues] = useState(init.base);
   const [baseline, setBaseline] = useState(init.base);
   const [notes, setNotes] = useState<Partial<Record<FieldKey, string>>>({});
   const [learned, setLearned] = useState(new Map<FieldKey, string>());
   const [busy, setBusy] = useState(false);
   // F2: a description image still uploading or adding blocks Save and counts as unsaved.
   const [uploading, setUploading] = useState(false);
-  const [shown, setShown] = useState<Shown | null>(
-    init.outcome && { outcome: init.outcome, kind: "handoff" },
-  );
+  const [shown, setShown] = useState<Shown | null>(null);
   const keys = init.keys;
   const banner = useRef<HTMLDivElement>(null);
 
@@ -223,8 +211,7 @@ function Form({
     setBusy(true);
     if (id === null) {
       const r = await create(values, keys);
-      // A failed follow-up stored the handoff; the edit page reads it.
-      if (r.id) return leave(r.outcome.unsaved.length ? `/items/${r.id}/edit` : `/items/${r.id}`);
+      if (r.id) return leave(`/items/${r.id}`);
       setBusy(false);
       setShown({ outcome: r.outcome, kind: "create" });
       return;
@@ -318,7 +305,7 @@ function Form({
       </div>
       {shown && (
         <div ref={banner} tabindex={-1} class="px-form__banner">
-          <Failure shown={shown} id={id} tone={tone} onRetry={submit} />
+          <Failure shown={shown} tone={tone} onRetry={submit} />
         </div>
       )}
       {sealed && id && (
@@ -400,12 +387,10 @@ function Form({
 
 export function Failure({
   shown: { outcome: o, kind },
-  id,
   tone,
   onRetry,
 }: {
   shown: Shown;
-  id: string | null;
   tone: "mobile" | "desktop";
   onRetry: () => void;
 }) {
@@ -413,10 +398,7 @@ export function Failure({
   const n = e ? errorCount(e) : 0;
   let title: string;
   let body: string | null;
-  if (kind === "handoff") {
-    title = `${created(id ?? "")} ${notSavedText(o.unsaved)}`;
-    body = e?.banner ?? (n ? countText(n) : null);
-  } else if (kind === "create") {
+  if (kind === "create") {
     title = n ? countText(n) : (e?.banner ?? CREATE_FAILED);
     body =
       title === CREATE_FAILED
@@ -436,7 +418,7 @@ export function Failure({
       ?.focus();
   return (
     <Banner
-      tone={kind === "handoff" ? "warning" : "error"}
+      tone="error"
       role="alert"
       title={title}
       size={tone}

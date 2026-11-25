@@ -303,10 +303,10 @@ test("fails naming a route over its cap", () => {
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
 });
 
-test("form routes cap at 60609, /items/:id at 57213, /board at 40965", () => {
+test("form routes cap at 60365, /items/:id at 57213, /board at 40965", () => {
   expect(ROUTE_BUDGET).toBe(53248);
-  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 60609, "/items/:id/edit": 60609 });
-  expect(CAPS[FORM]).toBe(20042);
+  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 60365, "/items/:id/edit": 60365 });
+  expect(CAPS[FORM]).toBe(19814);
   expect(ROUTE_CAPS["/items/:id"]).toBe(57213);
   expect(CAPS).toMatchObject({
     "src/threads/ThreadsTab.tsx": 9887,
@@ -327,16 +327,16 @@ test("form routes cap at 60609, /items/:id at 57213, /board at 40965", () => {
     const { lines, errors } = check(dir);
     const formRoute = gz(files["assets/index-a.js"]) + gz(files["assets/form-f.js"]);
     expect(formRoute).toBeGreaterThan(ROUTE_BUDGET);
-    expect(formRoute).toBeLessThanOrEqual(60609);
+    expect(formRoute).toBeLessThanOrEqual(60365);
     expect(errors).toEqual([]);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 60609)`);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 60609)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 60365)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 60365)`);
     expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 57213\)$/));
     expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 40965\)$/));
   });
 });
 
-test("fails naming a form route over 60609", () => {
+test("fails naming a form route over 60365", () => {
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
