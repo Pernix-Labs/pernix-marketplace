@@ -1,7 +1,7 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { item, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
 import type { Flag, ItemView } from "../api";
 
 const H = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const H = vi.hoisted(() => ({
   slot: 0,
   sent: [] as unknown[],
   pending: [] as ((r: unknown) => void)[],
+  writable: true,
 }));
 
 // Header is called as a plain function, so its state lives in these slots between calls.
@@ -44,13 +45,19 @@ vi.mock("preact/hooks", async (orig) => {
 });
 vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
-  useLive: () => ({ writable: true, system: null }),
+  useLive: () => ({ writable: H.writable, system: null }),
   useBoard: () => null,
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
   command: (_id: string, body: unknown) => {
     H.sent.push(body);
+    return new Promise((r) => H.pending.push(r));
+  },
+}));
+vi.mock("../client/seal", () => ({
+  restoreSeal: (id: string) => {
+    H.sent.push({ restore: id });
     return new Promise((r) => H.pending.push(r));
   },
 }));
@@ -72,14 +79,14 @@ const all = v({
     flag({ "round-cap": "code-review" }),
   ],
 });
-const props = (view: ItemView, set = vi.fn()) => ({
+const props = (view: ItemView, set = vi.fn(), fresh = async () => null) => ({
   view,
   mobile: false,
   canMove: false,
   system: null,
   now: 0,
   set,
-  fresh: async () => null,
+  fresh,
 });
 const html = (view: ItemView) => renderToString(<Header {...props(view)} />);
 
@@ -103,13 +110,19 @@ beforeEach(() => {
   H.slots = new Map();
   H.sent = [];
   H.pending = [];
+  H.writable = true;
   announcement.set("");
   toastStore.set(null);
 });
 
 describe("flags -> header actions", () => {
   test("Review <doc> link, Approve merge, Override", () => {
-    expect(humanActions(all)).toEqual({ review: ["design"], merge: true, cap: "code-review" });
+    expect(humanActions(all)).toEqual({
+      review: ["design"],
+      merge: true,
+      cap: "code-review",
+      restore: false,
+    });
     const s = html(all);
     expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
     expect(s).toContain(">Review Design<");
@@ -129,6 +142,107 @@ describe("flags -> header actions", () => {
       expect(s).not.toContain(">Approve merge<");
       expect(s).not.toContain(">Override<");
     }
+  });
+});
+
+describe("Restore sealed version", () => {
+  const tampered = tamperedItem(ID);
+  const api = (r: Parameters<typeof restoreRefusal>[0]) => {
+    const { status, body } = restoreRefusal(r, ID);
+    return { ok: false, fail: { type: "api", status, error: body } };
+  };
+  const refusal = api("human-only");
+  const notTampered = api("not-tampered");
+  test("on a tampered terminal item, danger; ignores writable", () => {
+    expect(tampered.status).toBe("done");
+    expect(humanActions({ ...tampered, writable: false }).restore).toBe(true);
+    const s = html(tampered);
+    expect(s).toMatch(/px-btn--danger[^>]*>Restore sealed version</);
+    expect(s).not.toMatch(/disabled[^>]*>Restore sealed version</);
+  });
+  test("disabled while the shell is not writable", () => {
+    H.writable = false;
+    expect(html(tampered)).toMatch(/disabled[^>]*>Restore sealed version</);
+  });
+  test("absent without tampered", () => {
+    const { tampered: _, ...bare } = tampered;
+    expect(html(bare)).not.toContain("Restore sealed version");
+    expect(html(v())).not.toContain("Restore sealed version");
+  });
+  const set = vi.fn();
+  const fresh = vi.fn(async () => null);
+  const render = () => {
+    H.hooks = true;
+    H.slot = 0;
+    try {
+      return Header(props(tampered, set, fresh)) as VNode;
+    } finally {
+      H.hooks = false;
+    }
+  };
+  const dialog = () => find(render(), (n) => n.type === confirm.ConfirmAction);
+  const again = () => {
+    const d = dialog();
+    if (!d) throw new Error("no dialog");
+    return (d.props.onConfirm as () => Promise<void>)();
+  };
+  const open = async () => {
+    const btn = find(render(), (n) => n.props?.children === "Restore sealed version");
+    if (!btn) throw new Error("no button");
+    (btn.props.onClick as () => void)();
+    await tick();
+    return dialog()?.props as unknown as { kind: string; onConfirm(): Promise<void> };
+  };
+  beforeEach(() => {
+    set.mockClear();
+    fresh.mockClear();
+  });
+  test("200 re-reads the item, toasts and announces; nothing changes before it", async () => {
+    const d = await open();
+    expect(d.kind).toBe("restore");
+    const done = d.onConfirm();
+    expect(H.sent).toEqual([{ restore: ID }]);
+    expect(fresh).not.toHaveBeenCalled();
+    expect(toastStore.get()).toBeNull();
+    H.pending[0]({ ok: true, status: 200, value: { item: ID, paths: [] } });
+    await done;
+    expect(set).not.toHaveBeenCalled();
+    expect(fresh).toHaveBeenCalledOnce();
+    expect(fresh).toHaveBeenCalledWith(true);
+    expect(toastStore.get()).toEqual({ tone: "success", text: "Sealed version restored." });
+    expect(announcement.get()).toBe("Sealed version restored.");
+    expect(dialog()).toBeUndefined();
+  });
+  test("refusal or failure keeps the dialog and the view; lost then not-tampered reloads", async () => {
+    const d = await open();
+    let done = d.onConfirm();
+    H.pending[0](refusal);
+    await done;
+    expect(dialog()?.props.error).toBe("Only the human may restore a sealed item.");
+    done = again();
+    H.pending[1]({ ok: false, fail: { type: "network" } });
+    await done;
+    expect(dialog()?.props.error).toBe("Couldn't restore. Try again.");
+    expect(set).not.toHaveBeenCalled();
+    expect(fresh).not.toHaveBeenCalled();
+    expect(find(render(), (n) => n.props?.children === "Restore sealed version")).toBeDefined();
+    done = again();
+    H.pending[2](notTampered);
+    await done;
+    expect(fresh).toHaveBeenCalledOnce();
+    expect(dialog()).toBeUndefined();
+    expect(toastStore.get()).toEqual({ tone: "success", text: "Sealed version restored." });
+  });
+});
+
+describe("Open PR", () => {
+  const url = "https://git.example.test/o/r/pull/41";
+  test.each([false, true])("present with prUrl (mobile %s), absent without", (mobile) => {
+    const r = (view: ItemView) => renderToString(<Header {...props(view)} mobile={mobile} />);
+    expect(r({ ...all, prUrl: url })).toMatch(
+      new RegExp(`href="${url}" target="_blank" rel="noopener noreferrer">Open PR<`),
+    );
+    expect(r(all)).not.toContain(">Open PR<");
   });
 });
 

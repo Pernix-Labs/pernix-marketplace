@@ -1,6 +1,22 @@
 import type { Page, Request } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { applied, boardOf, event, item, movesFor, withEvents } from "./fake/fixtures";
+import {
+  applied,
+  boardOf,
+  CHECKS,
+  event,
+  item,
+  lwwLoss,
+  MACHINES,
+  movesFor,
+  PR_URL,
+  RUN_URL,
+  renderPayload,
+  restoreRefusal,
+  TAMPERED,
+  tamperedItem,
+  withEvents,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -583,4 +599,228 @@ test("going offline closes the header Move to and sends nothing", async ({
   fake.down(true);
   await expect(menu).toHaveCount(0);
   expect(reads(fake, "POST /api/items/it_0000000001/commands")).toBe(0);
+});
+
+test("PR panel checks, Open PR, Open run", async ({ fake, page }) => {
+  const red = { ci: { red: "own" }, runUrl: RUN_URL } as const;
+  fake.setItem(view({ status: "pr", prUrl: PR_URL, pr: pr({ ...red, checks: CHECKS }) }));
+  await ready(page, fake, "/items/it_0000000001");
+  const rows = page.locator(".px-check-row");
+  await expect(rows.locator(".px-check-row__name")).toHaveText(["build", "test", "lint"]);
+  await expect(rows.locator(".px-result")).toHaveText(["PASS", "FAIL", "Running"]);
+  for (const [i, c] of CHECKS.entries()) {
+    const a = rows.nth(i).getByRole("link", { name: c.name });
+    if (c.url === undefined) await expect(a).toHaveCount(0);
+    else {
+      await expect(a).toHaveAttribute("href", c.url);
+      await expect(a).toHaveAttribute("target", "_blank");
+    }
+  }
+  const open = page.getByRole("link", { name: "Open PR" });
+  await expect(open).toBeVisible();
+  await expect(open).toHaveAttribute("href", PR_URL);
+  await expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  const failed = page.getByRole("status").filter({ hasText: "CI failed on test" });
+  await expect(failed).toContainText("The change broke the build.");
+  await expect(failed.getByRole("link", { name: "Open run" })).toHaveAttribute("href", RUN_URL);
+
+  // R3.3 (Q3): no checks recorded -> today's single CI row, no Open run, even with runUrl served.
+  fake.setItem(view({ status: "pr", pr: pr(red) }));
+  await page.reload();
+  await expect(rows.locator(".px-check-row__name")).toHaveText(["CI"]);
+  await expect(rows.locator(".px-result")).toHaveText(["FAIL"]);
+  const plain = page.getByRole("status").filter({ hasText: "CI failed" });
+  await expect(plain).toContainText("The change broke the build.");
+  await expect(plain).not.toContainText("CI failed on");
+  await expect(page.getByRole("link", { name: "Open run" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open PR" })).toHaveCount(0);
+});
+
+const TID = "it_7a3e000001";
+// Counted on arrival, before any hold.
+const restores = (fake: Fake) => reads(fake, `POST /api/items/${TID}/seal/restore`);
+const RESTORE = "Restore sealed version";
+
+test("tampered show changes and restore", async ({ fake, page, allowed }) => {
+  allowed.push(
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+  );
+  fake.setItem(tamperedItem());
+  const chunk: string[] = [];
+  page.on("request", (r) => {
+    const f = new URL(r.url()).pathname.split("/").pop() ?? "";
+    if (f.startsWith("changes-") && f.endsWith(".js")) chunk.push(f);
+  });
+  await ready(page, fake, `/items/${TID}`);
+  const notice = page.getByRole("alert").filter({ hasText: "Tampered after sealing" });
+  const files = TAMPERED.map((t) => t.path).join(", ");
+  await expect(notice).toContainText(`4 files differ from the seal: ${files}.`);
+
+  const seal = `GET /api/items/${TID}/seal`;
+  const show = notice.getByRole("button", { name: "Show changes" });
+  expect(chunk).toEqual([]);
+  await show.hover();
+  await expect.poll(() => chunk.length).toBeGreaterThan(0);
+  await page.waitForTimeout(200);
+  expect(reads(fake, seal)).toBe(0);
+  await show.click();
+  const changes = page.getByRole("dialog", { name: "Changes since sealing" });
+  await expect(changes.getByRole("heading", { level: 3 })).toHaveText(TAMPERED.map((t) => t.path));
+  expect(reads(fake, seal)).toBe(1);
+  const path = (p: string) =>
+    changes
+      .locator(".px-changes__path")
+      .filter({ has: page.getByRole("heading", { name: p, exact: true }) });
+  await expect(path("item.md")).toContainText("Changed");
+  await expect(path("item.md")).toContainText("-title: Sealed\n+title: Changed");
+  await expect(path("notes/extra.md")).toContainText("Added");
+  await expect(path("shot.png").locator(".px-changes__meta")).toHaveText([
+    "Changed",
+    "Sealed 2048 B · 4444444",
+    "Current 4096 B · 5555555",
+  ]);
+  await expect(path(renderPayload)).toContainText("Removed");
+  await expect(path(renderPayload)).toContainText("Diff shortened");
+  await expect(path("item.md")).not.toContainText("Diff shortened");
+  // R4.3: markup in a path and a diff stays literal text.
+  await expect(path(renderPayload).locator("pre, code").first()).toContainText(`-${renderPayload}`);
+  await expect(changes.locator("script, img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __px?: number }).__px)).toBeUndefined();
+  await changes.getByRole("button", { name: "Close" }).click();
+  await expect(changes).toHaveCount(0);
+
+  await page.getByRole("button", { name: RESTORE }).click();
+  const dialog = page.getByRole("dialog", { name: "Restore sealed version?" });
+  await expect(dialog).toContainText(`${TID} “Tampered fixture”`);
+  await expect(dialog).toContainText(`4 file(s) with the sealed version: ${files}.`);
+  expect(restores(fake)).toBe(0);
+  const confirm = dialog.getByRole("button", { name: RESTORE });
+  const tampered = async () => {
+    await expect(notice).toBeVisible();
+    await expect(
+      page.locator(".px-ihead__actions").getByRole("button", { name: RESTORE }),
+    ).toBeVisible();
+  };
+
+  // Refusals keep the dialog open and the page tampered; each Confirm is exactly one POST.
+  const refusals: [Parameters<typeof restoreRefusal>[0], string][] = [
+    ["human-only", "Only the human may restore a sealed item."],
+    [
+      { unclean: ["item.md"] },
+      "1 local edit(s) in this item: item.md. Commit or discard the local edit, or delete it if git ignores it, then restore.",
+    ],
+    [
+      "not-tampered",
+      "this item is not tampered (never sealed, or it matches its seal); nothing to restore",
+    ],
+  ];
+  for (const [i, [r, text]] of refusals.entries()) {
+    fake.onRestore((id) => restoreRefusal(r, id));
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toHaveText(text);
+    expect(restores(fake)).toBe(i + 1);
+    await tampered();
+  }
+
+  // A destroyed request, then a held retry answering not-tampered: success, page unchanged until the answer.
+  fake.onRestore(() => "destroy");
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Couldn't restore. Try again.");
+  // Chromium resends a POST whose socket closed with no reply, so the drop counts one or more.
+  const dropped = restores(fake);
+  expect(dropped).toBeGreaterThan(3);
+  await tampered();
+  const { tampered: _, ...clean } = tamperedItem();
+  fake.setItem({ ...clean, seal: "match", flags: [] });
+  fake.onRestore((id) => restoreRefusal("not-tampered", id));
+  const release = fake.hold(`/api/items/${TID}/seal/restore`);
+  await dialog.getByRole("button", { name: RESTORE }).click();
+  await expect(dialog.getByRole("button", { name: "Restoring…" })).toBeDisabled();
+  await expect.poll(() => restores(fake)).toBe(dropped + 1);
+  await page.waitForTimeout(200);
+  await tampered();
+  release();
+  await expect(dialog).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("button", { name: RESTORE })).toHaveCount(0);
+  await expect(page.locator('.px-item > .px-sr-only[aria-live="polite"]')).toHaveText(
+    "Sealed version restored.",
+  );
+  expect(restores(fake)).toBe(dropped + 1);
+  // One opening: every attempt carries the same Idempotency-Key.
+  const keys = fake
+    .mutations()
+    .filter((m) => m.path.endsWith("/seal/restore"))
+    .map((m) => m.key);
+  expect(new Set(keys).size).toBe(1);
+});
+
+test("tampered: offline disables Restore", async ({ fake, page }) => {
+  fake.setItem(tamperedItem());
+  await ready(page, fake, `/items/${TID}`);
+  const restore = page.getByRole("button", { name: RESTORE });
+  await expect(restore).toBeEnabled();
+  fake.down(true);
+  await expect(restore).toBeDisabled();
+  expect(restores(fake)).toBe(0);
+});
+
+test("two-machine notice names field and machine", async ({ fake, page, isMobile }) => {
+  const at = (t: number) =>
+    page.evaluate(
+      (x) =>
+        new Date(x).toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }),
+      t,
+    );
+  const { won, lost } = MACHINES;
+  const cases: [ReturnType<typeof lwwLoss>, (hm: string) => string, string][] = [
+    [
+      lwwLoss(),
+      (hm) => `Kept the title from ${won} at ${hm}. The other value, from ${lost}, is in history.`,
+      `Title kept from ${won}`,
+    ],
+    [
+      lwwLoss(true, { lostOn: undefined }),
+      (hm) => `Kept the title from ${won} at ${hm}. The other value is in history.`,
+      `Title kept from ${won}`,
+    ],
+    [
+      lwwLoss(true, { wonOn: undefined, lostOn: undefined }),
+      (hm) => `Kept the newer title at ${hm}. The other value is in history.`,
+      "Edited on two machines",
+    ],
+    [
+      lwwLoss(false),
+      () => "The newer change won. The other value is in History.",
+      "Edited on two machines",
+    ],
+  ];
+  let first = true;
+  for (const [loss, body, row] of cases) {
+    fake.setItem(
+      view({
+        history: [
+          hist(
+            { status: { from: "planned", to: "in-progress", reason: null, quote: null } },
+            T0 - 1,
+          ),
+          hist({ lww: loss }),
+        ],
+      }),
+    );
+    if (first) await ready(page, fake, "/items/it_0000000001");
+    else await page.goto("/items/it_0000000001");
+    first = false;
+    const n = page.getByRole("status").filter({ hasText: "Edited on two machines" });
+    await expect(n).toContainText(body(await at(loss.wonAt)));
+    if (!isMobile) await page.goto("/items/it_0000000001/history");
+    await expect(page.locator(".px-hist__op").first()).toHaveText(row);
+  }
 });

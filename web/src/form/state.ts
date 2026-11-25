@@ -120,8 +120,8 @@ export function defaults(
   };
 }
 
-/** Create body plus follow-up commands (DS4, Q3). The project is sent exactly as chosen. */
-export function createPlan(v: FormValues): { body: CreateItem; followUps: CommandKind[] } {
+/** DS10: one create body; deps and skips ride along only when set, so a plain create is byte-equal to before (R8.3). */
+export function createPlan(v: FormValues): CreateItem {
   const spec = v.type === "spec";
   const body: CreateItem = {
     type: v.type,
@@ -138,13 +138,12 @@ export function createPlan(v: FormValues): { body: CreateItem; followUps: Comman
     relatesTo: v.relatesTo,
     quote: null,
   };
-  const followUps: CommandKind[] = v.deps.map((d) => ({
-    kind: "add-dependency",
-    target: d.target,
-    until: d.until,
-  }));
-  if (v.skips.length > 0) followUps.push({ kind: "set-skips", skips: v.skips, reason: v.reason });
-  return { body, followUps };
+  if (v.deps.length > 0) body.deps = v.deps.map(({ target, until }) => ({ target, until }));
+  if (v.skips.length > 0) {
+    body.skips = v.skips;
+    body.skipsReason = v.reason;
+  }
+  return body;
 }
 
 export function fromView(v: ItemView): FormValues {

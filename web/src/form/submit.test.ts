@@ -52,7 +52,7 @@ function reply(path: string, body: unknown, key: string, next: () => ItemView): 
   };
 }
 
-vi.mock("../client/routes", () => ({
+vi.mock("../client/create", () => ({
   createItem: async (b: CreateItem, key: string) =>
     reply("create", b, key, () => ({
       ...item("PX-7"),
@@ -62,6 +62,8 @@ vi.mock("../client/routes", () => ({
       deps: [],
       skips: [],
     })),
+}));
+vi.mock("../client/routes", () => ({
   command: async (id: string, b: CommandKind, key: string) =>
     reply(id, b, key, () => apply(f.view, b)),
   item: async (): Promise<Result<ItemView>> => {
@@ -70,7 +72,7 @@ vi.mock("../client/routes", () => ({
   },
 }));
 
-const { create, handoff, Keys, save } = await import("./submit");
+const { create, Keys, save } = await import("./submit");
 
 const net: Fail = { type: "network" };
 const refuse = (e: RuleError): Fail => ({
@@ -98,7 +100,6 @@ const twoStep = values({
   reason: "no qa",
 });
 const kinds = () => f.log.map((s) => (s.body as { kind?: string }).kind ?? "create");
-const bodies = () => f.log.map((s) => JSON.stringify(s.body));
 
 beforeEach(() => {
   f.log = [];
@@ -108,54 +109,9 @@ beforeEach(() => {
   f.replayed = false;
   f.effect = (v) => v;
   f.view = { ...item("PX-7"), status: "planned", deps: [], skips: [] };
-  handoff.set(null);
 });
 
 describe("C3: Retry never repeats a command", () => {
-  test("two-step create, network failure on the 2nd follow-up, Retry resends only that one", async () => {
-    const keys = new Keys();
-    f.fails = [undefined, undefined, net];
-    const r = await create(twoStep, keys);
-    expect(r.id).toBe("PX-7");
-    expect(r.outcome).toMatchObject({ unsaved: ["deps", "skips"], failure: "network" });
-    expect(handoff.get()?.outcome.unsaved).toEqual(["deps", "skips"]);
-
-    const retry = await save("PX-7", twoStep, f.view, keys);
-    expect(retry.outcome).toEqual({
-      saved: ["deps", "skips"],
-      unsaved: [],
-      errors: null,
-      failure: null,
-    });
-    expect(kinds()).toEqual([
-      "create",
-      "add-dependency",
-      "add-dependency",
-      "add-dependency",
-      "set-skips",
-    ]);
-    expect(new Set(bodies()).size).toBe(4);
-    expect(f.log[2].body).toEqual(f.log[3].body);
-    expect(f.log[3].key).toBe(f.log[2].key);
-    expect(new Set(f.log.map((s) => s.key)).size).toBe(4);
-  });
-
-  test("handoff carries the create keys, so the edit page Retry reuses the failed key", async () => {
-    f.fails = [undefined, undefined, undefined, net];
-    await create(twoStep, new Keys());
-    const h = handoff.get();
-    if (!h) throw new Error("no handoff");
-    await save("PX-7", h.values, f.view, h.keys);
-    expect(kinds()).toEqual([
-      "create",
-      "add-dependency",
-      "add-dependency",
-      "set-skips",
-      "set-skips",
-    ]);
-    expect(f.log[4].key).toBe(f.log[3].key);
-  });
-
   test("save of 3 commands, network failure on the 2nd, Retry skips the 1st and reuses the 2nd key", async () => {
     const keys = new Keys();
     const base = item("PX-7");
@@ -190,38 +146,53 @@ describe("C3: Retry never repeats a command", () => {
 });
 
 describe("create", () => {
-  test("success sends the follow-ups in order and returns the id", async () => {
+  test("create carries deps and skips in one request", async () => {
     const r = await create(twoStep, new Keys());
     expect(r).toEqual({
       id: "PX-7",
-      outcome: { saved: ["deps", "skips"], unsaved: [], errors: null, failure: null },
+      outcome: { saved: [], unsaved: [], errors: null, failure: null },
     });
-    expect(f.log.map((s) => s.path)).toEqual(["create", "PX-7", "PX-7", "PX-7"]);
-    expect(handoff.get()).toBeNull();
+    expect(kinds()).toEqual(["create"]);
+    expect(f.log[0].body).toMatchObject({
+      deps: [
+        { target: "PX-1", until: "merge" },
+        { target: "PX-2", until: "start" },
+      ],
+      skips: ["qa"],
+      skipsReason: "no qa",
+    });
   });
 
-  test("refused create sends no follow-up", async () => {
+  test("refusal maps to the field; nothing else is sent", async () => {
     f.fails = [textRefusal];
     const r = await create(twoStep, new Keys());
     expect(r.id).toBeNull();
     expect(r.outcome.errors?.fields.title).toBeTruthy();
     expect(r.outcome.failure).toBeNull();
     expect(kinds()).toEqual(["create"]);
-    expect(handoff.get()).toBeNull();
   });
 
-  test("a refused follow-up hands off saved and unsaved fields", async () => {
-    const v = values({ deps: [{ target: "PX-2", until: "merge" }], skips: ["pr"] });
+  test("refusal on a dependency target maps to its row", async () => {
     f.fails = [
-      undefined,
-      undefined,
-      refuse({ "field-locked": { field: { skip: "pr" }, status: "planned" } } as never),
+      {
+        type: "api",
+        status: 404,
+        error: { kind: "not-found", detail: { "not-found": { id: "PX-2" } }, message: "" },
+      } as Fail,
     ];
+    const r = await create(twoStep, new Keys());
+    expect(r.outcome.errors?.deps).toEqual({ "PX-2": "No item PX-2 on this board." });
+    expect(r.outcome.errors?.banner).toBeNull();
+  });
+
+  test("retry after a network failure reuses the key and the body", async () => {
     const keys = new Keys();
-    const r = await create(v, keys);
-    expect(handoff.get()).toEqual({ id: "PX-7", values: v, outcome: r.outcome, keys });
-    expect(r.outcome).toMatchObject({ saved: ["deps"], unsaved: ["skips"], failure: null });
-    expect(kinds()).toEqual(["create", "add-dependency", "set-skips"]);
+    f.fails = [net];
+    expect((await create(twoStep, keys)).outcome.failure).toBe("network");
+    expect((await create(twoStep, keys)).id).toBe("PX-7");
+    expect(kinds()).toEqual(["create", "create"]);
+    expect(f.log[1].key).toBe(f.log[0].key);
+    expect(f.log[1].body).toEqual(f.log[0].body);
   });
 
   test("a replayed create counts as success", async () => {
@@ -279,6 +250,13 @@ describe("save", () => {
     expect(kinds()).toEqual(["edit-title"]);
     expect(r.outcome).toMatchObject({ saved: ["title"], unsaved: [] });
     expect(r.view).toMatchObject({ model: "sonnet", effort: "high" });
+  });
+
+  test("an unchanged locked field sends no command (R7.5)", async () => {
+    const base = { ...item("PX-7"), locks: ["agent", "model", "effort"] as const } as ItemView;
+    f.view = base;
+    await save("PX-7", { ...fromView(base), title: "new" }, base, new Keys());
+    expect(kinds()).toEqual(["edit-title"]);
   });
 
   test("a 5xx save offers Retry", async () => {

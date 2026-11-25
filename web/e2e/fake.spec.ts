@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BoardEntry, Status } from "../src/api";
+import * as fx from "./fake/fixtures";
 import {
   AT,
   applied,
@@ -648,4 +649,223 @@ test("auto-approve, auto-merge, grant-merge, override needs a reason", async ({ 
   const empty = await command(fake, cookie, spec.id, { kind: "override", reason: "  " });
   expect(empty.status).toBe(422);
   expect(await empty.json()).toEqual(textRefused("reason", "too-short", 1));
+});
+
+const objectsOf = (x: unknown, out: Record<string, unknown>[] = []) => {
+  if (Array.isArray(x)) for (const y of x) objectsOf(y, out);
+  else if (x && typeof x === "object") {
+    out.push(x as Record<string, unknown>);
+    for (const v of Object.values(x)) objectsOf(v, out);
+  }
+  return out;
+};
+
+test("default fixtures carry no api-switch optional field (R9.2)", async ({ fake }) => {
+  const cookie = await session(fake);
+  const get = async (p: string) => (await fetch(`${fake.url}${p}`, { headers: { cookie } })).json();
+  const [board, system, ...views] = [
+    await get("/api/board"),
+    await get("/api/system"),
+    await get("/api/items/item-1"),
+    await get(`/api/items/${spec.id}`),
+  ];
+  const items = [
+    ...views,
+    fx.spec,
+    fx.oneOff,
+    fx.payloadSpec,
+    fx.merging,
+    fx.capped(),
+    fx.itemFor("planned"),
+    fx.itemOf(boardOf(30).entries[3]),
+  ];
+  for (const s of [fx.system, fx.systemNullProjects(), system])
+    expect(s).not.toHaveProperty("projects");
+  for (const e of [...fx.board.entries, ...boardOf(300).entries, ...board.entries])
+    expect(e).not.toHaveProperty("moves");
+  for (const v of items) {
+    for (const k of ["locks", "prUrl", "tampered"]) expect(v).not.toHaveProperty(k);
+    for (const k of ["checks", "runUrl"]) expect(v.pr ?? {}).not.toHaveProperty(k);
+  }
+  const all = objectsOf([items, fx.movesFor("planned", "assignee-required"), fx.withEvents(5)]);
+  for (const o of all.filter((o) => "prRef" in o)) expect(o).not.toHaveProperty("assignee");
+  for (const o of all.filter((o) => "wonAt" in o))
+    for (const k of ["fields", "wonOn", "lostOn"]) expect(o).not.toHaveProperty(k);
+  expect(fx.lwwLoss(false)).not.toHaveProperty("fields");
+});
+
+test("search: default matches id, title, description; 422 empty or over 200; onSearch", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  fake.setItem({ ...fx.item("item-3"), description: "Needle in the DESCRIPTION" });
+  const search = (t: string) =>
+    fetch(`${fake.url}/api/board/search?text=${encodeURIComponent(t)}`, { headers: { cookie } });
+  const ids = async (t: string) => (await (await search(t)).json()).ids;
+  expect(await ids("ITEM-2")).toEqual(["item-2"]);
+  expect(await ids("fixture item 4")).toEqual(["item-4"]);
+  expect(await ids("description")).toEqual(["item-3"]);
+  expect(await ids("nothing")).toEqual([]);
+  const hits = await (await search("item")).json();
+  expect(hits).toEqual({ ids: fx.board.entries.map((e) => e.id), at: expect.any(Number) });
+  const empty = await search("");
+  expect(empty.status).toBe(422);
+  expect(await empty.json()).toEqual({
+    kind: "rule",
+    detail: { rule: { text: { "too-short": { field: "body", min: 1 } } } },
+    message: "rule",
+  });
+  expect(
+    await (await fetch(`${fake.url}/api/board/search`, { headers: { cookie } })).json(),
+  ).toEqual(textRefused("body", "too-short", 1));
+  expect((await search("x".repeat(200))).status).toBe(200);
+  const long = await search("x".repeat(201));
+  expect(long.status).toBe(422);
+  expect(await long.json()).toEqual(textRefused("body", "too-long", 200));
+  const seen: string[] = [];
+  fake.onSearch((t) => {
+    seen.push(t);
+    return t === "gone" ? "destroy" : { status: 200, body: { ids: ["item-9"], at: 1 } };
+  });
+  expect(await ids("a b&c")).toEqual(["item-9"]);
+  await expect(search("gone")).rejects.toThrow();
+  expect(seen).toEqual(["a b&c", "gone"]);
+  expect(fake.mutations()).toEqual([]);
+});
+
+test("seal: default SealChanges (text, binary, truncated, markup); onSeal", async ({ fake }) => {
+  const cookie = await session(fake);
+  const seal = (id: string) => fetch(`${fake.url}/api/items/${id}/seal`, { headers: { cookie } });
+  const v = fx.tamperedItem();
+  const res = await seal(v.id);
+  expect(res.status).toBe(200);
+  const body = await res.json();
+  expect(body).toEqual(fx.sealChanges(v.id));
+  expect(body.paths.map((p: { path: string }) => p.path)).toEqual(fx.TAMPERED.map((p) => p.path));
+  const [text, , binary, markup] = body.paths;
+  expect(text.text).toContain(renderPayload);
+  expect(binary).toMatchObject({ text: null, sealed: { size: 2048 }, current: { size: 4096 } });
+  expect(binary.sealed.oid).toMatch(/^[0-9a-f]{40}$/);
+  expect(markup).toMatchObject({ path: renderPayload, truncated: true, current: null });
+  const refused = fx.restoreRefusal("seal-source-missing", v.id);
+  fake.onSeal((id) => (id === "gone" ? "destroy" : refused));
+  const r = await seal(v.id);
+  expect(r.status).toBe(409);
+  expect(await r.json()).toEqual(refused.body);
+  await expect(seal("gone")).rejects.toThrow();
+});
+
+test("restore: default clears tampered; onRestore refusals; recorded with key", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const v = fx.tamperedItem();
+  fake.setItem(v);
+  fake.setBoard({ ...fx.board, entries: [{ ...fx.entry(1), id: v.id, seal: "mismatch" }] });
+  const restore = (id: string, key?: string) =>
+    fetch(`${fake.url}/api/items/${id}/seal/restore`, {
+      method: "POST",
+      headers: key ? { cookie, "Idempotency-Key": key } : { cookie },
+    });
+  const res = await restore(v.id, "r1");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ item: v.id, paths: fx.TAMPERED });
+  const after = await (
+    await fetch(`${fake.url}/api/items/${v.id}`, { headers: { cookie } })
+  ).json();
+  expect(after.seal).toBe("match");
+  expect(after).not.toHaveProperty("tampered");
+  expect(after.flags).toEqual([]);
+  const board = await (await fetch(`${fake.url}/api/board`, { headers: { cookie } })).json();
+  expect(board.entries[0].seal).toBe("match");
+
+  const answers: fx.RestoreRefusal[] = [
+    "human-only",
+    { unclean: ["scratch.txt", "notes/a.md"] },
+    "not-tampered",
+    "seal-source-missing",
+  ];
+  const seen: string[] = [];
+  fake.onRestore((id) => {
+    seen.push(id);
+    const a = answers.shift();
+    return a ? fx.restoreRefusal(a, id) : "destroy";
+  });
+  const bodies = [];
+  for (const _ of [1, 2, 3, 4]) {
+    const r = await restore(v.id);
+    bodies.push([r.status, await r.json()]);
+  }
+  expect(bodies).toEqual([
+    [
+      403,
+      {
+        kind: "rule",
+        detail: { rule: { "human-only": { action: "override" } } },
+        message: "only the human may perform Override",
+      },
+    ],
+    [
+      409,
+      {
+        kind: "store",
+        detail: { store: { code: "unclean", item: v.id, path: null } },
+        message:
+          "2 local edit(s) in this item: scratch.txt, notes/a.md. Commit or discard the local edit, or delete it if git ignores it, then restore.",
+      },
+    ],
+    [
+      409,
+      {
+        kind: "store",
+        detail: { store: { code: "not-tampered", item: v.id, path: null } },
+        message:
+          "this item is not tampered (never sealed, or it matches its seal); nothing to restore",
+      },
+    ],
+    [
+      409,
+      {
+        kind: "store",
+        detail: { store: { code: "seal-source-missing", item: v.id, path: null } },
+        message:
+          "the commit that sealed this item is not in the pernix branch history; nothing changed",
+      },
+    ],
+  ]);
+  await expect(restore(v.id, "r2")).rejects.toThrow();
+  expect(seen).toHaveLength(5);
+  const path = `/api/items/${v.id}/seal/restore`;
+  expect(fake.mutations().map((m) => [m.path, m.key])).toEqual([
+    [path, "r1"],
+    [path, null],
+    [path, null],
+    [path, null],
+    [path, null],
+    [path, "r2"],
+  ]);
+});
+
+test("opt-in builders: projects, entry moves, locks, PR links, tampered, lww", () => {
+  expect(fx.withProjects().projects).toEqual(fx.PROJECT_ROWS);
+  const e = fx.entryWithMoves(fx.entry(1, []), { needsAssignee: true });
+  expect(e.moves).toHaveLength(9);
+  const allowed = e.moves?.filter((m) => typeof m.verdict === "object" && "allowed" in m.verdict);
+  expect(allowed?.length).toBeGreaterThan(0);
+  for (const m of allowed ?? [])
+    expect(m.verdict).toMatchObject({ allowed: { needs: { assignee: true } } });
+  expect(JSON.stringify(fx.entryWithMoves(fx.entry(1)).moves)).not.toContain('"assignee":');
+  expect(fx.LOCKS).toContainEqual({ skip: "qa" });
+  const pr = fx.withPrLinks();
+  expect(pr.prUrl).toBe(fx.PR_URL);
+  expect(pr.pr?.runUrl).toBe(fx.RUN_URL);
+  expect(pr.pr?.checks?.map((c) => c.state)).toEqual(["pass", "fail", "running"]);
+  const t = fx.tamperedItem();
+  expect(t).toMatchObject({ status: "done", seal: "mismatch", tampered: fx.TAMPERED });
+  expect(fx.lwwLoss()).toMatchObject({
+    fields: ["title"],
+    wonOn: "mac-7f3a",
+    lostOn: "linux-02c1",
+  });
+  expect(fx.restored("it_1").paths).toEqual(fx.TAMPERED);
 });

@@ -1,12 +1,20 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { BoardEntry, Flag, Needs } from "../api";
+import type { Result } from "../client/http";
 import { type Conn, live } from "../live";
-import type { Target } from "../move/flow";
+import { beginMove, type Target } from "../move/flow";
+import { needItem } from "../move/MoveTo";
 import { BoardPage, initialStatus, noMatchText } from "./BoardPage";
 import { Card, cardName } from "./Card";
 import { Column } from "./Column";
 import { highlight } from "./drag";
+
+const reads = vi.hoisted(() => [] as Array<(r: Result<unknown>) => void>);
+vi.mock("../client/routes", async (orig) => ({
+  ...(await orig<typeof import("../client/routes")>()),
+  item: () => new Promise((res) => reads.push(res)),
+}));
 
 const NOW = 10 * 86_400_000;
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
@@ -243,5 +251,40 @@ describe("BoardPage", () => {
     expect(h).toContain('class="px-switch__name">QA<');
     expect(h.match(/<ol class="px-col__cards"/g)).toHaveLength(1);
     expect(h).not.toContain("Shift + scroll");
+  });
+});
+
+describe("move dialog item (DS8)", () => {
+  const base = live.state.get();
+  afterEach(() => live.state.set(base));
+  const open = () => {
+    reads.length = 0;
+    const moves = [
+      { to: "planned", verdict: { allowed: { needs: {} } } },
+    ] as unknown as BoardEntry["moves"];
+    live.state.set({ ...base, board: { entries: [entry("it_1", { moves })], at: 0 } });
+    const g = beginMove("it_1", "draft");
+    return { g, p: needItem(g) };
+  };
+
+  test("dialog item is null (Skeleton) until the one read lands", async () => {
+    const { g, p } = open();
+    expect(g.item).toBeNull();
+    expect(needItem(g)).toBe(p);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reads).toHaveLength(1);
+    reads[0]({ ok: true, value: { id: "it_1" }, status: 200 });
+    expect(await p).toEqual({ id: "it_1" });
+    expect(g.item).toEqual({ id: "it_1" });
+    expect(g.failed).toBe(false);
+    g.close();
+  });
+
+  test("a failed item read fails the gesture, so the dialog closes", async () => {
+    const { g, p } = open();
+    await new Promise((r) => setTimeout(r, 0));
+    reads[0]({ ok: false, fail: { type: "network" } });
+    expect(await p).toBeNull();
+    expect(g.failed).toBe(true);
   });
 });

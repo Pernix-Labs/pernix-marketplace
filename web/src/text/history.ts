@@ -1,14 +1,17 @@
-import type { ActorView, Assignee, Channel, EndReason, ItemView, Op } from "../api";
-import {
-  ciLabel,
-  docLabel,
-  effortLabel,
-  prVerdictLabel,
-  stageLabel,
-  statusLabel,
-  typeLabel,
-  verdictLabel,
-} from "./labels";
+import type {
+  ActorView,
+  Assignee,
+  Channel,
+  Ci,
+  EndReason,
+  ItemView,
+  Op,
+  PrVerdict,
+  RedCause,
+  Verdict,
+} from "../api";
+import { lwwLine } from "../item/lww";
+import { docLabel, effortLabel, stageLabel, statusLabel, typeLabel } from "./labels";
 import { assertNever } from "./never";
 
 export function actorText(a: ActorView): string {
@@ -178,6 +181,55 @@ export function opText(op: Op, item: ItemView): string {
     return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "running cap"}: ${reason}`;
   }
   if ("ruling" in op) return `Ruling: “${op.ruling.quote}”`;
-  if ("lww" in op) return "Edited on two machines";
+  if ("lww" in op) return lwwLine(op.lww) ?? "Edited on two machines";
   return assertNever(op, "Changed");
+}
+
+export function verdictLabel(v: Verdict): string {
+  switch (v) {
+    case "pass":
+      return "Pass";
+    case "changes-requested":
+      return "Changes requested";
+    default:
+      return assertNever(v, String(v));
+  }
+}
+
+export function prVerdictLabel(v: PrVerdict): string {
+  switch (v) {
+    case "pending":
+      return "Pending";
+    case "changes":
+      return "Changes requested";
+    case "approved":
+      return "Approved";
+    default:
+      return assertNever(v, String(v));
+  }
+}
+
+export function ciLabel(c: Ci): string {
+  if (typeof c === "object") return "FAIL";
+  switch (c) {
+    case "pending":
+      return "Running";
+    case "green":
+      return "PASS";
+    default:
+      return assertNever(c, String(c));
+  }
+}
+
+export function redCauseText(r: RedCause): string {
+  switch (r) {
+    case "own":
+      return "The change broke the build.";
+    case "infra":
+      return "CI infrastructure failed.";
+    case "flake":
+      return "A flaky test failed.";
+    default:
+      return assertNever(r, String(r));
+  }
 }

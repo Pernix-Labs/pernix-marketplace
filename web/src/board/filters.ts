@@ -1,6 +1,7 @@
 import type { BoardEntry } from "../api/BoardEntry";
 import type { FlagKind } from "../api/FlagKind";
 import type { ItemType } from "../api/ItemType";
+import { store } from "../store";
 
 export type Filters = {
   projects: string[];
@@ -38,13 +39,34 @@ const FLAGS = Object.keys({
 const isMine = (e: BoardEntry) =>
   e.assignee === "human" || e.flags.some((f) => f.kind === "waiting-human");
 
-/** DV3 seam: the only place board text matching lives (BoardEntry has no description). */
+/** Local id/title match: the fallback when daemon search is unavailable (R2.6), and the dependency picker. */
 export function matchesText(e: BoardEntry, text: string): boolean {
   const t = text.trim().toLowerCase();
   return t === "" || e.id.toLowerCase().includes(t) || e.title.toLowerCase().includes(t);
 }
 
-export function applyFilters(es: BoardEntry[], f: Filters): BoardEntry[] {
+export type Hits = { text: string; ids: Set<string> | null; pending: boolean };
+export const hits = store<Hits>({ text: "", ids: null, pending: false });
+let search: Promise<typeof import("./search")> | null = null;
+
+export function searchText(text: string): void {
+  const t = text.trim();
+  if (!search) {
+    if (t === "") return;
+    // Pending until the first answer (R2.7); search.ts keeps it for the same text.
+    hits.set({ text: t, ids: null, pending: true });
+    const p = import("./search");
+    search = p;
+    p.catch(() => {
+      if (search === p) search = null;
+      hits.set({ ...hits.get(), pending: false });
+    });
+  }
+  // Chained on one promise, so calls apply in order (a clear drops an earlier text).
+  search.then((m) => m.searchText(text)).catch(() => {});
+}
+
+export function applyFilters(es: BoardEntry[], f: Filters, h: Hits | null = null): BoardEntry[] {
   return es.filter(
     (e) =>
       (f.projects.length === 0 || f.projects.includes(e.project)) &&
@@ -52,7 +74,7 @@ export function applyFilters(es: BoardEntry[], f: Filters): BoardEntry[] {
       (!f.mine || isMine(e)) &&
       (f.types.length === 0 || f.types.includes(e.type)) &&
       (f.flags.length === 0 || e.flags.some((x) => f.flags.includes(x.kind))) &&
-      matchesText(e, f.text),
+      (f.text.trim() === "" || (h?.ids ? h.ids.has(e.id) : matchesText(e, h ? h.text : f.text))),
   );
 }
 

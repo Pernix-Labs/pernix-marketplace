@@ -4,7 +4,10 @@ export type Theme = "light" | "dark" | "system";
 
 const KEY = "pernix.theme";
 
-/** Same read path as public/theme-boot.js. */
+/**
+ * Same read path as public/theme-boot.js, the classic blocking script that applies the saved theme
+ * before first paint (DS5). Its comment lives here: that file ships to the browser unminified.
+ */
 export function getTheme(): Theme {
   try {
     const t = localStorage.getItem(KEY);

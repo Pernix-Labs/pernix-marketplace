@@ -142,6 +142,15 @@ test("not-found: dependency row on a deps edit, plain banner otherwise", () => {
   expect(errorCount(from)).toBe(0);
 });
 
+test("not-found on create: a dependency target goes to its row, other ids to the banner", () => {
+  const nf = api({ "not-found": { id: "it_y" } }, 404, "unknown item it_y");
+  const row = toErrors(nf, null, ["it_x", "it_y"]);
+  expect(row.deps).toEqual({ it_y: "No item it_y on this board." });
+  expect(row.banner).toBeNull();
+  expect(errorCount(row)).toBe(1);
+  expect(toErrors(nf, null, ["it_x"]).banner).toBe("No item it_y on this board.");
+});
+
 test("other rule refusals go to the banner with rules text", () => {
   const others = [
     "item-terminal",

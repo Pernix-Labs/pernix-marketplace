@@ -72,6 +72,27 @@ const SEAMS: Seam[] = [
     home: "form/locks.ts",
     allow: {},
   },
+  {
+    name: "system projects lookup",
+    re: /\bsystem\b[^\n]*\.projects\b/,
+    home: "text/labels.ts",
+    allow: {},
+  },
+  {
+    name: "boardSearch",
+    re: /\bboardSearch\b/,
+    home: "board/search.ts",
+    allow: { "client/search.ts": "lazy client module declares the route" },
+  },
+  { name: "PR checks and links", re: /\.(checks|runUrl|prUrl)\b/, home: "item/pr.ts", allow: {} },
+  { name: ".tampered", re: /\.tampered\b/, home: "item/seal.ts", allow: {} },
+  {
+    name: "lww won/lost machines",
+    re: /\b(wonOn|lostOn)\b/,
+    home: "item/lww.ts",
+    allow: { "api/LwwLoss.ts": "generated wire type declares the fields" },
+  },
+  { name: ".locks", re: /\.locks\b/, home: "form/locks.ts", allow: {} },
 ];
 
 /** `src` with the body of `export function fn` blanked out (to the first line that is a lone `}`). */

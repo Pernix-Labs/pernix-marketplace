@@ -1,17 +1,13 @@
 import type {
-  Ci,
   DocGate,
   DocKind,
   Effort,
   FlagKind,
   ItemType,
-  PrVerdict,
-  RedCause,
   Stage,
   Status,
   SystemStatus,
   Until,
-  Verdict,
 } from "../api";
 import { assertNever } from "./never";
 
@@ -137,64 +133,15 @@ export function untilLabel(u: Until): string {
   }
 }
 
-export function verdictLabel(v: Verdict): string {
-  switch (v) {
-    case "pass":
-      return "Pass";
-    case "changes-requested":
-      return "Changes requested";
-    default:
-      return assertNever(v, String(v));
-  }
-}
-
-export function prVerdictLabel(v: PrVerdict): string {
-  switch (v) {
-    case "pending":
-      return "Pending";
-    case "changes":
-      return "Changes requested";
-    case "approved":
-      return "Approved";
-    default:
-      return assertNever(v, String(v));
-  }
-}
-
-export function ciLabel(c: Ci): string {
-  if (typeof c === "object") return "FAIL";
-  switch (c) {
-    case "pending":
-      return "Running";
-    case "green":
-      return "PASS";
-    default:
-      return assertNever(c, String(c));
-  }
-}
-
-export function redCauseText(r: RedCause): string {
-  switch (r) {
-    case "own":
-      return "The change broke the build.";
-    case "infra":
-      return "CI infrastructure failed.";
-    case "flake":
-      return "A flaky test failed.";
-    default:
-      return assertNever(r, String(r));
-  }
-}
-
 // Ordered tables: `satisfies Record` makes a new variant from a P7 regen fail tsc.
 const STAGE_ORDER = { "code-review": 0, qa: 1, pr: 2 } satisfies Record<Stage, number>;
 export const STAGES = Object.keys(STAGE_ORDER) as Stage[];
 /** The stages an item passes through, in order, without its skips. */
 export const stagesOf = (skips: readonly Stage[]) => STAGES.filter((s) => !skips.includes(s));
 
-/** DV2 seam: the only place a project label is derived. The API carries no project display name yet. */
-export function projectLabel(key: string, _system: SystemStatus | null): string {
-  return key;
+/** DV2 seam: the only place a project label is derived (Orca name, else the key). */
+export function projectLabel(key: string, system: SystemStatus | null): string {
+  return system?.projects?.find((p) => p.key === key)?.name ?? key;
 }
 
 export function repoLabel(id: string, system: SystemStatus | null): string {

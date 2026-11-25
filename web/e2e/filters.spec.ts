@@ -1,8 +1,24 @@
 import type { Locator, Page } from "@playwright/test";
 import type { BoardEntry } from "../src/api";
-import { boardOf } from "./fake/fixtures";
+import { boardOf, item, PROJECT_ROWS, SEARCH_MAX, system, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
-import { expect, test } from "./test";
+import { collectErrors, expect, test as shared } from "./test";
+
+// Like ./test, but console errors listed in `expected` (any count, at least one) are allowed.
+const test = shared.extend<{ expected: string[] }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  expected: async ({}, use) => use([]),
+  page: async ({ context, expected }, use) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await use(page);
+    for (const x of expected) expect(errors, `expected console error: ${x}`).toContain(x);
+    expect(
+      errors.filter((x) => !expected.includes(x)),
+      "console errors, page errors or CSP violations",
+    ).toEqual([]);
+  },
+});
 
 type Dim = "Project" | "Repo" | "Flag";
 const b = boardOf(24);
@@ -263,4 +279,143 @@ test("an applied chip clears its dimension", async ({ fake, page }) => {
   await page.getByRole("button", { name: "Clear Flag" }).click();
   await expectShown(page, TOTAL);
   await expect(page.getByRole("button", { name: /^Clear (Project|Flag)$/ })).toHaveCount(0);
+});
+
+const search = (page: Page) => page.getByRole("textbox", { name: "Search items" });
+const card = (page: Page, id: string) => page.locator(`.px-card[data-id="${id}"]`);
+// Both Draft, the column mobile shows first.
+const [zebra, yak] = [b.entries[0], b.entries[9]];
+
+/** Gives `zebra` and `yak` descriptions their ids and titles do not contain. */
+function describeItems(fake: Fake) {
+  fake.setItem({ ...item(zebra.id), description: "Striped zebra crossing" });
+  fake.setItem({ ...item(yak.id), description: "Shaggy yak herd" });
+}
+
+/** Holds search answers for `text` until the returned release runs; resolves once one was asked. */
+async function holdSearch(page: Page, text: string) {
+  let asked = () => {};
+  const seen = new Promise<void>((ok) => (asked = ok));
+  let release = () => {};
+  const gate = new Promise<void>((ok) => (release = ok));
+  await page.route(/\/api\/board\/search\?/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get("text") === text) {
+      asked();
+      await gate;
+    }
+    await route.continue();
+  });
+  return { seen, release };
+}
+
+const answered = (page: Page, text: string) =>
+  page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/board/search" &&
+      new URL(r.url()).searchParams.get("text") === text,
+  );
+
+test("project menu and chip show Orca names", async ({ fake, page }) => {
+  fake.setSystem(withProjects(system, [...PROJECT_ROWS, { key: "beta", name: "Beta Works" }]));
+  await ready(page, fake);
+  const menu = await openDim(page, "Project");
+  await expect(menu.locator("label.px-check")).toHaveText(["Alpha Project", "Beta Works", "gamma"]);
+  await menu.getByRole("button", { name: "Done" }).click();
+  if (isMobile(page)) await closeSheet(page);
+  await pick(page, "Project", ["Alpha Project"]);
+  await expectShown(page, count(inAlpha));
+  const chip = isMobile(page) ? page.locator(".px-fb-applied") : page.locator(".px-fb-bar");
+  await expect(chip.locator(".px-fb-chip__main").filter({ hasText: "Project" })).toHaveText(
+    /Alpha Project/,
+  );
+  await expect(page).toHaveURL(/\/board$/);
+  const saved = await page.evaluate(() => localStorage.getItem("pernix.board.filters"));
+  expect(JSON.parse(saved ?? "").projects).toEqual(["alpha"]);
+});
+
+test("text filter matches description through search", async ({ fake, page }) => {
+  describeItems(fake);
+  await ready(page, fake);
+  const asked = answered(page, "zebra");
+  await search(page).fill("zebra");
+  await asked;
+  await expectShown(page, 1);
+  await expect(card(page, zebra.id)).toHaveCount(1);
+  expect(fake.requests.filter((r) => r.startsWith("GET /api/board/search?")).length).toBe(1);
+});
+
+test("a held answer for older text is dropped when newer text answers", async ({ fake, page }) => {
+  describeItems(fake);
+  await ready(page, fake);
+  const held = await holdSearch(page, "zebra");
+  await search(page).fill("zebra");
+  await held.seen;
+  await search(page).fill("yak");
+  await expectShown(page, 1);
+  await expect(card(page, yak.id)).toHaveCount(1);
+  const late = answered(page, "zebra");
+  held.release();
+  await late;
+  await page.waitForTimeout(100);
+  await expectShown(page, 1);
+  await expect(card(page, yak.id)).toHaveCount(1);
+  await expect(card(page, zebra.id)).toHaveCount(0);
+});
+
+test("a held answer is dropped after the text is cleared", async ({ fake, page }) => {
+  describeItems(fake);
+  await ready(page, fake);
+  const held = await holdSearch(page, "zebra");
+  await search(page).fill("zebra");
+  await held.seen;
+  await search(page).fill("");
+  await expectShown(page, TOTAL);
+  const late = answered(page, "zebra");
+  held.release();
+  await late;
+  await page.waitForTimeout(100);
+  await expectShown(page, TOTAL);
+});
+
+for (const [name, reply] of [
+  ["503", { status: 503, body: { kind: "unavailable", detail: null, message: "down" } }],
+  ["network", "destroy"],
+] as const) {
+  test(`search failure (${name}) filters by id and title locally, no banner or toast`, async ({
+    fake,
+    page,
+    expected,
+  }) => {
+    if (name === "503")
+      expected.push(
+        "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+      );
+    describeItems(fake);
+    fake.onSearch(() => reply);
+    await ready(page, fake);
+    const asked = page.waitForRequest((r) => r.url().includes("/api/board/search?"));
+    await search(page).fill("zebra");
+    await asked;
+    await page.waitForTimeout(300);
+    await expectShown(page, 0);
+    await search(page).fill("item 1");
+    await expectShown(
+      page,
+      count((e) => e.title.includes("item 1")),
+    );
+    await expect(page.locator(".px-banner, [role=alert]")).toHaveCount(0);
+    await expect(page.locator(".px-toast")).toHaveCount(0);
+  });
+}
+
+test("search input holds at most 200 characters; the fake counts code points", async ({
+  fake,
+  page,
+}) => {
+  await ready(page, fake);
+  await search(page).fill("x".repeat(SEARCH_MAX + 50));
+  await expect(search(page)).toHaveValue("x".repeat(SEARCH_MAX));
+  const q = (n: number) => `/api/board/search?text=${encodeURIComponent("\u{1F600}".repeat(n))}`;
+  expect((await page.request.get(q(SEARCH_MAX))).status()).toBe(200);
+  expect((await page.request.get(q(SEARCH_MAX + 1))).status()).toBe(422);
 });

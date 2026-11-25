@@ -5,6 +5,7 @@ import {
   applied,
   blocksDoc,
   boardOf,
+  entryWithMoves,
   event,
   itemFor,
   itemOf,
@@ -231,48 +232,57 @@ test("B6 expanded board: one ev + snapshot changing one entry, board-update <= 5
   expect(report("B6 board-update", xs)).toBeLessThanOrEqual(50);
 });
 
-test("B7 50-event item: gesture start -> targets shown <= 180 ms", async ({ fake, page }) => {
-  const board = boardOf(300);
-  await ready(page, fake, board);
-  const card = page.locator('.px-col[data-status="draft"] .px-card--movable').first();
-  const id = await card.getAttribute("data-id");
-  const e = board.entries.find((x) => x.id === id);
-  if (!e) throw new Error("no draft card");
-  fake.setItem(itemOf(e, { history: withEvents(50, e.id) }));
-  const xs: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    await page.evaluate(() => {
-      const w = window as unknown as { __b7: { start?: number; end?: number } };
-      const t: { start?: number; end?: number } = {};
-      w.__b7 = t;
-      window.addEventListener("pointerdown", () => (t.start = performance.now()), {
-        capture: true,
-        once: true,
+for (const served of [false, true]) {
+  test(`B7 50-event item${served ? ", moves served" : ""}: gesture start -> targets shown <= 180 ms`, async ({
+    fake,
+    page,
+  }) => {
+    const b = boardOf(300);
+    const board = served ? { ...b, entries: b.entries.map((e) => entryWithMoves(e)) } : b;
+    await ready(page, fake, board);
+    const card = page.locator('.px-col[data-status="draft"] .px-card--movable').first();
+    const id = await card.getAttribute("data-id");
+    const e = board.entries.find((x) => x.id === id);
+    if (!e) throw new Error("no draft card");
+    fake.setItem(itemOf(e, { history: withEvents(50, e.id) }));
+    const xs: number[] = [];
+    for (let i = 0; i < RUNS; i++) {
+      await page.evaluate(() => {
+        const w = window as unknown as { __b7: { start?: number; end?: number } };
+        const t: { start?: number; end?: number } = {};
+        w.__b7 = t;
+        window.addEventListener("pointerdown", () => (t.start = performance.now()), {
+          capture: true,
+          once: true,
+        });
+        const mo = new MutationObserver(() => {
+          if (t.start === undefined || !document.querySelector(".px-col--accept")) return;
+          t.end = performance.now();
+          mo.disconnect();
+        });
+        mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
       });
-      const mo = new MutationObserver(() => {
-        if (t.start === undefined || !document.querySelector(".px-col--accept")) return;
-        t.end = performance.now();
-        mo.disconnect();
-      });
-      mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
-    });
-    const box = await card.boundingBox();
-    if (!box) throw new Error("no draft card");
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10);
-    const read = () =>
-      page.evaluate(() => {
-        const t = (window as unknown as { __b7: { start?: number; end?: number } }).__b7;
-        return t.end === undefined || t.start === undefined ? null : t.end - t.start;
-      });
-    await expect.poll(read).not.toBeNull();
-    xs.push((await read()) as number);
-    await page.mouse.up(); // dropped on its own column: no move
-    await expect(page.locator(".px-col--accept")).toHaveCount(0);
-  }
-  expect(report("B7 gesture start -> targets shown", xs)).toBeLessThanOrEqual(180);
-});
+      const box = await card.boundingBox();
+      if (!box) throw new Error("no draft card");
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10);
+      const read = () =>
+        page.evaluate(() => {
+          const t = (window as unknown as { __b7: { start?: number; end?: number } }).__b7;
+          return t.end === undefined || t.start === undefined ? null : t.end - t.start;
+        });
+      await expect.poll(read).not.toBeNull();
+      xs.push((await read()) as number);
+      await page.mouse.up(); // dropped on its own column: no move
+      await expect(page.locator(".px-col--accept")).toHaveCount(0);
+    }
+    expect(
+      report(`B7 gesture start -> targets shown${served ? " (moves served)" : ""}`, xs),
+    ).toBeLessThanOrEqual(180);
+    if (served) expect(fake.requests.filter((r) => r === `GET /api/items/${e.id}`)).toEqual([]);
+  });
+}
 
 test("B9 warm cache: card click -> item paint <= 600 ms, no item chunk, card never blocks", async ({
   fake,

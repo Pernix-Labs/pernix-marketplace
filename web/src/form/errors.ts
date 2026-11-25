@@ -60,7 +60,8 @@ function textKey(f: TextField): FieldKey | null {
   }
 }
 
-function fieldKey(f: Field): FieldKey | null {
+/** Field -> form key, shared by learned `field-locked` and served `ItemView` locks (DS9). */
+export function fieldKey(f: Field): FieldKey | null {
   if (typeof f === "object") return "skip" in f ? "skips" : "autoApprove";
   switch (f) {
     case "dependency":
@@ -130,8 +131,8 @@ function fromRule(e: RuleError, out: FormErrors): void {
   out.banner = ruleText(e);
 }
 
-/** Maps a refusal to fields, dependency rows or the banner (DS9). `field` is the edit command's field, null on create. */
-export function toErrors(fail: Fail, field: FieldKey | null): FormErrors {
+/** Maps a refusal to fields, dependency rows or the banner (DS9). `field` is the edit command's field, null on create; `deps` are the create body's dependency targets (DS10). */
+export function toErrors(fail: Fail, field: FieldKey | null, deps: string[] = []): FormErrors {
   const out: FormErrors = { fields: {}, deps: {}, banner: null, locked: null };
   if (fail.type === "network" || fail.type === "offline" || fail.status >= 500) {
     out.banner = field === null ? CREATE_FAILED : SAVE_FAILED;
@@ -151,9 +152,9 @@ export function toErrors(fail: Fail, field: FieldKey | null): FormErrors {
     if (KEYS.includes(f)) out.fields[f as FieldKey] = text;
     else out.banner = text;
   } else if ("not-found" in detail) {
-    // Unknown dependency target or follow-up `from` (RuleError::UnknownItem arrives as 404 not-found).
+    // Unknown dependency target (RuleError::UnknownItem arrives as 404 not-found).
     const { id } = detail["not-found"];
-    if (field === "deps") out.deps[id] = noItem(id);
+    if (field === "deps" || (field === null && deps.includes(id))) out.deps[id] = noItem(id);
     else out.banner = noItem(id);
   } else out.banner = message;
   return out;

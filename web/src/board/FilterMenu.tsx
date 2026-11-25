@@ -97,6 +97,7 @@ export function SearchBox({
         class="px-field__input"
         placeholder="Search items"
         aria-label="Search items"
+        maxLength={200}
         value={value}
         onInput={(e) => onInput(e.currentTarget.value)}
       />

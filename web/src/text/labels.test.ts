@@ -14,21 +14,18 @@ import type {
   Until,
   Verdict,
 } from "../api";
+import { ciLabel, prVerdictLabel, redCauseText, verdictLabel } from "./history";
 import {
-  ciLabel,
   docLabel,
   effortLabel,
   flagLabel,
   gateLabel,
   projectLabel,
-  prVerdictLabel,
-  redCauseText,
   repoLabel,
   stageLabel,
   statusLabel,
   typeLabel,
   untilLabel,
-  verdictLabel,
 } from "./labels";
 
 type Tag<T> = T extends string ? T : keyof T;
@@ -143,9 +140,12 @@ test("unknown variant at runtime returns the raw value", () => {
   expect(statusLabel("later" as Status)).toBe("later");
 });
 
-test("projectLabel is the key today (DV2 seam)", () => {
-  expect(projectLabel("example-repo", system)).toBe("example-repo");
-  expect(projectLabel("p", null)).toBe("p");
+test("projectLabel uses the Orca project name", () => {
+  const s = { ...system, projects: [{ key: "proj-a", name: "Project A" }] };
+  expect(projectLabel("proj-a", s)).toBe("Project A");
+  expect(projectLabel("proj-b", s)).toBe("proj-b");
+  expect(projectLabel("proj-a", { ...system, projects: undefined })).toBe("proj-a");
+  expect(projectLabel("proj-a", null)).toBe("proj-a");
 });
 
 test("repoLabel uses the Orca name, else the id", () => {

@@ -9,41 +9,45 @@ export const ROUTE_BUDGET = 53248;
 /**
  * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
  * docs/specs/2026-11-23-threads-docs-ui/closeout.md "Bundle caps"; caps added or raised by
- * docs/specs/2026-11-24-docs-reports-ui task 1 are logged in that spec's closeout.
+ * docs/specs/2026-11-24-docs-reports-ui and 2026-11-25-api-switch tasks 1 and 4 are logged in their closeouts.
+ * Raises by the P61 entry diet (lazy-only code moved off the entry) are logged in docs/specs/2026-11-25-entry-diet/closeout.md.
  */
 export const ROUTE_CAPS = {
-  "/items/:id": 56522,
-  "/items/new": 60184,
-  "/items/:id/edit": 60184,
-  "/items/:id/threads": 61854,
-  "/items/:id/threads+compose": 66568,
-  "/items/:id+stage": 60284,
-  "/items/:id/docs": 59674,
-  "/items/:id/reports": 58513,
-  "/items/:id/attachments/:at": 64412,
-  "/items/:id/attachments/:at+note": 69348,
+  "/board": 40995,
+  "/items/:id": 57440,
+  "/items/new": 60375,
+  "/items/:id/edit": 60375,
+  "/items/:id/threads": 62743,
+  "/items/:id/threads+compose": 67507,
+  "/items/:id+stage": 61651,
+  "/items/:id/docs": 60951,
+  "/items/:id/reports": 59890,
+  "/items/:id/attachments/:at": 65853,
+  "/items/:id/attachments/:at+note": 70856,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 20042,
-  "src/item/ItemPage.tsx": 13537,
-  "src/move/MoveTo.tsx": 6403,
-  "src/move/dialogs.tsx": 3893,
-  "src/threads/ThreadsTab.tsx": 9887,
-  "src/threads/Composer.tsx": 7412,
-  "src/attach/AttachmentsCard.tsx": 2761,
-  "src/attach/upload.tsx": 2945,
-  "src/docs/DocsTab.tsx": 8068,
-  "src/reports/ReportsTab.tsx": 6746,
-  "src/annotate/AnnotateView.tsx": 12856,
-  "src/annotate/NoteEditor.tsx": 7056,
-  "src/item/stages.tsx": 4301,
+  "src/form/FormPage.tsx": 20138,
+  "src/item/ItemPage.tsx": 14839,
+  "src/move/MoveTo.tsx": 6533,
+  "src/move/dialogs.tsx": 3901,
+  "src/threads/ThreadsTab.tsx": 10407,
+  "src/threads/Composer.tsx": 7712,
+  "src/attach/AttachmentsCard.tsx": 3056,
+  "src/attach/upload.tsx": 3221,
+  "src/docs/DocsTab.tsx": 8617,
+  "src/reports/ReportsTab.tsx": 7265,
+  "src/annotate/AnnotateView.tsx": 13496,
+  "src/annotate/NoteEditor.tsx": 7469,
+  "src/item/stages.tsx": 4343,
   "src/item/approvals.tsx": 1449,
-  "src/item/confirm.tsx": 2729,
-  "src/item/ConfirmDialog.tsx": 1755,
+  "src/item/confirm.tsx": 3167,
+  "src/item/ConfirmDialog.tsx": 1764,
+  "src/board/search.ts": 440,
+  "src/item/changes.tsx": 1228,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
-  "/board": [],
+  "/board": ["src/board/search.ts"],
   "/items/:id": ["src/item/ItemPage.tsx", "src/attach/AttachmentsCard.tsx"],
   "/items/:id/threads": ["src/item/ItemPage.tsx", "src/threads/ThreadsTab.tsx"],
   "/items/:id/threads+compose": [

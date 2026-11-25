@@ -1,7 +1,7 @@
-import type { CommandKind, ItemView } from "../api";
+import type { ItemView } from "../api";
+import { createItem } from "../client/create";
 import type { Fail } from "../client/http";
 import * as client from "../client/routes";
-import { type Store, store } from "../store";
 import { type FormErrors, toErrors } from "./errors";
 import { createPlan, diff, type FieldKey, type FormValues, merge } from "./state";
 
@@ -29,14 +29,6 @@ export class Keys {
   }
 }
 
-/** `keys` go with the handoff so the edit page's Retry resends with the failed command's key (C3). */
-export const handoff: Store<{
-  id: string;
-  values: FormValues;
-  outcome: SubmitOutcome;
-  keys: Keys;
-} | null> = store(null);
-
 function outcome(
   saved: FieldKey[],
   unsaved: FieldKey[],
@@ -49,39 +41,19 @@ function outcome(
 const retryable = (f: Fail) =>
   f.type === "network" || ("status" in f && f.status >= 500) ? "network" : null;
 
-const followField = (c: CommandKind): FieldKey => (c.kind === "set-skips" ? "skips" : "deps");
-
+/** DS10: one request; the same body reuses its key on retry (R8.4). */
 export async function create(
   v: FormValues,
   keys: Keys,
 ): Promise<{ id: string | null; outcome: SubmitOutcome }> {
-  const { body, followUps } = createPlan(v);
-  const r = await client.createItem(body, keys.for(body));
-  if (!r.ok)
-    return {
-      id: null,
-      outcome: outcome([], [], toErrors(r.fail, null), retryable(r.fail)),
-    };
-  keys.done(body);
-  const id = r.value.item;
-  const saved: FieldKey[] = [];
-  for (const [i, cmd] of followUps.entries()) {
-    const field = followField(cmd);
-    const c = await client.command(id, cmd, keys.for(cmd));
-    if (!c.ok) {
-      const out = outcome(
-        saved,
-        followUps.slice(i).map(followField),
-        toErrors(c.fail, field),
-        retryable(c.fail),
-      );
-      handoff.set({ id, values: v, outcome: out, keys });
-      return { id, outcome: out };
-    }
-    keys.done(cmd);
-    saved.push(field);
+  const body = createPlan(v);
+  const r = await createItem(body, keys.for(body));
+  if (!r.ok) {
+    const deps = v.deps.map((d) => d.target);
+    return { id: null, outcome: outcome([], [], toErrors(r.fail, null, deps), retryable(r.fail)) };
   }
-  return { id, outcome: outcome(saved, [], null, null) };
+  keys.done(body);
+  return { id: r.value.item, outcome: outcome([], [], null, null) };
 }
 
 /** DS5: one command at a time, plan recomputed from the latest view after every 200; untouched fields follow it (R7.1). */
