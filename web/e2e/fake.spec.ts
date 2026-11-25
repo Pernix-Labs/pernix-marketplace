@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BoardEntry, Status } from "../src/api";
+import type { BoardEntry, ItemView, Status } from "../src/api";
 import * as fx from "./fake/fixtures";
 import {
   AT,
@@ -26,6 +26,7 @@ import {
   thread,
   withEvents,
 } from "./fake/fixtures";
+import { MIX_LINES, mixDoc } from "./fake/mix";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -868,4 +869,129 @@ test("opt-in builders: projects, entry moves, locks, PR links, tampered, lww", (
     lostOn: "linux-02c1",
   });
   expect(fx.restored("it_1").paths).toEqual(fx.TAMPERED);
+});
+
+const readPath = (fake: Fake, id: string, th: string) =>
+  `${fake.url}/api/items/${encodeURIComponent(id)}/threads/${encodeURIComponent(th)}/read`;
+
+async function markRead(fake: Fake, cookie: string, id: string, th: string, body: unknown) {
+  const res = await fetch(readPath(fake, id, th), {
+    method: "POST",
+    headers: { cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("mark-read route: 200, never back, 400 upTo, 404", async ({ fake }) => {
+  const cookie = await session(fake);
+  const get = async (): Promise<ItemView> =>
+    (await fetch(`${fake.url}/api/items/${fx.UNREAD}`, { headers: { cookie } })).json();
+  const [t1, t2] = fx.unread.threads;
+  const [p1, p2, p3] = t1.posts;
+  const unreadOf = (v: ItemView) => [
+    v.threads[0].unread,
+    ...v.threads[0].posts.map((p) => p.unread),
+  ];
+  expect(await get()).toEqual(fx.unread);
+  expect(await get()).toEqual(fx.unread);
+  expect(unreadOf(fx.unread)).toEqual([true, false, true, true]);
+  const mark = (upTo: string) => ({ item: fx.UNREAD, thread: t1.id, upTo });
+  expect(await markRead(fake, cookie, fx.UNREAD, t1.id, { upTo: p2.id })).toEqual({
+    status: 200,
+    body: mark(p2.id),
+  });
+  expect(unreadOf(await get())).toEqual([true, false, false, true]);
+  expect((await markRead(fake, cookie, fx.UNREAD, t1.id, { upTo: p3.id })).body).toEqual(
+    mark(p3.id),
+  );
+  expect(unreadOf(await get())).toEqual([false, false, false, false]);
+  expect((await markRead(fake, cookie, fx.UNREAD, t1.id, { upTo: p1.id })).body).toEqual(
+    mark(p3.id),
+  );
+  expect(unreadOf(await get())).toEqual([false, false, false, false]);
+  expect((await get()).threads[1]).toEqual(t2);
+  expect(t2.title).toBeNull();
+  expect(JSON.stringify(fx.unreadAgent)).not.toContain('"unread"');
+  const bad = { kind: "bad-request", detail: { "bad-request": { field: "upTo" } } };
+  for (const upTo of [t2.posts[0].id, "po_0000000bad"])
+    expect(await markRead(fake, cookie, fx.UNREAD, t1.id, { upTo })).toMatchObject({
+      status: 400,
+      body: bad,
+    });
+  for (const [id, th, missing] of [
+    [fx.UNREAD, "th_0000000bad", "th_0000000bad"],
+    ["it_0000000404", t1.id, "it_0000000404"],
+  ])
+    expect(await markRead(fake, cookie, id, th, { upTo: p1.id })).toMatchObject({
+      status: 404,
+      body: { kind: "not-found", detail: { "not-found": { id: missing } } },
+    });
+  expect(fake.markReads().map((m) => m.upTo)).toEqual([
+    p2.id,
+    p3.id,
+    p1.id,
+    t2.posts[0].id,
+    "po_0000000bad",
+    p1.id,
+    p1.id,
+  ]);
+  expect(fake.markReads()[0]).toEqual({ item: fx.UNREAD, thread: t1.id, upTo: p2.id });
+  fake.onMarkRead(() => ({ status: 503, body: { kind: "unavailable" } }));
+  expect((await markRead(fake, cookie, fx.UNREAD, t1.id, { upTo: p1.id })).status).toBe(503);
+  fake.onMarkRead(() => "destroy");
+  await expect(
+    fetch(readPath(fake, fx.UNREAD, t1.id), { method: "POST", headers: { cookie } }),
+  ).rejects.toThrow();
+});
+
+test("mark-read repeat same upTo and raced older upTo return the current mark", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const t = fx.unread.threads[0];
+  const [, p2, p3] = t.posts.map((p) => p.id);
+  const upTo = async (b: unknown) => (await markRead(fake, cookie, fx.UNREAD, t.id, b)).body.upTo;
+  expect(await upTo({ upTo: p3 })).toBe(p3);
+  expect(await upTo({ upTo: p3 })).toBe(p3);
+  expect(await upTo({ upTo: p2 })).toBe(p3);
+  expect(await Promise.all([upTo({ upTo: p2 }), upTo({ upTo: p3 })])).toEqual([p3, p3]);
+  expect(await upTo({})).toBe(p3);
+});
+
+test("api-gaps-2 fixtures: findings, cap, caseReviews, skips, MIX and BREAKS docs", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  expect(fx.reviewed.review.rounds.map((r) => r.findings)).toEqual([3, 1, null]);
+  expect([fx.reviewed.review.cap, fx.reviewed.qa.cap]).toEqual([3, 3]);
+  const qa = fx.caseReviewed.qa;
+  expect([qa.phase, qa.caseReviews?.length]).toEqual(["cases", 6]);
+  expect(qa.caseReviews?.filter((c) => c.verdict === "changes-requested")).toEqual([
+    { case: expect.any(String), verdict: "changes-requested", note: expect.any(String) },
+  ]);
+  const skipped = fx.skipsBoard.entries.filter((e) => e.skips?.length);
+  expect(skipped.length).toBeGreaterThan(0);
+  const qaMove = skipped[0].moves?.find((m) => m.to === "qa")?.verdict;
+  expect(qaMove).toEqual({
+    rejected: {
+      error: { "invalid-transition": { ty: "one-off", from: "planned", to: "qa" } },
+      needs: expect.any(Object),
+    },
+  });
+  expect(skipped[0].skips).toEqual(["code-review"]);
+  for (const a of fx.lines.attachments) {
+    const r = await fetch(`${fake.url}/api/items/${fx.LINES}/attachments/${a.id}/rendered`, {
+      headers: { cookie },
+    });
+    expect(await r.json()).toEqual(fx.renderedOf[`${fx.LINES}/${a.id}`]);
+  }
+  expect(fx.renderedOf[`${fx.LINES}/${fx.lines.attachments[0].id}`].html).toBe(MIX_LINES);
+  const big = mixDoc(1);
+  expect(big.html.length).toBeGreaterThanOrEqual(1 << 20);
+  expect(
+    big.html.endsWith(
+      `<span data-sl="${big.lines}-${big.lines}">code</span>\n</code></pre>\n</div>\n`,
+    ),
+  ).toBe(true);
 });
