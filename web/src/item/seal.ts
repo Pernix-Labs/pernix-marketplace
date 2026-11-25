@@ -8,14 +8,21 @@ export type SealNotice = {
   restore: boolean;
 };
 
-// DV12: no file list, diff or reseal route in the API yet.
 export function sealView(v: ItemView): SealNotice | null {
   if (v.seal !== "mismatch") return null;
-  return {
-    title: "Tampered after sealing",
-    body: "This item's files no longer match its seal.",
-    files: [],
-    showChanges: null,
-    restore: false,
-  };
+  const files = (v.tampered ?? []).map((t) => t.path);
+  const title = "Tampered after sealing";
+  if (files.length === 0)
+    return {
+      title,
+      body: "This item's files no longer match its seal.",
+      files,
+      showChanges: null,
+      restore: false,
+    };
+  const body =
+    files.length === 1
+      ? `1 file differs from the seal: ${files[0]}.`
+      : `${files.length} files differ from the seal: ${files.join(", ")}.`;
+  return { title, body, files, showChanges: "Show changes", restore: true };
 }

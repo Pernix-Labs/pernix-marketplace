@@ -1,4 +1,4 @@
-import * as client from "../client/routes";
+import * as client from "../client/search";
 import { hits } from "./filters";
 
 export const SEARCH_DEBOUNCE_MS = 250;
