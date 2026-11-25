@@ -1,11 +1,19 @@
-import type { CaseResult } from "../api";
+import type { CaseResult, Verdict } from "../api";
 import { Link } from "../router";
-import { failText, outcomeText } from "../text/review";
-import { COLUMNS, followUp, WAIVED } from "./text";
+import { failText, outcomeText, verdictText } from "../text/review";
+import type { CaseRow } from "./model";
+import { CASE_COLUMNS, COLUMNS, followUp, RUNNING, WAIVED } from "./text";
 
 export const Chip = ({ tone, text }: { tone: string; text: string }) => (
   <span class={`px-result px-result--${tone}`}>{text}</span>
 );
+
+export const VerdictChip = ({ v }: { v: Verdict | null }) =>
+  v ? (
+    <Chip tone={v === "pass" ? "pass" : "fail"} text={verdictText(v)} />
+  ) : (
+    <Chip tone="running" text={RUNNING} />
+  );
 
 const tone = (c: CaseResult) =>
   c.waiver ? "waived" : typeof c.outcome === "object" ? "fail" : c.outcome;
@@ -42,6 +50,37 @@ export function RunTable({ cases, stacked }: { cases: CaseResult[]; stacked: boo
                   "—"
                 )}
               </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** 06 QA phase 1 per-case review table; `stacked` = mobile rows (case + verdict, then note). */
+export function CaseTable({ rows, stacked }: { rows: CaseRow[]; stacked: boolean }) {
+  return (
+    <div class={`px-runtable px-casetable${stacked ? " px-runtable--stacked" : ""}`}>
+      <table>
+        <thead>
+          <tr>
+            {CASE_COLUMNS.map((c) => (
+              <th key={c} scope="col">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.path}>
+              <td class="px-runtable__case">{r.id}</td>
+              {!stacked && <td>{r.folder ?? "—"}</td>}
+              <td>
+                <VerdictChip v={r.verdict} />
+              </td>
+              {stacked && r.note && <td class="px-casetable__note">{r.note}</td>}
             </tr>
           ))}
         </tbody>

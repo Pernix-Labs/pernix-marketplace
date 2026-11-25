@@ -309,7 +309,7 @@ test("form routes cap at 60375, /items/:id at 57440, /board at 40995", () => {
   expect(CAPS[FORM]).toBe(20138);
   expect(ROUTE_CAPS["/items/:id"]).toBe(57440);
   expect(CAPS).toMatchObject({
-    "src/threads/ThreadsTab.tsx": 10407,
+    "src/threads/ThreadsTab.tsx": 11719,
     "src/threads/Composer.tsx": 7712,
     "src/attach/AttachmentsCard.tsx": 3056,
     "src/attach/upload.tsx": 3221,
@@ -356,8 +356,8 @@ test("fails naming a form route over 60375", () => {
 test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
   const THREADS = "src/threads/ThreadsTab.tsx";
   const COMPOSE = "src/threads/Composer.tsx";
-  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(62743);
-  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(67507);
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(64089);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(68891);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(THREADS);
   m[ITEM].dynamicImports = [THREADS];
@@ -407,20 +407,20 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   expect(CAPS).toMatchObject({
     [ITEM]: 14839,
     [DOCS]: 8617,
-    [REPORTS]: 7265,
-    [ANNOTATE]: 13496,
+    [REPORTS]: 7792,
+    [ANNOTATE]: 15150,
     [NOTE]: 7469,
-    [STAGES]: 4343,
+    [STAGES]: 4677,
     "src/item/approvals.tsx": 1449,
     "src/item/confirm.tsx": 3167,
     "src/item/ConfirmDialog.tsx": 1764,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 61651,
+    "/items/:id+stage": 62003,
     "/items/:id/docs": 60951,
-    "/items/:id/reports": 59890,
-    "/items/:id/attachments/:at": 65853,
-    "/items/:id/attachments/:at+note": 70856,
+    "/items/:id/reports": 60444,
+    "/items/:id/attachments/:at": 67519,
+    "/items/:id/attachments/:at+note": 72523,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -452,7 +452,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     const page = gz("x") + gz("item") + gz("a{}");
     const line = (/** @type {number} */ n, /** @type {string} */ p) =>
       `${String(n).padStart(8)}  route ${p} (cap ${ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)]})`;
-    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 13496)`);
+    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 15150)`);
     expect(lines).toContain(line(page + gz("card") + gz("stages"), "/items/:id+stage"));
     expect(lines).toContain(line(page + gz("docs"), "/items/:id/docs"));
     expect(lines).toContain(line(page + gz("reports"), "/items/:id/reports"));

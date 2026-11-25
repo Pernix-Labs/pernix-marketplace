@@ -8,6 +8,7 @@ import {
   type MoveScenario,
   movesFor,
   ruleError,
+  skipsBoard,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -576,6 +577,19 @@ test("drag start sends no item read", async ({ fake, page, posts }) => {
   await expect(inCol(page, "code-review", e.id)).toBeVisible();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0].body).toMatchObject({ kind: "move", to: "code-review" });
+  expect(itemReads(fake, e.id)).toBe(0);
+});
+
+test("board drag refusal names the predecessor with skips", async ({ fake, page }) => {
+  fake.setBoard(skipsBoard);
+  const e = skipsBoard.entries.find((x) => x.skips?.includes("code-review")) as BoardEntry;
+  await ready(page, fake);
+  await lift(page, e);
+  await over(page, "qa");
+  await expect(col(page, "qa")).toHaveClass(/px-col--reject/);
+  await expect(col(page, "qa").locator(".px-col__drop")).toHaveText("Only after In Progress");
+  await page.mouse.up();
+  await expect(inCol(page, e.status, e.id)).toBeVisible();
   expect(itemReads(fake, e.id)).toBe(0);
 });
 

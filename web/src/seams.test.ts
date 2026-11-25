@@ -47,6 +47,7 @@ const SEAMS: Seam[] = [
     },
   },
   { name: ".moves", re: /\.moves\b/, home: "move/flow.ts", allow: {} },
+  { name: "BoardEntry.skips", re: /\be\.skips\b/, home: "move/flow.ts", allow: {} },
   { name: "repos name lookup", re: /\.repos\b.*\.name\b/, home: "text/labels.ts", allow: {} },
   {
     name: "title text matching",
@@ -66,6 +67,17 @@ const SEAMS: Seam[] = [
     home: "threads/title.ts#titleOf",
     allow: {},
   },
+  {
+    name: "ThreadView.title",
+    re: /\b(t|thread)\.title\b/,
+    home: "threads/title.ts#titleOf",
+    allow: {},
+  },
+  { name: ".unread", re: /\.unread\b/, home: "threads/unread.ts", allow: {} },
+  { name: ".findings", re: /\.findings\b/, home: "reports/model.ts#roundRow", allow: {} },
+  { name: "cap", re: /\b(review|qa)\.cap\b/, home: "reports/model.ts#reviewCap", allow: {} },
+  { name: ".caseReviews", re: /\.caseReviews\b/, home: "reports/model.ts#reportRows", allow: {} },
+  { name: "data-sl", re: /data-sl/, home: "annotate/blocks.ts", allow: {} },
   {
     name: "field lock derivation",
     re: /\bfunction locksOf\b|\blocksOf\s*=|\.(status|assignee)\b[^\n]*\bnew Set\b/,

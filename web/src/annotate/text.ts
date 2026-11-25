@@ -20,6 +20,8 @@ export const TO_OVERVIEW = "Go to Overview";
 export const CLOSE = "Close";
 export const LOAD_FAILED = "Couldn't load this file.";
 export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}`;
+export const unitLabel = (from: number, to: number) =>
+  from === to ? `Line ${from}` : gutterLabel(from, to);
 export const addedText = (actor: string, size: string) =>
   `Attachment · added by ${actor} · ${size}`;
 export const EDIT = "Edit";

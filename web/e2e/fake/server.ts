@@ -14,8 +14,10 @@ import type {
   EventView,
   FlagReason,
   ItemView,
+  MarkRead,
   MediaType,
   NoteView,
+  ReadMark,
   Rendered,
   RuleError,
   SearchHits,
@@ -33,6 +35,8 @@ export type Mutation = { method: string; path: string; key: string | null; body:
 type Refused = { status: number; body: ApiError };
 
 export type CommandLog = { item: string; key: string | null; body: CommandKind | null };
+
+export type MarkLog = { item: string; thread: string; upTo: string | null };
 
 export type Fake = {
   url: string;
@@ -56,6 +60,8 @@ export type Fake = {
   onSeal(fn: (id: string) => CommandReply): void;
   /** `POST /api/items/{id}/seal/restore`; default 200 `Restored`, item back to `seal: match`. */
   onRestore(fn: (id: string) => CommandReply): void;
+  onMarkRead(fn: (id: string, th: string, body: unknown) => CommandReply): void;
+  markReads(): MarkLog[];
   /** Serves `bytes` at `GET /api/items/{item}/attachments/{view.id}` with daemon headers. */
   addAttachment(item: string, view: AttachmentView, bytes: Uint8Array): void;
   /** Mutating API requests the fake received, in order; body is parsed JSON or null. */
@@ -142,7 +148,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let ring: { pos: number; frame: string }[] = [];
   let isDown = false;
   const items = new Map<string, ItemView>(
-    [fx.spec, fx.oneOff, fx.payloadSpec].map((v) => [v.id, v]),
+    [fx.spec, fx.oneOff, fx.payloadSpec, fx.unread, fx.lines].map((v) => [v.id, v]),
   );
   const view = (id: string) => items.get(id) ?? fx.item(id);
   const applied = (id: string) => ({ ...fx.applied(id), itemView: view(id) });
@@ -344,7 +350,58 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       .map((e) => e.id);
     return { status: 200, body: { ids, at: Date.now() } satisfies SearchHits };
   };
-  let onItem = (id: string): CommandReply => ({ status: 200, body: view(id) });
+  const marks = new Map<string, string>(); // `${item}/${thread}` -> post id
+  const markLog: MarkLog[] = [];
+  // Daemon: posts at or before the viewer's mark read false; thread unread = any. Reading never marks.
+  const marked = (v: ItemView): ItemView => ({
+    ...v,
+    threads: v.threads.map((t) => {
+      const i = t.posts.findIndex((p) => p.id === marks.get(`${v.id}/${t.id}`));
+      if (i < 0 || t.unread === undefined) return t;
+      const posts = t.posts.map((p, j) => (j <= i && p.unread ? { ...p, unread: false } : p));
+      return { ...t, posts, unread: posts.some((p) => p.unread === true) };
+    }),
+  });
+  let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
+  // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
+  let onMarkRead = (id: string, th: string, body: unknown): CommandReply => {
+    // Daemon parses the body before the lookup: empty or non-JSON is `ApiError::Body`.
+    if (typeof body !== "object" || body === null) {
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "body", reason: "invalid JSON" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    }
+    const t = items.get(id)?.threads.find((x) => x.id === th);
+    if (!items.has(id)) return missing(id);
+    if (!t) return missing(th);
+    const upTo = (body as MarkRead).upTo ?? t.posts.at(-1)?.id;
+    const at = t.posts.findIndex((p) => p.id === upTo);
+    if (at < 0) {
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "upTo" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    }
+    const k = `${id}/${th}`;
+    const mark =
+      t.posts[
+        Math.max(
+          at,
+          t.posts.findIndex((p) => p.id === marks.get(k)),
+        )
+      ].id;
+    marks.set(k, mark);
+    return { status: 200, body: { item: id, thread: th, upTo: mark } satisfies ReadMark };
+  };
   let onSeal = (id: string): CommandReply => ({ status: 200, body: fx.sealChanges(id) });
   let onRestore = (id: string): CommandReply => {
     const { tampered, ...v }: ItemView = view(id);
@@ -516,6 +573,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         if (k && x !== "destroy" && x.status === 200) done.set(k, x.body);
         return reply(x);
       }
+      if (method === "POST" && sub === "threads" && at && leaf === "read" && seg.length === 6) {
+        markLog.push({ item: id, thread: at, upTo: (parsed as MarkRead | null)?.upTo ?? null });
+        return reply(onMarkRead(id, at, parsed));
+      }
       if (method === "GET" && sub === "seal" && !at) return reply(onSeal(id));
       if (method === "POST" && sub === "seal" && at === "restore" && !leaf)
         return reply(onRestore(id));
@@ -625,6 +686,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     onRestore(fn) {
       onRestore = fn;
     },
+    onMarkRead(fn) {
+      onMarkRead = fn;
+    },
+    markReads: () => [...markLog],
     addAttachment(item, view, bytes) {
       files.set(`${item}/${view.id}`, { media: view.media, bytes: Buffer.from(bytes) });
     },

@@ -1,11 +1,14 @@
 import type { ItemView } from "../api";
 import { Link } from "../router";
+import { useStore } from "../store";
 import { age } from "../time";
 import { FlagChip } from "../ui/FlagChip";
 import { excerpt, sortThreads, titleOf, turnOf } from "./model";
 import { postsText } from "./text";
+import { marks, unreadThread } from "./unread";
 
 export function ThreadList({ view, open, now }: { view: ItemView; open?: string; now: number }) {
+  useStore(marks);
   return (
     <ul class="px-tlist">
       {sortThreads(view.threads).map((t) => {
@@ -27,6 +30,11 @@ export function ThreadList({ view, open, now }: { view: ItemView; open?: string;
             >
               <span class="px-tlist__title">{titleOf(t)}</span>
               <span class="px-tlist__excerpt">{excerpt(t)}</span>
+              {unreadThread(view.id, t) && (
+                <span class="px-tlist__unread">
+                  <span class="px-sr-only">Unread</span>
+                </span>
+              )}
               <span class="px-tlist__meta">
                 {postsText(t.posts.length)}
                 {t.state !== "open" && <span class="px-tlist__resolved">Resolved</span>}

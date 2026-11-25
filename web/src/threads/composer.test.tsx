@@ -75,6 +75,7 @@ const { NewThread } = await import("./NewThread");
 const { Thread } = await import("./Thread");
 const { useLeaveGuard } = await import("../ui/guard");
 const { EDITOR_FAILED, RECONNECT } = await import("./text");
+const { TextField } = await import("../ui/TextField");
 
 globalThis.DOMParser = class {
   parseFromString(html: string) {
@@ -269,7 +270,7 @@ describe("Composer", () => {
     ["a failed upload row", "hi", [upload("done"), upload("failed")], {}],
     ["read-only", "hi", [], { ro: true }],
   ] as const)("Reply disabled with %s", (_, body, uploads, o) => {
-    S.setDraft(K, { body, needsReply: true, uploads: [...uploads] });
+    S.setDraft(K, { body, needsReply: true, uploads: [...uploads], title: "" });
     expect(button(o).b.disabled).toBe(true);
   });
 
@@ -300,7 +301,7 @@ describe("Composer", () => {
   });
 
   test("enabled with text and done uploads; label Reply, Post on a new thread", () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("done")] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("done")], title: "" });
     const { b } = button();
     expect(b.disabled).toBe(false);
     expect(b.children).toBe("Reply");
@@ -309,7 +310,7 @@ describe("Composer", () => {
   });
 
   test("No reply needed sends needsReply false and clears the draft at once", async () => {
-    S.setDraft(K, { body: "hi", needsReply: false, uploads: [] });
+    S.setDraft(K, { body: "hi", needsReply: false, uploads: [], title: "" });
     H.reply = {
       ok: true,
       status: 200,
@@ -328,7 +329,7 @@ describe("Composer", () => {
 
   test("refusal restores text and uploads with the error above the composer", async () => {
     const ups = [upload("done")];
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups, title: "" });
     H.reply = {
       ok: false,
       fail: {
@@ -342,6 +343,7 @@ describe("Composer", () => {
       body: "hi",
       needsReply: true,
       uploads: ups,
+      title: "",
       error: "This item is read-only.",
     });
     const alert = find(button().out, (n) => pr(n).role === "alert");
@@ -357,7 +359,7 @@ describe("Composer", () => {
     },
   };
   test("thread-resolved refusal gives the text back ahead of text typed since (F1)", async () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], title: "" });
     H.reply = resolvedRefusal;
     const done = submit(ID, "th_1", io());
     S.edit(K, { body: "more" });
@@ -372,7 +374,7 @@ describe("Composer", () => {
   });
 
   test("thread-resolved refusal keeps newer text once when it equals the sent text (F1)", async () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], title: "" });
     H.reply = resolvedRefusal;
     const done = submit(ID, "th_1", io());
     S.edit(K, { body: "hi" });
@@ -381,7 +383,13 @@ describe("Composer", () => {
   });
 
   test("closed (resolved) thread with text: editable, Reply disabled (F1)", () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], error: "That thread is resolved." });
+    S.setDraft(K, {
+      body: "hi",
+      needsReply: true,
+      uploads: [],
+      title: "",
+      error: "That thread is resolved.",
+    });
     const { out, b } = button({ closed: true });
     expect(b.disabled).toBe(true);
     expect((pr(find(out, (n) => "onFiles" in pr(n))) as P & { readOnly?: boolean }).readOnly).toBe(
@@ -410,7 +418,7 @@ describe("Composer", () => {
 
   test("refusal on Retry of a failed reply restores text and image rows", async () => {
     const ups = [upload("done")];
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups, title: "" });
     H.reply = { ok: false, fail: { type: "network" } };
     await submit(ID, "th_1", io());
     const [p] = queue(ID).get();
@@ -512,6 +520,112 @@ describe("a failed new thread (F2, F3, F5)", () => {
   });
 });
 
+describe("new thread Title (R1)", () => {
+  const k = S.draftKey(ID, "new");
+  const okReply = {
+    ok: true,
+    status: 200,
+    value: { item: ID, replayed: false, events: [], itemView: null },
+  };
+  const card = () => mount(NewThread)({ io: io(), online: true, mobile: false }).out;
+  type F = P & { error?: string; readOnly?: boolean; maxLength?: number; label: string };
+  const field = () => pr(find(card(), (n) => n.type === TextField)) as F;
+  const post = () => pr(find(mount(Composer)(props({ thread: "new" })).out, primary));
+
+  test("new thread sends a trimmed title, omits an empty one", async () => {
+    H.reply = okReply;
+    S.edit(k, { body: "b", title: "  Retry budget  " });
+    await submit(ID, "new", io());
+    expect(H.sent[0].body).toEqual({
+      kind: "open-thread",
+      body: "b",
+      needsReply: true,
+      images: [],
+      cites: [],
+      title: "Retry budget",
+    });
+    expect(S.draftOf(k).title ?? "").toBe("");
+    S.edit(k, { body: "b", title: "   " });
+    await submit(ID, "new", io());
+    expect(JSON.stringify(H.sent[1].body)).toBe(
+      '{"kind":"open-thread","body":"b","needsReply":true,"images":[],"cites":[]}',
+    );
+  });
+
+  test("title over 120 code points disables Post with the rule text", () => {
+    const max = "\u{1F600}".repeat(120);
+    S.edit(k, { body: "b", title: max });
+    expect(post().disabled).toBe(false);
+    expect(field().error).toBeUndefined();
+    expect(field().maxLength).toBeUndefined();
+    S.edit(k, { title: `${max}a` });
+    expect(post().disabled).toBe(true);
+    expect(field().error).toBe("Title allows at most 120 characters.");
+  });
+
+  test("title refusal shows under Title and keeps the draft", async () => {
+    S.edit(k, { body: "b", title: "x" });
+    H.reply = {
+      ok: false,
+      fail: {
+        type: "api",
+        status: 422,
+        error: {
+          kind: "rule",
+          detail: { rule: { text: { shape: { field: "title" } } } },
+          message: "raw",
+        },
+      },
+    };
+    await submit(ID, "new", io());
+    expect(S.draftOf(k)).toMatchObject({
+      body: "b",
+      title: "x",
+      titleError: "Title is not valid.",
+    });
+    expect(S.draftOf(k).error).toBeUndefined();
+    const f = field();
+    expect([f.label, f.error]).toEqual(["Title", "Title is not valid."]);
+    f.onInput({ currentTarget: { value: "y" } });
+    expect(S.draftOf(k)).toMatchObject({ title: "y", titleError: undefined });
+  });
+
+  test("retry resends the same title and key", async () => {
+    enqueue(ID, {
+      key: "k1",
+      thread: "new",
+      body: "foo",
+      title: "T",
+      needsReply: true,
+      images: [],
+      state: "failed",
+      at: 1,
+    });
+    S.edit(k, { body: "foo", title: "T" });
+    expect(field().readOnly).toBe(true);
+    H.reply = okReply;
+    pr(find(card(), (n) => text(n) === "Retry")).onClick();
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(H.sent[0]).toEqual({
+      key: "k1",
+      body: {
+        kind: "open-thread",
+        body: "foo",
+        needsReply: true,
+        images: [],
+        cites: [],
+        title: "T",
+      },
+    });
+  });
+
+  test("title text makes the tab dirty", () => {
+    expect(S.dirty(ID)).toBe(false);
+    S.edit(k, { title: "x" });
+    expect(S.dirty(ID)).toBe(true);
+  });
+});
+
 describe("dirty and the leave guard", () => {
   const pending = (state: "sending" | "failed") => ({
     key: state,
@@ -607,7 +721,7 @@ describe("composer upload rows (DS12)", () => {
     [false, "id"],
     [true, undefined],
   ] as const)("upload rows online=%s: off is %s (Reconnect to send. hint)", async (online, off) => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("failed")] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("failed")], title: "" });
     const c = mount(Composer);
     (
       pr(find(c(props({ online })).out, (n) => "onFiles" in pr(n))) as unknown as {
@@ -626,7 +740,12 @@ describe("composer upload rows (DS12)", () => {
 });
 
 test("a locked card's image rows are read-only: no Remove or Retry (F2)", () => {
-  S.setDraft(S.draftKey(ID, "new"), { body: "hi", needsReply: true, uploads: [upload("done")] });
+  S.setDraft(S.draftKey(ID, "new"), {
+    body: "hi",
+    needsReply: true,
+    uploads: [upload("done")],
+    title: "",
+  });
   const { out } = mount(Composer)(props({ thread: "new", ro: true }));
   expect((find(out, (n) => "u" in pr(n)) as VNode<{ ro?: boolean }>).props.ro).toBe(true);
 });

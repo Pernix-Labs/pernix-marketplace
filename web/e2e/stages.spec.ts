@@ -39,6 +39,20 @@ test("03 Code Review · round 2: rounds, verdict, reviewer, report link", async 
   await expect(c.locator(".px-stage__row").nth(1)).toContainText("Running");
 });
 
+test("03 Code Review · round 2 title shows round 2 of 3", async ({ fake, page }) => {
+  const rounds = spec.review.rounds.map((r, i) => ({ ...r, findings: i ? null : 3 }));
+  await signIn(page, fake, {
+    ...spec,
+    status: "code-review",
+    flags: [],
+    review: { ...spec.review, rounds, cap: 3 },
+  });
+  const c = card(page, "Code Review · round 2 of 3");
+  await expect(c).toBeVisible();
+  await expect(c.locator(".px-stage__row").nth(0)).toContainText("Changes requested3 findings");
+  await expect(c.locator(".px-stage__row").nth(1)).not.toContainText("finding");
+});
+
 test("03 QA · cases: phase, author, reviewer, no verdict yet", async ({ fake, page }) => {
   await signIn(page, fake, {
     ...spec,

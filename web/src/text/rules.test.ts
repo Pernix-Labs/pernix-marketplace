@@ -388,8 +388,21 @@ test("invalid-transition names the predecessor after skips", () => {
   expect(ruleText(to("done"), skips(["qa", "pr"]))).toBe("Only after Code Review");
   expect(ruleText(to("done"), skips(["code-review", "qa", "pr"]))).toBe("Only after In Progress");
   expect(ruleText(to("qa"))).toBe("Only after Code Review");
-  // item: null means skips are unknown, so no predecessor is named.
+  // item: null and no ctx.skips: skips are unknown, so no predecessor is named.
   expect(ruleText(to("pr"), { item: null })).toBe("Not from Planned");
+});
+
+test("ctx.skips", () => {
+  const to = (t: Status) =>
+    ({ "invalid-transition": { ty: "one-off", from: "planned", to: t } }) as RuleError;
+  expect(ruleText(to("qa"), { item: null, skips: ["code-review"] })).toBe("Only after In Progress");
+  expect(ruleText(to("done"), { item: null, skips: ["qa", "pr"] })).toBe("Only after Code Review");
+  expect(ruleText(to("qa"), { item: null, skips: [] })).toBe("Only after Code Review");
+  expect(ruleText(to("qa"), { item: null })).toBe("Not from Planned");
+  // The item's own skips win over ctx.skips.
+  expect(ruleText(to("qa"), { item: item("it_3f9a01c2d4"), skips: ["code-review"] })).toBe(
+    "Only after Code Review",
+  );
 });
 
 test("the system actor reads 'system' (F19)", () => {

@@ -3,6 +3,7 @@ import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { attachment, item, post, thread } from "../../e2e/fake/fixtures";
+import { MIX_LINES } from "../../e2e/fake/mix";
 import type { ActorView, Flag, ItemView, ThreadView } from "../api";
 
 const f = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ const { Thread, toggle } = await import("./Thread");
 const { Post } = await import("./Post");
 const { enqueue, pendingFor, queue, send } = await import("./send");
 const { toastStore } = await import("../ui/toasts");
+const { recordMark } = await import("./unread");
 
 globalThis.DOMParser = class {
   parseFromString(html: string) {
@@ -168,6 +170,10 @@ describe("Post", () => {
     attachments = [] as ReturnType<typeof attachment>[],
   ) => html(<Post p={p} item={ID} attachments={attachments} now={NOW} mobile={mobile} />);
 
+  test("rendered html passed through unchanged", () => {
+    expect(P(post({ bodyHtml: MIX_LINES }))).toContain(`px-md">${MIX_LINES}</div>`);
+  });
+
   test("human is You", () => {
     expect(P(post({ at: NOW - 60_000 }))).toMatch(/aria-label="You, \d\d:\d\d"/);
   });
@@ -294,6 +300,67 @@ describe("Thread", () => {
     expect(out.indexOf("Retry")).toBeGreaterThan(out.indexOf("second"));
     // R15.2: Sending/Failed go through the thread's one persistent live region (F8).
     expect(out.match(/role="status"/g)).toHaveLength(1);
+  });
+});
+
+describe("unread (R2)", () => {
+  const un = (id: string, o: Partial<ThreadView> = {}) =>
+    thread({
+      id,
+      unread: true,
+      posts: [
+        post({ id: `${id}a`, unread: false }),
+        post({ id: `${id}b`, author: claude, at: 2, unread: true }),
+      ],
+      ...o,
+    });
+  const dots = (s: string) => s.match(/px-tlist__unread/g)?.length ?? 0;
+  const lit = (s: string) => s.match(/px-post--unread/g)?.length ?? 0;
+  const pendingRow = (thread: string) =>
+    enqueue(ID, {
+      key: "k9",
+      thread,
+      body: "mine",
+      needsReply: true,
+      images: [],
+      state: "failed",
+      at: 9,
+    });
+
+  test("unread row and post states, none when absent", () => {
+    const t = un("ua");
+    const read = thread({ id: "ub", unread: false, posts: [post({ id: "ubx", unread: false })] });
+    const agent = thread({ id: "uc", posts: [post({ id: "ucx" })] });
+    const list = html(<ThreadList view={v({ threads: [t, read, agent] })} now={NOW} />);
+    expect(dots(list)).toBe(1);
+    expect(list).toContain('<span class="px-sr-only">Unread</span>');
+    // DS6: the dot sits before the meta, not inside it.
+    expect(list).toContain(
+      '<span class="px-tlist__unread"><span class="px-sr-only">Unread</span></span><span class="px-tlist__meta">',
+    );
+    pendingRow("ua");
+    const out = html(
+      <Thread t={t} io={io(v({ threads: [t] }))} ro={false} online now={NOW} mobile={false} />,
+    );
+    expect(lit(out)).toBe(1);
+    expect(out.match(/>Unread</g)).toHaveLength(1);
+    const plain = (x: ThreadView) =>
+      html(<Thread t={x} io={io(v({ threads: [x] }))} ro online now={NOW} mobile={false} />);
+    expect([lit(plain(read)), lit(plain(agent))]).toEqual([0, 0]);
+    expect(
+      html(<Post p={post()} item={ID} attachments={[]} now={NOW} mobile={false} />),
+    ).not.toContain("Unread");
+  });
+
+  test("row clears only after the 200; post highlight held until remount", () => {
+    const t = un("ud");
+    const view = v({ threads: [t] });
+    const row = () => dots(html(<ThreadList view={view} now={NOW} />));
+    const open = () =>
+      lit(html(<Thread t={t} io={io(view)} ro={false} online={false} now={NOW} mobile={false} />));
+    expect([row(), open()]).toEqual([1, 1]);
+    recordMark(ID, t, "udb");
+    expect([row(), open()]).toEqual([0, 0]);
   });
 });
 

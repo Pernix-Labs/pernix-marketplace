@@ -70,6 +70,14 @@ describe("titleOf", () => {
   test("no posts falls back", () => {
     expect(titleOf(thread("t9", []), text)).toBe(threadFallback("t9"));
   });
+  test("titleOf uses the served title, first line as fallback", () => {
+    const t = thread("t1", [post("human", "<p>First line</p>", 1)]);
+    expect(titleOf({ ...t, title: "Retry budget" }, text)).toBe("Retry budget");
+    expect(titleOf({ ...t, title: "<b>x</b>" }, text)).toBe("<b>x</b>");
+    for (const title of [null, undefined, ""])
+      expect(titleOf({ ...t, title }, text)).toBe("First line");
+    expect(titleOf({ ...thread("t2", []), title: null }, text)).toBe("Thread t2");
+  });
 });
 
 test("excerpt uses latest author and first line", () => {

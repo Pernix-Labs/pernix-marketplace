@@ -1,0 +1,62 @@
+# Journal: 2026-11-25-api-switch-2
+run: run_8e3b034e7f50
+
+- 2026-11-25T14:33:33Z run-created — run_8e3b034e7f50
+- 2026-11-25T14:33:33Z supervised — task task_c07dba841857 dispatch ctx_44e2f2fb81c2
+- 2026-11-25T14:34:09Z note — requirements: task task_0cf63f48be6c dispatch ctx_5262c77afc31 A term_505f1d27-1f06-4944-870d-920b73f45c5c
+- 2026-11-25T14:40:39Z note — requirements review: 3 objections -> A (dispatch ctx_1bd0a8d7d179)
+- 2026-11-25T14:41:20Z gate — ask gate_209f0295facc on task_e1766a5fa1ae (status completed): requirements.md approve? Q1-Q3 open
+- 2026-11-25T14:42:14Z gate — requirements.md approve (foreman msg_f95a132680d4): Q1 move/flow.ts+text/rules.ts for R7 only; Q2 O1; Q3 no rewording, only cap substitution, list old->new; R2 add visibility criterion; DN1 DR1 DR2 accepted; recording rulings via A before flip
+- 2026-11-25T14:44:42Z gate — ask gate_3c543119be0c on task_39cf1ae6ca3f (status completed): R4 Q3 outcome leaves banner+Override without cap (goal conflict, DV2) + Q4
+- 2026-11-25T14:45:15Z gate — R4 rulings (foreman msg_88db1a9c06dd): Q5 O1 cap only where designs show it, banner/Override unchanged, DV2 via Reports meta; Q4 O2 'Code Review · round <n> of <cap>' (QA only if design 03 shows a round); flip approved after recording
+- 2026-11-25T14:46:02Z gate — requirements.md approved (foreman msg_f95a132680d4 + msg_88db1a9c06dd)
+- 2026-11-25T14:46:21Z note — design: task task_51977ef453d1 dispatch ctx_5e8e739ccc70 on A terminal
+- 2026-11-25T14:56:59Z gate — ask gate_7888b1e95627 on task_51977ef453d1 (status completed): design.md approve? Q1 docBody e2e, DD1-DD4, DN2
+- 2026-11-25T14:57:33Z gate — design.md approve (foreman msg_478afd197ba7): Q1 O1; DD3 accepted w/ 2 conditions; DD1 DD2 DD4 DN2 accepted; mark-read harmless-repeat stated+pinned; B14>200ms ask; recording via A before flip
+- 2026-11-25T14:58:16Z gate — design.md approved (foreman msg_478afd197ba7)
+- 2026-11-25T14:58:21Z note — dag: task task_a5c97efc2ef1 dispatch ctx_fc7f63c90f62 on A terminal
+- 2026-11-25T15:00:34Z gate — ask gate_523a87eef5bf on task_a5c97efc2ef1 (status completed): tasks.md approve? 6 tasks serial
+- 2026-11-25T15:00:52Z gate — tasks.md approved (foreman msg_5db7379afab5): assisted-review after task 5, verifier on round-two fixes, local CI record, PR, verdict ask
+- 2026-11-25T15:00:54Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_8e3b034e7f50/dag-map.json)
+- 2026-11-25T15:01:16Z note — dag materialized; A disposed; phase tasks restored to completed after gate-resolve; coord 1 dispatched ctx_7e780ea773d7
+- 2026-11-25T15:09:28Z worker_done — coord 1, sha 88cab60, fake mark-read + fixtures + MIX drift guard; vitest 1126, e2e 759/77 skipped
+- 2026-11-25T15:09:29Z verify-minted — coord 1 round 1, task task_cb6528301262
+- 2026-11-25T15:14:21Z verdict — coord 1 APPROVE
+- 2026-11-25T15:14:35Z worker_done — task 2, sha 95499e2, entry 39 974 -> 39 986 B, B7 median 19.4 ms (moves served 16.6 ms), no caps changed
+- 2026-11-25T15:14:50Z worker_done — coord 2, sha 95499e2, R7 skips; entry 39974->39986; B7 19.4ms
+- 2026-11-25T15:14:51Z verify-minted — coord 2 round 1, task task_75c61d6816be
+- 2026-11-25T15:19:39Z verdict — coord 2 APPROVE
+- 2026-11-25T15:28:54Z worker_done — coord 3, sha 7371652, R1+R2; vitest 1150, e2e 776; caps ThreadsTab 11719, threads 64089, threads+compose 68891; entry 39993
+- 2026-11-25T15:28:55Z verify-minted — coord 3 round 1, task task_59a6fbc5376f
+- 2026-11-25T15:33:44Z verdict — coord 3 APPROVE
+- 2026-11-25T15:33:44Z note — coord 3 verify nits for assisted review: client/threads.ts:8 inline item path vs itemPath (DS5); ComposerStub Draft.title optional; ThreadList Unread dot inside px-tlist__meta
+- 2026-11-25T15:34:35Z worker_done — coord 4, sha 0aae426, R3-R5; vitest 1160; caps ReportsTab 7792, stages 4677, reports route 60444, +stage 62003; entry 39984
+- 2026-11-25T15:34:36Z verify-minted — coord 4 round 1, task task_501ca83fe2d0
+- 2026-11-25T15:37:37Z verdict — coord 4 APPROVE
+- 2026-11-25T15:37:37Z note — coord 4 closeout notes: stages +336 B vs est (shared reports text chunk, no duplication); R10 table names e2e 'Code Review card shows the served round cap' which is covered by reports.spec.ts:197 'Code Review rounds show finding counts and round cap'
+- 2026-11-25T15:47:30Z gate — ask null on task_46e650a8d11a (status dispatched): B14 786-827 ms > 200 ms; worker doing O2 meanwhile
+- 2026-11-25T15:47:33Z note — B14 gate not created (task dispatched, gate refused); ask msg_12332c0aa295 to foreman; worker told O2 (msg_95aff0a59f0a reply)
+- 2026-11-25T15:48:07Z thread-decision — B14 ruling (foreman msg_12332c0aa295): O2 then O3 (lazy gutter per visible block), O1 refused; budgets first paint today+50 ms, visible gutter <=200 ms, B16 unchanged, 64 KiB numbers; 5 must-hold items with tests; design.md DS11/RK3/B14 amendment by task 5 worker
+- 2026-11-25T15:55:49Z note — B14 O2+O3: budget2 met 44-66 ms, budget3 met, budget1 +13/+48 ms; ask msg_12eda89d593c Q1 assertion form, Q2 line deep link; worker question msg_48dd928b4ee2 pending
+- 2026-11-25T15:56:03Z thread-decision — B14 (foreman msg_12eda89d593c): Q1 C assert at CI ceiling, budget 1 accepted as met; Q2 O2 deep-link item dropped; forwarded to task 5 worker
+- 2026-11-25T16:03:55Z worker_done — coord 5, sha 91b7269, R6 + O3 lazy gutter; full e2e 800; B14 paint 365.5 ms, gutter 53.3 ms, 57 buttons; caps annotate 15150, attachments 67519, +note 72523
+- 2026-11-25T16:03:55Z verify-minted — coord 5 round 1, task task_a2e00dff0168
+- 2026-11-25T16:03:55Z note — coord 5 closeout items: design.md DS11/RK3/B14 amendment not recorded (worker permission refused) -> closeout task records it; range.ts snap/extend typed over Block, Selection.tsx casts units; extra R8.2 deviation: two .px-annotate__block--note counts 2->1 (+data-note 2) beyond DD5's five; B14 numbers: 1 MiB paint 365.5 ms median, gutter +53.3 ms, 57 buttons/20552 units, 64 KiB paint 23.8 ms gutter 3.2 ms, A/B today 350.8/361.3 vs new 363.8/409.5 (first session today 313.0), O2-only 557 ms, B16 19.5 ms
+- 2026-11-25T16:04:26Z note — design amendment (record B14 rulings, lazy gutter, DD6) task task_5f9f8b22305f dispatch ctx_8fc25a99b30f; task 5 verify (task_a2e00dff0168) held until it lands
+- 2026-11-25T16:06:01Z note — approved-doc hook refused design.md edit; amendment routed to amendments.md (api-gaps-2 convention, record-only, listed in verdict ask)
+- 2026-11-25T16:07:00Z note — amendments.md c220e88; task 5 verify dispatched
+- 2026-11-25T16:07:21Z note — assisted-review round 1: task task_9bfecf9e32ce dispatch ctx_b6fc5ea63bd1 (parallel with task 5 verify)
+- 2026-11-25T16:12:06Z verdict — coord 5 APPROVE
+- 2026-11-25T16:12:06Z note — coord 5 verify notes -> review fix pool: AnnotateView.tsx:138 dependency-free layout effect calls place()+getBoundingClientRect every render; Tab can skip unplaced line-unit blocks beyond IO margin (AnnotateView.tsx:126,:290); pernix:gutter-layout mark not ordered after pernix:doc-paint (:152 vs :111); task 6 held until review fixes land
+- 2026-11-25T16:14:19Z note — assisted-review round 1 (msg_3f887bee3e5f): 1 must-fix F1 (R2.5 in-flight per thread across remount), nits F2-F11, dismissed F12-F14; fix round 1 dispatched with F1-F11 + verify notes V1-V3
+- 2026-11-25T16:14:51Z note — fix round 1: task task_6435b0aa4bf9 dispatch ctx_656056ccf662 (F1-F11, V1-V3); then verifier, then task 6
+- 2026-11-25T16:28:36Z note — fix round 1 done (HEAD bd0450c; vitest 1171, e2e 820/78; entry 39990; B14 paint 340 ms, gutter 38-40 ms); verifier task_af23726922a1 dispatch ctx_1e578858c04b
+- 2026-11-25T16:33:36Z note — fix round 1 verified APPROVE (msg_df4610ce65ad, HEAD bd0450c). CLOSEOUT MUST ALSO COVER: amendments.md A1-A5 (B14 rulings, lazy gutter; supersede design DS11/DS12) in deviations and verdict list; N2: amendments A1/DS12 say pick() and only the focused block -> shipped is snap() and focused block plus neighbours (record in closeout); N1 nit not fixed: AnnotateView line-cell Math.abs(focused - i) <= 1 with focused=-1 always places block 0 (harmless, listed); DD6 (two .px-annotate__block--note counts); review round 1 table F1-F14 + V1-V3 with commits a7af356..bd0450c; requirement-name drift (R10 table e2e name 'Code Review card shows the served round cap' -> reports.spec.ts 'Code Review rounds show finding counts and round cap'); B14 final numbers from fix-round verifier (1 MiB paint 351.5 ms, gutter 48.4 ms, 57 buttons, 64 KiB 24.4/3.2 ms) plus A/B evidence for budget 1
+- 2026-11-25T16:37:38Z worker_done — coord 6, sha 94b8a9d, full web gate green on dc52f26; closeout.md written
+- 2026-11-25T16:37:39Z verify-minted — coord 6 round 1, task task_6c11ad9f11eb
+- 2026-11-25T16:39:13Z verdict — coord 6 APPROVE
+- 2026-11-25T16:39:33Z note — all coords approved (task 6 verify msg_c1e1509bc245); closeout doc sweep task task_3f2c6007d49a dispatch ctx_64e5ddbdb661
+- 2026-11-25T16:41:44Z closeout — doc sweep 8c229ca (5 stale comments); tasks.md completedAt 2026-11-25T16:41:44Z
+- 2026-11-25T16:42:02Z note — local CI record worker task_bab94e07b865 dispatch ctx_2bebd6f34f8e on fac7f2e (macOS cargo+web, Windows cross-clippy, Linux check+cargo in ubuntu:24.04 non-root)
+- 2026-11-25T17:30:09Z note — local CI record fac7f2e all green (msg_3cf05d03f275): macOS cargo 2908/0/12, macOS web vitest 1171 e2e 820/0/78, Linux check 232/0, Linux cargo 2909/0/10, Windows cross-clippy 5/5
+- 2026-11-25T17:31:07Z gate — ask gate_c59a8ab788b5 on task_e858635ace32 (status completed): PR https://github.com/Pernix-Labs/pernix-marketplace/pull/25 verdict; GitHub refuses every job (billing, 1-2 s), local CI record fac7f2e all green

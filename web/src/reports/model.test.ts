@@ -1,7 +1,15 @@
 import { expect, test } from "vitest";
 import { attachment, item } from "../../e2e/fake/fixtures";
 import type { ItemView, RunView } from "../api";
-import { defaultReport, reportCount, reportRows, runSummary, runTone } from "./model";
+import {
+  defaultReport,
+  reportCount,
+  reportRows,
+  reviewCap,
+  roundRow,
+  runSummary,
+  runTone,
+} from "./model";
 import { summaryText } from "./text";
 
 const CODEX = {
@@ -110,4 +118,55 @@ test("runTone: any fail is FAIL, else any blocked is BLOCKED, else PASS", () => 
   });
   expect(runTone(only("blocked"))).toBe("BLOCKED");
   expect(runTone(only("pass"))).toBe("PASS");
+});
+
+test("roundRow finding counts, none when null or running", () => {
+  const [done, running] = full.review.rounds;
+  const found = (findings: number | null | undefined, r = done) =>
+    roundRow(full, { ...r, findings }).found;
+  expect([found(3), found(1), found(0)]).toEqual(["3 findings", "1 finding", "0 findings"]);
+  expect([found(null), found(undefined), roundRow(full, done).found]).toEqual([null, null, null]);
+  expect(found(2, running)).toBeNull();
+});
+
+test("reviewCap from review.cap, null when absent", () => {
+  expect(reviewCap({ ...full, review: { ...full.review, cap: 3 } })).toBe(3);
+  expect(reviewCap(full)).toBeNull();
+  expect(reviewCap({ ...full, qa: { ...full.qa, cap: 5 } })).toBeNull();
+});
+
+test("case reviews in served order with folder and note", () => {
+  const v: ItemView = {
+    ...full,
+    qa: {
+      ...full.qa,
+      caseReviews: [
+        { case: "docs/test-cases/product/onboarding.md", verdict: "pass" },
+        {
+          case: "docs/test-cases/feature/offline.md",
+          verdict: "changes-requested",
+          note: "No step",
+        },
+        { case: "cases/env.md", verdict: "pass", note: "" },
+      ],
+    },
+  };
+  expect(reportRows(v).cases?.reviews).toEqual([
+    {
+      path: "docs/test-cases/product/onboarding.md",
+      id: "onboarding",
+      folder: "product",
+      verdict: "pass",
+      note: null,
+    },
+    {
+      path: "docs/test-cases/feature/offline.md",
+      id: "offline",
+      folder: "feature",
+      verdict: "changes-requested",
+      note: "No step",
+    },
+    { path: "cases/env.md", id: "env", folder: null, verdict: "pass", note: null },
+  ]);
+  expect(reportRows(full).cases?.reviews).toEqual([]);
 });

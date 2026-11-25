@@ -42,9 +42,9 @@ export const NEEDS_ASSIGNEE = "Needs an assignee. Assign it first, or ask the fo
 
 /** Only code that reads `moves` (DS8 seam): from the item view or the board entry. */
 export const targetsOf = (item: ItemView) => fromMoves(item.moves, item);
-export const entryTargets = (e: BoardEntry) => fromMoves(e.moves ?? [], null);
+export const entryTargets = (e: BoardEntry) => fromMoves(e.moves ?? [], null, e.skips);
 
-function fromMoves(moves: MoveView[], item: ItemView | null): Target[] {
+function fromMoves(moves: MoveView[], item: ItemView | null, skips?: Stage[]): Target[] {
   return moves.flatMap((m): Target[] => {
     const v = m.verdict;
     if (v === "unreachable") return [];
@@ -69,7 +69,7 @@ function fromMoves(moves: MoveView[], item: ItemView | null): Target[] {
           hold: p["round-cap-reached"].stage,
         },
       ];
-    return [{ to: m.to, kind: "rejected", text: ruleText(error, { item }) }];
+    return [{ to: m.to, kind: "rejected", text: ruleText(error, { item, skips }) }];
   });
 }
 

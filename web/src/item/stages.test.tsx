@@ -160,3 +160,48 @@ test("QaCard: a blocked run shows the BLOCKED tone the Reports tab uses, styled 
     ".px-result--blocked",
   );
 });
+
+const reviewing = (cap?: number, findings?: (number | null)[]): ItemView => ({
+  ...base,
+  status: "code-review",
+  review: {
+    ...base.review,
+    cap,
+    rounds: [
+      {
+        n: 1,
+        from: null,
+        to: "a",
+        report: "at_review0001",
+        reviewer: CODEX,
+        verdict: "changes-requested",
+        findings: findings?.[0],
+      },
+      {
+        n: 2,
+        from: "a",
+        to: "b",
+        report: null,
+        reviewer: CODEX,
+        verdict: null,
+        findings: findings?.[1],
+      },
+    ],
+  },
+});
+
+test("Code Review stage title shows round of cap, plain title when cap absent", () => {
+  expect(html(reviewing(3))).toContain(
+    '<h2 class="px-panel__title">Code Review · round 2 of 3</h2>',
+  );
+  expect(html(reviewing())).toContain('<h2 class="px-panel__title">Code Review</h2>');
+});
+
+test("stage rows show finding counts", () => {
+  const s = html(reviewing(3, [3, 1]));
+  expect(s).toMatch(
+    /Changes requested<\/span><span class="px-stage__meta">3 findings<\/span><span class="px-stage__meta">codex/,
+  );
+  expect(s).not.toContain("1 finding");
+  expect(html(reviewing(3, [1, null]))).toContain(">1 finding<");
+});

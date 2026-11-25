@@ -56,12 +56,14 @@ export function Post({
   attachments,
   now,
   mobile,
+  unread,
 }: {
   p: PostView;
   item: string;
   attachments: AttachmentView[];
   now: number;
   mobile: boolean;
+  unread?: boolean;
 }) {
   const board = useBoard();
   const a = p.author;
@@ -73,7 +75,10 @@ export function Post({
   if (a === "system") meta = `${time} · daemon`;
   else if (agent && !mobile) meta = `${agent.handle} · ${time}`;
   return (
-    <article class={`px-post px-post--${kind}`} aria-label={`${name}, ${time}`}>
+    <article
+      class={`px-post px-post--${kind}${unread ? " px-post--unread" : ""}`}
+      aria-label={`${name}, ${time}`}
+    >
       <header class="px-post__head">
         {a !== "system" && (
           <span class="px-post__avatar" aria-hidden="true">
@@ -86,6 +91,7 @@ export function Post({
         )}
         <span class="px-post__meta">{meta}</span>
         {agent && !p.needsReply && <span class="px-post__mark">No reply needed</span>}
+        {unread && <span class="px-sr-only">Unread</span>}
       </header>
       <MarkdownHtml html={p.bodyHtml} />
       {p.cites.length > 0 && (

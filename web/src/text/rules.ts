@@ -22,8 +22,8 @@ import {
 } from "./labels";
 import { assertNever } from "./never";
 
-/** `item: null`: the item is unknown (entry-moves path), so its skips are too. */
-export type RuleCtx = { item?: ItemView | null };
+/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. */
+export type RuleCtx = { item?: ItemView | null; skips?: readonly Stage[] };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -309,7 +309,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   if ("invalid-transition" in e) {
     const { ty, from, to } = e["invalid-transition"];
     // Without the item's skips, "Only after" could name a stage it skips.
-    const p = ctx.item === null ? null : previous(ty, to, ctx.item?.skips ?? []);
+    const s = ctx.item === null ? ctx.skips : (ctx.item?.skips ?? []);
+    const p = s ? previous(ty, to, s) : null;
     return p ? `Only after ${statusLabel(p)}` : `Not from ${statusLabel(from)}`;
   }
   if ("actor-not-allowed" in e) {
