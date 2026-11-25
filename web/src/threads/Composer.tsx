@@ -58,7 +58,7 @@ export async function submit(item: string, thread: string, io: Io): Promise<Sent
     images,
     state: "sending",
     at: Date.now(),
-    title: (isNew && d.title?.trim()) || undefined,
+    title: (isNew && d.title.trim()) || undefined,
   };
   if (!isNew) sentRows.set(p.key, d.uploads);
   const r = await send(item, p, io);
@@ -89,7 +89,7 @@ export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }
     closed ||
     !online ||
     posting ||
-    (isNew && titleLong(d.title ?? ""));
+    (isNew && titleLong(d.title));
   return (
     <div class="px-composer" ref={box}>
       {d.error && (

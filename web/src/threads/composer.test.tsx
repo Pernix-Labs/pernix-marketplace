@@ -270,7 +270,7 @@ describe("Composer", () => {
     ["a failed upload row", "hi", [upload("done"), upload("failed")], {}],
     ["read-only", "hi", [], { ro: true }],
   ] as const)("Reply disabled with %s", (_, body, uploads, o) => {
-    S.setDraft(K, { body, needsReply: true, uploads: [...uploads] });
+    S.setDraft(K, { body, needsReply: true, uploads: [...uploads], title: "" });
     expect(button(o).b.disabled).toBe(true);
   });
 
@@ -301,7 +301,7 @@ describe("Composer", () => {
   });
 
   test("enabled with text and done uploads; label Reply, Post on a new thread", () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("done")] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("done")], title: "" });
     const { b } = button();
     expect(b.disabled).toBe(false);
     expect(b.children).toBe("Reply");
@@ -310,7 +310,7 @@ describe("Composer", () => {
   });
 
   test("No reply needed sends needsReply false and clears the draft at once", async () => {
-    S.setDraft(K, { body: "hi", needsReply: false, uploads: [] });
+    S.setDraft(K, { body: "hi", needsReply: false, uploads: [], title: "" });
     H.reply = {
       ok: true,
       status: 200,
@@ -329,7 +329,7 @@ describe("Composer", () => {
 
   test("refusal restores text and uploads with the error above the composer", async () => {
     const ups = [upload("done")];
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups, title: "" });
     H.reply = {
       ok: false,
       fail: {
@@ -343,6 +343,7 @@ describe("Composer", () => {
       body: "hi",
       needsReply: true,
       uploads: ups,
+      title: "",
       error: "This item is read-only.",
     });
     const alert = find(button().out, (n) => pr(n).role === "alert");
@@ -358,7 +359,7 @@ describe("Composer", () => {
     },
   };
   test("thread-resolved refusal gives the text back ahead of text typed since (F1)", async () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], title: "" });
     H.reply = resolvedRefusal;
     const done = submit(ID, "th_1", io());
     S.edit(K, { body: "more" });
@@ -373,7 +374,7 @@ describe("Composer", () => {
   });
 
   test("thread-resolved refusal keeps newer text once when it equals the sent text (F1)", async () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], title: "" });
     H.reply = resolvedRefusal;
     const done = submit(ID, "th_1", io());
     S.edit(K, { body: "hi" });
@@ -382,7 +383,13 @@ describe("Composer", () => {
   });
 
   test("closed (resolved) thread with text: editable, Reply disabled (F1)", () => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [], error: "That thread is resolved." });
+    S.setDraft(K, {
+      body: "hi",
+      needsReply: true,
+      uploads: [],
+      title: "",
+      error: "That thread is resolved.",
+    });
     const { out, b } = button({ closed: true });
     expect(b.disabled).toBe(true);
     expect((pr(find(out, (n) => "onFiles" in pr(n))) as P & { readOnly?: boolean }).readOnly).toBe(
@@ -411,7 +418,7 @@ describe("Composer", () => {
 
   test("refusal on Retry of a failed reply restores text and image rows", async () => {
     const ups = [upload("done")];
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: ups, title: "" });
     H.reply = { ok: false, fail: { type: "network" } };
     await submit(ID, "th_1", io());
     const [p] = queue(ID).get();
@@ -714,7 +721,7 @@ describe("composer upload rows (DS12)", () => {
     [false, "id"],
     [true, undefined],
   ] as const)("upload rows online=%s: off is %s (Reconnect to send. hint)", async (online, off) => {
-    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("failed")] });
+    S.setDraft(K, { body: "hi", needsReply: true, uploads: [upload("failed")], title: "" });
     const c = mount(Composer);
     (
       pr(find(c(props({ online })).out, (n) => "onFiles" in pr(n))) as unknown as {
@@ -733,7 +740,12 @@ describe("composer upload rows (DS12)", () => {
 });
 
 test("a locked card's image rows are read-only: no Remove or Retry (F2)", () => {
-  S.setDraft(S.draftKey(ID, "new"), { body: "hi", needsReply: true, uploads: [upload("done")] });
+  S.setDraft(S.draftKey(ID, "new"), {
+    body: "hi",
+    needsReply: true,
+    uploads: [upload("done")],
+    title: "",
+  });
   const { out } = mount(Composer)(props({ thread: "new", ro: true }));
   expect((find(out, (n) => "u" in pr(n)) as VNode<{ ro?: boolean }>).props.ro).toBe(true);
 });

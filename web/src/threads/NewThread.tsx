@@ -13,7 +13,6 @@ export function NewThread({ io, online, mobile }: { io: Io; online: boolean; mob
   const failed = pend?.state === "failed" ? pend : undefined;
   const k = draftKey(item, "new");
   const d = useStore(drafts)[k] ?? EMPTY;
-  const title = d.title ?? "";
   const done = (r: Sent) => {
     if (r.thread)
       navigate(`/items/${item}/threads?thread=${r.thread}`, { replace: true, force: true });
@@ -32,8 +31,8 @@ export function NewThread({ io, online, mobile }: { io: Io; online: boolean; mob
       <TextField
         label="Title"
         helper={NEW_HELPER}
-        error={d.titleError ?? (titleLong(title) ? TITLE_LONG : undefined)}
-        value={title}
+        error={d.titleError ?? (titleLong(d.title) ? TITLE_LONG : undefined)}
+        value={d.title}
         readOnly={!!pend}
         size={mobile ? "touch" : "md"}
         onInput={(e) => edit(k, { title: e.currentTarget.value, titleError: undefined })}

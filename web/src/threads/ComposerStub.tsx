@@ -13,7 +13,7 @@ export type Draft = {
   needsReply: boolean;
   uploads: Upload[];
   error?: string;
-  title?: string;
+  title: string;
   titleError?: string;
 };
 export type Sel = { start: number; end: number; focus: boolean };
@@ -30,7 +30,7 @@ export type StubProps = {
 };
 export type ComposerProps = StubProps & { sel?: Sel };
 
-export const EMPTY: Draft = { body: "", needsReply: true, uploads: [] };
+export const EMPTY: Draft = { body: "", needsReply: true, uploads: [], title: "" };
 // Page-lifetime memory only: nothing goes to browser storage (C3).
 export const drafts = store<Record<string, Draft>>({});
 export const draftKey = (item: string, thread: string) => `${item}/${thread}`;
@@ -50,6 +50,7 @@ export function settle(k: string, r: Sent, sent: Draft | null): void {
             body: cur.body && cur.body !== sent.body ? `${sent.body}\n\n${cur.body}` : sent.body,
             needsReply: sent.needsReply,
             uploads: [...sent.uploads, ...cur.uploads],
+            title: "",
             error: r.error,
           }
         : { ...cur, error: r.error },
@@ -61,7 +62,11 @@ export function settle(k: string, r: Sent, sent: Draft | null): void {
 export const sentRows = new Map<string, Upload[]>();
 
 export function settleReply(item: string, p: Pending, r: Sent): void {
-  settle(draftKey(item, p.thread), r, { ...p, uploads: sentRows.get(p.key) ?? [] });
+  settle(draftKey(item, p.thread), r, {
+    ...p,
+    title: p.title ?? "",
+    uploads: sentRows.get(p.key) ?? [],
+  });
   if (
     !queue(item)
       .get()
