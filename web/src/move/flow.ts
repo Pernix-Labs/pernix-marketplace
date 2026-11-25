@@ -25,9 +25,9 @@ export type Gesture = {
   id: string;
   from: Status;
   targets: Target[] | null;
-  /** The item from the same read; Override and Failed reuse it instead of a second GET. */
+  /** The item from the moves read, or from `needItem` when targets came from the board entry; Override and Failed reuse it instead of a second GET. */
   item: ItemView | null;
-  /** The moves read failed; the gesture should end (toast already shown). */
+  /** The moves read or `needItem` read failed; the gesture should end (toast already shown). */
   failed: boolean;
   closed?: boolean;
   need?: Promise<ItemView | null>;
