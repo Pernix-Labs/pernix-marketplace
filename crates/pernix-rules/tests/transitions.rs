@@ -537,6 +537,26 @@ mod create_with_deps_and_skips {
     }
 
     #[test]
+    fn zero_id_target_is_not_a_self_cycle() {
+        // The provisional id before minting is all zeros; a real item with that id is a target
+        // like any other, directly or through another item's edge.
+        let mut b = board();
+        let zero = b.add(0, Status::Planned);
+        assert_eq!(zero.to_string(), "it_0000000000");
+        let mut via = fixture(ItemType::OneOff, Status::Planned);
+        via.id = id(6);
+        via.deps = vec![Dependency {
+            target: zero,
+            until: Until::Start,
+            added_at: NOW,
+        }];
+        b.put(&via);
+        let cmd = args(&[dep(0, Until::Start), dep(6, Until::Merge)], None, None);
+        let item = create(cmd, key("c1"), &H, &ctx(&b)).expect("created");
+        assert_eq!(item.deps, [edge(0, Until::Start), edge(6, Until::Merge)]);
+    }
+
+    #[test]
     fn each_refusal_creates_nothing() {
         let reason = RuleError::Text(TextError::TooShort {
             field: TextField::Reason,

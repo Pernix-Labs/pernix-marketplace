@@ -149,7 +149,7 @@ pub fn create<B: Board>(
     };
     for d in cmd.deps.iter().flatten() {
         let by = By::new(&item, actor);
-        let plan = deps::check_add(&item, d.target, d.until, &by, ctx)?;
+        let plan = deps::check_new(&item, d.target, d.until, &by, ctx)?;
         deps::commit_add(&mut item, plan, &st);
     }
     if let Some(skips) = cmd.skips.filter(|s| *s != Skips::NONE) {

@@ -86,13 +86,37 @@ pub fn check_add<B: Board>(
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<AddPlan, RuleError> {
+    check_edge(item, target, until, by, ctx, true)
+}
+
+/// A dependency of an item being created (R13.2): same checks as `check_add` without the
+/// self and cycle checks, since the provisional id (all zeros) may be a real item's id and
+/// nothing on the board can point at an id not minted yet.
+pub fn check_new<B: Board>(
+    item: &Item,
+    target: ItemId,
+    until: Until,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+) -> Result<AddPlan, RuleError> {
+    check_edge(item, target, until, by, ctx, false)
+}
+
+fn check_edge<B: Board>(
+    item: &Item,
+    target: ItemId,
+    until: Until,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+    existing: bool,
+) -> Result<AddPlan, RuleError> {
     lock_check(item, until)?;
     let replaces = item.deps.iter().position(|d| d.target == target);
     if let Some(old) = replaces.and_then(|i| item.deps.get(i)) {
         lock_check(item, old.until)?;
     }
     actor_check(by, Action::AddDependency)?;
-    if target == item.id {
+    if existing && target == item.id {
         return Err(RuleError::DependencyCycle {
             path: Box::new([item.id, item.id]),
         });
@@ -100,7 +124,10 @@ pub fn check_add<B: Board>(
     if ctx.board.index(target).is_none() {
         return Err(RuleError::UnknownItem(target));
     }
-    if let Some(path) = find_cycle(item, target, ctx.board) {
+    if let Some(path) = existing
+        .then(|| find_cycle(item, target, ctx.board))
+        .flatten()
+    {
         return Err(RuleError::DependencyCycle { path });
     }
     Ok(AddPlan {
