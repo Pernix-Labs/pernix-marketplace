@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Rendered } from "../api";
-import { rendered } from "../client/files";
+import { rendered } from "../client/attachments";
 import type { Result } from "../client/http";
 
 export type RenderedState =

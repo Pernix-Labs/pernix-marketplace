@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ItemView, NoteView } from "../api";
-import { notes } from "../client/files";
+import { notes } from "../client/attachments";
 
 export type NotesState =
   | { state: "loading" }

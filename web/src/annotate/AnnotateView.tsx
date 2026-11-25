@@ -2,7 +2,7 @@ import "./annotate.css";
 import { useMemo, useRef, useState } from "preact/hooks";
 import type { NoteView } from "../api";
 import { bytes } from "../attach/text";
-import { attachmentUrl } from "../client/files";
+import { attachmentUrl } from "../client/attachments";
 import { DocHead } from "../docs/DocHead";
 import { useRendered } from "../docs/rendered";
 import { type PartProps, part, useGesture } from "../item/panels";

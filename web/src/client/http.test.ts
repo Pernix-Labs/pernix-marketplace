@@ -2,10 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Error as ApiError } from "../api";
+import * as attachments from "./attachments";
+import { notes } from "./attachments";
 import * as create from "./create";
 import { createItem } from "./create";
-import * as files from "./files";
-import { notes } from "./files";
 import { call, configureClient } from "./http";
 import * as render from "./render";
 import * as routes from "./routes";
@@ -132,19 +132,19 @@ const PINS: Record<string, Pin> = {
   "create.createItem": [() => create.createItem(b, k), "POST", "/api/items", k],
   "routes.item": [() => routes.item("it/1"), "GET", "/api/items/it%2F1"],
   "routes.command": [() => routes.command("it/1", b, k), "POST", "/api/items/it%2F1/commands", k],
-  "files.upload": [
-    () => files.upload("it/1", new Blob(["x"]), "png", k),
+  "attachments.upload": [
+    () => attachments.upload("it/1", new Blob(["x"]), "png", k),
     "POST",
     "/api/items/it%2F1/uploads",
     k,
   ],
-  "files.rendered": [
-    () => files.rendered("it/1", "a:1"),
+  "attachments.rendered": [
+    () => attachments.rendered("it/1", "a:1"),
     "GET",
     "/api/items/it%2F1/attachments/a%3A1/rendered",
   ],
-  "files.notes": [
-    () => files.notes("it/1", "a:1"),
+  "attachments.notes": [
+    () => attachments.notes("it/1", "a:1"),
     "GET",
     "/api/items/it%2F1/attachments/a%3A1/notes",
   ],

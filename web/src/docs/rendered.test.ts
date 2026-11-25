@@ -3,7 +3,7 @@ import type { Rendered } from "../api";
 import type { Result } from "../client/http";
 
 const f = vi.hoisted(() => ({ calls: [] as string[], next: [] as Result<Rendered>[] }));
-vi.mock("../client/files", () => ({
+vi.mock("../client/attachments", () => ({
   rendered: async (_item: string, at: string) => {
     f.calls.push(at);
     return f.next.shift() ?? { ok: true, value: { html: `<p>${at}</p>`, lines: 3 }, status: 200 };

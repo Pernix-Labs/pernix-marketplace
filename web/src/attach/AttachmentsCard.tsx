@@ -1,7 +1,7 @@
 import "./attach.css";
 import { useRef, useState } from "preact/hooks";
 import type { AttachmentView, ItemView } from "../api";
-import { attachmentUrl } from "../client/files";
+import { attachmentUrl } from "../client/attachments";
 import { useLive } from "../live";
 import { Link } from "../router";
 import { actorText } from "../text/history";

@@ -1,5 +1,5 @@
 import type { AttachmentView } from "../api";
-import { attachmentUrl } from "../client/files";
+import { attachmentUrl } from "../client/attachments";
 import { Overlay } from "../ui/Overlay";
 import { display } from "./display";
 

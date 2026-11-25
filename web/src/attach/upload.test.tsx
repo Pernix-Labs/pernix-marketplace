@@ -33,8 +33,8 @@ vi.mock("../client/routes", async (orig) => ({
   },
 }));
 
-vi.mock("../client/files", async (orig) => ({
-  ...(await orig<typeof import("../client/files")>()),
+vi.mock("../client/attachments", async (orig) => ({
+  ...(await orig<typeof import("../client/attachments")>()),
   upload: async (id: string, _b: Blob, media: string, key: string) => {
     f.uploads.push({ id, media, key });
     await f.gate;

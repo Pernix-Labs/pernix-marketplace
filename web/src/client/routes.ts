@@ -17,14 +17,14 @@ import type {
 } from "../api";
 import { call } from "./http";
 
-const e = encodeURIComponent;
+export const itemPath = (id: string) => `/api/items/${encodeURIComponent(id)}`;
 
 export const health = () => call<Health>("GET", "/healthz");
 export const exchange = (b: SessionExchange) => call<void>("POST", "/api/session", { json: b });
 export const board = (q?: BoardQuery) => call<Board>("GET", "/api/board", { query: q });
-export const item = (id: string) => call<ItemView>("GET", `/api/items/${e(id)}`);
+export const item = (id: string) => call<ItemView>("GET", itemPath(id));
 export const command = (id: string, b: CommandKind, key?: string) =>
-  call<Applied>("POST", `/api/items/${e(id)}/commands`, { json: b, key, mutate: true });
+  call<Applied>("POST", `${itemPath(id)}/commands`, { json: b, key, mutate: true });
 export const system = () => call<SystemStatus>("GET", "/api/system");
 export const pushPolicy = (b: PushPolicyRequest, key?: string) =>
   call<PushPolicy>("POST", "/api/repos/push-policy", { json: b, key, mutate: true });

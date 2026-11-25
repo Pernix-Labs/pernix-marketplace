@@ -52,8 +52,8 @@ vi.mock("../client/routes", async (orig) => ({
     return H.reply;
   },
 }));
-vi.mock("../client/files", async (orig) => ({
-  ...(await orig<typeof import("../client/files")>()),
+vi.mock("../client/attachments", async (orig) => ({
+  ...(await orig<typeof import("../client/attachments")>()),
   upload: () => new Promise(() => {}),
 }));
 vi.mock("../ui/guard", () => ({ useLeaveGuard: vi.fn(() => ({ dialog: null, clear() {} })) }));

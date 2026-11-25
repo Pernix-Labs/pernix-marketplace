@@ -59,8 +59,8 @@ vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
   command: async () => net.command,
 }));
-vi.mock("../client/files", async (orig) => ({
-  ...(await orig<typeof import("../client/files")>()),
+vi.mock("../client/attachments", async (orig) => ({
+  ...(await orig<typeof import("../client/attachments")>()),
   upload: async () => net.upload,
 }));
 vi.mock("../item/useItem", () => ({

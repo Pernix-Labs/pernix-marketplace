@@ -29,7 +29,7 @@ const io = vi.hoisted(() => ({
   command: vi.fn(),
 }));
 vi.mock("../client/routes", () => io);
-vi.mock("../client/files", () => io);
+vi.mock("../client/attachments", () => io);
 const clock = vi.hoisted(() => ({ now: 0 }));
 vi.mock("../time", async (orig) => ({
   ...(await orig<typeof import("../time")>()),
