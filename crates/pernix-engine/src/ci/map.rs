@@ -305,8 +305,8 @@ pub fn shape(checks: &[RawCheck], now: Millis) -> (Option<Box<[Check]>>, Option<
 
 pub struct AggCtx {
     pub now: Millis,
-    /// When the recorder first saw this head (Q1 option b).
-    pub head_seen: Millis,
+    /// When the recorder first saw this PR head with zero checks (Q1, A3).
+    pub zero_since: Millis,
 }
 
 /// fail > running > pass over the counted checks; none counted -> `zero_checks`. The held decision point (Q1, Q2).
@@ -328,15 +328,21 @@ pub fn aggregate(checks: &[RawCheck], cx: &AggCtx) -> Ci {
     }
 }
 
-// shortcut: Q1/Q2 held (task 10)
+/// Q2 (a): every check counts; `required` is unused (A3).
 fn counts(_c: &RawCheck) -> bool {
     true
 }
 
-// shortcut: Q1/Q2 held (task 10)
-fn zero_checks(_cx: &AggCtx) -> Ci {
-    Ci::Pending
+/// Q1 (b): pending until 10 min with no check, then green (A3).
+fn zero_checks(cx: &AggCtx) -> Ci {
+    if cx.now.0.saturating_sub(cx.zero_since.0) >= ZERO_WAIT {
+        Ci::Green
+    } else {
+        Ci::Pending
+    }
 }
+
+pub const ZERO_WAIT: i64 = 10 * 60 * 1_000;
 
 /// `running` = any observed check running (DS1, not stored). `mismatch` = PR head != item head (D5).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -446,7 +452,7 @@ pub(crate) mod tests {
 
     const CX: AggCtx = AggCtx {
         now: Millis(5_000),
-        head_seen: Millis(0),
+        zero_since: Millis(0),
     };
 
     /// Stored state after recording `obs` (what `record-ci` would leave).

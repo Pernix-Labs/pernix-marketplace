@@ -6,7 +6,7 @@ use pernix_model::wire::CiRecState;
 use pernix_model::{Ci, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
-use super::map::{AggCtx, Ask, Decision, decide, parse};
+use super::map::{AggCtx, Ask, Decision, Obs, decide, parse};
 use super::port::Fail;
 use crate::sched::SlotIx;
 
@@ -47,8 +47,8 @@ pub struct Target {
 struct Poll {
     t: Target,
     due: Millis,
-    /// When this head was first noted (`AggCtx.head_seen`).
-    since: Millis,
+    /// First fold that saw this PR head with zero checks (Q1, A3); a new head is a new `Poll`.
+    zero_since: Option<Millis>,
     closed: bool,
     skip_repo: bool,
     mismatch: bool,
@@ -144,7 +144,7 @@ impl Recorder {
                         let poll = Poll {
                             t,
                             due: at(now, FIRST + spread(START_SPREAD, jitter)),
-                            since: now,
+                            zero_since: None,
                             closed: false,
                             skip_repo: false,
                             mismatch: false,
@@ -285,6 +285,13 @@ impl Recorder {
                     if !same {
                         continue; // re-planned since the round started
                     }
+                    p.zero_since = match obs {
+                        Obs::Pr(o) if o.head == ask.head && o.checks.is_empty() => {
+                            Some(p.zero_since.unwrap_or(now))
+                        }
+                        Obs::Pr(_) => None,
+                        Obs::Missing => p.zero_since,
+                    };
                     let Some(pr) = pr_of(ask.id) else {
                         // No stored PR to decide on: keep the DS1 cadence so no past due remains.
                         let wait = if p.running == Some(true) { FAST } else { SLOW };
@@ -293,7 +300,7 @@ impl Recorder {
                     };
                     let cx = AggCtx {
                         now,
-                        head_seen: p.since,
+                        zero_since: p.zero_since.unwrap_or(now),
                     };
                     let d = decide(pr, ask.head, obs, &cx);
                     let wait = match &d {
@@ -673,6 +680,85 @@ mod tests {
         let now = at(now, SLOW * 4);
         cycle(&mut r, now, Ok(&body(&[&[PASS]], Some((5000, 500)))), MID);
         assert_eq!(poll_due(&r, 1), at(now, SLOW));
+    }
+
+    /// Polls item 1 at `now` (forcing it due) and returns the recorded `ci`, keeping `st` as stored.
+    fn ci_at(r: &mut Recorder, now: Millis, b: &[u8], st: &mut PrState) -> Ci {
+        r.polls.get_mut(&id(1)).unwrap().due = now;
+        r.plan();
+        let round = r.round(now, gh).expect("a round is due");
+        let ds = r.fold(&round, Ok(b), now, MID, |_| Some(&*st));
+        if let Decision::Record {
+            kind: pernix_model::CommandKind::RecordCi { ci, .. },
+            ..
+        } = &ds[0].1
+        {
+            st.ci = *ci;
+        }
+        st.ci
+    }
+
+    #[test]
+    fn zero_checks_green_after_10_min_from_first_zero_seen() {
+        use pernix_model::RedCause;
+        let zero = body(&[&[]], None);
+        let on_b = |b: Vec<u8>| {
+            String::from_utf8(b)
+                .unwrap()
+                .replace(&"a".repeat(40), &"b".repeat(40))
+                .into_bytes()
+        };
+        let mut r = Recorder::default();
+        let mut st = pending();
+        // Noted long before the first zero-check fold: the 10 min start at that fold.
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let t1 = at(T0, 30 * MIN);
+        assert_eq!(ci_at(&mut r, t1, &zero, &mut st), Ci::Pending);
+        assert_eq!(poll_due(&r, 1), at(t1, SLOW));
+        assert_eq!(
+            ci_at(&mut r, at(t1, SLOW - SEC), &zero, &mut st),
+            Ci::Pending
+        );
+        assert_eq!(ci_at(&mut r, at(t1, SLOW), &zero, &mut st), Ci::Green);
+
+        // A check appearing later: ci follows it.
+        let t2 = at(t1, SLOW + MIN);
+        assert_eq!(
+            ci_at(&mut r, t2, &body(&[&[RUN]], None), &mut st),
+            Ci::Pending
+        );
+        assert_eq!(r.polls[&id(1)].zero_since, None);
+        let fail = body(&[&[("build", "COMPLETED", Some("FAILURE"))]], None);
+        assert_eq!(
+            ci_at(&mut r, at(t2, MIN), &fail, &mut st),
+            Ci::Red(RedCause::Own)
+        );
+        assert_eq!(
+            ci_at(&mut r, at(t2, 2 * MIN), &body(&[&[PASS]], None), &mut st),
+            Ci::Green
+        );
+
+        // A new head restarts the 10 min.
+        let t3 = at(t2, 3 * MIN);
+        assert_eq!(ci_at(&mut r, t3, &zero, &mut st), Ci::Pending);
+        let t4 = at(t3, 9 * MIN);
+        r.note(
+            id(1),
+            Some(Target {
+                head: sha('b'),
+                ..target("alpha")
+            }),
+            t4,
+            0,
+        );
+        let zero_b = on_b(zero.clone());
+        let t5 = at(t4, MIN);
+        assert_eq!(ci_at(&mut r, t5, &zero_b, &mut st), Ci::Pending);
+        assert_eq!(
+            ci_at(&mut r, at(t5, SLOW - SEC), &zero_b, &mut st),
+            Ci::Pending
+        );
+        assert_eq!(ci_at(&mut r, at(t5, SLOW), &zero_b, &mut st), Ci::Green);
     }
 
     #[test]
