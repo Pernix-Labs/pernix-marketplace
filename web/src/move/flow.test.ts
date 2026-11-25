@@ -573,12 +573,21 @@ test("targets from entry moves, no read", async () => {
   expect(g.item).toBeNull();
   expect(g.targets).toEqual([
     { to: "in-progress", kind: "allowed", needs: none, hint: "" },
-    { to: "qa", kind: "rejected", text: ruleText(rejected, { item: null }) },
+    { to: "qa", kind: "rejected", text: "Not from Planned" },
   ]);
   void choose(g, "in-progress");
   await flush();
   expect(f.reads).toHaveLength(0);
   expect(f.sent[0].body).toMatchObject({ kind: "move", to: "in-progress" });
+});
+
+test("entry moves never name a stage the item may skip (skips unknown)", () => {
+  const toPr: RuleError = {
+    "invalid-transition": { ty: "one-off", from: "in-progress", to: "pr" },
+  };
+  boardWith(moves({ pr: { rejected: { error: toPr, needs: none } } }));
+  const g = beginMove("it_1", "planned");
+  expect(g.targets).toEqual([{ to: "pr", kind: "rejected", text: "Not from In Progress" }]);
 });
 
 test("needs.assignee is rejected with design text", async () => {
