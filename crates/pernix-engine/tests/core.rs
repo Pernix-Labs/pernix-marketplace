@@ -1483,36 +1483,24 @@ fn fold_refused_record_dropped() {
     let job = core.ci_job(now).unwrap();
     gh.push("alice", Ok(gh_reply("FAILURE")));
     let done = job.run(&AtomicBool::new(false));
-    // A concurrent push lands between the round and its fold: its result is stale-head.
+    // The head moves on disk behind Core's back after the round's plan is fixed: the record is stale-head.
     let new = "0505050505050505050505050505050505050505";
-    let push = serde_json::json!({"kind": "record-push", "sha": new});
-    let push = serde_json::from_value(push).unwrap();
-    run(
-        &mut core,
-        id,
-        "p9",
-        push,
-        &agent("term_a1"),
-        Channel::CliTerminal,
-    )
-    .unwrap();
+    let md = core.slots()[0]
+        .path
+        .join(format!(".pernix/alice/items/{id}/item.md"));
+    let text = std::fs::read_to_string(&md).unwrap();
+    assert!(text.contains(HEAD), "{text}");
+    std::fs::write(&md, text.replace(HEAD, new)).unwrap();
+    let draws = env.ent.n.load(Ordering::Relaxed);
     let before = log_len(&core);
     core.fold_ci(done, now);
+    // Refused by the rules, not skipped: the jitter draws 1 chunk and `ci_key` 2; only `command` reaching the rules draws more.
+    assert!(env.ent.n.load(Ordering::Relaxed) - draws > 3);
     // Dropped: nothing written, no retry before the next D6 poll.
     assert_eq!(log_len(&core), before);
     assert!(ci_keys(&core).is_empty());
     assert!(core.ci_due().unwrap() > now);
     assert!(core.ci_job(now).is_none());
-    // The next poll records for the new head.
-    env.clock
-        .0
-        .store(core.ci_due().unwrap().0, Ordering::Relaxed);
-    let now = env.clock.now();
-    let job = core.ci_job(now).unwrap();
-    let reply = String::from_utf8(gh_reply("FAILURE")).unwrap();
-    gh.push("alice", Ok(reply.replace(HEAD, new).into_bytes()));
-    core.fold_ci(job.run(&AtomicBool::new(false)), now);
-    assert_eq!(ci_keys(&core).len(), 1);
 }
 
 #[test]
