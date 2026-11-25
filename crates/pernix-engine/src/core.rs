@@ -1208,11 +1208,16 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         let paths = repo.restore_sealed(id, now).map_err(CoreError::Store)?;
+        // Tampered (status, counted), so a restored status refreshes dependents and capacity.
+        let prev = [self.index.index(id).map(|ix| {
+            let e = self.index.get(ix);
+            (e.status, board::counts(e))
+        })];
         // The tamper may have changed `item.md` keys the board and search read (R4.4).
         self.index.refresh(repo, &[id]);
         // shortcut: re-checks every sealed item of this repo (Index has no per-id seal setter); restore is rare.
         self.index.verify_seals(&[&*repo], now);
-        self.rederive(&[id], false);
+        self.merged(slot, &[id], &prev);
         let report = StoreError::SealRestored {
             item: id,
             paths: paths.iter().map(|p| PathBuf::from(&*p.path)).collect(),

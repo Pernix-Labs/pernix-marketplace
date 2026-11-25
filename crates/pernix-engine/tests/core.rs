@@ -1295,3 +1295,46 @@ fn bind_login_rescans_when_the_machine_write_fails() {
     let b = board(&core);
     assert_eq!(b["entries"].as_array().map(Vec::len), Some(1), "{b}");
 }
+
+/// Review 2 F1: restoring a tampered status refreshes dependents like a merged status change.
+#[test]
+fn restore_refreshes_dependents() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (x, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Dep"));
+    let (y, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "Waits"));
+    let dep = CommandKind::AddDependency {
+        target: x,
+        until: Until::Start,
+    };
+    human(&mut core, y, "d1", dep).unwrap();
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("gone".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    human(&mut core, x, "m1", abandon).unwrap();
+    core.commit_due(env.clock.now(), true);
+    let flags = |core: &mut Core| item(core, y, &Actor::Human)["flags"].to_string();
+    let sealed = flags(&mut core);
+    assert!(sealed.contains("true"), "{sealed}");
+    drop(core);
+    // A hand commit moves X back to draft; Y no longer waits on an abandoned dep.
+    let data = main.join(".pernix");
+    let md = data.join(format!("alice/items/{x}/item.md"));
+    let text = std::fs::read_to_string(&md).unwrap();
+    assert!(text.contains("\nstatus: abandoned\n"), "{text}");
+    std::fs::write(
+        &md,
+        text.replace("\nstatus: abandoned\n", "\nstatus: draft\n"),
+    )
+    .unwrap();
+    env.s.ok(&data, &["commit", "-qam", "tamper"]);
+    let mut core = env.core(&main, "data", "alice");
+    assert!(!flags(&mut core).contains("true"), "{}", flags(&mut core));
+    core.restore(x).unwrap();
+    assert_eq!(flags(&mut core), sealed);
+}
