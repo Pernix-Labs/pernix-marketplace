@@ -1268,3 +1268,30 @@ fn sched_next_skips_parked_ops() {
     // No origin, nothing to commit: fetch and sweep were all that was due.
     assert_eq!(next(core.slots(), now, &[first, second]), None);
 }
+
+#[test]
+fn bind_login_rescans_when_the_machine_write_fails() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut first = env.core(&main, "data1", "alice");
+    create(&mut first, "c1", new_item(ItemType::OneOff, "Kept"));
+    drop(first);
+    // Unreadable at open, so `bind_login` reopens the slot.
+    let away = env.s.root.join("away");
+    std::fs::rename(&main, &away).unwrap();
+    let root = Root {
+        orca_id: REPO.into(),
+        path: main.clone(),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(env.config(&env.s.root.join("data2")), &[root], 7);
+    assert!(core.slots()[0].repo.is_none());
+    std::fs::rename(&away, &main).unwrap();
+    // A held config lock fails only the `pernix.machine` write (`pernix.user` is already set).
+    std::fs::write(main.join(".git/config.lock"), "").unwrap();
+    assert!(core.bind_login(REPO, "alice", Some("mac-00ff")).is_err());
+    assert!(core.slots()[0].repo.is_some());
+    let b = board(&core);
+    assert_eq!(b["entries"].as_array().map(Vec::len), Some(1), "{b}");
+}

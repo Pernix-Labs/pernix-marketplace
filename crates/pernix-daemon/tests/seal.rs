@@ -76,8 +76,8 @@ async fn sealed_item(h: &support::Client) -> String {
     id
 }
 
-/// A second clone of `bare` commits `item.md` changed and `extra.txt` added in the item dir on
-/// the `pernix` branch and pushes it.
+/// A second clone of `bare` commits `item.md` changed (title `Hacked`) and `extra.txt` added in
+/// the item dir on the `pernix` branch and pushes it.
 fn foreign_commit(d: &Daemon, bare: &Path, id: &str) {
     let dir: PathBuf = d.scratch.root.join("foreign");
     let (src, dst) = (bare.to_string_lossy(), dir.to_string_lossy());
@@ -92,13 +92,22 @@ fn foreign_commit(d: &Daemon, bare: &Path, id: &str) {
         &["config", "--local", "user.email", "scratch@example.invalid"],
     );
     let item = find_dir(&dir, id).expect("item dir in foreign clone");
-    let mut md = std::fs::read(item.join("item.md")).expect("item.md");
-    md.extend_from_slice(b"\nhand edit\n");
+    let md = std::fs::read_to_string(item.join("item.md")).expect("item.md");
+    assert!(md.contains("\ntitle: Sealed\n"), "{md}");
+    let mut md = md.replace("\ntitle: Sealed\n", "\ntitle: Hacked\n");
+    md.push_str("\nhand edit\n");
     std::fs::write(item.join("item.md"), md).expect("write item.md");
     std::fs::write(item.join("extra.txt"), "extra\n").expect("write extra");
     d.scratch.ok(&dir, &["add", "-A"]);
     d.scratch.ok(&dir, &["commit", "-q", "-m", "hand edit"]);
     d.scratch.ok(&dir, &["push", "-q", "origin", "pernix"]);
+}
+
+/// Board title of `id`.
+async fn board_title(h: &support::Client, id: &str) -> Value {
+    let b = ok(&h.get("/api/board").await);
+    let e = b["entries"].as_array().expect("entries");
+    e.iter().find(|e| e["id"] == id).expect("board entry")["title"].clone()
 }
 
 async fn path_of(h: &support::Client, id: &str) -> PathBuf {
@@ -171,6 +180,8 @@ async fn tampered_show_restore_and_path() {
         ]),
         "{v}"
     );
+
+    assert_eq!(board_title(&h, &id).await, "Hacked");
 
     // Show changes: one unified diff per text path, item-relative (R4.2).
     let c = ok(&h.get(&format!("/api/items/{id}/seal")).await);
@@ -253,6 +264,8 @@ async fn tampered_show_restore_and_path() {
         "{v}"
     );
     assert!(!v["flags"].to_string().contains("tampered"), "{v}");
+    // The board sees the restored title (R4.4).
+    assert_eq!(board_title(&h, &id).await, "Sealed");
     let events = sse.drain(SHORT).await;
     assert!(
         events

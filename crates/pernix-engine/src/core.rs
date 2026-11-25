@@ -1208,6 +1208,8 @@ impl Core {
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
         let paths = repo.restore_sealed(id, now).map_err(CoreError::Store)?;
+        // The tamper may have changed `item.md` keys the board and search read (R4.4).
+        self.index.refresh(repo, &[id]);
         // shortcut: re-checks every sealed item of this repo (Index has no per-id seal setter); restore is rare.
         self.index.verify_seals(&[&*repo], now);
         self.rederive(&[id], false);
@@ -1308,11 +1310,13 @@ impl Core {
         if let Some(e) = err {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
         }
-        if let (Some(m), Some(r)) = (&machine, self.repos[ix].repo.as_mut()) {
-            r.set_machine(m).map_err(CoreError::Store)?;
-        }
+        let set = match (&machine, self.repos[ix].repo.as_mut()) {
+            (Some(m), Some(r)) => r.set_machine(m),
+            _ => Ok(()),
+        };
+        // The slot is replaced: its items reach the board even when the machine write fails.
         self.rescan();
-        Ok(())
+        set.map_err(CoreError::Store)
     }
 
     /// Replaces `<data>/logins` (R6.7) and reopens the repos so writes see the new set.
