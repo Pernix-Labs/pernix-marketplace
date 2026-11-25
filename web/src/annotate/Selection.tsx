@@ -1,15 +1,11 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { Button } from "../ui/Button";
-import type { Block, Doc, Unit } from "./blocks";
+import type { Doc, Unit } from "./blocks";
 import { extend, type Range, snap } from "./range";
 import { ADD_NOTE, linesText } from "./text";
 
 type Key = { key: string; shiftKey: boolean };
-
-// range.ts reads only from/to of its Block[] argument.
-export const pick = (units: readonly Unit[], a: number, b: number) =>
-  snap(units as readonly Block[], a, b);
 
 export function gutterKey(
   r: Range | null,
@@ -20,13 +16,9 @@ export function gutterKey(
   const u = units[row];
   if (!u) return null;
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown"))
-    return extend(
-      r ?? pick(units, row, row),
-      units as readonly Block[],
-      e.key === "ArrowUp" ? -1 : 1,
-    );
+    return extend(r ?? snap(units, row, row), units, e.key === "ArrowUp" ? -1 : 1);
   if (e.key === "Enter" && r && u.from >= r.start && u.to <= r.end) return "add";
-  if (e.key === "Enter" || e.key === " ") return pick(units, row, row);
+  if (e.key === "Enter" || e.key === " ") return snap(units, row, row);
   return null;
 }
 
@@ -45,7 +37,7 @@ export function domRange(d: Doc, root: Element, sel: Selection | null) {
   const a = unitsAt(d, root, sel.anchorNode);
   const f = unitsAt(d, root, sel.focusNode);
   if (!a || !f) return null;
-  return pick(d.units, Math.min(...a, ...f), Math.max(...a, ...f));
+  return snap(d.units, Math.min(...a, ...f), Math.max(...a, ...f));
 }
 
 export const onEscape = (set: (r: null) => void) => (e: { key: string }) => {

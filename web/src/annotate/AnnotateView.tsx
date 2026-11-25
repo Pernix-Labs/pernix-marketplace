@@ -21,7 +21,8 @@ import type { EditorProps } from "./NoteEditor";
 import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
 import { drafts, RequestBar } from "./RequestBar";
-import { gutterKey, pick, SelectionBar, useSelection } from "./Selection";
+import { snap } from "./range";
+import { gutterKey, SelectionBar, useSelection } from "./Selection";
 import {
   addedText,
   CLOSE,
@@ -194,7 +195,7 @@ export function AnnotateView(props: PartProps) {
         aria-pressed={ro ? undefined : inRange(u)}
         aria-describedby={hits.length ? hits.map(cardId).join(" ") : undefined}
         onFocus={() => setFocused(blockOf(i))}
-        onClick={() => setRange(pick(units, i, i))}
+        onClick={() => setRange(snap(units, i, i))}
         onKeyDown={(e) => {
           const r = gutterKey(range, units, i, e);
           if (!r) return;
