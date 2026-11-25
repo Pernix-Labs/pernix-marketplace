@@ -1,0 +1,88 @@
+# CI recorder
+
+The daemon records PR checks from GitHub on items it owns. It is the only component that calls GitHub. Agents and humans never record CI: `record-ci` stays `System`-only.
+
+Spec: [2026-11-25-ci-recorder](../specs/2026-11-25-ci-recorder/requirements.md), shipped state in its [closeout](../specs/2026-11-25-ci-recorder/closeout.md).
+
+## Components
+
+| Component | Where | Role |
+|---|---|---|
+| `ci::Recorder` | `crates/pernix-engine/src/ci/rec.rs` | In-memory state: one `Poll` per eligible item, one `LoginState` per own login. Schedule, backoff, round planning, folding results. Pure over `now` and entropy bytes. |
+| `ci::map` | `crates/pernix-engine/src/ci/map.rs` | Pure: GraphQL query body, response parse, check state mapping, `aggregate`, `shape`, `decide`. |
+| `ci::GitHub` port | `crates/pernix-engine/src/ci/port.rs` | `round(login, body, cancel) -> Result<Vec<u8>, Fail>`. Set on engine `Config.github` with no default. |
+| `ci::gh::GhCli` | `crates/pernix-engine/src/ci/gh.rs` | Production port, thin adapter over the store's `gh` round. |
+| `gh` round | `crates/pernix-store/src/gh.rs` | The process code: token read, GraphQL call, env, limits, cancel, failure classification. Lives in the store because the engine and api spawn no process. |
+| `child::run` | `crates/pernix-store/src/child.rs` | Spawn with timeout, kill, reap, pipe drain and cancel. Shared with git. |
+| `Core` glue | `crates/pernix-engine/src/core.rs` | `note_ci`, `ci_due`, `ci_job`, `fold_ci`, `ci_status`. |
+| `pernix-ci` thread | `crates/pernix-api/src/lib.rs` | Runs rounds off the core thread. Separate from `pernix-net` so a slow `gh` never delays push or fetch. |
+| `--gh <path>` | `crates/pernix-daemon/src/main.rs` | Explicit `gh` path. Without it, `gh` is looked up on `PATH` per round. |
+| Status | `crates/pernix-engine/src/status.rs`, `crates/pernix-cli/src/out.rs` | `RepoRow.ci` (`CiStatusView`) on `GET /api/system`, and the `ci ...` suffix on `pernix system` repo lines. |
+
+## Data flow
+
+1. **Eligibility.** Every derive (`rederive`, rescan, post-write) calls `Core::note_ci`. An item is a target when it is non-terminal, has live PR state with `merged` unset, has `item.head`, and its login is an own login. `Recorder::note` inserts, updates or drops the `Poll`. Nothing scans items per tick. The repo part (Orca remote is `github.com/<owner>/<repo>`, `ci::github_slug`) is checked when a round is planned.
+2. **Schedule.** The scheduler sleeps until the earlier of its own next job and `Core::ci_due()`. `ci_due` is a cached `Option<Millis>`, read in the same core lock call, with no allocation.
+3. **Round.** `ci_job` picks the earliest-due login not in backoff and takes its items due within 5 s, at most 50, as one round. One round is in flight daemon-wide.
+4. **GitHub call** (on `pernix-ci`, no core lock held). `gh auth token --hostname github.com --user <login>` (10 s limit), then `gh api graphql --hostname github.com --input -` with the query on stdin and the token only in `GH_TOKEN` (30 s limit). The token buffer is zeroed after the query child exits. argv carries no repo, number, sha or token.
+5. **Fold** (on the core thread). `fold_ci` parses the body. Per item `decide` returns `Record`, `Same`, `Stop` (PR closed or merged) or `NoAccess`. `Record` runs `record-ci` through `Core::command` as `Actor::System` / `Channel::System` with a fresh `ci-<16 hex>` idempotency key. That writes a `pr-ci` history line, commits, pushes and wakes watchers like any command. A refused record is logged once and dropped.
+
+```mermaid
+graph LR
+  D[derive sites] -->|note_ci| R[Recorder]
+  S[scheduler] -->|ci_due / ci_job| R
+  S -->|round| T[pernix-ci thread]
+  T -->|gh auth token, gh api graphql| G[(gh)]
+  T -->|outcome| S
+  S -->|fold_ci| C[Core::command record-ci as System]
+  R -->|ci_status| ST[RepoRow.ci, pernix system]
+```
+
+## What gets recorded
+
+- Check state: conclusion `success` / `neutral` / `skipped` is `pass`. `failure` / `timed_out` / `cancelled` / `action_required` / `startup_failure` / `stale` is `fail`. Not completed is `running`. Commit status `SUCCESS` is `pass`, `FAILURE` / `ERROR` is `fail`, `PENDING` / `EXPECTED` is `running`.
+- `ci`: any `fail` is `red(own)`, else any `running` is `pending`, else `green`. Every check counts. Zero checks stay `pending` until 10 min after the recorder first saw that head with zero checks, then `green`.
+- Head on GitHub differs from `item.head`: record `pending` with no checks, so a stale green is cleared.
+- A record happens only when `ci` changes, a job newly fails, or every check is terminal and the list differs from the stored one. Per-job progress while `ci` is unchanged is not written. Typical run: 1 record (green) or 2 (red).
+- Names are cut at 120 chars, at most 64 checks are kept (by name), invalid URLs are dropped from that check.
+
+## Cadence and backoff
+
+| Case | Next poll |
+|---|---|
+| Item newly eligible or new head/PR number | +15 s |
+| Last poll saw a running check, or stored `ci` is `pending` | +60 s |
+| All checks terminal | +10 min |
+| PR closed or merged | not polled until head or number changes or the daemon restarts |
+| PR or repo not visible to the login | +30 min |
+| Daemon start | +15 s plus 0-30 s jitter per item |
+
+Per login:
+
+| Failure | Wait |
+|---|---|
+| Offline, 5xx, timeout, bad output | 1, 2, 4, 8, 16, 30 min (cap), +-10 % jitter. Reset on success. |
+| Auth failure, `gh` missing or older than 2.40 | 30 min |
+| Token read stalled (killed at 10 s) | 30 min doubling to 6 h. Reset only by a successful token read. |
+| Rate limited (GraphQL `RATE_LIMITED`) | until GitHub's reset time, at most 1 h |
+| `rateLimit.remaining` under 10 % of limit | cadence x4 until reset |
+
+Time comes from the engine `Clock`. No state is persisted, so a restart re-polls.
+
+## Failure states
+
+`CiStatusView.state` per repo with eligible items: `polling`, `offline`, `auth-failed`, `gh-missing`, `rate-limited` (with `until`), `no-access`, `bad-output`. It also carries `items`, `headMismatch`, `lastOk`, `next`, and for `auth-failed` / `gh-missing` the command the human runs (`gh auth login --hostname github.com`, or install gh 2.40 or later). Repos with no eligible item carry no `ci` field.
+
+A failure never writes history, raises a flag, commits or emits an item event. Stored `PrState` stays as last recorded. The daemon log gets one line per state change, `pernixd: ci <repo-id> <state>`, never the token, body, stderr or query.
+
+On stop the shared cancel flag is set. `child::run` kills and reaps the `gh` child within one 20 ms poll, and `pernix-ci` is joined with a 1 s cap.
+
+## Safety boundary
+
+- Only the recorder calls GitHub. Serving PR data (item, board, search, system, SSE) and a client's `record-ci` attempt run no `gh` and no network call. No route handler waits on a round.
+- `record-ci` is `System`-only. Human, foreman and agent attempts get 403 `actor-not-allowed`.
+- Only own-login items are polled. The store refuses writes to foreign items.
+- GitHub sees only owner, repo name, PR number and commit oid per item, plus the token.
+- `gh` children get no TTY, stdin is the body or null, `GH_PROMPT_DISABLED=1`, no pager, no update check, and inherited token vars removed. The daemon never runs `gh auth login/refresh/switch` or touches the keychain itself.
+- Residual: when the OS keyring is locked, the token read may raise an OS unlock dialog. The stalled-read backoff bounds it (at most 7 attempts in the first 24 h, 4 per day after). The store's push and fetch have the same exposure.
+- Tests inject `gh` (the `Scripted` port, or the cargo-built `fake-gh` by absolute path, fail mode by default) and never resolve it from `PATH`.
