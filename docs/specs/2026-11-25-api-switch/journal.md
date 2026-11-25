@@ -16,3 +16,72 @@ run: run_81a2f1524aba
 - 2026-11-25T04:29:24Z gate — ask on task_c2a9262133f1 (status completed): approve tasks.md
 - 2026-11-25T04:29:29Z note — tasks ask msg_6e72021cfbcc gate gate_c087e4f28467
 - 2026-11-25T04:29:44Z gate — tasks.md approve (foreman msg_6e72021cfbcc): proceed; assisted-review before pre-verdict CI record
+- 2026-11-25T04:29:52Z dag-materialized — 10 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_81a2f1524aba/dag-map.json)
+- 2026-11-25T04:30:23Z note — dispatched coord 1 ctx_0a2e2f001dab (worktree spec-1), coord 2 ctx_f28b5e12157f (worktree spec-2)
+- 2026-11-25T04:36:37Z worker_done — coord 2, sha 4d82f8b4a50aba63e4a85234b7d95d9550a432fd, fake daemon routes; full e2e 720 pass; corepack pnpm shim broken, cached pnpm 12.18.0 used
+- 2026-11-25T04:36:37Z verify-minted — coord 2 round 1, task task_ff2d999d0721
+- 2026-11-25T04:38:15Z note — coord 1 entry 40 699 (> 40 560) with search inline or lazy; told worker O3 (needItem/watchDialog to lazy move UI) + O2 (trim in place), keep smaller search variant, ask again if still over
+- 2026-11-25T04:40:33Z verdict — coord 2 APPROVE
+- 2026-11-25T04:40:33Z note — coord 2 verify nit: fake search length counts UTF-16 units, daemon counts chars (core.rs:846); hand to task 7 (owns fake server.ts next)
+- 2026-11-25T04:46:46Z worker_done — coord 1, sha dd8e3eb, entry 40170->40560 (cap 40960); search lazy board/search.ts (2 B smaller), needItem in lazy MoveTo; 3 filters e2e failed pre-merge only for missing fake search route (task 2, now merged at 39e3b09): verify on merged head
+- 2026-11-25T04:46:47Z verify-minted — coord 1 round 1, task task_6d13424a4fbd
+- 2026-11-25T04:47:06Z note — dispatched verify-1 ctx_fe9f6388a52c, coord 3 ctx_13116fd937b0 (worktree spec-3)
+- 2026-11-25T04:50:44Z gate — ask (no gate row: task_e2f630324370 dispatched, worker waits on reply) entry 40 567 > 40 560 in coord 3
+- 2026-11-25T04:51:00Z verdict — coord 1 APPROVE
+- 2026-11-25T04:51:00Z note — coord 1 verify notes: needItem in MoveTo.tsx, BoardPage dialog close on failed read has no direct test (hand to task 7 e2e)
+- 2026-11-25T04:51:09Z note — foreman msg_77af3bb2f4a4: accept entry 40 567 (coord 3, fieldLabel export binding); export-binding costs within rule up to hard stop 40 600 B; report entry after each merge; ask above 40 600
+- 2026-11-25T04:51:26Z note — dispatched coord 7 ctx_daf22a37b148 (worktree spec-7-2) + 2 verifier notes
+- 2026-11-25T04:53:03Z worker_done — coord 3, sha 0e06275, entry 40 567 (foreman-accepted); item e2e is task 8's
+- 2026-11-25T04:53:04Z verify-minted — coord 3 round 1, task task_a68330ac3026
+- 2026-11-25T04:53:16Z note — coord 3 merged 0e06275, entry 40 567; verify-3 dispatched
+- 2026-11-25T04:55:43Z verdict — coord 3 APPROVE
+- 2026-11-25T04:55:57Z note — coord 3 approved; dispatched coord 4 ctx_49f7b1f5619e (worktree spec-4) with entry rule 40 600
+- 2026-11-25T04:59:39Z worker_done — coord 7, sha 5a8a24d, board e2e; drag B7 median 12.2 ms with moves (23.0 without), budget 180; fake counts code points, onItem hook
+- 2026-11-25T04:59:39Z verify-minted — coord 7 round 1, task task_63795eb16d9c
+- 2026-11-25T04:59:48Z note — coord 7 merged d153832; verify-7 dispatched
+- 2026-11-25T05:02:35Z gate — ask (no gate row: task_1a52f10f5f6e dispatched, worker waits) coord 4 entry 40 611 > 40 600 hard stop
+- 2026-11-25T05:02:47Z verdict — coord 7 APPROVE
+- 2026-11-25T05:02:47Z note — coord 7 approved (B7 16.9 ms with moves, 21.3 without); nit drag.spec.ts:696 onItem fallback itemOf(e) vs view(id), optional; pending ask msg_1058b9f51460 (coord 4 entry 40 611)
+- 2026-11-25T05:03:08Z note — foreman msg_1058b9f51460: O3, seal routes to lazy client/seal.ts, pattern: lazy-only routes in lazy route modules, http.test pins every route module (+scan test if cheap); R9.3 wording deviation to closeout + verdict; >40 600 ask; coord 4 Files widened (routes.ts, http.test.ts); boardSearch moved likewise if smaller
+- 2026-11-25T05:07:34Z worker_done — coord 4, sha 108bc11, O3: client/seal.ts, client/search.ts lazy route modules, http.test pins 19 routes + scan; entry 40 548; R9.3 wording deviation; extra files board/search.ts, filters.test.ts per ruling
+- 2026-11-25T05:07:34Z verify-minted — coord 4 round 1, task task_64923e37c12d
+- 2026-11-25T05:07:50Z note — coord 4 merged 0122776 entry 40 548; verify-4 ctx_061f79e35c6c, coord 8 ctx_547cdfbff8d8 (worktree spec-8)
+- 2026-11-25T05:09:47Z rework-minted — coord 4 round 1, task task_3dba53204018
+- 2026-11-25T05:09:55Z note — coord 4 REJECT round 1 (confirm.tsx reads v.tampered; use sealView files prop); rework task_3dba53204018 dispatched
+- 2026-11-25T05:13:08Z note — coord 8 found R4.7 defect (no item re-read after restore 200); routed to coord 4 rework ctx_7636d7199427 (Files + useItem.ts); task 8 keeps the assertion. Note for verdict: daemon restore emits no history op/live event, so other open clients do not see the restore until reload (Rust side, not this spec)
+- 2026-11-25T05:14:32Z worker_done — coord 8, sha 3fce076, item e2e; 'tampered show changes and restore' fails until coord 4 rework (R4.7 re-read) merges; verify only after that
+- 2026-11-25T05:14:33Z verify-minted — coord 8 round 1, task task_12b1d2bc3481
+- 2026-11-25T05:14:39Z note — coord 8 merged 3fce076; verify-8 (task_12b1d2bc3481) and coord 5 held until coord 4 rework is approved (shared Header/useItem fix and check-size.mjs)
+- 2026-11-25T05:14:55Z note — dispatched coord 5 ctx_d2f24e4e76c4 (worktree spec-5) parallel with coord 4 rework; form caps only
+- 2026-11-25T05:15:43Z worker_done — coord 4, sha 27874f1, rework 1: files prop from sealView; restore 200 -> fresh(true) one GET; entry 40 554
+- 2026-11-25T05:15:43Z verify-minted — coord 4 round 2, task task_c146a0541ce4
+- 2026-11-25T05:15:43Z note — pre-existing gap for verdict ask: Details/approvals Toggle calls fresh() on 200 without itemView, no re-read if no event follows (not this spec)
+- 2026-11-25T05:15:55Z note — coord 4 rework merged 05d2fc4 entry 40 554; verify-4 round 2 ctx_a45cc0d7afaa
+- 2026-11-25T05:17:06Z verdict — coord 4 APPROVE
+- 2026-11-25T05:17:14Z note — coord 4 approved round 2 (entry 40 554); verify-8 ctx_3ed7b4bf7905 dispatched
+- 2026-11-25T05:19:04Z rework-minted — coord 8 round 1, task task_f1bd069ccc9f
+- 2026-11-25T05:19:13Z note — coord 8 REJECT round 1 (changes chunk lazy-load not asserted); rework task_f1bd069ccc9f. Coord 5 92727ca: 2 form-create.spec tests assert deleted handoff path (R8.5); left for task 9 to replace
+- 2026-11-25T05:19:27Z worker_done — coord 5, sha 92727ca, locks + one-request create, handoff deleted; entry 40 551 (pre-merge), form group 19 686; form-create.spec.ts:218 and :499 assert deleted handoff path, task 9 replaces
+- 2026-11-25T05:19:27Z verify-minted — coord 5 round 1, task task_dc6550a16723
+- 2026-11-25T05:19:49Z note — coord 5 merge conflict in check-size.test.mjs (item caps vs form caps); aborted; merge worker task_c371398ad777 resolves + re-measures; verify-5 task_dc6550a16723 held until merged
+- 2026-11-25T05:21:46Z note — coord 8 rework a0befe1 done (changes chunk lazy-load asserted); merge held until coord 5 merge worker finishes in the spec worktree
+- 2026-11-25T05:22:48Z worker_done — coord 8, sha a0befe1, rework 1: changes chunk lazy-load asserted
+- 2026-11-25T05:22:48Z verify-minted — coord 8 round 2, task task_4e672c5d0bef
+- 2026-11-25T05:23:11Z note — coord 5 merged 275ebfb (27 caps reset), coord 8 rework merged 54e6a69; entry 40 555; verify-5 ctx_5193e31930e1, coord 9 ctx_6391f41da4c8 (spec-9); verify-8 task_4e672c5d0bef next (same worktree as verify-5)
+- 2026-11-25T05:24:54Z verdict — coord 5 APPROVE
+- 2026-11-25T05:25:02Z note — coord 5 approved; verify-8 round 2 dispatched; R7.3 merge case sent to task 9
+- 2026-11-25T05:26:02Z verdict — coord 8 APPROVE
+- 2026-11-25T05:26:13Z note — coord 8 approved round 2; coord 6 ctx_3d31c775f2a4 (spec-6) with O3 route-module context
+- 2026-11-25T05:26:49Z gate — ask (no gate row: coord 9 dispatched, proceeds O2) add @axe-core/playwright devDependency?
+- 2026-11-25T05:27:04Z note — coord 6: .locks seam hit was a doc comment in form/errors.ts:63; O1 reword comment (Files widened by one line)
+- 2026-11-25T05:27:16Z note — foreman msg_e4fae42deea1: O2, no axe dependency; 'axe clean' is a requirement-text deviation for closeout and verdict ask
+- 2026-11-25T05:27:40Z worker_done — coord 6, sha 577353c, seams rows; boardSearch home board/search.ts; errors.ts:63 comment reworded (O1)
+- 2026-11-25T05:27:41Z verify-minted — coord 6 round 1, task task_4337e7024606
+- 2026-11-25T05:27:49Z note — coord 6 merged 577353c; verify-6 ctx_75d4b860321c
+- 2026-11-25T05:28:12Z note — coord 9 done 5877e89 (e2e 149 pass, 7 skip, entry 40 555); merge held until verify-6 finishes in the spec worktree
+- 2026-11-25T05:28:28Z verdict — coord 6 APPROVE
+- 2026-11-25T05:28:29Z worker_done — coord 9, sha 5877e89, form e2e, a11y without axe (foreman O2 deviation)
+- 2026-11-25T05:28:30Z verify-minted — coord 9 round 1, task task_c0eee156e8c0
+- 2026-11-25T05:28:39Z note — coord 6 approved; coord 9 merged e498f1d; verify-9 ctx_9936eece2b8f
+- 2026-11-25T05:31:37Z verdict — coord 9 APPROVE
+- 2026-11-25T05:32:11Z note — coord 9 approved (full e2e 768 pass, 0 fail); one-off task_5c8bf85a0495 a11y Tab reach (NFR keyboard reachable) ctx_8febe2698391; coord 10 ctx_6dfb0b792f36 (spec-10)
