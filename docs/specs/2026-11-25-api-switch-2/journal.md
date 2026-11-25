@@ -59,3 +59,4 @@ run: run_8e3b034e7f50
 - 2026-11-25T16:41:44Z closeout — doc sweep 8c229ca (5 stale comments); tasks.md completedAt 2026-11-25T16:41:44Z
 - 2026-11-25T16:42:02Z note — local CI record worker task_bab94e07b865 dispatch ctx_2bebd6f34f8e on fac7f2e (macOS cargo+web, Windows cross-clippy, Linux check+cargo in ubuntu:24.04 non-root)
 - 2026-11-25T17:30:09Z note — local CI record fac7f2e all green (msg_3cf05d03f275): macOS cargo 2908/0/12, macOS web vitest 1171 e2e 820/0/78, Linux check 232/0, Linux cargo 2909/0/10, Windows cross-clippy 5/5
+- 2026-11-25T17:31:07Z gate — ask gate_c59a8ab788b5 on task_e858635ace32 (status completed): PR https://github.com/Pernix-Labs/pernix-marketplace/pull/25 verdict; GitHub refuses every job (billing, 1-2 s), local CI record fac7f2e all green
