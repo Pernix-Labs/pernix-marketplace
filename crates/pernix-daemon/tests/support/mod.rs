@@ -21,6 +21,8 @@ use hyper::http::HeaderMap;
 use hyper_util::rt::TokioIo;
 use pernix_api::peer::{Image, ProcInfo};
 use pernix_api::{Opts, Running};
+use pernix_engine::ci::GitHub;
+use pernix_engine::ci::gh::GhCli;
 use pernix_engine::model::Millis;
 use pernix_engine::{Clock, Config, DataDir, Entropy};
 use pernix_orca::fake::FakeRuntime;
@@ -224,6 +226,29 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     cli
 }
 
+/// `fake-gh` cfg for fail mode: any call writes `GH_MARKER` and exits 1 (R11.2 default).
+pub const GH_FAIL: &str = "fail gh-called\n";
+pub const GH_MARKER: &str = "gh-called";
+
+/// The cargo-built `fake-gh` as the recorder port, run in place by absolute path (never copied,
+/// R10.3). `cfg` goes to `<dir>/fake-gh.cfg`, passed by `FAKE_GH_CFG`; log and markers land in `dir`.
+pub fn fake_gh(dir: &Path, cfg: &str, git: &GitEnv) -> Arc<dyn GitHub> {
+    let exe = std::env::current_exe().expect("test exe");
+    let name = format!("fake-gh{}", std::env::consts::EXE_SUFFIX);
+    let built = exe
+        .ancestors()
+        .skip(1)
+        .map(|d| d.join(&name))
+        .find(|p| p.is_file())
+        .expect("fake-gh not built: cargo build -p pernix-store --features fake --bin fake-gh");
+    std::fs::create_dir_all(dir).expect("gh dir");
+    let path = dir.join("fake-gh.cfg");
+    std::fs::write(&path, cfg).expect("fake-gh.cfg");
+    let mut env = git.clone();
+    env.set.push(("FAKE_GH_CFG".into(), path.into()));
+    Arc::new(GhCli::new(Some(built), &env))
+}
+
 /// One daemon over scratch state. `new` prepares, `start` runs, drop stops it.
 pub struct Daemon {
     pub clock: Arc<TestClock>,
@@ -238,6 +263,11 @@ pub struct Daemon {
     pub procs: Option<Arc<dyn ProcInfo + Send + Sync>>,
     /// `Opts::ack_hook` (gate C3 ack-loss seam).
     pub ack_hook: Option<pernix_api::watch::AckHook>,
+    /// Recorder port: `fake-gh` in fail mode unless a test replaces it.
+    pub github: Arc<dyn GitHub>,
+    /// `fake-gh` dir; its `GH_MARKER` must be absent on drop unless `allow_gh` was called.
+    pub gh_dir: PathBuf,
+    gh_allowed: bool,
     /// Last field: removed after the fake runtime and daemon are gone.
     pub scratch: Scratch,
 }
@@ -250,6 +280,8 @@ impl Daemon {
         let fake = FakeRuntime::start(&fixtures);
         let orca_cli = fake_orca(&scratch.root);
         let data = scratch.root.join("data");
+        let gh_dir = scratch.root.join("gh");
+        let github = fake_gh(&gh_dir, GH_FAIL, &scratch.git_env());
         Daemon {
             clock: Arc::new(TestClock::new()),
             entropy: Arc::new(SeqEntropy::new(0x5eed)),
@@ -260,8 +292,16 @@ impl Daemon {
             running: None,
             procs: None,
             ack_hook: None,
+            github,
+            gh_dir,
+            gh_allowed: false,
             scratch,
         }
+    }
+
+    /// Opts this test into recorder `gh` calls: the drop check is skipped.
+    pub fn allow_gh(&mut self) {
+        self.gh_allowed = true;
     }
 
     pub fn opts(&self) -> Opts {
@@ -285,6 +325,7 @@ impl Daemon {
                 orca_install_dir: None,
                 clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
                 entropy: Arc::clone(&self.entropy) as Arc<dyn Entropy>,
+                github: Arc::clone(&self.github),
             },
             ui_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             signals: false,
@@ -411,6 +452,12 @@ impl Drop for Daemon {
     fn drop(&mut self) {
         if let Some(r) = self.running.take() {
             let _ = r.shutdown();
+        }
+        if !self.gh_allowed && !std::thread::panicking() {
+            assert!(
+                !self.gh_dir.join(GH_MARKER).exists(),
+                "recorder ran gh in a test that did not call allow_gh()"
+            );
         }
     }
 }

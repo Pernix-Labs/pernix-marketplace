@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use pernix_model::wire::{
-    CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView, ProjectRow, ReadPath, RepoRow,
-    RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
+    CiRecState, CiStatusView, CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView,
+    ProjectRow, ReadPath, RepoRow, RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
 };
 use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
 
@@ -58,7 +58,8 @@ pub fn build<'a>(
         .iter()
         .zip(&pos)
         .zip(&ends)
-        .map(|((s, p), &m)| RepoRow {
+        .enumerate()
+        .map(|(ix, ((s, p), &m))| RepoRow {
             repo: &s.orca_id,
             name: snap
                 .repos
@@ -80,7 +81,22 @@ pub fn build<'a>(
             items: p.and_then(|p| items.get(p)).copied().unwrap_or(0),
             state: repo_state(&s.state),
             machine: m.and_then(|(a, b)| buf.get(a..b)),
-            ci: None,
+            ci: u16::try_from(ix)
+                .ok()
+                .and_then(|ix| core.ci_status(ix))
+                .map(|c| CiStatusView {
+                    state: c.state,
+                    items: c.items,
+                    head_mismatch: c.head_mismatch,
+                    last_ok: c.last_ok,
+                    next: c.next,
+                    until: c.until,
+                    command: match c.state {
+                        CiRecState::AuthFailed => Some("gh auth login --hostname github.com"),
+                        CiRecState::GhMissing => Some("install gh 2.40 or later"),
+                        _ => None,
+                    },
+                }),
         })
         .collect();
     let sync = SyncView {

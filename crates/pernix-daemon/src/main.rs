@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use pernix_engine::ci::gh::GhCli;
 use pernix_engine::clock::{OsEntropy, SystemClock};
 use pernix_engine::model::wire::{ServiceManager, StartsAtLogin};
 use pernix_engine::{Config, DataDir};
@@ -131,14 +132,16 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         l.rotate();
     }
     let record = pernix_svc::record::read(&data.0).map(|r| r.manager);
+    let git = GitEnv {
+        credential_filter: true,
+        ..GitEnv::default()
+    };
     let opts = pernix_api::Opts {
         engine: Config {
             data,
             cap: f.cap.unwrap_or(2),
-            git: GitEnv {
-                credential_filter: true,
-                ..GitEnv::default()
-            },
+            github: Arc::new(GhCli::new(None, &git)),
+            git,
             orca: orca_config(f.orca_user_data, f.orca_cli),
             orca_install_dir: f.orca_install_dir,
             clock: Arc::new(SystemClock::new()),

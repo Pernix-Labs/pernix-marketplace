@@ -6,9 +6,11 @@ mod testutil;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use pernix_engine::ci::GitHub;
+use pernix_engine::ci::testing::Scripted;
 use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::events::{ActorKey, Audience, Ev, Since};
 use pernix_engine::roots::Root;
@@ -93,6 +95,7 @@ impl Env {
             orca_install_dir: None,
             clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
             entropy: Arc::clone(&self.ent) as Arc<dyn Entropy>,
+            github: Arc::new(Scripted::default()),
         }
     }
 
@@ -1340,4 +1343,153 @@ fn restore_refreshes_dependents() {
     assert!(!flags(&mut core).contains("true"), "{}", flags(&mut core));
     core.restore(x).unwrap();
     assert_eq!(flags(&mut core), sealed);
+}
+
+const HEAD: &str = "0404040404040404040404040404040404040404";
+
+/// Core over a `github.com/o/r` repo with `gh` as the CI port, one item taken to PR #7 at `HEAD`.
+fn ci_core(env: &Env, gh: &Arc<Scripted>) -> (Core, ItemId) {
+    let main = env.s.repo("r");
+    let mut cfg = env.config(&env.s.root.join("data"));
+    cfg.github = Arc::clone(gh) as Arc<dyn GitHub>;
+    let root = Root {
+        orca_id: REPO.into(),
+        path: main,
+        folder: false,
+        remote: Some("github.com/o/r".into()),
+    };
+    let mut core = Core::open(cfg, &[root], 7);
+    if core.slots()[0].state == RepoState::NeedsLogin {
+        core.bind_login(REPO, "alice", None).unwrap();
+    }
+    let (id, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "CI"));
+    let h = "term_a1";
+    let steps = [
+        (
+            false,
+            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        ),
+        (
+            false,
+            serde_json::json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (
+            false,
+            serde_json::json!({"kind": "move", "to": "planned", "reason": null, "quote": null, "supersededBy": null, "pr": null}),
+        ),
+        (
+            false,
+            serde_json::json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+            "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+            "actor": {"handle": h, "agent": "claude", "model": "opus-5", "foreman": false}}}}),
+        ),
+        (
+            true,
+            serde_json::json!({"kind": "record-branch", "branch": "feat/ci"}),
+        ),
+        (
+            true,
+            serde_json::json!({"kind": "record-push", "sha": HEAD}),
+        ),
+        (
+            true,
+            serde_json::json!({"kind": "move", "to": "pr", "reason": null, "quote": null, "supersededBy": null, "pr": 7}),
+        ),
+    ];
+    for (n, (by_agent, kind)) in steps.into_iter().enumerate() {
+        let (who, ch) = if by_agent {
+            (agent(h), Channel::CliTerminal)
+        } else {
+            (Actor::Human, Channel::Ui)
+        };
+        let kind = serde_json::from_value(kind).unwrap();
+        run(&mut core, id, &format!("p{n}"), kind, &who, ch)
+            .unwrap_or_else(|e| panic!("to pr step {n}: {e:?}"));
+    }
+    (core, id)
+}
+
+/// One completed required check `build` with `conclusion` on `HEAD`.
+fn gh_reply(conclusion: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({"data": {
+        "rateLimit": {"limit": 5000, "remaining": 4990, "resetAt": "2026-11-25T16:00:00Z"},
+        "i0": {
+            "pullRequest": {"state": "OPEN", "headRefOid": HEAD},
+            "object": {"statusCheckRollup": {"contexts": {"nodes": [{
+                "__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+                "conclusion": conclusion,
+                "detailsUrl": "https://github.com/o/r/actions/runs/1/job/11",
+                "startedAt": "2026-11-25T15:00:00Z", "completedAt": "2026-11-25T15:05:00Z",
+                "isRequired": true,
+                "checkSuite": {"workflowRun": {"url": "https://github.com/o/r/actions/runs/1"}}
+            }]}}}
+        }
+    }}))
+    .unwrap()
+}
+
+/// Advances past the next due CI round and folds `conclusion` for it.
+fn ci_round(env: &Env, core: &mut Core, gh: &Scripted, conclusion: &str) {
+    let due = core.ci_due().expect("a round is due");
+    env.clock
+        .0
+        .store(due.0.max(env.clock.now().0), Ordering::Relaxed);
+    let now = env.clock.now();
+    let job = core.ci_job(now).expect("ci job");
+    gh.push("alice", Ok(gh_reply(conclusion)));
+    core.fold_ci(job.run(&AtomicBool::new(false)), now);
+}
+
+/// Idem keys of the recorder's `pr-ci` events, in order.
+fn ci_keys(core: &Core) -> Vec<String> {
+    log_frames(core)
+        .iter()
+        .filter_map(|f| {
+            let at = f.find(r#""key":"ci-"#)? + r#""key":""#.len();
+            Some(f[at..].split('"').next()?.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn fresh_idem_key_per_record() {
+    let env = Env::new();
+    let gh = Arc::new(Scripted::default());
+    let (mut core, _) = ci_core(&env, &gh);
+    assert!(ci_keys(&core).is_empty());
+    ci_round(&env, &mut core, &gh, "FAILURE");
+    ci_round(&env, &mut core, &gh, "SUCCESS");
+    let keys = ci_keys(&core);
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    for k in &keys {
+        let hex = k.strip_prefix("ci-").unwrap();
+        assert!(
+            hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{k}"
+        );
+    }
+    assert_ne!(keys[0], keys[1]);
+    assert_eq!(gh.calls().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn fold_refused_record_dropped() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let env = Env::new();
+    let gh = Arc::new(Scripted::default());
+    let (mut core, id) = ci_core(&env, &gh);
+    let before = log_len(&core);
+    let dir = core.slots()[0].repo.as_ref().unwrap().item_dir(id).unwrap();
+    let set = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
+    set(0o500).unwrap();
+    ci_round(&env, &mut core, &gh, "FAILURE");
+    set(0o755).unwrap();
+    // Refused: nothing written, no retry before the next D6 poll.
+    assert_eq!(log_len(&core), before);
+    assert!(core.ci_due().unwrap() > env.clock.now());
+    assert!(core.ci_job(env.clock.now()).is_none());
+    // The next poll records the same observation.
+    ci_round(&env, &mut core, &gh, "FAILURE");
+    assert_eq!(ci_keys(&core).len(), 1);
 }

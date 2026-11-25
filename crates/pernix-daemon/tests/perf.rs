@@ -78,6 +78,7 @@ fn config(s: &Scratch, clock: &Arc<TestClock>) -> Config {
         orca_install_dir: None,
         clock: Arc::clone(clock) as Arc<dyn Clock>,
         entropy: Arc::new(SeqEntropy::new(0x5eed)) as Arc<dyn Entropy>,
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     }
 }
 

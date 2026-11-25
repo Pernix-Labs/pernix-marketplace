@@ -114,6 +114,7 @@ fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
         orca_install_dir: None,
         clock: Arc::clone(&clock) as Arc<dyn Clock>,
         entropy: Arc::new(SeqEntropy::new(0x5eed)) as Arc<dyn Entropy>,
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     };
     let root = Root {
         orca_id: REPO.into(),

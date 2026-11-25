@@ -108,6 +108,7 @@ fn core(s: &Scratch) -> (Core, ItemId) {
         orca_install_dir: None,
         clock: Arc::new(FixedClock) as Arc<dyn Clock>,
         entropy: Arc::new(CountEntropy(AtomicU64::new(1))) as Arc<dyn Entropy>,
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     };
     let root = Root {
         orca_id: "pernix".into(),
