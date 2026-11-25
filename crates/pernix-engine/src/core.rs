@@ -393,10 +393,9 @@ impl Core {
                 s.reports.push(e);
             }
         }
-        let ids: Vec<ItemId> = (0..self.index.len())
+        let (ids, kept): (Vec<ItemId>, Vec<ItemId>) = (0..self.index.len())
             .map(|ix| self.index.get(ix).id)
-            .filter(|id| !self.derived.contains_key(id))
-            .collect();
+            .partition(|id| !self.derived.contains_key(id));
         let (index, recorder, now) = (&self.index, &mut self.ci, self.cfg.clock.now());
         self.derived.retain(|id, _| {
             let keep = index.index(*id).is_some();
@@ -406,6 +405,12 @@ impl Core {
             keep
         });
         self.rederive(&ids, true);
+        // Slots and own logins may have changed: re-note kept items so targets follow (R1.3, R1.4).
+        for id in kept {
+            if let Ok((_, item)) = self.load(id) {
+                self.note_ci(&item, true);
+            }
+        }
         // A fresh index has unchecked seals.
         if self.seals {
             self.verify_seals();
@@ -446,7 +451,7 @@ impl Core {
         }
     }
 
-    /// Feeds the CI recorder from a fresh derive (DE4); no other path produces targets (R1.6).
+    /// Feeds the CI recorder from a derive site (rederive, after_write, rescan); no other path produces targets (R1.6).
     fn note_ci(&mut self, item: &Item, jitter: bool) {
         let target = self.index.index(item.id).and_then(|ix| {
             let login = self.index.name(u32::from(self.index.get(ix).login));

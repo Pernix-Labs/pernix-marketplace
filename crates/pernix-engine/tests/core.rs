@@ -1472,24 +1472,85 @@ fn fresh_idem_key_per_record() {
     assert_eq!(gh.calls().len(), 2);
 }
 
-#[cfg(unix)]
 #[test]
 fn fold_refused_record_dropped() {
-    use std::os::unix::fs::PermissionsExt as _;
     let env = Env::new();
     let gh = Arc::new(Scripted::default());
     let (mut core, id) = ci_core(&env, &gh);
+    let due = core.ci_due().unwrap();
+    env.clock.0.store(due.0, Ordering::Relaxed);
+    let now = env.clock.now();
+    let job = core.ci_job(now).unwrap();
+    gh.push("alice", Ok(gh_reply("FAILURE")));
+    let done = job.run(&AtomicBool::new(false));
+    // A concurrent push lands between the round and its fold: its result is stale-head.
+    let new = "0505050505050505050505050505050505050505";
+    let push = serde_json::json!({"kind": "record-push", "sha": new});
+    let push = serde_json::from_value(push).unwrap();
+    run(
+        &mut core,
+        id,
+        "p9",
+        push,
+        &agent("term_a1"),
+        Channel::CliTerminal,
+    )
+    .unwrap();
     let before = log_len(&core);
-    let dir = core.slots()[0].repo.as_ref().unwrap().item_dir(id).unwrap();
-    let set = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
-    set(0o500).unwrap();
-    ci_round(&env, &mut core, &gh, "FAILURE");
-    set(0o755).unwrap();
-    // Refused: nothing written, no retry before the next D6 poll.
+    core.fold_ci(done, now);
+    // Dropped: nothing written, no retry before the next D6 poll.
     assert_eq!(log_len(&core), before);
-    assert!(core.ci_due().unwrap() > env.clock.now());
-    assert!(core.ci_job(env.clock.now()).is_none());
-    // The next poll records the same observation.
+    assert!(ci_keys(&core).is_empty());
+    assert!(core.ci_due().unwrap() > now);
+    assert!(core.ci_job(now).is_none());
+    // The next poll records for the new head.
+    env.clock
+        .0
+        .store(core.ci_due().unwrap().0, Ordering::Relaxed);
+    let now = env.clock.now();
+    let job = core.ci_job(now).unwrap();
+    let reply = String::from_utf8(gh_reply("FAILURE")).unwrap();
+    gh.push("alice", Ok(reply.replace(HEAD, new).into_bytes()));
+    core.fold_ci(job.run(&AtomicBool::new(false)), now);
+    assert_eq!(ci_keys(&core).len(), 1);
+}
+
+#[test]
+fn ci_targets_follow_roots_and_logins() {
+    let env = Env::new();
+    let gh = Arc::new(Scripted::default());
+    let (mut core, _) = ci_core(&env, &gh);
+    let r = core.slots()[0].path.clone();
+    let root = |orca_id: &str, path: PathBuf, remote: Option<&str>| Root {
+        orca_id: orca_id.into(),
+        path,
+        folder: false,
+        remote: remote.map(Into::into),
+    };
+    let ci = root(REPO, r.clone(), Some("github.com/o/r"));
+    let other = root("o2", env.s.repo("r2"), None);
+    assert!(core.ci_status(0).is_some());
+    // Reordered: the item's slot moves to 1 and its round reads slot 1's remote.
+    core.set_roots(&[other, ci.clone()]);
+    assert!(core.ci_status(0).is_none());
+    assert!(core.ci_status(1).is_some());
     ci_round(&env, &mut core, &gh, "FAILURE");
     assert_eq!(ci_keys(&core).len(), 1);
+    // The first slot removed: back to slot 0.
+    core.set_roots(std::slice::from_ref(&ci));
+    assert!(core.ci_status(0).is_some());
+    drop(core);
+    // The clone rebound to bob with a fresh data dir: alice's item is not own until alice is listed.
+    env.s.ok(&r, &["config", "pernix.user", "bob"]);
+    let mut cfg = env.config(&env.s.root.join("data2"));
+    cfg.github = Arc::clone(&gh) as Arc<dyn GitHub>;
+    let mut core = Core::open(cfg, &[ci], 7);
+    assert_eq!(core.own_logins(), [Box::from("bob")]);
+    assert!(core.ci_due().is_none());
+    core.set_logins(&["alice".into()]).unwrap();
+    assert!(core.ci_due().is_some());
+    assert!(core.ci_status(0).is_some());
+    core.set_logins(&[]).unwrap();
+    assert!(core.ci_due().is_none());
+    assert!(core.ci_status(0).is_none());
 }
