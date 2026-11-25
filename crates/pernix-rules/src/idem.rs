@@ -440,7 +440,8 @@ impl Fingerprint for CommandKind {
                 cases,
             } => {
                 h.tag(31).put(report).put(verdict);
-                put_added(h, cases.is_some(), |h| {
+                // DS8: an empty list is the same request as none.
+                put_added(h, cases.as_deref().is_some_and(|v| !v.is_empty()), |h| {
                     h.put(cases);
                 });
                 h

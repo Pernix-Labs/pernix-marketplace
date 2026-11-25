@@ -108,12 +108,18 @@ impl Reads {
             self.marks.iter().map(|(&(i, t), &p)| (i, t, p)).collect();
         marks.sort_unstable_by_key(|&(i, t, _)| (i, t));
         // Serialized directly (no `Value` tree): allocations constant in the mark count.
-        let mut text = Vec::with_capacity(40 + marks.len() * 50);
+        let cap = 40 + marks.len() * 50;
+        let mut text = Vec::with_capacity(cap);
         text.extend_from_slice(b"{\"baseline\":");
         serde_json::to_writer(&mut text, &self.baseline)?;
         text.extend_from_slice(b",\"marks\":");
         serde_json::to_writer(&mut text, &marks)?;
         text.extend_from_slice(b"}\n");
+        debug_assert!(
+            text.len() <= cap,
+            "reads.json buffer grew: {} > {cap}",
+            text.len()
+        );
         write_atomic(
             data,
             FILE,

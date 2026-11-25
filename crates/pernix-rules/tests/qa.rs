@@ -521,6 +521,27 @@ fn case_reviews_in_fingerprint() {
     );
 }
 
+/// R5.2: an empty `cases` list and an absent one are the same request under one key; both keep
+/// the fingerprint a key recorded before per-case verdicts has.
+#[test]
+fn empty_cases_replay_as_absent() {
+    let mut h = pernix_rules::Fnv::new();
+    h.tag(31).put(&file()).put(&Verdict::Pass);
+    let before = h.finish();
+    for (first, again) in [(Some(vec![]), None), (None, Some(vec![]))] {
+        assert_eq!(
+            pernix_rules::fingerprint(&per_case(Verdict::Pass, first.clone())),
+            before
+        );
+        let (mut it, b) = with_cases();
+        run(&mut it, 2, per_case(Verdict::Pass, first), &rv(), &b).unwrap();
+        let after = it.clone();
+        let got = run(&mut it, 2, per_case(Verdict::Pass, again), &rv(), &b).unwrap();
+        assert!(got.replayed);
+        assert_eq!(it, after);
+    }
+}
+
 /// R5.10: without per-case data any overall verdict is accepted.
 #[test]
 fn no_case_data_any_verdict() {

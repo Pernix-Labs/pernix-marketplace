@@ -41,16 +41,16 @@ Every name confirmed with `grep -n 'fn <test>' <file>` at 1d71928. No criterion 
 | R4.1 | `item_view_cap_equals_round_cap` (pins literal 3, see D-X4) | `crates/pernix-daemon/tests/reviews.rs` | 3 |
 | R4.2 | `item_show_prints_cap` (pins literal 3, see D-X4) | `crates/pernix-cli/tests/commands.rs` | 3 |
 | R5.1 | `case_reviews_stored_in_request_order` | `crates/pernix-daemon/tests/reviews.rs` | 4 |
-| R5.2 | `no_case_reviews_keeps_case_verdict` | `crates/pernix-rules/tests/qa.rs` | 4 |
+| R5.2 | `no_case_reviews_keeps_case_verdict`, `empty_cases_replay_as_absent` (review) | `crates/pernix-rules/tests/qa.rs` | 4 |
 | R5.3 | `case_path_not_current_is_422` | `crates/pernix-daemon/tests/reviews.rs` | 4 |
 | R5.4 | `case_path_twice_is_422` | `crates/pernix-daemon/tests/reviews.rs` | 4 |
 | R5.5 | `case_note_bad_is_422` | `crates/pernix-daemon/tests/reviews.rs` | 4 |
 | R5.6 | `new_case_set_clears_case_reviews` | `crates/pernix-rules/tests/qa.rs` | 4 |
-| R5.7 | `case_reviews_in_fingerprint` | `crates/pernix-rules/tests/qa.rs` | 4 |
+| R5.7 | `case_reviews_in_fingerprint`, `empty_cases_replay_as_absent` (review) | `crates/pernix-rules/tests/qa.rs` | 4 |
 | R5.8 | `qa_case_review_case_flag` | `crates/pernix-cli/tests/commands.rs` | 4 |
 | R5.9 | `pass_with_changes_requested_case_is_422` | `crates/pernix-daemon/tests/reviews.rs` | 4 |
 | R5.10 | `no_case_data_any_verdict` | `crates/pernix-rules/tests/qa.rs` | 4 |
-| R6.1 | `per_line_marks` (unit; trailing code `>` line cases added in review) | `crates/pernix-api/src/markdown.rs` | 7, review |
+| R6.1 | `per_line_marks` (unit; trailing code `>` and nested-quote marker line cases added in review) | `crates/pernix-api/src/markdown.rs` | 7, review |
 | R6.2 | `depth0_wrappers_unchanged` (unit) | `crates/pernix-api/src/markdown.rs` | 7 |
 | R6.3 | `no_marks_without_lines` (unit) | `crates/pernix-api/src/markdown.rs` | 7 |
 | R6.4 | `sanitizer_corpus` (unit, extended) | `crates/pernix-api/src/markdown.rs` | 7 |
@@ -65,7 +65,7 @@ Every name confirmed with `grep -n 'fn <test>' <file>` at 1d71928. No criterion 
 | R7.6 | `item_show_json_equals_http` | `crates/pernix-cli/tests/commands.rs` | 8 |
 | R7.7 | `protocol_stays_2` (existing, unit) | `crates/pernix-api/src/lib.rs` | 1 |
 
-NFR rows: `reads_rows_meet_their_bounds` (`crates/pernix-daemon/tests/alloc.rs`, task 9) and the perf rows in amendments A1. F6 golden: `state_json_case_reviews_round_trip` (`crates/pernix-store/tests/format.rs`).
+NFR rows: `reads_rows_meet_their_bounds` (`crates/pernix-daemon/tests/alloc.rs`, task 9), `marks_save_fits_13_digit_baseline` (`crates/pernix-engine/tests/reads.rs`, review: the save buffer never grows) and the perf rows in amendments A1. F6 golden: `state_json_case_reviews_round_trip` (`crates/pernix-store/tests/format.rs`).
 
 ## 2. Deviations
 

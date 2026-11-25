@@ -351,6 +351,24 @@ fn marks_written_atomically_in_data_dir() {
     assert_eq!(hits, [env.reads_file()]);
 }
 
+/// The save buffer fits a 13-digit baseline without growing (`Reads::save` debug check).
+#[test]
+fn marks_save_fits_13_digit_baseline() {
+    let env = Env::new();
+    std::fs::write(
+        env.reads_file(),
+        "{\"baseline\":1700000000000,\"marks\":[]}\n",
+    )
+    .unwrap();
+    let mut core = env.core();
+    let id = env.item(&mut core);
+    let th = env.open(&mut core, id, &bot());
+    let p = mark(&mut core, id, th, None);
+    let v: Value = serde_json::from_slice(&std::fs::read(env.reads_file()).unwrap()).unwrap();
+    assert_eq!(v["baseline"], 1_700_000_000_000_i64);
+    assert_eq!(v["marks"][0], serde_json::json!([id, th, p]));
+}
+
 #[test]
 fn damaged_marks_moved_aside_and_reported() {
     let env = Env::new();
