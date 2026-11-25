@@ -1728,6 +1728,7 @@ pub(crate) fn read_review(l: &[u8], actors: &mut ActorTable) -> R<(ReviewRound, 
         report: opt(x.report, |s| s.id())?,
         reviewer: actors.opt(x.by.as_ref())?,
         verdict: opt(x.verdict, |s| s.name(parse_verdict))?,
+        findings: None,
     };
     Ok((r, x.w.time()?))
 }

@@ -52,6 +52,7 @@ fn case_review(verdict: Verdict) -> CommandKind {
     CommandKind::RecordCaseReview {
         report: file(),
         verdict,
+        cases: None,
     }
 }
 

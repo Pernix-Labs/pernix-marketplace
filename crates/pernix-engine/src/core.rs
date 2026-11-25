@@ -19,7 +19,7 @@ use pernix_model::{
     Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
     MediaType, Millis, Observations, Op, RuleError, SealCheck, TextError, TextField, ThreadState,
 };
-use pernix_rules::{Inputs, MoveVerdict, counts_toward_cap, fingerprint, moves};
+use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
     DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
     RepoOpts, SealState, StoreError, Who,
@@ -1029,12 +1029,14 @@ impl Core {
                         report: r.report,
                         reviewer: r.reviewer.map(av),
                         verdict: r.verdict,
+                        findings: r.findings,
                     })
                     .collect(),
                 rejections: item.review.rejections,
                 overrides: item.review.overrides,
                 held_since: item.review.held_since,
                 last_reviewed: item.review.last_reviewed,
+                cap: Some(ROUND_CAP),
             },
             qa: QaView {
                 phase: item.qa.phase,
@@ -1057,6 +1059,8 @@ impl Core {
                 rejections: item.qa.rejections,
                 overrides: item.qa.overrides,
                 held_since: item.qa.held_since,
+                cap: Some(ROUND_CAP),
+                case_reviews: Cow::Borrowed(&item.qa.case_reviews),
             },
             pr: item.pr.as_ref().map(Cow::Borrowed),
             assignments: item
@@ -1117,8 +1121,11 @@ impl Core {
                             needs_reply: p.needs_reply,
                             images: Cow::Borrowed(&p.images),
                             cites: Cow::Borrowed(&p.cites),
+                            unread: None,
                         })
                         .collect(),
+                    title: th.title.as_deref(),
+                    unread: None,
                 })
                 .collect(),
             notes: note_views(item, viewer, t)

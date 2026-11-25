@@ -15,6 +15,9 @@ pub struct Thread {
     pub at: Millis,
     pub state: ThreadState,
     pub posts: Vec<Post>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub title: Option<Box<str>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

@@ -77,7 +77,7 @@ pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, Th
 pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
 pub use note::{LineRange, Note, Submission};
 pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
-pub use qa::{CaseOutcome, CaseResult, FailClass, QaPhase, QaState, RunReport, Waiver};
+pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
 pub use status::{ItemType, Skips, Stage, Status, StatusSet};
 pub use text::{

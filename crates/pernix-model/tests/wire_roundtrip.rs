@@ -185,11 +185,13 @@ fn item_view<'a>(
                 report: Some(att()),
                 reviewer: Some(agent()),
                 verdict: Some(Verdict::ChangesRequested),
+                findings: Some(3),
             }],
             rejections: 1,
             overrides: 0,
             held_since: None,
             last_reviewed: Some(sha()),
+            cap: Some(3),
         },
         qa: QaView {
             phase: QaPhase::Execution,
@@ -207,6 +209,12 @@ fn item_view<'a>(
             rejections: 0,
             overrides: 1,
             held_since: Some(Millis(4)),
+            cap: Some(3),
+            case_reviews: Cow::Owned(vec![CaseReview {
+                case: "docs/test-cases/a.md".into(),
+                verdict: Verdict::ChangesRequested,
+                note: Some(TRICKY.into()),
+            }]),
         },
         pr: Some(Cow::Owned(PrState {
             number: 12,
@@ -274,7 +282,10 @@ fn item_view<'a>(
                 needs_reply: true,
                 images: Cow::Owned(vec![att()]),
                 cites: Cow::Owned(vec![item()]),
+                unread: Some(true),
             }],
+            title: Some(TRICKY),
+            unread: Some(false),
         }],
         notes: vec![note_view()],
         submissions: vec![SubmissionView {
@@ -644,6 +655,10 @@ fn system_status() {
             watch_journal: Some(JournalDamage {
                 at: Millis(9),
                 bytes: 4096,
+            }),
+            read_marks: Some(JournalDamage {
+                at: Millis(10),
+                bytes: 7,
             }),
         },
         orca: OrcaView {
@@ -1104,4 +1119,195 @@ fn api_gaps_model_optional_fields() {
     )
     .unwrap();
     assert_eq!(old, Needs::default());
+}
+
+fn has<T: serde::Serialize>(v: &T, parts: &[&str]) {
+    let json = serde_json::to_string(v).unwrap();
+    for p in parts {
+        assert!(json.contains(p), "{p} not in {json}");
+    }
+}
+
+#[test]
+fn api_gaps_2_wire_fields() {
+    let op = op();
+    let err = rule_error();
+    let docs: [DocState; 3] = Default::default();
+    let mut v = item_view(&op, &err, &docs, &[]);
+    has(
+        &v,
+        &[
+            r#""findings":3"#,
+            r#""cap":3"#,
+            r#""unread":true"#,
+            r#""caseReviews":[{"#,
+        ],
+    );
+    v.threads[0].title = None;
+    v.threads[0].unread = None;
+    v.threads[0].posts[0].unread = None;
+    v.review.rounds[0].findings = None;
+    v.review.cap = None;
+    v.qa.cap = None;
+    v.qa.case_reviews = Cow::Borrowed(&[]);
+    has(
+        &v,
+        &[
+            r#""title":null"#,
+            r#""findings":null"#,
+            r#""caseReviews":[]"#,
+        ],
+    );
+    absent(&v, &["unread", "cap"]);
+    roundtrip!(ItemView, v.clone());
+
+    // Main-era JSON (no new keys) decodes with every new field none or empty.
+    let mut old: Value = serde_json::to_value(&v).unwrap();
+    old["threads"][0].as_object_mut().unwrap().remove("title");
+    old["review"]["rounds"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("findings");
+    old["qa"].as_object_mut().unwrap().remove("caseReviews");
+    assert_eq!(ItemView::deserialize(&old).unwrap(), v);
+
+    let note = CaseReview {
+        case: "docs/test-cases/a.md".into(),
+        verdict: Verdict::Pass,
+        note: None,
+    };
+    has(&note, &[r#""note":null"#]);
+    roundtrip!(
+        CaseReview,
+        CaseReview {
+            note: Some(TRICKY.into()),
+            ..note.clone()
+        }
+    );
+    let bare: CaseReview =
+        serde_json::from_str(r#"{"case":"docs/test-cases/a.md","verdict":"pass"}"#).unwrap();
+    assert_eq!(bare, note);
+    roundtrip!(CaseReview, note);
+
+    let empty: MarkRead = serde_json::from_str("{}").unwrap();
+    assert_eq!(empty, MarkRead::default());
+    assert_eq!(serde_json::to_string(&empty).unwrap(), "{}");
+    roundtrip!(MarkRead, empty);
+    let post = PostId::from_raw([4, 4, 4, 4, 4]);
+    let up = MarkRead { up_to: Some(post) };
+    has(&up, &[r#""upTo":"#]);
+    roundtrip!(MarkRead, up);
+    let null: MarkRead = serde_json::from_str(r#"{"upTo":null}"#).unwrap();
+    assert_eq!(null, MarkRead::default());
+    let mark = ReadMark {
+        item: item(),
+        thread: ThreadId::from_raw([3, 3, 3, 3, 3]),
+        up_to: post,
+    };
+    has(&mark, &[r#""item":"#, r#""thread":"#, r#""upTo":"#]);
+    roundtrip!(ReadMark, mark);
+}
+
+#[test]
+fn api_gaps_2_model_fields() {
+    let post = NewPost {
+        body: TRICKY.into(),
+        needs_reply: false,
+        images: Box::new([]),
+        cites: Box::new([]),
+        title: None,
+    };
+    absent(&post, &["title"]);
+    roundtrip!(
+        NewPost,
+        NewPost {
+            title: Some("Retry budget".into()),
+            ..post.clone()
+        }
+    );
+    roundtrip!(CommandKind, CommandKind::OpenThread(post.clone()));
+    roundtrip!(NewPost, post);
+
+    let report = NewAttachment {
+        name: "r.md".into(),
+        media: MediaType::Markdown,
+        size: 1,
+        hash: hash(),
+        lines: None,
+    };
+    let review = |findings| CommandKind::RecordReview {
+        report: report.clone(),
+        verdict: Verdict::Pass,
+        findings,
+    };
+    absent(&review(None), &["findings"]);
+    roundtrip!(CommandKind, review(None));
+    roundtrip!(CommandKind, review(Some(u16::MAX)));
+    let case = |cases| CommandKind::RecordCaseReview {
+        report: report.clone(),
+        verdict: Verdict::ChangesRequested,
+        cases,
+    };
+    absent(&case(None), &["cases"]);
+    roundtrip!(CommandKind, case(None));
+    roundtrip!(
+        CommandKind,
+        case(Some(Box::new([CaseReview {
+            case: "docs/test-cases/a.md".into(),
+            verdict: Verdict::ChangesRequested,
+            note: Some(TRICKY.into()),
+        }])))
+    );
+
+    let thread = Thread {
+        id: ThreadId::from_raw([3, 3, 3, 3, 3]),
+        opened_by: ActorRef::Human,
+        at: Millis(1),
+        state: ThreadState::Open,
+        posts: vec![],
+        title: None,
+    };
+    absent(&thread, &["title"]);
+    roundtrip!(
+        Thread,
+        Thread {
+            title: Some(TRICKY.into()),
+            ..thread.clone()
+        }
+    );
+    roundtrip!(Thread, thread);
+
+    let round = ReviewRound {
+        n: 1,
+        from: None,
+        to: sha(),
+        report: None,
+        reviewer: None,
+        verdict: None,
+        findings: None,
+    };
+    absent(&round, &["findings"]);
+    roundtrip!(
+        ReviewRound,
+        ReviewRound {
+            findings: Some(0),
+            ..round
+        }
+    );
+    roundtrip!(ReviewRound, round);
+
+    let qa = QaState::default();
+    absent(&qa, &["caseReviews"]);
+    roundtrip!(
+        QaState,
+        QaState {
+            case_reviews: vec![CaseReview {
+                case: "docs/test-cases/a.md".into(),
+                verdict: Verdict::Pass,
+                note: None,
+            }],
+            ..qa.clone()
+        }
+    );
+    roundtrip!(QaState, qa);
 }

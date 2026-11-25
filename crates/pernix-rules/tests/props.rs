@@ -91,6 +91,7 @@ fn new_post(b: u8) -> NewPost {
         } else {
             Box::new([])
         },
+        title: None,
     }
 }
 
@@ -265,6 +266,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         29 => C::RecordReview {
             report: new_att(p),
             verdict: verdict(q),
+            findings: None,
         },
         30 => C::RecordQaCases {
             file: new_att(p),
@@ -277,6 +279,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         31 => C::RecordCaseReview {
             report: new_att(p),
             verdict: verdict(q),
+            cases: None,
         },
         32 => C::RecordRun {
             report: new_att(p),

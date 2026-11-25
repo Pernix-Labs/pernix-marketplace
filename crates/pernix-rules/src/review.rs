@@ -48,7 +48,10 @@ pub fn check<B: Board>(
 }
 
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
-    let CommandKind::RecordReview { report, verdict } = kind else {
+    let CommandKind::RecordReview {
+        report, verdict, ..
+    } = kind
+    else {
         return;
     };
     let mut report = report;

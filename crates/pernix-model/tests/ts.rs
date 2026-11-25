@@ -12,10 +12,10 @@ use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
     Applied, Board, BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView, EventsQuery,
-    Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, Notes, OwnLogins,
-    PushPolicy, PushPolicyRequest, RenderRequest, Rendered, RepoRequest, Restored, Revoked,
-    SealChanges, SearchHits, SessionExchange, SessionToken, Staged, SystemStatus, WatchAck,
-    WatchHello, WatchLine,
+    Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead, Notes,
+    OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest,
+    Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken, Staged,
+    SystemStatus, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -64,6 +64,8 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         SealChanges,
         Restored,
         ItemPath<'static>,
+        MarkRead,
+        ReadMark,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -199,4 +201,119 @@ fn tags_match_serde() {
     assert!(ts("Channel").contains(r#""cli-terminal""#));
     assert!(ts("Health").contains("boot: string"));
     assert!(ts("Millis").contains("= number"));
+}
+
+const FIXTURE: &str = "tests/fixtures/ts-main-era.txt";
+
+fn is_comment(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("//") || t.starts_with("/*") || t.starts_with('*')
+}
+
+/// `== <Name>.ts` header then the file's lines, comment lines removed.
+fn render_fixture(files: &BTreeMap<String, String>) -> String {
+    let mut out = String::new();
+    for (name, body) in files {
+        let _ = writeln!(out, "== {name}");
+        for line in body.lines().filter(|l| !is_comment(l)) {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    out
+}
+
+fn parse_fixture(text: &str) -> BTreeMap<String, Vec<String>> {
+    let mut files = BTreeMap::new();
+    let mut cur: Option<(String, Vec<String>)> = None;
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("== ") {
+            files.extend(cur.take());
+            cur = Some((name.to_owned(), Vec::new()));
+        } else {
+            cur.as_mut()
+                .expect("fixture starts with a header")
+                .1
+                .push(line.to_owned());
+        }
+    }
+    files.extend(cur);
+    files
+}
+
+fn fixture() -> BTreeMap<String, Vec<String>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
+    parse_fixture(&fs::read_to_string(path).unwrap())
+}
+
+fn fresh_lines(tag: &str) -> BTreeMap<String, Vec<String>> {
+    let tmp = scratch(tag);
+    let files = export(&tmp);
+    let _ = fs::remove_dir_all(&tmp);
+    parse_fixture(&render_fixture(&files))
+}
+
+/// The `export type` statement of a file, comment lines already gone, cut at `, `.
+fn fields(lines: &[String]) -> Vec<&str> {
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with("export type ") && !l.starts_with("export type *"))
+        .unwrap_or(lines.len());
+    let mut out = Vec::new();
+    for line in &lines[start..] {
+        out.extend(line.split(", "));
+    }
+    out
+}
+
+#[test]
+#[ignore = "writes tests/fixtures/ts-main-era.txt from the main-era tree"]
+fn write_main_era_fixture() {
+    let tmp = scratch("fixture");
+    let files = export(&tmp);
+    let _ = fs::remove_dir_all(&tmp);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, render_fixture(&files)).unwrap();
+}
+
+/// R7.1: every main-era field keeps its name and type; every added field is `?:`.
+#[test]
+fn generated_types_additive() {
+    let old = fixture();
+    let new = fresh_lines("additive");
+    for (name, old_lines) in &old {
+        let new_lines = new.get(name).unwrap_or_else(|| panic!("{name} removed"));
+        let (was, now) = (fields(old_lines), fields(new_lines));
+        let mut it = was.iter().peekable();
+        for tok in &now {
+            if it.peek() == Some(&tok) {
+                it.next();
+                continue;
+            }
+            let (head, _) = tok.split_once(": ").unwrap_or((tok, ""));
+            assert!(
+                head.ends_with('?') && head[..head.len() - 1].chars().all(char::is_alphanumeric),
+                "{name}: `{tok}` is not an added optional field"
+            );
+        }
+        let left: Vec<_> = it.collect();
+        assert!(left.is_empty(), "{name}: lost or retyped {left:?}");
+    }
+}
+
+/// R7.2: the refusal unions and the action list equal the main-era lines.
+#[test]
+fn refusal_unions_unchanged() {
+    let old = fixture();
+    let new = fresh_lines("unions");
+    for name in [
+        "RuleError.ts",
+        "TextError.ts",
+        "TextField.ts",
+        "ErrorDetail.ts",
+        "ErrorKind.ts",
+        "Action.ts",
+    ] {
+        assert_eq!(new.get(name), old.get(name), "{name} changed");
+    }
 }

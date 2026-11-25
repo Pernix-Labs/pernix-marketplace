@@ -161,6 +161,7 @@ fn first() -> Item {
                     report: Some(id(5)),
                     reviewer: Some(ActorRef::Agent(1)),
                     verdict: Some(Verdict::ChangesRequested),
+                    findings: None,
                 },
                 ReviewRound {
                     n: 2,
@@ -169,6 +170,7 @@ fn first() -> Item {
                     report: None,
                     reviewer: Some(ActorRef::Agent(1)),
                     verdict: None,
+                    findings: None,
                 },
             ],
             rejections: 1,
@@ -205,6 +207,7 @@ fn first() -> Item {
             rejections: 2,
             overrides: 0,
             held_since: None,
+            case_reviews: Vec::new(),
         },
         pr: Some(PrState {
             number: 12,
@@ -310,6 +313,7 @@ fn first() -> Item {
                     images: Box::new([]),
                     cites: Box::new([]),
                 }],
+                title: None,
             },
             Thread {
                 id: id(1),
@@ -336,6 +340,7 @@ fn first() -> Item {
                         cites: Box::new([]),
                     },
                 ],
+                title: None,
             },
         ],
         notes: vec![note(1, Some(id(1))), note(2, None), note(3, None)],

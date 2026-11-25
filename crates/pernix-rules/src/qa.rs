@@ -135,7 +135,12 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 },
             );
         }
-        (Plan::CaseReview(id), CommandKind::RecordCaseReview { report, verdict }) => {
+        (
+            Plan::CaseReview(id),
+            CommandKind::RecordCaseReview {
+                report, verdict, ..
+            },
+        ) => {
             attach(item, id, report, AttachmentKind::QaCaseReview, st);
             item.qa.case_review = Some((st.actor, verdict));
             if verdict == Verdict::Pass {

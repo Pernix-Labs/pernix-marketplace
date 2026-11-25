@@ -879,6 +879,7 @@ fn post_images_and_files_share_one_list() {
         needs_reply: false,
         images: Box::new([img]),
         cites: Box::new([]),
+        title: None,
     };
     let a = human(&mut core, id, "p1", CommandKind::OpenThread(post)).unwrap();
     let thread = a["itemView"]["threads"][0].clone();
@@ -950,6 +951,7 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
             starts_at_login: None,
             orca_install_dir: None,
             watch_journal: None,
+            read_marks: None,
         };
         let mut buf = String::new();
         serde_json::to_value(pernix_engine::status::build(core, &orca, daemon, &mut buf)).unwrap()
@@ -1246,6 +1248,7 @@ fn status_orca_times_are_epoch_ms() {
         starts_at_login: None,
         orca_install_dir: None,
         watch_journal: None,
+        read_marks: None,
     };
     let mut buf = String::new();
     let v =

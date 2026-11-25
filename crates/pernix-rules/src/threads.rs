@@ -84,6 +84,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 at: st.at,
                 state: ThreadState::Open,
                 posts: vec![first],
+                title: None,
             });
             st.push(item, Op::ThreadOpened { thread, post });
         }
@@ -169,6 +170,7 @@ fn new_post(item: &mut Item, thread: ThreadId, m: Minted, p: NewPost, st: &Stamp
         needs_reply,
         images,
         cites,
+        ..
     } = p;
     let origin = Origin::Post {
         thread,
@@ -238,6 +240,7 @@ mod tests {
                 at: Millis(0),
                 state: ThreadState::Open,
                 posts,
+                title: None,
             })
         };
         let (h, a, s) = (ActorRef::Human, ActorRef::Agent(0), ActorRef::System);
