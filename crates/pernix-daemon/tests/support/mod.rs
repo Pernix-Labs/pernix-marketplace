@@ -5,6 +5,7 @@
 //! unix socket or named pipe. Never the real orca, gh, claude, agy or opencode.
 #![allow(dead_code)] // each test binary uses a subset
 
+pub mod exe;
 pub mod world;
 
 use std::ffi::{OsStr, OsString};

@@ -149,10 +149,8 @@ fn http_pr_data_runs_no_gh() {
     std::fs::write(&stub, format!("#!/bin/sh\necho ran > '{target}'\nexit 1\n")).expect("stub");
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     // The stub works: run directly, it writes the marker.
-    let _ = std::process::Command::new(&stub)
-        .env_clear()
-        .status()
-        .expect("run stub");
+    let _ =
+        support::exe::run_fresh(std::process::Command::new(&stub).env_clear()).expect("run stub");
     assert!(marker.exists(), "stub must write its marker");
     std::fs::remove_file(&marker).expect("reset marker");
 
