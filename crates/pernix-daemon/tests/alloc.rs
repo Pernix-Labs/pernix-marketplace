@@ -344,6 +344,121 @@ fn engine_rows_meet_their_bounds() {
     );
 }
 
+/// `<data>/reads.json` with `n` synthetic marks (design Budgets "Mark read, 1 000 marks").
+fn seed_marks(data: &Path, n: usize) {
+    let marks: Vec<Value> = (0..n)
+        .map(|k| {
+            serde_json::json!([
+                format!("it_ff{k:08x}"),
+                format!("th_ff{k:08x}"),
+                format!("po_ff{k:08x}")
+            ])
+        })
+        .collect();
+    fs::create_dir_all(data).expect("data dir");
+    let text = serde_json::json!({"baseline": 0, "marks": marks}).to_string();
+    fs::write(data.join("reads.json"), text + "\n").expect("seed reads.json");
+}
+
+/// Runs `kind` on `id` as `by`; `tag` keys the idempotency key.
+fn cmd(core: &mut Core, id: ItemId, tag: &str, kind: Value, by: &Actor) {
+    let ch = if matches!(by, Actor::Human) {
+        Channel::Ui
+    } else {
+        Channel::CliTerminal
+    };
+    let cmd = Command {
+        key: parse_idem_key(tag).expect("key"),
+        kind: serde_json::from_value(kind).expect("command kind"),
+    };
+    core.command(id, cmd, by, ch, &mut render(), &mut Vec::new())
+        .unwrap_or_else(|e| panic!("{tag}: {e:?}"));
+}
+
+fn post(body: &str) -> Value {
+    serde_json::json!({"body": body, "needsReply": false, "images": [], "cites": []})
+}
+
+/// Design Budgets: item read with unread (human == agent viewer allocs on the 211-event item);
+/// mark read (amended: load + <= 8, constant in the mark count: 1 000 == 10 000 marks).
+#[test]
+fn reads_rows_meet_their_bounds() {
+    let (thousand, load_a) = mark_read_allocs("alloc-reads-1k", 1000);
+    let (ten_thousand, _) = mark_read_allocs("alloc-reads-10k", 10_000);
+    let bound = load_a + 8;
+    eprintln!(
+        "mark read: {thousand:?} (allocs, reallocs) at 1 000 marks, {ten_thousand:?} at 10 000 (bound {bound} = load {load_a} + 8)"
+    );
+    assert!(
+        thousand.0 <= bound,
+        "mark read allocs {} over {bound}",
+        thousand.0
+    );
+    assert_eq!(
+        thousand.0, ten_thousand.0,
+        "mark read allocs grow with the mark count"
+    );
+}
+
+/// Item read with unread row over a world with `marks - 1` seeded marks, then one counted mark
+/// read that writes `marks` marks; `((allocs, reallocs), load allocs)`.
+fn mark_read_allocs(tag: &str, marks: usize) -> ((usize, usize), usize) {
+    let s = Scratch::new(tag);
+    seed_marks(&s.root.join("data"), marks - 1);
+    let (mut core, main, _clock, long, _) = world(&s);
+    let agent = Actor::Agent(serde_json::from_value(actor("a1")).expect("agent actor"));
+    let mut open = post("q");
+    open["kind"] = "open-thread".into();
+    cmd(&mut core, long, "th0", open, &agent);
+    let mut body = Vec::new();
+    core.item(long, &Actor::Human, &mut render(), &mut body)
+        .expect("item");
+    let v = serde_json::from_slice::<Value>(&body).expect("item json");
+    let th = v["threads"][0]["id"]
+        .as_str()
+        .expect("thread id")
+        .to_owned();
+    for n in 1..=2 {
+        let kind = serde_json::json!({"kind": "reply", "thread": th, "post": post("a")});
+        cmd(&mut core, long, &format!("rp{n}"), kind, &agent);
+    }
+
+    let mut hit = render();
+    let mut read = |core: &mut Core, viewer: &Actor, body: &mut Vec<u8>| {
+        core.item(long, viewer, &mut hit, body).expect("item");
+        counted(|| core.item(long, viewer, &mut hit, body).expect("item")).0
+    };
+    let (human_a, human_r) = read(&mut core, &Actor::Human, &mut body);
+    let v = serde_json::from_slice::<Value>(&body).expect("item json");
+    assert_eq!(v["threads"][0]["unread"], true, "{v}");
+    let events = v["history"].as_array().map_or(0, Vec::len);
+    let (agent_a, agent_r) = read(&mut core, &agent, &mut body);
+    eprintln!(
+        "item read with unread ({events} events): human {human_a} allocs, {human_r} reallocs; agent {agent_a} allocs, {agent_r} reallocs (bound: human == agent)"
+    );
+    assert_eq!(human_a, agent_a, "human item read allocs over agent read");
+
+    // Mark read that moves the mark: a fresh agent post before the counted read.
+    let th = pernix_engine::model::ThreadId::parse(&th).expect("thread id");
+    core.mark_read(long, th, None, &Actor::Human)
+        .expect("mark read");
+    let kind = serde_json::json!({"kind": "reply", "thread": th, "post": post("b")});
+    cmd(&mut core, long, "rp3", kind, &agent);
+    let (counts, m) = counted(|| core.mark_read(long, th, None, &Actor::Human));
+    m.expect("mark read");
+    let saved: Value =
+        serde_json::from_slice(&fs::read(s.root.join("data/reads.json")).expect("reads.json"))
+            .expect("reads json");
+    assert_eq!(saved["marks"].as_array().map_or(0, Vec::len), marks);
+
+    drop(core);
+    let mut repo = repo(&s, &main);
+    drop(repo.load(long).expect("load"));
+    let ((load_a, _), item) = counted(|| repo.load(long).expect("load"));
+    drop(item);
+    (counts, load_a)
+}
+
 /// Allocations to append `K` events and deliver them to `n` UI SSE bodies, after a warm-up.
 fn fanout(item: &Item, n: usize) -> (usize, usize) {
     let rt = tokio::runtime::Builder::new_current_thread()

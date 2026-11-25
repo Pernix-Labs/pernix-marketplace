@@ -8,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, LineRange};
 use pernix_model::{
     AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
-    ItemId, ItemType, ModelName, NewDependency, NoteId, PrVerdict, ProjectKey, RepoKey, Skips,
-    Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
+    ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectKey, RepoKey,
+    Skips, Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -561,6 +561,8 @@ pub enum Thread {
     Resolve(ThreadResolve),
     /// POST /api/items/{id}/commands
     Reopen(ThreadRef),
+    /// POST /api/items/{id}/threads/{th}/read
+    Read(ThreadRead),
 }
 
 #[derive(Debug, Args)]
@@ -587,6 +589,9 @@ pub struct PostArgs {
 pub struct ThreadOpen {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
+    /// Thread title, 1-120 chars after trim, no control chars.
+    #[arg(long)]
+    pub title: Option<String>,
     #[command(flatten)]
     pub post: PostArgs,
 }
@@ -617,6 +622,17 @@ pub struct ThreadRef {
     pub id: ItemId,
     #[arg(value_parser = de::<ThreadId>)]
     pub thread: ThreadId,
+}
+
+#[derive(Debug, Args)]
+pub struct ThreadRead {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ThreadId>)]
+    pub thread: ThreadId,
+    /// Mark read up to this post (default: the newest).
+    #[arg(long, value_parser = de::<PostId>)]
+    pub up_to: Option<PostId>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -665,16 +681,31 @@ pub struct DocApprove {
 #[derive(Debug, Subcommand)]
 pub enum Review {
     /// Upload the report and record the verdict. POST /api/items/{id}/commands
-    Record(Report),
+    Record(ReviewRecord),
 }
 
 #[derive(Debug, Args)]
-pub struct Report {
+pub struct ReviewRecord {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
     pub path: PathBuf,
     #[arg(long, value_parser = de::<Verdict>)]
     pub verdict: Verdict,
+    /// Finding count of this round (0-65535).
+    #[arg(long)]
+    pub findings: Option<u16>,
+}
+
+#[derive(Debug, Args)]
+pub struct QaCaseReview {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+    #[arg(long, value_parser = de::<Verdict>)]
+    pub verdict: Verdict,
+    /// `PATH=pass|changes-requested[:NOTE]` (repeatable).
+    #[arg(long = "case")]
+    pub cases: Vec<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -682,7 +713,7 @@ pub enum Qa {
     /// POST /api/items/{id}/commands
     Cases(QaCases),
     /// POST /api/items/{id}/commands
-    CaseReview(Report),
+    CaseReview(QaCaseReview),
     /// POST /api/items/{id}/commands
     Run(QaRun),
     /// POST /api/items/{id}/commands

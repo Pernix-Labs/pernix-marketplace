@@ -8,6 +8,7 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use pernix_api::markdown::{self, Mode};
 use pernix_engine::core::RepoState;
 use pernix_engine::events::EventLog;
 use pernix_engine::model::text::{
@@ -17,8 +18,10 @@ use pernix_engine::model::text::{
 use pernix_engine::model::wire::{BoardQuery, UiState};
 use pernix_engine::model::{
     Actor, AgentActor, Channel, Command, CommandKind, CreateItem, ItemId, ItemType, Millis, Status,
+    ThreadId,
 };
 use pernix_engine::pernix_orca::{CliEnv, Timeouts};
+use pernix_engine::reads::Reads;
 use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_store::{DefaultPolicy, Repo, RepoOpts};
@@ -177,7 +180,9 @@ fn budgets_over_300_items() {
         folder: false,
         remote: Some("github.com/o/r".into()),
     }];
-    let mut core = Core::open(config(&s, &clock), &roots, 7);
+    let cfg = config(&s, &clock);
+    seed_marks(&cfg.data, 999);
+    let mut core = Core::open(cfg, &roots, 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
         core.bind_login(REPO, "alice", None).expect("bind login");
     }
@@ -302,6 +307,8 @@ fn budgets_over_300_items() {
         Duration::from_millis(5),
     );
 
+    reads_rows(&mut core, long);
+
     // Warm pass: a restart over the same data (repo open, index scan, DE3 pass).
     core.commit_due(clock.now(), true);
     drop(core);
@@ -358,6 +365,154 @@ fn budgets_over_300_items() {
     check("/healthz (mean of 1000)", took, Duration::from_micros(50));
 
     tampered_rows(&s, &clock, &roots, ids[1]);
+    render_rows();
+
+    // Daemon open: `reads.json` parse at 10 000 marks.
+    let data = DataDir(s.root.join("data-10k"));
+    seed_marks(&data, 10_000);
+    let t = Instant::now();
+    let reads = Reads::load(&data, clock.now());
+    let took = t.elapsed();
+    assert!(reads.damage().is_none(), "10 000 marks parsed");
+    check(
+        "daemon open, reads.json 10 000 marks",
+        took,
+        Duration::from_millis(20),
+    );
+}
+
+/// `<data>/reads.json` with `n` synthetic marks.
+fn seed_marks(data: &DataDir, n: usize) {
+    let marks: Vec<Value> = (0..n)
+        .map(|k| {
+            json!([
+                format!("it_ff{k:08x}"),
+                format!("th_ff{k:08x}"),
+                format!("po_ff{k:08x}")
+            ])
+        })
+        .collect();
+    fs::create_dir_all(&data.0).expect("data dir");
+    let text = json!({"baseline": 0, "marks": marks}).to_string();
+    fs::write(data.0.join("reads.json"), text + "\n").expect("seed reads.json");
+}
+
+fn post(body: &str) -> Value {
+    json!({"body": body, "needsReply": false, "images": [], "cites": []})
+}
+
+/// Agent thread on `long` (unread for the human), then: item read with unread, mark read at
+/// 1 000 marks, human post incl. marks write (design Budgets).
+fn reads_rows(core: &mut Core, long: ItemId) {
+    let mut open = post("q");
+    open["kind"] = "open-thread".into();
+    run(core, long, "th", vec![(true, open)]);
+    let mut body = Vec::new();
+    let mut hit = render();
+    core.item(long, &Actor::Human, &mut hit, &mut body)
+        .expect("item");
+    let v: Value = serde_json::from_slice(&body).expect("item json");
+    let th = v["threads"][0]["id"]
+        .as_str()
+        .expect("thread id")
+        .to_owned();
+    let reply = |b: &str| json!({"kind": "reply", "thread": th, "post": post(b)});
+    run(
+        core,
+        long,
+        "ra",
+        vec![(true, reply("a")), (true, reply("b"))],
+    );
+    core.item(long, &Actor::Human, &mut hit, &mut body)
+        .expect("item");
+    let v: Value = serde_json::from_slice(&body).expect("item json");
+    assert_eq!(v["threads"][0]["unread"], true, "{v}");
+    let took = mean(20, || {
+        core.item(long, &Actor::Human, &mut hit, &mut body)
+            .expect("item");
+    });
+    check(
+        &format!(
+            "item read with unread, {} events",
+            v["history"].as_array().map_or(0, Vec::len)
+        ),
+        took,
+        Duration::from_millis(5),
+    );
+
+    // Each round: an agent post, then a mark read that moves (and writes) the mark.
+    let th = ThreadId::parse(&th).expect("thread id");
+    let n = 20;
+    let mut mark = Duration::ZERO;
+    for k in 0..n {
+        run(core, long, &format!("mr{k}x"), vec![(true, reply("c"))]);
+        let t = Instant::now();
+        core.mark_read(long, th, None, &Actor::Human)
+            .expect("mark read");
+        mark += t.elapsed();
+    }
+    check(
+        "mark read, 1 000 marks (mean of 20)",
+        mark / n,
+        Duration::from_millis(20),
+    );
+
+    // Human reply: command + own-post marks write (an agent post first so the mark moves).
+    let mut post_t = Duration::ZERO;
+    for k in 0..n {
+        run(core, long, &format!("ha{k}x"), vec![(true, reply("d"))]);
+        let t = Instant::now();
+        run(core, long, &format!("hp{k}x"), vec![(false, reply("e"))]);
+        post_t += t.elapsed();
+    }
+    check(
+        "human post incl. marks write, 1 000 marks (mean of 20)",
+        post_t / n,
+        Duration::from_millis(50),
+    );
+}
+
+/// Mixed doc per design Budgets prototype: heading, 3-line paragraph, nested and task list, 2-row
+/// table, fenced code, blockquote with list and rule, ordered list; repeated to `size` bytes.
+fn mixed(size: usize) -> String {
+    const UNIT: &str = "## Heading\n\nA paragraph with *emphasis* and `code`\nthat runs over a second line\nand a [link](https://example.invalid/x) on the third.\n\n- item one\n  - nested item\n- [ ] task open\n- [x] task done\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n\n> quoted text\n> - quoted item\n>\n> ---\n\n1. first\n2. second\n3. third\n\n";
+    let mut s = String::with_capacity(size + UNIT.len());
+    while s.len() < size {
+        s.push_str(UNIT);
+    }
+    s
+}
+
+/// Render with and without lines over 64 KiB (mean of 400) and 1 MiB (mean of 30) mixed docs;
+/// prints the lines delta (time %, HTML %).
+fn render_rows() {
+    let item = ItemId::parse("it_0000000001").expect("item id");
+    for (size, n, max, label) in [
+        (64 << 10, 400, Duration::from_millis(3), "64 KiB"),
+        (1 << 20, 30, Duration::from_millis(60), "1 MiB"),
+    ] {
+        let src = mixed(size);
+        let go = |lines: bool| {
+            let mode = || Mode { lines, item };
+            let html = markdown::render(&src, mode());
+            let took = mean(n, || drop(markdown::render(&src, mode())));
+            (took, html.len())
+        };
+        let (plain, plain_len) = go(false);
+        let (lines, lines_len) = go(true);
+        let pct = |a: f64, b: f64| (a / b - 1.0) * 100.0;
+        eprintln!(
+            "render {label} ({} B source): without lines {plain:?} {plain_len} B, with lines {lines:?} {lines_len} B; delta time {:+.0} %, HTML {:+.0} %",
+            src.len(),
+            pct(lines.as_secs_f64(), plain.as_secs_f64()),
+            pct(lines_len as f64, plain_len as f64),
+        );
+        check(
+            &format!("render with lines, {label} mixed (mean of {n})"),
+            lines,
+            max,
+        );
+    }
 }
 
 /// Seals `id`, commits 10 changed paths in its dir by hand (item.md changed + 9 added files of

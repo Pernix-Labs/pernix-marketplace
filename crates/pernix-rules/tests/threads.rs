@@ -29,6 +29,7 @@ fn post(body: &str, needs_reply: bool) -> NewPost {
         needs_reply,
         images: Box::new([]),
         cites: Box::new([]),
+        title: None,
     }
 }
 
@@ -287,4 +288,33 @@ fn resolve_event_carries_note() {
     assert_eq!(*last_op(&i), Op::ThreadResolved { thread: th, note });
     run(&mut i, CommandKind::ReopenThread { thread: th }, &H, 2).unwrap();
     assert_eq!(i.threads[0].state, ThreadState::Open);
+}
+
+/// R1.6: the title is in the fingerprint; a missing title adds nothing to it.
+#[test]
+fn open_thread_title_in_fingerprint() {
+    let titled = |t: Option<&str>| {
+        CommandKind::OpenThread(NewPost {
+            title: t.map(Into::into),
+            ..post("hello", true)
+        })
+    };
+    let mut i = fixture(ItemType::OneOff, Status::Draft);
+    let b = VecBoard::of(&[&i]);
+    let c = ctx(&b);
+    apply(&mut i, cmd("t", titled(Some(" Retry budget "))), &H, &c).unwrap();
+    assert_eq!(i.threads[0].title.as_deref(), Some("Retry budget"));
+    let after = i.clone();
+    for other in [titled(Some("Other topic")), titled(None)] {
+        let got = apply(&mut i, cmd("t", other), &H, &c);
+        assert_eq!(got, Err(RuleError::IdempotencyConflict));
+        assert_eq!(i, after);
+    }
+    let again = apply(&mut i, cmd("t", titled(Some(" Retry budget "))), &H, &c);
+    assert!(again.unwrap().replayed);
+    assert_eq!(i, after);
+    assert_ne!(
+        pernix_rules::fingerprint(&titled(None)),
+        pernix_rules::fingerprint(&titled(Some("")))
+    );
 }

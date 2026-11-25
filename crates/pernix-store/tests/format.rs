@@ -161,6 +161,7 @@ fn first() -> Item {
                     report: Some(id(5)),
                     reviewer: Some(ActorRef::Agent(1)),
                     verdict: Some(Verdict::ChangesRequested),
+                    findings: None,
                 },
                 ReviewRound {
                     n: 2,
@@ -169,6 +170,7 @@ fn first() -> Item {
                     report: None,
                     reviewer: Some(ActorRef::Agent(1)),
                     verdict: None,
+                    findings: None,
                 },
             ],
             rejections: 1,
@@ -205,6 +207,7 @@ fn first() -> Item {
             rejections: 2,
             overrides: 0,
             held_since: None,
+            case_reviews: Vec::new(),
         },
         pr: Some(PrState {
             number: 12,
@@ -310,6 +313,7 @@ fn first() -> Item {
                     images: Box::new([]),
                     cites: Box::new([]),
                 }],
+                title: None,
             },
             Thread {
                 id: id(1),
@@ -336,6 +340,7 @@ fn first() -> Item {
                         cites: Box::new([]),
                     },
                 ],
+                title: None,
             },
         ],
         notes: vec![note(1, Some(id(1))), note(2, None), note(3, None)],
@@ -621,6 +626,127 @@ fn adversarial_titles_round_trip() {
         let t2 = save_dir(&dir, &got, &mut p2, &staging, T2, &mut buf, None).unwrap();
         assert!(t2.paths.is_empty(), "{t:?}");
     }
+}
+
+/// F4: open line `title` round-trips; a control char in it is `Corrupt` (api-gaps-2 R1).
+#[test]
+fn thread_title_round_trips_and_control_char_is_corrupt() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    stage(&staging, &first());
+    let mut buf = Vec::new();
+    let dir = s.root.join("it");
+    fs::create_dir_all(&dir).unwrap();
+    let mut item = second();
+    item.threads[0].title = Some("Retry budget for flaky CI".into());
+    let mut p = Persisted::default();
+    save_dir(&dir, &item, &mut p, &staging, T1, &mut buf, None).unwrap();
+    stage(&staging, &item);
+    let file = dir.join(format!("threads/{}.jsonl", item.threads[0].id));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .ends_with(r#","title":"Retry budget for flaky CI"}"#),
+        "{text}"
+    );
+    let (got, mut p2) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, item);
+    let t2 = save_dir(&dir, &got, &mut p2, &staging, T2, &mut buf, None).unwrap();
+    assert!(t2.paths.is_empty(), "{:?}", t2.paths);
+    let bad = text.replacen("Retry budget", "Retry\\u0007budget", 1);
+    fs::write(&file, &bad).unwrap();
+    let (path, line, reason) = corrupt_of(&dir);
+    assert_eq!((path, line), (file.clone(), 1));
+    assert_eq!(
+        reason,
+        Corruption::Value(TextError::Shape {
+            field: TextField::Title
+        })
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), bad);
+}
+
+/// F5: round line `findings` sits between `verdict` and `w` and round-trips; a round
+/// without it writes today's bytes (api-gaps-2 R3).
+#[test]
+fn review_findings_round_trip() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    stage(&staging, &first());
+    let mut buf = Vec::new();
+    let dir = s.root.join("it");
+    fs::create_dir_all(&dir).unwrap();
+    let mut item = second();
+    item.review.rounds[0].findings = Some(3);
+    let mut p = Persisted::default();
+    save_dir(&dir, &item, &mut p, &staging, T1, &mut buf, None).unwrap();
+    stage(&staging, &item);
+    let text = fs::read_to_string(dir.join("reviews.jsonl")).unwrap();
+    let round = |n: u8| {
+        let head = format!(r#"{{"n":{n},"#);
+        text.lines().find(|l| l.starts_with(&head)).unwrap()
+    };
+    assert!(
+        round(1).contains(r#""verdict":"changes-requested","findings":3,"w":"#),
+        "{text}"
+    );
+    assert!(!round(2).contains("findings"), "{text}");
+    let (got, mut p2) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, item);
+    let t2 = save_dir(&dir, &got, &mut p2, &staging, T2, &mut buf, None).unwrap();
+    assert!(t2.paths.is_empty(), "{:?}", t2.paths);
+}
+
+/// F6: `caseReviews` after `caseReview` (design "Data Models" example) round-trips; empty
+/// renders today's bytes (golden has no key) (api-gaps-2 R5).
+#[test]
+fn state_json_case_reviews_round_trip() {
+    let golden = fs::read_to_string(Path::new(GOLDEN).join("state.json")).unwrap();
+    assert!(!golden.contains("caseReviews"), "{golden}");
+    let s = Scratch::new();
+    let dir = s.root.join("it");
+    let mut p = write_golden(&s, &dir);
+    let mut item = second();
+    item.qa.case_reviews = vec![
+        CaseReview {
+            case: "docs/test-cases/feature/login.md".into(),
+            verdict: Verdict::ChangesRequested,
+            note: Some("Step 3 has no expected result".into()),
+        },
+        CaseReview {
+            case: "docs/test-cases/product/a.md".into(),
+            verdict: Verdict::Pass,
+            note: None,
+        },
+    ];
+    let (mut buf, staging) = (Vec::new(), s.root.join("staging"));
+    save_dir(&dir, &item, &mut p, &staging, T2, &mut buf, None).unwrap();
+    let got = fs::read_to_string(dir.join("state.json")).unwrap();
+    let want = r#"      "pass"
+    ],
+    "caseReviews": [
+      {
+        "case": "docs/test-cases/feature/login.md",
+        "verdict": "changes-requested",
+        "note": "Step 3 has no expected result"
+      },
+      {
+        "case": "docs/test-cases/product/a.md",
+        "verdict": "pass"
+      }
+    ],
+    "rejections": 2,"#;
+    assert!(got.contains(want), "{got}");
+    let (back, mut p2) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(back, item);
+    let t2 = save_dir(&dir, &back, &mut p2, &staging, T2, &mut buf, None).unwrap();
+    assert!(t2.paths.is_empty(), "{:?}", t2.paths);
+    // Back to empty: today's bytes.
+    save_dir(&dir, &second(), &mut p2, &staging, T2, &mut buf, None).unwrap();
+    let got = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert_eq!(got, golden);
 }
 
 fn corrupt_of(dir: &Path) -> (PathBuf, u32, Corruption) {

@@ -52,6 +52,7 @@ fn case_review(verdict: Verdict) -> CommandKind {
     CommandKind::RecordCaseReview {
         report: file(),
         verdict,
+        cases: None,
     }
 }
 
@@ -398,4 +399,157 @@ fn cases_event_carries_paths() {
         paths: paths.iter().map(|p| Box::from(*p)).collect(),
     };
     assert_eq!(ev.op, expected);
+}
+
+fn per_case(verdict: Verdict, list: Option<Vec<CaseReview>>) -> CommandKind {
+    CommandKind::RecordCaseReview {
+        report: file(),
+        verdict,
+        cases: list.map(Into::into),
+    }
+}
+
+fn verdict_for(case: &str, verdict: Verdict, note: Option<&str>) -> CaseReview {
+    CaseReview {
+        case: case.into(),
+        verdict,
+        note: note.map(Into::into),
+    }
+}
+
+const B_CASE: &str = "docs/test-cases/product/b.md";
+
+/// QA item with a fresh case set (`CASE`, `B_CASE`) recorded by the case author.
+fn with_cases() -> (Item, VecBoard) {
+    let (mut it, b) = setup();
+    run(&mut it, 1, cases(&[CASE, B_CASE]), &ag(), &b).unwrap();
+    (it, b)
+}
+
+/// R5.2: no per-case data (absent or empty) stores none and keeps today's case verdict; a
+/// main-era item (built without per-case data) has none either.
+#[test]
+fn no_case_reviews_keeps_case_verdict() {
+    let (main_era, _) = setup();
+    assert!(main_era.qa.case_reviews.is_empty());
+    for list in [None, Some(vec![])] {
+        let (mut it, b) = with_cases();
+        let k = per_case(Verdict::ChangesRequested, list);
+        run(&mut it, 2, k, &rv(), &b).unwrap();
+        assert!(it.qa.case_reviews.is_empty());
+        let verdict = (ActorRef::Agent(1), Verdict::ChangesRequested);
+        assert_eq!(it.qa.case_review, Some(verdict));
+        assert_eq!(it.qa.phase, QaPhase::Cases);
+    }
+}
+
+/// R5.6, DD4: a new case set and a run with a case FAIL clear the per-case verdicts.
+#[test]
+fn new_case_set_clears_case_reviews() {
+    let (mut it, b) = with_cases();
+    let rejected = vec![verdict_for(
+        CASE,
+        Verdict::ChangesRequested,
+        Some("no step 3"),
+    )];
+    run(
+        &mut it,
+        2,
+        per_case(Verdict::ChangesRequested, Some(rejected.clone())),
+        &rv(),
+        &b,
+    )
+    .unwrap();
+    assert_eq!(it.qa.case_reviews, rejected);
+    run(&mut it, 3, cases(&[CASE]), &ag(), &b).unwrap();
+    assert!(it.qa.case_reviews.is_empty());
+
+    let passed = vec![verdict_for(CASE, Verdict::Pass, None)];
+    run(
+        &mut it,
+        4,
+        per_case(Verdict::Pass, Some(passed.clone())),
+        &rv(),
+        &b,
+    )
+    .unwrap();
+    assert_eq!(
+        (it.qa.phase, &it.qa.case_reviews),
+        (QaPhase::Execution, &passed)
+    );
+    let k = run_report(vec![result(CaseOutcome::Fail(FailClass::Case))]);
+    run(&mut it, 5, k, &rv(), &b).unwrap();
+    assert!(it.qa.case_reviews.is_empty());
+}
+
+/// R5.7: the per-case verdicts are in the fingerprint; none adds nothing to today's.
+#[test]
+fn case_reviews_in_fingerprint() {
+    let (mut it, b) = with_cases();
+    let one = |v| Some(vec![verdict_for(CASE, v, None)]);
+    run(
+        &mut it,
+        2,
+        per_case(Verdict::ChangesRequested, one(Verdict::Pass)),
+        &rv(),
+        &b,
+    )
+    .unwrap();
+    let after = it.clone();
+    for other in [
+        one(Verdict::ChangesRequested),
+        None,
+        Some(vec![verdict_for(CASE, Verdict::Pass, Some("ok"))]),
+    ] {
+        let got = run(
+            &mut it,
+            2,
+            per_case(Verdict::ChangesRequested, other),
+            &rv(),
+            &b,
+        );
+        assert_eq!(got, Err(RuleError::IdempotencyConflict));
+    }
+    let k = per_case(Verdict::ChangesRequested, one(Verdict::Pass));
+    assert!(run(&mut it, 2, k, &rv(), &b).unwrap().replayed);
+    assert_eq!(it, after);
+    let mut h = pernix_rules::Fnv::new();
+    h.tag(31).put(&file()).put(&Verdict::Pass);
+    assert_eq!(
+        pernix_rules::fingerprint(&per_case(Verdict::Pass, None)),
+        h.finish()
+    );
+}
+
+/// R5.2: an empty `cases` list and an absent one are the same request under one key; both keep
+/// the fingerprint a key recorded before per-case verdicts has.
+#[test]
+fn empty_cases_replay_as_absent() {
+    let mut h = pernix_rules::Fnv::new();
+    h.tag(31).put(&file()).put(&Verdict::Pass);
+    let before = h.finish();
+    for (first, again) in [(Some(vec![]), None), (None, Some(vec![]))] {
+        assert_eq!(
+            pernix_rules::fingerprint(&per_case(Verdict::Pass, first.clone())),
+            before
+        );
+        let (mut it, b) = with_cases();
+        run(&mut it, 2, per_case(Verdict::Pass, first), &rv(), &b).unwrap();
+        let after = it.clone();
+        let got = run(&mut it, 2, per_case(Verdict::Pass, again), &rv(), &b).unwrap();
+        assert!(got.replayed);
+        assert_eq!(it, after);
+    }
+}
+
+/// R5.10: without per-case data any overall verdict is accepted.
+#[test]
+fn no_case_data_any_verdict() {
+    for verdict in [Verdict::Pass, Verdict::ChangesRequested] {
+        for list in [None, Some(vec![])] {
+            let (mut it, b) = with_cases();
+            run(&mut it, 2, per_case(verdict, list), &rv(), &b).unwrap();
+            assert_eq!(it.qa.case_review, Some((ActorRef::Agent(1), verdict)));
+        }
+    }
 }

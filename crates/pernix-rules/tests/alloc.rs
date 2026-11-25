@@ -69,6 +69,7 @@ fn full() -> (Item, VecBoard) {
         needs_reply: true,
         images: Box::new([]),
         cites: Box::new([]),
+        title: None,
     });
     apply(&mut item, cmd("t1", open), &fm(), &ctx(&b)).unwrap();
     (item, b)

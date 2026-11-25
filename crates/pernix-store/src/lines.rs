@@ -22,7 +22,7 @@ use pernix_model::{
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dependency,
     DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange, LwwLoss,
     MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound,
-    RunReport, Skips, Stage, Submission, TextError, ThreadState, Waiver, WorktreeFate,
+    RunReport, Skips, Stage, Submission, TextError, TextField, ThreadState, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -1484,6 +1484,8 @@ enum ThreadLine<'a> {
     Open {
         by: S<'a>,
         at: S<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: O<'a>,
     },
     Post(PostDto<'a>),
     /// `open: true`, or `by` + `at` (+ `note`) for resolved.
@@ -1506,6 +1508,7 @@ pub(crate) enum ThreadRec {
     Open {
         by: ActorRef,
         at: Millis,
+        title: Option<Box<str>>,
     },
     Post(Post),
     /// Snapshot; fold with max `w`.
@@ -1515,12 +1518,14 @@ pub(crate) enum ThreadRec {
 pub(crate) fn write_thread_open(
     by: ActorRef,
     at: Millis,
+    title: Option<&str>,
     actors: &[AgentActor],
     out: &mut Vec<u8>,
 ) -> R<()> {
     let x = ThreadLine::Open {
         by: actor_text(actors, by)?,
         at: t(at),
+        title: ob(title),
     };
     line(&x, out)
 }
@@ -1565,9 +1570,10 @@ pub(crate) fn write_thread_state(
 
 pub(crate) fn read_thread_line(l: &[u8], actors: &mut ActorTable) -> R<ThreadRec> {
     Ok(match parse(l)? {
-        ThreadLine::Open { by, at } => ThreadRec::Open {
+        ThreadLine::Open { by, at, title } => ThreadRec::Open {
             by: actors.resolve(&by.0)?,
             at: at.time()?,
+            title: otext(title, thread_title)?,
         },
         ThreadLine::Post(p) => ThreadRec::Post(Post {
             id: p.id.id()?,
@@ -1597,6 +1603,17 @@ pub(crate) fn read_thread_line(l: &[u8], actors: &mut ActorTable) -> R<ThreadRec
             ThreadRec::State(s, w.time()?)
         }
     })
+}
+
+/// F4: `check_title` plus no control chars (api-gaps-2 DD2).
+fn thread_title(s: &str) -> Result<&str, TextError> {
+    let t = check_title(s)?;
+    if t.chars().any(char::is_control) {
+        return Err(TextError::Shape {
+            field: TextField::Title,
+        });
+    }
+    Ok(t)
 }
 
 // ---------------------------------------------------------------- notes.jsonl (R4.5)
@@ -1697,6 +1714,8 @@ struct ReviewLine<'a> {
     by: O<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     verdict: O<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    findings: Option<u16>,
     w: S<'a>,
 }
 
@@ -1714,6 +1733,7 @@ pub(crate) fn write_review(
         report: r.report.map(|x| o(&x)),
         by: opt(r.reviewer, |a| actor_text(actors, a))?,
         verdict: r.verdict.map(|v| b(verdict_name(v))),
+        findings: r.findings,
         w: t(w),
     };
     line(&x, out)
@@ -1728,6 +1748,7 @@ pub(crate) fn read_review(l: &[u8], actors: &mut ActorTable) -> R<(ReviewRound, 
         report: opt(x.report, |s| s.id())?,
         reviewer: actors.opt(x.by.as_ref())?,
         verdict: opt(x.verdict, |s| s.name(parse_verdict))?,
+        findings: x.findings,
     };
     Ok((r, x.w.time()?))
 }
@@ -1841,10 +1862,22 @@ struct QaDto<'a> {
     cases: O<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     case_review: Option<(S<'a>, S<'a>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    case_reviews: Vec<CaseReviewDto<'a>>,
     rejections: u8,
     overrides: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     held_since: O<'a>,
+}
+
+/// One per-case verdict of the phase 1 case review (F6).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct CaseReviewDto<'a> {
+    case: S<'a>,
+    verdict: S<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: O<'a>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1966,6 +1999,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         && q.case_author.is_none()
         && q.cases.is_none()
         && q.case_review.is_none()
+        && q.case_reviews.is_empty()
         && q.rejections == 0
         && q.overrides == 0
         && q.held_since.is_none()
@@ -1979,6 +2013,15 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
             case_review: opt(q.case_review, |(a, v)| {
                 Ok((actor_text(&item.actors, a)?, b(verdict_name(v))))
             })?,
+            case_reviews: q
+                .case_reviews
+                .iter()
+                .map(|c| CaseReviewDto {
+                    case: b(&c.case),
+                    verdict: b(verdict_name(c.verdict)),
+                    note: c.note.as_deref().map(b),
+                })
+                .collect(),
             rejections: q.rejections,
             overrides: q.overrides,
             held_since: q.held_since.map(t),
@@ -2028,6 +2071,7 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
         None => {
             q.phase = pernix_model::QaPhase::Cases;
             (q.case_author, q.cases, q.case_review) = (None, None, None);
+            q.case_reviews = Vec::new();
             (q.rejections, q.overrides, q.held_since) = (0, 0, None);
         }
         Some(v) => {
@@ -2037,6 +2081,17 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             q.case_review = opt(v.case_review, |(a, verdict)| {
                 Ok((actors.resolve(&a.0)?, verdict.name(parse_verdict)?))
             })?;
+            q.case_reviews = v
+                .case_reviews
+                .into_iter()
+                .map(|c| {
+                    Ok(pernix_model::CaseReview {
+                        verdict: c.verdict.name(parse_verdict)?,
+                        note: otext(c.note, check_reason)?,
+                        case: c.case.text(check_qa_case_path)?,
+                    })
+                })
+                .collect::<R<_>>()?;
             (q.rejections, q.overrides) = (v.rejections, v.overrides);
             q.held_since = opt(v.held_since, |s| s.time())?;
         }
@@ -2151,8 +2206,8 @@ mod tests {
             || s.starts_with(r#"{"t":"state""#)
         {
             match read_thread_line(l, &mut c.actors)? {
-                ThreadRec::Open { by, at } => {
-                    write_thread_open(by, at, c.actors.actors(), &mut out)?;
+                ThreadRec::Open { by, at, title } => {
+                    write_thread_open(by, at, title.as_deref(), c.actors.actors(), &mut out)?;
                 }
                 ThreadRec::Post(p) => write_post(&p, c.actors.actors(), &mut out)?,
                 ThreadRec::State(st, sw) => {

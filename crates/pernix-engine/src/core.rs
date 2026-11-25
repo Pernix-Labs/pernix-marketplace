@@ -13,13 +13,15 @@ use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
-    ReviewView, RoundView, RunView, SealView, Staged, SubmissionView, ThreadStateView, ThreadView,
+    ReadMark, ReviewView, RoundView, RunView, SealView, Staged, SubmissionView, ThreadStateView,
+    ThreadView,
 };
 use pernix_model::{
     Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
-    MediaType, Millis, Observations, Op, RuleError, SealCheck, TextError, TextField, ThreadState,
+    MediaType, Millis, Observations, Op, PostId, RuleError, SealCheck, TextError, TextField,
+    ThreadId, ThreadState,
 };
-use pernix_rules::{Inputs, MoveVerdict, counts_toward_cap, fingerprint, moves};
+use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
     DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
     RepoOpts, SealState, StoreError, Who,
@@ -31,6 +33,7 @@ use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::logins::{Logins, valid_login};
+use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
 use crate::verify::TermIndex;
@@ -174,6 +177,8 @@ pub struct Core {
     /// Set by the first `verify_seals`; later rescans verify again (P3 NFR: not before listeners).
     seals: bool,
     watch: Watch,
+    /// Human read marks (DS4-DS7).
+    reads: Reads,
 }
 
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
@@ -280,6 +285,7 @@ impl Core {
     /// Opens every root, scans the index and runs the warm pass (DE3). Open and scan errors land in slots.
     pub fn open(cfg: Config, roots: &[Root], boot: u64) -> Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
+        let reads = Reads::load(&cfg.data, cfg.clock.now());
         let mut core = Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -291,6 +297,7 @@ impl Core {
             cfg,
             seals: false,
             watch: Watch::default(),
+            reads,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -528,6 +535,7 @@ impl Core {
         self.after_write(&item, status, counted, now);
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
+        self.own_post_read(&item, &cmd.kind, actor);
         let len = item.history.len();
         self.write_applied(
             slot,
@@ -781,6 +789,7 @@ impl Core {
             moves: d
                 .filter(|_| human && e.error.is_none())
                 .map(|d| d.moves_h.each_ref().map(move_view)),
+            skips: Some(e.skips),
         }
     }
 
@@ -971,6 +980,8 @@ impl Core {
         let mut posts = t.posts.iter();
         let h = item.history.as_slice();
         let me = viewer_key(viewer);
+        // Unread for the human only; agents get no key (DS4).
+        let reads = matches!(viewer, Actor::Human).then_some(&self.reads);
         // Draft note events reach their author only, as on SSE (R3.9, R10.2).
         let mut order: Vec<usize> = (0..h.len())
             .filter(|&i| match crate::events::audience(item, i) {
@@ -1029,12 +1040,14 @@ impl Core {
                         report: r.report,
                         reviewer: r.reviewer.map(av),
                         verdict: r.verdict,
+                        findings: r.findings,
                     })
                     .collect(),
                 rejections: item.review.rejections,
                 overrides: item.review.overrides,
                 held_since: item.review.held_since,
                 last_reviewed: item.review.last_reviewed,
+                cap: Some(ROUND_CAP),
             },
             qa: QaView {
                 phase: item.qa.phase,
@@ -1057,6 +1070,8 @@ impl Core {
                 rejections: item.qa.rejections,
                 overrides: item.qa.overrides,
                 held_since: item.qa.held_since,
+                cap: Some(ROUND_CAP),
+                case_reviews: Cow::Borrowed(&item.qa.case_reviews),
             },
             pr: item.pr.as_ref().map(Cow::Borrowed),
             assignments: item
@@ -1093,32 +1108,45 @@ impl Core {
             threads: item
                 .threads
                 .iter()
-                .map(|th| ThreadView {
-                    id: th.id,
-                    opened_by: av(th.opened_by),
-                    at: th.at,
-                    state: match &th.state {
-                        ThreadState::Open => ThreadStateView::Open,
-                        ThreadState::Resolved { by, at, note } => ThreadStateView::Resolved {
-                            by: av(*by),
-                            at: *at,
-                            note: note.as_deref(),
+                .map(|th| {
+                    let mark = reads.map(|r| r.mark_ix(item.id, th.id, &th.posts));
+                    let unread = |i, p| reads.zip(mark).map(|(r, m)| r.unread(m, i, p));
+                    ThreadView {
+                        id: th.id,
+                        opened_by: av(th.opened_by),
+                        at: th.at,
+                        state: match &th.state {
+                            ThreadState::Open => ThreadStateView::Open,
+                            ThreadState::Resolved { by, at, note } => ThreadStateView::Resolved {
+                                by: av(*by),
+                                at: *at,
+                                note: note.as_deref(),
+                            },
                         },
-                    },
-                    posts: th
-                        .posts
-                        .iter()
-                        .map(|p| PostView {
-                            id: p.id,
-                            author: av(p.author),
-                            at: p.at,
-                            body: &p.body,
-                            body_html: posts.next().map_or("", |h| h),
-                            needs_reply: p.needs_reply,
-                            images: Cow::Borrowed(&p.images),
-                            cites: Cow::Borrowed(&p.cites),
-                        })
-                        .collect(),
+                        posts: th
+                            .posts
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| PostView {
+                                id: p.id,
+                                author: av(p.author),
+                                at: p.at,
+                                body: &p.body,
+                                body_html: posts.next().map_or("", |h| h),
+                                needs_reply: p.needs_reply,
+                                images: Cow::Borrowed(&p.images),
+                                cites: Cow::Borrowed(&p.cites),
+                                unread: unread(i, p),
+                            })
+                            .collect(),
+                        title: th.title.as_deref(),
+                        unread: reads.map(|_| {
+                            th.posts
+                                .iter()
+                                .enumerate()
+                                .any(|(i, p)| unread(i, p) == Some(true))
+                        }),
+                    }
                 })
                 .collect(),
             notes: note_views(item, viewer, t)
@@ -1574,6 +1602,66 @@ impl Core {
         let (index, open) = (&self.index, self.all_open());
         self.watch
             .ack(w, a, now, |id| !open || index.index(id).is_some())
+    }
+
+    /// Read marks damage found at start (system status): when, bytes moved aside.
+    pub fn read_marks_damage(&self) -> Option<(Millis, u64)> {
+        self.reads.damage().map(|d| (d.at, d.bytes))
+    }
+
+    /// Moves the human's read mark of `th` to `up_to` (newest when absent), never back (R2.4,
+    /// R2.14-R2.16). Written only when moved; a failed write reverts the move.
+    pub fn mark_read(
+        &mut self,
+        id: ItemId,
+        th: ThreadId,
+        up_to: Option<PostId>,
+        viewer: &Actor,
+    ) -> Result<ReadMark, CoreError> {
+        if !matches!(viewer, Actor::Human) {
+            return Err(CoreError::BadRequest("viewer"));
+        }
+        let (_, item) = self.load(id)?;
+        let t = item
+            .threads
+            .iter()
+            .find(|t| t.id == th)
+            .ok_or(CoreError::Rule(RuleError::UnknownThread(th)))?;
+        let ix = match up_to {
+            None => t.posts.len().checked_sub(1),
+            Some(p) => t.posts.iter().position(|q| q.id == p),
+        }
+        .ok_or(CoreError::BadRequest("upTo"))?;
+        let prev = self.reads.mark(id, th);
+        if self.reads.advance(id, th, &t.posts, ix) && self.reads.save(&self.cfg.data).is_err() {
+            self.reads.revert(id, th, prev);
+            return Err(CoreError::Unavailable("read-marks"));
+        }
+        Ok(ReadMark {
+            item: id,
+            thread: th,
+            up_to: self.reads.mark(id, th).unwrap_or(t.posts[ix].id),
+        })
+    }
+
+    /// R2.6: a human post marks its thread read up to that post. Not a command (R2.7, R2.8). A
+    /// failed write is logged and the mark kept in memory; the post never fails (R2.17).
+    fn own_post_read(&mut self, item: &Item, kind: &pernix_model::CommandKind, actor: &Actor) {
+        use pernix_model::CommandKind as K;
+        let th = match kind {
+            K::OpenThread(_) if matches!(actor, Actor::Human) => item.threads.last(),
+            K::Reply { thread, .. } if matches!(actor, Actor::Human) => {
+                item.threads.iter().find(|t| t.id == *thread)
+            }
+            _ => return,
+        };
+        if let Some(t) = th
+            && let Some(ix) = t.posts.len().checked_sub(1)
+            && self.reads.advance(item.id, t.id, &t.posts, ix)
+            && let Err(e) = self.reads.save(&self.cfg.data)
+        {
+            eprintln!("pernix: read marks: {e}");
+        }
     }
 
     /// Watch journal damage found at start (system status): when, bytes moved aside.

@@ -49,6 +49,7 @@ fn thread(n: u8, author: ActorRef, at: i64) -> Thread {
             images: Box::new([]),
             cites: Box::new([]),
         }],
+        title: None,
     }
 }
 

@@ -2,4 +2,4 @@
 import type { ActorView } from "./ActorView";
 import type { Verdict } from "./Verdict";
 
-export type RoundView = { n: number, from: string | null, to: string, report: string | null, reviewer: ActorView | null, verdict: Verdict | null, };
+export type RoundView = { n: number, from: string | null, to: string, report: string | null, reviewer: ActorView | null, verdict: Verdict | null, findings?: number | null, };

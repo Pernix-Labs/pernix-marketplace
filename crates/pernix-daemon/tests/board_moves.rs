@@ -97,6 +97,13 @@ async fn board_moves_equal_item_moves_per_viewer() {
     let skips =
         json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "tiny"});
     step(&h, &y, "y-skip", skips).await;
+    for c in [&h, &a] {
+        let board = entries(c).await;
+        let skips_of =
+            |id: &str| board.iter().find(|e| e["id"] == id).expect("entry")["skips"].clone();
+        assert_eq!(skips_of(&y), json!(["code-review", "qa", "pr"]));
+        assert_eq!(skips_of(&x), json!([]));
+    }
     step(&h, &y, "y-start", start(B, "b")).await;
     let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
     step(&h, &y, "y-end", end).await;

@@ -2,4 +2,4 @@
 import type { Millis } from "./Millis";
 import type { RoundView } from "./RoundView";
 
-export type ReviewView = { rounds: Array<RoundView>, rejections: number, overrides: number, heldSince: Millis | null, lastReviewed: string | null, };
+export type ReviewView = { rounds: Array<RoundView>, rejections: number, overrides: number, heldSince: Millis | null, lastReviewed: string | null, cap?: number, };

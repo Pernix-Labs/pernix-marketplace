@@ -226,6 +226,7 @@ fn post(core: &mut Core, id: ItemId, k: &str, actor: &Actor) {
         needs_reply: false,
         images: Box::new([]),
         cites: Box::new([]),
+        title: None,
     };
     assert!(run(core, id, k, CommandKind::OpenThread(p), actor));
 }
@@ -1004,6 +1005,7 @@ fn auto_watch_q1_targets() {
         report: None,
         reviewer: Some(ActorRef::Agent(done_rev)),
         verdict: Some(pernix_model::Verdict::Pass),
+        findings: None,
     });
     item.review.rounds.push(ReviewRound {
         n: 1,
@@ -1012,6 +1014,7 @@ fn auto_watch_q1_targets() {
         report: None,
         reviewer: Some(ActorRef::Agent(rev)),
         verdict: None,
+        findings: None,
     });
     item.status = Status::Qa;
     item.qa.case_author = Some(ActorRef::Agent(author));
@@ -1042,6 +1045,7 @@ fn auto_watch_q1_targets() {
                 needs_reply: false,
                 images: Box::new([]),
                 cites: Box::new([]),
+                title: None,
             }),
         },
         &Actor::Human,

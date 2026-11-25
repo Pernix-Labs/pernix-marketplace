@@ -7,11 +7,11 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::support::Daemon;
-use common::support::world::handle;
+use common::support::world::{handle, human, ok, one_repo, seed_session};
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
-    Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered,
-    Revoked, SessionToken, Staged, SystemStatus,
+    Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
+    Rendered, Revoked, SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
 
@@ -792,4 +792,439 @@ fn stalled_body_through_the_binary() {
     );
     assert!(o.stdout.is_empty());
     assert!(!p.exists());
+}
+
+/// R1.7: `--title` reaches the request (trimmed); `item show` prints it on the thread line.
+#[test]
+fn thread_open_title_flag_and_show_line() {
+    let (d, fakes) = world("cli-title", &[]);
+    let create = [
+        "--json",
+        "item",
+        "create",
+        "--type",
+        "one-off",
+        "--title",
+        "T",
+        "--project",
+        "proj",
+        "--repo",
+        "r1",
+    ];
+    let x = roundtrip!(Applied<'_>, expect(&d, &fakes, &[], &create, 0))["item"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let open = |extra: &[&str]| {
+        let mut a = vec!["--json", "thread", "open", &x, "--body", "q"];
+        a.extend_from_slice(extra);
+        let v = roundtrip!(Applied<'_>, expect(&d, &fakes, &[], &a, 0));
+        let t = v["itemView"]["threads"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        (t["id"].as_str().unwrap().to_owned(), t["title"].clone())
+    };
+    let (titled, title) = open(&["--title", "  Retry budget for flaky CI "]);
+    assert_eq!(title, "Retry budget for flaky CI");
+    let (plain, title) = open(&[]);
+    assert_eq!(title, Value::Null);
+    for bad in ["", "   ", &"x".repeat(121), "a\u{7}b"] {
+        let o = pernix(
+            &d,
+            &fakes,
+            &["thread", "open", &x, "--body", "q", "--title", bad],
+            &[],
+        );
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+        assert!(o.stdout.is_empty());
+    }
+    let text = expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.contains(&format!("{titled}  open  Retry budget for flaky CI").as_str()),
+        "{text}"
+    );
+    assert!(lines.contains(&format!("{plain}  open").as_str()), "{text}");
+}
+
+/// DS11: `thread read` marks the thread read (text and `--json`), `item show` drops `  unread`;
+/// an agent gets the human-only text; an unknown `--up-to` post is refused.
+#[test]
+fn thread_read_command_and_unread_show_line() {
+    let (d, fakes) = world("cli-read", &[A]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let x = w.create("one-off", "Reads");
+    // Past the read baseline (daemon start on a frozen clock).
+    d.clock.advance(1_000);
+    let t = w.ok(Some(A), &["thread", "open", &x, "--body", "question"]);
+    let th = id_of(&t, "threads");
+    let po = t["itemView"]["threads"][0]["posts"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let show = || expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    let text = show();
+    assert!(
+        text.lines().any(|l| l == format!("{th}  open  unread")),
+        "{text}"
+    );
+    let env = claim_env(A);
+    let o = pernix(&d, &fakes, &["thread", "read", &x, &th], &env_ref(&env));
+    assert_eq!(o.status.code(), Some(15));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "bad-request: read marks are kept for the human only\n"
+    );
+    let o = pernix(
+        &d,
+        &fakes,
+        &["thread", "read", &x, &th, "--up-to", "po_0000000000"],
+        &[],
+    );
+    assert_eq!(o.status.code(), Some(15));
+    assert_eq!(
+        expect(&d, &fakes, &[], &["thread", "read", &x, &th], 0),
+        format!("{th} read up to {po}\n")
+    );
+    let v = roundtrip!(
+        ReadMark,
+        expect(
+            &d,
+            &fakes,
+            &[],
+            &["--json", "thread", "read", &x, &th, "--up-to", &po],
+            0
+        )
+    );
+    assert_eq!(v["upTo"], po.as_str());
+    let text = show();
+    assert!(text.lines().any(|l| l == format!("{th}  open")), "{text}");
+}
+
+/// R3.4: `--findings` reaches the request and the round; out-of-range values are usage errors.
+#[test]
+fn review_record_findings_flag() {
+    let (d, fakes) = world("cli-findings", &[A, B]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let (a, b) = (Some(A), Some(B));
+    let x = w.create("one-off", "Findings");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    w.ok(a, &["item", "branch", &x, "feat/findings"]);
+    w.ok(a, &["item", "pushed", &x, &sha(1)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-1.md", b"report\n");
+    let env = claim_env(B);
+    for bad in ["-1", "65536", "x"] {
+        let args = [
+            "review",
+            "record",
+            &x,
+            &rep,
+            "--verdict",
+            "pass",
+            "--findings",
+            bad,
+        ];
+        let o = pernix(&d, &fakes, &args, &env_ref(&env));
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+        assert!(o.stdout.is_empty());
+    }
+    let args = [
+        "review",
+        "record",
+        &x,
+        &rep,
+        "--verdict",
+        "changes-requested",
+        "--findings",
+        "3",
+    ];
+    let v = w.ok(b, &args);
+    assert_eq!(v["itemView"]["review"]["rounds"][0]["findings"], 3, "{v}");
+}
+
+/// R4.2: `item show` ends the Review and QA lines with `cap <n>`.
+#[test]
+fn item_show_prints_cap() {
+    let (d, fakes) = world("cli-cap", &[]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let x = w.create("one-off", "Cap");
+    let text = expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    // `pernix_rules::ROUND_CAP`; pernix-rules is not a dependency of this crate.
+    for head in ["Review  ", "QA  "] {
+        let line = text.lines().find(|l| l.starts_with(head)).unwrap();
+        assert!(line.ends_with("  cap 3"), "{text}");
+    }
+}
+
+/// R5.8: repeatable `--case PATH=VERDICT[:NOTE]` reaches the request in order (note split at
+/// the first `:` after the verdict); a bad flag is a usage error.
+#[test]
+fn qa_case_review_case_flag() {
+    let (d, fakes) = world("cli-case", &[A, B, C, D]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let x = w.create("one-off", "Cases");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    w.ok(a, &["item", "branch", &x, "feat/cases"]);
+    w.ok(a, &["item", "pushed", &x, &sha(1)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-1.md", b"report\n");
+    w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
+    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    let (ca, cb) = (
+        "docs/test-cases/feature/login.md",
+        "docs/test-cases/product/a.md",
+    );
+    let cases = w.file("cases.md", b"a\nb\n");
+    w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
+    let cr = w.file("case-review.md", b"ok\n");
+    let env = claim_env(D);
+    let bad_verdict = format!("{ca}=maybe");
+    for bad in [
+        "no-equals",
+        "docs/elsewhere/x.md=pass",
+        bad_verdict.as_str(),
+    ] {
+        let args = [
+            "qa",
+            "case-review",
+            &x,
+            &cr,
+            "--verdict",
+            "changes-requested",
+            "--case",
+            bad,
+        ];
+        let o = pernix(&d, &fakes, &args, &env_ref(&env));
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+        assert!(o.stdout.is_empty());
+    }
+    let (first, second) = (
+        format!("{cb}=pass"),
+        format!("{ca}=changes-requested:Step 3: none"),
+    );
+    let args = [
+        "qa",
+        "case-review",
+        &x,
+        &cr,
+        "--verdict",
+        "changes-requested",
+        "--case",
+        &first,
+        "--case",
+        &second,
+    ];
+    let v = w.ok(q, &args);
+    let want = serde_json::json!([
+        {"case": cb, "verdict": "pass", "note": null},
+        {"case": ca, "verdict": "changes-requested", "note": "Step 3: none"},
+    ]);
+    assert_eq!(v["itemView"]["qa"]["caseReviews"], want, "{v}");
+}
+
+/// R7.6: `item show --json` prints the UI listener's `GET /api/items/{id}` body byte for byte,
+/// for an item carrying a titled thread with an unread post, a round with findings, the caps
+/// and per-case verdicts.
+#[test]
+fn item_show_json_equals_http() {
+    let mut d = Daemon::new("cli-show-json");
+    d.procs = Some(common::support::outside_peer());
+    one_repo(&d, "alice", &[A, B, C, D]);
+    let session = seed_session(&d);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&fakes).unwrap();
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let x = w.create("one-off", "Parity");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    // Past the read baseline (daemon start on a frozen clock): the agent's post is unread.
+    d.clock.advance(1_000);
+    let title = "Retry budget for flaky CI";
+    w.ok(
+        a,
+        &["thread", "open", &x, "--body", "question", "--title", title],
+    );
+    w.ok(a, &["item", "branch", &x, "feat/parity"]);
+    w.ok(a, &["item", "pushed", &x, &sha(1)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-1.md", b"report\n");
+    let args = [
+        "review",
+        "record",
+        &x,
+        &rep,
+        "--verdict",
+        "pass",
+        "--findings",
+        "2",
+    ];
+    w.ok(b, &args);
+    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    let case = "docs/test-cases/feature/login.md";
+    let cases = w.file("cases.md", b"a\n");
+    w.ok(c, &["qa", "cases", &x, &cases, "--path", case]);
+    let cr = w.file("case-review.md", b"ok\n");
+    let verdict = format!("{case}=changes-requested:Step 3: none");
+    let args = [
+        "qa",
+        "case-review",
+        &x,
+        &cr,
+        "--verdict",
+        "changes-requested",
+        "--case",
+        &verdict,
+    ];
+    w.ok(q, &args);
+
+    let cli = expect(&d, &fakes, &[], &["--json", "item", "show", &x], 0);
+    let v = roundtrip!(ItemView<'_>, cli);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = rt.block_on(human(&d, &session).get(&format!("/api/items/{x}")));
+    assert_eq!(ok(&r), v);
+    assert_eq!(cli.strip_suffix('\n').unwrap().as_bytes(), &r.body[..]);
+    let t = &v["threads"][0];
+    assert_eq!(
+        (&t["title"], &t["unread"]),
+        (&title.into(), &true.into()),
+        "{v}"
+    );
+    assert_eq!(v["review"]["rounds"][0]["findings"], 2, "{v}");
+    assert_eq!(v["review"]["cap"], 3, "{v}");
+    assert_eq!(v["qa"]["cap"], 3, "{v}");
+    let want = serde_json::json!([
+        {"case": case, "verdict": "changes-requested", "note": "Step 3: none"},
+    ]);
+    assert_eq!(v["qa"]["caseReviews"], want, "{v}");
+    d.stop();
 }

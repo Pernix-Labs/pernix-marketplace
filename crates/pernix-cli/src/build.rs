@@ -13,12 +13,12 @@ use pernix_model::text::{
     check_reason, check_title, check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    LoginRequest, LoginsRequest, PushPolicyRequest, RenderRequest, RepoRequest,
+    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
 };
 use pernix_model::{
-    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
-    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, Skips,
-    StartArgs, StartAssignee, Status, Via, Waiver,
+    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
+    ContentHash, CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
+    Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -37,6 +37,8 @@ pub struct Route {
     pub id: Option<Ref>,
     /// Query string without `?` (board filters).
     pub query: Option<Box<str>>,
+    /// Fills `{th}`.
+    pub thread: Option<ThreadId>,
 }
 
 impl Route {
@@ -46,6 +48,7 @@ impl Route {
             path,
             id,
             query: None,
+            thread: None,
         }
     }
 
@@ -196,6 +199,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             let kind = CommandKind::RecordReview {
                 report,
                 verdict: r.verdict,
+                findings: r.findings,
             };
             p.steps.push(command(r.id, &kind, vec![fill]));
         }
@@ -801,15 +805,28 @@ fn post(
         needs_reply: a.needs_reply,
         images: images.into(),
         cites: a.cite.clone().into(),
+        title: None,
     };
     Ok((post, holes))
+}
+
+/// `check_title` plus no control chars (api-gaps-2 DD2).
+fn thread_title(s: &str) -> Result<&str, TextError> {
+    let t = check_title(s)?;
+    if t.chars().any(char::is_control) {
+        return Err(TextError::Shape {
+            field: TextField::Title,
+        });
+    }
+    Ok(t)
 }
 
 fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
     use cli::Thread as T;
     match t {
         T::Open(o) => {
-            let (post, holes) = post(p, o.id, &o.post, "")?;
+            let (mut post, holes) = post(p, o.id, &o.post, "")?;
+            post.title = opt("--title", thread_title, o.title.as_ref())?;
             p.steps
                 .push(command(o.id, &CommandKind::OpenThread(post), holes));
         }
@@ -831,6 +848,19 @@ fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
         T::Reopen(r) => {
             let kind = CommandKind::ReopenThread { thread: r.thread };
             p.steps.push(command(r.id, &kind, vec![]));
+        }
+        T::Read(r) => {
+            let mut route = Route::new(forms::READ, Some(Ref::Id(r.id)));
+            route.thread = Some(r.thread);
+            let body = MarkRead { up_to: r.up_to };
+            p.steps.push(Step::Mutate {
+                route,
+                body: BodyT {
+                    json: json(&body),
+                    holes: Vec::new(),
+                },
+            });
+            p.shape = Shape::ReadMark;
         }
     }
     Ok(())
@@ -902,10 +932,16 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
             p.steps.push(command(c.id, &kind, vec![f]));
         }
         Q::CaseReview(r) => {
+            let cases = r
+                .cases
+                .iter()
+                .map(|c| case_review(c))
+                .collect::<Result<Box<[_]>, _>>()?;
             let (report, f) = staged(p, Ref::Id(r.id), &r.path, false, "/report")?;
             let kind = CommandKind::RecordCaseReview {
                 report,
                 verdict: r.verdict,
+                cases: (!cases.is_empty()).then_some(cases),
             };
             p.steps.push(command(r.id, &kind, vec![f]));
         }
@@ -959,6 +995,22 @@ fn case(s: &str) -> Result<CaseResult, Usage> {
         case: name.into(),
         outcome: cli::de::<CaseOutcome>(outcome).map_err(bad)?,
         waiver: None,
+    })
+}
+
+/// `PATH=VERDICT[:NOTE]`: split at the first `=`, verdict up to the first `:`; the server checks the note.
+fn case_review(s: &str) -> Result<CaseReview, Usage> {
+    let bad = |m: String| usage(format!("invalid value '{s}' for '--case': {m}"));
+    let (path, rest) = s
+        .split_once('=')
+        .ok_or_else(|| bad("expected PATH=VERDICT[:NOTE]".into()))?;
+    let (verdict, note) = rest
+        .split_once(':')
+        .map_or((rest, None), |(v, n)| (v, Some(n)));
+    Ok(CaseReview {
+        case: check("--case", check_qa_case_path, path)?.into(),
+        verdict: cli::de::<Verdict>(verdict).map_err(bad)?,
+        note: note.map(Into::into),
     })
 }
 

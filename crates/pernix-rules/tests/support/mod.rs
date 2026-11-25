@@ -282,6 +282,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
             report: Some(att(10)),
             reviewer: Some(ActorRef::Agent(1)),
             verdict: Some(Verdict::Pass),
+            findings: None,
         });
     }
     if matches!(status, Qa | Pr | Done) {

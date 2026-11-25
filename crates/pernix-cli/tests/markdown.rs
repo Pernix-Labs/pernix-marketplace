@@ -106,6 +106,7 @@ fn cli_html_equals_ui_html() {
             )
             .unwrap();
             assert_eq!(j["html"], want.as_str());
+            assert!(!want.contains("data-sl"), "no marks without lines: {want}");
         }
 
         // `pernix item render` == `.../rendered` on the UI listener.
@@ -130,6 +131,16 @@ fn cli_html_equals_ui_html() {
         let r = rt.block_on(ui.get(&format!("/api/items/{id}/attachments/{at}/rendered")));
         let want = ok(&r)["html"].as_str().unwrap().to_owned();
         assert_eq!(cli.stdout, want.as_bytes(), "item render {src:?}");
+        // R6.5: per-line marks reach the CLI (`SPANS` has list items, rows and code lines).
+        if src.starts_with(SPANS) {
+            for mark in [
+                "<li data-sl=\"3-3\">",
+                "<tr data-sl=\"8-8\">",
+                "<span data-sl=\"11-11\">",
+            ] {
+                assert!(want.contains(mark), "{mark} missing in {want}");
+            }
+        }
     }
 
     // `item show --html` prints `description_html` unchanged; default prints the source.

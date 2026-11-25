@@ -18,14 +18,16 @@ use crate::swap::Daemon;
 /// sidecar goes with our own lock.
 pub const UNINSTALL: [&str; 4] = ["logs", RUN_DIR, "service", record::FILE];
 
-/// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*` and `*.tmp`.
-pub const KNOWN: [&str; 6] = [
+/// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*`, `reads.json.*` and
+/// `*.tmp`.
+pub const KNOWN: [&str; 7] = [
     "cli.token",
     "session.key",
     "sessions",
     "logins",
     "repos",
     "watch.jsonl",
+    "reads.json",
 ];
 
 /// Entries that make a data dir pernix's; `resolve` refuses an existing dir with none.
@@ -244,6 +246,7 @@ fn known(name: &str) -> bool {
     KNOWN.contains(&name)
         || UNINSTALL.contains(&name)
         || name.starts_with("watch.jsonl.")
+        || name.starts_with("reads.json.")
         || name.ends_with(".tmp")
 }
 
@@ -555,6 +558,8 @@ mod tests {
             "repos",
             "watch.jsonl",
             "watch.jsonl.1",
+            "reads.json",
+            "reads.json.bad-1",
             "x.tmp",
         ] {
             std::fs::write(e.data.join(n), b"k").unwrap();
@@ -619,7 +624,14 @@ mod tests {
             r.notes,
             [format!("kept 3 unknown entries in {}", e.data.display())]
         );
-        for n in ["cli.token", "watch.jsonl.1", "x.tmp", "sessions.tmp"] {
+        for n in [
+            "cli.token",
+            "watch.jsonl.1",
+            "reads.json",
+            "reads.json.bad-1",
+            "x.tmp",
+            "sessions.tmp",
+        ] {
             assert!(std::fs::symlink_metadata(e.data.join(n)).is_err(), "{n}");
         }
         assert_eq!(

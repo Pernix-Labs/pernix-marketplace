@@ -448,6 +448,7 @@ fn enter(
                 report: None,
                 reviewer: None,
                 verdict: None,
+                findings: None,
             });
             st.push(item, Op::ReviewOpened { round: n });
         }

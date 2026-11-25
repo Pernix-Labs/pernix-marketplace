@@ -389,6 +389,12 @@ impl Runner<'_> {
                 }
                 .map_err(long)?;
                 rest = r;
+            } else if let Some(r) = rest.strip_prefix("{th}") {
+                let th = route
+                    .thread
+                    .ok_or_else(|| local(1, "internal: route needs a thread"))?;
+                write!(p, "{th}").map_err(long)?;
+                rest = r;
             } else {
                 return Err(local(1, "internal: unknown route placeholder"));
             }
@@ -437,6 +443,7 @@ impl Runner<'_> {
             path: forms::UPLOADS.1,
             id: Some(item),
             query: None,
+            thread: None,
         };
         let p = self.path(&route, None)?;
         let ct = media::content_type(&m).to_owned();

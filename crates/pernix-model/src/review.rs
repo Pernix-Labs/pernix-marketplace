@@ -39,4 +39,7 @@ pub struct ReviewRound {
     pub report: Option<AttachmentId>,
     pub reviewer: Option<ActorRef>,
     pub verdict: Option<Verdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub findings: Option<u16>,
 }

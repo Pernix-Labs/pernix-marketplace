@@ -18,7 +18,7 @@ use crate::id::{AttachmentId, ItemId, NoteId, PostId, SubmissionId, ThreadId};
 use crate::item::{Dependency, Effort, Outcome};
 use crate::note::LineRange;
 use crate::pr::PrState;
-use crate::qa::{CaseResult, QaPhase};
+use crate::qa::{CaseResult, CaseReview, QaPhase};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
 use crate::text::{ContentHash, DispatchId, GitSha, Handle, IdemKey, ProjectKey, RepoKey, TaskId};
@@ -98,6 +98,26 @@ pub struct LoginRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub machine: Option<Box<str>>,
+}
+
+// `POST /api/items/{id}/threads/{th}/read` body.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkRead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub up_to: Option<PostId>,
+}
+
+// Mark-read response.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadMark {
+    pub item: ItemId,
+    pub thread: ThreadId,
+    pub up_to: PostId,
 }
 
 /// `PUT /api/logins`.
@@ -451,6 +471,9 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub moves: Option<[MoveView<'a>; 9]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub skips: Option<Skips>,
 }
 
 /// Seal state of the item's committed files (P3 seals).
@@ -562,6 +585,12 @@ pub struct ThreadView<'a> {
     pub at: Millis,
     pub state: ThreadStateView<'a>,
     pub posts: Vec<PostView<'a>>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub title: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub unread: Option<bool>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -590,6 +619,9 @@ pub struct PostView<'a> {
     pub needs_reply: bool,
     pub images: Cow<'a, [AttachmentId]>,
     pub cites: Cow<'a, [ItemId]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub unread: Option<bool>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -613,6 +645,9 @@ pub struct ReviewView<'a> {
     pub overrides: u8,
     pub held_since: Option<Millis>,
     pub last_reviewed: Option<GitSha>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub cap: Option<u8>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -625,6 +660,9 @@ pub struct RoundView<'a> {
     pub report: Option<AttachmentId>,
     pub reviewer: Option<ActorView<'a>>,
     pub verdict: Option<Verdict>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub findings: Option<u16>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -641,6 +679,12 @@ pub struct QaView<'a> {
     pub rejections: u8,
     pub overrides: u8,
     pub held_since: Option<Millis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub cap: Option<u8>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<CaseReview>>", optional))]
+    pub case_reviews: Cow<'a, [CaseReview]>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1040,6 +1084,9 @@ pub struct DaemonInfo<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub watch_journal: Option<JournalDamage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub read_marks: Option<JournalDamage>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1336,6 +1383,7 @@ mod tests {
             needs_reply: false,
             images: Box::new([]),
             cites: Box::new([]),
+            title: None,
         });
         assert_eq!(CmdTag::of(&k), CmdTag::OpenThread);
         assert_eq!(CmdTag::of(&CommandKind::Resume), CmdTag::Resume);

@@ -1,0 +1,106 @@
+# Journal: 2026-11-25-api-gaps-2
+run: run_c09da0e67412
+
+- 2026-11-25T04:04:06Z run-created — run_c09da0e67412
+- 2026-11-25T04:04:06Z supervised — task task_06e6f92fef90 dispatch ctx_2d69b5312b04
+- 2026-11-25T04:04:55Z dispatch — requirements task_aa80e9ffb5d7 -> A ctx_11df86270df7 term_9da1f222-5b0a-4660-9dad-9ce044126e92
+- 2026-11-25T04:11:12Z gate — ask gate_9ea99ae5d27a on task_aa80e9ffb5d7 (status completed): requirements gate
+- 2026-11-25T04:11:59Z gate — requirements approve (foreman msg_d2f8359a3897): no split; Q1 no baseline after upgrade, never-opened thread shows other-actor posts unread (own criterion); Q2 O1; Q3 O2 if bytes and budget allow else O1 with reason at design gate; Q4 O2 refusal only when per-case data sent; DR5-DR7 accepted; no agent marks unless design needs them; damaged marks never block reads or posts (test)
+- 2026-11-25T04:12:26Z dispatch — requirements amendment task_4adaa1a8028b -> A ctx_d1146c74cfc4 term_d139b98a-bcc3-4e79-80c0-c8fdaa63829b
+- 2026-11-25T04:14:30Z status — requirements.md approved (rulings folded, task_4adaa1a8028b)
+- 2026-11-25T04:14:47Z dispatch — design task_911ebc985f0d -> A ctx_03c65dfd3b54 term_dbd84377-20fc-42bc-9f92-1c41ffb0ef7d
+- 2026-11-25T04:33:09Z gate — ask gate_e4f26a5117af on task_911ebc985f0d (status completed): design gate
+- 2026-11-25T04:34:03Z gate — design approve (foreman msg_a4fd7e4b5836): Q-D1 O1b (paragraph block range + Rust test pinning one output break per source break incl. code-span case + web safe rule); Q-D2 O1; Q-D3 O1 400; RK2 accepted, closeout states render cost and earlier budgets with numbers; unchanged_orca_steps recheck at impl gate, quiet-machine failure -> tell foreman, never loosen; DD1-DD8 in verdict ask
+- 2026-11-25T04:34:12Z dispatch — design amendment task_5884a180c36c -> A ctx_717c38714121
+- 2026-11-25T04:35:41Z status — design.md approved (rulings folded, task_5884a180c36c)
+- 2026-11-25T04:35:50Z dispatch — dag task_ea5871a14717 -> A ctx_d8457af85498
+- 2026-11-25T04:43:19Z gate — ask gate_ecdf58784d21 on task_ea5871a14717 (status completed): dag gate
+- 2026-11-25T04:43:39Z gate — tasks approve (foreman msg_15d00a9b04f7): task 1 gen-ts commit needs no workaround (hook skips linguist-generated with spec-workflow >= 1.1.3); hook block -> [comment-verbosity-ok]; permission refusal -> stop and tell foreman; independent assisted-review before CI evidence run
+- 2026-11-25T04:43:47Z standards — generated-types commit rule updated per foreman msg_15d00a9b04f7
+- 2026-11-25T04:43:50Z dag-materialized — 10 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_c09da0e67412/dag-map.json)
+- 2026-11-25T04:44:25Z dispatch — coord 1 task_5c19aff41c90 -> ctx_9f0735e74f04 worktree spec-1-2; coord 7 task_4d6bfcf46262 -> ctx_7771ae232b69 worktree spec-7
+- 2026-11-25T05:11:31Z worker_done — coord 7, sha f1449c5, pernix-api doctest E0463 under shared-target race; passed alone; verifier reruns G7 clean
+- 2026-11-25T05:11:31Z verify-minted — coord 7 round 1, task task_df3ba779dbbf
+- 2026-11-25T05:11:41Z dispatch — verify coord 7 task_df3ba779dbbf -> ctx_15658fa59dcf (current worktree)
+- 2026-11-25T05:36:31Z worker_done — coord 1, sha edda99f, NewPost.title TS title?: string (absent-when-none) vs design line string|null; CaseReview.note?: string|null; fixture in same commit
+- 2026-11-25T05:36:32Z verify-minted — coord 1 round 1, task task_9656b32426a0
+- 2026-11-25T05:36:47Z dispatch — verify coord 1 task_9656b32426a0 -> ctx_96fb44545d9b (current worktree); coords 2 and 5 wait for a slot
+- 2026-11-25T05:39:28Z rework-minted — coord 7 round 1, task task_7e236148aef2
+- 2026-11-25T05:39:33Z note — coord 7 verify REJECT (env only: concurrent cargo on shared target killed/removed binaries; no code defect). Policy from here: one cargo-running worker at a time (binding single target dir + ruling d); rework task_7e236148aef2 waits for verify 1
+- 2026-11-25T05:59:46Z verdict — coord 1 APPROVE
+- 2026-11-25T05:59:46Z note — verify 1 ran full workspace gate green on e33881c (tasks 1+7 merged), web gate green (entry 40170/40960 B). Record-only design fixes for verdict ask: design.md:205 NewPost.title is string (absent-when-none), not string|null; design.md:40 Thread/ReviewRound/QaState generate no TS files
+- 2026-11-25T05:59:58Z dispatch — coord 2 task_24f8a99df97a -> ctx_34141f699482 worktree spec-2 (serial: rework 7 and coord 5 wait)
+- 2026-11-25T06:22:33Z worker_done — coord 2, sha 59a11eb
+- 2026-11-25T06:22:33Z verify-minted — coord 2 round 1, task task_f0117f8438d0
+- 2026-11-25T06:22:45Z dispatch — verify coord 2 task_f0117f8438d0 (current worktree)
+- 2026-11-25T06:43:22Z verdict — coord 2 APPROVE
+- 2026-11-25T06:43:28Z dispatch — coord 3 task_17be83675c10 worktree spec-3
+- 2026-11-25T07:10:10Z worker_done — coord 3, sha 40ec7c4, R4.1/R4.2 tests pin literal 3, not pernix_rules::ROUND_CAP (pernix-rules not a dep of cli/daemon tests); check against R4.1 text
+- 2026-11-25T07:10:10Z verify-minted — coord 3 round 1, task task_33792d1c84dd
+- 2026-11-25T07:10:17Z dispatch — verify coord 3 task_33792d1c84dd (current worktree)
+- 2026-11-25T07:30:25Z verdict — coord 3 APPROVE
+- 2026-11-25T07:30:25Z note — R4.1/R4.2 tests pin literal 3 (= ROUND_CAP); closeout lists it with the R4 rows
+- 2026-11-25T07:30:31Z dispatch — coord 4 task_ca92bc4c804f worktree spec-4
+- 2026-11-25T07:54:05Z worker_done — coord 4, sha d723f84
+- 2026-11-25T07:54:06Z verify-minted — coord 4 round 1, task task_ca799e49c4f4
+- 2026-11-25T07:54:12Z dispatch — verify coord 4 task_ca799e49c4f4 -> ctx_340938c19cc9 (current worktree)
+- 2026-11-25T08:13:22Z verdict — coord 4 APPROVE
+- 2026-11-25T08:13:28Z dispatch — coord 5 task_8f49f2cd6249 worktree spec-5
+- 2026-11-25T08:24:15Z note — coord 5 scope extension (C): crates/pernix-svc/src/purge.rs KNOWN += reads.json, prefix rule reads.json.*, purge test extended
+- 2026-11-25T08:40:32Z worker_done — coord 5, sha 4b32243, purge.rs scope extension approved by C; reads.json baseline stored as i64 millis, not ISO string as in design example (data dir only, record-only)
+- 2026-11-25T08:40:32Z verify-minted — coord 5 round 1, task task_de5dd384239d
+- 2026-11-25T08:40:38Z dispatch — verify coord 5 task_de5dd384239d (current worktree)
+- 2026-11-25T08:57:14Z verdict — coord 5 APPROVE
+- 2026-11-25T08:57:14Z note — verify 5: pernix-svc tests not in its gate (task 9 workspace gate covers); mark_read save-failure revert path has no test (candidate for assisted review)
+- 2026-11-25T08:57:20Z dispatch — coord 6 task_3c3a317bd2ed worktree spec-6
+- 2026-11-25T08:59:51Z note — coord 6 scope extension (C): pernix-cli run.rs {th} placeholder + svc.rs Route literal; parity ROUTES.len 27
+- 2026-11-25T09:21:30Z worker_done — coord 6, sha cfb0e6a, scope ext run.rs/svc.rs approved; also bumped ROUTES.len in pernix-api routes.rs; changed one assertion in task-5 test damaged_marks_never_block_reads_or_posts (own post marks earlier agent post read, R2.6) - check it still pins R2.17
+- 2026-11-25T09:21:30Z verify-minted — coord 6 round 1, task task_cbb9977cd06c
+- 2026-11-25T09:21:37Z dispatch — verify coord 6 task_cbb9977cd06c (current worktree)
+- 2026-11-25T09:37:56Z verdict — coord 6 APPROVE
+- 2026-11-25T09:37:56Z note — verify 6: no test for DS7 write-failure paths (mark_read revert, own-post write failure); reads.rs:451 comment misleading. Feed to assisted review
+- 2026-11-25T09:38:02Z dispatch — coord 8 task_9a2b69d73762 worktree spec-8
+- 2026-11-25T09:50:32Z worker_done — coord 8, sha 9dab9a7
+- 2026-11-25T09:50:32Z verify-minted — coord 8 round 1, task task_f0d5d6debb47
+- 2026-11-25T09:50:38Z dispatch — verify coord 8 task_f0d5d6debb47 (current worktree)
+- 2026-11-25T10:01:45Z verdict — coord 8 APPROVE
+- 2026-11-25T10:01:50Z dispatch — rework coord 7 task_7e236148aef2 worktree spec-7-rework1
+- 2026-11-25T10:17:39Z worker_done — coord 7, sha 9dab9a7, rework 1: no code change (task 7 code f1449c5); all 7 gates green on spec head 9dab9a7 with a quiet target
+- 2026-11-25T10:17:39Z verify-minted — coord 7 round 2, task task_01505d45c77f
+- 2026-11-25T10:17:46Z dispatch — verify coord 7 round 2 task_01505d45c77f (current worktree, head 9dab9a7)
+- 2026-11-25T10:33:38Z verdict — coord 7 APPROVE
+- 2026-11-25T10:33:38Z note — verify 7 r2: possible edge, markdown.rs:46-52 trims trailing '>'-only line, indented code line of '>' at block end may get to one short. Feed to assisted review
+- 2026-11-25T10:33:45Z note — task_4d6bfcf46262 (coord 7 impl) status failed -> completed by C: worker reported env-only failure, coord 7 approved after rework round 1
+- 2026-11-25T10:33:54Z dispatch — coord 9 task_57548a0e8b20 worktree spec-9
+- 2026-11-25T10:37:45Z note — coord 9: mark-read alloc row missed (4900 allocs at 1000 marks, json! Value tree in Reads::save). C ruled O1: task 9 fixes Reads::save (scope ext reads.rs), bound becomes load + <= 8 and constant in mark count; listed for verdict ask. Other rows pass: item read 896==896 allocs 0.43 ms, mark read 6.4 ms, post 16.4 ms, render 64KiB 1.70 ms, 1MiB 32.7 ms, 10k parse 2.5 ms
+- 2026-11-25T11:02:15Z worker_done — coord 9, sha 1e8740f, scope ext reads.rs Reads::save direct serialize (C ruling O1, bound load + <= 8 constant in mark count; measured +5); render delta +126-129% time, +82-90% HTML vs design estimate, within ceilings (A3)
+- 2026-11-25T11:02:15Z verify-minted — coord 9 round 1, task task_3d89bf4d2905
+- 2026-11-25T11:02:15Z note — coord 9: render delta measured +126-129% time, +82-90% HTML (design estimate +77-82/+41-44); within ceilings; report at verdict ask with RK2 cache threshold
+- 2026-11-25T11:02:23Z dispatch — verify coord 9 task_3d89bf4d2905 (current worktree)
+- 2026-11-25T11:26:24Z verdict — coord 9 APPROVE
+- 2026-11-25T11:26:24Z note — verify 9 nits: reads.rs:111 buffer ~5 B short (one realloc); amendments A1 render-without-lines row cites R6.3 not A3 numbers
+- 2026-11-25T11:26:36Z dispatch — coord 10 task_20935b7a46fd -> ctx_bff12a54049a worktree spec-10, C inputs sent
+- 2026-11-25T11:28:12Z worker_done — coord 10, sha 2be911f
+- 2026-11-25T11:28:12Z verify-minted — coord 10 round 1, task task_a3f02e455094
+- 2026-11-25T11:28:18Z dispatch — verify coord 10 task_a3f02e455094 (current worktree)
+- 2026-11-25T11:29:09Z verdict — coord 10 APPROVE
+- 2026-11-25T11:29:26Z dispatch — all coords approved; closeout worker task_4c85cdccd33f -> ctx_26f8dbebf248 (current worktree, docs/architecture + stale sweep, no web/)
+- 2026-11-25T11:30:55Z closeout — all 10 coords approved; closeout docs 2d1e300 (2 stale comments)
+- 2026-11-25T11:31:30Z note — merged origin/main (cac8745: #22 api-switch, #23 entry diet) into spec branch, no overlap in crates/ or web/src/api
+- 2026-11-25T11:31:30Z dispatch — independent assisted-review round 1 task_d5f947e96c28 -> ctx_d87f656fe079
+- 2026-11-25T11:38:13Z note — review round 1: F1 important (DS7 write-failure paths untested), F2 nit (markdown trailing '>' range short, R6.1), F3 nit (reads.rs buffer), F4 nit (no HTTP test for daemon.readMarks). All valid; fix worker task_46549c35e589 -> ctx_d72a3bcddcb1 worktree spec-review1, test-first
+- 2026-11-25T12:03:16Z dispatch — review fixes 93f5acd merged; independent review round 2 task_3f5547a40af8
+- 2026-11-25T12:20:06Z note — review round 2: 3 nits, no important (F1 markdown nested-quote range regression from round-1 fix; F2 no test pins reads buffer capacity; F3 cases:[] vs absent fingerprint 409). Fix worker task_0564b074dc8b test-first; no third review round (cap 2), fixes listed in verdict ask
+- 2026-11-25T12:32:48Z note — foreman msg_4b8136e2df45: (1) independent verifier on round-2 fix commits only; (2) main merged (done 20dab8a), rerun gen-ts + web gate, web hand-written untouched; (3) reproduce pernix-store ssh_default_skipped_when_user_has_one failure in ubuntu non-root container, fix test-first as separate commit if env assumption else report; (4) optional if <1h each and additive: BoardEntry skips, restore emits history op/live event
+- 2026-11-25T12:33:28Z dispatch — foreman (3) ssh test repro task_5fe215f4b292 -> ctx_34e2476b7d1c worktree spec-ssh (container build, no shared target); web/ hand-written diff vs origin/main empty (checked by C)
+- 2026-11-25T12:39:08Z note — foreman (3): ssh_default_skipped_when_user_has_one does NOT reproduce in fresh ubuntu:24.04 non-root container (git 2.43.0) at 93f5acd (3/3) or main 98ba47d; Scratch::env sets GIT_CONFIG_GLOBAL; original record gone. No commit. CI evidence Linux run rechecks; report to foreman
+- 2026-11-25T12:48:35Z dispatch — round-2 fixes 600beab merged; foreman (1) fix-commit verifier task_ef74e4594342 -> ctx_48c16a2c61c6 worktree spec-fixverify; foreman (4) read-only sizing task_21fe7b9b0598 -> ctx_2c7a93c78a02 (no cargo)
+- 2026-11-25T12:50:23Z note — foreman (4) sizing: O1 BoardEntry.skips small+additive (wire field ts optional, core.rs entry(), board_moves test) -> do after fix verifier; O2 restore: live event already exists (log.report seal-restored, pinned seal.rs:271-276; web re-reads on any event); history op not small (new Op union member, re-tampers sealed history, old builds Corrupt, restore not a Command) -> leave, report to foreman
+- 2026-11-25T12:52:26Z note — foreman (1) fix-commit verifier APPROVE: product-fix tests fail on parent (per_line_marks r1/r2, empty_cases_replay_as_absent, buffer test via mutation), DS7 and readMarks tests are coverage pins passing on parent; regression on 600beab green (api 82, reads 13, daemon alloc 3 auth 12 threads 10, rules qa 15, cli markdown 2)
+- 2026-11-25T12:52:34Z dispatch — foreman (4) O1 BoardEntry.skips task_1da8c7ecfb31 -> ctx_95ee070398c1 worktree spec-skips
+- 2026-11-25T13:17:10Z note — foreman (4) O1 BoardEntry.skips shipped 4bd306b (test board_moves_equal_item_moves_per_viewer; board budgets hold: body 321661 B <= 400000, board read 2 allocs); O2 left (closeout section 6)
+- 2026-11-25T13:17:49Z note — local CI evidence worker task_135b8adc1fd5 -> ctx_c3799bdf3728 on 89200b5 (J1 cargo macOS, J2 web macOS, J3 Windows cross-clippy, J4 check + J5 cargo in ubuntu:24.04 non-root), AC power, caffeinate -s, own scratch target
+- 2026-11-25T14:06:43Z note — CI evidence 89200b5: J1 cargo macOS 2908 passed 0 failed 12 ignored; J2 web vitest 1124, e2e 768 passed 77 skipped; J3 Windows cross-clippy pass; J4 check 232/232; J5 cargo ubuntu non-root 1924 passed 1 failed (pr_data http_pr_data_runs_no_gh ETXTBSY executing fresh gh stub, untouched since #21, passed in all-features run; plain run stopped early); ssh test passed. J5 rerun task_59f2485a4768 -> ctx_d03c96d59d82
+- 2026-11-25T14:28:51Z note — J5 rerun 89200b5 PASS: test --workspace 1324/0/4, --all-features 1348/0/6, -p pernix-orca 237/0/0, job 2909/0/10; pr_data and ssh tests pass in both steps
+- 2026-11-25T14:29:53Z gate — ask gate_fe73263c8eb5 on task_4c85cdccd33f (status completed): PR #24 verdict
+- 2026-11-25T14:29:53Z note — PR https://github.com/Pernix-Labs/pernix-marketplace/pull/24 opened at 076d128; GitHub jobs refused (billing, all fail in 2s, not rerun); local evidence on 89200b5 (076d128 differs by journal.md only)

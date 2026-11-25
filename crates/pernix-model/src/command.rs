@@ -11,7 +11,7 @@ use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
 use crate::item::{Effort, Until};
 use crate::note::LineRange;
 use crate::pr::{Check, Ci, PrVerdict};
-use crate::qa::{CaseResult, Waiver};
+use crate::qa::{CaseResult, CaseReview, Waiver};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
 use crate::text::{
@@ -171,6 +171,9 @@ pub enum CommandKind {
     RecordReview {
         report: NewAttachment,
         verdict: Verdict,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        findings: Option<u16>,
     },
     RecordQaCases {
         file: NewAttachment,
@@ -179,6 +182,9 @@ pub enum CommandKind {
     RecordCaseReview {
         report: NewAttachment,
         verdict: Verdict,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        cases: Option<Box<[CaseReview]>>,
     },
     RecordRun {
         report: NewAttachment,
@@ -290,4 +296,7 @@ pub struct NewPost {
     pub needs_reply: bool,
     pub images: Box<[NewAttachment]>,
     pub cites: Box<[ItemId]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub title: Option<Box<str>>,
 }
