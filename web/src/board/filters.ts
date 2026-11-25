@@ -53,11 +53,13 @@ export function searchText(text: string): void {
   const t = text.trim();
   if (!search) {
     if (t === "") return;
-    hits.set({ text: t, ids: null, pending: false });
+    // Pending until the first answer (R2.7); search.ts keeps it for the same text.
+    hits.set({ text: t, ids: null, pending: true });
     const p = import("./search");
     search = p;
     p.catch(() => {
       if (search === p) search = null;
+      hits.set({ ...hits.get(), pending: false });
     });
   }
   // Chained on one promise, so calls apply in order (a clear drops an earlier text).

@@ -277,3 +277,30 @@ test("entry loads search on the first non-empty text, local match until then", a
   await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
   expect(q.sent.map((s) => s.text)).toEqual(["x"]);
 });
+
+test("the first entry search pends while its request is in flight (R2.7)", async () => {
+  fresh();
+  vi.resetModules();
+  const f = await import("./filters");
+  f.searchText("about");
+  expect(f.hits.get()).toEqual({ text: "about", ids: null, pending: true });
+  await vi.dynamicImportSettled();
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  expect(q.sent.map((s) => s.text)).toEqual(["about"]);
+  expect(f.hits.get().pending).toBe(true);
+  await settle(0, found("A-2"));
+  expect(f.hits.get()).toEqual({ text: "about", ids: new Set(["A-2"]), pending: false });
+});
+
+test("a failed search chunk load clears pending, local match stays (R2.6)", async () => {
+  fresh();
+  vi.resetModules();
+  vi.doMock("./search", () => {
+    throw new Error("chunk");
+  });
+  const f = await import("./filters");
+  f.searchText("login");
+  await vi.dynamicImportSettled();
+  expect(f.hits.get()).toEqual({ text: "login", ids: null, pending: false });
+  vi.doUnmock("./search");
+});
