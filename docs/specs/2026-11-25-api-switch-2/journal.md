@@ -52,3 +52,8 @@ run: run_8e3b034e7f50
 - 2026-11-25T16:14:51Z note — fix round 1: task task_6435b0aa4bf9 dispatch ctx_656056ccf662 (F1-F11, V1-V3); then verifier, then task 6
 - 2026-11-25T16:28:36Z note — fix round 1 done (HEAD bd0450c; vitest 1171, e2e 820/78; entry 39990; B14 paint 340 ms, gutter 38-40 ms); verifier task_af23726922a1 dispatch ctx_1e578858c04b
 - 2026-11-25T16:33:36Z note — fix round 1 verified APPROVE (msg_df4610ce65ad, HEAD bd0450c). CLOSEOUT MUST ALSO COVER: amendments.md A1-A5 (B14 rulings, lazy gutter; supersede design DS11/DS12) in deviations and verdict list; N2: amendments A1/DS12 say pick() and only the focused block -> shipped is snap() and focused block plus neighbours (record in closeout); N1 nit not fixed: AnnotateView line-cell Math.abs(focused - i) <= 1 with focused=-1 always places block 0 (harmless, listed); DD6 (two .px-annotate__block--note counts); review round 1 table F1-F14 + V1-V3 with commits a7af356..bd0450c; requirement-name drift (R10 table e2e name 'Code Review card shows the served round cap' -> reports.spec.ts 'Code Review rounds show finding counts and round cap'); B14 final numbers from fix-round verifier (1 MiB paint 351.5 ms, gutter 48.4 ms, 57 buttons, 64 KiB 24.4/3.2 ms) plus A/B evidence for budget 1
+- 2026-11-25T16:37:38Z worker_done — coord 6, sha 94b8a9d, full web gate green on dc52f26; closeout.md written
+- 2026-11-25T16:37:39Z verify-minted — coord 6 round 1, task task_6c11ad9f11eb
+- 2026-11-25T16:39:13Z verdict — coord 6 APPROVE
+- 2026-11-25T16:39:33Z note — all coords approved (task 6 verify msg_c1e1509bc245); closeout doc sweep task task_3f2c6007d49a dispatch ctx_64e5ddbdb661
+- 2026-11-25T16:41:44Z closeout — doc sweep 8c229ca (5 stale comments); tasks.md completedAt 2026-11-25T16:41:44Z
