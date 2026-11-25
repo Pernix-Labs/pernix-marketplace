@@ -1,6 +1,7 @@
 //! Q3 compatibility: item files written before spec api-gaps load, render byte-identical
 //! and keep their seal (R12.7, test 1); files carrying every new key round-trip byte-stable
-//! (R12.8, test 2).
+//! (R12.8, test 2). Spec api-gaps-2 extends both: F4-F6 absent means today's meaning (R1.4,
+//! R7.3) and F4-F6 present round-trip byte-stable (R7.4).
 
 #[allow(dead_code)]
 mod support;
@@ -15,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_idem_key, parse_machine_name};
 use pernix_model::{
-    ActorRef, Channel, Check, CheckState, Ci, Field, ItemType, LwwLoss, Millis, Op, SealCheck,
-    Stage, Status,
+    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Field, Id, ItemType, LwwLoss, Millis, Op,
+    Post, SealCheck, Stage, Status, Thread, ThreadState, Verdict,
 };
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
@@ -105,7 +106,9 @@ fn generate_item_sealed() {
     copy_dir(&repo.item_dir(it.id).unwrap(), &out);
 }
 
-/// R12.7: main-era item dirs parse, re-render byte-identical, and the sealed one checks `Match`.
+/// R12.7, R1.4, R7.3: main-era item dirs parse with F4-F6 absent (thread titles `None`, round
+/// `findings` `None`, `case_reviews` empty), loading writes nothing, they re-render
+/// byte-identical, and the sealed one checks `Match`.
 #[test]
 fn main_era_files_load() {
     let s = Scratch::new();
@@ -116,6 +119,16 @@ fn main_era_files_load() {
         let want = files(&fixture);
         let mut buf = Vec::new();
         let (item, _) = load_dir(&fixture, &mut buf).unwrap();
+        assert!(!item.threads.is_empty() || name == "item-sealed", "{name}");
+        assert!(item.threads.iter().all(|t| t.title.is_none()), "{name} F4");
+        assert!(!item.review.rounds.is_empty(), "{name}");
+        assert!(
+            item.review.rounds.iter().all(|r| r.findings.is_none()),
+            "{name} F5"
+        );
+        assert!(item.qa.case_review.is_some(), "{name}");
+        assert!(item.qa.case_reviews.is_empty(), "{name} F6");
+        assert_eq!(files(&fixture), want, "{name} load wrote");
         let dir: PathBuf = repo
             .data_dir()
             .join(LOGIN)
@@ -127,6 +140,12 @@ fn main_era_files_load() {
         assert_eq!(sealed, name == "item-sealed");
         let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
         assert_eq!(got, item, "{name}");
+        let mut loaded = files(&dir);
+        if sealed {
+            loaded.push(("seal".into(), fs::read(fixture.join("seal")).unwrap()));
+            loaded.sort();
+        }
+        assert_eq!(loaded, want, "{name} load wrote");
         let staging = s.root.join("staging");
         let t = save_dir(&dir, &item, &mut p, &staging, Millis(9), &mut buf, None).unwrap();
         let seal_only: &[PathBuf] = if sealed { &[dir.join("seal")] } else { &[] };
@@ -144,7 +163,8 @@ fn main_era_files_load() {
 
 /// R12.8: an item written by this spec with every F1 key (`state.json` PR `checks`, `runUrl`;
 /// `pr-ci` op `checks`, `runUrl`) and every F3 key (`item.md` `machine`; `lww` line `fields`,
-/// `wonOn`, `lostOn`) loads and re-renders byte-identical.
+/// `wonOn`, `lostOn`) loads and re-renders byte-identical; so do F4 (thread open line `title`),
+/// F5 (round `findings`) and F6 (`state.json` qa `caseReviews`) (R7.4).
 #[test]
 fn new_keys_round_trip() {
     let s = Scratch::new();
@@ -175,6 +195,35 @@ fn new_keys_round_trip() {
     let pr = it.pr.as_mut().unwrap();
     pr.checks = Some(checks.clone().into_boxed_slice());
     pr.run_url = Some(run_url.into());
+    it.review.rounds.last_mut().unwrap().findings = Some(3);
+    it.qa.case_reviews = vec![
+        CaseReview {
+            case: "docs/test-cases/feature/a.md".into(),
+            verdict: Verdict::ChangesRequested,
+            note: Some("Step 3 has no expected result".into()),
+        },
+        CaseReview {
+            case: "docs/test-cases/feature/b.md".into(),
+            verdict: Verdict::Pass,
+            note: None,
+        },
+    ];
+    it.threads.push(Thread {
+        id: Id::from_raw([0x3f, 0x9a, 0x01, 0xc2, 0x01]),
+        opened_by: ActorRef::Human,
+        at: Millis(58),
+        state: ThreadState::Open,
+        posts: vec![Post {
+            id: Id::from_raw([0x3f, 0x9a, 0x01, 0xc2, 0x02]),
+            author: ActorRef::Human,
+            at: Millis(58),
+            body: "Which budget?".into(),
+            needs_reply: true,
+            images: Box::new([]),
+            cites: Box::new([]),
+        }],
+        title: Some("Retry budget for flaky CI".into()),
+    });
     let mut ev = |key: &str, actor, channel, op| {
         let fp = it.history.len() as u64 + 1;
         it.history.append(
@@ -228,6 +277,12 @@ fn new_keys_round_trip() {
     assert!(
         state.contains("\"checks\"") && state.contains("\"runUrl\""),
         "F1a: {state}"
+    );
+    assert!(state.contains("\"caseReviews\""), "F6: {state}");
+    assert!(text("reviews.jsonl").contains("\"findings\":3,"), "F5");
+    assert!(
+        text("threads/th_3f9a01c201.jsonl").contains("\"title\":\"Retry budget for flaky CI\""),
+        "F4"
     );
     let history = text("history.jsonl");
     for key in [

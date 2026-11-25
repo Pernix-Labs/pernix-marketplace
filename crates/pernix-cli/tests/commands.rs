@@ -7,7 +7,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::support::Daemon;
-use common::support::world::handle;
+use common::support::world::{handle, human, ok, one_repo, seed_session};
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
     Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
@@ -1111,4 +1111,120 @@ fn qa_case_review_case_flag() {
         {"case": ca, "verdict": "changes-requested", "note": "Step 3: none"},
     ]);
     assert_eq!(v["itemView"]["qa"]["caseReviews"], want, "{v}");
+}
+
+/// R7.6: `item show --json` prints the UI listener's `GET /api/items/{id}` body byte for byte,
+/// for an item carrying a titled thread with an unread post, a round with findings, the caps
+/// and per-case verdicts.
+#[test]
+fn item_show_json_equals_http() {
+    let mut d = Daemon::new("cli-show-json");
+    d.procs = Some(common::support::outside_peer());
+    one_repo(&d, "alice", &[A, B, C, D]);
+    let session = seed_session(&d);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&fakes).unwrap();
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let x = w.create("one-off", "Parity");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    // Past the read baseline (daemon start on a frozen clock): the agent's post is unread.
+    d.clock.advance(1_000);
+    let title = "Retry budget for flaky CI";
+    w.ok(
+        a,
+        &["thread", "open", &x, "--body", "question", "--title", title],
+    );
+    w.ok(a, &["item", "branch", &x, "feat/parity"]);
+    w.ok(a, &["item", "pushed", &x, &sha(1)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-1.md", b"report\n");
+    let args = [
+        "review",
+        "record",
+        &x,
+        &rep,
+        "--verdict",
+        "pass",
+        "--findings",
+        "2",
+    ];
+    w.ok(b, &args);
+    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    let case = "docs/test-cases/feature/login.md";
+    let cases = w.file("cases.md", b"a\n");
+    w.ok(c, &["qa", "cases", &x, &cases, "--path", case]);
+    let cr = w.file("case-review.md", b"ok\n");
+    let verdict = format!("{case}=changes-requested:Step 3: none");
+    let args = [
+        "qa",
+        "case-review",
+        &x,
+        &cr,
+        "--verdict",
+        "changes-requested",
+        "--case",
+        &verdict,
+    ];
+    w.ok(q, &args);
+
+    let cli = expect(&d, &fakes, &[], &["--json", "item", "show", &x], 0);
+    let v = roundtrip!(ItemView<'_>, cli);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = rt.block_on(human(&d, &session).get(&format!("/api/items/{x}")));
+    assert_eq!(ok(&r), v);
+    assert_eq!(cli.strip_suffix('\n').unwrap().as_bytes(), &r.body[..]);
+    let t = &v["threads"][0];
+    assert_eq!(
+        (&t["title"], &t["unread"]),
+        (&title.into(), &true.into()),
+        "{v}"
+    );
+    assert_eq!(v["review"]["rounds"][0]["findings"], 2, "{v}");
+    assert_eq!(v["review"]["cap"], 3, "{v}");
+    assert_eq!(v["qa"]["cap"], 3, "{v}");
+    let want = serde_json::json!([
+        {"case": case, "verdict": "changes-requested", "note": "Step 3: none"},
+    ]);
+    assert_eq!(v["qa"]["caseReviews"], want, "{v}");
+    d.stop();
 }
