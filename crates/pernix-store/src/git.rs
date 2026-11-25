@@ -3,15 +3,17 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 
+#[cfg(test)]
+use crate::child::DRAIN_GRACE;
+use crate::child::{self, Out};
 use crate::error::{GitOp, StoreError};
 
 /// Env overrides for every git child; tests inject a scratch HOME and config (R18).
@@ -32,17 +34,9 @@ pub(crate) const MIN_VERSION: (u32, u32, u32) = (2, 31, 0);
 const NEED: &str = "2.31.0";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
-const POLL: Duration = Duration::from_millis(20);
-/// Exit check spacing once both pipes hit EOF: exit is imminent, so poll tightly.
-const EXIT_POLL: Duration = Duration::from_micros(200);
-/// How long a finished child's pipes may stay open (a grandchild holds them) before we stop
-/// waiting and return what was drained.
-const DRAIN_GRACE: Duration = Duration::from_secs(1);
 const BUSY_LADDER_MS: [u64; 6] = [20, 40, 80, 160, 320, 640];
 const STALE_LOCK: Duration = Duration::from_secs(10);
 const STDERR_MAX: usize = 512;
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A resolved git binary plus the fixed prefix and env every call uses.
 #[derive(Clone, Debug)]
@@ -58,13 +52,6 @@ pub(crate) struct Git {
     pub(crate) common: Option<PathBuf>,
     /// Admin dir name of the data worktree under `<common>/worktrees/`.
     pub(crate) data_wt: Option<OsString>,
-}
-
-/// What a finished child left behind.
-struct Out {
-    code: Option<i32>,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
 }
 
 impl Git {
@@ -318,98 +305,13 @@ fn child_env(env: &GitEnv) -> BTreeMap<OsString, OsString> {
     map
 }
 
-/// Runs to exit or `limit`; `Ok(None)` = killed on timeout. Pipes drain on detached threads and are
-/// awaited at most `DRAIN_GRACE` after exit, so a grandchild that keeps them open (an ssh
-/// ControlMaster) cannot stall the call.
-fn spawn_wait(
-    mut cmd: Command,
-    input: Option<&[u8]>,
-    limit: Duration,
-) -> std::io::Result<Option<Out>> {
-    cmd.stdin(if input.is_some() {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    })
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+/// `child::run` that counts each spawned git child in `SPAWNS`.
+fn spawn_wait(cmd: Command, input: Option<&[u8]>, limit: Duration) -> std::io::Result<Option<Out>> {
+    let out = child::run(cmd, input, limit, None);
+    if out.is_ok() {
+        SPAWNS.fetch_add(1, Ordering::Relaxed);
     }
-    let mut child = cmd.spawn()?;
-    SPAWNS.fetch_add(1, Ordering::Relaxed);
-    let (eof_tx, eof) = mpsc::channel();
-    let stdout = drain(child.stdout.take(), eof_tx.clone());
-    let stderr = drain(child.stderr.take(), eof_tx);
-    if let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), input) {
-        let bytes = bytes.to_vec();
-        // Detached: write errors (child exited early) surface as the child's own exit status, and
-        // a grandchild holding stdin must not stall the call.
-        thread::spawn(move || drop(pipe.write_all(&bytes)));
-    }
-    let Some(code) = wait(&mut child, &eof, limit)? else {
-        return Ok(None);
-    };
-    // Both drains done disconnects the channel; a held pipe times out instead.
-    let _ = eof.recv_timeout(DRAIN_GRACE);
-    let take =
-        |b: &Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap_or_else(|e| e.into_inner()));
-    Ok(Some(Out {
-        code,
-        stdout: take(&stdout),
-        stderr: take(&stderr),
-    }))
-}
-
-/// Reads `pipe` to EOF into the shared buffer; dropping `eof` at the end wakes `wait`.
-fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> Arc<Mutex<Vec<u8>>> {
-    let buf = Arc::new(Mutex::new(Vec::new()));
-    let out = Arc::clone(&buf);
-    thread::spawn(move || {
-        if let Some(mut p) = pipe {
-            let mut chunk = [0u8; 8192];
-            loop {
-                match p.read(&mut chunk) {
-                    Ok(0) => break,
-                    Ok(n) => out
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .extend_from_slice(&chunk[..n]),
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(_) => break,
-                }
-            }
-        }
-        drop(eof);
-    });
-    buf
-}
-
-/// Sleeps until both pipes close (the child is exiting) or 20 ms pass, then checks for exit;
-/// kills at `limit` and returns `None`. No fixed floor per call.
-fn wait(
-    child: &mut Child,
-    eof: &Receiver<()>,
-    limit: Duration,
-) -> std::io::Result<Option<Option<i32>>> {
-    let start = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status.code()));
-        }
-        let left = limit.saturating_sub(start.elapsed());
-        if left.is_zero() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(None);
-        }
-        match eof.recv_timeout(left.min(POLL)) {
-            Err(RecvTimeoutError::Disconnected) => thread::sleep(left.min(EXIT_POLL)),
-            Ok(()) | Err(RecvTimeoutError::Timeout) => {}
-        }
-    }
+    out
 }
 
 fn missing_or_io(e: &std::io::Error, bin: &Path) -> StoreError {

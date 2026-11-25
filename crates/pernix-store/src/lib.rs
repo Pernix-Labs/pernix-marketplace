@@ -1,6 +1,7 @@
 //! Pernix item storage: file format, worktree, index, sync.
 
 mod attach;
+pub mod child;
 mod crash;
 mod error;
 mod frontmatter;
@@ -31,6 +32,7 @@ pub use remote::{
     PushResult, RemoteInfo,
 };
 pub use repo::{Due, Outcome, Repo, RepoOpts, Staged};
+pub use text::parse_utc_seconds;
 
 /// Thin convenience for P5: the open repos and one index over them (design "Public API").
 pub struct Store {

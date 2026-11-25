@@ -117,6 +117,15 @@ pub(crate) fn parse_time(s: &str) -> Option<Millis> {
     (!(DATE_MIN..DATE_END).contains(&ms)).then_some(Millis(ms))
 }
 
+/// GitHub's `YYYY-MM-DDTHH:MM:SSZ` (exactly 20 bytes), with `parse_time`'s range checks.
+pub fn parse_utc_seconds(s: &str) -> Option<Millis> {
+    let b = s.as_bytes();
+    if b.len() != 20 || b[19] != b'Z' {
+        return None;
+    }
+    parse_time(&format!("{}.000Z", &s[..19]))
+}
+
 /// `human` | `system` | `<handle> <agent> <model>[ foreman]` (D7).
 pub(crate) struct ActorText<'a>(pub &'a Actor);
 
@@ -589,6 +598,36 @@ mod tests {
             "99999999999999999999",
         ] {
             assert_eq!(parse_time(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn parse_utc_seconds_valid_range_length() {
+        for (text, ms) in [
+            ("1970-01-01T00:00:00Z", 0),
+            ("2026-11-17T08:40:02Z", 1_794_904_802_000),
+            ("2000-02-29T00:00:00Z", 951_782_400_000),
+            ("9999-12-31T23:59:59Z", DATE_END - 1000),
+        ] {
+            assert_eq!(parse_utc_seconds(text), Some(Millis(ms)), "{text}");
+        }
+        for bad in [
+            "",
+            "0",
+            "2026-02-29T00:00:00Z",
+            "2026-13-01T00:00:00Z",
+            "2026-01-01T24:00:00Z",
+            "2026-01-01T00:60:00Z",
+            "2026-01-01T00:00:60Z",
+            "2026-01-01T00:00:00z",
+            "2026-01-01 00:00:00Z",
+            "2026-01-01T00:00:00.000Z",
+            "2026-01-01T00:00:00+00:00",
+            "2026-01-01T00:00:0Z",
+            "12026-01-01T00:00:00Z",
+            "2026-01-01T00:00:0\u{e9}",
+        ] {
+            assert_eq!(parse_utc_seconds(bad), None, "{bad:?}");
         }
     }
 
