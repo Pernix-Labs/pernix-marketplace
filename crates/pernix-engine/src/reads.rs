@@ -107,9 +107,18 @@ impl Reads {
         let mut marks: Vec<(ItemId, ThreadId, PostId)> =
             self.marks.iter().map(|(&(i, t), &p)| (i, t, p)).collect();
         marks.sort_unstable_by_key(|&(i, t, _)| (i, t));
-        let mut text = serde_json::json!({ "baseline": self.baseline, "marks": marks }).to_string();
-        text.push('\n');
-        write_atomic(data, FILE, &text)
+        // Serialized directly (no `Value` tree): allocations constant in the mark count.
+        let mut text = Vec::with_capacity(32 + marks.len() * 50);
+        text.extend_from_slice(b"{\"baseline\":");
+        serde_json::to_writer(&mut text, &self.baseline)?;
+        text.extend_from_slice(b",\"marks\":");
+        serde_json::to_writer(&mut text, &marks)?;
+        text.extend_from_slice(b"}\n");
+        write_atomic(
+            data,
+            FILE,
+            std::str::from_utf8(&text).map_err(io::Error::other)?,
+        )
     }
 }
 
