@@ -115,3 +115,17 @@ run: run_255b5f3b9732
 - 2026-11-24T23:29:59Z verify-minted — coord 10 round 2, task task_3ca6c66a7b90
 - 2026-11-24T23:30:06Z note — coord 10 rework merged 334c550; verify-11 started
 - 2026-11-24T23:40:14Z note — state: 1-9 approved; 10 verify r2 pending; 11-14 verify r1 pending (11 running); 15 impl running (ctx_aa4837d5681e, spec-15). Next after DAG: pre-PR fix worker (fix list a-f + deviation amendments), closeout (.gitattributes, R5.10 note, req-to-test table), merge main (threads-docs-ui #19) + gen-ts, assisted-review, local CI evidence (macOS jobs + ubuntu:24.04 docker if docker info ok), verdict ask
+- 2026-11-24T23:41:21Z worker_done — coord 15, sha b5d39f8, budgets: search 2 allocs/0.07 ms, item read +2/0.38 ms, tampered 23 ms, show changes 37 ms/386 KB, restore 42 ms, warm pass 185-207 ms
+- 2026-11-24T23:41:21Z verify-minted — coord 15 round 1, task task_49234639627d
+- 2026-11-24T23:41:25Z note — coord 15 merged (b5d39f8), all budgets hold; verify-12 started
+- 2026-11-24T23:51:20Z verdict — coord 11 APPROVE
+- 2026-11-24T23:51:24Z note — coord 11 approved (Human board 0.36 ms/318 KB, agent max hold 4.06 ms, agent total 27 ms); verify-13 started
+- 2026-11-25T00:00:17Z verdict — coord 13 APPROVE
+- 2026-11-25T00:00:17Z standards — fake-orca rebuild after clean; explicit unset lines
+- 2026-11-25T00:00:47Z verdict — coord 12 APPROVE
+- 2026-11-25T00:00:47Z note — coord 12 approved. Fix list (g): store_error_at (pernix-engine/src/lib.rs) leaves StoreErrorView.item None for the 4 restore codes; (h) add a test that the restore commit lands in pernix history (R4.4) unless a store test already covers it
+- 2026-11-25T00:16:36Z verdict — coord 14 APPROVE
+- 2026-11-25T00:16:36Z note — coord 14 approved (311 passed). Fix list (i): --skip-reason without --skip is sent and silently ignored (pernix-cli build.rs:664) -> refuse as usage error with test
+- 2026-11-25T00:16:53Z verdict — coord 10 APPROVE
+- 2026-11-25T00:16:53Z note — coord 10 approved r2. Amendment: DS3 fold is per-char char::to_lowercase on needle, description and title (design.md:107 says str::to_lowercase)
+- 2026-11-25T00:17:24Z note — coords 1-14 approved; verify-15 running; pre-PR fix spec at .claude/orca-spec/runs/run_255b5f3b9732/prefix-spec.md (items a-k); handoff at .spec-workflow/caf08d3a-6a2d-469e-9fa8-5afab3d94d88/handoff.md
