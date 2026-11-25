@@ -13,6 +13,7 @@ import type {
 import { KINDS, sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
+import { useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
 import { Link } from "../router";
@@ -39,6 +40,7 @@ import { toast } from "../ui/toasts";
 import type { Answer, Kind } from "./confirm";
 import { part } from "./panels";
 import { prView } from "./pr";
+import { sealView } from "./seal";
 
 const confirm = part("Confirm", () => import("./confirm"));
 
@@ -87,7 +89,7 @@ export function humanActions(v: ItemView) {
         assertNever(r, "");
     }
   }
-  return { review, merge, cap };
+  return { review, merge, cap, restore: sealView(v)?.restore === true };
 }
 export type HeaderAction = "planned" | "move" | "edit" | "pr";
 
@@ -119,6 +121,7 @@ export function Header({
   set(v: ItemView, events: EventView[]): void;
   fresh(): Promise<ItemView | null>;
 }) {
+  const { writable } = useLive();
   const move = canMove && !terminal(v);
   const planned =
     move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
@@ -233,8 +236,7 @@ export function Header({
     const r = await a.send(reason);
     const shown = askRef.current?.send === a.send;
     if (r.ok) {
-      const { itemView, events } = r.applied;
-      if (itemView) set(itemView, events);
+      if (r.applied?.itemView) set(r.applied.itemView, r.applied.events);
       else void fresh();
       toast("success", mod.DONE[a.kind]);
       announcement.set(mod.DONE[a.kind]);
@@ -306,11 +308,17 @@ export function Header({
         Review {docLabel(d)}
       </Link>,
     );
-  const askButton = (kind: Kind, variant: "primary" | "danger", label: string) => (
+  const askButton = (
+    kind: Kind,
+    variant: "primary" | "danger",
+    label: string,
+    disabled?: boolean,
+  ) => (
     <Button
       key={kind}
       variant={variant}
       size={size}
+      disabled={disabled}
       onClick={() => openAsk(kind)}
       onPointerEnter={confirm.prefetch}
       onFocus={confirm.prefetch}
@@ -320,6 +328,8 @@ export function Header({
   );
   if (human.merge) actions.push(askButton("merge", "primary", "Approve merge"));
   if (human.cap) actions.push(askButton("override", "danger", "Override"));
+  if (human.restore)
+    actions.push(askButton("restore", "danger", "Restore sealed version", !writable));
 
   return (
     <div class="px-ihead">

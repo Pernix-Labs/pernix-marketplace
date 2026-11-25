@@ -21,7 +21,7 @@ import { SEARCH_DEBOUNCE_MS, searchText } from "./search";
 const q = vi.hoisted(() => ({
   sent: [] as Array<{ text: string; res: (r: Result<SearchHits>) => void }>,
 }));
-vi.mock("../client/routes", () => ({
+vi.mock("../client/search", () => ({
   boardSearch: (text: string) => new Promise((res) => q.sent.push({ text, res })),
 }));
 

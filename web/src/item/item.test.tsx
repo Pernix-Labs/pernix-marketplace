@@ -1,7 +1,7 @@
 import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { attachment, item, movesFor } from "../../e2e/fake/fixtures";
+import { attachment, item, movesFor, tamperedItem } from "../../e2e/fake/fixtures";
 import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
@@ -609,6 +609,48 @@ describe("approvals", () => {
     toggle?.onChange(true);
     await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
   });
+});
+
+describe("tampered notice", () => {
+  test("body names the files; Show changes prefetches, its chunk loads only on the gesture", async () => {
+    const { changes } = await import("./panels");
+    const load = vi.spyOn(changes, "load").mockResolvedValue({ ShowChanges: () => <span /> });
+    const prefetchSpy = vi.spyOn(changes, "prefetch").mockImplementation(() => {});
+    const view = tamperedItem(ID, [
+      { path: "item.md", change: "changed" },
+      { path: "shot.png", change: "added" },
+    ]);
+    state.view = view;
+    const n = noticeFor(view);
+    expect(n?.body).toBe("2 files differ from the seal: item.md, shot.png.");
+    expect(n?.action).toEqual({ label: "Show changes", changes: true });
+    let btn: { onClick(): void; onPointerEnter(): void; onFocus(): void } | undefined;
+    const prev = options.vnode;
+    options.vnode = (x) => {
+      if ((x.props as { children?: unknown }).children === "Show changes")
+        btn = x.props as unknown as typeof btn;
+      prev?.(x);
+    };
+    let s: string;
+    try {
+      s = html(<ItemPage params={{ id: ID }} />);
+    } finally {
+      options.vnode = prev;
+      state.view = null;
+    }
+    expect(s).toContain("2 files differ from the seal: item.md, shot.png.");
+    expect(s).toMatch(/px-btn--secondary px-btn--sm"[^>]*>Show changes</);
+    expect(load).not.toHaveBeenCalled();
+    btn?.onPointerEnter();
+    btn?.onFocus();
+    expect(prefetchSpy).toHaveBeenCalledTimes(2);
+    btn?.onClick();
+    expect(load).toHaveBeenCalledOnce();
+    load.mockRestore();
+    prefetchSpy.mockRestore();
+  });
+  test("no tampered list: no action", () =>
+    expect(noticeFor(v({ seal: "mismatch" }))?.action).toBeUndefined());
 });
 
 describe("lazy parts", () => {

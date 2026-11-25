@@ -1,18 +1,12 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Error as ApiError } from "../api";
 import { call, configureClient } from "./http";
-import {
-  action,
-  board,
-  boardSearch,
-  command,
-  createItem,
-  exchange,
-  item,
-  notes,
-  restoreSeal,
-  sealChanges,
-} from "./routes";
+import * as routes from "./routes";
+import { action, board, command, createItem, exchange, item, notes } from "./routes";
+import * as seal from "./seal";
+import * as search from "./search";
 
 type Req = { url: string; init: RequestInit };
 let reqs: Req[];
@@ -123,16 +117,78 @@ test("path params encoded, query nulls dropped", async () => {
   expect(reqs[1].url).toBe("/api/board?project=p+q");
 });
 
-test("board search, seal changes and restore: method, path, query, key", async () => {
-  await boardSearch("a b&c");
-  await sealChanges("it/1");
-  await restoreSeal("it/1", "k-1");
-  await restoreSeal("it/1");
-  const [s, c, r, fresh] = reqs;
-  expect([s.init.method, s.url]).toEqual(["GET", "/api/board/search?text=a+b%26c"]);
-  expect([c.init.method, c.url]).toEqual(["GET", "/api/items/it%2F1/seal"]);
-  expect(headers(c)["Idempotency-Key"]).toBeUndefined();
-  expect([r.init.method, r.url]).toEqual(["POST", "/api/items/it%2F1/seal/restore"]);
-  expect(headers(r)["Idempotency-Key"]).toBe("k-1");
-  expect(headers(fresh)["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
+type Pin = [run: () => Promise<unknown>, method: string, url: string, key?: string];
+const k = "k-1";
+const b = {} as never;
+const PINS: Record<string, Pin> = {
+  "routes.health": [() => routes.health(), "GET", "/healthz"],
+  "routes.exchange": [() => routes.exchange(b), "POST", "/api/session"],
+  "routes.board": [() => routes.board({ project: "p", repo: null }), "GET", "/api/board?project=p"],
+  "routes.createItem": [() => routes.createItem(b, k), "POST", "/api/items", k],
+  "routes.item": [() => routes.item("it/1"), "GET", "/api/items/it%2F1"],
+  "routes.command": [() => routes.command("it/1", b, k), "POST", "/api/items/it%2F1/commands", k],
+  "routes.upload": [
+    () => routes.upload("it/1", new Blob(["x"]), "png", k),
+    "POST",
+    "/api/items/it%2F1/uploads",
+    k,
+  ],
+  "routes.rendered": [
+    () => routes.rendered("it/1", "a:1"),
+    "GET",
+    "/api/items/it%2F1/attachments/a%3A1/rendered",
+  ],
+  "routes.notes": [
+    () => routes.notes("it/1", "a:1"),
+    "GET",
+    "/api/items/it%2F1/attachments/a%3A1/notes",
+  ],
+  "routes.render": [() => routes.render(b), "POST", "/api/render"],
+  "routes.system": [() => routes.system(), "GET", "/api/system"],
+  "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
+  "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],
+  "routes.readNow": [() => routes.readNow(k), "POST", "/api/orca/read-now", k],
+  "routes.login": [() => routes.login(b, k), "POST", "/api/repos/login", k],
+  "routes.logins": [() => routes.logins(b, k), "PUT", "/api/logins", k],
+  "search.boardSearch": [
+    () => search.boardSearch("a b&c"),
+    "GET",
+    "/api/board/search?text=a+b%26c",
+  ],
+  "seal.sealChanges": [() => seal.sealChanges("it/1"), "GET", "/api/items/it%2F1/seal"],
+  "seal.restoreSeal": [
+    () => seal.restoreSeal("it/1", k),
+    "POST",
+    "/api/items/it%2F1/seal/restore",
+    k,
+  ],
+};
+
+describe("route pins", () => {
+  for (const [name, [run, method, url, key]] of Object.entries(PINS))
+    test(`${name}: ${method} ${url}`, async () => {
+      await run();
+      expect([reqs[0].init.method, reqs[0].url]).toEqual([method, url]);
+      expect(headers(reqs[0])["Idempotency-Key"]).toBe(key);
+    });
+
+  test("mutation without a key gets a fresh one", async () => {
+    await seal.restoreSeal("it/1");
+    expect(headers(reqs[0])["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("every route defined under client/ has a pin", () => {
+    const dir = fileURLToPath(new URL(".", import.meta.url));
+    const defined = readdirSync(dir)
+      .filter((f) => /\.ts$/.test(f) && !/\.test\.ts$/.test(f))
+      .flatMap((f) =>
+        readFileSync(dir + f, "utf8")
+          .split(/\n(?=export )/)
+          .flatMap((d) => {
+            const m = /^export const (\w+) =/.exec(d);
+            return m && /\bcall</.test(d) ? [`${f.replace(/\.ts$/, "")}.${m[1]}`] : [];
+          }),
+      );
+    expect(defined.sort()).toEqual(Object.keys(PINS).sort());
+  });
 });

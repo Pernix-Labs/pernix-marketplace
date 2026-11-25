@@ -16,9 +16,6 @@ import type {
   Rendered,
   RenderRequest,
   RepoRequest,
-  Restored,
-  SealChanges,
-  SearchHits,
   SessionExchange,
   Staged,
   SystemStatus,
@@ -33,14 +30,9 @@ export const exchange = (b: SessionExchange) => call<void>("POST", "/api/session
 export const board = (q?: BoardQuery) => call<Board>("GET", "/api/board", { query: q });
 export const createItem = (b: CreateItem, key?: string) =>
   call<Applied>("POST", "/api/items", { json: b, key, mutate: true });
-export const boardSearch = (text: string) =>
-  call<SearchHits>("GET", "/api/board/search", { query: { text } });
 export const item = (id: string) => call<ItemView>("GET", `/api/items/${e(id)}`);
 export const command = (id: string, b: CommandKind, key?: string) =>
   call<Applied>("POST", `/api/items/${e(id)}/commands`, { json: b, key, mutate: true });
-export const sealChanges = (id: string) => call<SealChanges>("GET", `/api/items/${e(id)}/seal`);
-export const restoreSeal = (id: string, key?: string) =>
-  call<Restored>("POST", `/api/items/${e(id)}/seal/restore`, { key, mutate: true });
 export const upload = (id: string, bytes: Blob, media: string, key?: string) =>
   call<Staged>("POST", `/api/items/${e(id)}/uploads`, { bytes, media, key, mutate: true });
 export const attachmentUrl = (id: string, a: string) => at(id, a);

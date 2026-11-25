@@ -15,3 +15,21 @@ test("mismatch -> tampered notice", () =>
     showChanges: null,
     restore: false,
   }));
+
+test("tampered files, actions", () => {
+  const tampered = [
+    { path: "item.md", change: "changed" as const },
+    { path: "notes/extra.md", change: "added" as const },
+  ];
+  expect(sealView({ ...item("it_1"), seal: "mismatch", tampered })).toEqual({
+    title: "Tampered after sealing",
+    body: "2 files differ from the seal: item.md, notes/extra.md.",
+    files: ["item.md", "notes/extra.md"],
+    showChanges: "Show changes",
+    restore: true,
+  });
+  expect(sealView({ ...item("it_1"), seal: "mismatch", tampered: tampered.slice(1) })?.body).toBe(
+    "1 file differs from the seal: notes/extra.md.",
+  );
+  expect(sealView({ ...item("it_1"), seal: "mismatch", tampered: [] })?.restore).toBe(false);
+});
