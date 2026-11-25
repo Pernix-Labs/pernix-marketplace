@@ -12,3 +12,7 @@ run: run_81a2f1524aba
 - 2026-11-25T04:22:40Z note — design ask msg_f1ea969a249d gate gate_f9faf4d968fb
 - 2026-11-25T04:23:07Z gate — design.md approve (foreman msg_f1ea969a249d): DS13 entry <= 40 560 (400 B headroom), lazy search without asking; test lost-then-not-tampered; refuse empty-host and credential URLs; fold before flip
 - 2026-11-25T04:23:55Z note — design.md approved (foreman msg_f1ea969a249d), changes folded by task_27bb72fd7437
+- 2026-11-25T04:28:31Z note — tasks.md review: sent back (cap edits owned by tasks 3/4/5, order 3->4->5, task 10 web-only CI) task_c2a9262133f1
+- 2026-11-25T04:29:24Z gate — ask on task_c2a9262133f1 (status completed): approve tasks.md
+- 2026-11-25T04:29:29Z note — tasks ask msg_6e72021cfbcc gate gate_c087e4f28467
+- 2026-11-25T04:29:44Z gate — tasks.md approve (foreman msg_6e72021cfbcc): proceed; assisted-review before pre-verdict CI record
