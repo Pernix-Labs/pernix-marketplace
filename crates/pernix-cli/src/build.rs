@@ -645,6 +645,9 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
             "invalid value for '--status': expected draft or planned",
         ));
     }
+    if c.skip.is_empty() && c.skip_reason.is_some() {
+        return Err(usage("'--skip-reason' requires '--skip'"));
+    }
     let body = CreateItem {
         ty: c.ty,
         status: c.status,
@@ -1247,6 +1250,7 @@ mod tests {
             ["--dep", "it_xyz"],
             ["--dep", "it_3f9a01c2d4:never"],
             ["--skip", "plan"],
+            ["--skip-reason", "small"],
         ] {
             let mut a = base.to_vec();
             a.extend(["--project", "p", "--repo", "r"]);
