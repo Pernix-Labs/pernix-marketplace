@@ -202,7 +202,12 @@ impl Recorder {
                 .map(|(id, p)| (effective(logins, p), *id, &p.t.login))
                 .filter(|(d, ..)| *d <= now)
                 // Item id breaks due ties so the pick never depends on map order.
-                .min_by_key(|(d, id, _)| (*d, *id))?;
+                .min_by_key(|(d, id, _)| (*d, *id));
+            let Some(first) = first else {
+                // Items may have just been marked `skip_repo`: drop their stale due from `next`.
+                self.plan();
+                return None;
+            };
             let who = first.2.clone();
             let window = at(now, WINDOW);
             let mut due: Vec<(Millis, ItemId)> = self
@@ -277,8 +282,14 @@ impl Recorder {
                     };
                     let same =
                         (p.t.head, p.t.number, &p.t.login) == (ask.head, ask.number, &round.login);
-                    let Some(pr) = pr_of(ask.id).filter(|_| same) else {
+                    if !same {
                         continue; // re-planned since the round started
+                    }
+                    let Some(pr) = pr_of(ask.id) else {
+                        // No stored PR to decide on: keep the DS1 cadence so no past due remains.
+                        let wait = if p.running == Some(true) { FAST } else { SLOW };
+                        p.due = at(now, wait * factor);
+                        continue;
                     };
                     let cx = AggCtx {
                         now,
@@ -662,6 +673,26 @@ mod tests {
         let now = at(now, SLOW * 4);
         cycle(&mut r, now, Ok(&body(&[&[PASS]], Some((5000, 500)))), MID);
         assert_eq!(poll_due(&r, 1), at(now, SLOW));
+    }
+
+    #[test]
+    fn round_none_when_only_non_github_due() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        assert_eq!(r.round(now, |_| Some("gitlab.com/o/r")), None);
+        assert_eq!(r.due(), None, "skipped item leaves no stale due");
+    }
+
+    #[test]
+    fn fold_without_stored_pr_advances_due() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let round = r.round(now, gh).unwrap();
+        let ds = r.fold(&round, Ok(&body(&[&[PASS]], None)), now, MID, |_| None);
+        assert!(ds.is_empty());
+        assert_eq!(r.due(), Some(at(now, SLOW)));
     }
 
     #[test]
