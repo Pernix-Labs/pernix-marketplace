@@ -473,6 +473,7 @@ fn record_ci_validation_table() {
         ("https://host:/x", Some(shape.clone())),
         ("https://host:0/x", Some(shape.clone())),
         ("https://host:99999/x", Some(shape.clone())),
+        ("https://h:+80/", Some(shape.clone())),
         ("https://host/a b", Some(shape.clone())),
         ("https://host/a\u{7}", Some(shape.clone())),
         ("ftp://host/x", Some(shape)),
