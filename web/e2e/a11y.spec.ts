@@ -22,6 +22,16 @@ async function ready(page: Page, fake: Fake) {
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 }
 
+// Reach target by Tab from the start of main, proving it sits in the tab order.
+async function tabTo(page: Page, target: Locator) {
+  await page.locator("#main").focus();
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) break;
+  }
+  await expect(target).toBeFocused();
+}
+
 test("skip link is the first Tab stop and moves focus to main", async ({ fake, page }) => {
   await ready(page, fake);
   await page.keyboard.press("Tab");
@@ -299,7 +309,7 @@ test.describe("tampered item dialogs", () => {
   }) => {
     await open(page, fake);
     const show = page.getByRole("button", { name: "Show changes" });
-    await show.focus();
+    await tabTo(page, show);
     await page.keyboard.press("Enter");
     const changes = page.getByRole("dialog", { name: "Changes since sealing" });
     await expect(changes.getByRole("heading", { level: 3 }).first()).toBeVisible();
@@ -320,7 +330,7 @@ test.describe("tampered item dialogs", () => {
   }) => {
     await open(page, fake);
     const restore = page.getByRole("button", { name: "Restore sealed version" });
-    await restore.focus();
+    await tabTo(page, restore);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Restore sealed version?" });
     await expect(dialog).toBeVisible();
@@ -364,8 +374,7 @@ test.describe("locked edit page", () => {
     const move = page.getByRole("button", { name: "Move to Planned" });
     await expect(move).toBeVisible();
     await structure(page, page.locator("main"));
-    await move.focus();
-    await expect(move).toBeFocused();
+    await tabTo(page, move);
   });
 });
 
