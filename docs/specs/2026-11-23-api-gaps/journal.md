@@ -133,3 +133,5 @@ run: run_255b5f3b9732
 - 2026-11-25T00:37:47Z note — coord 15 approved; all 15 coords approved. Pre-PR fix worker started (spec-prefix): ctx_9cd25b4cffbc task_068c8cfd1b5e
 - 2026-11-25T01:02:19Z note — pre-PR fixes merged (a-k; h already covered); tests 1249/1271 passed. Closeout worker started: ctx_e0a72713c334
 - 2026-11-25T01:06:10Z closeout — closeout 387c511: docs/architecture/store.md (R5.10), verification.md 70 criteria, 64 tested, 6 untested with reasons (R3.8, R5.9, R5.10, R12.2, R12.5, R12.9); R5.8 partial
+- 2026-11-25T01:06:27Z note — merge-main worker started (main 7c3c447 has #19, #20): ctx_9ed3fdb23145; then assisted review, local CI evidence, PR
+- 2026-11-25T01:36:50Z note — main merged b36aebe, R12.5 pinned 14f61db; gates green: test 1250 / all-features 1272 passed, web 1034 passed. Next: assisted review round 1
