@@ -186,6 +186,20 @@ pub async fn to_code_review(d: &Daemon, h: &Client, id: &str, n: &str) {
     }
 }
 
+/// Moves draft `id` to QA phase cases: implementer `n[0]`, review pass and move to QA by
+/// `n[1]`, case set `paths` recorded by `n[2]`.
+pub async fn to_qa_cases(d: &Daemon, h: &Client, id: &str, n: [&str; 3], paths: &[&str]) {
+    to_code_review(d, h, id, n[0]).await;
+    let (b, c) = (agent(d, n[1]), agent(d, n[2]));
+    let rep = md(&b, id, "review.md", "report\n").await;
+    let review = json!({"kind": "record-review", "report": rep, "verdict": "pass"});
+    ok(&cmd(&b, id, "qa0", &review).await);
+    ok(&cmd(&b, id, "qa1", &mv("qa")).await);
+    let file = md(&c, id, "cases.md", "cases\n").await;
+    let cases = json!({"kind": "record-qa-cases", "file": file, "paths": paths});
+    ok(&cmd(&c, id, "qa2", &cases).await);
+}
+
 pub async fn item(c: &Client, id: &str) -> Value {
     ok(&c.get(&format!("/api/items/{id}")).await)
 }

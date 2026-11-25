@@ -699,6 +699,56 @@ fn review_findings_round_trip() {
     assert!(t2.paths.is_empty(), "{:?}", t2.paths);
 }
 
+/// F6: `caseReviews` after `caseReview` (design "Data Models" example) round-trips; empty
+/// renders today's bytes (golden has no key) (api-gaps-2 R5).
+#[test]
+fn state_json_case_reviews_round_trip() {
+    let golden = fs::read_to_string(Path::new(GOLDEN).join("state.json")).unwrap();
+    assert!(!golden.contains("caseReviews"), "{golden}");
+    let s = Scratch::new();
+    let dir = s.root.join("it");
+    let mut p = write_golden(&s, &dir);
+    let mut item = second();
+    item.qa.case_reviews = vec![
+        CaseReview {
+            case: "docs/test-cases/feature/login.md".into(),
+            verdict: Verdict::ChangesRequested,
+            note: Some("Step 3 has no expected result".into()),
+        },
+        CaseReview {
+            case: "docs/test-cases/product/a.md".into(),
+            verdict: Verdict::Pass,
+            note: None,
+        },
+    ];
+    let (mut buf, staging) = (Vec::new(), s.root.join("staging"));
+    save_dir(&dir, &item, &mut p, &staging, T2, &mut buf, None).unwrap();
+    let got = fs::read_to_string(dir.join("state.json")).unwrap();
+    let want = r#"      "pass"
+    ],
+    "caseReviews": [
+      {
+        "case": "docs/test-cases/feature/login.md",
+        "verdict": "changes-requested",
+        "note": "Step 3 has no expected result"
+      },
+      {
+        "case": "docs/test-cases/product/a.md",
+        "verdict": "pass"
+      }
+    ],
+    "rejections": 2,"#;
+    assert!(got.contains(want), "{got}");
+    let (back, mut p2) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(back, item);
+    let t2 = save_dir(&dir, &back, &mut p2, &staging, T2, &mut buf, None).unwrap();
+    assert!(t2.paths.is_empty(), "{:?}", t2.paths);
+    // Back to empty: today's bytes.
+    save_dir(&dir, &second(), &mut p2, &staging, T2, &mut buf, None).unwrap();
+    let got = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert_eq!(got, golden);
+}
+
 fn corrupt_of(dir: &Path) -> (PathBuf, u32, Corruption) {
     match load_dir(dir, &mut Vec::new()) {
         Err(StoreError::Corrupt { path, line, reason }) => (path, line, reason),

@@ -16,9 +16,9 @@ use pernix_model::wire::{
     LoginRequest, LoginsRequest, PushPolicyRequest, RenderRequest, RepoRequest,
 };
 use pernix_model::{
-    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
-    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, Skips,
-    StartArgs, StartAssignee, Status, TextField, Via, Waiver,
+    AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
+    ContentHash, CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
+    Skips, StartArgs, StartAssignee, Status, TextField, Verdict, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -916,11 +916,16 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
             p.steps.push(command(c.id, &kind, vec![f]));
         }
         Q::CaseReview(r) => {
+            let cases = r
+                .cases
+                .iter()
+                .map(|c| case_review(c))
+                .collect::<Result<Box<[_]>, _>>()?;
             let (report, f) = staged(p, Ref::Id(r.id), &r.path, false, "/report")?;
             let kind = CommandKind::RecordCaseReview {
                 report,
                 verdict: r.verdict,
-                cases: None,
+                cases: (!cases.is_empty()).then_some(cases),
             };
             p.steps.push(command(r.id, &kind, vec![f]));
         }
@@ -974,6 +979,22 @@ fn case(s: &str) -> Result<CaseResult, Usage> {
         case: name.into(),
         outcome: cli::de::<CaseOutcome>(outcome).map_err(bad)?,
         waiver: None,
+    })
+}
+
+/// `PATH=VERDICT[:NOTE]`: split at the first `=`, verdict up to the first `:`; the server checks the note.
+fn case_review(s: &str) -> Result<CaseReview, Usage> {
+    let bad = |m: String| usage(format!("invalid value '{s}' for '--case': {m}"));
+    let (path, rest) = s
+        .split_once('=')
+        .ok_or_else(|| bad("expected PATH=VERDICT[:NOTE]".into()))?;
+    let (verdict, note) = rest
+        .split_once(':')
+        .map_or((rest, None), |(v, n)| (v, Some(n)));
+    Ok(CaseReview {
+        case: check("--case", check_qa_case_path, path)?.into(),
+        verdict: cli::de::<Verdict>(verdict).map_err(bad)?,
+        note: note.map(Into::into),
     })
 }
 

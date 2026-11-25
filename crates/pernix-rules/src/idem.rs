@@ -4,11 +4,11 @@
 //! byte for `Option`. Never `derive(Hash)` or `mem::discriminant`.
 
 use pernix_model::{
-    AgentActor, AssignmentStart, CaseOutcome, CaseResult, Check, CheckState, Ci, CommandKind,
-    ContentHash, CreateItem, DocKind, DocSet, Effort, EndReason, FailClass, GitSha, History, Id,
-    IdemKey, InlineStr, ItemType, LineRange, MediaType, Millis, MoveArgs, NewAttachment,
-    NewDependency, NewPost, PrVerdict, RedCause, RuleError, Skips, Stage, StartArgs, StartAssignee,
-    Status, Until, Verdict, Via, Waiver, WorktreeFate,
+    AgentActor, AssignmentStart, CaseOutcome, CaseResult, CaseReview, Check, CheckState, Ci,
+    CommandKind, ContentHash, CreateItem, DocKind, DocSet, Effort, EndReason, FailClass, GitSha,
+    History, Id, IdemKey, InlineStr, ItemType, LineRange, MediaType, Millis, MoveArgs,
+    NewAttachment, NewDependency, NewPost, PrVerdict, RedCause, RuleError, Skips, Stage, StartArgs,
+    StartAssignee, Status, Until, Verdict, Via, Waiver, WorktreeFate,
 };
 
 use crate::Applied;
@@ -287,6 +287,11 @@ impl Fingerprint for CaseResult {
         h.put(&self.case).put(&self.outcome).put(&self.waiver);
     }
 }
+impl Fingerprint for CaseReview {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.case).put(&self.verdict).put(&self.note);
+    }
+}
 impl Fingerprint for LineRange {
     fn write(&self, h: &mut Fnv) {
         h.put(&self.start).put(&self.end);
@@ -430,8 +435,16 @@ impl Fingerprint for CommandKind {
             }
             C::RecordQaCases { file, paths } => h.tag(30).put(file).put(paths),
             C::RecordCaseReview {
-                report, verdict, ..
-            } => h.tag(31).put(report).put(verdict),
+                report,
+                verdict,
+                cases,
+            } => {
+                h.tag(31).put(report).put(verdict);
+                put_added(h, cases.is_some(), |h| {
+                    h.put(cases);
+                });
+                h
+            }
             C::RecordRun {
                 report,
                 head,

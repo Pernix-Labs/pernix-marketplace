@@ -684,12 +684,15 @@ pub struct ReviewRecord {
 }
 
 #[derive(Debug, Args)]
-pub struct Report {
+pub struct QaCaseReview {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
     pub path: PathBuf,
     #[arg(long, value_parser = de::<Verdict>)]
     pub verdict: Verdict,
+    /// `PATH=pass|changes-requested[:NOTE]` (repeatable).
+    #[arg(long = "case")]
+    pub cases: Vec<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -697,7 +700,7 @@ pub enum Qa {
     /// POST /api/items/{id}/commands
     Cases(QaCases),
     /// POST /api/items/{id}/commands
-    CaseReview(Report),
+    CaseReview(QaCaseReview),
     /// POST /api/items/{id}/commands
     Run(QaRun),
     /// POST /api/items/{id}/commands

@@ -948,3 +948,105 @@ fn item_show_prints_cap() {
         assert!(line.ends_with("  cap 3"), "{text}");
     }
 }
+
+/// R5.8: repeatable `--case PATH=VERDICT[:NOTE]` reaches the request in order (note split at
+/// the first `:` after the verdict); a bad flag is a usage error.
+#[test]
+fn qa_case_review_case_flag() {
+    let (d, fakes) = world("cli-case", &[A, B, C, D]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let (a, b, c, q) = (Some(A), Some(B), Some(C), Some(D));
+    let x = w.create("one-off", "Cases");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    w.ok(a, &["item", "branch", &x, "feat/cases"]);
+    w.ok(a, &["item", "pushed", &x, &sha(1)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-1.md", b"report\n");
+    w.ok(b, &["review", "record", &x, &rep, "--verdict", "pass"]);
+    w.ok(b, &["item", "move", &x, "--to", "qa"]);
+    let (ca, cb) = (
+        "docs/test-cases/feature/login.md",
+        "docs/test-cases/product/a.md",
+    );
+    let cases = w.file("cases.md", b"a\nb\n");
+    w.ok(c, &["qa", "cases", &x, &cases, "--path", ca, "--path", cb]);
+    let cr = w.file("case-review.md", b"ok\n");
+    let env = claim_env(D);
+    let bad_verdict = format!("{ca}=maybe");
+    for bad in [
+        "no-equals",
+        "docs/elsewhere/x.md=pass",
+        bad_verdict.as_str(),
+    ] {
+        let args = [
+            "qa",
+            "case-review",
+            &x,
+            &cr,
+            "--verdict",
+            "changes-requested",
+            "--case",
+            bad,
+        ];
+        let o = pernix(&d, &fakes, &args, &env_ref(&env));
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+        assert!(o.stdout.is_empty());
+    }
+    let (first, second) = (
+        format!("{cb}=pass"),
+        format!("{ca}=changes-requested:Step 3: none"),
+    );
+    let args = [
+        "qa",
+        "case-review",
+        &x,
+        &cr,
+        "--verdict",
+        "changes-requested",
+        "--case",
+        &first,
+        "--case",
+        &second,
+    ];
+    let v = w.ok(q, &args);
+    let want = serde_json::json!([
+        {"case": cb, "verdict": "pass", "note": null},
+        {"case": ca, "verdict": "changes-requested", "note": "Step 3: none"},
+    ]);
+    assert_eq!(v["itemView"]["qa"]["caseReviews"], want, "{v}");
+}

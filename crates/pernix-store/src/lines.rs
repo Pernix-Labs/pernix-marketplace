@@ -1862,10 +1862,22 @@ struct QaDto<'a> {
     cases: O<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     case_review: Option<(S<'a>, S<'a>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    case_reviews: Vec<CaseReviewDto<'a>>,
     rejections: u8,
     overrides: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     held_since: O<'a>,
+}
+
+/// One per-case verdict of the phase 1 case review (F6).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct CaseReviewDto<'a> {
+    case: S<'a>,
+    verdict: S<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: O<'a>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1987,6 +1999,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         && q.case_author.is_none()
         && q.cases.is_none()
         && q.case_review.is_none()
+        && q.case_reviews.is_empty()
         && q.rejections == 0
         && q.overrides == 0
         && q.held_since.is_none()
@@ -2000,6 +2013,15 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
             case_review: opt(q.case_review, |(a, v)| {
                 Ok((actor_text(&item.actors, a)?, b(verdict_name(v))))
             })?,
+            case_reviews: q
+                .case_reviews
+                .iter()
+                .map(|c| CaseReviewDto {
+                    case: b(&c.case),
+                    verdict: b(verdict_name(c.verdict)),
+                    note: c.note.as_deref().map(b),
+                })
+                .collect(),
             rejections: q.rejections,
             overrides: q.overrides,
             held_since: q.held_since.map(t),
@@ -2049,6 +2071,7 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
         None => {
             q.phase = pernix_model::QaPhase::Cases;
             (q.case_author, q.cases, q.case_review) = (None, None, None);
+            q.case_reviews = Vec::new();
             (q.rejections, q.overrides, q.held_since) = (0, 0, None);
         }
         Some(v) => {
@@ -2058,6 +2081,17 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             q.case_review = opt(v.case_review, |(a, verdict)| {
                 Ok((actors.resolve(&a.0)?, verdict.name(parse_verdict)?))
             })?;
+            q.case_reviews = v
+                .case_reviews
+                .into_iter()
+                .map(|c| {
+                    Ok(pernix_model::CaseReview {
+                        verdict: c.verdict.name(parse_verdict)?,
+                        note: otext(c.note, check_reason)?,
+                        case: c.case.text(check_qa_case_path)?,
+                    })
+                })
+                .collect::<R<_>>()?;
             (q.rejections, q.overrides) = (v.rejections, v.overrides);
             q.held_since = opt(v.held_since, |s| s.time())?;
         }

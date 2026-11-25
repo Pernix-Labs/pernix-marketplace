@@ -4,8 +4,9 @@
 //! A FAIL always carries a `FailClass` by type, so `FailUnclassified` cannot arise here.
 
 use pernix_model::{
-    Action, AttachmentId, AttachmentKind, CaseOutcome, CaseResult, CommandKind, DocGate, DocKind,
-    FailClass, Item, ItemType, Op, QaPhase, Role, RuleError, RunReport, Status, Verdict, Waiver,
+    Action, AttachmentId, AttachmentKind, CaseOutcome, CaseResult, CaseReview, CommandKind,
+    DocGate, DocKind, FailClass, Item, ItemType, Op, QaPhase, Role, RuleError, RunReport, Status,
+    TextError, TextField, Verdict, Waiver,
     text::{check_qa_case_path, check_reason},
 };
 
@@ -55,12 +56,19 @@ pub fn check<B: Board>(
             check_new(file, false)?;
             Ok(Plan::Cases(mint_scoped(item, ctx, 0)?))
         }
-        C::RecordCaseReview { report, .. } => {
+        C::RecordCaseReview {
+            report,
+            verdict,
+            cases,
+        } => {
             independent(item, by, true, Action::RecordCaseReview)?;
             if !in_qa || qa.phase != QaPhase::Cases || qa.cases.is_none() {
                 return Err(wrong(Action::RecordCaseReview, item));
             }
             check_new(report, false)?;
+            if let Some(v) = cases.as_deref().filter(|v| !v.is_empty()) {
+                check_case_reviews(item, *verdict, v)?;
+            }
             Ok(Plan::CaseReview(mint_scoped(item, ctx, 0)?))
         }
         C::RecordRun { report, cases, .. } => {
@@ -106,6 +114,44 @@ pub fn check<B: Board>(
     }
 }
 
+/// Paths of the current case set: the newest `qa-cases` op for `qa.cases` (DD3).
+fn case_paths(item: &Item) -> &[Box<str>] {
+    let current = item.qa.cases;
+    item.history
+        .as_slice()
+        .iter()
+        .rev()
+        .find_map(|e| match &e.op {
+            Op::QaCases { attachment, paths } if Some(*attachment) == current => Some(&paths[..]),
+            _ => None,
+        })
+        .unwrap_or(&[])
+}
+
+/// R5.3-R5.5, R5.9: one shared refusal for path, repeat and pass-with-rejected-case (DD6).
+fn check_case_reviews(
+    item: &Item,
+    verdict: Verdict,
+    cases: &[CaseReview],
+) -> Result<(), RuleError> {
+    let shape = RuleError::Text(TextError::Shape {
+        field: TextField::QaCasePath,
+    });
+    let current = case_paths(item);
+    for (i, c) in cases.iter().enumerate() {
+        if !current.contains(&c.case) || cases.iter().take(i).any(|p| p.case == c.case) {
+            return Err(shape);
+        }
+        if let Some(n) = &c.note {
+            check_reason(n)?;
+        }
+    }
+    if verdict == Verdict::Pass && cases.iter().any(|c| c.verdict == Verdict::ChangesRequested) {
+        return Err(shape);
+    }
+    Ok(())
+}
+
 /// Reason present and follow-up an existing other item (R10.7).
 fn check_waiver<B: Board>(item: &Item, w: &Waiver, ctx: &Ctx<'_, B>) -> Result<(), RuleError> {
     let ok = check_reason(&w.reason).is_ok()
@@ -126,6 +172,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             qa.cases = Some(id);
             qa.case_author = Some(st.actor);
             qa.case_review = None;
+            qa.case_reviews = Vec::new();
             qa.phase = QaPhase::Cases;
             st.push(
                 item,
@@ -138,11 +185,14 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         (
             Plan::CaseReview(id),
             CommandKind::RecordCaseReview {
-                report, verdict, ..
+                report,
+                verdict,
+                cases,
             },
         ) => {
             attach(item, id, report, AttachmentKind::QaCaseReview, st);
             item.qa.case_review = Some((st.actor, verdict));
+            item.qa.case_reviews = cases.map(Vec::from).unwrap_or_default();
             if verdict == Verdict::Pass {
                 item.qa.phase = QaPhase::Execution;
             }
@@ -175,6 +225,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             } else if case {
                 qa.phase = QaPhase::Cases;
                 qa.case_review = None;
+                qa.case_reviews = Vec::new();
             }
             st.push(item, Op::QaRun { index });
         }
