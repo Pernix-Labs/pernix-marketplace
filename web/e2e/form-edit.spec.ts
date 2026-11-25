@@ -218,6 +218,95 @@ test("Edit · In Progress: editable, then field-locked locks the field", async (
   await expect(page.getByText("Locked in In Progress.")).toBeVisible();
 });
 
+test.describe("in progress edit shows locks and assigned banner", () => {
+  const AGENT = { agent: { handle: "claude-1", agent: "claude", model: "opus" } };
+  const assigned = base({ status: "in-progress", assignee: AGENT });
+  const assignedBanner = (page: Page) =>
+    page.locator(".px-banner").filter({ hasText: "Assigned to claude" });
+  const lockIcon = (page: Page, label: string) =>
+    page.locator(".px-field", { has: field(page, label) }).locator(".px-field__box .px-icon");
+
+  test("served locks: read-only from first paint, banner, Save skips locked fields", async ({
+    fake,
+    page,
+  }) => {
+    // Records whether any painted frame showed Agent editable once the form had its value.
+    await page.addInitScript(() => {
+      const w = window as { __agentEditable?: boolean };
+      w.__agentEditable = false;
+      const tick = () => {
+        const label = [...document.querySelectorAll("label")].find(
+          (l) => l.textContent === "Agent",
+        );
+        const input = label && document.getElementById(label.htmlFor);
+        if (input instanceof HTMLInputElement && input.value && !input.readOnly)
+          w.__agentEditable = true;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    engine(fake, { ...assigned, locks: ["agent", "model", "effort", "type", "assignee"] });
+    await ready(page, fake);
+    await expect(field(page, "Title")).toHaveValue("Edit me");
+    for (const label of ["Agent", "Model"]) {
+      await expect(field(page, label)).not.toBeEditable();
+      await expect(lockIcon(page, label)).toBeVisible();
+    }
+    await expect(field(page, "Title")).toBeEditable();
+    await expect(lockIcon(page, "Title")).toHaveCount(0);
+    await expect(page.getByText("Locked in In Progress.").first()).toBeVisible();
+    expect(
+      await page.evaluate(() => (window as { __agentEditable?: boolean }).__agentEditable),
+    ).toBe(false);
+
+    await expect(assignedBanner(page)).toBeVisible();
+    await expect(
+      assignedBanner(page).getByRole("button", { name: "Move to Planned" }),
+    ).toBeVisible();
+
+    await field(page, "Title").fill("Only the title");
+    await save(page).click();
+    await expect(page).toHaveURL(`/items/${ID}`);
+    expect(commands(fake).map((c) => c.body)).toEqual([
+      { kind: "edit-title", title: "Only the title" },
+    ]);
+  });
+
+  test("served lock merges with a learned field-locked refusal", async ({
+    fake,
+    page,
+    allowed,
+  }) => {
+    allowed.push(CONFLICT);
+    engine(fake, { ...assigned, locks: ["agent"] }, (c) =>
+      c.kind === "edit-title"
+        ? ruleError({ "field-locked": { field: "title", status: "in-progress" } })
+        : null,
+    );
+    await ready(page, fake);
+    await expect(field(page, "Agent")).not.toBeEditable();
+    await expect(field(page, "Title")).toBeEditable();
+    await field(page, "Title").fill("Refused title");
+    await save(page).click();
+    await expect(banner(page)).toContainText("1 field needs a fix");
+    for (const label of ["Agent", "Title"]) {
+      await expect(field(page, label)).not.toBeEditable();
+      await expect(lockIcon(page, label)).toBeVisible();
+      await expect(field(page, label)).toHaveAccessibleDescription("Locked in In Progress.");
+    }
+  });
+
+  test("locks absent: fields editable, no assigned banner", async ({ fake, page }) => {
+    engine(fake, assigned);
+    await ready(page, fake);
+    await expect(field(page, "Title")).toHaveValue("Edit me");
+    await expect(field(page, "Agent")).toBeEditable();
+    await expect(field(page, "Model")).toBeEditable();
+    await expect(page.getByText("Locked in In Progress.")).toHaveCount(0);
+    await expect(assignedBanner(page)).toHaveCount(0);
+  });
+});
+
 test("Done is read-only with the Sealed banner and no Save", async ({ fake, page }) => {
   engine(fake, base({ status: "done" }));
   await ready(page, fake);
