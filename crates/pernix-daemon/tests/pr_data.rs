@@ -127,8 +127,9 @@ fn system_record_ci_checks_run_url_and_pr_url() {
     }
 }
 
-/// Re-runs `http_pr_data_child` in a child test process whose `PATH` starts with a `gh` stub
-/// dir (the workspace denies `unsafe`, so the own env stays untouched); the stub never runs.
+/// Re-runs `http_pr_data_child` and the successful `System` record-ci leg in child test
+/// processes whose `PATH` starts with a `gh` stub dir (the workspace denies `unsafe`, so the own
+/// env stays untouched); the stub never runs.
 #[cfg(unix)]
 #[test]
 fn http_pr_data_runs_no_gh() {
@@ -159,25 +160,33 @@ fn http_pr_data_runs_no_gh() {
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .expect("PATH");
-    let mut child = std::process::Command::new(std::env::current_exe().expect("test exe"));
-    child
-        .args(["http_pr_data_child", "--exact", "--test-threads=1"])
-        .env("PATH", path)
-        .env(MARKER_ENV, &marker)
-        .env_remove("CLAUDE_CONFIG_DIR");
-    for (k, _) in std::env::vars_os() {
-        if k.to_string_lossy().starts_with("ORCA_") {
-            child.env_remove(k);
+    for test in [
+        "http_pr_data_child",
+        "system_record_ci_checks_run_url_and_pr_url",
+    ] {
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test exe"));
+        child
+            .args([test, "--exact", "--test-threads=1"])
+            .env("PATH", &path)
+            .env(MARKER_ENV, &marker)
+            .env_remove("CLAUDE_CONFIG_DIR");
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().starts_with("ORCA_") {
+                child.env_remove(k);
+            }
         }
+        let o = child.output().expect("child test");
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(o.status.success(), "{test}: {log}");
+        assert!(
+            log.contains("1 passed"),
+            "child test {test} did not run: {log}"
+        );
     }
-    let o = child.output().expect("child test");
-    let log = format!(
-        "{}{}",
-        String::from_utf8_lossy(&o.stdout),
-        String::from_utf8_lossy(&o.stderr)
-    );
-    assert!(o.status.success(), "{log}");
-    assert!(log.contains("1 passed"), "child test did not run: {log}");
     assert!(!marker.exists(), "gh ran (R3.7)");
     let _ = std::fs::remove_dir_all(&s.root);
 }
