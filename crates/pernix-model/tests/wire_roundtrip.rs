@@ -690,6 +690,7 @@ fn system_status() {
                     command: "git push",
                 },
                 machine: Some("mac-7f3a"),
+                ci: None,
             },
             RepoRow {
                 repo: "r2",
@@ -702,6 +703,7 @@ fn system_status() {
                 items: 0,
                 state: RepoState::InSync,
                 machine: None,
+                ci: None,
             },
         ],
         projects: Some(vec![
@@ -1311,4 +1313,59 @@ fn api_gaps_2_model_fields() {
         }
     );
     roundtrip!(QaState, qa);
+}
+
+/// ci-recorder R8.1: `RepoRow.ci` is additive; absent `ci` keeps today's bytes and old JSON parses.
+#[test]
+fn ci_status_wire_additive() {
+    let base = RepoRow {
+        repo: "r",
+        name: "r",
+        path: "/scratch/clones/r",
+        project: None,
+        login: Some("alpha"),
+        last_push: None,
+        last_fetch: None,
+        items: 1,
+        state: RepoState::InSync,
+        machine: None,
+        ci: None,
+    };
+    let today = r#"{"repo":"r","name":"r","path":"/scratch/clones/r","project":null,"login":"alpha","lastPush":null,"lastFetch":null,"items":1,"state":"in-sync"}"#;
+    assert_eq!(serde_json::to_string(&base).unwrap(), today);
+    let old: Value = serde_json::from_str(today).unwrap();
+    assert_eq!(RepoRow::deserialize(&old).unwrap(), base);
+    roundtrip!(RepoRow, base.clone());
+    let states = [
+        (CiRecState::Polling, "polling"),
+        (CiRecState::Offline, "offline"),
+        (CiRecState::AuthFailed, "auth-failed"),
+        (CiRecState::GhMissing, "gh-missing"),
+        (CiRecState::RateLimited, "rate-limited"),
+        (CiRecState::NoAccess, "no-access"),
+        (CiRecState::BadOutput, "bad-output"),
+    ];
+    for (state, tag) in states {
+        let ci = CiStatusView {
+            state,
+            items: 2,
+            head_mismatch: 1,
+            last_ok: Some(Millis(5)),
+            next: None,
+            until: Some(Millis(9)),
+            command: Some("gh auth login"),
+        };
+        let row = RepoRow {
+            ci: Some(ci),
+            ..base.clone()
+        };
+        let json = serde_json::to_string(&row).unwrap();
+        assert!(
+            json.ends_with(&format!(
+                r#""ci":{{"state":"{tag}","items":2,"headMismatch":1,"lastOk":5,"next":null,"until":9,"command":"gh auth login"}}}}"#
+            )),
+            "{json}"
+        );
+        roundtrip!(RepoRow, row);
+    }
 }
