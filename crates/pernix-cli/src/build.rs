@@ -18,7 +18,7 @@ use pernix_model::wire::{
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
     CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, Skips,
-    StartArgs, StartAssignee, Status, Via, Waiver,
+    StartArgs, StartAssignee, Status, TextField, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -807,11 +807,23 @@ fn post(
     Ok((post, holes))
 }
 
+/// `check_title` plus no control chars (api-gaps-2 DD2).
+fn thread_title(s: &str) -> Result<&str, TextError> {
+    let t = check_title(s)?;
+    if t.chars().any(char::is_control) {
+        return Err(TextError::Shape {
+            field: TextField::Title,
+        });
+    }
+    Ok(t)
+}
+
 fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
     use cli::Thread as T;
     match t {
         T::Open(o) => {
-            let (post, holes) = post(p, o.id, &o.post, "")?;
+            let (mut post, holes) = post(p, o.id, &o.post, "")?;
+            post.title = opt("--title", thread_title, o.title.as_ref())?;
             p.steps
                 .push(command(o.id, &CommandKind::OpenThread(post), holes));
         }

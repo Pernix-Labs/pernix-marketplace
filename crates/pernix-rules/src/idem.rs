@@ -345,6 +345,9 @@ impl Fingerprint for NewPost {
             .put(&self.needs_reply)
             .put(&self.images)
             .put(&self.cites);
+        put_added(h, self.title.is_some(), |h| {
+            h.put(&self.title);
+        });
     }
 }
 impl Fingerprint for CreateItem {

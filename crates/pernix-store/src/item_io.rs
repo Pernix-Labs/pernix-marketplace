@@ -648,14 +648,14 @@ fn read_thread(
     let mut states = Vec::new();
     jsonl(path, buf, |l| {
         match (lines::read_thread_line(l, actors)?, open.is_some()) {
-            (ThreadRec::Open { by, at }, false) => open = Some((by, at)),
+            (ThreadRec::Open { by, at, title }, false) => open = Some((by, at, title)),
             (ThreadRec::Post(p), true) => posts.push(p),
             (ThreadRec::State(s, w), true) => states.push(((), w, (s, fnv1a(l), w))),
             _ => return Err(Corruption::Name),
         }
         Ok(())
     })?;
-    let (by, at) = open.ok_or_else(|| corrupt(path, 1, Corruption::Name))?;
+    let (by, at, title) = open.ok_or_else(|| corrupt(path, 1, Corruption::Name))?;
     let state = lines::fold(states).pop();
     let snap = ThreadSnap {
         id,
@@ -669,7 +669,7 @@ fn read_thread(
         at,
         state: state.map_or(ThreadState::Open, |s| s.0),
         posts,
-        title: None,
+        title,
     };
     Ok((t, snap))
 }
@@ -871,7 +871,8 @@ pub(crate) fn save_into(
         );
         buf.clear();
         if slot.is_none() {
-            lines::write_thread_open(t.opened_by, t.at, actors, buf).map_err(bad(&rel))?;
+            lines::write_thread_open(t.opened_by, t.at, t.title.as_deref(), actors, buf)
+                .map_err(bad(&rel))?;
         }
         for post in t.posts.iter().skip(s.posts) {
             lines::write_post(post, actors, buf).map_err(bad(&rel))?;

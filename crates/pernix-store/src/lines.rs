@@ -22,7 +22,7 @@ use pernix_model::{
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dependency,
     DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange, LwwLoss,
     MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound,
-    RunReport, Skips, Stage, Submission, TextError, ThreadState, Waiver, WorktreeFate,
+    RunReport, Skips, Stage, Submission, TextError, TextField, ThreadState, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -1484,6 +1484,8 @@ enum ThreadLine<'a> {
     Open {
         by: S<'a>,
         at: S<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: O<'a>,
     },
     Post(PostDto<'a>),
     /// `open: true`, or `by` + `at` (+ `note`) for resolved.
@@ -1506,6 +1508,7 @@ pub(crate) enum ThreadRec {
     Open {
         by: ActorRef,
         at: Millis,
+        title: Option<Box<str>>,
     },
     Post(Post),
     /// Snapshot; fold with max `w`.
@@ -1515,12 +1518,14 @@ pub(crate) enum ThreadRec {
 pub(crate) fn write_thread_open(
     by: ActorRef,
     at: Millis,
+    title: Option<&str>,
     actors: &[AgentActor],
     out: &mut Vec<u8>,
 ) -> R<()> {
     let x = ThreadLine::Open {
         by: actor_text(actors, by)?,
         at: t(at),
+        title: ob(title),
     };
     line(&x, out)
 }
@@ -1565,9 +1570,10 @@ pub(crate) fn write_thread_state(
 
 pub(crate) fn read_thread_line(l: &[u8], actors: &mut ActorTable) -> R<ThreadRec> {
     Ok(match parse(l)? {
-        ThreadLine::Open { by, at } => ThreadRec::Open {
+        ThreadLine::Open { by, at, title } => ThreadRec::Open {
             by: actors.resolve(&by.0)?,
             at: at.time()?,
+            title: otext(title, thread_title)?,
         },
         ThreadLine::Post(p) => ThreadRec::Post(Post {
             id: p.id.id()?,
@@ -1597,6 +1603,17 @@ pub(crate) fn read_thread_line(l: &[u8], actors: &mut ActorTable) -> R<ThreadRec
             ThreadRec::State(s, w.time()?)
         }
     })
+}
+
+/// F4: `check_title` plus no control chars (api-gaps-2 DD2).
+fn thread_title(s: &str) -> Result<&str, TextError> {
+    let t = check_title(s)?;
+    if t.chars().any(char::is_control) {
+        return Err(TextError::Shape {
+            field: TextField::Title,
+        });
+    }
+    Ok(t)
 }
 
 // ---------------------------------------------------------------- notes.jsonl (R4.5)
@@ -2152,8 +2169,8 @@ mod tests {
             || s.starts_with(r#"{"t":"state""#)
         {
             match read_thread_line(l, &mut c.actors)? {
-                ThreadRec::Open { by, at } => {
-                    write_thread_open(by, at, c.actors.actors(), &mut out)?;
+                ThreadRec::Open { by, at, title } => {
+                    write_thread_open(by, at, title.as_deref(), c.actors.actors(), &mut out)?;
                 }
                 ThreadRec::Post(p) => write_post(&p, c.actors.actors(), &mut out)?,
                 ThreadRec::State(st, sw) => {

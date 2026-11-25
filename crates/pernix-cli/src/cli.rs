@@ -587,6 +587,9 @@ pub struct PostArgs {
 pub struct ThreadOpen {
     #[arg(value_parser = de::<ItemId>)]
     pub id: ItemId,
+    /// Thread title, 1-120 chars after trim, no control chars.
+    #[arg(long)]
+    pub title: Option<String>,
     #[command(flatten)]
     pub post: PostArgs,
 }

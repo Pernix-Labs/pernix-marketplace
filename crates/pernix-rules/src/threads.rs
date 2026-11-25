@@ -4,7 +4,8 @@
 
 use pernix_model::{
     Action, ActorRef, AttachmentId, CommandKind, Item, NewPost, Op, Origin, Post, PostId, Role,
-    RuleError, Thread, ThreadId, ThreadState, text::check_body,
+    RuleError, TextError, TextField, Thread, ThreadId, ThreadState,
+    text::{check_body, check_title},
 };
 
 use crate::attachments::{build, check_new};
@@ -36,6 +37,9 @@ pub fn check<B: Board>(
     use CommandKind as C;
     Ok(match kind {
         C::OpenThread(p) => {
+            if let Some(t) = &p.title {
+                thread_title(t)?;
+            }
             check_post(p, ctx)?;
             let thread: ThreadId = mint_scoped(item, ctx, 0)?;
             Plan::Open(thread, mint_post(item, ctx, p, 1, Some(thread.raw()))?)
@@ -44,6 +48,9 @@ pub fn check<B: Board>(
             let i = find(item, *thread)?;
             if is_resolved(item, i) {
                 return Err(RuleError::ThreadResolved);
+            }
+            if post.title.is_some() {
+                return Err(title_shape());
             }
             check_post(post, ctx)?;
             Plan::Reply(i, mint_post(item, ctx, post, 0, None)?)
@@ -77,6 +84,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     match (plan, kind) {
         (Plan::Open(thread, m), C::OpenThread(p)) => {
             let post = m.post;
+            let title = p.title.as_deref().map(|t| t.trim().into());
             let first = new_post(item, thread, m, p, st);
             item.threads.push(Thread {
                 id: thread,
@@ -84,7 +92,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 at: st.at,
                 state: ThreadState::Open,
                 posts: vec![first],
-                title: None,
+                title,
             });
             st.push(item, Op::ThreadOpened { thread, post });
         }
@@ -114,6 +122,21 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         }
         _ => {}
     }
+}
+
+fn title_shape() -> RuleError {
+    RuleError::Text(TextError::Shape {
+        field: TextField::Title,
+    })
+}
+
+/// `check_title` plus no control chars (design DD2: thread titles only).
+fn thread_title(t: &str) -> Result<&str, RuleError> {
+    let t = check_title(t)?;
+    if t.chars().any(char::is_control) {
+        return Err(title_shape());
+    }
+    Ok(t)
 }
 
 fn find(item: &Item, thread: ThreadId) -> Result<usize, RuleError> {

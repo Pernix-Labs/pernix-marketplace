@@ -628,6 +628,46 @@ fn adversarial_titles_round_trip() {
     }
 }
 
+/// F4: open line `title` round-trips; a control char in it is `Corrupt` (api-gaps-2 R1).
+#[test]
+fn thread_title_round_trips_and_control_char_is_corrupt() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    stage(&staging, &first());
+    let mut buf = Vec::new();
+    let dir = s.root.join("it");
+    fs::create_dir_all(&dir).unwrap();
+    let mut item = second();
+    item.threads[0].title = Some("Retry budget for flaky CI".into());
+    let mut p = Persisted::default();
+    save_dir(&dir, &item, &mut p, &staging, T1, &mut buf, None).unwrap();
+    stage(&staging, &item);
+    let file = dir.join(format!("threads/{}.jsonl", item.threads[0].id));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .ends_with(r#","title":"Retry budget for flaky CI"}"#),
+        "{text}"
+    );
+    let (got, mut p2) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, item);
+    let t2 = save_dir(&dir, &got, &mut p2, &staging, T2, &mut buf, None).unwrap();
+    assert!(t2.paths.is_empty(), "{:?}", t2.paths);
+    let bad = text.replacen("Retry budget", "Retry\\u0007budget", 1);
+    fs::write(&file, &bad).unwrap();
+    let (path, line, reason) = corrupt_of(&dir);
+    assert_eq!((path, line), (file.clone(), 1));
+    assert_eq!(
+        reason,
+        Corruption::Value(TextError::Shape {
+            field: TextField::Title
+        })
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), bad);
+}
+
 fn corrupt_of(dir: &Path) -> (PathBuf, u32, Corruption) {
     match load_dir(dir, &mut Vec::new()) {
         Err(StoreError::Corrupt { path, line, reason }) => (path, line, reason),

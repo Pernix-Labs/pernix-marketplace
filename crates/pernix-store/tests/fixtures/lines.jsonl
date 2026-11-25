@@ -6,6 +6,7 @@
 {"id":"at_0000000002","name":"design.md","media":"markdown","size":2048,"hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","lines":40,"kind":"spec-doc-design","origin":"item","by":"term_8ca9cfc5-1b2c claude claude-opus-5-5","at":"2026-11-17T08:40:02.113Z"}
 {"id":"at_0000000003","name":"log.txt","media":{"other":"text/plain"},"size":0,"hash":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","kind":"review-report-2","origin":"item","by":"system","at":"2026-11-17T08:40:02.113Z"}
 {"t":"open","by":"human","at":"2026-11-17T08:40:02.113Z"}
+{"t":"open","by":"human","at":"2026-11-25T10:00:00.000Z","title":"Retry budget for flaky CI"}
 {"t":"post","id":"po_0000000001","by":"human","at":"2026-11-17T08:40:02.113Z","body":"line1\nline2 \"q\" é\\ \u0001","needsReply":true,"images":["at_0000000001"],"cites":["it_3f9a01c2d4"]}
 {"t":"post","id":"po_0000000002","by":"term_77aa claude claude-opus-5-5 foreman","at":"2026-11-17T08:40:02.113Z","body":"","needsReply":false,"images":[],"cites":[]}
 {"t":"state","open":true,"w":"2026-11-17T08:40:02.113Z"}

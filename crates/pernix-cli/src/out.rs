@@ -428,7 +428,11 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
                 ThreadStateView::Open => "open",
                 ThreadStateView::Resolved { .. } => "resolved",
             };
-            let _ = writeln!(s, "{}  {state}", t.id);
+            let _ = write!(s, "{}  {state}", t.id);
+            if let Some(title) = t.title {
+                let _ = write!(s, "  {title}");
+            }
+            s.push('\n');
             for p in &t.posts {
                 let _ = writeln!(s, "  {}  {}", actor(&p.author), utc(p.at));
                 let body = if o.html { p.body_html } else { p.body };

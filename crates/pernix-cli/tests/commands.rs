@@ -793,3 +793,59 @@ fn stalled_body_through_the_binary() {
     assert!(o.stdout.is_empty());
     assert!(!p.exists());
 }
+
+/// R1.7: `--title` reaches the request (trimmed); `item show` prints it on the thread line.
+#[test]
+fn thread_open_title_flag_and_show_line() {
+    let (d, fakes) = world("cli-title", &[]);
+    let create = [
+        "--json",
+        "item",
+        "create",
+        "--type",
+        "one-off",
+        "--title",
+        "T",
+        "--project",
+        "proj",
+        "--repo",
+        "r1",
+    ];
+    let x = roundtrip!(Applied<'_>, expect(&d, &fakes, &[], &create, 0))["item"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let open = |extra: &[&str]| {
+        let mut a = vec!["--json", "thread", "open", &x, "--body", "q"];
+        a.extend_from_slice(extra);
+        let v = roundtrip!(Applied<'_>, expect(&d, &fakes, &[], &a, 0));
+        let t = v["itemView"]["threads"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        (t["id"].as_str().unwrap().to_owned(), t["title"].clone())
+    };
+    let (titled, title) = open(&["--title", "  Retry budget for flaky CI "]);
+    assert_eq!(title, "Retry budget for flaky CI");
+    let (plain, title) = open(&[]);
+    assert_eq!(title, Value::Null);
+    for bad in ["", "   ", &"x".repeat(121), "a\u{7}b"] {
+        let o = pernix(
+            &d,
+            &fakes,
+            &["thread", "open", &x, "--body", "q", "--title", bad],
+            &[],
+        );
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+        assert!(o.stdout.is_empty());
+    }
+    let text = expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.contains(&format!("{titled}  open  Retry budget for flaky CI").as_str()),
+        "{text}"
+    );
+    assert!(lines.contains(&format!("{plain}  open").as_str()), "{text}");
+}
