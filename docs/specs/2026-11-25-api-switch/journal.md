@@ -8,3 +8,7 @@ run: run_81a2f1524aba
 - 2026-11-25T04:12:16Z gate — requirements.md approve (foreman msg_5abe44d9dcd5): Q1 edit seam files, Q2 design 03 text with fallback, Q3 single CI row when no checks (test both), Q4 R6 in scope; conditions 1-5 folded in before flip
 - 2026-11-25T04:12:57Z note — architect A terminal closed after requirements; new A dispatch ctx_eb1b177f4949 terminal term_aa06ec3c-84b5-4545-b4af-43c4fff97872 (kept open), task task_dfd071942f8f folds rulings
 - 2026-11-25T04:14:11Z note — requirements.md approved (foreman msg_5abe44d9dcd5), rulings folded by task_dfd071942f8f
+- 2026-11-25T04:22:36Z gate — ask on task_7f799c9a8acc (status completed): approve design.md
+- 2026-11-25T04:22:40Z note — design ask msg_f1ea969a249d gate gate_f9faf4d968fb
+- 2026-11-25T04:23:07Z gate — design.md approve (foreman msg_f1ea969a249d): DS13 entry <= 40 560 (400 B headroom), lazy search without asking; test lost-then-not-tampered; refuse empty-host and credential URLs; fold before flip
+- 2026-11-25T04:23:55Z note — design.md approved (foreman msg_f1ea969a249d), changes folded by task_27bb72fd7437
