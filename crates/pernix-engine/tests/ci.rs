@@ -1,0 +1,654 @@
+//! CI recorder through `Core` with the `Scripted` port and a test clock: eligibility (R1),
+//! recording (R3.1, R3.3, D5), write-volume bound (A1), billing, idle (R4.1), clock (R4.7),
+//! failures (R5.5, R5.6).
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+
+use pernix_engine::board::IndexBoard;
+use pernix_engine::ci::testing::Scripted;
+use pernix_engine::ci::{Fail, GitHub};
+use pernix_engine::core::RepoState;
+use pernix_engine::events::Since;
+use pernix_engine::roots::Root;
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{parse_idem_key, parse_repo_key};
+use pernix_model::{
+    Actor, ActorRef, AgentActor, Channel, Ci, Command, CreateItem, FlagReason, Item, ItemId,
+    ItemType, Millis, PreFailure, RedCause, Status,
+};
+use pernix_model::{history::Op, text};
+use pernix_store::GitEnv;
+use serde_json::{Value, json};
+use testutil::Scratch;
+
+const REPO: &str = "pernix";
+const SEC: i64 = 1_000;
+const MIN: i64 = 60 * SEC;
+/// Head of the committed `fixtures/gh` responses.
+const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const HEAD_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const AGENT: &str = "term_a1";
+
+struct TestClock(AtomicI64);
+impl Clock for TestClock {
+    fn now(&self) -> Millis {
+        Millis(self.0.load(Ordering::Relaxed))
+    }
+    fn mono_ms(&self) -> u64 {
+        0
+    }
+}
+
+/// Counter bytes: unique item ids and keys, deterministic jitter.
+#[derive(Default)]
+struct SeqEntropy(AtomicU64);
+impl Entropy for SeqEntropy {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(5) {
+            let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x77][..chunk.len()]);
+        }
+    }
+}
+
+struct World {
+    s: Scratch,
+    clock: Arc<TestClock>,
+    gh: Arc<Scripted>,
+}
+
+impl World {
+    fn new() -> World {
+        World {
+            s: Scratch::new(),
+            clock: Arc::new(TestClock(AtomicI64::new(1_000_000))),
+            gh: Arc::new(Scripted::default()),
+        }
+    }
+
+    fn now(&self) -> Millis {
+        self.clock.now()
+    }
+
+    fn set(&self, t: Millis) {
+        self.clock.0.store(t.0, Ordering::Relaxed);
+    }
+
+    fn advance(&self, ms: i64) -> Millis {
+        Millis(self.clock.0.fetch_add(ms, Ordering::Relaxed) + ms)
+    }
+
+    fn config(&self, data: &Path) -> Config {
+        std::fs::create_dir_all(data).unwrap();
+        let (clear, set) = self.s.env();
+        Config {
+            data: DataDir(data.to_path_buf()),
+            cap: 2,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            orca: pernix_orca::Config {
+                user_data_dir: Some(self.s.root.join("orca")),
+                orca_cli: None,
+                cli_env: pernix_orca::CliEnv(Box::new([])),
+                timeouts: pernix_orca::Timeouts::default(),
+            },
+            orca_install_dir: None,
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            entropy: Arc::new(SeqEntropy::default()) as Arc<dyn Entropy>,
+            github: Arc::clone(&self.gh) as Arc<dyn GitHub>,
+        }
+    }
+
+    /// Core over `main` with Orca remote `remote`, data dir `<root>/<data>`, bound to `alpha`.
+    fn open(&self, main: &Path, remote: Option<&str>, data: &str) -> Core {
+        let root = Root {
+            orca_id: REPO.into(),
+            path: main.to_path_buf(),
+            folder: false,
+            remote: remote.map(Into::into),
+        };
+        let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
+        if core.slots()[0].state == RepoState::NeedsLogin {
+            core.bind_login(REPO, "alpha", None).unwrap();
+        }
+        assert!(core.slots()[0].repo.is_some());
+        core
+    }
+
+    /// One item in Draft over a repo with Orca remote `remote`.
+    fn item(&self, remote: Option<&str>) -> (Core, ItemId) {
+        let mut core = self.open(&self.s.repo("r"), remote, "data");
+        let c = CreateItem {
+            ty: ItemType::OneOff,
+            status: Status::Draft,
+            title: "CI".into(),
+            description: "Body".into(),
+            project: text::parse_project_key("proj").unwrap(),
+            repo: parse_repo_key(REPO).unwrap(),
+            agent: None,
+            model: None,
+            effort: None,
+            auto_approve: None,
+            auto_merge: false,
+            relates_to: Box::new([]),
+            quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
+        };
+        let mut out = Vec::new();
+        let id = core
+            .create(
+                c,
+                key("c1"),
+                &Actor::Human,
+                Channel::Ui,
+                &mut render(),
+                &mut out,
+            )
+            .unwrap();
+        (core, id)
+    }
+
+    /// `item` taken to PR #7 at `HEAD` through real commands (start -> push -> PR).
+    fn pr(&self, remote: Option<&str>) -> (Core, ItemId) {
+        let (mut core, id) = self.item(remote);
+        for (n, step) in to_pr().into_iter().enumerate() {
+            step.run(&mut core, id, n);
+        }
+        (core, id)
+    }
+
+    /// Runs the round due at `ci_due` (clock moved there) with `reply`; returns its time.
+    fn poll(&self, core: &mut Core, reply: Result<Vec<u8>, Fail>) -> Millis {
+        let due = core.ci_due().expect("a round is due");
+        self.set(Millis(due.0.max(self.now().0)));
+        let now = self.now();
+        let job = core.ci_job(now).expect("ci job");
+        self.gh.push("alpha", reply);
+        core.fold_ci(job.run(&AtomicBool::new(false)), now);
+        now
+    }
+}
+
+fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
+    |s: &str, _| Arc::from(s)
+}
+
+fn key(s: &str) -> pernix_model::IdemKey {
+    parse_idem_key(s).unwrap()
+}
+
+struct Step {
+    by_agent: bool,
+    kind: Value,
+}
+
+impl Step {
+    fn run(self, core: &mut Core, id: ItemId, n: usize) {
+        let (who, ch) = if self.by_agent {
+            (
+                Actor::Agent(AgentActor {
+                    handle: text::parse_handle(AGENT).unwrap(),
+                    agent: text::parse_agent_name("claude").unwrap(),
+                    model: text::parse_model_name("opus-5").unwrap(),
+                    foreman: false,
+                }),
+                Channel::CliTerminal,
+            )
+        } else {
+            (Actor::Human, Channel::Ui)
+        };
+        let cmd = Command {
+            key: key(&format!("p{n}-{}", core.log().boot())),
+            kind: serde_json::from_value(self.kind).unwrap(),
+        };
+        let mut out = Vec::new();
+        core.command(id, cmd, &who, ch, &mut render(), &mut out)
+            .unwrap_or_else(|e| panic!("step {n}: {e:?}"));
+    }
+}
+
+fn human(kind: Value) -> Step {
+    Step {
+        by_agent: false,
+        kind,
+    }
+}
+
+fn agent(kind: Value) -> Step {
+    Step {
+        by_agent: true,
+        kind,
+    }
+}
+
+fn mv(to: &str, pr: Option<u32>) -> Value {
+    json!({"kind": "move", "to": to, "reason": null, "quote": null, "supersededBy": null, "pr": pr})
+}
+
+fn push(sha: &str) -> Step {
+    agent(json!({"kind": "record-push", "sha": sha}))
+}
+
+fn to_pr() -> Vec<Step> {
+    vec![
+        human(json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"})),
+        human(json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"})),
+        human(mv("planned", None)),
+        human(
+            json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+            "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+            "actor": {"handle": AGENT, "agent": "claude", "model": "opus-5", "foreman": false}}}}),
+        ),
+        agent(json!({"kind": "record-branch", "branch": "feat/ci"})),
+        push(HEAD),
+        agent(mv("pr", Some(7))),
+    ]
+}
+
+fn load(core: &Core, id: ItemId) -> Item {
+    let dir = core.item_path(id).unwrap();
+    pernix_store::testing::load_dir(&dir, &mut Vec::new())
+        .unwrap()
+        .0
+}
+
+fn pr_ci_lines(core: &Core, id: ItemId) -> usize {
+    load(core, id)
+        .history
+        .as_slice()
+        .iter()
+        .filter(|e| matches!(e.op, Op::PrCi { .. }))
+        .count()
+}
+
+fn log_len(core: &Core) -> usize {
+    match core.log().since(core.log().boot(), 0) {
+        Since::Replay(it) => it.count(),
+        Since::Resync => 0,
+    }
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/gh/{name}.json"));
+    std::fs::read(p).unwrap()
+}
+
+/// One required check run as GitHub reports it.
+type Job<'a> = (&'a str, &'a str, Option<&'a str>);
+
+/// Open PR #7 at `head` with `jobs` (`name`, `status`, `conclusion`), all `isRequired`.
+fn body(head: &str, jobs: &[Job<'_>]) -> Vec<u8> {
+    let nodes: Vec<Value> = jobs
+        .iter()
+        .map(|(name, status, conclusion)| {
+            let mut n = json!({
+                "__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+                "detailsUrl": format!("https://github.com/o/r/actions/runs/1/job/{name}"),
+                "startedAt": "2026-11-25T15:00:00Z", "isRequired": true,
+                "checkSuite": {"workflowRun": {"url": "https://github.com/o/r/actions/runs/1"}}
+            });
+            if conclusion.is_some() {
+                n["completedAt"] = json!("2026-11-25T15:05:00Z");
+            }
+            n
+        })
+        .collect();
+    serde_json::to_vec(&json!({"data": {
+        "rateLimit": {"limit": 5000, "remaining": 4990, "resetAt": "2026-11-25T16:00:00Z"},
+        "i0": {
+            "pullRequest": {"state": "OPEN", "headRefOid": head},
+            "object": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}
+        }
+    }}))
+    .unwrap()
+}
+
+const PASS: Job<'static> = ("build", "COMPLETED", Some("SUCCESS"));
+const RUN: Job<'static> = ("build", "IN_PROGRESS", None);
+
+/// Polls 24 h in 1 min steps: never a due round, never a job (an unscripted port call panics).
+fn never_polled(w: &World, core: &mut Core) {
+    for _ in 0..24 * 60 {
+        let now = w.advance(MIN);
+        assert!(core.ci_job(now).is_none());
+    }
+    assert_eq!(core.ci_due(), None);
+}
+
+#[test]
+fn eligible_only_open_pr_own_login_github_remote() {
+    let w = World::new();
+    let (mut core, id) = w.item(Some("github.com/o/r"));
+    // Each step before the PR move leaves the item ineligible (no PR state, no head).
+    for (n, step) in to_pr().into_iter().enumerate() {
+        assert_eq!(core.ci_due(), None, "before step {n}");
+        step.run(&mut core, id, n);
+    }
+    let t = w.now();
+    assert_eq!(core.ci_due(), Some(Millis(t.0 + 15 * SEC)));
+    assert_eq!(core.ci_status(0).unwrap().items, 1);
+    w.set(Millis(t.0 + 15 * SEC));
+    let job = core.ci_job(w.now()).expect("eligible item polled");
+    assert_eq!(&*job.round.login, "alpha");
+    let ask = &job.round.asks[0];
+    assert_eq!(
+        (
+            ask.id,
+            &*ask.owner,
+            &*ask.repo,
+            ask.number,
+            ask.head.to_string()
+        ),
+        (id, "o", "r", 7, HEAD.to_owned())
+    );
+}
+
+#[test]
+fn ineligible_branches_never_polled() {
+    // Remote not `github.com/<owner>/<repo>`, and no remote.
+    for remote in [Some("gitlab.com/o/r"), Some("github.com/o"), None] {
+        let w = World::new();
+        let (mut core, _) = w.pr(remote);
+        never_polled(&w, &mut core);
+        assert_eq!(core.ci_status(0), None, "{remote:?}");
+    }
+    // Not an own login: alpha's item read by a clone bound to beta.
+    let w = World::new();
+    let (core, _) = w.pr(Some("github.com/o/r"));
+    let main = core.slots()[0].path.clone();
+    drop(core);
+    w.s.ok(&main, &["config", "pernix.user", "beta"]);
+    let mut core = w.open(&main, Some("github.com/o/r"), "data2");
+    assert_eq!(core.own_logins(), [Box::from("beta")]);
+    never_polled(&w, &mut core);
+    // Merged recorded.
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let cmd = Command {
+        key: key("m1"),
+        kind: serde_json::from_value(json!({"kind": "record-merged", "sha": HEAD})).unwrap(),
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::System,
+        Channel::System,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    never_polled(&w, &mut core);
+    assert!(w.gh.calls().is_empty());
+}
+
+#[test]
+fn first_poll_15s_after_eligible_or_new_head() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let t = w.now();
+    assert!(core.ci_job(Millis(t.0 + 15 * SEC - 1)).is_none());
+    assert_eq!(
+        w.poll(&mut core, Ok(body(HEAD, &[PASS]))),
+        Millis(t.0 + 15 * SEC)
+    );
+    // A new head re-plans the first poll 15 s after it.
+    let t = w.advance(MIN);
+    push(HEAD_B).run(&mut core, id, 100);
+    assert_eq!(core.ci_due(), Some(Millis(t.0 + 15 * SEC)));
+    assert!(core.ci_job(Millis(t.0 + 15 * SEC - 1)).is_none());
+    let now = w.poll(&mut core, Ok(body(HEAD_B, &[PASS])));
+    assert_eq!(now, Millis(t.0 + 15 * SEC));
+    assert_eq!(w.gh.calls().len(), 2);
+}
+
+#[test]
+fn stops_polling_after_ineligible() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    w.poll(&mut core, Ok(body(HEAD, &[RUN])));
+    assert!(core.ci_due().is_some());
+    let mut abandon = mv("abandoned", None);
+    abandon["reason"] = json!("not needed");
+    human(abandon).run(&mut core, id, 100);
+    assert_eq!(core.ci_status(0), None);
+    never_polled(&w, &mut core);
+    assert_eq!(w.gh.calls().len(), 1);
+}
+
+#[test]
+fn closed_pr_not_polled_again_until_new_head() {
+    for name in ["closed", "merged"] {
+        let w = World::new();
+        let (mut core, id) = w.pr(Some("github.com/o/r"));
+        let before = log_len(&core);
+        w.poll(&mut core, Ok(fixture(name)));
+        assert_eq!(log_len(&core), before, "{name}: no command");
+        assert_eq!(pr_ci_lines(&core, id), 0);
+        never_polled(&w, &mut core);
+        let t = w.now();
+        push(HEAD_B).run(&mut core, id, 100);
+        assert_eq!(core.ci_due(), Some(Millis(t.0 + 15 * SEC)), "{name}");
+        assert_eq!(w.gh.calls().len(), 1);
+    }
+}
+
+#[test]
+fn records_ci_checks_run_url_as_system() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let test = ("test", "COMPLETED", Some("SUCCESS"));
+    w.poll(&mut core, Ok(body(HEAD, &[test, PASS])));
+    let item = load(&core, id);
+    let pr = item.pr.as_ref().unwrap();
+    assert_eq!(pr.ci, Ci::Green);
+    let checks: Vec<_> = pr
+        .checks
+        .as_deref()
+        .unwrap()
+        .iter()
+        .map(|c| &*c.name)
+        .collect();
+    assert_eq!(checks, ["build", "test"]);
+    assert_eq!(
+        pr.checks.as_deref().unwrap()[0].url.as_deref(),
+        Some("https://github.com/o/r/actions/runs/1/job/build")
+    );
+    assert_eq!(
+        pr.run_url.as_deref(),
+        Some("https://github.com/o/r/actions/runs/1")
+    );
+    let last = item.history.as_slice().last().unwrap();
+    assert!(matches!(last.op, Op::PrCi { .. }), "{:?}", last.op);
+    assert_eq!(
+        (last.actor, last.channel),
+        (ActorRef::System, Channel::System)
+    );
+    assert!(last.key.as_str().starts_with("ci-"));
+}
+
+#[test]
+fn equal_poll_writes_nothing() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let now = w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    assert_eq!(pr_ci_lines(&core, id), 1);
+    core.commit_due(now, true);
+    assert_eq!(core.due(0).unwrap().commit, None);
+    let (log, item) = (log_len(&core), load(&core, id));
+    for _ in 0..3 {
+        w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+        assert_eq!(log_len(&core), log, "no item event");
+        assert_eq!(load(&core, id), item, "no history line");
+        assert_eq!(core.due(0).unwrap().commit, None, "no commit due");
+    }
+    assert_eq!(w.gh.calls().len(), 4);
+}
+
+/// Poll `k` of 15: job `j` queued before poll `j / 2`, in progress until poll `3 + j`, then
+/// completed (`FAILURE` for jobs in `fail`). Job 11 completes at the last poll (14).
+fn run_12_jobs(fail: &[usize]) -> usize {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let names: Vec<String> = (0..12).map(|j| format!("job-{j:02}")).collect();
+    let mut prev = None;
+    let mut lines = Vec::new();
+    for k in 0..15 {
+        let jobs: Vec<Job<'_>> = names
+            .iter()
+            .enumerate()
+            .map(|(j, name)| match k {
+                _ if k < j / 2 => (name.as_str(), "QUEUED", None),
+                _ if k < 3 + j => (name.as_str(), "IN_PROGRESS", None),
+                _ if fail.contains(&j) => (name.as_str(), "COMPLETED", Some("FAILURE")),
+                _ => (name.as_str(), "COMPLETED", Some("SUCCESS")),
+            })
+            .collect();
+        let now = w.poll(&mut core, Ok(body(HEAD, &jobs)));
+        if let Some(p) = prev {
+            assert_eq!(now.0 - p, MIN, "poll {k} 60 s after the last");
+        }
+        prev = Some(now.0);
+        lines.push(pr_ci_lines(&core, id));
+    }
+    assert_eq!(w.gh.calls().len(), 15);
+    // All terminal: slow cadence.
+    assert_eq!(core.ci_due(), Some(Millis(prev.unwrap() + 10 * MIN)));
+    let n = *lines.last().unwrap();
+    assert!(n <= 4, "{lines:?}");
+    // Lines appear only on the polls that bring a new failing job or the final list.
+    let mut want = 0;
+    for (k, got) in lines.iter().enumerate() {
+        want += usize::from(fail.iter().any(|j| 3 + j == k)) + usize::from(k == 14);
+        assert_eq!(*got, want, "after poll {k}: {lines:?}");
+    }
+    let ci = load(&core, id).pr.unwrap().ci;
+    let red = Ci::Red(RedCause::Own);
+    assert_eq!(ci, if fail.is_empty() { Ci::Green } else { red });
+    n
+}
+
+#[test]
+fn ci_run_record_count_bound() {
+    // One job failing mid-run: first fail, final list.
+    assert_eq!(run_12_jobs(&[3]), 2);
+    // Same shape all green: the final list only.
+    assert_eq!(run_12_jobs(&[]), 1);
+    // A second job failing in a later poll: exactly 1 more.
+    assert_eq!(run_12_jobs(&[3, 7]), 3);
+}
+
+#[test]
+fn billing_all_fail_is_red_not_merge_ready() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    w.poll(&mut core, Ok(fixture("billing")));
+    let item = load(&core, id);
+    assert_eq!(item.pr.as_ref().unwrap().ci, Ci::Red(RedCause::Own));
+    let board = IndexBoard {
+        index: core.index(),
+    };
+    let report = pernix_rules::merge_ready(&item, &board).unwrap_err();
+    assert_eq!(report.primary, PreFailure::CiNotGreen);
+    let flags = core.derived(id).unwrap().flags;
+    assert!(
+        !flags
+            .iter()
+            .any(|f| f.reason == FlagReason::MergePermission),
+        "{flags:?}"
+    );
+}
+
+#[test]
+fn head_mismatch_clears_stale_green() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    assert_eq!(load(&core, id).pr.unwrap().ci, Ci::Green);
+    // GitHub reports another head: the stored green is cleared to pending, no checks.
+    w.poll(&mut core, Ok(body(HEAD_B, &[PASS])));
+    let pr = load(&core, id).pr.unwrap();
+    assert_eq!((pr.ci, pr.checks, pr.run_url), (Ci::Pending, None, None));
+    assert_eq!(pr_ci_lines(&core, id), 2);
+    assert_eq!(core.ci_status(0).unwrap().head_mismatch, 1);
+    // Equal mismatch again: nothing more.
+    w.poll(&mut core, Ok(body(HEAD_B, &[PASS])));
+    assert_eq!(pr_ci_lines(&core, id), 2);
+}
+
+#[test]
+fn idle_24h_no_calls_no_due() {
+    let w = World::new();
+    // An item short of PR (In Progress with a head) is not eligible.
+    let (mut core, id) = w.item(Some("github.com/o/r"));
+    for (n, step) in to_pr().into_iter().take(6).enumerate() {
+        step.run(&mut core, id, n);
+    }
+    assert_eq!(core.ci_due(), None);
+    never_polled(&w, &mut core);
+    assert!(w.gh.calls().is_empty());
+}
+
+#[test]
+fn cadence_driven_by_test_clock() {
+    let w = World::new();
+    // An arbitrary clock value: every due follows it, not wall time.
+    w.set(Millis(5_000_000_000_000));
+    let (mut core, _) = w.pr(Some("github.com/o/r"));
+    let t = w.now();
+    assert_eq!(core.ci_due(), Some(Millis(t.0 + 15 * SEC)));
+    let now = w.poll(&mut core, Ok(body(HEAD, &[RUN])));
+    assert_eq!(core.ci_due(), Some(Millis(now.0 + MIN)), "running: fast");
+    assert!(core.ci_job(Millis(now.0 + MIN - 1)).is_none());
+    let now = w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    assert_eq!(
+        core.ci_due(),
+        Some(Millis(now.0 + 10 * MIN)),
+        "terminal: slow"
+    );
+    let now = w.poll(&mut core, Err(Fail::Offline));
+    let wait = core.ci_due().unwrap().0 - now.0;
+    assert!(
+        (54 * SEC..=66 * SEC).contains(&wait),
+        "first backoff ~1 min: {wait}"
+    );
+}
+
+#[test]
+fn failures_write_nothing() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let now = w.poll(&mut core, Ok(body(HEAD, &[PASS])));
+    core.commit_due(now, true);
+    let (log, item) = (log_len(&core), load(&core, id));
+    let flags = core.derived(id).unwrap().flags;
+    let fails = [
+        Err(Fail::Offline),
+        Err(Fail::Auth),
+        Err(Fail::TokenStall),
+        Err(Fail::GhMissing),
+        Err(Fail::RateLimited { until: None }),
+        Err(Fail::BadOutput),
+        Ok(fixture("garbage")),
+        Ok(fixture("rate_limited")),
+        Ok(fixture("not_found")),
+    ];
+    for reply in fails {
+        let label = format!("{:?}", reply.as_ref().map(Vec::len));
+        w.poll(&mut core, reply);
+        assert_eq!(log_len(&core), log, "{label}: no item event");
+        assert_eq!(load(&core, id), item, "{label}: PrState and history kept");
+        assert_eq!(core.derived(id).unwrap().flags, flags, "{label}: no flag");
+        assert_eq!(core.due(0).unwrap().commit, None, "{label}: no commit");
+    }
+}
