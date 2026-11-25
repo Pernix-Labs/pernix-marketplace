@@ -28,3 +28,14 @@ Host: Apple M1 Pro, macOS, release build. Times from `cargo test -p pernix-daemo
 - **AA1 `Repo::ensure_machine` (task 5).** The default machine name is written by `Repo::ensure_machine(seed: [u8; 2])` when `pernix.machine` is unset, called by the engine in `open_slot` with 2 bytes from `cfg.entropy`. Same behaviour as DS11 `RepoOpts.machine_seed`, without touching every `RepoOpts` literal.
 - **AA2 R9 header test path (task 13).** The attachment header test lives in `crates/pernix-daemon/tests/attachment_headers.rs` (the in-process `support::Daemon` serves `router()` over loopback; `router()` is not public in `pernix-api`). Replaces the design's `pernix-api/tests` path.
 - **AA3 Budget rows placement (task 15).** Search, item read with locks + prUrl, tampered read, show changes and restore are asserted in `crates/pernix-daemon/tests/perf.rs` and `alloc.rs` through `Core`, not over HTTP. The tampered fixture is a local hand-edit commit in the data worktree, not a foreign clone.
+
+## Deviations (record-only)
+
+- **R3 record-ci System-only.** `record-ci` stays `System`-only, so `checks` and `runUrl` are stored and served but no HTTP or CLI caller can record them, and the `pr ci --check`/`--run-url` flags (R3.8) were not added (foreman ruling O1: who records CI is an open product decision).
+- **Op::PrCi boxing.** `Op::PrCi` holds `Box<Vec<Check>>` and `Box<String>` to keep `Event` at 128 bytes or less; the JSON and TS shapes are unchanged.
+- **R9 SVG.** The existing API refuses SVG uploads with 422, so the R9 test serves SVG bytes staged as `text/xml` (attachment).
+- **R13.2 / DS16 create deps.** On create a dep on a terminal target is accepted and a duplicate dep replaces the first, same as `add-dependency`.
+- **DS3 search fold.** The fold is per-char `char::to_lowercase` on the needle, description and title.
+- **Store F2 dropped.** The quarantine reason (F2) was dropped because restore refuses unclean item dirs.
+- **Restore re-check.** Restore re-checks every sealed item of the repo, not only the restored one (shortcut).
+- **Seal after merge.** After a merge an item's seal reads `unchecked` until restart (existing store behaviour).
