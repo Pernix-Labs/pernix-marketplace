@@ -4,6 +4,7 @@ import {
   applied,
   attachment,
   capped,
+  caseReviewed,
   createRefused,
   itemFor,
   merging,
@@ -12,6 +13,7 @@ import {
   SPEC,
   tamperedItem,
   thread,
+  UNREAD,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
@@ -466,6 +468,54 @@ test.describe("threads tab", () => {
     await expect(live).toHaveText("");
   });
 
+  test("Unread row and posts have an Unread text alternative", async ({ fake, page, isMobile }) => {
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${UNREAD}/threads`);
+    const row = page.getByRole("link", { name: /^Retry budget for flaky CI/ });
+    await expect(row).toHaveAccessibleName(/Unread/);
+    await expect(page.getByRole("link", { name: /^Fixture post/ })).not.toHaveAccessibleName(
+      /Unread/,
+    );
+    await row.click();
+    const t = page.getByRole("region", { name: "Retry budget for flaky CI" });
+    const posts = t.getByRole("article");
+    await expect(posts).toHaveCount(3);
+    await expect(posts.nth(0)).not.toContainText("Unread");
+    await expect(posts.nth(1)).toContainText("Unread");
+    await expect(posts.nth(2)).toContainText("Unread");
+    expect(isMobile || (await page.locator(".px-tlist__unread").count()) <= 1).toBe(true);
+  });
+
+  test("New thread Title: label, helper and error description; Title before Message", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    await page.goto(`${BASE}?thread=new`);
+    await expect(page.locator(".px-ed")).toBeVisible();
+    const title = page.getByRole("textbox", { name: "Title", exact: true });
+    await expect(title).toHaveAccessibleDescription("Every new comment starts its own thread.");
+    await page.getByLabel("Message", { exact: true }).fill("Body");
+    await title.focus();
+    const seen: string[] = [];
+    for (let i = 0; i < 30 && !seen.includes("Post"); i++) {
+      await page.keyboard.press("Tab");
+      seen.push(
+        await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return el?.id ? (document.querySelector(`label[for="${el.id}"]`)?.textContent ?? "") : "";
+        }),
+        await page.evaluate(() => document.activeElement?.textContent ?? ""),
+      );
+    }
+    expect(seen.indexOf("Message")).toBeGreaterThan(-1);
+    expect(seen.indexOf("Message")).toBeLessThan(seen.indexOf("Post"));
+    await title.fill("x".repeat(121));
+    await expect(title).toHaveAttribute("aria-invalid", "true");
+    await expect(title).toHaveAccessibleDescription("Title allows at most 120 characters.");
+    await expect(page.getByRole("button", { name: "Post", exact: true })).toBeDisabled();
+  });
+
   test("upload rows: progressbar while uploading, alert on refusal", async ({ fake, context }) => {
     const page = await context.newPage();
     const errors = await collectErrors(page);
@@ -620,10 +670,17 @@ test.describe("docs, reports and annotation", () => {
   }) => {
     test.skip(isMobile, "keyboard-only annotate is desktop only");
     await open(page, fake, DESIGN);
-    const gutter = page.getByRole("button", { name: "Lines 3 to 4", exact: true });
+    const gutter = page.getByRole("button", { name: "Line 3", exact: true });
     await tabTo(page, gutter);
     await page.keyboard.press("Enter");
     await expect(gutter).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".px-selbar")).toContainText("Line 3");
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(page.locator(".px-selbar")).toContainText("Lines 3–4");
+    await expect(page.getByRole("button", { name: "Line 4", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.keyboard.press("Shift+ArrowDown");
     await expect(page.locator(".px-selbar")).toContainText("Lines 3–8");
     await page.keyboard.press("Enter");
@@ -747,6 +804,24 @@ test.describe("docs, reports and annotation", () => {
         ]);
         expect(scroll, `scrollWidth of ${path} at ${width}`).toBeLessThanOrEqual(inner);
       }
+    }
+  });
+
+  test("no horizontal scroll with the Test cases card at 1440, 393 and 320", async ({
+    fake,
+    page,
+  }) => {
+    fake.setItem(caseReviewed);
+    await open(page, fake, `/items/${SPEC}/reports?report=${AT.caseReview}`);
+    for (const width of [1440, 393, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator(width < 640 ? ".px-mhead" : ".px-topbar")).toBeVisible();
+      await expect(page.locator(".px-casetable")).toBeVisible();
+      const [scroll, inner] = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        innerWidth,
+      ]);
+      expect(scroll, `scrollWidth at ${width}`).toBeLessThanOrEqual(inner);
     }
   });
 

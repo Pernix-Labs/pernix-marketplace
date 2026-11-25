@@ -26,14 +26,15 @@ vi.stubGlobal(
 );
 class El {
   constructor(
-    public row: string | null,
+    public attrs: Record<string, string>,
     public parentElement: El | null = null,
   ) {}
-  closest(): El | null {
-    return this.row !== null ? this : (this.parentElement?.closest() ?? null);
+  closest(sel: string): El | null {
+    const name = sel.slice(1, -1);
+    return name in this.attrs ? this : (this.parentElement?.closest(sel) ?? null);
   }
-  getAttribute() {
-    return this.row;
+  getAttribute(n: string) {
+    return this.attrs[n] ?? null;
   }
 }
 vi.stubGlobal("Element", El);
@@ -80,17 +81,31 @@ test("Escape clears the range and the DOM selection; other keys do nothing", () 
   expect(removeAllRanges).toHaveBeenCalledOnce();
 });
 
-test("DOM selection snaps to the rows of anchor and focus inside the doc", () => {
-  const doc = { contains: (n: unknown) => n !== outside };
-  const outside = new El("9");
-  const text = (row: string) => new El(null, new El(row));
+test("domRange snaps to line units, block fallback", () => {
+  const blocks = [
+    { from: 1, to: 1, html: "", first: 0, count: 1, whole: true },
+    { from: 3, to: 5, html: "", first: 1, count: 3, whole: false },
+    { from: 7, to: 9, html: "", first: 4, count: 2, whole: false },
+  ];
+  const units = [blocks[0], ...[3, 4, 5].map((n) => ({ from: n, to: n })), { from: 7, to: 8 }];
+  units.push({ from: 8, to: 8 });
+  const d = { blocks, units };
+  const outside = new El({ "data-row": "1" });
+  const doc = { contains: (n: unknown) => n !== outside } as unknown as Element;
+  const block = (i: number) => new El({ "data-block": String(i) });
+  const unit = (i: number, b: number) => new El({ "data-row": String(i) }, block(b));
+  const text = (parent: El) => new El({}, parent);
   const sel = (a: El, f: El, isCollapsed = false) =>
     ({ anchorNode: a, focusNode: f, isCollapsed }) as unknown as Selection;
-  const d = doc as unknown as Element;
-  expect(domRange(B, d, sel(text("2"), text("1")))).toEqual({ start: 3, end: 8 });
-  expect(domRange(B, d, sel(text("1"), text("1"), true))).toBeNull();
-  expect(domRange(B, d, sel(text("1"), outside))).toBeNull();
-  expect(domRange(B, d, null)).toBeNull();
+  expect(domRange(d, doc, sel(text(unit(2, 1)), text(unit(2, 1))))).toEqual({ start: 4, end: 4 });
+  expect(domRange(d, doc, sel(text(unit(5, 2)), text(unit(1, 1))))).toEqual({ start: 3, end: 8 });
+  expect(domRange(d, doc, sel(text(unit(4, 2)), text(unit(4, 2))))).toEqual({ start: 7, end: 8 });
+  expect(domRange(d, doc, sel(text(block(1)), text(unit(3, 1))))).toEqual({ start: 3, end: 5 });
+  expect(domRange(d, doc, sel(text(block(0)), text(unit(1, 1))))).toEqual({ start: 1, end: 3 });
+  expect(domRange(d, doc, sel(text(unit(1, 1)), text(unit(1, 1)), true))).toBeNull();
+  expect(domRange(d, doc, sel(text(unit(1, 1)), outside))).toBeNull();
+  expect(domRange(d, doc, sel(new El({}), text(unit(1, 1))))).toBeNull();
+  expect(domRange(d, doc, null)).toBeNull();
 });
 
 test("bar text: Lines <s>–<e> + Primary Add note", () => {

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Approval, DocState, HistoryView, ItemView } from "../src/api";
-import { AT, event, hashOf, ONE_OFF, SPEC, spec } from "./fake/fixtures";
+import { AT, event, hashOf, ONE_OFF, post, SPEC, spec, thread } from "./fake/fixtures";
+import { MIX_LINES } from "./fake/mix";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -178,6 +179,32 @@ test.describe("04 states", () => {
     await signIn(page, fake);
     await STATES[0].check(page);
   });
+});
+
+test("Docs tab, post and report html byte-identical to the served html", async ({ fake, page }) => {
+  const mix = { html: MIX_LINES, lines: 48 };
+  fake.setRendered(SPEC, AT.design, mix);
+  fake.setRendered(SPEC, AT.review1, mix);
+  const t = thread({ posts: [post({ bodyHtml: MIX_LINES })] });
+  fake.setItem({ ...spec, threads: [t] });
+  const pages = [
+    [`${BASE}?doc=design`, ".px-docs__body .px-md"],
+    [`/items/${SPEC}/threads?thread=${t.id}`, ".px-post .px-md"],
+    [`/items/${SPEC}/reports?report=${AT.review1}`, ".px-md"],
+  ];
+  await signIn(page, fake, pages[0][0]);
+  const served = await page.evaluate((h) => {
+    const t = document.createElement("template");
+    t.innerHTML = h;
+    return t.innerHTML;
+  }, MIX_LINES);
+  expect(served).toContain('data-sl="25-25"');
+  for (const [path, sel] of pages) {
+    await page.goto(path);
+    const md = page.locator(sel, { hasText: "qb" });
+    await expect(md).toHaveCount(1);
+    expect(await md.evaluate((e) => e.innerHTML), path).toBe(served);
+  }
 });
 
 test("One-Off item: no Docs tab, /docs shows the empty state", async ({ fake, page }) => {

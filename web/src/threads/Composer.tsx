@@ -18,7 +18,7 @@ import {
   settleReply,
 } from "./ComposerStub";
 import { type Io, type Pending, queue, type Sent, send } from "./send";
-import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER } from "./text";
+import { NO_REPLY, RECONNECT, REPLY_PLACEHOLDER, titleLong } from "./text";
 
 type UploadMod = typeof import("../attach/upload");
 let up: UploadMod | null = null;
@@ -49,7 +49,7 @@ export async function submit(item: string, thread: string, io: Io): Promise<Sent
   const d: Draft = draftOf(k);
   const isNew = thread === "new";
   const images = up ? d.uploads.filter((u) => u.state === "done").map(up.toNew) : [];
-  edit(k, isNew ? { error: undefined } : { ...EMPTY, error: undefined });
+  edit(k, isNew ? { error: undefined, titleError: undefined } : { ...EMPTY, error: undefined });
   const p: Pending = {
     key: crypto.randomUUID(),
     thread,
@@ -58,6 +58,7 @@ export async function submit(item: string, thread: string, io: Io): Promise<Sent
     images,
     state: "sending",
     at: Date.now(),
+    title: (isNew && d.title.trim()) || undefined,
   };
   if (!isNew) sentRows.set(p.key, d.uploads);
   const r = await send(item, p, io);
@@ -87,7 +88,8 @@ export function Composer({ io, thread, ro, online, mobile, sel, closed, onSent }
     ro ||
     closed ||
     !online ||
-    posting;
+    posting ||
+    (isNew && titleLong(d.title));
   return (
     <div class="px-composer" ref={box}>
       {d.error && (

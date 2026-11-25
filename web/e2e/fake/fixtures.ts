@@ -47,6 +47,7 @@ import type {
   TextField,
   ThreadView,
 } from "../../src/api";
+import { BREAKS, MIX_LINE_COUNT, MIX_LINES } from "./mix";
 
 const T0 = 1_795_000_000_000;
 
@@ -601,7 +602,7 @@ const codex = {
   agent: { handle: "codex-1", agent: "codex", model: "gpt-5", foreman: false },
 } satisfies ActorView;
 
-/** Daemon `markdown.rs` shape: one `<div data-l="from-to">` per depth-0 block; 12 lines. */
+/** Daemon `markdown.rs` block shape without `data-sl` marks (`mix.ts` has them): one `<div data-l="from-to">` per depth-0 block; 12 lines. */
 export const docBody = (title: string) =>
   [
     [1, 1, `<h1>${title}</h1>`],
@@ -795,6 +796,20 @@ export const payloadSpec: ItemView = {
   notes: spec.notes.map((n) => ({ ...n, bodyHtml: payload })),
 };
 
+export const LINES = "it_0115e50001";
+const LINE_DOCS: [string, Rendered][] = [
+  ["mix.md", { html: MIX_LINES, lines: MIX_LINE_COUNT }],
+  ...Object.entries(BREAKS).map(([k, r]): [string, Rendered] => [`break-${k}.md`, r]),
+];
+export const lines: ItemView = {
+  ...item(LINES),
+  title: "Line marks fixture",
+  attachments: LINE_DOCS.map(([name, r], i) => ({
+    ...md(`at_000015000${i + 1}`, name, "file", T0 + i, "human"),
+    lines: r.lines ?? null,
+  })),
+};
+
 /** Note id -> target attachment id (NoteView has only the file name). */
 export const noteTarget: Record<string, string> = {
   nt_0000000001: AT.design,
@@ -815,6 +830,9 @@ export const renderedOf: Record<string, Rendered> = Object.fromEntries(
       ]),
   ),
 );
+lines.attachments.forEach((a, i) => {
+  renderedOf[`${LINES}/${a.id}`] = LINE_DOCS[i][1];
+});
 
 export type RestoreRefusal =
   | "human-only"
@@ -985,3 +1003,128 @@ export const lwwLoss = (served = true, o: Partial<LwwLoss> = {}) =>
     ...(served ? { fields: ["title"], wonOn: MACHINES.won, lostOn: MACHINES.lost } : {}),
     ...o,
   }) satisfies LwwLoss;
+
+export const UNREAD = "it_00e0ad0001";
+const unreadPosts = [
+  post({ id: "po_00e0ad0001", unread: false }),
+  post({ id: "po_00e0ad0002", author: claude, at: T0 + 1000, unread: true, needsReply: true }),
+  post({ id: "po_00e0ad0003", author: claude, at: T0 + 2000, unread: true }),
+];
+export const unread: ItemView = {
+  ...item(UNREAD),
+  title: "Unread fixture",
+  threads: [
+    thread({
+      id: "th_00e0ad0001",
+      title: "Retry budget for flaky CI",
+      unread: true,
+      posts: unreadPosts,
+    }),
+    thread({
+      id: "th_00e0ad0002",
+      title: null,
+      unread: false,
+      posts: [post({ id: "po_00e0ad0004", at: T0 + 3000, unread: false })],
+    }),
+  ],
+};
+export const unreadAgent: ItemView = {
+  ...unread,
+  threads: unread.threads.map(({ unread: _, ...t }) => ({
+    ...t,
+    posts: t.posts.map(({ unread: _, ...p }) => p),
+  })),
+};
+
+export const reviewed: ItemView = {
+  ...spec,
+  status: "code-review",
+  flags: [],
+  attachments: [
+    ...spec.attachments,
+    md("at_00000e0002", "review-2.md", { "review-report": 2 }, T0 + 4500, codex),
+  ],
+  review: {
+    ...spec.review,
+    rounds: [
+      { ...spec.review.rounds[0], findings: 3 },
+      {
+        n: 2,
+        from: "aaaaaaa1",
+        to: "bbbbbbb2",
+        report: "at_00000e0002",
+        reviewer: codex,
+        verdict: "changes-requested",
+        findings: 1,
+      },
+      {
+        n: 3,
+        from: "bbbbbbb2",
+        to: "ccccccc3",
+        report: null,
+        reviewer: codex,
+        verdict: null,
+        findings: null,
+      },
+    ],
+    rejections: 2,
+    lastReviewed: "bbbbbbb2",
+    cap: 3,
+  },
+  qa: { ...item(SPEC).qa, cap: 3 },
+};
+
+export const caseReviewed: ItemView = {
+  ...spec,
+  status: "qa",
+  flags: [],
+  attachments: spec.attachments.filter((a) => a.id !== AT.run1),
+  review: { ...spec.review, cap: 3 },
+  qa: {
+    ...spec.qa,
+    phase: "cases",
+    caseVerdict: "changes-requested",
+    runs: [],
+    cap: 3,
+    caseReviews: [
+      { case: "docs/test-cases/feature/login.md", verdict: "pass", note: null },
+      { case: "docs/test-cases/feature/upload.md", verdict: "pass", note: null },
+      {
+        case: "docs/test-cases/feature/offline.md",
+        verdict: "changes-requested",
+        note: "Step 3 has no expected result",
+      },
+      { case: "docs/test-cases/product/onboarding.md", verdict: "pass", note: null },
+      { case: "docs/test-cases/product/billing.md", verdict: "pass", note: null },
+      { case: "cases/env.md", verdict: "pass", note: null },
+    ],
+  },
+};
+
+const invalid = (e: BoardEntry, to: Status): ItemView["moves"] =>
+  movesFor(e.status).map((m) =>
+    m.to === to
+      ? {
+          to,
+          verdict: {
+            rejected: {
+              error: { "invalid-transition": { ty: e.type, from: e.status, to } },
+              needs: NO_NEEDS,
+            },
+          },
+        }
+      : m,
+  ) as ItemView["moves"];
+const skipping = (n: number, status: Status, skips: Stage[], to: Status): BoardEntry => {
+  const e = { ...entry(n), status, skips };
+  return { ...e, moves: invalid(e, to) };
+};
+/** item-10 refused QA reads "Only after In Progress" given its skips. */
+export const skipsBoard: Board = {
+  ...board,
+  entries: [
+    ...board.entries,
+    skipping(10, "planned", ["code-review"], "qa"),
+    skipping(11, "in-progress", ["qa"], "pr"),
+  ],
+};

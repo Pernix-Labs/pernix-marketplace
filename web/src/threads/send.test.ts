@@ -107,6 +107,15 @@ describe("send", () => {
     });
   });
 
+  it("reply never carries title", async () => {
+    const done = send(item, pending({ title: "Stray" }), io());
+    await settle(ok({ itemView: view("t1") }));
+    await done;
+    const b = f.sent[0]?.body as CommandKind & { kind: "reply" };
+    expect(b.post).toEqual({ body: "hello", needsReply: true, images: [], cites: [] });
+    expect(JSON.stringify(b)).not.toContain("title");
+  });
+
   it("falls back to the thread missing from the previous view", async () => {
     const done = send(item, pending({ thread: "new" }), io(view("t1"), view("t1", "t2")));
     await settle(ok({ events: [], itemView: null }));

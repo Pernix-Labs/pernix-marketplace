@@ -8,7 +8,14 @@ import { Button } from "../ui/Button";
 import { type Io, type Pending, queue, type Sent, dirty as unsent } from "./send";
 import { EDITOR_FAILED, REPLY_PLACEHOLDER } from "./text";
 
-export type Draft = { body: string; needsReply: boolean; uploads: Upload[]; error?: string };
+export type Draft = {
+  body: string;
+  needsReply: boolean;
+  uploads: Upload[];
+  error?: string;
+  title: string;
+  titleError?: string;
+};
 export type Sel = { start: number; end: number; focus: boolean };
 export type StubProps = {
   io: Io;
@@ -23,7 +30,7 @@ export type StubProps = {
 };
 export type ComposerProps = StubProps & { sel?: Sel };
 
-export const EMPTY: Draft = { body: "", needsReply: true, uploads: [] };
+export const EMPTY: Draft = { body: "", needsReply: true, uploads: [], title: "" };
 // Page-lifetime memory only: nothing goes to browser storage (C3).
 export const drafts = store<Record<string, Draft>>({});
 export const draftKey = (item: string, thread: string) => `${item}/${thread}`;
@@ -34,7 +41,8 @@ export const edit = (k: string, d: Partial<Draft>) => setDraft(k, { ...draftOf(k
 /** After `send`: a refusal gives the text back (merged ahead of anything typed since, once if equal); a new thread's 200 clears it. */
 export function settle(k: string, r: Sent, sent: Draft | null): void {
   const cur = draftOf(k);
-  if (r.error)
+  if (r.error && r.field === "title") setDraft(k, { ...cur, titleError: r.error });
+  else if (r.error)
     setDraft(
       k,
       sent
@@ -42,6 +50,7 @@ export function settle(k: string, r: Sent, sent: Draft | null): void {
             body: cur.body && cur.body !== sent.body ? `${sent.body}\n\n${cur.body}` : sent.body,
             needsReply: sent.needsReply,
             uploads: [...sent.uploads, ...cur.uploads],
+            title: "",
             error: r.error,
           }
         : { ...cur, error: r.error },
@@ -53,7 +62,11 @@ export function settle(k: string, r: Sent, sent: Draft | null): void {
 export const sentRows = new Map<string, Upload[]>();
 
 export function settleReply(item: string, p: Pending, r: Sent): void {
-  settle(draftKey(item, p.thread), r, { ...p, uploads: sentRows.get(p.key) ?? [] });
+  settle(draftKey(item, p.thread), r, {
+    ...p,
+    title: p.title ?? "",
+    uploads: sentRows.get(p.key) ?? [],
+  });
   if (
     !queue(item)
       .get()
@@ -66,7 +79,7 @@ export function dirty(item: string): boolean {
   return (
     unsent(item) ||
     Object.entries(drafts.get()).some(
-      ([k, d]) => k.startsWith(`${item}/`) && (d.body !== "" || d.uploads.length > 0),
+      ([k, d]) => k.startsWith(`${item}/`) && (d.body !== "" || !!d.title || d.uploads.length > 0),
     )
   );
 }

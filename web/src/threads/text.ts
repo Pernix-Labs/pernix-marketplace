@@ -1,5 +1,6 @@
 import type { ActorView, ThreadStateView } from "../api";
 import { assertNever } from "../text/never";
+import { ruleText } from "../text/rules";
 
 export { READ_ONLY, RECONNECT, threadFallback } from "./title";
 
@@ -41,6 +42,10 @@ export const PICK_BODY =
 export const SEND_FAILED = "Couldn't send.";
 export const REPLY_PLACEHOLDER = "Reply in thread…";
 export const NEW_HELPER = "Every new comment starts its own thread.";
+const TITLE_MAX = 120;
+/** R1.5: the daemon counts Unicode scalar values, so count code points, not UTF-16 units. */
+export const titleLong = (s: string) => [...s.trim()].length > TITLE_MAX;
+export const TITLE_LONG = ruleText({ text: { "too-long": { field: "title", max: TITLE_MAX } } });
 export const EDITOR_FAILED = "Can't load the editor";
 export const NO_REPLY = "No reply needed";
 export const RESOLVE_FAILED = "Couldn't resolve. Try again.";

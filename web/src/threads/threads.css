@@ -66,6 +66,20 @@
   color: var(--ink-3);
   font: var(--type-caption-12);
 }
+/* Design 06.2 Thread row Unread: the dot sits right of the text, centred on the row. */
+.px-tlist__row:has(.px-tlist__unread) {
+  position: relative;
+  padding-right: calc(var(--space-3) * 2 + 8px);
+}
+.px-tlist__unread {
+  position: absolute;
+  top: calc(50% - 4px);
+  right: var(--space-3);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+}
 .px-tlist__resolved,
 .px-thread__resolved {
   color: var(--positive-600);
@@ -106,6 +120,11 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+}
+.px-post--unread {
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--accent-25);
 }
 .px-post--system {
   color: var(--ink-2);

@@ -1,6 +1,7 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
+import { MIX_LINES } from "../../e2e/fake/mix";
 import type { Approval, DocGate, DocState, ItemView } from "../api";
 import type { RenderedState } from "./rendered";
 
@@ -97,6 +98,11 @@ test("body: skeleton, html, failure with Retry", () => {
   const h = tab(base());
   expect(h).toContain("Couldn't load this doc.");
   expect(h).toContain("Retry");
+});
+
+test("rendered html passed through unchanged", () => {
+  f.body = { state: "ok", html: MIX_LINES, lines: 48 };
+  expect(tab(base())).toContain(`<div class="px-md">${MIX_LINES}</div>`);
 });
 
 test("pending review and writable: Request changes links to the annotation view, Approve slot disabled", () => {

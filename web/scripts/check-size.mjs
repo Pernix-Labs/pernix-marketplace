@@ -11,34 +11,35 @@ export const ROUTE_BUDGET = 53248;
  * docs/specs/2026-11-23-threads-docs-ui/closeout.md "Bundle caps"; caps added or raised by
  * docs/specs/2026-11-24-docs-reports-ui and 2026-11-25-api-switch tasks 1 and 4 are logged in their closeouts.
  * Raises by the P61 entry diet (lazy-only code moved off the entry) are logged in docs/specs/2026-11-25-entry-diet/closeout.md.
+ * Caps raised by docs/specs/2026-11-25-api-switch-2 tasks 3-5 are logged in its closeout.
  */
 export const ROUTE_CAPS = {
   "/board": 40995,
   "/items/:id": 57440,
   "/items/new": 60375,
   "/items/:id/edit": 60375,
-  "/items/:id/threads": 62743,
-  "/items/:id/threads+compose": 67507,
-  "/items/:id+stage": 61651,
+  "/items/:id/threads": 64089,
+  "/items/:id/threads+compose": 68891,
+  "/items/:id+stage": 62003,
   "/items/:id/docs": 60951,
-  "/items/:id/reports": 59890,
-  "/items/:id/attachments/:at": 65853,
-  "/items/:id/attachments/:at+note": 70856,
+  "/items/:id/reports": 60444,
+  "/items/:id/attachments/:at": 67519,
+  "/items/:id/attachments/:at+note": 72523,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 20138,
   "src/item/ItemPage.tsx": 14839,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
-  "src/threads/ThreadsTab.tsx": 10407,
+  "src/threads/ThreadsTab.tsx": 11719,
   "src/threads/Composer.tsx": 7712,
   "src/attach/AttachmentsCard.tsx": 3056,
   "src/attach/upload.tsx": 3221,
   "src/docs/DocsTab.tsx": 8617,
-  "src/reports/ReportsTab.tsx": 7265,
-  "src/annotate/AnnotateView.tsx": 13496,
+  "src/reports/ReportsTab.tsx": 7792,
+  "src/annotate/AnnotateView.tsx": 15150,
   "src/annotate/NoteEditor.tsx": 7469,
-  "src/item/stages.tsx": 4343,
+  "src/item/stages.tsx": 4677,
   "src/item/approvals.tsx": 1449,
   "src/item/confirm.tsx": 3167,
   "src/item/ConfirmDialog.tsx": 1764,

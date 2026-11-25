@@ -20,6 +20,7 @@ import {
   SEND_FAILED,
   turnText,
 } from "./text";
+import { useMarkRead } from "./unread";
 
 export async function toggle(t: ThreadView, io: Io): Promise<void> {
   const view = io.view;
@@ -72,6 +73,7 @@ export function Thread({
   mobile: boolean;
 }) {
   const view: ItemView = io.view;
+  const held = useMarkRead(view.id, t, online);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const all = useStore(queue(view.id));
@@ -144,7 +146,14 @@ export function Thread({
       <ol class="px-thread__posts">
         {t.posts.map((p) => (
           <li key={p.id}>
-            <Post p={p} item={view.id} attachments={view.attachments} now={now} mobile={mobile} />
+            <Post
+              p={p}
+              item={view.id}
+              attachments={view.attachments}
+              now={now}
+              mobile={mobile}
+              unread={held.has(p.id)}
+            />
           </li>
         ))}
         {pending.map((p) => (

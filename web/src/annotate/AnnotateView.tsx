@@ -1,5 +1,5 @@
 import "./annotate.css";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NoteView } from "../api";
 import { bytes } from "../attach/text";
 import { attachmentUrl } from "../client/attachments";
@@ -16,7 +16,7 @@ import { MarkdownHtml } from "../ui/MarkdownHtml";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { Toast, ToastHost } from "../ui/Toast";
-import { parseBlocks } from "./blocks";
+import { type Doc, parseDoc, type Unit } from "./blocks";
 import type { EditorProps } from "./NoteEditor";
 import { asks, cardId, editing, Notes, useDeletes } from "./NotesPanel";
 import { useNotes } from "./notes";
@@ -37,13 +37,44 @@ import {
   NOTES_FAILED,
   TO_OVERVIEW,
   UNDO,
+  unitLabel,
 } from "./text";
 
 const editor = part("NoteEditor", () => import("./NoteEditor"));
 
 type Target = EditorProps["target"];
 
-/** DS10: one grid row per daemon block (DV7), gutter = block line range. */
+function place(root: Element) {
+  const cells = [...root.querySelectorAll<HTMLElement>(".px-annotate__lines:not(:empty)")];
+  const tops = cells.map((c) => {
+    const first = new Map<string, Element>();
+    for (const e of c.nextElementSibling?.querySelectorAll("[data-row]") ?? []) {
+      const k = e.getAttribute("data-row") ?? "";
+      if (!first.has(k)) first.set(k, e);
+    }
+    const t = c.getBoundingClientRect().top;
+    const h = (c.firstElementChild as HTMLElement).offsetHeight;
+    let low = 0;
+    // A unit closer than one button below the last (a rule, say) is pushed down, never overlapped.
+    return [...c.children].map((b) => {
+      const e = first.get(b.getAttribute("data-row") ?? "");
+      const top = Math.max(e ? e.getBoundingClientRect().top - t : 0, low);
+      low = top + h;
+      return top;
+    });
+  });
+  cells.forEach((c, i) => {
+    [...c.children].forEach((b, k) => {
+      (b as HTMLElement).style.top = `${tops[i][k]}px`;
+    });
+  });
+  return cells.length > 0;
+}
+
+const NONE: Doc = { blocks: [], units: [] };
+const meets = (n: NoteView, u: Unit) => n.lines.start <= u.to && n.lines.end >= u.from;
+
+/** DS10-DS12: one grid row per daemon block; gutter = one button per line unit, else the block. */
 export function AnnotateView(props: PartProps) {
   const { view, at, set, fresh } = props;
   const mobile = useMobile();
@@ -63,9 +94,78 @@ export function AnnotateView(props: PartProps) {
   const size = mobile ? "mobile" : "page";
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
   const html = body.state === "ok" ? body.html : "";
-  const blocks = useMemo(() => (html ? parseBlocks(html) : []), [html]);
+  const doc = useMemo(() => {
+    if (!html) return NONE;
+    performance.mark("pernix:parse-doc");
+    return parseDoc(html);
+  }, [html]);
+  const { blocks, units } = doc;
   const docRef = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useSelection(blocks, docRef, md && !ro);
+  const [range, setRange] = useSelection(doc, docRef, md && !ro);
+  const inRange = (u: Unit) => !!range && u.from >= range.start && u.to <= range.end;
+  const [near, setNear] = useState<ReadonlySet<number>>(new Set());
+  const [focused, setFocused] = useState(-1);
+  // B14 marks: gutter-layout follows doc-paint, so its sample is never negative.
+  const m = useRef({ painted: false, laid: false, marked: false }).current;
+  const gutterMark = () => {
+    if (!m.painted || !m.laid || m.marked) return;
+    m.marked = true;
+    performance.mark("pernix:gutter-layout");
+  };
+  useLayoutEffect(() => {
+    Object.assign(m, { painted: false, laid: false, marked: false });
+    if (blocks.length)
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          performance.mark("pernix:doc-paint");
+          m.painted = true;
+          gutterMark();
+        }, 0),
+      );
+  }, [blocks]);
+  useEffect(() => {
+    const root = docRef.current;
+    if (!root) return;
+    const now = new Set<number>();
+    const io = new IntersectionObserver(
+      (es) => {
+        for (const e of es) {
+          const i = Number(e.target.parentElement?.getAttribute("data-block"));
+          if (e.isIntersecting) now.add(i);
+          else now.delete(i);
+        }
+        setNear(new Set(now));
+      },
+      { rootMargin: "100% 0px" },
+    );
+    for (const e of root.querySelectorAll(".px-annotate__lines + .px-annotate__block"))
+      io.observe(e);
+    const resize = new ResizeObserver(() => place(root));
+    resize.observe(root);
+    return () => {
+      io.disconnect();
+      resize.disconnect();
+    };
+  }, [doc, body.state]);
+  // Preact never rewrites the block HTML (same string), so these attributes stay.
+  useLayoutEffect(() => {
+    const root = docRef.current;
+    if (!root) return;
+    for (const c of root.querySelectorAll(".px-annotate__lines:not(:empty)"))
+      for (const e of c.nextElementSibling?.querySelectorAll("[data-row]") ?? []) {
+        const u = units[Number(e.getAttribute("data-row"))];
+        e.toggleAttribute("data-on", inRange(u));
+        e.toggleAttribute(
+          "data-note",
+          list.some((n) => meets(n, u)),
+        );
+      }
+    if (place(root)) {
+      m.laid = true;
+      gutterMark();
+    }
+    // Width changes re-place through the ResizeObserver; these are everything else that moves a unit or button.
+  }, [doc, body.state, range, notes, del.gone, near, focused]);
   const go = (t: Target) => {
     setEd(t);
     setSaid("");
@@ -92,6 +192,47 @@ export function AnnotateView(props: PartProps) {
     setSaid(NOTE_SAVED);
   };
   const btn = `px-btn px-btn--secondary px-btn--${mobile ? "touch" : "sm"}`;
+  const firstOf = new Map(list.map((n) => [n.id, units.findIndex((u) => meets(n, u))]));
+  const blockOf = (u: number) => blocks.findIndex((b) => u < b.first + b.count);
+  const gutter = (i: number, label: string, cls: string) => {
+    const u = units[i];
+    const hits = list.filter((n) => meets(n, u));
+    return (
+      <button
+        key={i}
+        type="button"
+        class={cls}
+        aria-label={label}
+        data-row={i}
+        disabled={ro}
+        aria-pressed={ro ? undefined : inRange(u)}
+        aria-describedby={hits.length ? hits.map(cardId).join(" ") : undefined}
+        onFocus={() => setFocused(blockOf(i))}
+        onClick={() => setRange(snap(units, i, i))}
+        onKeyDown={(e) => {
+          const r = gutterKey(range, units, i, e);
+          if (!r) return;
+          e.preventDefault();
+          if (r === "add") return add();
+          setRange(r);
+          const line = e.key === "ArrowUp" ? r.start : r.end;
+          const k = blocks.findIndex((b) => b.from <= line && line <= b.to);
+          docRef.current
+            ?.querySelector(`[data-block="${k}"] > .px-annotate__block`)
+            ?.scrollIntoView({ block: "nearest" });
+        }}
+      >
+        {u.from}
+        {hits
+          .filter((n) => firstOf.get(n.id) === i)
+          .map((n) => (
+            <span key={n.id} class="px-note__num" aria-hidden="true">
+              {n.number}
+            </span>
+          ))}
+      </button>
+    );
+  };
 
   if (!a || !md)
     return (
@@ -123,11 +264,11 @@ export function AnnotateView(props: PartProps) {
   const bar = range && (
     <SelectionBar range={range} mobile={mobile} onAdd={add} prefetch={editor.prefetch} />
   );
-  const doc = typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
+  const spec = typeof a.kind === "object" && "spec-doc" in a.kind ? a.kind["spec-doc"] : null;
   return (
     <section class="px-annotate" aria-label="Annotation">
-      {doc ? (
-        <DocHead view={view} doc={doc} mobile={mobile} at={a.id} set={set} fresh={fresh} />
+      {spec ? (
+        <DocHead view={view} doc={spec} mobile={mobile} at={a.id} set={set} fresh={fresh} />
       ) : (
         <>
           {!view.writable && (
@@ -146,43 +287,37 @@ export function AnnotateView(props: PartProps) {
       )}
       <div class="px-annotate__main">
         {body.state === "ok" ? (
-          <div class="px-annotate__doc" ref={docRef}>
+          <div
+            class="px-annotate__doc"
+            ref={docRef}
+            style={{ "--px-gutter-ch": String(blocks.at(-1)?.to ?? 0).length }}
+          >
             {blocks.map((b, i) => {
-              const on = !!range && b.from >= range.start && b.to <= range.end;
-              const hits = list.filter((n) => n.lines.start <= b.to && n.lines.end >= b.from);
+              const hits = b.whole ? list.filter((n) => meets(n, b)) : [];
               return (
-                <div key={b.from} class="px-annotate__row" data-row={i}>
-                  <button
-                    type="button"
-                    class="px-annotate__gutter"
-                    aria-label={gutterLabel(b.from, b.to)}
-                    data-row={i}
-                    disabled={ro}
-                    aria-pressed={ro ? undefined : on}
-                    aria-describedby={hits.length ? hits.map(cardId).join(" ") : undefined}
-                    onClick={() => setRange(snap(blocks, i, i))}
-                    onKeyDown={(e) => {
-                      const r = gutterKey(range, blocks, i, e);
-                      if (!r) return;
-                      e.preventDefault();
-                      if (r === "add") add();
-                      else setRange(r);
-                    }}
-                  >
-                    {b.from}
-                    {hits
-                      .filter((n) => n.lines.start >= b.from)
-                      .map((n) => (
-                        <span key={n.id} class="px-note__num" aria-hidden="true">
-                          {n.number}
-                        </span>
-                      ))}
-                  </button>
+                <div key={b.from} class="px-annotate__row" data-block={i}>
+                  {b.whole ? (
+                    gutter(b.first, gutterLabel(b.from, b.to), "px-annotate__gutter")
+                  ) : (
+                    <div class="px-annotate__lines">
+                      {/* Keyboard reach: the focused block and its neighbours are placed whatever the observer saw. */}
+                      {(near.has(i) || Math.abs(focused - i) <= 1) &&
+                        units
+                          .slice(b.first, b.first + b.count)
+                          .map((u, k) =>
+                            gutter(
+                              b.first + k,
+                              unitLabel(u.from, u.to),
+                              "px-annotate__gutter px-annotate__unit",
+                            ),
+                          )}
+                    </div>
+                  )}
                   <MarkdownHtml
                     html={b.html}
-                    class={`px-annotate__block${on ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
+                    class={`px-annotate__block${b.whole && inRange(b) ? " px-annotate__block--on" : hits.length ? " px-annotate__block--note" : ""}`}
                   />
-                  {!mobile && range?.end === b.to && bar}
+                  {!mobile && range && range.end >= b.from && range.end <= b.to && bar}
                 </div>
               );
             })}

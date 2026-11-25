@@ -15,6 +15,7 @@ import {
   thread,
   withEvents,
 } from "./fake/fixtures";
+import { mixDoc } from "./fake/mix";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -626,4 +627,39 @@ test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", asyn
     await expect(bar).toHaveCount(0);
   }
   expect(report("B16 selection-end -> selection-bar", xs)).toBeLessThanOrEqual(300);
+});
+
+const TODAY_PAINT = 313;
+test("B14 annotate 1 MiB with marks: parseDoc + first gutter layout", async ({ fake, page }) => {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  for (const mib of [1, 1 / 16]) {
+    const doc = mixDoc(mib);
+    fake.setItem({
+      ...spec,
+      attachments: spec.attachments.map((a) =>
+        a.id === AT.design ? { ...a, lines: doc.lines ?? null } : a,
+      ),
+    });
+    fake.setRendered(SPEC, AT.design, doc);
+    const [paint, gutter]: number[][] = [[], []];
+    for (let i = 0; i < RUNS; i++) {
+      await page.goto(`/items/${SPEC}/attachments/${AT.design}`);
+      await waitMark(page, "pernix:doc-paint");
+      await waitMark(page, "pernix:gutter-layout");
+      paint.push(await between(page, "pernix:parse-doc", "pernix:doc-paint"));
+      gutter.push(await between(page, "pernix:doc-paint", "pernix:gutter-layout"));
+    }
+    const kib = mib * 1024;
+    const p = report(`B14 ${kib} KiB parse -> doc text paint`, paint);
+    const g = report(`B14 ${kib} KiB doc paint -> visible gutter placed`, gutter);
+    const n = await page.locator(".px-annotate__unit").count();
+    console.log(`B14 ${kib} KiB unit buttons in the DOM: ${n}`);
+    // The gutter mark follows the paint mark, so no sample is negative.
+    expect(Math.min(...gutter)).toBeGreaterThanOrEqual(0);
+    if (mib === 1) {
+      expect(p).toBeLessThanOrEqual(6 * (TODAY_PAINT + 50));
+      expect(g).toBeLessThanOrEqual(6 * 200);
+      expect(n).toBeLessThan(500);
+    }
+  }
 });
