@@ -649,6 +649,11 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
     "Failed to load resource: the server responded with a status of 409 (Conflict)",
   );
   fake.setItem(tamperedItem());
+  const chunk: string[] = [];
+  page.on("request", (r) => {
+    const f = new URL(r.url()).pathname.split("/").pop() ?? "";
+    if (f.startsWith("changes-") && f.endsWith(".js")) chunk.push(f);
+  });
   await ready(page, fake, `/items/${TID}`);
   const notice = page.getByRole("alert").filter({ hasText: "Tampered after sealing" });
   const files = TAMPERED.map((t) => t.path).join(", ");
@@ -656,7 +661,9 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
 
   const seal = `GET /api/items/${TID}/seal`;
   const show = notice.getByRole("button", { name: "Show changes" });
+  expect(chunk).toEqual([]);
   await show.hover();
+  await expect.poll(() => chunk.length).toBeGreaterThan(0);
   await page.waitForTimeout(200);
   expect(reads(fake, seal)).toBe(0);
   await show.click();
