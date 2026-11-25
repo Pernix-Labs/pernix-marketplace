@@ -6,7 +6,7 @@
 
 One row per acceptance criterion of R1-R9, R12, R13. Test = `file::fn`. R10-R11 are deferred to spec api-gaps-2 and out of scope.
 
-Totals: 70 criteria, 64 with a test, 6 without (R3.8, R5.9, R5.10, R12.2, R12.5, R12.9).
+Totals: 70 criteria, 65 with a test, 5 without (R3.8, R5.9, R5.10, R12.2, R12.9).
 
 ## R1 Project display name
 
@@ -115,7 +115,7 @@ Totals: 70 criteria, 64 with a test, 6 without (R3.8, R5.9, R5.10, R12.2, R12.5,
 | R12.2 | No Rust test. Covered by the web CI jobs (typecheck, lint, unit, build, e2e). |
 | R12.3 | `crates/pernix-model/tests/wire_roundtrip.rs::api_gaps_model_optional_fields`, `crates/pernix-model/tests/ts.rs::no_drift` |
 | R12.4 | `crates/pernix-rules/tests/idempotency.rs::added_fields_absent_keep_old_fingerprints`, `crates/pernix-rules/tests/transitions.rs::absent_or_empty_behaves_as_today`, `crates/pernix-model/tests/wire_roundtrip.rs::api_gaps_model_optional_fields` |
-| R12.5 | No test pins the value. `PROTOCOL` stays 2 (`crates/pernix-api/src/lib.rs`), stated in design.md. |
+| R12.5 | `crates/pernix-api/src/lib.rs::tests::protocol_stays_2` |
 | R12.6 | `crates/pernix-store/tests/repo.rs::item_md_machine_marker`, `crates/pernix-store/tests/format.rs::state_json_pr_checks_and_run_url` |
 | R12.7 | `crates/pernix-store/tests/compat.rs::main_era_files_load` |
 | R12.8 | `crates/pernix-store/tests/compat.rs::new_keys_round_trip` |

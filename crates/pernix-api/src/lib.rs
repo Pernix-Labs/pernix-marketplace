@@ -602,4 +602,9 @@ mod tests {
     fn crate_name() {
         assert_eq!(env!("CARGO_PKG_NAME"), "pernix-api");
     }
+
+    #[test]
+    fn protocol_stays_2() {
+        assert_eq!(super::PROTOCOL, 2);
+    }
 }
