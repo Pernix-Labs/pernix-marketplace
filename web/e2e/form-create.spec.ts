@@ -12,7 +12,7 @@ import {
   systemNullProjects,
   textRefused,
 } from "./fake/fixtures";
-import type { CommandReply, Fake } from "./fake/server";
+import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -35,7 +35,6 @@ const test = shared.extend<{ allowed: RegExp[] }>({
   },
 });
 
-const ID = /^it_[0-9a-f]{10}$/;
 const refusal = (status: number) =>
   new RegExp(`^Failed to load resource: the server responded with a status of ${status} `);
 const mixed = {
@@ -78,25 +77,6 @@ function createsFromBody(fake: Fake, views = new Map<string, View>()) {
     fake.setItem(v);
     return { status: 200, body: { ...applied(id), itemView: v } };
   });
-}
-
-function commandsApply(fake: Fake, views: Map<string, View>) {
-  return (id: string, body: unknown): CommandReply => {
-    const c = body as { kind: string; target?: string; until?: string; skips?: string[] };
-    const v = views.get(id) ?? itemFor("planned", { id });
-    const next =
-      c.kind === "add-dependency"
-        ? {
-            ...v,
-            deps: [...v.deps, { target: c.target ?? "", until: c.until ?? "start", addedAt: 0 }],
-          }
-        : c.kind === "set-skips"
-          ? { ...v, skips: c.skips ?? [] }
-          : v;
-    views.set(id, next as View);
-    fake.setItem(next as View);
-    return { status: 200, body: { ...applied(id), itemView: next } };
-  };
 }
 
 const creates = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/items");
@@ -215,47 +195,114 @@ test.describe("C2 preview", () => {
   });
 });
 
-test("C3 network failure on the 2nd follow-up, Retry repeats no command", async ({
-  fake,
-  page,
-}) => {
-  const views = new Map<string, View>();
-  createsFromBody(fake, views);
-  const apply = commandsApply(fake, views);
-  // Chrome resends a POST once on a dropped socket, so drop until the banner shows.
-  let dropping = true;
-  fake.onCommand((id, body) =>
-    (body as { kind: string }).kind === "set-skips" && dropping ? "destroy" : apply(id, body),
-  );
-  await ready(page, fake);
-  await fillRequired(page);
-  await addDep(page, "item-2");
-  await page.getByText("Skip QA", { exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "Skip QA" })).toBeChecked();
-  await page.getByLabel("Reason", { exact: true }).fill("Report only");
-  await createButton(page).click();
-
-  await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}\/edit$/);
-  const id = new URL(page.url()).pathname.split("/")[2];
-  await expect(banner(page).locator(".px-banner__title")).toHaveText(
-    `Created ${id}. Not saved: Stages.`,
-  );
-  dropping = false;
-  await banner(page).getByRole("button", { name: "Retry" }).click();
-  await expect(page).toHaveURL(new RegExp(`/items/${id}$`));
-
-  const log = fake.mutations();
-  const kinds = log.map((m) => (m.body as { kind?: string }).kind ?? "create");
-  expect(kinds.slice(0, 2)).toEqual(["create", "add-dependency"]);
-  expect(kinds.slice(2).every((k) => k === "set-skips")).toBe(true);
-  expect(kinds.length).toBeGreaterThan(3);
-  const byBody = new Map<string, Set<string | null>>();
-  for (const m of log) {
-    const b = JSON.stringify(m.body);
-    byBody.set(b, (byBody.get(b) ?? new Set()).add(m.key));
+test.describe("create with deps and skips is one request; refusal creates nothing", () => {
+  async function fillWithDepAndSkip(page: Page) {
+    await fillRequired(page);
+    await addDep(page, "item-2");
+    await page.getByText("Skip QA", { exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Skip QA" })).toBeChecked();
+    await page.getByLabel("Reason", { exact: true }).fill("Report only");
   }
-  expect(byBody.size).toBe(3);
-  for (const [b, keys] of byBody) expect(keys.size, b).toBe(1);
+  const ONE_REQUEST = {
+    deps: [{ target: "item-2", until: "start" }],
+    skips: ["qa"],
+    skipsReason: "Report only",
+  };
+
+  test("one POST carries deps, skips and skipsReason; no command follows", async ({
+    fake,
+    page,
+  }) => {
+    createsFromBody(fake);
+    await ready(page, fake);
+    await fillWithDepAndSkip(page);
+    await createButton(page).click();
+    await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}$/);
+    expect(createBodies(fake)).toEqual([expect.objectContaining(ONE_REQUEST)]);
+    expect(fake.mutations()).toHaveLength(1);
+  });
+
+  test("no deps or skips: body has none of the keys", async ({ fake, page }) => {
+    createsFromBody(fake);
+    await ready(page, fake);
+    await fillRequired(page);
+    await createButton(page).click();
+    await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}$/);
+    const [b] = createBodies(fake);
+    for (const k of ["deps", "skips", "skipsReason"]) expect(b).not.toHaveProperty(k);
+  });
+
+  test("dependency refusal shows on its row, nothing created, page stays on create", async ({
+    fake,
+    page,
+    allowed,
+  }) => {
+    allowed.push(refusal(409));
+    fake.onCreate(() => ({
+      status: 409,
+      body: ruleError({
+        "dependency-cycle": { path: ["it_00000000c1", "item-2", "it_00000000c1"] },
+      }),
+    }));
+    await ready(page, fake);
+    await fillWithDepAndSkip(page);
+    await createButton(page).click();
+    await expect(page.locator('[data-dep="item-2"]')).toContainText(
+      "item-2 already waits on this item. That would be a cycle.",
+    );
+    await expect(banner(page).locator(".px-banner__title")).toHaveText("1 field needs a fix");
+    await expect(banner(page).locator(".px-banner__body")).toContainText("Nothing was created.");
+    await expect(page).toHaveURL(/\/items\/new$/);
+    expect(fake.mutations()).toHaveLength(1);
+  });
+
+  test("skip reason refusal shows at Reason, nothing created", async ({ fake, page, allowed }) => {
+    allowed.push(refusal(409));
+    fake.onCreate(() => ({ status: 409, body: textRefused("reason", "too-short", 1) }));
+    await ready(page, fake);
+    await fillWithDepAndSkip(page);
+    await createButton(page).click();
+    await expect(page.getByLabel("Reason", { exact: true })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await expect(helperOf(page, "reason")).not.toBeEmpty();
+    await expect(banner(page).locator(".px-banner__title")).toHaveText("1 field needs a fix");
+    await expect(banner(page).locator(".px-banner__body")).toContainText("Nothing was created.");
+    await expect(page).toHaveURL(/\/items\/new$/);
+    expect(fake.mutations()).toHaveLength(1);
+  });
+
+  test("destroyed create, Retry reuses key and body, replayed Applied is success", async ({
+    fake,
+    page,
+  }) => {
+    // The daemon applied the first attempt but the answer was lost; the retry replays it.
+    // Chrome resends a POST once on a dropped socket, so drop until the banner shows.
+    const id = "it_00000000ab";
+    let dropping = true;
+    fake.onCreate((body) => {
+      if (dropping) return "destroy";
+      const v = itemFor("planned", { id, title: (body as CreateItem).title });
+      fake.setItem(v);
+      return { status: 200, body: { ...applied(id), replayed: true, itemView: v } };
+    });
+    await ready(page, fake);
+    await fillWithDepAndSkip(page);
+    await createButton(page).click();
+    await expect(banner(page).locator(".px-banner__title")).toHaveText(
+      "Couldn't create the item. Nothing was created.",
+    );
+    await expect(page).toHaveURL(/\/items\/new$/);
+    dropping = false;
+    await banner(page).getByRole("button", { name: "Retry" }).click();
+    await expect(page).toHaveURL(new RegExp(`/items/${id}$`));
+    const log = fake.mutations();
+    expect(log.every((m) => m.path === "/api/items")).toBe(true);
+    expect(new Set(log.map((m) => m.key)).size).toBe(1);
+    expect(new Set(log.map((m) => JSON.stringify(m.body))).size).toBe(1);
+    expect(log[0].body).toMatchObject(ONE_REQUEST);
+  });
 });
 
 test.describe("07 states", () => {
@@ -494,32 +541,6 @@ test("success opens the item page", async ({ fake, page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Lands on the item");
   expect(creates(fake)).toHaveLength(1);
   expect(creates(fake)[0].key).toBeTruthy();
-});
-
-test("refused follow-up opens the edit page with the handoff banner", async ({
-  fake,
-  page,
-  allowed,
-}) => {
-  allowed.push(refusal(409));
-  createsFromBody(fake);
-  fake.onCommand(() => ({
-    status: 409,
-    body: ruleError({ "unknown-dependency": "item-2" }),
-  }));
-  await ready(page, fake);
-  await fillRequired(page);
-  await addDep(page, "item-2");
-  await createButton(page).click();
-  await expect(page).toHaveURL(/\/items\/it_[0-9a-f]{10}\/edit$/);
-  const id = new URL(page.url()).pathname.split("/")[2];
-  expect(id).toMatch(ID);
-  await expect(banner(page).locator(".px-banner__title")).toHaveText(
-    `Created ${id}. Not saved: Dependencies.`,
-  );
-  await expect(banner(page).getByRole("button", { name: "Retry" })).toHaveCount(0);
-  await expect(page.locator('[data-dep="item-2"]')).toContainText("No item item-2 on this board.");
-  expect(creates(fake)).toHaveLength(1);
 });
 
 test("create network failure, Retry sends one create with the same key", async ({ fake, page }) => {

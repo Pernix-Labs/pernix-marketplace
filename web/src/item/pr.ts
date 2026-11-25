@@ -1,20 +1,67 @@
-import type { Ci, ItemView, Millis } from "../api";
+import type { CheckState, Ci, ItemView, Millis } from "../api";
 import { assertNever } from "../text/never";
 
+type Result = "PASS" | "FAIL" | "Running";
+
 export type PrView = {
-  checks: { name: string; result: "PASS" | "FAIL" | "Running"; age: Millis | null }[];
-  prUrl: string | null;
-  runUrl: string | null;
+  rows: { name: string; result: Result; age: Millis | null; href: string | null }[];
+  prHref: string | null;
+  runHref: string | null;
+  failing: string | null;
 };
 
-// DV11: the API has one CI state, not per-job checks, and no PR or run URL.
 export function prView(v: ItemView): PrView | null {
   if (!v.pr) return null;
-  const { ci, ciAt } = v.pr;
-  return { checks: [{ name: "CI", result: ciResult(ci), age: ciAt }], prUrl: null, runUrl: null };
+  const { ci, ciAt, checks, runUrl } = v.pr;
+  const prHref = https(v.prUrl);
+  if (!checks?.length)
+    return {
+      rows: [{ name: "CI", result: ciResult(ci), age: ciAt, href: null }],
+      prHref,
+      runHref: null,
+      failing: null,
+    };
+  return {
+    rows: checks.map((c) => ({
+      name: c.name,
+      result: stateResult(c.state),
+      age: c.at,
+      href: https(c.url),
+    })),
+    prHref,
+    runHref: https(runUrl),
+    failing: checks.find((c) => c.state === "fail")?.name ?? null,
+  };
 }
 
-function ciResult(ci: Ci): "PASS" | "FAIL" | "Running" {
+// External links only to plain https URLs with a host and no credentials.
+export function https(u: string | undefined): string | null {
+  if (u === undefined) return null;
+  try {
+    const p = new URL(u);
+    return p.protocol === "https:" && p.hostname !== "" && p.username === "" && p.password === ""
+      ? u
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function stateResult(s: CheckState): Result {
+  switch (s) {
+    case "pass":
+      return "PASS";
+    case "fail":
+      return "FAIL";
+    case "running":
+      return "Running";
+    default:
+      assertNever(s, "");
+      return "Running";
+  }
+}
+
+function ciResult(ci: Ci): Result {
   if (typeof ci === "object") {
     if ("red" in ci) return "FAIL";
     assertNever(ci, "");

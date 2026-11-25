@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   AT,
   applied,
@@ -10,6 +10,7 @@ import {
   post,
   refusal,
   SPEC,
+  tamperedItem,
   thread,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -19,6 +20,16 @@ async function ready(page: Page, fake: Fake) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board");
   await expect(page.locator(".px-conn--connected")).toBeVisible();
+}
+
+// Reach target by Tab from the start of main, proving it sits in the tab order.
+async function tabTo(page: Page, target: Locator) {
+  await page.locator("#main").focus();
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) break;
+  }
+  await expect(target).toBeFocused();
 }
 
 test("skip link is the first Tab stop and moves focus to main", async ({ fake, page }) => {
@@ -261,6 +272,110 @@ test.describe("item form", () => {
       }
     });
   }
+});
+
+/** axe is not installed: named controls, aria-describedby targets, modal dialogs with a name. */
+async function structure(page: Page, scope: Locator) {
+  const controls = scope.locator(
+    ":is(input:not([type=hidden]), textarea, button, [role=switch], a[href]):not([hidden])",
+  );
+  expect(await controls.count()).toBeGreaterThan(0);
+  for (const el of await controls.all()) await expect(el).toHaveAccessibleName(/\S/);
+  for (const el of await scope.locator("[aria-describedby]").all()) {
+    for (const id of ((await el.getAttribute("aria-describedby")) ?? "").split(/\s+/))
+      await expect(page.locator(`[id="${id}"]`), `described by #${id}`).toHaveCount(1);
+  }
+  for (const d of await page.getByRole("dialog").all()) {
+    await expect(d).toHaveAttribute("aria-modal", "true");
+    await expect(d).toHaveAccessibleName(/\S/);
+  }
+}
+
+test.describe("tampered item dialogs", () => {
+  const TID = "it_7a3e000001";
+  const inside = (d: ReturnType<Page["locator"]>) =>
+    d.evaluate((el) => el.contains(document.activeElement));
+
+  async function open(page: Page, fake: Fake) {
+    fake.setItem(tamperedItem(TID));
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${TID}`);
+    await expect(page.getByRole("button", { name: "Show changes" })).toBeVisible();
+  }
+
+  test("Show changes: Enter opens with focus inside, Escape closes, focus returns", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    const show = page.getByRole("button", { name: "Show changes" });
+    await tabTo(page, show);
+    await page.keyboard.press("Enter");
+    const changes = page.getByRole("dialog", { name: "Changes since sealing" });
+    await expect(changes.getByRole("heading", { level: 3 }).first()).toBeVisible();
+    await expect.poll(() => inside(changes)).toBe(true);
+    await structure(page, changes);
+    for (const key of ["Tab", "Tab", "Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect(await inside(changes)).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(changes).toHaveCount(0);
+    await expect(show).toBeFocused();
+  });
+
+  test("Restore: Enter opens with focus inside, Escape closes, focus returns, nothing sent", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    const restore = page.getByRole("button", { name: "Restore sealed version" });
+    await tabTo(page, restore);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Restore sealed version?" });
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => inside(dialog)).toBe(true);
+    await structure(page, dialog);
+    for (const key of ["Tab", "Tab", "Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect(await inside(dialog)).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(restore).toBeFocused();
+    expect(fake.requests.filter((r) => r.startsWith("POST ") && r.includes("/seal/"))).toEqual([]);
+  });
+});
+
+test.describe("locked edit page", () => {
+  const ID = "it_0000000001";
+  const AGENT = { agent: { handle: "claude-1", agent: "claude", model: "opus" } };
+
+  test("locked fields are named, described by the lock helper; page structure holds", async ({
+    fake,
+    page,
+  }) => {
+    fake.setItem(
+      itemFor("in-progress", {
+        id: ID,
+        title: "Locked",
+        assignee: AGENT,
+        locks: ["agent", "model", "effort", "type", "assignee"],
+      }),
+    );
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${ID}/edit`);
+    const agent = page.getByLabel("Agent", { exact: true });
+    await expect(agent).not.toBeEditable();
+    await expect(agent).toHaveAccessibleDescription("Locked in In Progress.");
+    await expect(page.getByLabel("Model", { exact: true })).toHaveAccessibleDescription(
+      "Locked in In Progress.",
+    );
+    const move = page.getByRole("button", { name: "Move to Planned" });
+    await expect(move).toBeVisible();
+    await structure(page, page.locator("main"));
+    await tabTo(page, move);
+  });
 });
 
 test.describe("threads tab", () => {

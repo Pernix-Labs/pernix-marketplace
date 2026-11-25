@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
-import type { ActorView, Approval, Channel, EndReason, ItemView, Op } from "../api";
+import type { ActorView, Approval, Channel, EndReason, ItemView, LwwLoss, Op } from "../api";
 import { actorText, channelText, endReasonText, opText } from "./history";
 
 type Tag<T> = T extends string ? T : keyof T;
@@ -136,4 +136,19 @@ const ends = variants<EndReason>()("done", "dropped", "failed", "superseded");
 true satisfies Covers<EndReason, typeof ends>;
 test("end reasons read as words", () => {
   expect(ends.map(endReasonText)).toEqual(["finished", "was dropped", "failed", "was superseded"]);
+});
+
+test("lww row: design text, today's text when fields or machine is missing", () => {
+  const lww = (o: Partial<LwwLoss>): Op => ({
+    lww: { wonAt: 1, lostAt: 0, itemMd: "", state: "", ...o },
+  });
+  expect(opText(lww({ fields: ["title"], wonOn: "mac-7f3a" }), view)).toBe(
+    "Title kept from mac-7f3a",
+  );
+  expect(opText(lww({ fields: ["title", "effort"], wonOn: "mac-7f3a" }), view)).toBe(
+    "Title and effort kept from mac-7f3a",
+  );
+  expect(opText(lww({ wonOn: "mac-7f3a" }), view)).toBe("Edited on two machines");
+  expect(opText(lww({ fields: [], wonOn: "mac-7f3a" }), view)).toBe("Edited on two machines");
+  expect(opText(lww({ fields: ["title"] }), view)).toBe("Edited on two machines");
 });

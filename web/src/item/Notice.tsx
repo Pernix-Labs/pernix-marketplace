@@ -6,13 +6,16 @@ import { flagReasonText } from "../text/flags";
 import { actorText } from "../text/history";
 import { redCauseText } from "../text/labels";
 import { Banner, type BannerTone } from "../ui/Banner";
+import { Button } from "../ui/Button";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
+import { changes, useGesture } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
 
 export type Tone = BannerTone;
-export type NoticeAction = { label: string; href: string; external?: boolean };
+type LinkAction = { label: string; href: string; external?: boolean };
+export type NoticeAction = LinkAction | { label: string; changes: true };
 export type NoticeData = { tone: Tone; title: string; body: string; action?: NoticeAction };
 
 function lastStatusTo(v: ItemView, to: string) {
@@ -41,7 +44,13 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
 
 export function noticeFor(v: ItemView): NoticeData | null {
   const seal = sealView(v);
-  if (seal) return { tone: "error", title: seal.title, body: seal.body };
+  if (seal)
+    return {
+      tone: "error",
+      title: seal.title,
+      body: seal.body,
+      action: seal.showChanges ? { label: seal.showChanges, changes: true } : undefined,
+    };
   const attention = v.flags.find((f) => f.kind === "attention");
   if (attention)
     return { tone: "error", title: "Needs attention", body: flagReasonText(attention.reason) };
@@ -64,10 +73,11 @@ export function noticeFor(v: ItemView): NoticeData | null {
     };
   const pr = v.status === "pr" ? v.pr : null;
   if (pr && typeof pr.ci === "object") {
-    const run = prView(v)?.runUrl;
+    const p = prView(v);
+    const run = p?.runHref;
     return {
       tone: "warning",
-      title: "CI failed",
+      title: p?.failing ? `CI failed on ${p.failing}` : "CI failed",
       body: redCauseText(pr.ci.red),
       action: run ? { label: "Open run", href: run, external: true } : undefined,
     };
@@ -100,7 +110,7 @@ export function noticeFor(v: ItemView): NoticeData | null {
   return null;
 }
 
-function ActionLink({ a }: { a: NoticeAction }) {
+function ActionLink({ a }: { a: LinkAction }) {
   const cls = "px-btn px-btn--secondary px-btn--sm";
   // DS1: only the follow-up action leads to the form chunk.
   const pf = a.href.startsWith("/items/new") ? prefetchForm : undefined;
@@ -116,17 +126,50 @@ function ActionLink({ a }: { a: NoticeAction }) {
 }
 
 export function Notice({ view, mobile }: { view: ItemView; mobile: boolean }) {
+  const [m, show, hide] = useGesture(changes);
   const n = noticeFor(view);
   if (!n) return null;
+  const size = mobile ? "mobile" : "desktop";
+  const a = n.action;
   return (
-    <Banner
-      tone={n.tone}
-      title={n.title}
-      size={mobile ? "mobile" : "desktop"}
-      role={n.tone === "error" ? "alert" : "status"}
-      action={n.action && <ActionLink a={n.action} />}
-    >
-      {n.body}
-    </Banner>
+    <>
+      <Banner
+        tone={n.tone}
+        title={n.title}
+        size={size}
+        role={n.tone === "error" ? "alert" : "status"}
+        action={
+          a &&
+          ("changes" in a ? (
+            <Button
+              size="sm"
+              onClick={show}
+              onPointerEnter={changes.prefetch}
+              onFocus={changes.prefetch}
+            >
+              {a.label}
+            </Button>
+          ) : (
+            <ActionLink a={a} />
+          ))
+        }
+      >
+        {n.body}
+      </Banner>
+      {m === "failed" && (
+        <Banner
+          tone="error"
+          role="alert"
+          title="Can't load this dialog"
+          size={size}
+          action={
+            <Button size={mobile ? "touch" : "sm"} onClick={show}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {m && m !== "failed" && <m.ShowChanges id={view.id} summary={n.body} onClose={hide} />}
+    </>
   );
 }

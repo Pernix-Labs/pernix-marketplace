@@ -105,26 +105,27 @@ const values = (o: Partial<FormValues> = {}): FormValues => ({
 
 describe("createPlan", () => {
   test("One-Off body: planned, no quote, empty -> null, no approvals", () => {
-    const { body, followUps } = createPlan(values({ autoMerge: true }));
-    expect(body).toEqual({
-      type: "one-off",
-      status: "planned",
-      title: "T",
-      description: "D",
-      project: "alpha",
-      repo: "r1",
-      agent: null,
-      model: null,
-      effort: null,
-      autoApprove: null,
-      autoMerge: false,
-      relatesTo: [],
-      quote: null,
-    });
-    expect(followUps).toEqual([]);
+    const body = createPlan(values({ autoMerge: true }));
+    expect(JSON.stringify(body)).toBe(
+      JSON.stringify({
+        type: "one-off",
+        status: "planned",
+        title: "T",
+        description: "D",
+        project: "alpha",
+        repo: "r1",
+        agent: null,
+        model: null,
+        effort: null,
+        autoApprove: null,
+        autoMerge: false,
+        relatesTo: [],
+        quote: null,
+      }),
+    );
   });
-  test("Spec body carries approvals; deps then skips follow up", () => {
-    const { body, followUps } = createPlan(
+  test("Spec body carries approvals, deps, skips and their reason in one body", () => {
+    const body = createPlan(
       values({
         type: "spec",
         agent: "claude",
@@ -147,18 +148,21 @@ describe("createPlan", () => {
       autoApprove: ["design"],
       autoMerge: true,
     });
-    expect(followUps).toEqual([
-      { kind: "add-dependency", target: "item-1", until: "start" },
-      { kind: "add-dependency", target: "item-2", until: "merge" },
-      { kind: "set-skips", skips: ["qa"], reason: "docs only" },
-    ]);
+    expect(body).toMatchObject({
+      deps: [
+        { target: "item-1", until: "start" },
+        { target: "item-2", until: "merge" },
+      ],
+      skips: ["qa"],
+      skipsReason: "docs only",
+    });
   });
   test("project sent exactly as chosen, never derived from the repo (C1)", () => {
-    expect(createPlan(values({ project: "", repo: "r9" })).body).toMatchObject({
+    expect(createPlan(values({ project: "", repo: "r9" }))).toMatchObject({
       project: "",
       repo: "r9",
     });
-    expect(createPlan(values({ project: "beta", repo: "r1" })).body.project).toBe("beta");
+    expect(createPlan(values({ project: "beta", repo: "r1" })).project).toBe("beta");
   });
 });
 

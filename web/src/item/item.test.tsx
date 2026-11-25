@@ -1,7 +1,7 @@
 import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { attachment, item, movesFor } from "../../e2e/fake/fixtures";
+import { attachment, item, movesFor, tamperedItem } from "../../e2e/fake/fixtures";
 import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
@@ -140,6 +140,24 @@ describe("notice precedence", () => {
     });
     expect(n?.action).toBeUndefined();
   });
+  test("red CI with a failing check: title names it, Open run from runUrl", () => {
+    const checks = [
+      { name: "lint", state: "pass", at: 0 },
+      { name: "unit", state: "fail", at: 0 },
+      { name: "e2e", state: "fail", at: 0 },
+    ] as PrState["checks"];
+    const run = "https://ci.example.test/run/1";
+    expect(
+      noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" }, checks, runUrl: run }) })),
+    ).toMatchObject({
+      title: "CI failed on unit",
+      action: { label: "Open run", href: run, external: true },
+    });
+    expect(
+      noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" }, checks: checks?.slice(0, 1) }) }))
+        ?.title,
+    ).toBe("CI failed");
+  });
   test("merged: success", () =>
     expect(noticeFor(v({ status: "pr", pr: pr({ ci: "green", merged: "a91c3e2ff" }) }))).toEqual({
       tone: "success",
@@ -185,6 +203,12 @@ describe("header actions per status", () => {
   ])("%s (planned allowed %s) -> %j", (status, allowed, want) =>
     expect(actionsFor(v({ status }), true, allowed)).toEqual(want),
   );
+  test("Open PR only for an https prUrl", () => {
+    const at = (prUrl?: string) => actionsFor(v({ status: "pr", pr: pr(), prUrl }), false, false);
+    expect(at("https://git.example.test/o/r/pull/41")).toEqual(["edit", "pr"]);
+    expect(at("http://git.example.test/o/r/pull/41")).toEqual(["edit"]);
+    expect(at()).toEqual(["edit"]);
+  });
   test("no move control when the item or the shell is not writable", () => {
     expect(actionsFor(v({ status: "in-progress" }), false, true)).toEqual(["edit"]);
   });
@@ -417,6 +441,28 @@ describe("stage card", () => {
     ])
       expect(s).toContain(want);
   });
+  test("PR: one row per check, name links only when href", () => {
+    const s = html(
+      <StageCard
+        view={v({
+          status: "pr",
+          pr: pr({
+            checks: [
+              { name: "lint", state: "pass", at: 0, url: "https://ci.example.test/lint" },
+              { name: "unit", state: "fail", at: 0, url: "http://ci.example.test/unit" },
+            ],
+          }),
+        })}
+        now={0}
+      />,
+    );
+    expect(s).toContain(
+      '<a href="https://ci.example.test/lint" target="_blank" rel="noopener noreferrer">lint</a>',
+    );
+    expect(s).toContain('<span class="px-check-row__name">unit</span>');
+    expect(s).not.toContain("http://ci.example.test/unit");
+    expect(s).not.toContain(">CI<");
+  });
   test("Specifying, Code Review, QA: the stages part (skeleton until its chunk loads)", () => {
     for (const status of ["specifying", "code-review", "qa"] as const)
       expect(html(<StageCard view={v({ status })} now={0} />)).toContain('aria-busy="true"');
@@ -563,6 +609,48 @@ describe("approvals", () => {
     toggle?.onChange(true);
     await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
   });
+});
+
+describe("tampered notice", () => {
+  test("body names the files; Show changes prefetches, its chunk loads only on the gesture", async () => {
+    const { changes } = await import("./panels");
+    const load = vi.spyOn(changes, "load").mockResolvedValue({ ShowChanges: () => <span /> });
+    const prefetchSpy = vi.spyOn(changes, "prefetch").mockImplementation(() => {});
+    const view = tamperedItem(ID, [
+      { path: "item.md", change: "changed" },
+      { path: "shot.png", change: "added" },
+    ]);
+    state.view = view;
+    const n = noticeFor(view);
+    expect(n?.body).toBe("2 files differ from the seal: item.md, shot.png.");
+    expect(n?.action).toEqual({ label: "Show changes", changes: true });
+    let btn: { onClick(): void; onPointerEnter(): void; onFocus(): void } | undefined;
+    const prev = options.vnode;
+    options.vnode = (x) => {
+      if ((x.props as { children?: unknown }).children === "Show changes")
+        btn = x.props as unknown as typeof btn;
+      prev?.(x);
+    };
+    let s: string;
+    try {
+      s = html(<ItemPage params={{ id: ID }} />);
+    } finally {
+      options.vnode = prev;
+      state.view = null;
+    }
+    expect(s).toContain("2 files differ from the seal: item.md, shot.png.");
+    expect(s).toMatch(/px-btn--secondary px-btn--sm"[^>]*>Show changes</);
+    expect(load).not.toHaveBeenCalled();
+    btn?.onPointerEnter();
+    btn?.onFocus();
+    expect(prefetchSpy).toHaveBeenCalledTimes(2);
+    btn?.onClick();
+    expect(load).toHaveBeenCalledOnce();
+    load.mockRestore();
+    prefetchSpy.mockRestore();
+  });
+  test("no tampered list: no action", () =>
+    expect(noticeFor(v({ seal: "mismatch" }))?.action).toBeUndefined());
 });
 
 describe("lazy parts", () => {

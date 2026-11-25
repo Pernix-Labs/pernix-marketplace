@@ -1,9 +1,10 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { item, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
 import type { ItemView } from "../api";
 import type { Result } from "../client/http";
+import { sealView } from "./seal";
 
 const H = vi.hoisted(() => ({
   reason: "",
@@ -35,6 +36,12 @@ vi.mock("../client/routes", async (orig) => ({
     return H.reply;
   },
 }));
+vi.mock("../client/seal", () => ({
+  restoreSeal: async (id: string, key: string) => {
+    H.sent.push({ body: { restore: id }, key });
+    return H.reply;
+  },
+}));
 
 const { Confirm, initialFocus } = await import("./ConfirmDialog");
 const { ConfirmAction, opening } = await import("./confirm");
@@ -42,7 +49,7 @@ const { ConfirmAction, opening } = await import("./confirm");
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), title: "Watch", ...o });
 const noop = () => {};
-const io = { busy: false, error: null, onConfirm: noop, onClose: noop };
+const io = { files: [] as string[], busy: false, error: null, onConfirm: noop, onClose: noop };
 const text = (n: VNode) =>
   renderToString(n)
     .replace(/<[^>]*>/g, " ")
@@ -213,5 +220,73 @@ describe("opening", () => {
       ok: false,
       error: "Couldn't approve the merge. Try again.",
     });
+  });
+});
+
+describe("restore", () => {
+  const view = {
+    ...tamperedItem(ID, [
+      { path: "item.md", change: "changed" },
+      { path: "shot.png", change: "added" },
+    ]),
+    title: "Watch",
+  };
+  const files = sealView(view)?.files ?? [];
+  const refused = (r: Parameters<typeof restoreRefusal>[0]): Result<unknown> => {
+    const { status, body } = restoreRefusal(r, ID);
+    return { ok: false, fail: { type: "api", status, error: body } };
+  };
+  const ok: Result<unknown> = { ok: true, status: 200, value: { item: ID, paths: [] } };
+
+  test("copy names the item and its files", () => {
+    const s = text(<ConfirmAction kind="restore" view={view} stage={null} {...io} files={files} />);
+    expect(s).toContain("Restore sealed version?");
+    expect(s).toContain(
+      `${ID} “Watch”: replaces the current contents of 2 file(s) with the sealed version: item.md, shot.png.`,
+    );
+    expect(s).toContain(" Restore sealed version ");
+    expect(
+      text(<ConfirmAction kind="restore" view={view} stage={null} {...io} files={files} busy />),
+    ).toContain("Restoring…");
+  });
+  test("nothing sent before Confirm; one POST per Confirm, one key per opening", async () => {
+    const a = opening("restore", ID);
+    expect(H.sent).toEqual([]);
+    H.reply = ok;
+    expect(await a()).toEqual({ ok: true });
+    expect(H.sent).toHaveLength(1);
+    await a();
+    await opening("restore", ID)();
+    expect(H.sent.map((s) => s.body)).toEqual([{ restore: ID }, { restore: ID }, { restore: ID }]);
+    expect(H.sent[0].key).toBe(H.sent[1].key);
+    expect(H.sent[2].key).not.toBe(H.sent[0].key);
+  });
+  test("human-only -> fixed text; store -> daemon message; network -> retry text", async () => {
+    H.reply = refused("human-only");
+    expect(await opening("restore", ID)()).toEqual({
+      ok: false,
+      error: "Only the human may restore a sealed item.",
+    });
+    H.reply = refused({ unclean: ["item.md"] });
+    expect(await opening("restore", ID)()).toEqual({
+      ok: false,
+      error:
+        "1 local edit(s) in this item: item.md. Commit or discard the local edit, or delete it if git ignores it, then restore.",
+    });
+    H.reply = refused("not-tampered");
+    expect((await opening("restore", ID)()).ok).toBe(false);
+    H.reply = { ok: false, fail: { type: "network" } };
+    expect(await opening("restore", ID)()).toEqual({
+      ok: false,
+      error: "Couldn't restore. Try again.",
+    });
+  });
+  test("lost attempt then not-tampered is success", async () => {
+    const a = opening("restore", ID);
+    H.reply = { ok: false, fail: { type: "network" } };
+    expect((await a()).ok).toBe(false);
+    H.reply = refused("not-tampered");
+    expect(await a()).toEqual({ ok: true });
+    expect(H.sent[0].key).toBe(H.sent[1].key);
   });
 });

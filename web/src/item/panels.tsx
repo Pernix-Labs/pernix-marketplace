@@ -47,6 +47,7 @@ export const docs = part("DocsTab", () => import("../docs/DocsTab"));
 export const reports = part("ReportsTab", () => import("../reports/ReportsTab"));
 export const annotate = part("AnnotateView", () => import("../annotate/AnnotateView"));
 export const stages = part("Stages", () => import("./stages"));
+export const changes = part("Changes", () => import("./changes"));
 
 /** DS1 gesture loader: the chunk loads on the gesture; a failure stays until Retry runs it again. */
 export function useGesture<M>(p: Part<M>) {

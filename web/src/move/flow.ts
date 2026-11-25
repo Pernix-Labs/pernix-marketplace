@@ -1,14 +1,16 @@
 import type {
+  BoardEntry,
   CommandKind,
   EventView,
   ItemView,
+  MoveView,
   Needs,
   PreconditionReport,
   Stage,
   Status,
 } from "../api";
 import * as client from "../client/routes";
-import { onResync, subscribe } from "../live";
+import { live, onResync, subscribe } from "../live";
 import { store } from "../store";
 import { statusLabel } from "../text/labels";
 import { ruleText, targetHint } from "../text/rules";
@@ -23,10 +25,12 @@ export type Gesture = {
   id: string;
   from: Status;
   targets: Target[] | null;
-  /** The item from the same read; Override and Failed reuse it instead of a second GET. */
+  /** The item from the moves read, or from `needItem` when targets came from the board entry; Override and Failed reuse it instead of a second GET. */
   item: ItemView | null;
-  /** The moves read failed; the gesture should end (toast already shown). */
+  /** The moves read or `needItem` read failed; the gesture should end (toast already shown). */
   failed: boolean;
+  closed?: boolean;
+  need?: Promise<ItemView | null>;
   sub(fn: () => void): () => void;
   close(): void;
 };
@@ -34,20 +38,24 @@ export type Gesture = {
 /** Latest move result for the polite live region (R4.11). */
 export const announcement = store("");
 
-/** Only code that reads `moves` (DS2 seam: when `BoardEntry` carries `moves`, only this changes). */
-export function targetsOf(item: ItemView): Target[] {
-  return item.moves.flatMap((m): Target[] => {
+export const NEEDS_ASSIGNEE = "Needs an assignee. Assign it first, or ask the foreman to start it.";
+
+/** Only code that reads `moves` (DS8 seam): from the item view or the board entry. */
+export const targetsOf = (item: ItemView) => fromMoves(item.moves, item);
+export const entryTargets = (e: BoardEntry) => fromMoves(e.moves ?? [], null);
+
+function fromMoves(moves: MoveView[], item: ItemView | null): Target[] {
+  return moves.flatMap((m): Target[] => {
     const v = m.verdict;
     if (v === "unreachable") return [];
-    if ("allowed" in v)
+    if ("allowed" in v) {
+      const { needs } = v.allowed;
       return [
-        {
-          to: m.to,
-          kind: "allowed",
-          needs: v.allowed.needs,
-          hint: targetHint(m.to, v.allowed.needs),
-        },
+        needs.assignee
+          ? { to: m.to, kind: "rejected", text: NEEDS_ASSIGNEE }
+          : { to: m.to, kind: "allowed", needs, hint: targetHint(m.to, needs) },
       ];
+    }
     const { error, needs } = v.rejected;
     // Engine: a held round cap is a rejection carrying needs.override.
     const p = typeof error === "object" && "preconditions" in error && error.preconditions.primary;
@@ -91,7 +99,6 @@ const inner = new WeakMap<Gesture, Inner>();
 export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
   const subs = new Set<() => void>();
   let off = () => {};
-  let closed = false;
   const g: Gesture = {
     id,
     from,
@@ -103,10 +110,13 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
       return () => subs.delete(fn);
     },
     close() {
-      closed = true;
+      g.closed = true;
       off();
       subs.clear();
     },
+  };
+  const notify = () => {
+    for (const fn of [...subs]) fn();
   };
   const s: Inner = { reading: Promise.resolve(), sends: new Map(), seed };
   inner.set(g, s);
@@ -115,35 +125,61 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
     g.targets = targetsOf(seed.item);
     return g;
   }
-  // shortcut: one read per event, the latest wins; coalesce if bursts of events show up in perf.
-  const read = () => {
-    const p: Promise<void> = loadTargets(id, from).then((t) => {
-      if (p !== s.reading || g.failed || closed) return;
-      g.targets = t?.targets ?? null;
-      g.item = t?.item ?? null;
-      if (t === null) {
-        g.failed = true;
-        say(`Couldn't check where ${id} can move. Nothing changed.`);
+  // Entry moves are from the raw board; `from` may be optimistic, so a status mismatch reads the item.
+  const entryOf = () => {
+    const e = live.state.get().board?.entries.find((e) => e.id === id);
+    return e?.moves && e.status === from ? e : undefined;
+  };
+  const entry = entryOf();
+  if (entry) {
+    g.targets = entryTargets(entry);
+    off = live.state.sub(() => {
+      const e = entryOf();
+      if (e) {
+        g.targets = entryTargets(e);
+        notify();
+      } else {
+        off();
+        readPath();
       }
-      for (const fn of [...subs]) fn();
     });
-    s.reading = p;
-  };
-  const offEv = subscribe((e) => {
-    if (e.id.item === id && !g.failed) read();
-  });
-  const offResync = onResync(() => {
-    if (!g.failed) read();
-  });
-  off = () => {
-    offEv();
-    offResync();
-  };
-  read();
+    return g;
+  }
+  readPath();
   return g;
+
+  function readPath() {
+    // shortcut: one read per event, the latest wins; coalesce if bursts of events show up in perf.
+    const read = () => {
+      const p: Promise<void> = loadTargets(id, from).then((t) => {
+        if (p !== s.reading || g.failed || g.closed) return;
+        g.targets = t?.targets ?? null;
+        g.item = t?.item ?? null;
+        if (t === null) {
+          g.failed = true;
+          say(unchecked(id));
+        }
+        notify();
+      });
+      s.reading = p;
+    };
+    const offEv = subscribe((e) => {
+      if (e.id.item === id && !g.failed) read();
+    });
+    const offResync = onResync(() => {
+      if (!g.failed) read();
+    });
+    off = () => {
+      offEv();
+      offResync();
+    };
+    read();
+  }
 }
 
-function say(text: string) {
+export const unchecked = (id: string) => `Couldn't check where ${id} can move. Nothing changed.`;
+
+export function say(text: string) {
   announcement.set(text);
   toast("error", text);
 }
@@ -178,6 +214,7 @@ export async function choose(
   const bodies = [commandFor(to, t.needs, input, t.hold)];
   // Engine commit_override: only in the held stage does it apply the backward move itself (T8/T10).
   if (t.hold) {
+    if (g.need && !(await g.need)) return;
     const by = g.item && overrideMoves(g.item);
     if (by) to = by;
     else bodies.push(commandFor(to, t.needs, {}));

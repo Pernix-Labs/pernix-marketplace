@@ -4,6 +4,7 @@ import type {
   Applied,
   AssigneeView,
   AttachmentView,
+  BlobInfo,
   Board,
   BoardEntry,
   DocGate,
@@ -11,6 +12,7 @@ import type {
   DocState,
   EventKind,
   EventView,
+  Field,
   Flag,
   FlagKind,
   FlagReason,
@@ -19,6 +21,7 @@ import type {
   ImageReject,
   ItemView,
   LoginBound,
+  LwwLoss,
   MoveVerdictView,
   MoveView,
   Needs,
@@ -31,8 +34,11 @@ import type {
   PrState,
   PushPolicy,
   Rendered,
+  Restored,
   RowId,
   RuleError,
+  SealChanges,
+  SealPathView,
   SectionAge,
   Stage,
   Staged,
@@ -809,3 +815,173 @@ export const renderedOf: Record<string, Rendered> = Object.fromEntries(
       ]),
   ),
 );
+
+export type RestoreRefusal =
+  | "human-only"
+  | "not-tampered"
+  | "seal-source-missing"
+  | { unclean: string[] };
+
+/** Daemon restore refusals: `Who::human_only(Override)` 403 rule; store codes 409 (store error.rs texts). */
+export const restoreRefusal = (
+  r: RestoreRefusal,
+  item: string,
+): { status: number; body: ApiError } => {
+  if (r === "human-only")
+    return {
+      status: 403,
+      body: {
+        kind: "rule",
+        detail: { rule: { "human-only": { action: "override" } } },
+        message: "only the human may perform Override",
+      },
+    };
+  const [code, message] =
+    r === "not-tampered"
+      ? [r, "this item is not tampered (never sealed, or it matches its seal); nothing to restore"]
+      : r === "seal-source-missing"
+        ? [
+            r,
+            "the commit that sealed this item is not in the pernix branch history; nothing changed",
+          ]
+        : [
+            "unclean",
+            `${r.unclean.length} local edit(s) in this item: ${r.unclean.join(", ")}. Commit or discard the local edit, or delete it if git ignores it, then restore.`,
+          ];
+  return {
+    status: 409,
+    body: { kind: "store", detail: { store: { code, item, path: null } }, message },
+  };
+};
+
+export const searchRefused = (text: string) =>
+  textRefused("body", text === "" ? "too-short" : "too-long", text === "" ? 1 : 200);
+
+export const SEARCH_MAX = 200;
+
+export const TAMPERED: SealPathView[] = [
+  { path: "item.md", change: "changed" },
+  { path: "notes/extra.md", change: "added" },
+  { path: "shot.png", change: "changed" },
+  { path: renderPayload, change: "removed" },
+];
+
+const blob = (size: number, n: number): BlobInfo => ({ size, oid: `${n}`.repeat(40).slice(0, 40) });
+
+/** One diff per `TAMPERED` path: text, added, binary (`text: null`), markup path removed and truncated. */
+export const sealChanges = (item: string) =>
+  ({
+    item,
+    sealedCommit: "c0ffee0123456789abcdef0123456789abcdef01",
+    paths: [
+      {
+        path: "item.md",
+        change: "changed",
+        text: `@@ -1,2 +1,2 @@\n-title: Sealed\n+title: Changed\n+${renderPayload}\n`,
+        truncated: false,
+        sealed: blob(120, 1),
+        current: blob(140, 2),
+      },
+      {
+        path: "notes/extra.md",
+        change: "added",
+        text: "@@ -0,0 +1 @@\n+new\n",
+        truncated: false,
+        sealed: null,
+        current: blob(4, 3),
+      },
+      {
+        path: "shot.png",
+        change: "changed",
+        text: null,
+        truncated: false,
+        sealed: blob(2048, 4),
+        current: blob(4096, 5),
+      },
+      {
+        path: renderPayload,
+        change: "removed",
+        text: `@@ -1 +0,0 @@\n-${renderPayload}\n`,
+        truncated: true,
+        sealed: blob(64, 6),
+        current: null,
+      },
+    ],
+  }) satisfies SealChanges;
+
+export const restored = (item: string, paths: SealPathView[] = TAMPERED) =>
+  ({ item, paths }) satisfies Restored;
+
+export const tamperedItem = (id = "it_7a3e000001", paths: SealPathView[] = TAMPERED) =>
+  itemFor("done", {
+    id,
+    title: "Tampered fixture",
+    seal: "mismatch",
+    tampered: paths,
+    flags: [{ kind: "tampered", reason: "seal-mismatch", raisedAt: T0 }],
+  });
+
+export const PROJECT_ROWS = [
+  { key: "pernix", name: "Core Platform" },
+  { key: "alpha", name: "Alpha Project" },
+];
+
+export const withProjects = (s: SystemStatus = system, projects = PROJECT_ROWS) =>
+  ({ ...s, projects }) satisfies SystemStatus;
+
+/** Entry with `moves` (opt-in); `needsAssignee` marks every allowed move `needs.assignee`. */
+export const entryWithMoves = (
+  e: BoardEntry,
+  o: { moves?: ItemView["moves"]; needsAssignee?: boolean } = {},
+): BoardEntry => {
+  const moves = (o.moves ?? movesFor(e.status)).map((m) =>
+    o.needsAssignee && typeof m.verdict === "object" && "allowed" in m.verdict
+      ? { ...m, verdict: { allowed: { needs: { ...m.verdict.allowed.needs, assignee: true } } } }
+      : m,
+  ) as ItemView["moves"];
+  return { ...e, moves };
+};
+
+export const LOCKS: Field[] = [
+  "type",
+  "project",
+  "repo",
+  "agent",
+  "model",
+  "effort",
+  "assignee",
+  "title",
+  "description",
+  "dependency",
+  { skip: "qa" },
+  { "auto-approve": "design" },
+  "auto-merge",
+];
+
+export const PR_URL = "https://github.example/acme/widgets/pull/42";
+export const RUN_URL = "https://github.example/acme/widgets/actions/runs/7";
+
+export const CHECKS = [
+  { name: "build", state: "pass", url: `${RUN_URL}/job/1`, at: T0 },
+  { name: "test", state: "fail", url: `${RUN_URL}/job/2`, at: T0 + 1000 },
+  { name: "lint", state: "running", at: T0 + 2000 },
+] satisfies PrState["checks"];
+
+export const withPrLinks = (v: ItemView = merging): ItemView => ({
+  ...v,
+  prUrl: PR_URL,
+  pr: v.pr && { ...v.pr, checks: CHECKS, runUrl: RUN_URL },
+});
+
+export const MACHINES = { won: "mac-7f3a", lost: "linux-02c1" } as const;
+
+/** An `lww` loss; `served` adds `fields`, `wonOn`, `lostOn` (opt-in). */
+export const lwwLoss = (served = true, o: Partial<LwwLoss> = {}) =>
+  ({
+    wonAt: T0,
+    lostAt: T0 - 60_000,
+    itemMd: "---\ntitle: Lost title\n---\n",
+    state: "{}",
+    ...(served ? { fields: ["title"], wonOn: MACHINES.won, lostOn: MACHINES.lost } : {}),
+    ...o,
+  }) satisfies LwwLoss;
