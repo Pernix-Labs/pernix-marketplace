@@ -57,3 +57,5 @@ run: run_8e3b034e7f50
 - 2026-11-25T16:39:13Z verdict — coord 6 APPROVE
 - 2026-11-25T16:39:33Z note — all coords approved (task 6 verify msg_c1e1509bc245); closeout doc sweep task task_3f2c6007d49a dispatch ctx_64e5ddbdb661
 - 2026-11-25T16:41:44Z closeout — doc sweep 8c229ca (5 stale comments); tasks.md completedAt 2026-11-25T16:41:44Z
+- 2026-11-25T16:42:02Z note — local CI record worker task_bab94e07b865 dispatch ctx_2bebd6f34f8e on fac7f2e (macOS cargo+web, Windows cross-clippy, Linux check+cargo in ubuntu:24.04 non-root)
+- 2026-11-25T17:30:09Z note — local CI record fac7f2e all green (msg_3cf05d03f275): macOS cargo 2908/0/12, macOS web vitest 1171 e2e 820/0/78, Linux check 232/0, Linux cargo 2909/0/10, Windows cross-clippy 5/5
