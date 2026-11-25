@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-23T18:59:13Z
-updatedAt: 2026-11-23T19:00:23Z
+updatedAt: 2026-11-25T01:06:10Z
 approvedAt: 2026-11-23T19:00:23Z
-completedAt: null
+completedAt: 2026-11-25T01:06:10Z
 ---
 
 # Tasks: API gaps, spec A

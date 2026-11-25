@@ -129,3 +129,7 @@ run: run_255b5f3b9732
 - 2026-11-25T00:16:53Z verdict — coord 10 APPROVE
 - 2026-11-25T00:16:53Z note — coord 10 approved r2. Amendment: DS3 fold is per-char char::to_lowercase on needle, description and title (design.md:107 says str::to_lowercase)
 - 2026-11-25T00:17:24Z note — coords 1-14 approved; verify-15 running; pre-PR fix spec at .claude/orca-spec/runs/run_255b5f3b9732/prefix-spec.md (items a-k); handoff at .spec-workflow/caf08d3a-6a2d-469e-9fa8-5afab3d94d88/handoff.md
+- 2026-11-25T00:37:42Z verdict — coord 15 APPROVE
+- 2026-11-25T00:37:47Z note — coord 15 approved; all 15 coords approved. Pre-PR fix worker started (spec-prefix): ctx_9cd25b4cffbc task_068c8cfd1b5e
+- 2026-11-25T01:02:19Z note — pre-PR fixes merged (a-k; h already covered); tests 1249/1271 passed. Closeout worker started: ctx_e0a72713c334
+- 2026-11-25T01:06:10Z closeout — closeout 387c511: docs/architecture/store.md (R5.10), verification.md 70 criteria, 64 tested, 6 untested with reasons (R3.8, R5.9, R5.10, R12.2, R12.5, R12.9); R5.8 partial
