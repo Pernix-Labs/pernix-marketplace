@@ -130,6 +130,25 @@ fn create_fingerprint_covers_deps_skips_and_reason() {
     assert_eq!(first, with(Some(&[d(2, Until::Start)]), qa, Some("r")));
 }
 
+/// Review 2 F7: `deps: []` and empty skips mean the same as absent, so a retry that sends them
+/// after a first try without them replays instead of 409 (R13.3).
+#[test]
+fn create_fingerprint_treats_empty_deps_and_skips_as_absent() {
+    let base = create_args(ItemType::OneOff, Status::Draft);
+    let with = |deps: Option<&[NewDependency]>, skips: Option<Skips>| {
+        fingerprint(&CreateItem {
+            deps: deps.map(Into::into),
+            skips,
+            ..base.clone()
+        })
+    };
+    let none = with(None, None);
+    assert_eq!(none, fingerprint(&base));
+    assert_eq!(with(Some(&[]), None), none);
+    assert_eq!(with(None, Some(Skips::NONE)), none);
+    assert_eq!(with(Some(&[]), Some(Skips::NONE)), none);
+}
+
 /// Commands without the fields added by spec api-gaps keep their stored fingerprints.
 #[test]
 fn added_fields_absent_keep_old_fingerprints() {

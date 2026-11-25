@@ -125,6 +125,11 @@ impl<T: Fingerprint + ?Sized> Fingerprint for Box<T> {
         (**self).write(h);
     }
 }
+impl<T: Fingerprint + ?Sized> Fingerprint for &T {
+    fn write(&self, h: &mut Fnv) {
+        (**self).write(h);
+    }
+}
 impl<T: Fingerprint> Fingerprint for [T] {
     fn write(&self, h: &mut Fnv) {
         h.count(self.len());
@@ -357,9 +362,12 @@ impl Fingerprint for CreateItem {
             .put(&self.auto_merge)
             .put(&self.relates_to)
             .put(&self.quote);
-        let present = self.deps.is_some() || self.skips.is_some() || self.skips_reason.is_some();
+        // `deps: []` and no skips mean absent, so a retry may send or omit them (R13.3).
+        let deps = self.deps.as_ref().filter(|d| !d.is_empty());
+        let skips = self.skips.filter(|s| *s != Skips::NONE);
+        let present = deps.is_some() || skips.is_some() || self.skips_reason.is_some();
         put_added(h, present, |h| {
-            h.put(&self.deps).put(&self.skips).put(&self.skips_reason);
+            h.put(&deps).put(&skips).put(&self.skips_reason);
         });
     }
 }
