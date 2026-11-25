@@ -5,9 +5,11 @@ import type {
   BoardEntry,
   CommandKind,
   EventView,
+  ItemType,
   ItemView,
   MoveView,
   RuleError,
+  Stage,
   Status,
 } from "../api";
 import type { Result } from "../client/http";
@@ -53,7 +55,8 @@ vi.mock("../live", async () => {
 vi.mock("../ui/toasts", () => ({ toast: f.toast }));
 vi.mock("./optimistic", () => f.opt);
 
-const { announcement, beginMove, choose, current, NEEDS_ASSIGNEE } = await import("./flow");
+const { announcement, beginMove, choose, current, entryTargets, NEEDS_ASSIGNEE, targetsOf } =
+  await import("./flow");
 
 const none = {
   reason: false,
@@ -588,6 +591,36 @@ test("entry moves never name a stage the item may skip (skips unknown)", () => {
   boardWith(moves({ pr: { rejected: { error: toPr, needs: none } } }));
   const g = beginMove("it_1", "planned");
   expect(g.targets).toEqual([{ to: "pr", kind: "rejected", text: "Not from In Progress" }]);
+});
+
+test("entry skips give the item-path refusal text", () => {
+  const cases: Array<[ItemType, Status, Status, Stage[]]> = [
+    ["one-off", "planned", "qa", ["code-review"]],
+    ["one-off", "in-progress", "pr", ["qa"]],
+    ["spec", "planned", "done", ["qa", "pr"]],
+    ["spec", "planned", "done", ["code-review", "qa", "pr"]],
+    ["spec", "draft", "in-progress", []],
+    ["one-off", "planned", "pr", []],
+  ];
+  for (const [ty, from, to, skips] of cases) {
+    const error: RuleError = { "invalid-transition": { ty, from, to } };
+    const m = moves({ [to]: { rejected: { error, needs: none } } });
+    const entry = { id: "it_1", status: from, skips, moves: m } as unknown as BoardEntry;
+    const viaItem = targetsOf(item(undefined, { status: from, skips, moves: m }));
+    expect(entryTargets(entry)).toEqual(viaItem);
+    expect(viaItem[0]).toMatchObject({
+      kind: "rejected",
+      text: expect.stringMatching(/^Only after /),
+    });
+  }
+});
+
+test("no skips keeps Not from", () => {
+  const error: RuleError = { "invalid-transition": { ty: "one-off", from: "planned", to: "qa" } };
+  const m = moves({ qa: { rejected: { error, needs: none } } });
+  expect(entryTargets({ id: "it_1", status: "planned", moves: m } as BoardEntry)).toEqual([
+    { to: "qa", kind: "rejected", text: "Not from Planned" },
+  ]);
 });
 
 test("entry status behind the gesture's from (optimistic drop): item read, not stale moves", async () => {

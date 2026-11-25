@@ -47,6 +47,7 @@ const SEAMS: Seam[] = [
     },
   },
   { name: ".moves", re: /\.moves\b/, home: "move/flow.ts", allow: {} },
+  { name: "BoardEntry.skips", re: /\be\.skips\b/, home: "move/flow.ts", allow: {} },
   { name: "repos name lookup", re: /\.repos\b.*\.name\b/, home: "text/labels.ts", allow: {} },
   {
     name: "title text matching",
