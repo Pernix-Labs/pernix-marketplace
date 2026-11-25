@@ -80,6 +80,10 @@ test("count text and Clear filters visibility", () => {
   expect(typed).not.toContain("px-fb-kbd");
 });
 
+test("search input accepts at most 200 characters (R2.5)", () => {
+  expect(desk()).toMatch(/<input[^>]*aria-label="Search items"[^>]*maxLength="200"/i);
+});
+
 test("menu rows: counts, repos of chosen projects, zero-count flags disabled", () => {
   const more = [
     ...es,

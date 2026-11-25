@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Error as ApiError } from "../api";
 import { call, configureClient } from "./http";
-import { action, board, command, createItem, exchange, item, notes } from "./routes";
+import {
+  action,
+  board,
+  boardSearch,
+  command,
+  createItem,
+  exchange,
+  item,
+  notes,
+  restoreSeal,
+  sealChanges,
+} from "./routes";
 
 type Req = { url: string; init: RequestInit };
 let reqs: Req[];
@@ -110,4 +121,18 @@ test("path params encoded, query nulls dropped", async () => {
   await board({ project: "p q", repo: null });
   expect(reqs[0].url).toBe("/api/items/a%2Fb/attachments/c%3Ad/notes");
   expect(reqs[1].url).toBe("/api/board?project=p+q");
+});
+
+test("board search, seal changes and restore: method, path, query, key", async () => {
+  await boardSearch("a b&c");
+  await sealChanges("it/1");
+  await restoreSeal("it/1", "k-1");
+  await restoreSeal("it/1");
+  const [s, c, r, fresh] = reqs;
+  expect([s.init.method, s.url]).toEqual(["GET", "/api/board/search?text=a+b%26c"]);
+  expect([c.init.method, c.url]).toEqual(["GET", "/api/items/it%2F1/seal"]);
+  expect(headers(c)["Idempotency-Key"]).toBeUndefined();
+  expect([r.init.method, r.url]).toEqual(["POST", "/api/items/it%2F1/seal/restore"]);
+  expect(headers(r)["Idempotency-Key"]).toBe("k-1");
+  expect(headers(fresh)["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
 });

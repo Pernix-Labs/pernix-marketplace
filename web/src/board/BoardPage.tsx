@@ -4,7 +4,15 @@ import type { Board, BoardEntry, Needs, PreconditionReport, Stage, Status } from
 import { prefetchForm } from "../form/lazy";
 import { live, useLive } from "../live";
 import type { InputKind } from "../move/dialogs";
-import { announcement, beginMove, choose, current, type Gesture } from "../move/flow";
+import {
+  announcement,
+  beginMove,
+  choose,
+  current,
+  type Gesture,
+  say,
+  unchecked as uncheckedText,
+} from "../move/flow";
 import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
 import { Link } from "../router";
@@ -14,12 +22,21 @@ import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
-import { toast } from "../ui/toasts";
 import { MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
 import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
 import { FilterBar } from "./FilterBar";
-import { active, applyFilters, EMPTY, type Filters, load, prune, save } from "./filters";
+import {
+  active,
+  applyFilters,
+  EMPTY,
+  type Filters,
+  hits,
+  load,
+  prune,
+  save,
+  searchText,
+} from "./filters";
 import { columns, STATUSES } from "./order";
 import { Rail } from "./Rail";
 import { StatusSwitcher } from "./StatusSwitcher";
@@ -47,12 +64,8 @@ type Drop =
   | { g: Gesture; kind: InputKind; to: Status; needs: Needs; hold?: Stage }
   | { g: Gesture; kind: "failed"; to: Status; report: PreconditionReport };
 
-const unchecked = (
-  g: Gesture,
-  text = `Couldn't check where ${g.id} can move. Nothing changed.`,
-) => {
-  announcement.set(text);
-  toast("error", text);
+const unchecked = (g: Gesture, text = uncheckedText(g.id)) => {
+  say(text);
   g.close();
 };
 
@@ -87,6 +100,7 @@ export function BoardPage() {
     const p = prune(filters, board.entries);
     if (JSON.stringify(p) !== JSON.stringify(filters)) change(p);
   }, [board]);
+  useEffect(() => searchText(filters.text), [filters.text, board]);
 
   usePerfMarks(board);
 
@@ -101,6 +115,22 @@ export function BoardPage() {
     dialog?.g.close();
     setDialog(null);
   };
+  const dg = dialog?.g;
+  useEffect(() => {
+    const g = dg;
+    if (!g) return;
+    // Dialogs open only after loadMoveUi, so this chunk is already loaded (DS13: keeps needItem off the entry).
+    import("../move/MoveTo")
+      .then((m) => m.needItem(g))
+      .then(() =>
+        setDialog((d) => {
+          if (d?.g !== g) return d;
+          if (!g.failed) return { ...d };
+          g.close();
+          return null;
+        }),
+      );
+  }, [dg]);
 
   useEffect(() => {
     const el = root.current;
@@ -213,7 +243,8 @@ function Loaded({
   const now = useNow();
   const scroller = useRef<HTMLDivElement>(null);
   const total = board.entries.length;
-  const shown = optimistic.apply(applyFilters(board.entries, filters));
+  const h = useStore(hits);
+  const shown = optimistic.apply(applyFilters(board.entries, filters, h));
 
   const fkey = JSON.stringify(filters);
   const slots = useRef<{ fkey: string; cols?: Map<Status, string[]> }>({ fkey });
@@ -225,7 +256,7 @@ function Loaded({
     const m = new Map<string, { entry: BoardEntry; sig: string }>();
     for (const e of shown) m.set(e.id, { entry: e, sig: JSON.stringify(e) });
     return m;
-  }, [board, optimistic.overlay.get(), fkey]);
+  }, [board, optimistic.overlay.get(), fkey, h]);
   const counts = new Map(STATUSES.map((s) => [s, cols.get(s)?.length ?? 0]));
 
   const firstPick = useRef<Status | null>(null);
@@ -277,7 +308,7 @@ function Loaded({
       </>
     );
 
-  if (shown.length === 0 && k > 0)
+  if (shown.length === 0 && k > 0 && !h.pending)
     return (
       <>
         {bar}

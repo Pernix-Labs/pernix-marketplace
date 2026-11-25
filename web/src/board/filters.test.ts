@@ -1,10 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { BoardEntry } from "../api/BoardEntry";
+import type { SearchHits } from "../api/SearchHits";
+import type { Result } from "../client/http";
 import {
   active,
   applyFilters,
   EMPTY,
+  searchText as entrySearch,
   type Filters,
+  hits,
   load,
   matchesText,
   projectsOf,
@@ -12,6 +16,14 @@ import {
   reposOf,
   save,
 } from "./filters";
+import { SEARCH_DEBOUNCE_MS, searchText } from "./search";
+
+const q = vi.hoisted(() => ({
+  sent: [] as Array<{ text: string; res: (r: Result<SearchHits>) => void }>,
+}));
+vi.mock("../client/routes", () => ({
+  boardSearch: (text: string) => new Promise((res) => q.sent.push({ text, res })),
+}));
 
 const entry = (id: string, o: Partial<BoardEntry> = {}): BoardEntry => ({
   id,
@@ -130,4 +142,125 @@ test("corrupt or throwing storage yields EMPTY", () => {
   vi.stubGlobal("localStorage", { getItem: boom, setItem: boom });
   expect(load()).toEqual(EMPTY);
   expect(() => save(EMPTY)).not.toThrow();
+});
+
+const found = (...ids: string[]): Result<SearchHits> => ({
+  ok: true,
+  value: { ids, at: 0 },
+  status: 200,
+});
+const searched = (text: string) =>
+  applyFilters(es, { ...EMPTY, text }, hits.get()).map((e) => e.id);
+async function settle(i: number, r: Result<SearchHits>) {
+  q.sent[i].res(r);
+  await vi.advanceTimersByTimeAsync(0);
+}
+function fresh() {
+  vi.useFakeTimers();
+  searchText("");
+  q.sent.length = 0;
+}
+afterEach(() => vi.useRealTimers());
+
+test("text filter uses daemon search hits", async () => {
+  fresh();
+  searchText(" about ");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  expect(q.sent.map((s) => s.text)).toEqual(["about"]);
+  await settle(0, found("A-2", "B-2"));
+  expect(hits.get()).toEqual({ text: "about", ids: new Set(["A-2", "B-2"]), pending: false });
+  expect(searched("about")).toEqual(["A-2", "B-2"]);
+  expect(applyFilters(es, { ...EMPTY, text: "about", types: ["spec"] }, hits.get())).toEqual([
+    es[3],
+  ]);
+});
+
+test("one request per debounce window, latest text", async () => {
+  fresh();
+  searchText("a");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS - 1);
+  searchText("ab");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS - 1);
+  searchText("abc");
+  expect(q.sent).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  expect(q.sent.map((s) => s.text)).toEqual(["abc"]);
+});
+
+test("answer after a newer text is dropped", async () => {
+  fresh();
+  searchText("old");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  searchText("new");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  await settle(1, found("B-1"));
+  await settle(0, found("A-1"));
+  expect(hits.get()).toEqual({ text: "new", ids: new Set(["B-1"]), pending: false });
+});
+
+test("answer after clear is dropped; empty text sends nothing (R2.2, R2.3)", async () => {
+  fresh();
+  searchText("x");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  searchText("  ");
+  await settle(0, found("A-1"));
+  expect(hits.get()).toEqual({ text: "", ids: null, pending: false });
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS * 2);
+  expect(q.sent).toHaveLength(1);
+  expect(searched("")).toEqual(["A-1", "A-2", "B-1", "B-2"]);
+});
+
+test("failure falls back to local id/title match (R2.6)", async () => {
+  const fails: Result<SearchHits>[] = [
+    { ok: false, fail: { type: "network" } },
+    { ok: false, fail: { type: "http", status: 503 } },
+    { ok: false, fail: { type: "api", status: 422, error: {} as never } },
+  ];
+  for (const r of fails) {
+    fresh();
+    searchText("login");
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    await settle(0, r);
+    expect(hits.get()).toEqual({ text: "login", ids: null, pending: false });
+    expect(searched("login")).toEqual(["B-1"]);
+  }
+});
+
+test("pending keeps the previous result set (R2.7)", async () => {
+  fresh();
+  searchText("one");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  await settle(0, found("A-1"));
+  searchText("two");
+  expect(hits.get()).toEqual({ text: "one", ids: new Set(["A-1"]), pending: true });
+  expect(searched("two")).toEqual(["A-1"]);
+});
+
+test("board change re-runs the same text (R2.4)", async () => {
+  fresh();
+  searchText("x");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  await settle(0, found("A-1"));
+  searchText("x");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  expect(q.sent.map((s) => s.text)).toEqual(["x", "x"]);
+  await settle(1, found("A-1", "B-1"));
+  expect(searched("x")).toEqual(["A-1", "B-1"]);
+});
+
+test("entry loads search on the first non-empty text, local match until then", async () => {
+  fresh();
+  entrySearch("login");
+  expect(hits.get()).toMatchObject({ text: "login", ids: null });
+  expect(searched("login")).toEqual(["B-1"]);
+  entrySearch("");
+  await vi.dynamicImportSettled();
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  expect(q.sent).toHaveLength(0);
+  expect(hits.get()).toEqual({ text: "", ids: null, pending: false });
+  q.sent.length = 0;
+  entrySearch("x");
+  await vi.dynamicImportSettled();
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  expect(q.sent.map((s) => s.text)).toEqual(["x"]);
 });
