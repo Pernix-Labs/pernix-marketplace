@@ -108,7 +108,8 @@ const blank = (id: string): State => ({ view: null, fail: null, loading: true, i
 export function useItem(id: string): State & {
   retry(): void;
   set(v: ItemView, events?: EventView[]): void;
-  fresh(): Promise<ItemView | null>;
+  /** Waits for the settled view; `read` first forces one GET (a 200 with no itemView and no history event, R4.7). */
+  fresh(read?: boolean): Promise<ItemView | null>;
 } {
   const [raw, setS] = useState<State>(() => blank(id));
   // Another id renders its Skeleton at once (focus stays on an h1, R8.3), never the last item's view.
@@ -143,7 +144,8 @@ export function useItem(id: string): State & {
       latest.current = view;
       setS({ view, fail: null, loading: false, id: view.id });
     },
-    async fresh() {
+    async fresh(read) {
+      if (read) reader.current?.now();
       await reader.current?.idle();
       return latest.current?.id === id ? latest.current : null;
     },
