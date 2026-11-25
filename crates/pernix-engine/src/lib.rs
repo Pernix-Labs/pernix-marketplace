@@ -10,6 +10,7 @@ pub mod journal;
 pub mod kind;
 pub mod logins;
 pub mod orca;
+pub mod reads;
 pub mod roots;
 pub mod sched;
 pub mod status;
