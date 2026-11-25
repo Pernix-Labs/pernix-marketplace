@@ -7,6 +7,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pernix_model::text::parse_machine_name;
@@ -29,6 +30,7 @@ use pernix_store::{
 
 use crate::board::{self, IndexBoard};
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
+use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
@@ -69,6 +71,8 @@ pub struct Config {
     pub orca_install_dir: Option<PathBuf>,
     pub clock: Arc<dyn Clock>,
     pub entropy: Arc<dyn Entropy>,
+    /// CI recorder port (`GhCli` in the daemon); no default, so every site picks one (R11.2).
+    pub github: Arc<dyn GitHub>,
 }
 
 /// Fixed-capacity ring, oldest dropped.
@@ -179,6 +183,30 @@ pub struct Core {
     watch: Watch,
     /// Human read marks (DS4-DS7).
     reads: Reads,
+    /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
+    ci: Recorder,
+}
+
+/// One CI round to run off the core lock (`run`), then `Core::fold_ci`.
+pub struct CiJob {
+    pub round: Round,
+    pub body: Vec<u8>,
+    pub github: Arc<dyn GitHub>,
+}
+
+impl CiJob {
+    pub fn run(self, cancel: &AtomicBool) -> CiDone {
+        let res = self.github.round(&self.round.login, &self.body, cancel);
+        CiDone {
+            round: self.round,
+            res,
+        }
+    }
+}
+
+pub struct CiDone {
+    pub round: Round,
+    pub res: Result<Vec<u8>, Fail>,
 }
 
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
@@ -298,6 +326,7 @@ impl Core {
             seals: false,
             watch: Watch::default(),
             reads,
+            ci: Recorder::default(),
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -328,6 +357,7 @@ impl Core {
             }
         }
         drop(old); // releases the store locks of removed repos
+        self.ci.roots_changed();
         if let Err(e) = roots::save(&self.cfg.data, roots) {
             // The file lists every repo, so each slot reports it.
             for s in &mut self.repos {
@@ -367,7 +397,14 @@ impl Core {
             .map(|ix| self.index.get(ix).id)
             .filter(|id| !self.derived.contains_key(id))
             .collect();
-        self.derived.retain(|id, _| self.index.index(*id).is_some());
+        let (index, recorder, now) = (&self.index, &mut self.ci, self.cfg.clock.now());
+        self.derived.retain(|id, _| {
+            let keep = index.index(*id).is_some();
+            if !keep {
+                recorder.note(*id, None, now, 0);
+            }
+            keep
+        });
         self.rederive(&ids, true);
         // A fresh index has unchecked seals.
         if self.seals {
@@ -378,8 +415,8 @@ impl Core {
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
     fn rederive(&mut self, ids: &[ItemId], seen_too: bool) {
         let now = self.cfg.clock.now();
-        let board = IndexBoard { index: &self.index };
         for &id in ids {
+            let board = IndexBoard { index: &self.index };
             let Some(ix) = self.index.index(id) else {
                 continue;
             };
@@ -404,7 +441,24 @@ impl Core {
                 self.creates.insert(ev.key, id);
             }
             self.derived.insert(id, d);
+            // Rescans (startup, roots change) spread first polls over 30 s (R4.6).
+            self.note_ci(&item, seen_too);
         }
+    }
+
+    /// Feeds the CI recorder from a fresh derive (DE4); no other path produces targets (R1.6).
+    fn note_ci(&mut self, item: &Item, jitter: bool) {
+        let target = self.index.index(item.id).and_then(|ix| {
+            let login = self.index.name(u32::from(self.index.get(ix).login));
+            let slot = self.src[usize::from(self.index.source(ix))];
+            ci_target(item, login, self.logins.own(), slot)
+        });
+        let mut e = [0u8; 2];
+        if jitter && target.is_some() {
+            self.cfg.entropy.fill(&mut e);
+        }
+        let now = self.cfg.clock.now();
+        self.ci.note(item.id, target, now, u16::from_le_bytes(e));
     }
 
     /// Every repo slot is open: only then does an item absent from the index count as gone
@@ -562,6 +616,7 @@ impl Core {
         let e = self.index.index(item.id).map(|ix| obs(self.index.get(ix)));
         let d = derive(item, &board, &e.unwrap_or_default(), self.cfg.cap, now);
         self.derived.insert(item.id, d);
+        self.note_ci(item, false);
         if item.status == status && counted == counts_toward_cap(item) {
             return;
         }
@@ -1675,6 +1730,84 @@ impl Core {
         self.watch.mail(snap, terms, self.cfg.clock.now());
     }
 
+    /// Earliest due CI round; `None` when nothing is eligible or a round is in flight. O(1).
+    pub fn ci_due(&self) -> Option<Millis> {
+        self.ci.due()
+    }
+
+    /// The next CI round due by `now`, ready to run off the core lock.
+    pub fn ci_job(&mut self, now: Millis) -> Option<CiJob> {
+        let repos = &self.repos;
+        let round = self
+            .ci
+            .round(now, |slot| repos.get(usize::from(slot))?.remote.as_deref())?;
+        Some(CiJob {
+            body: ci::map::query(&round.asks),
+            round,
+            github: Arc::clone(&self.cfg.github),
+        })
+    }
+
+    /// Folds a finished round: each `Record` goes through `command` as `System` (R3.3);
+    /// a refused record is logged once and dropped (R3.4).
+    pub fn fold_ci(&mut self, done: CiDone, now: Millis) {
+        let CiDone { round, res } = done;
+        let mut prs = HashMap::with_capacity(round.asks.len());
+        for a in &round.asks {
+            if let Ok((_, item)) = self.load(a.id)
+                && let Some(pr) = item.pr.filter(|_| item.status == pernix_model::Status::Pr)
+            {
+                prs.insert(a.id, pr);
+            }
+        }
+        let mut e = [0u8; 2];
+        self.cfg.entropy.fill(&mut e);
+        let res = res.as_deref().map_err(|f| *f);
+        let decisions = self
+            .ci
+            .fold(&round, res, now, u16::from_le_bytes(e), |id| prs.get(&id));
+        let mut out = Vec::new();
+        for (id, d) in decisions {
+            let Decision::Record { kind, .. } = d else {
+                continue;
+            };
+            let cmd = Command {
+                key: self.ci_key(),
+                kind,
+            };
+            let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+            if let Err(e) = self.command(
+                id,
+                cmd,
+                &Actor::System,
+                Channel::System,
+                &mut render,
+                &mut out,
+            ) {
+                eprintln!("pernixd: ci {id} record refused: {e:?}");
+            }
+        }
+    }
+
+    /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).
+    pub fn ci_status(&self, ix: SlotIx) -> Option<CiStatus> {
+        self.ci.status(ix)
+    }
+
+    /// `ci-` + 16 hex, fresh per record (R3.7).
+    fn ci_key(&self) -> IdemKey {
+        use std::fmt::Write as _;
+        let mut b = [0u8; 8];
+        self.cfg.entropy.fill(&mut b);
+        let mut k = String::with_capacity(19);
+        k.push_str("ci-");
+        for x in b {
+            let _ = write!(k, "{x:02x}");
+        }
+        // 19 chars of `[a-z0-9-]` always fit the idem key shape.
+        pernix_model::text::parse_idem_key(&k).unwrap_or_else(|_| unreachable!())
+    }
+
     /// `record_push` -> slot state.
     pub fn fold_push(&mut self, key: &SlotKey, r: PushResult, now: Millis) {
         let Some(i) = self.slot_at(key) else { return };
@@ -1948,13 +2081,22 @@ fn report_item(e: &StoreError) -> Option<ItemId> {
 
 /// `https://github.com/<owner>/<repo>/pull/<n>` when the Orca remote key is `github.com/<owner>/<repo>` (R3.1); no network.
 fn pr_url(remote: &str, number: u32) -> Option<Box<str>> {
-    let part = |s: &str| {
-        (1..=100).contains(&s.len())
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    };
-    let rest = remote.strip_prefix("github.com/")?;
-    let (owner, repo) = rest.split_once('/')?;
-    (part(owner) && part(repo))
-        .then(|| format!("https://github.com/{owner}/{repo}/pull/{number}").into_boxed_str())
+    let (owner, repo) = ci::github_slug(remote)?;
+    Some(format!("https://github.com/{owner}/{repo}/pull/{number}").into_boxed_str())
+}
+
+/// The item part of R1.1: live PR not merged, head set, own login. The repo part is checked per round.
+fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<ci::Target> {
+    let pr = item
+        .pr
+        .as_ref()
+        .filter(|p| item.status == pernix_model::Status::Pr && p.merged.is_none())?;
+    let head = item.head?;
+    own.iter().any(|l| **l == *login).then_some(())?;
+    Some(ci::Target {
+        login: login.into(),
+        slot: SlotIx::try_from(slot).ok()?,
+        number: pr.number,
+        head,
+    })
 }

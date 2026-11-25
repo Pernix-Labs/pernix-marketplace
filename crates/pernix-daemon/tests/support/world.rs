@@ -439,6 +439,7 @@ pub fn store_core(
         orca_install_dir: None,
         clock: Arc::clone(&clock) as Arc<dyn Clock>,
         entropy: Arc::new(super::SeqEntropy::new(0x5eed)) as Arc<dyn Entropy>,
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     };
     let root = Root {
         orca_id: REPO.into(),

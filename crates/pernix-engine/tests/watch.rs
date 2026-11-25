@@ -100,6 +100,7 @@ impl Env {
             orca_install_dir: None,
             clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
             entropy: Arc::clone(&self.ent) as Arc<dyn Entropy>,
+            github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
         }
     }
 
