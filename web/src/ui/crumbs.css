@@ -1,0 +1,20 @@
+.px-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: var(--type-label-13);
+}
+.px-crumbs__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+}
+.px-crumbs__step a {
+  text-decoration: none;
+}
+.px-crumbs__current {
+  color: var(--ink);
+  font: var(--type-mono-12);
+}

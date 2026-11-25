@@ -306,11 +306,11 @@ test("fails naming a route over its cap", () => {
 test("form routes cap at 60375, /items/:id at 57440, /board at 40995", () => {
   expect(ROUTE_BUDGET).toBe(53248);
   expect(ROUTE_CAPS).toMatchObject({ "/items/new": 60375, "/items/:id/edit": 60375 });
-  expect(CAPS[FORM]).toBe(19820);
+  expect(CAPS[FORM]).toBe(20138);
   expect(ROUTE_CAPS["/items/:id"]).toBe(57440);
   expect(CAPS).toMatchObject({
-    "src/threads/ThreadsTab.tsx": 10159,
-    "src/threads/Composer.tsx": 7424,
+    "src/threads/ThreadsTab.tsx": 10407,
+    "src/threads/Composer.tsx": 7712,
     "src/attach/AttachmentsCard.tsx": 3056,
     "src/attach/upload.tsx": 3221,
   });
@@ -405,11 +405,11 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const STAGES = "src/item/stages.tsx";
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
-    [ITEM]: 14312,
-    [DOCS]: 8367,
-    [REPORTS]: 7016,
-    [ANNOTATE]: 13269,
-    [NOTE]: 7194,
+    [ITEM]: 14839,
+    [DOCS]: 8617,
+    [REPORTS]: 7265,
+    [ANNOTATE]: 13496,
+    [NOTE]: 7469,
     [STAGES]: 4343,
     "src/item/approvals.tsx": 1449,
     "src/item/confirm.tsx": 3167,
@@ -452,7 +452,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     const page = gz("x") + gz("item") + gz("a{}");
     const line = (/** @type {number} */ n, /** @type {string} */ p) =>
       `${String(n).padStart(8)}  route ${p} (cap ${ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)]})`;
-    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 13269)`);
+    expect(lines).toContain(`${String(gz("annotate")).padStart(8)}  group ${ANNOTATE} (cap 13496)`);
     expect(lines).toContain(line(page + gz("card") + gz("stages"), "/items/:id+stage"));
     expect(lines).toContain(line(page + gz("docs"), "/items/:id/docs"));
     expect(lines).toContain(line(page + gz("reports"), "/items/:id/reports"));

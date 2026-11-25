@@ -1,0 +1,44 @@
+.px-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: var(--r-xs);
+  font: var(--type-micro-11);
+  white-space: nowrap;
+}
+.px-status--draft {
+  background: var(--status-draft-wash);
+  color: var(--status-draft-ink);
+}
+.px-status--planned {
+  background: var(--status-planned-wash);
+  color: var(--status-planned-ink);
+}
+.px-status--specifying {
+  background: var(--status-specifying-wash);
+  color: var(--status-specifying-ink);
+}
+.px-status--in-progress {
+  background: var(--status-in-progress-wash);
+  color: var(--status-in-progress-ink);
+}
+.px-status--code-review {
+  background: var(--status-code-review-wash);
+  color: var(--status-code-review-ink);
+}
+.px-status--qa {
+  background: var(--status-qa-wash);
+  color: var(--status-qa-ink);
+}
+.px-status--pr {
+  background: var(--status-pr-wash);
+  color: var(--status-pr-ink);
+}
+.px-status--done {
+  background: var(--status-done-wash);
+  color: var(--status-done-ink);
+}
+.px-status--abandoned {
+  background: var(--status-abandoned-wash);
+  color: var(--status-abandoned-ink);
+}
