@@ -18,6 +18,7 @@ import type {
   NoteView,
   Rendered,
   RuleError,
+  SearchHits,
   Staged,
   Status,
   SystemStatus,
@@ -47,6 +48,12 @@ export type Fake = {
   onUpload(
     fn: (id: string, media: MediaType, bytes: Buffer, key: string | null) => CommandReply,
   ): void;
+  /** `GET /api/board/search?text=`; default matches id, title or item description. */
+  onSearch(fn: (text: string) => CommandReply): void;
+  /** `GET /api/items/{id}/seal`; default `fx.sealChanges(id)`. */
+  onSeal(fn: (id: string) => CommandReply): void;
+  /** `POST /api/items/{id}/seal/restore`; default 200 `Restored`, item back to `seal: match`. */
+  onRestore(fn: (id: string) => CommandReply): void;
   /** Serves `bytes` at `GET /api/items/{item}/attachments/{view.id}` with daemon headers. */
   addAttachment(item: string, view: AttachmentView, bytes: Uint8Array): void;
   /** Mutating API requests the fake received, in order; body is parsed JSON or null. */
@@ -324,6 +331,27 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     const lines = media === "markdown" ? lineCount(bytes) : null;
     return { status: 200, body: { hash, size: bytes.length, lines, media } satisfies Staged };
   };
+  let onSearch = (text: string): CommandReply => {
+    if (text === "" || text.length > fx.SEARCH_MAX)
+      return { status: 422, body: fx.searchRefused(text) };
+    const t = text.toLowerCase();
+    const ids = board.entries
+      .filter((e) =>
+        [e.id, e.title, view(e.id).description].some((s) => s.toLowerCase().includes(t)),
+      )
+      .map((e) => e.id);
+    return { status: 200, body: { ids, at: Date.now() } satisfies SearchHits };
+  };
+  let onSeal = (id: string): CommandReply => ({ status: 200, body: fx.sealChanges(id) });
+  let onRestore = (id: string): CommandReply => {
+    const { tampered, ...v }: ItemView = view(id);
+    items.set(id, { ...v, seal: "match", flags: v.flags.filter((f) => f.kind !== "tampered") });
+    board = {
+      ...board,
+      entries: board.entries.map((e) => (e.id === id ? { ...e, seal: "match" } : e)),
+    };
+    return { status: 200, body: fx.restored(id, tampered ?? []) };
+  };
   const mutations: Mutation[] = [];
   const holds = new Set<{ prefix: string; gate: Promise<void> }>();
 
@@ -466,6 +494,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     }
     if (r === "GET /api/events") return events(url, res);
     if (r === "GET /api/board") return send(res, 200, board);
+    if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
     if (r === "GET /api/system") return send(res, 200, system);
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
@@ -485,6 +514,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         if (k && x !== "destroy" && x.status === 200) done.set(k, x.body);
         return reply(x);
       }
+      if (method === "GET" && sub === "seal" && !at) return reply(onSeal(id));
+      if (method === "POST" && sub === "seal" && at === "restore" && !leaf)
+        return reply(onRestore(id));
       if (method === "POST" && sub === "uploads" && !at) {
         const media = mediaOf(req.headers["content-type"]);
         if (!media) {
@@ -578,6 +610,15 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onUpload(fn) {
       onUpload = fn;
+    },
+    onSearch(fn) {
+      onSearch = fn;
+    },
+    onSeal(fn) {
+      onSeal = fn;
+    },
+    onRestore(fn) {
+      onRestore = fn;
     },
     addAttachment(item, view, bytes) {
       files.set(`${item}/${view.id}`, { media: view.media, bytes: Buffer.from(bytes) });
