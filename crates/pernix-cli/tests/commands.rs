@@ -10,8 +10,8 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
-    Applied, Board, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered, Revoked,
-    SessionToken, Staged, SystemStatus,
+    Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered,
+    Revoked, SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
 
@@ -107,6 +107,56 @@ fn every_form_happy_path_and_rejection() {
 
     let x = w.create("one-off", "Walk");
     let y = w.create("one-off", "Follow-up");
+
+    // Deps, skips and reason set in the create request (R13.7).
+    let x_merge = format!("{x}:merge");
+    let v = w.ok(
+        h,
+        &[
+            "item",
+            "create",
+            "--type",
+            "one-off",
+            "--title",
+            "Gated",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--dep",
+            &y,
+            "--dep",
+            &x_merge,
+            "--skip",
+            "qa",
+            "--skip",
+            "pr",
+            "--skip-reason",
+            "small",
+        ],
+    );
+    let view = &v["itemView"];
+    let deps: Vec<_> = view["deps"]
+        .as_array()
+        .expect("deps")
+        .iter()
+        .map(|d| (d["target"].as_str(), d["until"].as_str()))
+        .collect();
+    assert_eq!(
+        deps,
+        [
+            (Some(y.as_str()), Some("start")),
+            (Some(x.as_str()), Some("merge"))
+        ],
+        "{v}"
+    );
+    assert_eq!(view["skips"], serde_json::json!(["qa", "pr"]), "{v}");
+    let last = view["history"].as_array().and_then(|h| h.last());
+    assert_eq!(
+        last.map(|e| &e["op"]["skips"]["reason"]),
+        Some(&"small".into()),
+        "{v}"
+    );
 
     // Draft fields.
     w.ok(h, &["item", "edit", &x, "--title", "Walk 2"]);
@@ -390,6 +440,19 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
     assert!(board["entries"].as_array().unwrap().len() >= 4);
     assert!(ok(&["item", "list", "--repo", "r1"]).contains(x));
     fail(&["item", "list", "--project", "Bad Project"], 2);
+    // `--text`: search, then board filtered to the hits, in both output modes (R2.7).
+    let hits = roundtrip!(Board<'_>, json(&["item", "list", "--text", "WALK 2"]));
+    let ids: Vec<_> = hits["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [x]);
+    let text = ok(&["item", "list", "--project", "proj", "--text", "walk 2"]);
+    assert!(text.contains(x), "{text}");
+    assert!(!text.contains("Follow-up"), "{text}");
+    fail(&["item", "list", "--text", ""], 10);
 
     let item = roundtrip!(ItemView<'_>, json(&["item", "show", x]));
     assert_eq!(item["id"], x);
@@ -398,6 +461,25 @@ fn route_forms(d: &Daemon, fakes: &Path, w: &Walk<'_>, x: &str) {
         assert!(text.contains(want), "{want}: {text}");
     }
     fail(&["item", "show", bogus], 16);
+
+    // R4.10-11: item path; show changes and restore of an unsealed item refuse with the store code.
+    let p = roundtrip!(ItemPath<'_>, json(&["item", "path", x]));
+    let dir = p["path"].as_str().unwrap();
+    assert!(dir.ends_with(x), "{dir}");
+    assert_eq!(ok(&["item", "path", x]), format!("{dir}\n"));
+    fail(&["item", "path", bogus], 16);
+    fail(&["item", "seal", x], 11);
+    fail(&["item", "seal", bogus], 16);
+    fail(&["item", "restore", x], 11);
+    fail(&["item", "restore", bogus], 16);
+    // Q-D1: an agent's restore gets the CLI's own restore text.
+    let env = claim_env(A);
+    let o = pernix(d, fakes, &["item", "restore", x], &env_ref(&env));
+    assert_eq!(o.status.code(), Some(10));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "rule: only the human may restore a sealed item\n"
+    );
 
     let f = w.file("up.bin", b"\x00\x01bytes");
     let staged = roundtrip!(Staged, json(&["item", "upload", x, &f]));

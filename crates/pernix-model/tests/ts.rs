@@ -12,9 +12,10 @@ use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
     Applied, Board, BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView, EventsQuery,
-    Health, ItemView, LoginBound, LoginRequest, LoginsRequest, Notes, OwnLogins, PushPolicy,
-    PushPolicyRequest, RenderRequest, Rendered, RepoRequest, Revoked, SessionExchange,
-    SessionToken, Staged, SystemStatus, WatchAck, WatchHello, WatchLine,
+    Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, Notes, OwnLogins,
+    PushPolicy, PushPolicyRequest, RenderRequest, Rendered, RepoRequest, Restored, Revoked,
+    SealChanges, SearchHits, SessionExchange, SessionToken, Staged, SystemStatus, WatchAck,
+    WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -59,6 +60,10 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         WatchLine<'static>,
         WatchHello,
         WatchAck<'static>,
+        SearchHits,
+        SealChanges,
+        Restored,
+        ItemPath<'static>,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)

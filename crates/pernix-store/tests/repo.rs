@@ -11,6 +11,7 @@ mod rules;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use pernix_model::text::parse_machine_name;
 use pernix_model::{Item, ItemType, Millis, SealCheck, Status};
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
@@ -558,4 +559,32 @@ fn oversized_frontmatter_is_refused_before_any_write() {
     let st = ["status", "--porcelain", "--untracked-files=all"];
     assert_eq!(s.ok(repo.data_dir(), &st), "");
     assert_eq!(repo.load(a.id).unwrap(), a);
+}
+
+/// F3a, R12.6: no key while `pernix.machine` is unset (loads as today); `machine` after
+/// `wrote` once set; load -> save of an unchanged item is byte-stable.
+#[test]
+fn item_md_machine_marker() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let (mut repo, _) = open(&s, &main);
+    let mut a = item(1);
+    repo.create(&a, Millis(10)).unwrap();
+    assert!(
+        !fs::read_to_string(md(&repo, &a))
+            .unwrap()
+            .contains("machine")
+    );
+    assert_eq!(repo.load(a.id).unwrap(), a);
+    repo.set_machine(&parse_machine_name("mac-7f3a").unwrap())
+        .unwrap();
+    touch(&mut repo, &mut a, "second", 20);
+    let after = fs::read_to_string(md(&repo, &a)).unwrap();
+    assert!(
+        after.contains("\nwrote: 1970-01-01T00:00:00.020Z\nmachine: mac-7f3a\n---\n"),
+        "{after}"
+    );
+    assert_eq!(repo.load(a.id).unwrap(), a);
+    repo.save(&a, Millis(30)).unwrap();
+    assert_eq!(fs::read_to_string(md(&repo, &a)).unwrap(), after);
 }

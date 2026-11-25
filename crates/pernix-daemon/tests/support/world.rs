@@ -407,10 +407,11 @@ pub fn store_core(
         orca_id: REPO.into(),
         path: main,
         folder: false,
+        remote: None,
     };
     let mut core = Core::open(cfg, &[root], 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
-        core.bind_login(REPO, "alice").expect("bind login");
+        core.bind_login(REPO, "alice", None).expect("bind login");
     }
     pre(&mut core);
     let html: Arc<str> = Arc::from("<p>x</p>");
@@ -432,6 +433,9 @@ pub fn store_core(
             auto_merge: false,
             relates_to: Box::new([]),
             quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
         };
         let key = parse_idem_key(&format!("c{i}")).expect("key");
         ids.push(

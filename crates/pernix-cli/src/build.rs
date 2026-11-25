@@ -17,8 +17,8 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
-    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, StartArgs,
-    StartAssignee, Status, Via, Waiver,
+    CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost, Skips,
+    StartArgs, StartAssignee, Status, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -410,6 +410,20 @@ fn file_ref(p: &mut Plan, id: ItemId, file: &str, version: Option<AttachmentId>,
     p.file = Some(FileRef { pick, markdown: md });
 }
 
+/// Percent-encodes every byte outside the URL unreserved set (query values).
+fn pct(s: &str) -> String {
+    use std::fmt::Write as _;
+    let mut o = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            o.push(char::from(b));
+        } else {
+            let _ = write!(o, "%{b:02X}");
+        }
+    }
+    o
+}
+
 const AT0: AttachmentId = AttachmentId::from_raw([0; 5]);
 
 // ---- groups ----
@@ -426,6 +440,13 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             if let Some(v) = &l.repo {
                 q.push(format!("repo={}", v.as_str()));
             }
+            if let Some(t) = &l.text {
+                let mut s = Route::new(forms::SEARCH, None);
+                let mut sq = q.clone();
+                sq.push(format!("text={}", pct(t)));
+                s.query = Some(sq.join("&").into());
+                p.steps.push(Step::Read(s));
+            }
             let mut r = Route::new(forms::BOARD, None);
             r.query = (!q.is_empty()).then(|| q.join("&").into());
             p.steps.push(Step::Read(r));
@@ -435,6 +456,28 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             p.steps.push(read_item(s.id));
             p.html = s.html;
             p.shape = Shape::Item;
+        }
+        I::Seal(s) => {
+            p.steps
+                .push(Step::Read(Route::new(forms::SEAL, Some(Ref::Id(s.id)))));
+            p.shape = Shape::Seal;
+        }
+        I::Restore(s) => {
+            p.steps.push(Step::Mutate {
+                route: Route::new(forms::RESTORE, Some(Ref::Id(s.id))),
+                body: BodyT {
+                    json: Vec::new(),
+                    holes: Vec::new(),
+                },
+            });
+            p.shape = Shape::Restore;
+        }
+        I::Path(s) => {
+            p.steps.push(Step::Read(Route::new(
+                forms::ITEM_PATH,
+                Some(Ref::Id(s.id)),
+            )));
+            p.shape = Shape::Other;
         }
         I::Move(m) => {
             let kind = CommandKind::Move(MoveArgs {
@@ -602,6 +645,9 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
             "invalid value for '--status': expected draft or planned",
         ));
     }
+    if c.skip.is_empty() && c.skip_reason.is_some() {
+        return Err(usage("'--skip-reason' requires '--skip'"));
+    }
     let body = CreateItem {
         ty: c.ty,
         status: c.status,
@@ -616,6 +662,9 @@ fn create(p: &mut Plan, c: &cli::Create) -> Result<(), Usage> {
         auto_merge: c.auto_merge,
         relates_to: c.relates_to.clone().into(),
         quote: opt("--quote", check_quote, c.quote.as_ref())?,
+        deps: (!c.dep.is_empty()).then(|| c.dep.clone().into()),
+        skips: (!c.skip.is_empty()).then(|| c.skip.iter().fold(Skips::NONE, |s, &x| s.with(x))),
+        skips_reason: opt("--skip-reason", check_reason, c.skip_reason.as_ref())?,
     };
     let holes = c
         .description_file
@@ -937,6 +986,8 @@ fn pr_cmd(p: &mut Plan, pr: &cli::Pr) {
             CommandKind::RecordCi {
                 head: c.head,
                 ci: c.ci,
+                checks: None,
+                run_url: None,
             },
         ),
         P::Conflict(t) => (t.id, CommandKind::RecordConflict { conflict: t.on }),
@@ -977,6 +1028,7 @@ fn repo(p: &mut Plan, r: &cli::Repo) -> Result<(), Usage> {
                     Some(l) => check_login("--login", l)?.into(),
                     None => "".into(),
                 },
+                machine: x.machine.as_deref().map(Into::into),
             };
             p.steps.push(mutate(forms::LOGIN, None, &body, holes));
         }
@@ -1159,6 +1211,52 @@ mod tests {
         let (_, body) = mutations(&p)[0];
         let c: CreateItem = serde_json::from_slice(&body.json).unwrap();
         assert_eq!(c.status, Status::Draft);
+        assert_eq!((c.deps, c.skips, c.skips_reason), (None, None, None));
+    }
+
+    #[test]
+    fn create_deps_and_skips_reach_the_body() {
+        use pernix_model::{NewDependency, Stage, Until};
+        let base = ["item", "create", "--type", "one-off", "--title", "T"];
+        let mut a = base.to_vec();
+        a.extend(["--project", "p", "--repo", "r", "--dep", ID, "--dep"]);
+        let second = "it_3f9a01c2d4:merge";
+        a.extend([
+            second,
+            "--skip",
+            "qa",
+            "--skip",
+            "pr",
+            "--skip-reason",
+            "small",
+        ]);
+        let p = ok(&a);
+        let (_, body) = mutations(&p)[0];
+        let c: CreateItem = serde_json::from_slice(&body.json).unwrap();
+        let dep = |s: &str, until| NewDependency {
+            target: ItemId::parse(s).unwrap(),
+            until,
+        };
+        assert_eq!(
+            c.deps.as_deref(),
+            Some(&[dep(ID, Until::Start), dep("it_3f9a01c2d4", Until::Merge)][..])
+        );
+        let skips = Skips::NONE.with(Stage::Qa).with(Stage::Pr);
+        assert_eq!(
+            (c.skips, c.skips_reason.as_deref()),
+            (Some(skips), Some("small"))
+        );
+        for bad in [
+            ["--dep", "it_xyz"],
+            ["--dep", "it_3f9a01c2d4:never"],
+            ["--skip", "plan"],
+            ["--skip-reason", "small"],
+        ] {
+            let mut a = base.to_vec();
+            a.extend(["--project", "p", "--repo", "r"]);
+            a.extend(bad);
+            assert!(plan_of(&a, &Env::default()).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
@@ -1578,6 +1676,18 @@ mod tests {
             ("/api/board", Some("project=p&repo=o/r"))
         );
         assert_eq!(p.shape, Shape::Board);
+        let p = ok(&["item", "list", "--repo", "o/r", "--text", "a b&ä"]);
+        let [Step::Read(s), Step::Read(r)] = &p.steps[..] else {
+            panic!("{:?}", p.steps)
+        };
+        assert_eq!(
+            (s.path, s.query.as_deref()),
+            ("/api/board/search", Some("repo=o/r&text=a%20b%26%C3%A4"))
+        );
+        assert_eq!(
+            (r.path, r.query.as_deref()),
+            ("/api/board", Some("repo=o/r"))
+        );
         let p = ok(&["open", "--no-browser"]);
         assert!(!p.browser);
         assert!(ok(&["open"]).browser);

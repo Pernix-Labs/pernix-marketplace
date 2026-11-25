@@ -318,6 +318,8 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
             permission: Some(Millis(62)),
             merged: Some(sha(2)),
             cleanup_done: true,
+            checks: None,
+            run_url: None,
         });
     }
     match status {
@@ -373,5 +375,8 @@ pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
         auto_merge: false,
         relates_to: Box::new([]),
         quote: Some("human said go".into()),
+        deps: None,
+        skips: None,
+        skips_reason: None,
     }
 }

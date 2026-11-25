@@ -3,4 +3,4 @@
 /**
  * `pernix_rules::Inputs` as data: inputs the caller must supply for the move.
  */
-export type Needs = { reason: boolean, quote: boolean, override: boolean, confirmDrop: boolean, supersededBy: boolean, prRef: boolean, };
+export type Needs = { reason: boolean, quote: boolean, override: boolean, confirmDrop: boolean, supersededBy: boolean, prRef: boolean, assignee?: boolean, };

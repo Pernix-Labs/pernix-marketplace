@@ -11,6 +11,8 @@ pub struct Root {
     pub path: PathBuf,
     /// Orca repo kind other than `git` (R12.1): never opened. `None` kind (older Orca) is git.
     pub folder: bool,
+    /// Orca `gitRemoteIdentity.canonicalKey` (e.g. `github.com/o/r`); not persisted in `<data>/repos`.
+    pub remote: Option<Box<str>>,
 }
 
 pub(crate) const FILE: &str = "repos";
@@ -36,6 +38,7 @@ pub fn load(data: &DataDir) -> io::Result<Vec<Root>> {
                 orca_id: id.into(),
                 path: PathBuf::from(p),
                 folder,
+                remote: None,
             }
         })
         .collect())
@@ -79,11 +82,13 @@ mod tests {
                 orca_id: "repo:a/b".into(),
                 path: dir.join("a b"),
                 folder: false,
+                remote: None,
             },
             Root {
                 orca_id: "r2".into(),
                 path: dir.join("c"),
                 folder: true,
+                remote: None,
             },
         ];
         save(&data, &roots).unwrap();

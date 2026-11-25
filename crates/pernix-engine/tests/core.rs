@@ -102,10 +102,11 @@ impl Env {
             orca_id: REPO.into(),
             path: main.to_path_buf(),
             folder: false,
+            remote: None,
         };
         let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
         if core.slots()[0].state == RepoState::NeedsLogin {
-            core.bind_login(REPO, login).unwrap();
+            core.bind_login(REPO, login, None).unwrap();
         }
         assert!(
             core.slots()[0].repo.is_some(),
@@ -152,6 +153,9 @@ fn new_item(ty: ItemType, title: &str) -> CreateItem {
         auto_merge: false,
         relates_to: Box::new([]),
         quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
     }
 }
 
@@ -212,7 +216,8 @@ fn log_frames(core: &Core) -> Vec<String> {
 
 fn board(core: &Core) -> Value {
     let mut out = Vec::new();
-    core.board(&BoardQuery::default(), &mut out).unwrap();
+    core.board(&BoardQuery::default(), &Actor::Human, &mut out)
+        .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 
@@ -1127,13 +1132,14 @@ fn net_folds_follow_their_repo_across_reorder_and_reopen() {
             orca_id: n.into(),
             path: m,
             folder: false,
+            remote: None,
         }
     };
     let (ra, rb) = (mk("ra"), mk("rb"));
     let roots = [ra.clone(), rb.clone()];
     let mut core = Core::open(env.config(&env.s.root.join("data")), &roots, 7);
     for r in &roots {
-        core.bind_login(&r.orca_id, "alice").unwrap();
+        core.bind_login(&r.orca_id, "alice", None).unwrap();
     }
     let (job, key) = core.fetch_job(0).unwrap();
     core.set_logins(&["bob".into()]).unwrap();
@@ -1161,6 +1167,7 @@ fn sync_job_finds_its_repo_after_reorder() {
             orca_id: name.into(),
             path: m,
             folder: false,
+            remote: None,
         }
     };
     let (ra, rb) = (mk("ra"), mk("rb"));
@@ -1170,7 +1177,7 @@ fn sync_job_finds_its_repo_after_reorder() {
         7,
     );
     for r in ["ra", "rb"] {
-        core.bind_login(r, "alice").unwrap();
+        core.bind_login(r, "alice", None).unwrap();
     }
     // Retry asked for rb at position 1; Orca reorders before the scheduler reads it (review N6).
     core.set_roots(&[rb, ra]);
@@ -1260,4 +1267,74 @@ fn sched_next_skips_parked_ops() {
     assert_ne!(first, second);
     // No origin, nothing to commit: fetch and sweep were all that was due.
     assert_eq!(next(core.slots(), now, &[first, second]), None);
+}
+
+#[test]
+fn bind_login_rescans_when_the_machine_write_fails() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut first = env.core(&main, "data1", "alice");
+    create(&mut first, "c1", new_item(ItemType::OneOff, "Kept"));
+    drop(first);
+    // Unreadable at open, so `bind_login` reopens the slot.
+    let away = env.s.root.join("away");
+    std::fs::rename(&main, &away).unwrap();
+    let root = Root {
+        orca_id: REPO.into(),
+        path: main.clone(),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(env.config(&env.s.root.join("data2")), &[root], 7);
+    assert!(core.slots()[0].repo.is_none());
+    std::fs::rename(&away, &main).unwrap();
+    // A held config lock fails only the `pernix.machine` write (`pernix.user` is already set).
+    std::fs::write(main.join(".git/config.lock"), "").unwrap();
+    assert!(core.bind_login(REPO, "alice", Some("mac-00ff")).is_err());
+    assert!(core.slots()[0].repo.is_some());
+    let b = board(&core);
+    assert_eq!(b["entries"].as_array().map(Vec::len), Some(1), "{b}");
+}
+
+/// Review 2 F1: restoring a tampered status refreshes dependents like a merged status change.
+#[test]
+fn restore_refreshes_dependents() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let (x, _) = create(&mut core, "c1", new_item(ItemType::OneOff, "Dep"));
+    let (y, _) = create(&mut core, "c2", new_item(ItemType::OneOff, "Waits"));
+    let dep = CommandKind::AddDependency {
+        target: x,
+        until: Until::Start,
+    };
+    human(&mut core, y, "d1", dep).unwrap();
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("gone".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    human(&mut core, x, "m1", abandon).unwrap();
+    core.commit_due(env.clock.now(), true);
+    let flags = |core: &mut Core| item(core, y, &Actor::Human)["flags"].to_string();
+    let sealed = flags(&mut core);
+    assert!(sealed.contains("true"), "{sealed}");
+    drop(core);
+    // A hand commit moves X back to draft; Y no longer waits on an abandoned dep.
+    let data = main.join(".pernix");
+    let md = data.join(format!("alice/items/{x}/item.md"));
+    let text = std::fs::read_to_string(&md).unwrap();
+    assert!(text.contains("\nstatus: abandoned\n"), "{text}");
+    std::fs::write(
+        &md,
+        text.replace("\nstatus: abandoned\n", "\nstatus: draft\n"),
+    )
+    .unwrap();
+    env.s.ok(&data, &["commit", "-qam", "tamper"]);
+    let mut core = env.core(&main, "data", "alice");
+    assert!(!flags(&mut core).contains("true"), "{}", flags(&mut core));
+    core.restore(x).unwrap();
+    assert_eq!(flags(&mut core), sealed);
 }

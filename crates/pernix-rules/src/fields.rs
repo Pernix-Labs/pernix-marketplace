@@ -216,9 +216,33 @@ fn locked(item: &Item, field: Field) -> RuleError {
     }
 }
 
-/// Type, agent, model, effort: Draft and Planned only (R2.3).
+/// Fields `check` would refuse with `FieldLocked` for this item (R8.1, R8.3). Uses the
+/// same predicates as `check`, so the two cannot diverge.
+pub fn locks(item: &Item) -> Vec<Field> {
+    if item.status.is_terminal() {
+        return Field::ALL.to_vec();
+    }
+    let planned = [Field::Agent, Field::Model, Field::Effort, Field::Type]
+        .into_iter()
+        .filter(|_| !planning(item));
+    let skips = Stage::ALL
+        .into_iter()
+        .filter(|&s| started(item, s))
+        .map(Field::Skip);
+    let docs = DocKind::ALL
+        .into_iter()
+        .filter(|&d| approved(item, d))
+        .map(Field::AutoApprove);
+    planned.chain(skips).chain(docs).collect()
+}
+
+/// Type, agent, model, effort are editable in Draft and Planned only (R2.3).
+fn planning(item: &Item) -> bool {
+    matches!(item.status, Status::Draft | Status::Planned)
+}
+
 fn planning_only(item: &Item, field: Field) -> Result<(), RuleError> {
-    if matches!(item.status, Status::Draft | Status::Planned) {
+    if planning(item) {
         Ok(())
     } else {
         Err(locked(item, field))

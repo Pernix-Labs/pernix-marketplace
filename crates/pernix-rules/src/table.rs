@@ -31,6 +31,8 @@ impl Inputs {
     pub const CONFIRM_DROP: Self = Self(1 << 3);
     pub const SUPERSEDED_BY: Self = Self(1 << 4);
     pub const PR_REF: Self = Self(1 << 5);
+    /// `start` rows T4/T5: the caller names an agent or human assignee (R7.1).
+    pub const ASSIGNEE: Self = Self(1 << 6);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
@@ -669,6 +671,9 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
         needs = needs.union(Inputs::CONFIRM_DROP);
     }
     let start = matches!(row.id, RowId::T4 | RowId::T5);
+    if start {
+        needs = needs.union(Inputs::ASSIGNEE);
+    }
     let action = if start {
         Action::Start
     } else {
@@ -705,6 +710,95 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Empty;
+
+    impl Board for Empty {
+        fn len(&self) -> u32 {
+            0
+        }
+        fn index(&self, _: ItemId) -> Option<u32> {
+            None
+        }
+        fn summary(&self, _: u32) -> crate::Summary {
+            unreachable!()
+        }
+        fn deps(&self, _: u32) -> &[pernix_model::Dependency] {
+            &[]
+        }
+        fn running(&self, _: &pernix_model::RepoKey) -> u16 {
+            0
+        }
+    }
+
+    fn planned(ty: ItemType) -> Item {
+        use pernix_model::text::{parse_project_key, parse_repo_key};
+        Item {
+            id: ItemId::from_raw([0, 0, 0, 0, 1]),
+            ty,
+            status: Planned,
+            status_since: pernix_model::Millis(1),
+            title: "Item".into(),
+            description: "Body".into(),
+            project: parse_project_key("demo").unwrap(),
+            repo: parse_repo_key("demo").unwrap(),
+            agent: None,
+            model: None,
+            effort: None,
+            assignee: pernix_model::Assignee::None,
+            deps: Vec::new(),
+            skips: Skips::NONE,
+            auto_approve: pernix_model::DocSet::NONE,
+            auto_merge: false,
+            docs: None,
+            branch: None,
+            head: None,
+            review: Default::default(),
+            qa: Default::default(),
+            pr: None,
+            assignments: Vec::new(),
+            attachments: Vec::new(),
+            threads: Vec::new(),
+            notes: Vec::new(),
+            submissions: Vec::new(),
+            actors: Vec::new(),
+            created_by: ActorRef::Human,
+            human_go: true,
+            relates_to: Box::new([]),
+            outcome: None,
+            history: pernix_model::History::new(),
+        }
+    }
+
+    /// Start rows T4/T5 carry `ASSIGNEE` whether allowed or rejected (R7.1); no other row does.
+    #[test]
+    fn start_rows_need_assignee() {
+        for r in &TRANSITIONS {
+            assert!(!r.needs.contains(Inputs::ASSIGNEE), "{:?}", r.id);
+        }
+        let mut seen = 0;
+        for ty in [ItemType::OneOff, ItemType::Spec] {
+            let item = planned(ty);
+            for roles in [RoleSet::of(H), RoleSet::of(AG)] {
+                for to in Status::ALL {
+                    let Some(row) = find_row(ty, Planned, to, item.skips) else {
+                        continue;
+                    };
+                    let start = matches!(row.id, RowId::T4 | RowId::T5);
+                    let needs = match verdict(&item, to, roles, &Empty, 2) {
+                        MoveVerdict::Allowed { needs } | MoveVerdict::Rejected { needs, .. } => {
+                            needs
+                        }
+                        MoveVerdict::Unreachable => unreachable!(),
+                    };
+                    assert_eq!(needs.contains(Inputs::ASSIGNEE), start, "{ty:?} {to:?}");
+                    seen += usize::from(start);
+                }
+            }
+        }
+        // T4 and T5, each for both roles.
+        assert_eq!(seen, 4);
+    }
 
     #[test]
     fn rows_in_order() {

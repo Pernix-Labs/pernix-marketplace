@@ -65,7 +65,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 22);
+    assert_eq!(ROUTES.len(), 26);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -73,6 +73,33 @@ fn stop_route_covered_by_daemon_stop_svc_row() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].words, ["daemon", "stop"]);
     assert!(rows[0].svc, "daemon stop must run the svc stop sequence");
+}
+
+/// `item list --text` reaches the search route, then the board (R2.7).
+#[test]
+fn search_route_is_item_list_text() {
+    let rows: Vec<_> = FORMS
+        .iter()
+        .filter(|f| f.route == Some(("GET", "/api/board/search")))
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        (rows[0].words, rows[0].group),
+        (&["item", "list"][..], Some("text"))
+    );
+    let args = ["pernix", "item", "list", "--text", "x"].map(Into::into);
+    let cli = pernix_cli::cli::parse(args).expect("parses");
+    let plan =
+        pernix_cli::build::plan(&cli.cmd, &cli.global, &pernix_cli::Env::default()).expect("plans");
+    let paths: Vec<_> = plan
+        .steps
+        .iter()
+        .map(|s| match s {
+            pernix_cli::build::Step::Read(r) => r.path,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(paths, ["/api/board/search", "/api/board"]);
 }
 
 #[test]
@@ -218,4 +245,36 @@ fn clap_leaves_match_forms() {
             .any(|a| a.get_long() == Some("version")),
         "--version must stay the main.rs fast path"
     );
+}
+
+/// R4.11: show changes, restore and item path are one form each on their own route.
+#[test]
+fn seal_and_path_forms() {
+    let env = pernix_cli::Env::default();
+    for (words, route) in [
+        (["item", "seal"], ("GET", "/api/items/{id}/seal")),
+        (
+            ["item", "restore"],
+            ("POST", "/api/items/{id}/seal/restore"),
+        ),
+        (["item", "path"], ("GET", "/api/items/{id}/path")),
+    ] {
+        let rows: Vec<_> = FORMS.iter().filter(|f| f.route == Some(route)).collect();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].words, words);
+        let args = ["pernix", words[0], words[1], "it_0000000000"].map(Into::into);
+        let cli = pernix_cli::cli::parse(args).expect("parses");
+        let plan = pernix_cli::build::plan(&cli.cmd, &cli.global, &env).expect("plans");
+        let steps: Vec<_> = plan
+            .steps
+            .iter()
+            .map(|s| match s {
+                pernix_cli::build::Step::Read(r) => (r.method, r.path),
+                pernix_cli::build::Step::Mutate { route, .. } => (route.method, route.path),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(steps, [route], "{words:?}");
+        assert_eq!(plan.keyed(), 0, "{words:?}");
+    }
 }

@@ -4,7 +4,9 @@
 mod support;
 
 use pernix_model::*;
-use pernix_rules::{apply, roles};
+use pernix_rules::{apply, locks, roles};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use support::*;
 
 const NON_TERMINAL: [Status; 7] = [
@@ -531,4 +533,94 @@ fn edit_type_events_carry_reset_fields() {
             },
         ]
     );
+}
+
+/// An edit that changes only `field`, or `None` when no field command targets it.
+fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
+    let claude = Some(text::parse_agent_name("claude").unwrap());
+    Some(match field {
+        Field::Agent => agent_model(),
+        Field::Model => CommandKind::EditAgentModel {
+            agent: claude,
+            model: Some(text::parse_model_name("gpt-6").unwrap()),
+        },
+        Field::Effort => effort(),
+        Field::Type => edit_type(),
+        Field::Title => title(),
+        Field::Description => description(),
+        Field::Skip(s) => skips(
+            Stage::ALL
+                .into_iter()
+                .filter(|&t| item.skips.contains(t) != (t == s))
+                .fold(Skips::NONE, Skips::with),
+        ),
+        Field::AutoApprove(d) => CommandKind::SetAutoApprove {
+            set: if item.auto_approve.contains(d) {
+                item.auto_approve.without(d)
+            } else {
+                item.auto_approve.with(d)
+            },
+        },
+        Field::AutoMerge => CommandKind::SetAutoMerge { on: true },
+        Field::Project | Field::Repo | Field::Assignee | Field::Dependency => return None,
+    })
+}
+
+const GATES: [DocGate; 5] = [
+    DocGate::Missing,
+    DocGate::Draft,
+    DocGate::PendingReview,
+    DocGate::Approved,
+    DocGate::ChangesRequested,
+];
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        failure_persistence: None,
+        rng_seed: RngSeed::Fixed(0x4c4f_434b),
+        ..ProptestConfig::default()
+    })]
+
+    /// R8.2: on a non-terminal item a field is in `locks` iff its edit is refused `FieldLocked`.
+    #[test]
+    fn locks_match_check(
+        spec in any::<bool>(),
+        status in prop::sample::select(&NON_TERMINAL[..]),
+        skip_bits in 0u8..8,
+        gates in prop::array::uniform3(0usize..GATES.len()),
+    ) {
+        let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
+        let mut item = fixture(ty, status);
+        for (bit, s) in Stage::ALL.into_iter().enumerate() {
+            if skip_bits >> bit & 1 == 1 {
+                item.skips = item.skips.with(s);
+            }
+        }
+        if let Some(docs) = item.docs.as_mut() {
+            for (d, g) in docs.iter_mut().zip(gates) {
+                d.gate = GATES[g];
+            }
+        }
+        let locked = locks(&item);
+        for field in Field::ALL {
+            let Some(k) = edit_of(&item, field) else {
+                prop_assert!(!locked.contains(&field), "{:?}", field);
+                continue;
+            };
+            let r = try_apply(&mut item.clone(), k, &H);
+            let refused = matches!(r, Err(RuleError::FieldLocked { field: f, .. }) if f == field);
+            prop_assert_eq!(locked.contains(&field), refused, "{:?} {:?}", field, r);
+        }
+    }
+}
+
+/// R8.3: a terminal item locks every field.
+#[test]
+fn terminal_locks_everything() {
+    for status in Status::ALL.into_iter().filter(|s| s.is_terminal()) {
+        for ty in [ItemType::OneOff, ItemType::Spec] {
+            assert_eq!(locks(&fixture(ty, status)), Field::ALL.to_vec());
+        }
+    }
 }

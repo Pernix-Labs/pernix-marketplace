@@ -54,6 +54,24 @@ fn system_blocks_and_actions() {
         "{repo}: {text}"
     );
     assert_eq!(v["repos"][0]["path"], main.to_str().unwrap());
+    // R1.4, R5.7: Orca projects (key, name) and the clone's machine name.
+    let projects = v["projects"].as_array().expect("projects");
+    assert!(!projects.is_empty(), "{text}");
+    for p in projects {
+        let want = format!(
+            "  project {}  {}",
+            p["key"].as_str().unwrap(),
+            p["name"].as_str().unwrap()
+        );
+        assert!(lines.contains(&want.as_str()), "{want}: {text}");
+    }
+    let machine = v["repos"][0]["machine"].as_str().expect("machine");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with(&repo) && l.contains(&format!("  machine {machine}  "))),
+        "{text}"
+    );
 
     // Actions.
     assert_eq!(run(&["repo", "push", "r1", "off"]), "r1: push off\n");

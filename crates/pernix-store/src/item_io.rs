@@ -5,13 +5,13 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use pernix_model::text::{
-    check_body, check_branch, check_title, parse_agent_name, parse_model_name, parse_project_key,
-    parse_repo_key,
+    check_body, check_branch, check_title, parse_agent_name, parse_machine_name, parse_model_name,
+    parse_project_key, parse_repo_key,
 };
 use pernix_model::{
     Actor, ActorRef, Assignee, AttachmentId, Dependency, DispatchId, DocKind, DocSet, GitSha,
-    History, Id, IdError, Item, ItemId, Millis, NoteId, Op, QaState, ReviewState, Skips, Stage,
-    TextError, Thread, ThreadId, ThreadState,
+    History, Id, IdError, Item, ItemId, MachineName, Millis, NoteId, Op, QaState, ReviewState,
+    Skips, Stage, TextError, Thread, ThreadId, ThreadState,
 };
 
 use crate::attach::{self, io_err};
@@ -41,6 +41,8 @@ pub struct Persisted {
     rev: u32,
     /// `None` = never written.
     wrote: Option<Millis>,
+    /// `item.md` `machine` as last read or written (F3a).
+    machine: Machine,
     /// FNV-1a of `item.md` and `state.json`; 0 = never written.
     unit: u64,
     state: u64,
@@ -121,6 +123,20 @@ struct ThreadSnap {
     hash: u64,
 }
 
+/// Machine name (DS11) whose `Debug` never shows the name (R5.8).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Machine(pub(crate) Option<MachineName>);
+
+impl std::fmt::Debug for Machine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Machine(..)"
+        } else {
+            "Machine(None)"
+        })
+    }
+}
+
 /// Files a save wrote (full paths), for `update-index`.
 #[derive(Debug, Default)]
 pub struct Touched {
@@ -129,8 +145,14 @@ pub struct Touched {
 
 // ---------------------------------------------------------------- item.md (R2)
 
-/// Renders `item.md` with write revision `rev` and write time `wrote`.
-pub(crate) fn render_md(item: &Item, rev: u32, wrote: Millis, out: &mut Vec<u8>) -> R<()> {
+/// Renders `item.md` with write revision `rev`, write time `wrote` and writer `machine`.
+pub(crate) fn render_md(
+    item: &Item,
+    rev: u32,
+    wrote: Millis,
+    machine: Machine,
+    out: &mut Vec<u8>,
+) -> R<()> {
     let actor = |r: ActorRef| -> R<String> {
         Ok(match r {
             ActorRef::Human => "human".into(),
@@ -207,6 +229,9 @@ pub(crate) fn render_md(item: &Item, rev: u32, wrote: Millis, out: &mut Vec<u8>)
     }
     w.int("rev", u64::from(rev));
     w.tokens("wrote", &TimeText(wrote).to_string());
+    if let Some(m) = machine.0 {
+        w.tokens("machine", m.as_str());
+    }
     w.finish();
     out.extend_from_slice(item.description.as_bytes());
     Ok(())
@@ -217,7 +242,8 @@ pub(crate) fn render_md(item: &Item, rev: u32, wrote: Millis, out: &mut Vec<u8>)
 /// failure passes here and is reported by the save itself.
 pub(crate) fn check_md(item: &Item, buf: &mut Vec<u8>) -> Result<(), StoreError> {
     buf.clear();
-    let size = match render_md(item, u32::MAX, Millis(0), buf) {
+    let widest = Machine(parse_machine_name(&"m".repeat(64)).ok());
+    let size = match render_md(item, u32::MAX, Millis(0), widest, buf) {
         Ok(()) => buf.len() - item.description.len(),
         Err(_) => 0,
     };
@@ -237,10 +263,11 @@ pub(crate) fn render_unit(
     item: &Item,
     rev: u32,
     wrote: Millis,
+    machine: Machine,
     md: &mut Vec<u8>,
     state: &mut Vec<u8>,
 ) -> R<()> {
-    render_md(item, rev, wrote, md)?;
+    render_md(item, rev, wrote, machine, md)?;
     lines::write_state(item, state)
 }
 
@@ -250,9 +277,9 @@ const fn fm(e: FmError) -> Corruption {
     Corruption::Frontmatter(e)
 }
 
-/// Parses `item.md` into an item with empty collections, plus `rev` and `wrote`.
+/// Parses `item.md` into an item with empty collections, plus `rev`, `wrote` and `machine`.
 #[allow(clippy::too_many_lines)] // one arm per key
-fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis)> {
+fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machine)> {
     let (head, desc) = frontmatter::split(bytes).map_err(|(l, e)| (l, fm(e)))?;
     let close = u32::try_from(head.iter().filter(|&&b| b == b'\n').count()).unwrap_or(u32::MAX) + 2;
     let mut id = None;
@@ -275,6 +302,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis)> {
     let mut outcome = None;
     let mut rev = None;
     let mut wrote = None;
+    let mut machine = Machine(None);
     for f in Reader::new(head) {
         let f = f.map_err(|(l, e)| (l, fm(e)))?;
         let at = |r: Corruption| (f.line, r);
@@ -352,6 +380,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis)> {
             "outcome" => outcome = Some(name(line, parse_outcome(s))?),
             "rev" => rev = Some(s.parse::<u32>().map_err(|_| at(fm(FmError::BadScalar)))?),
             "wrote" => wrote = Some(time(s)?),
+            "machine" => machine = Machine(Some(txt(line, parse_machine_name(s))?)),
             _ => return Err(at(fm(FmError::UnknownKey))),
         }
     }
@@ -393,7 +422,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis)> {
         outcome,
         history: History::default(),
     };
-    Ok((item, rev.ok_or(missing)?, wrote.ok_or(missing)?))
+    Ok((item, rev.ok_or(missing)?, wrote.ok_or(missing)?, machine))
 }
 
 fn name<T>(line: u32, v: Option<T>) -> L<T> {
@@ -467,9 +496,9 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     let path = dir.join(ITEM_MD);
     read(&path, buf)?;
     p.unit = fnv1a(buf);
-    let (mut item, rev, wrote) =
+    let (mut item, rev, wrote, machine) =
         read_md(buf, &mut actors).map_err(|(line, r)| corrupt(&path, line, r))?;
-    (p.rev, p.wrote) = (rev, Some(wrote));
+    (p.rev, p.wrote, p.machine) = (rev, Some(wrote), machine);
 
     let path = dir.join(STATE_JSON);
     read(&path, buf)?;
@@ -748,7 +777,8 @@ pub fn save_dir(
     crash: Option<CrashPoint>,
 ) -> Result<Touched, StoreError> {
     let mut paths = Vec::new();
-    save_into(dir, item, p, staging, now, buf, crash, &mut paths)?;
+    let machine = p.machine; // no `Repo` here: keep the marker as read
+    save_into(dir, item, p, staging, now, buf, crash, machine, &mut paths)?;
     Ok(Touched { paths })
 }
 
@@ -763,6 +793,7 @@ pub(crate) fn save_into(
     now: Millis,
     buf: &mut Vec<u8>,
     crash: Option<CrashPoint>,
+    machine: Machine,
     touched: &mut Vec<PathBuf>,
 ) -> Result<(), StoreError> {
     let seal_path = dir.join(SEAL);
@@ -923,11 +954,11 @@ pub(crate) fn save_into(
         np.state = state;
     }
     buf.clear();
-    render_md(item, p.rev, p.wrote.unwrap_or(Millis(0)), buf).map_err(bad(ITEM_MD))?;
+    render_md(item, p.rev, p.wrote.unwrap_or(Millis(0)), p.machine, buf).map_err(bad(ITEM_MD))?;
     if state_changed || fnv1a(buf) != p.unit {
-        (np.rev, np.wrote) = (p.rev.saturating_add(1), Some(now));
+        (np.rev, np.wrote, np.machine) = (p.rev.saturating_add(1), Some(now), machine);
         buf.clear();
-        render_md(item, np.rev, now, buf).map_err(bad(ITEM_MD))?;
+        render_md(item, np.rev, now, machine, buf).map_err(bad(ITEM_MD))?;
         out.replace(ITEM_MD, buf)?;
         np.unit = fnv1a(buf);
     }
@@ -942,6 +973,7 @@ pub(crate) fn save_into(
 }
 
 /// Creates the dir of a new item and writes all of it, recording files in `touched`.
+#[allow(clippy::too_many_arguments)] // `save_into` inputs plus the dir
 pub fn create_dir(
     dir: &Path,
     item: &Item,
@@ -949,6 +981,7 @@ pub fn create_dir(
     now: Millis,
     buf: &mut Vec<u8>,
     crash: Option<CrashPoint>,
+    machine: Machine,
     touched: &mut Vec<PathBuf>,
 ) -> Result<Persisted, StoreError> {
     if let Some(d) = dir.parent() {
@@ -956,6 +989,8 @@ pub fn create_dir(
     }
     fs::create_dir(dir).map_err(io_err(dir))?;
     let mut p = Persisted::default();
-    save_into(dir, item, &mut p, staging, now, buf, crash, touched)?;
+    save_into(
+        dir, item, &mut p, staging, now, buf, crash, machine, touched,
+    )?;
     Ok(p)
 }

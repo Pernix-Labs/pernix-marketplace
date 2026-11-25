@@ -108,10 +108,11 @@ impl Env {
             orca_id: REPO.into(),
             path: main.to_path_buf(),
             folder: false,
+            remote: None,
         };
         let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
         if core.slots()[0].state == RepoState::NeedsLogin {
-            core.bind_login(REPO, login).unwrap();
+            core.bind_login(REPO, login, None).unwrap();
         }
         assert!(core.slots()[0].repo.is_some());
         core
@@ -158,6 +159,9 @@ fn new_item(status: Status, title: &str) -> CreateItem {
         auto_merge: false,
         relates_to: Box::new([]),
         quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
     }
 }
 
@@ -1381,6 +1385,7 @@ fn root(main: &Path) -> Root {
         orca_id: REPO.into(),
         path: main.to_path_buf(),
         folder: false,
+        remote: None,
     }
 }
 

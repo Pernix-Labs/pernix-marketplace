@@ -78,7 +78,11 @@ fn store_status(code: &str) -> StatusCode {
         | "identity-unset"
         | "auth-failed"
         | "credentials-needed"
-        | "push-rejected" => StatusCode::CONFLICT,
+        | "push-rejected"
+        | "not-tampered"
+        | "unclean"
+        | "seal-source-missing"
+        | "restore-incomplete" => StatusCode::CONFLICT,
         "bad-login" => StatusCode::UNPROCESSABLE_ENTITY,
         "not-found" => StatusCode::NOT_FOUND,
         "too-large" | "frontmatter-too-large" => StatusCode::PAYLOAD_TOO_LARGE,
@@ -146,7 +150,14 @@ impl ApiError {
                     item,
                     path: path.and_then(std::path::Path::to_str).map(Into::into),
                 };
-                (ErrorKind::Store, ErrorDetail::Store(view), &code)
+                // R4.6: restore refusals carry their text (item-relative paths, next step).
+                msg = match code.as_str() {
+                    "not-tampered" | "unclean" | "seal-source-missing" | "restore-incomplete" => {
+                        e.to_string()
+                    }
+                    _ => code.clone(),
+                };
+                (ErrorKind::Store, ErrorDetail::Store(view), &msg)
             }
             ApiError::Core(CoreError::ChannelNotAllowed(c)) => (
                 ErrorKind::ChannelNotAllowed,
@@ -342,6 +353,14 @@ mod tests {
     fn store_codes() {
         assert_eq!(store_status("sealed"), StatusCode::CONFLICT);
         assert_eq!(store_status("not-own-item"), StatusCode::CONFLICT);
+        for c in [
+            "not-tampered",
+            "unclean",
+            "seal-source-missing",
+            "restore-incomplete",
+        ] {
+            assert_eq!(store_status(c), StatusCode::CONFLICT, "{c}");
+        }
         assert_eq!(store_status("locked"), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(store_status("git-busy"), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(store_status("io"), StatusCode::SERVICE_UNAVAILABLE);

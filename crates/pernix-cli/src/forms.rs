@@ -19,9 +19,13 @@ pub const HEALTH: (&str, &str) = ("GET", "/healthz");
 pub const TOKEN: (&str, &str) = ("POST", "/api/session/token");
 pub const SESSION: (&str, &str) = ("DELETE", "/api/session");
 pub const BOARD: (&str, &str) = ("GET", "/api/board");
+pub const SEARCH: (&str, &str) = ("GET", "/api/board/search");
 pub const CREATE: (&str, &str) = ("POST", "/api/items");
 pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
+pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
+pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
+pub const ITEM_PATH: (&str, &str) = ("GET", "/api/items/{id}/path");
 pub const UPLOADS: (&str, &str) = ("POST", "/api/items/{id}/uploads");
 pub const ATTACHMENT: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}");
 pub const RENDERED: (&str, &str) = ("GET", "/api/items/{id}/attachments/{at}/rendered");
@@ -101,6 +105,13 @@ pub const FORMS: &[Form] = &[
     f(&["session", "revoke"], SESSION),
     f(&["item", "list"], BOARD),
     Form {
+        words: &["item", "list"],
+        route: Some(SEARCH),
+        tag: None,
+        group: Some("text"),
+        svc: false,
+    },
+    Form {
         words: &["item", "create"],
         route: Some(CREATE),
         tag: Some(CmdTag::Create),
@@ -108,6 +119,9 @@ pub const FORMS: &[Form] = &[
         svc: false,
     },
     f(&["item", "show"], ITEM),
+    f(&["item", "seal"], SEAL),
+    f(&["item", "restore"], RESTORE),
+    f(&["item", "path"], ITEM_PATH),
     f(&["item", "upload"], UPLOADS),
     f(&["item", "download"], ATTACHMENT),
     f(&["item", "render"], RENDERED),

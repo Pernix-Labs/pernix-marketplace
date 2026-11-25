@@ -170,9 +170,13 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/session", On::Ui),
     r("DELETE", "/api/session", On::Cli),
     r("GET", "/api/board", On::Both),
+    r("GET", "/api/board/search", On::Both),
     r("POST", "/api/items", On::Both),
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
+    r("GET", "/api/items/{id}/seal", On::Both),
+    r("POST", "/api/items/{id}/seal/restore", On::Both),
+    r("GET", "/api/items/{id}/path", On::Both),
     r("POST", "/api/items/{id}/uploads", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}", On::Both),
     r("GET", "/api/items/{id}/attachments/{at}/rendered", On::Both),
@@ -199,8 +203,12 @@ pub fn router() -> Router<Conn> {
             post(session_exchange).delete(session_revoke),
         )
         .route("/api/board", get(board))
+        .route("/api/board/search", get(search))
         .route("/api/items", post(create))
         .route("/api/items/{id}", get(item))
+        .route("/api/items/{id}/seal", get(seal))
+        .route("/api/items/{id}/seal/restore", post(restore))
+        .route("/api/items/{id}/path", get(item_path))
         .route("/api/items/{id}/commands", post(command))
         .route("/api/items/{id}/uploads", post(uploads))
         .route("/api/items/{id}/attachments/{at}", get(attachment))
@@ -665,13 +673,66 @@ fn stop_line(who: Who) -> String {
 async fn board(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Who,
     q: Result<Query<BoardQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    if matches!(who.actor, Actor::Human) {
+        return with_core(&c.app, move |core, _| {
+            let mut out = Vec::new();
+            core.board(&q, &Actor::Human, &mut out)?;
+            Ok(json(out))
+        })
+        .await;
+    }
+    // Other viewers: sliced, each step its own core-lock hold; moves computed after the lock
+    // is released, on the blocking pool (DS13, RK2).
+    let unavailable = |_| ApiError::Unavailable("core");
+    let app = Arc::clone(&c.app);
+    let viewer = who.actor;
+    let mut r = tokio::task::spawn_blocking(move || lock(&app.core).board_begin(&q, &viewer))
+        .await
+        .map_err(unavailable)?;
+    loop {
+        let app = Arc::clone(&c.app);
+        let (more, next) = tokio::task::spawn_blocking(move || {
+            let more = lock(&app.core).board_load(&mut r, pernix_engine::watch::SLICE);
+            r.compute();
+            (more, r)
+        })
+        .await
+        .map_err(unavailable)?;
+        r = next;
+        if !more {
+            return Ok(json(r.finish()));
+        }
+    }
+}
+
+/// `GET /api/board/search?text=&project=&repo=` (R2); a missing `text` is empty (422).
+#[derive(serde::Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    text: String,
+    project: Option<pernix_model::ProjectKey>,
+    repo: Option<pernix_model::RepoKey>,
+}
+
+async fn search(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    q: Result<Query<SearchQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Query(SearchQuery {
+        text,
+        project,
+        repo,
+    }) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let q = BoardQuery { project, repo };
     with_core(&c.app, move |core, _| {
         let mut out = Vec::new();
-        core.board(&q, &mut out)?;
+        core.search(&q, &text, &mut out)?;
         Ok(json(out))
     })
     .await
@@ -749,6 +810,48 @@ async fn item(
         let mut out = Vec::new();
         core.item(id, &who.actor, &mut renderer(cache), &mut out)?;
         Ok(json(out))
+    })
+    .await
+}
+
+/// DS8 show changes; any authenticated reader.
+async fn seal(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, _| Ok(to_json(&core.seal_changes(id)?))).await
+}
+
+/// DS9 restore: human only (Q-D1), then the store restore.
+async fn restore(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    who.human_only(Action::Override)?;
+    let r = with_core(&c.app, move |core, _| Ok(to_json(&core.restore(id)?))).await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// DS10 absolute item dir.
+async fn item_path(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, _| {
+        let p = core.item_path(id)?;
+        Ok(to_json(&wire::ItemPath {
+            path: &p.to_string_lossy(),
+        }))
     })
     .await
 }
@@ -1040,18 +1143,18 @@ async fn login(
     let req: LoginRequest = parse(body, JSON_MAX)?;
     let r = with_core(&c.app, move |core, _| {
         let repo = req.repo.as_str();
-        core.bind_login(repo, &req.login)?;
-        let login = core
+        core.bind_login(repo, &req.login, req.machine.as_deref())?;
+        let bound = core
             .slots()
             .iter()
             .find(|s| *s.orca_id == *repo)
-            .and_then(|s| s.repo.as_ref())
-            .map(|r| r.login())
-            .unwrap_or_default();
+            .and_then(|s| s.repo.as_ref());
+        let machine = bound.and_then(|r| r.machine());
         Ok(to_json(&wire::LoginBound {
             repo,
-            login,
+            login: bound.map(|r| r.login()).unwrap_or_default(),
             own_logins: Cow::Borrowed(core.own_logins()),
+            machine: machine.as_ref().map(|m| m.as_str()),
         }))
     })
     .await;
@@ -1126,7 +1229,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 22);
+        assert_eq!(ROUTES.len(), 26);
     }
 
     #[test]

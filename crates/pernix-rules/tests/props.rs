@@ -5,7 +5,7 @@ mod support;
 
 use pernix_model::text::{parse_agent_name, parse_model_name};
 use pernix_model::*;
-use pernix_rules::{Applied, Ctx, MoveVerdict, apply, moves};
+use pernix_rules::{Applied, Ctx, Inputs, MoveVerdict, apply, moves};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use std::cell::RefCell;
@@ -297,6 +297,8 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         34 => C::RecordCi {
             head: pr_head(p),
             ci: [Ci::Pending, Ci::Green, Ci::Red(RedCause::Own)][usize::from(q % 3)],
+            checks: None,
+            run_url: None,
         },
         35 => C::RecordConflict {
             conflict: p.is_multiple_of(2),
@@ -543,6 +545,24 @@ fn seqs_contiguous(item: &Item) -> bool {
 proptest! {
     #![proptest_config(config())]
 
+    /// R7.2: an `Allowed { needs }` option, sent with exactly the inputs `needs` names,
+    /// never fails for a missing or invalid input.
+    #[test]
+    fn allowed_needs_are_sufficient(item in arb_item()) {
+        let b = board(&item);
+        for (_, who) in role_pool() {
+            for o in moves(&item, &who, &b, CAP) {
+                let MoveVerdict::Allowed { needs } = o.verdict else {
+                    continue;
+                };
+                for k in commands_for(&item, o.to, needs) {
+                    let r = step(&mut item.clone(), 0, k.clone(), &who);
+                    prop_assert!(!input_error(&r), "{:?} {:?} {:?}: {:?}", who, k, needs, r);
+                }
+            }
+        }
+    }
+
     /// P1: a rejected command leaves the item unchanged (design D1).
     #[test]
     fn p1_rejected_leaves_item_unchanged(mut item in arb_item(), steps in arb_steps(16)) {
@@ -774,4 +794,50 @@ fn acyclic(items: &[Item]) -> bool {
             .iter()
             .all(|d| !reaches(items, d.target.raw()[4], n))
     })
+}
+
+/// The command(s) for a move to `to` carrying exactly the inputs in `needs`: `start` with
+/// an agent and with a human assignee when `ASSIGNEE`, else `move`.
+fn commands_for(item: &Item, to: Status, needs: Inputs) -> Vec<CommandKind> {
+    if needs.contains(Inputs::ASSIGNEE) {
+        let human = StartArgs {
+            assignee: StartAssignee::Human,
+            ..start_args()
+        };
+        return vec![CommandKind::Start(start_args()), CommandKind::Start(human)];
+    }
+    let has = |i| needs.contains(i);
+    vec![CommandKind::Move(MoveArgs {
+        to,
+        reason: has(Inputs::REASON).then(|| "because".into()),
+        quote: has(Inputs::QUOTE).then(|| "go ahead".into()),
+        superseded_by: has(Inputs::SUPERSEDED_BY).then(|| item_id(item.id.raw()[4])),
+        pr: has(Inputs::PR_REF).then_some(7),
+    })]
+}
+
+/// The command failed for a missing or invalid caller input (R7.2).
+fn input_error(r: &Result<Applied, RuleError>) -> bool {
+    use PreFailure as F;
+    let inputs = [
+        Pre::AssigneeResolved,
+        Pre::Reason,
+        Pre::HumanQuote,
+        Pre::PrRef,
+        Pre::SupersededBy,
+    ];
+    match r {
+        Err(RuleError::QuoteRequired) => true,
+        Err(RuleError::Preconditions(p)) => {
+            matches!(
+                p.primary,
+                F::AssigneeRequired
+                    | F::ReasonRequired
+                    | F::QuoteRequired
+                    | F::PrRefMissing
+                    | F::SupersededByInvalid
+            ) || inputs.into_iter().any(|i| p.failed.contains(i))
+        }
+        _ => false,
+    }
 }

@@ -90,3 +90,72 @@ fn absent_record_is_null() {
     p.wait_up();
     assert_eq!(starts_at_login(&data), Value::Null);
 }
+
+/// R1.1-3, R5.7 over the in-process daemon: projects in Orca order from the fake snapshot, no
+/// row for a key Orca does not list, a renamed project after the next read, the clone's machine.
+#[tokio::test(flavor = "current_thread")]
+async fn projects_and_machine() {
+    use support::Daemon;
+    use support::world::{REPO, fixture, human, ok, one_repo, seed_session};
+
+    let mut d = Daemon::new("sys-projects");
+    let main = one_repo(&d, "alice", &["a1"]);
+    let mut p = fixture("project.list.json");
+    p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+    let file = d.fixtures.join("project.list.json");
+    let write = |p: &Value| std::fs::write(&file, p.to_string()).expect("projects");
+    write(&p);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    // Polls `/api/system` until `f` holds, asking for an Orca read each time.
+    let until = async |f: &dyn Fn(&Value) -> bool| {
+        for _ in 0..100 {
+            let s = ok(&h.get("/api/system").await);
+            if f(&s) {
+                return s;
+            }
+            assert_eq!(
+                h.post_json("/api/orca/read-now", &json!({})).await.status,
+                202
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("system status never matched");
+    };
+
+    let s = until(&|s| s["projects"].as_array().is_some_and(|r| !r.is_empty())).await;
+    let want: Vec<Value> = p["projects"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|r| json!({"key": r["id"], "name": r["displayName"]}))
+        .collect();
+    assert_eq!(s["projects"], json!(want), "{s}");
+    // Items name project key `proj`, which Orca does not list: no row, no invented name (R1.2).
+    assert!(want.iter().all(|r| r["key"] != "proj"));
+
+    // R5.7: the default name the daemon wrote to the clone's git config.
+    let machine = s["repos"][0]["machine"]
+        .as_str()
+        .expect("machine")
+        .to_owned();
+    let (os, hex) = machine.split_once('-').expect("<os>-<hex>");
+    assert!(["mac", "linux", "win"].contains(&os), "{machine}");
+    assert!(
+        hex.len() == 4
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "{machine}"
+    );
+    let cfg = d
+        .scratch
+        .ok(&main, &["config", "--local", "pernix.machine"]);
+    assert_eq!(cfg.trim(), machine);
+
+    // R1.3: a renamed project shows after the next Orca read.
+    p["projects"][0]["displayName"] = json!("renamed-1");
+    write(&p);
+    until(&|s| s["projects"][0]["name"] == "renamed-1").await;
+}

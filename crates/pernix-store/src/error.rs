@@ -62,6 +62,25 @@ pub enum StoreError {
     NotFound {
         item: ItemId,
     },
+    // seal restore (R4)
+    /// Not sealed, or its seal check is `Match` (R4.7).
+    NotTampered {
+        item: ItemId,
+    },
+    /// Item dir differs between worktree, index and HEAD, or holds pending writes (R4.6).
+    /// `paths` item-relative.
+    Unclean {
+        item: ItemId,
+        paths: Box<[PathBuf]>,
+    },
+    /// The commit that added `seal` is missing or not a store commit (R4.3).
+    SealSourceMissing {
+        item: ItemId,
+    },
+    /// Restore wrote the sealed bytes but the seal check is still `Mismatch` (R4.9).
+    RestoreIncomplete {
+        item: ItemId,
+    },
     // data (R2, R3, R13, R14)
     Corrupt {
         path: PathBuf,
@@ -100,6 +119,14 @@ pub enum StoreError {
     Tampered {
         item: ItemId,
     },
+    /// Restore wrote back the sealed version of `paths` (item-relative, R4.4).
+    SealRestored {
+        item: ItemId,
+        paths: Box<[PathBuf]>,
+    },
+    /// `pernix.machine` is set but not a valid machine name; items carry no marker (R5.12).
+    /// Never holds the configured value (R5.8).
+    MachineInvalid,
     // git and network (R10-R11, R15, R16)
     GitBusy {
         op: GitOp,
@@ -151,6 +178,8 @@ pub enum Corruption {
     Name,
     Seq(HistoryError),
     Schema,
+    /// A sealed-tree path with an empty, `.` or `..` component (R4.8).
+    UnsafePath,
 }
 
 /// The git step that failed.
@@ -190,6 +219,7 @@ impl fmt::Display for Corruption {
             Self::Name => f.write_str("unknown name"),
             Self::Seq(e) => write!(f, "bad history order ({e:?})"),
             Self::Schema => f.write_str("bad schema marker"),
+            Self::UnsafePath => f.write_str("sealed tree path leaves the item dir"),
         }
     }
 }
@@ -300,6 +330,22 @@ impl fmt::Display for StoreError {
                 "git user.name or user.email is unset — set both, pending writes are kept",
             ),
             Self::NotFound { item } => write!(f, "item {item} not found — refresh the board"),
+            Self::NotTampered { .. } => f.write_str(
+                "this item is not tampered (never sealed, or it matches its seal); nothing to restore",
+            ),
+            Self::Unclean { paths, .. } => write!(
+                f,
+                "{} local edit(s) in this item: {}. Commit or discard the local edit, or delete it if git ignores it, then restore.",
+                paths.len(),
+                Paths(paths)
+            ),
+            Self::SealSourceMissing { .. } => f.write_str(
+                "the commit that sealed this item is not in the pernix branch history; nothing changed",
+            ),
+            Self::RestoreIncomplete { item } => write!(
+                f,
+                "restore of item {item} did not match its seal — inspect its files and the pernix branch history, then restore again"
+            ),
             Self::Corrupt { path, line, reason } => {
                 show(f, path)?;
                 write!(
@@ -364,6 +410,14 @@ impl fmt::Display for StoreError {
             Self::Tampered { item } => write!(
                 f,
                 "sealed item {item} changed on disk — inspect its files and the pernix branch history"
+            ),
+            Self::SealRestored { item, paths } => write!(
+                f,
+                "sealed item {item} restored to its sealed version: {}",
+                Paths(paths)
+            ),
+            Self::MachineInvalid => f.write_str(
+                "git config pernix.machine is not a valid machine name — items are written without it, set a valid name",
             ),
             Self::GitBusy { op } => write!(
                 f,

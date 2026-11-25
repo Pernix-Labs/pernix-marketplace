@@ -279,6 +279,7 @@ fn roots_of(p: &Published) -> Vec<Root> {
             path: PathBuf::from(&*r.path),
             // Older Orca sends no kind: git.
             folder: r.kind.as_deref().is_some_and(|k| k != "git"),
+            remote: r.remote.clone(),
         })
         .collect()
 }
@@ -600,5 +601,10 @@ mod tests {
     #[test]
     fn crate_name() {
         assert_eq!(env!("CARGO_PKG_NAME"), "pernix-api");
+    }
+
+    #[test]
+    fn protocol_stays_2() {
+        assert_eq!(super::PROTOCOL, 2);
     }
 }

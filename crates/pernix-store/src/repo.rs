@@ -7,14 +7,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use pernix_model::{AttachmentId, ContentHash, Item, ItemId, MediaType, Millis, SealCheck};
+use pernix_model::text::parse_machine_name;
+use pernix_model::wire::{SealChanges, SealPathView};
+use pernix_model::{
+    AttachmentId, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis, SealCheck,
+};
 
 use crate::attach::{self, io_err};
 use crate::crash::{self, CrashPoint};
-use crate::error::{GitOp, StoreError};
+use crate::error::{Corruption, GitOp, StoreError};
 use crate::frontmatter;
 use crate::git::{Git, GitEnv};
-use crate::item_io::{self, Persisted};
+use crate::item_io::{self, Machine, Persisted};
 use crate::layout::{
     ATTACHMENT_DIR, ITEM_MD, ITEMS_DIR, QUARANTINE_DIR, QUARANTINE_MANIFEST, SEAL, TMP_PREFIX,
     item_dir, validate_login,
@@ -25,6 +29,7 @@ use crate::remote::{
     FetchJob, FetchResult, ORIGIN, PushFail, PushJob, PushPolicy, PushResult, RemoteInfo,
     host_owner,
 };
+use crate::seal;
 use crate::text::{TimeText, parse_status};
 use crate::worktree::{self, BRANCH, Paths, REMOTE_BRANCH};
 
@@ -79,6 +84,10 @@ pub struct Repo {
     buf: Vec<u8>,
     /// Scan reports not yet returned; drained into the next `Ok` outcome.
     reports: Vec<StoreError>,
+    /// `pernix.machine`, written into every `item.md` write (DS11, F3a).
+    machine: Machine,
+    /// `pernix.machine` is set (valid or not), so `ensure_machine` leaves it alone.
+    machine_set: bool,
 }
 
 /// Attachment bytes staged by `Repo::stage`; feeds `NewAttachment`.
@@ -157,6 +166,7 @@ impl Repo {
         } else {
             None
         };
+        let (machine, machine_set) = read_machine(&git, &paths.main, &mut reports)?;
         let mut repo = Self {
             git,
             paths,
@@ -181,6 +191,8 @@ impl Repo {
             persisted: HashMap::new(),
             buf: Vec::new(),
             reports: Vec::new(),
+            machine,
+            machine_set,
         };
         repo.count_ahead();
         if repo.ahead > 0 {
@@ -189,6 +201,11 @@ impl Repo {
         // Same 24 h window as the engine's hourly sweep: reopening keeps fresh uploads (A5).
         let ttl = std::time::Duration::from_secs(24 * 3600);
         attach::sweep(&repo.staging(), SystemTime::now() - ttl)?;
+        if let Err(e) = repo.finish_restore() {
+            // Never leave an intent that fails every open; the scan then reports the dir Tampered.
+            remove(&repo.intent())?;
+            repo.reports.push(e);
+        }
         // Save intent completion, `.~px*` cleanup and foreign scan share one `status`.
         repo.scan(now)?;
         if let Some(new) = redo {
@@ -211,6 +228,37 @@ impl Repo {
 
     pub fn login(&self) -> &str {
         &self.login
+    }
+
+    /// `pernix.machine` of this clone; `None` when unset or invalid (DS11).
+    pub fn machine(&self) -> Option<MachineName> {
+        self.machine.0
+    }
+
+    /// Writes the default `<os>-<4 hex>` name from `seed` when `pernix.machine` is unset
+    /// (R5.5). Never reads hostname, user name or home path.
+    pub fn ensure_machine(&mut self, seed: [u8; 2]) -> Result<(), StoreError> {
+        if self.machine_set {
+            return Ok(());
+        }
+        let os = if cfg!(target_os = "macos") {
+            "mac"
+        } else if cfg!(target_os = "windows") {
+            "win"
+        } else {
+            "linux"
+        };
+        let name = format!("{os}-{:02x}{:02x}", seed[0], seed[1]);
+        let m = parse_machine_name(&name).map_err(|_| StoreError::MachineInvalid)?;
+        self.set_machine(&m)
+    }
+
+    /// Sets `pernix.machine`; later writes carry it (R5.6). Earlier writes keep theirs.
+    pub fn set_machine(&mut self, m: &MachineName) -> Result<(), StoreError> {
+        let args = ["config", "--local", "pernix.machine", m.as_str()];
+        self.git.run(GitOp::Config, &self.paths.main, &args)?;
+        (self.machine, self.machine_set) = (Machine(Some(*m)), true);
+        Ok(())
     }
 
     /// `<main checkout>/.pernix`.
@@ -253,9 +301,9 @@ impl Repo {
         let rel = item_dir(&self.login, item.id);
         let dir = self.paths.data.join(&rel);
         let staging = self.staging();
-        let crash = self.crash;
+        let (crash, machine) = (self.crash, self.machine);
         let p = self.journal(&[&rel], now, Some(item.id), |buf, touched| {
-            item_io::create_dir(&dir, item, &staging, now, buf, crash, touched)
+            item_io::create_dir(&dir, item, &staging, now, buf, crash, machine, touched)
         })?;
         self.persisted.insert(item.id, (self.login.clone(), p));
         Ok(())
@@ -289,10 +337,12 @@ impl Repo {
         };
         let rel = item_dir(&login, item.id);
         let staging = self.staging();
-        let crash = self.crash;
+        let (crash, machine) = (self.crash, self.machine);
         // On error `p` is dropped, so the next save rebuilds it from disk.
         self.journal(&[&rel], now, Some(item.id), |buf, touched| {
-            item_io::save_into(&dir, item, &mut p, &staging, now, buf, crash, touched)
+            item_io::save_into(
+                &dir, item, &mut p, &staging, now, buf, crash, machine, touched,
+            )
         })?;
         self.persisted.insert(item.id, (login, p));
         Ok(())
@@ -332,7 +382,195 @@ impl Repo {
                     .filter_map(|s| std::str::from_utf8(s).ok())
                     .any(|s| parse_status(s).is_some_and(|s| s.is_terminal()))
             });
-        Ok((crate::seal::check(&dir, terminal, &mut buf)?, now))
+        Ok((seal::check(&dir, terminal, &mut buf)?, now))
+    }
+
+    /// DS6/DS7: paths of a sealed item differing from the tree that sealed it.
+    pub fn seal_paths(&self, id: ItemId) -> Result<Vec<SealPathView<'static>>, StoreError> {
+        let (rel, sealed) = self.seal_source(id)?;
+        let diffs = seal::paths(&self.git, &self.paths.data, &rel, &sealed)?;
+        Ok(diffs.iter().map(seal::Diff::view).collect())
+    }
+
+    /// DS8 show changes of a sealed item.
+    pub fn seal_changes(&self, id: ItemId) -> Result<SealChanges, StoreError> {
+        if self.seal_check(id, Millis(0))?.0 == SealCheck::Match {
+            return Err(StoreError::NotTampered { item: id });
+        }
+        let (rel, sealed) = self.seal_source(id)?;
+        let data = &self.paths.data;
+        let diffs = seal::paths(&self.git, data, &rel, &sealed)?;
+        let sealed_commit =
+            GitSha::parse(&sealed).map_err(|_| StoreError::SealSourceMissing { item: id })?;
+        Ok(SealChanges {
+            item: id,
+            sealed_commit,
+            paths: seal::diff(&self.git, data, &rel, &sealed, &diffs)?,
+        })
+    }
+
+    /// DS9 restore: writes the sealed bytes of every differing path back through the journal,
+    /// deletes added files, then requires `Match`. Commit by the normal due (R4.4-R4.9).
+    pub fn restore_sealed(
+        &mut self,
+        id: ItemId,
+        now: Millis,
+    ) -> Result<Vec<SealPathView<'static>>, StoreError> {
+        self.writable()?;
+        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        if !self.own.contains(&login) {
+            return Err(StoreError::NotOwnItem { login });
+        }
+        if self.seal_check(id, now)?.0 == SealCheck::Match {
+            return Err(StoreError::NotTampered { item: id });
+        }
+        let rel = item_dir(&login, id);
+        let unclean = self.unclean(&rel)?;
+        if !unclean.is_empty() || self.dirty.contains(&id) {
+            return Err(StoreError::Unclean {
+                item: id,
+                paths: unclean.iter().map(PathBuf::from).collect(),
+            });
+        }
+        let (_, sealed) = self.seal_source(id)?;
+        let diffs = seal::paths(&self.git, &self.paths.data, &rel, &sealed)?;
+        let blobs = seal::blobs(&self.git, &self.paths.data, &diffs)?;
+        let crash = self.crash;
+        // The tag lets a reopen finish a killed restore (R4.9).
+        let tag = format!("{RESTORE_TAG}{sealed}");
+        let written = self.journal(&[&rel, &tag], now, Some(id), |_, touched| {
+            write_sealed(&dir, &diffs, &blobs, crash, touched)
+        });
+        if let Err(e) = written {
+            // The dir was clean, so every change in it is this restore's own (review 2 F4).
+            if self.reset_dir(&rel).is_ok() {
+                remove(&self.intent())?;
+            }
+            return Err(e);
+        }
+        self.persisted.remove(&id);
+        if self.seal_check(id, now)?.0 != SealCheck::Match {
+            return Err(StoreError::RestoreIncomplete { item: id });
+        }
+        Ok(diffs.iter().map(seal::Diff::view).collect())
+    }
+
+    /// R4.9: a restore intent left by a killed restore is finished before the scan stages its
+    /// dir, so the next commit holds exactly the sealed bytes, never a mix.
+    fn finish_restore(&mut self) -> Result<(), StoreError> {
+        let body = match fs::read(self.intent()) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io_err(&self.intent())(e)),
+        };
+        let mut recs = body.split(|&b| b == 0);
+        let (Some(rel), Some(tag)) = (recs.next(), recs.next()) else {
+            return Ok(());
+        };
+        // A torn tag means the restore never started writing.
+        let Some(sealed) = tag
+            .strip_prefix(RESTORE_TAG.as_bytes())
+            .and_then(|s| std::str::from_utf8(s).ok())
+            .filter(|s| GitSha::parse(s).is_ok())
+        else {
+            return Ok(());
+        };
+        let rel = String::from_utf8_lossy(rel);
+        let data = &self.paths.data;
+        let diffs = seal::paths(&self.git, data, &rel, sealed)?;
+        // The killed restore left its paths either untouched or sealed. A path that differs from
+        // both the index and the sealed tree was edited after the kill: keep it (review 2 F5).
+        let foreign: Box<[PathBuf]> = self
+            .unclean(&rel)?
+            .into_iter()
+            .filter(|u| !u.rsplit('/').next().unwrap_or(u).starts_with(TMP_PREFIX))
+            .filter(|u| {
+                let dir = u.ends_with('/');
+                diffs
+                    .iter()
+                    .any(|d| d.path == *u || (dir && d.path.starts_with(u.as_str())))
+            })
+            .map(PathBuf::from)
+            .collect();
+        if !foreign.is_empty() {
+            let id = rel.rsplit('/').next().unwrap_or_default();
+            let item = ItemId::parse(id).map_err(|e| StoreError::Corrupt {
+                path: self.intent(),
+                line: 1,
+                reason: Corruption::Id(e),
+            })?;
+            return Err(StoreError::Unclean {
+                item,
+                paths: foreign,
+            });
+        }
+        let blobs = seal::blobs(&self.git, data, &diffs)?;
+        let dir = data.join(&*rel);
+        if let Err(e) = write_sealed(&dir, &diffs, &blobs, self.crash, &mut Vec::new()) {
+            self.reset_dir(&rel)?;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Item-relative paths under `rel/` that differ between worktree, index and HEAD. Ignored
+    /// files count: restore deletes every file the sealed tree lacks, and an ignored one has no
+    /// copy in git. An ignored dir is listed once, with a trailing `/`.
+    fn unclean(&self, rel: &str) -> Result<Vec<String>, StoreError> {
+        let prefix = format!("{rel}/");
+        let args = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignored=matching",
+            "--",
+            &prefix,
+        ];
+        let out = self.git.run(GitOp::Commit, &self.paths.data, &args)?;
+        Ok(out
+            .split(|&b| b == 0)
+            .filter(|r| r.len() > 3)
+            .map(|r| {
+                let p = String::from_utf8_lossy(&r[3..]);
+                p.strip_prefix(&prefix).unwrap_or(&p).to_owned()
+            })
+            .collect())
+    }
+
+    /// Puts `rel/` back to the index after a failed restore write: new files deleted, changed
+    /// and deleted ones checked out. Callers first make sure no other edit is in the dir.
+    fn reset_dir(&self, rel: &str) -> Result<(), StoreError> {
+        let prefix = format!("{rel}/");
+        let data = &self.paths.data;
+        // No exclude rules given, so ignored files are listed too.
+        let new = self.git.run(
+            GitOp::Save,
+            data,
+            &["ls-files", "-z", "--others", "--", &prefix],
+        )?;
+        for p in new.split(|&b| b == 0).filter(|p| !p.is_empty()) {
+            remove(&data.join(os_path(p)))?;
+        }
+        self.git
+            .run(GitOp::Save, data, &["checkout", "-q", "--", &prefix])?;
+        Ok(())
+    }
+
+    /// Item dir (worktree-relative) and the store commit that sealed it (R4.3). No source and
+    /// the seal check `Match` (never sealed): `NotTampered`.
+    fn seal_source(&self, id: ItemId) -> Result<(String, String), StoreError> {
+        let (login, _) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        let rel = item_dir(&login, id);
+        let Some(sealed) = seal::source(&self.git, &self.paths.data, &rel)? else {
+            return Err(if self.seal_check(id, Millis(0))?.0 == SealCheck::Match {
+                StoreError::NotTampered { item: id }
+            } else {
+                StoreError::SealSourceMissing { item: id }
+            });
+        };
+        Ok((rel, sealed))
     }
 
     pub fn due(&self) -> Due {
@@ -641,7 +879,7 @@ impl Repo {
             self.git.run_input(
                 GitOp::Save,
                 &self.paths.data,
-                &["update-index", "--add", "-z", "--stdin"],
+                &["update-index", "--add", "--remove", "-z", "--stdin"],
                 &input,
             )?;
             crash::hit(self.crash, CrashPoint::AfterUpdateIndex);
@@ -888,6 +1126,46 @@ fn no_identity(stderr: &str) -> bool {
     .any(|m| stderr.contains(m))
 }
 
+/// Second intent record of a restore: `:restore <sealed commit>` (no path starts with `:`).
+const RESTORE_TAG: &str = ":restore ";
+
+/// DS9 writes: deletions first (an added file or symlink may stand where a sealed dir goes),
+/// then each sealed blob via tmp + rename, after removing a dir standing in its place.
+/// Idempotent, so a reopen can rerun it.
+fn write_sealed(
+    dir: &Path,
+    diffs: &[seal::Diff],
+    blobs: &HashMap<String, Vec<u8>>,
+    crash: Option<CrashPoint>,
+    touched: &mut Vec<PathBuf>,
+) -> Result<(), StoreError> {
+    for d in diffs.iter().filter(|d| d.sealed.is_none()) {
+        let p = dir.join(&d.path);
+        remove(&p)?;
+        touched.push(p);
+    }
+    for d in diffs {
+        let Some(oid) = &d.sealed else { continue };
+        let p = dir.join(&d.path);
+        // A dir standing where a sealed file goes holds only added paths, deleted above.
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+            fs::remove_dir_all(&p).map_err(io_err(&p))?;
+        }
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).map_err(io_err(parent))?;
+        }
+        let mut name = std::ffi::OsString::from(TMP_PREFIX);
+        name.push(p.file_name().unwrap_or_default());
+        let tmp = p.with_file_name(name);
+        fs::write(&tmp, &blobs[oid.as_str()]).map_err(io_err(&tmp))?;
+        crash::hit(crash, CrashPoint::AfterTmpWrite);
+        fs::rename(&tmp, &p).map_err(io_err(&p))?;
+        crash::hit(crash, CrashPoint::AfterRename);
+        touched.push(p);
+    }
+    Ok(())
+}
+
 fn remove(path: &Path) -> Result<(), StoreError> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io_err(path)(e)),
@@ -910,6 +1188,28 @@ fn text(out: &[u8]) -> String {
 
 fn os_path(b: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(b).into_owned())
+}
+
+/// `git config --local pernix.machine` -> (name, set). Invalid -> `None` + `MachineInvalid`
+/// report (R5.12); unset -> `(None, false)`.
+fn read_machine(
+    git: &Git,
+    dir: &Path,
+    reports: &mut Vec<StoreError>,
+) -> Result<(Machine, bool), StoreError> {
+    let args = ["config", "--local", "--get", "pernix.machine"];
+    let out = match git.run(GitOp::Config, dir, &args) {
+        Err(StoreError::Git { code: Some(1), .. }) => return Ok((Machine(None), false)),
+        r => r?,
+    };
+    let v = std::str::from_utf8(&out)
+        .ok()
+        .and_then(|s| s.strip_suffix('\n'));
+    let m = v.and_then(|s| parse_machine_name(s).ok());
+    if m.is_none() {
+        reports.push(StoreError::MachineInvalid);
+    }
+    Ok((Machine(m), true))
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use pernix_model::wire::{
-    CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView, ReadPath, RepoRow,
+    CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView, ProjectRow, ReadPath, RepoRow,
     RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
 };
 use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
@@ -11,12 +11,12 @@ use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
 use crate::core::{Core, RepoState};
 use crate::orca::Published;
 
-/// `buf` holds reason texts the view borrows.
+/// `buf` holds the machine names the view borrows.
 pub fn build<'a>(
     core: &'a Core,
     orca: &'a Published,
     daemon: DaemonInfo<'a>,
-    _buf: &'a mut String,
+    buf: &'a mut String,
 ) -> SystemStatus<'a> {
     let slots = core.slots();
     // `Index::source` numbers open repos in slot order (`Core::rescan`).
@@ -35,6 +35,18 @@ pub fn build<'a>(
             *n += 1;
         }
     }
+    // Machine names are owned values in `Repo`; rows borrow them from `buf`.
+    buf.clear();
+    let ends: Vec<Option<(usize, usize)>> = slots
+        .iter()
+        .map(|s| {
+            let m = s.repo.as_ref()?.machine()?;
+            let start = buf.len();
+            buf.push_str(m.as_str());
+            Some((start, buf.len()))
+        })
+        .collect();
+    let buf: &'a str = buf;
     let snap = &orca.snap;
     // Orca read times are monotonic ms; the wire carries epoch ms like `lastPush`.
     let (now, mono) = (core.cfg().clock.now().0, core.cfg().clock.mono_ms());
@@ -45,7 +57,8 @@ pub fn build<'a>(
     let repos = slots
         .iter()
         .zip(&pos)
-        .map(|(s, p)| RepoRow {
+        .zip(&ends)
+        .map(|((s, p), &m)| RepoRow {
             repo: &s.orca_id,
             name: snap
                 .repos
@@ -66,6 +79,7 @@ pub fn build<'a>(
             last_fetch: s.last.fetch,
             items: p.and_then(|p| items.get(p)).copied().unwrap_or(0),
             state: repo_state(&s.state),
+            machine: m.and_then(|(a, b)| buf.get(a..b)),
         })
         .collect();
     let sync = SyncView {
@@ -105,6 +119,17 @@ pub fn build<'a>(
         },
         sync,
         repos,
+        // Orca order; keys Orca does not list get no row (R1.2).
+        projects: Some(
+            snap.projects
+                .rows
+                .iter()
+                .map(|p| ProjectRow {
+                    key: &p.id,
+                    name: &p.name,
+                })
+                .collect(),
+        ),
     }
 }
 

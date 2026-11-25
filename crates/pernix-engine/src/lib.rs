@@ -39,6 +39,10 @@ pub fn store_error_at(e: &StoreError) -> (Option<ItemId>, Option<&Path>) {
         | StoreError::LateForSealed { item, .. }
         | StoreError::Lww { item, .. }
         | StoreError::Tampered { item }
+        | StoreError::NotTampered { item }
+        | StoreError::Unclean { item, .. }
+        | StoreError::SealSourceMissing { item }
+        | StoreError::RestoreIncomplete { item }
         | StoreError::DuplicateItem { id: item, .. } => (Some(*item), None),
         StoreError::ForeignEdit { item, .. } => (*item, None),
         StoreError::NotARepo { path }

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -16,7 +17,7 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
-    MediaType, Millis, Observations, Op, RuleError, SealCheck, ThreadState,
+    MediaType, Millis, Observations, Op, RuleError, SealCheck, TextError, TextField, ThreadState,
 };
 use pernix_rules::{Inputs, MoveVerdict, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
@@ -132,6 +133,8 @@ pub struct Slot {
     pub path: PathBuf,
     /// Non-git Orca repo kind: `skipped-not-git`, never opened (R12.1).
     pub folder: bool,
+    /// Orca canonical remote key of the repo (`Root.remote`).
+    pub remote: Option<Box<str>>,
     pub state: RepoState,
     pub last: LastOps,
     pub reports: Ring<StoreError, 16>,
@@ -230,6 +233,7 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         orca_id: root.orca_id.clone(),
         path: root.path.clone(),
         folder: root.folder,
+        remote: root.remote.clone(),
         state: RepoState::InSync,
         last: LastOps::default(),
         reports: Ring::new(),
@@ -240,9 +244,17 @@ fn open_slot(cfg: &Config, root: &Root, own: &[Box<str>], login: Option<&str>) -
         return slot;
     }
     match Repo::open(&o, cfg.clock.now()) {
-        Ok((repo, reports)) => {
-            slot.repo = Some(repo);
+        Ok((mut repo, reports)) => {
             reports.into_iter().for_each(|r| slot.reports.push(r));
+            // Default `<os>-<4 hex>` once per clone (R5.5); a failed write leaves it unset.
+            if repo.machine().is_none() {
+                let mut seed = [0u8; 2];
+                cfg.entropy.fill(&mut seed);
+                if let Err(e) = repo.ensure_machine(seed) {
+                    slot.reports.push(e);
+                }
+            }
+            slot.repo = Some(repo);
         }
         Err(e) => {
             slot.state = match &e {
@@ -297,7 +309,11 @@ impl Core {
                 .iter()
                 .position(|s| s.orca_id == r.orca_id && s.path == r.path && s.folder == r.folder)
             {
-                Some(i) => self.repos.push(old.swap_remove(i)),
+                Some(i) => {
+                    let mut s = old.swap_remove(i);
+                    s.remote.clone_from(&r.remote);
+                    self.repos.push(s);
+                }
                 None => {
                     let s = open_slot(&self.cfg, r, self.logins.own(), None);
                     self.repos.push(s);
@@ -697,8 +713,16 @@ impl Core {
                 .any(|l| **l == *self.index.name(u32::from(e.login)))
     }
 
-    /// Writes `wire::Board` JSON from the index (R2.5, R2.6).
-    pub fn board(&self, q: &BoardQuery, out: &mut Vec<u8>) -> Result<(), CoreError> {
+    /// Writes `wire::Board` JSON from the index (R2.5, R2.6). Human viewer: each readable entry
+    /// carries the moves derived for it (R6, DS13); other viewers get no moves here, the route
+    /// reads theirs sliced (`board_begin` / `board_load`).
+    pub fn board(
+        &self,
+        q: &BoardQuery,
+        viewer: &Actor,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        let human = matches!(viewer, Actor::Human);
         let codes: Vec<Option<String>> = (0..self.index.len())
             .map(|ix| self.index.get(ix).error.as_deref().map(store_code))
             .collect();
@@ -706,42 +730,148 @@ impl Core {
         let mut entries = Vec::with_capacity(self.index.len() as usize);
         entries.extend(
             (0..self.index.len())
-                .map(|ix| (ix, self.index.get(ix)))
-                .filter(|(_, e)| board::matches(&self.index, e, q))
-                .map(|(ix, e)| {
-                    let d = self.derived.get(&e.id);
-                    let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
-                    wire::BoardEntry {
-                        id: e.id,
-                        ty: e.ty,
-                        title: &e.title,
-                        status: e.status,
-                        status_since: e.status_since,
-                        assignee: match e.assignee {
-                            Who::None => AssigneeView::None,
-                            Who::Human => AssigneeView::Human,
-                            Who::Agent(h) => AssigneeView::Agent {
-                                handle: self.index.name(h),
-                                agent: name(e.agent).unwrap_or("unknown"),
-                                model: name(e.model).unwrap_or("unknown"),
-                            },
-                        },
-                        agent: name(e.agent),
-                        model: name(e.model),
-                        repo: self.index.repo_key(e).as_str(),
-                        project: self.index.project(e).as_str(),
-                        login: self.index.name(u32::from(e.login)),
-                        gates: d.and_then(|d| d.gates),
-                        seal: seal_view(e.seal),
-                        flags: d.map(|d| d.flags).unwrap_or_default(),
-                        writable: self.writable(e),
-                        error: codes[ix as usize].as_deref(),
-                    }
-                }),
+                .map(|ix| self.index.get(ix))
+                .zip(&codes)
+                .filter(|(e, _)| board::matches(&self.index, e, q))
+                .map(|(e, code)| self.entry(e, code.as_deref(), human)),
         );
         json!(
             wire::Board {
                 entries,
+                at: self.cfg.clock.now(),
+            },
+            out,
+        );
+        Ok(())
+    }
+
+    fn entry<'a>(
+        &'a self,
+        e: &'a Entry,
+        error: Option<&'a str>,
+        human: bool,
+    ) -> wire::BoardEntry<'a> {
+        let d = self.derived.get(&e.id);
+        let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
+        wire::BoardEntry {
+            id: e.id,
+            ty: e.ty,
+            title: &e.title,
+            status: e.status,
+            status_since: e.status_since,
+            assignee: match e.assignee {
+                Who::None => AssigneeView::None,
+                Who::Human => AssigneeView::Human,
+                Who::Agent(h) => AssigneeView::Agent {
+                    handle: self.index.name(h),
+                    agent: name(e.agent).unwrap_or("unknown"),
+                    model: name(e.model).unwrap_or("unknown"),
+                },
+            },
+            agent: name(e.agent),
+            model: name(e.model),
+            repo: self.index.repo_key(e).as_str(),
+            project: self.index.project(e).as_str(),
+            login: self.index.name(u32::from(e.login)),
+            gates: d.and_then(|d| d.gates),
+            seal: seal_view(e.seal),
+            flags: d.map(|d| d.flags).unwrap_or_default(),
+            writable: self.writable(e),
+            error,
+            moves: d
+                .filter(|_| human && e.error.is_none())
+                .map(|d| d.moves_h.each_ref().map(move_view)),
+        }
+    }
+
+    /// Agent-viewer board read, step 1 (one core-lock hold, DS13): entries JSON without moves,
+    /// the readable entries to load, and a `SnapBoard` copy for `moves`.
+    pub fn board_begin(&self, q: &BoardQuery, viewer: &Actor) -> BoardRead {
+        let mut json = Vec::new();
+        let mut todo = Vec::new();
+        json.extend_from_slice(b"{\"entries\":[");
+        let mut first = true;
+        for e in (0..self.index.len()).map(|ix| self.index.get(ix)) {
+            if !board::matches(&self.index, e, q) {
+                continue;
+            }
+            if !std::mem::take(&mut first) {
+                json.push(b',');
+            }
+            let code = e.error.as_deref().map(store_code);
+            let _ = serde_json::to_writer(&mut json, &self.entry(e, code.as_deref(), false));
+            if e.error.is_none() {
+                // Offset of the entry's closing `}`: moves are spliced in before it.
+                todo.push((e.id, json.len() - 1));
+            }
+        }
+        json.extend_from_slice(b"],\"at\":");
+        let _ = serde_json::to_writer(&mut json, &self.cfg.clock.now());
+        json.push(b'}');
+        BoardRead {
+            out: Vec::with_capacity(json.len() * 4),
+            json,
+            todo,
+            next: 0,
+            loaded: Vec::new(),
+            cursor: 0,
+            snap: board::SnapBoard::new(&IndexBoard { index: &self.index }),
+            cap: self.cfg.cap,
+            viewer: *viewer,
+        }
+    }
+
+    /// Agent-viewer board read, step 2 (its own core-lock hold): loads whole items until the
+    /// slice crosses `budget` (`watch::SLICE`); `true` = more left. An item gone or unreadable
+    /// is skipped: its entry gets no moves.
+    pub fn board_load(&mut self, r: &mut BoardRead, budget: Duration) -> bool {
+        let t = std::time::Instant::now();
+        while let Some(&(id, _)) = r.todo.get(r.next) {
+            if let Ok((_, item)) = self.load(id) {
+                r.loaded.push((r.next, item));
+            }
+            r.next += 1;
+            if t.elapsed() >= budget {
+                break;
+            }
+        }
+        r.next < r.todo.len()
+    }
+
+    /// Writes `wire::SearchHits` JSON: ids of the board entries for `q` whose id, title or
+    /// description contains `text`, lowercase fold both sides; unreadable items match on id only
+    /// (R2, DS3).
+    pub fn search(&self, q: &BoardQuery, text: &str, out: &mut Vec<u8>) -> Result<(), CoreError> {
+        let field = TextField::Body;
+        let refuse = |e| CoreError::Rule(RuleError::Text(e));
+        match text.chars().count() {
+            0 => return Err(refuse(TextError::TooShort { field, min: 1 })),
+            201.. => return Err(refuse(TextError::TooLong { field, max: 200 })),
+            _ => {}
+        }
+        let needle: String = text.chars().flat_map(char::to_lowercase).collect();
+        let mut ids = Vec::new();
+        let mut id_buf = [0u8; 16];
+        for e in (0..self.index.len()).map(|ix| self.index.get(ix)) {
+            if !board::matches(&self.index, e, q) {
+                continue;
+            }
+            let mut w = std::io::Cursor::new(&mut id_buf[..]);
+            let _ = std::io::Write::write_fmt(&mut w, format_args!("{}", e.id));
+            let n = usize::try_from(w.position()).unwrap_or_default();
+            let id = std::str::from_utf8(&id_buf[..n]).unwrap_or_default();
+            let hit = id.contains(&needle)
+                || match self.derived.get(&e.id).filter(|_| e.error.is_none()) {
+                    Some(d) => folded_contains(&e.title, &needle) || d.text.contains(&needle),
+                    None => false,
+                };
+            if hit {
+                ids.push(e.id);
+            }
+        }
+        json!(
+            wire::SearchHits {
+                ids,
                 at: self.cfg.clock.now(),
             },
             out,
@@ -1031,19 +1161,7 @@ impl Core {
                     op: Cow::Borrowed(&h[i].op),
                 })
                 .collect(),
-            moves: t.moves.each_ref().map(|m| MoveView {
-                to: m.to,
-                verdict: match &m.verdict {
-                    MoveVerdict::Unreachable => MoveVerdictView::Unreachable,
-                    MoveVerdict::Allowed { needs } => MoveVerdictView::Allowed {
-                        needs: needs_view(*needs),
-                    },
-                    MoveVerdict::Rejected { error, needs } => MoveVerdictView::Rejected {
-                        error: Cow::Borrowed(error),
-                        needs: needs_view(*needs),
-                    },
-                },
-            }),
+            moves: t.moves.each_ref().map(move_view),
             flags: self
                 .derived
                 .get(&item.id)
@@ -1051,7 +1169,72 @@ impl Core {
                 .unwrap_or_default(),
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
             writable: entry.is_some_and(|e| self.writable(e)),
+            locks: Some(pernix_rules::locks(item)),
+            pr_url: item.pr.as_ref().and_then(|pr| {
+                let ix = self.index.index(item.id)?;
+                let slot = self.src[usize::from(self.index.source(ix))];
+                pr_url(self.repos[slot].remote.as_deref()?, pr.number)
+            }),
+            // DS7: computed at read, not cached; a git failure leaves `[]` beside `seal: mismatch`.
+            tampered: Some(match entry.map(|e| e.seal) {
+                Some(SealState::Checked(SealCheck::Mismatch, _)) => self
+                    .slot_of(item.id)
+                    .ok()
+                    .and_then(|s| self.repos[s].repo.as_ref())
+                    .and_then(|r| r.seal_paths(item.id).ok())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            }),
         }
+    }
+
+    /// DS8 show changes of a sealed item.
+    pub fn seal_changes(&self, id: ItemId) -> Result<wire::SealChanges, CoreError> {
+        let slot = self.slot_of(id)?;
+        let repo = self.repos[slot]
+            .repo
+            .as_ref()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        repo.seal_changes(id).map_err(CoreError::Store)
+    }
+
+    /// DS9 restore: sealed bytes back, seal re-checked, derived refreshed, `seal-restored`
+    /// reported to watchers. The write commits by the normal due.
+    pub fn restore(&mut self, id: ItemId) -> Result<wire::Restored, CoreError> {
+        let slot = self.slot_of(id)?;
+        let now = self.cfg.clock.now();
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let paths = repo.restore_sealed(id, now).map_err(CoreError::Store)?;
+        // Tampered (status, counted), so a restored status refreshes dependents and capacity.
+        let prev = [self.index.index(id).map(|ix| {
+            let e = self.index.get(ix);
+            (e.status, board::counts(e))
+        })];
+        // The tamper may have changed `item.md` keys the board and search read (R4.4).
+        self.index.refresh(repo, &[id]);
+        // shortcut: re-checks every sealed item of this repo (Index has no per-id seal setter); restore is rare.
+        self.index.verify_seals(&[&*repo], now);
+        self.merged(slot, &[id], &prev);
+        let report = StoreError::SealRestored {
+            item: id,
+            paths: paths.iter().map(|p| PathBuf::from(&*p.path)).collect(),
+        };
+        self.log.report(id, &report, now);
+        self.repos[slot].reports.push(report);
+        Ok(wire::Restored { item: id, paths })
+    }
+
+    /// DS10 absolute item dir.
+    pub fn item_path(&self, id: ItemId) -> Result<PathBuf, CoreError> {
+        let slot = self.slot_of(id)?;
+        self.repos[slot]
+            .repo
+            .as_ref()
+            .and_then(|r| r.item_dir(id))
+            .ok_or(CoreError::NotFound(id))
     }
 
     /// Stages upload bytes in the item's repo (R9.1, R9.2).
@@ -1097,20 +1280,34 @@ impl Core {
     }
 
     /// Binds an unbound clone to `login` (R6.7); a bound clone keeps its `pernix.user`.
-    pub fn bind_login(&mut self, repo: &str, login: &str) -> Result<(), CoreError> {
+    /// `machine` sets `pernix.machine` for later writes, bound or not (R5.6).
+    pub fn bind_login(
+        &mut self,
+        repo: &str,
+        login: &str,
+        machine: Option<&str>,
+    ) -> Result<(), CoreError> {
         let login = valid_login(login).ok_or(CoreError::BadRequest("login"))?;
+        let machine = machine
+            .map(parse_machine_name)
+            .transpose()
+            .map_err(|_| CoreError::BadRequest("machine"))?;
         let ix = self
             .repos
             .iter()
             .position(|s| *s.orca_id == *repo)
             .ok_or_else(|| CoreError::NoRepo(repo.into()))?;
-        if self.repos[ix].repo.is_some() {
+        if let Some(r) = self.repos[ix].repo.as_mut() {
+            if let Some(m) = &machine {
+                r.set_machine(m).map_err(CoreError::Store)?;
+            }
             return Ok(());
         }
         let root = Root {
             orca_id: self.repos[ix].orca_id.clone(),
             path: self.repos[ix].path.clone(),
             folder: self.repos[ix].folder,
+            remote: self.repos[ix].remote.clone(),
         };
         let slot = open_slot(&self.cfg, &root, self.logins.own(), Some(&login));
         let err = slot.repo.is_none().then(|| slot.reports.last().cloned());
@@ -1118,8 +1315,13 @@ impl Core {
         if let Some(e) = err {
             return Err(CoreError::Store(e.unwrap_or(StoreError::UserUnset)));
         }
+        let set = match (&machine, self.repos[ix].repo.as_mut()) {
+            (Some(m), Some(r)) => r.set_machine(m),
+            _ => Ok(()),
+        };
+        // The slot is replaced: its items reach the board even when the machine write fails.
         self.rescan();
-        Ok(())
+        set.map_err(CoreError::Store)
     }
 
     /// Replaces `<data>/logins` (R6.7) and reopens the repos so writes see the new set.
@@ -1143,6 +1345,7 @@ impl Core {
                 orca_id: s.orca_id.clone(),
                 path: s.path.clone(),
                 folder: s.folder,
+                remote: s.remote.clone(),
             })
             .collect();
         let kept: Vec<_> = std::mem::take(&mut self.repos) // releases every store lock before reopening
@@ -1555,6 +1758,14 @@ fn note_views<'a>(
         .collect()
 }
 
+/// Per-char lowercase fold of `hay` contains `needle` (folded the same way), without allocating.
+fn folded_contains(hay: &str, needle: &str) -> bool {
+    hay.char_indices().any(|(i, _)| {
+        let mut h = hay[i..].chars().flat_map(char::to_lowercase);
+        needle.chars().all(|c| h.next() == Some(c))
+    })
+}
+
 /// Source lines `start..=end` (1-based) of `src`, without the final newline.
 pub fn excerpt(src: &str, r: LineRange) -> &str {
     let starts = || std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1));
@@ -1577,6 +1788,64 @@ fn needs_view(i: Inputs) -> Needs {
         confirm_drop: i.contains(Inputs::CONFIRM_DROP),
         superseded_by: i.contains(Inputs::SUPERSEDED_BY),
         pr_ref: i.contains(Inputs::PR_REF),
+        assignee: i.contains(Inputs::ASSIGNEE).then_some(true),
+    }
+}
+
+fn move_view(m: &pernix_rules::MoveOption) -> MoveView<'_> {
+    MoveView {
+        to: m.to,
+        verdict: match &m.verdict {
+            MoveVerdict::Unreachable => MoveVerdictView::Unreachable,
+            MoveVerdict::Allowed { needs } => MoveVerdictView::Allowed {
+                needs: needs_view(*needs),
+            },
+            MoveVerdict::Rejected { error, needs } => MoveVerdictView::Rejected {
+                error: Cow::Borrowed(error),
+                needs: needs_view(*needs),
+            },
+        },
+    }
+}
+
+/// An agent-viewer board read in progress (DS13): `Core::board_begin`, then `Core::board_load`
+/// under the lock and `compute` outside it per slice, then `finish`.
+pub struct BoardRead {
+    /// Entries JSON without moves.
+    json: Vec<u8>,
+    /// Readable entries in output order: id and offset of the entry's closing `}` in `json`.
+    todo: Vec<(ItemId, usize)>,
+    /// Next `todo` position to load.
+    next: usize,
+    /// Items the last slice loaded, with their `todo` position.
+    loaded: Vec<(usize, Item)>,
+    /// Assembled body: `json[..cursor]` with moves spliced in.
+    out: Vec<u8>,
+    cursor: usize,
+    snap: board::SnapBoard,
+    cap: u16,
+    viewer: Actor,
+}
+
+impl BoardRead {
+    /// Outside the lock: moves of each loaded item against the begin-time board, spliced into
+    /// its entry; items dropped after.
+    pub fn compute(&mut self) {
+        for (at, item) in std::mem::take(&mut self.loaded) {
+            let end = self.todo[at].1;
+            let m = moves(&item, &self.viewer, &self.snap, self.cap);
+            self.out.extend_from_slice(&self.json[self.cursor..end]);
+            self.out.extend_from_slice(b",\"moves\":");
+            let _ = serde_json::to_writer(&mut self.out, &m.each_ref().map(move_view));
+            self.cursor = end;
+        }
+    }
+
+    /// The `wire::Board` body.
+    pub fn finish(mut self) -> Vec<u8> {
+        self.compute();
+        self.out.extend_from_slice(&self.json[self.cursor..]);
+        self.out
     }
 }
 
@@ -1587,4 +1856,17 @@ fn report_item(e: &StoreError) -> Option<ItemId> {
         StoreError::LateForSealed { item, .. } | StoreError::Tampered { item } => Some(*item),
         _ => None,
     }
+}
+
+/// `https://github.com/<owner>/<repo>/pull/<n>` when the Orca remote key is `github.com/<owner>/<repo>` (R3.1); no network.
+fn pr_url(remote: &str, number: u32) -> Option<Box<str>> {
+    let part = |s: &str| {
+        (1..=100).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    let rest = remote.strip_prefix("github.com/")?;
+    let (owner, repo) = rest.split_once('/')?;
+    (part(owner) && part(repo))
+        .then(|| format!("https://github.com/{owner}/{repo}/pull/{number}").into_boxed_str())
 }

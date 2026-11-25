@@ -1,8 +1,12 @@
-//! `board::counts` equals `pernix_rules::counts_toward_cap` on random items (design Testing > `board.rs`).
+//! `board::counts` equals `pernix_rules::counts_toward_cap` on random items (design Testing > `board.rs`);
+//! `SnapBoard` answers as the `IndexBoard` it copies (DS13).
 
 #[allow(dead_code, clippy::all)]
 #[path = "../../pernix-rules/tests/support/mod.rs"]
 mod rules;
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
 
 use pernix_engine::board::counts;
 use pernix_model::{Assignee, Item, ItemType, Millis, Skips, Stage, Status};
@@ -47,4 +51,138 @@ proptest! {
         item.assignee = [Assignee::None, Assignee::Human, Assignee::Agent(0)][usize::from(who)];
         prop_assert_eq!(counts(&entry(&item)), counts_toward_cap(&item));
     }
+}
+
+struct FixedClock;
+impl pernix_engine::Clock for FixedClock {
+    fn now(&self) -> Millis {
+        Millis(1_000_000)
+    }
+    fn mono_ms(&self) -> u64 {
+        0
+    }
+}
+
+/// Item ids 0x01.., then a counter for scoped ids.
+#[derive(Default)]
+struct CountEntropy(std::sync::atomic::AtomicU64);
+impl pernix_engine::Entropy for CountEntropy {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(5) {
+            let n = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            let b = n.to_le_bytes();
+            chunk.copy_from_slice(&[b[0], b[1], b[2], b[3], 0x51][..chunk.len()]);
+        }
+    }
+}
+
+#[test]
+fn snap_board_answers_as_index_board() {
+    use std::sync::Arc;
+
+    use pernix_engine::board::{IndexBoard, SnapBoard};
+    use pernix_engine::roots::Root;
+    use pernix_engine::{Config, Core, DataDir};
+    use pernix_model::text::{parse_idem_key, parse_repo_key};
+    use pernix_model::{Actor, Channel, Command, CommandKind, CreateItem};
+    use pernix_rules::Board;
+    use pernix_store::GitEnv;
+    use serde_json::json;
+
+    let s = testutil::Scratch::new();
+    let main = s.repo("r");
+    let data = s.root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let (clear, set) = s.env();
+    let cfg = Config {
+        data: DataDir(data),
+        cap: 2,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        orca: pernix_orca::Config {
+            user_data_dir: Some(s.root.join("orca")),
+            orca_cli: None,
+            cli_env: pernix_orca::CliEnv(Box::new([])),
+            timeouts: pernix_orca::Timeouts::default(),
+        },
+        orca_install_dir: None,
+        clock: Arc::new(FixedClock),
+        entropy: Arc::new(CountEntropy::default()),
+    };
+    let root = Root {
+        orca_id: "pernix".into(),
+        path: main,
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(cfg, &[root], 7);
+    if core.slots()[0].repo.is_none() {
+        core.bind_login("pernix", "alice", None).unwrap();
+    }
+    let mut render = |_: &str, _| Arc::<str>::from("x");
+    let mut out = Vec::new();
+    let mut ids = Vec::new();
+    for i in 0..4 {
+        let c: CreateItem = serde_json::from_value(json!({
+            "type": "one-off", "status": "draft", "title": format!("Item {i}"), "description": "d",
+            "project": "proj", "repo": "pernix", "agent": "claude", "model": "opus-5",
+            "effort": null, "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
+        }))
+        .unwrap();
+        let key = parse_idem_key(&format!("c{i}")).unwrap();
+        ids.push(
+            core.create(c, key, &Actor::Human, Channel::Ui, &mut render, &mut out)
+                .unwrap(),
+        );
+    }
+    let mut run = |core: &mut Core, id, k: &str, kind: serde_json::Value| {
+        let cmd = Command {
+            key: parse_idem_key(k).unwrap(),
+            kind: serde_json::from_value::<CommandKind>(kind).unwrap(),
+        };
+        core.command(id, cmd, &Actor::Human, Channel::Ui, &mut render, &mut out)
+            .unwrap();
+    };
+    let dep = json!({"kind": "add-dependency", "target": ids[1].to_string(), "until": "merge"});
+    run(&mut core, ids[0], "dep", dep);
+    run(
+        &mut core,
+        ids[2],
+        "pl",
+        json!({"kind": "move", "to": "planned", "reason": null,
+        "quote": null, "supersededBy": null, "pr": null}),
+    );
+    run(
+        &mut core,
+        ids[2],
+        "st",
+        json!({"kind": "start", "capacityOverride": null,
+        "assignee": {"agent": {"dispatch": "ctx_00000000000a", "task": "task_00000000000a",
+        "worktree": "/wt/a1", "actor": {"handle": "term_00000000-0000-4000-8000-0000000000a1",
+        "agent": "claude", "model": "opus-5", "foreman": false}}}}),
+    );
+
+    let ib = IndexBoard {
+        index: core.index(),
+    };
+    let snap = SnapBoard::new(&ib);
+    assert_eq!(snap.len(), ib.len());
+    for ix in 0..ib.len() {
+        assert_eq!(snap.summary(ix), ib.summary(ix));
+        assert_eq!(snap.deps(ix), ib.deps(ix));
+        let id = ib.summary(ix).id;
+        assert_eq!(snap.index(id), ib.index(id));
+    }
+    assert!(ib.deps(ib.index(ids[0]).unwrap()).len() == 1);
+    let unknown = pernix_model::ItemId::from_raw([0xee; 5]);
+    assert_eq!(snap.index(unknown), ib.index(unknown));
+    for r in ["pernix", "other"] {
+        let r = parse_repo_key(r).unwrap();
+        assert_eq!(snap.running(&r), ib.running(&r));
+    }
+    assert_eq!(snap.running(&parse_repo_key("pernix").unwrap()), 1);
 }

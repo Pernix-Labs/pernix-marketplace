@@ -4,11 +4,11 @@
 //! byte for `Option`. Never `derive(Hash)` or `mem::discriminant`.
 
 use pernix_model::{
-    AgentActor, AssignmentStart, CaseOutcome, CaseResult, Ci, CommandKind, ContentHash, CreateItem,
-    DocKind, DocSet, Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr,
-    ItemType, LineRange, MediaType, MoveArgs, NewAttachment, NewPost, PrVerdict, RedCause,
-    RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Until, Verdict, Via, Waiver,
-    WorktreeFate,
+    AgentActor, AssignmentStart, CaseOutcome, CaseResult, Check, CheckState, Ci, CommandKind,
+    ContentHash, CreateItem, DocKind, DocSet, Effort, EndReason, FailClass, GitSha, History, Id,
+    IdemKey, InlineStr, ItemType, LineRange, MediaType, Millis, MoveArgs, NewAttachment,
+    NewDependency, NewPost, PrVerdict, RedCause, RuleError, Skips, Stage, StartArgs, StartAssignee,
+    Status, Until, Verdict, Via, Waiver, WorktreeFate,
 };
 
 use crate::Applied;
@@ -125,6 +125,11 @@ impl<T: Fingerprint + ?Sized> Fingerprint for Box<T> {
         (**self).write(h);
     }
 }
+impl<T: Fingerprint + ?Sized> Fingerprint for &T {
+    fn write(&self, h: &mut Fnv) {
+        (**self).write(h);
+    }
+}
 impl<T: Fingerprint> Fingerprint for [T] {
     fn write(&self, h: &mut Fnv) {
         h.count(self.len());
@@ -186,6 +191,34 @@ tags! {
     RedCause { RedCause::Own = 0, RedCause::Infra = 1, RedCause::Flake = 2 }
     EndReason { EndReason::Done = 0, EndReason::Dropped = 1, EndReason::Failed = 2, EndReason::Superseded = 3 }
     FailClass { FailClass::Code = 0, FailClass::Case = 1, FailClass::Env = 2 }
+    CheckState { CheckState::Pass = 0, CheckState::Fail = 1, CheckState::Running = 2 }
+}
+
+impl Fingerprint for Millis {
+    fn write(&self, h: &mut Fnv) {
+        h.bytes(&self.0.to_le_bytes());
+    }
+}
+impl Fingerprint for Check {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.name)
+            .put(&self.state)
+            .put(&self.url)
+            .put(&self.at);
+    }
+}
+impl Fingerprint for NewDependency {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.target).put(&self.until);
+    }
+}
+
+/// Appends optional fields added after a command shipped. All absent writes nothing, so
+/// fingerprints stored before the fields existed keep matching (pinned vectors).
+fn put_added(h: &mut Fnv, present: bool, write: impl FnOnce(&mut Fnv)) {
+    if present {
+        write(h.tag(1));
+    }
 }
 
 impl Fingerprint for Skips {
@@ -329,6 +362,13 @@ impl Fingerprint for CreateItem {
             .put(&self.auto_merge)
             .put(&self.relates_to)
             .put(&self.quote);
+        // `deps: []` and no skips mean absent, so a retry may send or omit them (R13.3).
+        let deps = self.deps.as_ref().filter(|d| !d.is_empty());
+        let skips = self.skips.filter(|s| *s != Skips::NONE);
+        let present = deps.is_some() || skips.is_some() || self.skips_reason.is_some();
+        put_added(h, present, |h| {
+            h.put(&deps).put(&skips).put(&self.skips_reason);
+        });
     }
 }
 
@@ -383,7 +423,18 @@ impl Fingerprint for CommandKind {
                 cases,
             } => h.tag(32).put(report).put(head).put(cases),
             C::WaiveCase { run, case, waiver } => h.tag(33).put(run).put(case).put(waiver),
-            C::RecordCi { head, ci } => h.tag(34).put(head).put(ci),
+            C::RecordCi {
+                head,
+                ci,
+                checks,
+                run_url,
+            } => {
+                h.tag(34).put(head).put(ci);
+                put_added(h, checks.is_some() || run_url.is_some(), |h| {
+                    h.put(checks).put(run_url);
+                });
+                h
+            }
             C::RecordConflict { conflict } => h.tag(35).put(conflict),
             C::RecordMerged { sha } => h.tag(36).put(sha),
             C::RecordVerdict { verdict } => h.tag(37).put(verdict),

@@ -113,10 +113,11 @@ fn core(s: &Scratch) -> (Core, ItemId) {
         orca_id: "pernix".into(),
         path: main,
         folder: false,
+        remote: None,
     };
     let mut core = Core::open(cfg, &[root], 7);
     if core.slots()[0].state == RepoState::NeedsLogin {
-        core.bind_login("pernix", "alice").unwrap();
+        core.bind_login("pernix", "alice", None).unwrap();
     }
     let item = CreateItem {
         ty: ItemType::OneOff,
@@ -132,6 +133,9 @@ fn core(s: &Scratch) -> (Core, ItemId) {
         auto_merge: false,
         relates_to: Box::new([]),
         quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
     };
     let mut out = Vec::new();
     let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);

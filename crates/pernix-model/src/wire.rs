@@ -11,7 +11,7 @@ use crate::assignment::{AssignmentEnd, Pause, WorktreeFate};
 use crate::attachment::{AttachmentKind, MediaType, Origin};
 use crate::command::CommandKind;
 use crate::docs::{DocGate, DocSet, DocState};
-use crate::error::RuleError;
+use crate::error::{Field, RuleError};
 use crate::flag::FlagSet;
 use crate::history::{Channel, Op};
 use crate::id::{AttachmentId, ItemId, NoteId, PostId, SubmissionId, ThreadId};
@@ -95,6 +95,9 @@ pub struct RepoRequest {
 pub struct LoginRequest {
     pub repo: RepoKey,
     pub login: Box<str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub machine: Option<Box<str>>,
 }
 
 /// `PUT /api/logins`.
@@ -188,6 +191,9 @@ pub struct LoginBound<'a> {
     pub repo: &'a str,
     pub login: &'a str,
     pub own_logins: Cow<'a, [Box<str>]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub machine: Option<&'a str>,
 }
 
 /// `PUT /api/logins` response.
@@ -442,6 +448,9 @@ pub struct BoardEntry<'a> {
     pub flags: FlagSet,
     pub writable: bool,
     pub error: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub moves: Option<[MoveView<'a>; 9]>,
 }
 
 /// Seal state of the item's committed files (P3 seals).
@@ -503,6 +512,15 @@ pub struct ItemView<'a> {
     pub flags: FlagSet,
     pub seal: SealView,
     pub writable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub locks: Option<Vec<Field>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub pr_url: Option<Box<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub tampered: Option<Vec<SealPathView<'a>>>,
 }
 
 /// One history event, ordered by `(at, file order)` (R3.3).
@@ -688,6 +706,73 @@ pub struct Needs {
     pub confirm_drop: bool,
     pub superseded_by: bool,
     pub pr_ref: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub assignee: Option<bool>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHits {
+    pub ids: Vec<ItemId>,
+    pub at: Millis,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SealChange {
+    Changed,
+    Added,
+    Removed,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SealPathView<'a> {
+    pub path: Cow<'a, str>,
+    pub change: SealChange,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlobInfo {
+    pub size: u64,
+    pub oid: GitSha,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SealPathDiff {
+    pub path: Box<str>,
+    pub change: SealChange,
+    pub text: Option<String>,
+    pub truncated: bool,
+    pub sealed: Option<BlobInfo>,
+    pub current: Option<BlobInfo>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SealChanges {
+    pub item: ItemId,
+    pub sealed_commit: GitSha,
+    pub paths: Vec<SealPathDiff>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restored {
+    pub item: ItemId,
+    pub paths: Vec<SealPathView<'static>>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ItemPath<'a> {
+    pub path: &'a str,
 }
 
 // ---- notes ----
@@ -924,6 +1009,17 @@ pub struct SystemStatus<'a> {
     pub orca: OrcaView<'a>,
     pub sync: SyncView<'a>,
     pub repos: Vec<RepoRow<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub projects: Option<Vec<ProjectRow<'a>>>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ProjectRow<'a> {
+    pub key: &'a str,
+    pub name: &'a str,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1081,6 +1177,9 @@ pub struct RepoRow<'a> {
     pub last_fetch: Option<Millis>,
     pub items: u32,
     pub state: RepoState<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub machine: Option<&'a str>,
 }
 
 /// Screen 12 repo state (R15.2). `command` = the git command the human runs where helpers may prompt.
