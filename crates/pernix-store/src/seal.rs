@@ -11,7 +11,7 @@ use pernix_model::{GitSha, SealCheck};
 use sha2::{Digest as _, Sha256};
 
 use crate::attach::io_err;
-use crate::error::{GitOp, StoreError};
+use crate::error::{Corruption, GitOp, StoreError};
 use crate::git::Git;
 use crate::layout::{SEAL, TMP_PREFIX};
 use crate::text::{Hex, decode_hex};
@@ -152,25 +152,25 @@ const TOTAL_MAX: usize = 512 * 1024;
 /// Binary sniff window: a NUL in it means binary (DS8).
 const SNIFF: usize = 8 * 1024;
 
-/// DS6: the newest commit on the data branch that added `<rel>/seal`, when it is a store commit
-/// (`Pernix-Store: 1` trailer); `None` otherwise (R4.3).
+/// DS6: the newest store commit (`Pernix-Store: 1` trailer) on the data branch that added
+/// `<rel>/seal`, so a hand re-add (a revert) does not hide it; `None` without one (R4.3).
 pub(crate) fn source(git: &Git, data: &Path, rel: &str) -> Result<Option<String>, StoreError> {
     let seal = format!("{rel}/{SEAL}");
     let args = [
         "log",
-        "-1",
         "--diff-filter=A",
-        "--format=%H%x00%(trailers:key=Pernix-Store,valueonly)",
+        "--format=%H %(trailers:key=Pernix-Store,valueonly,separator=%x2C)",
         BRANCH,
         "--",
         &seal,
     ];
     let out = git.run(GitOp::Commit, data, &args)?;
     let text = String::from_utf8_lossy(&out);
-    Ok(text
-        .split_once('\0')
-        .filter(|(_, trailer)| trailer.trim() == "1")
-        .map(|(sha, _)| sha.to_owned()))
+    Ok(text.lines().find_map(|l| {
+        l.split_once(' ')
+            .filter(|(_, trailer)| trailer.trim() == "1")
+            .map(|(sha, _)| sha.to_owned())
+    }))
 }
 
 /// DS6: paths of `<rel>/` differing between the tree of `sealed` and the disk, `seal` included
@@ -198,10 +198,11 @@ pub(crate) fn paths(
         let path = String::from_utf8_lossy(&rec[tab + 1..]);
         if let Some(p) = path.strip_prefix(&prefix) {
             if p.split('/').any(|c| matches!(c, "" | "." | "..")) {
-                return Err(StoreError::Git {
-                    op: GitOp::Commit,
-                    code: None,
-                    stderr: format!("unsafe path in sealed tree: {path}").into(),
+                // Permanent, so not a retryable git failure (review 2 F8).
+                return Err(StoreError::Corrupt {
+                    path: PathBuf::from(&*path),
+                    line: 0,
+                    reason: Corruption::UnsafePath,
                 });
             }
             old.insert(p.to_owned(), oid.into_owned());

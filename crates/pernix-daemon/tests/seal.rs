@@ -237,7 +237,9 @@ async fn tampered_show_restore_and_path() {
     let msg = e["message"].as_str().expect("message");
     assert!(msg.contains("scratch.txt"), "{msg}");
     assert!(
-        msg.contains("Commit or discard the local edit, then restore."),
+        msg.contains(
+            "Commit or discard the local edit, or delete it if git ignores it, then restore."
+        ),
         "{msg}"
     );
     assert!(!msg.contains(&*dir.to_string_lossy()), "{msg}");

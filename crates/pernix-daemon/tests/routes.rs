@@ -417,7 +417,7 @@ async fn seal_and_path_routes_on_an_open_item() {
     assert_eq!(e["detail"]["store"]["code"], "not-tampered", "{e}");
     assert_eq!(
         e["message"],
-        "this item matches its seal; nothing to restore"
+        "this item is not tampered (never sealed, or it matches its seal); nothing to restore"
     );
     for (m, tail) in [("GET", "seal"), ("POST", "seal/restore"), ("GET", "path")] {
         let r = h

@@ -15,7 +15,7 @@ use pernix_model::{
 
 use crate::attach::{self, io_err};
 use crate::crash::{self, CrashPoint};
-use crate::error::{GitOp, StoreError};
+use crate::error::{Corruption, GitOp, StoreError};
 use crate::frontmatter;
 use crate::git::{Git, GitEnv};
 use crate::item_io::{self, Machine, Persisted};
@@ -394,6 +394,9 @@ impl Repo {
 
     /// DS8 show changes of a sealed item.
     pub fn seal_changes(&self, id: ItemId) -> Result<SealChanges, StoreError> {
+        if self.seal_check(id, Millis(0))?.0 == SealCheck::Match {
+            return Err(StoreError::NotTampered { item: id });
+        }
         let (rel, sealed) = self.seal_source(id)?;
         let data = &self.paths.data;
         let diffs = seal::paths(&self.git, data, &rel, &sealed)?;
@@ -422,31 +425,11 @@ impl Repo {
             return Err(StoreError::NotTampered { item: id });
         }
         let rel = item_dir(&login, id);
-        let prefix = format!("{rel}/");
-        let args = [
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--no-renames",
-            // Restore deletes every file the sealed tree lacks; an ignored one has no copy in git.
-            "--ignored=matching",
-            "--",
-            &prefix,
-        ];
-        let out = self.git.run(GitOp::Commit, &self.paths.data, &args)?;
-        let unclean: Vec<PathBuf> = out
-            .split(|&b| b == 0)
-            .filter(|r| r.len() > 3)
-            .map(|r| {
-                let p = String::from_utf8_lossy(&r[3..]);
-                PathBuf::from(p.strip_prefix(&prefix).unwrap_or(&p))
-            })
-            .collect();
+        let unclean = self.unclean(&rel)?;
         if !unclean.is_empty() || self.dirty.contains(&id) {
             return Err(StoreError::Unclean {
                 item: id,
-                paths: unclean.into(),
+                paths: unclean.iter().map(PathBuf::from).collect(),
             });
         }
         let (_, sealed) = self.seal_source(id)?;
@@ -455,9 +438,16 @@ impl Repo {
         let crash = self.crash;
         // The tag lets a reopen finish a killed restore (R4.9).
         let tag = format!("{RESTORE_TAG}{sealed}");
-        self.journal(&[&rel, &tag], now, Some(id), |_, touched| {
+        let written = self.journal(&[&rel, &tag], now, Some(id), |_, touched| {
             write_sealed(&dir, &diffs, &blobs, crash, touched)
-        })?;
+        });
+        if let Err(e) = written {
+            // The dir was clean, so every change in it is this restore's own (review 2 F4).
+            if self.reset_dir(&rel).is_ok() {
+                remove(&self.intent())?;
+            }
+            return Err(e);
+        }
         self.persisted.remove(&id);
         if self.seal_check(id, now)?.0 != SealCheck::Match {
             return Err(StoreError::RestoreIncomplete { item: id });
@@ -488,25 +478,96 @@ impl Repo {
         let rel = String::from_utf8_lossy(rel);
         let data = &self.paths.data;
         let diffs = seal::paths(&self.git, data, &rel, sealed)?;
+        // The killed restore left its paths either untouched or sealed. A path that differs from
+        // both the index and the sealed tree was edited after the kill: keep it (review 2 F5).
+        let foreign: Box<[PathBuf]> = self
+            .unclean(&rel)?
+            .into_iter()
+            .filter(|u| !u.rsplit('/').next().unwrap_or(u).starts_with(TMP_PREFIX))
+            .filter(|u| {
+                let dir = u.ends_with('/');
+                diffs
+                    .iter()
+                    .any(|d| d.path == *u || (dir && d.path.starts_with(u.as_str())))
+            })
+            .map(PathBuf::from)
+            .collect();
+        if !foreign.is_empty() {
+            let id = rel.rsplit('/').next().unwrap_or_default();
+            let item = ItemId::parse(id).map_err(|e| StoreError::Corrupt {
+                path: self.intent(),
+                line: 1,
+                reason: Corruption::Id(e),
+            })?;
+            return Err(StoreError::Unclean {
+                item,
+                paths: foreign,
+            });
+        }
         let blobs = seal::blobs(&self.git, data, &diffs)?;
-        write_sealed(
-            &data.join(&*rel),
-            &diffs,
-            &blobs,
-            self.crash,
-            &mut Vec::new(),
-        )
+        let dir = data.join(&*rel);
+        if let Err(e) = write_sealed(&dir, &diffs, &blobs, self.crash, &mut Vec::new()) {
+            self.reset_dir(&rel)?;
+            return Err(e);
+        }
+        Ok(())
     }
 
-    /// Item dir (worktree-relative) and the store commit that sealed it (R4.3). Never sealed
-    /// (no source, no `seal`): `NotTampered`.
+    /// Item-relative paths under `rel/` that differ between worktree, index and HEAD. Ignored
+    /// files count: restore deletes every file the sealed tree lacks, and an ignored one has no
+    /// copy in git. An ignored dir is listed once, with a trailing `/`.
+    fn unclean(&self, rel: &str) -> Result<Vec<String>, StoreError> {
+        let prefix = format!("{rel}/");
+        let args = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignored=matching",
+            "--",
+            &prefix,
+        ];
+        let out = self.git.run(GitOp::Commit, &self.paths.data, &args)?;
+        Ok(out
+            .split(|&b| b == 0)
+            .filter(|r| r.len() > 3)
+            .map(|r| {
+                let p = String::from_utf8_lossy(&r[3..]);
+                p.strip_prefix(&prefix).unwrap_or(&p).to_owned()
+            })
+            .collect())
+    }
+
+    /// Puts `rel/` back to the index after a failed restore write: new files deleted, changed
+    /// and deleted ones checked out. Callers first make sure no other edit is in the dir.
+    fn reset_dir(&self, rel: &str) -> Result<(), StoreError> {
+        let prefix = format!("{rel}/");
+        let data = &self.paths.data;
+        // No exclude rules given, so ignored files are listed too.
+        let new = self.git.run(
+            GitOp::Save,
+            data,
+            &["ls-files", "-z", "--others", "--", &prefix],
+        )?;
+        for p in new.split(|&b| b == 0).filter(|p| !p.is_empty()) {
+            remove(&data.join(os_path(p)))?;
+        }
+        self.git
+            .run(GitOp::Save, data, &["checkout", "-q", "--", &prefix])?;
+        Ok(())
+    }
+
+    /// Item dir (worktree-relative) and the store commit that sealed it (R4.3). No source and
+    /// the seal check `Match` (never sealed): `NotTampered`.
     fn seal_source(&self, id: ItemId) -> Result<(String, String), StoreError> {
-        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        let (login, _) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
         let rel = item_dir(&login, id);
         let Some(sealed) = seal::source(&self.git, &self.paths.data, &rel)? else {
-            return Err(match fs::symlink_metadata(dir.join(SEAL)) {
-                Err(_) => StoreError::NotTampered { item: id },
-                Ok(_) => StoreError::SealSourceMissing { item: id },
+            return Err(if self.seal_check(id, Millis(0))?.0 == SealCheck::Match {
+                StoreError::NotTampered { item: id }
+            } else {
+                StoreError::SealSourceMissing { item: id }
             });
         };
         Ok((rel, sealed))

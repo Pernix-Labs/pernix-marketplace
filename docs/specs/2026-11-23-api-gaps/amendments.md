@@ -3,7 +3,7 @@
 **Spec ID:** 2026-11-23-api-gaps
 **Design:** [design.md](./design.md)
 
-Record-only. None changes a requirement. `design.md` is approved and frozen, so measured figures and shipped refinements are listed here.
+Record-only. `design.md` is approved and frozen, so measured figures and shipped refinements are listed here. Three deviations below depart from requirement text (R3.8, R9.1, R13.2) and need a human re-gate.
 
 ## Budgets measured (task 15)
 
@@ -39,5 +39,8 @@ Host: Apple M1 Pro, macOS, release build. Times from `cargo test -p pernix-daemo
 - **Store F2 dropped.** The quarantine reason (F2) was dropped because restore refuses unclean item dirs.
 - **Restore re-check.** Restore re-checks every sealed item of the repo, not only the restored one (shortcut).
 - **DS6 seal path included (review 1).** `seal::paths` includes the `seal` file, so a tampered or deleted seal is listed and restored; show changes gives it no text. Sealed-tree paths with an empty, `.` or `..` component are refused (R4.8).
-- **DS9 not-tampered (review 1).** Restore and show changes answer `not-tampered` when the seal check is `Match`, or when the item has no `seal` file and no sealing commit (never sealed); a deleted seal with a sealing commit is restored. The unclean check also refuses ignored files in the item dir.
+- **DS9 not-tampered (review 1, review 2).** Restore and show changes answer `not-tampered` only when the seal check is `Match` (sealed and matching, or never sealed); a deleted seal with a sealing commit is restored, and a terminal item with no seal and no sealing commit is `seal-source-missing`. The unclean check also refuses ignored files in the item dir.
+- **DS6 seal source (review 2).** The source is the newest store commit (`Pernix-Store: 1`) that added `seal`, not the newest add: a seal deleted and re-added by hand (a revert) still restores from the store commit.
+- **DS9 failed restore (review 2).** A restore write that fails puts the item dir back to its committed state and drops the intent. At open, a killed restore is finished only when every edit in the item dir is its own; a path added or edited after the kill is reported `unclean` and the intent dropped without writing.
+- **Refusal texts (review 2).** `not-tampered`: "this item is not tampered (never sealed, or it matches its seal); nothing to restore". `unclean` ends "Commit or discard the local edit, or delete it if git ignores it, then restore." A sealed-tree path with an empty, `.` or `..` component is `corrupt` (500), not `git` (503 retry).
 - **Seal after merge.** After a merge an item's seal reads `unchecked` until restart (existing store behaviour).

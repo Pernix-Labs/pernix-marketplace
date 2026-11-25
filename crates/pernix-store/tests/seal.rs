@@ -225,7 +225,7 @@ fn restore_refusals() {
     );
     assert_eq!(
         StoreError::NotTampered { item: id }.to_string(),
-        "this item matches its seal; nothing to restore"
+        "this item is not tampered (never sealed, or it matches its seal); nothing to restore"
     );
 
     // Not own: the sealed dir moved under another login.
@@ -257,7 +257,7 @@ fn restore_refusals() {
     assert_eq!(e, unclean(&["x.txt"]));
     assert_eq!(
         e.to_string(),
-        "1 local edit(s) in this item: x.txt. Commit or discard the local edit, then restore."
+        "1 local edit(s) in this item: x.txt. Commit or discard the local edit, or delete it if git ignores it, then restore."
     );
 
     // Dirty set: the sealing write is still pending when the dir is edited.
@@ -289,16 +289,174 @@ fn restore_refusals() {
         StoreError::SealSourceMissing { item: id }.to_string(),
         "the commit that sealed this item is not in the pernix branch history; nothing changed"
     );
+}
 
-    // Foreign seal commit: the seal removed and re-added outside the store.
+/// Review 2 F6: a seal removed and re-added outside the store (a hand revert) keeps the older
+/// store commit as its source.
+#[test]
+fn seal_source_is_the_newest_store_add() {
+    let id = rules::id(1);
     let (s, main, data, rel) = setup();
-    let seal = fs::read(data.join(&rel).join("seal")).unwrap();
+    let dir = data.join(&rel);
+    let sealed_files = files(&dir);
     s.ok(&data, &["rm", "-q", &format!("{rel}/seal")]);
     s.ok(&data, &["commit", "-q", "-m", "unseal"]);
-    fs::write(data.join(&rel).join("seal"), seal).unwrap();
+    s.ok(&data, &["revert", "--no-edit", "HEAD"]);
     tamper(&s, &data, &rel);
     let mut a = open(&s, &main, 10);
-    assert_eq!(a.restore_sealed(id, Millis(11)).map(|_| ()), missing);
+    a.restore_sealed(id, Millis(11)).unwrap();
+    assert_eq!(a.seal_check(id, Millis(12)).unwrap().0, SealCheck::Match);
+    assert_eq!(files(&dir), sealed_files);
+}
+
+/// Review 2 F2: show changes of a sealed item whose check is `Match` is refused like restore.
+#[test]
+fn show_changes_of_a_matching_item_is_not_tampered() {
+    let (s, main, _, _) = setup();
+    let a = open(&s, &main, 10);
+    let id = rules::id(1);
+    assert_eq!(
+        a.seal_changes(id).map(|_| ()),
+        Err(StoreError::NotTampered { item: id })
+    );
+}
+
+/// Review 2 F3: a terminal item whose seal is deleted and whose sealing commit is gone reads
+/// `Mismatch`, so show changes and restore say the source is missing (R4.3).
+#[test]
+fn deleted_seal_without_a_source_is_seal_source_missing() {
+    let id = rules::id(1);
+    let (s, main, data, rel) = setup();
+    fs::remove_file(data.join(&rel).join("seal")).unwrap();
+    commit_all(&s, &data, &rel, "unseal");
+    let tree = s.ok(&data, &["rev-parse", "HEAD^{tree}"]);
+    let root = s.ok(&data, &["commit-tree", "-m", "rewritten", tree.trim()]);
+    s.ok(&data, &["update-ref", "refs/heads/pernix", root.trim()]);
+    let mut a = open(&s, &main, 10);
+    assert_eq!(a.seal_check(id, Millis(11)).unwrap().0, SealCheck::Mismatch);
+    let missing = Err(StoreError::SealSourceMissing { item: id });
+    assert_eq!(a.seal_changes(id).map(|_| ()), missing);
+    assert_eq!(a.restore_sealed(id, Millis(12)).map(|_| ()), missing);
+}
+
+/// Item 1 committed tampered (`item.md` changed, `notes.txt` added, `state.json` removed) with
+/// an empty dir standing where `state.json` goes, made read-only so writing it fails after
+/// `item.md` is written. Returns (scratch, main, item dir, sealing sha, tampered files).
+#[cfg(unix)]
+type Files = Vec<(String, Vec<u8>)>;
+
+#[cfg(unix)]
+fn stuck_restore() -> (Scratch, PathBuf, PathBuf, String, Files) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (s, main, data, rel) = setup();
+    let sealed = s.ok(&data, &["rev-parse", "HEAD"]).trim().to_owned();
+    tamper(&s, &data, &rel);
+    let dir = data.join(&rel);
+    let tampered = files(&dir);
+    fs::create_dir_all(dir.join("state.json/deep")).unwrap();
+    fs::set_permissions(dir.join("state.json"), fs::Permissions::from_mode(0o555)).unwrap();
+    (s, main, dir, sealed, tampered)
+}
+
+#[cfg(unix)]
+fn unstick(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(dir.join("state.json"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Review 2 F4: a restore that fails mid-write puts the item dir back to its committed state and
+/// drops the intent, so a retry is not refused by its own partial writes.
+#[cfg(unix)]
+#[test]
+fn failed_restore_write_resets_the_item_dir() {
+    let (s, main, dir, _, tampered) = stuck_restore();
+    let mut a = open(&s, &main, 10);
+    let id = rules::id(1);
+    assert!(matches!(
+        a.restore_sealed(id, Millis(11)),
+        Err(StoreError::Io { .. })
+    ));
+    unstick(&dir);
+    assert_eq!(files(&dir), tampered);
+    assert!(!main.join(".git/pernix/intent").exists());
+    a.restore_sealed(id, Millis(12)).unwrap();
+    assert_eq!(a.seal_check(id, Millis(13)).unwrap().0, SealCheck::Match);
+}
+
+/// Review 2 F4: a killed restore that open cannot finish is reset, reported and dropped.
+#[cfg(unix)]
+#[test]
+fn open_resets_a_restore_it_cannot_finish() {
+    let (s, main, dir, sealed, tampered) = stuck_restore();
+    let rel = format!("alice/items/{}", rules::id(1));
+    // The killed restore had already deleted the added file.
+    fs::remove_file(dir.join("notes.txt")).unwrap();
+    let intent = main.join(".git/pernix/intent");
+    fs::write(&intent, format!("{rel}\0:restore {sealed}")).unwrap();
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: &main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Never,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    let (mut a, reports) = Repo::open(&o, Millis(10)).unwrap();
+    assert!(
+        reports.iter().any(|r| matches!(r, StoreError::Io { .. })),
+        "{reports:?}"
+    );
+    assert!(!intent.exists());
+    unstick(&dir);
+    assert_eq!(files(&dir), tampered);
+    a.restore_sealed(rules::id(1), Millis(11)).unwrap();
+}
+
+/// Review 2 F5: a file added to the item dir between a killed restore and the reopen is never
+/// deleted; open reports the dir unclean and drops the intent without writing.
+#[test]
+fn open_keeps_a_file_added_after_a_killed_restore() {
+    let (s, main, data, rel) = setup();
+    let sealed = s.ok(&data, &["rev-parse", "HEAD"]).trim().to_owned();
+    tamper(&s, &data, &rel);
+    let dir = data.join(&rel);
+    fs::write(main.join(".git/info/exclude"), "*.log\n").unwrap();
+    fs::write(dir.join("mine.txt"), "mine\n").unwrap();
+    fs::write(dir.join("x.log"), "kept\n").unwrap();
+    let before = files(&dir);
+    let intent = main.join(".git/pernix/intent");
+    fs::write(&intent, format!("{rel}\0:restore {sealed}")).unwrap();
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: &main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Never,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    let (_, reports) = Repo::open(&o, Millis(10)).unwrap();
+    let id = rules::id(1);
+    assert!(
+        reports.contains(&StoreError::Unclean {
+            item: id,
+            paths: [PathBuf::from("mine.txt"), PathBuf::from("x.log")].into(),
+        }),
+        "{reports:?}"
+    );
+    assert!(!intent.exists());
+    assert_eq!(files(&dir), before);
 }
 
 #[test]
@@ -564,9 +722,12 @@ fn sealed_tree_path_leaving_the_item_dir_is_refused() {
         ],
     );
     s.ok(&data, &["update-ref", "refs/heads/pernix", c.trim()]);
+    fs::write(data.join(&rel).join("notes.txt"), "x\n").unwrap();
     let a = open(&s, &main, 10);
     let id = rules::id(1);
-    assert!(a.seal_paths(id).is_err());
-    assert!(a.seal_changes(id).is_err());
+    // Permanent corruption of the sealed tree, not a retryable git failure (review 2 F8).
+    let corrupt = |r: Result<(), StoreError>| matches!(r, Err(StoreError::Corrupt { .. }));
+    assert!(corrupt(a.seal_paths(id).map(|_| ())));
+    assert!(corrupt(a.seal_changes(id).map(|_| ())));
     assert!(!data.join(&rel).join("../evil").exists());
 }

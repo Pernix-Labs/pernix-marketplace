@@ -178,6 +178,8 @@ pub enum Corruption {
     Name,
     Seq(HistoryError),
     Schema,
+    /// A sealed-tree path with an empty, `.` or `..` component (R4.8).
+    UnsafePath,
 }
 
 /// The git step that failed.
@@ -217,6 +219,7 @@ impl fmt::Display for Corruption {
             Self::Name => f.write_str("unknown name"),
             Self::Seq(e) => write!(f, "bad history order ({e:?})"),
             Self::Schema => f.write_str("bad schema marker"),
+            Self::UnsafePath => f.write_str("sealed tree path leaves the item dir"),
         }
     }
 }
@@ -327,10 +330,12 @@ impl fmt::Display for StoreError {
                 "git user.name or user.email is unset — set both, pending writes are kept",
             ),
             Self::NotFound { item } => write!(f, "item {item} not found — refresh the board"),
-            Self::NotTampered { .. } => f.write_str("this item matches its seal; nothing to restore"),
+            Self::NotTampered { .. } => f.write_str(
+                "this item is not tampered (never sealed, or it matches its seal); nothing to restore",
+            ),
             Self::Unclean { paths, .. } => write!(
                 f,
-                "{} local edit(s) in this item: {}. Commit or discard the local edit, then restore.",
+                "{} local edit(s) in this item: {}. Commit or discard the local edit, or delete it if git ignores it, then restore.",
                 paths.len(),
                 Paths(paths)
             ),
