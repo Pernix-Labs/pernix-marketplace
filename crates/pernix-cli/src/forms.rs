@@ -23,6 +23,7 @@ pub const SEARCH: (&str, &str) = ("GET", "/api/board/search");
 pub const CREATE: (&str, &str) = ("POST", "/api/items");
 pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
+pub const READ: (&str, &str) = ("POST", "/api/items/{id}/threads/{th}/read");
 pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
 pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
 pub const ITEM_PATH: (&str, &str) = ("GET", "/api/items/{id}/path");
@@ -174,6 +175,7 @@ pub const FORMS: &[Form] = &[
     c(&["thread", "reply"], CmdTag::Reply),
     c(&["thread", "resolve"], CmdTag::ResolveThread),
     c(&["thread", "reopen"], CmdTag::ReopenThread),
+    f(&["thread", "read"], READ),
     c(&["item", "branch"], CmdTag::RecordBranch),
     c(&["item", "pushed"], CmdTag::RecordPush),
     c(&["review", "record"], CmdTag::RecordReview),

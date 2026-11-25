@@ -13,12 +13,12 @@ use pernix_model::text::{
     check_reason, check_title, check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    LoginRequest, LoginsRequest, PushPolicyRequest, RenderRequest, RepoRequest,
+    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
     ContentHash, CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
-    Skips, StartArgs, StartAssignee, Status, TextField, Verdict, Via, Waiver,
+    Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -37,6 +37,8 @@ pub struct Route {
     pub id: Option<Ref>,
     /// Query string without `?` (board filters).
     pub query: Option<Box<str>>,
+    /// Fills `{th}`.
+    pub thread: Option<ThreadId>,
 }
 
 impl Route {
@@ -46,6 +48,7 @@ impl Route {
             path,
             id,
             query: None,
+            thread: None,
         }
     }
 
@@ -845,6 +848,19 @@ fn thread(p: &mut Plan, t: &cli::Thread) -> Result<(), Usage> {
         T::Reopen(r) => {
             let kind = CommandKind::ReopenThread { thread: r.thread };
             p.steps.push(command(r.id, &kind, vec![]));
+        }
+        T::Read(r) => {
+            let mut route = Route::new(forms::READ, Some(Ref::Id(r.id)));
+            route.thread = Some(r.thread);
+            let body = MarkRead { up_to: r.up_to };
+            p.steps.push(Step::Mutate {
+                route,
+                body: BodyT {
+                    json: json(&body),
+                    holes: Vec::new(),
+                },
+            });
+            p.shape = Shape::ReadMark;
         }
     }
     Ok(())

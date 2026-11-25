@@ -295,6 +295,43 @@ fn marks_are_per_viewer() {
 }
 
 #[test]
+fn own_post_marks_thread_read() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = env.item(&mut core);
+    let th = env.open(&mut core, id, &bot());
+    env.reply(&mut core, id, th, &bot());
+    let a = env.run(
+        &mut core,
+        id,
+        CommandKind::Reply {
+            thread: th,
+            post: post("a"),
+        },
+        &Actor::Human,
+    );
+    // Applied view already carries the moved mark.
+    assert_eq!(a["itemView"]["threads"][0]["unread"], false);
+    let v = view(&mut core, id, &Actor::Human);
+    assert_eq!(unread(&v).1, [false, false, false]);
+    let text = std::fs::read_to_string(env.reads_file()).unwrap();
+    assert!(text.contains(&post_id(&v, 2).to_string()), "{text}");
+    env.reply(&mut core, id, th, &bot());
+    assert_eq!(
+        unread(&view(&mut core, id, &Actor::Human)).1,
+        [false, false, false, true]
+    );
+    // A thread the human opens is marked at the opening post; agent posts move nothing.
+    env.open(&mut core, id, &Actor::Human);
+    env.open(&mut core, id, &bot());
+    let v = view(&mut core, id, &Actor::Human);
+    let opening = v["threads"][1]["posts"][0]["id"].as_str().unwrap();
+    let text = std::fs::read_to_string(env.reads_file()).unwrap();
+    assert!(text.contains(opening), "{text}");
+    assert_eq!(v["threads"][2]["unread"], true);
+}
+
+#[test]
 fn marks_written_atomically_in_data_dir() {
     let env = Env::new();
     let tmp = env.data.join("reads.json.tmp");
@@ -411,7 +448,11 @@ fn damaged_marks_never_block_reads_or_posts() {
     let id = env.item(&mut core);
     let th = env.open(&mut core, id, &bot());
     env.reply(&mut core, id, th, &Actor::Human);
-    assert_eq!(unread(&view(&mut core, id, &Actor::Human)).1, [true, false]);
+    // Own post marks the thread read; the failed write keeps the mark in memory (R2.17).
+    assert_eq!(
+        unread(&view(&mut core, id, &Actor::Human)).1,
+        [false, false]
+    );
     drop(core);
     std::fs::write(env.reads_file(), "[]").unwrap();
     let mut core = env.core();

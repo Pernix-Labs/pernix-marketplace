@@ -535,6 +535,7 @@ impl Core {
         self.after_write(&item, status, counted, now);
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
+        self.own_post_read(&item, &cmd.kind, actor);
         let len = item.history.len();
         self.write_applied(
             slot,
@@ -1640,6 +1641,26 @@ impl Core {
             thread: th,
             up_to: self.reads.mark(id, th).unwrap_or(t.posts[ix].id),
         })
+    }
+
+    /// R2.6: a human post marks its thread read up to that post. Not a command (R2.7, R2.8). A
+    /// failed write is logged and the mark kept in memory; the post never fails (R2.17).
+    fn own_post_read(&mut self, item: &Item, kind: &pernix_model::CommandKind, actor: &Actor) {
+        use pernix_model::CommandKind as K;
+        let th = match kind {
+            K::OpenThread(_) if matches!(actor, Actor::Human) => item.threads.last(),
+            K::Reply { thread, .. } if matches!(actor, Actor::Human) => {
+                item.threads.iter().find(|t| t.id == *thread)
+            }
+            _ => return,
+        };
+        if let Some(t) = th
+            && let Some(ix) = t.posts.len().checked_sub(1)
+            && self.reads.advance(item.id, t.id, &t.posts, ix)
+            && let Err(e) = self.reads.save(&self.cfg.data)
+        {
+            eprintln!("pernix: read marks: {e}");
+        }
     }
 
     /// Watch journal damage found at start (system status): when, bytes moved aside.

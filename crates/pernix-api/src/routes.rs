@@ -22,12 +22,13 @@ use pernix_engine::verify::{Claim, NotVerified, verify_claim};
 use pernix_engine::{Clock, Core, CoreError, Entropy};
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
-    self, AuthReason, BoardQuery, EventsQuery, LoginRequest, LoginsRequest, PushPolicyRequest,
-    RenderRequest, RepoRequest, SessionExchange, StartsAtLogin, UiState, VerifyReason,
+    self, AuthReason, BoardQuery, EventsQuery, LoginRequest, LoginsRequest, MarkRead,
+    PushPolicyRequest, RenderRequest, RepoRequest, SessionExchange, StartsAtLogin, UiState,
+    VerifyReason,
 };
 use pernix_model::{
     Action, Actor, AttachmentId, Channel, Command, CommandKind, CreateItem, IdemKey, ItemId,
-    MediaType, Millis, RuleError, StartArgs, StartAssignee,
+    MediaType, Millis, RuleError, StartArgs, StartAssignee, ThreadId,
 };
 use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
@@ -174,6 +175,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/items", On::Both),
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
+    r("POST", "/api/items/{id}/threads/{th}/read", On::Both),
     r("GET", "/api/items/{id}/seal", On::Both),
     r("POST", "/api/items/{id}/seal/restore", On::Both),
     r("GET", "/api/items/{id}/path", On::Both),
@@ -210,6 +212,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/seal/restore", post(restore))
         .route("/api/items/{id}/path", get(item_path))
         .route("/api/items/{id}/commands", post(command))
+        .route("/api/items/{id}/threads/{th}/read", post(mark_read))
         .route("/api/items/{id}/uploads", post(uploads))
         .route("/api/items/{id}/attachments/{at}", get(attachment))
         .route("/api/items/{id}/attachments/{at}/rendered", get(rendered))
@@ -814,6 +817,23 @@ async fn item(
     .await
 }
 
+/// Moves the viewer's read mark (DS6): no command, no event, no repo write (R2.7, R2.8).
+async fn mark_read(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Path((id, th)): Path<(String, String)>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let id = item_id(&id)?;
+    let th = ThreadId::parse(&th).map_err(|_| ApiError::BadRequest("thread"))?;
+    let req: MarkRead = parse(body, JSON_MAX)?;
+    with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.mark_read(id, th, req.up_to, &who.actor)?))
+    })
+    .await
+}
+
 /// DS8 show changes; any authenticated reader.
 async fn seal(
     _g: Gate,
@@ -1232,7 +1252,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 26);
+        assert_eq!(ROUTES.len(), 27);
     }
 
     #[test]

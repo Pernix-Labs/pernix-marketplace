@@ -7,9 +7,9 @@ use std::io::{self, Write};
 
 use pernix_model::wire::{
     ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemPath,
-    ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, Rendered, RepoState,
-    Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
-    ThreadStateView, VerifyReason,
+    ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
+    RepoState, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged,
+    SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{FlagSet, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,8 @@ pub enum Shape {
     Seal,
     /// `item restore`; its human-only refusal gets restore text (Q-D1).
     Restore,
+    /// `thread read`; its agent refusal gets mark-read text (DS4).
+    ReadMark,
     Other,
 }
 
@@ -119,6 +121,10 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
                 r.item,
                 seal_paths(&r.paths)
             ))
+        }
+        Shape::ReadMark => {
+            let r: ReadMark = decode(&v)?;
+            w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
         Shape::Other => other(out, &v),
     }
@@ -431,6 +437,9 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
                 ThreadStateView::Resolved { .. } => "resolved",
             };
             let _ = write!(s, "{}  {state}", t.id);
+            if t.unread == Some(true) {
+                s.push_str("  unread");
+            }
             if let Some(title) = t.title {
                 let _ = write!(s, "  {title}");
             }
@@ -729,6 +738,21 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
             return Ok(crate::exit::code(e.kind));
         }
     }
+    if shape == Shape::ReadMark {
+        let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+        let e: Error<'_> = decode(&v)?;
+        if let ErrorDetail::BadRequest {
+            field: "viewer", ..
+        } = &e.detail
+        {
+            w(writeln!(
+                err,
+                "{}: read marks are kept for the human only",
+                name(&e.kind)
+            ))?;
+            return Ok(crate::exit::code(e.kind));
+        }
+    }
     error(err, body)
 }
 
@@ -808,6 +832,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(String::from_utf8(o).unwrap(), "/x/items/it_1\n");
+    }
+
+    /// DS4: `thread read` agent refusal text; other `bad-request` fields keep the generic text.
+    #[test]
+    fn read_mark_refusal_text() {
+        let body = br#"{"kind":"bad-request","detail":{"bad-request":{"field":"viewer"}},"message":"bad viewer"}"#;
+        let mut e = Vec::new();
+        let code = refusal(&mut e, body, Shape::ReadMark).unwrap();
+        assert_eq!(
+            String::from_utf8(e).unwrap(),
+            "bad-request: read marks are kept for the human only\n"
+        );
+        let mut e = Vec::new();
+        assert_eq!(refusal(&mut e, body, Shape::Other), Ok(code));
+        assert!(!String::from_utf8(e).unwrap().contains("human only"));
+    }
+
+    #[test]
+    fn read_mark_text() {
+        let body = br#"{"item":"it_3f9a01c201","thread":"th_3f9a01c201","upTo":"po_3f9a01c203"}"#;
+        let mut o = Vec::new();
+        human(&mut o, Shape::ReadMark, body, Opts::default()).unwrap();
+        assert_eq!(
+            String::from_utf8(o).unwrap(),
+            "th_3f9a01c201 read up to po_3f9a01c203\n"
+        );
     }
 
     /// Q-D1: restore's human-only refusal prints restore text; other shapes keep the rule text.

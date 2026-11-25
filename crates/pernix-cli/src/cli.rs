@@ -8,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, LineRange};
 use pernix_model::{
     AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
-    ItemId, ItemType, ModelName, NewDependency, NoteId, PrVerdict, ProjectKey, RepoKey, Skips,
-    Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
+    ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectKey, RepoKey,
+    Skips, Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -561,6 +561,8 @@ pub enum Thread {
     Resolve(ThreadResolve),
     /// POST /api/items/{id}/commands
     Reopen(ThreadRef),
+    /// POST /api/items/{id}/threads/{th}/read
+    Read(ThreadRead),
 }
 
 #[derive(Debug, Args)]
@@ -620,6 +622,17 @@ pub struct ThreadRef {
     pub id: ItemId,
     #[arg(value_parser = de::<ThreadId>)]
     pub thread: ThreadId,
+}
+
+#[derive(Debug, Args)]
+pub struct ThreadRead {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<ThreadId>)]
+    pub thread: ThreadId,
+    /// Mark read up to this post (default: the newest).
+    #[arg(long, value_parser = de::<PostId>)]
+    pub up_to: Option<PostId>,
 }
 
 #[derive(Debug, Subcommand)]

@@ -10,8 +10,8 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::{claim_env, env_ref, expect, pernix, world};
 use pernix_model::wire::{
-    Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, Rendered,
-    Revoked, SessionToken, Staged, SystemStatus,
+    Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
+    Rendered, Revoked, SessionToken, Staged, SystemStatus,
 };
 use serde_json::Value;
 
@@ -848,6 +848,68 @@ fn thread_open_title_flag_and_show_line() {
         "{text}"
     );
     assert!(lines.contains(&format!("{plain}  open").as_str()), "{text}");
+}
+
+/// DS11: `thread read` marks the thread read (text and `--json`), `item show` drops `  unread`;
+/// an agent gets the human-only text; an unknown `--up-to` post is refused.
+#[test]
+fn thread_read_command_and_unread_show_line() {
+    let (d, fakes) = world("cli-read", &[A]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let x = w.create("one-off", "Reads");
+    // Past the read baseline (daemon start on a frozen clock).
+    d.clock.advance(1_000);
+    let t = w.ok(Some(A), &["thread", "open", &x, "--body", "question"]);
+    let th = id_of(&t, "threads");
+    let po = t["itemView"]["threads"][0]["posts"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let show = || expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    let text = show();
+    assert!(
+        text.lines().any(|l| l == format!("{th}  open  unread")),
+        "{text}"
+    );
+    let env = claim_env(A);
+    let o = pernix(&d, &fakes, &["thread", "read", &x, &th], &env_ref(&env));
+    assert_eq!(o.status.code(), Some(15));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "bad-request: read marks are kept for the human only\n"
+    );
+    let o = pernix(
+        &d,
+        &fakes,
+        &["thread", "read", &x, &th, "--up-to", "po_0000000000"],
+        &[],
+    );
+    assert_eq!(o.status.code(), Some(15));
+    assert_eq!(
+        expect(&d, &fakes, &[], &["thread", "read", &x, &th], 0),
+        format!("{th} read up to {po}\n")
+    );
+    let v = roundtrip!(
+        ReadMark,
+        expect(
+            &d,
+            &fakes,
+            &[],
+            &["--json", "thread", "read", &x, &th, "--up-to", &po],
+            0
+        )
+    );
+    assert_eq!(v["upTo"], po.as_str());
+    let text = show();
+    assert!(text.lines().any(|l| l == format!("{th}  open")), "{text}");
 }
 
 /// R3.4: `--findings` reaches the request and the round; out-of-range values are usage errors.

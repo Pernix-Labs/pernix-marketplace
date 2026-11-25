@@ -797,6 +797,7 @@ fn health_only(global: &Global, env: &Env, out: &mut dyn Write, err: &mut dyn Wr
             path,
             id: None,
             query: None,
+            thread: None,
         })],
         terminal: claim(env),
         agent: agent(env),

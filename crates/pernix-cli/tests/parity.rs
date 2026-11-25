@@ -65,7 +65,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 26);
+    assert_eq!(ROUTES.len(), 27);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -245,6 +245,48 @@ fn clap_leaves_match_forms() {
             .any(|a| a.get_long() == Some("version")),
         "--version must stay the main.rs fast path"
     );
+}
+
+/// R7.5: the mark-read route is one form, `thread read`, planned as one unkeyed POST that
+/// fills `{th}`.
+#[test]
+fn thread_read_route_has_a_form() {
+    let route = ("POST", "/api/items/{id}/threads/{th}/read");
+    assert!(
+        ROUTES
+            .iter()
+            .any(|r| r.on == On::Both && (r.method, r.path) == route)
+    );
+    let rows: Vec<_> = FORMS.iter().filter(|f| f.route == Some(route)).collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].words, ["thread", "read"]);
+    let env = pernix_cli::Env::default();
+    for (extra, body) in [
+        (&[][..], "{}"),
+        (
+            &["--up-to", "po_3f9a01c203"][..],
+            r#"{"upTo":"po_3f9a01c203"}"#,
+        ),
+    ] {
+        let args = ["pernix", "thread", "read", "it_3f9a01c201", "th_3f9a01c201"]
+            .into_iter()
+            .chain(extra.iter().copied())
+            .map(Into::into);
+        let cli = pernix_cli::cli::parse(args).expect("parses");
+        let plan = pernix_cli::build::plan(&cli.cmd, &cli.global, &env).expect("plans");
+        assert_eq!(plan.keyed(), 0);
+        match plan.steps.as_slice() {
+            [pernix_cli::build::Step::Mutate { route: r, body: b }] => {
+                assert_eq!((r.method, r.path), route);
+                assert_eq!(
+                    r.thread.map(|t| t.to_string()).as_deref(),
+                    Some("th_3f9a01c201")
+                );
+                assert_eq!(String::from_utf8_lossy(&b.json), body);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 /// R4.11: show changes, restore and item path are one form each on their own route.
