@@ -587,6 +587,7 @@ fn s03_late_edits_for_sealed_item_go_to_quarantine() {
         needs_reply: false,
         images: Box::new([]),
         cites: Box::new([]),
+        title: None,
     };
     apply(
         &mut it,

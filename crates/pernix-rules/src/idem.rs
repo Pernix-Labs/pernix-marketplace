@@ -414,9 +414,13 @@ impl Fingerprint for CommandKind {
             C::ReopenThread { thread } => h.tag(26).put(thread),
             C::RecordBranch { branch } => h.tag(27).put(branch),
             C::RecordPush { sha } => h.tag(28).put(sha),
-            C::RecordReview { report, verdict } => h.tag(29).put(report).put(verdict),
+            C::RecordReview {
+                report, verdict, ..
+            } => h.tag(29).put(report).put(verdict),
             C::RecordQaCases { file, paths } => h.tag(30).put(file).put(paths),
-            C::RecordCaseReview { report, verdict } => h.tag(31).put(report).put(verdict),
+            C::RecordCaseReview {
+                report, verdict, ..
+            } => h.tag(31).put(report).put(verdict),
             C::RecordRun {
                 report,
                 head,

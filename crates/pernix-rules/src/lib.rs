@@ -32,6 +32,7 @@ pub use deps::{EdgeState, edge_state, merge_ready};
 pub use fields::locks;
 pub use flags::flags;
 pub use idem::{Fingerprint, Fnv, fingerprint};
+pub use review::ROUND_CAP;
 pub use roles::roles;
 pub use table::{Inputs, MoveOption, MoveVerdict, Row, TRANSITIONS, Target, moves, next_stage};
 pub use threads::{Turn, turn};

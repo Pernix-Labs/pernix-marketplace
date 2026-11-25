@@ -669,6 +669,7 @@ fn read_thread(
         at,
         state: state.map_or(ThreadState::Open, |s| s.0),
         posts,
+        title: None,
     };
     Ok((t, snap))
 }

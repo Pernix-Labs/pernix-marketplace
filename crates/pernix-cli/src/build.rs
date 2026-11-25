@@ -196,6 +196,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             let kind = CommandKind::RecordReview {
                 report,
                 verdict: r.verdict,
+                findings: None,
             };
             p.steps.push(command(r.id, &kind, vec![fill]));
         }
@@ -801,6 +802,7 @@ fn post(
         needs_reply: a.needs_reply,
         images: images.into(),
         cites: a.cite.clone().into(),
+        title: None,
     };
     Ok((post, holes))
 }
@@ -906,6 +908,7 @@ fn qa(p: &mut Plan, q: &cli::Qa) -> Result<(), Usage> {
             let kind = CommandKind::RecordCaseReview {
                 report,
                 verdict: r.verdict,
+                cases: None,
             };
             p.steps.push(command(r.id, &kind, vec![f]));
         }

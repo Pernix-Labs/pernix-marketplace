@@ -30,6 +30,8 @@ pub struct QaState {
     pub rejections: u8,
     pub overrides: u8,
     pub held_since: Option<Millis>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub case_reviews: Vec<CaseReview>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -79,4 +81,15 @@ pub enum FailClass {
 pub struct Waiver {
     pub reason: Box<str>,
     pub follow_up: ItemId,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaseReview {
+    pub case: Box<str>,
+    pub verdict: Verdict,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub note: Option<Box<str>>,
 }

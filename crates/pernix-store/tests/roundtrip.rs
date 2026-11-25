@@ -755,6 +755,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                     report: report.map(id5),
                     reviewer: by.map(ar),
                     verdict: v.map(verdict),
+                    findings: None,
                 })
                 .collect(),
             rejections: s.review.0,
@@ -811,6 +812,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             rejections: s.qa.4,
             overrides: s.qa.5,
             held_since: s.qa.6,
+            case_reviews: Vec::new(),
         },
         pr: s.pr.map(
             |(
@@ -929,6 +931,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                         cites: cites.into_iter().map(id5).collect(),
                     })
                     .collect(),
+                title: None,
             })
             .collect(),
         notes: r
@@ -1098,6 +1101,7 @@ fn new_post(b: u8) -> NewPost {
         } else {
             Box::new([])
         },
+        title: None,
     }
 }
 
@@ -1247,6 +1251,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         29 => C::RecordReview {
             report: new_att(p),
             verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
+            findings: None,
         },
         30 => C::RecordQaCases {
             file: new_att(p),
@@ -1259,6 +1264,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
         31 => C::RecordCaseReview {
             report: new_att(p),
             verdict: [Verdict::Pass, Verdict::ChangesRequested][usize::from(q % 2)],
+            cases: None,
         },
         32 => C::RecordRun {
             report: new_att(p),

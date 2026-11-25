@@ -44,6 +44,7 @@ fn review(verdict: Verdict) -> CommandKind {
     CommandKind::RecordReview {
         report: file(),
         verdict,
+        findings: None,
     }
 }
 
@@ -205,6 +206,7 @@ fn markdown_report_needs_line_count() {
     let kind = CommandKind::RecordReview {
         report,
         verdict: Verdict::Pass,
+        findings: None,
     };
     assert_eq!(
         run(&mut it, 1, kind, &rv(), &b).unwrap_err(),

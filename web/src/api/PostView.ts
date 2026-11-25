@@ -2,4 +2,4 @@
 import type { ActorView } from "./ActorView";
 import type { Millis } from "./Millis";
 
-export type PostView = { id: string, author: ActorView, at: Millis, body: string, bodyHtml: string, needsReply: boolean, images: Array<string>, cites: Array<string>, };
+export type PostView = { id: string, author: ActorView, at: Millis, body: string, bodyHtml: string, needsReply: boolean, images: Array<string>, cites: Array<string>, unread?: boolean, };

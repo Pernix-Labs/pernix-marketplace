@@ -4,4 +4,4 @@ import type { Millis } from "./Millis";
 import type { PostView } from "./PostView";
 import type { ThreadStateView } from "./ThreadStateView";
 
-export type ThreadView = { id: string, openedBy: ActorView, at: Millis, state: ThreadStateView, posts: Array<PostView>, };
+export type ThreadView = { id: string, openedBy: ActorView, at: Millis, state: ThreadStateView, posts: Array<PostView>, title?: string | null, unread?: boolean, };

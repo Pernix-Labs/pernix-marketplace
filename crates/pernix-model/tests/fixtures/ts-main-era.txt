@@ -1,0 +1,852 @@
+== Action.ts
+import type { Status } from "./Status";
+
+export type Action = "create" | { "move": Status } | "start" | "override" | "edit-title" | "edit-description" | "edit-agent-model" | "edit-effort" | "edit-type" | "add-dependency" | "remove-dependency" | "set-skips" | "set-auto-approve" | "set-auto-merge" | "grant-merge" | "revoke-merge" | "add-attachment" | "upload-doc" | "submit-doc" | "approve-doc" | "add-note" | "edit-note" | "delete-note" | "request-changes" | "open-thread" | "reply" | "resolve-thread" | "reopen-thread" | "record-branch" | "record-push" | "record-review" | "record-qa-cases" | "record-case-review" | "record-run" | "waive-case" | "record-ci" | "record-conflict" | "record-merged" | "record-verdict" | "record-cleanup" | "end-assignment" | "pause" | "resume" | "record-ruling" | "mint-session" | "revoke-session" | "set-push-policy" | "bind-login" | "set-logins";
+== ActorRef.ts
+
+export type ActorRef = "human" | "system" | { "agent": number };
+== ActorView.ts
+
+export type ActorView = "human" | "system" | { "agent": { handle: string, agent: string, model: string, foreman: boolean, } };
+== AgentActor.ts
+
+export type AgentActor = { handle: string, agent: string, model: string, foreman: boolean, };
+== AgentModelChange.ts
+
+export type AgentModelChange = { from: [string | null, string | null], to: [string | null, string | null], };
+== Applied.ts
+import type { EventView } from "./EventView";
+import type { ItemView } from "./ItemView";
+
+export type Applied = { item: string, replayed: boolean, events: Array<EventView>, itemView: ItemView | null, };
+== Approval.ts
+import type { Approver } from "./Approver";
+import type { Millis } from "./Millis";
+import type { Via } from "./Via";
+
+export type Approval = { by: Approver, via: Via, quote: string | null, at: Millis, hash: string, };
+== Approver.ts
+
+export type Approver = "human" | "foreman";
+== Assignee.ts
+
+export type Assignee = "none" | "human" | { "agent": number };
+== AssigneeView.ts
+
+export type AssigneeView = "none" | "human" | { "agent": { handle: string, agent: string, model: string, } };
+== AssignmentEnd.ts
+import type { EndReason } from "./EndReason";
+import type { Millis } from "./Millis";
+
+export type AssignmentEnd = { at: Millis, reason: EndReason, 
+cause: string | null, };
+== AssignmentStart.ts
+import type { AgentActor } from "./AgentActor";
+
+export type AssignmentStart = { dispatch: string, task: string, worktree: string, actor: AgentActor, };
+== AssignmentView.ts
+import type { ActorView } from "./ActorView";
+import type { AssignmentEnd } from "./AssignmentEnd";
+import type { Millis } from "./Millis";
+import type { Pause } from "./Pause";
+import type { WorktreeFate } from "./WorktreeFate";
+
+export type AssignmentView = { dispatch: string, task: string, worktree: string, actor: ActorView, started: Millis, end: AssignmentEnd | null, lastPushed: string | null, pause: Pause | null, worktreeFate: WorktreeFate | null, };
+== AttachmentKind.ts
+import type { DocKind } from "./DocKind";
+
+export type AttachmentKind = "file" | "image" | { "spec-doc": DocKind } | { "review-report": number } | "qa-cases" | "qa-case-review" | "qa-run";
+== AttachmentView.ts
+import type { ActorView } from "./ActorView";
+import type { AttachmentKind } from "./AttachmentKind";
+import type { MediaType } from "./MediaType";
+import type { Millis } from "./Millis";
+import type { Origin } from "./Origin";
+
+export type AttachmentView = { id: string, name: string, media: MediaType, size: number, hash: string, lines: number | null, kind: AttachmentKind, origin: Origin, by: ActorView, at: Millis, };
+== AuthReason.ts
+
+export type AuthReason = "missing-token" | "bad-token" | "session-ended" | "link-invalid" | "bad-origin";
+== BlobInfo.ts
+
+export type BlobInfo = { size: number, oid: string, };
+== Board.ts
+import type { BoardEntry } from "./BoardEntry";
+import type { Millis } from "./Millis";
+
+export type Board = { entries: Array<BoardEntry>, at: Millis, };
+== BoardEntry.ts
+import type { AssigneeView } from "./AssigneeView";
+import type { DocGate } from "./DocGate";
+import type { Flag } from "./Flag";
+import type { ItemType } from "./ItemType";
+import type { Millis } from "./Millis";
+import type { MoveView } from "./MoveView";
+import type { SealView } from "./SealView";
+import type { Status } from "./Status";
+
+export type BoardEntry = { id: string, type: ItemType, title: string, status: Status, statusSince: Millis, assignee: AssigneeView, agent: string | null, model: string | null, repo: string, project: string, login: string, gates: [DocGate, DocGate, DocGate] | null, seal: SealView, flags: Array<Flag>, writable: boolean, error: string | null, moves?: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], };
+== BoardQuery.ts
+
+export type BoardQuery = { project: string | null, repo: string | null, };
+== CaseOutcome.ts
+import type { FailClass } from "./FailClass";
+
+export type CaseOutcome = "pass" | { "fail": FailClass } | "blocked";
+== CaseResult.ts
+import type { CaseOutcome } from "./CaseOutcome";
+import type { Waiver } from "./Waiver";
+
+export type CaseResult = { case: string, outcome: CaseOutcome, waiver: Waiver | null, };
+== Channel.ts
+
+export type Channel = "ui" | "cli-human" | "cli-terminal" | "system" | "unknown";
+== Check.ts
+import type { CheckState } from "./CheckState";
+import type { Millis } from "./Millis";
+
+export type Check = { name: string, state: CheckState, url?: string, at: Millis, };
+== CheckState.ts
+
+export type CheckState = "pass" | "fail" | "running";
+== Ci.ts
+import type { RedCause } from "./RedCause";
+
+export type Ci = "pending" | "green" | { "red": RedCause };
+== CliRouted.ts
+
+export type CliRouted = { method: string, reason: string, floorS: number, };
+== CmdTag.ts
+
+export type CmdTag = "create" | "move" | "start" | "override" | "edit-title" | "edit-description" | "edit-agent-model" | "edit-effort" | "edit-type" | "add-dependency" | "remove-dependency" | "set-skips" | "set-auto-approve" | "set-auto-merge" | "grant-merge" | "revoke-merge" | "add-attachment" | "upload-doc" | "submit-doc" | "approve-doc" | "add-note" | "edit-note" | "delete-note" | "request-changes" | "open-thread" | "reply" | "resolve-thread" | "reopen-thread" | "record-branch" | "record-push" | "record-review" | "record-qa-cases" | "record-case-review" | "record-run" | "waive-case" | "record-ci" | "record-conflict" | "record-merged" | "record-verdict" | "record-cleanup" | "end-assignment" | "pause" | "resume" | "record-ruling";
+== CommandKind.ts
+import type { CaseResult } from "./CaseResult";
+import type { Check } from "./Check";
+import type { Ci } from "./Ci";
+import type { DocKind } from "./DocKind";
+import type { Effort } from "./Effort";
+import type { EndReason } from "./EndReason";
+import type { ItemType } from "./ItemType";
+import type { LineRange } from "./LineRange";
+import type { MoveArgs } from "./MoveArgs";
+import type { NewAttachment } from "./NewAttachment";
+import type { NewPost } from "./NewPost";
+import type { PrVerdict } from "./PrVerdict";
+import type { Stage } from "./Stage";
+import type { StartArgs } from "./StartArgs";
+import type { Until } from "./Until";
+import type { Verdict } from "./Verdict";
+import type { Via } from "./Via";
+import type { Waiver } from "./Waiver";
+import type { WorktreeFate } from "./WorktreeFate";
+
+export type CommandKind = { "kind": "move" } & MoveArgs | { "kind": "start" } & StartArgs | { "kind": "override", reason: string, } | { "kind": "edit-title", title: string, } | { "kind": "edit-description", description: string, } | { "kind": "edit-agent-model", agent: string | null, model: string | null, } | { "kind": "edit-effort", effort: Effort | null, } | { "kind": "edit-type", type: ItemType, } | { "kind": "add-dependency", target: string, until: Until, } | { "kind": "remove-dependency", target: string, } | { "kind": "set-skips", skips: Array<Stage>, reason: string, } | { "kind": "set-auto-approve", set: Array<DocKind>, } | { "kind": "set-auto-merge", on: boolean, } | { "kind": "grant-merge" } | { "kind": "revoke-merge" } | { "kind": "add-attachment" } & NewAttachment | { "kind": "upload-doc", doc: DocKind, file: NewAttachment, } | { "kind": "submit-doc", doc: DocKind, } | { "kind": "approve-doc", doc: DocKind, 
+hash: string, via: Via, quote: string | null, } | { "kind": "add-note", target: string, lines: LineRange, body: string, } | { "kind": "edit-note", note: string, body: string, } | { "kind": "delete-note", note: string, } | { "kind": "request-changes", target: string, } | { "kind": "open-thread" } & NewPost | { "kind": "reply", thread: string, post: NewPost, } | { "kind": "resolve-thread", thread: string, note: string | null, } | { "kind": "reopen-thread", thread: string, } | { "kind": "record-branch", branch: string, } | { "kind": "record-push", sha: string, } | { "kind": "record-review", report: NewAttachment, verdict: Verdict, } | { "kind": "record-qa-cases", file: NewAttachment, paths: Array<string>, } | { "kind": "record-case-review", report: NewAttachment, verdict: Verdict, } | { "kind": "record-run", report: NewAttachment, head: string, cases: Array<CaseResult>, } | { "kind": "waive-case", 
+run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: string, ci: Ci, checks?: Array<Check>, runUrl?: string, } | { "kind": "record-conflict", conflict: boolean, } | { "kind": "record-merged", sha: string, } | { "kind": "record-verdict", verdict: PrVerdict, } | { "kind": "record-cleanup", fates: Array<WorktreeFate>, } | { "kind": "end-assignment", reason: EndReason, cause: string | null, } | { "kind": "pause", sha: string | null, note: string | null, } | { "kind": "resume" } | { "kind": "record-ruling", quote: string, };
+== CreateItem.ts
+import type { DocKind } from "./DocKind";
+import type { Effort } from "./Effort";
+import type { ItemType } from "./ItemType";
+import type { NewDependency } from "./NewDependency";
+import type { Stage } from "./Stage";
+import type { Status } from "./Status";
+
+export type CreateItem = { type: ItemType, 
+status: Status, title: string, description: string, project: string, repo: string, agent: string | null, model: string | null, effort: Effort | null, 
+autoApprove: Array<DocKind> | null, autoMerge: boolean, relatesTo: Array<string>, 
+quote: string | null, deps?: Array<NewDependency>, skips?: Array<Stage>, skipsReason?: string, };
+== DaemonInfo.ts
+import type { JournalDamage } from "./JournalDamage";
+import type { StartsAtLogin } from "./StartsAtLogin";
+import type { UiState } from "./UiState";
+
+export type DaemonInfo = { version: string, build: string, uptimeMs: number, uiAddr: string, ui: UiState, cliSocket: string, 
+startsAtLogin: StartsAtLogin | null, orcaInstallDir: string | null, 
+watchJournal?: JournalDamage, };
+== Dependency.ts
+import type { Millis } from "./Millis";
+import type { Until } from "./Until";
+
+export type Dependency = { target: string, until: Until, addedAt: Millis, };
+== DocGate.ts
+
+export type DocGate = "missing" | "draft" | "pending-review" | "approved" | "changes-requested";
+== DocKind.ts
+
+export type DocKind = "requirements" | "design" | "tasks";
+== DocState.ts
+import type { Approval } from "./Approval";
+import type { DocGate } from "./DocGate";
+import type { Millis } from "./Millis";
+
+export type DocState = { gate: DocGate, current: string | null, submittedAt: Millis | null, approval: Approval | null, changesOn: string | null, };
+== Effort.ts
+
+export type Effort = "low" | "medium" | "high";
+== EndReason.ts
+
+export type EndReason = "done" | "dropped" | "failed" | "superseded";
+== Error.ts
+import type { ErrorDetail } from "./ErrorDetail";
+import type { ErrorKind } from "./ErrorKind";
+
+export type Error = { kind: ErrorKind, detail: ErrorDetail, message: string, };
+== ErrorDetail.ts
+import type { AuthReason } from "./AuthReason";
+import type { Channel } from "./Channel";
+import type { CmdTag } from "./CmdTag";
+import type { RuleError } from "./RuleError";
+import type { StoreErrorView } from "./StoreErrorView";
+import type { VerifyReason } from "./VerifyReason";
+
+export type ErrorDetail = { "rule": RuleError } | { "store": StoreErrorView } | { "not-verified": { reason: VerifyReason, dataAgeMs: number | null, } } | { "channel-not-allowed": { kind: CmdTag, channel: Channel, } } | { "bad-request": { field: string, 
+reason?: string, } } | { "not-found": { id: string, } } | { "too-large": { limit: number, } } | { "auth": AuthReason } | { "unavailable": { reason: string, } };
+== ErrorKind.ts
+
+export type ErrorKind = "rule" | "store" | "auth" | "not-verified" | "channel-not-allowed" | "bad-request" | "not-found" | "too-large" | "unavailable";
+== EventDetail.ts
+import type { Op } from "./Op";
+import type { StoreErrorView } from "./StoreErrorView";
+
+export type EventDetail = { "op": Op } | { "changes-requested": { op: Op, attachment: string, file: string, submission: string, notes: number, read: string, } } | { "report": StoreErrorView };
+== EventId.ts
+
+export type EventId = { item: string, key: string, group: number, };
+== EventIdent.ts
+
+export type EventIdent = { item: string, key: string, group: number, };
+== EventKind.ts
+
+export type EventKind = "created" | "status" | "field" | "assign" | "attach" | "doc" | "changes-requested" | "note" | "thread-open" | "thread-post" | "thread-state" | "review" | "qa" | "pr" | "override" | "ruling" | "lww" | "report";
+== EventView.ts
+import type { ActorView } from "./ActorView";
+import type { Channel } from "./Channel";
+import type { EventDetail } from "./EventDetail";
+import type { EventId } from "./EventId";
+import type { EventKind } from "./EventKind";
+import type { Millis } from "./Millis";
+
+export type EventView = { id: EventId, pos: number, boot: string, at: Millis, actor: ActorView, channel: Channel, kind: EventKind, summary: string, detail: EventDetail, thread?: string, };
+== EventsQuery.ts
+
+export type EventsQuery = { since: string | null, };
+== FailClass.ts
+
+export type FailClass = "code" | "case" | "env";
+== Field.ts
+import type { DocKind } from "./DocKind";
+import type { Stage } from "./Stage";
+
+export type Field = "type" | "project" | "repo" | "agent" | "model" | "effort" | "assignee" | "title" | "description" | "dependency" | { "skip": Stage } | { "auto-approve": DocKind } | "auto-merge";
+== Flag.ts
+import type { FlagKind } from "./FlagKind";
+import type { FlagReason } from "./FlagReason";
+import type { Millis } from "./Millis";
+
+export type Flag = { kind: FlagKind, reason: FlagReason, raisedAt: Millis, };
+== FlagKind.ts
+
+export type FlagKind = "tampered" | "attention" | "waiting-human" | "waiting-foreman" | "blocked" | "paused";
+== FlagReason.ts
+import type { DocKind } from "./DocKind";
+import type { Stage } from "./Stage";
+import type { Until } from "./Until";
+
+export type FlagReason = { "dependency": { target: string, until: Until, abandoned: boolean, } } | "capacity" | { "doc-approval": DocKind } | { "thread-turn": string } | "merge-permission" | "proposal" | "agent-blocked" | "pr-verdict" | { "round-cap": Stage } | "qa-env" | "dispatch-failed" | "dispatch-lost" | "terminal-gone" | "no-heartbeat" | "paused" | "seal-mismatch";
+== Health.ts
+import type { UiState } from "./UiState";
+
+export type Health = { app: string, version: string, protocol: number, pid: number, boot: string, ui: UiState, };
+== HistoryView.ts
+import type { ActorView } from "./ActorView";
+import type { Channel } from "./Channel";
+import type { EventId } from "./EventId";
+import type { Millis } from "./Millis";
+import type { Op } from "./Op";
+
+export type HistoryView = { id: EventId, at: Millis, actor: ActorView, channel: Channel, op: Op, };
+== IdError.ts
+
+export type IdError = "prefix" | "length" | "hex";
+== ImageReject.ts
+
+export type ImageReject = "media-type" | "too-large";
+== IndependenceRole.ts
+
+export type IndependenceRole = "implementer" | "case-author";
+== ItemPath.ts
+
+export type ItemPath = { path: string, };
+== ItemType.ts
+
+export type ItemType = "one-off" | "spec";
+== ItemView.ts
+import type { ActorView } from "./ActorView";
+import type { AssigneeView } from "./AssigneeView";
+import type { AssignmentView } from "./AssignmentView";
+import type { AttachmentView } from "./AttachmentView";
+import type { Dependency } from "./Dependency";
+import type { DocKind } from "./DocKind";
+import type { DocState } from "./DocState";
+import type { Effort } from "./Effort";
+import type { Field } from "./Field";
+import type { Flag } from "./Flag";
+import type { HistoryView } from "./HistoryView";
+import type { ItemType } from "./ItemType";
+import type { Millis } from "./Millis";
+import type { MoveView } from "./MoveView";
+import type { NoteView } from "./NoteView";
+import type { Outcome } from "./Outcome";
+import type { PrState } from "./PrState";
+import type { QaView } from "./QaView";
+import type { ReviewView } from "./ReviewView";
+import type { SealPathView } from "./SealPathView";
+import type { SealView } from "./SealView";
+import type { Stage } from "./Stage";
+import type { Status } from "./Status";
+import type { SubmissionView } from "./SubmissionView";
+import type { ThreadView } from "./ThreadView";
+
+export type ItemView = { id: string, type: ItemType, status: Status, statusSince: Millis, title: string, description: string, descriptionHtml: string, project: string, repo: string, login: string, agent: string | null, model: string | null, effort: Effort | null, assignee: AssigneeView, deps: Array<Dependency>, skips: Array<Stage>, autoApprove: Array<DocKind>, autoMerge: boolean, docs: [DocState, DocState, DocState] | null, branch: string | null, head: string | null, review: ReviewView, qa: QaView, pr: PrState | null, assignments: Array<AssignmentView>, attachments: Array<AttachmentView>, threads: Array<ThreadView>, notes: Array<NoteView>, submissions: Array<SubmissionView>, actors: Array<ActorView>, createdBy: ActorView, humanGo: boolean, relatesTo: Array<string>, outcome: Outcome | null, history: Array<HistoryView>, moves: [MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView, MoveView], flags: Array<Flag>, seal: SealView, writable: boolean, locks?: Array<Field>, prUrl?: string, tampered?: Array<SealPathView>, };
+== JournalDamage.ts
+import type { Millis } from "./Millis";
+
+export type JournalDamage = { at: Millis, bytes: number, };
+== LineRange.ts
+
+export type LineRange = { start: number, end: number, };
+== LoginBound.ts
+
+export type LoginBound = { repo: string, login: string, ownLogins: Array<string>, machine?: string, };
+== LoginRequest.ts
+
+export type LoginRequest = { repo: string, login: string, machine?: string, };
+== LoginsRequest.ts
+
+export type LoginsRequest = { logins: Array<string>, };
+== LwwLoss.ts
+import type { Field } from "./Field";
+import type { Millis } from "./Millis";
+
+export type LwwLoss = { wonAt: Millis, lostAt: Millis, itemMd: string, state: string, fields?: Array<Field>, wonOn?: string, lostOn?: string, };
+== MailView.ts
+
+export type MailView = { id: string, kind: string, from: string | null, to: string, subject: string, sequence: number, };
+== MediaType.ts
+
+export type MediaType = "png" | "jpeg" | "gif" | "webp" | "markdown" | { "other": string };
+== MethodReason.ts
+
+export type MethodReason = { method: string, reason: string, };
+== Millis.ts
+
+export type Millis = number;
+== MoveArgs.ts
+import type { Status } from "./Status";
+
+export type MoveArgs = { to: Status, reason: string | null, quote: string | null, supersededBy: string | null, 
+pr: number | null, };
+== MoveVerdictView.ts
+import type { Needs } from "./Needs";
+import type { RuleError } from "./RuleError";
+
+export type MoveVerdictView = "unreachable" | { "allowed": { needs: Needs, } } | { "rejected": { error: RuleError, needs: Needs, } };
+== MoveView.ts
+import type { MoveVerdictView } from "./MoveVerdictView";
+import type { Status } from "./Status";
+
+export type MoveView = { to: Status, verdict: MoveVerdictView, };
+== Needs.ts
+
+export type Needs = { reason: boolean, quote: boolean, override: boolean, confirmDrop: boolean, supersededBy: boolean, prRef: boolean, assignee?: boolean, };
+== NewAttachment.ts
+import type { MediaType } from "./MediaType";
+
+export type NewAttachment = { name: string, media: MediaType, size: number, hash: string, lines: number | null, };
+== NewDependency.ts
+import type { Until } from "./Until";
+
+export type NewDependency = { target: string, until: Until, };
+== NewPost.ts
+import type { NewAttachment } from "./NewAttachment";
+
+export type NewPost = { body: string, needsReply: boolean, images: Array<NewAttachment>, cites: Array<string>, };
+== Note.ts
+import type { ActorRef } from "./ActorRef";
+import type { LineRange } from "./LineRange";
+import type { Millis } from "./Millis";
+
+export type Note = { id: string, target: string, number: number, lines: LineRange, body: string, author: ActorRef, at: Millis, sent: string | null, };
+== NoteState.ts
+
+export type NoteState = "draft" | "sent";
+== NoteView.ts
+import type { ActorView } from "./ActorView";
+import type { LineRange } from "./LineRange";
+import type { Millis } from "./Millis";
+import type { NoteState } from "./NoteState";
+
+export type NoteView = { id: string, number: number, file: string, lines: LineRange, excerpt: string, author: ActorView, at: Millis, body: string, bodyHtml: string, state: NoteState, submission: string | null, };
+== Notes.ts
+import type { NoteView } from "./NoteView";
+
+export type Notes = { attachment: string, file: string, notes: Array<NoteView>, };
+== Op.ts
+import type { AgentModelChange } from "./AgentModelChange";
+import type { Approval } from "./Approval";
+import type { Assignee } from "./Assignee";
+import type { Check } from "./Check";
+import type { Ci } from "./Ci";
+import type { Dependency } from "./Dependency";
+import type { DocKind } from "./DocKind";
+import type { DocState } from "./DocState";
+import type { Effort } from "./Effort";
+import type { EndReason } from "./EndReason";
+import type { ItemType } from "./ItemType";
+import type { LwwLoss } from "./LwwLoss";
+import type { Note } from "./Note";
+import type { Outcome } from "./Outcome";
+import type { OverrideOf } from "./OverrideOf";
+import type { PrVerdict } from "./PrVerdict";
+import type { Stage } from "./Stage";
+import type { Status } from "./Status";
+import type { Verdict } from "./Verdict";
+import type { Waiver } from "./Waiver";
+
+export type Op = { "created": { status: Status, quote: string | null, } } | { "status": { from: Status, to: Status, reason: string | null, quote: string | null, } } | { "outcome": Outcome } | { "assignee": { from: Assignee, to: Assignee, } } | { "title": { from: string, to: string, } } | { "description": { from: string, to: string, } } | { "agent-model": AgentModelChange } | { "effort": { from: Effort | null, to: Effort | null, } } | { "type": { from: ItemType, to: ItemType, docs: [DocState, DocState, DocState] | null, } } | { "dependency-added": Dependency } | { "dependency-removed": Dependency } | { "skips": { from: Array<Stage>, to: Array<Stage>, reason: string, } } | { "auto-approve": { from: Array<DocKind>, to: Array<DocKind>, } } | { "auto-merge": { from: boolean, to: boolean, } } | "merge-granted" | "merge-revoked" | { "attachment-added": string } | { "doc-uploaded": { doc: DocKind, attachment: string, } } | { "doc-submitted": DocKind } | { "doc-approved": { doc: DocKind, approval: Approval, } } | { "doc-reset": { doc: DocKind, previous: Approval, } } | { "changes-requested": { submission: string, doc: DocKind | null, } } | { "note-added": string } | { "note-edited": { note: string, from: string, to: string, } } | { "note-deleted": Note } | { "thread-opened": { thread: string, post: string, } } | { "post": { thread: string, post: string, } } | { "thread-resolved": { thread: string, note: string | null, } } | { "thread-reopened": string } | { "assignment-started": { index: number, } } | { "assignment-ended": { index: number, reason: EndReason, } } | { "paused": { index: number, sha: string | null, note: string | null, } } | { "resumed": { index: number, } } | { "branch": { from: string | null, to: string, } } | { "push": string } | { "review-opened": { round: number, } } | { "review-report": { round: number, verdict: Verdict, } } | { "qa-cases": { attachment: string, paths: Array<string>, } } | { "qa-case-review": Verdict } | { "qa-run": { index: number, } } | { "waiver": { run: number, case: number, previous: Waiver | null, } } | { "pr-opened": { number: number, head: string, } } | { "pr-ci": { head: string, ci: Ci, checks?: Array<Check>, runUrl?: string, } } | { "pr-conflict": boolean } | { "pr-verdict": PrVerdict } | { "merged": string } | "cleanup" | { "override": { of: OverrideOf, reason: string, } } | { "ruling": { quote: string, } } | { "lww": LwwLoss };
+== OrcaStateView.ts
+import type { CliRouted } from "./CliRouted";
+import type { MethodReason } from "./MethodReason";
+
+export type OrcaStateView = { "connected": { appVersion: string, runtimeId: string, protocol: number | null, lastRead: number, } } | { "degraded": { appVersion: string, protocol: number | null, cli: Array<CliRouted>, off: Array<MethodReason>, partial: Array<MethodReason>, lastRead: number, } } | { "unsupported": { appVersion: string | null, reasons: Array<MethodReason>, } } | { "unavailable": { reason: string, since: number, } };
+== OrcaView.ts
+import type { OrcaStateView } from "./OrcaStateView";
+import type { SectionAge } from "./SectionAge";
+
+export type OrcaView = { state: OrcaStateView, lastGoodRead: number | null, terminals: number, projects: number, sections: [SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge], };
+== Origin.ts
+
+export type Origin = "item" | { "post": { thread: string, post: string, } };
+== Outcome.ts
+
+export type Outcome = "merged" | "report" | "dropped" | { "superseded": string };
+== OverrideOf.ts
+import type { Stage } from "./Stage";
+
+export type OverrideOf = { "round-cap": Stage } | "capacity";
+== OwnLogins.ts
+
+export type OwnLogins = { ownLogins: Array<string>, };
+== Pause.ts
+import type { Millis } from "./Millis";
+
+export type Pause = { at: Millis, sha: string | null, note: string | null, };
+== PostView.ts
+import type { ActorView } from "./ActorView";
+import type { Millis } from "./Millis";
+
+export type PostView = { id: string, author: ActorView, at: Millis, body: string, bodyHtml: string, needsReply: boolean, images: Array<string>, cites: Array<string>, };
+== PrState.ts
+import type { Check } from "./Check";
+import type { Ci } from "./Ci";
+import type { Millis } from "./Millis";
+import type { PrVerdict } from "./PrVerdict";
+
+export type PrState = { number: number, head: string, ci: Ci, ciAt: Millis, conflict: boolean, verdict: PrVerdict, verdictAt: Millis | null, 
+permission: Millis | null, merged: string | null, cleanupDone: boolean, checks?: Array<Check>, runUrl?: string, };
+== PrVerdict.ts
+
+export type PrVerdict = "pending" | "changes" | "approved";
+== Pre.ts
+
+export type Pre = "title-valid" | "description-set" | "agent-set" | "model-set" | "human-quote" | "assignee-resolved" | "start-edges" | "implement-edges" | "capacity" | "docs-approved" | "branch-recorded" | "head-recorded" | "round-cap" | "report-present" | "verdict-changes-requested" | "verdict-pass" | "code-fail" | "code-review-not-skipped" | "head-changed" | "cases-reviewed-pass" | "run-on-head" | "cases-pass-or-waived" | "reason" | "merged-recorded" | "cleanup-done" | "assignment-ended" | "assignment-ended-done" | "all-stages-skipped" | "superseded-by" | "pr-ref" | "ci-green" | "no-conflict" | "verdict-approved" | "merge-permission" | "merge-edges";
+== PreFailure.ts
+import type { DocKind } from "./DocKind";
+import type { Stage } from "./Stage";
+import type { Until } from "./Until";
+
+export type PreFailure = "title-invalid" | "description-missing" | "agent-missing" | "model-missing" | "quote-required" | "assignee-required" | { "dependency-unresolved": { target: string, until: Until, } } | { "capacity-full": { running: number, cap: number, } } | { "doc-not-approved": { doc: DocKind, } } | "branch-missing" | "head-missing" | { "round-cap-reached": { stage: Stage, } } | "report-missing" | "verdict-not-changes-requested" | "verdict-not-pass" | "no-code-fail" | "code-review-skipped" | "head-unchanged" | "cases-not-reviewed" | "run-not-on-head" | "case-not-passed" | "reason-required" | "not-merged" | "cleanup-pending" | "assignment-not-ended" | "assignment-not-done" | "stages-not-skipped" | "superseded-by-invalid" | "pr-ref-missing" | "ci-not-green" | "conflict" | "verdict-not-approved" | "merge-permission-missing";
+== PreconditionReport.ts
+import type { Pre } from "./Pre";
+import type { PreFailure } from "./PreFailure";
+import type { RowId } from "./RowId";
+
+export type PreconditionReport = { row: RowId, checked: Array<Pre>, failed: Array<Pre>, primary: PreFailure, };
+== ProjectRow.ts
+
+export type ProjectRow = { key: string, name: string, };
+== PushPolicy.ts
+
+export type PushPolicy = { repo: string, push: boolean, };
+== PushPolicyRequest.ts
+
+export type PushPolicyRequest = { repo: string, on: boolean, };
+== QaPhase.ts
+
+export type QaPhase = "cases" | "execution";
+== QaView.ts
+import type { ActorView } from "./ActorView";
+import type { Millis } from "./Millis";
+import type { QaPhase } from "./QaPhase";
+import type { RunView } from "./RunView";
+import type { Verdict } from "./Verdict";
+
+export type QaView = { phase: QaPhase, caseAuthor: ActorView | null, cases: string | null, caseReviewer: ActorView | null, caseVerdict: Verdict | null, runs: Array<RunView>, rejections: number, overrides: number, heldSince: Millis | null, };
+== ReadPath.ts
+
+export type ReadPath = "socket" | "cli";
+== RedCause.ts
+
+export type RedCause = "own" | "infra" | "flake";
+== RenderRequest.ts
+
+export type RenderRequest = { markdown: string, item: string | null, };
+== Rendered.ts
+
+export type Rendered = { html: string, lines?: number, };
+== RepoRequest.ts
+
+export type RepoRequest = { repo: string, };
+== RepoRow.ts
+import type { Millis } from "./Millis";
+import type { RepoState } from "./RepoState";
+
+export type RepoRow = { 
+repo: string, 
+name: string, 
+path: string, project: string | null, login: string | null, lastPush: Millis | null, lastFetch: Millis | null, items: number, state: RepoState, machine?: string, };
+== RepoState.ts
+
+export type RepoState = "in-sync" | "local-commits-only" | { "push-failing": { reason: string, } } | { "push-needs-credentials": { command: string, } } | { "fetch-failing": { reason: string, } } | { "fetch-needs-credentials": { command: string, } } | "needs-login" | "skipped-not-git" | { "unreadable": { reason: string, } };
+== Restored.ts
+import type { SealPathView } from "./SealPathView";
+
+export type Restored = { item: string, paths: Array<SealPathView>, };
+== ReviewView.ts
+import type { Millis } from "./Millis";
+import type { RoundView } from "./RoundView";
+
+export type ReviewView = { rounds: Array<RoundView>, rejections: number, overrides: number, heldSince: Millis | null, lastReviewed: string | null, };
+== Revoked.ts
+
+export type Revoked = { revoked: number, };
+== Role.ts
+
+export type Role = "H" | "FM" | "AS" | "RV" | "QA" | "AG" | "SYS";
+== RoundView.ts
+import type { ActorView } from "./ActorView";
+import type { Verdict } from "./Verdict";
+
+export type RoundView = { n: number, from: string | null, to: string, report: string | null, reviewer: ActorView | null, verdict: Verdict | null, };
+== RowId.ts
+
+export type RowId = "T1" | "T2" | "T3" | "T4" | "T5" | "T6" | "T7" | "T8" | "T9" | "T10" | "T11" | "T12" | "T13" | "T14" | "T15" | "T16" | "T17" | "T18";
+== RuleError.ts
+import type { Action } from "./Action";
+import type { DocGate } from "./DocGate";
+import type { DocKind } from "./DocKind";
+import type { Field } from "./Field";
+import type { IdError } from "./IdError";
+import type { ImageReject } from "./ImageReject";
+import type { IndependenceRole } from "./IndependenceRole";
+import type { ItemType } from "./ItemType";
+import type { PreconditionReport } from "./PreconditionReport";
+import type { Role } from "./Role";
+import type { Status } from "./Status";
+import type { TextError } from "./TextError";
+
+export type RuleError = "item-terminal" | { "invalid-transition": { ty: ItemType, from: Status, to: Status, } } | { "actor-not-allowed": { role: Role, action: Action, } } | { "human-only": { action: Action, } } | { "field-locked": { field: Field, status: Status, } } | { "preconditions": PreconditionReport } | { "not-independent": { role: IndependenceRole, } } | { "dependency-cycle": { path: Array<string>, } } | { "doc-hash-mismatch": { doc: DocKind, } } | { "doc-order": { doc: DocKind, needs: DocKind, } } | { "report-exists": { round: number, } } | "case-path-invalid" | "fail-unclassified" | "waiver-invalid" | "assignment-open" | "thread-resolved" | "note-sent" | "no-notes" | "line-range-invalid" | "not-markdown" | "nothing-held" | { "body-too-large": { limit: number, } } | { "image-rejected": { reason: ImageReject, } } | { "attachment-too-large": { limit: number, } } | { "text": TextError } | { "id": IdError } | { "unknown-item": string } | { "unknown-thread": string } | { "unknown-note": string } | { "unknown-attachment": string } | "idempotency-conflict" | "id-collision" | "entropy-exhausted" | { "doc-not-approved": { doc: DocKind, } } | { "wrong-stage": { action: Action, status: Status, } } | { "no-open-assignment": { action: Action, } } | { "stale-head": { head: string, } } | "cleanup-recorded" | { "fates-mismatch": { expected: number, got: number, } } | { "unknown-dependency": string } | "already-paused" | "not-paused" | { "already-merged": { action: Action, } } | { "doc-gate-invalid": { doc: DocKind, gate: DocGate, } } | "quote-required" | "quote-not-allowed" | "line-count-required" | "unknown-case" | "case-passed" | { "spec-only": { action: Action, } } | { "duplicate-dispatch": { dispatch: string, } };
+== RunView.ts
+import type { ActorView } from "./ActorView";
+import type { CaseResult } from "./CaseResult";
+import type { Millis } from "./Millis";
+
+export type RunView = { attachment: string, by: ActorView, head: string, at: Millis, cases: Array<CaseResult>, };
+== SealChange.ts
+
+export type SealChange = "changed" | "added" | "removed";
+== SealChanges.ts
+import type { SealPathDiff } from "./SealPathDiff";
+
+export type SealChanges = { item: string, sealedCommit: string, paths: Array<SealPathDiff>, };
+== SealPathDiff.ts
+import type { BlobInfo } from "./BlobInfo";
+import type { SealChange } from "./SealChange";
+
+export type SealPathDiff = { path: string, change: SealChange, text: string | null, truncated: boolean, sealed: BlobInfo | null, current: BlobInfo | null, };
+== SealPathView.ts
+import type { SealChange } from "./SealChange";
+
+export type SealPathView = { path: string, change: SealChange, };
+== SealView.ts
+
+export type SealView = "unchecked" | "match" | "mismatch";
+== SearchHits.ts
+import type { Millis } from "./Millis";
+
+export type SearchHits = { ids: Array<string>, at: Millis, };
+== SectionAge.ts
+import type { ReadPath } from "./ReadPath";
+
+export type SectionAge = { section: string, path: ReadPath, ageMs: number | null, };
+== ServiceManager.ts
+
+export type ServiceManager = "launchd" | "task-scheduler" | "run-key" | "systemd";
+== SessionExchange.ts
+
+export type SessionExchange = { token: string, };
+== SessionToken.ts
+import type { Millis } from "./Millis";
+
+export type SessionToken = { url: string, expiresAt: Millis, };
+== Stage.ts
+
+export type Stage = "code-review" | "qa" | "pr";
+== Staged.ts
+import type { MediaType } from "./MediaType";
+
+export type Staged = { hash: string, size: number, lines: number | null, media: MediaType, };
+== StartArgs.ts
+import type { StartAssignee } from "./StartAssignee";
+
+export type StartArgs = { assignee: StartAssignee, 
+capacityOverride: string | null, };
+== StartAssignee.ts
+import type { AssignmentStart } from "./AssignmentStart";
+
+export type StartAssignee = { "agent": AssignmentStart } | "human";
+== StartsAtLogin.ts
+import type { ServiceManager } from "./ServiceManager";
+
+export type StartsAtLogin = { manager: ServiceManager, 
+crashRestart: boolean, };
+== Status.ts
+
+export type Status = "draft" | "planned" | "specifying" | "in-progress" | "code-review" | "qa" | "pr" | "done" | "abandoned";
+== StoreErrorView.ts
+
+export type StoreErrorView = { code: string, item: string | null, path: string | null, };
+== SubmissionView.ts
+import type { ActorView } from "./ActorView";
+import type { Millis } from "./Millis";
+
+export type SubmissionView = { id: string, by: ActorView, at: Millis, target: string, notes: Array<string>, };
+== SyncView.ts
+import type { Millis } from "./Millis";
+
+export type SyncView = { reposScanned: number, lastPush: Millis | null, lastFetch: Millis | null, commitsWaiting: number, ownLogins: Array<string>, };
+== SystemStatus.ts
+import type { DaemonInfo } from "./DaemonInfo";
+import type { OrcaView } from "./OrcaView";
+import type { ProjectRow } from "./ProjectRow";
+import type { RepoRow } from "./RepoRow";
+import type { SyncView } from "./SyncView";
+
+export type SystemStatus = { daemon: DaemonInfo, orca: OrcaView, sync: SyncView, repos: Array<RepoRow>, projects?: Array<ProjectRow>, };
+== TextError.ts
+import type { TextField } from "./TextField";
+
+export type TextError = { "too-short": { field: TextField, min: number, } } | { "too-long": { field: TextField, max: number, } } | { "shape": { field: TextField, } };
+== TextField.ts
+
+export type TextField = "title" | "reason" | "quote" | "body" | "branch" | "worktree-path" | "qa-case-path" | "file-name" | "handle" | "agent-name" | "model-name" | "dispatch-id" | "task-id" | "repo-key" | "project-key" | "idem-key" | "git-sha" | "content-hash";
+== ThreadStateView.ts
+import type { ActorView } from "./ActorView";
+import type { Millis } from "./Millis";
+
+export type ThreadStateView = "open" | { "resolved": { by: ActorView, at: Millis, note: string | null, } };
+== ThreadView.ts
+import type { ActorView } from "./ActorView";
+import type { Millis } from "./Millis";
+import type { PostView } from "./PostView";
+import type { ThreadStateView } from "./ThreadStateView";
+
+export type ThreadView = { id: string, openedBy: ActorView, at: Millis, state: ThreadStateView, posts: Array<PostView>, };
+== UiState.ts
+
+export type UiState = "ok" | "addr-in-use" | "permission-denied" | "bind-failed";
+== Until.ts
+
+export type Until = "start" | "implement" | "merge";
+== Verdict.ts
+
+export type Verdict = "pass" | "changes-requested";
+== VerifyReason.ts
+
+export type VerifyReason = "no-row" | "pane-mismatch" | "ambiguous-key" | "tab-not-open" | "worktree-mismatch" | "orca-unavailable" | "stale" | { "in-orca-terminal-without-claim": { handle: string | null, } } | "peer-unknown";
+== Via.ts
+
+export type Via = "ui" | "cli" | "verbal" | "auto-approve";
+== Waiver.ts
+
+export type Waiver = { reason: string, followUp: string, };
+== WatchAck.ts
+import type { EventIdent } from "./EventIdent";
+
+export type WatchAck = { watch: string, events: Array<EventIdent>, mail: Array<string>, };
+== WatchHello.ts
+
+export type WatchHello = { watch: string, };
+== WatchLine.ts
+import type { EventView } from "./EventView";
+import type { MailView } from "./MailView";
+import type { WatchState } from "./WatchState";
+
+export type WatchLine = { "type": "event", event: EventView, } | { "type": "mail", mail: MailView, } | { "type": "state", state: WatchState, };
+== WatchState.ts
+import type { Millis } from "./Millis";
+
+export type WatchState = { "daemon-unavailable": { reason: string, } } | "daemon-ok" | "replaced" | "state-reset" | "mail-gap" | { "protocol-mismatch": { daemon: number, cli: number, } } | { "not-verified": { reason: string, } } | { "exit": { signal: string, } } | { "resumed": { since: Millis, items: number, threads: number, board: boolean, sample: Array<string>, } };
+== WorktreeFate.ts
+
+export type WorktreeFate = "removed" | { "kept": string };
+== index.ts
+export type * from "./Action";
+export type * from "./ActorRef";
+export type * from "./ActorView";
+export type * from "./AgentActor";
+export type * from "./AgentModelChange";
+export type * from "./Applied";
+export type * from "./Approval";
+export type * from "./Approver";
+export type * from "./Assignee";
+export type * from "./AssigneeView";
+export type * from "./AssignmentEnd";
+export type * from "./AssignmentStart";
+export type * from "./AssignmentView";
+export type * from "./AttachmentKind";
+export type * from "./AttachmentView";
+export type * from "./AuthReason";
+export type * from "./BlobInfo";
+export type * from "./Board";
+export type * from "./BoardEntry";
+export type * from "./BoardQuery";
+export type * from "./CaseOutcome";
+export type * from "./CaseResult";
+export type * from "./Channel";
+export type * from "./Check";
+export type * from "./CheckState";
+export type * from "./Ci";
+export type * from "./CliRouted";
+export type * from "./CmdTag";
+export type * from "./CommandKind";
+export type * from "./CreateItem";
+export type * from "./DaemonInfo";
+export type * from "./Dependency";
+export type * from "./DocGate";
+export type * from "./DocKind";
+export type * from "./DocState";
+export type * from "./Effort";
+export type * from "./EndReason";
+export type * from "./Error";
+export type * from "./ErrorDetail";
+export type * from "./ErrorKind";
+export type * from "./EventDetail";
+export type * from "./EventId";
+export type * from "./EventIdent";
+export type * from "./EventKind";
+export type * from "./EventView";
+export type * from "./EventsQuery";
+export type * from "./FailClass";
+export type * from "./Field";
+export type * from "./Flag";
+export type * from "./FlagKind";
+export type * from "./FlagReason";
+export type * from "./Health";
+export type * from "./HistoryView";
+export type * from "./IdError";
+export type * from "./ImageReject";
+export type * from "./IndependenceRole";
+export type * from "./ItemPath";
+export type * from "./ItemType";
+export type * from "./ItemView";
+export type * from "./JournalDamage";
+export type * from "./LineRange";
+export type * from "./LoginBound";
+export type * from "./LoginRequest";
+export type * from "./LoginsRequest";
+export type * from "./LwwLoss";
+export type * from "./MailView";
+export type * from "./MediaType";
+export type * from "./MethodReason";
+export type * from "./Millis";
+export type * from "./MoveArgs";
+export type * from "./MoveVerdictView";
+export type * from "./MoveView";
+export type * from "./Needs";
+export type * from "./NewAttachment";
+export type * from "./NewDependency";
+export type * from "./NewPost";
+export type * from "./Note";
+export type * from "./NoteState";
+export type * from "./NoteView";
+export type * from "./Notes";
+export type * from "./Op";
+export type * from "./OrcaStateView";
+export type * from "./OrcaView";
+export type * from "./Origin";
+export type * from "./Outcome";
+export type * from "./OverrideOf";
+export type * from "./OwnLogins";
+export type * from "./Pause";
+export type * from "./PostView";
+export type * from "./PrState";
+export type * from "./PrVerdict";
+export type * from "./Pre";
+export type * from "./PreFailure";
+export type * from "./PreconditionReport";
+export type * from "./ProjectRow";
+export type * from "./PushPolicy";
+export type * from "./PushPolicyRequest";
+export type * from "./QaPhase";
+export type * from "./QaView";
+export type * from "./ReadPath";
+export type * from "./RedCause";
+export type * from "./RenderRequest";
+export type * from "./Rendered";
+export type * from "./RepoRequest";
+export type * from "./RepoRow";
+export type * from "./RepoState";
+export type * from "./Restored";
+export type * from "./ReviewView";
+export type * from "./Revoked";
+export type * from "./Role";
+export type * from "./RoundView";
+export type * from "./RowId";
+export type * from "./RuleError";
+export type * from "./RunView";
+export type * from "./SealChange";
+export type * from "./SealChanges";
+export type * from "./SealPathDiff";
+export type * from "./SealPathView";
+export type * from "./SealView";
+export type * from "./SearchHits";
+export type * from "./SectionAge";
+export type * from "./ServiceManager";
+export type * from "./SessionExchange";
+export type * from "./SessionToken";
+export type * from "./Stage";
+export type * from "./Staged";
+export type * from "./StartArgs";
+export type * from "./StartAssignee";
+export type * from "./StartsAtLogin";
+export type * from "./Status";
+export type * from "./StoreErrorView";
+export type * from "./SubmissionView";
+export type * from "./SyncView";
+export type * from "./SystemStatus";
+export type * from "./TextError";
+export type * from "./TextField";
+export type * from "./ThreadStateView";
+export type * from "./ThreadView";
+export type * from "./UiState";
+export type * from "./Until";
+export type * from "./Verdict";
+export type * from "./VerifyReason";
+export type * from "./Via";
+export type * from "./Waiver";
+export type * from "./WatchAck";
+export type * from "./WatchHello";
+export type * from "./WatchLine";
+export type * from "./WatchState";
+export type * from "./WorktreeFate";

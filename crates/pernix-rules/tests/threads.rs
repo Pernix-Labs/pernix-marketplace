@@ -29,6 +29,7 @@ fn post(body: &str, needs_reply: bool) -> NewPost {
         needs_reply,
         images: Box::new([]),
         cites: Box::new([]),
+        title: None,
     }
 }
 
