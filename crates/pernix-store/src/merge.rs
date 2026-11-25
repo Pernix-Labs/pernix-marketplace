@@ -135,7 +135,6 @@ fn stamp(md: &[u8]) -> (Millis, u64) {
     s
 }
 
-/// `<login>/items/<id>` prefix and id of an item path.
 /// Frontmatter values by key and the description of one `item.md`; `None` if it does not parse.
 type Unit<'a> = (HashMap<&'static str, Value<'a>>, &'a [u8]);
 
@@ -189,6 +188,7 @@ fn lww_diff(w: &[u8], l: &[u8]) -> (Vec<Field>, Option<MachineName>, Option<Mach
     (fields, machine(&w), machine(&l))
 }
 
+/// `<login>/items/<id>` prefix and id of an item path.
 fn item_dir(p: &[u8]) -> Option<(&[u8], ItemId)> {
     let mut it = p.splitn(4, |&b| b == b'/');
     let (login, items, id, rest) = (it.next()?, it.next()?, it.next()?, it.next()?);
