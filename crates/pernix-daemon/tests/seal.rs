@@ -222,6 +222,7 @@ async fn tampered_show_restore_and_path() {
         .await;
     let e = err(&r, 409);
     assert_eq!(e["detail"]["store"]["code"], "unclean", "{e}");
+    assert_eq!(e["detail"]["store"]["item"], json!(id), "{e}");
     let msg = e["message"].as_str().expect("message");
     assert!(msg.contains("scratch.txt"), "{msg}");
     assert!(
@@ -267,6 +268,8 @@ async fn tampered_show_restore_and_path() {
             Default::default(),
         )
         .await;
-    assert_eq!(err(&r, 409)["detail"]["store"]["code"], "not-tampered");
+    let e = err(&r, 409);
+    assert_eq!(e["detail"]["store"]["code"], "not-tampered");
+    assert_eq!(e["detail"]["store"]["item"], json!(id), "{e}");
     d.stop();
 }
