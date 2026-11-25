@@ -143,3 +143,4 @@ run: run_255b5f3b9732
 - 2026-11-25T02:59:09Z note — local CI evidence worker started at 2434d98: ctx_d6806a7f9f8b; J1 cargo macOS, J2 web macOS, J3 cargo + J4 check in ubuntu:24.04 docker, J5 Windows cross-clippy only
 - 2026-11-25T03:40:33Z note — CI evidence at 2434d980: J1 cargo macOS 2790 passed 0 failed; J2 web 1034 + e2e 710 passed; J4 check 232 passed; J5 Windows cross-clippy ok; J3 cargo ubuntu as root failed svc_uninstall purge_refusals (root owns /; spec does not touch pernix-svc). J3 rerun as non-root user started: ctx_8f71ba36226c
 - 2026-11-25T03:59:08Z note — J3 rerun as non-root at 2434d980: 2791 passed, 0 failed, 9 ignored; root failure confirmed as root-only
+- 2026-11-25T03:59:33Z gate — ask gate_a35a4d564130 on task_689d57b3c694 (status completed): PR #21 verdict
