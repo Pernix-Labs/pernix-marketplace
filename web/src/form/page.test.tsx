@@ -37,6 +37,29 @@ vi.mock("../board/filters", async (orig) => ({
   ...(await orig<typeof import("../board/filters")>()),
   load: () => filters,
 }));
+// R8: capture the editor's props; fake the daemon's upload and command routes.
+const net = vi.hoisted(() => ({
+  props: null as
+    | null
+    | import("preact").ComponentProps<typeof import("../editor/MarkdownEditor").MarkdownEditor>,
+  upload: null as unknown,
+  command: null as unknown,
+}));
+vi.mock("../editor/MarkdownEditor", async (orig) => {
+  const m = await orig<typeof import("../editor/MarkdownEditor")>();
+  return {
+    ...m,
+    MarkdownEditor: (p: Parameters<typeof m.MarkdownEditor>[0]) => {
+      net.props = p;
+      return m.MarkdownEditor(p);
+    },
+  };
+});
+vi.mock("../client/routes", async (orig) => ({
+  ...(await orig<typeof import("../client/routes")>()),
+  upload: async () => net.upload,
+  command: async () => net.command,
+}));
 vi.mock("../item/useItem", () => ({
   useItem: () => ({ ...it, retry() {}, set() {}, fresh: async () => it.view }),
 }));
@@ -316,5 +339,78 @@ describe("failure banner", () => {
     });
     expect(html).toContain("1 field needs a fix");
     expect(html).toContain("Saved: Title. Not saved: Agent and model, Effort.");
+  });
+});
+
+describe("description images (R8)", () => {
+  const staged = { hash: "h1", size: 4, lines: null, media: "png" };
+  const added = { detail: { op: { "attachment-added": "at_9" } } };
+  const shot = () => new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
+  const panel = (item: string | null, set = vi.fn()) => {
+    const p = { values: defaults(EMPTY, null, null, mixed), set, mobile: false };
+    const html = renderToString(
+      <MainPanel
+        {...p}
+        field={() => ({ readOnly: false })}
+        item={item}
+        followUp={null}
+        roHelp={null}
+      />,
+    );
+    return { html, set, ed: net.props as NonNullable<typeof net.props> };
+  };
+  const files = async (ok: boolean) => {
+    net.upload = ok
+      ? { ok: true, status: 200, value: staged }
+      : { ok: false, fail: { type: "network" } };
+    net.command = { ok: true, status: 200, value: { events: [added], itemView: item(ID) } };
+    const { set, ed } = panel(ID);
+    const insertAt = vi.fn();
+    ed.onReady?.({ insertAt });
+    const spot = { at: 3 };
+    await ed.onFiles?.([shot()], spot);
+    return { insertAt, set, spot };
+  };
+
+  test("create: disabled image button with the create helper, no onFiles", () => {
+    const { html, ed } = panel(null);
+    expect(html).toMatch(/<button[^>]*aria-label="Attach image"[^>]*disabled/);
+    expect(html).toContain("Add images after the item is created.");
+    expect(html).toContain(">Markdown.<");
+    expect(ed.onFiles).toBeUndefined();
+  });
+
+  test("edit: upload, add, insert markdown at the gesture's spot; form values untouched", async () => {
+    const { html } = panel(ID);
+    expect(html).toContain("Markdown. Paste or drop images.");
+    expect(html).not.toContain("Add images after the item is created.");
+    const { insertAt, set, spot } = await files(true);
+    await vi.waitFor(() => expect(insertAt).toHaveBeenCalledWith("![shot.png](at_9)", spot));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  test("failed upload inserts nothing and keeps the text", async () => {
+    const { insertAt, set } = await files(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(insertAt).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  test("upload chunk fails on the gesture: error toast, text kept", async () => {
+    const { toastStore } = await import("../ui/toasts");
+    vi.doMock("../attach/upload", () => {
+      throw new Error("chunk");
+    });
+    try {
+      const { insertAt, set } = await files(true);
+      expect(toastStore.get()).toEqual({
+        tone: "error",
+        text: "Couldn't start the upload. Try again.",
+      });
+      expect(insertAt).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("../attach/upload");
+    }
   });
 });

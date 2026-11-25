@@ -6,18 +6,64 @@ import { gzipSync } from "node:zlib";
 
 export const ENTRY_BUDGET = 40960;
 export const ROUTE_BUDGET = 53248;
-/** Routes whose cap differs from ROUTE_BUDGET (human ruling msg_154d4cebf643). */
-export const ROUTE_CAPS = { "/items/new": 57344, "/items/:id/edit": 57344 };
+/**
+ * Routes whose cap differs from ROUTE_BUDGET. Every cap's start, end and ruling (here and in CAPS):
+ * docs/specs/2026-11-23-threads-docs-ui/closeout.md "Bundle caps"; caps added or raised by
+ * docs/specs/2026-11-24-docs-reports-ui task 1 are logged in that spec's closeout.
+ */
+export const ROUTE_CAPS = {
+  "/items/:id": 56522,
+  "/items/new": 60184,
+  "/items/:id/edit": 60184,
+  "/items/:id/threads": 61854,
+  "/items/:id/threads+compose": 66568,
+  "/items/:id+stage": 60284,
+  "/items/:id/docs": 59674,
+  "/items/:id/reports": 58513,
+  "/items/:id/attachments/:at": 64412,
+  "/items/:id/attachments/:at+note": 69348,
+};
 export const CAPS = {
-  "src/form/FormPage.tsx": 16384,
-  "src/item/ItemPage.tsx": 9630,
-  "src/move/MoveTo.tsx": 5073,
-  "src/move/dialogs.tsx": 2668,
+  "src/form/FormPage.tsx": 20042,
+  "src/item/ItemPage.tsx": 13537,
+  "src/move/MoveTo.tsx": 6403,
+  "src/move/dialogs.tsx": 3893,
+  "src/threads/ThreadsTab.tsx": 9887,
+  "src/threads/Composer.tsx": 7412,
+  "src/attach/AttachmentsCard.tsx": 2761,
+  "src/attach/upload.tsx": 2945,
+  "src/docs/DocsTab.tsx": 8068,
+  "src/reports/ReportsTab.tsx": 6746,
+  "src/annotate/AnnotateView.tsx": 12856,
+  "src/annotate/NoteEditor.tsx": 7056,
+  "src/item/stages.tsx": 4301,
+  "src/item/approvals.tsx": 1449,
+  "src/item/confirm.tsx": 2729,
+  "src/item/ConfirmDialog.tsx": 1755,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
   "/board": [],
-  "/items/:id": ["src/item/ItemPage.tsx"],
+  "/items/:id": ["src/item/ItemPage.tsx", "src/attach/AttachmentsCard.tsx"],
+  "/items/:id/threads": ["src/item/ItemPage.tsx", "src/threads/ThreadsTab.tsx"],
+  "/items/:id/threads+compose": [
+    "src/item/ItemPage.tsx",
+    "src/threads/ThreadsTab.tsx",
+    "src/threads/Composer.tsx",
+  ],
+  "/items/:id+stage": [
+    "src/item/ItemPage.tsx",
+    "src/attach/AttachmentsCard.tsx",
+    "src/item/stages.tsx",
+  ],
+  "/items/:id/docs": ["src/item/ItemPage.tsx", "src/docs/DocsTab.tsx"],
+  "/items/:id/reports": ["src/item/ItemPage.tsx", "src/reports/ReportsTab.tsx"],
+  "/items/:id/attachments/:at": ["src/item/ItemPage.tsx", "src/annotate/AnnotateView.tsx"],
+  "/items/:id/attachments/:at+note": [
+    "src/item/ItemPage.tsx",
+    "src/annotate/AnnotateView.tsx",
+    "src/annotate/NoteEditor.tsx",
+  ],
   "/items/new": ["src/form/FormPage.tsx"],
   "/items/:id/edit": ["src/form/FormPage.tsx"],
 };
@@ -71,6 +117,9 @@ export function entryFiles(dir) {
  * Lazy groups from a Vite manifest: one per dynamic entry, its file + css + transitive non-entry imports.
  * A chunk counts as a dynamic entry when flagged or dynamically imported: Vite drops the flag and `src`
  * on a dynamic target that is also imported statically, so such a chunk is keyed by the cap whose file name matches its `name`.
+ * A static import of another dynamic entry with its own cap is not walked when the importing group is on a route:
+ * it is listed in `skips`, and `check` fails any route that has the importing group without the imported one
+ * (foreman msg_663362afa283). A group on no route walks it, so its cap counts the imported bytes (foreman msg_e01fca2417da).
  * @param {Record<string, Chunk>} manifest
  * @param {Set<string>} entry dist-relative files index.html loads
  */
@@ -78,28 +127,41 @@ export function groups(manifest, entry) {
   const dynamic = new Set(Object.values(manifest).flatMap((c) => c.dynamicImports ?? []));
   for (const [key, c] of Object.entries(manifest)) if (c.isDynamicEntry) dynamic.add(key);
   const isEntry = (/** @type {string} */ key) => entry.has(normalize(manifest[key].file));
+  const srcOf = (/** @type {string} */ key) => {
+    const c = manifest[key];
+    return c.src ?? Object.keys(CAPS).find((k) => basename(k, extname(k)) === c.name) ?? key;
+  };
+  const capped = (/** @type {string} */ key) => dynamic.has(key) && srcOf(key) in CAPS;
   /** @type {Map<string, Set<string>>} */
   const out = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const skips = new Map();
   for (const key of dynamic) {
-    const c = manifest[key];
-    const src = c.src ?? Object.keys(CAPS).find((k) => basename(k, extname(k)) === c.name) ?? key;
+    const src = srcOf(key);
+    const onRoute = Object.values(ROUTES).some((srcs) => srcs.includes(src));
     const files = new Set();
+    const skipped = new Set();
     const seen = new Set();
     const walk = (/** @type {string} */ k) => {
       if (seen.has(k)) return;
       seen.add(k);
       const chunk = manifest[k];
       for (const f of [chunk.file, ...(chunk.css ?? [])]) files.add(normalize(f));
-      for (const i of chunk.imports ?? []) if (!isEntry(i)) walk(i);
+      for (const i of chunk.imports ?? []) {
+        if (isEntry(i)) continue;
+        if (onRoute && i !== key && capped(i)) skipped.add(srcOf(i));
+        else walk(i);
+      }
     };
     walk(key);
     out.set(src, files);
+    if (skipped.size) skips.set(src, skipped);
   }
   const grouped = new Set([...out.values()].flatMap((s) => [...s]));
   const orphans = Object.values(manifest)
     .map((c) => normalize(c.file))
     .filter((f) => f.endsWith(".js") && !entry.has(f) && !grouped.has(f));
-  return { groups: out, orphans };
+  return { groups: out, orphans, skips };
 }
 
 /** @param {string} dir */
@@ -134,7 +196,7 @@ export function check(dir) {
       `${String(f.gzip).padStart(8)}  ${entry.has(f.file) ? "entry" : "lazy "}  ${f.file}`,
     );
   }
-  const { groups: built, orphans } = groups(manifest, entry);
+  const { groups: built, orphans, skips } = groups(manifest, entry);
   const pad = (/** @type {number} */ n) => String(n).padStart(8);
   for (const src of new Set([...Object.keys(CAPS), ...built.keys()])) {
     const cap = CAPS[/** @type {keyof typeof CAPS} */ (src)];
@@ -150,6 +212,9 @@ export function check(dir) {
     const cap = ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (path)] ?? ROUTE_BUDGET;
     lines.push(`${pad(bytes)}  route ${path} (cap ${cap})`);
     if (bytes > cap) errors.push(`route ${path} over cap by ${bytes - cap} B`);
+    for (const s of srcs)
+      for (const i of skips.get(s) ?? [])
+        if (!srcs.includes(i)) errors.push(`route ${path} has ${s} without ${i}, which it imports`);
   }
   const entryTotal = sum(entry);
   lines.push(`${pad(entryTotal)}  entry (budget ${ENTRY_BUDGET})`);

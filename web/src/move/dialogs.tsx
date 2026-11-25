@@ -3,7 +3,8 @@ import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api"
 import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
 import { stageLabel, statusLabel } from "../text/labels";
-import { docsApprovedRows, preFailureText, preText } from "../text/rules";
+import { docsApprovedRows, preText } from "../text/pre";
+import { preFailureText } from "../text/rules";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";

@@ -42,11 +42,9 @@ const named = (name: string) => () => `${name} · Pernix`;
 const byId = (p: Params) => `${p.id} · Pernix`;
 const none = () => null;
 const itemPlaceholder = placeholder("Item");
-/** Only the History tab is built; Docs, Threads, Reports, Assignments keep the placeholder (DV7a, DV7b). */
+/** Assignments keeps the placeholder (W4, DS2). */
 export const ItemTab = ({ params }: { params: Params }) =>
-  params.tab === undefined || params.tab === "history"
-    ? h(ItemRoute, { params })
-    : h(itemPlaceholder, null);
+  params.tab !== "assignments" ? h(ItemRoute, { params }) : h(itemPlaceholder, null);
 
 /** W2-W4 replace a `placeholder(...)` with their page (R2.7). Order is match precedence. */
 export const routes: Route[] = [
@@ -109,7 +107,8 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: placeholder("Markdown annotation"),
+    page: ItemTab,
+    loads: true,
   },
   {
     key: "item",

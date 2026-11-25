@@ -71,6 +71,9 @@ export const RETRY = "Retry";
 export const TYPE_HELPER = "Spec items get Requirements, Design and Tasks to approve.";
 export const TITLE_HELPER = "Up to 120 characters.";
 export const DESCRIPTION_HELPER = "Markdown.";
+export const IMAGES_HELPER = "Markdown. Paste or drop images.";
+export const IMAGES_AFTER_CREATE = "Add images after the item is created.";
+export const UPLOAD_LOAD_FAILED = "Couldn't start the upload. Try again.";
 export const DESCRIPTION_PLACEHOLDER = "Describe the outcome, constraints and how to verify it.";
 export const PROJECT_HELPER = "Prefilled from the board filter.";
 export const REPO_HELPER = "The item lives in this repo's board.";
@@ -120,19 +123,10 @@ export const READ_ONLY = "This item is read-only.";
 export const openItem = (id: string) => `Open ${id}`;
 export const OTHER_LOGIN = "This item is on another login's board. It can't be edited here.";
 export const RECONNECT = "Reconnect to save.";
+export const WAIT_UPLOADS = "Wait for images to upload.";
 export const changedTo = (value: string) => `Changed to ${value} since you opened it.`;
 export const CHANGED = "Changed since you opened it.";
 export const followUpOf = (id: string) => `Follow-up of ${id}`;
-
-export const DISCARD_TITLE = "Discard changes?";
-export const DISCARD_BODY = "Your changes to this item are not saved.";
-export const KEEP_EDITING = "Keep editing";
-export const DISCARD = "Discard";
-
-export const WRITE = "Write";
-export const PREVIEW = "Preview";
-export const PREVIEW_FAILED = "Couldn't render the preview.";
-export const PREVIEW_EMPTY = "Nothing to preview.";
 
 export const sealedReadOnly = (status: string) => `${status} items are read-only.`;
 export const ASSIGNEE = "Assignee";

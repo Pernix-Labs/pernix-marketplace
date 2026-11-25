@@ -3,6 +3,7 @@ import { stageLabel, stagesOf, statusLabel } from "../text/labels";
 import { age } from "../time";
 import { Kv } from "./Details";
 import { Panel } from "./HistoryList";
+import { Panel as Part, stages } from "./panels";
 import { prView } from "./pr";
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -41,8 +42,15 @@ function Check({ r, name, meta }: { r: Res; name: string; meta: string }) {
   );
 }
 
-/** DV10a: Specifying, Code Review and QA cards are not rendered. */
+const noop = () => {};
+const none = async () => null;
+
+/** Specifying, Code Review and QA cards load as the stages part (DS1); display only, so no `set`/`fresh`. */
 export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
+  if (v.status === "specifying" || v.status === "code-review" || v.status === "qa")
+    return (
+      <Part of={stages} props={{ view: v, set: noop, fresh: none }} failed="Can't load this card" />
+    );
   if (v.status === "in-progress") {
     const at = lastPushAt(v);
     return (

@@ -1,6 +1,19 @@
 import type { Page } from "@playwright/test";
 import type { Board, Status } from "../src/api";
-import { boardOf, event, itemOf, withEvents } from "./fake/fixtures";
+import {
+  AT,
+  applied,
+  blocksDoc,
+  boardOf,
+  event,
+  itemFor,
+  itemOf,
+  post,
+  SPEC,
+  spec,
+  thread,
+  withEvents,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -261,13 +274,20 @@ test("B7 50-event item: gesture start -> targets shown <= 180 ms", async ({ fake
   expect(report("B7 gesture start -> targets shown", xs)).toBeLessThanOrEqual(180);
 });
 
-test("B9 warm cache: card click -> item paint <= 600 ms, no chunk request", async ({
+test("B9 warm cache: card click -> item paint <= 600 ms, no item chunk, card never blocks", async ({
   fake,
   page,
 }) => {
   const assets: string[] = [];
   page.on("request", (r) => {
     if (new URL(r.url()).pathname.startsWith("/assets/")) assets.push(r.url());
+  });
+  // DS1: the card chunk is held for the whole run, so no item paint can wait on it.
+  let release = () => {};
+  const held = new Promise<void>((ok) => (release = ok));
+  await page.route(/\/assets\/AttachmentsCard-[^/]*\.js$/, async (r) => {
+    await held;
+    await r.continue();
   });
   const warm = page.waitForResponse((r) => ITEM_CHUNK.test(new URL(r.url()).pathname));
   await ready(page, fake, boardOf(300));
@@ -293,10 +313,15 @@ test("B9 warm cache: card click -> item paint <= 600 ms, no chunk request", asyn
           performance.getEntriesByName("pernix:item-click")[0].startTime,
       ),
     );
-    expect(assets.slice(before), "no chunk request between click and paint").toEqual([]);
+    expect(
+      assets.slice(before).filter((u) => ITEM_CHUNK.test(new URL(u).pathname)),
+      "no item chunk request between click and paint",
+    ).toEqual([]);
+    await expect(page.locator('main .px-panel[aria-busy="true"]')).toBeVisible();
     await page.goBack();
     await expect(page.locator(".px-card[data-id]").first()).toBeVisible();
   }
+  release();
   expect(report("B9 item-click -> item-paint", xs)).toBeLessThanOrEqual(600);
 });
 
@@ -384,4 +409,211 @@ test("B11 warm form chunk: Edit click -> filled form incl. item read <= 600 ms",
   );
   expect(reads() - before, "each edit page reads the item").toBeGreaterThanOrEqual(RUNS);
   expect(report("B11 form-click -> filled form-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+const THREADS_CHUNK = /\/assets\/ThreadsTab-[^/]*\.js$/;
+const TID = "it_0000000001";
+const TH = "th_000000000a";
+
+/** Item with one open thread; replies land via the fake's command reply. */
+function threadsItem(fake: Fake) {
+  let v = itemFor("in-progress", {
+    id: TID,
+    title: "Perf threads",
+    threads: [thread({ id: TH, posts: [post({ body: "Ready?", bodyHtml: "<p>Ready?</p>" })] })],
+  });
+  fake.setItem(v);
+  let n = 100;
+  fake.onCommand((_id, body) => {
+    const c = body as { kind: string; thread: string; post: { body: string } };
+    if (c.kind !== "reply") return { status: 200, body: applied(v) };
+    const np = post({ id: `po_${n++}`, body: c.post.body, bodyHtml: `<p>${c.post.body}</p>` });
+    v = {
+      ...v,
+      threads: v.threads.map((t) => (t.id === c.thread ? { ...t, posts: [...t.posts, np] } : t)),
+    };
+    fake.setItem(v);
+    return { status: 200, body: applied(v, [{ post: { thread: c.thread, post: np.id } }]) };
+  });
+}
+
+/** Marks `name` in the page on the next click, in the capture phase, right before the app sees it. */
+const markOnClick = (page: Page, name: string, clear: string[]) =>
+  page.evaluate(
+    ([n, c]) => {
+      for (const m of [n, ...c]) performance.clearMarks(m);
+      window.addEventListener("click", () => performance.mark(n), { capture: true, once: true });
+    },
+    [name, clear] as const,
+  );
+
+const between = (page: Page, from: string, to: string) =>
+  page.evaluate(
+    ([a, b]) =>
+      performance.getEntriesByName(b)[0].startTime - performance.getEntriesByName(a)[0].startTime,
+    [from, to] as const,
+  );
+
+test("B12 warm Threads chunk: tab click -> list painted <= 600 ms, no chunk request", async ({
+  fake,
+  page,
+}) => {
+  const assets: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/assets/")) assets.push(r.url());
+  });
+  threadsItem(fake);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${TID}`);
+  await expect(page.locator("main h1")).toHaveText("Perf threads");
+  const tab = page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: /^Threads/ });
+  const overview = page.getByRole("navigation", { name: "Item" }).getByRole("link", {
+    name: "Overview",
+  });
+  const warm = page.waitForResponse((r) => THREADS_CHUNK.test(new URL(r.url()).pathname));
+  await tab.hover();
+  await warm;
+  const list = page.getByRole("region", { name: "Thread list" });
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await markOnClick(page, "pernix:threads-click", ["pernix:threads-paint"]);
+    const before = assets.length;
+    await tab.click();
+    // The mark also fires when no list renders (empty state); this item has a list.
+    await expect(list).toBeVisible();
+    await waitMark(page, "pernix:threads-paint");
+    xs.push(await between(page, "pernix:threads-click", "pernix:threads-paint"));
+    expect(assets.slice(before), "no chunk request between click and paint").toEqual([]);
+    await overview.click();
+    await expect(list).toHaveCount(0);
+  }
+  expect(report("B12 threads-click -> threads-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+test("B13 Reply click -> Sending post painted <= 300 ms", async ({ fake, page }) => {
+  threadsItem(fake);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${TID}/threads?thread=${TH}`);
+  const t = page.getByRole("region", { name: "Ready?" });
+  const reply = page.getByLabel("Reply", { exact: true });
+  await reply.click();
+  await expect(page.locator(".px-ed")).toBeVisible();
+  const send = page.getByRole("button", { name: "Reply", exact: true });
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await reply.fill(`Reply ${i}`);
+    const release = fake.hold(`/api/items/${TID}/commands`);
+    await markOnClick(page, "pernix:reply-click", ["pernix:post-sending"]);
+    await send.click();
+    await expect(t.getByRole("article", { name: "You, now" })).toContainText("Sending");
+    await waitMark(page, "pernix:post-sending");
+    xs.push(await between(page, "pernix:reply-click", "pernix:post-sending"));
+    release();
+    await expect(t.getByRole("article", { name: "You, now" })).toHaveCount(0);
+    await expect(t.getByRole("article")).toHaveCount(i + 2);
+  }
+  expect(report("B13 reply-click -> post-sending", xs)).toBeLessThanOrEqual(300);
+});
+
+async function tabClicks(page: Page, fake: Fake, tab: string, chunk: RegExp, shown: string) {
+  const assets: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/assets/")) assets.push(r.url());
+  });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${SPEC}`);
+  await expect(page.locator("main h1")).toHaveText("Spec fixture");
+  const nav = page.getByRole("navigation", { name: "Item" });
+  const link = nav.getByRole("link", { name: new RegExp(`^${tab}`) });
+  const overview = nav.getByRole("link", { name: "Overview" });
+  const warm = page.waitForResponse((r) => chunk.test(new URL(r.url()).pathname));
+  await link.hover();
+  await warm;
+  const key = tab.toLowerCase();
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    await markOnClick(page, `pernix:${key}-click`, [`pernix:${key}-paint`]);
+    const before = assets.length;
+    await link.click();
+    await expect(page.locator(shown)).toBeVisible();
+    await waitMark(page, `pernix:${key}-paint`);
+    xs.push(await between(page, `pernix:${key}-click`, `pernix:${key}-paint`));
+    expect(assets.slice(before), "no chunk request between click and paint").toEqual([]);
+    await overview.click();
+    await expect(page.locator(shown)).toHaveCount(0);
+  }
+  return xs;
+}
+
+test("B14 warm Docs chunk: tab click -> doc header painted <= 600 ms", async ({ fake, page }) => {
+  const xs = await tabClicks(
+    page,
+    fake,
+    "Docs",
+    /\/assets\/DocsTab-[^/]*\.js$/,
+    ".px-dochead__head",
+  );
+  expect(report("B14 docs-click -> docs-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+test("B15 warm Reports chunk: tab click -> report list painted <= 600 ms", async ({
+  fake,
+  page,
+}) => {
+  const xs = await tabClicks(
+    page,
+    fake,
+    "Reports",
+    /\/assets\/ReportsTab-[^/]*\.js$/,
+    ".px-reports__list",
+  );
+  expect(report("B15 reports-click -> reports-paint", xs)).toBeLessThanOrEqual(600);
+});
+
+test("B16 200-block doc: selection end -> Selection bar painted <= 300 ms", async ({
+  fake,
+  page,
+}) => {
+  fake.setItem({
+    ...spec,
+    attachments: spec.attachments.map((a) => (a.id === AT.design ? { ...a, lines: 399 } : a)),
+  });
+  fake.setRendered(SPEC, AT.design, { html: blocksDoc(200), lines: 399 });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${SPEC}/attachments/${AT.design}`);
+  const rows = page.locator(".px-annotate__row");
+  await expect(rows).toHaveCount(200);
+  const bar = page.locator(".px-selbar");
+  const xs: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const from = await rows
+      .nth(2 + i)
+      .locator(".px-annotate__block")
+      .boundingBox();
+    const to = await rows
+      .nth(4 + i)
+      .locator(".px-annotate__block")
+      .boundingBox();
+    if (!from || !to) throw new Error("no block boxes");
+    // The test marks the selection end; the bar marks its own paint once per mount.
+    await page.evaluate(() => {
+      for (const m of ["pernix:selection-end", "pernix:selection-bar"]) performance.clearMarks(m);
+      window.addEventListener("pointerup", () => performance.mark("pernix:selection-end"), {
+        capture: true,
+        once: true,
+      });
+    });
+    await page.mouse.move(from.x + 4, from.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + to.height - 4, { steps: 5 });
+    await page.mouse.up();
+    await expect(bar).toContainText(`Lines ${2 * (2 + i) + 1}–${2 * (4 + i) + 1}`);
+    await waitMark(page, "pernix:selection-bar");
+    xs.push(await between(page, "pernix:selection-end", "pernix:selection-bar"));
+    await page.keyboard.press("Escape");
+    await expect(bar).toHaveCount(0);
+  }
+  expect(report("B16 selection-end -> selection-bar", xs)).toBeLessThanOrEqual(300);
 });

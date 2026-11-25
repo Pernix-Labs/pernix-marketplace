@@ -14,12 +14,11 @@ import type {
   Status,
   TextField,
 } from "../api";
+import { docsApprovedRows, preText } from "./pre";
 import {
   actionText,
-  docsApprovedRows,
   fieldLabel,
   preFailureText,
-  preText,
   ruleText,
   targetHint,
   textFieldLabel,

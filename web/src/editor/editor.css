@@ -80,3 +80,6 @@
 .px-ed--touch textarea.px-ed__body {
   font: var(--type-touch-16);
 }
+.px-ed__fill {
+  flex: 1;
+}

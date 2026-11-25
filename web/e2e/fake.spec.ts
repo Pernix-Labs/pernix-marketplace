@@ -1,15 +1,28 @@
+import { createHash } from "node:crypto";
 import type { BoardEntry, Status } from "../src/api";
 import {
+  AT,
+  applied,
+  attachment,
   boardOf,
   createRefused,
   event,
+  hashOf,
   itemFor,
   itemOf,
   movesFor,
+  ONE_OFF,
+  oneOff,
+  PAYLOAD,
+  payload,
+  post,
+  refusal,
   renderPayload,
   ruleError,
+  spec,
   systemNullProjects,
   textRefused,
+  thread,
   withEvents,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -401,4 +414,238 @@ test("form fixtures: textRefused, itemFor, systemNullProjects", async ({ fake })
   expect(
     (await (await fetch(`${fake.url}/api/system`, { headers: { cookie } })).json()).repos,
   ).toEqual(s.repos);
+});
+
+const upload = (fake: Fake, cookie: string, type: string, body: string, key: string) =>
+  fetch(`${fake.url}/api/items/it_1/uploads`, {
+    method: "POST",
+    headers: { cookie, "Content-Type": type, "Idempotency-Key": key },
+    body,
+  });
+
+test("upload default answers Staged; onUpload gets id, media, bytes and key", async ({ fake }) => {
+  const cookie = await session(fake);
+  const res = await upload(fake, cookie, "text/markdown; charset=utf-8", "a\nb", "u1");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({
+    hash: `sha256:${createHash("sha256").update("a\nb").digest("hex")}`,
+    size: 3,
+    lines: 2,
+    media: "markdown",
+  });
+  expect(
+    (await (await upload(fake, cookie, "IMAGE/SVG+XML", "<svg/>", "u2")).json()).media,
+  ).toEqual({ other: "image/svg+xml" });
+  const seen: unknown[] = [];
+  fake.onUpload((id, media, bytes, key) => {
+    seen.push([id, media, bytes.toString(), key]);
+    return refusal({ "too-large": 10 });
+  });
+  const big = await upload(fake, cookie, "image/png", "x", "u3");
+  expect(big.status).toBe(413);
+  expect((await big.json()).detail).toEqual({ "too-large": { limit: 10 } });
+  expect(seen).toEqual([["it_1", "png", "x", "u3"]]);
+  expect(fake.mutations().map((m) => [m.path, m.key])).toEqual([
+    ["/api/items/it_1/uploads", "u1"],
+    ["/api/items/it_1/uploads", "u2"],
+    ["/api/items/it_1/uploads", "u3"],
+  ]);
+});
+
+test("attachment bytes carry daemon headers per media", async ({ fake }) => {
+  const cookie = await session(fake);
+  const get = (at: string) =>
+    fetch(`${fake.url}/api/items/it_1/attachments/${at}`, { headers: { cookie } });
+  const svg = '<svg onload="window.__px=2"><script>window.__px=1</script></svg>';
+  fake.addAttachment(
+    "it_1",
+    attachment({ id: "at_00000000s1", name: "x.svg", media: { other: "image/svg+xml" } }),
+    Buffer.from(svg),
+  );
+  fake.addAttachment("it_1", attachment({ id: "at_00000000p1", media: "png" }), Buffer.from("PNG"));
+  fake.addAttachment("it_1", attachment({ id: "at_00000000m1" }), Buffer.from("# hi"));
+  const cases = [
+    ["at_00000000s1", "image/svg+xml", "attachment", svg],
+    ["at_00000000p1", "image/png", "inline", "PNG"],
+    ["at_00000000m1", "text/plain; charset=utf-8", "inline", "# hi"],
+  ];
+  for (const [at, type, disposition, body] of cases) {
+    const res = await get(at);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe(type);
+    expect(res.headers.get("content-disposition")).toBe(disposition);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'self'");
+    expect(await res.text()).toBe(body);
+  }
+  const staged = await (await upload(fake, cookie, "text/html", "<p>x</p>", "u1")).json();
+  fake.setItem({
+    ...itemFor("in-progress", { id: "it_1" }),
+    attachments: [attachment({ id: "at_00000000h1", media: staged.media, hash: staged.hash })],
+  });
+  const html = await get("at_00000000h1");
+  expect(html.headers.get("content-type")).toBe("text/html");
+  expect(html.headers.get("content-disposition")).toBe("attachment");
+  expect(await html.text()).toBe("<p>x</p>");
+});
+
+test("thread fixtures, applied ops and refusals", () => {
+  const p = post({ author: "system", body: "b", needsReply: true, images: ["at_1"] });
+  const t = thread({ id: "th_0000000002", posts: [p] });
+  expect(t).toMatchObject({ id: "th_0000000002", openedBy: "system", state: "open", posts: [p] });
+  expect(attachment({ media: "gif" })).toMatchObject({ kind: "image", lines: null });
+  const v = { ...itemFor("in-progress", { id: "it_1" }), threads: [t] };
+  const a = applied(v, [
+    { "thread-opened": { thread: t.id, post: p.id } },
+    { post: { thread: t.id, post: p.id } },
+    { "attachment-added": "at_1" },
+  ]);
+  expect(a.itemView).toBe(v);
+  expect(a.events.map((e) => e.kind)).toEqual(["thread-open", "thread-post", "attach"]);
+  expect(new Set(a.events.map((e) => e.id.key)).size).toBe(3);
+  expect(applied("it_2")).toMatchObject({ item: "it_2", events: [] });
+  expect(refusal("image-rejected")).toEqual({
+    status: 422,
+    body: ruleError({ "image-rejected": { reason: "media-type" } }),
+  });
+  expect(refusal("thread-resolved").status).toBe(409);
+});
+
+const get = (fake: Fake, cookie: string, path: string) =>
+  fetch(`${fake.url}/api/items/${path}`, { headers: { cookie } });
+
+test("review fixtures: docs, distinct hashes, rounds, QA runs, payload", () => {
+  expect(spec.docs?.map((d) => d.gate)).toEqual(["approved", "pending-review", "draft"]);
+  const hashes = spec.attachments.map((a) => a.hash);
+  expect(new Set(hashes).size).toBe(hashes.length);
+  expect(spec.attachments.find((a) => a.id === AT.design)?.hash).toBe(hashOf(AT.design));
+  expect(spec.review.rounds.map((r) => r.report)).toEqual([AT.review1, null]);
+  expect(spec.qa.runs[0].cases.map((c) => c.outcome)).toEqual([
+    "pass",
+    { fail: "code" },
+    "blocked",
+    { fail: "env" },
+  ]);
+  expect(spec.qa.runs[0].cases.filter((c) => c.waiver)).toHaveLength(1);
+  expect(spec.notes.map((n) => n.state)).toEqual(["sent", "draft"]);
+  expect(oneOff.docs).toBeNull();
+  for (const s of ["<script>", "onerror=", 'href="javascript:']) expect(payload).toContain(s);
+});
+
+test("rendered and notes per attachment; not-markdown 409; unknown 404", async ({ fake }) => {
+  const cookie = await session(fake);
+  const r = await (await get(fake, cookie, `${spec.id}/attachments/${AT.design}/rendered`)).json();
+  expect(r.lines).toBe(12);
+  expect(r.html.match(/<div data-l="\d+-\d+">/g)).toHaveLength(4);
+  expect(r.html).toContain("design.md");
+  const req = await (
+    await get(fake, cookie, `${spec.id}/attachments/${AT.requirements}/rendered`)
+  ).json();
+  expect(req.html).not.toBe(r.html);
+  const n = await (await get(fake, cookie, `${spec.id}/attachments/${AT.design}/notes`)).json();
+  expect(n).toMatchObject({ attachment: AT.design, file: "design.md" });
+  expect(n.notes.map((x: { number: number }) => x.number)).toEqual([1, 2]);
+  const f = await (await get(fake, cookie, `${ONE_OFF}/attachments/${AT.file}/notes`)).json();
+  expect(f.notes).toHaveLength(1);
+  const p = await (await get(fake, cookie, `${PAYLOAD}/attachments/${AT.review1}/rendered`)).json();
+  expect(p.html).toContain(payload);
+  for (const leaf of ["rendered", "notes"]) {
+    const img = await get(fake, cookie, `${ONE_OFF}/attachments/${AT.image}/${leaf}`);
+    expect(img.status).toBe(409);
+    expect(await img.json()).toEqual(ruleError("not-markdown"));
+    const gone = await get(fake, cookie, `${ONE_OFF}/attachments/at_0000000099/${leaf}`);
+    expect(gone.status).toBe(404);
+    expect((await gone.json()).kind).toBe("not-found");
+  }
+});
+
+const command = (fake: Fake, cookie: string, id: string, body: unknown, key?: string) =>
+  fetch(`${fake.url}/api/items/${id}/commands`, {
+    method: "POST",
+    headers: { cookie, "Idempotency-Key": key ?? crypto.randomUUID() },
+    body: JSON.stringify(body),
+  });
+
+test("approve-doc: gate, hash mismatch after swapDoc, via ui, replay by key", async ({ fake }) => {
+  const cookie = await session(fake);
+  const approve = (doc: string, hash: string, key?: string) =>
+    command(fake, cookie, spec.id, { kind: "approve-doc", doc, hash, via: "ui", quote: null }, key);
+  const gate = await approve("requirements", hashOf(AT.requirements));
+  expect(gate.status).toBe(409);
+  expect(await gate.json()).toEqual(
+    ruleError({ "doc-gate-invalid": { doc: "requirements", gate: "approved" } }),
+  );
+  const fresh = fake.swapDoc("design");
+  expect(fresh.hash).not.toBe(hashOf(AT.design));
+  const html = await (
+    await get(fake, cookie, `${spec.id}/attachments/${fresh.id}/rendered`)
+  ).json();
+  expect(html.html).toContain("new version");
+  const stale = await approve("design", hashOf(AT.design));
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toEqual(ruleError({ "doc-hash-mismatch": { doc: "design" } }));
+  const ok = await (await approve("design", fresh.hash, "k-approve")).json();
+  expect(ok.replayed).toBe(false);
+  expect(ok.itemView.docs[1]).toMatchObject({
+    gate: "approved",
+    current: fresh.id,
+    approval: { by: "human", via: "ui", hash: fresh.hash },
+  });
+  expect(ok.itemView.flags).toEqual([]);
+  const again = await approve("design", fresh.hash, "k-approve");
+  expect(again.status).toBe(200);
+  expect(await again.json()).toEqual({ ...ok, replayed: true });
+  expect(fake.commands().map((c) => [c.item, c.body?.kind, c.key])).toContainEqual([
+    spec.id,
+    "approve-doc",
+    "k-approve",
+  ]);
+});
+
+test("notes: add, edit, delete, request-changes, refusals", async ({ fake }) => {
+  const cookie = await session(fake);
+  const cmd = async (body: unknown) => {
+    const r = await command(fake, cookie, spec.id, body);
+    return { status: r.status, body: await r.json() };
+  };
+  const target = AT.design;
+  const bad = await cmd({ kind: "add-note", target, lines: { start: 4, end: 13 }, body: "x" });
+  expect(bad).toEqual({ status: 422, body: ruleError("line-range-invalid") });
+  const added = await cmd({ kind: "add-note", target, lines: { start: 1, end: 1 }, body: "<b>" });
+  const n = added.body.itemView.notes.at(-1);
+  expect(n).toMatchObject({ number: 3, state: "draft", bodyHtml: "<p>&#60;b&#62;</p>" });
+  const edited = await cmd({ kind: "edit-note", note: n.id, body: "y" });
+  expect(edited.body.itemView.notes.at(-1).body).toBe("y");
+  const sent = await cmd({ kind: "edit-note", note: "nt_0000000001", body: "z" });
+  expect(sent).toEqual({ status: 409, body: ruleError("note-sent") });
+  expect((await cmd({ kind: "delete-note", note: n.id })).body.itemView.notes).toHaveLength(2);
+  expect((await cmd({ kind: "delete-note", note: n.id })).status).toBe(404);
+  const rc = await cmd({ kind: "request-changes", target });
+  expect(rc.status).toBe(200);
+  expect(rc.body.itemView.notes.map((x: { state: string }) => x.state)).toEqual(["sent", "sent"]);
+  expect(rc.body.itemView.docs[1]).toMatchObject({ gate: "changes-requested", changesOn: target });
+  expect(rc.body.itemView.submissions).toHaveLength(2);
+  expect(await cmd({ kind: "request-changes", target })).toEqual({
+    status: 409,
+    body: ruleError("no-notes"),
+  });
+});
+
+test("auto-approve, auto-merge, grant-merge, override needs a reason", async ({ fake }) => {
+  const cookie = await session(fake);
+  const cmd = async (body: unknown) => (await command(fake, cookie, spec.id, body)).json();
+  expect((await cmd({ kind: "set-auto-approve", set: ["tasks"] })).itemView.autoApprove).toEqual([
+    "tasks",
+  ]);
+  expect((await cmd({ kind: "set-auto-merge", on: true })).itemView.autoMerge).toBe(true);
+  fake.setItem({
+    ...spec,
+    flags: [{ kind: "waiting-human", reason: "merge-permission", raisedAt: 1 }],
+  });
+  const g = await cmd({ kind: "grant-merge" });
+  expect(g).toMatchObject({ item: spec.id, replayed: false, events: [] });
+  expect(g.itemView.flags).toEqual([]);
+  const empty = await command(fake, cookie, spec.id, { kind: "override", reason: "  " });
+  expect(empty.status).toBe(422);
+  expect(await empty.json()).toEqual(textRefused("reason", "too-short", 1));
 });

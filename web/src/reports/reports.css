@@ -1,0 +1,120 @@
+.px-reports {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.px-reports__split {
+  display: grid;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.px-reports__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.px-reports__back {
+  color: var(--accent-ink);
+  font: var(--type-label-13);
+}
+.px-reports__note {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-rlist {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.px-rlist__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  color: var(--ink);
+  text-decoration: none;
+}
+a.px-rlist__row:hover {
+  background: var(--fill-hover);
+}
+.px-rlist__row[aria-current] {
+  background: var(--fill-active);
+}
+.px-rlist__row:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -2px;
+}
+.px-rlist__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  font: var(--type-label-13-strong);
+}
+.px-rlist__meta {
+  color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-rlist__file {
+  color: var(--ink-2);
+  font: var(--type-mono-12);
+  overflow-wrap: anywhere;
+}
+.px-result--waived {
+  background: var(--fill-hover);
+  color: var(--ink-2);
+}
+.px-runtable {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.px-runtable table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--type-label-13);
+}
+.px-runtable th,
+.px-runtable td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.px-runtable a {
+  color: var(--accent-ink);
+}
+.px-runtable__case {
+  font: var(--type-mono-12);
+  white-space: nowrap;
+}
+.px-runtable--stacked {
+  border: 0;
+}
+.px-runtable--stacked thead {
+  display: none;
+}
+.px-runtable--stacked tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  padding: var(--space-2) 0;
+}
+.px-runtable--stacked td {
+  padding: 0;
+  border: 0;
+}
+.px-runtable--stacked td:last-child {
+  flex-basis: 100%;
+}
+.px-runtable tr:last-child td {
+  border-bottom: 0;
+}

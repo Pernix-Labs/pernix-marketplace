@@ -14,7 +14,7 @@ test("board route renders BoardPage", () => {
   expect(match("/board").route.page).toBe(BoardPage);
 });
 
-test("Overview and History share one page component, so a tab switch keeps the page mounted", () => {
+test("every item tab but Assignments and the annotation view share one page component, so a tab switch keeps the page mounted", () => {
   const page = match(`/items/${ID}`).route.page;
   expect(match(`/items/${ID}/history`).route.page).toBe(page);
   const tab = (t: string) => {
@@ -23,9 +23,12 @@ test("Overview and History share one page component, so a tab switch keeps the p
   };
   expect(tab("")).toBe(ItemRoute);
   expect(tab("history")).toBe(ItemRoute);
-  const other = ["docs", "threads", "reports", "assignments"].map(tab);
-  for (const t of other) expect(t).not.toBe(ItemRoute);
-  expect(new Set(other).size).toBe(1);
+  for (const t of ["threads", "docs", "reports"]) expect(tab(t)).toBe(ItemRoute);
+  expect(tab("assignments")).not.toBe(ItemRoute);
+  const m = match(`/items/${ID}/attachments/${AT}`);
+  expect(m.route.page).toBe(page);
+  expect(m.route.loads).toBe(true);
+  expect((page as (p: { params: Params }) => VNode)({ params: m.params }).type).toBe(ItemRoute);
 });
 
 test("routes.ts has no static import of the item page (DS18)", () => {
@@ -43,11 +46,12 @@ test("routes.ts has no static import of the form page (DS1)", () => {
   expect(src).not.toMatch(/form\/FormPage/);
 });
 
-test("loads flag only on board, form, item and item tab", () => {
+test("loads flag only on board, form, item, item tab and annotation", () => {
   expect(routes.filter((r) => r.loads).map((r) => r.key)).toEqual([
     "board",
     "item-new",
     "item-edit",
+    "annotate",
     "item",
     "item-tab",
   ]);
@@ -83,6 +87,7 @@ describe("match", () => {
     "/items/it_0123456789A",
     "/items/IT_0123456789",
     `/items/${ID}/overview`,
+    `/items/${ID}/foo`,
     `/items/${ID}/Docs`,
     `/items/${ID}/attachments/at_123`,
     `/items/${ID}/attachments/${ID}`,
