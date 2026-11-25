@@ -1,12 +1,21 @@
 import type { Page } from "@playwright/test";
-import type { BoardEntry, Status } from "../src/api";
-import { applied, boardOf, itemOf, type MoveScenario, movesFor, ruleError } from "./fake/fixtures";
+import type { BoardEntry, ItemView, MoveVerdictView, Status } from "../src/api";
+import {
+  applied,
+  boardOf,
+  entryWithMoves,
+  itemOf,
+  type MoveScenario,
+  movesFor,
+  ruleError,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
 type Post = { key: string | undefined; body: unknown };
 
-const test = shared.extend<{ expected: string[]; posts: Post[] }>({
+const test = shared.extend<{ expected: string[]; posts: Post[]; mobileSheet: boolean }>({
+  mobileSheet: [false, { option: true }],
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
   expected: async ({}, use) => use([]),
   page: async ({ context, expected }, use) => {
@@ -40,7 +49,7 @@ const test = shared.extend<{ expected: string[]; posts: Post[] }>({
   ],
 });
 
-test.skip(({ isMobile }) => isMobile, "drag is desktop only");
+test.skip(({ isMobile, mobileSheet }) => isMobile !== mobileSheet, "drag is desktop only");
 
 const REFUSED = "Failed to load resource: the server responded with a status of 409 (Conflict)";
 const reads = (fake: Fake, r: string) => fake.requests.filter((x) => x === r).length;
@@ -524,4 +533,175 @@ test("not draggable when the entry is not writable, or Done", async ({ fake, pag
   await scrollEnd(page);
   await expect(inCol(page, "done", done.id)).toHaveClass(/px-card--readonly/);
   await expectNoDrag(page, fake, done);
+});
+
+const NEEDS_ASSIGNEE = "Needs an assignee. Assign it first, or ask the foreman to start it.";
+const itemReads = (fake: Fake, id: string) => reads(fake, `GET /api/items/${id}`);
+
+/** Like setup, but the board entry carries `moves` (DS8). */
+function setupMoves(fake: Fake, from: Status = "in-progress", moves = movesFor(from)) {
+  const b = boardOf(24);
+  const i = b.entries.findIndex((x) => x.status === from);
+  const e = entryWithMoves(b.entries[i], { moves });
+  e.statusSince = Math.max(...b.entries.map((x) => x.statusSince)) + 1;
+  b.entries[i] = e;
+  fake.setBoard(b);
+  fake.setItem(itemOf(e, { moves }));
+  return { b, e };
+}
+
+/** Planned: In Progress allowed but `needs.assignee` (T4/T5); other moves as movesFor. */
+function plannedNeedsAssignee() {
+  const moves = movesFor("planned");
+  const fwd = moves.find((m) => m.to === "specifying")?.verdict as Extract<
+    MoveVerdictView,
+    { allowed: unknown }
+  >;
+  return moves.map((m) =>
+    m.to === "in-progress"
+      ? { to: m.to, verdict: { allowed: { needs: { ...fwd.allowed.needs, assignee: true } } } }
+      : m,
+  ) as ItemView["moves"];
+}
+
+test("drag start sends no item read", async ({ fake, page, posts }) => {
+  const { e } = setupMoves(fake);
+  await ready(page, fake);
+  await lift(page, e);
+  await expect(col(page, "code-review")).toHaveClass(/px-col--accept/);
+  await expect(col(page, "specifying")).toHaveClass(/px-col--accept/);
+  await expect(page.locator("html")).not.toHaveClass(/px-drag--wait/);
+  await over(page, "code-review");
+  await page.mouse.up();
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].body).toMatchObject({ kind: "move", to: "code-review" });
+  expect(itemReads(fake, e.id)).toBe(0);
+});
+
+test("planned to in progress shows needs an assignee", async ({ fake, page }) => {
+  const { e } = setupMoves(fake, "planned", plannedNeedsAssignee());
+  await ready(page, fake);
+  await lift(page, e);
+  await expect(col(page, "specifying")).toHaveClass(/px-col--accept/);
+  await over(page, "in-progress");
+  await expect(col(page, "in-progress")).toHaveClass(/px-col--reject/);
+  await expect(col(page, "in-progress").locator(".px-col__drop")).toHaveText(NEEDS_ASSIGNEE);
+  await page.mouse.up();
+  await expect(inCol(page, "planned", e.id)).toBeVisible();
+
+  await inCol(page, "planned", e.id).press("m");
+  const menu = page.getByRole("menu", { name: "Move to" });
+  const row = menu.getByRole("menuitemradio", { name: /^In Progress/ });
+  await expect(row).toHaveText(`In Progress${NEEDS_ASSIGNEE}`);
+  await expect(row).toHaveAttribute("data-state", "rejected");
+  await expect(row).toHaveAttribute("aria-disabled", "true");
+  await expect(menu.locator('[data-state="allowed"]').first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(commands(fake, e.id)).toBe(0);
+  expect(itemReads(fake, e.id)).toBe(0);
+});
+
+test.describe("mobile sheet", () => {
+  test.use({ mobileSheet: true });
+  test("planned to in progress shows needs an assignee in the Move to sheet", async ({
+    fake,
+    page,
+  }) => {
+    const { e } = setupMoves(fake, "planned", plannedNeedsAssignee());
+    await ready(page, fake);
+    const b = await box(page.locator(`.px-col .px-card[data-id="${e.id}"]`));
+    await page.mouse.move(b.x + 20, b.y + 20);
+    await page.mouse.down();
+    const sheet = page.getByRole("dialog", { name: "Move to…" });
+    await expect(sheet).toBeVisible();
+    await page.mouse.up();
+    const row = sheet.getByRole("menuitemradio", { name: /^In Progress/ });
+    await expect(row).toHaveText(`In Progress${NEEDS_ASSIGNEE}`);
+    await expect(row).toHaveAttribute("data-state", "rejected");
+    await expect(row).toHaveAttribute("aria-disabled", "true");
+    await page.waitForTimeout(300);
+    expect(commands(fake, e.id)).toBe(0);
+    expect(itemReads(fake, e.id)).toBe(0);
+  });
+});
+
+test("entries without moves read the item once per gesture", async ({ fake, page }) => {
+  const { e } = setup(fake);
+  await ready(page, fake);
+  await lift(page, e);
+  await expect.poll(() => itemReads(fake, e.id)).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".px-card--ghost")).toHaveCount(0);
+  await drop(page, e, "code-review");
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  await expect.poll(() => commands(fake, e.id)).toBe(1);
+  expect(itemReads(fake, e.id)).toBe(2);
+});
+
+test("Override dialog reads the item when it opens", async ({ fake, page, posts }) => {
+  const { e } = setupMoves(fake, "in-progress", movesFor("in-progress", "override"));
+  await ready(page, fake);
+  await lift(page, e);
+  await over(page, "code-review");
+  expect(itemReads(fake, e.id)).toBe(0);
+  await page.mouse.up();
+  const dialog = page.getByRole("dialog", { name: "Override the round cap" });
+  await expect(dialog).toContainText("Round cap reached");
+  await expect.poll(() => itemReads(fake, e.id)).toBe(1);
+  await dialog.getByLabel("Reason").fill("Reviewer is wrong");
+  await dialog.getByRole("button", { name: "Override" }).click();
+  await expect(inCol(page, "code-review", e.id)).toBeVisible();
+  expect(posts.map((p) => (p.body as { kind: string }).kind)).toEqual(["override", "move"]);
+  expect(itemReads(fake, e.id)).toBe(1);
+});
+
+test("Failed precondition dialog reads the item when it opens", async ({
+  fake,
+  page,
+  expected,
+}) => {
+  expected.push(REFUSED);
+  const { e } = setupMoves(fake);
+  fake.onCommand(() => ({
+    status: 409,
+    body: ruleError({
+      preconditions: {
+        row: "T4",
+        checked: ["title-valid", "description-set"],
+        failed: ["description-set"],
+        primary: "description-missing",
+      },
+    }),
+  }));
+  await ready(page, fake);
+  await drop(page, e, "code-review");
+  const dialog = page.getByRole("dialog", { name: "Can't move to Code Review" });
+  await expect(dialog.locator(".px-mv-check")).toHaveText([
+    "Pass: A valid title",
+    "Fail: A description",
+  ]);
+  await expect.poll(() => itemReads(fake, e.id)).toBe(1);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
+});
+
+test("Override dialog closes when its item read fails and sends nothing", async ({
+  fake,
+  page,
+}) => {
+  const { e } = setupMoves(fake, "in-progress", movesFor("in-progress", "override"));
+  fake.onItem((id) => (id === e.id ? "destroy" : { status: 200, body: itemOf(e) }));
+  await ready(page, fake);
+  await drop(page, e, "code-review");
+  await expect(
+    toast(page, `Couldn't check where ${e.id} can move. Nothing changed.`),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Override the round cap" })).toHaveCount(0);
+  expect(itemReads(fake, e.id)).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(300);
+  expect(commands(fake, e.id)).toBe(0);
+  await expect(inCol(page, "in-progress", e.id)).toBeVisible();
 });

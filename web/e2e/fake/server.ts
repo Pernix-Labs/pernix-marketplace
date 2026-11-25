@@ -48,6 +48,8 @@ export type Fake = {
   onUpload(
     fn: (id: string, media: MediaType, bytes: Buffer, key: string | null) => CommandReply,
   ): void;
+  /** `GET /api/items/{id}`; default the stored or fixture item. */
+  onItem(fn: (id: string) => CommandReply): void;
   /** `GET /api/board/search?text=`; default matches id, title or item description. */
   onSearch(fn: (text: string) => CommandReply): void;
   /** `GET /api/items/{id}/seal`; default `fx.sealChanges(id)`. */
@@ -332,7 +334,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return { status: 200, body: { hash, size: bytes.length, lines, media } satisfies Staged };
   };
   let onSearch = (text: string): CommandReply => {
-    if (text === "" || text.length > fx.SEARCH_MAX)
+    if (text === "" || [...text].length > fx.SEARCH_MAX)
       return { status: 422, body: fx.searchRefused(text) };
     const t = text.toLowerCase();
     const ids = board.entries
@@ -342,6 +344,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       .map((e) => e.id);
     return { status: 200, body: { ids, at: Date.now() } satisfies SearchHits };
   };
+  let onItem = (id: string): CommandReply => ({ status: 200, body: view(id) });
   let onSeal = (id: string): CommandReply => ({ status: 200, body: fx.sealChanges(id) });
   let onRestore = (id: string): CommandReply => {
     const { tampered, ...v }: ItemView = view(id);
@@ -506,8 +509,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     const seg = p.split("/").slice(1).map(decodeURIComponent); // api, items, id, ...
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
-      if (method === "GET" && sub === undefined)
-        return send(res, 200, items.get(id) ?? fx.item(id));
+      if (method === "GET" && sub === undefined) return reply(onItem(id));
       if (method === "POST" && sub === "commands" && !at) {
         if (k && done.has(k)) return send(res, 200, { ...(done.get(k) as object), replayed: true });
         const x = onCommand(id, parsed);
@@ -610,6 +612,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onUpload(fn) {
       onUpload = fn;
+    },
+    onItem(fn) {
+      onItem = fn;
     },
     onSearch(fn) {
       onSearch = fn;
