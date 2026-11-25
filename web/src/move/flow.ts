@@ -125,13 +125,17 @@ export function beginMove(id: string, from: Status, seed?: Seed): Gesture {
     g.targets = targetsOf(seed.item);
     return g;
   }
-  const entryOf = () => live.state.get().board?.entries.find((e) => e.id === id);
+  // Entry moves are from the raw board; `from` may be optimistic, so a status mismatch reads the item.
+  const entryOf = () => {
+    const e = live.state.get().board?.entries.find((e) => e.id === id);
+    return e?.moves && e.status === from ? e : undefined;
+  };
   const entry = entryOf();
-  if (entry?.moves) {
+  if (entry) {
     g.targets = entryTargets(entry);
     off = live.state.sub(() => {
       const e = entryOf();
-      if (e?.moves) {
+      if (e) {
         g.targets = entryTargets(e);
         notify();
       } else {

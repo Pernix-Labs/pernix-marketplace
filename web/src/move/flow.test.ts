@@ -590,6 +590,19 @@ test("entry moves never name a stage the item may skip (skips unknown)", () => {
   expect(g.targets).toEqual([{ to: "pr", kind: "rejected", text: "Not from In Progress" }]);
 });
 
+test("entry status behind the gesture's from (optimistic drop): item read, not stale moves", async () => {
+  boardWith(moves({ qa: { allowed: { needs: none } } }));
+  const g = beginMove("it_1", "in-progress");
+  expect(g.targets).toBeNull();
+  expect(f.reads).toHaveLength(1);
+  f.reads.shift()?.(ok(item(allowedIP, { status: "in-progress" })));
+  await flush();
+  expect(g.targets?.map((t) => [t.to, t.kind])).toEqual([
+    ["in-progress", "allowed"],
+    ["qa", "rejected"],
+  ]);
+});
+
 test("needs.assignee is rejected with design text", async () => {
   const want = [
     { to: "in-progress", kind: "rejected", text: NEEDS_ASSIGNEE },
