@@ -295,10 +295,11 @@ pub fn shape(checks: &[RawCheck], now: Millis) -> (Option<Box<[Check]>>, Option<
     if list.is_empty() {
         return (None, None);
     }
-    let failing = order.iter().filter(|c| c.state == CheckState::Fail);
-    let run = failing
-        .chain(order.iter())
-        .find_map(|c| valid_url(c.run.as_deref()));
+    let run = order
+        .iter()
+        .find(|c| c.state == CheckState::Fail)
+        .or_else(|| order.first())
+        .and_then(|c| valid_url(c.run.as_deref()));
     (Some(list), run)
 }
 
@@ -700,6 +701,22 @@ pub(crate) mod tests {
             run.as_deref(),
             Some("https://github.com/o/r/actions/runs/a")
         );
+        // No fall-through: the chosen check has no run URL -> none.
+        let mut b = raw("b", CheckState::Fail);
+        b.run = None;
+        let (_, run) = shape(&[b, raw("a", CheckState::Fail)], Millis(0));
+        assert_eq!(
+            run.as_deref(),
+            Some("https://github.com/o/r/actions/runs/a")
+        );
+        let mut a = raw("a", CheckState::Fail);
+        a.run = None;
+        let (_, run) = shape(&[raw("b", CheckState::Fail), a], Millis(0));
+        assert_eq!(run, None, "first failing has no run");
+        let mut a = raw("a", CheckState::Pass);
+        a.run = None;
+        let (_, run) = shape(&[raw("b", CheckState::Pass), a], Millis(0));
+        assert_eq!(run, None, "first check has no run");
         assert_eq!(shape(&[], Millis(0)), (None, None));
     }
 
