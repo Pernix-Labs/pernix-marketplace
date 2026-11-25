@@ -60,7 +60,7 @@ function textKey(f: TextField): FieldKey | null {
   }
 }
 
-/** Field -> form key, shared by learned `field-locked` and `ItemView.locks` (DS9). */
+/** Field -> form key, shared by learned `field-locked` and served `ItemView` locks (DS9). */
 export function fieldKey(f: Field): FieldKey | null {
   if (typeof f === "object") return "skip" in f ? "skips" : "autoApprove";
   switch (f) {
