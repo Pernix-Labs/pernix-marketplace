@@ -27,14 +27,18 @@ vi.mock("../live", async (orig) => ({
 
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
+  command: async (id: string, body: CommandKind, key: string) => {
+    f.commands.push({ id, body, key });
+    return f.cmd ?? f.reply;
+  },
+}));
+
+vi.mock("../client/files", async (orig) => ({
+  ...(await orig<typeof import("../client/files")>()),
   upload: async (id: string, _b: Blob, media: string, key: string) => {
     f.uploads.push({ id, media, key });
     await f.gate;
     return f.reply;
-  },
-  command: async (id: string, body: CommandKind, key: string) => {
-    f.commands.push({ id, body, key });
-    return f.cmd ?? f.reply;
   },
 }));
 

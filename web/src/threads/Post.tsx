@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import type { AttachmentView, PostView } from "../api";
 import { display } from "../attach/display";
 import { bytes, OPEN_FAILED } from "../attach/text";
-import { attachmentUrl } from "../client/routes";
+import { attachmentUrl } from "../client/files";
 import { useBoard } from "../live";
 import { Link } from "../router";
 import { Avatar, LOGOS } from "../ui/Avatar";
