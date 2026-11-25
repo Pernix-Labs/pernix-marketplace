@@ -73,8 +73,8 @@ export function CaseTable({ rows, stacked }: { rows: CaseRow[]; stacked: boolean
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
+          {rows.map((r) => (
+            <tr key={r.path}>
               <td class="px-runtable__case">{r.id}</td>
               {!stacked && <td>{r.folder ?? "—"}</td>}
               <td>

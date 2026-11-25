@@ -23,7 +23,13 @@ export function reviewCap(v: ItemView): number | null {
   return v.review.cap ?? null;
 }
 
-export type CaseRow = { id: string; folder: string | null; verdict: Verdict; note: string | null };
+export type CaseRow = {
+  path: string;
+  id: string;
+  folder: string | null;
+  verdict: Verdict;
+  note: string | null;
+};
 
 export type CasesRow = Pick<QaView, "caseAuthor" | "caseReviewer" | "caseVerdict"> & {
   cases: AttachmentView | null;
@@ -50,6 +56,7 @@ export function reportRows(v: ItemView): {
             cases: byId(v, q.cases),
             review,
             reviews: (q.caseReviews ?? []).map((c) => ({
+              path: c.case,
               id: c.case.replace(/^.*\//, "").replace(/\.md$/, ""),
               folder: /^docs\/test-cases\/(product|feature)\//.exec(c.case)?.[1] ?? null,
               verdict: c.verdict,

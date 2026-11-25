@@ -230,9 +230,9 @@ export function ReportsTab({ view }: PartProps) {
           <CaseTable rows={c.reviews} stacked={mobile} />
           {!mobile &&
             c.reviews.map(
-              (r, i) =>
+              (r) =>
                 r.note && (
-                  <p key={i} class="px-reports__note">
+                  <p key={r.path} class="px-reports__note">
                     {caseNote(r.id, r.note, by, timeText(caseAt, now))}
                   </p>
                 ),

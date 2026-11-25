@@ -152,9 +152,21 @@ test("case reviews in served order with folder and note", () => {
     },
   };
   expect(reportRows(v).cases?.reviews).toEqual([
-    { id: "onboarding", folder: "product", verdict: "pass", note: null },
-    { id: "offline", folder: "feature", verdict: "changes-requested", note: "No step" },
-    { id: "env", folder: null, verdict: "pass", note: null },
+    {
+      path: "docs/test-cases/product/onboarding.md",
+      id: "onboarding",
+      folder: "product",
+      verdict: "pass",
+      note: null,
+    },
+    {
+      path: "docs/test-cases/feature/offline.md",
+      id: "offline",
+      folder: "feature",
+      verdict: "changes-requested",
+      note: "No step",
+    },
+    { path: "cases/env.md", id: "env", folder: null, verdict: "pass", note: null },
   ]);
   expect(reportRows(full).cases?.reviews).toEqual([]);
 });
