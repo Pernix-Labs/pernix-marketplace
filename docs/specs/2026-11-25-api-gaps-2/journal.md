@@ -13,3 +13,7 @@ run: run_c09da0e67412
 - 2026-11-25T04:34:03Z gate — design approve (foreman msg_a4fd7e4b5836): Q-D1 O1b (paragraph block range + Rust test pinning one output break per source break incl. code-span case + web safe rule); Q-D2 O1; Q-D3 O1 400; RK2 accepted, closeout states render cost and earlier budgets with numbers; unchanged_orca_steps recheck at impl gate, quiet-machine failure -> tell foreman, never loosen; DD1-DD8 in verdict ask
 - 2026-11-25T04:34:12Z dispatch — design amendment task_5884a180c36c -> A ctx_717c38714121
 - 2026-11-25T04:35:41Z status — design.md approved (rulings folded, task_5884a180c36c)
+- 2026-11-25T04:35:50Z dispatch — dag task_ea5871a14717 -> A ctx_d8457af85498
+- 2026-11-25T04:43:19Z gate — ask gate_ecdf58784d21 on task_ea5871a14717 (status completed): dag gate
+- 2026-11-25T04:43:39Z gate — tasks approve (foreman msg_15d00a9b04f7): task 1 gen-ts commit needs no workaround (hook skips linguist-generated with spec-workflow >= 1.1.3); hook block -> [comment-verbosity-ok]; permission refusal -> stop and tell foreman; independent assisted-review before CI evidence run
+- 2026-11-25T04:43:47Z standards — generated-types commit rule updated per foreman msg_15d00a9b04f7
