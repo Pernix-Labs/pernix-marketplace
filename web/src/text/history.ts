@@ -1,4 +1,5 @@
 import type { ActorView, Assignee, Channel, EndReason, ItemView, Op } from "../api";
+import { lwwLine } from "../item/lww";
 import {
   ciLabel,
   docLabel,
@@ -178,6 +179,6 @@ export function opText(op: Op, item: ItemView): string {
     return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "running cap"}: ${reason}`;
   }
   if ("ruling" in op) return `Ruling: “${op.ruling.quote}”`;
-  if ("lww" in op) return "Edited on two machines";
+  if ("lww" in op) return lwwLine(op.lww) ?? "Edited on two machines";
   return assertNever(op, "Changed");
 }

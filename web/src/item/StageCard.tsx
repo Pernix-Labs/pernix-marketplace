@@ -32,11 +32,29 @@ const Result = ({ r }: { r: Res }) => (
   <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
 );
 
-function Check({ r, name, meta }: { r: Res; name: string; meta: string }) {
+function Check({
+  r,
+  name,
+  meta,
+  href,
+}: {
+  r: Res;
+  name: string;
+  meta: string;
+  href?: string | null;
+}) {
   return (
     <li class="px-check-row">
       <Result r={r} />
-      <span class="px-check-row__name">{name}</span>
+      <span class="px-check-row__name">
+        {href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            {name}
+          </a>
+        ) : (
+          name
+        )}
+      </span>
       <span class="px-check-row__meta">{meta}</span>
     </li>
   );
@@ -77,11 +95,12 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
   return (
     <Panel title={`Pull request #${pr.number}`} meta={meta}>
       <ul class="px-checks">
-        {p.checks.map((c) => (
+        {p.rows.map((c, i) => (
           <Check
-            key={c.name}
+            key={i}
             r={c.result}
             name={c.name}
+            href={c.href}
             meta={c.age === null ? "" : age(c.age, now)}
           />
         ))}

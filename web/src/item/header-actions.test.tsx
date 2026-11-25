@@ -132,6 +132,17 @@ describe("flags -> header actions", () => {
   });
 });
 
+describe("Open PR", () => {
+  const url = "https://git.example.test/o/r/pull/41";
+  test.each([false, true])("present with prUrl (mobile %s), absent without", (mobile) => {
+    const r = (view: ItemView) => renderToString(<Header {...props(view)} mobile={mobile} />);
+    expect(r({ ...all, prUrl: url })).toMatch(
+      new RegExp(`href="${url}" target="_blank" rel="noopener noreferrer">Open PR<`),
+    );
+    expect(r(all)).not.toContain(">Open PR<");
+  });
+});
+
 describe("send owned by Header", () => {
   const set = vi.fn();
   const render = (view = all) => {

@@ -140,6 +140,24 @@ describe("notice precedence", () => {
     });
     expect(n?.action).toBeUndefined();
   });
+  test("red CI with a failing check: title names it, Open run from runUrl", () => {
+    const checks = [
+      { name: "lint", state: "pass", at: 0 },
+      { name: "unit", state: "fail", at: 0 },
+      { name: "e2e", state: "fail", at: 0 },
+    ] as PrState["checks"];
+    const run = "https://ci.example.test/run/1";
+    expect(
+      noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" }, checks, runUrl: run }) })),
+    ).toMatchObject({
+      title: "CI failed on unit",
+      action: { label: "Open run", href: run, external: true },
+    });
+    expect(
+      noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" }, checks: checks?.slice(0, 1) }) }))
+        ?.title,
+    ).toBe("CI failed");
+  });
   test("merged: success", () =>
     expect(noticeFor(v({ status: "pr", pr: pr({ ci: "green", merged: "a91c3e2ff" }) }))).toEqual({
       tone: "success",
@@ -185,6 +203,12 @@ describe("header actions per status", () => {
   ])("%s (planned allowed %s) -> %j", (status, allowed, want) =>
     expect(actionsFor(v({ status }), true, allowed)).toEqual(want),
   );
+  test("Open PR only for an https prUrl", () => {
+    const at = (prUrl?: string) => actionsFor(v({ status: "pr", pr: pr(), prUrl }), false, false);
+    expect(at("https://git.example.test/o/r/pull/41")).toEqual(["edit", "pr"]);
+    expect(at("http://git.example.test/o/r/pull/41")).toEqual(["edit"]);
+    expect(at()).toEqual(["edit"]);
+  });
   test("no move control when the item or the shell is not writable", () => {
     expect(actionsFor(v({ status: "in-progress" }), false, true)).toEqual(["edit"]);
   });
@@ -416,6 +440,28 @@ describe("stage card", () => {
       ">Running<",
     ])
       expect(s).toContain(want);
+  });
+  test("PR: one row per check, name links only when href", () => {
+    const s = html(
+      <StageCard
+        view={v({
+          status: "pr",
+          pr: pr({
+            checks: [
+              { name: "lint", state: "pass", at: 0, url: "https://ci.example.test/lint" },
+              { name: "unit", state: "fail", at: 0, url: "http://ci.example.test/unit" },
+            ],
+          }),
+        })}
+        now={0}
+      />,
+    );
+    expect(s).toContain(
+      '<a href="https://ci.example.test/lint" target="_blank" rel="noopener noreferrer">lint</a>',
+    );
+    expect(s).toContain('<span class="px-check-row__name">unit</span>');
+    expect(s).not.toContain("http://ci.example.test/unit");
+    expect(s).not.toContain(">CI<");
   });
   test("Specifying, Code Review, QA: the stages part (skeleton until its chunk loads)", () => {
     for (const status of ["specifying", "code-review", "qa"] as const)

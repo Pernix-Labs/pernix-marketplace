@@ -64,10 +64,11 @@ export function noticeFor(v: ItemView): NoticeData | null {
     };
   const pr = v.status === "pr" ? v.pr : null;
   if (pr && typeof pr.ci === "object") {
-    const run = prView(v)?.runUrl;
+    const p = prView(v);
+    const run = p?.runHref;
     return {
       tone: "warning",
-      title: "CI failed",
+      title: p?.failing ? `CI failed on ${p.failing}` : "CI failed",
       body: redCauseText(pr.ci.red),
       action: run ? { label: "Open run", href: run, external: true } : undefined,
     };

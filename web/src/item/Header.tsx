@@ -97,7 +97,7 @@ export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolea
   if (move && v.status === "draft" && plannedAllowed) out.push("planned");
   if (move && v.status !== "draft") out.push("move");
   if (!terminal(v) && v.writable) out.push("edit");
-  if (prView(v)?.prUrl) out.push("pr");
+  if (prView(v)?.prHref) out.push("pr");
   return out;
 }
 
@@ -282,11 +282,11 @@ export function Header({
         Edit
       </Link>
     ),
-    has.includes("pr") && pr?.prUrl && (
+    has.includes("pr") && pr?.prHref && (
       <a
         key="pr"
         class={`px-btn px-btn--secondary px-btn--${size}`}
-        href={pr.prUrl}
+        href={pr.prHref}
         target="_blank"
         rel="noopener noreferrer"
       >
