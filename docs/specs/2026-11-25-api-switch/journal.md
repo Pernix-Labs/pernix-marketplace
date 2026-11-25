@@ -85,3 +85,10 @@ run: run_81a2f1524aba
 - 2026-11-25T05:28:39Z note — coord 6 approved; coord 9 merged e498f1d; verify-9 ctx_9936eece2b8f
 - 2026-11-25T05:31:37Z verdict — coord 9 APPROVE
 - 2026-11-25T05:32:11Z note — coord 9 approved (full e2e 768 pass, 0 fail); one-off task_5c8bf85a0495 a11y Tab reach (NFR keyboard reachable) ctx_8febe2698391; coord 10 ctx_6dfb0b792f36 (spec-10)
+- 2026-11-25T05:34:40Z note — one-off a11y Tab reach merged 96f890a (a11y 63 pass, 5 skip; no app defect)
+- 2026-11-25T05:39:49Z worker_done — coord 10, sha 6fe7137, closeout.md; web CI green on 4ab1111 (e2e rerun after perf B5 long-task flake at load 19.7)
+- 2026-11-25T05:39:49Z verify-minted — coord 10 round 1, task task_1f36e2d368e8
+- 2026-11-25T05:39:55Z note — coord 10 merged 6fe7137; verify-10 dispatched; perf B5 long-task flake on first e2e run at load 19.7, green on rerun
+- 2026-11-25T05:43:35Z verdict — coord 10 APPROVE
+- 2026-11-25T05:43:48Z note — all 10 coords approved (rework: 4 x1, 8 x1); closeout docs-sweep worker task_c9249a6d165e
+- 2026-11-25T05:45:08Z closeout — docs sweep 926b42e (flow.ts comments); tasks.md completedAt
