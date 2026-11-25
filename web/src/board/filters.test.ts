@@ -248,6 +248,19 @@ test("board change re-runs the same text (R2.4)", async () => {
   expect(searched("x")).toEqual(["A-1", "B-1"]);
 });
 
+test("same-text re-run keeps pending false so No match does not flicker; new text still pends", async () => {
+  fresh();
+  searchText("zzz");
+  await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+  await settle(0, found());
+  searchText(" zzz ");
+  expect(hits.get()).toEqual({ text: "zzz", ids: new Set(), pending: false });
+  searchText("zz");
+  expect(hits.get().pending).toBe(true);
+  searchText("zzz");
+  expect(hits.get().pending).toBe(true);
+});
+
 test("entry loads search on the first non-empty text, local match until then", async () => {
   fresh();
   entrySearch("login");

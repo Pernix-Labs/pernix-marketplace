@@ -14,7 +14,9 @@ export function searchText(text: string): void {
     hits.set({ text: "", ids: null, pending: false });
     return;
   }
-  hits.set({ ...hits.get(), pending: true });
+  const h = hits.get();
+  // A same-text re-run (R2.4) must not pend, or No match flickers on each board change.
+  hits.set({ ...h, pending: h.pending || h.text !== t });
   timer = setTimeout(async () => {
     const r = await client.boardSearch(t);
     if (n === seq) hits.set({ text: t, ids: r.ok ? new Set(r.value.ids) : null, pending: false });
