@@ -64,6 +64,7 @@ export function ConfirmAction({
   kind,
   view: v,
   stage,
+  files,
   busy,
   error,
   onConfirm,
@@ -72,6 +73,7 @@ export function ConfirmAction({
   kind: Kind;
   view: ItemView;
   stage: Stage | null;
+  files: string[];
   busy: boolean;
   error: string | null;
   onConfirm(reason?: string): void;
@@ -89,9 +91,7 @@ export function ConfirmAction({
         tone="primary"
       />
     );
-  if (kind === "restore") {
-    // Same list as sealView(v).files; importing seal.ts would pull the item chunk into this group.
-    const files = (v.tampered ?? []).map((t) => t.path);
+  if (kind === "restore")
     return (
       <Confirm
         {...io}
@@ -102,7 +102,6 @@ export function ConfirmAction({
         tone="danger"
       />
     );
-  }
   const s = stage ?? "code-review";
   const n = s === "qa" ? v.qa.rejections : v.review.rejections;
   const back = v.status === s ? " and moves the item back to In Progress" : "";

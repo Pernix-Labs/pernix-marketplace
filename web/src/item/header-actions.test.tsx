@@ -208,6 +208,7 @@ describe("Restore sealed version", () => {
     await done;
     expect(set).not.toHaveBeenCalled();
     expect(fresh).toHaveBeenCalledOnce();
+    expect(fresh).toHaveBeenCalledWith(true);
     expect(toastStore.get()).toEqual({ tone: "success", text: "Sealed version restored." });
     expect(announcement.get()).toBe("Sealed version restored.");
     expect(dialog()).toBeUndefined();

@@ -14,7 +14,21 @@ vi.mock("../live", () => ({
     return () => subs.resync.delete(fn);
   },
 }));
-const { itemReader, seed, DEBOUNCE_MS } = await import("./useItem");
+// One-shot hook harness: no DOM here, so useItem runs once with its effect applied at once.
+vi.mock("preact/hooks", () => ({
+  useState: <T>(init: () => T) => [init(), () => {}],
+  useRef: <T>(current: T) => ({ current }),
+  useEffect: (fn: () => void) => fn(),
+}));
+const getItem = vi.fn(
+  async (id: string): Promise<Result<ItemView>> => ({
+    ok: true,
+    value: item(id),
+    status: 200,
+  }),
+);
+vi.mock("../client/routes", () => ({ item: (id: string) => getItem(id) }));
+const { itemReader, seed, useItem, DEBOUNCE_MS } = await import("./useItem");
 
 const ID = "it_0123456789";
 const emit = (id: string) => {
@@ -185,4 +199,18 @@ test("a seed paints first, then one background GET; a seed from an older history
   itemReader(ID, late, read).close();
   expect(late).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+});
+
+test("fresh() only waits; fresh(true) sends exactly one GET and returns its view (R4.7 restore)", async () => {
+  const h = useItem(ID);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(getItem).toHaveBeenCalledTimes(1);
+  getItem.mockClear();
+  expect(await h.fresh()).toEqual(item(ID));
+  expect(getItem).not.toHaveBeenCalled();
+  const v = { ...item(ID), title: "restored" };
+  getItem.mockResolvedValueOnce({ ok: true, value: v, status: 200 });
+  expect(await h.fresh(true)).toEqual(v);
+  expect(getItem).toHaveBeenCalledTimes(1);
+  expect(getItem).toHaveBeenCalledWith(ID);
 });

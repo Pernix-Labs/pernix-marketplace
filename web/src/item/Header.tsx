@@ -119,7 +119,7 @@ export function Header({
   now: number;
   /** `useItem().set`: a 200's `Applied.itemView` replaces the view without a second read. */
   set(v: ItemView, events: EventView[]): void;
-  fresh(): Promise<ItemView | null>;
+  fresh(read?: boolean): Promise<ItemView | null>;
 }) {
   const { writable } = useLive();
   const move = canMove && !terminal(v);
@@ -237,7 +237,8 @@ export function Header({
     const shown = askRef.current?.send === a.send;
     if (r.ok) {
       if (r.applied?.itemView) set(r.applied.itemView, r.applied.events);
-      else void fresh();
+      // Restore adds no history event, so nothing else re-reads the item (R4.7).
+      else void fresh(a.kind === "restore");
       toast("success", mod.DONE[a.kind]);
       announcement.set(mod.DONE[a.kind]);
       if (shown) setAsk(null);
@@ -427,6 +428,7 @@ export function Header({
           kind={ask.kind}
           view={v}
           stage={ask.stage}
+          files={sealView(v)?.files ?? []}
           busy={ask.busy}
           error={ask.error}
           onConfirm={sendAsk}
