@@ -118,7 +118,6 @@ export const MOVE_TO_PLANNED = "Move to Planned";
 export const NOTHING_CREATED = "Nothing was created.";
 export const CREATE_FAILED = "Couldn't create the item. Nothing was created.";
 export const SAVE_FAILED = "Couldn't save.";
-export const created = (id: string) => `Created ${id}.`;
 export const READ_ONLY = "This item is read-only.";
 export const openItem = (id: string) => `Open ${id}`;
 export const OTHER_LOGIN = "This item is on another login's board. It can't be edited here.";
