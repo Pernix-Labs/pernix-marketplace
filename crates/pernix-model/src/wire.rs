@@ -1227,6 +1227,40 @@ pub struct RepoRow<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub machine: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ci: Option<CiStatusView<'a>>,
+}
+
+// CI recorder status of one repo (ci-recorder R8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct CiStatusView<'a> {
+    pub state: CiRecState,
+    // eligible items in this repo
+    pub items: u32,
+    pub head_mismatch: u32,
+    pub last_ok: Option<Millis>,
+    pub next: Option<Millis>,
+    // rate-limited only
+    pub until: Option<Millis>,
+    // auth-failed / gh-missing only
+    pub command: Option<&'a str>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CiRecState {
+    Polling,
+    Offline,
+    AuthFailed,
+    GhMissing,
+    RateLimited,
+    NoAccess,
+    BadOutput,
 }
 
 /// Screen 12 repo state (R15.2). `command` = the git command the human runs where helpers may prompt.

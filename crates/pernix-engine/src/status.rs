@@ -80,6 +80,7 @@ pub fn build<'a>(
             items: p.and_then(|p| items.get(p)).copied().unwrap_or(0),
             state: repo_state(&s.state),
             machine: m.and_then(|(a, b)| buf.get(a..b)),
+            ci: None,
         })
         .collect();
     let sync = SyncView {

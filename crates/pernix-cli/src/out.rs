@@ -936,6 +936,7 @@ mod tests {
             items: 2,
             state,
             machine: None,
+            ci: None,
         };
         let s = SystemStatus {
             daemon: DaemonInfo {
