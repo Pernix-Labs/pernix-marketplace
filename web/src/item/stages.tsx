@@ -76,7 +76,7 @@ export function ReviewCard({ view: v }: { view: ItemView }) {
   );
 }
 
-/** DS8 QA: overall case verdict only (DV3); latest run head + result. */
+/** DS8 QA: overall case verdict (per-case rows are on the Reports tab); latest run head + result. */
 export function QaCard({ view: v }: { view: ItemView }) {
   const q = v.qa;
   const run = q.runs.at(-1);

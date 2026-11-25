@@ -388,7 +388,7 @@ test("invalid-transition names the predecessor after skips", () => {
   expect(ruleText(to("done"), skips(["qa", "pr"]))).toBe("Only after Code Review");
   expect(ruleText(to("done"), skips(["code-review", "qa", "pr"]))).toBe("Only after In Progress");
   expect(ruleText(to("qa"))).toBe("Only after Code Review");
-  // item: null means skips are unknown, so no predecessor is named.
+  // item: null and no ctx.skips: skips are unknown, so no predecessor is named.
   expect(ruleText(to("pr"), { item: null })).toBe("Not from Planned");
 });
 

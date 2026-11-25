@@ -27,7 +27,7 @@ function lastStatusTo(v: ItemView, to: string) {
 
 const ofStage = (s: Stage) => (a: AttachmentView) => reportOf(a) === (s === "qa" ? "qa" : "review");
 
-/** DS7 (DV2): ordinal from the stage's rejections, link to that stage's latest report. */
+/** DS7: ordinal from the stage's rejections (no cap: design 06 shows none), link to that stage's latest report. */
 function capNotice(v: ItemView, s: Stage): NoticeData {
   const last = v.attachments.filter(ofStage(s)).sort((a, b) => b.at - a.at)[0];
   return {

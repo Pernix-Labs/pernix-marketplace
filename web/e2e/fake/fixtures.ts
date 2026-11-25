@@ -602,7 +602,7 @@ const codex = {
   agent: { handle: "codex-1", agent: "codex", model: "gpt-5", foreman: false },
 } satisfies ActorView;
 
-/** Daemon `markdown.rs` shape: one `<div data-l="from-to">` per depth-0 block; 12 lines. */
+/** Daemon `markdown.rs` block shape without `data-sl` marks (`mix.ts` has them): one `<div data-l="from-to">` per depth-0 block; 12 lines. */
 export const docBody = (title: string) =>
   [
     [1, 1, `<h1>${title}</h1>`],

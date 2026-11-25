@@ -10,7 +10,7 @@ export function snap(blocks: readonly Unit[], a: number, b: number): Range {
   };
 }
 
-/** Grows `r` by one block up (-1) or down (1), clamped to the document. */
+/** Grows `r` by one unit (line or block) up (-1) or down (1), clamped to the document. */
 export function extend(r: Range, blocks: readonly Unit[], dir: -1 | 1): Range {
   if (dir < 0) {
     const prev = blocks.filter((b) => b.to < r.start).at(-1);
