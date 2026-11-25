@@ -226,27 +226,90 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     cli
 }
 
+/// PR head of [`ci_item`]; the `tests/fixtures/gh` responses report it.
+pub const CI_HEAD: &str = "0909090909090909090909090909090909090909";
+/// First recorder poll after an item becomes eligible (15 s) plus slack.
+pub const CI_FIRST: u64 = 16_000;
+
+/// Committed synthetic `gh` response (`pernix-daemon/tests/fixtures/gh`), from either crate.
+pub fn gh_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../pernix-daemon/tests/fixtures/gh")
+        .join(name)
+}
+
+/// `fake-gh` rules: token `fake-token-1`, then fixture `body` for the query after `sleep_ms`.
+pub fn gh_ok(body: &str, sleep_ms: u64) -> String {
+    format!(
+        "auth token\t0\t{}\t\t0\napi graphql\t0\t{}\t\t{sleep_ms}\n",
+        gh_fixture("token").display(),
+        gh_fixture(body).display()
+    )
+}
+
+/// `fake-gh` rule: the token read fails as for a login `gh` does not know.
+pub const GH_NO_LOGIN: &str = "auth token\t1\t-\tno oauth token found\t0\n";
+
+/// Human `h` and agent `a1` take a one-off item to PR #7 on [`CI_HEAD`]; returns its id.
+pub async fn ci_item(h: &Client, a: &Client) -> String {
+    use serde_json::json;
+    let id = world::create(h, "ci-new", "one-off", "CI").await;
+    let mut pr = world::mv("pr");
+    pr["pr"] = json!(7);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+        "actor": world::actor("a1")}}});
+    let steps = [
+        (
+            h,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        ),
+        (
+            h,
+            json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        ),
+        (h, world::mv("planned")),
+        (h, start),
+        (a, json!({"kind": "record-branch", "branch": "feat/ci"})),
+        (a, json!({"kind": "record-push", "sha": CI_HEAD})),
+        (a, pr),
+    ];
+    for (n, (c, body)) in steps.iter().enumerate() {
+        world::ok(&world::cmd(c, &id, &format!("ci{n}"), body).await);
+    }
+    id
+}
+
 /// `fake-gh` cfg for fail mode: any call writes `GH_MARKER` and exits 1 (R11.2 default).
 pub const GH_FAIL: &str = "fail gh-called\n";
 pub const GH_MARKER: &str = "gh-called";
 
-/// The cargo-built `fake-gh` as the recorder port, run in place by absolute path (never copied,
-/// R10.3). `cfg` goes to `<dir>/fake-gh.cfg`, passed by `FAKE_GH_CFG`; log and markers land in `dir`.
-pub fn fake_gh(dir: &Path, cfg: &str, git: &GitEnv) -> Arc<dyn GitHub> {
+/// The cargo-built `fake-gh` (ancestor scan of the test exe), run in place, never copied (R10.3).
+pub fn fake_gh_exe() -> PathBuf {
     let exe = std::env::current_exe().expect("test exe");
     let name = format!("fake-gh{}", std::env::consts::EXE_SUFFIX);
-    let built = exe
-        .ancestors()
+    exe.ancestors()
         .skip(1)
         .map(|d| d.join(&name))
         .find(|p| p.is_file())
-        .expect("fake-gh not built: cargo build -p pernix-store --features fake --bin fake-gh");
+        .expect("fake-gh not built: cargo build -p pernix-store --features fake --bin fake-gh")
+}
+
+/// Writes `cfg` to `<dir>/fake-gh.cfg` and returns its path (`FAKE_GH_CFG`).
+pub fn fake_gh_cfg(dir: &Path, cfg: &str) -> PathBuf {
     std::fs::create_dir_all(dir).expect("gh dir");
     let path = dir.join("fake-gh.cfg");
     std::fs::write(&path, cfg).expect("fake-gh.cfg");
+    path
+}
+
+/// [`fake_gh_exe`] as the recorder port. `cfg` goes to `<dir>/fake-gh.cfg`, passed by
+/// `FAKE_GH_CFG`; log and markers land in `dir`.
+pub fn fake_gh(dir: &Path, cfg: &str, git: &GitEnv) -> Arc<dyn GitHub> {
     let mut env = git.clone();
-    env.set.push(("FAKE_GH_CFG".into(), path.into()));
-    Arc::new(GhCli::new(Some(built), &env))
+    env.set
+        .push(("FAKE_GH_CFG".into(), fake_gh_cfg(dir, cfg).into()));
+    Arc::new(GhCli::new(Some(fake_gh_exe()), &env))
 }
 
 /// One daemon over scratch state. `new` prepares, `start` runs, drop stops it.
@@ -302,6 +365,42 @@ impl Daemon {
     /// Opts this test into recorder `gh` calls: the drop check is skipped.
     pub fn allow_gh(&mut self) {
         self.gh_allowed = true;
+    }
+
+    /// Replaces the `fake-gh` rules (read on every call) and opts into `gh` calls.
+    pub fn gh(&mut self, cfg: &str) {
+        fake_gh_cfg(&self.gh_dir, cfg);
+        self.allow_gh();
+    }
+
+    /// argv of every `fake-gh` call so far, oldest first.
+    pub fn gh_calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.gh_dir.join("fake-gh.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.split('\t').next().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    /// Repo `r1` bound to `alice`, fake terminal `a1`, Orca remote `github.com/o/r`; returns a
+    /// UI session. Call before `start`.
+    pub fn ci_world(&self) -> String {
+        world::one_repo(self, "alice", &["a1"]);
+        let path = self.fixtures.join("repo.list.json");
+        let mut rl: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("repo.list")).expect("json");
+        rl["repos"][0]["gitRemoteIdentity"]["canonicalKey"] = "github.com/o/r".into();
+        std::fs::write(&path, rl.to_string()).expect("repo.list");
+        world::seed_session(self)
+    }
+
+    /// Advances the clock by `ms`, then wakes the scheduler (repo sync) so due CI rounds start.
+    pub async fn ci_advance(&self, c: &Client, ms: u64) {
+        self.clock.advance(ms);
+        let r = c
+            .post_json("/api/repos/sync", &serde_json::json!({"repo": world::REPO}))
+            .await;
+        assert_eq!(r.status, 202, "{}", world::text(&r));
     }
 
     pub fn opts(&self) -> Opts {
@@ -592,6 +691,7 @@ impl Proc {
         let orca_cli = fake_orca(&scratch.root);
         let user_data = scratch.root.join("orca-user-data");
         std::fs::create_dir_all(&user_data).expect("orca user data");
+        let gh_cfg = fake_gh_cfg(&scratch.root.join("gh"), GH_FAIL);
         let child = Command::new(pernixd_exe())
             .arg("run")
             .arg("--data-dir")
@@ -600,9 +700,12 @@ impl Proc {
             .arg(&orca_cli)
             .arg("--orca-user-data")
             .arg(&user_data)
+            .arg("--gh")
+            .arg(fake_gh_exe())
             .args(extra)
             .env_clear()
             .envs(scratch.vars())
+            .env("FAKE_GH_CFG", gh_cfg)
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -829,6 +932,8 @@ impl Svc {
             None => scratch.root.join("orca-user-data"),
         };
         std::fs::create_dir_all(&user_data).expect("orca user data");
+        // Recorder `gh`: fake-gh in fail mode, never `PATH` (R11.2).
+        let gh_cfg = fake_gh_cfg(&scratch.root.join("gh"), GH_FAIL);
         let args = [
             OsString::from("--ui-addr"),
             "127.0.0.1:0".into(),
@@ -836,6 +941,8 @@ impl Svc {
             orca_cli.into(),
             "--orca-user-data".into(),
             user_data.into(),
+            "--gh".into(),
+            fake_gh_exe().into(),
         ];
         let mut extra = String::new();
         for a in &args {
@@ -843,7 +950,7 @@ impl Svc {
             extra.push('\n');
         }
         std::fs::write(fake.join("extra-args"), extra).expect("extra-args");
-        let mut env_lines = String::new();
+        let mut env_lines = format!("FAKE_GH_CFG={}\n", gh_cfg.display());
         for (k, v) in scratch.vars() {
             env_lines.push_str(&k.to_string_lossy());
             env_lines.push('=');

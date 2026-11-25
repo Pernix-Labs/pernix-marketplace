@@ -129,7 +129,8 @@ fn system_record_ci_checks_run_url_and_pr_url() {
 
 /// Re-runs `http_pr_data_child` and the successful `System` record-ci leg in child test
 /// processes whose `PATH` starts with a `gh` stub dir (the workspace denies `unsafe`, so the own
-/// env stays untouched); the stub never runs.
+/// env stays untouched); the stub never runs. The recorder's `gh` is the injected `fake-gh`
+/// (R6.4), so its round cannot trip the stub's marker.
 #[cfg(unix)]
 #[test]
 fn http_pr_data_runs_no_gh() {
@@ -217,6 +218,30 @@ async fn http_pr_data_child() {
         assert!(e["detail"]["rule"]["actor-not-allowed"].is_object(), "{e}");
     }
     assert_eq!(item(&h, &x).await, before);
+    assert_eq!(
+        d.gh_calls(),
+        Vec::<String>::new(),
+        "serving PR data ran gh (R6.1)"
+    );
+
+    // R6.4: the eligible item's recorder round runs the injected fake-gh (fail mode), never `PATH`.
+    d.allow_gh();
+    d.ci_advance(&h, support::CI_FIRST).await;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while d.gh_calls().is_empty() {
+        assert!(
+            std::time::Instant::now() < end,
+            "recorder never ran fake-gh"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    for c in d.gh_calls() {
+        assert!(
+            c.starts_with("auth token --hostname github.com --user ")
+                || c == "api graphql --hostname github.com --input -",
+            "not a recorder call: {c}"
+        );
+    }
 }
 
 fn fixture_at(d: &Daemon, name: &str) -> Value {

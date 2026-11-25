@@ -18,7 +18,7 @@ use pernix_store::GitEnv;
 use pernix_svc::{Base, Instance, InstanceError, Kind, Logger};
 
 const VERSION_LINE: &str = concat!("pernixd ", env!("CARGO_PKG_VERSION"), "\n");
-const USAGE: &str = "usage: pernixd --version | pernixd run [--data-dir P] [--ui-addr 127.0.0.1:4417] [--cap N] [--orca-user-data P] [--orca-cli P] [--orca-install-dir P] [--service launchd|task-scheduler|run-key|systemd] [--log-file P]\n";
+const USAGE: &str = "usage: pernixd --version | pernixd run [--data-dir P] [--ui-addr 127.0.0.1:4417] [--cap N] [--orca-user-data P] [--orca-cli P] [--orca-install-dir P] [--gh P] [--service launchd|task-scheduler|run-key|systemd] [--log-file P]\n";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -51,6 +51,8 @@ struct Flags {
     orca_user_data: Option<PathBuf>,
     orca_cli: Option<PathBuf>,
     orca_install_dir: Option<PathBuf>,
+    /// CI recorder `gh`; absent -> found on `PATH` per round.
+    gh: Option<PathBuf>,
     service: Option<Kind>,
     log_file: Option<PathBuf>,
 }
@@ -69,6 +71,7 @@ fn parse(args: &[OsString]) -> Result<Flags, String> {
             "--orca-user-data" => f.orca_user_data = Some(v.into()),
             "--orca-cli" => f.orca_cli = Some(v.into()),
             "--orca-install-dir" => f.orca_install_dir = Some(v.into()),
+            "--gh" => f.gh = Some(v.into()),
             "--service" => {
                 let v = s()?;
                 let kind = Kind::ALL.into_iter().find(|m| m.as_str() == v);
@@ -140,7 +143,7 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         engine: Config {
             data,
             cap: f.cap.unwrap_or(2),
-            github: Arc::new(GhCli::new(None, &git)),
+            github: Arc::new(GhCli::new(f.gh, &git)),
             git,
             orca: orca_config(f.orca_user_data, f.orca_cli),
             orca_install_dir: f.orca_install_dir,

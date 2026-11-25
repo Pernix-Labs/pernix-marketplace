@@ -20,6 +20,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use pernix_engine::core::{CiDone, CiJob};
+use pernix_engine::model::wire::CiRecState;
 use pernix_engine::orca::{Published, Shared, step};
 use pernix_engine::pernix_orca::{OrcaState, Reader, Sections};
 use pernix_engine::roots::{self, Root};
@@ -73,6 +75,12 @@ pub struct Running {
 /// Net thread job: runs outside the core lock, returns the fold to apply under it (P3 D2).
 type Fold = Box<dyn FnOnce(&mut Core, Millis) + Send>;
 type NetJob = Box<dyn FnOnce() -> Fold + Send>;
+
+/// Scheduler end of the `pernix-ci` thread: rounds go out on `tx`, finished rounds come back on `done`.
+struct CiLane {
+    tx: std::sync::mpsc::Sender<CiJob>,
+    done: mpsc::UnboundedReceiver<CiDone>,
+}
 
 /// Start order of design "Daemon": data dir, tokens, Orca thread, repos, index, warm pass,
 /// listeners, `verify_seals`, scheduler. Returns once the listeners answer.
@@ -329,6 +337,22 @@ fn run(
         .enable_all()
         .max_blocking_threads(2)
         .build()?;
+    // Own thread so a slow `gh` never delays push/fetch (R5.1); ends when the scheduler drops `tx`.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (ci_tx, ci_rx) = std::sync::mpsc::channel::<CiJob>();
+    let (ci_done_tx, ci_done) = mpsc::unbounded_channel::<CiDone>();
+    let ci = std::thread::Builder::new()
+        .name("pernix-ci".into())
+        .spawn({
+            let cancel = Arc::clone(&cancel);
+            move || {
+                for job in ci_rx {
+                    if ci_done_tx.send(job.run(&cancel)).is_err() {
+                        break;
+                    }
+                }
+            }
+        })?;
     let r = rt.block_on(serve(
         p,
         ui_addr,
@@ -338,9 +362,22 @@ fn run(
         repos_changed,
         stop_rx,
         ready,
+        CiLane {
+            tx: ci_tx,
+            done: ci_done,
+        },
     ));
+    // A `gh` child in flight is killed and reaped within one poll (R5.1); its fold is discarded.
+    cancel.store(true, Ordering::Release);
     // Connections, SSE forwarders and the scheduler end here; net jobs are abandoned (P3 D16).
     rt.shutdown_timeout(Duration::from_secs(1));
+    let t0 = Instant::now();
+    while !ci.is_finished() && t0.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if ci.is_finished() {
+        let _ = ci.join();
+    }
     r
 }
 
@@ -357,6 +394,7 @@ async fn serve(
     repos_changed: Arc<Notify>,
     stop_rx: oneshot::Receiver<()>,
     ready: std::sync::mpsc::Sender<io::Result<(SocketAddr, PathBuf)>>,
+    ci: CiLane,
 ) -> io::Result<()> {
     let cli = match listen::bind_cli(data) {
         Ok(l) => l,
@@ -444,6 +482,7 @@ async fn serve(
         repos_changed,
         wake,
         sync_rx,
+        ci,
     ));
 
     tokio::select! {
@@ -506,7 +545,8 @@ async fn pool<R: Send + 'static>(
         .ok()
 }
 
-/// Sleeps until the earliest `Repo::due` or sweep (R12.3, R12.6); net jobs on the net thread.
+/// Sleeps until the earliest `Repo::due`, sweep or CI round (R12.3, R12.6); net jobs on the net
+/// thread, CI rounds on `pernix-ci`.
 async fn scheduler(
     core: Arc<Mutex<Core>>,
     clock: Arc<dyn Clock>,
@@ -514,7 +554,12 @@ async fn scheduler(
     repos_changed: Arc<Notify>,
     wake: Arc<Notify>,
     mut sync_rx: mpsc::UnboundedReceiver<Box<str>>,
+    ci: CiLane,
 ) {
+    let CiLane {
+        tx: ci_tx,
+        done: mut ci_done,
+    } = ci;
     let (job_tx, job_rx) = std::sync::mpsc::channel::<NetJob>();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Fold>();
     // Ends when `job_tx` drops (scheduler gone); a job in flight is abandoned.
@@ -531,17 +576,39 @@ async fn scheduler(
         return;
     }
     let mut parked: Vec<(Millis, SlotIx, Op)> = Vec::new();
+    // CI due time that yielded no round; skipped until something moves.
+    let mut ci_parked: Option<Millis> = None;
+    let mut ci_log: Vec<(Box<str>, CiRecState)> = Vec::new();
     loop {
         let now = clock.now();
         let pk = parked.clone();
-        let Some(next) = pool(&core, move |c| sched::next(c.slots(), now, &pk)).await else {
+        let Some((next, ci_due)) = pool(&core, move |c| {
+            (sched::next(c.slots(), now, &pk), c.ci_due())
+        })
+        .await
+        else {
             return;
         };
-        let sleep = next.map(|(at, _, _)| {
+        let ci_due = ci_due.filter(|d| Some(*d) != ci_parked);
+        let ci_first = ci_due.is_some_and(|d| next.is_none_or(|(at, _, _)| d < at));
+        let at = if ci_first {
+            ci_due
+        } else {
+            next.map(|(at, _, _)| at)
+        };
+        let sleep = at.map(|at| {
             Duration::from_millis(u64::try_from(at.0.saturating_sub(now.0)).unwrap_or(0))
         });
         tokio::select! {
             () = sleep_or_never(sleep) => {
+                if ci_first {
+                    let now = clock.now();
+                    match pool(&core, move |c| c.ci_job(now)).await.flatten() {
+                        Some(j) => { if ci_tx.send(j).is_err() { return; } }
+                        None => ci_parked = ci_due,
+                    }
+                    continue;
+                }
                 let Some(e @ (_, ix, op)) = next else { continue };
                 let now = clock.now();
                 let job: Option<NetJob> = pool(&core, move |c| -> Option<NetJob> {
@@ -566,6 +633,17 @@ async fn scheduler(
                 let now = clock.now();
                 pool(&core, move |c| fold(c, now)).await;
                 parked.clear();
+                ci_parked = None;
+            }
+            Some(done) = ci_done.recv() => {
+                let now = clock.now();
+                let Some(states) = pool(&core, move |c| {
+                    c.fold_ci(done, now);
+                    ci_states(c)
+                }).await else { return };
+                log_ci_changes(&mut ci_log, states);
+                parked.clear();
+                ci_parked = None;
             }
             Some(repo) = sync_rx.recv() => {
                 let now = clock.now();
@@ -578,15 +656,43 @@ async fn scheduler(
                     return;
                 }
                 parked.clear();
+                ci_parked = None;
             }
             () = repos_changed.notified() => {
                 let roots = roots_of(&published(&shared));
                 pool(&core, move |c| c.set_roots(&roots)).await;
                 parked.clear();
+                ci_parked = None;
             }
-            () = wake.notified() => {}
+            () = wake.notified() => { ci_parked = None; }
         }
     }
+}
+
+/// Recorder state per repo with eligible items, after a fold.
+fn ci_states(c: &Core) -> Vec<(Box<str>, CiRecState)> {
+    c.slots()
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, s)| {
+            let st = c.ci_status(SlotIx::try_from(ix).ok()?)?;
+            Some((s.orca_id.clone(), st.state))
+        })
+        .collect()
+}
+
+/// One log line per repo state change (R5.4): repo id and state only, never token, body or query.
+fn log_ci_changes(last: &mut Vec<(Box<str>, CiRecState)>, now: Vec<(Box<str>, CiRecState)>) {
+    for (repo, state) in &now {
+        if !last.iter().any(|(r, s)| r == repo && s == state) {
+            let name = serde_json::to_value(state)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            eprintln!("pernixd: ci {repo} {name}");
+        }
+    }
+    *last = now;
 }
 
 async fn sleep_or_never(d: Option<Duration>) {

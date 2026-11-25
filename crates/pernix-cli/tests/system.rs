@@ -135,3 +135,51 @@ fn degraded_orca_lists_cli_routed_methods() {
     }
     assert!(text.contains("orca  degraded  "), "{text}");
 }
+
+/// R5.3: recorder status on the repo line (`ci ...` suffix, then the command to run) and in
+/// `--json` exactly as the wire. Support default `fake-gh` fail mode makes the token read fail.
+#[tokio::test(flavor = "current_thread")]
+async fn system_ci_suffix_and_json() {
+    use common::support::world::{agent, human};
+    use common::support::{CI_FIRST, ci_item};
+    let mut d = Daemon::new("cli-ci");
+    d.procs = Some(common::support::outside_peer());
+    let session = d.ci_world();
+    d.allow_gh();
+    d.start();
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    ci_item(&h, &a).await;
+    d.ci_advance(&h, CI_FIRST).await;
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let v = loop {
+        let v = roundtrip!(
+            SystemStatus<'_>,
+            expect(&d, &fakes, &[], &["--json", "system"], 0)
+        );
+        if v["repos"][0]["ci"]["state"] == "auth-failed" {
+            break v;
+        }
+        assert!(Instant::now() < deadline, "never auth-failed: {v}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let ci = &v["repos"][0]["ci"];
+    assert_eq!(ci["items"], 1, "{ci}");
+    assert_eq!(ci["command"], "gh auth login --hostname github.com", "{ci}");
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("repo r1  "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        lines[at].contains("  ci auth-failed items 1 last never next "),
+        "{text}"
+    );
+    assert_eq!(
+        lines.get(at + 1),
+        Some(&"  run: gh auth login --hostname github.com"),
+        "{text}"
+    );
+}
