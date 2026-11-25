@@ -196,7 +196,7 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             let kind = CommandKind::RecordReview {
                 report,
                 verdict: r.verdict,
-                findings: None,
+                findings: r.findings,
             };
             p.steps.push(command(r.id, &kind, vec![fill]));
         }

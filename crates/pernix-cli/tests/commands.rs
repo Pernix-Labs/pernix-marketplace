@@ -849,3 +849,102 @@ fn thread_open_title_flag_and_show_line() {
     );
     assert!(lines.contains(&format!("{plain}  open").as_str()), "{text}");
 }
+
+/// R3.4: `--findings` reaches the request and the round; out-of-range values are usage errors.
+#[test]
+fn review_record_findings_flag() {
+    let (d, fakes) = world("cli-findings", &[A, B]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let (a, b) = (Some(A), Some(B));
+    let x = w.create("one-off", "Findings");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5",
+        ],
+    );
+    w.ok(a, &["item", "branch", &x, "feat/findings"]);
+    w.ok(a, &["item", "pushed", &x, &sha(1)]);
+    w.ok(a, &["item", "move", &x, "--to", "code-review"]);
+    let rep = w.file("review-1.md", b"report\n");
+    let env = claim_env(B);
+    for bad in ["-1", "65536", "x"] {
+        let args = [
+            "review",
+            "record",
+            &x,
+            &rep,
+            "--verdict",
+            "pass",
+            "--findings",
+            bad,
+        ];
+        let o = pernix(&d, &fakes, &args, &env_ref(&env));
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+        assert!(o.stdout.is_empty());
+    }
+    let args = [
+        "review",
+        "record",
+        &x,
+        &rep,
+        "--verdict",
+        "changes-requested",
+        "--findings",
+        "3",
+    ];
+    let v = w.ok(b, &args);
+    assert_eq!(v["itemView"]["review"]["rounds"][0]["findings"], 3, "{v}");
+}
+
+/// R4.2: `item show` ends the Review and QA lines with `cap <n>`.
+#[test]
+fn item_show_prints_cap() {
+    let (d, fakes) = world("cli-cap", &[]);
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let mut w = Walk {
+        d: &d,
+        fakes: &fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    };
+    let x = w.create("one-off", "Cap");
+    let text = expect(&d, &fakes, &[], &["item", "show", &x], 0);
+    // `pernix_rules::ROUND_CAP`; pernix-rules is not a dependency of this crate.
+    for head in ["Review  ", "QA  "] {
+        let line = text.lines().find(|l| l.starts_with(head)).unwrap();
+        assert!(line.ends_with("  cap 3"), "{text}");
+    }
+}

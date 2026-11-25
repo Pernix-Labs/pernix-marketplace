@@ -163,6 +163,29 @@ pub async fn cmd(c: &Client, id: &str, key: &str, body: &Value) -> Reply {
         .await
 }
 
+/// Moves draft `id` to Code Review: agent and model set, planned, started by agent `n`, branch, one push.
+pub async fn to_code_review(d: &Daemon, h: &Client, id: &str, n: &str) {
+    let a = agent(d, n);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+        "actor": actor(n)}}});
+    let push = json!({"kind": "record-push", "sha": "01".repeat(20)});
+    let steps = [
+        (
+            h,
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        ),
+        (h, mv("planned")),
+        (h, start),
+        (&a, json!({"kind": "record-branch", "branch": "feat/cr"})),
+        (&a, push),
+        (&a, mv("code-review")),
+    ];
+    for (i, (c, body)) in steps.iter().enumerate() {
+        ok(&cmd(c, id, &format!("cr{i}"), body).await);
+    }
+}
+
 pub async fn item(c: &Client, id: &str) -> Value {
     ok(&c.get(&format!("/api/items/{id}")).await)
 }

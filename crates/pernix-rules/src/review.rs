@@ -49,7 +49,9 @@ pub fn check<B: Board>(
 
 pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     let CommandKind::RecordReview {
-        report, verdict, ..
+        report,
+        verdict,
+        findings,
     } = kind
     else {
         return;
@@ -67,6 +69,7 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         r.report = Some(plan.id);
         r.reviewer = Some(st.actor);
         r.verdict = Some(verdict);
+        r.findings = findings;
         item.review.last_reviewed = Some(r.to);
     }
     if verdict == Verdict::ChangesRequested {

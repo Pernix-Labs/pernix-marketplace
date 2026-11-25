@@ -668,6 +668,37 @@ fn thread_title_round_trips_and_control_char_is_corrupt() {
     assert_eq!(fs::read_to_string(&file).unwrap(), bad);
 }
 
+/// F5: round line `findings` sits between `verdict` and `w` and round-trips; a round
+/// without it writes today's bytes (api-gaps-2 R3).
+#[test]
+fn review_findings_round_trip() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    stage(&staging, &first());
+    let mut buf = Vec::new();
+    let dir = s.root.join("it");
+    fs::create_dir_all(&dir).unwrap();
+    let mut item = second();
+    item.review.rounds[0].findings = Some(3);
+    let mut p = Persisted::default();
+    save_dir(&dir, &item, &mut p, &staging, T1, &mut buf, None).unwrap();
+    stage(&staging, &item);
+    let text = fs::read_to_string(dir.join("reviews.jsonl")).unwrap();
+    let round = |n: u8| {
+        let head = format!(r#"{{"n":{n},"#);
+        text.lines().find(|l| l.starts_with(&head)).unwrap()
+    };
+    assert!(
+        round(1).contains(r#""verdict":"changes-requested","findings":3,"w":"#),
+        "{text}"
+    );
+    assert!(!round(2).contains("findings"), "{text}");
+    let (got, mut p2) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, item);
+    let t2 = save_dir(&dir, &got, &mut p2, &staging, T2, &mut buf, None).unwrap();
+    assert!(t2.paths.is_empty(), "{:?}", t2.paths);
+}
+
 fn corrupt_of(dir: &Path) -> (PathBuf, u32, Corruption) {
     match load_dir(dir, &mut Vec::new()) {
         Err(StoreError::Corrupt { path, line, reason }) => (path, line, reason),

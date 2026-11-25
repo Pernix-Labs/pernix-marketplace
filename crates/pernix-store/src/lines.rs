@@ -1714,6 +1714,8 @@ struct ReviewLine<'a> {
     by: O<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     verdict: O<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    findings: Option<u16>,
     w: S<'a>,
 }
 
@@ -1731,6 +1733,7 @@ pub(crate) fn write_review(
         report: r.report.map(|x| o(&x)),
         by: opt(r.reviewer, |a| actor_text(actors, a))?,
         verdict: r.verdict.map(|v| b(verdict_name(v))),
+        findings: r.findings,
         w: t(w),
     };
     line(&x, out)
@@ -1745,7 +1748,7 @@ pub(crate) fn read_review(l: &[u8], actors: &mut ActorTable) -> R<(ReviewRound, 
         report: opt(x.report, |s| s.id())?,
         reviewer: actors.opt(x.by.as_ref())?,
         verdict: opt(x.verdict, |s| s.name(parse_verdict))?,
-        findings: None,
+        findings: x.findings,
     };
     Ok((r, x.w.time()?))
 }

@@ -378,18 +378,20 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
     }
     let _ = writeln!(
         s,
-        "\nReview  rounds {}  rejections {}  overrides {}",
+        "\nReview  rounds {}  rejections {}  overrides {}  cap {}",
         v.review.rounds.len(),
         v.review.rejections,
-        v.review.overrides
+        v.review.overrides,
+        opt(v.review.cap)
     );
     let _ = writeln!(
         s,
-        "QA  {}  runs {}  rejections {}  overrides {}",
+        "QA  {}  runs {}  rejections {}  overrides {}  cap {}",
         name(&v.qa.phase),
         v.qa.runs.len(),
         v.qa.rejections,
-        v.qa.overrides
+        v.qa.overrides,
+        opt(v.qa.cap)
     );
     if let Some(pr) = &v.pr {
         let _ = writeln!(

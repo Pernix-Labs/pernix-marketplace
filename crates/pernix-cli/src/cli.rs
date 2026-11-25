@@ -668,7 +668,19 @@ pub struct DocApprove {
 #[derive(Debug, Subcommand)]
 pub enum Review {
     /// Upload the report and record the verdict. POST /api/items/{id}/commands
-    Record(Report),
+    Record(ReviewRecord),
+}
+
+#[derive(Debug, Args)]
+pub struct ReviewRecord {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    pub path: PathBuf,
+    #[arg(long, value_parser = de::<Verdict>)]
+    pub verdict: Verdict,
+    /// Finding count of this round (0-65535).
+    #[arg(long)]
+    pub findings: Option<u16>,
 }
 
 #[derive(Debug, Args)]

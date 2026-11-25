@@ -213,3 +213,31 @@ fn markdown_report_needs_line_count() {
         RuleError::LineCountRequired
     );
 }
+
+/// R3.3: the finding count is stored and in the fingerprint; a missing count adds nothing.
+#[test]
+fn record_review_findings_in_fingerprint() {
+    let counted = |findings| CommandKind::RecordReview {
+        report: file(),
+        verdict: Verdict::ChangesRequested,
+        findings,
+    };
+    let mut it = open_round();
+    let b = VecBoard::of(&[&it]);
+    run(&mut it, 1, counted(Some(3)), &rv(), &b).unwrap();
+    assert_eq!(it.review.rounds.last().unwrap().findings, Some(3));
+    let after = it.clone();
+    for other in [counted(Some(4)), counted(None)] {
+        let got = run(&mut it, 1, other, &rv(), &b);
+        assert_eq!(got, Err(RuleError::IdempotencyConflict));
+    }
+    assert!(
+        run(&mut it, 1, counted(Some(3)), &rv(), &b)
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(it, after);
+    let mut h = pernix_rules::Fnv::new();
+    h.tag(29).put(&file()).put(&Verdict::ChangesRequested);
+    assert_eq!(pernix_rules::fingerprint(&counted(None)), h.finish());
+}

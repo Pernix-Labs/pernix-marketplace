@@ -418,8 +418,16 @@ impl Fingerprint for CommandKind {
             C::RecordBranch { branch } => h.tag(27).put(branch),
             C::RecordPush { sha } => h.tag(28).put(sha),
             C::RecordReview {
-                report, verdict, ..
-            } => h.tag(29).put(report).put(verdict),
+                report,
+                verdict,
+                findings,
+            } => {
+                h.tag(29).put(report).put(verdict);
+                put_added(h, findings.is_some(), |h| {
+                    h.put(findings);
+                });
+                h
+            }
             C::RecordQaCases { file, paths } => h.tag(30).put(file).put(paths),
             C::RecordCaseReview {
                 report, verdict, ..
