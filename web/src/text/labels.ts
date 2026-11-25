@@ -192,9 +192,9 @@ export const STAGES = Object.keys(STAGE_ORDER) as Stage[];
 /** The stages an item passes through, in order, without its skips. */
 export const stagesOf = (skips: readonly Stage[]) => STAGES.filter((s) => !skips.includes(s));
 
-/** DV2 seam: the only place a project label is derived. The API carries no project display name yet. */
-export function projectLabel(key: string, _system: SystemStatus | null): string {
-  return key;
+/** DV2 seam: the only place a project label is derived (Orca name, else the key). */
+export function projectLabel(key: string, system: SystemStatus | null): string {
+  return system?.projects?.find((p) => p.key === key)?.name ?? key;
 }
 
 export function repoLabel(id: string, system: SystemStatus | null): string {

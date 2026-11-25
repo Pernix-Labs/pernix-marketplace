@@ -1,14 +1,15 @@
 import "./move.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Needs, PreconditionReport, Stage, Status } from "../api";
+import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api";
 import { STATUSES } from "../board/order";
+import * as client from "../client/routes";
 import { useBoard } from "../live";
 import { statusLabel, typeLabel } from "../text/labels";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 import { FailedDialog, InputDialog, type InputKind } from "./dialogs";
-import { choose, current, type Gesture } from "./flow";
+import { choose, current, type Gesture, say, unchecked } from "./flow";
 import { dialogFor, type MoveInput } from "./needs";
 
 export type Row =
@@ -52,6 +53,20 @@ function inputStep(g: Gesture, to: Status): Step | null {
   return kind === "none" ? null : { kind, to, needs: t.needs, hold: t.hold };
 }
 
+export function needItem(g: Gesture): Promise<ItemView | null> {
+  g.need ??= current(g).then(async () => {
+    if (g.item || g.failed) return g.item;
+    const r = await client.item(g.id);
+    if (r.ok) g.item = r.value;
+    else if (!g.closed) {
+      g.failed = true;
+      say(unchecked(g.id));
+    }
+    return g.item;
+  });
+  return g.need;
+}
+
 export function MoveTo({
   gesture: g,
   to,
@@ -81,6 +96,10 @@ export function MoveTo({
   useEffect(() => {
     if (g.failed) done.current();
   });
+  const dialog = step.kind !== "pick" && step.kind !== "sending";
+  useEffect(() => {
+    if (dialog) void needItem(g).then(() => tick((n) => n + 1));
+  }, [dialog, g]);
 
   const run = async (to: Status, input?: MoveInput) => {
     setStep({ kind: "sending" });

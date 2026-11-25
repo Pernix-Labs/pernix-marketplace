@@ -1,6 +1,8 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type {
   Applied,
+  Board,
+  BoardEntry,
   CommandKind,
   EventView,
   ItemView,
@@ -9,6 +11,8 @@ import type {
   Status,
 } from "../api";
 import type { Result } from "../client/http";
+import type { LiveState } from "../live";
+import type { Store } from "../store";
 import { ruleText } from "../text/rules";
 
 const f = vi.hoisted(() => ({
@@ -24,6 +28,7 @@ const f = vi.hoisted(() => ({
   toast: vi.fn(),
   opt: { sending: vi.fn(), sent: vi.fn(), rollback: vi.fn() },
   entry: { to: "in-progress" },
+  state: null as unknown as Store<Pick<LiveState, "board">>,
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
@@ -31,20 +36,24 @@ vi.mock("../client/routes", async (orig) => ({
   command: (id: string, body: CommandKind, key: string) =>
     new Promise((res) => f.sent.push({ id, body, key, res })),
 }));
-vi.mock("../live", () => ({
-  subscribe: (fn: (e: EventView) => void) => {
-    f.subs.add(fn);
-    return () => f.subs.delete(fn);
-  },
-  onResync: (fn: () => void) => {
-    f.resyncs.add(fn);
-    return () => f.resyncs.delete(fn);
-  },
-}));
+vi.mock("../live", async () => {
+  f.state = (await import("../store")).store<Pick<LiveState, "board">>({ board: null });
+  return {
+    live: { state: f.state },
+    subscribe: (fn: (e: EventView) => void) => {
+      f.subs.add(fn);
+      return () => f.subs.delete(fn);
+    },
+    onResync: (fn: () => void) => {
+      f.resyncs.add(fn);
+      return () => f.resyncs.delete(fn);
+    },
+  };
+});
 vi.mock("../ui/toasts", () => ({ toast: f.toast }));
 vi.mock("./optimistic", () => f.opt);
 
-const { announcement, beginMove, choose, current } = await import("./flow");
+const { announcement, beginMove, choose, current, NEEDS_ASSIGNEE } = await import("./flow");
 
 const none = {
   reason: false,
@@ -86,6 +95,7 @@ const allowedIP: Verdicts = {
   "in-progress": { allowed: { needs: none } },
   qa: { rejected: { error: rejected, needs: none } },
 };
+const { needItem } = await import("./MoveTo");
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const ev = (item: string) => ({ id: { item, key: "k", group: 0 } }) as EventView;
 const emit = (item: string) => {
@@ -104,6 +114,7 @@ async function loaded(over: Verdicts = allowedIP) {
 }
 
 beforeEach(() => {
+  f.state.set({ board: null });
   f.reads.length = 0;
   f.sent.length = 0;
   f.subs.clear();
@@ -542,4 +553,130 @@ test("seeded gesture: current() takes the page's settled view before choosing", 
   expect(await done).toBeUndefined();
   expect(f.sent).toHaveLength(0);
   expect(g.targets?.[0]).toMatchObject({ kind: "rejected" });
+});
+
+const boardWith = (moves?: MoveView[]) =>
+  f.state.set({
+    board: { entries: [{ id: "it_1", status: "planned", moves } as BoardEntry] } as Board,
+  });
+const assigneeNeeded: Verdicts = {
+  "in-progress": { allowed: { needs: { ...none, assignee: true } } },
+  qa: { allowed: { needs: none } },
+};
+
+test("targets from entry moves, no read", async () => {
+  boardWith(moves(allowedIP));
+  const subs = f.subs.size;
+  const g = beginMove("it_1", "planned");
+  expect(f.reads).toHaveLength(0);
+  expect(f.subs.size).toBe(subs);
+  expect(g.item).toBeNull();
+  expect(g.targets).toEqual([
+    { to: "in-progress", kind: "allowed", needs: none, hint: "" },
+    { to: "qa", kind: "rejected", text: ruleText(rejected, { item: null }) },
+  ]);
+  void choose(g, "in-progress");
+  await flush();
+  expect(f.reads).toHaveLength(0);
+  expect(f.sent[0].body).toMatchObject({ kind: "move", to: "in-progress" });
+});
+
+test("needs.assignee is rejected with design text", async () => {
+  const want = [
+    { to: "in-progress", kind: "rejected", text: NEEDS_ASSIGNEE },
+    { to: "qa", kind: "allowed", needs: none, hint: "" },
+  ];
+  expect(NEEDS_ASSIGNEE).toBe(
+    "Needs an assignee. Assign it first, or ask the foreman to start it.",
+  );
+  boardWith(moves(assigneeNeeded));
+  const board = beginMove("it_1", "planned");
+  expect(board.targets).toEqual(want);
+  void choose(board, "in-progress");
+  await flush();
+  expect(f.sent).toHaveLength(0);
+  const seeded = beginMove("it_1", "planned", { item: item(assigneeNeeded), onApplied: vi.fn() });
+  expect(seeded.targets).toEqual(want);
+  board.close();
+  f.state.set({ board: null });
+  const read = await loaded(assigneeNeeded);
+  expect(read.targets).toEqual(want);
+});
+
+test("entry without moves: one item read (R6.2)", async () => {
+  boardWith(undefined);
+  const g = beginMove("it_1", "planned");
+  expect(g.targets).toBeNull();
+  expect(f.reads).toHaveLength(1);
+  f.reads.shift()?.(ok(item(allowedIP)));
+  await flush();
+  expect(g.targets?.map((t) => t.kind)).toEqual(["allowed", "rejected"]);
+  expect(await needItem(g)).toEqual(item(allowedIP));
+  expect(f.reads).toHaveLength(0);
+});
+
+test("board change refreshes targets while open (R6.5); moves gone -> read path", async () => {
+  boardWith(moves(allowedIP));
+  const g = beginMove("it_1", "planned");
+  const seen = vi.fn();
+  g.sub(seen);
+  boardWith(moves({ qa: { allowed: { needs: none } } }));
+  expect(seen).toHaveBeenCalledOnce();
+  expect(g.targets?.map((t) => [t.to, t.kind])).toEqual([["qa", "allowed"]]);
+  boardWith(undefined);
+  expect(f.reads).toHaveLength(1);
+  f.reads.shift()?.(ok(item(allowedIP)));
+  await flush();
+  expect(g.targets?.map((t) => t.to)).toEqual(["in-progress", "qa"]);
+  g.close();
+  boardWith(moves(allowedIP));
+  emit("it_1");
+  expect(f.reads).toHaveLength(0);
+});
+
+test("needItem reads once per gesture; failure ends the gesture", async () => {
+  boardWith(moves(allowedIP));
+  const g = beginMove("it_1", "planned");
+  const a = needItem(g);
+  const b = needItem(g);
+  await flush();
+  expect(f.reads).toHaveLength(1);
+  f.reads.shift()?.(ok(item(allowedIP)));
+  expect(await a).toEqual(item(allowedIP));
+  expect(await b).toBe(await a);
+  expect(g.item).toEqual(item(allowedIP));
+  await needItem(g);
+  expect(f.reads).toHaveLength(0);
+
+  const h = beginMove("it_1", "planned");
+  const p = needItem(h);
+  await flush();
+  f.reads.shift()?.({ ok: false, fail: { type: "network" } });
+  expect(await p).toBeNull();
+  expect(h.failed).toBe(true);
+  expect(f.toast).toHaveBeenCalledWith(
+    "error",
+    "Couldn't check where it_1 can move. Nothing changed.",
+  );
+});
+
+test("hold awaits the item before sending", async () => {
+  const hold = {
+    "in-progress": held({ "round-cap-reached": { stage: "code-review" } }) as never,
+  };
+  boardWith(moves(hold));
+  const g = beginMove("it_1", "planned");
+  expect(g.targets?.[0]).toMatchObject({ kind: "allowed", hold: "code-review" });
+  void needItem(g);
+  const done = choose(g, "in-progress", { reason: "cap" });
+  await flush();
+  expect(f.reads).toHaveLength(1);
+  expect(f.sent).toHaveLength(0);
+  f.reads.shift()?.(ok(item(hold)));
+  await flush();
+  expect(f.sent[0].body).toEqual({ kind: "override", reason: "cap" });
+  f.sent[0].res(ok({} as Applied));
+  await flush();
+  f.sent[1]?.res(ok({} as Applied));
+  await done;
 });

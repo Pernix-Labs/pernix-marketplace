@@ -213,6 +213,32 @@ test("MoveTo with a starting target opens its dialog directly", () => {
   expect(out).not.toContain('role="menu"');
 });
 
+test("MoveTo dialog shows its Skeleton until the gesture's item lands (DS8)", () => {
+  const held: Gesture["targets"] = [
+    {
+      to: "in-progress",
+      kind: "allowed",
+      needs: { ...none, override: true, reason: true },
+      hint: "",
+      hold: "code-review",
+    },
+  ];
+  const at = (item: ItemView | null) =>
+    html(
+      <MoveTo
+        gesture={{ ...gesture(held), item }}
+        to="in-progress"
+        mobile={false}
+        onDone={() => {}}
+      />,
+    );
+  expect(at(null)).toContain("px-skel");
+  const it = { review: { rejections: 3 }, qa: { rejections: 0 } } as unknown as ItemView;
+  const out = at(it);
+  expect(out).not.toContain("px-skel");
+  expect(out).toContain("round 4");
+});
+
 test("failed precondition lists every checked pre with pass or fail", () => {
   const r: PreconditionReport = {
     row: "T3",
