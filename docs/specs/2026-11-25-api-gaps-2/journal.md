@@ -79,3 +79,10 @@ run: run_c09da0e67412
 - 2026-11-25T11:02:23Z dispatch — verify coord 9 task_3d89bf4d2905 (current worktree)
 - 2026-11-25T11:26:24Z verdict — coord 9 APPROVE
 - 2026-11-25T11:26:24Z note — verify 9 nits: reads.rs:111 buffer ~5 B short (one realloc); amendments A1 render-without-lines row cites R6.3 not A3 numbers
+- 2026-11-25T11:26:36Z dispatch — coord 10 task_20935b7a46fd -> ctx_bff12a54049a worktree spec-10, C inputs sent
+- 2026-11-25T11:28:12Z worker_done — coord 10, sha 2be911f
+- 2026-11-25T11:28:12Z verify-minted — coord 10 round 1, task task_a3f02e455094
+- 2026-11-25T11:28:18Z dispatch — verify coord 10 task_a3f02e455094 (current worktree)
+- 2026-11-25T11:29:09Z verdict — coord 10 APPROVE
+- 2026-11-25T11:29:26Z dispatch — all coords approved; closeout worker task_4c85cdccd33f -> ctx_26f8dbebf248 (current worktree, docs/architecture + stale sweep, no web/)
+- 2026-11-25T11:30:55Z closeout — all 10 coords approved; closeout docs 2d1e300 (2 stale comments)

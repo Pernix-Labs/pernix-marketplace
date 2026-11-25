@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-25T04:38:21Z
-updatedAt: 2026-11-25T04:43:39Z
+updatedAt: 2026-11-25T11:30:55Z
 approvedAt: 2026-11-25T04:43:39Z
-completedAt: null
+completedAt: 2026-11-25T11:30:55Z
 ---
 
 # Tasks: API gaps 2 (thread, review, QA and document data the merged web specs lack)
