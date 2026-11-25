@@ -1,17 +1,13 @@
 import type {
-  Ci,
   DocGate,
   DocKind,
   Effort,
   FlagKind,
   ItemType,
-  PrVerdict,
-  RedCause,
   Stage,
   Status,
   SystemStatus,
   Until,
-  Verdict,
 } from "../api";
 import { assertNever } from "./never";
 
@@ -134,55 +130,6 @@ export function untilLabel(u: Until): string {
       return "merged";
     default:
       return assertNever(u, String(u));
-  }
-}
-
-export function verdictLabel(v: Verdict): string {
-  switch (v) {
-    case "pass":
-      return "Pass";
-    case "changes-requested":
-      return "Changes requested";
-    default:
-      return assertNever(v, String(v));
-  }
-}
-
-export function prVerdictLabel(v: PrVerdict): string {
-  switch (v) {
-    case "pending":
-      return "Pending";
-    case "changes":
-      return "Changes requested";
-    case "approved":
-      return "Approved";
-    default:
-      return assertNever(v, String(v));
-  }
-}
-
-export function ciLabel(c: Ci): string {
-  if (typeof c === "object") return "FAIL";
-  switch (c) {
-    case "pending":
-      return "Running";
-    case "green":
-      return "PASS";
-    default:
-      return assertNever(c, String(c));
-  }
-}
-
-export function redCauseText(r: RedCause): string {
-  switch (r) {
-    case "own":
-      return "The change broke the build.";
-    case "infra":
-      return "CI infrastructure failed.";
-    case "flake":
-      return "A flaky test failed.";
-    default:
-      return assertNever(r, String(r));
   }
 }
 

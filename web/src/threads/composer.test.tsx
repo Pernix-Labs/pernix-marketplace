@@ -47,11 +47,14 @@ vi.mock("../store", async (orig) => ({
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
-  upload: () => new Promise(() => {}),
   command: async (_id: string, body: unknown, key: string) => {
     H.sent.push({ body, key });
     return H.reply;
   },
+}));
+vi.mock("../client/attachments", async (orig) => ({
+  ...(await orig<typeof import("../client/attachments")>()),
+  upload: () => new Promise(() => {}),
 }));
 vi.mock("../ui/guard", () => ({ useLeaveGuard: vi.fn(() => ({ dialog: null, clear() {} })) }));
 vi.mock("../live", async (orig) => ({

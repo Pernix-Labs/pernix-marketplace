@@ -1,4 +1,5 @@
 import type { ItemView } from "../api";
+import { createItem } from "../client/create";
 import type { Fail } from "../client/http";
 import * as client from "../client/routes";
 import { type FormErrors, toErrors } from "./errors";
@@ -46,7 +47,7 @@ export async function create(
   keys: Keys,
 ): Promise<{ id: string | null; outcome: SubmitOutcome }> {
   const body = createPlan(v);
-  const r = await client.createItem(body, keys.for(body));
+  const r = await createItem(body, keys.for(body));
   if (!r.ok) {
     const deps = v.deps.map((d) => d.target);
     return { id: null, outcome: outcome([], [], toErrors(r.fail, null, deps), retryable(r.fail)) };

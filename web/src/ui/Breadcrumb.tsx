@@ -1,3 +1,4 @@
+import "./crumbs.css";
 import { Link } from "../router";
 import { Icon } from "./Icon";
 

@@ -1,8 +1,9 @@
 import "./upload.css";
 import { useEffect, useId } from "preact/hooks";
 import type { Applied, EventView, ItemView, NewAttachment, Staged } from "../api";
+import { upload } from "../client/attachments";
 import type { Fail, Result } from "../client/http";
-import { command, upload } from "../client/routes";
+import { command } from "../client/routes";
 import type { EditorApi, Spot } from "../editor/MarkdownEditor";
 import { useLive } from "../live";
 import { store, useStore } from "../store";

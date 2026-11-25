@@ -1,3 +1,4 @@
+import "./tabs.css";
 import { Link } from "../router";
 
 export type Tab = { href: string; label: string; count?: number; active?: boolean };

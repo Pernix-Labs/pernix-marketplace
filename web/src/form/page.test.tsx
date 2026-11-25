@@ -57,8 +57,11 @@ vi.mock("../editor/MarkdownEditor", async (orig) => {
 });
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
-  upload: async () => net.upload,
   command: async () => net.command,
+}));
+vi.mock("../client/attachments", async (orig) => ({
+  ...(await orig<typeof import("../client/attachments")>()),
+  upload: async () => net.upload,
 }));
 vi.mock("../item/useItem", () => ({
   useItem: () => ({ ...it, retry() {}, set() {}, fresh: async () => it.view }),

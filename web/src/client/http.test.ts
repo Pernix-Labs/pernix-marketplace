@@ -2,9 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Error as ApiError } from "../api";
+import * as attachments from "./attachments";
+import { notes } from "./attachments";
+import * as create from "./create";
+import { createItem } from "./create";
 import { call, configureClient } from "./http";
+import * as render from "./render";
 import * as routes from "./routes";
-import { action, board, command, createItem, exchange, item, notes } from "./routes";
+import { action, board, command, exchange, item } from "./routes";
 import * as seal from "./seal";
 import * as search from "./search";
 
@@ -124,26 +129,26 @@ const PINS: Record<string, Pin> = {
   "routes.health": [() => routes.health(), "GET", "/healthz"],
   "routes.exchange": [() => routes.exchange(b), "POST", "/api/session"],
   "routes.board": [() => routes.board({ project: "p", repo: null }), "GET", "/api/board?project=p"],
-  "routes.createItem": [() => routes.createItem(b, k), "POST", "/api/items", k],
+  "create.createItem": [() => create.createItem(b, k), "POST", "/api/items", k],
   "routes.item": [() => routes.item("it/1"), "GET", "/api/items/it%2F1"],
   "routes.command": [() => routes.command("it/1", b, k), "POST", "/api/items/it%2F1/commands", k],
-  "routes.upload": [
-    () => routes.upload("it/1", new Blob(["x"]), "png", k),
+  "attachments.upload": [
+    () => attachments.upload("it/1", new Blob(["x"]), "png", k),
     "POST",
     "/api/items/it%2F1/uploads",
     k,
   ],
-  "routes.rendered": [
-    () => routes.rendered("it/1", "a:1"),
+  "attachments.rendered": [
+    () => attachments.rendered("it/1", "a:1"),
     "GET",
     "/api/items/it%2F1/attachments/a%3A1/rendered",
   ],
-  "routes.notes": [
-    () => routes.notes("it/1", "a:1"),
+  "attachments.notes": [
+    () => attachments.notes("it/1", "a:1"),
     "GET",
     "/api/items/it%2F1/attachments/a%3A1/notes",
   ],
-  "routes.render": [() => routes.render(b), "POST", "/api/render"],
+  "render.render": [() => render.render(b), "POST", "/api/render"],
   "routes.system": [() => routes.system(), "GET", "/api/system"],
   "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],

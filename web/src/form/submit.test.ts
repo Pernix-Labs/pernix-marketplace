@@ -52,7 +52,7 @@ function reply(path: string, body: unknown, key: string, next: () => ItemView): 
   };
 }
 
-vi.mock("../client/routes", () => ({
+vi.mock("../client/create", () => ({
   createItem: async (b: CreateItem, key: string) =>
     reply("create", b, key, () => ({
       ...item("PX-7"),
@@ -62,6 +62,8 @@ vi.mock("../client/routes", () => ({
       deps: [],
       skips: [],
     })),
+}));
+vi.mock("../client/routes", () => ({
   command: async (id: string, b: CommandKind, key: string) =>
     reply(id, b, key, () => apply(f.view, b)),
   item: async (): Promise<Result<ItemView>> => {

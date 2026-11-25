@@ -1,3 +1,4 @@
+import "./status.css";
 import type { Status } from "../api";
 
 /** Square wash, no dot, so a status never reads as a flag (03.1, K26). */

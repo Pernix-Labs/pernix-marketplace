@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import * as client from "../client/routes";
+import * as client from "../client/render";
 import { Button } from "../ui/Button";
 import { ICONS, type IconName } from "../ui/icons";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
