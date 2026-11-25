@@ -92,3 +92,10 @@ run: run_81a2f1524aba
 - 2026-11-25T05:43:35Z verdict — coord 10 APPROVE
 - 2026-11-25T05:43:48Z note — all 10 coords approved (rework: 4 x1, 8 x1); closeout docs-sweep worker task_c9249a6d165e
 - 2026-11-25T05:45:08Z closeout — docs sweep 926b42e (flow.ts comments); tasks.md completedAt
+- 2026-11-25T05:45:25Z note — closeout committed fc9b7c7; independent assisted-review round 1 task_f55124841e55
+- 2026-11-25T05:49:45Z note — assisted-review round 1: 1 minor finding F1 (search pending flicker on same-text re-run), 12 checks rejected; fix task_fe87fc13780e
+- 2026-11-25T05:52:02Z note — F1 fixed a6b6e5d (test-first; entry 40 552); assisted-review round 2 next
+- 2026-11-25T05:56:36Z gate — assisted-review round 2: 3 findings (F1 first-search pending regression, F2 entry-move text drops skips -> skip-free 'Not from', F3 stale entry status); fix task_5c7f9e8edc69; ask foreman on closing review (two-round cap)
+- 2026-11-25T05:56:56Z note — foreman msg_edbdc7a9e96e: O1, focused independent verify of the three round-2 fix commits (fail before, pass after, no regression R2.3/R2.7/R6), then CI record, PR, verdict; R2-F2 skip-free text listed as deviation, owner 'later Rust spec: skips on BoardEntry'
+- 2026-11-25T06:01:33Z note — round-2 fixes merged 04f3acf (entry 40 587); focused verify task_205399919994 + closeout amendment task_d13f4aad8d73
+- 2026-11-25T06:03:39Z note — review fixes verified (independent, 4 commits fail-before/pass-after, no regression); closeout amended 12fe598; local CI record next
