@@ -5,6 +5,7 @@ pub mod child;
 mod crash;
 mod error;
 mod frontmatter;
+pub mod gh;
 mod git;
 mod index;
 mod item_io;

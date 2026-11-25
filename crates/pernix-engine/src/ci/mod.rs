@@ -1,5 +1,6 @@
 //! CI recorder (spec ci-recorder): polls GitHub for own PR items and records `record-ci` on change.
 
+pub mod gh;
 pub mod map;
 pub mod port;
 pub mod rec;
