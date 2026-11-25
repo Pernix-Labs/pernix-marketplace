@@ -1,0 +1,38 @@
+{
+  "data": {
+    "rateLimit": {
+      "limit": 5000,
+      "remaining": 4990,
+      "resetAt": "2026-11-25T16:00:00Z"
+    },
+    "i0": {
+      "pullRequest": {
+        "state": "CLOSED",
+        "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "object": {
+        "statusCheckRollup": {
+          "contexts": {
+            "nodes": [
+              {
+                "__typename": "CheckRun",
+                "name": "build",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/o/r/actions/runs/1/job/11",
+                "startedAt": "2026-11-25T15:00:00Z",
+                "completedAt": "2026-11-25T15:05:00Z",
+                "isRequired": true,
+                "checkSuite": {
+                  "workflowRun": {
+                    "url": "https://github.com/o/r/actions/runs/1"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
