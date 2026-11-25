@@ -66,6 +66,13 @@
   color: var(--ink-3);
   font: var(--type-caption-12);
 }
+.px-tlist__unread {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+}
 .px-tlist__resolved,
 .px-thread__resolved {
   color: var(--positive-600);
@@ -106,6 +113,11 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+}
+.px-post--unread {
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--accent-25);
 }
 .px-post--system {
   color: var(--ink-2);

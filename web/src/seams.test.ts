@@ -68,6 +68,13 @@ const SEAMS: Seam[] = [
     allow: {},
   },
   {
+    name: "ThreadView.title",
+    re: /\b(t|thread)\.title\b/,
+    home: "threads/title.ts#titleOf",
+    allow: {},
+  },
+  { name: ".unread", re: /\.unread\b/, home: "threads/unread.ts", allow: {} },
+  {
     name: "field lock derivation",
     re: /\bfunction locksOf\b|\blocksOf\s*=|\.(status|assignee)\b[^\n]*\bnew Set\b/,
     home: "form/locks.ts",

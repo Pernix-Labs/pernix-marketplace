@@ -12,6 +12,7 @@ export type Pending = {
   images: NewAttachment[];
   state: "sending" | "failed";
   at: number;
+  title?: string;
 };
 
 export type Io = {
@@ -20,7 +21,7 @@ export type Io = {
   fresh: () => Promise<ItemView | null>;
 };
 
-export type Sent = { thread?: string; error?: string };
+export type Sent = { thread?: string; error?: string; field?: "title" };
 
 // Page-lifetime memory only: nothing goes to browser storage (C3).
 const stores = new Map<string, Store<Pending[]>>();
@@ -81,7 +82,7 @@ export async function send(item: string, p: Pending, io: Io): Promise<Sent> {
   const r = await command(
     item,
     p.thread === "new"
-      ? { kind: "open-thread", ...post }
+      ? { kind: "open-thread", ...post, ...(p.title ? { title: p.title } : {}) }
       : { kind: "reply", thread: p.thread, post },
     p.key,
   );
@@ -97,7 +98,8 @@ export async function send(item: string, p: Pending, io: Io): Promise<Sent> {
     patch(item, p.key, null);
     const d = f.error.detail;
     const error = "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message;
-    return { error };
+    const text = "rule" in d && typeof d.rule === "object" && "text" in d.rule ? d.rule.text : null;
+    return text && Object.values(text)[0].field === "title" ? { error, field: "title" } : { error };
   }
   patch(item, p.key, { ...p, state: "failed" });
   return {};

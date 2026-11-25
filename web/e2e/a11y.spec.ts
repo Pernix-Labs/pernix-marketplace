@@ -12,6 +12,7 @@ import {
   SPEC,
   tamperedItem,
   thread,
+  UNREAD,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
@@ -464,6 +465,54 @@ test.describe("threads tab", () => {
     const live = region(page).locator('[role="status"][aria-live="polite"]');
     await expect(live).toHaveCount(1);
     await expect(live).toHaveText("");
+  });
+
+  test("Unread row and posts have an Unread text alternative", async ({ fake, page, isMobile }) => {
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${UNREAD}/threads`);
+    const row = page.getByRole("link", { name: /^Retry budget for flaky CI/ });
+    await expect(row).toHaveAccessibleName(/Unread/);
+    await expect(page.getByRole("link", { name: /^Fixture post/ })).not.toHaveAccessibleName(
+      /Unread/,
+    );
+    await row.click();
+    const t = page.getByRole("region", { name: "Retry budget for flaky CI" });
+    const posts = t.getByRole("article");
+    await expect(posts).toHaveCount(3);
+    await expect(posts.nth(0)).not.toContainText("Unread");
+    await expect(posts.nth(1)).toContainText("Unread");
+    await expect(posts.nth(2)).toContainText("Unread");
+    expect(isMobile || (await page.locator(".px-tlist__unread").count()) <= 1).toBe(true);
+  });
+
+  test("New thread Title: label, helper and error description; Title before Message", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    await page.goto(`${BASE}?thread=new`);
+    await expect(page.locator(".px-ed")).toBeVisible();
+    const title = page.getByRole("textbox", { name: "Title", exact: true });
+    await expect(title).toHaveAccessibleDescription("Every new comment starts its own thread.");
+    await page.getByLabel("Message", { exact: true }).fill("Body");
+    await title.focus();
+    const seen: string[] = [];
+    for (let i = 0; i < 30 && !seen.includes("Post"); i++) {
+      await page.keyboard.press("Tab");
+      seen.push(
+        await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return el?.id ? (document.querySelector(`label[for="${el.id}"]`)?.textContent ?? "") : "";
+        }),
+        await page.evaluate(() => document.activeElement?.textContent ?? ""),
+      );
+    }
+    expect(seen.indexOf("Message")).toBeGreaterThan(-1);
+    expect(seen.indexOf("Message")).toBeLessThan(seen.indexOf("Post"));
+    await title.fill("x".repeat(121));
+    await expect(title).toHaveAttribute("aria-invalid", "true");
+    await expect(title).toHaveAccessibleDescription("Title allows at most 120 characters.");
+    await expect(page.getByRole("button", { name: "Post", exact: true })).toBeDisabled();
   });
 
   test("upload rows: progressbar while uploading, alert on refusal", async ({ fake, context }) => {

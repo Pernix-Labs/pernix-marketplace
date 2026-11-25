@@ -12,6 +12,7 @@ import * as routes from "./routes";
 import { action, board, command, exchange, item } from "./routes";
 import * as seal from "./seal";
 import * as search from "./search";
+import * as threads from "./threads";
 
 type Req = { url: string; init: RequestInit };
 let reqs: Req[];
@@ -167,6 +168,12 @@ const PINS: Record<string, Pin> = {
     "/api/items/it%2F1/seal/restore",
     k,
   ],
+  "threads.markRead": [
+    () => threads.markRead("it/1", "th:1", "po_1", k),
+    "POST",
+    "/api/items/it%2F1/threads/th%3A1/read",
+    k,
+  ],
 };
 
 describe("route pins", () => {
@@ -176,6 +183,28 @@ describe("route pins", () => {
       expect([reqs[0].init.method, reqs[0].url]).toEqual([method, url]);
       expect(headers(reqs[0])["Idempotency-Key"]).toBe(key);
     });
+
+  test("threads.markRead body is upTo only", async () => {
+    await threads.markRead("it/1", "th:1", "po_1");
+    expect(reqs[0].init.body).toBe('{"upTo":"po_1"}');
+    expect(headers(reqs[0])["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("client/threads is imported only by threads/unread.ts", () => {
+    const src = fileURLToPath(new URL("..", import.meta.url));
+    const walk = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory()
+          ? walk(`${d}${e.name}/`)
+          : /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)
+            ? [`${d}${e.name}`]
+            : [],
+      );
+    const users = walk(src)
+      .filter((f) => /client\/threads["']/.test(readFileSync(f, "utf8")))
+      .map((f) => f.slice(src.length));
+    expect(users).toEqual(["threads/unread.ts"]);
+  });
 
   test("mutation without a key gets a fresh one", async () => {
     await seal.restoreSeal("it/1");

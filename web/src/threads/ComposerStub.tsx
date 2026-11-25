@@ -8,7 +8,14 @@ import { Button } from "../ui/Button";
 import { type Io, type Pending, queue, type Sent, dirty as unsent } from "./send";
 import { EDITOR_FAILED, REPLY_PLACEHOLDER } from "./text";
 
-export type Draft = { body: string; needsReply: boolean; uploads: Upload[]; error?: string };
+export type Draft = {
+  body: string;
+  needsReply: boolean;
+  uploads: Upload[];
+  error?: string;
+  title?: string;
+  titleError?: string;
+};
 export type Sel = { start: number; end: number; focus: boolean };
 export type StubProps = {
   io: Io;
@@ -34,7 +41,8 @@ export const edit = (k: string, d: Partial<Draft>) => setDraft(k, { ...draftOf(k
 /** After `send`: a refusal gives the text back (merged ahead of anything typed since, once if equal); a new thread's 200 clears it. */
 export function settle(k: string, r: Sent, sent: Draft | null): void {
   const cur = draftOf(k);
-  if (r.error)
+  if (r.error && r.field === "title") setDraft(k, { ...cur, titleError: r.error });
+  else if (r.error)
     setDraft(
       k,
       sent
@@ -66,7 +74,7 @@ export function dirty(item: string): boolean {
   return (
     unsent(item) ||
     Object.entries(drafts.get()).some(
-      ([k, d]) => k.startsWith(`${item}/`) && (d.body !== "" || d.uploads.length > 0),
+      ([k, d]) => k.startsWith(`${item}/`) && (d.body !== "" || !!d.title || d.uploads.length > 0),
     )
   );
 }

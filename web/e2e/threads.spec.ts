@@ -10,6 +10,9 @@ import {
   renderPayload,
   type ThreadOp,
   thread,
+  UNREAD,
+  unread,
+  unreadAgent,
 } from "./fake/fixtures";
 import type { CommandReply, Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -132,7 +135,10 @@ function world(fake: Fake, o: Partial<ItemView> = {}) {
     if (c.kind === "open-thread") {
       const t = `th_${String(n++).padStart(10, "0")}`;
       const first = { ...p(`po_${n++}`, "human", Date.now(), c.body), bodyHtml: html(c.body) };
-      put({ ...v, threads: [...v.threads, thread({ id: t, posts: [first] })] });
+      put({
+        ...v,
+        threads: [...v.threads, thread({ id: t, posts: [first], title: c.title ?? null })],
+      });
       return {
         status: 200,
         body: applied(v, [{ "thread-opened": { thread: t, post: first.id } }]),
@@ -616,4 +622,158 @@ test("a post bodyHtml with script and handler payload stays inert", async ({
   await expect.poll(() => page.evaluate(() => "__px" in window)).toBe(false);
   expect(await page.evaluate(() => (window as { __px?: number }).__px)).toBeUndefined();
   await expect(page).toHaveURL(url);
+});
+
+test.describe("api-switch-2 titles (R1)", () => {
+  test("new thread with a title shows it in the list and header", async ({ fake, page }) => {
+    world(fake);
+    await signIn(page, fake, `${BASE}?thread=new`);
+    await expect(page.locator(".px-ed")).toBeVisible();
+    await page.getByLabel("Title", { exact: true }).fill("  Ship plan  ");
+    await page.getByLabel("Message", { exact: true }).fill("Should we ship on Friday?");
+    await page.getByRole("button", { name: "Post", exact: true }).click();
+    await expect(page).toHaveURL(/\?thread=th_\d{10}$/);
+    await expect(
+      opened(page, "Ship plan").getByRole("heading", { name: "Ship plan" }),
+    ).toBeVisible();
+    const opens = fake
+      .mutations()
+      .filter((m) => (m.body as { kind: string }).kind === "open-thread");
+    expect(opens.map((m) => (m.body as { title?: string }).title)).toEqual(["Ship plan"]);
+    await page.goto(BASE);
+    await expect(list(page).getByRole("link", { name: /^Ship plan/ })).toBeVisible();
+  });
+
+  test("title refusal under Title", async ({ fake, page, allowed }) => {
+    allowed.push(status(422));
+    world(fake);
+    fake.onCommand(() => ({
+      status: 422,
+      body: {
+        kind: "rule",
+        detail: { rule: { text: { shape: { field: "title" } } } },
+        message: "title",
+      },
+    }));
+    await signIn(page, fake, `${BASE}?thread=new`);
+    await expect(page.locator(".px-ed")).toBeVisible();
+    const title = page.getByLabel("Title", { exact: true });
+    await title.fill("Bad title");
+    await page.getByLabel("Message", { exact: true }).fill("Body stays");
+    await page.getByRole("button", { name: "Post", exact: true }).click();
+    await expect(title).toHaveAccessibleDescription("Title is not valid.");
+    await expect(title).toHaveAttribute("aria-invalid", "true");
+    await expect(title).toHaveValue("Bad title");
+    await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Body stays");
+    await expect(page).toHaveURL(`${BASE}?thread=new`);
+  });
+});
+
+test.describe("api-switch-2 unread (R2)", () => {
+  const UBASE = `/items/${UNREAD}/threads`;
+  const [T1, T2] = unread.threads;
+  const T1_TITLE = "Retry budget for flaky CI";
+  const dot = (page: Page) => page.locator(".px-tlist__unread");
+  const lit = (page: Page) => page.locator(".px-post--unread");
+  const back = async (page: Page, isMobile: boolean) => {
+    if (isMobile) await page.locator(".px-threads__back").click();
+  };
+  const settle = (page: Page) =>
+    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 200))));
+
+  test("unread thread marked read on open", async ({ fake, page, isMobile }) => {
+    await signIn(page, fake, UBASE);
+    await expect(dot(page)).toHaveCount(1);
+    await expect(dot(page)).toHaveText("Unread");
+    expect(fake.markReads(), "listing never marks").toEqual([]);
+    const release = fake.hold(`/api/items/${UNREAD}/threads/`);
+    const sent = page.waitForRequest((r) => r.url().endsWith(`/threads/${T1.id}/read`));
+    await list(page)
+      .getByRole("link", { name: new RegExp(`^${T1_TITLE}`) })
+      .click();
+    await sent;
+    await expect(opened(page, T1_TITLE)).toBeVisible();
+    await expect(lit(page)).toHaveCount(2);
+    if (!isMobile) await expect(dot(page), "no optimistic state").toHaveCount(1);
+    release();
+    await expect
+      .poll(() => fake.markReads())
+      .toEqual([{ item: UNREAD, thread: T1.id, upTo: "po_00e0ad0003" }]);
+    if (!isMobile) await expect(dot(page)).toHaveCount(0);
+    await expect(lit(page), "held until another thread opens").toHaveCount(2);
+    await back(page, isMobile);
+    await expect(dot(page)).toHaveCount(0);
+    await list(page)
+      .getByRole("link", { name: /^Fixture post/ })
+      .click();
+    await expect(lit(page)).toHaveCount(0);
+    await back(page, isMobile);
+    await list(page)
+      .getByRole("link", { name: new RegExp(`^${T1_TITLE}`) })
+      .click();
+    await expect(opened(page, T1_TITLE).getByRole("article")).toHaveCount(3);
+    await expect(lit(page)).toHaveCount(0);
+    await settle(page);
+    expect(fake.markReads().map((m) => m.thread)).toEqual([T1.id]);
+    expect(T2.unread).toBe(false);
+  });
+
+  test("mark-read failure keeps markers", async ({ fake, page, isMobile, allowed }) => {
+    allowed.push(status(503));
+    fake.onMarkRead(() => ({
+      status: 503,
+      body: { kind: "unavailable", detail: {}, message: "down" },
+    }));
+    await signIn(page, fake, `${UBASE}?thread=${T1.id}`);
+    await expect.poll(() => fake.markReads().length).toBe(1);
+    await expect(lit(page)).toHaveCount(2);
+    await settle(page);
+    expect(fake.markReads(), "no retry loop").toHaveLength(1);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".px-toast")).toHaveCount(0);
+    await back(page, isMobile);
+    await expect(dot(page)).toHaveCount(1);
+  });
+
+  test("post arriving in a background tab is marked read on return", async ({ fake, page }) => {
+    await signIn(page, fake, `${UBASE}?thread=${T1.id}`);
+    await expect.poll(() => fake.markReads().length).toBe(1);
+    await expect.poll(() => fake.streams()).toBe(1);
+    const vis = (state: string) =>
+      page.evaluate((s) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await vis("hidden");
+    const late = post({
+      id: "po_00e0ad0009",
+      author: T1.posts[1].author,
+      at: Date.now(),
+      unread: true,
+    });
+    fake.setItem({
+      ...unread,
+      threads: unread.threads.map((x) =>
+        x.id === T1.id ? { ...x, unread: true, posts: [...x.posts, late] } : x,
+      ),
+    });
+    fake.emit({ ...event(UNREAD, "thread-post"), id: { item: UNREAD, key: "bg-1", group: 0 } });
+    await expect(opened(page, T1_TITLE).getByRole("article")).toHaveCount(4);
+    await settle(page);
+    expect(fake.markReads(), "nothing while hidden").toHaveLength(1);
+    await vis("visible");
+    await expect
+      .poll(() => fake.markReads().map((m) => m.upTo))
+      .toEqual(["po_00e0ad0003", "po_00e0ad0009"]);
+  });
+
+  test("agent viewer fixture (no unread) sends nothing", async ({ fake, page }) => {
+    fake.setItem(unreadAgent);
+    await signIn(page, fake, `${UBASE}?thread=${T1.id}`);
+    await expect(opened(page, T1_TITLE).getByRole("article")).toHaveCount(3);
+    await expect(lit(page)).toHaveCount(0);
+    await expect(dot(page)).toHaveCount(0);
+    await settle(page);
+    expect(fake.markReads()).toEqual([]);
+  });
 });

@@ -2,15 +2,18 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { navigate } from "../router";
 import { useStore } from "../store";
 import { Button } from "../ui/Button";
-import { ComposerStub, draftKey, settle } from "./ComposerStub";
+import { TextField } from "../ui/TextField";
+import { ComposerStub, draftKey, drafts, EMPTY, edit, settle } from "./ComposerStub";
 import { type Io, queue, type Sent, send } from "./send";
-import { NEW_HELPER, SEND_FAILED } from "./text";
+import { NEW_HELPER, SEND_FAILED, TITLE_LONG, titleLong } from "./text";
 
 export function NewThread({ io, online, mobile }: { io: Io; online: boolean; mobile: boolean }) {
   const item = io.view.id;
   const pend = useStore(queue(item)).find((p) => p.thread === "new");
   const failed = pend?.state === "failed" ? pend : undefined;
   const k = draftKey(item, "new");
+  const d = useStore(drafts)[k] ?? EMPTY;
+  const title = d.title ?? "";
   const done = (r: Sent) => {
     if (r.thread)
       navigate(`/items/${item}/threads?thread=${r.thread}`, { replace: true, force: true });
@@ -25,7 +28,16 @@ export function NewThread({ io, online, mobile }: { io: Io; online: boolean; mob
   return (
     <section class="px-panel px-composer__new" aria-label="New thread">
       <h2 class="px-panel__title">New thread</h2>
-      <p class="px-field__helper">{NEW_HELPER}</p>
+      {/* R1.5: no maxLength, it counts UTF-16 units and would refuse valid titles. */}
+      <TextField
+        label="Title"
+        helper={NEW_HELPER}
+        error={d.titleError ?? (titleLong(title) ? TITLE_LONG : undefined)}
+        value={title}
+        readOnly={!!pend}
+        size={mobile ? "touch" : "md"}
+        onInput={(e) => edit(k, { title: e.currentTarget.value, titleError: undefined })}
+      />
       {/* R4.3: the card is locked while its post is pending, so Retry resends exactly it, same key (F2, F3). */}
       <ComposerStub
         io={io}
