@@ -654,6 +654,8 @@ test("B14 annotate 1 MiB with marks: parseDoc + first gutter layout", async ({ f
     const g = report(`B14 ${kib} KiB doc paint -> visible gutter placed`, gutter);
     const n = await page.locator(".px-annotate__unit").count();
     console.log(`B14 ${kib} KiB unit buttons in the DOM: ${n}`);
+    // The gutter mark follows the paint mark, so no sample is negative.
+    expect(Math.min(...gutter)).toBeGreaterThanOrEqual(0);
     if (mib === 1) {
       expect(p).toBeLessThanOrEqual(6 * (TODAY_PAINT + 50));
       expect(g).toBeLessThanOrEqual(6 * 200);

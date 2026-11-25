@@ -105,11 +105,23 @@ export function AnnotateView(props: PartProps) {
   const inRange = (u: Unit) => !!range && u.from >= range.start && u.to <= range.end;
   const [near, setNear] = useState<ReadonlySet<number>>(new Set());
   const [focused, setFocused] = useState(-1);
-  const placed = useRef(false);
+  // B14 marks: gutter-layout follows doc-paint, so its sample is never negative.
+  const m = useRef({ painted: false, laid: false, marked: false }).current;
+  const gutterMark = () => {
+    if (!m.painted || !m.laid || m.marked) return;
+    m.marked = true;
+    performance.mark("pernix:gutter-layout");
+  };
   useLayoutEffect(() => {
-    placed.current = false;
+    Object.assign(m, { painted: false, laid: false, marked: false });
     if (blocks.length)
-      requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:doc-paint"), 0));
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          performance.mark("pernix:doc-paint");
+          m.painted = true;
+          gutterMark();
+        }, 0),
+      );
   }, [blocks]);
   useEffect(() => {
     const root = docRef.current;
@@ -128,11 +140,11 @@ export function AnnotateView(props: PartProps) {
     );
     for (const e of root.querySelectorAll(".px-annotate__lines + .px-annotate__block"))
       io.observe(e);
-    const ro = new ResizeObserver(() => place(root));
-    ro.observe(root);
+    const resize = new ResizeObserver(() => place(root));
+    resize.observe(root);
     return () => {
       io.disconnect();
-      ro.disconnect();
+      resize.disconnect();
     };
   }, [doc, body.state]);
   // Preact never rewrites the block HTML (same string), so these attributes stay.
@@ -148,11 +160,12 @@ export function AnnotateView(props: PartProps) {
           list.some((n) => meets(n, u)),
         );
       }
-    if (place(root) && !placed.current) {
-      placed.current = true;
-      performance.mark("pernix:gutter-layout");
+    if (place(root)) {
+      m.laid = true;
+      gutterMark();
     }
-  });
+    // Width changes re-place through the ResizeObserver; these are everything else that moves a unit or button.
+  }, [doc, body.state, range, notes, del.gone, near, focused]);
   const go = (t: Target) => {
     setEd(t);
     setSaid("");
@@ -287,7 +300,8 @@ export function AnnotateView(props: PartProps) {
                     gutter(b.first, gutterLabel(b.from, b.to), "px-annotate__gutter")
                   ) : (
                     <div class="px-annotate__lines">
-                      {(near.has(i) || focused === i) &&
+                      {/* Keyboard reach: the focused block and its neighbours are placed whatever the observer saw. */}
+                      {(near.has(i) || Math.abs(focused - i) <= 1) &&
                         units
                           .slice(b.first, b.first + b.count)
                           .map((u, k) =>

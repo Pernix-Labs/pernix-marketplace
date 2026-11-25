@@ -341,6 +341,29 @@ test.describe("lazy gutter: buttons only near the viewport (B14 ruling)", () => 
     expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(300);
   });
 
+  test("Tab moves unit to unit into blocks not yet placed, without skipping", async ({
+    page,
+    fake,
+  }) => {
+    // The observer reports the first layout, then lags forever: keyboard reach must not need it.
+    await page.addInitScript(() => {
+      const IO = window.IntersectionObserver;
+      window.IntersectionObserver = class extends IO {
+        constructor(cb: IntersectionObserverCallback, o?: IntersectionObserverInit) {
+          let calls = 0;
+          super((es, me) => calls++ === 0 && cb(es, me), o);
+        }
+      };
+    });
+    await openBig(page, fake);
+    await line(page, 1).focus();
+    for (let n = 3; n <= LAST; n += 2) await page.keyboard.press("Tab");
+    await expect(line(page, LAST)).toBeFocused();
+    for (let n = LAST - 2; n >= 1; n -= 2) await page.keyboard.press("Shift+Tab");
+    await expect(line(page, 1)).toBeFocused();
+    expect(await page.locator(".px-annotate__unit").count()).toBeLessThan(300);
+  });
+
   test("a note on an off-screen line shows its marker when scrolled to", async ({ page, fake }) => {
     await openBig(
       page,
