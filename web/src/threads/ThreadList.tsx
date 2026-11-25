@@ -30,12 +30,12 @@ export function ThreadList({ view, open, now }: { view: ItemView; open?: string;
             >
               <span class="px-tlist__title">{titleOf(t)}</span>
               <span class="px-tlist__excerpt">{excerpt(t)}</span>
+              {unreadThread(view.id, t) && (
+                <span class="px-tlist__unread">
+                  <span class="px-sr-only">Unread</span>
+                </span>
+              )}
               <span class="px-tlist__meta">
-                {unreadThread(view.id, t) && (
-                  <span class="px-tlist__unread">
-                    <span class="px-sr-only">Unread</span>
-                  </span>
-                )}
                 {postsText(t.posts.length)}
                 {t.state !== "open" && <span class="px-tlist__resolved">Resolved</span>}
                 {flag && (

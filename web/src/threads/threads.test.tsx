@@ -334,6 +334,10 @@ describe("unread (R2)", () => {
     const list = html(<ThreadList view={v({ threads: [t, read, agent] })} now={NOW} />);
     expect(dots(list)).toBe(1);
     expect(list).toContain('<span class="px-sr-only">Unread</span>');
+    // DS6: the dot sits before the meta, not inside it.
+    expect(list).toContain(
+      '<span class="px-tlist__unread"><span class="px-sr-only">Unread</span></span><span class="px-tlist__meta">',
+    );
     pendingRow("ua");
     const out = html(
       <Thread t={t} io={io(v({ threads: [t] }))} ro={false} online now={NOW} mobile={false} />,
