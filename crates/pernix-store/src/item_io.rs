@@ -123,7 +123,6 @@ struct ThreadSnap {
     hash: u64,
 }
 
-/// Files a save wrote (full paths), for `update-index`.
 /// Machine name (DS11) whose `Debug` never shows the name (R5.8).
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Machine(pub(crate) Option<MachineName>);
@@ -138,6 +137,7 @@ impl std::fmt::Debug for Machine {
     }
 }
 
+/// Files a save wrote (full paths), for `update-index`.
 #[derive(Debug, Default)]
 pub struct Touched {
     pub paths: Vec<PathBuf>,
