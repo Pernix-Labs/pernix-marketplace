@@ -1,0 +1,10 @@
+# Journal: 2026-11-25-api-switch
+run: run_81a2f1524aba
+
+- 2026-11-25T04:04:13Z run-created — run_81a2f1524aba
+- 2026-11-25T04:04:13Z supervised — task task_d78e886e09d2 dispatch ctx_c82c9cbda45c
+- 2026-11-25T04:05:01Z note — architect A: dispatch ctx_2d5290fa419a terminal term_3d589a75-d9a8-43a2-8791-9b3fbefd6b5d (requirements task task_2dee0f02f483)
+- 2026-11-25T04:11:28Z gate — ask gate_b5a438deaba7 on task_2dee0f02f483 (status completed): approve requirements.md
+- 2026-11-25T04:12:16Z gate — requirements.md approve (foreman msg_5abe44d9dcd5): Q1 edit seam files, Q2 design 03 text with fallback, Q3 single CI row when no checks (test both), Q4 R6 in scope; conditions 1-5 folded in before flip
+- 2026-11-25T04:12:57Z note — architect A terminal closed after requirements; new A dispatch ctx_eb1b177f4949 terminal term_aa06ec3c-84b5-4545-b4af-43c4fff97872 (kept open), task task_dfd071942f8f folds rulings
+- 2026-11-25T04:14:11Z note — requirements.md approved (foreman msg_5abe44d9dcd5), rulings folded by task_dfd071942f8f
