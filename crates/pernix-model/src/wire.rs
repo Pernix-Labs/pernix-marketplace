@@ -100,7 +100,7 @@ pub struct LoginRequest {
     pub machine: Option<Box<str>>,
 }
 
-// `POST /api/items/{id}/threads/{thread}/read` body.
+// `POST /api/items/{id}/threads/{th}/read` body.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

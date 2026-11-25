@@ -12,7 +12,7 @@ pub const CACHE_CAP: usize = 4 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Mode {
-    /// `data-l="from-to"` per depth-0 block (markdown attachments only).
+    /// `data-l="from-to"` per depth-0 block and `data-sl` per-line marks (markdown attachments only).
     pub lines: bool,
     /// Item whose attachments images may name.
     pub item: ItemId,
