@@ -44,7 +44,7 @@ const fire = () => {
   for (const f of [...listeners]) f();
 };
 
-const { confirm, markTarget, marks, unreadPost, unreadThread, useMarkRead } = await import(
+const { markTarget, marks, recordMark, unreadPost, unreadThread, useMarkRead } = await import(
   "./unread"
 );
 
@@ -96,11 +96,11 @@ describe("unread seam", () => {
     expect(rows(t)).toEqual([false, true, true]);
     expect(unreadThread(I, t)).toBe(true);
     const v0 = marks.get();
-    confirm(I, t, "b");
+    recordMark(I, t, "b");
     expect(marks.get()).toBe(v0 + 1);
     expect(rows(t)).toEqual([false, false, true]);
     expect(unreadThread(I, t)).toBe(true);
-    confirm(I, t, "c");
+    recordMark(I, t, "c");
     expect(rows(t)).toEqual([false, false, false]);
     expect(unreadThread(I, t)).toBe(false);
     const agent = th([p("x"), p("y")]);
@@ -117,7 +117,7 @@ describe("unread seam", () => {
     expect(markTarget(I, t, { ...o, inflight: true })).toBeNull();
     expect(markTarget(I, t, { ...o, first: false })).toBeNull();
     expect(markTarget(I, t, { ...o, first: false, visible: true })).toBe("c");
-    confirm(I, t, "c");
+    recordMark(I, t, "c");
     expect(markTarget(I, t, o)).toBeNull();
   });
 
@@ -157,8 +157,8 @@ describe("unread seam", () => {
     expect(rows(t)).toEqual([false, false, false]);
     m.render({ ...t });
     expect(H.calls).toHaveLength(1);
-    confirm(I, t, "c");
-    confirm(I, t, "a");
+    recordMark(I, t, "c");
+    recordMark(I, t, "a");
     expect(rows(t)).toEqual([false, false, false]);
     expect([...m.render({ ...t })]).toEqual(["b", "c"]);
     expect([...mount().render({ ...t })]).toEqual([]);
@@ -182,5 +182,22 @@ describe("unread seam", () => {
     expect(rows(t)).toEqual([false, true, true]);
     m.render({ ...t });
     expect(H.calls.map((c) => c.upTo)).toEqual(["c", "c"]);
+  });
+
+  test("reopen while in flight sends no second request", async () => {
+    const m1 = mount();
+    m1.render(T());
+    m1.unmount();
+    const m2 = mount();
+    m2.render(thread({ id: "th_2", posts: [p("x", true)], unread: true }));
+    m2.unmount();
+    const m3 = mount();
+    const t = T();
+    m3.render(t);
+    expect(H.calls.map((c) => c.th)).toEqual(["th_1", "th_2"]);
+    H.calls[0].res(ok("c"));
+    await tick();
+    expect(H.calls).toHaveLength(2);
+    expect(rows(t)).toEqual([false, false, false]);
   });
 });

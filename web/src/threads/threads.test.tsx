@@ -39,7 +39,7 @@ const { Thread, toggle } = await import("./Thread");
 const { Post } = await import("./Post");
 const { enqueue, pendingFor, queue, send } = await import("./send");
 const { toastStore } = await import("../ui/toasts");
-const { confirm } = await import("./unread");
+const { recordMark } = await import("./unread");
 
 globalThis.DOMParser = class {
   parseFromString(html: string) {
@@ -355,7 +355,7 @@ describe("unread (R2)", () => {
     const open = () =>
       lit(html(<Thread t={t} io={io(view)} ro={false} online={false} now={NOW} mobile={false} />));
     expect([row(), open()]).toEqual([1, 1]);
-    confirm(ID, t, "udb");
+    recordMark(ID, t, "udb");
     expect([row(), open()]).toEqual([0, 0]);
   });
 });
