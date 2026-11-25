@@ -14,21 +14,18 @@ import type {
   Until,
   Verdict,
 } from "../api";
+import { ciLabel, prVerdictLabel, redCauseText, verdictLabel } from "./history";
 import {
-  ciLabel,
   docLabel,
   effortLabel,
   flagLabel,
   gateLabel,
   projectLabel,
-  prVerdictLabel,
-  redCauseText,
   repoLabel,
   stageLabel,
   statusLabel,
   typeLabel,
   untilLabel,
-  verdictLabel,
 } from "./labels";
 
 type Tag<T> = T extends string ? T : keyof T;
