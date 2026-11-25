@@ -42,12 +42,29 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
         Vec::new()
     };
     let line = |off: usize| starts.partition_point(|&s| s <= off);
+    // R6 range: the depth-0 rule plus trailing lines of only blockquote `>` markers dropped.
+    let mark = |range: std::ops::Range<usize>| {
+        let mut s = src[range.clone()].trim_end();
+        while let Some(cut) = s.rfind('\n') {
+            if !s[cut..].chars().all(|c| c == '>' || c.is_whitespace()) {
+                break;
+            }
+            s = s[..cut].trim_end();
+        }
+        let to = line((range.start + s.len()).max(range.start + 1) - 1);
+        format!("<sl {}-{to}>", line(range.start))
+    };
 
     let mut out: Vec<Event<'_>> = Vec::new();
     let mut closes: Vec<Close> = Vec::new();
+    // Per open tag: is it a blockquote (its child blocks get `data-sl`).
+    let mut quotes: Vec<bool> = Vec::new();
+    // Next source line of the open code block and whether its line `<span>` is open.
+    let mut code: Option<(usize, bool)> = None;
     let mut depth = 0usize;
     for (ev, range) in Parser::new_ext(src, OPTIONS).into_offset_iter() {
         let top = mode.lines && depth == 0;
+        let in_quote = quotes.last() == Some(&true);
         if top && !matches!(ev, Event::End(_)) {
             // Lists can end past a trailing blank line; span only the block's own text.
             let end = range.start + src[range.clone()].trim_end().len();
@@ -60,12 +77,56 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
         match ev {
             Event::Start(tag) => {
                 depth += 1;
+                quotes.push(matches!(tag, Tag::BlockQuote(_)));
+                let sl = match &tag {
+                    Tag::Item | Tag::TableHead | Tag::TableRow => Some(""),
+                    Tag::List(_) | Tag::BlockQuote(_) if in_quote => Some("\n"),
+                    Tag::Paragraph | Tag::Heading { .. } | Tag::CodeBlock(_) | Tag::Table(_)
+                        if in_quote =>
+                    {
+                        Some("")
+                    }
+                    _ => None,
+                };
+                if mode.lines && matches!(tag, Tag::CodeBlock(_)) {
+                    code = Some((0, false));
+                }
                 let (tag, close) = filter(tag, mode.item);
                 closes.push(close);
                 out.extend(tag.map(Event::Start));
+                if let Some(nl) = sl.filter(|_| mode.lines) {
+                    out.push(Event::Html(format!("{}{nl}", mark(range)).into()));
+                }
+            }
+            Event::Text(text) if code.is_some() => {
+                let Some((next, open)) = code.as_mut() else {
+                    unreachable!()
+                };
+                if !*open {
+                    *next = line(range.start);
+                }
+                for seg in text.split_inclusive('\n') {
+                    if !*open {
+                        out.push(Event::Html(
+                            format!("<span data-sl=\"{next}-{next}\">").into(),
+                        ));
+                        *open = true;
+                    }
+                    let body = seg.strip_suffix('\n');
+                    out.push(Event::Text(body.unwrap_or(seg).to_owned().into()));
+                    if body.is_some() {
+                        out.push(Event::Html("</span>\n".into()));
+                        *open = false;
+                        *next += 1;
+                    }
+                }
             }
             Event::End(end) => {
                 depth -= 1;
+                quotes.pop();
+                if let Some((_, true)) = code.take() {
+                    out.push(Event::Html("</span>".into()));
+                }
                 match closes.pop() {
                     Some(Close::Keep) | None => out.push(Event::End(end)),
                     Some(Close::Link) => out.push(Event::End(TagEnd::Link)),
@@ -76,6 +137,10 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
                 }
             }
             Event::Html(s) | Event::InlineHtml(s) => out.push(Event::Text(s)),
+            Event::Rule if mode.lines && in_quote => {
+                out.push(Event::Rule);
+                out.push(Event::Html(format!("{}\n", mark(range)).into()));
+            }
             ev => out.push(ev),
         }
         if top && leaf {
@@ -83,8 +148,40 @@ pub fn render(src: &str, mode: Mode) -> Arc<str> {
         }
     }
     let mut html = String::with_capacity(src.len() + src.len() / 2);
-    html::push_html(&mut html, out.into_iter());
+    if mode.lines {
+        let mut w = Marks(html);
+        // Writing into a `String` cannot fail.
+        let _ = html::write_html_fmt(&mut w, out.into_iter());
+        html = w.0;
+    } else {
+        html::push_html(&mut html, out.into_iter());
+    }
     html.into()
+}
+
+/// Turns each trusted `<sl from-to>` write into ` data-sl="from-to"` on the last tag written (DS9).
+struct Marks(String);
+
+impl std::fmt::Write for Marks {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        // Escaped text holds no `<`, so only `render` writes a string starting `<sl `.
+        let Some(v) = s
+            .strip_prefix("<sl ")
+            .and_then(|v| v.trim_end().strip_suffix('>'))
+        else {
+            self.0.push_str(s);
+            return Ok(());
+        };
+        debug_assert!(v.bytes().all(|b| b.is_ascii_digit() || b == b'-'), "{v}");
+        let gt = self.0.rfind('>').unwrap_or(self.0.len());
+        let at = if self.0[..gt].ends_with(" /") {
+            gt - 2
+        } else {
+            gt
+        };
+        self.0.insert_str(at, &format!(" data-sl=\"{v}\""));
+        Ok(())
+    }
 }
 
 /// Applies the link and image allowlist to one `Start` tag.
@@ -247,6 +344,15 @@ mod tests {
             .map(|t| t.split('>').next().unwrap_or(t))
         {
             assert!(!tag.contains(" on"), "handler in <{tag}> of {html}");
+            if tag.starts_with("span") {
+                assert!(
+                    tag.strip_prefix("span data-sl=\"").is_some_and(|v| v
+                        .trim_end_matches('"')
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || b == b'-')),
+                    "<{tag}> in {html}"
+                );
+            }
         }
         for (i, _) in low
             .match_indices("href=\"")
@@ -284,6 +390,7 @@ mod tests {
                     "ul",
                     "ol",
                     "li",
+                    "span",
                     "input",
                     "del",
                     "h1",
@@ -333,6 +440,27 @@ mod tests {
             assert_safe(&lines(src));
         }
         assert!(plain("<script>x</script>").contains("&lt;script&gt;"));
+        // With lines, the corpus keeps its marks.
+        assert!(lines(corpus[16]).contains("<tr data-sl=\"3-3\">"));
+        // A mark in the source is text, never an attribute.
+        for (src, want) in [
+            ("<sl 1-1>", "<p>&lt;sl 1-1&gt;</p>"),
+            ("- <sl 9-9>", "<li data-sl=\"1-1\">&lt;sl 9-9&gt;</li>"),
+            ("> <sl 9-9>", "<p data-sl=\"1-1\">&lt;sl 9-9&gt;</p>"),
+            (
+                "```\n<sl 9-9>\n```",
+                "<span data-sl=\"2-2\">&lt;sl 9-9&gt;</span>",
+            ),
+        ] {
+            let html = lines(src);
+            assert_safe(&html);
+            assert!(html.contains(want), "{want} missing in {html}");
+            assert_eq!(
+                html.matches("data-sl=").count(),
+                usize::from(src != "<sl 1-1>"),
+                "{html}"
+            );
+        }
         assert_eq!(plain("[a](javascript:alert(1))"), "<p>a</p>\n");
     }
 
@@ -382,6 +510,93 @@ mod tests {
         assert!(!plain(src).contains("data-l"));
         // No trailing newline still maps the last line.
         assert_eq!(lines("a"), "<div data-l=\"1-1\">\n<p>a</p>\n</div>\n");
+    }
+
+    /// Mixed document: paragraph, nested and task list, table, code, blockquote children, ordered list.
+    const MIX: &str = "# H\n\npara *em\nphasis* one\nline two\n\n- a\n  - b\n- [x] c\n\n| x | y |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\n```rust\nfn a() {}\nlet b;\n```\n\n> q1\n> q2\n>\n> - qa\n> - qb\n>\n> ---\n>\n> > inner\n>\n> ```\n> c1\n> c2\n> ```\n>\n> ## qh\n>\n> | t |\n> |---|\n> | v |\n\n1. one\n2. two\n\nend\n\n    indented\n    code\n";
+
+    /// `lines(MIX)` before R6 marks.
+    const MIX_TODAY: &str = "<div data-l=\"1-1\">\n<h1>H</h1>\n</div>\n<div data-l=\"3-5\">\n<p>para <em>em\nphasis</em> one\nline two</p>\n</div>\n<div data-l=\"7-9\">\n<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n<li><input disabled=\"\" type=\"checkbox\" checked=\"\"/>\nc</li>\n</ul>\n</div>\n<div data-l=\"11-14\"><table><thead><tr><th>x</th><th>y</th></tr></thead><tbody>\n<tr><td>1</td><td>2</td></tr>\n<tr><td>3</td><td>4</td></tr>\n</tbody></table>\n</div>\n<div data-l=\"16-19\">\n<pre><code class=\"language-rust\">fn a() {}\nlet b;\n</code></pre>\n</div>\n<div data-l=\"21-40\">\n<blockquote>\n<p>q1\nq2</p>\n<ul>\n<li>qa</li>\n<li>qb</li>\n</ul>\n<hr />\n<blockquote>\n<p>inner</p>\n</blockquote>\n<pre><code>c1\nc2\n</code></pre>\n<h2>qh</h2>\n<table><thead><tr><th>t</th></tr></thead><tbody>\n<tr><td>v</td></tr>\n</tbody></table>\n</blockquote>\n</div>\n<div data-l=\"42-43\">\n<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n</div>\n<div data-l=\"45-45\">\n<p>end</p>\n</div>\n<div data-l=\"47-48\">\n<pre><code>indented\ncode\n</code></pre>\n</div>\n";
+
+    /// Output with every R6 mark removed.
+    fn unmarked(html: &str) -> String {
+        let mut out = html.replace("</span>", "");
+        while let Some(i) = out.find(" data-sl=\"") {
+            let end = i + 10 + out[i + 10..].find('"').unwrap() + 1;
+            out.replace_range(i..end, "");
+        }
+        out.replace("<span>", "")
+    }
+
+    #[test]
+    fn per_line_marks() {
+        let out = lines(MIX);
+        for want in [
+            "<li data-sl=\"7-8\">a\n<ul>\n<li data-sl=\"8-8\">b</li>",
+            "<li data-sl=\"9-9\"><input disabled=\"\" type=\"checkbox\" checked=\"\"/>\nc</li>",
+            "<thead><tr data-sl=\"11-11\"><th>x</th>",
+            "<tr data-sl=\"13-13\"><td>1</td>",
+            "<tr data-sl=\"14-14\"><td>3</td>",
+            "<code class=\"language-rust\"><span data-sl=\"17-17\">fn a() {}</span>\n<span data-sl=\"18-18\">let b;</span>\n</code>",
+            "<blockquote>\n<p data-sl=\"21-22\">q1\nq2</p>\n<ul data-sl=\"24-25\">\n<li data-sl=\"24-24\">qa</li>\n<li data-sl=\"25-25\">qb</li>",
+            "<hr data-sl=\"27-27\" />\n<blockquote data-sl=\"29-29\">\n<p data-sl=\"29-29\">inner</p>",
+            "<pre><code data-sl=\"31-34\"><span data-sl=\"32-32\">c1</span>\n<span data-sl=\"33-33\">c2</span>\n</code></pre>",
+            "<h2 data-sl=\"36-36\">qh</h2>\n<table data-sl=\"38-40\"><thead><tr data-sl=\"38-38\">",
+            "<tr data-sl=\"40-40\"><td>v</td></tr>",
+            "<li data-sl=\"42-42\">one</li>\n<li data-sl=\"43-43\">two</li>",
+            "<pre><code><span data-sl=\"47-47\">indented</span>\n<span data-sl=\"48-48\">code</span>\n</code>",
+        ] {
+            assert!(out.contains(want), "{want:?} missing in {out}");
+        }
+        // Paragraphs outside a blockquote carry no per-line attribute (DS10).
+        assert!(out.contains("<p>para <em>em"), "{out}");
+        assert!(out.contains("<p>end</p>"), "{out}");
+        assert_eq!(out.matches("data-sl=").count(), 26, "{out}");
+        assert_safe(&out);
+    }
+
+    #[test]
+    fn depth0_wrappers_unchanged() {
+        let out = lines(MIX);
+        let wrappers = |h: &str| -> Vec<String> {
+            h.match_indices("<div data-l=")
+                .map(|(i, _)| h[i..i + h[i..].find('>').unwrap() + 1].to_owned())
+                .collect()
+        };
+        assert_eq!(wrappers(&out), wrappers(MIX_TODAY));
+        assert_eq!(unmarked(&out), MIX_TODAY);
+    }
+
+    #[test]
+    fn no_marks_without_lines() {
+        assert!(!plain(MIX).contains("data-sl"));
+        assert!(!plain(MIX).contains("<span"));
+        assert_eq!(plain(MIX), unmarked(&plain(MIX)));
+    }
+
+    #[test]
+    fn paragraph_breaks_match_source_lines() {
+        for (src, want) in [
+            ("a\nb\nc", "<p>a\nb\nc</p>"),
+            ("a  \nb\\\nc", "<p>a<br />\nb<br />\nc</p>"),
+            (
+                "a *b\nc* **d\ne** f",
+                "<p>a <em>b\nc</em> <strong>d\ne</strong> f</p>",
+            ),
+            (
+                "[a\nb](https://x.test) c\nd",
+                "<p><a href=\"https://x.test\">a\nb</a> c\nd</p>",
+            ),
+            ("> a\n> b  \n> c", "<p data-sl=\"1-3\">a\nb<br />\nc</p>"),
+        ] {
+            let out = lines(src);
+            assert!(out.contains(want), "{want:?} missing in {out}");
+            let p = &out[out.find("<p").unwrap()..out.find("</p>").unwrap()];
+            assert_eq!(p.matches('\n').count() + 1, src.lines().count(), "{src:?}");
+        }
+        // A break inside a code span renders as a space: fewer breaks than lines.
+        let out = lines("a `b\nc` d");
+        assert!(out.contains("<p>a <code>b c</code> d</p>"), "{out}");
     }
 
     #[test]
