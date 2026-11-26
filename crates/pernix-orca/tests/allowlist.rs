@@ -131,6 +131,15 @@ fn scripted_session_uses_only_table_methods_and_argv() {
                 let h = v["terminal"].as_str().unwrap_or_default();
                 v.as_object().unwrap().len() == 1 && h.starts_with("term_") && h.len() == 41
             }
+            // Saved-only, one agent id; never `relist` / `waitForListing` (C13, F6).
+            Method::ModelCatalog => {
+                let v: Value = serde_json::from_str(params).unwrap();
+                let a = v["agent"].as_str().unwrap_or_default();
+                v.as_object().unwrap().len() == 2
+                    && v["savedOnly"] == Value::Bool(true)
+                    && !a.is_empty()
+                    && a.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
+            }
             Method::WorkerList | Method::RunList => {
                 let open = table.strip_suffix('}').unwrap();
                 params == table || params.starts_with(&format!("{open},\"cursor\":\""))

@@ -24,6 +24,8 @@ pub enum Param<'a> {
     Handle(&'a str),
     /// Escaped JSON string span from the previous page's cursor, sent verbatim.
     Cursor(&'a [u8]),
+    /// `agentSession.modelCatalog` agent id; validated `[a-z0-9-]{1,24}` before sending.
+    Agent(&'a str),
 }
 
 /// A successful call: the `result` value's bytes inside the reused response buffer.
@@ -313,6 +315,10 @@ impl Client {
             // Nothing sent (R3.4).
             Param::Handle(_) => return Err(self.err(method, ENVELOPE)),
             Param::Cursor(c) => Some((&b"cursor"[..], c)),
+            Param::Agent(a) if crate::schema::agent_id(a.as_bytes()) => {
+                Some((&b"agent"[..], a.as_bytes()))
+            }
+            Param::Agent(_) => return Err(self.err(method, ENVELOPE)),
         };
         let (result, runtime_changed) = self
             .call_inner(method, method.params(), extra, Instant::now() + timeout)

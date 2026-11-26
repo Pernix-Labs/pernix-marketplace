@@ -435,7 +435,7 @@ fn socket_down_cli_reachable_is_degraded_all_cli_with_floors() {
     }
     assert_eq!(
         off.iter().map(|(m, _)| *m).collect::<Vec<_>>(),
-        [Method::TerminalShow]
+        [Method::TerminalShow, Method::ModelCatalog]
     );
     let s = r.snapshot();
     assert_eq!(s.terminals.path, Path::Cli);
@@ -602,7 +602,8 @@ fn reader_ages_advance_while_snapshot_is_held() {
         assert!(!all.contains(bit));
         all.insert(bit);
     }
-    assert_eq!(all, Sections::ALL);
+    // The catalog's age is its `read_at` (C13: `ages` stays the 9 sections of the TS tuple).
+    assert_eq!(all | Sections::CATALOG, Sections::ALL);
     // P5 holds the published snapshot: an unchanged T0 still refreshes its sections' age.
     let held = Arc::clone(r.snapshot());
     assert_eq!(r.tick(10 * S).changed, Sections::EMPTY);
