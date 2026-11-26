@@ -136,6 +136,10 @@ pub fn flags<B: Board>(
         _ => {}
     }
 
+    if let Some((kind, reason, at)) = start_request_flag(item) {
+        raise(kind, reason, at);
+    }
+
     if let Some(rec) = open_assignment(item).and_then(|i| item.assignments.get(i)) {
         let due = Millis(rec.started.0.saturating_add(HEARTBEAT_GRACE));
         if now >= due && obs.last_heartbeat.is_none_or(|h| h < rec.started) {
@@ -147,6 +151,12 @@ pub fn flags<B: Board>(
     }
 
     set
+}
+
+/// Flag a pending start request raises (R3.8).
+// PROVISIONAL Q5: task 13
+fn start_request_flag(_item: &Item) -> Option<(FlagKind, FlagReason, Millis)> {
+    None
 }
 
 /// `until` gates the item's next gated move: start (incl. One-Off T5's implement

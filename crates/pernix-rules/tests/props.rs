@@ -21,7 +21,7 @@ fn config() -> ProptestConfig {
 }
 
 /// 43 `CommandKind` variants (indices 0..=42) plus 3 extra `Move` slots.
-const KINDS: u8 = 46;
+const KINDS: u8 = 48;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -337,6 +337,10 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         },
         41 => C::Resume,
         42 => C::RecordRuling { quote: text(p) },
+        43 => C::RequestStart,
+        44 => C::CancelStartRequest {
+            reason: opt_text(p),
+        },
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -373,7 +377,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 43..)
+    matches!(ix % KINDS, 0 | 45..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -478,8 +482,9 @@ const START: [Status; 13] = {
 
 /// Entity seeds, each a step biased to a permitted actor: a markdown attachment, a note
 /// on it, a thread, a Requirements doc upload and submit (Spec only), a pause, QA cases,
-/// a dependency on item 2 until merge, and merge permission (unmerged PR only).
-const SEED: [Step; 9] = [
+/// a dependency on item 2 until merge, merge permission (unmerged PR only) and a passing
+/// case review (QA only).
+const SEED: [Step; 10] = [
     (15, [1, 0, 0, 0], 0, true),
     (19, [0, 1, 1, 1], 0, true),
     (23, [1, 1, 1, 1], 0, true),
@@ -489,9 +494,10 @@ const SEED: [Step; 9] = [
     (30, [1, 0, 0, 0], 0, true),
     (8, [1, 2, 0, 0], 0, true),
     (13, [0, 0, 0, 0], 0, true),
+    (31, [1, 0, 0, 0], 0, true),
 ];
 
-/// An item of `ty` at `start`, optionally with its stage pending (see below), seeded with a
+/// An item of `ty` at `start`, optionally with its stage pending (see below) or a start request, seeded with a
 /// subset of `SEED`, then a random allowed path: each step is an option `moves()`
 /// reports `Allowed` for a permitted actor.
 fn arb_item() -> impl Strategy<Value = Item> {
@@ -533,6 +539,13 @@ fn arb_item() -> impl Strategy<Value = Item> {
                 };
                 let r = step(&mut item, 1000 + i, k, &who);
                 assert!(r.is_ok(), "moves() allowed but apply rejected: {r:?}");
+            }
+            // A start request waiting for the foreman (seed bit 10).
+            if seed >> 10 & 1 == 1 && item.status == Status::Planned {
+                item.start_request = Some(StartRequest {
+                    by: ActorRef::Human,
+                    at: NOW,
+                });
             }
             item
         })
@@ -682,7 +695,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 43;
+const VARIANTS: usize = 45;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -732,7 +745,6 @@ fn variant(k: &CommandKind) -> usize {
         C::Pause { .. } => 40,
         C::Resume => 41,
         C::RecordRuling { .. } => 42,
-        // Not generated yet (rules are a placeholder): task 3 adds them to `kind` and `VARIANTS`.
         C::RequestStart => 43,
         C::CancelStartRequest { .. } => 44,
     }

@@ -24,6 +24,7 @@ mod pr;
 mod qa;
 mod review;
 mod roles;
+pub mod start;
 mod table;
 mod threads;
 mod transition;
@@ -133,6 +134,8 @@ enum Plan {
     Qa(qa::Plan),
     Pr(pr::Plan),
     Assignment(assignment::Plan),
+    RequestStart,
+    CancelStartRequest,
 }
 
 fn check<B: Board>(
@@ -187,13 +190,13 @@ fn check<B: Board>(
         | C::EndAssignment { .. }
         | C::Pause { .. }
         | C::Resume => Plan::Assignment(assignment::check(item, kind, by, ctx)?),
-        // Placeholder until task 3 (start rules, assignee-start C2).
-        C::RequestStart | C::CancelStartRequest { .. } => {
-            return Err(RuleError::InvalidTransition {
-                ty: item.ty,
-                from: item.status,
-                to: item.status,
-            });
+        C::RequestStart => {
+            start::check_request(item, by, ctx)?;
+            Plan::RequestStart
+        }
+        C::CancelStartRequest { reason } => {
+            start::check_cancel(item, reason.as_deref(), by)?;
+            Plan::CancelStartRequest
         }
     })
 }
@@ -216,8 +219,12 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         (Plan::Qa(p), k) => qa::commit(item, p, k, st),
         (Plan::Pr(p), k) => pr::commit(item, p, k, st),
         (Plan::Assignment(p), k) => assignment::commit(item, p, k, st),
+        (Plan::RequestStart, _) => start::commit_request(item, st),
+        (Plan::CancelStartRequest, CommandKind::CancelStartRequest { reason }) => {
+            start::commit_cancel(item, reason, st);
+        }
         // `check` pairs each plan with its own command kind.
-        (Plan::Move(_) | Plan::Start(_) | Plan::Override(_), _) => {}
+        (Plan::Move(_) | Plan::Start(_) | Plan::Override(_) | Plan::CancelStartRequest, _) => {}
     }
 }
 
