@@ -39,3 +39,6 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:39:14Z worker_done — coord 6, sha 07e3060, pins pnpm/action-setup v6.1.1 73e4699, setup-node v4.4.0 49933ea
 - 2026-11-26T09:39:14Z verify-minted — coord 6 round 1, task task_597305c64605
 - 2026-11-26T09:41:49Z verdict — coord 6 APPROVE
+- 2026-11-26T09:56:20Z worker_done — coord 3, sha aff2d4c, coding() also takes has_br/has_gz for fall-through
+- 2026-11-26T09:56:20Z verify-minted — coord 3 round 1, task task_e29efcd65daa
+- 2026-11-26T09:56:41Z note — coord 7 dispatched ctx_acf169038983 (spec-7) in parallel with verify 3 ctx_12d819935c5c
