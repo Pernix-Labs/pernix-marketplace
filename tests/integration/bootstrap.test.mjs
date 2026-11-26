@@ -552,6 +552,11 @@ test('deadline', async (t) => {
   assert.deepEqual([f.code, f.stdout], [1, 'pernix: gave up after 300 s (install); nothing installed\n'])
   assert.equal(existsSync(c.log), false)
   assert.deepEqual(installedState(c), before)
+  // Foreground: the line must survive the probe's stdout redirect.
+  rmSync(join(c.fake, 'date'))
+  const h = await c.run([], { STUB_HANG: '1', PERNIX_BOOTSTRAP_DEADLINE_S: '2' })
+  assert.deepEqual([h.code, h.stdout, h.stderr], [1, 'pernix: gave up after 2 s (probe); nothing installed\n', ''])
+  assert.deepEqual(installedState(c), before)
 })
 
 test('writes confined', async (t) => {

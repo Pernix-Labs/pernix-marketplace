@@ -10,6 +10,8 @@ case "${1:-}" in
   '') ;;
   *) echo "usage: pernix-bootstrap [--hook | --run]" >&2; exit 2 ;;
 esac
+# fd 3 = caller's stdout, so lines from bounded steps whose stdout is redirected still reach it.
+exec 3>&1
 self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
 self=$self_dir/$(basename -- "$0")
 state=
@@ -20,7 +22,7 @@ say() {
   if [ "$mode" = run ]; then
     [ -n "$state" ] && printf '%s\n' "$1" >"$state/last.txt" 2>/dev/null
   else
-    printf 'pernix: %s\n' "$1"
+    printf 'pernix: %s\n' "$1" >&3
   fi
 }
 fail() {
@@ -57,14 +59,14 @@ watchdog() {
     sleep "$1" & s=$!
     trap 'kill "$s"; exit 0' TERM
     wait "$s" && kill -9 "$2"
-  ) </dev/null >/dev/null 2>&1 &
+  ) </dev/null >/dev/null 2>&1 3>&- &
   wd=$!
 }
 bounded() {
   step=$1; shift
   n=$(left)
   [ "$n" -gt 0 ] || gave_up "$step"
-  "$@" &
+  "$@" 3>&- &
   pid=$!
   watchdog "$n" "$pid"
   wait "$pid" 2>/dev/null
@@ -211,7 +213,7 @@ if [ "$mode" = hook ]; then
     rm -f "$state/last.txt"
     msg="$msg (last attempt failed: $m)"
   fi
-  nohup sh "$self" --run </dev/null >"$state/bootstrap.log" 2>&1 &
+  nohup sh "$self" --run </dev/null >"$state/bootstrap.log" 2>&1 3>&- &
   printf 'pernix: %s\n' "$msg"
   exit 0
 fi
