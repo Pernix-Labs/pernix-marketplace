@@ -1,8 +1,8 @@
 //! `GET /api/agents` and the CLI-only start flow route `POST /api/items/{id}/start`
 //! (assignee-start C8). The daemon plans and records; the CLI spawns.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::extract::rejection::BytesRejection;
@@ -13,7 +13,7 @@ use bytes::Bytes;
 use pernix_engine::lease::LeaseRef;
 use pernix_engine::orca::Published;
 use pernix_engine::prompt::start_prompt;
-use pernix_engine::rules::matrix;
+use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
     AgentEntryView, AgentMatrixView, ModelEntryView, Placement, StartFlowRequest, StartPhase,
@@ -29,32 +29,41 @@ use crate::routes::{json, to_json, with_core};
 /// Record phase wait for the receipt's worker or terminal row (D10).
 const RECORD_WAIT: Duration = Duration::from_secs(3);
 
-/// The matrix as JSON, encoded once.
-pub async fn agents(_g: Gate, _who: Who) -> Response {
-    static BODY: OnceLock<Bytes> = OnceLock::new();
-    let b = BODY.get_or_init(|| {
-        let v = AgentMatrixView {
-            agents: matrix::agents()
-                .iter()
-                .map(|a| AgentEntryView {
-                    name: a.name,
+/// The core's matrix as JSON. Wire unchanged until task 10.3: agent efforts = union of its
+/// models' efforts, `workerStart` = model id.
+pub async fn agents(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
+    let m = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+    let v = AgentMatrixView {
+        agents: m
+            .agents()
+            .iter()
+            .map(|a| {
+                let mut efforts = Vec::new();
+                for e in a.models.iter().flat_map(|m| m.efforts.iter()) {
+                    if !efforts.contains(e) {
+                        efforts.push(*e);
+                    }
+                }
+                AgentEntryView {
+                    name: a.name.as_str(),
                     models: a
                         .models
                         .iter()
                         .map(|m| ModelEntryView {
-                            name: m.name,
-                            worker_start: m.worker_start,
+                            name: m.id.as_str(),
+                            worker_start: Some(m.id.as_str()),
                             recommended: m.recommended,
                         })
                         .collect(),
-                    efforts: a.efforts.to_vec(),
-                    pass_effort: a.pass_effort,
-                })
-                .collect(),
-        };
-        Bytes::from(serde_json::to_vec(&v).unwrap_or_default())
-    });
-    json_bytes(b.clone())
+                    pass_effort: !efforts.is_empty(),
+                    efforts,
+                }
+            })
+            .collect(),
+    };
+    Ok(json_bytes(Bytes::from(
+        serde_json::to_vec(&v).unwrap_or_default(),
+    )))
 }
 
 pub async fn start(
@@ -86,6 +95,7 @@ pub async fn start(
                 let r = core.start_check(id, &who.actor, cap.as_deref(), cause.as_deref())?;
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
                 Ok(to_json(&plan(
+                    core.matrix(),
                     &r.item,
                     r.lease,
                     r.path.to_string_lossy().into(),
@@ -142,6 +152,7 @@ pub async fn start(
 
 /// D2 inputs from the item and the matrix.
 fn plan(
+    matrix: &Matrix,
     item: &Item,
     lease: Box<str>,
     repo_path: Box<str>,
@@ -150,18 +161,17 @@ fn plan(
 ) -> StartPlan {
     let agent = item.agent.as_ref().map_or("", |a| a.as_str());
     let model = item.model.as_ref().map_or("", |m| m.as_str());
-    let entry = matrix::agent(agent);
+    let entry = matrix.agent(agent);
     StartPlan {
         item: item.id,
         lease,
         agent: agent.into(),
         model: model.into(),
         worker_model: entry
-            .and_then(|e| e.models.iter().find(|m| m.name == model))
-            .and_then(|m| m.worker_start)
-            .map(Into::into),
+            .and_then(|e| e.models.iter().find(|m| m.id.as_str() == model))
+            .map(|m| m.id.as_str().into()),
         effort: item.effort,
-        pass_effort: entry.is_some_and(|e| e.pass_effort),
+        pass_effort: entry.is_some_and(|e| e.models.iter().any(|m| !m.efforts.is_empty())),
         repo_path,
         placement,
         base_branch,

@@ -16,6 +16,7 @@ use pernix_engine::core::RepoState;
 use pernix_engine::events::{ActorKey, Audience, Meta};
 use pernix_engine::journal::{MailFilter, Op, State};
 use pernix_engine::roots::Root;
+use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::TermIndex;
 use pernix_engine::watch::{self, ArmCtx, BoardArg, CHANNEL, KeyRef, SLICE, Watch, WatchArgs};
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
@@ -968,7 +969,11 @@ fn auto_watch_q1_targets() {
     let path = s.root.join("watch.jsonl");
     let mut w = Watch::load(&path, Millis(0), |_| true);
     let index = Index::default();
-    let board = IndexBoard { index: &index };
+    let matrix = Matrix::placeholder();
+    let board = IndexBoard {
+        index: &index,
+        matrix: &matrix,
+    };
     let ent = |seed: u8| -> [u8; 5 * 64] { std::array::from_fn(|i| seed ^ (i as u8)) };
     let (e1, e2, e3) = (ent(1), ent(2), ent(3));
     let ctx = |entropy| pernix_rules::Ctx {
@@ -1801,7 +1806,11 @@ fn long_item_replay_linear() {
     let mut run = 0;
     let mut replay = |n: i64| {
         let index = Index::default();
-        let board = IndexBoard { index: &index };
+        let matrix = Matrix::placeholder();
+        let board = IndexBoard {
+            index: &index,
+            matrix: &matrix,
+        };
         let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
         let ctx = pernix_rules::Ctx {
             now: Millis(10),
@@ -2092,7 +2101,11 @@ fn merge_into_complete_cost_new_only() {
     let mut core = env.core(&main, "data", "alice");
     let id = create(&mut core, "c1");
     let index = Index::default();
-    let board = IndexBoard { index: &index };
+    let matrix = Matrix::placeholder();
+    let board = IndexBoard {
+        index: &index,
+        matrix: &matrix,
+    };
     let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
     let ctx = pernix_rules::Ctx {
         now: Millis(10),

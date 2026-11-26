@@ -5,6 +5,7 @@ use pernix_model::text::{
     parse_dispatch_id, parse_handle, parse_idem_key, parse_repo_key, parse_task_id,
 };
 use pernix_model::*;
+use pernix_rules::matrix::{AgentEntry, Matrix, MatrixSource, ModelEntry, recommended};
 use pernix_rules::{Board, Ctx, Summary, counts_toward_cap};
 
 pub const NOW: Millis = Millis(1_000_000);
@@ -88,10 +89,72 @@ pub fn role_pool() -> [(Role, Actor); 7] {
     ]
 }
 
+fn efforts(v: &[&str]) -> Box<[Effort]> {
+    v.iter().map(|e| Effort::parse(e).unwrap()).collect()
+}
+
+fn model_row(agent: &str, id: &str, e: &[&str]) -> ModelEntry {
+    ModelEntry {
+        id: text::parse_model_name(id).unwrap(),
+        label: id.into(),
+        is_default: false,
+        efforts: efforts(e),
+        recommended: recommended(agent, id),
+    }
+}
+
+fn agent_row(name: &str, models: &[(&str, &[&str])]) -> AgentEntry {
+    AgentEntry {
+        name: text::parse_agent_name(name).unwrap(),
+        label: name.into(),
+        is_default: name == "claude",
+        models: models
+            .iter()
+            .map(|(id, e)| model_row(name, id, e))
+            .collect(),
+    }
+}
+
+/// Synthetic matrix, `source: orca`: claude (`opus-5.5` incl. `xhigh`, `sonnet-5.5`,
+/// `haiku-5.5` with no efforts), codex (`gpt-6-luna`), opencode (no model choice).
+pub fn matrix() -> Matrix {
+    matrix_from(MatrixSource::Orca)
+}
+
+/// [`matrix`] with another `source`.
+pub fn matrix_from(source: MatrixSource) -> Matrix {
+    Matrix {
+        source,
+        read_at: Some(NOW),
+        reason: None,
+        agents: Box::new([
+            agent_row(
+                "claude",
+                &[
+                    ("opus-5.5", &["low", "medium", "high", "xhigh"]),
+                    ("sonnet-5.5", &["low", "medium", "high"]),
+                    ("haiku-5.5", &[]),
+                ],
+            ),
+            agent_row("codex", &[("gpt-6-luna", &["low", "medium", "high"])]),
+            agent_row("opencode", &[]),
+        ]),
+    }
+}
+
 /// Board of summaries and edges, indexed in insertion order.
-#[derive(Default)]
 pub struct VecBoard {
     pub items: Vec<(Summary, Vec<Dependency>)>,
+    pub matrix: Matrix,
+}
+
+impl Default for VecBoard {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            matrix: matrix(),
+        }
+    }
 }
 
 impl VecBoard {
@@ -149,6 +212,9 @@ impl Board for VecBoard {
             .iter()
             .filter(|(s, _)| s.repo == *repo && s.counts_toward_cap)
             .count() as u16
+    }
+    fn matrix(&self) -> &Matrix {
+        &self.matrix
     }
 }
 

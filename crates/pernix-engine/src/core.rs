@@ -22,6 +22,7 @@ use pernix_model::{
     IdemKey, Item, ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role,
     RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
+use pernix_rules::matrix::Matrix;
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
     DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
@@ -194,6 +195,8 @@ pub struct Core {
     live: LiveTracker,
     /// Start leases (D12), memory only.
     leases: Leases,
+    /// Agent matrix every rules call reads (D14).
+    matrix: Arc<Matrix>,
 }
 
 /// What the start check phase hands the route (C8): the item and its repo slot.
@@ -388,6 +391,8 @@ impl Core {
             open: Vec::new(),
             live: LiveTracker::default(),
             leases: Leases::default(),
+            // replaced by the Orca-read matrix in task 10.3
+            matrix: Arc::new(Matrix::placeholder()),
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -490,7 +495,10 @@ impl Core {
     fn rederive(&mut self, ids: &[ItemId], seen_too: bool) {
         let now = self.cfg.clock.now();
         for &id in ids {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+            };
             let Some(ix) = self.index.index(id) else {
                 continue;
             };
@@ -693,7 +701,10 @@ impl Core {
             return Err(CoreError::BadRequest("actor"));
         };
         {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+            };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
                 entropy: &[],
@@ -808,7 +819,10 @@ impl Core {
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
         {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+            };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
                 let ctx = pernix_rules::Ctx {
@@ -881,7 +895,10 @@ impl Core {
         now: Millis,
     ) {
         note_open(&mut self.open, item);
-        let board = IndexBoard { index: &self.index };
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+        };
         let e = self
             .index
             .index(item.id)
@@ -1006,7 +1023,10 @@ impl Core {
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
         {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+            };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
                 let ctx = pernix_rules::Ctx {
@@ -1156,7 +1176,13 @@ impl Core {
             next: 0,
             loaded: Vec::new(),
             cursor: 0,
-            snap: board::SnapBoard::new(&IndexBoard { index: &self.index }),
+            snap: board::SnapBoard::new(
+                &IndexBoard {
+                    index: &self.index,
+                    matrix: &self.matrix,
+                },
+                Arc::clone(&self.matrix),
+            ),
             cap: self.cfg.cap,
             viewer: *viewer,
         }
@@ -1296,7 +1322,10 @@ impl Core {
                 files.push((n.target, text));
             }
         }
-        let board = IndexBoard { index: &self.index };
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+        };
         Texts {
             description,
             posts,
@@ -2026,7 +2055,10 @@ impl Core {
                 continue;
             };
             let o = obs(self.index.get(ix), &self.live, &item);
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+            };
             if let Some(d) = self.derived.get_mut(&id) {
                 d.flags = pernix_rules::flags(&item, &board, &o, self.cfg.cap, now);
             }
@@ -2059,6 +2091,11 @@ impl Core {
     }
 
     /// Open agent assignments the liveness join reads (R6.9).
+    /// The agent matrix the rules check against (D14).
+    pub fn matrix(&self) -> &Arc<Matrix> {
+        &self.matrix
+    }
+
     pub fn open_assignments(&self) -> &[Open] {
         &self.open
     }

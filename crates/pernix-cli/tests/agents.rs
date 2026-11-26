@@ -6,7 +6,7 @@ mod common;
 use std::fmt::Write as _;
 
 use common::{expect, world};
-use pernix_engine::rules::matrix;
+use pernix_engine::rules::matrix::Matrix;
 use pernix_model::wire::AgentMatrixView;
 
 /// Kebab names of unit enum values, space-joined; `none` when empty.
@@ -31,21 +31,29 @@ fn names<T: serde::Serialize>(v: &[T]) -> String {
 #[test]
 fn agents_plain_and_json() {
     let (d, fakes) = world("cli-agents", &[]);
+    let matrix = Matrix::placeholder();
     let mut want = String::new();
-    for a in matrix::agents() {
-        let models: Vec<&str> = a.models.iter().map(|m| m.name).collect();
+    for a in matrix.agents() {
+        let models: Vec<&str> = a.models.iter().map(|m| m.id.as_str()).collect();
         let rec: Vec<&str> = a
             .models
             .iter()
             .filter(|m| m.recommended)
-            .map(|m| m.name)
+            .map(|m| m.id.as_str())
             .collect();
+        // Wire until task 10.3: agent efforts = union of its models' efforts.
+        let mut efforts = Vec::new();
+        for e in a.models.iter().flat_map(|m| m.efforts.iter()) {
+            if !efforts.contains(e) {
+                efforts.push(*e);
+            }
+        }
         let _ = write!(
             want,
             "{}  models: {}  efforts: {}",
             a.name,
             models.join(" "),
-            names(a.efforts)
+            names(&efforts)
         );
         if !rec.is_empty() {
             let _ = write!(want, "  recommended for orchestration: {}", rec.join(" "));
@@ -66,9 +74,9 @@ fn agents_plain_and_json() {
         .iter()
         .map(|a| a["name"].as_str().unwrap())
         .collect();
-    let want: Vec<&str> = matrix::agents().iter().map(|a| a.name).collect();
+    let want: Vec<&str> = matrix.agents().iter().map(|a| a.name.as_str()).collect();
     assert_eq!(got, want, "matrix order");
-    for (a, e) in v["agents"].as_array().unwrap().iter().zip(matrix::agents()) {
+    for (a, e) in v["agents"].as_array().unwrap().iter().zip(matrix.agents()) {
         assert!(a.get("stages").is_none(), "{a}");
         let rec: Vec<bool> = a["models"]
             .as_array()

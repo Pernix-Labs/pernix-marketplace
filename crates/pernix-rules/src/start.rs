@@ -34,7 +34,7 @@ pub fn check_ready<B: Board>(
     }
     let by = By::new(item, actor);
     if let Some(cause) = restart_cause {
-        return restart::check(item, cause, None, &by).map(|_| item.status);
+        return restart::check(item, cause, None, &by, ctx.board.matrix()).map(|_| item.status);
     }
     transition::start_checks(item, AssigneeKind::Agent, None, capacity_override, &by, ctx)
         .map(|p| p.to)
@@ -64,7 +64,7 @@ pub fn check_request<B: Board>(
         if item.start_request.is_some() {
             return Err(RuleError::AssignmentOpen);
         }
-        return restart::check_target(item).map(|_| true);
+        return restart::check_target(item, ctx.board.matrix()).map(|_| true);
     }
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,

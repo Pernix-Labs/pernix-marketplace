@@ -66,7 +66,13 @@ pub fn create<B: Board>(
                     pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
                 }
                 Pre::AgentSet => pass(cmd.agent.is_some(), F::AgentMissing),
-                Pre::ModelSet => pass(cmd.model.is_some(), F::ModelMissing),
+                Pre::ModelSet => pass(
+                    cmd.model.is_some()
+                        || !cmd
+                            .agent
+                            .is_some_and(|a| ctx.board.matrix().model_required(a.as_str())),
+                    F::ModelMissing,
+                ),
                 Pre::HumanQuote => pass(human || cmd.quote.is_some(), F::QuoteRequired),
                 _ => None,
             };
@@ -74,12 +80,15 @@ pub fn create<B: Board>(
         }),
     )
     .map_err(RuleError::Preconditions)?;
-    matrix::check(
-        cmd.agent.as_ref().map(|a| a.as_str()),
-        cmd.model.as_ref().map(|m| m.as_str()),
-        cmd.effort,
-    )
-    .map_err(|f| matrix::refusal(row.id, f))?;
+    ctx.board
+        .matrix()
+        .check(
+            cmd.agent.as_ref().map(|a| a.as_str()),
+            cmd.model.as_ref().map(|m| m.as_str()),
+            cmd.effort,
+            false,
+        )
+        .map_err(|f| matrix::refusal(row.id, f))?;
     // Commit builds a provisional item, then deps and skips run through the same checks
     // as `add-dependency` / `set-skips` on it (R13.2); any error drops it before minting.
     let fp = fingerprint(&cmd);

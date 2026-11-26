@@ -2,7 +2,7 @@
 
 mod support;
 
-use pernix_engine::rules::matrix;
+use pernix_engine::rules::matrix::Matrix;
 use serde_json::{Value, json};
 use support::Daemon;
 use support::world::*;
@@ -13,16 +13,24 @@ async fn matrix_read_returns_all_entries() {
     one_repo(&d, "alice", &["a1"]);
     let session = seed_session(&d);
     d.start();
-    let want: Vec<Value> = matrix::agents()
+    // Wire until task 10.3: agent efforts = union of its models' efforts, workerStart = id.
+    let want: Vec<Value> = Matrix::placeholder()
+        .agents()
         .iter()
         .map(|a| {
+            let mut efforts = Vec::new();
+            for e in a.models.iter().flat_map(|m| m.efforts.iter()) {
+                if !efforts.contains(e) {
+                    efforts.push(*e);
+                }
+            }
             json!({
-                "name": a.name,
+                "name": a.name.as_str(),
                 "models": a.models.iter()
-                    .map(|m| json!({"name": m.name, "workerStart": m.worker_start, "recommended": m.recommended}))
+                    .map(|m| json!({"name": m.id.as_str(), "workerStart": m.id.as_str(), "recommended": m.recommended}))
                     .collect::<Vec<_>>(),
-                "efforts": a.efforts,
-                "passEffort": a.pass_effort,
+                "passEffort": !efforts.is_empty(),
+                "efforts": efforts,
             })
         })
         .collect();

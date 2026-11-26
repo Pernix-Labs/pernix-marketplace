@@ -2,11 +2,15 @@
 
 use pernix_model::wire::BoardQuery;
 use pernix_model::{Dependency, ItemId, RepoKey};
+use std::sync::Arc;
+
+use pernix_rules::matrix::Matrix;
 use pernix_rules::{Board, Summary};
 use pernix_store::{Entry, Index, Who};
 
 pub struct IndexBoard<'a> {
     pub index: &'a Index,
+    pub matrix: &'a Matrix,
 }
 
 /// Same predicate as `pernix_rules::counts_toward_cap`: active, not report-only, not human.
@@ -46,6 +50,9 @@ impl Board for IndexBoard<'_> {
             .count();
         u16::try_from(n).unwrap_or(u16::MAX)
     }
+    fn matrix(&self) -> &Matrix {
+        self.matrix
+    }
 }
 
 /// Owned copy of what `pernix_rules::moves` reads from a board (DS13): the agent-viewer board
@@ -56,10 +63,11 @@ pub struct SnapBoard {
     rows: Vec<(Summary, Box<[Dependency]>)>,
     /// `(id, index position)` sorted by id.
     by_id: Vec<(ItemId, u32)>,
+    matrix: Arc<Matrix>,
 }
 
 impl SnapBoard {
-    pub fn new<B: Board>(b: &B) -> SnapBoard {
+    pub fn new<B: Board>(b: &B, matrix: Arc<Matrix>) -> SnapBoard {
         let rows: Vec<_> = (0..b.len())
             .map(|ix| (b.summary(ix), b.deps(ix).into()))
             .collect();
@@ -67,7 +75,11 @@ impl SnapBoard {
             .map(|ix| (rows[ix as usize].0.id, ix))
             .collect();
         by_id.sort_unstable();
-        SnapBoard { rows, by_id }
+        SnapBoard {
+            rows,
+            by_id,
+            matrix,
+        }
     }
 }
 
@@ -92,5 +104,8 @@ impl Board for SnapBoard {
             .filter(|(s, _)| s.counts_toward_cap && s.repo == *repo)
             .count();
         u16::try_from(n).unwrap_or(u16::MAX)
+    }
+    fn matrix(&self) -> &Matrix {
+        &self.matrix
     }
 }

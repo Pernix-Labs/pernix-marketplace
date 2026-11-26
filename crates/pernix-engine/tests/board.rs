@@ -169,8 +169,9 @@ fn snap_board_answers_as_index_board() {
 
     let ib = IndexBoard {
         index: core.index(),
+        matrix: core.matrix(),
     };
-    let snap = SnapBoard::new(&ib);
+    let snap = SnapBoard::new(&ib, std::sync::Arc::clone(core.matrix()));
     assert_eq!(snap.len(), ib.len());
     for ix in 0..ib.len() {
         assert_eq!(snap.summary(ix), ib.summary(ix));

@@ -1,9 +1,11 @@
-//! Agent matrix (assignee-start R1, design C1): names, and the create / edit / start checks.
+//! Agent matrix (assignee-start R1, R12, design C1 rev 3): names, and the create / edit / start
+//! checks against `support::matrix()` and its per-source variants.
 
 mod support;
 
 use pernix_model::*;
-use pernix_rules::{apply, create, matrix};
+use pernix_rules::matrix::{self, Matrix, MatrixSource};
+use pernix_rules::{apply, create};
 use support::*;
 
 fn agent(s: &str) -> Option<AgentName> {
@@ -36,7 +38,13 @@ fn start_row(ty: ItemType) -> RowId {
 }
 
 fn try_apply(item: &mut Item, kind: CommandKind) -> Result<(), RuleError> {
-    let b = VecBoard::of(&[&*item]);
+    try_apply_in(support::matrix(), item, kind)
+}
+
+/// `try_apply` on a board holding `m`.
+fn try_apply_in(m: Matrix, item: &mut Item, kind: CommandKind) -> Result<(), RuleError> {
+    let mut b = VecBoard::of(&[&*item]);
+    b.matrix = m;
     let before = item.clone();
     let r = apply(item, cmd("k1", kind), &H, &ctx(&b)).map(|_| ());
     if r.is_err() {
@@ -48,23 +56,39 @@ fn try_apply(item: &mut Item, kind: CommandKind) -> Result<(), RuleError> {
 /// R1.2
 #[test]
 fn matrix_entries_are_valid_names() {
-    assert!(!matrix::MATRIX.is_empty());
-    for (i, a) in matrix::MATRIX.iter().enumerate() {
-        text::parse_agent_name(a.name).unwrap();
-        assert!(
-            matrix::MATRIX.iter().skip(i + 1).all(|b| b.name != a.name),
-            "duplicate {}",
-            a.name
-        );
-        assert_eq!(matrix::agent(a.name).map(|e| e.name), Some(a.name));
-        for m in a.models {
-            text::parse_model_name(m.name).unwrap();
+    for mx in [support::matrix(), Matrix::placeholder()] {
+        let agents = mx.agents();
+        assert!(!agents.is_empty());
+        for (i, a) in agents.iter().enumerate() {
+            text::parse_agent_name(a.name.as_str()).unwrap();
+            assert!(
+                agents.iter().skip(i + 1).all(|b| b.name != a.name),
+                "duplicate {}",
+                a.name
+            );
+            assert_eq!(mx.agent(a.name.as_str()).map(|e| e.name), Some(a.name));
+            for m in &a.models {
+                text::parse_model_name(m.id.as_str()).unwrap();
+                for e in &m.efforts {
+                    assert_eq!(Effort::parse(e.as_str()), Some(*e));
+                }
+            }
         }
-        for e in a.efforts {
-            assert!(matches!(e, Effort::Low | Effort::Medium | Effort::High));
-        }
+        assert!(mx.agent("no-such-agent").is_none());
     }
-    assert!(matrix::agent("no-such-agent").is_none());
+    let m = support::matrix();
+    let efforts = |a: &str, id: &str| {
+        let e = m.agent(a).unwrap();
+        e.models
+            .iter()
+            .find(|x| x.id.as_str() == id)
+            .unwrap()
+            .efforts
+            .clone()
+    };
+    assert!(efforts("claude", "opus-5.5").contains(&Effort::parse("xhigh").unwrap()));
+    assert!(efforts("claude", "haiku-5.5").is_empty());
+    assert!(m.agent("opencode").unwrap().models.is_empty());
 }
 
 /// R1.3
@@ -77,6 +101,9 @@ fn create_and_edit_refuse_pair_outside_matrix() {
             c.agent = agent("nobody");
             assert_eq!(create(c, key("c1"), &H, &ctx(&b)), Err(refused(row, true)));
             let mut c = create_args(ty, status);
+            c.agent = agent("codex");
+            assert_eq!(create(c, key("c1"), &H, &ctx(&b)), Err(refused(row, false)));
+            let mut c = create_args(ty, status);
             c.model = model("gpt-6");
             assert_eq!(create(c, key("c1"), &H, &ctx(&b)), Err(refused(row, false)));
             assert!(create(create_args(ty, status), key("c1"), &H, &ctx(&b)).is_ok());
@@ -84,7 +111,7 @@ fn create_and_edit_refuse_pair_outside_matrix() {
         for status in [Status::Draft, Status::Planned] {
             let mut i = fixture(ty, status);
             let bad_agent = CommandKind::EditAgentModel {
-                agent: agent("codex"),
+                agent: agent("nobody"),
                 model: model("opus-5.5"),
             };
             assert_eq!(
@@ -112,16 +139,32 @@ fn create_and_edit_refuse_pair_outside_matrix() {
 #[test]
 fn effort_outside_agent_refused() {
     let b = VecBoard::default();
-    assert_eq!(
-        matrix::check(Some("claude"), Some("opus-5.5"), Some(Effort::High)),
-        Ok(())
-    );
-    let claude = matrix::agent("claude").unwrap();
-    for e in [Effort::Low, Effort::Medium, Effort::High] {
-        let r = matrix::check(Some("claude"), None, Some(e));
-        assert_eq!(r.is_ok(), claude.efforts.contains(&e));
+    let m = support::matrix();
+    assert_eq!(m.source, MatrixSource::Orca);
+    let xhigh = Effort::parse("xhigh").unwrap();
+    for e in [Effort::Low, Effort::Medium, Effort::High, xhigh] {
+        for model in &m.agent("claude").unwrap().models {
+            let r = m.check(Some("claude"), Some(model.id.as_str()), Some(e), false);
+            let want = if model.efforts.contains(&e) {
+                Ok(())
+            } else {
+                Err(PreFailure::ModelMissing)
+            };
+            assert_eq!(r, want, "{} {e:?}", model.id);
+        }
     }
     for ty in [ItemType::OneOff, ItemType::Spec] {
+        let mut i = fixture(ty, Status::Planned);
+        i.model = model("sonnet-5.5");
+        let kind = CommandKind::EditEffort {
+            effort: Some(xhigh),
+        };
+        assert_eq!(try_apply(&mut i, kind), Err(refused(start_row(ty), false)));
+        let mut i = fixture(ty, Status::Planned);
+        let kind = CommandKind::EditEffort {
+            effort: Some(xhigh),
+        };
+        assert_eq!(try_apply(&mut i, kind), Ok(()));
         let mut i = fixture(ty, Status::Planned);
         i.agent = agent("legacy");
         let kind = CommandKind::EditEffort {
@@ -148,7 +191,7 @@ fn effort_outside_agent_refused() {
 #[test]
 fn start_refuses_item_outside_matrix() {
     for ty in [ItemType::OneOff, ItemType::Spec] {
-        for (a, m, primary_agent) in [("codex", "opus-5.5", true), ("claude", "gpt-6", false)] {
+        for (a, m, primary_agent) in [("nobody", "opus-5.5", true), ("claude", "gpt-6", false)] {
             let mut i = fixture(ty, Status::Planned);
             i.agent = agent(a);
             i.model = model(m);
@@ -173,12 +216,13 @@ fn start_refuses_item_outside_matrix() {
 /// R1.7: no stage gate. Every matrix agent passes `AgentSet` on both start rows.
 #[test]
 fn every_agent_allowed_every_start_stage() {
-    assert!(!matrix::agents().is_empty());
-    for a in matrix::agents() {
+    let m = support::matrix();
+    assert!(!m.agents().is_empty());
+    for a in m.agents() {
         for ty in [ItemType::Spec, ItemType::OneOff] {
             let mut i = fixture(ty, Status::Planned);
-            i.agent = agent(a.name);
-            i.model = a.models.first().and_then(|m| model(m.name));
+            i.agent = agent(a.name.as_str());
+            i.model = a.models.first().and_then(|m| model(m.id.as_str()));
             i.effort = None;
             let mut r = i.clone();
             assert_eq!(
@@ -202,28 +246,31 @@ fn every_agent_allowed_every_start_stage() {
 /// R1.8: the orchestration marker is display only.
 #[test]
 fn recommended_marker_display_only() {
-    for a in matrix::agents() {
-        for m in a.models {
-            let want =
-                a.name == "claude" && (m.name.starts_with("opus-") || m.name.starts_with("fable-"));
-            assert_eq!(m.recommended, want, "{} {}", a.name, m.name);
+    let mx = support::matrix();
+    for a in mx.agents() {
+        for m in &a.models {
+            let id = m.id.as_str();
+            let want = a.name.as_str() == "claude"
+                && (id.starts_with("opus-") || id.starts_with("fable-"));
+            assert_eq!(m.recommended, want, "{} {id}", a.name);
         }
     }
-    let claude = matrix::agent("claude").unwrap();
+    let claude = mx.agent("claude").unwrap();
     let plain = claude.models.iter().find(|m| !m.recommended).unwrap();
     let rec = claude.models.iter().find(|m| m.recommended).unwrap();
     let b = VecBoard::default();
     for ty in [ItemType::OneOff, ItemType::Spec] {
         for m in [plain, rec] {
             let mut c = create_args(ty, Status::Planned);
-            c.model = model(m.name);
-            assert!(create(c, key("c1"), &H, &ctx(&b)).is_ok(), "{}", m.name);
+            let name = m.id.as_str();
+            c.model = model(name);
+            assert!(create(c, key("c1"), &H, &ctx(&b)).is_ok(), "{name}");
             let mut i = fixture(ty, Status::Planned);
             let kind = CommandKind::EditAgentModel {
                 agent: agent("claude"),
-                model: model(m.name),
+                model: model(name),
             };
-            assert_eq!(try_apply(&mut i, kind), Ok(()), "{}", m.name);
+            assert_eq!(try_apply(&mut i, kind), Ok(()), "{name}");
             let b1 = VecBoard::of(&[&i]);
             let r = apply(
                 &mut i,
@@ -231,12 +278,180 @@ fn recommended_marker_display_only() {
                 &H,
                 &ctx(&b1),
             );
-            assert!(r.is_ok(), "{}: {r:?}", m.name);
+            assert!(r.is_ok(), "{name}: {r:?}");
         }
         let mut c = create_args(ty, Status::Draft);
         c.agent = None;
         c.model = None;
         let i = create(c, key("c1"), &H, &ctx(&b)).unwrap();
         assert_eq!((i.agent, i.model), (None, None));
+    }
+}
+
+/// A start refused on `row` with `ModelSet` failing, primary `ModelMissing`.
+fn start_refused(r: &Result<(), RuleError>, row: RowId) -> bool {
+    matches!(r, Err(RuleError::Preconditions(p))
+        if p.row == row && p.failed.contains(Pre::ModelSet) && p.primary == PreFailure::ModelMissing)
+}
+
+/// Create (`row`), edit and start of `ty` on a board holding `m`; each result in that order.
+fn create_edit_start(
+    m: &Matrix,
+    ty: ItemType,
+    a: &str,
+    md: Option<&str>,
+    effort: Option<Effort>,
+) -> [Result<(), RuleError>; 4] {
+    let b = VecBoard {
+        matrix: m.clone(),
+        ..Default::default()
+    };
+    let mut c = create_args(ty, Status::Planned);
+    (c.agent, c.model, c.effort) = (agent(a), md.and_then(model), effort);
+    let created = create(c, key("c1"), &H, &ctx(&b)).map(|_| ());
+    let mut i = fixture(ty, Status::Planned);
+    let edit_am = CommandKind::EditAgentModel {
+        agent: agent(a),
+        model: md.and_then(model),
+    };
+    i.effort = None;
+    let edited = try_apply_in(m.clone(), &mut i, edit_am);
+    let mut i = fixture(ty, Status::Planned);
+    (i.agent, i.model, i.effort) = (agent(a), md.and_then(model), None);
+    let edit_e = CommandKind::EditEffort { effort };
+    let edited_effort = try_apply_in(m.clone(), &mut i, edit_e);
+    let mut i = fixture(ty, Status::Planned);
+    (i.agent, i.model, i.effort) = (agent(a), md.and_then(model), effort);
+    let started = try_apply_in(m.clone(), &mut i, CommandKind::Start(start_args()));
+    [created, edited, edited_effort, started]
+}
+
+/// R12.7: an agent without models (or any agent when `unavailable`) is never refused for model
+/// or effort; start passes without a model.
+#[test]
+fn no_model_choice_passes_start() {
+    let high = Some(Effort::High);
+    for ty in [ItemType::OneOff, ItemType::Spec] {
+        for md in [None, Some("anything-1")] {
+            let got = create_edit_start(&support::matrix(), ty, "opencode", md, high);
+            assert!(got.iter().all(Result::is_ok), "{ty:?} {md:?}: {got:?}");
+        }
+        for m in [
+            Matrix::unavailable(),
+            support::matrix_from(MatrixSource::Unavailable),
+        ] {
+            for (a, md) in [
+                ("nobody", None),
+                ("nobody", Some("gone-1")),
+                ("opencode", None),
+            ] {
+                let got = create_edit_start(&m, ty, a, md, high);
+                assert!(got.iter().all(Result::is_ok), "{ty:?} {a} {md:?}: {got:?}");
+            }
+        }
+        let got = create_edit_start(&support::matrix(), ty, "claude", None, None);
+        assert!(
+            start_refused(&got[3], start_row(ty)),
+            "claude needs a model: {got:?}"
+        );
+    }
+}
+
+/// R12.8, FD6: an unlisted stored model is refused at start only when `orca`; create and edit
+/// always check the model list.
+#[test]
+fn unlisted_model_per_source() {
+    use MatrixSource::*;
+    for ty in [ItemType::OneOff, ItemType::Spec] {
+        for src in [Orca, AgentsOnly, Stale, Unavailable] {
+            let m = support::matrix_from(src);
+            let [c, e, _, st] = create_edit_start(&m, ty, "claude", Some("gone-1"), None);
+            assert_eq!(c, Err(refused(RowId::T2, false)), "{src:?}");
+            assert_eq!(e, Err(refused(start_row(ty), false)), "{src:?}");
+            if src == Orca {
+                assert!(start_refused(&st, start_row(ty)), "{ty:?}: {st:?}");
+            } else {
+                assert_eq!(st, Ok(()), "{ty:?} {src:?}");
+            }
+        }
+    }
+}
+
+/// R1.8, D16: recommended by family token of the model id.
+#[test]
+fn recommended_by_family() {
+    for id in [
+        "claude-opus-5-5",
+        "opus",
+        "fable-5-2",
+        "opus[1m]",
+        "opus-5.5",
+    ] {
+        assert!(matrix::recommended("claude", id), "{id}");
+    }
+    for id in [
+        "claude-sonnet-5-5",
+        "haiku-5-5",
+        "gpt-6-luna",
+        "opusx",
+        "sonnet-5.5",
+    ] {
+        assert!(!matrix::recommended("claude", id), "{id}");
+    }
+    assert!(!matrix::recommended("codex", "opus"));
+    let rec: Vec<_> = Matrix::placeholder()
+        .agents()
+        .iter()
+        .flat_map(|a| a.models.iter())
+        .map(|m| (m.id.as_str().to_owned(), m.recommended))
+        .collect();
+    assert_eq!(
+        rec,
+        [
+            ("opus-5.5".to_owned(), true),
+            ("sonnet-5.5".to_owned(), false)
+        ]
+    );
+}
+
+/// R12.12: `orca` refuses an effort the item's model does not list, at create, edit and start.
+#[test]
+fn unlisted_effort_refused_fresh() {
+    let m = support::matrix();
+    let xhigh = Effort::parse("xhigh").unwrap();
+    for ty in [ItemType::OneOff, ItemType::Spec] {
+        for (md, e) in [("sonnet-5.5", xhigh), ("haiku-5.5", Effort::Low)] {
+            let [c, e1, e2, st] = create_edit_start(&m, ty, "claude", Some(md), Some(e));
+            assert_eq!(c, Err(refused(RowId::T2, false)), "{md}");
+            assert_eq!(e1, Ok(()), "{md}: agent/model edit with no effort");
+            assert_eq!(e2, Err(refused(start_row(ty), false)), "{md}");
+            assert!(start_refused(&st, start_row(ty)), "{md}: {st:?}");
+        }
+        let got = create_edit_start(&m, ty, "claude", Some("opus-5.5"), Some(xhigh));
+        assert!(got.iter().all(Result::is_ok), "{got:?}");
+    }
+}
+
+/// R12.13 (rules part): `stale`, `agents-only` and `unavailable` refuse no effort.
+#[test]
+fn effort_never_blocks_when_not_fresh() {
+    use MatrixSource::*;
+    let xhigh = Effort::parse("xhigh").unwrap();
+    let mut ms: Vec<Matrix> = [Stale, AgentsOnly, Unavailable]
+        .into_iter()
+        .map(support::matrix_from)
+        .collect();
+    ms.push(Matrix::unavailable());
+    for m in &ms {
+        for ty in [ItemType::OneOff, ItemType::Spec] {
+            for (md, e) in [("sonnet-5.5", xhigh), ("haiku-5.5", Effort::Low)] {
+                let got = create_edit_start(m, ty, "claude", Some(md), Some(e));
+                assert!(
+                    got.iter().all(Result::is_ok),
+                    "{:?} {md}: {got:?}",
+                    m.source
+                );
+            }
+        }
     }
 }

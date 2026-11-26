@@ -9,7 +9,6 @@ use pernix_model::{
 
 use crate::board::Board;
 use crate::deps;
-use crate::matrix;
 use crate::roles::{self, primary};
 
 /// Where a row moves the item.
@@ -480,6 +479,7 @@ fn check_pre<B: Board>(
     use PreFailure as F;
     let last_round = item.review.rounds.last();
     let last_run = item.qa.runs.last();
+    let matrix = board.matrix();
     let edges = |until| match deps::first_unresolved(item, board, until) {
         None => Some(Ok(())),
         Some(target) => Some(Err(F::DependencyUnresolved { target, until })),
@@ -490,17 +490,23 @@ fn check_pre<B: Board>(
         // Matrix membership (C1).
         P::AgentSet => pass(
             item.agent
-                .is_some_and(|a| matrix::agent(a.as_str()).is_some()),
+                .is_some_and(|a| matrix.check(Some(a.as_str()), None, None, true).is_ok()),
             F::AgentMissing,
         ),
+        // No model needed when the agent offers no model choice (R12.7).
         P::ModelSet => pass(
-            item.model.is_some()
-                && matrix::check(
-                    item.agent.as_ref().map(|a| a.as_str()),
-                    item.model.as_ref().map(|m| m.as_str()),
-                    item.effort,
-                )
-                .is_ok(),
+            (item.model.is_some()
+                || !item
+                    .agent
+                    .is_some_and(|a| matrix.model_required(a.as_str())))
+                && matrix
+                    .check(
+                        item.agent.as_ref().map(|a| a.as_str()),
+                        item.model.as_ref().map(|m| m.as_str()),
+                        item.effort,
+                        true,
+                    )
+                    .is_ok(),
             F::ModelMissing,
         ),
         P::HumanQuote => pass(roles.contains(H) || input.quote.is_some(), F::QuoteRequired),
@@ -726,7 +732,7 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
 mod tests {
     use super::*;
 
-    struct Empty;
+    struct Empty(crate::matrix::Matrix);
 
     impl Board for Empty {
         fn len(&self) -> u32 {
@@ -743,6 +749,9 @@ mod tests {
         }
         fn running(&self, _: &pernix_model::RepoKey) -> u16 {
             0
+        }
+        fn matrix(&self) -> &crate::matrix::Matrix {
+            &self.0
         }
     }
 
@@ -801,7 +810,13 @@ mod tests {
                         continue;
                     };
                     let start = matches!(row.id, RowId::T4 | RowId::T5);
-                    let needs = match verdict(&item, to, roles, &Empty, 2) {
+                    let needs = match verdict(
+                        &item,
+                        to,
+                        roles,
+                        &Empty(crate::matrix::Matrix::placeholder()),
+                        2,
+                    ) {
                         MoveVerdict::Allowed { needs } | MoveVerdict::Rejected { needs, .. } => {
                             needs
                         }
