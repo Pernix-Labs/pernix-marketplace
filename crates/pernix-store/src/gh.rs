@@ -156,15 +156,14 @@ impl Gh {
         let out = self
             .spawn(&bin, &read, None, None, self.token_limit, cancel)?
             .ok_or(Fail::TokenStall)?;
-        if head(&out.stderr).contains("unknown flag: --user") {
-            return Err(Fail::GhMissing);
-        }
         let mut tok = out.stdout;
+        let old_gh = head(&out.stderr).contains("unknown flag: --user");
         let token = std::str::from_utf8(&tok)
             .map(str::trim)
             .ok()
             .filter(|t| out.code == Some(0) && !t.is_empty());
         let res = match token {
+            _ if old_gh => Err(Fail::GhMissing),
             None => Err(Fail::Auth),
             Some(t) => {
                 let query = ["api", "graphql", "--hostname", "github.com", "--input", "-"];
