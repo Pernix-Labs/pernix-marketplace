@@ -43,3 +43,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:33:32Z worker_done — coord 5, sha 0bd1372d9cb722f6ecdb31f1386dc64e61ce54ce, release.yml + 8 static tests; checkout v7.0.1, upload-artifact v7.0.2, download-artifact v8.0.2
 - 2026-11-26T05:33:32Z verify-minted — coord 5 round 1, task task_d97015704948
 - 2026-11-26T05:34:03Z note — coord 5 merged (0bd1372), verify task_d97015704948 queued; coord 4 commit-only task_c8da81ef4d31 ctx_ad60445b0129 in spec-4
+- 2026-11-26T05:37:12Z worker_done — coord 4, sha 5b048b35cb6493240dc791261eec9182b8f594cc, sh bootstrap + hooks, 266 pass 1 skip; departures: O1 last-failure line, 0.5 s probe watchdog, effective deadline line; hook scripts 100644 (agy copies 100755)
+- 2026-11-26T05:37:12Z verify-minted — coord 4 round 1, task task_eaeda17ceb39
+- 2026-11-26T05:37:23Z note — coord 4 merged (5b048b3); verify-4 dispatched; queue: verify-5, coord 6
