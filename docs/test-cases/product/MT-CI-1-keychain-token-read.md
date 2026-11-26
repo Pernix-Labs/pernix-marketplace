@@ -22,14 +22,14 @@ The recorder reads the token with `gh auth token --hostname github.com --user <l
 2. Run `pernix system` and note the repo's recorder line (state, items polled, last good poll, next poll).
 3. Open the item in the web UI and note its CI state, checks and run link.
 4. Lock the login keychain in Keychain Access. Note the time.
-5. Watch the screen for 2 h. For every keychain dialog, note the time it appeared. Dismiss it with Cancel (do not unlock).
+5. Watch the screen for 2 h. For every keychain dialog, note the time it appeared. Leave it unanswered for at least 15 s (the daemon kills the read at 10 s), then dismiss it with Cancel (do not unlock).
 6. After each dialog, run `pernix system` and note the recorder state and next poll time.
 7. Unlock the login keychain. Wait for the next poll time shown by `pernix system`, then run `pernix system` again.
 
 ## Expected
 
 - Steps 1-3: no dialog. The recorder state is `polling`, last good poll is recent, and the item shows CI from GitHub recorded by `system`.
-- Step 5: at most one dialog per token read. Gaps between dialogs grow as 30, 60, 120 ... min after the first stalled read (A2), never one every few minutes. A dialog that sits unanswered for 10 s is followed by no further dialog until the next wait ends.
+- Step 5: at most one dialog per token read. Gaps between dialogs grow as 30, 60, 120 ... min after the first stalled read (A2), never one every few minutes. A dialog that sits unanswered for 10 s is followed by no further dialog until the next wait ends. A dialog cancelled within 10 s makes `gh` exit with an error instead, which gives fixed 30 min gaps (auth failure, not a stalled read); redo the step if that happens.
 - Step 6: the recorder state is `auth-failed` and names `gh auth login --hostname github.com`. Item CI is unchanged (no history line, no flag).
 - Step 7: the next read succeeds without a dialog, the state returns to `polling` and last good poll updates.
 
