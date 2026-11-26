@@ -32,3 +32,5 @@ run: run_3f311a80c91b
 - 2026-11-26T05:07:04Z note — verifier 1 nits for review round: release.rs:260-268 leaves copied asset in --out on version-line failure; xtask/tests/cli.rs:62 comment inaccurate
 - 2026-11-26T05:09:22Z worker_done — coord 3, sha 8b1b261dcd9ab173a698d861724b2522c3441442, empty manifest, VERSION 0.0.2, test swap, LF attrs
 - 2026-11-26T05:09:22Z verify-minted — coord 3 round 1, task task_e6a82e82bf8a
+- 2026-11-26T05:11:35Z verdict — coord 3 APPROVE
+- 2026-11-26T05:11:46Z note — coord 3 approved; coord 4 dispatched (spec-4)
