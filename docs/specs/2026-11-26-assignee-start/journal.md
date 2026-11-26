@@ -155,3 +155,6 @@ run: run_5b283a995bc1
 - 2026-11-26T19:41:28Z note — coord 12 question msg_392cc6c51e08: H holds FM (roles.rs R4.3), so may_spawn = FM && !H; core.rs:274 refused human role label fixed (granted)
 - 2026-11-26T19:56:41Z verdict — coord 21 APPROVE
 - 2026-11-26T19:56:41Z note — verify 21 APPROVE (no changes)
+- 2026-11-26T19:57:08Z worker_done — coord 12, sha ae8e96f893b5be35a7237a42a0ecd44837963333, may_spawn FM && !H; core.rs refused-human role; flaky test fixed (20/20)
+- 2026-11-26T19:57:08Z verify-minted — coord 12 round 1, task task_d073e8d8a8f8
+- 2026-11-26T19:57:18Z note — coord 12 merged (ae8e96f); verify 12 task_d073e8d8a8f8 (spec-12v); coord 13 ctx_fd8b9efaf1d2 (spec-13) + addenda: Q5 ruling, ItemView.startRequest fill, HEARTBEAT_GRACE import, web arms/caps
