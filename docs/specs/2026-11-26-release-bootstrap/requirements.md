@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-26T04:33:33Z
-updatedAt: 2026-11-26T04:39:35Z
-approvedAt: 2026-11-26T04:39:35Z
+updatedAt: 2026-11-26T04:55:25Z
+approvedAt: 2026-11-26T04:55:25Z
 ---
 
 # Requirements: release-bootstrap (tag release, checksum manifest, sh/ps1 bootstrap, SessionStart hook)
@@ -57,7 +57,7 @@ Existing inputs reused (checked before design, as the goal asks):
 
 - **NG1.** Embedding the web SPA in `pernixd`, ETag, CSP. P10 (`proposal.md:135`). Release binaries carry no web assets yet.
 - **NG2.** Starting workers (P11), spec engine (P12). Breakdown.
-- **NG3.** Any daemon or CLI behaviour change. P8 `daemon install` is used as merged; tripwire test unchanged (Q3 (a)).
+- **NG3.** Any daemon or CLI behaviour change, except exactly the uninstall marker of R11 (foreman msg_b4e16a210f20): `pernix daemon uninstall` writes it, `pernix daemon install` clears it or, with the new `--respect-uninstall` flag, honours it. Code in `crates/pernix-svc` (`purge.rs`, `swap.rs`) and the `daemon install`/`uninstall` command in `crates/pernix-cli`, tests in `crates/pernix-daemon/tests`. Nothing else in the daemon or CLI changes; tripwire test unchanged (Q3 (a)).
 - **NG4.** Hand-written `web/` files. threads-docs-ui owns `web/` except `web/src/api`; this spec regenerates nothing there (no wire change).
 - **NG5.** Code signing, notarization, Authenticode. Ruled Q13 (a). Any later signing = new question for the human.
 - **NG6.** Other SessionStart hooks (arm-watch reminder, `.pernix/` hand-edit guard, `pernix` skill). M1 (`proposal.md:142`); M1's "bootstrap" hook is delivered here.
@@ -152,6 +152,7 @@ Sources: `proposal.md:61`; `architecture.md:272-277`, `:287-289`; P8 R4.1-R4.5 (
 11. Output SHALL be at most one line per run; a failure in a background run (R7.2) SHALL be reported as that one line in the next session.
 12. IF the manifest has no SHA-256 for a binary the target needs (entry missing, empty or not 64 lowercase hex) THEN it SHALL execute nothing downloaded, delete any staging dir, change nothing installed, and print one line naming the missing entry.
 13. IF a download fails or is interrupted (non-200 status, connection dropped mid-body, timeout, short file) THEN it SHALL delete the staging dir, execute nothing from it, leave the existing install (bin dir, service definition, `service.json`) byte-for-byte untouched, and print one line naming the file and cause.
+14. The background run (`--run`, R7.2) and the foreground run SHALL enforce one hard overall deadline of 300 s from start: every child (download, hash, install) gets at most the remaining time and is killed at the deadline; `daemon install` starts only when at least 60 s remain; on deadline the run removes staging, releases its lock, changes nothing installed, and reports one line. The deadline may be shortened (never lengthened) by `PERNIX_BOOTSTRAP_DEADLINE_S` for tests.
 
 ### Requirement 6: PowerShell bootstrap
 
@@ -175,6 +176,7 @@ Sources: `proposal.md:61`; `architecture.md:30-33`, `:272-275` (`startup-context
 
 1. `src/pernix/hooks/hooks.src.yaml` SHALL declare a `startup-context` hook that runs the bootstrap, and an `environment-export` hook that exports `PERNIX_BIN` = absolute path of the installed `pernix` (P8 bin dir) when that file exists; generated for Claude, OpenCode and agy by the existing pipeline.
 2. Per Q9 (a), the startup hook SHALL check versions in the foreground within 1 s, run any download/install detached in the background, print at most one line of context (`pernix: installing X.Y.Z in the background`), and show the result in the next session (R5.11).
+6. The hook path SHALL do no network I/O, so it SHALL return within the 1 s bound with the network down; its only child (`<bin>/pernixd --version`) SHALL run under a kill watchdog that keeps the whole hook within 1 s (a killed probe counts as an unreadable version: one line, no install).
 3. IF the bootstrap fails or is missing THEN the hook SHALL fail open (session starts, existing `FAIL_OPEN_SH` behaviour, `scripts/lib/hooks.mjs:76`).
 4. WHEN the hook runs on an up-to-date host (R5.2) THEN it SHALL add no context line.
 5. `node scripts/build.mjs --check` SHALL be clean with the new hooks; agy and OpenCode emission notices SHALL not report the hooks as dropped.
@@ -206,7 +208,7 @@ Sources: human ruling O1 (`plan.md:58`, goal); service `ci-evidence.md` method.
 2. macOS arm64 (native, scratch `CARGO_TARGET_DIR`, hard timeout): the R2 commands SHALL build `aarch64-apple-darwin`, write `SHA256SUMS` that `shasum -a 256 -c` accepts, write a manifest that parses; both binaries SHALL print `--version` = workspace version.
 3. Linux (`ubuntu:24.04` container, no mounts, clean tar copy, hard timeout): same commands SHALL build `aarch64-unknown-linux-musl`, which SHALL run `--version` in the container and be statically linked; `x86_64-unknown-linux-musl` SHALL build or be cross-checked (design picks).
 4. Other targets (`x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`): `cargo clippy --target <t> -p pernix-cli -p pernix-daemon --locked -- -D warnings` with `PERNIX_LIVE_SVC=1` SHALL pass; recorded as cross-check only, not proven.
-5. Bootstrap end to end (automated `node:test`, loopback HTTP server on `127.0.0.1:0`, `isolatedEnv` scratch HOME and data dir): SHALL prove fresh install, checksum verify, refuse a bad checksum (nothing executed: stub marker absent; nothing installed), upgrade (v1 → v2), idempotent rerun (zero requests on the server, no install call, no output), never downgrade (manifest lower than installed: zero requests, bin dir byte-identical, no output), checksum missing from the manifest refused (R5.12: nothing executed, nothing installed), failed or interrupted download (server drops the connection mid-body; server answers non-200) leaves the existing install byte-identical (R5.13), unsupported platform, concurrent runs, exit-75 silence.
+5. Bootstrap end to end (automated `node:test`, loopback HTTP server on `127.0.0.1:0`, `isolatedEnv` scratch HOME and data dir): SHALL prove fresh install, checksum verify, refuse a bad checksum (nothing executed: stub marker absent; nothing installed), upgrade (v1 → v2), idempotent rerun (zero requests on the server, no install call, no output), never downgrade (manifest lower than installed: zero requests, bin dir byte-identical, no output), checksum missing from the manifest refused (R5.12: nothing executed, nothing installed), failed or interrupted download (server drops the connection mid-body; server answers non-200) leaves the existing install byte-identical (R5.13), unsupported platform, concurrent runs, exit-75 silence, R11 marker cases (uninstall then hook: no install, no output, zero requests; explicit foreground install after uninstall, then hook: normal; marker unreadable: no install, one line, again next session; hook and `--run` pass `--respect-uninstall`, foreground does not), hook ≤ 1 s with the network down and with a hung `pernixd --version`, `--run` ends within a shortened deadline against a stalled server (staging removed, lock released, install untouched).
 6. At least one R9.5 run SHALL use real non-live binaries built by the R2 command on macOS arm64 and reach `pernix daemon install --from <staging>` under `PERNIX_SVC_FAKE` with success; upgrade may use stubs.
 7. R9.5 SHALL run in the Linux container too. ps1 (Q6 (a)): the R9.5 cases SHALL run under `pwsh` in the official Microsoft PowerShell image pinned by digest (dev-only tool), pulled with the docker CLI already in use; Docker Desktop SHALL never be started. IF `docker info` fails THEN ps1 evidence SHALL be static-only (R8.2 scan) and recorded as such. Either way this proves script logic only; real Windows stays unproven (R10.1).
 8. Every run SHALL assert real HOME, `~/.pernix`, `~/.claude`, `~/.local/bin`, `~/Library/LaunchAgents` untouched (no new or changed entries), and SHALL leave no listener, container, volume or scratch dir behind.
@@ -224,16 +226,37 @@ Sources: human ruling O1 ("merge report says so"); `plan.md:60`.
 2. Closeout SHALL give a manual first-tag checklist (≤ 10 steps, exact commands, expected output, undo), human only. Step 1 SHALL be: create the public repo (`Pernix-Labs/pernix-releases`, or the human's chosen name, then set the R1.10 URL base) and the fine-grained token secret (contents: write on that repo only). Then the version bump; last step a fresh-HOME bootstrap on the Mac.
 3. The merge report (PR body and notice) SHALL carry R10.1 verbatim.
 4. Closeout SHALL list follow-ups the human can ask for, at least: a bootstrap opt-out env switch (Q8 (b): not in this spec, product change).
+5. The merge report (PR body and human notice) SHALL list both P8 behaviour changes and the new flag (foreman 2026-11-26, msg_538356b9c2a2): (1) `pernix daemon uninstall --purge` keeps `<data>` holding `install.lock` and `uninstalled` instead of removing it; (2) `pernix daemon uninstall` writes the uninstall marker and `pernix daemon install` clears it; (3) new `pernix daemon install --respect-uninstall`.
+
+### Requirement 11: Respect an explicit uninstall
+
+Sources: foreman request-changes msg_b4e16a210f20 (design RK7 rejected: "after an explicit 'pernix daemon uninstall' the next session must NOT reinstall the service"); P8 uninstall/purge (`service/design.md:293-307`, `crates/pernix-svc/src/purge.rs` `UNINSTALL`, `KNOWN`, `uninstall`); P8 install S2 (`service/design.md:272`).
+
+**User Story:** As a user who ran `pernix daemon uninstall`, I want the plugin to leave Pernix uninstalled, so that my action is respected without a new switch.
+
+#### Acceptance Criteria
+
+1. WHEN `pernix daemon uninstall` (with or without `--purge`) succeeds THEN it SHALL, as its last step under the install lock, write the marker `<data>/uninstalled` (0600; `<data>` created 0700 when absent), where `<data>` is the P8 data dir: `$HOME/.pernix` on macOS and Linux, `%USERPROFILE%\.pernix` on Windows. IF uninstall fails THEN it SHALL write no marker.
+2. `--purge` SHALL keep the marker and `install.lock`, SHALL NOT list them as unknown entries, and SHALL keep `<data>` holding only those two; every other purge rule stays as merged.
+3. WHEN `pernix daemon install` runs without `--respect-uninstall` THEN, after taking the install lock and before any other change, it SHALL delete the marker (absent is fine); IF deletion fails THEN it SHALL change nothing and exit 5 naming the marker.
+4. WHEN `pernix daemon install --respect-uninstall` runs AND the marker is a regular file THEN it SHALL change nothing, print `skipped: uninstalled by the user`, exit 0. IF the marker's state cannot be read (metadata error other than not found, or not a regular file) THEN it SHALL change nothing and exit 5 naming the marker (fail closed).
+5. WHEN the marker is absent THEN `--respect-uninstall` SHALL behave exactly as plain install, so upgrades of an installed service are unaffected.
+6. The bootstrap `--hook` and `--run` paths SHALL check the marker before any download and SHALL pass `--respect-uninstall` to `daemon install`; a present marker SHALL mean no download, no install, no output. The foreground bootstrap SHALL neither check the marker nor pass the flag (an explicit run is the user's intent), so its install clears the marker.
+7. IF the marker exists but is not a readable regular file, or `<data>` exists but cannot be searched THEN the hook SHALL not install and SHALL print one line `pernix: cannot read uninstall marker <path>; not installing`, again in every later session until fixed; a `--run` that finds this SHALL report the same line in the next session (R5.11).
+8. The bootstrap SHALL never write or delete the marker; only `daemon uninstall` writes it and only `daemon install` deletes it.
+9. Tests: `pernix-svc` unit and `pernix-daemon/tests` (fake manager, scratch HOME) SHALL prove R11.1-R11.5 (uninstall writes marker; purge keeps it and the dir; plain install clears it; flagged install skips with marker, fails closed on an unreadable marker, installs and upgrades without one); R9.5 SHALL prove R11.6-R11.7.
+10. WHEN `pernix daemon uninstall --purge` succeeds THEN its output SHALL include exactly one line saying the uninstall marker is kept and how to remove it (delete the data dir, or reinstall with `pernix daemon install`); exact text in design.md DR14 (foreman 2026-11-26, msg_538356b9c2a2).
+11. The existing purge tests (`crates/pernix-svc/src/purge.rs` `purge_keeps_unknown_entries`, `crates/pernix-daemon/tests/svc_uninstall.rs` `purge_removes_known_and_keeps_unknown` and the other purge cases) SHALL be updated, not deleted, and SHALL still prove every other file is gone: after `--purge` the data dir holds exactly `install.lock` and `uninstalled` plus any unknown entries (foreman 2026-11-26, msg_538356b9c2a2).
 
 ## Non-Functional Requirements
 
 ### Code Architecture and Modularity
 - xtask stays a dev tool, not shipped (`platform-skeleton/design.md:113`). Release logic in xtask, platform glue in the two bootstrap scripts, hook scripts thin (call the bootstrap).
-- No daemon or CLI crate changes (NG3).
+- No daemon or CLI crate changes beyond the R11 uninstall marker (NG3).
 
 ### Performance
 - Up-to-date SessionStart (R5.2): no network, one `pernixd --version` spawn, under 200 ms on the Mac (measured in R9.5).
-- Hook foreground check ≤ 1 s (Q9 (a)).
+- Hook ≤ 1 s, network up or down (Q9 (a), R7.6). Detached run ≤ 300 s total (R5.14).
 
 ### Security
 - Integrity = SHA-256 pinned in the plugin, checked before any execute (`architecture.md:265`). HTTPS for real URLs.
@@ -243,6 +266,7 @@ Sources: human ruling O1 ("merge report says so"); `plan.md:60`.
 ### Reliability
 - Bootstrap failure never blocks a session (R7.3). Interrupted download leaves no partial install (R5.9, R5.13; P8 S1 recovery).
 - Concurrent sessions in two harnesses (`architecture.md:289-290`): one install, others silent (R5.7-R5.8).
+- An explicit uninstall is never undone by a session start (R11); a marker that cannot be read fails closed (R11.7).
 
 ### Usability
 - At most one line per session (`architecture.md:275`); silent when up to date.
