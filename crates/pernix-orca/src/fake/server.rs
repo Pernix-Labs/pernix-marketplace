@@ -364,7 +364,7 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
             }
         }
     };
-    let default = fixtures.join(format!("{}.json", method.name()));
+    let default = default_fixture(&fixtures, method, req.params);
     match script {
         None => (none, reply(&env, &default)),
         Some(Script::Fixture(path)) => (none, reply(&env, &fixtures.join(path))),
@@ -400,6 +400,43 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
         }
         Some(Script::NotJson) => (none, b"fake: this is not json\n".to_vec()),
     }
+}
+
+/// Synthetic catalog fixtures (C13), the default when `fixtures` has no file for a catalog method.
+const CATALOG: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/fixtures/orca/catalog"
+);
+
+/// `<fixtures>/<method>.json`; catalog methods fall back to `installed.json` and
+/// `models-<agent>.json` (the `agent` param) in `CATALOG`.
+fn default_fixture(fixtures: &Path, method: Method, params: &[u8]) -> PathBuf {
+    let own = fixtures.join(format!("{}.json", method.name()));
+    let catalog = Path::new(CATALOG);
+    match method {
+        _ if own.exists() => own,
+        Method::AgentsInstalled => catalog.join("installed.json"),
+        Method::ModelCatalog => {
+            let agent = param(params, b"agent").unwrap_or_default();
+            catalog.join(format!("models-{}.json", String::from_utf8_lossy(agent)))
+        }
+        _ => own,
+    }
+}
+
+/// Inner bytes of the top-level string param `key`.
+fn param<'a>(params: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+    let mut sc = Scanner::new(params).ok()?;
+    if sc.next_token().ok()? != Some(Token::ObjStart) {
+        return None;
+    }
+    while let Some(k) = sc.next_key().ok()? {
+        let v = sc.skip_value().ok()?;
+        if k.bytes(params) == key {
+            return inner(v.bytes(params));
+        }
+    }
+    None
 }
 
 /// `terminal.show` fixture is `{handle: result}`: the entry named by any string in `params`.

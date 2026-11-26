@@ -43,7 +43,8 @@ impl Sections {
     pub const RUNS: Sections = Sections(1 << 6);
     pub const REPOS: Sections = Sections(1 << 7);
     pub const PROJECTS: Sections = Sections(1 << 8);
-    pub const ALL: Sections = Sections((1 << 9) - 1);
+    pub const CATALOG: Sections = Sections(1 << 9);
+    pub const ALL: Sections = Sections((1 << 10) - 1);
 
     pub fn contains(self, other: Sections) -> bool {
         self.0 & other.0 == other.0
@@ -217,6 +218,56 @@ pub struct Message {
     pub read: Option<bool>,
 }
 
+/// One enabled agent of `preflight.installedAgents` (R12.1). Socket rows carry no `name`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledAgent {
+    /// `[a-z0-9-]{1,24}` (`AgentName`).
+    pub id: Box<str>,
+    pub name: Option<Box<str>>,
+    pub is_default: bool,
+}
+
+/// One model of an agent's catalog (R12.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogModel {
+    /// `[a-z0-9.-]{1,32}` (`ModelName`): the `worker-start --model` value.
+    pub id: Box<str>,
+    pub label: Option<Box<str>>,
+    pub is_default: bool,
+    /// Orca's effort `value` strings in Orca order, 1-16 ASCII bytes, unmapped (R-3b).
+    pub efforts: Box<[Box<str>]>,
+}
+
+/// Why an agent has no catalog this round (design D22).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CatalogMiss {
+    /// Orca answered with an error (`ErrorKind::Remote`), e.g. `savedOnly` not supported.
+    Refused { code: Box<str>, message: Box<str> },
+    /// Unknown answer shape (`Shape` or `Protocol`).
+    Shape,
+    /// `complete: false`, `listingInProgress: true` or `origin: "unknown"` (probe F6).
+    Incomplete,
+    /// Connect, timeout or discovery failure.
+    Unreachable,
+}
+
+/// One installed agent's catalog. `miss` set: this round's read failed and `models` are the last
+/// good round's (empty if none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentModels {
+    pub agent: Box<str>,
+    pub models: Box<[CatalogModel]>,
+    pub miss: Option<CatalogMiss>,
+}
+
+/// Installed agents (Orca order) and one catalog entry per agent read, in the same order.
+/// A read list with no agents is `agents` empty with `read_at` set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Catalog {
+    pub agents: Box<[InstalledAgent]>,
+    pub models: Box<[AgentModels]>,
+}
+
 /// Immutable view of every section. Clones share the `Arc`ed rows (R7.2).
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -229,6 +280,7 @@ pub struct Snapshot {
     pub runs: Section<[Run]>,
     pub repos: Section<[Repo]>,
     pub projects: Section<[Project]>,
+    pub catalog: Section<Catalog>,
 }
 
 impl Snapshot {
@@ -244,6 +296,7 @@ impl Snapshot {
             runs: Section::new(Arc::new([])),
             repos: Section::new(Arc::new([])),
             projects: Section::new(Arc::new([])),
+            catalog: Section::new(Arc::new(Catalog::default())),
         }
     }
 }
@@ -260,7 +313,8 @@ mod tests {
         assert!(s.contains(Sections::RUNS));
         assert!(!s.contains(Sections::RUNS | Sections::REPOS));
         assert!(Sections::ALL.contains(Sections::PROJECTS | Sections::STATUS));
-        assert!(!Sections::ALL.contains(Sections(1 << 9)));
+        assert!(Sections::ALL.contains(Sections::CATALOG));
+        assert!(!Sections::ALL.contains(Sections(1 << 10)));
     }
 
     #[test]

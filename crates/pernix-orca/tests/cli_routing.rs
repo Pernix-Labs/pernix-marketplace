@@ -276,7 +276,7 @@ fn socket_down_cli_reachable_is_all_cli_at_the_floors() {
     assert_eq!(routed, capable);
     assert_eq!(
         off.iter().map(|(m, _)| *m).collect::<Vec<_>>(),
-        [Method::TerminalShow]
+        [Method::TerminalShow, Method::ModelCatalog]
     );
     let hour = 3600 * S;
     let end = run_until(&mut r, 0, hour);
@@ -290,6 +290,7 @@ fn socket_down_cli_reachable_is_all_cli_at_the_floors() {
         ("orchestration run-list", 600),
         ("repo list", 1800),
         ("project list", 1800),
+        ("agent installed", 1800),
     ] {
         assert_eq!(env.spawned(prefix), 3600 / floor + 1, "{prefix}");
     }
@@ -298,7 +299,7 @@ fn socket_down_cli_reachable_is_all_cli_at_the_floors() {
     let total = env.log().len() as u64;
     assert_eq!(r.stats().cli_spawns, total);
     // Fully CLI-routed budget: <= 0.94 spawns/min sustained (first reads at 0 excluded).
-    let sustained = total - 8;
+    let sustained = total - 9;
     assert!(sustained * 100 <= 94 * 60, "{sustained} spawns in 60 min");
     assert!(matches!(r.state(), OrcaState::Degraded { .. }));
     let s = r.snapshot();

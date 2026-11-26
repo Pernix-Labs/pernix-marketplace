@@ -1,0 +1,1 @@
+{"ok":true,"result":{"agents":[{"id":"claude","name":"Claude","default":true},{"id":"codex","name":"Codex","default":false,"extra":1},{"id":"Not An Id","name":"Bad"},{"name":"No id"}]}}

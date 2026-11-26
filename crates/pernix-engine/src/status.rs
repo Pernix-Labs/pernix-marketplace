@@ -260,6 +260,8 @@ fn method_word(m: Method) -> &'static str {
         Method::RunList => "run-list",
         Method::RepoList => "repo-list",
         Method::ProjectList => "project-list",
+        Method::AgentsInstalled => "agents-installed",
+        Method::ModelCatalog => "model-catalog",
         Method::CliStatus => "cli-status",
     }
 }

@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-/// Every Orca read Pernix makes. The 9 socket methods of R3.1 plus the CLI `status` probe (DD8).
+/// Every Orca read Pernix makes. The 9 socket methods of R3.1, the 2 catalog rows (R12, C13) and
+/// the CLI `status` probe (DD8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Method {
     StatusGet,
@@ -14,6 +15,10 @@ pub enum Method {
     RunList,
     RepoList,
     ProjectList,
+    /// `preflight.installedAgents`; CLI `orca agent installed --json` (FD2).
+    AgentsInstalled,
+    /// `agentSession.modelCatalog`, one saved-only call per installed agent (FD3, probe F6).
+    ModelCatalog,
     /// `orca status --json`: CLI liveness probe while the socket is down. No socket name.
     CliStatus,
 }
@@ -37,7 +42,7 @@ pub struct NotAllowed;
 
 struct Row {
     socket: Option<&'static str>,
-    /// Static params object. Dynamic parts (terminal handle, cursor) are added by the client.
+    /// Static params object. Dynamic parts (terminal handle, cursor, agent) are added by the client.
     params: &'static [u8],
     tier: Tier,
     timeout_ms: u32,
@@ -140,14 +145,29 @@ const TABLE: [Row; Method::COUNT] = [
         Some(&["project", "list"]),
         Some(1800),
     ),
+    row(
+        Some("preflight.installedAgents"),
+        b"{}",
+        Tier::T2b,
+        Some(&["agent", "installed"]),
+        Some(1800),
+    ),
+    // `savedOnly`: a read without it starts a catalog listing in Orca on every poll (probe F6).
+    row(
+        Some("agentSession.modelCatalog"),
+        b"{\"savedOnly\":true}",
+        Tier::T2b,
+        None,
+        None,
+    ),
     row(None, b"{}", Tier::Probe, Some(&["status"]), Some(1800)),
 ];
 
 impl Method {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 12;
 
-    /// The 9 socket methods of R3.1, in table order.
-    pub const ALL: [Method; 9] = [
+    /// The 11 socket methods (R3.1 + C13), in table order.
+    pub const ALL: [Method; 11] = [
         Method::StatusGet,
         Method::TerminalList,
         Method::Inbox,
@@ -157,6 +177,8 @@ impl Method {
         Method::RunList,
         Method::RepoList,
         Method::ProjectList,
+        Method::AgentsInstalled,
+        Method::ModelCatalog,
     ];
 
     fn row(self) -> &'static Row {
@@ -245,6 +267,8 @@ mod tests {
                 "orchestration.runList",
                 "repo.list",
                 "project.list",
+                "preflight.installedAgents",
+                "agentSession.modelCatalog",
             ]
             .map(Some)
         );
@@ -280,6 +304,8 @@ mod tests {
         assert_eq!(Method::from_name("orchestration.check"), Err(NotAllowed));
         assert_eq!(Method::from_name("worktree.list"), Err(NotAllowed));
         assert_eq!(Method::from_name(""), Err(NotAllowed));
+        assert_eq!(Method::from_name("agentSession.list"), Err(NotAllowed));
+        assert_eq!(Method::from_name("preflight.check"), Err(NotAllowed));
         for m in Method::ALL {
             assert_eq!(Method::from_name(m.name()), Ok(m));
         }
@@ -298,7 +324,7 @@ mod tests {
         );
         let full: Vec<_> = Method::ALL.into_iter().filter(|m| m.cli_full()).collect();
         assert_eq!(full, [Method::Inbox, Method::WorkerList, Method::RunList]);
-        let floors = [1800, 300, 600, 300, 0, 300, 600, 1800, 1800, 1800];
+        let floors = [1800, 300, 600, 300, 0, 300, 600, 1800, 1800, 1800, 0, 1800];
         for (m, f) in Method::ALL
             .into_iter()
             .chain([Method::CliStatus])
@@ -310,5 +336,12 @@ mod tests {
             Method::TerminalList.params(),
             b"{\"includeVisualLayouts\":false}"
         );
+        assert_eq!(
+            Method::AgentsInstalled.cli_args(),
+            Some(&["agent", "installed"][..])
+        );
+        assert_eq!(Method::ModelCatalog.cli_args(), None);
+        // F6 / FD3: saved-only, never `relist` or `waitForListing`.
+        assert_eq!(Method::ModelCatalog.params(), b"{\"savedOnly\":true}");
     }
 }
