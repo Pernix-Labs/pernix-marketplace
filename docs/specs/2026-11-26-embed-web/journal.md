@@ -52,3 +52,4 @@ run: run_d4d7ae349d94
 - 2026-11-26T10:17:19Z verdict — coord 7 APPROVE
 - 2026-11-26T10:30:12Z verdict — coord 3 APPROVE
 - 2026-11-26T10:30:12Z note — verify 3 nits: real_embedded uses runtime Path::exists; R2.1 API rows assert not-html/no-store/no-encoding, unchanged API behaviour otherwise rests on existing route tests
+- 2026-11-26T10:30:22Z note — coord 8 dispatched ctx_b0cabf2f3ec1 on cef44b7
