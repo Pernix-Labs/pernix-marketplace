@@ -67,3 +67,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:58:00Z note — coord 5 approved round 2; verify-6 dispatched
 - 2026-11-26T06:03:42Z rework-minted — coord 6 round 1, task task_94627c6d0ea6
 - 2026-11-26T06:03:54Z note — verify-6 REJECT (registry Path REG_EXPAND_SZ, body download not deadline-bounded, Process.Start failure not one line); rework task_94627c6d0ea6; design amendments to list at verdict: DR12 registry read/write, ps1 download chunk loop bounded by remaining time, ps1 Process-based install with one-line failure, 0.5 s probe watchdog
+- 2026-11-26T06:07:52Z worker_done — coord 6, sha d88eb6d7faf5056056ad84fb35f055792a82a124, rework 1: raw registry Path, chunked deadline-bounded download, one-line start failure; ps1 13/13
+- 2026-11-26T06:07:52Z verify-minted — coord 6 round 2, task task_14299ecbbc2a
+- 2026-11-26T06:08:01Z note — coord 6 rework merged (d88eb6d); verify-6 round 2 dispatched; coord 8 held until 6 and 7 approved
