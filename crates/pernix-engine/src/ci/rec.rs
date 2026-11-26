@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use pernix_model::wire::CiRecState;
-use pernix_model::{Ci, GitSha, ItemId, Millis, PrState};
+use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
 use super::map::{AggCtx, Ask, Decision, Obs, decide, parse};
@@ -319,7 +319,15 @@ impl Recorder {
                             p.no_access = false;
                             p.mismatch = *mismatch;
                             p.running = Some(*running);
-                            if p.running.unwrap_or(pr.ci == Ci::Pending) {
+                            // D6: the stored ci after this poll's record, if any.
+                            let ci = match &d {
+                                Decision::Record {
+                                    kind: CommandKind::RecordCi { ci, .. },
+                                    ..
+                                } => *ci,
+                                _ => pr.ci,
+                            };
+                            if *running || ci == Ci::Pending {
                                 FAST
                             } else {
                                 SLOW
@@ -343,23 +351,23 @@ impl Recorder {
         if f.token_ok() {
             l.stalls = 0;
         }
+        let w = LADDER
+            .get(usize::from(l.streak))
+            .copied()
+            .unwrap_or(LADDER[LADDER.len() - 1]);
+        let rung = w - w / 10 + spread(w / 5, entropy);
         let wait = match f {
             Fail::GhMissing | Fail::Auth => AUTH_WAIT,
             Fail::TokenStall => {
                 l.stalls = l.stalls.saturating_add(1);
                 (STALL_BASE << u32::from(l.stalls - 1).min(4)).min(STALL_CAP)
             }
-            Fail::RateLimited { until: Some(u) } => (u.0 - now.0).clamp(0, RATE_CAP),
+            // A reset at or before our clock (clock skew) must not re-poll at once (D7).
+            Fail::RateLimited { until: Some(u) } => (u.0 - now.0).max(rung).min(RATE_CAP),
             Fail::RateLimited { until: None }
             | Fail::Offline
             | Fail::BadOutput
-            | Fail::Cancelled => {
-                let w = LADDER
-                    .get(usize::from(l.streak))
-                    .copied()
-                    .unwrap_or(LADDER[LADDER.len() - 1]);
-                w - w / 10 + spread(w / 5, entropy)
-            }
+            | Fail::Cancelled => rung,
         };
         l.streak = l.streak.saturating_add(1);
         l.fail = Some(f);
@@ -381,18 +389,12 @@ impl Recorder {
             next: None,
             until: None,
         };
-        for p in self
-            .polls
-            .values()
-            .filter(|p| p.t.slot == slot && !p.skip_repo)
-        {
+        for p in self.polls.values().filter(|p| p.t.slot == slot && p.live()) {
             s.items += 1;
             s.head_mismatch += u32::from(p.mismatch);
             let l = login(&self.logins, &p.t.login);
-            if !p.closed {
-                let e = effective(&self.logins, p);
-                s.next = Some(s.next.map_or(e, |n| n.min(e)));
-            }
+            let e = effective(&self.logins, p);
+            s.next = Some(s.next.map_or(e, |n| n.min(e)));
             s.last_ok = s.last_ok.max(l.and_then(|l| l.last_ok));
             let state = match l.and_then(|l| l.fail) {
                 Some(Fail::GhMissing) => CiRecState::GhMissing,
@@ -553,6 +555,44 @@ mod tests {
     }
 
     #[test]
+    fn stored_pending_polls_fast_with_zero_checks_or_head_mismatch() {
+        let st = pending();
+        let other_head = String::from_utf8(body(&[&[PASS]], None))
+            .unwrap()
+            .replace(&"a".repeat(40), &"b".repeat(40))
+            .into_bytes();
+        for b in [body(&[&[]], None), other_head] {
+            let mut r = Recorder::default();
+            r.note(id(1), Some(target("alpha")), T0, 0);
+            let now = at(T0, FIRST);
+            let round = r.round(now, gh).unwrap();
+            r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
+            assert_eq!(poll_due(&r, 1), at(now, FAST));
+            // Polled again 60 s later: still fast while stored ci is pending.
+            let now = at(now, FAST);
+            let round = r.round(now, gh).unwrap();
+            r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
+            assert_eq!(poll_due(&r, 1), at(now, FAST));
+        }
+    }
+
+    #[test]
+    fn status_skips_closed_polls() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        r.note(id(2), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let merged = br#"{"data":{"i0":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"i1":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
+        let st = pending();
+        let round = r.round(now, gh).unwrap();
+        let ds = r.fold(&round, Ok(merged), now, MID, |_| Some(&st));
+        assert_eq!(ds.len(), 2);
+        assert_eq!(r.status(0), None, "only closed polls: no ci status");
+        r.note(id(3), Some(target("alpha")), now, 0);
+        assert_eq!(r.status(0).unwrap().items, 1, "closed polls not counted");
+    }
+
+    #[test]
     fn fast_after_early_red_while_running() {
         let mut r = Recorder::default();
         r.note(id(1), Some(target("alpha")), T0, 0);
@@ -669,6 +709,19 @@ mod tests {
     }
 
     #[test]
+    fn rate_limit_reset_in_past_waits_ladder_rung() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        for (m, past) in [(1, 0), (2, 5 * MIN)] {
+            let until = Some(at(now, -past));
+            cycle(&mut r, now, Err(Fail::RateLimited { until }), MID);
+            assert_eq!(r.due(), Some(at(now, m * MIN)), "rung {m} min");
+            now = at(now, m * MIN);
+        }
+    }
+
+    #[test]
     fn low_remaining_slows_x4() {
         let mut r = Recorder::default();
         r.note(id(1), Some(target("alpha")), T0, 0);
@@ -714,7 +767,7 @@ mod tests {
         r.note(id(1), Some(target("alpha")), T0, 0);
         let t1 = at(T0, 30 * MIN);
         assert_eq!(ci_at(&mut r, t1, &zero, &mut st), Ci::Pending);
-        assert_eq!(poll_due(&r, 1), at(t1, SLOW));
+        assert_eq!(poll_due(&r, 1), at(t1, FAST), "stored pending: 60 s");
         assert_eq!(
             ci_at(&mut r, at(t1, SLOW - SEC), &zero, &mut st),
             Ci::Pending

@@ -406,8 +406,15 @@ impl Core {
         });
         self.rederive(&ids, true);
         // Slots and own logins may have changed: re-note kept items so targets follow (R1.3, R1.4).
+        // Only `Pr` items can be targets; the rest are dropped without a disk read (R5.1).
         for id in kept {
-            if let Ok((_, item)) = self.load(id) {
+            let pr = self
+                .index
+                .index(id)
+                .is_some_and(|ix| self.index.get(ix).status == pernix_model::Status::Pr);
+            if !pr {
+                self.ci.note(id, None, now, 0);
+            } else if let Ok((_, item)) = self.load(id) {
                 self.note_ci(&item, true);
             }
         }

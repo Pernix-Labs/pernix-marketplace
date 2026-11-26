@@ -63,7 +63,7 @@ pub fn run(
     // Both drains done disconnects the channel; a held pipe times out instead.
     let _ = eof.recv_timeout(DRAIN_GRACE);
     let take =
-        |b: &Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap_or_else(|e| e.into_inner()));
+        |b: &Arc<Mutex<Buf>>| std::mem::take(&mut b.lock().unwrap_or_else(|e| e.into_inner()).0);
     Ok(Some(Out {
         code,
         stdout: take(&stdout),
@@ -71,9 +71,21 @@ pub fn run(
     }))
 }
 
+/// Drained pipe bytes, zeroed on drop: output never taken (a killed token read) is not left in
+/// freed memory.
+#[derive(Default)]
+struct Buf(Vec<u8>);
+
+impl Drop for Buf {
+    fn drop(&mut self) {
+        self.0.fill(0);
+        std::hint::black_box(&self.0);
+    }
+}
+
 /// Reads `pipe` to EOF into the shared buffer; dropping `eof` at the end wakes `wait`.
-fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> Arc<Mutex<Vec<u8>>> {
-    let buf = Arc::new(Mutex::new(Vec::new()));
+fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> Arc<Mutex<Buf>> {
+    let buf = Arc::new(Mutex::new(Buf::default()));
     let out = Arc::clone(&buf);
     thread::spawn(move || {
         if let Some(mut p) = pipe {
@@ -84,11 +96,14 @@ fn drain(pipe: Option<impl Read + Send + 'static>, eof: Sender<()>) -> Arc<Mutex
                     Ok(n) => out
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
+                        .0
                         .extend_from_slice(&chunk[..n]),
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(_) => break,
                 }
             }
+            chunk.fill(0);
+            std::hint::black_box(&chunk);
         }
         drop(eof);
     });
