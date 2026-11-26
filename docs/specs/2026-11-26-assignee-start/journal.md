@@ -163,3 +163,6 @@ run: run_5b283a995bc1
 - 2026-11-26T20:22:54Z worker_done — coord 13, sha c9f530eb5fad273656333c4b3fd493c60b290a38, start requests ruled H|FM, StartRequested flag, ItemView.startRequest filled, HEARTBEAT_GRACE shared; web arms; entry 39987 B
 - 2026-11-26T20:22:54Z verify-minted — coord 13 round 1, task task_85d4b49a5c69
 - 2026-11-26T20:23:15Z note — coord 13 merged (c9f530e); verify 13 task_85d4b49a5c69 (spec-13v); coord 20 ctx_38dd6dc048e2 (spec-20)
+- 2026-11-26T20:49:32Z worker_done — coord 20, sha 8142cea7ede3954146c160d095332fb09e56486e, Effort open value, old fingerprints pinned, W1+W2; build.rs one-line test fix outside Files
+- 2026-11-26T20:49:32Z verify-minted — coord 20 round 1, task task_6587651f84a8
+- 2026-11-26T20:49:32Z note — coord 20 merged (8142cea); verify 20 task_6587651f84a8 queued (slot: verify 13 running)
