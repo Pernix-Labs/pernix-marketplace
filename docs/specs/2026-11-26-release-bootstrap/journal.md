@@ -17,3 +17,5 @@ run: run_3f311a80c91b
 - 2026-11-26T04:55:32Z note — dag dispatched to A: task_1aaf73cba00d dispatch ctx_4ca39e3bc10e
 - 2026-11-26T04:58:40Z gate — ask gate on task_1aaf73cba00d (status completed): approve tasks.md (9 tasks, validate-dag OK)
 - 2026-11-26T04:58:58Z gate — tasks.md approve (foreman, msg_2d271be94e3f): deviation + per-task target dirs accepted; task 5 shas from official actions/* repos read-only with tag recorded; after task 9 assisted-review, verifier on fix commits, PR + verdict ask with R-to-test table
+- 2026-11-26T04:59:01Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_3f311a80c91b/dag-map.json)
+- 2026-11-26T04:59:48Z note — standards.md += binding safety block (brief: put these lines in every task); DAG re-materialized
