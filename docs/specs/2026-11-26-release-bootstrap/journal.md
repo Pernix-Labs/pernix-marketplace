@@ -40,3 +40,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:30:41Z note — coord 4 failed: permission check refused .gitattributes linguist-generated edit; staged in spec-4 (17 files); ask msg_d9b8cbc96dcb
 - 2026-11-26T05:30:47Z note — coord 5 dispatched (spec-5)
 - 2026-11-26T05:30:58Z note — foreman msg_d9b8cbc96dcb: O2, drop .gitattributes line; retry coord 4 commit-only in spec-4 with [comment-verbosity-ok] at next free slot (2 live: 5, 7); accepted departures: 0.5 s probe watchdog (amendment), effective limit in deadline line
+- 2026-11-26T05:33:32Z worker_done — coord 5, sha 0bd1372d9cb722f6ecdb31f1386dc64e61ce54ce, release.yml + 8 static tests; checkout v7.0.1, upload-artifact v7.0.2, download-artifact v8.0.2
+- 2026-11-26T05:33:32Z verify-minted — coord 5 round 1, task task_d97015704948
+- 2026-11-26T05:34:03Z note — coord 5 merged (0bd1372), verify task_d97015704948 queued; coord 4 commit-only task_c8da81ef4d31 ctx_ad60445b0129 in spec-4
