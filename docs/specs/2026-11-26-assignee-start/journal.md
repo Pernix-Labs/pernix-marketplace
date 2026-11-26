@@ -136,3 +136,10 @@ run: run_5b283a995bc1
 - 2026-11-26T19:00:02Z gate — rev 3.2 record-only approved by C under foreman msg_b96dc66cb4ac (no gate): R-3c, task 21 (Deps 15; 12 Deps 15,21); D3a outcome_unknown attention reuses Attention/NoHeartbeat from record time, memory-only (RK12); StartPlan --repo already = repo root, task 21 pins it by test
 - 2026-11-26T19:00:11Z dag-materialized — 1 created, 8 replaced, 0 orphaned, 4 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
 - 2026-11-26T19:00:21Z note — re-materialized rev 3.2: 21 task_6443e4b4938b, 12 task_d05a7b9f4566, 13 task_2fa2cea98953, 20 task_0e388abcb493, 10.2 task_cfae8b3e4815, 10.3 task_0ec49694cf94, 18 task_87607241d05e, 19 task_38495b83c645, 17 task_b6997940a03d; superseded rev 3.1 ids cancelled
+- 2026-11-26T19:04:24Z rework-minted — coord 10.1 round 1, task task_224769fa148c
+- 2026-11-26T19:04:35Z note — verify 10.1 REJECT (off route leaves agents without CatalogMiss Unreachable; reorder not published); rework task_224769fa148c worktree spec-10-1-rework1
+- 2026-11-26T19:08:59Z worker_done — coord 10.1, sha 492ce66ccfde787a2b36f6a9e87c1b3a4226be54, rework 1: off route -> Unreachable miss per agent; reorder publishes
+- 2026-11-26T19:09:00Z verify-minted — coord 10.1 round 2, task task_581a222583c1
+- 2026-11-26T19:09:05Z note — 10.1 rework 1 merged (492ce66); verify round 2 task_581a222583c1 (spec-10-1v2)
+- 2026-11-26T19:12:04Z verdict — coord 10.1 APPROVE
+- 2026-11-26T19:12:04Z note — verify 10.1 round 2 APPROVE; non-blocking: installed-agent reorder does not republish (no requirement); listed for closeout limits
