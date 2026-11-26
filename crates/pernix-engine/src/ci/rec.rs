@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use pernix_model::wire::CiRecState;
-use pernix_model::{Ci, GitSha, ItemId, Millis, PrState};
+use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
 use super::map::{AggCtx, Ask, Decision, Obs, decide, parse};
@@ -319,7 +319,15 @@ impl Recorder {
                             p.no_access = false;
                             p.mismatch = *mismatch;
                             p.running = Some(*running);
-                            if p.running.unwrap_or(pr.ci == Ci::Pending) {
+                            // D6: the stored ci after this poll's record, if any.
+                            let ci = match &d {
+                                Decision::Record {
+                                    kind: CommandKind::RecordCi { ci, .. },
+                                    ..
+                                } => *ci,
+                                _ => pr.ci,
+                            };
+                            if *running || ci == Ci::Pending {
                                 FAST
                             } else {
                                 SLOW
@@ -553,6 +561,28 @@ mod tests {
     }
 
     #[test]
+    fn stored_pending_polls_fast_with_zero_checks_or_head_mismatch() {
+        let st = pending();
+        let other_head = String::from_utf8(body(&[&[PASS]], None))
+            .unwrap()
+            .replace(&"a".repeat(40), &"b".repeat(40))
+            .into_bytes();
+        for b in [body(&[&[]], None), other_head] {
+            let mut r = Recorder::default();
+            r.note(id(1), Some(target("alpha")), T0, 0);
+            let now = at(T0, FIRST);
+            let round = r.round(now, gh).unwrap();
+            r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
+            assert_eq!(poll_due(&r, 1), at(now, FAST));
+            // Polled again 60 s later: still fast while stored ci is pending.
+            let now = at(now, FAST);
+            let round = r.round(now, gh).unwrap();
+            r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
+            assert_eq!(poll_due(&r, 1), at(now, FAST));
+        }
+    }
+
+    #[test]
     fn fast_after_early_red_while_running() {
         let mut r = Recorder::default();
         r.note(id(1), Some(target("alpha")), T0, 0);
@@ -714,7 +744,7 @@ mod tests {
         r.note(id(1), Some(target("alpha")), T0, 0);
         let t1 = at(T0, 30 * MIN);
         assert_eq!(ci_at(&mut r, t1, &zero, &mut st), Ci::Pending);
-        assert_eq!(poll_due(&r, 1), at(t1, SLOW));
+        assert_eq!(poll_due(&r, 1), at(t1, FAST), "stored pending: 60 s");
         assert_eq!(
             ci_at(&mut r, at(t1, SLOW - SEC), &zero, &mut st),
             Ci::Pending
