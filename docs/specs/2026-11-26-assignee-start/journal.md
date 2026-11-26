@@ -181,3 +181,4 @@ run: run_5b283a995bc1
 - 2026-11-26T21:55:13Z worker_done — coord 10.3, sha f5c52b1e49a94875e71600a710ed0546d41a3c49, Orca-read matrix, D22 modes/reasons, last-good agents.json, fallback argv; 12 deviations in report-10.3.txt
 - 2026-11-26T21:55:13Z verify-minted — coord 10.3 round 1, task task_01a03b8c907b
 - 2026-11-26T21:55:18Z note — coord 10.3 merged (f5c52b1); full report (12 deviations, MT-MATRIX-1/2 text) saved at .claude/orca-spec/runs/run_5b283a995bc1/report-10.3.txt for closeout; verify 10.3 task_01a03b8c907b (spec-10-3v)
+- 2026-11-26T21:55:42Z note — coord 18 dispatched ctx_ffaf9a750d33 (spec-18)
