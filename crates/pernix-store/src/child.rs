@@ -74,7 +74,7 @@ pub fn run(
 /// Drained pipe bytes, zeroed on drop: output never taken (a killed token read) is not left in
 /// freed memory.
 #[derive(Default)]
-struct Buf(Vec<u8>);
+pub(crate) struct Buf(pub(crate) Vec<u8>);
 
 impl Drop for Buf {
     fn drop(&mut self) {

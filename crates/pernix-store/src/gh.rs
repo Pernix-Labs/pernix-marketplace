@@ -13,7 +13,7 @@ use pernix_model::Millis;
 use serde_json::Value;
 
 use crate::GitEnv;
-use crate::child::{self, Out};
+use crate::child::{self, Buf, Out};
 use crate::text::parse_utc_seconds;
 
 /// Why a round failed (mirrors the engine's `ci::Fail`).
@@ -156,13 +156,14 @@ impl Gh {
         let out = self
             .spawn(&bin, &read, None, None, self.token_limit, cancel)?
             .ok_or(Fail::TokenStall)?;
-        let mut tok = out.stdout;
+        // Zeroed on drop, so an unwind out of the query spawn also clears it (R2.2).
+        let tok = Buf(out.stdout);
         let old_gh = head(&out.stderr).contains("unknown flag: --user");
-        let token = std::str::from_utf8(&tok)
+        let token = std::str::from_utf8(&tok.0)
             .map(str::trim)
             .ok()
             .filter(|t| out.code == Some(0) && !t.is_empty());
-        let res = match token {
+        match token {
             _ if old_gh => Err(Fail::GhMissing),
             None => Err(Fail::Auth),
             Some(t) => {
@@ -170,10 +171,7 @@ impl Gh {
                 self.spawn(&bin, &query, Some(t), Some(body), self.query_limit, cancel)
                     .and_then(|o| classify(o.ok_or(Fail::Offline)?))
             }
-        };
-        tok.fill(0);
-        std::hint::black_box(&tok);
-        res
+        }
     }
 }
 
