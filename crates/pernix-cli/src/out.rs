@@ -5,13 +5,14 @@
 use std::fmt::Write as _;
 use std::io::{self, Write};
 
+use pernix_model::error::PreFailure;
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail,
-    Health, ItemPath, ItemView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins,
-    PushPolicy, ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges, SealPathView,
-    SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    Health, InProgressView, ItemPath, ItemView, LoginBound, MatrixSource, MoveVerdictView, Notes,
+    OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges,
+    SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
-use pernix_model::{Effort, FlagSet, Millis, Op, RuleError};
+use pernix_model::{Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -37,6 +38,10 @@ pub enum Shape {
     ReadMark,
     /// `agents`: one line per matrix agent.
     Agents,
+    /// `item start` record-only forms: applied, or the limit line at the in-progress limit (D17).
+    Start(ItemId),
+    /// `limit`, `limit set`: `in-progress: <count>/<limit>`.
+    Limit,
     Other,
 }
 
@@ -83,7 +88,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
     match shape {
         Shape::Board => board(out, &decode(&v)?),
         Shape::Item => item(out, &decode(&v)?, o),
-        Shape::Applied => applied(out, &decode(&v)?, o),
+        Shape::Applied | Shape::Start(_) => applied(out, &decode(&v)?, o),
         Shape::Notes => notes(out, &decode(&v)?, o),
         Shape::Staged => {
             let s: Staged = decode(&v)?;
@@ -129,6 +134,10 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
         Shape::Agents => agents(out, &decode(&v)?, o.now),
+        Shape::Limit => {
+            let l: InProgressView = decode(&v)?;
+            w(writeln!(out, "in-progress: {}/{}", l.count, l.limit))
+        }
         Shape::Other => other(out, &v),
     }
 }
@@ -823,6 +832,17 @@ fn variant<T: Serialize>(v: &T) -> String {
 
 /// [`error`], except `item restore`'s human-only refusal prints restore text (Q-D1).
 pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Local> {
+    if let Shape::Start(id) = shape {
+        let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+        if let Some((count, limit)) = limit_full(&decode(&v)?) {
+            w(writeln!(
+                err,
+                "In-progress item limit reached ({count}/{limit}): {id} not started. \
+                 Use --force only on clear human instruction, an urgent request or a blocker."
+            ))?;
+            return Ok(crate::exit::Start::LimitReached.code());
+        }
+    }
     if shape == Shape::Restore {
         let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
         let e: Error<'_> = decode(&v)?;
@@ -855,6 +875,21 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
     error(err, body)
 }
 
+/// `(count, limit)` of a refusal whose primary failure is `CapacityFull`. Only `Start` checks
+/// capacity, so this is always a start refused at the in-progress limit (D17).
+fn limit_full(e: &Error<'_>) -> Option<(u16, u16)> {
+    match &e.detail {
+        ErrorDetail::Rule(r) => match &**r {
+            RuleError::Preconditions(p) => match p.primary {
+                PreFailure::CapacityFull { running, cap } => Some((running, cap)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// `wire::Error` body -> `<kind>: <message>` plus detail lines; returns the exit code.
 pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
@@ -881,6 +916,9 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
             }
         }
         _ => {}
+    }
+    if limit_full(&e).is_some() {
+        return Ok(crate::exit::Start::LimitReached.code());
     }
     Ok(crate::exit::code(e.kind))
 }
@@ -1084,6 +1122,7 @@ mod tests {
             ],
             projects: None,
             agents: None,
+            in_progress: None,
         };
         let body = serde_json::to_vec(&s).unwrap();
         let mut o = Vec::new();
@@ -1158,6 +1197,7 @@ mod tests {
             repos: vec![],
             projects: None,
             agents: None,
+            in_progress: None,
         };
         let run = |s: &SystemStatus<'_>| {
             let mut o = Vec::new();

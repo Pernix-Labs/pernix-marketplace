@@ -177,6 +177,8 @@ pub enum Cmd {
     System,
     /// Agent matrix: agents, models, efforts, recommended models. GET /api/agents
     Agents,
+    /// In-progress item limit and count. GET /api/limit
+    Limit(LimitArgs),
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -187,6 +189,18 @@ pub enum Cmd {
     /// Stream events, mail and state lines. GET /api/events, POST /api/watch/acks
     #[command(override_help = crate::watch::HELP)]
     Watch(WatchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct LimitArgs {
+    #[command(subcommand)]
+    pub set: Option<LimitSet>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LimitSet {
+    /// Set the limit (human or foreman), 1-99. PUT /api/limit
+    Set { n: u16 },
 }
 
 #[derive(Debug, Subcommand)]
@@ -363,6 +377,17 @@ pub struct Start {
     /// Reason for starting past full capacity.
     #[arg(long, conflicts_with = "restart")]
     pub capacity_override: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["capacity_override", "restart"],
+        help = "Start even when the in-progress item limit is reached. Use only on clear human \
+                instruction, an urgent request or a blocker. Recorded in the item history with \
+                you as the actor."
+    )]
+    pub force: bool,
+    /// Why the limit is overridden (with --force).
+    #[arg(long, requires = "force")]
+    pub reason: Option<String>,
     /// Restart the open assignment: it ends failed with --cause; the status stays.
     #[arg(long, requires = "cause", conflicts_with = "human")]
     pub restart: bool,

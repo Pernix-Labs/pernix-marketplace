@@ -45,6 +45,19 @@ pub fn spawns(s: &cli::Start) -> bool {
         && s.model.is_none()
 }
 
+/// History reason of a bare `--force`.
+pub const FORCE_REASON: &str = "in-progress limit overridden (--force)";
+
+/// `capacityOverride` and its flag: `--capacity-override <reason>`, or `--force [--reason]`
+/// (FD12 O3).
+pub fn capacity_reason(s: &cli::Start) -> Option<(&'static str, &str)> {
+    match (&s.capacity_override, s.force) {
+        (Some(r), _) => Some(("--capacity-override", r)),
+        (None, true) => Some(("--reason", s.reason.as_deref().unwrap_or(FORCE_REASON))),
+        (None, false) => None,
+    }
+}
+
 /// Record key: one per dispatch, so a retried record replays (R4.6, R4.9).
 pub fn record_key(d: &DispatchId) -> Option<IdemKey> {
     parse_idem_key(&format!("start-{d}")).ok()
@@ -139,10 +152,13 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let cap = match s.capacity_override.as_deref().map(check_reason).transpose() {
+    let cap = match capacity_reason(s)
+        .map(|(flag, r)| check_reason(r).map_err(|e| (flag, e)))
+        .transpose()
+    {
         Ok(c) => c,
-        Err(e) => {
-            let _ = writeln!(err, "invalid value for '--capacity-override': {e:?}");
+        Err((flag, e)) => {
+            let _ = writeln!(err, "invalid value for '{flag}': {e:?}");
             return Local::Usage.code();
         }
     };
@@ -326,20 +342,28 @@ pub fn run(
             0
         }
         r => {
-            let unavailable = match &r {
+            let (unavailable, full) = match &r {
                 Ok((h, b)) => {
-                    let _ = refused(h, b, global, out, err);
-                    error_kind(b) == Some(ErrorKind::Unavailable)
+                    let _ = refused(h, b, Shape::Applied, global, out, err);
+                    (
+                        error_kind(b) == Some(ErrorKind::Unavailable),
+                        rule_is(b, |r| {
+                            matches!(r, RuleError::Preconditions(p)
+                                if matches!(p.primary, PreFailure::CapacityFull { .. }))
+                        }),
+                    )
                 }
                 Err(_) => {
                     let _ = writeln!(err, "connection to pernixd lost");
-                    false
+                    (false, false)
                 }
             };
             // shortcut: Rust string quoting of the cause, not shell quoting; fine for one-line causes.
             let restart = cause.map_or_else(String::new, |c| format!(" --restart --cause {c:?}"));
+            // The limit was lowered after the check (D17): the retry needs `--force`.
+            let force = if full { " --force" } else { "" };
             let retry = format!(
-                "pernix item start {} --dispatch {} --task {} --handle {}{restart}",
+                "pernix item start {} --dispatch {} --task {} --handle {}{restart}{force}",
                 s.id, rec.dispatch, rec.task, rec.terminal
             );
             let _ = writeln!(
@@ -437,7 +461,7 @@ fn start_refused(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let code = refused(head, body, global, out, err);
+    let code = refused(head, body, Shape::Start(id), global, out, err);
     let not_allowed = rule_is(body, |r| {
         matches!(
             r,
@@ -566,6 +590,7 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
 fn refused(
     head: &Head,
     body: &[u8],
+    shape: Shape,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -579,7 +604,7 @@ fn refused(
         let _ = out::json(out, body);
         return code.unwrap_or_else(|l| l.code());
     }
-    out::refusal(err, body, Shape::Applied).unwrap_or_else(|l| {
+    out::refusal(err, body, shape).unwrap_or_else(|l| {
         let _ = writeln!(err, "internal: undecodable error body from pernixd");
         l.code()
     })
@@ -700,6 +725,7 @@ mod tests {
     fn spawns_only_without_receipt_flags() {
         assert!(spawns(&start(&[])));
         assert!(spawns(&start(&["--capacity-override", "r"])));
+        assert!(spawns(&start(&["--force", "--reason", "urgent"])));
         assert!(spawns(&start(&["--restart", "--cause", "terminal gone"])));
         assert!(!spawns(&start(&["--human"])));
         assert!(!spawns(&start(&["--dispatch", "ctx_000000000001"])));

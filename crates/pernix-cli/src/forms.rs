@@ -25,6 +25,8 @@ pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
 pub const START: (&str, &str) = ("POST", "/api/items/{id}/start");
 pub const AGENTS: (&str, &str) = ("GET", "/api/agents");
+pub const LIMIT: (&str, &str) = ("GET", "/api/limit");
+pub const LIMIT_SET: (&str, &str) = ("PUT", "/api/limit");
 pub const READ: (&str, &str) = ("POST", "/api/items/{id}/threads/{th}/read");
 pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
 pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
@@ -132,6 +134,8 @@ pub const FORMS: &[Form] = &[
     f(&["render"], RENDER),
     f(&["system"], SYSTEM),
     f(&["agents"], AGENTS),
+    f(&["limit"], LIMIT),
+    f(&["limit", "set"], LIMIT_SET),
     f(&["repo", "push"], PUSH_POLICY),
     f(&["repo", "sync"], SYNC),
     f(&["orca", "read-now"], READ_NOW),

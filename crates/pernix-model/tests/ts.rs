@@ -14,8 +14,8 @@ use pernix_model::wire::{
     AgentMatrixView, Applied, Board, BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView,
     EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
     Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
-    RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken, Staged,
-    SystemStatus, WatchAck, WatchHello, WatchLine,
+    RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
+    SetLimit, Staged, SystemStatus, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -39,6 +39,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         RepoRequest,
         LoginRequest,
         LoginsRequest,
+        SetLimit,
         CreateItem,
         CommandKind,
         Health<'static>,

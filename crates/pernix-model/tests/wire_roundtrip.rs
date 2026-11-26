@@ -628,7 +628,30 @@ fn item_board_events() {
                 },
             ],
             at: Millis(2),
+            in_progress: Some(InProgressView { count: 2, limit: 3 }),
         }
+    );
+    roundtrip!(
+        Board,
+        Board {
+            entries: vec![],
+            at: Millis(2),
+            in_progress: None,
+        }
+    );
+    roundtrip!(InProgressView, InProgressView { count: 4, limit: 3 });
+    roundtrip!(
+        SetLimit,
+        SetLimit {
+            in_progress_limit: 99
+        }
+    );
+    assert_eq!(
+        serde_json::to_string(&SetLimit {
+            in_progress_limit: 3
+        })
+        .unwrap(),
+        r#"{"inProgressLimit":3}"#
     );
     roundtrip!(
         Notes,
@@ -734,6 +757,7 @@ fn system_status() {
             read_at: Some(Millis(8)),
             reason: Some(Cow::Borrowed(TRICKY)),
         }),
+        in_progress: Some(InProgressView { count: 1, limit: 3 }),
     };
     roundtrip!(
         SystemStatus,
@@ -755,6 +779,7 @@ fn system_status() {
         SystemStatus {
             projects: None,
             agents: None,
+            in_progress: None,
             ..status(OrcaStateView::Unsupported {
                 app_version: None,
                 reasons: vec![mr],

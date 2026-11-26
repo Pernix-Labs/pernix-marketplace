@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use common::support::Daemon;
 use common::support::serve_catalog;
@@ -771,4 +771,170 @@ fn stale_effort_passed_or_omitted() {
             .unwrap();
         assert_eq!(a.replace(spec, "@SPEC"), want);
     }
+}
+
+const LIMIT_RULE: &str =
+    "Use --force only on clear human instruction, an urgent request or a blocker.";
+
+/// Record-only receipt start of `id` on the worker terminal (no `orca`).
+fn record_only<'a>(id: &'a str, dispatch: &'a str, w: &'a str) -> Vec<&'a str> {
+    vec![
+        "item",
+        "start",
+        id,
+        "--dispatch",
+        dispatch,
+        "--task",
+        TASK,
+        "--worktree",
+        WORKTREE,
+        "--handle",
+        w,
+        "--agent",
+        "claude",
+        "--model",
+        "opus-5.5",
+    ]
+}
+
+/// Limit 1 filled by a record-only start of a first item (no `orca` run).
+fn full_world(tag: &str) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    let (d, fakes, orca, main) = start_world(tag);
+    let first = planned(&d, &fakes, "Full");
+    expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+    let w = handle(WORKER);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &record_only(&first, CTX, &w));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+    (d, fakes, orca, main)
+}
+
+/// R13.4, D17: at the limit the start flow and the record-only form exit 22 with the limit
+/// line; nothing spawned, no prompt file, no lease kept, the item unchanged.
+#[test]
+fn limit_reached_warns_exit_22() {
+    let (d, fakes, orca, main) = full_world("start-limit");
+    let id = planned(&d, &fakes, "Over");
+    ready(&orca, &id, "Over", &main);
+    let env = fm_env(&d, Some(&orca));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 22, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(
+        err,
+        format!("In-progress item limit reached (1/1): {id} not started. {LIMIT_RULE}\n")
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert!(prompt_files(&d).is_empty());
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+
+    let (code, out, _) = run(&d, &fakes, &env, &["--json", "item", "start", &id]);
+    assert_eq!(code, 22, "{out}");
+    assert!(out.contains("capacity-full"), "{out}");
+
+    let w = handle(WORKER);
+    let (code, _, err) = run(&d, &fakes, &env, &record_only(&id, "ctx_000000000002", &w));
+    assert_eq!(code, 22, "{err}");
+    assert!(
+        err.contains("In-progress item limit reached (1/1)"),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// R13.5: `--force` starts above the limit; history records `override` of `capacity` with the
+/// caller as event actor and the default or given reason.
+#[test]
+fn force_starts_and_records_override() {
+    let (d, fakes, orca, main) = full_world("start-force");
+    let env = fm_env(&d, Some(&orca));
+    let fm = handle(FM);
+    for (title, extra, reason) in [
+        ("Forced", &[][..], "in-progress limit overridden (--force)"),
+        ("Urgent", &["--reason", "urgent fix"][..], "urgent fix"),
+    ] {
+        let id = planned(&d, &fakes, title);
+        ready(&orca, &id, title, &main);
+        let mut args = vec!["item", "start", &id, "--force"];
+        args.extend_from_slice(extra);
+        let (code, _, err) = run(&d, &fakes, &env, &args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+        let v = show(&d, &fakes, &id);
+        let ev = v["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["op"]["override"]["of"] == "capacity")
+            .unwrap_or_else(|| panic!("no override event: {v}"));
+        assert_eq!(ev["op"]["override"]["reason"], reason, "{ev}");
+        assert!(ev["actor"].to_string().contains(&fm), "{ev}");
+    }
+    assert_eq!(orca_starts(&orca).len(), 2);
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 3/1\n");
+    // `--force` and `--capacity-override` are one concept: given together, a usage error.
+    let (code, _, _) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "start",
+            "it_0123456789",
+            "--force",
+            "--capacity-override",
+            "r",
+        ],
+    );
+    assert_eq!(code, 2);
+}
+
+/// R13.6: the `--force` help text.
+#[test]
+fn force_help_text() {
+    let (d, fakes, _, _) = start_world("start-force-help");
+    let out = expect(&d, &fakes, &[], &["item", "start", "--help"], 0);
+    assert!(
+        out.contains(
+            "Start even when the in-progress item limit is reached. Use only on clear human \
+             instruction, an urgent request or a blocker. Recorded in the item history with you \
+             as the actor."
+        ),
+        "{out}"
+    );
+}
+
+/// R13.9: two starts of different items at one below the limit: exactly one `worker-start`,
+/// the other exits 22 at the check.
+#[test]
+fn concurrent_starts_respect_limit() {
+    let (d, fakes, orca, main) = start_world("start-limit-race");
+    expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+    let (a, b) = (planned(&d, &fakes, "One"), planned(&d, &fakes, "Two"));
+    let fixture = receipt_fixture("ready.json");
+    let cfg = format!(
+        "sleep-ms 3000\n{}\t{f}\t0\n{}\t{f}\t0\n",
+        worker_argv(&a, "One", &main, 1),
+        worker_argv(&b, "Two", &main, 1),
+        f = fixture.display()
+    );
+    std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
+    let env = fm_env(&d, Some(&orca));
+    let (x, y) = std::thread::scope(|s| {
+        let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &a]));
+        let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &b]));
+        (one.join().unwrap(), two.join().unwrap())
+    });
+    let mut codes = [x.0, y.0];
+    codes.sort_unstable();
+    assert_eq!(codes, [0, 22], "{x:?} {y:?}");
+    let loser = if x.0 == 22 { &x } else { &y };
+    assert!(
+        loser.2.contains("In-progress item limit reached (1/1)"),
+        "{loser:?}"
+    );
+    assert_eq!(orca_starts(&orca).len(), 1);
 }

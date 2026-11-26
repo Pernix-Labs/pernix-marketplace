@@ -13,7 +13,7 @@ use pernix_model::text::{
     check_reason, check_title, check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
+    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest, SetLimit,
     StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
@@ -243,6 +243,20 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::Agents => {
             p.steps.push(Step::Read(Route::new(forms::AGENTS, None)));
             p.shape = Shape::Agents;
+        }
+        Cmd::Limit(l) => {
+            match l.set {
+                None => p.steps.push(Step::Read(Route::new(forms::LIMIT, None))),
+                Some(cli::LimitSet::Set { n }) => p.steps.push(mutate(
+                    forms::LIMIT_SET,
+                    None,
+                    &SetLimit {
+                        in_progress_limit: n,
+                    },
+                    vec![],
+                )),
+            }
+            p.shape = Shape::Limit;
         }
         Cmd::Open(o) => {
             p.steps.push(empty(forms::TOKEN));
@@ -500,11 +514,10 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             p.steps.push(command(m.id, &kind, vec![]));
         }
         I::Start(s) => {
-            let cap = opt(
-                "--capacity-override",
-                check_reason,
-                s.capacity_override.as_ref(),
-            )?;
+            let cap = crate::start::capacity_reason(s)
+                .map(|(flag, r)| check(flag, check_reason, r).map(Into::into))
+                .transpose()?;
+            p.shape = Shape::Start(s.id);
             let cause = opt("--cause", check_reason, s.cause.as_ref())?;
             let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
                 .then_some((s.dispatch, s.task, s.handle));
