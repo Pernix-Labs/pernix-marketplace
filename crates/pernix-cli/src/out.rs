@@ -702,6 +702,12 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
                 c.last_ok.map_or_else(|| "never".into(), |m| since(now, m)),
                 c.next.map_or_else(|| "-".into(), |m| age(m.0 - now))
             );
+            if c.head_mismatch > 0 {
+                let _ = write!(t, " mismatch {}", c.head_mismatch);
+            }
+            if let Some(u) = c.until {
+                let _ = write!(t, " until {}", age(u.0 - now));
+            }
         }
         t.push('\n');
         if let Some(command) = r.ci.and_then(|c| c.command) {

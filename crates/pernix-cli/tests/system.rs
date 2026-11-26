@@ -182,4 +182,50 @@ async fn system_ci_suffix_and_json() {
         Some(&"  run: gh auth login --hostname github.com"),
         "{text}"
     );
+
+    // R5.3: the human line also shows head mismatch and the rate-limit end.
+    let json_ci = |d: &Daemon, want: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let v = roundtrip!(
+                SystemStatus<'_>,
+                expect(d, &fakes, &[], &["--json", "system"], 0)
+            );
+            let ci = v["repos"][0]["ci"].clone();
+            if ci["state"] == want {
+                break ci;
+            }
+            assert!(Instant::now() < deadline, "never {want}: {v}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let bodies = d.scratch.root.join("bodies");
+    std::fs::create_dir_all(&bodies).unwrap();
+    let green = std::fs::read_to_string(common::support::gh_fixture("green.json")).unwrap();
+    let other = bodies.join("other-head.json");
+    std::fs::write(
+        &other,
+        green.replace(common::support::CI_HEAD, &"1".repeat(40)),
+    )
+    .unwrap();
+    let rate = bodies.join("rate.json");
+    let limited = r#"{"errors":[{"type":"RATE_LIMITED","message":"limit"}],
+        "data":{"rateLimit":{"limit":5000,"remaining":0,"resetAt":"2026-01-01T02:00:00Z"}}}"#;
+    std::fs::write(&rate, limited).unwrap();
+    let gh_ok = |p: &std::path::Path| common::support::gh_ok(p.to_str().unwrap(), 0);
+    d.gh(&gh_ok(&other));
+    d.ci_advance(&h, 31 * 60_000).await;
+    assert_eq!(json_ci(&d, "polling")["headMismatch"], 1);
+    d.gh(&gh_ok(&rate));
+    d.ci_advance(&h, 61_000).await;
+    let ci = json_ci(&d, "rate-limited");
+    assert!(ci["until"].is_number(), "{ci}");
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("repo r1  "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains("  ci rate-limited items 1 "), "{text}");
+    assert!(line.contains(" mismatch 1"), "{text}");
+    assert!(line.contains(" until "), "{text}");
 }
