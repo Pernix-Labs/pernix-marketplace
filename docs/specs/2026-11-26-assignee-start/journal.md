@@ -122,3 +122,8 @@ run: run_5b283a995bc1
 - 2026-11-26T18:33:38Z gate — rev 3.1 approve (foreman, ask msg_124aee2f2721): W1+W2 web edits granted (only those); Effort Low|Medium|High|Other(string), PROTOCOL 2; closeout lists forward-skew limit; W4 seam: effort picker offers Orca-listed efforts for the chosen model
 - 2026-11-26T18:33:45Z dag-materialized — 1 created, 6 replaced, 0 orphaned, 5 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
 - 2026-11-26T18:33:52Z note — re-materialized rev 3.1: 10.1 task_caede90c1e30, 10.2 task_0651c31adea8, 10.3 task_93d00e855f6d, 17 task_e45b66578d0a, 18 task_2bb4776f65d8, 19 task_72690ff59ca5, 20 task_bde677f137a6 (new); superseded rev 3 ids cancelled. Next: 10.1 when a slot frees (15 and verify 14 running)
+- 2026-11-26T18:37:45Z verdict — coord 14 APPROVE
+- 2026-11-26T18:37:45Z note — verify 14 APPROVE; pnpm lockfile error is global pnpm 10.30.3 vs pinned 12.18.0 (packageManager), lockfile fine: evidence uses the pinned pnpm; nits: liveness.rs duplicates watch::ev_frame, attention_events signature (open, changed)
+- 2026-11-26T18:37:50Z note — coord 10.1 dispatched ctx_59cd81ef0b3e (worktree spec-10-1)
+- 2026-11-26T18:39:21Z note — foreman msg_015930ef7f4a (Orca 1.4.278 probe): F2 fixture states, F3 failure parse, F4 no --full + starting/outcome_unknown recording, F5 installedAgents bare strings + settings, F6 modelCatalog savedOnly/no listing/unknown=no catalog, (d) --repo must be repo root. F5/F6 sent to running 10.1; F2/F3/F4/(d) -> new fix task 21 + record-only doc amendment rev 3.2
+- 2026-11-26T18:39:39Z note — ask msg_b96dc66cb4ac: plan for probe findings (F5/F6 in 10.1; F2/F3/F4/(d) new task 21 after 15 before 12; F4 non-ready receipts recorded with warning, no auto-retry; rev 3.2 record-only)
