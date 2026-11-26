@@ -72,3 +72,5 @@ run: run_3f311a80c91b
 - 2026-11-26T06:08:01Z note — coord 6 rework merged (d88eb6d); verify-6 round 2 dispatched; coord 8 held until 6 and 7 approved
 - 2026-11-26T06:10:39Z verdict — coord 6 APPROVE
 - 2026-11-26T06:10:39Z note — coord 6 approved round 2
+- 2026-11-26T06:12:07Z verdict — coord 7 APPROVE
+- 2026-11-26T06:12:07Z note — coord 7 approved; residuals for closeout: no marker when plain uninstall skips a not-a-pernix default dir (pernix never installed there); swap.rs S2 generic metadata-error branch untested
