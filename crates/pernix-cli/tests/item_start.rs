@@ -938,3 +938,48 @@ fn concurrent_starts_respect_limit() {
     );
     assert_eq!(orca_starts(&orca).len(), 1);
 }
+
+/// D17, R5.6: the check passed and `worker-start` ran, then the limit was lowered: the record
+/// phase is refused `CapacityFull`, exit 21, and the retry line carries `--force`. The refused
+/// record keeps no lease (the count is the other item only) and the item is unchanged.
+#[test]
+fn record_phase_capacity_full_exits_21_with_force_hint() {
+    let (d, fakes, orca, main) = start_world("start-record-full");
+    let first = planned(&d, &fakes, "Full");
+    expect(&d, &fakes, &[], &["limit", "set", "2"], 0);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &record_only(&first, CTX, &handle(WORKER)));
+    assert_eq!(code, 0, "{err}");
+    let id = planned(&d, &fakes, "Late");
+    let cfg = format!(
+        "sleep-ms 3000\n{}\t{}\t0\n",
+        worker_argv(&id, "Late", &main, 1),
+        receipt_fixture("ready.json").display()
+    );
+    std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
+    let (code, out, err) = std::thread::scope(|s| {
+        let start = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
+        // The check passed once its lease counts; lower the limit while `worker-start` sleeps.
+        while expect(&d, &fakes, &[], &["limit"], 0) != "in-progress: 2/2\n" {
+            assert!(!start.is_finished(), "start ended before its lease showed");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+        start.join().unwrap()
+    });
+    assert_eq!(code, 21, "{out}{err}");
+    assert_eq!(orca_starts(&orca).len(), 1);
+    let rec: Value =
+        serde_json::from_slice(&std::fs::read(receipt_fixture("ready.json")).unwrap()).unwrap();
+    let r = &rec["result"];
+    let retry = format!(
+        "pernix item start {id} --dispatch {} --task {} --handle {} --force",
+        r["dispatchId"].as_str().unwrap(),
+        r["taskId"].as_str().unwrap(),
+        r["terminal"].as_str().unwrap()
+    );
+    assert!(err.contains("worker started, not recorded"), "{err}");
+    assert!(err.contains(&format!("record it with: {retry}\n")), "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+}
