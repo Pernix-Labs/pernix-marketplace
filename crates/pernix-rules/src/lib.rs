@@ -197,7 +197,13 @@ fn check<B: Board>(
             start::check_cancel(item, reason.as_deref(), by)?;
             Plan::CancelStartRequest
         }
-        C::Restart(a) => Plan::Restart(restart::check(item, &a.cause, Some(&a.start), by)?),
+        C::Restart(a) => Plan::Restart(restart::check(
+            item,
+            &a.cause,
+            Some(&a.start),
+            by,
+            ctx.board.matrix(),
+        )?),
     })
 }
 

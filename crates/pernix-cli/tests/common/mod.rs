@@ -415,8 +415,9 @@ pub fn receipt_fixture(name: &str) -> PathBuf {
 /// The `worker-start` argv (D2) the CLI sends for a planned one-off `id` titled `title`
 /// (claude, opus-5.5, effort high, caller `00` outside the item's repo: `new-top-level`).
 pub fn worker_argv(id: &str, title: &str, repo: &Path, n: u32) -> String {
+    // `--model` is the matrix model id as-is (C1 rev 3); placeholder ids until task 10.3.
     format!(
-        "orchestration worker-start --spec-file @SPEC --agent claude --model claude-opus-5-5 \
+        "orchestration worker-start --spec-file @SPEC --agent claude --model opus-5.5 \
          --effort high --worktree new-top-level --repo path:{} --name {id}-{n} \
          --task-title {id} {title} --from {} --timeout-ms 120000 --json",
         repo.display(),

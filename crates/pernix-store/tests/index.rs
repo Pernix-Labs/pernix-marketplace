@@ -16,6 +16,7 @@ use pernix_model::{
     Assignee, Dependency, Item, ItemId, ItemType, Millis, RepoKey, SealCheck, Skips, Stage, Status,
     Until,
 };
+use pernix_rules::matrix::Matrix;
 use pernix_rules::{Board, Summary, counts_toward_cap};
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{
@@ -257,7 +258,7 @@ fn put_needs_no_disk_read() {
 }
 
 /// P5's adapter (D14): `Board` over `Index` without a store -> rules edge.
-struct IndexBoard<'a>(&'a Index);
+struct IndexBoard<'a>(&'a Index, Matrix);
 
 impl Board for IndexBoard<'_> {
     fn len(&self) -> u32 {
@@ -290,6 +291,9 @@ impl Board for IndexBoard<'_> {
             .count();
         u16::try_from(n).unwrap()
     }
+    fn matrix(&self) -> &Matrix {
+        &self.1
+    }
 }
 
 #[test]
@@ -317,7 +321,7 @@ fn board_adapter_matches_rules() {
         }
     }
     let ix = scan(&[&repo]);
-    let board = IndexBoard(&ix);
+    let board = IndexBoard(&ix, Matrix::placeholder());
     assert_eq!(board.len() as usize, items.len());
     let mut running = 0;
     for it in &items {

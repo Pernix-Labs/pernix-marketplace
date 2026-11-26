@@ -1,5 +1,6 @@
 //! Read-only board view, apply context and id minting (design D5, D10).
 
+use crate::matrix::Matrix;
 use pernix_model::{
     ActorRef, Channel, Dependency, Id, IdemKey, Item, ItemId, ItemType, Millis, Op, RepoKey,
     RuleError, Status,
@@ -27,6 +28,8 @@ pub trait Board {
     fn deps(&self, ix: u32) -> &[Dependency];
     /// Items of `repo` that count toward the running cap (`counts_toward_cap`).
     fn running(&self, repo: &RepoKey) -> u16;
+    /// Agent matrix the create, edit and start checks read (design D14).
+    fn matrix(&self) -> &Matrix;
 }
 
 /// Everything `apply` reads besides the item: time, entropy, board, running cap.

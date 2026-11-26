@@ -30,7 +30,6 @@ pub fn check<B: Board>(
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
-    let _ = ctx;
     use CommandKind as C;
     let human = by.roles.contains(Role::H);
     match kind {
@@ -50,12 +49,12 @@ pub fn check<B: Board>(
             };
             planning_only(item, field)?;
             allow(by, H_FM, Action::EditAgentModel)?;
-            in_matrix(item, agent.as_ref(), model.as_ref(), item.effort)?;
+            in_matrix(item, agent.as_ref(), model.as_ref(), item.effort, ctx)?;
         }
         C::EditEffort { effort } => {
             planning_only(item, Field::Effort)?;
             allow(by, H_FM, Action::EditEffort)?;
-            in_matrix(item, item.agent.as_ref(), None, *effort)?;
+            in_matrix(item, item.agent.as_ref(), item.model.as_ref(), *effort, ctx)?;
         }
         C::EditType { .. } => {
             planning_only(item, Field::Type)?;
@@ -103,13 +102,17 @@ pub fn check<B: Board>(
 }
 
 /// Matrix check of the new values, refused as the item's start row (design C1).
-fn in_matrix(
+fn in_matrix<B: Board>(
     item: &Item,
     agent: Option<&AgentName>,
     model: Option<&ModelName>,
     effort: Option<Effort>,
+    ctx: &Ctx<'_, B>,
 ) -> Result<(), RuleError> {
-    matrix::check(agent.map(|a| a.as_str()), model.map(|m| m.as_str()), effort)
+    let m = model.map(|m| m.as_str());
+    ctx.board
+        .matrix()
+        .check(agent.map(|a| a.as_str()), m, effort, false)
         .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 

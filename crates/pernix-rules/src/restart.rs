@@ -8,7 +8,7 @@ use pernix_model::{
 };
 
 use crate::board::Stamp;
-use crate::matrix;
+use crate::matrix::{self, Matrix};
 use crate::roles::{By, intern_agent, primary};
 use crate::table::open_assignment;
 
@@ -20,7 +20,7 @@ pub struct Plan(usize);
 
 /// Specifying / In Progress with an open record, and the item's agent and model pass the matrix.
 /// Shared by the restart request and the start dry run.
-pub(crate) fn check_target(item: &Item) -> Result<usize, RuleError> {
+pub(crate) fn check_target(item: &Item, m: &Matrix) -> Result<usize, RuleError> {
     if !matches!(item.status, Status::Specifying | Status::InProgress) {
         return Err(RuleError::WrongStage {
             action: Action::Start,
@@ -34,11 +34,17 @@ pub(crate) fn check_target(item: &Item) -> Result<usize, RuleError> {
     let agent = item
         .agent
         .ok_or_else(|| matrix::refusal(row, PreFailure::AgentMissing))?;
-    let model = item
-        .model
-        .ok_or_else(|| matrix::refusal(row, PreFailure::ModelMissing))?;
-    matrix::check(Some(agent.as_str()), Some(model.as_str()), item.effort)
-        .map_err(|f| matrix::refusal(row, f))?;
+    // An agent without a model choice starts without one (R12.7).
+    if item.model.is_none() && m.model_required(agent.as_str()) {
+        return Err(matrix::refusal(row, PreFailure::ModelMissing));
+    }
+    m.check(
+        Some(agent.as_str()),
+        item.model.as_ref().map(|x| x.as_str()),
+        item.effort,
+        true,
+    )
+    .map_err(|f| matrix::refusal(row, f))?;
     Ok(open)
 }
 
@@ -48,6 +54,7 @@ pub(crate) fn check(
     cause: &str,
     receipt: Option<&AssignmentStart>,
     by: &By<'_>,
+    m: &Matrix,
 ) -> Result<Plan, RuleError> {
     if !RESTART_BY.intersects(by.roles) {
         return Err(RuleError::ActorNotAllowed {
@@ -55,7 +62,7 @@ pub(crate) fn check(
             action: Action::Start,
         });
     }
-    let open = check_target(item)?;
+    let open = check_target(item, m)?;
     check_reason(cause)?;
     if let Some(s) = receipt {
         check_worktree_path(&s.worktree)?;
