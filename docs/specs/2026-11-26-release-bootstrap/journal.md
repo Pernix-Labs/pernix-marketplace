@@ -70,3 +70,5 @@ run: run_3f311a80c91b
 - 2026-11-26T06:07:52Z worker_done — coord 6, sha d88eb6d7faf5056056ad84fb35f055792a82a124, rework 1: raw registry Path, chunked deadline-bounded download, one-line start failure; ps1 13/13
 - 2026-11-26T06:07:52Z verify-minted — coord 6 round 2, task task_14299ecbbc2a
 - 2026-11-26T06:08:01Z note — coord 6 rework merged (d88eb6d); verify-6 round 2 dispatched; coord 8 held until 6 and 7 approved
+- 2026-11-26T06:10:39Z verdict — coord 6 APPROVE
+- 2026-11-26T06:10:39Z note — coord 6 approved round 2
