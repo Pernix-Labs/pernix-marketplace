@@ -13,7 +13,13 @@ const lines = text.split('\n')
 
 // Built from parts so this file never holds the literals it scans for.
 const NAME = 'pernix' + '-releases'
-const ALLOWED = ['actions/checkout', 'actions/upload-artifact', 'actions/download-artifact']
+const ALLOWED = [
+  'actions/checkout',
+  'actions/upload-artifact',
+  'actions/download-artifact',
+  'pnpm/action-setup',
+  'actions/setup-node',
+]
 
 // Files this spec adds (tasks.md Files lists); ones a later task has not landed yet are skipped.
 const SPEC_FILES = [
@@ -72,16 +78,16 @@ function jobs() {
   return out
 }
 
-// Every `run:` command, folding `run: |` blocks.
-function runs() {
+// Every `run:` command, folding `run: |` blocks; `src` limits the scan to those lines.
+function runs(src = lines) {
   const out = []
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*)(?:- )?run:\s*(.*)$/.exec(lines[i])
+  for (let i = 0; i < src.length; i++) {
+    const m = /^(\s*)(?:- )?run:\s*(.*)$/.exec(src[i])
     if (!m || m[2] === '') continue // `defaults: run:` mapping, not a command
     if (m[2] === '|' || m[2] === '>') {
-      const base = indent(lines[i])
-      for (let j = i + 1; j < lines.length && (lines[j] === '' || indent(lines[j]) > base); j++) {
-        if (lines[j].trim()) out.push(lines[j].trim())
+      const base = indent(src[i])
+      for (let j = i + 1; j < src.length && (src[j] === '' || indent(src[j]) > base); j++) {
+        if (src[j].trim()) out.push(src[j].trim())
       }
     } else out.push(m[2])
   }
@@ -100,7 +106,7 @@ test('tag push is the only trigger', () => {
   }
 })
 
-test('uses pinned to the three allowed actions', () => {
+test('uses pinned to the allowed actions', () => {
   const uses = lines.filter((l) => /^\s*(- )?uses:/.test(l))
   assert.ok(uses.length > 0)
   const seen = new Set()
@@ -115,7 +121,7 @@ test('uses pinned to the three allowed actions', () => {
 
 test('every job has timeout-minutes', () => {
   const js = jobs()
-  assert.deepEqual([...js.keys()], ['tag', 'build', 'assemble', 'publish'])
+  assert.deepEqual([...js.keys()], ['tag', 'web', 'build', 'assemble', 'publish'])
   for (const [name, body] of js) {
     assert.ok(
       body.some((l) => /^ {4}timeout-minutes: \d+$/.test(l)),
@@ -141,6 +147,7 @@ test('no PERNIX_LIVE_SVC', () => {
 })
 
 test('every cargo run is cargo xtask', () => {
+  const rest = [...jobs()].filter(([n]) => n !== 'web').flatMap(([, b]) => b)
   const cargo = runs().filter((r) => /\bcargo\b/.test(r))
   assert.ok(cargo.length >= 4)
   for (const r of cargo) {
@@ -149,8 +156,11 @@ test('every cargo run is cargo xtask', () => {
   for (const cmd of ['tag-check', 'dist', 'sums', 'manifest']) {
     assert.ok(cargo.some((r) => r.startsWith(`cargo xtask ${cmd} `)), `missing ${cmd}`)
   }
-  // Anything else is toolchain setup or the gh release step.
-  for (const r of runs().filter((r) => !/\bcargo\b/.test(r))) {
+  // Exception (embed-web R7.6): only the web job may run pnpm, exactly these two commands.
+  assert.deepEqual(runs(jobs().get('web')), ['pnpm --dir web install --frozen-lockfile', 'pnpm --dir web run build'])
+  for (const r of runs(rest)) assert.doesNotMatch(r, /\b(node|npm|npx|pnpm)\b/, r)
+  // Anything else outside web is toolchain setup or the gh release step.
+  for (const r of runs(rest).filter((r) => !/\bcargo\b/.test(r))) {
     assert.match(r, /^(rustup toolchain install|rustup target add \$\{\{ matrix\.target \}\}|gh release create )/, r)
   }
 })
@@ -202,6 +212,11 @@ test('token only in a job without checkout or cargo', () => {
   for (const bad of ['actions/checkout', 'cargo', 'rustup']) assert.ok(!body.includes(bad), `publish names ${bad}`)
 })
 
+test('web job holds no secret and no cargo', () => {
+  const body = jobs().get('web').join('\n')
+  for (const bad of ['secrets.', 'cargo', 'permissions:']) assert.ok(!body.includes(bad), `web names ${bad}`)
+})
+
 test('checkout never persists credentials', () => {
   const at = lines.flatMap((l, i) => (/uses: actions\/checkout@/.test(l) ? [i] : []))
   assert.ok(at.length > 0)
@@ -228,8 +243,18 @@ test('build matrix is exactly the six R1.3 targets', () => {
 
 test('publish needs every build via assemble', () => {
   const js = jobs()
-  assert.equal(needs(js.get('build')), 'tag')
+  assert.equal(needs(js.get('web')), 'tag')
+  assert.equal(needs(js.get('build')), '[tag, web]')
   assert.equal(needs(js.get('assemble')), 'build')
   assert.equal(needs(js.get('publish')), 'assemble')
   assert.ok(js.get('build').some((l) => l.trim() === 'fail-fast: true'))
+})
+
+test('build downloads web-dist before xtask dist', () => {
+  const b = jobs().get('build')
+  const name = b.findIndex((l) => l.trim() === 'name: web-dist')
+  const dist = b.findIndex((l) => /^\s*- run: cargo xtask dist /.test(l))
+  assert.ok(name > 0 && dist > name, 'web-dist download missing or after dist')
+  assert.match(b[name - 2], /uses: actions\/download-artifact@/)
+  assert.equal(b[name + 1].trim(), 'path: web/dist')
 })
