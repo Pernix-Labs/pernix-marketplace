@@ -18,7 +18,7 @@
    $HOME/.local/bin/pernix daemon uninstall; echo "exit $?"
    ```
 
-   Expected (exit 0): `stopped` (or `stopped by the service manager`), `unregistered launchd io.github.pernix-labs.pernixd`, then one `removed <path>` line per removed path (the plist, `$HOME/.local/bin/pernixd`, `$HOME/.local/bin/pernix`, `$HOME/.pernix/logs`, `$HOME/.pernix/run`, `$HOME/.pernix/service.json`, ...), then `exit 0`.
+   Expected (exit 0): `stopped` (or `stopped by the service manager`), `unregistered launchd io.github.pernix-labs.pernixd`, then one `removed <path>` line per removed path (the plist, `$HOME/.local/bin/pernixd`, `$HOME/.local/bin/pernix`, `$HOME/.pernix/logs`, `$HOME/.pernix/run`, `$HOME/.pernix/service.json`, ...), then `marker: wrote $HOME/.pernix/uninstalled (the plugin will not reinstall; run pernix daemon install to undo)`, then `exit 0`.
 
    Undo: MT-SVC-1.
 
@@ -31,7 +31,7 @@
    ls $HOME/.pernix
    ```
 
-   Expected: no output; `Could not find service ...`; `no matches found` / `No such file or directory`; the data dir still holds tokens and sessions (`cli.token`, `session.key`, `sessions`, ...) still holds `install.lock`, and has no `logs`, `run`, `service`, `service.json`, `install.lock.json`.
+   Expected: no output; `Could not find service ...`; `no matches found` / `No such file or directory`; the data dir still holds tokens and sessions (`cli.token`, `session.key`, `sessions`, ...) still holds `install.lock` and the uninstall marker `uninstalled`, and has no `logs`, `run`, `service`, `service.json`, `install.lock.json`.
 
    Undo: none (read only).
 
@@ -41,7 +41,7 @@
    $P daemon uninstall; echo "exit $?"
    ```
 
-   Expected: `nothing to uninstall`, `exit 0`.
+   Expected: `nothing to uninstall`, then `marker: wrote $HOME/.pernix/uninstalled (the plugin will not reinstall; run pernix daemon install to undo)` (the marker is rewritten), `exit 0`.
 
    Undo: none.
 

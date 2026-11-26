@@ -1272,6 +1272,7 @@ Human ruling O1: no tag was pushed, no GitHub release was created and no workflo
 - U11. The plain-uninstall path that skips a default data dir that is not a pernix dir (pernix never installed there) writes no uninstall marker (`default_dir_without_marker_skips_data_step`). The bootstrap hook would then install again. Not covered by R11.1 tests as a marker case.
 - U12. `crates/pernix-svc/src/swap.rs` install step S2 generic metadata-error branch (marker metadata error other than not found) has no test. `respect_uninstall_fails_closed_on_unreadable` covers the not-a-regular-file case only.
 - U13. The Linux `check` job step `sudo apt-get install -y jq` ran as root without `sudo` in the container (L1). The real `sudo` on `ubuntu-24.04` never ran.
+- U14. The agy tree hook path never ran. `hook backgrounds the install` runs only the claude tree `hooks/bin/bootstrap.sh` and `hooks/bin/pernix-bin.sh`. The agy copies (`agy/hooks/bin/bootstrap.sh` with `agy/bin/pernix-bootstrap`, run through `agy/hooks/wrap-agy.sh`) are covered only by emission tests and `node scripts/build.mjs --check` (R4.1, R7.5).
 
 ### Behaviour changes in the P8 service CLI (R10.5)
 
@@ -1302,7 +1303,7 @@ The shipped contract differs from `design.md` text in these points (C ruling for
 
 ## Requirement-to-test table
 
-Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflow.test.mjs`, `build.test.mjs`), E5a/E5c (Mac) and E3j/L2 (Linux, dash). Rust tests ran in C8/C9 (Mac) and L14/L15 (Linux). ps1 cases ran in E6. "Pass" means every listed test passed in each run that included it. "Unproven" items refer to U1-U13.
+Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflow.test.mjs`, `build.test.mjs`), E5a/E5c (Mac) and E3j/L2 (Linux, dash). Rust tests ran in C8/C9 (Mac) and L14/L15 (Linux). ps1 cases ran in E6. "Pass" means every listed test passed in each run that included it. "Unproven" items refer to U1-U14.
 
 | Req | Test name(s) or evidence step | Result |
 |---|---|---|
@@ -1332,7 +1333,7 @@ Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflo
 | R4.2 | `bin dir entry and symlink refused`, `bin name colliding with agy/bin refused` | pass (E1a, L2) |
 | R4.3 | `--check reports missing, drifted, mode drifted and extra bin files`, `removed bin source is pruned`; E1b, L3 | pass |
 | R4.4 | `plugin without bin/ output unchanged`; `tests/unit/golden.test.mjs` unchanged | pass (E1a, L2) |
-| R4.5 | `hook backgrounds the install` (runs `hooks/bin/bootstrap.sh` from the generated tree, then removes the bootstrap) | pass; agy tree path not run directly |
+| R4.5 | `hook backgrounds the install` (runs `hooks/bin/bootstrap.sh` from the generated tree, then removes the bootstrap) | pass; agy tree path not run directly (U14) |
 | R5.1 | `target map`, `unsupported platform` | pass; Git Bash and Rosetta unproven (U5) |
 | R5.2 | `idempotent rerun` | pass |
 | R5.3 | `never downgrade` | pass |
@@ -1379,7 +1380,7 @@ Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflo
 | R11.1 | `uninstall_writes_marker`, `uninstall_creates_data_for_marker`, `uninstall_failure_writes_no_marker` (`purge.rs`); `full_uninstall_leaves_no_service_files` (`svc_uninstall.rs`) | pass (C8, L14); see U11 |
 | R11.2 | `purge_keeps_marker_and_dir`, `purge_after_marker_passes_resolve`, `purge_keeps_unknown_entries` (`purge.rs`); `purge_removes_known_and_keeps_unknown` (`svc_uninstall.rs`) | pass |
 | R11.3 | `install_clears_marker`, `install_marker_remove_error_changes_nothing` (`swap.rs`); `explicit_install_after_uninstall_clears_marker` | pass |
-| R11.4 | `respect_uninstall_skips_with_marker`, `respect_uninstall_fails_closed_on_unreadable` (`swap.rs`); `uninstall_then_flagged_install_skips`, `flagged_install_json_skipped` (`svc_install.rs`) | pass; metadata-error branch U12 |
+| R11.4 | `respect_uninstall_skips_with_marker`, `respect_uninstall_fails_closed_on_unreadable` (`swap.rs`); `uninstall_then_flagged_install_skips` (`svc_uninstall.rs`); `flagged_install_json_skipped` (`svc_install.rs`) | pass; metadata-error branch U12 |
 | R11.5 | `respect_uninstall_without_marker_installs`, `respect_uninstall_upgrade_unaffected` | pass |
 | R11.6 | `uninstall then hook`, `explicit install then hook`, `hook and run pass the flag` | pass |
 | R11.7 | `marker unreadable` | pass |

@@ -34,7 +34,7 @@ trees. CI runs the tests and fails on generated-output drift.
 ```sh
 node scripts/build.mjs
 node scripts/build.mjs --check
-node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs
+node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs
 ```
 
 The Pernix app lives in the Cargo workspace (`crates/`, `xtask/`, toolchain pinned
