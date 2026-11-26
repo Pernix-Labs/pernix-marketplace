@@ -152,3 +152,6 @@ run: run_5b283a995bc1
 - 2026-11-26T19:35:51Z note — coord 12 dispatched ctx_78d19d7c6f5a (spec-12) + addenda: flaky child_env_inherited_and_timeout fix, agents.rs doc comment (verify 5 carry-over)
 - 2026-11-26T19:40:51Z verdict — coord 15 APPROVE
 - 2026-11-26T19:40:51Z note — verify 15 APPROVE; closeout deviation: StartPlan has no restart flag (design Data Models lists it, acceptance does not)
+- 2026-11-26T19:41:28Z note — coord 12 question msg_392cc6c51e08: H holds FM (roles.rs R4.3), so may_spawn = FM && !H; core.rs:274 refused human role label fixed (granted)
+- 2026-11-26T19:56:41Z verdict — coord 21 APPROVE
+- 2026-11-26T19:56:41Z note — verify 21 APPROVE (no changes)
