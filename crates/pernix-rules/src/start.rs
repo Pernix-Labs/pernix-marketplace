@@ -11,9 +11,7 @@ use crate::roles::{By, primary};
 use crate::table::{AssigneeKind, MoveInput, evaluate, find_row, open_assignment};
 use crate::{restart, transition};
 
-// PROVISIONAL Q5: task 13
 pub const REQUEST_BY: RoleSet = RoleSet::of(Role::H).with(Role::FM);
-// PROVISIONAL Q5: task 13
 pub const CANCEL_BY: RoleSet = RoleSet::of(Role::H).with(Role::FM);
 
 /// The caller may run `worker-start` itself (R4.2).

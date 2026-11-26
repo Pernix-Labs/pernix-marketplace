@@ -1545,7 +1545,11 @@ impl Core {
                     .unwrap_or_default(),
                 _ => Vec::new(),
             }),
-            start_request: None,
+            start_request: item.start_request.map(|r| wire::StartRequestView {
+                by: av(r.by),
+                at: r.at,
+                restart: r.restart,
+            }),
         }
     }
 

@@ -12,7 +12,7 @@ use crate::table::{live_pr, open_assignment};
 use crate::threads::{Turn, turn};
 
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
-const HEARTBEAT_GRACE: i64 = 300_000;
+pub const HEARTBEAT_GRACE: i64 = 300_000;
 
 /// Flags of `item` from the board, observations, running cap and `now` (R13.1).
 /// One flag per kind; when several reasons hold, the oldest `raised_at` wins.
@@ -154,9 +154,9 @@ pub fn flags<B: Board>(
 }
 
 /// Flag a pending start request raises (R3.8).
-// PROVISIONAL Q5: task 13
-fn start_request_flag(_item: &Item) -> Option<(FlagKind, FlagReason, Millis)> {
-    None
+fn start_request_flag(item: &Item) -> Option<(FlagKind, FlagReason, Millis)> {
+    let req = item.start_request?;
+    Some((FlagKind::WaitingForeman, FlagReason::StartRequested, req.at))
 }
 
 /// `until` gates the item's next gated move: start (incl. One-Off T5's implement

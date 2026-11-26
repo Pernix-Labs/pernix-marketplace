@@ -29,6 +29,7 @@ const reasons = variants<FlagReason>()(
   "no-heartbeat",
   "paused",
   "seal-mismatch",
+  "start-requested",
 );
 true satisfies Covers<FlagReason, typeof reasons>;
 

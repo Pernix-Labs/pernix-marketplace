@@ -33,7 +33,7 @@ mod transition;
 pub use board::{Board, Ctx, Summary};
 pub use deps::{EdgeState, edge_state, merge_ready};
 pub use fields::locks;
-pub use flags::flags;
+pub use flags::{HEARTBEAT_GRACE, flags};
 pub use idem::{Fingerprint, Fnv, fingerprint};
 pub use pr::{MAX_CHECKS, check_url};
 pub use review::ROUND_CAP;
