@@ -6,6 +6,7 @@
 #![allow(dead_code)] // each test binary uses a subset
 
 pub mod exe;
+pub mod web;
 pub mod world;
 
 use std::ffi::{OsStr, OsString};
@@ -326,6 +327,8 @@ pub struct Daemon {
     pub procs: Option<Arc<dyn ProcInfo + Send + Sync>>,
     /// `Opts::ack_hook` (gate C3 ack-loss seam).
     pub ack_hook: Option<pernix_api::watch::AckHook>,
+    /// `Opts::web`: `web::FIXTURE` unless a test opts in, so no test depends on `web/dist` (R6.7).
+    pub web: &'static pernix_api::web::Site,
     /// Recorder port: `fake-gh` in fail mode unless a test replaces it.
     pub github: Arc<dyn GitHub>,
     /// `fake-gh` dir; its `GH_MARKER` must be absent on drop unless `allow_gh` was called.
@@ -355,6 +358,7 @@ impl Daemon {
             running: None,
             procs: None,
             ack_hook: None,
+            web: &web::FIXTURE,
             github,
             gh_dir,
             gh_allowed: false,
@@ -431,6 +435,7 @@ impl Daemon {
             procs: self.procs.clone(),
             ack_hook: self.ack_hook.clone(),
             starts_at_login: None,
+            web: self.web,
         }
     }
 

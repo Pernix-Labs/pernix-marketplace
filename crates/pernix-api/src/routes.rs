@@ -12,7 +12,7 @@ use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, RawQuery, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use bytes::Bytes;
@@ -39,7 +39,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PeerClass};
-use crate::{headers, sse, upload, watch};
+use crate::{headers, sse, upload, watch, web};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -85,6 +85,8 @@ pub struct App {
     /// Test seam (`Opts::ack_hook`); `None` in production.
     pub ack_hook: Option<watch::AckHook>,
     pub starts_at_login: Option<StartsAtLogin>,
+    /// `Opts::web`: the embedded app or a test fixture.
+    pub web: &'static web::Site,
     pub stop: Notify,
 }
 
@@ -575,8 +577,19 @@ fn renderer(cache: &Cache) -> impl FnMut(&str, ItemId) -> Arc<str> + '_ {
 
 // ---- handlers ----
 
-async fn fallback(_g: Gate) -> ApiError {
-    ApiError::NotFound("route".into())
+/// UI `GET`/`HEAD` of a non-API path gets the web app; everything else the 404 `route` (C4).
+async fn fallback(
+    _g: Gate,
+    State(c): State<Conn>,
+    method: Method,
+    uri: Uri,
+    h: HeaderMap,
+) -> Response {
+    let get = method == Method::GET || method == Method::HEAD;
+    if c.info.listener == Listener::Ui && get && !web::is_api(uri.path()) {
+        return web::serve(c.app.web, uri.path(), &h, method == Method::HEAD);
+    }
+    ApiError::NotFound("route".into()).into_response()
 }
 
 async fn healthz(_g: Gate, State(c): State<Conn>) -> Response {
@@ -1098,7 +1111,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
             read_marks: core
                 .read_marks_damage()
                 .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
-            web: None,
+            web: Some(app.web.state()),
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(
