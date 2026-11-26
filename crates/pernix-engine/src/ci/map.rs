@@ -276,18 +276,31 @@ fn valid_url(u: Option<&str>) -> Option<Box<str>> {
     u.filter(|u| check_url(u).is_ok()).map(Box::from)
 }
 
-/// D4 list and run URL, valid per api-gaps R3.5 (R3.6). `now` stands in for a check not started yet.
-pub fn shape(checks: &[RawCheck], now: Millis) -> (Option<Box<[Check]>>, Option<Box<str>>) {
+/// D4 list and run URL, valid per api-gaps R3.5 (R3.6). A check with no source time keeps the
+/// `at` of the stored check of the same name (`prev`), so trigger (c) does not fire per poll;
+/// `now` stands in only when there is none.
+pub fn shape(
+    checks: &[RawCheck],
+    prev: Option<&[Check]>,
+    now: Millis,
+) -> (Option<Box<[Check]>>, Option<Box<str>>) {
     let mut order: Vec<&RawCheck> = checks.iter().collect();
     order.sort_by(|a, b| a.name.cmp(&b.name));
     let list: Box<[Check]> = order
         .iter()
         .filter_map(|c| {
+            let name = check_name(&c.name)?;
+            let at = c.at.unwrap_or_else(|| {
+                prev.unwrap_or_default()
+                    .iter()
+                    .find(|p| p.name == name)
+                    .map_or(now, |p| p.at)
+            });
             Some(Check {
-                name: check_name(&c.name)?,
+                name,
                 state: c.state,
                 url: valid_url(c.url.as_deref()),
-                at: c.at.unwrap_or(now),
+                at,
             })
         })
         .take(MAX_CHECKS)
@@ -375,7 +388,7 @@ pub fn decide(pr: &PrState, item_head: GitSha, obs: &Obs, cx: &AggCtx) -> Decisi
         (Ci::Pending, None, None, differs)
     } else {
         let ci = aggregate(&o.checks, cx);
-        let (checks, run_url) = shape(&o.checks, cx.now);
+        let (checks, run_url) = shape(&o.checks, pr.checks.as_deref(), cx.now);
         let failed = |list: Option<&[Check]>, name: &str| {
             list.unwrap_or_default()
                 .iter()
@@ -458,7 +471,7 @@ pub(crate) mod tests {
     /// Stored state after recording `obs` (what `record-ci` would leave).
     fn stored(obs: &Obs) -> PrState {
         let Obs::Pr(o) = obs else { panic!() };
-        let (checks, run_url) = shape(&o.checks, CX.now);
+        let (checks, run_url) = shape(&o.checks, None, CX.now);
         PrState {
             ci: aggregate(&o.checks, &CX),
             checks,
@@ -672,7 +685,7 @@ pub(crate) mod tests {
         c.run = Some("https://github.com/o/r/actions/runs/9 bad".into());
         c.at = None;
         let blank = raw("   ", CheckState::Pass);
-        let (list, run) = shape(&[c, blank], Millis(42));
+        let (list, run) = shape(&[c, blank], None, Millis(42));
         let list = list.unwrap();
         assert_eq!(list.len(), 1, "blank name dropped");
         assert_eq!(list[0].name.chars().count(), 120);
@@ -684,7 +697,7 @@ pub(crate) mod tests {
             .rev()
             .map(|i| raw(&format!("job{i:02}"), CheckState::Pass))
             .collect();
-        let (list, _) = shape(&many, Millis(0));
+        let (list, _) = shape(&many, None, Millis(0));
         let list = list.unwrap();
         assert_eq!(list.len(), MAX_CHECKS);
         assert_eq!(&*list[0].name, "job00");
@@ -693,6 +706,7 @@ pub(crate) mod tests {
         // runUrl: first failing check's run, else the first check's.
         let (_, run) = shape(
             &[raw("b", CheckState::Fail), raw("a", CheckState::Pass)],
+            None,
             Millis(0),
         );
         assert_eq!(
@@ -701,6 +715,7 @@ pub(crate) mod tests {
         );
         let (_, run) = shape(
             &[raw("b", CheckState::Pass), raw("a", CheckState::Pass)],
+            None,
             Millis(0),
         );
         assert_eq!(
@@ -710,20 +725,20 @@ pub(crate) mod tests {
         // No fall-through: the chosen check has no run URL -> none.
         let mut b = raw("b", CheckState::Fail);
         b.run = None;
-        let (_, run) = shape(&[b, raw("a", CheckState::Fail)], Millis(0));
+        let (_, run) = shape(&[b, raw("a", CheckState::Fail)], None, Millis(0));
         assert_eq!(
             run.as_deref(),
             Some("https://github.com/o/r/actions/runs/a")
         );
         let mut a = raw("a", CheckState::Fail);
         a.run = None;
-        let (_, run) = shape(&[raw("b", CheckState::Fail), a], Millis(0));
+        let (_, run) = shape(&[raw("b", CheckState::Fail), a], None, Millis(0));
         assert_eq!(run, None, "first failing has no run");
         let mut a = raw("a", CheckState::Pass);
         a.run = None;
-        let (_, run) = shape(&[raw("b", CheckState::Pass), a], Millis(0));
+        let (_, run) = shape(&[raw("b", CheckState::Pass), a], None, Millis(0));
         assert_eq!(run, None, "first check has no run");
-        assert_eq!(shape(&[], Millis(0)), (None, None));
+        assert_eq!(shape(&[], None, Millis(0)), (None, None));
     }
 
     #[test]
@@ -771,6 +786,41 @@ pub(crate) mod tests {
                 mismatch: true
             }
         );
+    }
+
+    #[test]
+    fn terminal_check_without_times_records_once() {
+        let mut c = raw("build", CheckState::Pass);
+        c.at = None;
+        let obs = open('a', vec![c]);
+        let mut st = pr(Ci::Pending);
+        let mut records = 0;
+        for n in 1..=3 {
+            let cx = AggCtx {
+                now: Millis(n * 600_000),
+                zero_since: Millis(0),
+            };
+            if let Decision::Record {
+                kind:
+                    CommandKind::RecordCi {
+                        ci,
+                        checks,
+                        run_url,
+                        ..
+                    },
+                ..
+            } = decide(&st, sha('a'), &obs, &cx)
+            {
+                records += 1;
+                st = PrState {
+                    ci,
+                    checks,
+                    run_url,
+                    ..st
+                };
+            }
+        }
+        assert_eq!(records, 1, "no fresh `at` per poll");
     }
 
     #[test]
