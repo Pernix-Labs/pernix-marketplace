@@ -59,3 +59,6 @@ run: run_d4d7ae349d94
 - 2026-11-26T11:39:20Z worker_done — coord 8, sha 010f2a3, FCL3 position/duration and F4 duration not recorded (stated in file)
 - 2026-11-26T11:39:20Z verify-minted — coord 8 round 2, task task_d93ec26ee001
 - 2026-11-26T11:40:09Z verdict — coord 8 APPROVE
+- 2026-11-26T11:42:15Z worker_done — coord 9, sha 1b59348
+- 2026-11-26T11:42:15Z verify-minted — coord 9 round 1, task task_d37f4ee16fb7
+- 2026-11-26T11:44:08Z rework-minted — coord 9 round 1, task task_2ff231f38721
