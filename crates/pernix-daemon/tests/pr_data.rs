@@ -1,6 +1,7 @@
 //! PR data (R3): `record-ci` checks and run URL kept and read back, `prUrl` from the Orca remote
-//! (R3.1-3), and no `gh` run while serving or recording PR data (R3.7). `record-ci` is
-//! `System`-only, so only the in-process `Core` records checks; over HTTP it is refused.
+//! (R3.1-3), and no `gh` run while serving PR data or on a client `record-ci` (R3.7, amended
+//! by ci-recorder R6.3). `record-ci` is `System`-only, so only the in-process `Core` records
+//! checks; over HTTP it is refused.
 
 mod support;
 

@@ -1,5 +1,5 @@
-//! The only process spawner of the store: resolves `git`, fixed flags and env, timeouts,
-//! busy retry, stdin feeding (D1).
+//! The store's git runner: resolves `git`, fixed flags and env, timeouts, busy retry, stdin
+//! feeding (D1). Children run through `child::run`, shared with `gh`.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};

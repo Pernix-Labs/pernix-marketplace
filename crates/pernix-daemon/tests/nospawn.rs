@@ -1,6 +1,6 @@
 //! The engine and the api spawn no process (P1 D4, R12.8): no `std::process` in their sources
 //! except `std::process::id()` (reads the own pid, spawns nothing), no `tokio::process`, no
-//! `Command::new`. Spawning stays in `pernix-store` (git) and `pernix-orca` (orca CLI).
+//! `Command::new`. Spawning stays in `pernix-store` (git, CI recorder `gh`) and `pernix-orca` (orca CLI).
 
 use std::path::Path;
 
