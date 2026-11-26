@@ -34,6 +34,25 @@ impl Local {
     }
 }
 
+/// `pernix item start` outcomes after the check phase (D8).
+#[allow(clippy::enum_variant_names, reason = "design names (D8)")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// `worker-start` failed, timed out or returned a bad receipt; nothing recorded.
+    StartFailed,
+    /// A worker started but its record phase failed; board not updated.
+    StartedNotRecorded,
+}
+
+impl Start {
+    pub const fn code(self) -> u8 {
+        match self {
+            Start::StartFailed => 20,
+            Start::StartedNotRecorded => 21,
+        }
+    }
+}
+
 /// Exhaustive over `ErrorKind`.
 pub fn code(kind: ErrorKind) -> u8 {
     match kind {
@@ -83,5 +102,7 @@ mod tests {
         ] {
             assert_eq!(l.code(), want, "{l:?}");
         }
+        assert_eq!(Start::StartFailed.code(), 20);
+        assert_eq!(Start::StartedNotRecorded.code(), 21);
     }
 }

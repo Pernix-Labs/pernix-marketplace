@@ -10,6 +10,7 @@ pub mod http;
 pub mod line;
 pub mod login;
 pub mod media;
+pub mod orca_write;
 pub mod out;
 pub mod run;
 pub mod sig;
@@ -39,6 +40,8 @@ pub struct Env {
     pub username: Option<OsString>,
     /// Recording fake service manager dir (tests; refused by live builds, DS2).
     pub pernix_svc_fake: Option<OsString>,
+    /// Fake `orca` for tests; honoured only by fake-feature builds (D7).
+    pub pernix_test_orca: Option<OsString>,
 }
 
 impl Env {
@@ -60,6 +63,7 @@ impl Env {
             userdomain: var("USERDOMAIN"),
             username: var("USERNAME"),
             pernix_svc_fake: var("PERNIX_SVC_FAKE"),
+            pernix_test_orca: var("PERNIX_TEST_ORCA"),
         }
     }
 }
