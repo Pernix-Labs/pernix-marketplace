@@ -120,3 +120,5 @@ run: run_5b283a995bc1
 - 2026-11-26T18:33:10Z gate — ask gate_96ea2caeb493 on task_13f4fd08ca41 (status completed): rev 3.1 (R-3b effort open, web W1/W2 beyond Q6 grant, compat additive)
 - 2026-11-26T18:33:26Z note — ask msg_124aee2f2721 rev 3.1 pending; coord 15 dispatched ctx_baea390d5462 (worktree spec-15) with notes (restart clears request, lease gate covers Restart); 10.1 waits for re-materialize after rev 3.1 approval
 - 2026-11-26T18:33:38Z gate — rev 3.1 approve (foreman, ask msg_124aee2f2721): W1+W2 web edits granted (only those); Effort Low|Medium|High|Other(string), PROTOCOL 2; closeout lists forward-skew limit; W4 seam: effort picker offers Orca-listed efforts for the chosen model
+- 2026-11-26T18:33:45Z dag-materialized — 1 created, 6 replaced, 0 orphaned, 5 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T18:33:52Z note — re-materialized rev 3.1: 10.1 task_caede90c1e30, 10.2 task_0651c31adea8, 10.3 task_93d00e855f6d, 17 task_e45b66578d0a, 18 task_2bb4776f65d8, 19 task_72690ff59ca5, 20 task_bde677f137a6 (new); superseded rev 3 ids cancelled. Next: 10.1 when a slot frees (15 and verify 14 running)
