@@ -22,3 +22,8 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:16:19Z note — coord 2 Q: C1 rerun claim false (missing rerun path = always Dirty); accepted O1 watch web/dist if present else web/ (design deviation, list at verdict)
 - 2026-11-26T09:17:37Z worker_done — coord 2, sha 51ce43f, C1 rerun deviation: watch web/ when dist absent; Site::state() moved to coord 3
 - 2026-11-26T09:17:37Z verify-minted — coord 2 round 1, task task_29295fc2049d
+- 2026-11-26T09:18:23Z worker_done — coord 1, sha 511bbfd, pernix-cli tests need pernix-engine/seams when run alone (pre-existing)
+- 2026-11-26T09:18:23Z verify-minted — coord 1 round 1, task task_98a64a1e5942
+- 2026-11-26T09:18:36Z note — coord 5 dispatched ctx_e15cf6ebbadc (spec-5); verify 1 waits for verify 2 (both would share the spec target dir)
+- 2026-11-26T09:20:14Z verdict — coord 2 APPROVE
+- 2026-11-26T09:20:22Z note — verify 2 notes for review: embed.rs inline check accepts data-src= (design-literal); web/ watched when dist absent
