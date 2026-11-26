@@ -6,7 +6,9 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::lock::{INSTALL_LOCK, INSTALL_SIDECAR, InstallLock, RUN_DIR};
+use crate::lock::{
+    INSTALL_LOCK, INSTALL_SIDECAR, InstallLock, RUN_DIR, now_ms, private_dir, write_atomic,
+};
 use crate::manager::{Def, Manager};
 use crate::paths::{Base, BinDir, Os};
 use crate::record;
@@ -17,6 +19,9 @@ use crate::swap::Daemon;
 /// let a concurrent install lock an unlinked inode while a third run locks a new file. Its
 /// sidecar goes with our own lock.
 pub const UNINSTALL: [&str; 4] = ["logs", RUN_DIR, "service", record::FILE];
+
+/// R11 uninstall marker: written last by uninstall, kept by `--purge`, deleted by install.
+pub const UNINSTALLED: &str = "uninstalled";
 
 /// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*`, `reads.json.*` and
 /// `*.tmp`.
@@ -206,6 +211,10 @@ pub struct Report {
     pub kept: Vec<PathBuf>,
     /// Lines for the human (`left <path>; …`).
     pub notes: Vec<String>,
+    /// The uninstall marker written by step 7.
+    pub marker: Option<PathBuf>,
+    /// `--purge` kept `<data>` with `install.lock` and the marker.
+    pub purge_kept_marker: bool,
 }
 
 impl Report {
@@ -250,7 +259,7 @@ fn known(name: &str) -> bool {
         || name.ends_with(".tmp")
 }
 
-/// Steps 2-6 (design "Uninstall and purge").
+/// Steps 2-7 (design "Uninstall and purge").
 pub fn uninstall(
     u: &Uninstall<'_>,
     mgr: &mut dyn Manager,
@@ -303,8 +312,7 @@ pub fn uninstall(
         }
     }
 
-    // 4-5. Data dir, under the lock. `install.lock` goes only with an otherwise empty
-    // `--purge` dir, last, while still held.
+    // 4-5. Data dir, under the lock. `install.lock` and the marker stay, also with `--purge`.
     if u.resolved.exists {
         for n in UNINSTALL {
             rm_any(&data.join(n), &mut r)?;
@@ -315,7 +323,7 @@ pub fn uninstall(
                 let p = e.path();
                 let name = e.file_name();
                 let is_dir = e.file_type()?.is_dir();
-                if name == INSTALL_LOCK || name == INSTALL_SIDECAR {
+                if name == INSTALL_LOCK || name == INSTALL_SIDECAR || name == UNINSTALLED {
                     continue;
                 }
                 // A KNOWN name that is a directory is not ours: keep it.
@@ -325,12 +333,7 @@ pub fn uninstall(
                     r.kept.push(p);
                 }
             }
-            if r.kept.is_empty() {
-                std::fs::remove_file(data.join(INSTALL_LOCK))?;
-                drop(lock);
-                std::fs::remove_dir(data)?;
-                r.removed.push(data.to_path_buf());
-            } else {
+            if !r.kept.is_empty() {
                 r.notes.push(format!(
                     "kept {} unknown entries in {}",
                     r.kept.len(),
@@ -339,6 +342,22 @@ pub fn uninstall(
             }
         }
     }
+
+    // 7. Marker, last, under the lock (R11.1): an absent data dir is created for it.
+    let _lock = match lock {
+        Some(l) => Some(l),
+        None if std::fs::symlink_metadata(data).is_err() => {
+            private_dir(data)?;
+            Some(InstallLock::acquire(data, u.command)?)
+        }
+        // `not-a-pernix-dir` (`skip_data`): never write in a dir not ours, so no marker.
+        None => return Ok(r),
+    };
+    let marker = data.join(UNINSTALLED);
+    let line = format!("uninstalled by pernix daemon uninstall at {}\n", now_ms());
+    write_atomic(&marker, line.as_bytes(), 0o600)?;
+    r.marker = Some(marker);
+    r.purge_kept_marker = u.purge;
     Ok(r)
 }
 
@@ -644,8 +663,100 @@ mod tests {
         std::fs::remove_dir(e.data.join("repos.d")).unwrap();
         std::fs::remove_dir(e.data.join("repos")).unwrap();
         let r = uninstall_env(&e, true);
-        assert!(r.kept.is_empty());
-        assert!(!e.data.exists(), "empty data dir removed");
+        assert!(r.kept.is_empty() && r.notes.is_empty());
+        assert_eq!(
+            names(&e.data),
+            [INSTALL_LOCK, UNINSTALLED],
+            "R11.2: dir kept"
+        );
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|x| x.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn uninstall_writes_marker() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let e = env("p-mark");
+        seed(&e);
+        let r = uninstall_env(&e, false);
+        let m = e.data.join(UNINSTALLED);
+        assert_eq!(r.marker.as_deref(), Some(m.as_path()));
+        assert!(!r.purge_kept_marker);
+        let text = std::fs::read_to_string(&m).unwrap();
+        let ms = text
+            .strip_prefix("uninstalled by pernix daemon uninstall at ")
+            .and_then(|t| t.strip_suffix('\n'))
+            .unwrap();
+        assert!(ms.parse::<u64>().unwrap() > 0, "{text}");
+        let mode = std::fs::metadata(&m).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(!e.data.join("uninstalled.tmp").exists());
+        assert!(!e.data.join(INSTALL_SIDECAR).exists(), "lock released");
+    }
+
+    #[test]
+    fn uninstall_creates_data_for_marker() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let e = env("p-mark-new");
+        assert!(!e.data.exists());
+        let r = uninstall_env(&e, false);
+        assert!(r.nothing());
+        let mode = std::fs::metadata(&e.data).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        assert_eq!(names(&e.data), [INSTALL_LOCK, UNINSTALLED]);
+    }
+
+    #[test]
+    fn uninstall_failure_writes_no_marker() {
+        let e = env("p-mark-fail");
+        seed(&e);
+        let _held = InstallLock::acquire(&e.data, "pernix daemon stop").unwrap();
+        let resolved = resolve(&e.data, &base(&e.home), me()).unwrap();
+        let u = Uninstall {
+            resolved: &resolved,
+            def: &e.def,
+            bin: &e.bin,
+            os: Os::Linux,
+            purge: false,
+            command: "pernix daemon uninstall",
+            bounds: FAST,
+            systemroot: None,
+        };
+        let mut m = Mgr(Rc::clone(&e.world));
+        let err = uninstall(&u, &mut m, &Dmn(Rc::clone(&e.world))).unwrap_err();
+        assert!(matches!(err, OpError::Busy(_)), "{err}");
+        assert!(!e.data.join(UNINSTALLED).exists());
+    }
+
+    #[test]
+    fn purge_keeps_marker_and_dir() {
+        let e = env("p-mark-purge");
+        seed(&e);
+        let r = uninstall_env(&e, true);
+        assert!(r.kept.is_empty() && r.notes.is_empty());
+        assert!(r.purge_kept_marker);
+        assert_eq!(r.marker, Some(e.data.join(UNINSTALLED)));
+        assert_eq!(names(&e.data), [INSTALL_LOCK, UNINSTALLED]);
+        // A second purge keeps the old marker out of `kept` and rewrites it.
+        let r = uninstall_env(&e, true);
+        assert!(r.kept.is_empty() && r.notes.is_empty());
+        assert_eq!(names(&e.data), [INSTALL_LOCK, UNINSTALLED]);
+    }
+
+    #[test]
+    fn purge_after_marker_passes_resolve() {
+        let e = env("p-mark-resolve");
+        seed(&e);
+        uninstall_env(&e, true);
+        assert!(resolve(&e.data, &base(&e.home), me()).is_ok());
+        assert!(uninstall_env(&e, true).nothing());
     }
 
     #[test]

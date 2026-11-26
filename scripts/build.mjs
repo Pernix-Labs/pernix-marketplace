@@ -53,7 +53,7 @@ const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d
 const KEBAB_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 // Generated component directories to remove when they become empty.
-const MANAGED_SUBTREES = ['.claude-plugin', 'skills', 'agents', 'hooks', 'opencode', 'agy']
+const MANAGED_SUBTREES = ['.claude-plugin', 'skills', 'agents', 'hooks', 'opencode', 'agy', 'bin']
 // Harnesses that accept a body-only agent override <name>.<h>.src.md.
 const AGENT_OVERRIDE_HARNESSES = ['opencode', 'agy']
 
@@ -255,6 +255,22 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
     }
   }
 
+  // Plain plugin files: src/<plugin>/bin/ (flat, regular files) ships to every
+  // harness tree that runs hooks (<p>/bin/ and <p>/agy/bin/).
+  let bin = null
+  const pluginBinDir = join(dir, 'bin')
+  if (existsSync(pluginBinDir)) {
+    if (lstatSync(pluginBinDir).isSymbolicLink() || !lstatSync(pluginBinDir).isDirectory()) fail(`${rel('bin')}: must be a directory`)
+    const files = []
+    for (const entry of listDir(pluginBinDir)) {
+      if (!entry.isFile()) fail(`${rel(`bin/${entry.name}`)}: bin/ must be flat regular files`)
+      if (agyBin?.files.includes(entry.name)) fail(`${rel(`bin/${entry.name}`)}: also in ${rel('agy/bin/')}`)
+      const mode = lstatSync(join(pluginBinDir, entry.name)).mode & 0o111 ? 0o755 : 0o644
+      files.push({ name: entry.name, mode })
+    }
+    bin = { dir: pluginBinDir, files }
+  }
+
   // Hooks: declarations + bin scripts + the shared lib (copied per emitting
   // plugin from src/hooks/lib/).
   let hooks = null
@@ -287,7 +303,7 @@ export function loadPlugin(srcRoot, name, sharedLibDir) {
   const readmeFile = join(dir, 'README.md')
   const readme = existsSync(readmeFile) ? readFileSync(readmeFile) : null
 
-  return { name, meta, version, opencodeTools, skills, commands, agents, agyBin, hooks, readme }
+  return { name, meta, version, opencodeTools, skills, commands, agents, agyBin, bin, hooks, readme }
 }
 
 // --------------------------- validation (cross-plugin) ---------------------------
@@ -396,6 +412,11 @@ export function buildManifest(srcRoot, plugins) {
     }
     for (const file of plugin.agyBin?.files ?? []) {
       put(`${p}/agy/bin/${file}`, readFileSync(join(plugin.agyBin.dir, file)), 0o755)
+    }
+    for (const { name, mode } of plugin.bin?.files ?? []) {
+      const bytes = readFileSync(join(plugin.bin.dir, name))
+      put(`${p}/bin/${name}`, bytes, mode)
+      put(`${p}/agy/bin/${name}`, bytes, mode)
     }
   }
   return manifest

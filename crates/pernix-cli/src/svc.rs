@@ -39,7 +39,10 @@ pub fn run(d: &Daemon, global: &Global, env: &Env, out: &mut dyn Write, err: &mu
     };
     let r = match d {
         Daemon::Status => return status(&ctx, global, out, err),
-        Daemon::Install { from } => install(&ctx, from.as_deref()),
+        Daemon::Install {
+            from,
+            respect_uninstall,
+        } => install(&ctx, from.as_deref(), *respect_uninstall),
         Daemon::Uninstall { purge } => uninstall(&ctx, *purge),
         Daemon::Start => op(&ctx, Verb::Start),
         Daemon::Stop => op(&ctx, Verb::Stop),
@@ -293,6 +296,9 @@ struct SvcReport {
     verb: &'static str,
     /// R4.5 no-op, or nothing to uninstall.
     unchanged: bool,
+    /// R11.4: `--respect-uninstall` found the uninstall marker.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    skipped: bool,
     /// The human lines, in order.
     lines: Vec<String>,
     daemon: Option<DaemonOut>,
@@ -334,7 +340,7 @@ fn running(id: &Identity) -> String {
     format!("daemon: running pid {} boot {:016x}", id.pid, id.boot)
 }
 
-fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
+fn install(ctx: &Ctx<'_>, from: Option<&Path>, respect_uninstall: bool) -> Res {
     let from = match from {
         Some(f) => f.to_path_buf(),
         None => std::env::current_exe()
@@ -390,6 +396,7 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
             command: "pernix daemon install",
             bounds: Bounds::DEFAULT,
             probe: pernix_svc::version::probe,
+            respect_uninstall,
         };
         swap::install(&plan, &mut *mgr, &daemon, &faults).map(|r| (r, def))
     };
@@ -412,6 +419,15 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
         Failed::Busy(b) => (Local::Locked, b.to_string()),
         f @ Failed::Step { .. } => local(f),
     })?;
+    if rep.skipped {
+        return Ok(SvcReport {
+            verb: "install",
+            unchanged: false,
+            skipped: true,
+            lines: vec!["skipped: uninstalled by the user".to_owned()],
+            daemon: None,
+        });
+    }
     // Windows only: a Run key fallback before (or now) leaves the other manager's registration,
     // which would restart a stopped daemon at login (Q2) or outlive uninstall (R5).
     let mut warnings = rep.warnings.clone();
@@ -453,6 +469,7 @@ fn install(ctx: &Ctx<'_>, from: Option<&Path>) -> Res {
     Ok(SvcReport {
         verb: "install",
         unchanged: rep.unchanged,
+        skipped: false,
         lines,
         daemon: Some((&rep.identity).into()),
     })
@@ -524,9 +541,37 @@ fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
     }
     lines.extend(rep.notes.iter().cloned());
     lines.extend(skipped);
+    if let Some(m) = &rep.marker {
+        let data = ctx.data.display();
+        let win = ctx.os() == Os::Windows;
+        // R3: with unknown entries kept, a whole-dir delete would remove what purge refused to.
+        let undo = match (rep.kept.is_empty(), win) {
+            (true, false) => format!("to remove it run rm -rf {data}"),
+            (true, true) => format!("to remove it run Remove-Item -Recurse -Force \"{data}\""),
+            (false, false) => {
+                format!("to remove them run rm -f {data}/install.lock {data}/uninstalled")
+            }
+            (false, true) => format!(
+                "to remove them run Remove-Item -Force \"{data}\\install.lock\", \
+                 \"{data}\\uninstalled\""
+            ),
+        };
+        lines.push(if rep.purge_kept_marker {
+            format!(
+                "data: kept {data} with install.lock and uninstalled (the uninstall marker stops \
+                 the plugin reinstalling); {undo}, or reinstall with pernix daemon install"
+            )
+        } else {
+            format!(
+                "marker: wrote {} (the plugin will not reinstall; run pernix daemon install to undo)",
+                m.display()
+            )
+        });
+    }
     Ok(SvcReport {
         verb: "uninstall",
         unchanged: rep.nothing(),
+        skipped: false,
         lines,
         daemon: None,
     })
@@ -590,6 +635,7 @@ fn op(ctx: &Ctx<'_>, verb: Verb) -> Res {
     Ok(SvcReport {
         verb: name,
         unchanged: false,
+        skipped: false,
         lines,
         daemon: id.as_ref().map(Into::into),
     })

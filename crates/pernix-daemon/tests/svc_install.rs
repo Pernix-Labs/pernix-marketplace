@@ -220,3 +220,34 @@ fn file_modes() {
         assert_eq!(mode(&s.bin.join(b)), 0o755, "{b}");
     }
 }
+
+/// R11.4: `--json` of a skipped install.
+#[test]
+fn flagged_install_json_skipped() {
+    let s = Svc::new("inst-skip-json");
+    std::fs::create_dir_all(&s.data).unwrap();
+    std::fs::write(
+        s.data.join("uninstalled"),
+        "uninstalled by pernix daemon uninstall at 1\n",
+    )
+    .unwrap();
+    let o = s.cli(&[
+        "--json",
+        "daemon",
+        "install",
+        "--from",
+        &src_arg(&s),
+        "--respect-uninstall",
+    ]);
+    assert_eq!(o.code, 0, "{o:?}");
+    let v: serde_json::Value = serde_json::from_str(&o.out).unwrap();
+    assert_eq!(v["verb"], "install", "{v}");
+    assert_eq!(v["skipped"], true, "{v}");
+    assert_eq!(
+        v["lines"],
+        serde_json::json!(["skipped: uninstalled by the user"])
+    );
+    assert!(!s.bin.exists());
+    assert!(s.record().is_none());
+    assert!(s.calls().is_empty());
+}

@@ -18,7 +18,7 @@
    & "$env:LOCALAPPDATA\Pernix\bin\pernix.exe" daemon uninstall; "exit $LASTEXITCODE"
    ```
 
-   Expected: `unregistered task-scheduler \Pernix\pernixd`, `removed <path>` lines, `exit 0`. No console window flashes. A line `left <bin>\pernix.exe.old; the next install removes it` means the self-delete was skipped (record it as a fail of this case).
+   Expected: `unregistered task-scheduler \Pernix\pernixd`, `removed <path>` lines, `marker: wrote <data>\uninstalled (the plugin will not reinstall; run pernix daemon install to undo)`, `exit 0`. No console window flashes. A line `left <bin>\pernix.exe.old; the next install removes it` means the self-delete was skipped (record it as a fail of this case).
 
    Undo: reinstall with MT-SVC-9.
 

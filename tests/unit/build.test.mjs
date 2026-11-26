@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -542,4 +543,95 @@ test('skill harnesses select emitted trees and constrain overrides', (t) => {
   assert.match(manifest.get('meta-plugin/skills/demo/SKILL.md'), /Claude override\n$/)
   assert.match(manifest.get('meta-plugin/opencode/skills/demo/SKILL.md'), /OpenCode override\n$/)
   assert.equal(manifest.has('meta-plugin/agy/skills/demo/SKILL.md'), false)
+})
+
+function binPlugin(t) {
+  const { root, dir } = minimalPlugin(t, {})
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'tool'), '#!/bin/sh\necho tool\n')
+  chmodSync(join(bin, 'tool'), 0o755)
+  writeFileSync(join(bin, 'manifest.txt'), 'version 1.0.0\n')
+  const out = mkdtempSync(join(tmpdir(), 'mh-bin-out-'))
+  t.after(() => rmSync(out, { recursive: true, force: true }))
+  const cli = (...args) => spawnSync(process.execPath, [join(REPO, 'scripts', 'build.mjs'), ...args, '--src-root', root, '--out-root', out], { cwd: REPO, encoding: 'utf8' })
+  const load = () => loadPlugin(root, 'meta-plugin', join(root, 'hooks/lib'))
+  return { root, dir, bin, out, cli, load }
+}
+
+test('bin files emitted to claude and agy trees with modes', (t) => {
+  const { root, out, cli, load } = binPlugin(t)
+  const manifest = buildManifest(root, [load()])
+  for (const tree of ['bin', 'agy/bin']) {
+    assert.equal(manifest.get(`meta-plugin/${tree}/tool`).toString(), '#!/bin/sh\necho tool\n')
+    assert.equal(manifest.modes.get(`meta-plugin/${tree}/tool`), 0o755)
+    assert.equal(manifest.modes.get(`meta-plugin/${tree}/manifest.txt`), 0o644)
+  }
+  assert.equal(cli().status, 0)
+  for (const tree of ['bin', 'agy/bin']) {
+    assert.equal(readFileSync(join(out, `meta-plugin/${tree}/manifest.txt`), 'utf8'), 'version 1.0.0\n')
+    assert.equal(statSync(join(out, `meta-plugin/${tree}/tool`)).mode & 0o777, 0o755)
+    assert.equal(statSync(join(out, `meta-plugin/${tree}/manifest.txt`)).mode & 0o777, 0o644)
+  }
+  assert.equal(cli('--check').status, 0)
+})
+
+test('--check reports missing, drifted, mode drifted and extra bin files', (t) => {
+  const { out, cli } = binPlugin(t)
+  assert.equal(cli().status, 0)
+  rmSync(join(out, 'meta-plugin/bin/manifest.txt'))
+  writeFileSync(join(out, 'meta-plugin/agy/bin/manifest.txt'), 'hand-edited\n')
+  chmodSync(join(out, 'meta-plugin/agy/bin/tool'), 0o644)
+  writeFileSync(join(out, 'meta-plugin/bin/stale'), 'stale\n')
+  const check = cli('--check')
+  assert.equal(check.status, 1)
+  assert.match(check.stderr, /missing: meta-plugin\/bin\/manifest\.txt/)
+  assert.match(check.stderr, /drifted: meta-plugin\/agy\/bin\/manifest\.txt/)
+  assert.match(check.stderr, /mode drifted: meta-plugin\/agy\/bin\/tool/)
+  assert.match(check.stderr, /extra: meta-plugin\/bin\/stale/)
+  assert.equal(cli().status, 0)
+  assert.equal(cli('--check').status, 0)
+})
+
+test('removed bin source is pruned', (t) => {
+  const { bin, out, cli } = binPlugin(t)
+  assert.equal(cli().status, 0)
+  rmSync(join(bin, 'tool'))
+  assert.equal(cli().status, 0)
+  assert.ok(!existsSync(join(out, 'meta-plugin/bin/tool')))
+  assert.ok(!existsSync(join(out, 'meta-plugin/agy/bin/tool')))
+  rmSync(bin, { recursive: true })
+  assert.equal(cli().status, 0)
+  assert.ok(!existsSync(join(out, 'meta-plugin/bin')))
+  assert.ok(!existsSync(join(out, 'meta-plugin/agy/bin')))
+  assert.equal(cli('--check').status, 0)
+})
+
+test('bin dir entry and symlink refused', (t) => {
+  const { dir, bin, load } = binPlugin(t)
+  mkdirSync(join(bin, 'nested'))
+  assert.throws(load, /src\/meta-plugin\/bin\/nested: bin\/ must be flat regular files/)
+  rmSync(join(bin, 'nested'), { recursive: true })
+  symlinkSync('tool', join(bin, 'link'))
+  assert.throws(load, /src\/meta-plugin\/bin\/link: bin\/ must be flat regular files/)
+  rmSync(join(bin, 'link'))
+  const real = join(dir, 'real-bin')
+  rmSync(bin, { recursive: true })
+  mkdirSync(real)
+  symlinkSync(real, bin)
+  assert.throws(load, /src\/meta-plugin\/bin: must be a directory/)
+})
+
+test('bin name colliding with agy/bin refused', (t) => {
+  const { dir, load } = binPlugin(t)
+  mkdirSync(join(dir, 'agy/bin'), { recursive: true })
+  writeFileSync(join(dir, 'agy/bin/tool'), '#!/bin/sh\n')
+  assert.throws(load, /src\/meta-plugin\/bin\/tool: also in src\/meta-plugin\/agy\/bin\//)
+})
+
+test('plugin without bin/ output unchanged', () => {
+  const plugins = loadFixtures()
+  assert.equal(plugins[0].bin, null)
+  const manifest = buildManifest(FIXTURE_SRC, plugins)
+  assert.ok(![...manifest.keys()].some((path) => path.startsWith('fixture-plugin/bin/')))
 })

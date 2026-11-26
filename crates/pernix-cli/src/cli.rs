@@ -864,10 +864,13 @@ pub enum Daemon {
         /// Directory holding the `pernix` and `pernixd` binaries to install.
         #[arg(long, value_name = "dir")]
         from: Option<PathBuf>,
+        /// Skip, changing nothing, when `pernix daemon uninstall` left its marker.
+        #[arg(long)]
+        respect_uninstall: bool,
     },
     /// Remove the login service and installed binaries.
     Uninstall {
-        /// Also delete the data directory.
+        /// Also delete the data directory contents Pernix owns; keeps install.lock and the uninstall marker.
         #[arg(long)]
         purge: bool,
     },
@@ -1018,6 +1021,18 @@ mod tests {
             parse(args(&["--timeout", "0", "system"])),
             Err(Stop::Usage(_))
         ));
+    }
+
+    #[test]
+    fn purge_help_names_what_stays() {
+        let Err(Stop::Help(h)) = parse(args(&["daemon", "uninstall", "--help"])) else {
+            panic!("help")
+        };
+        assert!(
+            h.contains("keeps install.lock and the uninstall marker")
+                && !h.contains("Also delete the data directory."),
+            "{h}"
+        );
     }
 
     #[test]

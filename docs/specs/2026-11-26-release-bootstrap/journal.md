@@ -1,0 +1,100 @@
+# Journal: 2026-11-26-release-bootstrap
+run: run_3f311a80c91b
+
+- 2026-11-26T04:27:51Z run-created — run_3f311a80c91b
+- 2026-11-26T04:27:51Z supervised — task task_805f8386c429 dispatch ctx_e04987c53ca2
+- 2026-11-26T04:28:36Z note — A dispatched: requirements task task_77edaecfb4dc dispatch ctx_dbb1b4540904 terminal term_7e62f980-26d4-4780-afd7-e6f33310c8a6
+- 2026-11-26T04:36:36Z gate — ask gate_10f05302300b on task_77edaecfb4dc (status completed): approve requirements.md
+- 2026-11-26T04:37:21Z gate — requirements approve (foreman, msg_5768d0cd9046) with rulings Q1a Q2a Q3a Q4a Q5a Q6a Q7a Q8b Q9a Q10a + missing-checksum refusal, no-downgrade, interrupted-download tests; A folds rulings into doc before flip
+- 2026-11-26T04:39:35Z note — requirements rulings folded (task_dff573d1bcd0); status approved
+- 2026-11-26T04:39:57Z note — design dispatched to A: task_5ae72e0153e0 dispatch ctx_9aa9f55d964c
+- 2026-11-26T04:48:19Z gate — ask gate_51a65b5190c0 on task_5ae72e0153e0 (status completed): approve design.md
+- 2026-11-26T04:48:49Z gate — design request-changes (foreman, msg_b4e16a210f20): RK7 uninstall must not be undone by the hook; marker mechanism; may touch uninstall in pernix-daemon/pernix-svc; requirements amended via revision route
+- 2026-11-26T04:49:10Z note — RK7 revision to A: task_467dede44496 dispatch ctx_cd88f29823a9
+- 2026-11-26T04:53:33Z gate — ask gate on task_467dede44496 (status completed): approve amended requirements + design (RK7 marker)
+- 2026-11-26T04:54:22Z gate — requirements (R11) + design approve (foreman, msg_538356b9c2a2) with conditions: purge output line about kept marker, purge tests updated not deleted, P8 changes + new flag in human notice; A folds conditions before flip
+- 2026-11-26T04:55:25Z note — conditions folded (task_b353309a6304); requirements + design approved
+- 2026-11-26T04:55:32Z note — dag dispatched to A: task_1aaf73cba00d dispatch ctx_4ca39e3bc10e
+- 2026-11-26T04:58:40Z gate — ask gate on task_1aaf73cba00d (status completed): approve tasks.md (9 tasks, validate-dag OK)
+- 2026-11-26T04:58:58Z gate — tasks.md approve (foreman, msg_2d271be94e3f): deviation + per-task target dirs accepted; task 5 shas from official actions/* repos read-only with tag recorded; after task 9 assisted-review, verifier on fix commits, PR + verdict ask with R-to-test table
+- 2026-11-26T04:59:01Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_3f311a80c91b/dag-map.json)
+- 2026-11-26T04:59:48Z note — standards.md += binding safety block (brief: put these lines in every task); DAG re-materialized
+- 2026-11-26T04:59:52Z dag-materialized — 0 created, 9 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_3f311a80c91b/dag-map.json)
+- 2026-11-26T05:00:13Z note — impl dispatched: coord 1 ctx_98902049dc5a (spec-1), coord 2 ctx_0d013e541dd4 (spec-2)
+- 2026-11-26T05:02:47Z worker_done — coord 2, sha 252ee1e35eb483de1f67af44e7669414a4e2bd38, build.mjs bin rule, 238/238 node tests
+- 2026-11-26T05:02:47Z verify-minted — coord 2 round 1, task task_225be97fb9ce
+- 2026-11-26T05:02:56Z note — coord 2 merged; verify task_225be97fb9ce dispatched
+- 2026-11-26T05:04:47Z worker_done — coord 1, sha 5f5ac519d8d9523641d65c4ec96898e366c37198, xtask release cmds, 15 unit + 5 cli
+- 2026-11-26T05:04:48Z verify-minted — coord 1 round 1, task task_1712050afdb6
+- 2026-11-26T05:05:11Z verdict — coord 2 APPROVE
+- 2026-11-26T05:05:21Z note — coord 2 approved; coord 7 dispatched (spec-7)
+- 2026-11-26T05:07:04Z verdict — coord 1 APPROVE
+- 2026-11-26T05:07:04Z note — verifier 1 nits for review round: release.rs:260-268 leaves copied asset in --out on version-line failure; xtask/tests/cli.rs:62 comment inaccurate
+- 2026-11-26T05:09:22Z worker_done — coord 3, sha 8b1b261dcd9ab173a698d861724b2522c3441442, empty manifest, VERSION 0.0.2, test swap, LF attrs
+- 2026-11-26T05:09:22Z verify-minted — coord 3 round 1, task task_e6a82e82bf8a
+- 2026-11-26T05:11:35Z verdict — coord 3 APPROVE
+- 2026-11-26T05:11:46Z note — coord 3 approved; coord 4 dispatched (spec-4)
+- 2026-11-26T05:14:32Z note — coord 4 question msg_2e84a2395d48 (last.txt line form): answered O1 (C, design-level)
+- 2026-11-26T05:29:13Z note — coord 4 commit blocked by comment hook (21 lines in generated opencode/plugin.ts); ask msg_6f29e4e9d470 to foreman
+- 2026-11-26T05:29:46Z note — foreman ruling msg_6f29e4e9d470: O1 [comment-verbosity-ok] for coord 4 + /pernix/** linguist-generated in .gitattributes; sent to ctx_2e3e87097219
+- 2026-11-26T05:30:41Z note — coord 4 failed: permission check refused .gitattributes linguist-generated edit; staged in spec-4 (17 files); ask msg_d9b8cbc96dcb
+- 2026-11-26T05:30:47Z note — coord 5 dispatched (spec-5)
+- 2026-11-26T05:30:58Z note — foreman msg_d9b8cbc96dcb: O2, drop .gitattributes line; retry coord 4 commit-only in spec-4 with [comment-verbosity-ok] at next free slot (2 live: 5, 7); accepted departures: 0.5 s probe watchdog (amendment), effective limit in deadline line
+- 2026-11-26T05:33:32Z worker_done — coord 5, sha 0bd1372d9cb722f6ecdb31f1386dc64e61ce54ce, release.yml + 8 static tests; checkout v7.0.1, upload-artifact v7.0.2, download-artifact v8.0.2
+- 2026-11-26T05:33:32Z verify-minted — coord 5 round 1, task task_d97015704948
+- 2026-11-26T05:34:03Z note — coord 5 merged (0bd1372), verify task_d97015704948 queued; coord 4 commit-only task_c8da81ef4d31 ctx_ad60445b0129 in spec-4
+- 2026-11-26T05:37:12Z worker_done — coord 4, sha 5b048b35cb6493240dc791261eec9182b8f594cc, sh bootstrap + hooks, 266 pass 1 skip; departures: O1 last-failure line, 0.5 s probe watchdog, effective deadline line; hook scripts 100644 (agy copies 100755)
+- 2026-11-26T05:37:12Z verify-minted — coord 4 round 1, task task_eaeda17ceb39
+- 2026-11-26T05:37:23Z note — coord 4 merged (5b048b3); verify-4 dispatched; queue: verify-5, coord 6
+- 2026-11-26T05:42:24Z rework-minted — coord 4 round 1, task task_d565ae3f1c48
+- 2026-11-26T05:42:34Z note — verify-4 REJECT (foreground deadline line lost); rework task_d565ae3f1c48 dispatched; cygpath PERNIX_BIN note deferred to closeout unproven list
+- 2026-11-26T05:46:01Z worker_done — coord 4, sha bbfe85200b8c15b015e4599803a95de2a068b155, rework 1: say to saved fd 3, foreground deadline test
+- 2026-11-26T05:46:01Z verify-minted — coord 4 round 2, task task_5eda01a597b6
+- 2026-11-26T05:46:14Z note — coord 4 rework merged (bbfe852); verify-4 round 2 dispatched
+- 2026-11-26T05:47:02Z worker_done — coord 7, sha 518f3900d1b025aad048b6970b9d2178d47cd287, worker leftover to judge vs R11.1: no marker when plain uninstall skips the data step for a default dir refused as not-a-pernix-dir; fails-closed test uses dir/symlink marker, not 0300 parent
+- 2026-11-26T05:47:02Z verify-minted — coord 7 round 1, task task_64569fab3900
+- 2026-11-26T05:47:13Z note — coord 7 merged (518f390); verify-5 dispatched; queue: verify-7, coord 6
+- 2026-11-26T05:49:18Z rework-minted — coord 5 round 1, task task_fc0a56fb3278
+- 2026-11-26T05:49:29Z verdict — coord 4 APPROVE
+- 2026-11-26T05:49:40Z note — verify-5 REJECT (SPEC_FILES incomplete), rework task_fc0a56fb3278; coord 4 approved round 2; nit for review round: pernix-bootstrap:187 hook probe should get 3>&- (surviving probe grandchild could hold hook stdout); verify-7 dispatched; coord 6 waits for rework-5 (shares release-workflow.test.mjs)
+- 2026-11-26T05:50:26Z worker_done — coord 5, sha 9152fcaf2aa6b69b9c9f45c466de8b46325baff2, rework 1: SPEC_FILES += 6 hook files; spec docs excluded on purpose
+- 2026-11-26T05:50:26Z verify-minted — coord 5 round 2, task task_e7d18e934555
+- 2026-11-26T05:50:31Z note — coord 5 rework merged (9152fca), verify-5 round 2 queued; coord 6 dispatched (spec-6)
+- 2026-11-26T05:56:45Z worker_done — coord 6, sha 4cba73ef2242a8837ba707065978013223018540, ps1 11/11 in pinned pwsh image (amd64 emulated). Verifier judge: -PathOnly SetEnvironmentVariable rewrites User Path as REG_SZ and expands %VAR% entries (data loss for REG_EXPAND_SZ users); preferring raw HKCU:\Environment read without expansion and write preserving REG_EXPAND_SZ is a change request if you agree
+- 2026-11-26T05:56:45Z verify-minted — coord 6 round 1, task task_55d95435da03
+- 2026-11-26T05:56:53Z note — coord 6 merged (4cba73e), pwsh image digest sha256:663a1728...; verify-5 round 2 dispatched; verify-6 queued
+- 2026-11-26T05:57:56Z verdict — coord 5 APPROVE
+- 2026-11-26T05:58:00Z note — coord 5 approved round 2; verify-6 dispatched
+- 2026-11-26T06:03:42Z rework-minted — coord 6 round 1, task task_94627c6d0ea6
+- 2026-11-26T06:03:54Z note — verify-6 REJECT (registry Path REG_EXPAND_SZ, body download not deadline-bounded, Process.Start failure not one line); rework task_94627c6d0ea6; design amendments to list at verdict: DR12 registry read/write, ps1 download chunk loop bounded by remaining time, ps1 Process-based install with one-line failure, 0.5 s probe watchdog
+- 2026-11-26T06:07:52Z worker_done — coord 6, sha d88eb6d7faf5056056ad84fb35f055792a82a124, rework 1: raw registry Path, chunked deadline-bounded download, one-line start failure; ps1 13/13
+- 2026-11-26T06:07:52Z verify-minted — coord 6 round 2, task task_14299ecbbc2a
+- 2026-11-26T06:08:01Z note — coord 6 rework merged (d88eb6d); verify-6 round 2 dispatched; coord 8 held until 6 and 7 approved
+- 2026-11-26T06:10:39Z verdict — coord 6 APPROVE
+- 2026-11-26T06:10:39Z note — coord 6 approved round 2
+- 2026-11-26T06:12:07Z verdict — coord 7 APPROVE
+- 2026-11-26T06:12:07Z note — coord 7 approved; residuals for closeout: no marker when plain uninstall skips a not-a-pernix default dir (pernix never installed there); swap.rs S2 generic metadata-error branch untested
+- 2026-11-26T06:12:19Z note — coord 8 dispatched on head 8887649 (AC power, docker 29.9.2 up); plan: rerun affected evidence on PR head after review-round fixes
+- 2026-11-26T07:07:54Z worker_done — coord 8, sha a96a5fff0c38b67069c20ab36892f1d0bc029826, evidence on 4728a2c; macOS 1430 passed/1454, Linux 1431/1455, 0 failed; E5 29/29, ps1 13/13
+- 2026-11-26T07:07:55Z verify-minted — coord 8 round 1, task task_2d5b08f31225
+- 2026-11-26T07:08:22Z note — coord 8 done (a96a5ff); verify-8 ctx_0afa9238492c and coord 9 ctx_f0c889d56aff dispatched; amendments/residuals list sent to coord 9 (msg_d378099714d5)
+- 2026-11-26T07:09:22Z verdict — coord 8 APPROVE
+- 2026-11-26T07:09:48Z note — coord 8 approved (3 doc nits forwarded to coord 9); assisted-review round 1 task_135859cb5a7d ctx_3ab411300a8e started on code diff (docs excluded) in parallel with coord 9
+- 2026-11-26T07:12:43Z worker_done — coord 9, sha b055a9bd02eb4eb359f3e34caf9bdb74d4e8a598, closeout docs: merge report U1-U13, DA1-DA8, R-to-test table, MT-REL-1
+- 2026-11-26T07:12:43Z verify-minted — coord 9 round 1, task task_e46fbbc2c686
+- 2026-11-26T07:12:43Z note — coord 9 done (b055a9b); table gaps for review-round tests: R1.3 matrix target list, R1.9 publish needs build, R2.6 no live cargo test in xtask
+- 2026-11-26T07:14:54Z verdict — coord 9 APPROVE
+- 2026-11-26T07:14:54Z note — coord 9 approved; doc nits for fix round: ci-evidence.md:1382 R11.4 test file is svc_uninstall.rs:299; R4.5 agy tree path not run -> add U14
+- 2026-11-26T07:15:11Z note — DAG complete (all 9 approved); closeout worker task_7c8b5d4cb19e ctx_67ed0e26f304 started (docs/architecture present, no docs/adr); if it skips the ci-evidence nits (rendered spec forbids spec-dir edits) they go to the review fix round
+- 2026-11-26T07:17:11Z closeout — closeout worker ac77593 (README, MT-SVC-8, MT-SVC-11, ci-evidence nits); fix-round item: crates/pernix-cli/src/cli.rs:873 stale --purge help
+- 2026-11-26T07:17:41Z note — assisted-review round 1 (ctx_3ab411300a8e): 0 blockers, should-fix R1 token job isolation, R2 hook probe fd 3 (reproduced 4.05 s), R3 purge rm -rf hint with unknown entries, R4 --purge help; nits R5-R10; (d) refuted. C: fix R1-R6, R8-R10 test-first + tests for R1.3, R1.9, R2.6; R7 documented as residual
+- 2026-11-26T07:18:25Z note — review round 1 fixes dispatched: A task_36e4b3d31a37 (release.yml split assemble/publish, hook probe fd3, flag-skip, xtask nits, ps1 redirect, gitattributes, tests R1.3/R1.9/R2.6), B task_fdeb5865636d (purge hint, --purge help)
+- 2026-11-26T07:27:31Z note — fixA merged: R1 49016e9, R2+R6 a68897f, R9 a4b01c2, R5+R8+R2.6 da8e423, R10 0e92a20; awaiting fixB
+- 2026-11-26T07:32:01Z note — fixB merged: R3 6a50cfa, R4 ee6f9be; verifiers on fixA (ctx_ce7bd2149137) and fixB running
+- 2026-11-26T07:33:07Z note — verify fixA: REJECT only for design.md not amended (code verified, revert spot-checks fail as expected); design amendment worker task_3360ab2016da dispatched (record-only, no gate per foreman rule)
+- 2026-11-26T07:34:35Z note — approved-doc hook refused design.md amendment; C flipped design to draft (0515d2e); amendment worker task_9d62a5de3ea3; foreman ask to re-approve follows
+- 2026-11-26T07:37:01Z gate — ask gate_6910478787f4 on task_9d62a5de3ea3 (status completed): re-approve design.md shipped-contract amendment bbfef64
+- 2026-11-26T07:37:18Z gate — design.md re-approved (foreman msg_e260789728e9); both residuals go to closeout limits and human notice
+- 2026-11-26T07:43:32Z note — fixB verified APPROVE (N1 weak negative assert, N2 covered by design amendment); evidence rerun on final head a857308: task_38f52ea6d7b2
+- 2026-11-26T08:40:55Z note — evidence on final head a857308 all pass (8759402): macOS cargo 3126/0/12, vitest 1171, playwright 820/0/78, node 98/0/1; Linux cargo 3129/0/10, node 311/0/2; ps1 14/14; Windows cross-clippy only
+- 2026-11-26T08:41:51Z gate — ask gate_3072a778a5be on task_38f52ea6d7b2 (status completed): PR #27 verdict

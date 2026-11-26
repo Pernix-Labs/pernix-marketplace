@@ -14,7 +14,7 @@ use crate::record::{self, Record};
 use crate::stop::{Bounds, halt};
 
 /// `/healthz` as the CLI reads it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Identity {
     pub app: String,
     pub version: String,
@@ -156,12 +156,16 @@ pub struct Plan<'a> {
     pub bounds: Bounds,
     /// [`crate::version::probe`] in production.
     pub probe: fn(&Path) -> Result<String, SvcError>,
+    /// `--respect-uninstall`: an uninstall marker skips the install (R11.4).
+    pub respect_uninstall: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
     /// R4.5 no-op: nothing changed.
     pub unchanged: bool,
+    /// R11.4: `--respect-uninstall` found the uninstall marker; nothing changed.
+    pub skipped: bool,
     /// No binaries were installed before.
     pub fresh: bool,
     /// Definition bytes were written.
@@ -606,6 +610,44 @@ pub fn install(
         rollback: Ok(previous.clone()),
         by_hand: false,
     };
+    // R11.3-R11.5 uninstall marker, before any other change.
+    let marker = p.data.join(crate::purge::UNINSTALLED);
+    if p.respect_uninstall {
+        match std::fs::symlink_metadata(&marker) {
+            Ok(m) if m.is_file() => {
+                drop(lock);
+                return Ok(Report {
+                    unchanged: false,
+                    skipped: true,
+                    fresh: false,
+                    definition: false,
+                    previous: previous.clone(),
+                    identity: Identity::default(),
+                    warnings: Vec::new(),
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Ok(_) => {
+                return Err(fail_early(
+                    Step::Lock,
+                    format!("cannot read {}: not a regular file", marker.display()),
+                ));
+            }
+            Err(e) => {
+                return Err(fail_early(
+                    Step::Lock,
+                    format!("cannot read {}: {e}", marker.display()),
+                ));
+            }
+        }
+    } else {
+        remove(&marker).map_err(|e| {
+            fail_early(
+                Step::Lock,
+                format!("cannot remove {}: {e}", marker.display()),
+            )
+        })?;
+    }
     std::fs::create_dir_all(p.bin.path()).map_err(|e| fail_early(Step::Lock, e.to_string()))?;
     recover(p.bin.path(), p.os).map_err(|e| fail_early(Step::Lock, format!("recover: {e}")))?;
     let prev_state = mgr
@@ -642,6 +684,7 @@ pub fn install(
         drop(lock);
         return Ok(Report {
             unchanged: true,
+            skipped: false,
             fresh: false,
             definition: false,
             previous: previous.clone(),
@@ -666,6 +709,7 @@ pub fn install(
             drop(lock);
             Ok(Report {
                 unchanged: false,
+                skipped: false,
                 fresh: !run.had[0],
                 definition: run.def_written,
                 previous,
@@ -997,6 +1041,15 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn install(&self, version: &str, faults: &Faults) -> Result<Report, Failed> {
+            self.install_with(version, faults, false)
+        }
+
+        fn install_with(
+            &self,
+            version: &str,
+            faults: &Faults,
+            respect: bool,
+        ) -> Result<Report, Failed> {
             self.source(version);
             let bytes = format!("unit {version}");
             let plan = Plan {
@@ -1012,6 +1065,7 @@ pub(crate) mod tests {
                 command: "pernix daemon install",
                 bounds: FAST,
                 probe,
+                respect_uninstall: respect,
             };
             let mut m = Mgr(Rc::clone(&self.world));
             install(&plan, &mut m, &Dmn(Rc::clone(&self.world)), faults)
@@ -1355,6 +1409,7 @@ pub(crate) mod tests {
                 command: "pernix daemon install",
                 bounds: FAST,
                 probe,
+                respect_uninstall: false,
             };
             let mut m = Mgr(Rc::clone(&e.world));
             install(&plan, &mut m, &Dmn(Rc::clone(&e.world)), &Faults::none()).unwrap_err()
@@ -1493,6 +1548,7 @@ pub(crate) mod tests {
             command: "pernix daemon install",
             bounds: FAST,
             probe,
+            respect_uninstall: false,
         };
         let mut m = Mgr(Rc::clone(&e.world));
         let err = install(&plan, &mut m, &Dmn(Rc::clone(&e.world)), &Faults::none()).unwrap_err();
@@ -1504,6 +1560,99 @@ pub(crate) mod tests {
             !e.bin.path().exists() && !e.data.exists(),
             "nothing changed"
         );
+    }
+
+    fn marker(e: &Env) -> PathBuf {
+        e.data.join(crate::purge::UNINSTALLED)
+    }
+
+    fn write_marker(e: &Env) {
+        std::fs::create_dir_all(&e.data).unwrap();
+        std::fs::write(marker(e), "uninstalled by pernix daemon uninstall at 1\n").unwrap();
+    }
+
+    #[test]
+    fn install_clears_marker() {
+        let e = env("mk-clear");
+        write_marker(&e);
+        let r = e.install("0.0.1", &Faults::none()).unwrap();
+        assert!(r.fresh && !r.skipped);
+        assert!(!marker(&e).exists());
+    }
+
+    #[test]
+    fn install_marker_remove_error_changes_nothing() {
+        let e = env("mk-rmerr");
+        e.install("0.0.1", &Faults::none()).unwrap();
+        let before = e.bin_snapshot();
+        e.events();
+        std::fs::create_dir_all(marker(&e).join("x")).unwrap();
+        let err = e.install("0.0.2", &Faults::none()).unwrap_err();
+        let want = format!(
+            "install failed at lock: cannot remove {}: ",
+            marker(&e).display()
+        );
+        assert!(err.to_string().starts_with(&want), "{err}");
+        assert!(err.to_string().ends_with("; rolled back to 0.0.1"), "{err}");
+        assert_eq!(e.bin_snapshot(), before, "bin dir byte-identical");
+        assert_eq!(e.events(), Vec::<String>::new());
+        assert_eq!(record::read(&e.data).unwrap().version, "0.0.1");
+        assert!(!e.data.join("install.lock.json").exists(), "lock released");
+    }
+
+    #[test]
+    fn respect_uninstall_skips_with_marker() {
+        let e = env("mk-skip");
+        write_marker(&e);
+        let r = e.install_with("0.0.1", &Faults::none(), true).unwrap();
+        assert!(r.skipped && !r.unchanged);
+        assert!(marker(&e).is_file(), "marker kept");
+        assert!(!e.bin.path().exists(), "no binaries");
+        assert!(record::read(&e.data).is_none());
+        assert_eq!(e.events(), Vec::<String>::new(), "fake manager saw no op");
+        assert!(!e.data.join("install.lock.json").exists(), "lock released");
+    }
+
+    #[test]
+    fn respect_uninstall_fails_closed_on_unreadable() {
+        let e = env("mk-closed");
+        std::fs::create_dir_all(marker(&e)).unwrap();
+        let err = e.install_with("0.0.1", &Faults::none(), true).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "install failed at lock: cannot read {}: not a regular file; \
+                 rolled back to nothing installed",
+                marker(&e).display()
+            )
+        );
+        std::fs::remove_dir(marker(&e)).unwrap();
+        std::os::unix::fs::symlink("elsewhere", marker(&e)).unwrap();
+        let err = e.install_with("0.0.1", &Faults::none(), true).unwrap_err();
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        assert!(!e.bin.path().exists(), "nothing installed");
+        assert_eq!(e.events(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn respect_uninstall_without_marker_installs() {
+        let e = env("mk-none");
+        let r = e.install_with("0.0.1", &Faults::none(), true).unwrap();
+        assert!(r.fresh && !r.skipped && !r.unchanged);
+        assert_eq!(e.running().as_deref(), Some("0.0.1"));
+        let r = e.install_with("0.0.1", &Faults::none(), true).unwrap();
+        assert!(r.unchanged && !r.skipped, "R4.5 no-op as plain install");
+    }
+
+    #[test]
+    fn respect_uninstall_upgrade_unaffected() {
+        let e = env("mk-up");
+        e.install("0.0.1", &Faults::none()).unwrap();
+        let r = e.install_with("0.0.2", &Faults::none(), true).unwrap();
+        assert!(!r.skipped && !r.fresh);
+        assert_eq!(r.previous.as_deref(), Some("0.0.1"));
+        assert_eq!(e.running().as_deref(), Some("0.0.2"));
+        assert_eq!(record::read(&e.data).unwrap().version, "0.0.2");
     }
 
     #[test]
