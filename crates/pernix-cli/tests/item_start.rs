@@ -465,6 +465,35 @@ fn concurrent_starts_one_worker_start() {
     assert!(!err.contains("already in progress"), "{err}");
 }
 
+/// C10: a check refused for an open assignment (no lease) says the item is already assigned.
+#[test]
+fn assigned_refusal_says_assigned() {
+    let (d, fakes, orca, main) = start_world("start-assigned");
+    let id = planned(&d, &fakes, "Assigned");
+    ready(&orca, &id, "Assigned", &main);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    // Planned with the assignment still open, a state no command reaches (a move back ends
+    // it): edited on disk while the daemon is down. The check then refuses `AssignmentOpen`.
+    let mut d = d;
+    d.stop();
+    let md = main.join(format!(".pernix/alice/items/{id}/item.md"));
+    let raw = std::fs::read_to_string(&md).expect("item.md");
+    assert!(raw.contains("\nstatus: in-progress\n"), "{raw}");
+    let raw = raw.replace("\nstatus: in-progress\n", "\nstatus: planned\n");
+    std::fs::write(&md, raw).expect("item.md");
+    d.scratch
+        .ok(&main.join(".pernix"), &["commit", "-qam", "replan"]);
+    d.start();
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 1));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 10, "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(err, format!("rule: {id} is already assigned\n"));
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
 /// R5.7: a failed start reports to the daemon, which frees the lease at once.
 #[test]
 fn failure_report_releases_lease() {
