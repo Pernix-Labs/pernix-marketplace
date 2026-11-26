@@ -341,6 +341,7 @@ fn request_key_absent_and_round_trip() {
     it.start_request = Some(StartRequest {
         by: ActorRef::Human,
         at: Millis(20),
+        restart: true,
     });
     let mut ev = |key: &str, op| {
         let fp = it.history.len() as u64 + 1;
@@ -358,6 +359,15 @@ fn request_key_absent_and_round_trip() {
         Op::StartRequested {
             agent: parse_agent_name("claude").unwrap(),
             model: parse_model_name("opus-5.5").unwrap(),
+            restart: false,
+        },
+    );
+    ev(
+        "rs-2",
+        Op::StartRequested {
+            agent: parse_agent_name("claude").unwrap(),
+            model: parse_model_name("opus-5.5").unwrap(),
+            restart: true,
         },
     );
     ev(
@@ -376,7 +386,10 @@ fn request_key_absent_and_round_trip() {
     };
     let state = text("state.json");
     assert!(state.contains("\"startRequest\""), "set: {state}");
+    assert!(state.contains("\"restart\": true"), "restart: {state}");
     let history = text("history.jsonl");
+    // `restart` is written only when set (Q7 b1): one of the two request lines carries it.
+    assert_eq!(history.matches("\"restart\":true").count(), 1, "{history}");
     for key in ["\"start-requested\"", "\"start-request-cancelled\""] {
         assert!(history.contains(key), "{key}: {history}");
     }

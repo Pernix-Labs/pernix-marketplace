@@ -2,4 +2,4 @@
 import type { ActorView } from "./ActorView";
 import type { Millis } from "./Millis";
 
-export type StartRequestView = { by: ActorView, at: Millis, };
+export type StartRequestView = { by: ActorView, at: Millis, restart: boolean, };

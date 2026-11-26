@@ -16,11 +16,12 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 45] = [
+const TAGS: [&str; 46] = [
     "move",
     "start",
     "request-start",
     "cancel-start-request",
+    "restart",
     "override",
     "edit-title",
     "edit-description",
@@ -103,6 +104,8 @@ fn merged(mut a: Value, kind: &str) -> Value {
 #[tokio::test(flavor = "current_thread")]
 async fn every_command_kind_happy_path_and_rejection() {
     let mut d = Daemon::new("cmds");
+    // Claim-less CLI calls are `Human` on `cli-human`: the one channel `restart` takes here.
+    d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A, B, C, D]);
     let session = seed_session(&d);
     d.start();
@@ -222,6 +225,14 @@ async fn every_command_kind_happy_path_and_rejection() {
     )
     .await;
     w.ok(&h, &x, json!({"kind": "resume"})).await;
+    // Restart (Q7 b1), CLI only: a new record for agent A, status unchanged.
+    let restart = json!({"kind": "restart", "cause": "terminal gone", "start": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/a1",
+        "actor": actor(A)}});
+    let ui = err(&cmd(&h, &x, "restart-ui", &restart).await, 403);
+    assert_eq!(ui["kind"], "channel-not-allowed", "{ui}");
+    let v = w.ok(&d.cli(), &x, restart).await;
+    assert_eq!(v["itemView"]["status"], "in-progress");
     w.ok(
         &a,
         &x,
@@ -307,7 +318,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(
         &h,
         &x,
-        json!({"kind": "record-cleanup", "fates": ["removed"]}),
+        json!({"kind": "record-cleanup", "fates": ["removed", "removed"]}),
     )
     .await;
 
@@ -326,7 +337,12 @@ async fn every_command_kind_happy_path_and_rejection() {
     let before = item(&h, &z).await;
     let mut rejected = BTreeSet::new();
     for (i, body) in w.bodies.iter().chain(&sys).enumerate() {
-        let r = cmd(&h, &z, &format!("z{i}"), body).await;
+        let c = if body["kind"] == "restart" {
+            d.cli()
+        } else {
+            h.clone()
+        };
+        let r = cmd(&c, &z, &format!("z{i}"), body).await;
         let e = err(&r, 409);
         assert_eq!(e["detail"]["rule"], "item-terminal", "{body}: {e}");
         rejected.insert(body["kind"].as_str().expect("kind").to_owned());

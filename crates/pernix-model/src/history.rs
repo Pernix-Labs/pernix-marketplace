@@ -220,6 +220,8 @@ pub enum Op {
     StartRequested {
         agent: AgentName,
         model: ModelName,
+        #[serde(default)]
+        restart: bool,
     },
     StartRequestCancelled {
         reason: Option<Box<str>>,

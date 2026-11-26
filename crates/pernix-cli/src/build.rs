@@ -19,7 +19,8 @@ use pernix_model::wire::{
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
     ContentHash, CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
-    Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via, Waiver,
+    RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via,
+    Waiver,
 };
 use serde::Serialize;
 
@@ -504,6 +505,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 check_reason,
                 s.capacity_override.as_ref(),
             )?;
+            let cause = opt("--cause", check_reason, s.cause.as_ref())?;
             let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
                 .then_some((s.dispatch, s.task, s.handle));
             if let Some((Some(dispatch), Some(task), Some(terminal))) = retry {
@@ -514,6 +516,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 let req = StartFlowRequest {
                     key,
                     capacity_override: cap,
+                    restart_cause: cause,
                     phase: StartPhase::Record {
                         lease: None,
                         receipt: StartReceipt {
@@ -537,7 +540,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             } else {
                 let miss = |f: &str| usage(format!("item start needs --human or {f}"));
                 let worktree = s.worktree.as_deref().ok_or_else(|| miss("--worktree"))?;
-                StartAssignee::Agent(AssignmentStart {
+                let start = AssignmentStart {
                     dispatch: s.dispatch.ok_or_else(|| miss("--dispatch"))?,
                     task: s.task.ok_or_else(|| miss("--task"))?,
                     worktree: check("--worktree", check_worktree_path, worktree)?.into(),
@@ -548,7 +551,13 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                         // The daemon derives the foreman bit (R4.6).
                         foreman: false,
                     },
-                })
+                };
+                if let Some(cause) = cause {
+                    let kind = CommandKind::Restart(RestartArgs { cause, start });
+                    p.steps.push(command(s.id, &kind, vec![]));
+                    return Ok(());
+                }
+                StartAssignee::Agent(start)
             };
             let kind = CommandKind::Start(StartArgs {
                 assignee,
@@ -1158,6 +1167,24 @@ mod tests {
                 "r",
             ],
             (["item", "move"], _) => vec![ID, "--to", "in-progress", "--reason", "go"],
+            (["item", "start"], Some("restart")) => vec![
+                ID,
+                "--dispatch",
+                "ctx_000000000002",
+                "--task",
+                "task_000000000002",
+                "--worktree",
+                "/tmp/wt2",
+                "--handle",
+                "term_a1",
+                "--agent",
+                "claude",
+                "--model",
+                "opus-5.5",
+                "--restart",
+                "--cause",
+                "terminal gone",
+            ],
             (["item", "start"], _) => vec![ID, "--human"],
             (["item", "override"], _) => vec![ID, "--reason", "r"],
             (["item", "request-start"], _) => vec![ID],

@@ -594,8 +594,8 @@ impl Core {
         load_from(&mut self.repos, &self.index, &self.src, id)
     }
 
-    /// Writes `wire::Applied` JSON into `out`. A `Start` is refused while another caller holds
-    /// the item's start lease (D12).
+    /// Writes `wire::Applied` JSON into `out`. A `Start` or `Restart` is refused while another
+    /// caller holds the item's start lease (D12).
     pub fn command(
         &mut self,
         id: ItemId,
@@ -641,7 +641,10 @@ impl Core {
         lease: Option<&str>,
         actor: &Actor,
     ) -> Result<(), CoreError> {
-        if !matches!(cmd.kind, pernix_model::CommandKind::Start(_)) {
+        if !matches!(
+            cmd.kind,
+            pernix_model::CommandKind::Start(_) | pernix_model::CommandKind::Restart(_)
+        ) {
             return Ok(());
         }
         let holder = match actor {
@@ -682,6 +685,7 @@ impl Core {
         id: ItemId,
         actor: &Actor,
         capacity_override: Option<&str>,
+        restart_cause: Option<&str>,
     ) -> Result<StartReady, CoreError> {
         let (slot, item) = self.load(id)?;
         may_spawn(&item, actor)?;
@@ -697,7 +701,7 @@ impl Core {
                 cap: self.cfg.cap,
                 channel: Channel::CliTerminal,
             };
-            pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override)
+            pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override, restart_cause)
                 .map_err(CoreError::Rule)?;
         }
         let lease = self.lease_take(id, &caller.handle)?;
@@ -716,8 +720,8 @@ impl Core {
         may_spawn(&item, actor)
     }
 
-    /// Start record phase (C8): the receipt as a `Start` whose assignee carries the item's agent
-    /// and model, through `command_leased`.
+    /// Start record phase (C8): the receipt as a `Start` (or, with `restart_cause`, a `Restart`)
+    /// whose assignee carries the item's agent and model, through `command_leased`.
     #[allow(
         clippy::too_many_arguments,
         reason = "receipt fields plus the command inputs"
@@ -727,6 +731,7 @@ impl Core {
         id: ItemId,
         key: IdemKey,
         capacity_override: Option<Box<str>>,
+        restart_cause: Option<Box<str>>,
         receipt: &wire::StartReceipt,
         worktree: Box<str>,
         actor: &Actor,
@@ -741,20 +746,26 @@ impl Core {
         let (Some(agent), Some(model)) = (agent, model) else {
             return Err(CoreError::BadRequest("agent"));
         };
-        let kind = pernix_model::CommandKind::Start(pernix_model::StartArgs {
-            assignee: pernix_model::StartAssignee::Agent(pernix_model::AssignmentStart {
-                dispatch: receipt.dispatch,
-                task: receipt.task,
-                worktree,
-                actor: pernix_model::AgentActor {
-                    handle: receipt.terminal,
-                    agent,
-                    model,
-                    foreman: false,
-                },
+        let start = pernix_model::AssignmentStart {
+            dispatch: receipt.dispatch,
+            task: receipt.task,
+            worktree,
+            actor: pernix_model::AgentActor {
+                handle: receipt.terminal,
+                agent,
+                model,
+                foreman: false,
+            },
+        };
+        let kind = match restart_cause {
+            Some(cause) => {
+                pernix_model::CommandKind::Restart(pernix_model::RestartArgs { cause, start })
+            }
+            None => pernix_model::CommandKind::Start(pernix_model::StartArgs {
+                assignee: pernix_model::StartAssignee::Agent(start),
+                capacity_override,
             }),
-            capacity_override,
-        });
+        };
         let cmd = Command { key, kind };
         self.command_leased(id, cmd, actor, Channel::CliTerminal, lease, render, out)
     }
@@ -832,7 +843,10 @@ impl Core {
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
         // The start the lease guarded has committed, by whichever route (D12).
-        if matches!(cmd.kind, pernix_model::CommandKind::Start(_)) {
+        if matches!(
+            cmd.kind,
+            pernix_model::CommandKind::Start(_) | pernix_model::CommandKind::Restart(_)
+        ) {
             self.leases.clear(id);
         }
         self.after_write(&item, status, counted, now);

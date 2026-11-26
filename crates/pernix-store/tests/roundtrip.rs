@@ -976,6 +976,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
         start_request: (h.sets.0 >> 7 == 1).then(|| StartRequest {
             by: ar(h.created_by),
             at: h.since,
+            restart: h.since.0 % 2 == 1,
         }),
     };
     // One `thread-opened` per thread in vec order (load orders threads by it), then random ops.

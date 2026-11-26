@@ -208,7 +208,6 @@ pub enum Item {
     /// Start a worker and record it (foreman); with receipt flags or --human, record only.
     /// POST /api/items/{id}/start, POST /api/items/{id}/commands
     Start(Start),
-    // PROVISIONAL Q12: task 16 (command names)
     /// Ask the foreman to start this item. POST /api/items/{id}/commands
     RequestStart(IdOnly),
     /// Cancel a pending start request. POST /api/items/{id}/commands
@@ -362,8 +361,14 @@ pub struct Start {
     #[arg(long, value_parser = de::<ModelName>)]
     pub model: Option<ModelName>,
     /// Reason for starting past full capacity.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "restart")]
     pub capacity_override: Option<String>,
+    /// Restart the open assignment: it ends failed with --cause; the status stays.
+    #[arg(long, requires = "cause", conflicts_with = "human")]
+    pub restart: bool,
+    /// Why the open assignment failed (with --restart).
+    #[arg(long, requires = "restart")]
+    pub cause: Option<String>,
 }
 
 #[derive(Debug, Args)]

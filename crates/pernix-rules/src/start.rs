@@ -9,7 +9,7 @@ use pernix_model::{
 use crate::board::{Board, Ctx, Stamp};
 use crate::roles::{By, primary};
 use crate::table::{AssigneeKind, MoveInput, evaluate, find_row, open_assignment};
-use crate::transition;
+use crate::{restart, transition};
 
 // PROVISIONAL Q5: task 13
 pub const REQUEST_BY: RoleSet = RoleSet::of(Role::H).with(Role::FM);
@@ -22,18 +22,22 @@ pub fn may_spawn(roles: RoleSet) -> bool {
     roles.intersects(RoleSet::of(Role::H).with(Role::FM))
 }
 
-/// `Start` with an agent assignee minus the receipt checks: what the start flow asks
-/// before it spawns. Returns the status the start moves to.
+/// `Start` with an agent assignee (or, with `restart_cause`, `Restart`) minus the receipt
+/// checks: what the start flow asks before it spawns. Returns the status after the start.
 pub fn check_ready<B: Board>(
     item: &Item,
     actor: &Actor,
     ctx: &Ctx<'_, B>,
     capacity_override: Option<&str>,
+    restart_cause: Option<&str>,
 ) -> Result<Status, RuleError> {
     if item.status.is_terminal() {
         return Err(RuleError::ItemTerminal);
     }
     let by = By::new(item, actor);
+    if let Some(cause) = restart_cause {
+        return restart::check(item, cause, None, &by).map(|_| item.status);
+    }
     transition::start_checks(item, AssigneeKind::Agent, None, capacity_override, &by, ctx)
         .map(|p| p.to)
 }
@@ -50,13 +54,20 @@ fn allowed(set: RoleSet, by: &By<'_>) -> Result<(), RuleError> {
 }
 
 /// `RequestStart`: Planned, nothing pending or open, and T4/T5 would pass but for capacity
-/// (R3.1-R3.3).
+/// (R3.1-R3.3); or Specifying / In Progress with an open record, a restart request (Q7 b1).
+/// Returns true for a restart request.
 pub fn check_request<B: Board>(
     item: &Item,
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
-) -> Result<(), RuleError> {
+) -> Result<bool, RuleError> {
     allowed(REQUEST_BY, by)?;
+    if matches!(item.status, Status::Specifying | Status::InProgress) {
+        if item.start_request.is_some() {
+            return Err(RuleError::AssignmentOpen);
+        }
+        return restart::check_target(item).map(|_| true);
+    }
     let to = match item.ty {
         ItemType::Spec => Status::Specifying,
         ItemType::OneOff => Status::InProgress,
@@ -76,17 +87,27 @@ pub fn check_request<B: Board>(
         capacity_override: true,
         ..MoveInput::default()
     };
-    evaluate(row, item, to, by.roles, &input, ctx.board, ctx.cap).map_err(RuleError::Preconditions)
+    evaluate(row, item, to, by.roles, &input, ctx.board, ctx.cap)
+        .map(|()| false)
+        .map_err(RuleError::Preconditions)
 }
 
-pub fn commit_request(item: &mut Item, st: &Stamp) {
+pub fn commit_request(item: &mut Item, restart: bool, st: &Stamp) {
     // `check_request` passed AgentSet and ModelSet, so both are set.
     if let (Some(agent), Some(model)) = (item.agent, item.model) {
-        st.push(item, Op::StartRequested { agent, model });
+        st.push(
+            item,
+            Op::StartRequested {
+                agent,
+                model,
+                restart,
+            },
+        );
     }
     item.start_request = Some(StartRequest {
         by: st.actor,
         at: st.at,
+        restart,
     });
 }
 

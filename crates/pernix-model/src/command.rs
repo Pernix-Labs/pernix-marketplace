@@ -236,6 +236,8 @@ pub enum CommandKind {
     CancelStartRequest {
         reason: Option<Box<str>>,
     },
+    /// Ends the open record `failed` with `cause` and records a new one; status unchanged (Q7 b1).
+    Restart(RestartArgs),
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).
@@ -267,6 +269,14 @@ pub struct StartArgs {
 pub enum StartAssignee {
     Agent(AssignmentStart),
     Human,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestartArgs {
+    pub cause: Box<str>,
+    pub start: AssignmentStart,
 }
 
 /// Assignment record input (R12.1). Start time is `Ctx.now`.

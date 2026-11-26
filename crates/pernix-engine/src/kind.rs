@@ -76,8 +76,13 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         Op::DocSubmitted(d) => write!(out, "{d:?} submitted"),
         Op::DocApproved { doc, .. } => write!(out, "{doc:?} approved"),
         Op::DocReset { doc, .. } => write!(out, "{doc:?} approval reset"),
-        Op::StartRequested { agent, model } => {
-            write!(out, "start requested for {agent} \u{b7} {model}")
+        Op::StartRequested {
+            agent,
+            model,
+            restart,
+        } => {
+            let what = if *restart { "restart" } else { "start" };
+            write!(out, "{what} requested for {agent} \u{b7} {model}")
         }
         Op::StartRequestCancelled { reason: Some(r) } => {
             write!(out, "start request cancelled: {r}")

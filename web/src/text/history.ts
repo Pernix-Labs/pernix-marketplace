@@ -183,8 +183,8 @@ export function opText(op: Op, item: ItemView): string {
   if ("ruling" in op) return `Ruling: “${op.ruling.quote}”`;
   if ("lww" in op) return lwwLine(op.lww) ?? "Edited on two machines";
   if ("start-requested" in op) {
-    const { agent, model } = op["start-requested"];
-    return `Start requested for ${agent} · ${model}`;
+    const { agent, model, restart } = op["start-requested"];
+    return `${restart ? "Restart" : "Start"} requested for ${agent} · ${model}`;
   }
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;
