@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { check, measure } from "./check-size.mjs";
 import { compress } from "./compress.mjs";
@@ -68,6 +68,16 @@ test("br and gz siblings decode to the identity bytes", () => {
     expect(brotliDecompressSync(readFileSync(join(dist, `${f}.br`)))).toEqual(body);
     expect(gunzipSync(readFileSync(join(dist, `${f}.gz`)))).toEqual(body);
   }
+});
+
+test("every .gz equals gzip level 9 of the identity bytes (R4.5)", () => {
+  compress(dist);
+  const gz = listing().filter((f) => f.endsWith(".gz"));
+  expect(gz.length).toBeGreaterThan(0);
+  for (const f of gz)
+    expect(readFileSync(join(dist, f))).toEqual(
+      gzipSync(readFileSync(join(dist, f.slice(0, -3))), { level: 9 }),
+    );
 });
 
 test("skips files of 1 KiB or less, files that do not shrink, and .vite", () => {

@@ -224,7 +224,7 @@ Embeds the built `web/dist` into `pernixd` at compile time and serves it on the 
 
 ### Requirement-to-test table
 
-Step codes refer to the tables above: C = macOS `cargo` job, W = macOS `web` job, E = macOS `embed` job, R = R6.8 rerun check, X = Windows cross-clippy, D = release link, F = footprint, L = Linux `check` and `cargo` jobs. Rust tests ran in C8/C9 (macOS) and L13/L14 (Linux). `web/scripts/*.test.mjs` run under vitest in W4. Every listed step exited 0, every listed test passed.
+Step codes refer to the step tables in `ci-evidence.md`: C = macOS `cargo` job, W = macOS `web` job, E = macOS `embed` job, R = R6.8 rerun check, X = Windows cross-clippy, D = release link, F = footprint, L = Linux `check` and `cargo` jobs. Rust tests ran in C8/C9 (macOS) and L13/L14 (Linux). `web/scripts/*.test.mjs` run under vitest in W4. Every listed step exited 0, every listed test passed.
 
 | Req | Test (file) or evidence step | Result |
 |---|---|---|
@@ -251,7 +251,7 @@ Step codes refer to the tables above: C = macOS `cargo` job, W = macOS `web` job
 | R4.2 | `coding_table` (`crates/pernix-api/src/web.rs`), `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
 | R4.3 | `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
 | R4.4 | `bytes.spec.ts` as R3.1; "br and gz siblings decode to the identity bytes" (`web/scripts/compress.test.mjs`) | pass E9, W4 |
-| R4.5 | No test asserts the level: review of `gzipSync(body, { level: 9 })` in `web/scripts/compress.mjs`. The R4.4 round-trip tests cover the gzip output | review, W4 |
+| R4.5 | "every .gz equals gzip level 9 of the identity bytes (R4.5)" (`web/scripts/compress.test.mjs`) | pass W4 |
 | R4.6 | `api_paths_unchanged` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
 | R4.7 | "check-size and check-dist see the same results before and after (R4.7)" (`web/scripts/compress.test.mjs`) | pass W4 |
 | R5.1 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`); "shell carries CSP, no-cache and an ETag" (`web/e2e-daemon/smoke.spec.ts`) | pass C8, C9, L13, L14, E9 |
@@ -276,7 +276,7 @@ Step codes refer to the tables above: C = macOS `cargo` job, W = macOS `web` job
 | R8.1 | `web/playwright.daemon.config.ts`, `web/e2e-daemon/setup.ts` against `web_host` built with `PERNIX_WEB=require` (amended R8.1) | pass E4, E9 |
 | R8.2 | every test in `web/e2e-daemon/smoke.spec.ts` | pass E9 |
 | R8.3 | "every dist file decodes to its bytes in every coding, with ETag and cache rules" (`web/e2e-daemon/bytes.spec.ts`) | pass E9 |
-| R8.4 | `embed` job in `.github/workflows/build.yml`. Local macOS run only, the job has not run on a real runner | pass E1-E9 (local) |
+| R8.4 | `embed` job in `.github/workflows/build.yml`. Local macOS run only, the job has not run on a real runner | partial: local macOS only, PR CI unproven (Unproven 1) |
 | R9.1 | No test: report only (ruling Q4). Footprint table | reported F0-F4 |
 | R9.2 | No test: report only (ruling Q4). Idle RSS 4.7 MiB < 40 MB, idle CPU < 0.0034 % < 0.15 %, size 4.51 MiB | pass (measured) |
 | R9.3 | `serve_embedded_asset` (`crates/pernix-daemon/tests/alloc.rs`) | pass C8, C9, L13, L14 |
