@@ -183,3 +183,11 @@ test('no_private_literals', () => {
     for (const re of bad) assert.ok(!re.test(body), `${f} matches ${re}`)
   }
 })
+
+test('bootstrap_scan ps1', () => {
+  const f = 'src/pernix/bin/pernix-bootstrap.ps1'
+  const code = readFileSync(join(REPO, f), 'utf8').split('\n').map((l) => l.replace(/^\s*#.*$/, '')).join('\n')
+  for (const bad of [/\biex\b/i, /Invoke-Expression/i, /RunAs/i, /Set-ExecutionPolicy/i, /\bsudo\b/i]) {
+    assert.doesNotMatch(code, bad, `${f} names ${bad}`)
+  }
+})
