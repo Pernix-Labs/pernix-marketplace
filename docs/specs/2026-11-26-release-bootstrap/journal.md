@@ -83,3 +83,5 @@ run: run_3f311a80c91b
 - 2026-11-26T07:12:43Z worker_done — coord 9, sha b055a9bd02eb4eb359f3e34caf9bdb74d4e8a598, closeout docs: merge report U1-U13, DA1-DA8, R-to-test table, MT-REL-1
 - 2026-11-26T07:12:43Z verify-minted — coord 9 round 1, task task_e46fbbc2c686
 - 2026-11-26T07:12:43Z note — coord 9 done (b055a9b); table gaps for review-round tests: R1.3 matrix target list, R1.9 publish needs build, R2.6 no live cargo test in xtask
+- 2026-11-26T07:14:54Z verdict — coord 9 APPROVE
+- 2026-11-26T07:14:54Z note — coord 9 approved; doc nits for fix round: ci-evidence.md:1382 R11.4 test file is svc_uninstall.rs:299; R4.5 agy tree path not run -> add U14
