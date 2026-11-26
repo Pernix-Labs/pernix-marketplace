@@ -543,21 +543,29 @@ fn uninstall(ctx: &Ctx<'_>, purge: bool) -> Res {
     lines.extend(skipped);
     if let Some(m) = &rep.marker {
         let data = ctx.data.display();
-        lines.push(match (rep.purge_kept_marker, ctx.os() == Os::Windows) {
-            (false, _) => format!(
+        let win = ctx.os() == Os::Windows;
+        // R3: with unknown entries kept, a whole-dir delete would remove what purge refused to.
+        let undo = match (rep.kept.is_empty(), win) {
+            (true, false) => format!("to remove it run rm -rf {data}"),
+            (true, true) => format!("to remove it run Remove-Item -Recurse -Force \"{data}\""),
+            (false, false) => {
+                format!("to remove them run rm -f {data}/install.lock {data}/uninstalled")
+            }
+            (false, true) => format!(
+                "to remove them run Remove-Item -Force \"{data}\\install.lock\", \
+                 \"{data}\\uninstalled\""
+            ),
+        };
+        lines.push(if rep.purge_kept_marker {
+            format!(
+                "data: kept {data} with install.lock and uninstalled (the uninstall marker stops \
+                 the plugin reinstalling); {undo}, or reinstall with pernix daemon install"
+            )
+        } else {
+            format!(
                 "marker: wrote {} (the plugin will not reinstall; run pernix daemon install to undo)",
                 m.display()
-            ),
-            (true, false) => format!(
-                "data: kept {data} with install.lock and uninstalled (the uninstall marker stops \
-                 the plugin reinstalling); to remove it run rm -rf {data}, or reinstall with \
-                 pernix daemon install"
-            ),
-            (true, true) => format!(
-                "data: kept {data} with install.lock and uninstalled (the uninstall marker stops \
-                 the plugin reinstalling); to remove it run Remove-Item -Recurse -Force \"{data}\", \
-                 or reinstall with pernix daemon install"
-            ),
+            )
         });
     }
     Ok(SvcReport {
