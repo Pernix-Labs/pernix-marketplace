@@ -199,3 +199,5 @@ run: run_5b283a995bc1
 - 2026-11-26T23:06:01Z verdict — coord 18 APPROVE
 - 2026-11-26T23:06:01Z note — verify 18 round 2 APPROVE on combined head (1591 tests passed)
 - 2026-11-26T23:06:09Z note — task 17 (evidence) ready but held by C until verify 19 approves: evidence must run on the final head
+- 2026-11-26T23:06:40Z verdict — coord 19 APPROVE
+- 2026-11-26T23:06:46Z note — verify 19 APPROVE (e2e denied by the verifier's permission classifier, runs in task 17 evidence); gap: D17 record-phase exit 21 untested -> one-off test task task_b7cda3c7427a (ctx_f55df40169b1, spec-d17t); 17 held until it merges
