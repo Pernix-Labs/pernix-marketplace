@@ -15,7 +15,7 @@ CI ruling: GitHub refuses the macOS jobs for billing, so the macOS legs of `carg
 
 macOS:
 - AC power. Every step ran under `caffeinate -s`, `perl -e 'alarm shift; exec @ARGV' <bound>` (cargo test 1500 s, clippy 900 s, node/pnpm 600 s, Playwright 900 s) and `env -i` with a scratch HOME. The step environment held only `_ CARGO_HOME CARGO_TARGET_DIR CI HOME LANG PATH PWD RUSTUP_HOME SHLVL TERM`. No `ORCA_*`, `CLAUDE_CONFIG_DIR` or `PERNIX_*` names, except the per-command `PERNIX_LIVE_SVC=1` and `PERNIX_WEB=require` prefixes shown in the commands. `CI=true` as on GitHub runners.
-- Builds used the spec checkout's `CARGO_TARGET_DIR` (`<spec-checkout>/target`). `cargo clean -p` of every workspace member ran before the `cargo` job (CL), before the `embed` job (ECL) and before each release build (FCL1-FCL3, with `--release`).
+- Builds used the spec checkout's `CARGO_TARGET_DIR` (`<spec-checkout>/target`). `cargo clean -p` of every workspace member ran before the `cargo` job (CL), before the `embed` job (ECL) and with `--release` before F1 (FCL1) and F3 (FCL2). A third release clean (FCL3) ran in the clone, but its position relative to D1 and F0-F3 is not recorded (see the Footprint table).
 - pnpm 12.18.0 (the `packageManager` pin) ran through a scratch PATH shim to the corepack cache launcher (`exec sh <corepack cache>/pnpm/12.18.0/pnpm "$@"`). No npm or npx.
 - The `cargo` job ran before any web build: the clone had no `web/dist` during C1-C13 (checked after C13). RUSTUP_HOME and CARGO_HOME point at the host toolchain install.
 - Paths in tails: `<clone>` is the scratch clone, `<scratch>` the scratch dir, `<spec-checkout>` the spec worktree, `<main-tree>` the `git archive` of main.
@@ -125,6 +125,10 @@ Same host, same commands, aarch64-apple-darwin. Baseline: `git archive` of main 
 | FCL2 | `cargo clean -p pernix-api -p pernix-cli -p pernix-daemon -p pernix-engine -p pernix-model -p pernix-orca -p pernix-rules -p pernix-store -p pernix-svc -p xtask --release` | 0 | 0s |  |
 | F2 | `pnpm --dir web run build` | 0 | 0s |  |
 | F3 | `PERNIX_WEB=require cargo build --release --locked -p pernix-daemon --bin pernixd` | 0 | 31s |  |
+| FCL3 | `cargo clean -p pernix-api -p pernix-cli -p pernix-daemon -p pernix-engine -p pernix-model -p pernix-orca -p pernix-rules -p pernix-store -p pernix-svc -p xtask --release` | 0 | not recorded |  |
+| F4 | `cargo build --locked -p pernix-orca --features fake --bin fake-orca; cargo build --locked -p pernix-store --features fake --bin fake-gh` (the footprint run's fake-orca and fake-gh) | 0 | not recorded (cargo reports 0.82s and 5.52s) |  |
+
+FCL3 and F4 are listed in the order of their tails. Only the tails were kept: the run log does not record where FCL3 ran, its duration, F4's duration or F4's exact command line. The F4 command is read from its tail (two dev builds, `pernix-orca` then `pernix-store`, matching E6 and E7). Both exits are 0 per the Status line, and both F4 builds end in `Finished`.
 
 | Binary | Size (bytes) | Size |
 |---|---|---|
@@ -191,6 +195,9 @@ LV0 and LV1 record the user, tool versions, commit and arch. `rustup -V` in LV0 
 | node tests (`check` job) | not run | tests 284, pass 283, fail 0, skipped 1 |
 
 Summed Rust results, macOS C8+C9+C10: passed 3182, failed 0, ignored 12.
+Summed Rust results, Linux L13+L14+L15: passed 3185, failed 0, ignored 10.
+
+macOS ignores one more test than Linux because `crates/pernix-api/tests/procargs.rs` is compiled only on macOS and holds the ignored `procargs_child` helper (read from the source, not from the run logs).
 
 ## History
 
