@@ -1,4 +1,8 @@
 fn run(args: &[&str]) -> std::process::Output {
+    run_env(args, &[])
+}
+
+fn run_env(args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
     let home = std::env::temp_dir().join(format!(
         "pernix-test-{}-{}",
         std::process::id(),
@@ -11,6 +15,7 @@ fn run(args: &[&str]) -> std::process::Output {
         .env_clear() // no CLAUDE_CONFIG_DIR, no ORCA_*, nothing inherited (R5.3)
         .env("HOME", &home)
         .env("USERPROFILE", &home) // harmless off Windows
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     let _ = std::fs::remove_dir_all(&home);
@@ -48,18 +53,24 @@ fn help_lists_release_commands() {
 #[test]
 fn dist_wrong_version_refused_before_cargo() {
     let out_dir = std::env::temp_dir().join(format!("pernix-test-{}-dist-out", std::process::id()));
-    let out = run(&[
-        "dist",
-        "--target",
-        "aarch64-apple-darwin",
-        "--version",
-        "9.9.9",
-        "--out",
-        out_dir.to_str().unwrap(),
-    ]);
+    // No usable cargo: neither CARGO nor a PATH lookup (env_clear alone leaves execvp's default PATH).
+    let gone = "/nonexistent-pernix-test";
+    let cargo = format!("{gone}/cargo");
+    let out = run_env(
+        &[
+            "dist",
+            "--target",
+            "aarch64-apple-darwin",
+            "--version",
+            "9.9.9",
+            "--out",
+            out_dir.to_str().unwrap(),
+        ],
+        &[("CARGO", &cargo), ("PATH", gone)],
+    );
     assert_eq!(out.status.code(), Some(1));
     let err = String::from_utf8_lossy(&out.stderr);
-    // PATH is cleared, so a spawn would fail with "cannot run cargo" instead.
+    // A spawn would fail with "cannot run cargo" instead.
     assert!(
         err.starts_with("xtask: version 9.9.9 != workspace "),
         "{err}"
