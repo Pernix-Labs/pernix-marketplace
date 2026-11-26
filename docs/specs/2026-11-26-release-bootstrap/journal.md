@@ -74,3 +74,4 @@ run: run_3f311a80c91b
 - 2026-11-26T06:10:39Z note — coord 6 approved round 2
 - 2026-11-26T06:12:07Z verdict — coord 7 APPROVE
 - 2026-11-26T06:12:07Z note — coord 7 approved; residuals for closeout: no marker when plain uninstall skips a not-a-pernix default dir (pernix never installed there); swap.rs S2 generic metadata-error branch untested
+- 2026-11-26T06:12:19Z note — coord 8 dispatched on head 8887649 (AC power, docker 29.9.2 up); plan: rerun affected evidence on PR head after review-round fixes
