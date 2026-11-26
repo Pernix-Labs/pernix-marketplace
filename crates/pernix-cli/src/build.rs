@@ -1454,7 +1454,7 @@ mod tests {
                 "r",
             ],
             &["item", "edit", ID],
-            &["item", "edit", ID, "--effort", "huge"],
+            &["item", "edit", ID, "--effort", "X-High"],
             &["item", "start", ID],
             &["item", "start", ID, "--human", "--agent", "claude"],
             &["item", "skips", ID, "--skip", "qa,bogus", "--reason", "r"],

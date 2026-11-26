@@ -171,3 +171,31 @@ fn added_fields_absent_keep_old_fingerprints() {
         })
     );
 }
+
+/// R12.10 (R-3b): `low`, `medium`, `high` keep the fingerprints stored before the open effort set.
+#[test]
+fn effort_fingerprint_unchanged_for_old_values() {
+    let edit = |effort| fingerprint(&CommandKind::EditEffort { effort });
+    let old = [
+        edit(None),
+        edit(Some(Effort::Low)),
+        edit(Some(Effort::Medium)),
+        edit(Some(Effort::High)),
+    ];
+    assert_eq!(
+        old,
+        [
+            0x082b_bc07_b4e5_a99b,
+            0xc7f6_b618_623c_4f38,
+            0xc7f6_b718_623c_50eb,
+            0xc7f6_b818_623c_529e,
+        ]
+    );
+    let create = CreateItem {
+        effort: Some(Effort::High),
+        ..create_args(ItemType::OneOff, Status::Draft)
+    };
+    assert_eq!(fingerprint(&create), 0x7701_8bb1_6141_52eb);
+    let xhigh = edit(Effort::parse("xhigh"));
+    assert!(!old.contains(&xhigh), "{xhigh:x}");
+}

@@ -172,7 +172,12 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 .then(|| parse_model_name("opus-5.5").unwrap()),
         },
         6 => C::EditEffort {
-            effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
+            effort: [
+                None,
+                Some(Effort::Low),
+                Some(Effort::High),
+                Effort::parse("xhigh"),
+            ][usize::from(p % 4)],
         },
         7 => C::EditType {
             ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],

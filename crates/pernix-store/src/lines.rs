@@ -789,8 +789,8 @@ fn op_dto<'e>(
             to_model: c.to.1.as_ref().map(|x| b(x.as_str())),
         },
         Op::Effort { from, to } => D::Effort {
-            from: from.map(|x| b(effort_name(x))),
-            to: to.map(|x| b(effort_name(x))),
+            from: from.as_ref().map(|x| b(effort_name(x))),
+            to: to.as_ref().map(|x| b(effort_name(x))),
         },
         Op::Type { from, to, docs } => D::Type {
             from: b(item_type_name(*from)),

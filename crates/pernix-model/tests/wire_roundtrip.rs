@@ -1498,3 +1498,38 @@ fn agent_matrix_and_start_route() {
         }
     );
 }
+
+/// R12.10 (R-3b): effort is an open value of 1-16 bytes `[a-z0-9-]`; old values keep their variants.
+#[test]
+fn effort_open_value() {
+    for (s, e) in [
+        ("low", Effort::Low),
+        ("medium", Effort::Medium),
+        ("high", Effort::High),
+    ] {
+        assert_eq!(Effort::parse(s), Some(e));
+        assert_eq!(
+            serde_json::from_str::<Effort>(&format!("\"{s}\"")).unwrap(),
+            e
+        );
+        assert_eq!(serde_json::to_string(&e).unwrap(), format!("\"{s}\""));
+    }
+    for s in ["xhigh", "max", "ultra", "a", "0123456789abcdef"] {
+        let e = Effort::parse(s).unwrap();
+        assert!(matches!(e, Effort::Other(_)), "{s}");
+        assert_eq!(e.as_str(), s);
+        let json = serde_json::to_string(&e).unwrap();
+        assert_eq!(json, format!("\"{s}\""));
+        assert_eq!(serde_json::from_str::<Effort>(&json).unwrap(), e);
+    }
+    for s in ["", "X-High", "x high", "caf\u{e9}", "0123456789abcdef0"] {
+        assert_eq!(Effort::parse(s), None, "{s:?}");
+        let err = serde_json::from_value::<Effort>(Value::String(s.into())).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("invalid effort: 1-16 bytes of [a-z0-9-]"),
+            "{s:?}: {err}"
+        );
+    }
+    assert!(serde_json::from_str::<Effort>("1").is_err());
+}

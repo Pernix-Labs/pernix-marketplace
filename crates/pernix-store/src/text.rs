@@ -206,11 +206,13 @@ names!(Stage, stage_name, parse_stage, STAGE {
     [Stage::Qa] "qa",
     [Stage::Pr] "pr",
 });
-names!(Effort, effort_name, parse_effort, EFFORT {
-    [Effort::Low] "low",
-    [Effort::Medium] "medium",
-    [Effort::High] "high",
-});
+/// Open value (R-3b): the bytes are the value, so `low`, `medium`, `high` keep their bytes.
+pub(crate) fn effort_name(e: &Effort) -> &str {
+    e.as_str()
+}
+pub(crate) fn parse_effort(s: &str) -> Option<Effort> {
+    Effort::parse(s)
+}
 names!(Until, until_name, parse_until, UNTIL {
     [Until::Start] "start",
     [Until::Implement] "implement",
@@ -688,7 +690,6 @@ mod tests {
             STATUS status_name parse_status,
             ITEM_TYPE item_type_name parse_item_type,
             STAGE stage_name parse_stage,
-            EFFORT effort_name parse_effort,
             UNTIL until_name parse_until,
             DOC_KIND doc_kind_name parse_doc_kind,
             DOC_GATE doc_gate_name parse_doc_gate,
@@ -706,6 +707,11 @@ mod tests {
         assert_eq!(STATUS.len(), Status::ALL.len());
         assert_eq!(Field::ALL.map(field_name), FIELD);
         assert_eq!(parse_status("In-Progress"), None);
+        // Effort is an open value (R-3b): no table, every valid value round-trips.
+        for s in ["low", "medium", "high", "xhigh"] {
+            assert_eq!(parse_effort(s).as_ref().map(effort_name), Some(s), "{s}");
+        }
+        assert_eq!(parse_effort("X-High"), None);
     }
 
     #[test]

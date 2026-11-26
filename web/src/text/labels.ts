@@ -110,14 +110,7 @@ export function stageLabel(s: Stage): string {
 }
 
 export function effortLabel(e: Effort): string {
-  switch (e) {
-    case "low":
-    case "medium":
-    case "high":
-      return e;
-    default:
-      return assertNever(e, String(e));
-  }
+  return e;
 }
 
 export function untilLabel(u: Until): string {

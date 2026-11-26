@@ -80,7 +80,7 @@ true satisfies Covers<ItemType, typeof types>;
 true satisfies Covers<DocKind, typeof docs>;
 true satisfies Covers<DocGate, typeof gates>;
 true satisfies Covers<Stage, typeof stages>;
-true satisfies Covers<Effort, typeof efforts>;
+true satisfies string extends Effort ? true : false;
 true satisfies Covers<Until, typeof untils>;
 true satisfies Covers<Verdict, typeof verdicts>;
 true satisfies Covers<PrVerdict, typeof prVerdicts>;
@@ -103,6 +103,10 @@ test("every variant maps to non-empty text", () => {
     ...causes.map(redCauseText),
   ];
   for (const t of all) expect(t).not.toBe("");
+});
+
+test("effort label is the raw value (R-3b open set)", () => {
+  expect(effortLabel("xhigh")).toBe("xhigh");
 });
 
 test("design strings", () => {

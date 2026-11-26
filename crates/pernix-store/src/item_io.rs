@@ -183,7 +183,7 @@ pub(crate) fn render_md(
     if let Some(m) = &item.model {
         w.tokens("model", m.as_str());
     }
-    if let Some(e) = item.effort {
+    if let Some(e) = &item.effort {
         w.tokens("effort", effort_name(e));
     }
     if let Some(a) = &assignee {

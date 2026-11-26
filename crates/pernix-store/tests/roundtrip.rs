@@ -155,7 +155,8 @@ fn pick<T: Copy>(xs: &[T], b: u8) -> T {
 }
 
 fn effort(b: u8) -> Effort {
-    pick(&[Effort::Low, Effort::Medium, Effort::High], b)
+    let xhigh = Effort::parse("xhigh").unwrap();
+    pick(&[Effort::Low, Effort::Medium, Effort::High, xhigh], b)
 }
 
 fn verdict(b: u8) -> Verdict {
