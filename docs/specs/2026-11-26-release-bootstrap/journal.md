@@ -54,3 +54,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:47:02Z worker_done — coord 7, sha 518f3900d1b025aad048b6970b9d2178d47cd287, worker leftover to judge vs R11.1: no marker when plain uninstall skips the data step for a default dir refused as not-a-pernix-dir; fails-closed test uses dir/symlink marker, not 0300 parent
 - 2026-11-26T05:47:02Z verify-minted — coord 7 round 1, task task_64569fab3900
 - 2026-11-26T05:47:13Z note — coord 7 merged (518f390); verify-5 dispatched; queue: verify-7, coord 6
+- 2026-11-26T05:49:18Z rework-minted — coord 5 round 1, task task_fc0a56fb3278
+- 2026-11-26T05:49:29Z verdict — coord 4 APPROVE
+- 2026-11-26T05:49:40Z note — verify-5 REJECT (SPEC_FILES incomplete), rework task_fc0a56fb3278; coord 4 approved round 2; nit for review round: pernix-bootstrap:187 hook probe should get 3>&- (surviving probe grandchild could hold hook stdout); verify-7 dispatched; coord 6 waits for rework-5 (shares release-workflow.test.mjs)
