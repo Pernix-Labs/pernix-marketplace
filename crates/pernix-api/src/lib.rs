@@ -10,6 +10,7 @@ pub mod routes;
 pub mod sse;
 pub mod upload;
 pub mod watch;
+pub mod web;
 
 pub use routes::{On, ROUTES, RouteSpec};
 
