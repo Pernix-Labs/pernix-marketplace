@@ -190,3 +190,6 @@ run: run_5b283a995bc1
 - 2026-11-26T22:19:44Z note — coord 18 merged (e1e641e); verify 18 task_a44baa26dd66 (spec-18v, asked to judge lease-flag rederive + snapshot lease exclusion); coord 19 ctx_e93270db101a (spec-19)
 - 2026-11-26T22:35:36Z rework-minted — coord 18 round 1, task task_d573162c94ee
 - 2026-11-26T22:35:48Z note — verify 18 REJECT: board-read count includes own lease; lease take/release does not rederive Planned capacity flags. C: same flip check on lazy expiry if a code point exists, else accepted residual. Rework task_d573162c94ee (spec-18-rework1)
+- 2026-11-26T22:49:40Z worker_done — coord 19, sha 67d5dd545d5f23f21c012b7d067ffed0717425b2, limit route + CLI, --force, exit 22; forms.rs, ts.rs outside Files; web build/e2e not run by impl
+- 2026-11-26T22:49:40Z verify-minted — coord 19 round 1, task task_fdda2d48a309
+- 2026-11-26T22:49:46Z note — coord 19 merged (67d5dd5); verify 19 task_fdda2d48a309 (ctx_2e59f4e3aa8f, spec-19v) asked to run web build/size/e2e
