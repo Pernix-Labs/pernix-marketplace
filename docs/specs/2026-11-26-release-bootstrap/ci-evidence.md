@@ -1,47 +1,63 @@
-# CI evidence (task 8)
+# CI evidence (final head)
 
-Commit: `4728a2cc63fdaa63182dcf614fd816d9e13746ed` (spec branch head: task 6 rework `d88eb6d` and task 7 `518f390` merged, plus journal commits), run from a fresh `git clone --no-hardlinks` of the spec worktree, checked out detached.
+Commit: `a857308238c1c22c4867771ba2819365ab018b82` (spec branch head after review round 1: `49016e9` release.yml split, `a68897f` bootstrap fd 3 and flag skip, `a4b01c2` ps1 redirect, `da8e423` xtask dist, `0e92a20` .gitattributes, `6a50cfa` and `ee6f9be` pernix-cli purge hint and help, plus design and journal commits), run from a fresh `git clone --no-hardlinks` of the spec worktree, checked out detached.
 Date: 2026-11-26
 Status: every step exits 0. No GitHub workflow ran (CI ruling: GitHub refuses macOS jobs for billing, human ruling O1). Every step below is a local run of the same command.
+
+Earlier run: the task 8 run on `4728a2c` also exited 0 on every step (Mac cargo 1430/0/5 and 1454/0/7, pernix-orca 236/0/0; Linux cargo 1431/0/4 and 1455/0/6, pernix-orca 237/0/0; vitest 1171 passed; playwright 820 passed, 78 skipped; node L2 275 pass, 1 skipped; bootstrap 28 pass, 1 skipped, and 29/29 with real binaries; ps1 13/13). That run is replaced by the one below.
 
 ## Environment
 
 | Leg | rustc | cargo | node | pnpm | cargo-deny | other |
 |---|---|---|---|---|---|---|
-| macOS host (aarch64, AC power) | 1.100.0 (0ef1bc386 2026-11-09) | 1.100.0 (3acc79c0c 2026-11-05) | v22.18.0 | 12.18.0 | 0.20.2 | perl 5.34.1 (timeouts), docker 29.9.2 |
+| macOS host (aarch64, AC power) | 1.100.0 (0ef1bc386 2026-11-09) | 1.100.0 (3acc79c0c 2026-11-05) | v22.18.0 | 12.18.0 | 0.20.2 | rustup 1.29.3, perl 5.34.1 (timeouts), ruby 2.6.10p210 (E1d), docker 29.9.2 |
 | Linux (`ubuntu:24.04` container, aarch64) | 1.100.0 (0ef1bc386 2026-11-09) | 1.100.0 (3acc79c0c 2026-11-05) | v22.18.0 | n/a | 0.20.2 | rustup 1.29.3, `/bin/sh` = dash |
 | ps1 (`mcr.microsoft.com/powershell@sha256:663a172849444279d8e7b50e19977b6e42380eae6856bdc8931ca08e2e03e92a`, lts-ubuntu-22.04, linux/amd64 emulated) | n/a | n/a | n/a | n/a | n/a | pwsh 7.4.7 |
 
 macOS:
-- Every step ran as `env -i HOME=<scratch>/home TMPDIR=<scratch>/tmp LANG=en_US.UTF-8 TERM=dumb PATH=<shim>:~/.cargo/bin:<node 22.18.0 bin>:/usr/bin:/bin:/usr/sbin:/sbin RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo CARGO_TARGET_DIR=<scratch>/target caffeinate -s perl -e 'alarm shift; exec @ARGV' <bound> bash -c '<command>'`. The environment had no `ORCA_*`, no `CLAUDE_*` and no `PERNIX_*` variables, except the steps that set `PERNIX_LIVE_SVC=1` (compile and `dist` only) or `PERNIX_TEST_REAL_BIN_DIR` (E5c).
+- The runner script started with `unset CLAUDE_CONFIG_DIR` and one `unset` per `ORCA_*` name in the parent env (30 names), and ran under `caffeinate -s` on AC power.
+- Every step ran as `env -i HOME=<scratch>/home TMPDIR=<scratch>/tmp LANG=en_US.UTF-8 TERM=dumb PATH=<shim>:~/.cargo/bin:<node 22.18.0 bin>:/usr/bin:/bin:/usr/sbin:/sbin RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo CARGO_TARGET_DIR=<scratch>/target perl -e 'alarm shift; exec @ARGV' <bound> bash -c '<command>'`. The environment had no `ORCA_*`, no `CLAUDE_*` and no `PERNIX_*` variables (V0 tail), except the steps that set `PERNIX_LIVE_SVC=1` (compile and `dist` only) or `PERNIX_TEST_REAL_BIN_DIR` (E5c).
 - `CARGO_TARGET_DIR` was a fresh scratch dir, so no `cargo clean -p` was needed and no other worktree's build was used.
-- pnpm: the host corepack shim cannot load pnpm 12.18.0 (as in the service evidence). The web steps ran the cached pnpm 12.18.0 launcher (the `packageManager` pin) through a scratch PATH shim (`exec node <corepack cache>/pnpm/12.18.0/bin/pnpm.mjs "$@"`). No npm or npx.
+- pnpm: the web steps ran the cached pnpm 12.18.0 launcher (the `packageManager` pin) through a scratch PATH shim (`exec node <corepack cache>/pnpm/12.18.0/bin/pnpm.mjs "$@"`). No npm or npx.
 - Tails show the clone as `<clone>`, the scratch dir as `<scratch>` and the home dir as `~`.
 
 Linux:
 - Method of `docs/specs/2026-11-23-service/ci-evidence.md`: no mounts, no host env, no sockets. The clone (with `.git`) was copied in with `docker cp` as a tar made with `COPYFILE_DISABLE=1 --no-xattrs --no-mac-metadata` (0 AppleDouble entries).
-- Setup ran as root: apt (`jq`, `build-essential`, `git`, `curl`, `xz-utils`, `pkg-config`, `sudo`, `ca-certificates`, `file`), the node 22.18.0 tarball, the cargo-deny 0.20.2 release binary, rustup for user `runner` with no default toolchain. Setup exited 0.
-- `check` step 3 (`sudo apt-get install -y jq`) ran as root without `sudo` (`runner` has no sudoers entry): exit 0, `jq is already the newest version (1.7.1-3ubuntu0.24.04.2)`. Every other step ran as the non-root user `runner` under `env -i HOME=/home/runner USER=runner LANG=C.UTF-8 PATH=/home/runner/.cargo/bin:/usr/local/bin:/usr/bin:/bin`, the whole run under `timeout 8400` and each step under `timeout <bound>`.
-- The rust-toolchain.toml toolchain was installed by rustup's auto-install during LV (`rustup -V` in the repo, 15 s), so L7 `rustup toolchain install` reports `using existing install`.
+- Setup (LS, 42 s) ran as root: apt (`jq`, `build-essential`, `git`, `curl`, `xz-utils`, `pkg-config`, `sudo`, `ca-certificates`, `file`), the node 22.18.0 tarball, the cargo-deny 0.20.2 release binary, rustup 1.29.3 (`rustup-init` from the 1.29.3 archive) for user `runner` with no default toolchain. Setup exited 0.
+- `check` step 3 (`sudo apt-get install -y jq`) ran as root without `sudo` (`runner` has no sudoers entry): exit 0, `jq is already the newest version (1.7.1-3ubuntu0.24.04.2)`. Every other step ran as the non-root user `runner` through `docker exec -u runner` under `env -i HOME=/home/runner USER=runner LANG=C.UTF-8 PATH=/home/runner/.cargo/bin:/usr/local/bin:/usr/bin:/bin`, each step under `timeout <bound>`.
+- The rust-toolchain.toml toolchain was installed by rustup's auto-install during LV (`rustup -V` in the repo, 18 s), so L7 `rustup toolchain install` reports `using existing install`.
 
 Test totals are summed over every `test result:` line (cargo) or taken from the runner summary (node, vitest, playwright, pwsh).
+
+## Totals per platform
+
+| Platform | Suite | Passed | Failed | Ignored/skipped |
+|---|---|---|---|---|
+| macOS | cargo C8 + C9 + C10 | 3126 (1433 + 1457 + 236) | 0 | 12 (5 + 7 + 0) |
+| macOS | vitest W4 | 1171 | 0 | 0 |
+| macOS | playwright W7 | 820 | 0 | 78 |
+| macOS | node E1a + E5a + E5c | 98 (37 + 30 + 31) | 0 | 1 (E5a `real binaries`) |
+| Linux | cargo L14 + L15 + L16 | 3129 (1434 + 1458 + 237) | 0 | 10 (4 + 6 + 0) |
+| Linux | node L2 + E3j | 311 (281 + 30) | 0 | 2 (`real binaries`) |
+| ps1 (pwsh in Linux image) | E6 | 14 | 0 | 0 |
+| Windows | none run | 0 | 0 | 0 (cross-clippy only, not proven) |
 
 ## macOS `cargo (macos-15)` job
 
 | # | Command | Exit | Time | Test totals |
 |---|---|---|---|---|
-| C1 | `rustup toolchain install` | 0 | 0s |  |
+| C1 | `rustup toolchain install` | 0 | 1s |  |
 | C2 | `cargo fmt --all --check` | 0 | 1s |  |
-| C3 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 15s |  |
-| C4 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 13s |  |
-| C5 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 3s |  |
-| C6 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 0s |  |
+| C3 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 14s |  |
+| C4 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 14s |  |
+| C5 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 2s |  |
+| C6 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 1s |  |
 | C7 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 4s |  |
-| C8 | `cargo test --workspace --locked` | 0 | 657s | 135 result lines: passed 1430, failed 0, ignored 5 |
-| C9 | `cargo test --workspace --all-features --locked` | 0 | 642s | 136 result lines: passed 1454, failed 0, ignored 7 |
-| C10 | `cargo test -p pernix-orca --all-features --locked` | 0 | 21s | 15 result lines: passed 236, failed 0, ignored 0 |
+| C8 | `cargo test --workspace --locked` | 0 | 646s | 135 result lines: passed 1433, failed 0, ignored 5 |
+| C9 | `cargo test --workspace --all-features --locked` | 0 | 639s | 136 result lines: passed 1457, failed 0, ignored 7 |
+| C10 | `cargo test -p pernix-orca --all-features --locked` | 0 | 22s | 15 result lines: passed 236, failed 0, ignored 0 |
 | C11 | `cargo deny --locked check advisories licenses bans` | 0 | 1s |  |
-| C12 | `cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans` | 0 | 1s |  |
+| C12 | `cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s |  |
 | C13 | `cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s |  |
 
 ## macOS `web (macos-15)` job (cwd `web/`, headless)
@@ -50,18 +66,18 @@ Test totals are summed over every `test result:` line (cargo) or taken from the 
 |---|---|---|---|---|
 | W1i | `pnpm install --frozen-lockfile` | 0 | 7s |  |
 | W2 | `pnpm run typecheck` | 0 | 1s |  |
-| W3 | `pnpm run lint` | 0 | 1s |  |
+| W3 | `pnpm run lint` | 0 | 2s |  |
 | W4 | `pnpm test` | 0 | 3s | vitest: 79 files, 1171 passed, 0 failed |
 | W5 | `pnpm run build` | 0 | 1s | entry 39990 B (budget 40960) |
-| W6 | `pnpm run e2e:install` | 0 | 14s |  |
+| W6 | `pnpm run e2e:install` | 0 | 13s |  |
 | W7 | `pnpm run e2e` | 0 | 107s | playwright: 820 passed, 78 skipped, 0 failed |
 
 ## Linux `check` and `cargo (ubuntu-24.04)` jobs (`ubuntu:24.04`, user `runner`)
 
 | # | Command | Exit | Time | Test totals |
 |---|---|---|---|---|
-| L1 | `apt-get install -y jq` (root, for `sudo apt-get install -y jq`) | 0 | 0s |  |
-| L2 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 39s | tests 276, pass 275, fail 0, skipped 1 (`real binaries`, no `PERNIX_TEST_REAL_BIN_DIR`) |
+| L1 | `apt-get install -y jq` (root, for `sudo apt-get install -y jq`) | 0 | 1s |  |
+| L2 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 40s | tests 282, pass 281, fail 0, skipped 1 (`real binaries`, no `PERNIX_TEST_REAL_BIN_DIR`) |
 | L3 | `node scripts/build.mjs --check` | 0 | 0s |  |
 | L4 | `sh scripts/install.sh --check-tools` | 0 | 0s |  |
 | L5 | `sh -n scripts/install.sh` | 0 | 0s |  |
@@ -72,19 +88,19 @@ Test totals are summed over every `test result:` line (cargo) or taken from the 
 | L10 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 14s |  |
 | L11 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 2s |  |
 | L12 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 1s |  |
-| L13 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 2s |  |
-| L14 | `cargo test --workspace --locked` | 0 | 588s | 135 result lines: passed 1431, failed 0, ignored 4 |
-| L15 | `cargo test --workspace --all-features --locked` | 0 | 575s | 136 result lines: passed 1455, failed 0, ignored 6 |
+| L13 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 3s |  |
+| L14 | `cargo test --workspace --locked` | 0 | 581s | 135 result lines: passed 1434, failed 0, ignored 4 |
+| L15 | `cargo test --workspace --all-features --locked` | 0 | 576s | 136 result lines: passed 1458, failed 0, ignored 6 |
 | L16 | `cargo test -p pernix-orca --all-features --locked` | 0 | 20s | 15 result lines: passed 237, failed 0, ignored 0 |
 | L17 | `cargo deny --locked check advisories licenses bans` | 0 | 2s |  |
 | L18 | `cargo deny --locked --manifest-path crates/pernix-model/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s |  |
-| L19 | `cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans` | 0 | 0s |  |
+| L19 | `cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny-pure.toml check bans` | 0 | 1s |  |
 
 ## Windows (cross-clippy only, not proven)
 
 | # | Command | Exit | Time |
 |---|---|---|---|
-| X1 | `cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings` | 0 | 7s |
+| X1 | `cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings` | 0 | 14s |
 
 Compile check only. No Windows binary was built or run, and no Windows test ran. The `cargo (windows-2025)` and `web (windows-2025)` jobs are not proven.
 
@@ -94,47 +110,49 @@ Compile check only. No Windows binary was built or run, and no Windows test ran.
 
 | # | Step | Command | Exit | Time | Result |
 |---|---|---|---|---|---|
-| E1a | E1 static (R9.1) | `node --test tests/unit/release-workflow.test.mjs tests/unit/build.test.mjs` | 0 | 1s | tests 33, pass 33, fail 0 |
-| E1b | E1 | `node scripts/build.mjs --check` | 0 | 1s | `clean (1 owned plugin(s), 17 generated file(s))` |
+| E1a | E1 static (R9.1) | `node --test tests/unit/release-workflow.test.mjs tests/unit/build.test.mjs` | 0 | 1s | tests 37, pass 37, fail 0 |
+| E1b | E1 | `node scripts/build.mjs --check` | 0 | 0s | `clean (1 owned plugin(s), 17 generated file(s))` |
 | E1c | E1 | `sh -n` on `src/pernix/bin/pernix-bootstrap`, `src/pernix/hooks/bin/bootstrap.sh`, `src/pernix/hooks/bin/pernix-bin.sh` | 0 | 0s | all three ok |
 | E1d | E1 | `/usr/bin/ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/release.yml` | 0 | 0s | parses |
 | E2a | E2 macOS arm64 (R9.2) | `cargo xtask dist --target aarch64-apple-darwin --version 0.0.1 --out <s>/e2/dist` | 0 | 38s | release build, `PERNIX_LIVE_SVC=1` set by xtask |
-| E2b | E2 | `cargo xtask sums --version 0.0.1 --dir <s>/e2/dist --target aarch64-apple-darwin` | 0 | 1s | 2 lines |
+| E2b | E2 | `cargo xtask sums --version 0.0.1 --dir <s>/e2/dist --target aarch64-apple-darwin` | 0 | 0s | 2 lines |
 | E2c | E2 | `(cd <s>/e2/dist && shasum -a 256 -c SHA256SUMS)` | 0 | 0s | both `OK` |
 | E2d | E2 | `cargo xtask manifest --sums <s>/e2/dist/SHA256SUMS --version 0.0.1 --url-base http://127.0.0.1:1 --out <s>/e2/dist/manifest.txt --target aarch64-apple-darwin` | 0 | 0s | `format 1`, `version 0.0.1`, 2 asset lines |
-| E2e | E2 | both binaries `--version`; `file`; `codesign -v pernixd-…` | 0 | 0s | `pernix 0.0.1`, `pernixd 0.0.1`, Mach-O arm64, signature valid. Live binaries ran `--version` only (R8.4) |
+| E2e | E2 | both binaries `--version`; `file`; `codesign -v pernixd-…` | 0 | 1s | `pernix 0.0.1`, `pernixd 0.0.1`, Mach-O arm64, signature valid. Live binaries ran `--version` only (R8.4) |
 | E3a | E3 Linux (R9.3) | `rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl` | 0 | 11s |  |
-| E3b | E3 | `cargo xtask dist --target aarch64-unknown-linux-musl --version 0.0.1 --out /work/s/dist` | 0 | 37s |  |
-| E3c | E3 | `cargo xtask dist --target x86_64-unknown-linux-musl --version 0.0.1 --out /work/s/dist` | 0 | 35s | cross-linked with `rust-lld` |
+| E3b | E3 | `cargo xtask dist --target aarch64-unknown-linux-musl --version 0.0.1 --out /work/s/dist` | 0 | 36s |  |
+| E3c | E3 | `cargo xtask dist --target x86_64-unknown-linux-musl --version 0.0.1 --out /work/s/dist` | 0 | 33s | cross-linked with `rust-lld` |
 | E3d | E3 | `cargo xtask sums --version 0.0.1 --dir /work/s/dist --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl` | 0 | 0s | 4 lines |
 | E3e | E3 | `(cd /work/s/dist && sha256sum -c SHA256SUMS)` | 0 | 0s | 4 × `OK` |
 | E3f | E3 | `cargo xtask manifest … --url-base http://127.0.0.1:1 … --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl` | 0 | 0s | `format 1`, `version 0.0.1`, 4 asset lines |
-| E3g | E3 | aarch64 `pernix --version`, `pernixd --version` | 0 | 0s | `pernix 0.0.1`, `pernixd 0.0.1` (live, `--version` only) |
+| E3g | E3 | aarch64 `pernix --version`, `pernixd --version` | 0 | 1s | `pernix 0.0.1`, `pernixd 0.0.1` (live, `--version` only) |
 | E3h | E3 | `ldd` + `file` on both aarch64 binaries | 0 | 0s | `not a dynamic executable`, `statically linked` |
-| E3i | E3 | ELF `e_machine` (`od -An -tx2 -j18 -N2`) + `file` on both x86_64 binaries | 0 | 0s | `0x003e`, `static-pie linked`. Built only, not run |
-| E3j | E3 / R9.7 | `node --test tests/integration/bootstrap.test.mjs` (`/bin/sh` = dash) | 0 | 12s | tests 29, pass 28, fail 0, skipped 1 (`real binaries`) |
-| E4a | E4 (R9.4) | `rustup target add x86_64-apple-darwin aarch64-pc-windows-msvc x86_64-pc-windows-msvc` | 0 | 9s | std only |
-| E4b | E4 | `PERNIX_LIVE_SVC=1 cargo clippy --target x86_64-apple-darwin -p pernix-cli -p pernix-daemon --locked -- -D warnings` | 0 | 10s | cross-check only, not proven |
-| E4c | E4 | same, `--target x86_64-pc-windows-msvc` | 0 | 7s | cross-check only, not proven |
+| E3i | E3 | ELF `e_machine` (`od -An -tx2 -j18 -N2`, asserted `003e`) + `file` on both x86_64 binaries | 0 | 0s | `0x003e`, `static-pie linked`. Built only, not run |
+| E3j | E3 / R9.7 | `node --test tests/integration/bootstrap.test.mjs` (`/bin/sh` = dash) | 0 | 12s | tests 31, pass 30, fail 0, skipped 1 (`real binaries`) |
+| E4a | E4 (R9.4) | `rustup target add x86_64-apple-darwin aarch64-pc-windows-msvc x86_64-pc-windows-msvc` | 0 | 0s | std only, already up to date |
+| E4b | E4 | `PERNIX_LIVE_SVC=1 cargo clippy --target x86_64-apple-darwin -p pernix-cli -p pernix-daemon --locked -- -D warnings` | 0 | 8s | cross-check only, not proven |
+| E4c | E4 | same, `--target x86_64-pc-windows-msvc` | 0 | 3s | cross-check only, not proven |
 | E4d | E4 | same, `--target aarch64-pc-windows-msvc` | 0 | 7s | cross-check only, not proven |
-| E5a | E5 bootstrap Mac (R9.5) | `node --test tests/integration/bootstrap.test.mjs` | 0 | 23s | tests 29, pass 28, fail 0, skipped 1 (`real binaries`) |
+| E5a | E5 bootstrap Mac (R9.5) | `node --test tests/integration/bootstrap.test.mjs` | 0 | 26s | tests 31, pass 30, fail 0, skipped 1 (`real binaries`) |
 | E5b | E5 | `cargo build --release --locked -p pernix-cli -p pernix-daemon && cargo build --locked -p pernix-orca --features fake --bin fake-orca && cargo build --locked -p pernix-store --features fake --bin fake-gh`, copied to `<s>/realbin` | 0 | 42s | non-live; `pernixd 0.0.1` |
-| E5c | E5 (R9.6) | `PERNIX_TEST_REAL_BIN_DIR=<s>/realbin node --test tests/integration/bootstrap.test.mjs` | 0 | 29s | tests 29, pass 29, fail 0, skipped 0; `real binaries` reached `pernix daemon install --from <staging>` under `PERNIX_SVC_FAKE`, `service.json` written, daemon stopped |
-| E6 | E6 ps1 (R9.7) | `docker create --name pxev-ps1 --network none <pwsh image>@sha256:663a1728… pwsh -NoProfile -File /work/tests/integration/bootstrap-ps1.test.ps1`; `docker cp` clean tar to `/work`; `docker start -a` | 0 | 32s | 13/13 passed (fresh, idempotent, upgrade, never downgrade, bad checksum, missing checksum, 404, drop mid-body, stalled body hits deadline, install start failure, unsupported, exit 75, path only skipped off Windows). Script logic only: real Windows not proven |
-| E7 | E7 cleanup (R9.8) | see below | 0 |  | real HOME check entries unchanged |
+| E5c | E5 (R9.6) | `PERNIX_TEST_REAL_BIN_DIR=<s>/realbin node --test tests/integration/bootstrap.test.mjs` | 0 | 29s | tests 31, pass 31, fail 0, skipped 0; `real binaries` reached `pernix daemon install --from <staging>` under `PERNIX_SVC_FAKE` |
+| E6 | E6 ps1 (R9.7) | `docker create --name pxev-ps1 --network none <pwsh image>@sha256:663a1728… pwsh -NoProfile -File /work/repo/tests/integration/bootstrap-ps1.test.ps1`; `docker cp` clean tar to `/work/repo`; `docker start -a` | 0 | 38s | 14/14 passed (fresh, idempotent, upgrade, never downgrade, bad checksum, missing checksum, 404, drop mid-body, redirect to http refused, stalled body hits deadline, install start failure, unsupported, exit 75, path only skipped off Windows). Script logic only: real Windows not proven |
+| E7 | E7 cleanup (R9.8) | see below | 0 |  | `~/.pernix`, `~/.local/bin`, `~/Library/LaunchAgents` unchanged; `~/.claude` see below |
 
-R5 NFR timing (measured on the Mac in E5a and E5c, also in the container in E3j and L2): `idempotent rerun` asserts the best of three up-to-date runs < 200 ms (no network, one `pernixd --version`), and `hook backgrounds the install`, `hook with network down` and `hung probe` assert the hook returns < 1000 ms. All passed. `deadline` (shortened `PERNIX_BOOTSTRAP_DEADLINE_S` against a stalled server) passed.
+R5 NFR timing (measured on the Mac in E5a and E5c, also in the container in E3j and L2): `idempotent rerun` asserts the best of three up-to-date runs < 200 ms (no network, one `pernixd --version`), and `hook backgrounds the install`, `hook with network down`, `hung probe` and `hung probe with child keeps no hook stdout` assert the hook returns < 1000 ms. All passed. `deadline` (shortened `PERNIX_BOOTSTRAP_DEADLINE_S` against a stalled server) passed.
 
 R8.4: live-built binaries (E2, E3) ran only `--version`. Only the non-live E5b binaries ran `daemon install`, `daemon stop`, under `PERNIX_SVC_FAKE` with a scratch HOME.
 
 ### E7 cleanup
 
-- Real HOME check: a listing (path, mtime, ctime, mode) of `~/.pernix`, `~/.local/bin`, `~/Library/LaunchAgents` and the top-level entries of `~/.claude` was taken before the first step and after E6. `diff` reported no change (62 lines each).
-- After the runs: no `pernixd` or scratch-path process (`pgrep` empty) and no pernix TCP listener (`lsof -iTCP -sTCP:LISTEN`).
-- Both containers (`pxev-linux`, `pxev-ps1`) had no mounts, and neither image declares a volume, so no volume was created. Both containers were removed with `docker rm -f` (and the `--rm` pwsh version probe removed itself). The images `ubuntu:24.04` and the pinned pwsh image were already present and were kept.
-- The scratch dir (`/tmp/pxev.*`: clone, target dir, scratch HOME, tars, logs) was deleted with `rm -rf`. The spec worktree `git status` shows only this file.
+- Real HOME check: a listing (path, mtime, ctime, mode; depth 1) of `~/.pernix`, `~/.local/bin`, `~/Library/LaunchAgents` and `~/.claude` was taken before V0 and after E6 (59 lines each). No line under `~/.pernix`, `~/.local/bin` or `~/Library/LaunchAgents` changed. Seven `~/.claude` entries changed mtime and ctime only (`.last-cleanup`, `backups`, `file-history`, `paste-cache`, `projects`, `session-env`, `tasks`), with no entry added or removed. These are the session files of the Claude Code agents running on the host during the run. Every step ran with `HOME=<scratch>/home`, and `<scratch>/home` had no `.claude` entry after the run (only `Library`).
+- After the runs: no `pernixd` or scratch-path process other than the runner itself (`pgrep`) and no pernix TCP listener (`lsof -iTCP -sTCP:LISTEN`).
+- Both containers (`pxev-linux`, `pxev-ps1`) had no mounts, and neither image declares a volume, so no volume was created. Both were removed with `docker rm -f` (exit 0), and the `--rm` pwsh version probe removed itself. `docker ps -a` shows no `pxev` container. The images `ubuntu:24.04` and the pinned pwsh image were already present and were kept.
+- The scratch dir (`/tmp/pxev.*`: clone, target dir, scratch HOME, tars, logs) was deleted with `rm -rf`. The spec worktree `git status` shows only this file and the coordinator's uncommitted `journal.md` edit.
 
 ## Tails (last 20 lines per step)
+
+`docker info` precondition (R9.7, checked before the Linux and ps1 legs): exit 0, server 29.9.2 running, so both container legs ran. V0 shows `docker: command not found` because docker is not on the scrubbed step PATH; the container legs ran from the runner script, not from a step.
 
 #### V0
 
@@ -144,11 +162,10 @@ cargo 1.100.0 (3acc79c0c 2026-11-05)
 v22.18.0
 12.18.0
 cargo-deny 0.20.2
-4728a2cc63fdaa63182dcf614fd816d9e13746ed
-__CF_USER_TEXT_ENCODING _ CARGO_HOME CARGO_TARGET_DIR HOME LANG PATH PWD RUSTUP_HOME SHLVL TERM TMPDIR
-```
-
-`docker info` precondition (R9.7, checked before the Linux and ps1 legs): exit 0, server 29.9.2 running (journal note 2026-11-26T06:12:19Z), so both container legs ran.
+This is perl 5, version 34, subversion 1 (v5.34.1) built for darwin-thread-multi-2level
+bash: docker: command not found
+a857308238c1c22c4867771ba2819365ab018b82
+_ CARGO_HOME CARGO_TARGET_DIR HOME LANG PATH PWD RUSTUP_HOME SHLVL TERM TMPDIR ```
 
 #### C1
 
@@ -168,11 +185,11 @@ info: checking for self-update (current version: 1.29.3)
 
 ```text
     Checking tower v0.5.3
-    Checking serde_path_to_error v0.1.20
+    Checking xtask v0.0.1 (<clone>/xtask)
+    Checking proptest v1.12.0
    Compiling serde_derive v1.0.229
    Compiling tokio-macros v2.7.2
    Compiling clap_derive v4.6.7
-    Checking proptest v1.12.0
     Checking tokio v1.54.1
     Checking clap v4.6.7
     Checking pernix-model v0.0.1 (<clone>/crates/pernix-model)
@@ -186,7 +203,7 @@ info: checking for self-update (current version: 1.29.3)
     Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
     Checking pernix-api v0.0.1 (<clone>/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.22s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.23s
 ```
 
 #### C4
@@ -211,7 +228,7 @@ warning: failed to parse serde attribute
     Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
     Checking pernix-api v0.0.1 (<clone>/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.27s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.97s
 ```
 
 #### C5
@@ -227,14 +244,14 @@ warning: failed to parse serde attribute
     Checking rand v0.10.4
     Checking proptest v1.12.0
     Checking pernix-orca v0.0.1 (<clone>/crates/pernix-orca)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.81s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.76s
 ```
 
 #### C6
 
 ```text
     Checking pernix-orca v0.0.1 (<clone>/crates/pernix-orca)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.34s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.36s
 ```
 
 #### C7
@@ -248,7 +265,7 @@ warning: failed to parse serde attribute
    Compiling syn v3.0.10
     Checking serde_json v1.0.154
    Compiling serde_derive v1.0.229
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.84s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.64s
 ```
 
 #### C8
@@ -272,7 +289,7 @@ running 2 tests
 test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 77) - compile fail ... ok
 test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 81) - compile fail ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 
 ```
 
@@ -294,10 +311,10 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
    Doc-tests pernix_svc
 
 running 2 tests
-test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 77) - compile fail ... ok
 test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 81) - compile fail ... ok
+test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 77) - compile fail ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 
 ```
 
@@ -308,7 +325,7 @@ test orca_closed_while_all_cli_is_unavailable ... ok
 test socket_down_cli_reachable_is_degraded_all_cli_with_floors ... ok
 test show_failures_while_all_cli_spawn_no_status ... ok
 
-test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
 
      Running tests/smoke.rs (<scratch>/target/debug/build/pernix-orca/d19e65903d9e248e/out/smoke-d19e65903d9e248e)
 
@@ -316,7 +333,7 @@ running 2 tests
 test fake_orca_bin_is_built ... ok
 test fake_cli_copies_bin_and_cfg ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
 
    Doc-tests pernix_orca
 
@@ -385,9 +402,9 @@ bans ok
 #### W1i
 
 ```text
-Downloading @biomejs/cli-darwin-arm64@2.6.8: 9.57 MB/32.72 MB
-Downloading @biomejs/cli-darwin-arm64@2.6.8: 19.03 MB/32.72 MB
-Downloading @biomejs/cli-darwin-arm64@2.6.8: 30.80 MB/32.72 MB
+Downloading @biomejs/cli-darwin-arm64@2.6.8: 10.64 MB/32.72 MB
+Downloading @biomejs/cli-darwin-arm64@2.6.8: 17.89 MB/32.72 MB
+Downloading @biomejs/cli-darwin-arm64@2.6.8: 29.54 MB/32.72 MB
 Packages: +47
 +++++++++++++++++++++++++++++++++++++++++++++++
 Progress: resolved 47, reused 0, downloaded 47, added 47, done
@@ -417,19 +434,19 @@ $ tsc
 
 ```text
 $ biome check .
-Checked 485 files in 116ms. No fixes applied.
+Checked 485 files in 110ms. No fixes applied.
 ```
 
 #### W4
 
 ```text
- ✓ src/item/seal.test.ts (4 tests) 3ms
+ ✓ scripts/check-pm.test.mjs (3 tests) 27ms
  ✓ src/annotate/mix.test.ts (2 tests) 3ms
+ ✓ src/annotate/range.test.ts (5 tests) 5ms
  ✓ src/reports/cap.test.ts (3 tests) 2ms
- ✓ src/annotate/range.test.ts (5 tests) 3ms
- ✓ src/form/agents.test.ts (2 tests) 2ms
- ✓ src/time.test.ts (9 tests) 6ms
+ ✓ src/time.test.ts (9 tests) 5ms
  ✓ src/form/locks.test.ts (2 tests) 2ms
+ ✓ src/form/agents.test.ts (2 tests) 2ms
  ✓ src/editor/icons.test.ts (7 tests) 3ms
  ✓ src/store.test.ts (2 tests) 2ms
  ✓ src/reports/count.test.ts (1 test) 2ms
@@ -437,11 +454,11 @@ Checked 485 files in 116ms. No fixes applied.
 
  Test Files  79 passed (79)
       Tests  1171 passed (1171)
-   Start at  08:36:49
-   Duration  1.81s (transform 52%, tests 23%, import 23%, worker 2%)
+   Start at  <time>
+   Duration  1.70s (transform 50%, import 24%, tests 23%, worker 2%)
 
-    Isolate  79 workers spawned · ~78ms startup each (spawn + environment, per file)
-             at least ~606ms faster with isolate: false — reuses workers across files instead of one per file
+    Isolate  79 workers spawned · ~74ms startup each (spawn + environment, per file)
+             at least ~573ms faster with isolate: false — reuses workers across files instead of one per file
 
 ```
 
@@ -473,32 +490,48 @@ Checked 485 files in 116ms. No fixes applied.
 #### W6
 
 ```text
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 100.1 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 100.1 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 100.1 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 100.1 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 100.1 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 100.1 MiB
 Chrome Headless Shell 158.0.8127.18 (playwright chromium-headless-shell v1254) downloaded to <clone>/web/.cache/ms-playwright/chromium_headless_shell-1254
 Downloading FFmpeg (playwright ffmpeg v1013) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-mac-arm64.zip
-|                                                                                |   1% of 1.4 MiB
+|                                                                                |   0% of 1.4 MiB
+|■■■■■■■■                                                                        |  10% of 1.4 MiB
+|■■■■■■■■■■■■■■■■                                                                |  20% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 1.4 MiB
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 1.4 MiB
 FFmpeg (playwright ffmpeg v1013) downloaded to <clone>/web/.cache/ms-playwright/ffmpeg-1013
 ```
 
 #### W7
 
 ```text
-B12 threads-click -> threads-paint median 29.3 ms (38.2, 35.6, 26.5, 27.6, 29.3)
-  ✓  893 [perf] › e2e/perf.spec.ts:468:1 › B12 warm Threads chunk: tab click -> list painted <= 600 ms, no chunk request (793ms)
-B13 reply-click -> post-sending median 14.7 ms (14.7, 17.2, 15.2, 12.0, 11.9)
-  ✓  894 [perf] › e2e/perf.spec.ts:506:1 › B13 Reply click -> Sending post painted <= 300 ms (996ms)
-B14 docs-click -> docs-paint median 33.8 ms (34.8, 34.1, 33.8, 31.6, 30.5)
-  ✓  895 [perf] › e2e/perf.spec.ts:561:1 › B14 warm Docs chunk: tab click -> doc header painted <= 600 ms (743ms)
-B15 reports-click -> reports-paint median 31.5 ms (56.4, 31.7, 30.2, 29.5, 31.5)
-  ✓  896 [perf] › e2e/perf.spec.ts:572:1 › B15 warm Reports chunk: tab click -> report list painted <= 600 ms (710ms)
-B16 selection-end -> selection-bar median 15.5 ms (34.4, 8.7, 17.7, 14.7, 15.5)
+B12 threads-click -> threads-paint median 31.2 ms (38.1, 26.7, 29.0, 31.2, 31.6)
+  ✓  893 [perf] › e2e/perf.spec.ts:468:1 › B12 warm Threads chunk: tab click -> list painted <= 600 ms, no chunk request (711ms)
+B13 reply-click -> post-sending median 16.1 ms (14.2, 13.5, 17.7, 16.1, 17.2)
+  ✓  894 [perf] › e2e/perf.spec.ts:506:1 › B13 Reply click -> Sending post painted <= 300 ms (962ms)
+B14 docs-click -> docs-paint median 28.6 ms (29.3, 28.6, 33.0, 20.3, 20.1)
+  ✓  895 [perf] › e2e/perf.spec.ts:561:1 › B14 warm Docs chunk: tab click -> doc header painted <= 600 ms (858ms)
+B15 reports-click -> reports-paint median 31.2 ms (39.4, 31.2, 29.3, 27.5, 32.3)
+  ✓  896 [perf] › e2e/perf.spec.ts:572:1 › B15 warm Reports chunk: tab click -> report list painted <= 600 ms (678ms)
+B16 selection-end -> selection-bar median 20.5 ms (33.9, 20.8, 20.5, 13.6, 17.3)
   ✓  897 [perf] › e2e/perf.spec.ts:586:1 › B16 200-block doc: selection end -> Selection bar painted <= 300 ms (1.3s)
-B14 1024 KiB parse -> doc text paint median 343.2 ms (362.9, 356.8, 329.0, 343.2, 306.9)
-B14 1024 KiB doc paint -> visible gutter placed median 40.0 ms (34.5, 40.0, 40.6, 36.7, 61.9)
+B14 1024 KiB parse -> doc text paint median 323.2 ms (369.0, 323.2, 324.4, 303.2, 312.3)
+B14 1024 KiB doc paint -> visible gutter placed median 55.2 ms (55.2, 58.9, 55.2, 40.8, 59.2)
 B14 1024 KiB unit buttons in the DOM: 57
-B14 64 KiB parse -> doc text paint median 24.3 ms (25.8, 23.2, 30.7, 24.3, 23.9)
-B14 64 KiB doc paint -> visible gutter placed median 2.9 ms (3.0, 2.9, 2.9, 2.9, 2.8)
+B14 64 KiB parse -> doc text paint median 25.1 ms (23.9, 25.8, 25.8, 25.1, 23.8)
+B14 64 KiB doc paint -> visible gutter placed median 3.8 ms (10.4, 3.8, 3.9, 3.0, 2.8)
 B14 64 KiB unit buttons in the DOM: 57
-  ✓  898 [perf] › e2e/perf.spec.ts:633:1 › B14 annotate 1 MiB with marks: parseDoc + first gutter layout (4.9s)
+  ✓  898 [perf] › e2e/perf.spec.ts:633:1 › B14 annotate 1 MiB with marks: parseDoc + first gutter layout (5.0s)
 
   78 skipped
   820 passed (1.8m)
@@ -507,51 +540,51 @@ B14 64 KiB unit buttons in the DOM: 57
 #### X1
 
 ```text
-   Compiling autocfg v1.5.1
-    Checking unarray v0.1.4
-    Checking core_detect v1.0.0
-    Checking want v0.3.2
     Checking regex-syntax v0.8.11
-    Checking chacha20 v0.10.2
-    Checking rand_xorshift v0.5.0
-    Checking pernix-model v0.0.1 (<clone>/crates/pernix-model)
     Checking xtask v0.0.1 (<clone>/xtask)
-   Compiling num-traits v0.2.19
-    Checking pernix-cli v0.0.1 (<clone>/crates/pernix-cli)
-    Checking rand v0.10.4
     Checking proptest v1.12.0
+   Compiling serde_derive v1.0.229
+   Compiling tokio-macros v2.7.2
+   Compiling clap_derive v4.6.7
+    Checking tokio v1.54.1
+    Checking clap v4.6.7
+    Checking pernix-model v0.0.1 (<clone>/crates/pernix-model)
+    Checking serde_urlencoded v0.7.1
+    Checking axum v0.8.9
     Checking hyper v1.12.0
-    Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
     Checking hyper-util v0.1.21
     Checking pernix-rules v0.0.1 (<clone>/crates/pernix-rules)
+    Checking pernix-store v0.0.1 (<clone>/crates/pernix-store)
+    Checking pernix-cli v0.0.1 (<clone>/crates/pernix-cli)
+    Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
     Checking pernix-api v0.0.1 (<clone>/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.87s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.63s
 ```
 
 #### E1a
 
 ```text
-ok 32 - no_private_literals
+ok 36 - build matrix is exactly the six R1.3 targets
   ---
-  duration_ms: 2.545584
+  duration_ms: 0.180875
   type: 'test'
   ...
-# Subtest: bootstrap_scan ps1
-ok 33 - bootstrap_scan ps1
+# Subtest: publish needs every build via assemble
+ok 37 - publish needs every build via assemble
   ---
-  duration_ms: 0.564917
+  duration_ms: 0.102375
   type: 'test'
   ...
-1..33
-# tests 33
+1..37
+# tests 37
 # suites 0
-# pass 33
+# pass 37
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 1394.475375
+# duration_ms 1343.648375
 ```
 
 #### E1b
@@ -572,14 +605,15 @@ sh -n ok: src/pernix/hooks/bin/pernix-bin.sh
 
 ```text
 yaml ok
+ruby 2.6.10p210 (2022-04-12 revision 67958) [universal.arm64e-darwin26]
 ```
 
 #### E2a
 
 ```text
-   Compiling bitflags v2.13.2
-   Compiling tower v0.5.3
    Compiling matchit v0.8.4
+   Compiling tower v0.5.3
+   Compiling bitflags v2.13.2
    Compiling serde_derive v1.0.229
    Compiling tokio-macros v2.7.2
    Compiling clap_derive v4.6.7
@@ -596,14 +630,14 @@ yaml ok
    Compiling pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
    Compiling pernix-api v0.0.1 (<clone>/crates/pernix-api)
    Compiling pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `release` profile [optimized] target(s) in 36.70s
+    Finished `release` profile [optimized] target(s) in 36.68s
 ```
 
 #### E2b
 
 ```text
-469e3a2062e6d2fa3f795fc6c9a843856aafebca9cac61120c390efc2db675cc  pernix-0.0.1-aarch64-apple-darwin
-2223dc01b4462f82a2793341ec30a3e3bdb39fbe7505780f5490ab5f322c10e5  pernixd-0.0.1-aarch64-apple-darwin
+7d0344883ae5f44c30adc2396c1446c242a1ebf01f7ce8f3deb961dff83a6e7b  pernix-0.0.1-aarch64-apple-darwin
+1682dc71298a8c8f68a53b5b129dc99e6cd2b2a2efd4224deae582dd68144f4b  pernixd-0.0.1-aarch64-apple-darwin
 ```
 
 #### E2c
@@ -618,8 +652,8 @@ pernixd-0.0.1-aarch64-apple-darwin: OK
 ```text
 format 1
 version 0.0.1
-asset aarch64-apple-darwin pernix pernix-0.0.1-aarch64-apple-darwin 469e3a2062e6d2fa3f795fc6c9a843856aafebca9cac61120c390efc2db675cc http://127.0.0.1:1/pernix-0.0.1-aarch64-apple-darwin
-asset aarch64-apple-darwin pernixd pernixd-0.0.1-aarch64-apple-darwin 2223dc01b4462f82a2793341ec30a3e3bdb39fbe7505780f5490ab5f322c10e5 http://127.0.0.1:1/pernixd-0.0.1-aarch64-apple-darwin
+asset aarch64-apple-darwin pernix pernix-0.0.1-aarch64-apple-darwin 7d0344883ae5f44c30adc2396c1446c242a1ebf01f7ce8f3deb961dff83a6e7b http://127.0.0.1:1/pernix-0.0.1-aarch64-apple-darwin
+asset aarch64-apple-darwin pernixd pernixd-0.0.1-aarch64-apple-darwin 1682dc71298a8c8f68a53b5b129dc99e6cd2b2a2efd4224deae582dd68144f4b http://127.0.0.1:1/pernixd-0.0.1-aarch64-apple-darwin
 ```
 
 #### E2e
@@ -635,8 +669,9 @@ codesign-ok
 #### E4a
 
 ```text
+info: component rust-std for target x86_64-apple-darwin is up to date
+info: component rust-std for target aarch64-pc-windows-msvc is up to date
 info: component rust-std for target x86_64-pc-windows-msvc is up to date
-info: downloading 2 components
 aarch64-apple-darwin
 aarch64-pc-windows-msvc
 x86_64-apple-darwin
@@ -647,16 +682,16 @@ x86_64-unknown-linux-gnu
 #### E4b
 
 ```text
-    Checking sha2 v0.11.1
-    Checking serde_path_to_error v0.1.20
+    Checking mio v1.2.5
+    Checking signal-hook-registry v1.4.8
     Checking tower v0.5.3
-   Compiling serde_derive v1.0.229
-   Compiling tokio-macros v2.7.2
-   Compiling clap_derive v4.6.7
+    Checking digest v0.11.3
+    Checking serde_path_to_error v0.1.20
+    Checking sha2 v0.11.1
     Checking tokio v1.54.1
-    Checking clap v4.6.7
     Checking pernix-model v0.0.1 (<clone>/crates/pernix-model)
     Checking serde_urlencoded v0.7.1
+    Checking clap v4.6.7
     Checking axum v0.8.9
     Checking hyper v1.12.0
     Checking hyper-util v0.1.21
@@ -666,32 +701,24 @@ x86_64-unknown-linux-gnu
     Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
     Checking pernix-api v0.0.1 (<clone>/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.89s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.28s
 ```
 
 #### E4c
 
 ```text
-    Checking serde_path_to_error v0.1.20
-    Checking clap v4.6.7
-    Checking digest v0.11.3
-    Checking sha2 v0.11.1
-    Checking pernix-model v0.0.1 (<clone>/crates/pernix-model)
-    Checking serde_urlencoded v0.7.1
-    Checking socket2 v0.6.5
-    Checking mio v1.2.5
+   Compiling getrandom v0.4.3
     Checking pernix-orca v0.0.1 (<clone>/crates/pernix-orca)
-    Checking axum v0.8.9
     Checking tokio v1.54.1
-    Checking hyper v1.12.0
-    Checking hyper-util v0.1.21
+   Compiling pernix-svc v0.0.1 (<clone>/crates/pernix-svc)
     Checking pernix-store v0.0.1 (<clone>/crates/pernix-store)
-    Checking pernix-rules v0.0.1 (<clone>/crates/pernix-rules)
     Checking pernix-cli v0.0.1 (<clone>/crates/pernix-cli)
+    Checking hyper v1.12.0
     Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
+    Checking hyper-util v0.1.21
     Checking pernix-api v0.0.1 (<clone>/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.19s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.97s
 ```
 
 #### E4d
@@ -716,32 +743,32 @@ x86_64-unknown-linux-gnu
     Checking pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
     Checking pernix-api v0.0.1 (<clone>/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.19s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.12s
 ```
 
 #### E5a
 
 ```text
-ok 28 - real binaries # SKIP PERNIX_TEST_REAL_BIN_DIR not set
+ok 30 - real binaries # SKIP PERNIX_TEST_REAL_BIN_DIR not set
   ---
-  duration_ms: 0.050125
+  duration_ms: 0.177583
   type: 'test'
   ...
 # Subtest: bootstrap_scan sh
-ok 29 - bootstrap_scan sh
+ok 31 - bootstrap_scan sh
   ---
-  duration_ms: 0.511583
+  duration_ms: 0.420292
   type: 'test'
   ...
-1..29
-# tests 29
+1..31
+# tests 31
 # suites 0
-# pass 28
+# pass 30
 # fail 0
 # cancelled 0
 # skipped 1
 # todo 0
-# duration_ms 22644.346125
+# duration_ms 25663.370958
 ```
 
 #### E5b
@@ -751,75 +778,64 @@ ok 29 - bootstrap_scan sh
    Compiling pernix-engine v0.0.1 (<clone>/crates/pernix-engine)
    Compiling pernix-api v0.0.1 (<clone>/crates/pernix-api)
    Compiling pernix-daemon v0.0.1 (<clone>/crates/pernix-daemon)
-    Finished `release` profile [optimized] target(s) in 34.36s
+    Finished `release` profile [optimized] target(s) in 34.06s
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
    Compiling serde_core v1.0.229
    Compiling serde v1.0.229
    Compiling serde_json v1.0.154
    Compiling pernix-model v0.0.1 (<clone>/crates/pernix-model)
    Compiling pernix-store v0.0.1 (<clone>/crates/pernix-store)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.67s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.59s
 total 14856
-drwxr-xr-x@  6 <user>  wheel      192 Nov 26 08:41 .
-drwx------@ 17 <user>  wheel      544 Nov 26 08:41 ..
--rwxr-xr-x@  1 <user>  wheel   669336 Nov 26 08:41 fake-gh
--rwxr-xr-x@  1 <user>  wheel   686760 Nov 26 08:41 fake-orca
--rwxr-xr-x@  1 <user>  wheel  2122896 Nov 26 08:41 pernix
--rwxr-xr-x@  1 <user>  wheel  4120160 Nov 26 08:41 pernixd
+drwxr-xr-x@  6 <user>  wheel      192 Nov 26 10:12 .
+drwx------@ 11 <user>  wheel      352 Nov 26 09:45 ..
+-rwxr-xr-x@  1 <user>  wheel   669624 Nov 26 10:12 fake-gh
+-rwxr-xr-x@  1 <user>  wheel   687064 Nov 26 10:12 fake-orca
+-rwxr-xr-x@  1 <user>  wheel  2122896 Nov 26 10:12 pernix
+-rwxr-xr-x@  1 <user>  wheel  4120160 Nov 26 10:12 pernixd
 pernixd 0.0.1
 ```
 
 #### E5c
 
 ```text
-ok 28 - real binaries
+ok 30 - real binaries
   ---
-  duration_ms: 6240.314542
+  duration_ms: 6292.011709
   type: 'test'
   ...
 # Subtest: bootstrap_scan sh
-ok 29 - bootstrap_scan sh
+ok 31 - bootstrap_scan sh
   ---
-  duration_ms: 1.46375
+  duration_ms: 1.238084
   type: 'test'
   ...
-1..29
-# tests 29
+1..31
+# tests 31
 # suites 0
-# pass 29
+# pass 31
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 28286.578333
-```
-
-#### E6
-
-```text
-ok - fresh
-ok - idempotent
-ok - upgrade
-ok - never downgrade
-ok - bad checksum
-ok - missing checksum
-ok - 404
-ok - drop mid-body
-ok - stalled body hits deadline
-ok - install start failure
-ok - unsupported
-ok - exit 75
-ok - path only skipped off Windows
-13/13 passed
+# duration_ms 28933.527959
 ```
 
 #### LV
 
 ```text
 rustup 1.29.3 (edbc831ce 2026-11-02)
+info: This is the version for the rustup toolchain manager, not the rustc compiler.
+info: syncing channel updates for 1.100.0-aarch64-unknown-linux-gnu
+info: latest update on 2026-11-12 for version 1.100.0 (0ef1bc386 2026-11-09)
+info: downloading 5 components
+warn: the missing active toolchain `1.100.0-aarch64-unknown-linux-gnu` has been auto-installed
+warn: this might cause rustup commands to take longer time to finish than expected
+info: you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`
+info: the currently active `rustc` version is `rustc 1.100.0 (0ef1bc386 2026-11-09)`
 v22.18.0
 cargo-deny 0.20.2
-4728a2cc63fdaa63182dcf614fd816d9e13746ed
+a857308238c1c22c4867771ba2819365ab018b82
 /usr/bin/dash
 runner
 ```
@@ -827,32 +843,36 @@ runner
 #### L1
 
 ```text
-jq is already the newest version (1.7.1-3ubuntu0.24.04.2)
+Reading package lists...
+Building dependency tree...
+Reading state information...
+jq is already the newest version (1.7.1-3ubuntu0.24.04.2).
+0 upgraded, 0 newly installed, 0 to remove and 2 not upgraded.
 ```
 
 #### L2
 
 ```text
-ok 275 - parseListDocument rejects malformed lines
+ok 281 - parseListDocument rejects malformed lines
   ---
-  duration_ms: 0.361166
+  duration_ms: 0.658625
   type: 'test'
   ...
 # Subtest: parseBool accepts only true/false
-ok 276 - parseBool accepts only true/false
+ok 282 - parseBool accepts only true/false
   ---
-  duration_ms: 0.397958
+  duration_ms: 0.481375
   type: 'test'
   ...
-1..276
-# tests 276
+1..282
+# tests 282
 # suites 0
-# pass 275
+# pass 281
 # fail 0
 # cancelled 0
 # skipped 1
 # todo 0
-# duration_ms 38605.85831
+# duration_ms 39246.738642
 ```
 
 #### L3
@@ -898,7 +918,7 @@ cargo 1.100.0 (3acc79c0c 2026-11-05)
 #### L9
 
 ```text
-    Checking unarray v0.1.4
+    Checking sha2 v0.11.1
     Checking xtask v0.0.1 (/work/repo/xtask)
     Checking proptest v1.12.0
    Compiling serde_derive v1.0.229
@@ -917,7 +937,7 @@ cargo 1.100.0 (3acc79c0c 2026-11-05)
     Checking pernix-engine v0.0.1 (/work/repo/crates/pernix-engine)
     Checking pernix-api v0.0.1 (/work/repo/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (/work/repo/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.01s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.70s
 ```
 
 #### L10
@@ -942,7 +962,7 @@ warning: failed to parse serde attribute
     Checking pernix-engine v0.0.1 (/work/repo/crates/pernix-engine)
     Checking pernix-api v0.0.1 (/work/repo/crates/pernix-api)
     Checking pernix-daemon v0.0.1 (/work/repo/crates/pernix-daemon)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.75s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.94s
 ```
 
 #### L11
@@ -958,14 +978,14 @@ warning: failed to parse serde attribute
     Checking rand v0.10.4
     Checking proptest v1.12.0
     Checking pernix-orca v0.0.1 (/work/repo/crates/pernix-orca)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.46s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.34s
 ```
 
 #### L12
 
 ```text
     Checking pernix-orca v0.0.1 (/work/repo/crates/pernix-orca)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.31s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.30s
 ```
 
 #### L13
@@ -979,35 +999,10 @@ warning: failed to parse serde attribute
    Compiling syn v3.0.10
     Checking serde_json v1.0.154
    Compiling serde_derive v1.0.229
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.88s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.83s
 ```
 
 #### L14
-
-```text
-   Doc-tests pernix_rules
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-   Doc-tests pernix_store
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-   Doc-tests pernix_svc
-
-running 2 tests
-test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 77) - compile fail ... ok
-test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 81) - compile fail ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
-
-```
-
-#### L15
 
 ```text
    Doc-tests pernix_rules
@@ -1032,13 +1027,38 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```
 
+#### L15
+
+```text
+   Doc-tests pernix_rules
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pernix_store
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pernix_svc
+
+running 2 tests
+test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 81) - compile fail ... ok
+test crates/pernix-svc/src/selfdel.rs - selfdel::input_is_bin_path_only (line 77) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+```
+
 #### L16
 
 ```text
 test socket_down_cli_reachable_is_degraded_all_cli_with_floors ... ok
 test status_shape_with_cli_missing_stays_unsupported ... ok
 
-test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
 
      Running tests/smoke.rs (target/debug/build/pernix-orca/dbf2c74fafa8a02c/out/smoke-dbf2c74fafa8a02c)
 
@@ -1047,7 +1067,7 @@ test fake_orca_bin_is_built ... ok
 test fake_cli_copies_bin_and_cfg ... ok
 test fake_cli_runs_at_once_while_other_threads_fork ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
 
    Doc-tests pernix_orca
 
@@ -1122,9 +1142,9 @@ info: downloading 2 components
 #### E3b
 
 ```text
-   Compiling sha2 v0.11.1
-   Compiling serde_path_to_error v0.1.20
+   Compiling digest v0.11.3
    Compiling tower v0.5.3
+   Compiling sha2 v0.11.1
    Compiling serde_derive v1.0.229
    Compiling tokio-macros v2.7.2
    Compiling clap_derive v4.6.7
@@ -1141,18 +1161,18 @@ info: downloading 2 components
    Compiling pernix-engine v0.0.1 (/work/repo/crates/pernix-engine)
    Compiling pernix-api v0.0.1 (/work/repo/crates/pernix-api)
    Compiling pernix-daemon v0.0.1 (/work/repo/crates/pernix-daemon)
-    Finished `release` profile [optimized] target(s) in 36.37s
+    Finished `release` profile [optimized] target(s) in 35.65s
 ```
 
 #### E3c
 
 ```text
+   Compiling http-body v1.1.0
    Compiling http-body-util v0.1.5
-   Compiling matchit v0.8.4
    Compiling axum-core v0.5.6
    Compiling digest v0.11.3
-   Compiling tower v0.5.3
    Compiling sha2 v0.11.1
+   Compiling tower v0.5.3
    Compiling serde_path_to_error v0.1.20
    Compiling pernix-model v0.0.1 (/work/repo/crates/pernix-model)
    Compiling serde_urlencoded v0.7.1
@@ -1166,14 +1186,14 @@ info: downloading 2 components
    Compiling pernix-engine v0.0.1 (/work/repo/crates/pernix-engine)
    Compiling pernix-api v0.0.1 (/work/repo/crates/pernix-api)
    Compiling pernix-daemon v0.0.1 (/work/repo/crates/pernix-daemon)
-    Finished `release` profile [optimized] target(s) in 34.57s
+    Finished `release` profile [optimized] target(s) in 32.44s
 ```
 
 #### E3d
 
 ```text
-ce4739da938536795a620160f9ccf72908da0f9df9c7e8a0f8ab4db5adbbf567  pernix-0.0.1-aarch64-unknown-linux-musl
-e84f602d9f107bffee0f2de5f7d2091fab216c5e0551291b31c748d34bcb87f6  pernix-0.0.1-x86_64-unknown-linux-musl
+4adb431d418f639faf8e8e95e1fcd9f6aa072d17244221b62d06ad41646d7a1a  pernix-0.0.1-aarch64-unknown-linux-musl
+0ba7a49e2d26daefd4b5896d14c17686152a4606a20e0c631a6133d86a5ba6b7  pernix-0.0.1-x86_64-unknown-linux-musl
 687ac75935c9e87c4567707abe140ac33062dee147c776b2c07c4464d8663c1b  pernixd-0.0.1-aarch64-unknown-linux-musl
 14b16199a05c2ddb5736eb579d92c0b48e56cc97d93fcbca195489c7c2760a1c  pernixd-0.0.1-x86_64-unknown-linux-musl
 ```
@@ -1192,9 +1212,9 @@ pernixd-0.0.1-x86_64-unknown-linux-musl: OK
 ```text
 format 1
 version 0.0.1
-asset aarch64-unknown-linux-musl pernix pernix-0.0.1-aarch64-unknown-linux-musl ce4739da938536795a620160f9ccf72908da0f9df9c7e8a0f8ab4db5adbbf567 http://127.0.0.1:1/pernix-0.0.1-aarch64-unknown-linux-musl
+asset aarch64-unknown-linux-musl pernix pernix-0.0.1-aarch64-unknown-linux-musl 4adb431d418f639faf8e8e95e1fcd9f6aa072d17244221b62d06ad41646d7a1a http://127.0.0.1:1/pernix-0.0.1-aarch64-unknown-linux-musl
 asset aarch64-unknown-linux-musl pernixd pernixd-0.0.1-aarch64-unknown-linux-musl 687ac75935c9e87c4567707abe140ac33062dee147c776b2c07c4464d8663c1b http://127.0.0.1:1/pernixd-0.0.1-aarch64-unknown-linux-musl
-asset x86_64-unknown-linux-musl pernix pernix-0.0.1-x86_64-unknown-linux-musl e84f602d9f107bffee0f2de5f7d2091fab216c5e0551291b31c748d34bcb87f6 http://127.0.0.1:1/pernix-0.0.1-x86_64-unknown-linux-musl
+asset x86_64-unknown-linux-musl pernix pernix-0.0.1-x86_64-unknown-linux-musl 0ba7a49e2d26daefd4b5896d14c17686152a4606a20e0c631a6133d86a5ba6b7 http://127.0.0.1:1/pernix-0.0.1-x86_64-unknown-linux-musl
 asset x86_64-unknown-linux-musl pernixd pernixd-0.0.1-x86_64-unknown-linux-musl 14b16199a05c2ddb5736eb579d92c0b48e56cc97d93fcbca195489c7c2760a1c http://127.0.0.1:1/pernixd-0.0.1-x86_64-unknown-linux-musl
 ```
 
@@ -1208,9 +1228,9 @@ pernixd 0.0.1
 #### E3h
 
 ```text
-pernix-0.0.1-aarch64-unknown-linux-musl: 	not a dynamic executable
+	not a dynamic executable
 pernix-0.0.1-aarch64-unknown-linux-musl: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, stripped
-pernixd-0.0.1-aarch64-unknown-linux-musl: 	not a dynamic executable
+	not a dynamic executable
 pernixd-0.0.1-aarch64-unknown-linux-musl: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, stripped
 ```
 
@@ -1226,26 +1246,46 @@ pernixd-0.0.1-x86_64-unknown-linux-musl: ELF 64-bit LSB pie executable, x86-64, 
 #### E3j
 
 ```text
-ok 28 - real binaries # SKIP PERNIX_TEST_REAL_BIN_DIR not set
+ok 30 - real binaries # SKIP PERNIX_TEST_REAL_BIN_DIR not set
   ---
-  duration_ms: 0.073375
+  duration_ms: 0.219917
   type: 'test'
   ...
 # Subtest: bootstrap_scan sh
-ok 29 - bootstrap_scan sh
+ok 31 - bootstrap_scan sh
   ---
-  duration_ms: 0.575084
+  duration_ms: 0.507625
   type: 'test'
   ...
-1..29
-# tests 29
+1..31
+# tests 31
 # suites 0
-# pass 28
+# pass 30
 # fail 0
 # cancelled 0
 # skipped 1
 # todo 0
-# duration_ms 11966.48513
+# duration_ms 12477.812964
+```
+
+#### E6
+
+```text
+ok - fresh
+ok - idempotent
+ok - upgrade
+ok - never downgrade
+ok - bad checksum
+ok - missing checksum
+ok - 404
+ok - drop mid-body
+ok - redirect to http refused
+ok - stalled body hits deadline
+ok - install start failure
+ok - unsupported
+ok - exit 75
+ok - path only skipped off Windows
+14/14 passed
 ```
 
 
@@ -1259,20 +1299,22 @@ Paste this section verbatim into the PR body and the human notice (R10.3, R10.5)
 
 Human ruling O1: no tag was pushed, no GitHub release was created and no workflow ran. Everything below is unproven until MT-REL-1 (`docs/test-cases/product/MT-REL-1-first-tag.md`) or a later run proves it.
 
-- U1. A real tag-triggered `Release` run on GitHub (`.github/workflows/release.yml`). Only static checks (E1) and local runs of the same `cargo xtask` commands (E2, E3) ran. The `tag` → `build` → `publish` chain, `fail-fast`, the artifact upload and download, and "nothing is published when a target fails" (R1.9) never ran.
+- U1. A real tag-triggered `Release` run on GitHub (`.github/workflows/release.yml`). Only static checks (E1) and local runs of the same `cargo xtask` commands (E2, E3) ran. The `tag` → `build` → `assemble` → `publish` chain, `fail-fast`, the artifact upload and download, and "nothing is published when a target fails" (R1.9) never ran.
 - U2. Release upload to `Pernix-Labs/pernix-releases` with `PERNIX_RELEASES_TOKEN` (`gh release create`). The repo and the secret do not exist yet.
 - U3. The 5 targets other than `aarch64-apple-darwin` on real runners: `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` (cross clippy only, E4), `x86_64-unknown-linux-musl` (built and linked in an arm64 container, never run, E3c/E3i), `aarch64-unknown-linux-musl` (built and run `--version` in a container only, E3).
 - U4. `x86_64-apple-darwin` and both Windows binaries running. None was built.
 - U5. Windows Git Bash sh bootstrap on real Windows: target mapping by `PROCESSOR_ARCHITECTURE`/`PROCESSOR_ARCHITEW6432`, the HKCU `Path` edit, and `PERNIX_BIN` as a `cygpath -u` path (`/c/...`).
-- U6. ps1 bootstrap on real Windows. ps1 ran only under pwsh 7.4.7 in the Linux amd64 image (emulated on arm64, E6, 13/13 passed). Windows PowerShell 5.1 and the HKCU `Environment` `Path` registry write (`AddPath`, kept as `REG_EXPAND_SZ`, `WM_SETTINGCHANGE` broadcast) never ran (`path only skipped off Windows`).
+- U6. ps1 bootstrap on real Windows. ps1 ran only under pwsh 7.4.7 in the Linux amd64 image (emulated on arm64, E6, 14/14 passed). Windows PowerShell 5.1 and the HKCU `Environment` `Path` registry write (`AddPath`, kept as `REG_EXPAND_SZ`, `WM_SETTINGCHANGE` broadcast) never ran (`path only skipped off Windows`).
 - U7. A live-built (`PERNIX_LIVE_SVC=1`) `pernix daemon install` driven by the bootstrap on any real host with a real service manager. Live binaries ran `--version` only. Install ran with non-live binaries under `PERNIX_SVC_FAKE` (E5c).
 - U8. SmartScreen and Gatekeeper first-run behaviour of the unsigned binaries (Q13 (a)).
 - U9. The `cargo (windows-2025)` and `web (windows-2025)` CI jobs (X1 is a cross clippy only).
 - U10. The `real binaries` bootstrap case ran on the Mac only (E5c). It was skipped in the Linux container (E3j, L2: no `PERNIX_TEST_REAL_BIN_DIR`).
 - U11. The plain-uninstall path that skips a default data dir that is not a pernix dir (pernix never installed there) writes no uninstall marker (`default_dir_without_marker_skips_data_step`). The bootstrap hook would then install again. Not covered by R11.1 tests as a marker case.
+- U15. Limit (foreman msg_e260789728e9): the bootstrap reads the uninstall marker only from the default data dir, so `pernix --data-dir X daemon uninstall` is followed by a reinstall.
 - U12. `crates/pernix-svc/src/swap.rs` install step S2 generic metadata-error branch (marker metadata error other than not found) has no test. `respect_uninstall_fails_closed_on_unreadable` covers the not-a-regular-file case only.
 - U13. The Linux `check` job step `sudo apt-get install -y jq` ran as root without `sudo` in the container (L1). The real `sudo` on `ubuntu-24.04` never ran.
 - U14. The agy tree hook path never ran. `hook backgrounds the install` runs only the claude tree `hooks/bin/bootstrap.sh` and `hooks/bin/pernix-bin.sh`. The agy copies (`agy/hooks/bin/bootstrap.sh` with `agy/bin/pernix-bootstrap`, run through `agy/hooks/wrap-agy.sh`) are covered only by emission tests and `node scripts/build.mjs --check` (R4.1, R7.5).
+- U16. A real tag run of the `assemble`/`publish` split (`49016e9`): the secretless `assemble` job uploading `release`, and `publish` downloading it and running `gh release create` with `GH_TOKEN` on that step only. Only the static tests (E1a, L2) ran.
 
 ### Behaviour changes in the P8 service CLI (R10.5)
 
@@ -1288,7 +1330,7 @@ Human ruling O1: no tag was pushed, no GitHub release was created and no workflo
 
 ## Design amendments recorded at implementation
 
-The shipped contract differs from `design.md` text in these points (C ruling for task 9, msg_d378099714d5; `design.md` is not edited).
+The full list of shipped-contract amendments, including the review round 1 fixes, is in `design.md` section "Amendments (shipped contract, 2026-11-26)". The table below keeps DA1-DA8, which that section cites.
 
 | # | Amendment | Commit |
 |---|---|---|
@@ -1303,27 +1345,27 @@ The shipped contract differs from `design.md` text in these points (C ruling for
 
 ## Requirement-to-test table
 
-Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflow.test.mjs`, `build.test.mjs`), E5a/E5c (Mac) and E3j/L2 (Linux, dash). Rust tests ran in C8/C9 (Mac) and L14/L15 (Linux). ps1 cases ran in E6. "Pass" means every listed test passed in each run that included it. "Unproven" items refer to U1-U14.
+Pass/fail is from the runs above on `a857308`. Node tests ran in E1a (`release-workflow.test.mjs`, `build.test.mjs`), E5a/E5c (Mac) and E3j/L2 (Linux, dash). Rust tests ran in C8/C9 (Mac) and L14/L15 (Linux). ps1 cases ran in E6. "Pass" means every listed test passed in each run that included it. "Unproven" items refer to U1-U16.
 
 | Req | Test name(s) or evidence step | Result |
 |---|---|---|
 | R1.1 | `tag push is the only trigger` | pass (E1a, L2) |
 | R1.2 | `tag_check_ok`, `tag_check_mismatch_names_both` (`xtask/src/release.rs`), `tag_check_cli` (`xtask/tests/cli.rs`) | pass (C8, L14); real run U1 |
-| R1.3 | `expected_names`, `exe_suffix`; matrix read in E1d | pass (C8, L14); no test asserts the matrix target list; U3, U4 |
+| R1.3 | `build matrix is exactly the six R1.3 targets`; `expected_names`, `exe_suffix` | pass (E1a, L2, C8, L14); targets on real runners U3, U4 |
 | R1.4 | `no PERNIX_LIVE_SVC`; `tripwire.rs` `workflows_never_build_live_tests`; E2a | pass (E1a, L2, C8, L14) |
 | R1.5 | `every cargo run is cargo xtask` | pass (E1a, L2) |
 | R1.6 | `uses pinned to the three allowed actions`, `permissions read only` (gh release step) | pass (E1a, L2) |
-| R1.7 | `permissions read only` | pass (E1a, L2); U2 |
+| R1.7 | `permissions read only`, `token only in a job without checkout or cargo`, `checkout never persists credentials` | pass (E1a, L2); U2 |
 | R1.8 | `every job has timeout-minutes` | pass (E1a, L2) |
-| R1.9 | none (job `needs:` read only) | unproven (U1) |
+| R1.9 | `publish needs every build via assemble` | pass (E1a, L2); real run U1, U16 |
 | R1.10 | `url_base_single_place` | pass (E1a, L2) |
 | R2.1 | `sums_golden`, `manifest_golden`, `expected_names`, `help_lists_release_commands`; E2a-E2d, E3b-E3f | pass |
 | R2.2 | `help_is_ok`, `bogus_is_usage`, `help_lists_release_commands` | pass (C8, L14) |
 | R2.3 | C11/L17 `cargo deny`, every cargo step `--locked`; `xtask/Cargo.toml` adds only `sha2.workspace = true` | pass |
 | R2.4 | `sums_missing_binary_fails`, `sums_extra_file_fails`, `manifest_set_mismatch_fails` | pass (C8, L14) |
 | R2.5 | `sums_twice_identical` | pass (C8, L14) |
-| R2.6 | `no PERNIX_LIVE_SVC`; E2a (xtask sets it on its `cargo build` child); no test asserts "no xtask `cargo test` with it set" | pass; review only for the last clause |
-| R2.7 | `version_line_check`, `dist_wrong_version_refused_before_cargo`; E2e, E3g | pass |
+| R2.6 | `no PERNIX_LIVE_SVC`, `no_live_cargo_test`; E2a (xtask sets it on its `cargo build` child) | pass (E1a, L2, C8, L14) |
+| R2.7 | `version_line_check`, `dist_wrong_version_refused_before_cargo`, `dist_bad_version_line_copies_nothing`; E2e, E3g | pass |
 | R3.1 | `manifest_golden`, `manifest_bad_line_fails`, `manifest_url_rules`; E2d, E3f | pass |
 | R3.2 | `committed_manifest_parses`, `manifest_bad_line_fails` | pass (C8, L14) |
 | R3.3 | `manifest_empty`, `empty manifest` | pass |
@@ -1348,7 +1390,7 @@ Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflo
 | R5.12 | `missing checksum` | pass |
 | R5.13 | `failed download 404 and 500`, `interrupted download` | pass |
 | R5.14 | `deadline` | pass |
-| R6.1 | ps1 cases `fresh`, `idempotent`, `upgrade`, `never downgrade`, `bad checksum`, `missing checksum`, `404`, `drop mid-body`, `stalled body hits deadline`, `install start failure`, `unsupported`, `exit 75`; `bootstrap_scan ps1` | pass (E6 13/13, E1a); PS 5.1 unproven (U6) |
+| R6.1 | ps1 cases `fresh`, `idempotent`, `upgrade`, `never downgrade`, `bad checksum`, `missing checksum`, `404`, `drop mid-body`, `redirect to http refused`, `stalled body hits deadline`, `install start failure`, `unsupported`, `exit 75`; `bootstrap_scan ps1` | pass (E6 14/14, E1a); PS 5.1 unproven (U6) |
 | R6.2 | hooks call only the sh bootstrap (`src/pernix/hooks/bin/bootstrap.sh`); `hook backgrounds the install` | pass |
 | R6.3 | ps1 `path only skipped off Windows`; unix hint in `fresh install` (hint optional in the assert) | pass for the skip; Windows `Path` edit unproven (U5, U6) |
 | R7.1 | `hook backgrounds the install` (`PERNIX_BIN` from `pernix-bin.sh` before and after install); E1b | pass |
@@ -1356,7 +1398,7 @@ Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflo
 | R7.3 | `hook backgrounds the install` (bootstrap removed: exit 0, no output) | pass |
 | R7.4 | `hook backgrounds the install` (second hook run prints nothing) | pass |
 | R7.5 | `node scripts/build.mjs --check` (E1b, L3); `tests/unit/agy-emission.test.mjs` | pass |
-| R7.6 | `hook with network down`, `hung probe` | pass (< 1000 ms) |
+| R7.6 | `hook with network down`, `hung probe`, `hung probe with child keeps no hook stdout` | pass (< 1000 ms) |
 | R8.1 | `uses pinned to the three allowed actions`, `every job has timeout-minutes` | pass |
 | R8.2 | `bootstrap_scan sh`, `bootstrap_scan ps1` | pass |
 | R8.3 | `crates/pernix-svc/tests/tripwire.rs` (`not_live`, `select_refuses_without_fake`, `executor_is_only_spawner`, `workflows_never_build_live_tests`), file unchanged | pass (C8, L14) |
@@ -1367,7 +1409,7 @@ Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflo
 | R9.2 | E2a-E2e | pass |
 | R9.3 | E3a-E3i | pass (x86_64 built only) |
 | R9.4 | E4b-E4d | pass (cross-check only) |
-| R9.5 | E5a, E5c (`tests/integration/bootstrap.test.mjs`, 29 tests) | pass |
+| R9.5 | E5a, E5c (`tests/integration/bootstrap.test.mjs`, 31 tests) | pass |
 | R9.6 | E5b, E5c `real binaries` | pass |
 | R9.7 | E3j (Linux container), E6 (pwsh image), `docker info` precondition (V0 tail) | pass; script logic only (U6) |
 | R9.8 | E7; `real HOME untouched` | pass |
@@ -1377,12 +1419,12 @@ Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflo
 | R10.3 | "Merge report" section above | done |
 | R10.4 | "Follow-ups" above | done |
 | R10.5 | "Behaviour changes" above | done |
-| R11.1 | `uninstall_writes_marker`, `uninstall_creates_data_for_marker`, `uninstall_failure_writes_no_marker` (`purge.rs`); `full_uninstall_leaves_no_service_files` (`svc_uninstall.rs`) | pass (C8, L14); see U11 |
-| R11.2 | `purge_keeps_marker_and_dir`, `purge_after_marker_passes_resolve`, `purge_keeps_unknown_entries` (`purge.rs`); `purge_removes_known_and_keeps_unknown` (`svc_uninstall.rs`) | pass |
+| R11.1 | `uninstall_writes_marker`, `uninstall_creates_data_for_marker`, `uninstall_failure_writes_no_marker` (`purge.rs`); `full_uninstall_leaves_no_service_files` (`svc_uninstall.rs`) | pass (C8, L14); see U11, U15 |
+| R11.2 | `purge_keeps_marker_and_dir`, `purge_after_marker_passes_resolve`, `purge_keeps_unknown_entries` (`purge.rs`); `purge_removes_known_and_keeps_unknown` (`svc_uninstall.rs`); `purge_help_names_what_stays` (`cli.rs`) | pass |
 | R11.3 | `install_clears_marker`, `install_marker_remove_error_changes_nothing` (`swap.rs`); `explicit_install_after_uninstall_clears_marker` | pass |
 | R11.4 | `respect_uninstall_skips_with_marker`, `respect_uninstall_fails_closed_on_unreadable` (`swap.rs`); `uninstall_then_flagged_install_skips` (`svc_uninstall.rs`); `flagged_install_json_skipped` (`svc_install.rs`) | pass; metadata-error branch U12 |
 | R11.5 | `respect_uninstall_without_marker_installs`, `respect_uninstall_upgrade_unaffected` | pass |
-| R11.6 | `uninstall then hook`, `explicit install then hook`, `hook and run pass the flag` | pass |
+| R11.6 | `uninstall then hook`, `explicit install then hook`, `hook and run pass the flag`, `flag skip is not treated as installed` | pass; `--data-dir` limit U15 |
 | R11.7 | `marker unreadable` | pass |
 | R11.8 | `bootstrap_scan sh` (no marker write or delete) | pass |
 | R11.9 | rows R11.1-R11.7 | pass |
