@@ -158,3 +158,5 @@ run: run_5b283a995bc1
 - 2026-11-26T19:57:08Z worker_done — coord 12, sha ae8e96f893b5be35a7237a42a0ecd44837963333, may_spawn FM && !H; core.rs refused-human role; flaky test fixed (20/20)
 - 2026-11-26T19:57:08Z verify-minted — coord 12 round 1, task task_d073e8d8a8f8
 - 2026-11-26T19:57:18Z note — coord 12 merged (ae8e96f); verify 12 task_d073e8d8a8f8 (spec-12v); coord 13 ctx_fd8b9efaf1d2 (spec-13) + addenda: Q5 ruling, ItemView.startRequest fill, HEARTBEAT_GRACE import, web arms/caps
+- 2026-11-26T20:11:54Z verdict — coord 12 APPROVE
+- 2026-11-26T20:11:54Z note — verify 12 APPROVE; closeout deviations: may_spawn = FM && !H (roles.rs H|FM; design.md:53/:414 show literal form), core.rs:279 outside Files, child_env_inherited_and_timeout restructured (flake fix)
