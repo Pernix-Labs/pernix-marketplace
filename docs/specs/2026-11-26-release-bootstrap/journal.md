@@ -60,3 +60,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:50:26Z worker_done — coord 5, sha 9152fcaf2aa6b69b9c9f45c466de8b46325baff2, rework 1: SPEC_FILES += 6 hook files; spec docs excluded on purpose
 - 2026-11-26T05:50:26Z verify-minted — coord 5 round 2, task task_e7d18e934555
 - 2026-11-26T05:50:31Z note — coord 5 rework merged (9152fca), verify-5 round 2 queued; coord 6 dispatched (spec-6)
+- 2026-11-26T05:56:45Z worker_done — coord 6, sha 4cba73ef2242a8837ba707065978013223018540, ps1 11/11 in pinned pwsh image (amd64 emulated). Verifier judge: -PathOnly SetEnvironmentVariable rewrites User Path as REG_SZ and expands %VAR% entries (data loss for REG_EXPAND_SZ users); preferring raw HKCU:\Environment read without expansion and write preserving REG_EXPAND_SZ is a change request if you agree
+- 2026-11-26T05:56:45Z verify-minted — coord 6 round 1, task task_55d95435da03
+- 2026-11-26T05:56:53Z note — coord 6 merged (4cba73e), pwsh image digest sha256:663a1728...; verify-5 round 2 dispatched; verify-6 queued
