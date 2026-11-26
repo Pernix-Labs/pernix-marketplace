@@ -12,6 +12,35 @@ fn exists(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok()
 }
 
+fn marker(s: &Svc) -> std::path::PathBuf {
+    s.data.join("uninstalled")
+}
+
+fn marker_line(s: &Svc) -> String {
+    format!(
+        "marker: wrote {} (the plugin will not reinstall; run pernix daemon install to undo)",
+        marker(s).display()
+    )
+}
+
+fn kept_line(s: &Svc) -> String {
+    let d = s.data.display();
+    format!(
+        "data: kept {d} with install.lock and uninstalled (the uninstall marker stops the plugin \
+         reinstalling); to remove it run rm -rf {d}, or reinstall with pernix daemon install"
+    )
+}
+
+/// Entry names of `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    v.sort();
+    v
+}
+
 #[test]
 fn full_uninstall_leaves_no_service_files() {
     let s = Svc::new("un-full");
@@ -55,6 +84,8 @@ fn full_uninstall_leaves_no_service_files() {
         "tokens stay without --purge"
     );
     assert_eq!(s.fake_state()["registered"], serde_json::Value::Null);
+    assert!(marker(&s).is_file(), "R11.1 marker written");
+    assert!(o.out.ends_with(&format!("{}\n", marker_line(&s))), "{o:?}");
 }
 
 #[test]
@@ -62,10 +93,11 @@ fn nothing_installed_and_partial_leftovers() {
     let s = Svc::new("un-partial");
     let o = s.cli(&["daemon", "uninstall"]);
     assert_eq!(
-        (o.code, o.out.as_str()),
-        (0, "nothing to uninstall\n"),
+        (o.code, o.out.clone()),
+        (0, format!("nothing to uninstall\n{}\n", marker_line(&s))),
         "{o:?}"
     );
+    assert!(marker(&s).is_file(), "data dir created for the marker");
 
     // Definition without binary registration, binary without definition.
     let plist = s.def().file.expect("definition");
@@ -91,22 +123,22 @@ fn purge_removes_known_and_keeps_unknown() {
     let o = s.cli(&["daemon", "uninstall", "--purge"]);
     assert_eq!(o.code, 0, "{o:?}");
     assert!(
-        o.out
-            .ends_with(&format!("kept 1 unknown entries in {}\n", s.data.display())),
+        o.out.ends_with(&format!(
+            "kept 1 unknown entries in {}\n{}\n",
+            s.data.display(),
+            kept_line(&s)
+        )),
         "{o:?}"
     );
-    let mut left: Vec<_> = std::fs::read_dir(&s.data)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    left.sort();
-    // install.lock goes only with an otherwise empty dir (SA12).
-    assert_eq!(left, ["install.lock", "notes.txt"]);
+    // R11.2: install.lock and the marker stay; every other entry is gone.
+    assert_eq!(names(&s.data), ["install.lock", "notes.txt", "uninstalled"]);
 
     std::fs::remove_file(s.data.join("notes.txt")).unwrap();
     let o = s.cli(&["daemon", "uninstall", "--purge"]);
     assert_eq!(o.code, 0, "{o:?}");
-    assert!(!s.data.exists(), "empty data dir removed");
+    assert_eq!(names(&s.data), ["install.lock", "uninstalled"]);
+    assert_eq!(o.out.matches(&kept_line(&s)).count(), 1, "{o:?}");
+    assert!(!o.out.contains("marker: wrote"), "{o:?}");
 }
 
 /// Exact refusal line, exit 5, and the marker file still there.
@@ -120,6 +152,7 @@ fn refused(s: &Svc, data: &Path, purge: bool, reason: &str) {
     assert_eq!(o.code, 5, "{o:?}");
     assert_eq!(o.err, format!("refusing to remove {d}: {reason}\n"));
     assert!(s.calls().is_empty(), "no manager op before the refusal");
+    assert!(!exists(&data.join("uninstalled")), "refused: no marker");
 }
 
 #[test]
@@ -198,6 +231,7 @@ fn repo_dir_untouched_by_bytes_and_mtime() {
         std::fs::metadata(&repo).unwrap().modified().unwrap(),
         dir_mtime
     );
+    assert_eq!(names(&s.data), ["install.lock", "uninstalled"]);
 }
 
 /// Round 2: an owned dir with no pernix marker is refused before any change, plain and
@@ -258,4 +292,44 @@ fn default_dir_without_marker_skips_data_step() {
     assert!(!exists(&s.bin.join("pernixd")));
     assert!(s.data.join("logs").is_dir(), "data dir untouched");
     assert!(!exists(&s.data.join("install.lock")), "no lock created");
+}
+
+/// R11.4: a flagged install after uninstall changes nothing.
+#[test]
+fn uninstall_then_flagged_install_skips() {
+    let s = Svc::new("un-flag");
+    s.install();
+    s.wait_instance(|_| true);
+    let o = s.cli(&["daemon", "uninstall"]);
+    assert_eq!(o.code, 0, "{o:?}");
+    s.wait_down();
+    s.clear_calls();
+    let src = s.src.to_string_lossy().into_owned();
+    let o = s.cli(&["daemon", "install", "--from", &src, "--respect-uninstall"]);
+    assert_eq!(
+        (o.code, o.out.as_str()),
+        (0, "skipped: uninstalled by the user\n"),
+        "{o:?}"
+    );
+    assert!(marker(&s).is_file(), "marker kept");
+    assert!(!exists(&s.data.join("service.json")));
+    assert!(!exists(&s.bin.join("pernixd")) && !exists(&s.bin.join("pernix")));
+    assert_eq!(s.calls(), Vec::<String>::new());
+}
+
+/// R11.3: a plain install clears the marker; a flagged install then is a normal no-op.
+#[test]
+fn explicit_install_after_uninstall_clears_marker() {
+    let s = Svc::new("un-clear");
+    let o = s.cli(&["daemon", "uninstall"]);
+    assert_eq!(o.code, 0, "{o:?}");
+    assert!(marker(&s).is_file());
+    let o = s.install();
+    assert_eq!(o.code, 0, "{o:?}");
+    assert!(!exists(&marker(&s)), "marker cleared");
+    s.wait_instance(|_| true);
+    let src = s.src.to_string_lossy().into_owned();
+    let o = s.cli(&["daemon", "install", "--from", &src, "--respect-uninstall"]);
+    assert_eq!(o.code, 0, "{o:?}");
+    assert!(o.out.starts_with("unchanged\n"), "{o:?}");
 }
