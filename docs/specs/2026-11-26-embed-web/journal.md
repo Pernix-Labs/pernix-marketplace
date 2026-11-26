@@ -11,3 +11,7 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:03:17Z gate — ask gate_068d7bb39bb2 on task_f2256d0bd9bb (status completed): design.md pending-review, OQ1 smoke host, OQ2 tsconfig
 - 2026-11-26T09:03:51Z gate — design.md approve (foreman): OQ1 O1 (example host, no peer override, R8.1 record-only amendment, add proof that release pernixd holds the same index.html and asset bytes the host serves, closeout lists real-pernixd-to-browser gap), OQ2 O1, DaemonInfo.web additive accepted (PROTOCOL unchanged, confirm at closeout)
 - 2026-11-26T09:04:46Z note — design.md approved 2026-11-26T09:04:46Z after fold-in task_1ddbdd790abc; requirements R8.1 record-only amendment
+- 2026-11-26T09:08:05Z note — tasks.md review: target-dir export + lock/flake rerun rule -> A task task_09ba7afc6e60
+- 2026-11-26T09:08:37Z gate — ask gate_e5080aaadb58 on task_e8f7c6f39291 (status completed): tasks.md pending-review, 9 tasks, depth 5
+- 2026-11-26T09:09:08Z gate — tasks.md approve (foreman) incl. core.rs/stop.rs deviations; change: no shared CARGO_TARGET_DIR between concurrent cargo workers (C chose per-task worktree target, deleted before worker_done); after T9 assisted-review, verifier on fix commits, PR + verdict ask. Fold-in -> A task task_c18cb3bb55ae
+- 2026-11-26T09:09:36Z note — tasks.md approved 2026-11-26T09:09:36Z after fold-in task_c18cb3bb55ae
