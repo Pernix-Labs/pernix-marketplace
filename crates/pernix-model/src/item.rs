@@ -63,6 +63,8 @@ pub struct Item {
 pub struct StartRequest {
     pub by: ActorRef,
     pub at: Millis,
+    /// Restart of the open assignment (Q7 b1).
+    pub restart: bool,
 }
 
 /// `Agent(i)` indexes `Item.actors`.

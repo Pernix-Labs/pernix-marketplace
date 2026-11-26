@@ -2273,7 +2273,7 @@ fn start_request_line_names_command() {
         assert_eq!(ev["actor"], "human");
         assert_eq!(
             ev["detail"]["op"]["start-requested"],
-            serde_json::json!({"agent": "claude", "model": "opus-5.5"})
+            serde_json::json!({"agent": "claude", "model": "opus-5.5", "restart": false})
         );
     }
 }

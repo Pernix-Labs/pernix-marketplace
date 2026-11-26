@@ -683,6 +683,9 @@ enum OpDto<'a> {
     StartRequested {
         agent: S<'a>,
         model: S<'a>,
+        // Written only when set: lines before Q7 b1 stay byte-identical.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        restart: bool,
     },
     StartRequestCancelled {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -917,9 +920,14 @@ fn op_dto<'e>(
             reason: b(reason),
         },
         Op::Ruling { quote } => D::Ruling { quote: b(quote) },
-        Op::StartRequested { agent, model } => D::StartRequested {
+        Op::StartRequested {
+            agent,
+            model,
+            restart,
+        } => D::StartRequested {
             agent: b(agent.as_str()),
             model: b(model.as_str()),
+            restart: *restart,
         },
         Op::StartRequestCancelled { reason } => D::StartRequestCancelled {
             reason: ob(reason.as_deref()),
@@ -1188,9 +1196,14 @@ fn op_model(
         D::Ruling { quote } => Op::Ruling {
             quote: quote.text(check_quote)?,
         },
-        D::StartRequested { agent, model } => Op::StartRequested {
+        D::StartRequested {
+            agent,
+            model,
+            restart,
+        } => Op::StartRequested {
             agent: agent.val(parse_agent_name)?,
             model: model.val(parse_model_name)?,
+            restart,
         },
         D::StartRequestCancelled { reason } => Op::StartRequestCancelled {
             reason: otext(reason, check_reason)?,
@@ -2012,6 +2025,8 @@ struct StateDto<'a> {
 struct StartRequestDto<'a> {
     by: S<'a>,
     at: S<'a>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    restart: bool,
 }
 
 /// Renders `state.json`: pretty, 2-space indent, trailing LF.
@@ -2077,6 +2092,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         Ok(StartRequestDto {
             by: actor_text(&item.actors, r.by)?,
             at: t(r.at),
+            restart: r.restart,
         })
     })?;
     let x = StateDto {
@@ -2155,6 +2171,7 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
         Ok(StartRequest {
             by: actors.resolve(&r.by.0)?,
             at: r.at.time()?,
+            restart: r.restart,
         })
     })?;
     Ok(())

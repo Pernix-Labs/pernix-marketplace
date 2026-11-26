@@ -22,6 +22,7 @@ pub mod matrix;
 mod notes;
 mod pr;
 mod qa;
+mod restart;
 mod review;
 mod roles;
 pub mod start;
@@ -134,8 +135,9 @@ enum Plan {
     Qa(qa::Plan),
     Pr(pr::Plan),
     Assignment(assignment::Plan),
-    RequestStart,
+    RequestStart(bool),
     CancelStartRequest,
+    Restart(restart::Plan),
 }
 
 fn check<B: Board>(
@@ -190,14 +192,12 @@ fn check<B: Board>(
         | C::EndAssignment { .. }
         | C::Pause { .. }
         | C::Resume => Plan::Assignment(assignment::check(item, kind, by, ctx)?),
-        C::RequestStart => {
-            start::check_request(item, by, ctx)?;
-            Plan::RequestStart
-        }
+        C::RequestStart => Plan::RequestStart(start::check_request(item, by, ctx)?),
         C::CancelStartRequest { reason } => {
             start::check_cancel(item, reason.as_deref(), by)?;
             Plan::CancelStartRequest
         }
+        C::Restart(a) => Plan::Restart(restart::check(item, &a.cause, Some(&a.start), by)?),
     })
 }
 
@@ -219,12 +219,20 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         (Plan::Qa(p), k) => qa::commit(item, p, k, st),
         (Plan::Pr(p), k) => pr::commit(item, p, k, st),
         (Plan::Assignment(p), k) => assignment::commit(item, p, k, st),
-        (Plan::RequestStart, _) => start::commit_request(item, st),
+        (Plan::RequestStart(restart), _) => start::commit_request(item, restart, st),
         (Plan::CancelStartRequest, CommandKind::CancelStartRequest { reason }) => {
             start::commit_cancel(item, reason, st);
         }
+        (Plan::Restart(p), CommandKind::Restart(a)) => restart::commit(item, p, a, st),
         // `check` pairs each plan with its own command kind.
-        (Plan::Move(_) | Plan::Start(_) | Plan::Override(_) | Plan::CancelStartRequest, _) => {}
+        (
+            Plan::Move(_)
+            | Plan::Start(_)
+            | Plan::Override(_)
+            | Plan::CancelStartRequest
+            | Plan::Restart(_),
+            _,
+        ) => {}
     }
 }
 

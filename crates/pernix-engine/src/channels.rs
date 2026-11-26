@@ -20,8 +20,13 @@ impl ChannelSet {
     }
 }
 
-/// Every command allowed on every channel today (R4.14).
-pub const CHANNELS: [ChannelSet; CmdTag::COUNT] = [ChannelSet::ALL; CmdTag::COUNT];
+/// Every command allowed on every channel (R4.14), but `Restart`: CLI only (assignee-start C8).
+pub const CHANNELS: [ChannelSet; CmdTag::COUNT] = {
+    let mut t = [ChannelSet::ALL; CmdTag::COUNT];
+    t[CmdTag::Restart as usize] =
+        ChannelSet(ChannelSet::of(Channel::CliHuman).0 | ChannelSet::of(Channel::CliTerminal).0);
+    t
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChannelNotAllowed {
@@ -61,9 +66,15 @@ mod tests {
     #[test]
     fn every_tag_allows_every_channel() {
         assert_eq!(CHANNELS.len(), CmdTag::COUNT);
-        assert!(CHANNELS.iter().all(|s| *s == ChannelSet::ALL));
-        for set in CHANNELS {
+        for (i, set) in CHANNELS.iter().enumerate() {
+            if i == CmdTag::Restart as usize {
+                continue;
+            }
             assert!(ALL_CH.iter().all(|ch| set.contains(*ch)));
+        }
+        for ch in ALL_CH {
+            let cli = matches!(ch, Channel::CliHuman | Channel::CliTerminal);
+            assert_eq!(check(&CHANNELS, CmdTag::Restart, ch).is_ok(), cli, "{ch:?}");
         }
         assert_eq!(check(&CHANNELS, CmdTag::RecordRuling, Channel::Ui), Ok(()));
         for tag in [CmdTag::RequestStart, CmdTag::CancelStartRequest] {

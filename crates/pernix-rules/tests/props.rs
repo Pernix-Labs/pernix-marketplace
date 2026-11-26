@@ -341,6 +341,22 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         44 => C::CancelStartRequest {
             reason: opt_text(p),
         },
+        // A dispatch not yet on the item (odd `q`), else a reused one.
+        45 => C::Restart(RestartArgs {
+            cause: text(p),
+            start: AssignmentStart {
+                dispatch: pernix_model::text::parse_dispatch_id(&format!(
+                    "ctx_{:012}",
+                    if q % 2 == 1 {
+                        100 + item.assignments.len()
+                    } else {
+                        1
+                    }
+                ))
+                .unwrap(),
+                ..start_args_agent()
+            },
+        }),
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -545,10 +561,18 @@ fn arb_item() -> impl Strategy<Value = Item> {
                 item.start_request = Some(StartRequest {
                     by: ActorRef::Human,
                     at: NOW,
+                    restart: false,
                 });
             }
             item
         })
+}
+
+fn start_args_agent() -> AssignmentStart {
+    match start_args().assignee {
+        StartAssignee::Agent(s) => s,
+        StartAssignee::Human => unreachable!(),
+    }
 }
 
 /// Seqs run 1, 2, 3, ... with no gap (R17.5).
@@ -695,7 +719,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 45;
+const VARIANTS: usize = 46;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -747,6 +771,7 @@ fn variant(k: &CommandKind) -> usize {
         C::RecordRuling { .. } => 42,
         C::RequestStart => 43,
         C::CancelStartRequest { .. } => 44,
+        C::Restart(_) => 45,
     }
 }
 

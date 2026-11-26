@@ -341,10 +341,11 @@ pub enum CmdTag {
     RecordRuling,
     RequestStart,
     CancelStartRequest,
+    Restart,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::CancelStartRequest as usize + 1;
+    pub const COUNT: usize = Self::Restart as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -394,6 +395,7 @@ impl CmdTag {
         Self::RecordRuling,
         Self::RequestStart,
         Self::CancelStartRequest,
+        Self::Restart,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -445,6 +447,7 @@ impl CmdTag {
             K::RecordRuling { .. } => Self::RecordRuling,
             K::RequestStart => Self::RequestStart,
             K::CancelStartRequest { .. } => Self::CancelStartRequest,
+            K::Restart(_) => Self::Restart,
         }
     }
 }
@@ -574,6 +577,8 @@ pub struct StartRequestView<'a> {
     #[serde(borrow)]
     pub by: ActorView<'a>,
     pub at: Millis,
+    #[serde(default)]
+    pub restart: bool,
 }
 
 /// One history event, ordered by `(at, file order)` (R3.3).
@@ -803,6 +808,9 @@ pub struct ModelEntryView<'a> {
 pub struct StartFlowRequest {
     pub key: IdemKey,
     pub capacity_override: Option<Box<str>>,
+    /// Set: the start restarts the open assignment with this cause (Q7 b1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_cause: Option<Box<str>>,
     #[serde(flatten)]
     pub phase: StartPhase,
 }
@@ -1573,7 +1581,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 46);
+        assert_eq!(CmdTag::COUNT, 47);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

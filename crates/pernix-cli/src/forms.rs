@@ -153,6 +153,8 @@ pub const FORMS: &[Form] = &[
     },
     c(&["item", "move"], CmdTag::Move),
     c(&["item", "start"], CmdTag::Start),
+    // Record-only receipt form with `--restart --cause` (Q7 b1).
+    g(&["item", "start"], "restart", CmdTag::Restart),
     Form {
         words: &["item", "start"],
         route: Some(START),

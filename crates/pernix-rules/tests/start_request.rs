@@ -50,7 +50,8 @@ fn request_recorded_with_history() {
                 item.start_request,
                 Some(StartRequest {
                     by: last.actor,
-                    at: NOW
+                    at: NOW,
+                    restart: false,
                 })
             );
             assert_eq!(
@@ -58,6 +59,7 @@ fn request_recorded_with_history() {
                 Op::StartRequested {
                     agent: item.agent.unwrap(),
                     model: item.model.unwrap(),
+                    restart: false,
                 }
             );
             assert_eq!(item.status, Status::Planned);
@@ -222,4 +224,143 @@ fn request_idempotent() {
         }
     );
     assert_eq!(item, once);
+}
+
+fn restart_args(dispatch: &str, cause: &str) -> CommandKind {
+    CommandKind::Restart(RestartArgs {
+        cause: cause.into(),
+        start: AssignmentStart {
+            dispatch: parse_dispatch_id(dispatch).unwrap(),
+            task: parse_task_id("task_000000000002").unwrap(),
+            worktree: "/tmp/wt2".into(),
+            actor: ag_agent(),
+        },
+    })
+}
+
+fn restart(
+    item: &mut Item,
+    k: &str,
+    kind: CommandKind,
+    actor: &Actor,
+) -> Result<Applied, RuleError> {
+    let b = VecBoard::of(&[item]);
+    run(item, k, kind, actor, &b)
+}
+
+/// Q7 b1 (R-2): the open record ends `failed` with the cause, a new record starts, the status
+/// stays, a pending (restart) request is cleared.
+#[test]
+fn restart_per_ruling() {
+    for (ty, status) in [
+        (ItemType::Spec, Status::Specifying),
+        (ItemType::OneOff, Status::InProgress),
+    ] {
+        for who in [H, fm()] {
+            let mut item = fixture(ty, status);
+            // Restart request: Specifying / In Progress with an open assignment.
+            request(&mut item, "r1", &H).unwrap();
+            assert!(item.start_request.unwrap().restart);
+            assert!(matches!(
+                last_op(&item),
+                Op::StartRequested { restart: true, .. }
+            ));
+            assert_eq!(item.status, status);
+
+            let kind = restart_args("ctx_000000000002", "terminal gone");
+            let first = restart(&mut item, "k1", kind.clone(), &who).unwrap();
+            assert_eq!(item.status, status);
+            assert_eq!(item.start_request, None);
+            assert_eq!(item.assignments.len(), 2);
+            let old = item.assignments[0].end.as_ref().unwrap();
+            assert_eq!(old.reason, EndReason::Failed);
+            assert_eq!(old.cause.as_deref(), Some("terminal gone"));
+            let new = &item.assignments[1];
+            assert!(new.end.is_none());
+            assert_eq!(new.dispatch.as_str(), "ctx_000000000002");
+            assert_eq!(item.actors[usize::from(new.actor)], ag_agent());
+            assert_eq!(item.assignee, Assignee::Agent(new.actor));
+            let ops: Vec<&Op> = item.history.as_slice().iter().map(|e| &e.op).collect();
+            assert!(ops.contains(&&Op::AssignmentEnded {
+                index: 0,
+                reason: EndReason::Failed
+            }));
+            assert!(ops.contains(&&Op::AssignmentStarted { index: 1 }));
+            assert!(!ops.iter().any(|o| matches!(o, Op::Status { .. })));
+
+            // Replay with the same key changes nothing.
+            let once = item.clone();
+            let again = restart(&mut item, "k1", kind, &who).unwrap();
+            assert_eq!(
+                again,
+                Applied {
+                    replayed: true,
+                    ..first
+                }
+            );
+            assert_eq!(item, once);
+        }
+    }
+}
+
+#[test]
+fn restart_refusals() {
+    let ok = || restart_args("ctx_000000000002", "terminal gone");
+    let mut item = fixture(ItemType::OneOff, Status::InProgress);
+    assert!(matches!(
+        restart(&mut item, "k1", ok(), &ag()),
+        Err(RuleError::ActorNotAllowed {
+            action: Action::Start,
+            ..
+        })
+    ));
+    assert!(matches!(
+        restart(&mut item, "k1", restart_args("ctx_000000000002", ""), &H),
+        Err(RuleError::Text(_))
+    ));
+    assert!(matches!(
+        restart(
+            &mut item,
+            "k1",
+            restart_args("ctx_000000000000", "gone"),
+            &H
+        ),
+        Err(RuleError::DuplicateDispatch { .. })
+    ));
+    let mut bare = item.clone();
+    bare.agent = None;
+    match restart(&mut bare, "k1", ok(), &H) {
+        Err(RuleError::Preconditions(r)) => assert_eq!(r.primary, PreFailure::AgentMissing),
+        other => panic!("expected Preconditions, got {other:?}"),
+    }
+
+    let mut planned = fixture(ItemType::OneOff, Status::Planned);
+    assert_eq!(
+        restart(&mut planned, "k1", ok(), &H),
+        Err(RuleError::WrongStage {
+            action: Action::Start,
+            status: Status::Planned
+        })
+    );
+    let mut review = fixture(ItemType::OneOff, Status::CodeReview);
+    assert!(matches!(
+        restart(&mut review, "k1", ok(), &H),
+        Err(RuleError::WrongStage { .. })
+    ));
+
+    let mut ended = fixture(ItemType::Spec, Status::Specifying);
+    ended.assignments.clear();
+    assert_eq!(
+        restart(&mut ended, "k1", ok(), &H),
+        Err(RuleError::NoOpenAssignment {
+            action: Action::Start
+        })
+    );
+    // No open record: no restart request either.
+    assert_eq!(
+        request(&mut ended, "r1", &H),
+        Err(RuleError::NoOpenAssignment {
+            action: Action::Start
+        })
+    );
 }

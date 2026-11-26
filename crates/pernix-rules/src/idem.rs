@@ -474,6 +474,7 @@ impl Fingerprint for CommandKind {
             C::RecordRuling { quote } => h.tag(42).put(quote),
             C::RequestStart => h.tag(43),
             C::CancelStartRequest { reason } => h.tag(44).put(reason),
+            C::Restart(a) => h.tag(45).put(&a.cause).put(&a.start),
         };
     }
 }

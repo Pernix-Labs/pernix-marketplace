@@ -120,10 +120,11 @@ impl Daemon<'_> {
     }
 }
 
-fn request(key: &IdemKey, cap: Option<&str>, phase: StartPhase) -> Vec<u8> {
+fn request(key: &IdemKey, cap: Option<&str>, cause: Option<&str>, phase: StartPhase) -> Vec<u8> {
     let r = StartFlowRequest {
         key: *key,
         capacity_override: cap.map(Into::into),
+        restart_cause: cause.map(Into::into),
         phase,
     };
     // shortcut: these wire types have no fallible serialize path; an error would send an empty body the daemon rejects.
@@ -141,6 +142,13 @@ pub fn run(
         Ok(c) => c,
         Err(e) => {
             let _ = writeln!(err, "invalid value for '--capacity-override': {e:?}");
+            return Local::Usage.code();
+        }
+    };
+    let cause = match s.cause.as_deref().map(check_reason).transpose() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = writeln!(err, "invalid value for '--cause': {e:?}");
             return Local::Usage.code();
         }
     };
@@ -176,13 +184,15 @@ pub fn run(
     let path = format!("/api/items/{}/start", s.id);
 
     // 1. Check: rules + lease; nothing spawned on a refusal (R4.3, R5.4).
-    let body = request(&check_key, cap, StartPhase::Check);
+    let body = request(&check_key, cap, cause, StartPhase::Check);
     let plan: StartPlan = match d.call(Method::Post, &path, &body, true, err) {
         Ok((h, b)) if (200..300).contains(&h.status) => match serde_json::from_slice(&b) {
             Ok(p) => p,
             Err(_) => return internal(err),
         },
-        Ok((h, b)) => return check_refused(&d, s.id, &h, &b, global, out, err),
+        Ok((h, b)) => {
+            return check_refused(&d, s.id, cause.is_some(), &h, &b, global, out, err);
+        }
         Err(l) => return lost(err, l, &data, &d.listener),
     };
     let abort = |reason: StartAbort| {
@@ -194,7 +204,7 @@ pub fn run(
         let _ = d.call(
             Method::Post,
             &path,
-            &request(&check_key, cap, phase),
+            &request(&check_key, cap, cause, phase),
             false,
             &mut io::sink(),
         );
@@ -273,7 +283,7 @@ pub fn run(
     let mut r = d.call(
         Method::Post,
         &path,
-        &request(&key, cap, phase()),
+        &request(&key, cap, cause, phase()),
         false,
         err,
     );
@@ -281,7 +291,7 @@ pub fn run(
         r = d.call(
             Method::Post,
             &path,
-            &request(&key, cap, phase()),
+            &request(&key, cap, cause, phase()),
             false,
             err,
         );
@@ -314,8 +324,10 @@ pub fn run(
                     false
                 }
             };
+            // shortcut: Rust string quoting of the cause, not shell quoting; fine for one-line causes.
+            let restart = cause.map_or_else(String::new, |c| format!(" --restart --cause {c:?}"));
             let retry = format!(
-                "pernix item start {} --dispatch {} --task {} --handle {}",
+                "pernix item start {} --dispatch {} --task {} --handle {}{restart}",
                 s.id, rec.dispatch, rec.task, rec.terminal
             );
             let _ = writeln!(
@@ -439,10 +451,13 @@ fn start_refused(
     code
 }
 
-/// A check refusal; the lease refusal (`AssignmentOpen`) gets the C10 text.
+/// A check refusal; the lease refusal (`AssignmentOpen`) gets the C10 text. A restart check
+/// refuses `AssignmentOpen` only for a lease.
+#[allow(clippy::too_many_arguments, reason = "refusal plus the restart bit")]
 fn check_refused(
     d: &Daemon<'_>,
     id: ItemId,
+    restart: bool,
     head: &Head,
     body: &[u8],
     global: &Global,
@@ -453,16 +468,16 @@ fn check_refused(
     if !open || global.json {
         return start_refused(id, head, body, global, out, err);
     }
-    let assigned = d
-        .call(Method::Get, &format!("/api/items/{id}"), &[], false, err)
-        .ok()
-        .filter(|(h, _)| h.status == 200)
-        .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
-        .is_some_and(|it| {
-            it["assignments"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|r| r["end"].is_null()))
-        });
+    let assigned = !restart
+        && d.call(Method::Get, &format!("/api/items/{id}"), &[], false, err)
+            .ok()
+            .filter(|(h, _)| h.status == 200)
+            .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
+            .is_some_and(|it| {
+                it["assignments"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|r| r["end"].is_null()))
+            });
     let _ = if assigned {
         writeln!(err, "rule: {id} is already assigned")
     } else {
@@ -613,6 +628,7 @@ mod tests {
     fn spawns_only_without_receipt_flags() {
         assert!(spawns(&start(&[])));
         assert!(spawns(&start(&["--capacity-override", "r"])));
+        assert!(spawns(&start(&["--restart", "--cause", "terminal gone"])));
         assert!(!spawns(&start(&["--human"])));
         assert!(!spawns(&start(&["--dispatch", "ctx_000000000001"])));
         assert!(!spawns(&start(&["--model", "opus-5.5"])));

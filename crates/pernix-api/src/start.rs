@@ -81,9 +81,9 @@ pub async fn start(
     match req.phase {
         StartPhase::Check => {
             let p = app.published();
-            let cap = req.capacity_override;
+            let (cap, cause) = (req.capacity_override, req.restart_cause);
             with_core(app, move |core, _| {
-                let r = core.start_check(id, &who.actor, cap.as_deref())?;
+                let r = core.start_check(id, &who.actor, cap.as_deref(), cause.as_deref())?;
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
                 Ok(to_json(&plan(
                     &r.item,
@@ -116,13 +116,14 @@ pub async fn start(
                 .await?;
                 return Err(ApiError::Unavailable("worktree"));
             };
-            let (key, cap) = (req.key, req.capacity_override);
+            let (key, cap, cause) = (req.key, req.capacity_override, req.restart_cause);
             let r = with_core(app, move |core, cache| {
                 let mut out = Vec::new();
                 core.start_record(
                     id,
                     key,
                     cap,
+                    cause,
                     &receipt,
                     worktree,
                     &who.actor,

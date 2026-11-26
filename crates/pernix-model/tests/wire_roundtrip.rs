@@ -327,6 +327,7 @@ fn item_view<'a>(
         start_request: Some(StartRequestView {
             by: ActorView::Human,
             at: Millis(6),
+            restart: true,
         }),
     }
 }
@@ -1464,6 +1465,7 @@ fn agent_matrix_and_start_route() {
             StartFlowRequest {
                 key,
                 capacity_override: Some(TRICKY.into()),
+                restart_cause: Some(TRICKY.into()),
                 phase,
             }
         );
@@ -1471,10 +1473,12 @@ fn agent_matrix_and_start_route() {
     let v = serde_json::to_value(StartFlowRequest {
         key,
         capacity_override: None,
+        restart_cause: None,
         phase: StartPhase::Check,
     })
     .unwrap();
     assert_eq!(v["phase"], "check");
+    assert!(v.get("restartCause").is_none(), "{v}");
     roundtrip!(
         StartPlan,
         StartPlan {
