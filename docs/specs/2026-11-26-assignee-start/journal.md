@@ -133,3 +133,4 @@ run: run_5b283a995bc1
 - 2026-11-26T18:53:47Z verify-minted — coord 10.1 round 1, task task_4e365805a39b
 - 2026-11-26T18:53:52Z note — coord 10.1 merged (7b2b527); rev 3.2 record-only Architect task task_fc049af89b27; verify 10.1 queued
 - 2026-11-26T18:54:11Z note — handoff note written (.spec-workflow/2b3d7bf6-.../handoff.md); live: 15 ctx_baea390d5462, rev 3.2 ctx_63cb53eb16b7; queued verify 10.1 task_4e365805a39b
+- 2026-11-26T19:00:02Z gate — rev 3.2 record-only approved by C under foreman msg_b96dc66cb4ac (no gate): R-3c, task 21 (Deps 15; 12 Deps 15,21); D3a outcome_unknown attention reuses Attention/NoHeartbeat from record time, memory-only (RK12); StartPlan --repo already = repo root, task 21 pins it by test

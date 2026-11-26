@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-26T13:09:28Z
-updatedAt: 2026-11-26T18:33:38Z
-approvedAt: 2026-11-26T18:33:38Z
+updatedAt: 2026-11-26T19:00:02Z
+approvedAt: 2026-11-26T19:00:02Z
 ---
 
 # Design: Assignee start (agent matrix, liveness join, start request, `pernix item start`)
@@ -19,7 +19,7 @@ Four parts, one PR, crates + regenerated `web/src/api` + granted compile-only we
 3. **Start flow** (`pernix-cli` incl. its own writer + new CLI-only route `POST /api/items/{id}/start`): daemon checks, takes a start lease and plans, CLI spawns `orca orchestration worker-start`, daemon records the receipt. Daemon never spawns it.
 4. **Liveness** (`pernix-engine/src/liveness.rs`): joins open assignments to Orca rows on Orca change, fills `Observations`, serves `liveness` on views. Nothing written to items.
 
-Isolated provisional units (Q1, Q4, Q5) were tagged **PROVISIONAL Qn**; all are ruled (Q2, Q7, Q12 by R-2; Q1, Q4, Q5 by R-3). Revision 3 adds parts 5 and 6, specified in "Revision 3" below; FD1-FD14 ruled = recommendations. Revision 3.1 (R-3b) makes effort an open value checked against the Orca catalog and adds the matrix mode reason: "Revision 3.1" below.
+Isolated provisional units (Q1, Q4, Q5) were tagged **PROVISIONAL Qn**; all are ruled (Q2, Q7, Q12 by R-2; Q1, Q4, Q5 by R-3). Revision 3 adds parts 5 and 6, specified in "Revision 3" below; FD1-FD14 ruled = recommendations. Revision 3.1 (R-3b) makes effort an open value checked against the Orca catalog and adds the matrix mode reason: "Revision 3.1" below. Revision 3.2 (R-3c, record-only, no requirement changed) corrects Orca 1.4.278 facts (worker-start states and failure shape, socket agents shape, saved-only catalog) and adds task 21: "Revision 3.2" below.
 
 5. **Orca-read matrix** (C1 rev 3, C13, C14): agents and per-model efforts read by the daemon's Orca reader; fallback "agent only", never blocks a start.
 6. **In-progress item limit** (C15, C16): the running cap stored, settable, global; `pernix item start` exit 22 at the limit; `--force`.
@@ -42,6 +42,7 @@ Foreman, 2026-11-26 (verbatim quote in the task brief). Effect on this design:
 | Q12 (R-2) | msg_9c97b43c985f: names as proposed | C11 names final (`agents`, `item request-start`, `item cancel-start`, `item start --restart --cause`). Actors of request/cancel stay PROVISIONAL Q4/Q5. |
 | R-3 | msg_83b0d0fcdfd6 (human final answers; verbatim in requirements Rulings): Q1 O2 read from Orca; Q2 confirmed, marker on families opus/fable; Q4/Q5 H+FM request and cancel, FM spawns, `waiting: foreman`; new in-progress limit + `--force` | Section "Revision 3": C1 rev 3, C13-C16, D14-D19, FD1-FD14. `REQUEST_BY`/`CANCEL_BY` = H\|FM, `may_spawn` = FM, `start_request_flag` = (`WaitingForeman`, `StartRequested`). D1 superseded. |
 | R-3b | msg_7f291753b955 (rev 3 verdict; verbatim in requirements Rulings): FD1-FD14 = recs; NG7 dropped, effort open value validated against the item model's Orca catalog entry; MT-MATRIX-1 exact; mode and why in system status | Section "Revision 3.1": D20-D22, task 20, 10.1/10.2/10.3/17 amended. |
+| R-3c | msg_015930ef7f4a (Orca 1.4.278 read-only probe relay, F2-F6, open point d) + msg_b96dc66cb4ac (rev 3.2 record-only, no gate; task 21 adds: an `outcome_unknown` receipt recorded as started puts the attention flag on the item, with a test) | Section "Revision 3.2": D2, D3, FD2, FD3, C13, D22, fixtures, test table corrected; F5, F6 absorbed by 10.1 (as built, 7b2b527); F2, F3, F4, (d), attention -> task 21. No requirement text changed. |
 | R-L | msg_ca56c6e6427b: in-memory per-item start lease from check phase; released by record or CLI failure report; expires after kill bound + margin; second check refused, exit 10, no spawn; exit 21 only for spawned-but-record-failed | D12; C8 phases `check` / `record` / `abort`; refusal reuses `RuleError::AssignmentOpen` (requirements R5.3-R5.10). |
 
 ## Provisional units (all ruled)
@@ -65,8 +66,8 @@ Three changes. Tasks 1-9, 11 done; 14, 15 run from their unchanged blocks. New p
 | FD | Question | Options | Rec | Unit / tasks |
 |---|---|---|---|---|
 | FD1 | Who reads Orca for the matrix | O1 daemon through the `pernix-orca` reader (new read-only rows, no new spawn kind: the CLI fallback is the reader's existing `orca` child); O2 the CLI spawns `orca` per read | **O1**: rules run in the daemon (UI create/edit/start must check against it); the reader already owns Orca reads, discovery, backoff, shape errors | C13, C14 / 10.1, 10.3 |
-| FD2 | Agent source | O1 socket `preflight.installedAgents` (params `{}`) with CLI fallback `orca agent installed --json` (documented, shape seen in probe F1); a socket shape error routes to the CLI through the existing `shape_routes_to_cli_until_reprobe` path; O2 CLI-only row (needs a new "always CLI" route mode); O3 socket only | **O1**: provable today on the CLI path; socket used if it answers | C13 / 10.1 |
-| FD3 | Model/effort source | O1 RPC `agentSession.modelCatalog`, one call per installed agent, params `{"agent":"<id>"}` only (the capability-gated `savedOnly`/`relist`/`waitForListing` never sent); no new dependency; fully exercised against the in-repo fake runtime; live reachability with Pernix's token (permission "workspace") unproven -> MT-MATRIX-1; O2 cache file `agent-model-catalog.db` through a SQLite crate (`rusqlite` bundled): **new dependency, needs an explicit question**; shape seen by the foreman (schema_version 3) but no contract; O3 same file through the system `sqlite3 -readonly -json` (no crate; macOS only for sure; a new spawned tool in the daemon); O4 own read-only SQLite page parser (no dependency, ~400 lines, misses WAL frames until checkpoint) | **O1**, with O2 as the follow-up question only if MT-MATRIX-1 shows the RPC refused. Either failure mode is safe: no catalog -> agent only (R12.7) | C13 / 10.1 |
+| FD2 | Agent source | O1 socket `preflight.installedAgents` (params `{}`) with CLI fallback `orca agent installed --json` (documented, shape seen in probe F1); a socket shape error routes to the CLI through the existing `shape_routes_to_cli_until_reprobe` path; O2 CLI-only row (needs a new "always CLI" route mode); O3 socket only | **O1**: provable today on the CLI path; socket used if it answers. As built (10.1, R-3c, probe F5): the socket answers `{agents:[<bare id string>…], settings?:{disabledTuiAgents?:[id…], defaultTuiAgent?:id\|null}}`; the reader drops disabled ids and sets `is_default` from `defaultTuiAgent` itself (socket rows carry no `name`); object rows on the socket are a shape error -> CLI route; the CLI answers `{agents:[{id,name,default}]}` already mapped and filtered. Zero agents from a reachable Orca = an empty list with `read_at` set (visible state, never silence) | C13 / 10.1 |
+| FD3 | Model/effort source | O1 RPC `agentSession.modelCatalog`, one call per installed agent, params `{"agent":"<id>"}` only (the capability-gated `savedOnly`/`relist`/`waitForListing` never sent); no new dependency; fully exercised against the in-repo fake runtime; live reachability with Pernix's token (permission "workspace") unproven -> MT-MATRIX-1; O2 cache file `agent-model-catalog.db` through a SQLite crate (`rusqlite` bundled): **new dependency, needs an explicit question**; shape seen by the foreman (schema_version 3) but no contract; O3 same file through the system `sqlite3 -readonly -json` (no crate; macOS only for sure; a new spawned tool in the daemon); O4 own read-only SQLite page parser (no dependency, ~400 lines, misses WAL frames until checkpoint) | **O1**, with O2 as the follow-up question only if MT-MATRIX-1 shows the RPC refused. Either failure mode is safe: no catalog -> agent only (R12.7). As built (10.1, R-3c, probe F6; supersedes "params `{"agent":"<id>"}` only"): every call sends `{"savedOnly":true,"agent":"<id>"}` (a read without `savedOnly` starts a catalog listing in Orca on every poll; the poll never triggers a listing); `relist`, `waitForListing` never sent. A host that refuses `savedOnly` (capability-gated, older Orca) answers an error -> `CatalogMiss::Refused`; `origin: "unknown"`, `listingInProgress: true` or `complete: false` -> `CatalogMiss::Incomplete`; every miss = no catalog for that agent (fallback agent only), never moves a route or the Orca state | C13 / 10.1 |
 | FD4 | Refresh policy | O1 both rows on tier T2b (every 300 s while the socket answers, CLI floor 1800 s), plus at reader start; catalog calls only for agents in the latest installed list; O2 O1 + `pernix agents --refresh` (read-now; new CLI flag) | **O1**: no new flag; model lists change rarely | C13 / 10.1 |
 | FD5 | Last-good persistence | O1 save `<data>/agents.json` (tmp + fsync + rename, `roots.rs` `write_atomic`) on every `source: orca` change; load at start as `stale`; O2 memory only (restart while Orca is down -> `unavailable`) | **O1**: same pattern as `<data>/repos` (R12.2 of engine-api) | C14 / 10.3 |
 | FD6 | Stored model no longer listed, `source: orca` | O1 start anyway, stored id passed as `--model` (Orca passes unknown ids through, probe F5), warning line; O2 refuse before spawn: `Preconditions` (`ModelSet` failed, primary `ModelMissing`), CLI prints the listed models and `pernix item edit <id> --model <m>`, exit 10; O3 start without `--model` (agent default), warning | **O2**: clear refusal with a one-command fix; never applies in `stale` / `agents-only` / `unavailable`, which start (R12.8), so a broken Orca read never blocks | C1 rev 3 / 10.2, 10.3 |
@@ -100,12 +101,12 @@ pub trait Board { /* … */ fn matrix(&self) -> &Matrix; }
 - `const MATRIX` removed from the crate; rules tests get `support::matrix()` (synthetic claude/codex/opencode rows); daemon and CLI tests compare served output with the fake runtime's catalog fixture.
 
 ### C13 Catalog rows — `pernix-orca/src/method.rs`, `schema.rs`, `snapshot.rs`, `reader.rs`, `fake/` (FD1-FD4)
-- `Method::AgentsInstalled`: socket `preflight.installedAgents` `{}`, tier T2b, CLI `["agent","installed"]`, floor 1800 s. `Method::ModelCatalog`: socket `agentSession.modelCatalog`, dynamic param `agent` added by the client (precedent: `terminal.show` handle), tier T2b, no CLI path; any error, `complete: false` or listing-in-progress = no catalog for that agent this round (kept from last round if any). Calls only for agents of the latest installed list, at most 16.
+- `Method::AgentsInstalled`: socket `preflight.installedAgents` `{}`, tier T2b, CLI `["agent","installed"]`, floor 1800 s. `Method::ModelCatalog`: socket `agentSession.modelCatalog`, fixed params `{"savedOnly":true}` plus dynamic param `agent` added by the client (precedent: `terminal.show` handle; R-3c, FD3 as built), tier T2b, no CLI path; any error (incl. a `savedOnly` refusal), `complete: false`, `listingInProgress: true` or `origin: "unknown"` = no catalog for that agent this round (kept from last round if any). Calls only for agents of the latest installed list, at most 16.
 - Table freeze: `Method::COUNT` 10 -> 12, `Method::ALL` 9 -> 11 socket methods; `from_name` still refuses every other name. Changed existing tests: `crates/pernix-orca/tests/allowlist.rs` (table names and count), `crates/pernix-orca/tests/drift.rs` (`dropped` array length), `method.rs` unit tests.
 - `Snapshot.catalog: Section<Catalog>`, `Sections::CATALOG = 1 << 9`; `Catalog { agents: Box<[InstalledAgent]>, models: Box<[AgentModels]> }`. `OrcaView.sections` stays 9 entries (TS tuple unchanged); catalog age goes to `SystemStatus.agents?`.
-- Strict parsers (R12.1, R12.2): installed agents from CLI `{ok, result:{agents:[{id,name,default}]}}` or socket `{agents:[…]}`; models from `{models:[{id, label?, isDefault?, efforts?:[{value, label?}]}], complete?}`; effort `value` kept as a string (1-16 ASCII bytes, else dropped), no `Effort` mapping in the reader (R-3b, D21). Invalid rows -> `RowDrop` counters; unknown top-level shape -> `ProtocolReason` shape error (existing kinds). Agent without a catalog this round keeps its cause `CatalogMiss` (D22).
+- Strict parsers (R12.1, R12.2): installed agents from CLI `{ok, result:{agents:[{id,name,default}]}}` or socket `{agents:[<id string>…], settings?:{disabledTuiAgents?, defaultTuiAgent?}}` (bare ids; disabled dropped and default applied by the reader; object rows = shape error -> CLI route; R-3c, FD2 as built); models from `{models:[{id, label?, isDefault?, efforts?:[{value, label?}]}], complete?}`; effort `value` kept as a string (1-16 ASCII bytes, else dropped), no `Effort` mapping in the reader (R-3b, D21). Invalid rows -> `RowDrop` counters; unknown top-level shape -> `ProtocolReason` shape error (existing kinds). Agent without a catalog this round keeps its cause `CatalogMiss` (D22).
 - Zero alloc (R12.3): rows run only on T2b; responses hashed into the reused buffers (DD4); same hash -> no publish, no change bit.
-- Fake: `fake/script.rs` serves both methods from fixture files; fixtures `tests/fixtures/orca/catalog/{installed.json, installed-cli.json, models-claude.json, models-codex.json, models-incomplete.json, bad-shape.json}`: synthetic ids (`claude`, `codex`, `opencode`; models `claude-opus-5-5`, `opus`, `fable-5-2`, `claude-sonnet-5-5`, `haiku-5-5`, `gpt-6-luna`; efforts incl. `xhigh`, `max`, `ultra` to prove they are kept, one model with no efforts, one 17-byte and one non-string effort to prove the drop, one `X-High` for the engine-side parse drop), no paths, scanned by `pernix-orca/tests/fixtures.rs`.
+- Fake: `fake/script.rs` serves both methods from fixture files; fixtures `tests/fixtures/orca/catalog/{installed.json, installed-cli.json, installed-drops.json, installed-empty.json, installed-objects.json, models-claude.json, models-codex.json, models-drops.json, models-incomplete.json, models-listing.json, models-unknown.json, refused.json, bad-shape.json, last-good.json}` (as built, 7b2b527): synthetic ids (`claude`, `codex`, `opencode`; models `claude-opus-5-5`, `opus`, `fable-5-2`, `claude-sonnet-5-5`, `haiku-5-5`, `gpt-6-luna`; efforts incl. `xhigh`, `max`, `ultra` to prove they are kept, one model with no efforts, one 17-byte and one non-string effort to prove the drop, one `X-High` for the engine-side parse drop), no paths, scanned by `pernix-orca/tests/fixtures.rs`.
 
 ### C14 Engine matrix — `pernix-engine/src/catalog.rs` (new), `core.rs`, `board.rs`, `status.rs`; `pernix-api/src/start.rs`
 - `Core.matrix: Arc<Matrix>`; rebuilt only when a publish changes `CATALOG` or the Orca state changes between up and down (source `stale`). Build: agents from installed list in Orca order; models from that agent's catalog; `recommended` per D16; source per R12.4 (worst over agents: any agent without catalog -> `agents-only`).
@@ -247,7 +248,7 @@ impl Effort {
 - CLI fix on a `ModelSet` refusal caused by the effort (model listed, effort not): reads `GET /api/agents`, prints `efforts Orca lists for <model>: <v1> <v2> …` (or `none`) and `fix: pernix item edit <id> --effort <v1>` (or `--effort none`), exit 10.
 
 ### D22 Matrix mode and why; MT-MATRIX-1 (R12.9, R12.14)
-- 10.1 keeps, per agent without a catalog this round, the cause `CatalogMiss`: `Refused { code, message }` (`ErrorKind::Remote`: Orca answered the RPC with an error), `Shape` (`Shape` or `Protocol`), `Incomplete` (`complete: false` or listing in progress), `Unreachable` (connect, timeout, discovery). Message token-scrubbed and capped by the reader's existing rules.
+- 10.1 keeps, per agent without a catalog this round, the cause `CatalogMiss`: `Refused { code, message }` (`ErrorKind::Remote`: Orca answered the RPC with an error, incl. an older host refusing the capability-gated `savedOnly`), `Shape` (`Shape` or `Protocol`), `Incomplete` (`complete: false`, `listingInProgress: true` or `origin: "unknown"`: nothing saved yet; R-3c), `Unreachable` (connect, timeout, discovery). Message token-scrubbed and capped by the reader's existing rules.
 - Reason (`AgentMatrixView.reason`, `MatrixStatusView.reason`; `null` for `orca`), parts joined with `; `:
 
   | mode | reason |
@@ -263,7 +264,10 @@ impl Effort {
   3. `pernix agents --json`.
   - **RPC reachable:** `"source": "orca"` and `"reason": null`; the `claude` entry has non-empty `models` whose ids and `efforts` match Orca Settings (e.g. `xhigh`, `max` where Orca lists them); `pernix system` shows `agents  orca  read <age> ago`.
   - **Refused:** `"source": "agents-only"` and `reason` contains `catalog refused by Orca for claude:` followed by Orca's error code and message; `pernix agents` prints `claude  agent only, no model/effort choice`. Send the reason to the foreman: FD3 O2 (cache-file read) is the next question.
-  - **Other:** `catalog shape unknown` -> send the `pernix agents --json` output to the foreman (Orca's answer changed); `catalog incomplete` -> rerun step 3 after 5 min (T2b); `stale` or `unavailable` -> the daemon cannot reach Orca: check the `orca` line of `pernix system` first.
+  - **Refused, `savedOnly` named in the code or message:** this Orca does not support the saved-only read; Pernix never falls back to the listing form. Send the reason to the foreman (Orca upgrade or FD3 O2).
+  - **Incomplete (`catalog incomplete for <agent>`):** Orca has no saved catalog yet (`origin: "unknown"`) or is listing (`listingInProgress: true`). Pernix never starts a listing: rerun step 3 after 5 min (T2b); still incomplete -> send the `pernix agents --json` output to the foreman.
+  - **Zero agents:** `pernix agents --json` with `"agents": []` and `readAt` set while step 1 lists agents -> send both outputs to the foreman (reachable Orca, nothing enabled or a shape change).
+  - **Other:** `catalog shape unknown` -> send the `pernix agents --json` output to the foreman (Orca's answer changed); `stale` or `unavailable` -> the daemon cannot reach Orca: check the `orca` line of `pernix system` first.
 - Closeout (task 17) says plainly: "Until the human runs MT-MATRIX-1, the model list may be in agent-only fallback on real Orca (`pernix system` line `agents  agents-only …`): items then start with `--agent` only, with no model or effort choice."
 
 ### Existing tests whose meaning changes (R-3b; updated, never deleted)
@@ -278,6 +282,33 @@ impl Effort {
 ### Risks (rev 3.1)
 - **RK9** An Orca effort value outside `[a-z0-9-]{1,16}` is dropped (logged), so it is not offered. The values seen so far (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`) fit.
 - **RK10** Forward skew of new effort values to old binaries (verdict above); accepted like new `Op` members.
+
+## Revision 3.2 (ruling R-3c, foreman msg_015930ef7f4a, msg_b96dc66cb4ac; record-only, no gate)
+
+Source: read-only probe of Orca 1.4.278 (claude-marketplace `.orca-spec-foreman/pernix/research/orca-1.4.278-breaking-probe.md`). Shapes come from that report only; no agent verifies them against live Orca. main is unaffected. No requirement text changed; rev 3.1 text changed only where it stated a wrong Orca fact (listed below).
+
+| Probe | Fact | Absorbed by | Design text |
+|---|---|---|---|
+| F2 | worker-start concise states `ready`, `starting`, `outcome_unknown` + `turnStart: "unobserved"`; `dispatched` is not an Orca state; failure `{ok:false, result:{state, failedStage, lastError, residualResources, nextCommands}}` | task 21 (fixtures) | D3, Fixtures |
+| F3 | `failure()` must read `result.failedStage` / `lastError` / `residualResources` | task 21 | D3 |
+| F4 | `--json` without `--full`; `starting`, `outcome_unknown` recorded as started with a warning, never auto-retried | task 21 | D2, D3 |
+| F5 | socket `preflight.installedAgents` = bare id strings + `settings{disabledTuiAgents, defaultTuiAgent}` | 10.1 (done, 7b2b527) | FD2, C13 |
+| F6 | `agentSession.modelCatalog` without `savedOnly` starts a listing per poll; `origin: "unknown"` / `listingInProgress` when nothing saved | 10.1 (done, 7b2b527) | FD3, C13, D22 (MT-MATRIX-1) |
+| d | `--repo` must be the registered repo root | task 21 (test only: `StartPlan.repo_path` = `Slot.path` from Orca `repo.list` via `roots.rs`, already the root) | D2 |
+| msg_b96dc66cb4ac | `outcome_unknown` recorded as started puts the attention flag on the item, with a test | task 21 | D3a |
+
+Rev 3.1 text changed (facts only): FD3 "params `{"agent":"<id>"}` only (… `savedOnly` … never sent)" -> saved-only form; C13 socket agents shape, catalog params and miss causes; D22 `Refused` / `Incomplete` causes and MT-MATRIX-1 cases. Task 10.1's block (done) is not edited; its deviations are in the requirement-to-test table ("Rev 3.2 additions").
+
+Chain on shared files: 15 -> 21 -> 12 -> 13 -> 20 -> 10.2 -> 10.3 -> 18 -> 19 -> 17; 6 (done) -> 10.1 (done) -> 10.3.
+
+### Existing tests whose meaning changes (R-3c; updated, never deleted; task 21)
+- `crates/pernix-cli/src/orca_write.rs` unit `extra_fields_tolerated_and_other_state_kept` (asserted `state == "dispatched"` over `turn-unobserved.json`): now `outcome_unknown`.
+- `crates/pernix-cli/src/orca_write.rs` unit `failure_fields_reported` (over `failed.json`) and `crates/pernix-cli/tests/item_start.rs::worker_start_failure_records_nothing` (asserted the top-level `error` message `agent exited before its first turn`): now the `result.failedStage` / `lastError` line and the residual terminal.
+
+### Risks (rev 3.2)
+- **RK11** Older Orca without `savedOnly` gives no catalog (agent only, R12.7) until upgraded; visible as `catalog refused by Orca for <agent>: …` (D22).
+- **RK12** The `outcome_unknown` mark lives in daemon memory; after a daemon restart the attention flag comes only from the 5-min no-heartbeat grace.
+- **RK13** `lastError` type not shown in the probe: printed as a string, else compact JSON.
 
 
 ## Code Reuse Analysis
@@ -527,8 +558,11 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
   - `--model` only when `worker_model` is `Some`; `--effort` only when `pass_effort` and the item has an effort (and `--model` present).
   - Placement: caller terminal's worktree repo id == item slot's Orca repo id -> `new-child` + `--base-branch <branch of that repo's main worktree, refs/heads/ stripped>`; base branch unknown or other repo -> `new-top-level` (no `--base-branch`).
   - `--name <item id>-<attempt n>` (n = records + 1): unique per attempt, readable in Orca.
-  - Concise `--json` (no `--full`: `--full` exits 1 for a start whose turn is not yet observed).
+  - Concise `--json`, never `--full` (R-3c, probe F4, Orca 1.4.278): with `--full` every non-`ready` state exits 1 (a still-starting worker would read as failed and invite a duplicate start) and the raw result has no top-level `terminal` (the concise view derives it from `effects`). Pinned by task 21 `argv_json_without_full`.
+  - `--repo path:<repo root>` = the registered Orca repo root: `Slot.path` from `repo.list` (`roots.rs`, `<data>/repos`), never a worktree path (`orca repo show --repo path:<worktree path>` answers `repo_not_found`; probe d). Pinned by task 21 `repo_is_registered_root_from_worktree`.
 - **D3 Receipt shape check.** Exit 0 and top-level `ok: true` and `result` object with string `dispatchId` (parses `DispatchId`, `ctx_` prefix), `taskId` (`TaskId`, `task_`), `state` (any string), `terminal` (`Handle`, `term_`); unknown fields ignored. `state == "ready"`: success. Other `state`: still recorded (the dispatch exists), plus warning line "worker started, first turn not seen yet". Non-zero exit or `ok: false`: failure; print `error`, `stage` / `failedStage`, `effects`, `residualResources` when present.
+  - Orca 1.4.278 facts (R-3c, probe F2-F4; supersedes the `dispatched` example): concise success states are `ready` (exit 0), `starting` (exit 0) and `outcome_unknown` with `result.turnStart: "unobserved"` (exit 0); every other state is `ok: false`, exit 1. `starting` and `outcome_unknown` are recorded as started with the warning line and never retried automatically; `outcome_unknown` adds a second line `worker start outcome unknown: the worker may not exist; check orca orchestration worker-list before starting again` and the record puts the attention flag on the item (D3a). Concise failure: `{"ok":false,"result":{"state","failedStage","lastError","residualResources":["terminal term_…"],"nextCommands"}}` (no top-level `error`/`effects`): `failure()` reads `result.failedStage`, `result.lastError` (string; object printed as compact JSON) and `result.residualResources` as well as the top-level keys, and prints `worker-start failed at <failedStage>: <lastError>` plus `residual: <each entry>` (names the residual terminal) instead of raw JSON; raw output only when none of the keys is present.
+- **D3a `outcome_unknown` attention (R-3c, msg_b96dc66cb4ac).** The record phase passes `receipt.state` to `Core::start_record`; `outcome_unknown` marks the dispatch in `LiveTracker` (engine memory, like all liveness; nothing stored). For a marked dispatch `LiveTracker::no_heartbeat` raises `Attention` / `NoHeartbeat` at the record time instead of after the 5-min grace, and clears by the existing rule (first heartbeat at or after the start). No new `FlagReason`, no wire or web change. A daemon restart drops the mark; the normal grace rule then still raises it 5 min after the start. `starting` and `ready` are not marked.
 - **D4 Timeout.** `--timeout-ms 120000` to Orca; CLI hard kill at **150 s** (Orca's own wait + 30 s). Kill = exit 20 with "worker-start timed out; it may have started: check `orca orchestration worker-list`".
 - **D5 Liveness mapping** (Orca strings stay strings; unknown string = no observation):
 
@@ -627,7 +661,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 - **MT-START-2:** kill the worker's terminal; board shows `gone` and `attention` within one Orca tick; check the real Orca `dispatchStatus` / `terminalState` strings against D5.
 
 ### Fixtures
-- `tests/fixtures/orca/worker-start/{ready,turn-unobserved,failed,bad-shape,extra-fields}.json`: synthetic ids (`ctx_000000000001`, `task_000000000001`, `term_00000000-0000-4000-8000-000000000001`), no paths; covered by `pernix-orca/tests/fixtures.rs`.
+- `tests/fixtures/orca/worker-start/{ready,starting,turn-unobserved,failed,bad-shape,extra-fields}.json` (rev 3.2, task 21, shapes of Orca 1.4.278 per probe F2: `ready` and `starting` states; `turn-unobserved` = `state: "outcome_unknown"`, `turnStart: "unobserved"`, exit 0; `failed` = `{"ok":false,"result":{state, failedStage, lastError, residualResources:["terminal term_…"], nextCommands}}`, exit 1; no `dispatched`): synthetic ids (`ctx_000000000001`, `task_000000000001`, `term_00000000-0000-4000-8000-000000000001`), no paths; covered by `pernix-orca/tests/fixtures.rs`.
 
 ### Requirement-to-test table
 
@@ -703,6 +737,20 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 | R10.5 | none: manual cases MT-START-1, MT-START-2 |
 | R10.6 | none: gate procedure |
 | R11.1 | none: closeout document check |
+
+Rev 3.2 additions (R-3c; task 21 tests, 10.1 deviations as built in 7b2b527; closeout lists each as a deviation):
+
+| AC | Test | Note |
+|---|---|---|
+| R4.4 | `crates/pernix-cli/src/orca_write.rs` unit `argv_json_without_full` | task 21: argv has `--json`, never `--full` (D2) |
+| R4.4 | `crates/pernix-cli/tests/item_start.rs::repo_is_registered_root_from_worktree` | task 21: caller in a child worktree; `--repo path:<registered root>` (D2, probe d) |
+| R4.6 | `crates/pernix-cli/tests/item_start.rs::unconfirmed_states_recorded_with_warning` | task 21: `starting`, `outcome_unknown` recorded, warning lines, one worker-start call each (D3) |
+| R5.1 | `crates/pernix-cli/tests/item_start.rs::worker_start_failure_records_nothing` (existing, updated for the 1.4.278 failure fixture) + `crates/pernix-cli/src/orca_write.rs` unit `failure_fields_reported` (existing, updated) | task 21: `failedStage`, `lastError`, residual terminal printed (D3) |
+| R6.5 | `crates/pernix-engine/tests/liveness.rs::outcome_unknown_start_flags_attention` | task 21: ruling R-3c only (D3a); no R-number added |
+| R10.3 | `crates/pernix-orca/tests/fixtures.rs` (existing scan; new `starting.json`, rebuilt `turn-unobserved.json`, `failed.json`) | task 21 |
+| R12.1 | `crates/pernix-orca/tests/catalog.rs::installed_agents_strict_shape` | 10.1 deviation: socket rows are bare id strings + `settings` (disabled dropped, default applied, no `name`); socket object rows = shape error -> CLI route; zero agents = empty list with `read_at` |
+| R12.2 | `crates/pernix-orca/tests/catalog.rs::model_catalog_strict_shape` | 10.1 deviation: params `{"savedOnly":true,"agent"}` (block said never send `savedOnly`); refusal, `origin: "unknown"`, `listingInProgress: true`, `complete: false` = no catalog (`CatalogMiss`) |
+| R12.3 | `crates/pernix-orca/tests/catalog.rs::unchanged_catalog_publishes_nothing` | 10.1: name of the unchanged-answer case |
 
 ## Performance
 
