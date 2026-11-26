@@ -1,0 +1,289 @@
+#!/bin/sh
+# Installs or upgrades Pernix from manifest.txt beside this script. Modes: foreground, --hook, --run.
+set -u
+umask 077
+
+mode=fg
+case "${1:-}" in
+  --hook) mode=hook ;;
+  --run) mode=run ;;
+  '') ;;
+  *) echo "usage: pernix-bootstrap [--hook | --run]" >&2; exit 2 ;;
+esac
+self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+self=$self_dir/$(basename -- "$0")
+state=
+stage=
+locked=
+
+say() {
+  if [ "$mode" = run ]; then
+    [ -n "$state" ] && printf '%s\n' "$1" >"$state/last.txt" 2>/dev/null
+  else
+    printf 'pernix: %s\n' "$1"
+  fi
+}
+fail() {
+  say "$1"
+  [ "$mode" = fg ] && exit 1
+  exit 0
+}
+quiet() {
+  if [ "$mode" = hook ] && [ -n "$state" ] && [ -f "$state/last.txt" ]; then
+    IFS= read -r m <"$state/last.txt"
+    rm -f "$state/last.txt"
+    printf 'pernix: last background install failed: %s\n' "$m"
+  fi
+  exit 0
+}
+cleanup() {
+  [ -n "$stage" ] && rm -rf "$stage" "$stage.tmp"
+  [ -n "$locked" ] && rmdir "$state/lock" 2>/dev/null
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+limit=300
+case "${PERNIX_BOOTSTRAP_DEADLINE_S:-}" in
+  ''|*[!0-9]*) ;;
+  *) [ "$PERNIX_BOOTSTRAP_DEADLINE_S" -gt 0 ] && [ "$PERNIX_BOOTSTRAP_DEADLINE_S" -lt 300 ] && limit=$PERNIX_BOOTSTRAP_DEADLINE_S ;;
+esac
+deadline=$(( $(date +%s) + limit ))
+left() { echo $(( deadline - $(date +%s) )); }
+gave_up() { fail "gave up after $limit s ($1); nothing installed"; }
+
+watchdog() {
+  (
+    sleep "$1" & s=$!
+    trap 'kill "$s"; exit 0' TERM
+    wait "$s" && kill -9 "$2"
+  ) </dev/null >/dev/null 2>&1 &
+  wd=$!
+}
+bounded() {
+  step=$1; shift
+  n=$(left)
+  [ "$n" -gt 0 ] || gave_up "$step"
+  "$@" &
+  pid=$!
+  watchdog "$n" "$pid"
+  wait "$pid" 2>/dev/null
+  rc=$?
+  kill "$wd" 2>/dev/null
+  [ "$rc" -eq 0 ] || [ "$(left)" -gt 0 ] || gave_up "$step"
+  return "$rc"
+}
+
+os=$(uname -s)
+arch=$(uname -m)
+win=
+target=
+case $os in
+  Darwin)
+    if [ "$arch" = arm64 ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+      target=aarch64-apple-darwin
+    else
+      target=x86_64-apple-darwin
+    fi ;;
+  Linux)
+    case $arch in
+      x86_64|amd64) target=x86_64-unknown-linux-musl ;;
+      aarch64|arm64) target=aarch64-unknown-linux-musl ;;
+    esac ;;
+  MINGW*|MSYS*|CYGWIN*)
+    win=1
+    case ${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}} in
+      AMD64) target=x86_64-pc-windows-msvc ;;
+      ARM64) target=aarch64-pc-windows-msvc ;;
+    esac ;;
+esac
+[ -n "$target" ] || fail "unsupported platform $os/$arch"
+
+upath() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s\n' "$1"; fi; }
+exe=
+if [ -n "$win" ]; then
+  [ -n "${USERPROFILE:-}" ] || fail "USERPROFILE is not set; nothing installed"
+  up=$(upath "$USERPROFILE")
+  data=$up/.pernix
+  bin=$(upath "${LOCALAPPDATA:-$USERPROFILE/AppData/Local}")/Pernix/bin
+  exe=.exe
+else
+  [ -n "${HOME:-}" ] || fail "HOME is not set; nothing installed"
+  data=$HOME/.pernix
+  bin=$HOME/.local/bin
+fi
+
+isver() {
+  case $1 in ''|*[!0-9.]*|.*|*.|*..*) return 1 ;; esac
+  o=$IFS; IFS=.; set -- $1; IFS=$o
+  [ $# -eq 3 ]
+}
+cmp1() { if [ "$1" -lt "$2" ]; then echo lt; elif [ "$1" -gt "$2" ]; then echo gt; fi; }
+vcmp() {
+  o=$IFS; IFS=.; set -- $1 $2; IFS=$o
+  r=$(cmp1 "$1" "$4"); [ -n "$r" ] || r=$(cmp1 "$2" "$5"); [ -n "$r" ] || r=$(cmp1 "$3" "$6")
+  echo "${r:-eq}"
+}
+ishash() {
+  case $1 in *[!0-9a-f]*) return 1 ;; esac
+  [ ${#1} -eq 64 ]
+}
+mf=$self_dir/manifest.txt
+[ -f "$mf" ] && [ -r "$mf" ] || fail "cannot read manifest $mf; nothing installed"
+format= version= assets=0 bad=
+p_file= p_sum= p_url= d_file= d_sum= d_url=
+while read -r w a b c d e rest || [ -n "${w:-}" ]; do
+  case $w in
+    '') ;;
+    format) format=$a ;;
+    version) version=$a ;;
+    asset)
+      assets=$((assets + 1))
+      if [ "$a" = "$target" ]; then
+        case $b in
+          pernix) p_file=$c p_sum=$d p_url=$e ;;
+          pernixd) d_file=$c d_sum=$d d_url=$e ;;
+        esac
+      fi ;;
+    *) bad="unknown line '$w'" ;;
+  esac
+done <"$mf"
+[ "$format" = 1 ] || bad=${bad:-"format '$format'"}
+isver "$version" || bad=${bad:-"version '$version'"}
+[ -z "$bad" ] || fail "bad manifest $mf ($bad); nothing installed"
+[ "$assets" -gt 0 ] || exit 0
+for x in pernix pernixd; do
+  if [ $x = pernix ]; then s=$p_sum u=$p_url; else s=$d_sum u=$d_url; fi
+  { ishash "$s" && [ -n "$u" ]; } || fail "manifest has no checksum for $target $x; nothing installed"
+done
+
+if [ "$mode" != fg ]; then
+  ms=absent
+  if [ -d "$data" ] && ! [ -x "$data" ]; then
+    ms=unreadable
+  elif [ -f "$data/uninstalled" ] && [ -r "$data/uninstalled" ]; then
+    exit 0
+  elif [ -e "$data/uninstalled" ] || [ -L "$data/uninstalled" ]; then
+    ms=unreadable
+  fi
+  if [ $ms = unreadable ]; then
+    [ "$mode" = run ] && mkdir -p "$data/bootstrap" 2>/dev/null && state=$data/bootstrap
+    fail "cannot read uninstall marker $data/uninstalled; not installing"
+  fi
+fi
+
+state=$data/bootstrap
+mkdir -p "$state" 2>/dev/null || { state=; fail "cannot create $data/bootstrap; nothing installed"; }
+for x in "$state"/stage.* "$state/lock"; do
+  [ -e "$x" ] && [ -n "$(find "$x" -prune -mmin +10 2>/dev/null)" ] && rm -rf "$x"
+done
+stage=$state/stage.$$
+tmp=$stage.tmp
+
+if [ -f "$bin/pernixd$exe" ]; then
+  if [ "$mode" = hook ]; then
+    "$bin/pernixd$exe" --version >"$tmp" 2>&1 </dev/null &
+    pid=$!
+    # 0.5 s, not design's 0.8: measured 0.87 s for a hung probe at 0.8, over the 1 s hook bound under load.
+    watchdog 0.5 "$pid"
+    wait "$pid" 2>/dev/null
+    kill "$wd" 2>/dev/null
+  else
+    bounded probe "$bin/pernixd$exe" --version >"$tmp" 2>&1 </dev/null
+  fi
+  first=
+  [ -s "$tmp" ] && IFS= read -r first <"$tmp"
+  rm -f "$tmp"
+  have=${first#pernixd }
+  case $first in "pernixd "*) isver "$have" ;; *) false ;; esac ||
+    fail "cannot read installed version (${first:-no output}); nothing changed"
+  case $(vcmp "$have" "$version") in
+    gt) quiet ;;
+    eq) [ -f "$data/service.json" ] && quiet ;;
+  esac
+fi
+[ -d "$state/lock" ] && quiet
+
+if [ "$mode" = hook ]; then
+  msg="installing $version in the background"
+  if [ -f "$state/last.txt" ]; then
+    IFS= read -r m <"$state/last.txt"
+    rm -f "$state/last.txt"
+    msg="$msg (last attempt failed: $m)"
+  fi
+  nohup sh "$self" --run </dev/null >"$state/bootstrap.log" 2>&1 &
+  printf 'pernix: %s\n' "$msg"
+  exit 0
+fi
+
+mkdir "$state/lock" 2>/dev/null || exit 0
+locked=1
+for u in "$p_url" "$d_url"; do
+  case $u in
+    https://*) ;;
+    http://127.0.0.1:*/*)
+      port=${u#http://127.0.0.1:}
+      port=${port%%/*}
+      case $port in ''|*[!0-9]*) fail "refusing URL $u (https only); nothing installed" ;; esac ;;
+    *) fail "refusing URL $u (https only); nothing installed" ;;
+  esac
+done
+if command -v curl >/dev/null 2>&1; then dl=curl
+elif command -v wget >/dev/null 2>&1; then dl=wget
+else fail "no downloader (curl or wget); nothing installed"
+fi
+if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1"; }
+elif command -v shasum >/dev/null 2>&1; then sha() { shasum -a 256 "$1"; }
+else fail "no sha256 tool (sha256sum or shasum); nothing installed"
+fi
+mkdir "$stage" || fail "cannot create $stage; nothing installed"
+
+fetch() { # url name file sum
+  n=$(left)
+  [ "$n" -gt 120 ] && n=120
+  case $1 in https://*) proto='=https' ;; *) proto='=http' ;; esac
+  if [ $dl = curl ]; then
+    bounded download curl --fail --silent --show-error --location --proto "$proto" --proto-redir '=https' --max-time "$n" -o "$3" "$1" 2>"$tmp"
+  else
+    bounded download wget -q -T "$n" -O "$3" "$1" 2>"$tmp"
+  fi || {
+    cause=
+    [ -s "$tmp" ] && IFS= read -r cause <"$tmp"
+    cause=${cause#curl: }
+    fail "download failed for $2 (${cause:-$dl exit $rc}); nothing installed"
+  }
+  bounded hash sha "$3" >"$tmp" || fail "cannot hash $2; nothing installed"
+  read -r got _ <"$tmp"
+  [ "$got" = "$4" ] || fail "checksum mismatch for $2: expected $4, got $got; nothing installed"
+}
+fetch "$p_url" "$p_file" "$stage/pernix$exe" "$p_sum"
+fetch "$d_url" "$d_file" "$stage/pernixd$exe" "$d_sum"
+chmod 0755 "$stage/pernix$exe" "$stage/pernixd$exe"
+
+[ "$(left)" -ge 60 ] || gave_up install
+if [ "$mode" = run ]; then
+  bounded install "$stage/pernix$exe" daemon install --from "$stage" --respect-uninstall >"$tmp" 2>&1 </dev/null
+else
+  bounded install "$stage/pernix$exe" daemon install --from "$stage" >"$tmp" 2>&1 </dev/null
+fi
+rc=$?
+[ "$rc" -eq 75 ] && exit 0
+if [ "$rc" -ne 0 ]; then
+  first=
+  [ -s "$tmp" ] && IFS= read -r first <"$tmp"
+  fail "install failed (exit $rc): $first"
+fi
+rm -f "$state/last.txt"
+
+hint=
+if [ -n "$win" ]; then
+  ps1=$self_dir/pernix-bootstrap.ps1
+  if [ -f "$ps1" ]; then
+    command -v cygpath >/dev/null 2>&1 && ps1=$(cygpath -w "$ps1")
+    bounded path powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$ps1" -PathOnly </dev/null >/dev/null 2>&1
+  fi
+else
+  case ":${PATH:-}:" in *":$bin:"*) ;; *) hint='; add ~/.local/bin to PATH' ;; esac
+fi
+[ "$mode" = fg ] && printf 'pernix: installed %s%s\n' "$version" "$hint"
+exit 0

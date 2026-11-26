@@ -1,0 +1,4 @@
+- id: bootstrap
+  intent: startup-context
+- id: pernix-bin
+  intent: environment-export

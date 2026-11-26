@@ -1,0 +1,35 @@
+{
+  "pernix": {
+    "PreInvocation": [
+      {
+        "command": "./hooks/wrap-agy.sh PreInvocation",
+        "timeout": 30,
+        "type": "command"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "./hooks/wrap-agy.sh PreToolUse pernix-bin",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "run_command"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "./hooks/wrap-agy.sh SessionStart bootstrap",
+        "timeout": 30,
+        "type": "command"
+      },
+      {
+        "command": "./hooks/wrap-agy.sh SessionStart pernix-bin",
+        "timeout": 30,
+        "type": "command"
+      }
+    ]
+  }
+}
