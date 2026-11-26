@@ -1,0 +1,14 @@
+format 1
+version 0.1.0
+asset aarch64-apple-darwin pernix pernix-0.1.0-aarch64-apple-darwin 638d2be0923a28a2b96878e801137820a1f83bfe7d32a5e64453fa8f99c15e83 https://example.com/r/v0.1.0/pernix-0.1.0-aarch64-apple-darwin
+asset aarch64-apple-darwin pernixd pernixd-0.1.0-aarch64-apple-darwin 64e4a0ae4d1ee43ae0ff052bd77bd58956c047a95fbb507890fc77268ec350b0 https://example.com/r/v0.1.0/pernixd-0.1.0-aarch64-apple-darwin
+asset aarch64-pc-windows-msvc pernix pernix-0.1.0-aarch64-pc-windows-msvc.exe 5fea6d4ddb7926d98d0519a48c9e1487947bacb3fdc7715bd027099b9dd64f5e https://example.com/r/v0.1.0/pernix-0.1.0-aarch64-pc-windows-msvc.exe
+asset aarch64-pc-windows-msvc pernixd pernixd-0.1.0-aarch64-pc-windows-msvc.exe 21d3e57197429f3fcf3917e19e671640907338d8807b3c98dbc43c171f721a1e https://example.com/r/v0.1.0/pernixd-0.1.0-aarch64-pc-windows-msvc.exe
+asset aarch64-unknown-linux-musl pernix pernix-0.1.0-aarch64-unknown-linux-musl 49b62af2bf3086a1ce03a4b65515c1a8f4083f965fe2d116cee6754d8e745b8f https://example.com/r/v0.1.0/pernix-0.1.0-aarch64-unknown-linux-musl
+asset aarch64-unknown-linux-musl pernixd pernixd-0.1.0-aarch64-unknown-linux-musl 9e4eb3ef1b1860442a63835d8cac316d017da547dc3ce94b2952403e2aac0963 https://example.com/r/v0.1.0/pernixd-0.1.0-aarch64-unknown-linux-musl
+asset x86_64-apple-darwin pernix pernix-0.1.0-x86_64-apple-darwin b507bba781eb87c1605b0070534b4c9edb0fd64f28ea10ddcafe8e59a71a160d https://example.com/r/v0.1.0/pernix-0.1.0-x86_64-apple-darwin
+asset x86_64-apple-darwin pernixd pernixd-0.1.0-x86_64-apple-darwin 51ddedfae3ed59a56e8b2eedcd2fe7294006734165f773ab5d4f81c241c4d8da https://example.com/r/v0.1.0/pernixd-0.1.0-x86_64-apple-darwin
+asset x86_64-pc-windows-msvc pernix pernix-0.1.0-x86_64-pc-windows-msvc.exe 32a87e03332159e8531b50b23500f6c590a2ebc0b3a5a9b17e11e2df61f2654b https://example.com/r/v0.1.0/pernix-0.1.0-x86_64-pc-windows-msvc.exe
+asset x86_64-pc-windows-msvc pernixd pernixd-0.1.0-x86_64-pc-windows-msvc.exe 66a7ed208179f65096760c75e9fa7998547a14e3f2be292f8e598b3f16d05b8c https://example.com/r/v0.1.0/pernixd-0.1.0-x86_64-pc-windows-msvc.exe
+asset x86_64-unknown-linux-musl pernix pernix-0.1.0-x86_64-unknown-linux-musl cc3fde52227d0ab3b388439ac2e656b73d38e622b229bc11d1cba605fe0f7c3a https://example.com/r/v0.1.0/pernix-0.1.0-x86_64-unknown-linux-musl
+asset x86_64-unknown-linux-musl pernixd pernixd-0.1.0-x86_64-unknown-linux-musl 558643ec0e70b3ba668d17720b90c3f4f1565f4e5fc96be260ae24a46e4d7307 https://example.com/r/v0.1.0/pernixd-0.1.0-x86_64-unknown-linux-musl
