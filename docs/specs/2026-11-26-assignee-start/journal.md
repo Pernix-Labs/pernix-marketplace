@@ -182,3 +182,6 @@ run: run_5b283a995bc1
 - 2026-11-26T21:55:13Z verify-minted — coord 10.3 round 1, task task_01a03b8c907b
 - 2026-11-26T21:55:18Z note — coord 10.3 merged (f5c52b1); full report (12 deviations, MT-MATRIX-1/2 text) saved at .claude/orca-spec/runs/run_5b283a995bc1/report-10.3.txt for closeout; verify 10.3 task_01a03b8c907b (spec-10-3v)
 - 2026-11-26T21:55:42Z note — coord 18 dispatched ctx_ffaf9a750d33 (spec-18)
+- 2026-11-26T22:05:52Z note — coord 18 question msg_ba3f71f30375: daemon main.rs cap default 2->3 and engine test compile fixes granted
+- 2026-11-26T22:11:50Z verdict — coord 10.3 APPROVE
+- 2026-11-26T22:11:50Z note — verify 10.3 APPROVE; closeout notes: N1 catalog.rs:161 non-NotFound read error renamed .bad (cache file, rebuilt on next orca read), N2 stale effort test runs agents-only, N3 AgentMatrixView.reason always serialized (design says reason?)
