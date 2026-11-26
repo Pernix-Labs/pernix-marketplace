@@ -1,6 +1,7 @@
 //! PR data (R3): `record-ci` checks and run URL kept and read back, `prUrl` from the Orca remote
-//! (R3.1-3), and no `gh` run while serving or recording PR data (R3.7). `record-ci` is
-//! `System`-only, so only the in-process `Core` records checks; over HTTP it is refused.
+//! (R3.1-3), and no `gh` run while serving PR data or on a client `record-ci` (R3.7, amended
+//! by ci-recorder R6.3). `record-ci` is `System`-only, so only the in-process `Core` records
+//! checks; over HTTP it is refused.
 
 mod support;
 
@@ -129,7 +130,8 @@ fn system_record_ci_checks_run_url_and_pr_url() {
 
 /// Re-runs `http_pr_data_child` and the successful `System` record-ci leg in child test
 /// processes whose `PATH` starts with a `gh` stub dir (the workspace denies `unsafe`, so the own
-/// env stays untouched); the stub never runs.
+/// env stays untouched); the stub never runs. The recorder's `gh` is the injected `fake-gh`
+/// (R6.4), so its round cannot trip the stub's marker.
 #[cfg(unix)]
 #[test]
 fn http_pr_data_runs_no_gh() {
@@ -149,10 +151,8 @@ fn http_pr_data_runs_no_gh() {
     std::fs::write(&stub, format!("#!/bin/sh\necho ran > '{target}'\nexit 1\n")).expect("stub");
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     // The stub works: run directly, it writes the marker.
-    let _ = std::process::Command::new(&stub)
-        .env_clear()
-        .status()
-        .expect("run stub");
+    let _ =
+        support::exe::run_fresh(std::process::Command::new(&stub).env_clear()).expect("run stub");
     assert!(marker.exists(), "stub must write its marker");
     std::fs::remove_file(&marker).expect("reset marker");
 
@@ -219,6 +219,30 @@ async fn http_pr_data_child() {
         assert!(e["detail"]["rule"]["actor-not-allowed"].is_object(), "{e}");
     }
     assert_eq!(item(&h, &x).await, before);
+    assert_eq!(
+        d.gh_calls(),
+        Vec::<String>::new(),
+        "serving PR data ran gh (R6.1)"
+    );
+
+    // R6.4: the eligible item's recorder round runs the injected fake-gh (fail mode), never `PATH`.
+    d.allow_gh();
+    d.ci_advance(&h, support::CI_FIRST).await;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while d.gh_calls().is_empty() {
+        assert!(
+            std::time::Instant::now() < end,
+            "recorder never ran fake-gh"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    for c in d.gh_calls() {
+        assert!(
+            c.starts_with("auth token --hostname github.com --user ")
+                || c == "api graphql --hostname github.com --input -",
+            "not a recorder call: {c}"
+        );
+    }
 }
 
 fn fixture_at(d: &Daemon, name: &str) -> Value {

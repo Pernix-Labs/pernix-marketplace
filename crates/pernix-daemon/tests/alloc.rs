@@ -92,9 +92,9 @@ fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
 }
 
 /// Core over a scratch clone bound to `alice` with a GitHub Orca remote: `ITEMS` items, the
-/// first with `EDITS` more events and then taken to PR #7 (locks + `prUrl` on read); returns
-/// it and the second item.
-fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
+/// first with `EDITS` more events and then, if `pr`, taken to PR #7 (locks + `prUrl` on read,
+/// CI-eligible); returns it and the second item.
+fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
     let bare = s.bare("remote.git");
     let main = s.clone(&bare, "main");
     s.ok(&main, &["config", "--local", "pernix.user", "alice"]);
@@ -114,6 +114,7 @@ fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
         orca_install_dir: None,
         clock: Arc::clone(&clock) as Arc<dyn Clock>,
         entropy: Arc::new(SeqEntropy::new(0x5eed)) as Arc<dyn Entropy>,
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     };
     let root = Root {
         orca_id: REPO.into(),
@@ -158,7 +159,9 @@ fn world(s: &Scratch) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemId) {
         edit(&mut core, id, k, &mut out);
         clock.advance(1);
     }
-    to_pr(&mut core, id);
+    if pr {
+        to_pr(&mut core, id);
+    }
     (core, main, clock, id, ids[1])
 }
 
@@ -234,7 +237,7 @@ fn repo(s: &Scratch, main: &Path) -> Repo {
 fn engine_rows_meet_their_bounds() {
     assert_eq!(counted(|| drop(Box::new(1u8))).0.0, 1, "counter is live");
     let s = Scratch::new("alloc");
-    let (mut core, main, clock, long, other) = world(&s);
+    let (mut core, main, clock, long, other) = world(&s, true);
 
     // Board read, 300 items: body reserved at the last length, entries presized; bound 2 allocs
     // (entries `Vec` + `codes` `Vec`) and 1 realloc (body growth). Holds with no errored entries:
@@ -405,7 +408,7 @@ fn reads_rows_meet_their_bounds() {
 fn mark_read_allocs(tag: &str, marks: usize) -> ((usize, usize), usize) {
     let s = Scratch::new(tag);
     seed_marks(&s.root.join("data"), marks - 1);
-    let (mut core, main, _clock, long, _) = world(&s);
+    let (mut core, main, _clock, long, _) = world(&s, true);
     let agent = Actor::Agent(serde_json::from_value(actor("a1")).expect("agent actor"));
     let mut open = post("q");
     open["kind"] = "open-thread".into();
@@ -497,6 +500,27 @@ where
                 f.expect("frame ok");
             }
         }
+    }
+}
+
+/// R4.1: the daemon loop's CI due check allocates nothing, with and without an eligible item.
+#[test]
+fn ci_due_allocates_nothing() {
+    for pr in [false, true] {
+        let s = Scratch::new("alloc-ci");
+        let (core, ..) = world(&s, pr);
+        assert_eq!(
+            core.ci_due().is_some(),
+            pr,
+            "eligible iff the item has an open PR"
+        );
+        let ((a, r), ()) = counted(|| {
+            for _ in 0..100 {
+                std::hint::black_box(core.ci_due());
+            }
+        });
+        eprintln!("ci_due x100 (eligible: {pr}): {a} allocs, {r} reallocs (bound 0)");
+        assert_eq!((a, r), (0, 0), "ci_due (eligible: {pr})");
     }
 }
 

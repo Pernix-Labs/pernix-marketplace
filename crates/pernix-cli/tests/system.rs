@@ -135,3 +135,97 @@ fn degraded_orca_lists_cli_routed_methods() {
     }
     assert!(text.contains("orca  degraded  "), "{text}");
 }
+
+/// R5.3: recorder status on the repo line (`ci ...` suffix, then the command to run) and in
+/// `--json` exactly as the wire. Support default `fake-gh` fail mode makes the token read fail.
+#[tokio::test(flavor = "current_thread")]
+async fn system_ci_suffix_and_json() {
+    use common::support::world::{agent, human};
+    use common::support::{CI_FIRST, ci_item};
+    let mut d = Daemon::new("cli-ci");
+    d.procs = Some(common::support::outside_peer());
+    let session = d.ci_world();
+    d.allow_gh();
+    d.start();
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    ci_item(&h, &a).await;
+    d.ci_advance(&h, CI_FIRST).await;
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let v = loop {
+        let v = roundtrip!(
+            SystemStatus<'_>,
+            expect(&d, &fakes, &[], &["--json", "system"], 0)
+        );
+        if v["repos"][0]["ci"]["state"] == "auth-failed" {
+            break v;
+        }
+        assert!(Instant::now() < deadline, "never auth-failed: {v}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let ci = &v["repos"][0]["ci"];
+    assert_eq!(ci["items"], 1, "{ci}");
+    assert_eq!(ci["command"], "gh auth login --hostname github.com", "{ci}");
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("repo r1  "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        lines[at].contains("  ci auth-failed items 1 last never next "),
+        "{text}"
+    );
+    assert_eq!(
+        lines.get(at + 1),
+        Some(&"  run: gh auth login --hostname github.com"),
+        "{text}"
+    );
+
+    // R5.3: the human line also shows head mismatch and the rate-limit end.
+    let json_ci = |d: &Daemon, want: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let v = roundtrip!(
+                SystemStatus<'_>,
+                expect(d, &fakes, &[], &["--json", "system"], 0)
+            );
+            let ci = v["repos"][0]["ci"].clone();
+            if ci["state"] == want {
+                break ci;
+            }
+            assert!(Instant::now() < deadline, "never {want}: {v}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let bodies = d.scratch.root.join("bodies");
+    std::fs::create_dir_all(&bodies).unwrap();
+    let green = std::fs::read_to_string(common::support::gh_fixture("green.json")).unwrap();
+    let other = bodies.join("other-head.json");
+    std::fs::write(
+        &other,
+        green.replace(common::support::CI_HEAD, &"1".repeat(40)),
+    )
+    .unwrap();
+    let rate = bodies.join("rate.json");
+    let limited = r#"{"errors":[{"type":"RATE_LIMITED","message":"limit"}],
+        "data":{"rateLimit":{"limit":5000,"remaining":0,"resetAt":"2026-01-01T02:00:00Z"}}}"#;
+    std::fs::write(&rate, limited).unwrap();
+    let gh_ok = |p: &std::path::Path| common::support::gh_ok(p.to_str().unwrap(), 0);
+    d.gh(&gh_ok(&other));
+    d.ci_advance(&h, 31 * 60_000).await;
+    assert_eq!(json_ci(&d, "polling")["headMismatch"], 1);
+    d.gh(&gh_ok(&rate));
+    d.ci_advance(&h, 61_000).await;
+    let ci = json_ci(&d, "rate-limited");
+    assert!(ci["until"].is_number(), "{ci}");
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("repo r1  "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains("  ci rate-limited items 1 "), "{text}");
+    assert!(line.contains(" mismatch 1"), "{text}");
+    assert!(line.contains(" until "), "{text}");
+}

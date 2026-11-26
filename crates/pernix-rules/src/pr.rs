@@ -111,11 +111,11 @@ fn check_ci_extras(
     run_url.map_or(Ok(()), check_url)
 }
 
-const MAX_CHECKS: usize = 64;
+pub const MAX_CHECKS: usize = 64;
 const MAX_URL: usize = 2048;
 
 /// `https://` + host `[A-Za-z0-9.-]+` + optional `:port` + path, no space or control char.
-fn check_url(u: &str) -> Result<(), RuleError> {
+pub fn check_url(u: &str) -> Result<(), RuleError> {
     let field = TextField::Body;
     if u.len() > MAX_URL {
         return Err(TextError::TooLong {

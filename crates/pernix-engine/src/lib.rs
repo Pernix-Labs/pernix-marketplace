@@ -2,6 +2,7 @@
 
 pub mod board;
 pub mod channels;
+pub mod ci;
 pub mod clock;
 pub mod core;
 pub mod derived;

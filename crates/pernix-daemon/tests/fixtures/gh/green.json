@@ -1,0 +1,46 @@
+{
+  "data": {
+    "rateLimit": {
+      "limit": 5000,
+      "remaining": 4990,
+      "resetAt": "2026-11-25T16:00:00Z"
+    },
+    "i0": {
+      "pullRequest": {
+        "state": "OPEN",
+        "headRefOid": "0909090909090909090909090909090909090909"
+      },
+      "object": {
+        "statusCheckRollup": {
+          "contexts": {
+            "nodes": [
+              {
+                "__typename": "CheckRun",
+                "name": "build",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "detailsUrl": "https://github.com/o/r/actions/runs/1/job/11",
+                "startedAt": "2026-11-25T15:00:00Z",
+                "completedAt": "2026-11-25T15:05:00Z",
+                "isRequired": true,
+                "checkSuite": {
+                  "workflowRun": {
+                    "url": "https://github.com/o/r/actions/runs/1"
+                  }
+                }
+              },
+              {
+                "__typename": "StatusContext",
+                "context": "ci/lint",
+                "state": "SUCCESS",
+                "targetUrl": "https://ci.example.com/o/r/1",
+                "createdAt": "2026-11-25T15:02:00Z",
+                "isRequired": true
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

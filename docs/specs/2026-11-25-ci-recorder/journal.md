@@ -1,0 +1,95 @@
+# Journal: 2026-11-25-ci-recorder
+run: run_51b2f6e5b99d
+
+- 2026-11-25T14:33:27Z run-created — run_51b2f6e5b99d
+- 2026-11-25T14:33:27Z supervised — task task_a8915ab05ec6 dispatch ctx_d23ec1ce6ffb
+- 2026-11-25T14:33:59Z note — A dispatched: requirements task task_16751d351430 dispatch ctx_631116ac87ae terminal term_a3eb7634-427a-4455-8e4e-05b47c288f3a
+- 2026-11-25T14:41:42Z gate — ask gate_40a177cfea7d on task_16751d351430 (status completed): requirements approve?
+- 2026-11-25T14:42:49Z gate — requirements approve (foreman msg_ca26fa5bf8e7): Q3-Q5 rec, D1-D12 accepted, RK1 no keychain dialog -> auth failure; Q1/Q2 held for human, isolate as pure fn
+- 2026-11-25T14:43:06Z note — design dispatched to A: task_3b2d96a65753
+- 2026-11-25T14:49:55Z gate — ask gate_f4bc619e0c0a on task_3b2d96a65753 (status completed): design approve? + Q-D1 keychain
+- 2026-11-25T14:50:31Z gate — design approve with changes (foreman msg_657ea138764a): Q-D1 O1 + stalled token read doubles wait 30min..6h, reset on token success; BC2 record only on aggregate change, new fail, or all terminal (amends R3/D8); aggregate task held for Q1/Q2
+- 2026-11-25T14:50:49Z note — design revision (ruling edits) dispatched to A: task_718f31d7b3bf
+- 2026-11-25T14:52:40Z note — A asked amendment route (hook froze requirements.md): C chose amendments.md (api-gaps precedent)
+- 2026-11-25T14:53:14Z gate — design approved 2026-11-25T14:53:14Z (revision task_718f31d7b3bf matches ruling msg_657ea138764a; amendments.md A1-A2)
+- 2026-11-25T14:53:19Z note — tasks phase dispatched to A: task_009cb083acb8
+- 2026-11-25T14:58:36Z gate — ask on task_009cb083acb8 (status completed): tasks approve?
+- 2026-11-25T14:58:51Z gate — tasks approved 2026-11-25T14:58:51Z (foreman msg_2c059e841048): proceed 1-9, 11; task 10 held for human Q1/Q2 words (thread rec Q1 = green after 10 min)
+- 2026-11-25T14:58:59Z dag-materialized — 12 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_51b2f6e5b99d/dag-map.json)
+- 2026-11-25T14:59:11Z gate — hold on coord 10 task_dc014f32ad71 (status pending): awaiting human Q1/Q2 via foreman; gate gate_631c5026c9ac
+- 2026-11-25T14:59:30Z note — dispatched coord 3 ctx_c4623d2cc683 (spec-3), coord 4 ctx_1d0563d06feb (spec-4)
+- 2026-11-25T15:27:17Z worker_done — coord 3, sha f4d7b69, child::run moved + cancel, parse_utc_seconds, rules exports
+- 2026-11-25T15:27:18Z verify-minted — coord 3 round 1, task task_5a343a354c73
+- 2026-11-25T15:27:54Z worker_done — coord 4, sha edb4dc4, RepoRow.ci wire + gen-ts; pnpm via corepack pnpm.mjs workaround
+- 2026-11-25T15:27:54Z verify-minted — coord 4 round 1, task task_4cafcf926cf3
+- 2026-11-25T15:53:30Z verdict — coord 4 APPROVE
+- 2026-11-25T15:59:35Z worker_done — coord 2, sha 63f7e7d, run_fresh; Linux red case unverified on macOS
+- 2026-11-25T15:59:36Z verify-minted — coord 2 round 1, task task_c815493ecb5e
+- 2026-11-25T15:59:50Z note — R9/R10 Linux+root evidence deferred to local ubuntu:24.04 container CI run before verdict (docker info ok 29.9.2)
+- 2026-11-25T16:06:19Z verdict — coord 2 APPROVE
+- 2026-11-25T16:16:51Z verdict — coord 3 APPROVE
+- 2026-11-25T16:16:51Z note — coord 3 verify: all-features workspace test unconfirmed due to concurrent cargo clean -p in shared target dir (missing binaries only); covered by later full gates and final clean local CI run. Nit: SPAWNS counted on Ok of child::run
+- 2026-11-25T16:18:22Z worker_done — coord 1, sha 58325d0, uid-based expectation; root red-first deferred to container run
+- 2026-11-25T16:18:22Z verify-minted — coord 1 round 1, task task_758957212bbb
+- 2026-11-25T16:19:41Z note — coord 5 contention: told worker to wait for idle cargo and rerun; contention failures don't count as rerun
+- 2026-11-25T16:19:57Z verdict — coord 1 APPROVE
+- 2026-11-25T16:51:55Z worker_done — coord 5, sha efc8793, ci core; deviations: serde_json::Value parse, shape(now), Scripted on seams, Auth keeps stalls
+- 2026-11-25T16:51:55Z verify-minted — coord 5 round 1, task task_92e86f09c673
+- 2026-11-25T17:00:00Z rework-minted — coord 5 round 1, task task_44b31a12302d
+- 2026-11-25T17:05:19Z note — coord 6 deviation (C decision): gh process code + fake-gh bin in pernix-store (nospawn tripwire R12.8 kept whole); engine ci/gh.rs thin adapter. Later gates build fake-gh with -p pernix-store --features fake. List at verdict.
+- 2026-11-25T17:33:15Z worker_done — coord 6, sha 9efe34a, gh process code in pernix-store (C decision), fake-gh -p pernix-store --features fake
+- 2026-11-25T17:33:15Z verify-minted — coord 6 round 1, task task_94aaf634a2c2
+- 2026-11-25T17:55:24Z worker_done — coord 5, sha 6f2d750, rework 1: plan() on None, strict runUrl, advance due w/o stored PR
+- 2026-11-25T17:55:24Z verify-minted — coord 5 round 2, task task_fa340c311626
+- 2026-11-25T18:18:36Z verdict — coord 5 APPROVE
+- 2026-11-25T18:19:05Z note — merged main 348e76b (api-switch-2, web-only) into spec branch; coord 7 dispatched ctx_8318078621da
+- 2026-11-25T18:48:10Z gate — coord 10 released (foreman msg_496f5c00b3c6): human Q1 O1 (green after 10 min zero checks), Q2 O1 (all checks); amendment A3
+- 2026-11-25T18:48:42Z worker_done — coord 7, sha c1b4c7f, Core glue, Config.github, support fail-mode fake-gh
+- 2026-11-25T18:48:42Z verify-minted — coord 7 round 1, task task_d3c862f52166
+- 2026-11-25T19:12:35Z rework-minted — coord 7 round 1, task task_289dbeb801ec
+- 2026-11-25T19:36:37Z verdict — coord 6 APPROVE
+- 2026-11-25T19:36:37Z note — coord 6 nits for verdict: token zeroed after query child exits (not after spawn); every child::run io error -> GhMissing
+- 2026-11-25T20:01:27Z worker_done — coord 7, sha bd23ee9, rework 1: rescan re-notes, stale-head refusal test
+- 2026-11-25T20:01:28Z verify-minted — coord 7 round 2, task task_12f0046b5c68
+- 2026-11-25T20:25:38Z rework-minted — coord 7 round 2, task task_ee53167c8ed8
+- 2026-11-25T20:50:41Z worker_done — coord 7, sha 69fc737, rework 2: real stale-head refusal via on-disk head edit
+- 2026-11-25T20:50:42Z verify-minted — coord 7 round 3, task task_e24f3708cfb6
+- 2026-11-25T20:52:36Z note — shared-target contention: from now, C serializes cargo test gates (no new dispatch while a worker is in its test gates)
+- 2026-11-25T21:14:52Z verdict — coord 7 APPROVE
+- 2026-11-25T21:14:52Z note — coord 7 nits for verdict: ci_target in core.rs not ci::target; live_pr reimplemented inline; R1.6 wording 'only derive sites call note'. Holding 8/9 until coord 10 finishes its test gates (serialized)
+- 2026-11-25T21:38:11Z worker_done — coord 10, sha 3205506, aggregate per A3: Q1b zero_since 10 min, Q2a all checks
+- 2026-11-25T21:38:11Z verify-minted — coord 10 round 1, task task_01d1276ab4a1
+- 2026-11-25T22:11:50Z worker_done — coord 9, sha fe39d86, scheduler pernix-ci thread, --gh, system ci suffix, daemon tests; CI log line in pernix-api
+- 2026-11-25T22:11:50Z verify-minted — coord 9 round 1, task task_c835e034ae7f
+- 2026-11-25T22:39:30Z worker_done — coord 8, sha ea666fd, engine ci integration tests, A1 bound 2/1/3
+- 2026-11-25T22:39:30Z verify-minted — coord 8 round 1, task task_6baadf8139c5
+- 2026-11-25T23:03:12Z verdict — coord 9 APPROVE
+- 2026-11-25T23:03:12Z note — coord 9 nits for verdict: separate ci_done channel (not done_rx); CI log per repo state change (matches R5.4); stop bound test 4 s
+- 2026-11-25T23:06:32Z note — verifier 10 told to verdict without full workspace test (contention with verifier 8); full gate proven in serialized final run
+- 2026-11-25T23:06:58Z verdict — coord 10 APPROVE
+- 2026-11-25T23:28:54Z verdict — coord 8 APPROVE
+- 2026-11-25T23:55:31Z worker_done — coord 11, sha 187eb12, ci_due alloc test, MT-CI-1..3, quiet alloc recheck ok
+- 2026-11-25T23:55:32Z verify-minted — coord 11 round 1, task task_532e0c0ed5f9
+- 2026-11-26T00:00:12Z worker_done — coord 12, sha eaf2866, closeout.md table + architecture doc
+- 2026-11-26T00:00:13Z verify-minted — coord 12 round 1, task task_eaae9ed6a2a1
+- 2026-11-26T00:01:27Z rework-minted — coord 12 round 1, task task_01cb328e5cd3
+- 2026-11-26T00:02:07Z worker_done — coord 12, sha 4325b80, R1.6 row names both callers
+- 2026-11-26T00:02:07Z verify-minted — coord 12 round 2, task task_92080c022a02
+- 2026-11-26T00:03:12Z verdict — coord 12 APPROVE
+- 2026-11-26T00:20:02Z rework-minted — coord 11 round 1, task task_7953d6373c56
+- 2026-11-26T00:20:29Z note — independent assisted-review round 1 dispatched: task_9505edaaa594
+- 2026-11-26T00:20:47Z worker_done — coord 11, sha 018c2d9, MT-CI-1 15 s before Cancel; MT-CI-3 drops unobservable line
+- 2026-11-26T00:20:47Z verify-minted — coord 11 round 2, task task_4cef55ff27c5
+- 2026-11-26T00:28:42Z note — review 1: 0 blocking, 4 should-fix, 6 nits; fixing F1-F7,F9 test-first (task_6095b294e031); not fixed: F8 (group kill needs unsafe), F10 (clock-behind parking)
+- 2026-11-26T00:56:29Z verdict — coord 11 APPROVE
+- 2026-11-26T00:56:35Z closeout — all 12 coords approved; tasks.md completedAt 2026-11-26T00:56:35Z; review-fix round 1 running
+- 2026-11-26T01:23:31Z note — review fix round 1 merged: F1 b9032e9 F2 4d3e016 F3 ee9a31c F4 e0e3348 F5 0728a55 F6 fa39e49 F7 7877fbf F9 5625121; gate green 2818 passed
+- 2026-11-26T01:23:44Z note — independent review round 2 (fix commits) dispatched: task_60ed0bc6767a
+- 2026-11-26T01:28:10Z note — review 2: 0 blocking, F11 should-fix, F12-F14 nits; fixing F11+F13 (task_83381df2a0a2); recorded F12, F14; no third review round
+- 2026-11-26T01:56:06Z note — review fix round 2 merged: F13 b3830ad, F11 e3bd3f0; gate green 1398+1422 passed; F12, F14 recorded not fixed
+- 2026-11-26T01:56:51Z note — branch pushed f7df54b; local CI evidence worker task_e90fd87d3d02 (J1 cargo macOS, J2 web macOS, J3 Windows cross-clippy, J4 check + J5 cargo ubuntu:24.04 non-root, R9 root red-first, R10 Linux)
+- 2026-11-26T02:41:20Z note — local CI f7df54b: J1 green (1 load flake in untouched pernix-cli login test, rerun green), J2 green, J4 green, J5 green, R9 root red-first ok, R10 ok; J3 Windows cross-clippy (msvc) FAILS: 4 unix-only unused items from this branch -> fix worker task_b7f72d9308d2
+- 2026-11-26T02:44:00Z note — Windows clippy fix cefb8f6 (cfg(unix) on 4 test items); rerunning J1, J3, J5 on new head
+- 2026-11-26T02:44:17Z note — local CI rerun J1, J3 (msvc cross-clippy), J5 on 89e3f8b: task_0e8204081cec
+- 2026-11-26T03:05:27Z note — resume notes: after CI rerun -> gh pr create (body drafted in C scratchpad), gate+journal+commit+push, verdict ask to foreman with evidence summary (.claude/orca-spec/runs/run_51b2f6e5b99d/ci-evidence*.md), closeout.md table, review-1/2 findings (F8,F10,F12,F14 not fixed), deviations, PROTOCOL 2
+- 2026-11-26T03:30:00Z gate — ask gate_067bfa89e529 on task_131b6b1c3281 (status completed): PR verdict https://github.com/Pernix-Labs/pernix-marketplace/pull/26 at head 89e3f8b+journal; local CI green (J1, J2, J3 cross-clippy, J4, J5, R9 root, R10)

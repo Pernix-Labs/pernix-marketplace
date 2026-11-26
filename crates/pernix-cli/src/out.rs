@@ -679,7 +679,7 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
         y.own_logins.join(", ")
     );
     for r in &s.repos {
-        let _ = writeln!(
+        let _ = write!(
             t,
             "repo {}  {}  {}  project {}  login {}  machine {}  push {}  fetch {}  items {}  {}",
             r.repo,
@@ -693,6 +693,26 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
             r.items,
             repo_state(&r.state)
         );
+        if let Some(c) = &r.ci {
+            let _ = write!(
+                t,
+                "  ci {} items {} last {} next {}",
+                name(&c.state),
+                c.items,
+                c.last_ok.map_or_else(|| "never".into(), |m| since(now, m)),
+                c.next.map_or_else(|| "-".into(), |m| age(m.0 - now))
+            );
+            if c.head_mismatch > 0 {
+                let _ = write!(t, " mismatch {}", c.head_mismatch);
+            }
+            if let Some(u) = c.until {
+                let _ = write!(t, " until {}", age(u.0 - now));
+            }
+        }
+        t.push('\n');
+        if let Some(command) = r.ci.and_then(|c| c.command) {
+            let _ = writeln!(t, "  run: {command}");
+        }
         if let RepoState::PushNeedsCredentials { command }
         | RepoState::FetchNeedsCredentials { command } = r.state
         {
@@ -936,6 +956,7 @@ mod tests {
             items: 2,
             state,
             machine: None,
+            ci: None,
         };
         let s = SystemStatus {
             daemon: DaemonInfo {

@@ -112,6 +112,7 @@ fn snap_board_answers_as_index_board() {
         orca_install_dir: None,
         clock: Arc::new(FixedClock),
         entropy: Arc::new(CountEntropy::default()),
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     };
     let root = Root {
         orca_id: "pernix".into(),

@@ -26,6 +26,8 @@ export type * from "./Channel";
 export type * from "./Check";
 export type * from "./CheckState";
 export type * from "./Ci";
+export type * from "./CiRecState";
+export type * from "./CiStatusView";
 export type * from "./CliRouted";
 export type * from "./CmdTag";
 export type * from "./CommandKind";

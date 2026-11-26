@@ -1,0 +1,891 @@
+//! Recorder state and schedule (D6, D7, DS1, DS2, DS5). Pure over `now` and entropy passed in.
+
+use std::collections::HashMap;
+
+use pernix_model::wire::CiRecState;
+use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
+
+use super::github_slug;
+use super::map::{AggCtx, Ask, Decision, Obs, decide, parse};
+use super::port::Fail;
+use crate::sched::SlotIx;
+
+const SEC: i64 = 1_000;
+const MIN: i64 = 60 * SEC;
+const FIRST: i64 = 15 * SEC;
+const START_SPREAD: i64 = 30 * SEC;
+const WINDOW: i64 = 5 * SEC;
+const FAST: i64 = MIN;
+const SLOW: i64 = 10 * MIN;
+const NO_ACCESS: i64 = 30 * MIN;
+const LADDER: [i64; 6] = [MIN, 2 * MIN, 4 * MIN, 8 * MIN, 16 * MIN, 30 * MIN];
+const AUTH_WAIT: i64 = 30 * MIN;
+const STALL_BASE: i64 = 30 * MIN;
+const STALL_CAP: i64 = 360 * MIN;
+const RATE_CAP: i64 = 60 * MIN;
+const SLOW_FACTOR: i64 = 4;
+pub const MAX_ASKS: usize = 50;
+
+fn at(now: Millis, ms: i64) -> Millis {
+    Millis(now.0.saturating_add(ms))
+}
+
+/// `e` spread over `[0, ms)`.
+fn spread(ms: i64, e: u16) -> i64 {
+    ms * i64::from(e) / 65_536
+}
+
+/// The item part of R1.1; the repo part is checked in `round`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub login: Box<str>,
+    pub slot: SlotIx,
+    pub number: u32,
+    pub head: GitSha,
+}
+
+struct Poll {
+    t: Target,
+    due: Millis,
+    /// First fold that saw this PR head with zero checks (Q1, A3); a new head is a new `Poll`.
+    zero_since: Option<Millis>,
+    closed: bool,
+    skip_repo: bool,
+    mismatch: bool,
+    no_access: bool,
+    /// Last observed "any check running"; `None` = not observed since note.
+    running: Option<bool>,
+}
+
+impl Poll {
+    fn live(&self) -> bool {
+        !self.closed && !self.skip_repo
+    }
+}
+
+struct LoginState {
+    login: Box<str>,
+    fail: Option<Fail>,
+    streak: u8,
+    /// Consecutive `TokenStall`; reset only by a successful token read (A2).
+    stalls: u8,
+    wait_until: Option<Millis>,
+    last_ok: Option<Millis>,
+    slow_until: Option<Millis>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Round {
+    pub login: Box<str>,
+    pub asks: Vec<Ask>,
+}
+
+/// Per-repo recorder status (D11); the wire view adds the command text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CiStatus {
+    pub state: CiRecState,
+    pub items: u32,
+    pub head_mismatch: u32,
+    pub last_ok: Option<Millis>,
+    pub next: Option<Millis>,
+    pub until: Option<Millis>,
+}
+
+#[derive(Default)]
+pub struct Recorder {
+    polls: HashMap<ItemId, Poll>,
+    logins: Vec<LoginState>,
+    next: Option<Millis>,
+    flight: bool,
+    /// The CI lane is gone: nothing is planned again (see `off`).
+    off: bool,
+}
+
+fn login<'l>(logins: &'l [LoginState], name: &str) -> Option<&'l LoginState> {
+    logins.iter().find(|l| *l.login == *name)
+}
+
+/// A poll's due time, held back while its login waits.
+fn effective(logins: &[LoginState], p: &Poll) -> Millis {
+    login(logins, &p.t.login)
+        .and_then(|l| l.wait_until)
+        .map_or(p.due, |w| w.max(p.due))
+}
+
+impl Recorder {
+    /// Insert, update or remove `id`. New target, or head, number or login changed -> due in 15 s
+    /// plus `jitter` spread over 30 s (pass entropy at startup, R4.6; 0 otherwise).
+    pub fn note(&mut self, id: ItemId, target: Option<Target>, now: Millis, jitter: u16) {
+        match target {
+            None => {
+                if self.polls.remove(&id).is_none() {
+                    return;
+                }
+            }
+            Some(t) => {
+                if login(&self.logins, &t.login).is_none() {
+                    self.logins.push(LoginState {
+                        login: t.login.clone(),
+                        fail: None,
+                        streak: 0,
+                        stalls: 0,
+                        wait_until: None,
+                        last_ok: None,
+                        slow_until: None,
+                    });
+                }
+                match self.polls.get_mut(&id) {
+                    Some(p) if p.t == t => return,
+                    Some(p)
+                        if (p.t.head, p.t.number, &p.t.login) == (t.head, t.number, &t.login) =>
+                    {
+                        p.t = t;
+                        p.skip_repo = false;
+                    }
+                    _ => {
+                        let poll = Poll {
+                            t,
+                            due: at(now, FIRST + spread(START_SPREAD, jitter)),
+                            zero_since: None,
+                            closed: false,
+                            skip_repo: false,
+                            mismatch: false,
+                            no_access: false,
+                            running: None,
+                        };
+                        self.polls.insert(id, poll);
+                    }
+                }
+            }
+        }
+        self.plan();
+    }
+
+    /// Roots changed: a remote may now be GitHub.
+    pub fn roots_changed(&mut self) {
+        self.polls.values_mut().for_each(|p| p.skip_repo = false);
+        self.plan();
+    }
+
+    /// Cached earliest due round; `None` when nothing is eligible or a round is in flight. O(1).
+    pub fn due(&self) -> Option<Millis> {
+        self.next
+    }
+
+    /// The CI lane is gone for good: no round is planned, status shows bad-output and no `next`.
+    pub fn off(&mut self) {
+        self.off = true;
+        self.plan();
+    }
+
+    fn plan(&mut self) {
+        let logins = &self.logins;
+        self.next = if self.flight || self.off {
+            None
+        } else {
+            self.polls
+                .values()
+                .filter(|p| p.live())
+                .map(|p| effective(logins, p))
+                .min()
+        };
+    }
+
+    /// The earliest-due login not waiting: its asks due by `now + 5 s`, oldest first, at most 50 (DS5).
+    /// Items whose slot remote is not `github.com/<owner>/<repo>` get `skip_repo`.
+    pub fn round<'r>(
+        &mut self,
+        now: Millis,
+        remote: impl Fn(SlotIx) -> Option<&'r str>,
+    ) -> Option<Round> {
+        if self.flight || self.off {
+            return None;
+        }
+        loop {
+            let logins = &self.logins;
+            let first = self
+                .polls
+                .iter()
+                .filter(|(_, p)| p.live())
+                .map(|(id, p)| (effective(logins, p), *id, &p.t.login))
+                .filter(|(d, ..)| *d <= now)
+                // Item id breaks due ties so the pick never depends on map order.
+                .min_by_key(|(d, id, _)| (*d, *id));
+            let Some(first) = first else {
+                // Items may have just been marked `skip_repo`: drop their stale due from `next`.
+                self.plan();
+                return None;
+            };
+            let who = first.2.clone();
+            let window = at(now, WINDOW);
+            let mut due: Vec<(Millis, ItemId)> = self
+                .polls
+                .iter()
+                .filter(|(_, p)| p.live() && p.t.login == who && p.due <= window)
+                .map(|(id, p)| (p.due, *id))
+                .collect();
+            due.sort_unstable();
+            let mut asks = Vec::new();
+            for (_, id) in due {
+                if asks.len() == MAX_ASKS {
+                    break;
+                }
+                let Some(p) = self.polls.get_mut(&id) else {
+                    continue;
+                };
+                match remote(p.t.slot).and_then(github_slug) {
+                    Some((owner, repo)) => asks.push(Ask {
+                        id,
+                        owner: owner.into(),
+                        repo: repo.into(),
+                        number: p.t.number,
+                        head: p.t.head,
+                    }),
+                    None => p.skip_repo = true,
+                }
+            }
+            if !asks.is_empty() {
+                self.flight = true;
+                self.next = None;
+                return Some(Round { login: who, asks });
+            }
+        }
+    }
+
+    /// Folds the port's answer for `round`: login state (D7, DS2) and per item `due` (D6, DS1).
+    /// `pr_of` gives the stored PR state; returns every item decision for the caller to apply.
+    pub fn fold<'p>(
+        &mut self,
+        round: &Round,
+        res: Result<&[u8], Fail>,
+        now: Millis,
+        entropy: u16,
+        pr_of: impl Fn(ItemId) -> Option<&'p PrState>,
+    ) -> Vec<(ItemId, Decision)> {
+        self.flight = false;
+        let out = match res.and_then(|b| parse(b, round.asks.len())) {
+            Err(Fail::Cancelled) => Vec::new(),
+            Err(f) => {
+                self.fail(&round.login, f, now, entropy);
+                Vec::new()
+            }
+            Ok(parsed) => {
+                let mut slow = false;
+                if let Some(l) = self.logins.iter_mut().find(|l| l.login == round.login) {
+                    l.fail = None;
+                    l.streak = 0;
+                    l.stalls = 0;
+                    l.wait_until = None;
+                    l.last_ok = Some(now);
+                    if let Some(r) = parsed.rate {
+                        l.slow_until = r.reset_at.filter(|_| r.remaining * 10 < r.limit);
+                    }
+                    slow = l.slow_until.is_some_and(|u| u > now);
+                }
+                let factor = if slow { SLOW_FACTOR } else { 1 };
+                let mut out = Vec::with_capacity(round.asks.len());
+                for (ask, obs) in round.asks.iter().zip(&parsed.obs) {
+                    let Some(p) = self.polls.get_mut(&ask.id) else {
+                        continue;
+                    };
+                    let same =
+                        (p.t.head, p.t.number, &p.t.login) == (ask.head, ask.number, &round.login);
+                    if !same {
+                        continue; // re-planned since the round started
+                    }
+                    p.zero_since = match obs {
+                        Obs::Pr(o) if o.head == ask.head && o.checks.is_empty() => {
+                            Some(p.zero_since.unwrap_or(now))
+                        }
+                        Obs::Pr(_) => None,
+                        Obs::Missing => p.zero_since,
+                    };
+                    let Some(pr) = pr_of(ask.id) else {
+                        // No stored PR to decide on: keep the DS1 cadence so no past due remains.
+                        let wait = if p.running == Some(true) { FAST } else { SLOW };
+                        p.due = at(now, wait * factor);
+                        continue;
+                    };
+                    let cx = AggCtx {
+                        now,
+                        zero_since: p.zero_since.unwrap_or(now),
+                    };
+                    let d = decide(pr, ask.head, obs, &cx);
+                    let wait = match &d {
+                        Decision::Stop => {
+                            p.closed = true;
+                            0
+                        }
+                        Decision::NoAccess => {
+                            p.no_access = true;
+                            NO_ACCESS
+                        }
+                        Decision::Same { running, mismatch }
+                        | Decision::Record {
+                            running, mismatch, ..
+                        } => {
+                            p.no_access = false;
+                            p.mismatch = *mismatch;
+                            p.running = Some(*running);
+                            // D6: the stored ci after this poll's record, if any.
+                            let ci = match &d {
+                                Decision::Record {
+                                    kind: CommandKind::RecordCi { ci, .. },
+                                    ..
+                                } => *ci,
+                                _ => pr.ci,
+                            };
+                            if *running || ci == Ci::Pending {
+                                FAST
+                            } else {
+                                SLOW
+                            }
+                        }
+                    };
+                    p.due = at(now, wait * factor);
+                    out.push((ask.id, d));
+                }
+                out
+            }
+        };
+        self.plan();
+        out
+    }
+
+    fn fail(&mut self, who: &str, f: Fail, now: Millis, entropy: u16) {
+        let Some(l) = self.logins.iter_mut().find(|l| *l.login == *who) else {
+            return;
+        };
+        if f.token_ok() {
+            l.stalls = 0;
+        }
+        let w = LADDER
+            .get(usize::from(l.streak))
+            .copied()
+            .unwrap_or(LADDER[LADDER.len() - 1]);
+        let rung = w - w / 10 + spread(w / 5, entropy);
+        let wait = match f {
+            Fail::GhMissing | Fail::Auth => AUTH_WAIT,
+            Fail::TokenStall => {
+                l.stalls = l.stalls.saturating_add(1);
+                (STALL_BASE << u32::from(l.stalls - 1).min(4)).min(STALL_CAP)
+            }
+            // A reset at or before our clock (clock skew) must not re-poll at once (D7).
+            Fail::RateLimited { until: Some(u) } => (u.0 - now.0).max(rung).min(RATE_CAP),
+            Fail::RateLimited { until: None }
+            | Fail::Offline
+            | Fail::BadOutput
+            | Fail::Cancelled => rung,
+        };
+        l.streak = l.streak.saturating_add(1);
+        l.fail = Some(f);
+        l.wait_until = Some(at(now, wait));
+    }
+
+    /// Status of the eligible items in `slot`; `None` when it has none (R5.2).
+    pub fn status(&self, slot: SlotIx) -> Option<CiStatus> {
+        let rank = |s: CiRecState| match s {
+            CiRecState::Polling => 0,
+            CiRecState::NoAccess => 1,
+            _ => 2,
+        };
+        let mut s = CiStatus {
+            state: CiRecState::Polling,
+            items: 0,
+            head_mismatch: 0,
+            last_ok: None,
+            next: None,
+            until: None,
+        };
+        for p in self.polls.values().filter(|p| p.t.slot == slot && p.live()) {
+            s.items += 1;
+            s.head_mismatch += u32::from(p.mismatch);
+            let l = login(&self.logins, &p.t.login);
+            let e = effective(&self.logins, p);
+            s.next = (!self.off).then(|| s.next.map_or(e, |n| n.min(e)));
+            s.last_ok = s.last_ok.max(l.and_then(|l| l.last_ok));
+            let state = match l.and_then(|l| l.fail) {
+                _ if self.off => CiRecState::BadOutput,
+                Some(Fail::GhMissing) => CiRecState::GhMissing,
+                Some(Fail::Auth | Fail::TokenStall) => CiRecState::AuthFailed,
+                Some(Fail::Offline) => CiRecState::Offline,
+                Some(Fail::RateLimited { .. }) => CiRecState::RateLimited,
+                Some(Fail::BadOutput) => CiRecState::BadOutput,
+                Some(Fail::Cancelled) | None if p.no_access => CiRecState::NoAccess,
+                Some(Fail::Cancelled) | None => CiRecState::Polling,
+            };
+            if rank(state) > rank(s.state) {
+                s.state = state;
+                s.until = l
+                    .and_then(|l| l.wait_until)
+                    .filter(|_| state == CiRecState::RateLimited);
+            }
+        }
+        (s.items > 0).then_some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ci::map::tests::{pr, sha};
+    use serde_json::json;
+
+    const T0: Millis = Millis(1_000_000_000);
+    const MID: u16 = 32_768; // zero jitter
+
+    fn id(n: u8) -> ItemId {
+        ItemId::from_raw([n, 0, 0, 0, 1])
+    }
+
+    fn target(login: &str) -> Target {
+        Target {
+            login: login.into(),
+            slot: 0,
+            number: 7,
+            head: sha('a'),
+        }
+    }
+
+    fn gh(_: SlotIx) -> Option<&'static str> {
+        Some("github.com/o/r")
+    }
+
+    /// One alias per entry: checks `(name, status, conclusion)` on the item head.
+    fn body(prs: &[&[(&str, &str, Option<&str>)]], rate: Option<(u64, u64)>) -> Vec<u8> {
+        let mut data = serde_json::Map::new();
+        for (i, checks) in prs.iter().enumerate() {
+            let nodes: Vec<_> = checks
+                .iter()
+                .map(|(name, status, conclusion)| {
+                    json!({"__typename": "CheckRun", "name": name, "status": status,
+                           "conclusion": conclusion, "startedAt": "2026-11-25T15:00:00Z", "isRequired": true})
+                })
+                .collect();
+            data.insert(
+                format!("i{i}"),
+                json!({"pullRequest": {"state": "OPEN", "headRefOid": "a".repeat(40)},
+                       "object": {"statusCheckRollup": {"contexts": {"nodes": nodes}}}}),
+            );
+        }
+        if let Some((limit, remaining)) = rate {
+            data.insert(
+                "rateLimit".into(),
+                json!({"limit": limit, "remaining": remaining, "resetAt": "2026-11-25T16:00:00Z"}),
+            );
+        }
+        serde_json::to_vec(&json!({ "data": data })).unwrap()
+    }
+
+    const RUN: (&str, &str, Option<&str>) = ("build", "IN_PROGRESS", None);
+    const PASS: (&str, &str, Option<&str>) = ("build", "COMPLETED", Some("SUCCESS"));
+
+    fn pending() -> PrState {
+        pr(Ci::Pending)
+    }
+
+    /// Runs one round at `now` with `res` for every ask; returns the round.
+    fn cycle(r: &mut Recorder, now: Millis, res: Result<&[u8], Fail>, e: u16) -> Round {
+        let round = r.round(now, gh).expect("a round is due");
+        let st = pending();
+        r.fold(&round, res, now, e, |_| Some(&st));
+        round
+    }
+
+    fn poll_due(r: &Recorder, n: u8) -> Millis {
+        r.polls[&id(n)].due
+    }
+
+    #[test]
+    fn due_none_when_empty() {
+        let mut r = Recorder::default();
+        assert_eq!(r.due(), None);
+        assert_eq!(r.round(T0, gh), None);
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        assert_eq!(r.due(), Some(at(T0, FIRST)));
+        r.note(id(1), None, T0, 0);
+        assert_eq!(r.due(), None);
+        assert_eq!(r.status(0), None);
+    }
+
+    #[test]
+    fn startup_jitter_window() {
+        let mut r = Recorder::default();
+        for (n, j) in [(1, 0), (2, MID), (3, u16::MAX)] {
+            r.note(id(n), Some(target("alpha")), T0, j);
+        }
+        assert_eq!(poll_due(&r, 1), at(T0, FIRST));
+        assert_eq!(poll_due(&r, 2), at(T0, FIRST + START_SPREAD / 2));
+        let last = poll_due(&r, 3);
+        assert!(last > at(T0, FIRST + START_SPREAD - SEC) && last < at(T0, FIRST + START_SPREAD));
+    }
+
+    #[test]
+    fn cadence_fast_slow_shared_round() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        r.note(id(2), Some(target("alpha")), at(T0, 3 * SEC), 0);
+        r.note(id(3), Some(target("beta")), T0, 0);
+        assert_eq!(r.round(at(T0, 14 * SEC), gh), None, "first poll after 15 s");
+        let now = at(T0, FIRST);
+        let round = r.round(now, gh).unwrap();
+        assert_eq!(&*round.login, "alpha");
+        let ids: Vec<_> = round.asks.iter().map(|a| a.id).collect();
+        assert_eq!(ids, [id(1), id(2)], "due within 5 s share the round");
+        let st = pending();
+        let ds = r.fold(
+            &round,
+            Ok(&body(&[&[RUN], &[PASS]], None)),
+            now,
+            MID,
+            |_| Some(&st),
+        );
+        assert_eq!(ds.len(), 2);
+        assert_eq!(poll_due(&r, 1), at(now, FAST));
+        assert_eq!(poll_due(&r, 2), at(now, SLOW));
+        assert_eq!(r.due(), Some(at(T0, FIRST)), "beta still due");
+        let round = r.round(now, gh).unwrap();
+        assert_eq!(&*round.login, "beta");
+        // A repeat of a stopped item is out of the due set until note sees a new head.
+        let closed = br#"{"data":{"i0":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
+        let ds = r.fold(&round, Ok(closed), now, MID, |_| Some(&st));
+        assert_eq!(ds, [(id(3), Decision::Stop)]);
+        assert_eq!(r.due(), Some(at(now, FAST)));
+        r.note(
+            id(3),
+            Some(Target {
+                head: sha('b'),
+                ..target("beta")
+            }),
+            now,
+            0,
+        );
+        assert_eq!(r.due(), Some(at(now, FIRST)));
+    }
+
+    #[test]
+    fn stored_pending_polls_fast_with_zero_checks_or_head_mismatch() {
+        let st = pending();
+        let other_head = String::from_utf8(body(&[&[PASS]], None))
+            .unwrap()
+            .replace(&"a".repeat(40), &"b".repeat(40))
+            .into_bytes();
+        for b in [body(&[&[]], None), other_head] {
+            let mut r = Recorder::default();
+            r.note(id(1), Some(target("alpha")), T0, 0);
+            let now = at(T0, FIRST);
+            let round = r.round(now, gh).unwrap();
+            r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
+            assert_eq!(poll_due(&r, 1), at(now, FAST));
+            // Polled again 60 s later: still fast while stored ci is pending.
+            let now = at(now, FAST);
+            let round = r.round(now, gh).unwrap();
+            r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
+            assert_eq!(poll_due(&r, 1), at(now, FAST));
+        }
+    }
+
+    #[test]
+    fn off_shows_bad_output_without_next() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        r.off();
+        assert_eq!(r.due(), None);
+        let s = r.status(0).unwrap();
+        assert_eq!((s.state, s.next), (CiRecState::BadOutput, None));
+        r.note(id(2), Some(target("beta")), T0, 0);
+        assert_eq!(r.due(), None, "no round is planned once off");
+        assert_eq!(r.status(0).unwrap().next, None);
+    }
+
+    #[test]
+    fn status_skips_closed_polls() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        r.note(id(2), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let merged = br#"{"data":{"i0":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"i1":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
+        let st = pending();
+        let round = r.round(now, gh).unwrap();
+        let ds = r.fold(&round, Ok(merged), now, MID, |_| Some(&st));
+        assert_eq!(ds.len(), 2);
+        assert_eq!(r.status(0), None, "only closed polls: no ci status");
+        r.note(id(3), Some(target("alpha")), now, 0);
+        assert_eq!(r.status(0).unwrap().items, 1, "closed polls not counted");
+    }
+
+    #[test]
+    fn fast_after_early_red_while_running() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let round = r.round(now, gh).unwrap();
+        let st = pending();
+        let red = body(&[&[("lint", "COMPLETED", Some("FAILURE")), RUN]], None);
+        let ds = r.fold(&round, Ok(&red), now, MID, |_| Some(&st));
+        assert!(matches!(ds[0].1, Decision::Record { running: true, .. }));
+        assert_eq!(poll_due(&r, 1), at(now, FAST));
+    }
+
+    #[test]
+    fn backoff_ladder_and_reset() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        for m in [1, 2, 4, 8, 16, 30, 30] {
+            cycle(&mut r, now, Err(Fail::Offline), MID);
+            assert_eq!(r.due(), Some(at(now, m * MIN)), "{m} min");
+            assert_eq!(r.status(0).unwrap().state, CiRecState::Offline);
+            now = at(now, m * MIN);
+        }
+        // Jitter +-10 %.
+        cycle(&mut r, now, Err(Fail::BadOutput), 0);
+        assert_eq!(r.due(), Some(at(now, 27 * MIN)));
+        now = at(now, 27 * MIN);
+        cycle(&mut r, now, Err(Fail::BadOutput), u16::MAX);
+        let d = r.due().unwrap().0 - now.0;
+        assert!(d > 32 * MIN + 59 * SEC && d < 33 * MIN, "{d}");
+        now = Millis(now.0 + d);
+        // Success resets.
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], None)), MID);
+        assert_eq!(r.status(0).unwrap().state, CiRecState::Polling);
+        assert_eq!(r.status(0).unwrap().last_ok, Some(now));
+        now = at(now, SLOW);
+        cycle(&mut r, now, Err(Fail::Offline), MID);
+        assert_eq!(r.due(), Some(at(now, MIN)));
+        now = at(now, MIN);
+        for f in [Fail::Auth, Fail::GhMissing] {
+            cycle(&mut r, now, Err(f), MID);
+            assert_eq!(r.due(), Some(at(now, 30 * MIN)));
+            now = at(now, 30 * MIN);
+        }
+        let s = r.status(0).unwrap();
+        assert_eq!(s.state, CiRecState::GhMissing);
+    }
+
+    #[test]
+    fn token_stall_backoff_doubles_to_6h_reset_on_token_ok() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        let stall = |r: &mut Recorder, now: &mut Millis, f: Fail| {
+            cycle(r, *now, Err(f), MID);
+            let w = r.due().unwrap().0 - now.0;
+            *now = Millis(now.0 + w);
+            w / MIN
+        };
+        let waits: Vec<_> = (0..7)
+            .map(|_| stall(&mut r, &mut now, Fail::TokenStall))
+            .collect();
+        assert_eq!(waits, [30, 60, 120, 240, 360, 360, 360]);
+        assert_eq!(r.status(0).unwrap().state, CiRecState::AuthFailed);
+
+        // Auth / GhMissing rounds read no token: the streak continues.
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 60);
+        assert_eq!(stall(&mut r, &mut now, Fail::Auth), 30);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 120);
+        assert_eq!(stall(&mut r, &mut now, Fail::GhMissing), 30);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 240);
+        // A stage-2 failure means the token was read: reset.
+        stall(&mut r, &mut now, Fail::Offline);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 60);
+        // Success too.
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], None)), MID);
+        now = at(now, SLOW);
+        assert_eq!(stall(&mut r, &mut now, Fail::TokenStall), 30);
+    }
+
+    #[test]
+    fn rate_limit_waits_until_reset() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let until = at(now, 20 * MIN);
+        cycle(
+            &mut r,
+            now,
+            Err(Fail::RateLimited { until: Some(until) }),
+            MID,
+        );
+        assert_eq!(r.due(), Some(until));
+        assert_eq!(r.round(at(until, -SEC), gh), None, "no call before reset");
+        let s = r.status(0).unwrap();
+        assert_eq!((s.state, s.until), (CiRecState::RateLimited, Some(until)));
+        cycle(
+            &mut r,
+            until,
+            Err(Fail::RateLimited {
+                until: Some(at(until, 180 * MIN)),
+            }),
+            MID,
+        );
+        assert_eq!(r.due(), Some(at(until, 60 * MIN)), "capped at 1 h");
+        let now = at(until, 60 * MIN);
+        cycle(&mut r, now, Err(Fail::RateLimited { until: None }), MID);
+        assert!(r.due().unwrap() > now, "no time -> ladder");
+    }
+
+    #[test]
+    fn rate_limit_reset_in_past_waits_ladder_rung() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        for (m, past) in [(1, 0), (2, 5 * MIN)] {
+            let until = Some(at(now, -past));
+            cycle(&mut r, now, Err(Fail::RateLimited { until }), MID);
+            assert_eq!(r.due(), Some(at(now, m * MIN)), "rung {m} min");
+            now = at(now, m * MIN);
+        }
+    }
+
+    #[test]
+    fn low_remaining_slows_x4() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let reset = pernix_store::parse_utc_seconds("2026-11-25T16:00:00Z").unwrap();
+        assert!(now < reset);
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], Some((5000, 499)))), MID);
+        assert_eq!(poll_due(&r, 1), at(now, SLOW * 4));
+        let now = at(now, SLOW * 4);
+        cycle(&mut r, now, Ok(&body(&[&[PASS]], Some((5000, 500)))), MID);
+        assert_eq!(poll_due(&r, 1), at(now, SLOW));
+    }
+
+    /// Polls item 1 at `now` (forcing it due) and returns the recorded `ci`, keeping `st` as stored.
+    fn ci_at(r: &mut Recorder, now: Millis, b: &[u8], st: &mut PrState) -> Ci {
+        r.polls.get_mut(&id(1)).unwrap().due = now;
+        r.plan();
+        let round = r.round(now, gh).expect("a round is due");
+        let ds = r.fold(&round, Ok(b), now, MID, |_| Some(&*st));
+        if let Decision::Record {
+            kind: pernix_model::CommandKind::RecordCi { ci, .. },
+            ..
+        } = &ds[0].1
+        {
+            st.ci = *ci;
+        }
+        st.ci
+    }
+
+    #[test]
+    fn zero_checks_green_after_10_min_from_first_zero_seen() {
+        use pernix_model::RedCause;
+        let zero = body(&[&[]], None);
+        let on_b = |b: Vec<u8>| {
+            String::from_utf8(b)
+                .unwrap()
+                .replace(&"a".repeat(40), &"b".repeat(40))
+                .into_bytes()
+        };
+        let mut r = Recorder::default();
+        let mut st = pending();
+        // Noted long before the first zero-check fold: the 10 min start at that fold.
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let t1 = at(T0, 30 * MIN);
+        assert_eq!(ci_at(&mut r, t1, &zero, &mut st), Ci::Pending);
+        assert_eq!(poll_due(&r, 1), at(t1, FAST), "stored pending: 60 s");
+        assert_eq!(
+            ci_at(&mut r, at(t1, SLOW - SEC), &zero, &mut st),
+            Ci::Pending
+        );
+        assert_eq!(ci_at(&mut r, at(t1, SLOW), &zero, &mut st), Ci::Green);
+
+        // A check appearing later: ci follows it.
+        let t2 = at(t1, SLOW + MIN);
+        assert_eq!(
+            ci_at(&mut r, t2, &body(&[&[RUN]], None), &mut st),
+            Ci::Pending
+        );
+        assert_eq!(r.polls[&id(1)].zero_since, None);
+        let fail = body(&[&[("build", "COMPLETED", Some("FAILURE"))]], None);
+        assert_eq!(
+            ci_at(&mut r, at(t2, MIN), &fail, &mut st),
+            Ci::Red(RedCause::Own)
+        );
+        assert_eq!(
+            ci_at(&mut r, at(t2, 2 * MIN), &body(&[&[PASS]], None), &mut st),
+            Ci::Green
+        );
+
+        // A new head restarts the 10 min.
+        let t3 = at(t2, 3 * MIN);
+        assert_eq!(ci_at(&mut r, t3, &zero, &mut st), Ci::Pending);
+        let t4 = at(t3, 9 * MIN);
+        r.note(
+            id(1),
+            Some(Target {
+                head: sha('b'),
+                ..target("alpha")
+            }),
+            t4,
+            0,
+        );
+        let zero_b = on_b(zero.clone());
+        let t5 = at(t4, MIN);
+        assert_eq!(ci_at(&mut r, t5, &zero_b, &mut st), Ci::Pending);
+        assert_eq!(
+            ci_at(&mut r, at(t5, SLOW - SEC), &zero_b, &mut st),
+            Ci::Pending
+        );
+        assert_eq!(ci_at(&mut r, at(t5, SLOW), &zero_b, &mut st), Ci::Green);
+    }
+
+    #[test]
+    fn round_none_when_only_non_github_due() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        assert_eq!(r.round(now, |_| Some("gitlab.com/o/r")), None);
+        assert_eq!(r.due(), None, "skipped item leaves no stale due");
+    }
+
+    #[test]
+    fn fold_without_stored_pr_advances_due() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let round = r.round(now, gh).unwrap();
+        let ds = r.fold(&round, Ok(&body(&[&[PASS]], None)), now, MID, |_| None);
+        assert!(ds.is_empty());
+        assert_eq!(r.due(), Some(at(now, SLOW)));
+    }
+
+    #[test]
+    fn round_caps_50_one_flight() {
+        let mut r = Recorder::default();
+        for n in 0..60 {
+            r.note(id(n), Some(target("alpha")), T0, 0);
+        }
+        r.note(
+            id(200),
+            Some(Target {
+                slot: 1,
+                ..target("alpha")
+            }),
+            T0,
+            0,
+        );
+        let now = at(T0, FIRST);
+        let not_github = |s: SlotIx| (s == 0).then_some("github.com/o/r");
+        let round = r.round(now, not_github).unwrap();
+        assert_eq!(round.asks.len(), MAX_ASKS);
+        assert!(round.asks.iter().all(|a| a.id != id(200)));
+        assert_eq!(r.due(), None, "one round in flight");
+        assert_eq!(r.round(now, not_github), None);
+        let st = pending();
+        let all: Vec<&[_]> = vec![&[PASS]; MAX_ASKS];
+        r.fold(&round, Ok(&body(&all, None)), now, MID, |_| Some(&st));
+        let rest = r.round(now, not_github).unwrap();
+        assert_eq!(rest.asks.len(), 10);
+        let polled = r.status(1);
+        assert_eq!(polled, None, "non-GitHub repo is not polled");
+        r.fold(&rest, Err(Fail::Cancelled), now, MID, |_| Some(&st));
+        assert_eq!(r.due(), Some(now), "cancelled round changes nothing");
+    }
+}
