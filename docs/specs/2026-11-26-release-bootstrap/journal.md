@@ -51,3 +51,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:46:01Z worker_done — coord 4, sha bbfe85200b8c15b015e4599803a95de2a068b155, rework 1: say to saved fd 3, foreground deadline test
 - 2026-11-26T05:46:01Z verify-minted — coord 4 round 2, task task_5eda01a597b6
 - 2026-11-26T05:46:14Z note — coord 4 rework merged (bbfe852); verify-4 round 2 dispatched
+- 2026-11-26T05:47:02Z worker_done — coord 7, sha 518f3900d1b025aad048b6970b9d2178d47cd287, worker leftover to judge vs R11.1: no marker when plain uninstall skips the data step for a default dir refused as not-a-pernix-dir; fails-closed test uses dir/symlink marker, not 0300 parent
+- 2026-11-26T05:47:02Z verify-minted — coord 7 round 1, task task_64569fab3900
+- 2026-11-26T05:47:13Z note — coord 7 merged (518f390); verify-5 dispatched; queue: verify-7, coord 6
