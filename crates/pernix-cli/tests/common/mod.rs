@@ -357,6 +357,14 @@ pub const WORKTREE: &str = "/wt/one";
 /// worktree `r1::/wt/one`. Returns the daemon, the fakes dir (no `orca` on `PATH`), the
 /// fake `orca` (own dir and log, apart from the daemon's reader fake) and the repo path.
 pub fn start_world(tag: &str) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    start_world_with(tag, |_, _| {})
+}
+
+/// [`start_world`] with `prep(daemon, repo)` run on the Orca fixtures before the daemon starts.
+pub fn start_world_with(
+    tag: &str,
+    prep: impl FnOnce(&Daemon, &Path),
+) -> (Daemon, PathBuf, PathBuf, PathBuf) {
     use serde_json::json;
     let mut d = Daemon::new(tag);
     d.procs = Some(support::outside_peer());
@@ -377,6 +385,7 @@ pub fn start_world(tag: &str) -> (Daemon, PathBuf, PathBuf, PathBuf) {
         runs.to_string(),
     )
     .expect("runs");
+    prep(&d, &main);
     d.start();
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes dir");

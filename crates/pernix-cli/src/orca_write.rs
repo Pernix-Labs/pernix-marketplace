@@ -10,7 +10,7 @@ use pernix_model::text::{
     DispatchId, Handle, TaskId, parse_dispatch_id, parse_handle, parse_task_id,
 };
 use pernix_model::wire::Placement;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::Env;
 use crate::spawn;
@@ -53,8 +53,8 @@ pub enum StartError {
     NotFound,
     Spawn(io::Error),
     Timeout,
-    /// Non-zero exit or `ok` not `true`. `error`: JSON of Orca's `error`, `stage`, `failedStage`,
-    /// `effects`, `residualResources` when present, else the raw output. Scrub before printing.
+    /// Non-zero exit or `ok` not `true`. `error`: the CLI lines from Orca's failure fields, else
+    /// the raw output (see `failure`). Scrub before printing.
     Failed {
         code: Option<i32>,
         error: Box<str>,
@@ -128,7 +128,7 @@ pub fn worker_start(
     if !out.status.success() || !ok {
         return Err(StartError::Failed {
             code: out.status.code(),
-            error: failure(env.as_ref(), &out.stdout, &out.stderr),
+            error: failure(out.status.code(), env.as_ref(), &out.stdout, &out.stderr),
         });
     }
     let r = env.as_ref().map(|v| &v["result"]);
@@ -144,28 +144,47 @@ pub fn worker_start(
     parsed.ok_or_else(|| StartError::BadReceipt(String::from_utf8_lossy(&out.stdout).into()))
 }
 
-/// Orca's failure fields as one JSON object, else the raw output.
-fn failure(env: Option<&Value>, stdout: &[u8], stderr: &[u8]) -> Box<str> {
-    const KEYS: [&str; 5] = [
-        "error",
-        "stage",
-        "failedStage",
-        "effects",
-        "residualResources",
-    ];
-    let fields: Map<String, Value> = KEYS
-        .iter()
-        .filter_map(|k| Some(((*k).to_owned(), env?.get(*k)?.clone())))
-        .collect();
-    if !fields.is_empty() {
-        return Value::Object(fields).to_string().into();
+/// Orca's failure as lines: `worker-start failed at <failedStage>: <lastError>`, Orca's
+/// `effects`, one `residual: <entry>` per residual resource (`result.*` of Orca 1.4.278, else
+/// the top-level keys); the raw output when none is present (D3).
+fn failure(code: Option<i32>, env: Option<&Value>, stdout: &[u8], stderr: &[u8]) -> Box<str> {
+    let get = |k: &str| {
+        env.and_then(|v| v.get("result").and_then(|r| r.get(k)).or_else(|| v.get(k)))
+            .filter(|x| !x.is_null())
+    };
+    let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    let stage = get("failedStage").or_else(|| get("stage"));
+    let error = get("lastError").or_else(|| get("error"));
+    let mut lines = Vec::new();
+    if stage.is_some() || error.is_some() {
+        lines.push(format!(
+            "worker-start failed at {}: {}",
+            stage.map_or_else(|| "unknown stage".into(), text),
+            error.map_or_else(|| "no error given".into(), text)
+        ));
+    }
+    if let Some(e) = get("effects") {
+        lines.push(format!("effects: {e}"));
+    }
+    match get("residualResources") {
+        Some(Value::Array(rs)) => lines.extend(rs.iter().map(|r| format!("residual: {}", text(r)))),
+        Some(r) => lines.push(format!("residual: {}", text(r))),
+        None => {}
+    }
+    if !lines.is_empty() {
+        return lines.join("\n").into();
     }
     let raw = if stdout.trim_ascii().is_empty() {
         stderr
     } else {
         stdout
     };
-    String::from_utf8_lossy(raw.trim_ascii()).into()
+    let code = code.map_or_else(|| "signal".into(), |c| c.to_string());
+    format!(
+        "worker-start failed (exit {code}): {}",
+        String::from_utf8_lossy(raw.trim_ascii())
+    )
+    .into()
 }
 
 #[cfg(test)]
@@ -283,6 +302,18 @@ mod tests {
         );
     }
 
+    /// D2 (R-3c, probe F4): concise `--json`, never `--full`.
+    #[test]
+    fn argv_json_without_full() {
+        let a = argv(&start(Path::new("/s/spec.md")));
+        assert_eq!(
+            a.last().map(OsString::as_os_str),
+            Some(OsStr::new("--json"))
+        );
+        assert_eq!(a.iter().filter(|x| *x == "--json").count(), 1);
+        assert!(!a.iter().any(|x| x == "--full"), "{a:?}");
+    }
+
     #[test]
     fn ready_receipt_parses() {
         let f = fake("ready.json", 0, "");
@@ -303,7 +334,9 @@ mod tests {
         let f = fake("extra-fields.json", 0, "");
         assert_eq!(&*run(&f).unwrap().state, "ready");
         let f = fake("turn-unobserved.json", 0, "");
-        assert_eq!(&*run(&f).unwrap().state, "dispatched");
+        assert_eq!(&*run(&f).unwrap().state, "outcome_unknown");
+        let f = fake("starting.json", 0, "");
+        assert_eq!(&*run(&f).unwrap().state, "starting");
     }
 
     #[test]
@@ -322,15 +355,31 @@ mod tests {
             match run(&f) {
                 Err(StartError::Failed { code: c, error }) => {
                     assert_eq!(c, Some(i32::from(code)));
-                    let v: Value = serde_json::from_str(&error).unwrap();
-                    assert_eq!(v["error"]["code"], "spawn_failed");
-                    assert_eq!(v["failedStage"], "spawn");
-                    assert_eq!(v["effects"][0], "task_000000000001 created");
-                    assert_eq!(v["residualResources"][0], TERM);
+                    assert_eq!(
+                        &*error,
+                        format!(
+                            "worker-start failed at sample-stage: sample error message\n\
+                             residual: terminal {TERM}"
+                        )
+                    );
                 }
                 other => panic!("{other:?}"),
             }
         }
+        // `lastError` not a string: compact JSON. No failure key at all: the raw output.
+        let none = Some(1);
+        let v: Value = serde_json::from_str(
+            r#"{"ok":false,"result":{"failedStage":"s","lastError":{"code":"c"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            &*failure(none, Some(&v), b"", b""),
+            r#"worker-start failed at s: {"code":"c"}"#
+        );
+        assert_eq!(
+            &*failure(none, None, b"", b" boom\n"),
+            "worker-start failed (exit 1): boom"
+        );
         // A good receipt with a non-zero exit is still a failure.
         let f = fake("ready.json", 3, "");
         assert!(matches!(
