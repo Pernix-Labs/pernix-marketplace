@@ -1,0 +1,17 @@
+<!-- pernix-web-placeholder -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Pernix: web app not built</title>
+  </head>
+  <body>
+    <h1>Pernix: web app not built</h1>
+    <p>This pernixd was built without the web app, so there is no board to show.</p>
+    <p>To get it, run these in the pernix-marketplace checkout, then rebuild and restart pernixd:</p>
+    <pre><code>pnpm --dir web install --frozen-lockfile
+pnpm --dir web run build
+cargo build -p pernix-daemon --bin pernixd</code></pre>
+    <p>Release builds always include the web app.</p>
+  </body>
+</html>

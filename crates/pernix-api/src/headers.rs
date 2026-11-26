@@ -15,7 +15,7 @@ pub fn apply(headers: &mut HeaderMap) {
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    // A route that sets its own policy (immutable assets) keeps it.
+    // A response with its own policy keeps it (`web::serve`: immutable assets, no-cache shell).
     headers
         .entry(CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));

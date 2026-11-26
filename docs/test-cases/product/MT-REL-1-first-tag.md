@@ -74,7 +74,7 @@
    gh run watch "$(gh run list --workflow Release --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status; echo "exit $?"
    ```
 
-   Expected: job `tag`, six `build` jobs (`aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) and `publish` all green, `exit 0`. A failed build job means `publish` is skipped and nothing is released: record the failing job's log, undo step 4, fix, restart at step 2 with a new version or the same one.
+   Expected: jobs `tag` and `web`, six `build` jobs (`aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) and `publish` all green, `exit 0`. A failed build job means `publish` is skipped and nothing is released: record the failing job's log, undo step 4, fix, restart at step 2 with a new version or the same one.
 
    Undo: none (read only).
 

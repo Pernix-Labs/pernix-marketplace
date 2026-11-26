@@ -78,3 +78,38 @@ jobs:
       # Linux leg may need `pnpm exec playwright install-deps chromium` (runner only) if the headless shell fails to launch; add it only if CI proves it.
       - run: pnpm run e2e:install
       - run: pnpm run e2e
+  embed:
+    name: embed (${{ matrix.os }})
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXE: ${{ matrix.os == 'windows-2025' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web run build
+      - run: PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host
+      - run: cargo build --locked -p pernix-cli --bin pernix
+      - run: cargo build --locked -p pernix-orca --features fake --bin fake-orca
+      - run: cargo build --locked -p pernix-store --features fake --bin fake-gh
+      - run: pnpm --dir web run e2e:install
+      - run: PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host$EXE PERNIX_CLI=$PWD/target/debug/pernix$EXE pnpm --dir web run e2e:daemon

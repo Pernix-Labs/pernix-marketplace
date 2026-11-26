@@ -582,12 +582,14 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     let mut t = String::new();
     let _ = writeln!(
         t,
-        "daemon  {} ({})  up {}  ui {} {}  cli {}  Starts at login: {}  orca install {}",
+        "daemon  {} ({})  up {}  ui {} {}{}  cli {}  Starts at login: {}  orca install {}",
         d.version,
         d.build,
         age(i64::try_from(d.uptime_ms).unwrap_or(i64::MAX)),
         d.ui_addr,
         name(&d.ui),
+        d.web
+            .map_or_else(String::new, |w| format!("  web {}", name(&w))),
         d.cli_socket,
         d.starts_at_login
             .map_or_else(|| "No".into(), |s| format!("Yes · {}", name(&s.manager))),
@@ -970,6 +972,7 @@ mod tests {
                 orca_install_dir: None,
                 watch_journal: None,
                 read_marks: None,
+                web: None,
             },
             orca: OrcaView {
                 state: OrcaStateView::Unavailable {
@@ -1030,6 +1033,70 @@ mod tests {
         human(&mut o, Shape::System, &body, Opts::default()).unwrap();
         let t = String::from_utf8(o).unwrap();
         assert!(t.contains("  Starts at login: Yes · launchd  "), "{t}");
+    }
+
+    #[test]
+    fn system_prints_web_state() {
+        use pernix_model::wire::{
+            DaemonInfo, OrcaStateView, OrcaView, ReadPath, SectionAge, SyncView, UiState, WebState,
+        };
+        use std::borrow::Cow;
+        let sec = SectionAge {
+            section: "terminals",
+            path: ReadPath::Cli,
+            age_ms: None,
+        };
+        let mut s = SystemStatus {
+            daemon: DaemonInfo {
+                version: "0.0.1",
+                build: "b",
+                uptime_ms: 1,
+                ui_addr: "127.0.0.1:1",
+                ui: UiState::Ok,
+                cli_socket: "/scratch/sock",
+                starts_at_login: None,
+                orca_install_dir: None,
+                watch_journal: None,
+                read_marks: None,
+                web: Some(WebState::Embedded),
+            },
+            orca: OrcaView {
+                state: OrcaStateView::Unavailable {
+                    reason: "no-socket",
+                    since: 1,
+                },
+                last_good_read: None,
+                terminals: 0,
+                projects: 0,
+                sections: [sec; 9],
+            },
+            sync: SyncView {
+                repos_scanned: 0,
+                last_push: None,
+                last_fetch: None,
+                commits_waiting: 0,
+                own_logins: Cow::Borrowed(&[]),
+            },
+            repos: vec![],
+            projects: None,
+        };
+        let run = |s: &SystemStatus<'_>| {
+            let mut o = Vec::new();
+            human(
+                &mut o,
+                Shape::System,
+                &serde_json::to_vec(s).unwrap(),
+                Opts::default(),
+            )
+            .unwrap();
+            String::from_utf8(o).unwrap()
+        };
+        let t = run(&s);
+        assert!(t.contains("ui 127.0.0.1:1 ok  web embedded  cli "), "{t}");
+        s.daemon.web = None;
+        let t = run(&s);
+        assert!(t.contains("ui 127.0.0.1:1 ok  cli "), "{t}");
+        assert!(!t.contains(" web "), "{t}");
     }
 
     #[test]

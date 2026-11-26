@@ -661,6 +661,7 @@ fn system_status() {
                 at: Millis(10),
                 bytes: 7,
             }),
+            web: Some(WebState::Embedded),
         },
         orca: OrcaView {
             state,
@@ -1367,5 +1368,36 @@ fn ci_status_wire_additive() {
             "{json}"
         );
         roundtrip!(RepoRow, row);
+    }
+}
+
+#[test]
+fn daemon_info_web_round_trip() {
+    let base = DaemonInfo {
+        version: "0.0.1",
+        build: "b",
+        uptime_ms: 1,
+        ui_addr: "127.0.0.1:1",
+        ui: UiState::Ok,
+        cli_socket: "/scratch/sock",
+        starts_at_login: None,
+        orca_install_dir: None,
+        watch_journal: None,
+        read_marks: None,
+        web: None,
+    };
+    absent(&base, &["web"]);
+    roundtrip!(DaemonInfo, base.clone());
+    for (w, tag) in [
+        (WebState::Embedded, "embedded"),
+        (WebState::Placeholder, "placeholder"),
+    ] {
+        let d = DaemonInfo {
+            web: Some(w),
+            ..base.clone()
+        };
+        let json = serde_json::to_string(&d).unwrap();
+        assert!(json.ends_with(&format!(r#","web":"{tag}"}}"#)), "{json}");
+        roundtrip!(DaemonInfo, d);
     }
 }

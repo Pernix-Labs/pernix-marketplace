@@ -37,25 +37,34 @@ struct CountingAlloc;
 thread_local! {
     static ALLOCS: Cell<usize> = const { Cell::new(0) };
     static REALLOCS: Cell<usize> = const { Cell::new(0) };
+    /// Bytes requested by `alloc`, `alloc_zeroed` and `realloc` (R9.3).
+    static BYTES: Cell<usize> = const { Cell::new(0) };
 }
 
 fn bump(c: &'static std::thread::LocalKey<Cell<usize>>) {
+    add(c, 1);
+}
+
+fn add(c: &'static std::thread::LocalKey<Cell<usize>>, n: usize) {
     // `try_with`: the allocator also runs during thread-local teardown.
-    let _ = c.try_with(|c| c.set(c.get() + 1));
+    let _ = c.try_with(|c| c.set(c.get() + n));
 }
 
 // SAFETY: forwards every call unchanged to `System`, only counting on this thread.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         bump(&ALLOCS);
+        add(&BYTES, layout.size());
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         bump(&ALLOCS);
+        add(&BYTES, layout.size());
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         bump(&REALLOCS);
+        add(&BYTES, new_size);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -616,4 +625,34 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
     });
     eprintln!("healthz body x100: {a} allocs, {r} reallocs (bound 0)");
     assert_eq!((a, r), (0, 0), "healthz body clone");
+}
+
+/// R9.3: serving the 64 KiB fixture asset hands out the static bytes, no heap copy.
+#[test]
+fn serve_embedded_asset() {
+    use support::web::{FIXTURE, JS, JS_URL};
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime");
+    let h = hyper::http::HeaderMap::new();
+    let serve = || {
+        let r = pernix_api::web::serve(&FIXTURE, JS_URL, &h, false);
+        rt.block_on(r.into_body().collect())
+            .expect("body")
+            .to_bytes()
+    };
+    drop(serve());
+    let b0 = BYTES.with(Cell::get);
+    let ((a, r), body) = counted(serve);
+    let bytes = BYTES.with(Cell::get) - b0;
+    eprintln!(
+        "serve_embedded_asset (64 KiB): {a} allocs, {r} reallocs, {bytes} B (bound < 4096 B)"
+    );
+    assert_eq!(body.len(), JS.len());
+    assert_eq!(
+        body.as_ptr(),
+        JS.as_ptr(),
+        "served bytes are the static table"
+    );
+    assert!(bytes < 4096, "serve_embedded_asset allocated {bytes} B");
 }

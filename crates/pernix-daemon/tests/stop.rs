@@ -100,7 +100,7 @@ async fn stop_with_token_drains_and_commits() {
 
 /// `DaemonInfo` keys before P8 plus `startsAtLogin`'s new type only (DS4: no stop field).
 #[cfg(unix)]
-const DAEMON_KEYS: [&str; 8] = [
+const DAEMON_KEYS: [&str; 9] = [
     "build",
     "cliSocket",
     "orcaInstallDir",
@@ -109,6 +109,7 @@ const DAEMON_KEYS: [&str; 8] = [
     "uiAddr",
     "uptimeMs",
     "version",
+    "web",
 ];
 
 /// DS4 ruling: one exact log line per stop, nothing new in System status.
