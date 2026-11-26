@@ -27,3 +27,8 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:18:36Z note — coord 5 dispatched ctx_e15cf6ebbadc (spec-5); verify 1 waits for verify 2 (both would share the spec target dir)
 - 2026-11-26T09:20:14Z verdict — coord 2 APPROVE
 - 2026-11-26T09:20:22Z note — verify 2 notes for review: embed.rs inline check accepts data-src= (design-literal); web/ watched when dist absent
+- 2026-11-26T09:22:59Z worker_done — coord 5, sha 805a586
+- 2026-11-26T09:23:00Z verify-minted — coord 5 round 1, task task_075c8c4a5d82
+- 2026-11-26T09:23:14Z note — coord 3 dispatched ctx_8e21f3db0d4f (spec-3); verify 5 deferred (would write web/dist in spec checkout while verify 1 builds there)
+- 2026-11-26T09:27:51Z verdict — coord 1 APPROVE
+- 2026-11-26T09:31:44Z verdict — coord 5 APPROVE
