@@ -35,3 +35,7 @@ run: run_3f311a80c91b
 - 2026-11-26T05:11:35Z verdict — coord 3 APPROVE
 - 2026-11-26T05:11:46Z note — coord 3 approved; coord 4 dispatched (spec-4)
 - 2026-11-26T05:14:32Z note — coord 4 question msg_2e84a2395d48 (last.txt line form): answered O1 (C, design-level)
+- 2026-11-26T05:29:13Z note — coord 4 commit blocked by comment hook (21 lines in generated opencode/plugin.ts); ask msg_6f29e4e9d470 to foreman
+- 2026-11-26T05:29:46Z note — foreman ruling msg_6f29e4e9d470: O1 [comment-verbosity-ok] for coord 4 + /pernix/** linguist-generated in .gitattributes; sent to ctx_2e3e87097219
+- 2026-11-26T05:30:41Z note — coord 4 failed: permission check refused .gitattributes linguist-generated edit; staged in spec-4 (17 files); ask msg_d9b8cbc96dcb
+- 2026-11-26T05:30:47Z note — coord 5 dispatched (spec-5)
