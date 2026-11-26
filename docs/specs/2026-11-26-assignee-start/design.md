@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-26T13:09:28Z
-updatedAt: 2026-11-26T17:34:34Z
-approvedAt: 2026-11-26T17:34:34Z
+updatedAt: 2026-11-26T18:10:28Z
+approvedAt: 2026-11-26T18:10:28Z
 ---
 
 # Design: Assignee start (agent matrix, liveness join, start request, `pernix item start`)
@@ -19,7 +19,10 @@ Four parts, one PR, crates + regenerated `web/src/api` + granted compile-only we
 3. **Start flow** (`pernix-cli` incl. its own writer + new CLI-only route `POST /api/items/{id}/start`): daemon checks, takes a start lease and plans, CLI spawns `orca orchestration worker-start`, daemon records the receipt. Daemon never spawns it.
 4. **Liveness** (`pernix-engine/src/liveness.rs`): joins open assignments to Orca rows on Orca change, fills `Observations`, serves `liveness` on views. Nothing written to items.
 
-Isolated provisional units (Q1, Q4, Q5) are tagged **PROVISIONAL Qn** wherever they appear; each lives in one small unit (table "Provisional units"). Q2, Q7, Q12 are ruled (revision 2, R-2).
+Isolated provisional units (Q1, Q4, Q5) were tagged **PROVISIONAL Qn**; all are ruled (Q2, Q7, Q12 by R-2; Q1, Q4, Q5 by R-3). Revision 3 adds parts 5 and 6, specified in "Revision 3" below; open choices there are FD1-FD14.
+
+5. **Orca-read matrix** (C1 rev 3, C13, C14): agents and per-model efforts read by the daemon's Orca reader; fallback "agent only", never blocks a start.
+6. **In-progress item limit** (C15, C16): the running cap stored, settable, global; `pernix item start` exit 22 at the limit; `--force`.
 
 ## Rulings
 
@@ -37,17 +40,148 @@ Foreman, 2026-11-26 (verbatim quote in the task brief). Effect on this design:
 | Q2 (R-2) | msg_9c97b43c985f, human: "Ideally I want no restrictions. Just claude opus or fable being recommended for orchestration roles"; foreman: no stage gate at all | Stage gate removed: `AgentEntry.stages`, `AgentEntryView.stages`, `stage_allowed` dropped, `P::AgentSet` checks membership only (D1). Display-only marker D13. |
 | Q7 (R-2) | msg_9c97b43c985f: rec a2 + b1 confirmed | C3 restart, C5 `attention_events` no longer provisional. |
 | Q12 (R-2) | msg_9c97b43c985f: names as proposed | C11 names final (`agents`, `item request-start`, `item cancel-start`, `item start --restart --cause`). Actors of request/cancel stay PROVISIONAL Q4/Q5. |
+| R-3 | msg_83b0d0fcdfd6 (human final answers; verbatim in requirements Rulings): Q1 O2 read from Orca; Q2 confirmed, marker on families opus/fable; Q4/Q5 H+FM request and cancel, FM spawns, `waiting: foreman`; new in-progress limit + `--force` | Section "Revision 3": C1 rev 3, C13-C16, D14-D19, FD1-FD14. `REQUEST_BY`/`CANCEL_BY` = H\|FM, `may_spawn` = FM, `start_request_flag` = (`WaitingForeman`, `StartRequested`). D1 superseded. |
 | R-L | msg_ca56c6e6427b: in-memory per-item start lease from check phase; released by record or CLI failure report; expires after kill bound + margin; second check refused, exit 10, no spawn; exit 21 only for spawned-but-record-failed | D12; C8 phases `check` / `record` / `abort`; refusal reuses `RuleError::AssignmentOpen` (requirements R5.3-R5.10). |
 
-## Provisional units (pending human answers)
+## Provisional units (all ruled)
 
-Foreman asks the human in a thread. Each answer changes only its unit (+ its tests). Tasks for these units wait for the relayed answer.
-
-| Q | Provisional choice (rec) | Unit (only place it lives) |
+| Q | Ruling | Unit |
 |---|---|---|
-| Q1 matrix content | O1: claude, codex, opencode, antigravity (D1). Investigation running (R-2): Orca may expose agent/model lists, so the matrix may become read-from-Orca or hybrid | `pernix-rules/src/matrix.rs` `const MATRIX` |
-| Q4 who spawns | O1: foreman only | `pernix-rules/src/start.rs` `fn may_spawn(roles) -> bool` |
-| Q5 request rules | (a) H requests, (b) H + FM cancel, (c) `waiting: foreman` | `pernix-rules/src/start.rs` `REQUEST_BY`, `CANCEL_BY`; `pernix-rules/src/flags.rs` `fn start_request_flag()` |
+| Q1 matrix content | R-3: read from Orca (FD1-FD6) | `pernix-rules/src/matrix.rs` `Matrix` + C13, C14 |
+| Q4 who spawns | R-3: foreman only | `pernix-rules/src/start.rs` `fn may_spawn(roles) -> bool { roles.contains(Role::FM) }` |
+| Q5 request rules | R-3: (a) H and FM, (b) H and FM, (c) `waiting: foreman` | `pernix-rules/src/start.rs` `REQUEST_BY`, `CANCEL_BY` (= H\|FM); `pernix-rules/src/flags.rs` `fn start_request_flag()` |
+
+## Revision 3 (ruling R-3, foreman msg_83b0d0fcdfd6)
+
+Three changes. Tasks 1-9, 11 done; 14, 15 run from their unchanged blocks. New parts wait for the foreman's approval of rev 3; parts that also wait on a decision below are **FD-held** in tasks.md.
+
+1. **Orca-read matrix** (R12): the const placeholder is replaced by a matrix the daemon builds from two read-only Orca rows; the task-11 accessors become the swap point (D14).
+2. **Request actors** (R-3 Q4/Q5): `REQUEST_BY = H|FM`, `CANCEL_BY = H|FM` (task-3 scaffold values, now ruled), `may_spawn` = FM only, flag `waiting: foreman` / `start-requested` (C2, C4 rec confirmed). Human clarification on Spec assignees: nothing to build; C6 prompt stays neutral (it already says only "Do the work the description asks").
+3. **In-progress item limit** (R13): the existing running cap made stored, settable and global, enforced with its own CLI exit code, overridden by `--force` (D17-D19).
+
+### Pending foreman decisions (rec first; each decides only its unit)
+
+| FD | Question | Options | Rec | Unit / tasks |
+|---|---|---|---|---|
+| FD1 | Who reads Orca for the matrix | O1 daemon through the `pernix-orca` reader (new read-only rows, no new spawn kind: the CLI fallback is the reader's existing `orca` child); O2 the CLI spawns `orca` per read | **O1**: rules run in the daemon (UI create/edit/start must check against it); the reader already owns Orca reads, discovery, backoff, shape errors | C13, C14 / 10.1, 10.3 |
+| FD2 | Agent source | O1 socket `preflight.installedAgents` (params `{}`) with CLI fallback `orca agent installed --json` (documented, shape seen in probe F1); a socket shape error routes to the CLI through the existing `shape_routes_to_cli_until_reprobe` path; O2 CLI-only row (needs a new "always CLI" route mode); O3 socket only | **O1**: provable today on the CLI path; socket used if it answers | C13 / 10.1 |
+| FD3 | Model/effort source | O1 RPC `agentSession.modelCatalog`, one call per installed agent, params `{"agent":"<id>"}` only (the capability-gated `savedOnly`/`relist`/`waitForListing` never sent); no new dependency; fully exercised against the in-repo fake runtime; live reachability with Pernix's token (permission "workspace") unproven -> MT-MATRIX-1; O2 cache file `agent-model-catalog.db` through a SQLite crate (`rusqlite` bundled): **new dependency, needs an explicit question**; shape seen by the foreman (schema_version 3) but no contract; O3 same file through the system `sqlite3 -readonly -json` (no crate; macOS only for sure; a new spawned tool in the daemon); O4 own read-only SQLite page parser (no dependency, ~400 lines, misses WAL frames until checkpoint) | **O1**, with O2 as the follow-up question only if MT-MATRIX-1 shows the RPC refused. Either failure mode is safe: no catalog -> agent only (R12.7) | C13 / 10.1 |
+| FD4 | Refresh policy | O1 both rows on tier T2b (every 300 s while the socket answers, CLI floor 1800 s), plus at reader start; catalog calls only for agents in the latest installed list; O2 O1 + `pernix agents --refresh` (read-now; new CLI flag) | **O1**: no new flag; model lists change rarely | C13 / 10.1 |
+| FD5 | Last-good persistence | O1 save `<data>/agents.json` (tmp + fsync + rename, `roots.rs` `write_atomic`) on every `source: orca` change; load at start as `stale`; O2 memory only (restart while Orca is down -> `unavailable`) | **O1**: same pattern as `<data>/repos` (R12.2 of engine-api) | C14 / 10.3 |
+| FD6 | Stored model no longer listed, `source: orca` | O1 start anyway, stored id passed as `--model` (Orca passes unknown ids through, probe F5), warning line; O2 refuse before spawn: `Preconditions` (`ModelSet` failed, primary `ModelMissing`), CLI prints the listed models and `pernix item edit <id> --model <m>`, exit 10; O3 start without `--model` (agent default), warning | **O2**: clear refusal with a one-command fix; never applies in `stale` / `agents-only` / `unavailable`, which start (R12.8), so a broken Orca read never blocks | C1 rev 3 / 10.2, 10.3 |
+| FD7 | What counts toward the limit | O1 today's rule (model-rules R5.8: active statuses Specifying..PR, not report-only, not human-assigned); O2 items in Specifying or In Progress with an open agent assignment; O3 any item with an open agent assignment | **O2** (foreman lean): counts the workers `pernix item start` starts; in all options live start leases of other items also count (D18) | C15 / 18 |
+| FD8 | Default limit | O1 3; O2 2 (today's per-repo default) | **O1** (foreman lean) | C15 / 18 |
+| FD9 | Scope | O1 global per daemon; O2 per repo (today); O3 per project | **O1** (foreman lean): one number for the human and the foreman | C15 / 18 |
+| FD10 | Storage | O1 `<data>/settings.json` `{"inProgressLimit":n}`, machine-local, never committed (K16: only item files go to git), atomic write; absent = default; daemon `--cap` flag stays as the default when absent; O2 committed per-repo `.pernix/` config (conflicts with global scope, churns git); O3 daemon flag only (today; not settable at runtime: fails R-3) | **O1** | C15 / 18 |
+| FD11 | Who reads / sets | O1 read: everyone; set: H (UI route, CLI) and FM (CLI); refusal `ActorNotAllowed { action: Override }` (existing members; the limit is what `Override` of capacity bypasses); O2 set: any verified actor | **O1**. Setting writes no item history (not an item); daemon log line `limit in-progress <old> -> <new> by <actor>` | C15, C16 / 18, 19 |
+| FD12 | `--force` vs `--capacity-override <reason>` | O1 `--force` replaces it (flag removed; tests and docs change; reason lost); O2 `--force` alias with a fixed reason; O3 `--force [--reason <text>]`, default reason `in-progress limit overridden (--force)`; `--capacity-override <reason>` kept as the long form, mutually exclusive with `--force`; both set `StartArgs.capacity_override` (wire unchanged) | **O3**: one concept, existing tests keep their meaning, the audit line keeps a reason. History: existing `Op::Override { of: Capacity, reason }`, event actor = caller (names the caller and that the limit was overridden) | C16 / 19 |
+| FD13 | Views expose count + limit | O1 `GET /api/limit` + optional `Board.inProgress?` and `SystemStatus.inProgress?` (`InProgressView { count, limit }`); O2 route only | **O1** (foreman lean), additive | C16 / 19 |
+| FD14 | CLI names | O1 `pernix limit [--json]`, `pernix limit set <n>`; O2 `pernix system limit [--set <n>]` | **O1** | C16 / 19 |
+
+### C1 rev 3 Matrix as runtime data — `pernix-rules/src/matrix.rs`, `board.rs` (D14)
+```rust
+pub enum MatrixSource { Orca, AgentsOnly, Stale, Unavailable }          // wire: kebab-case
+pub struct Matrix { pub source: MatrixSource, pub read_at: Option<Millis>, pub reason: Option<Box<str>>,
+                    pub agents: Box<[AgentEntry]> }
+pub struct AgentEntry { pub name: AgentName, pub label: Box<str>, pub is_default: bool,
+                        pub models: Box<[ModelEntry]> }                  // empty = no model choice
+pub struct ModelEntry { pub id: ModelName, pub label: Box<str>, pub is_default: bool,
+                        pub efforts: EffortSet, pub recommended: bool }  // id = `worker-start --model`
+impl Matrix {
+    pub fn agents(&self) -> &[AgentEntry];  pub fn agent(&self, name: &str) -> Option<&AgentEntry>;
+    pub fn check(&self, agent, model, effort, at_start: bool) -> Result<(), PreFailure>;
+    pub fn unavailable() -> Matrix;          // empty, source Unavailable
+}
+pub trait Board { /* … */ fn matrix(&self) -> &Matrix; }
+```
+- Checks: `AgentSet` passes iff agent set and (listed, or `source == Unavailable`). `ModelSet`: agent without models -> pass (no model/effort choice, R12.7); else model set, listed, effort `None` or in the model's `efforts`; unlisted model or effort fails `ModelMissing`, except `at_start` with `source != Orca` -> pass (R12.8, FD6). Create/edit always check the list when the agent has one.
+- Rule change (listed for closeout): T4/T5 "agent and model set" now passes without a model for an agent that offers no model choice (replaces the D1 `default` pseudo-model of opencode/antigravity).
+- `const MATRIX` removed from the crate; rules tests get `support::matrix()` (synthetic claude/codex/opencode rows); daemon and CLI tests compare served output with the fake runtime's catalog fixture.
+
+### C13 Catalog rows — `pernix-orca/src/method.rs`, `schema.rs`, `snapshot.rs`, `reader.rs`, `fake/` (FD1-FD4)
+- `Method::AgentsInstalled`: socket `preflight.installedAgents` `{}`, tier T2b, CLI `["agent","installed"]`, floor 1800 s. `Method::ModelCatalog`: socket `agentSession.modelCatalog`, dynamic param `agent` added by the client (precedent: `terminal.show` handle), tier T2b, no CLI path; any error, `complete: false` or listing-in-progress = no catalog for that agent this round (kept from last round if any). Calls only for agents of the latest installed list, at most 16.
+- Table freeze: `Method::COUNT` 10 -> 12, `Method::ALL` 9 -> 11 socket methods; `from_name` still refuses every other name. Changed existing tests: `crates/pernix-orca/tests/allowlist.rs` (table names and count), `crates/pernix-orca/tests/drift.rs` (`dropped` array length), `method.rs` unit tests.
+- `Snapshot.catalog: Section<Catalog>`, `Sections::CATALOG = 1 << 9`; `Catalog { agents: Box<[InstalledAgent]>, models: Box<[AgentModels]> }`. `OrcaView.sections` stays 9 entries (TS tuple unchanged); catalog age goes to `SystemStatus.agents?`.
+- Strict parsers (R12.1, R12.2): installed agents from CLI `{ok, result:{agents:[{id,name,default}]}}` or socket `{agents:[…]}`; models from `{models:[{id, label?, isDefault?, efforts?:[{value, label?}]}], complete?}`. Invalid rows -> `RowDrop` counters; unknown top-level shape -> `ProtocolReason` shape error (existing kinds).
+- Zero alloc (R12.3): rows run only on T2b; responses hashed into the reused buffers (DD4); same hash -> no publish, no change bit.
+- Fake: `fake/script.rs` serves both methods from fixture files; fixtures `tests/fixtures/orca/catalog/{installed.json, installed-cli.json, models-claude.json, models-codex.json, models-incomplete.json, bad-shape.json}`: synthetic ids (`claude`, `codex`, `opencode`; models `claude-opus-5-5`, `opus`, `fable-5-2`, `claude-sonnet-5-5`, `haiku-5-5`, `gpt-6-luna`; efforts incl. `xhigh`, `max`, `ultra` to prove the drop), no paths, scanned by `pernix-orca/tests/fixtures.rs`.
+
+### C14 Engine matrix — `pernix-engine/src/catalog.rs` (new), `core.rs`, `board.rs`, `status.rs`; `pernix-api/src/start.rs`
+- `Core.matrix: Arc<Matrix>`; rebuilt only when a publish changes `CATALOG` or the Orca state changes between up and down (source `stale`). Build: agents from installed list in Orca order; models from that agent's catalog; `recommended` per D16; source per R12.4 (worst over agents: any agent without catalog -> `agents-only`).
+- `IndexBoard` / `SnapBoard` carry the matrix (`&Matrix` / `Arc<Matrix>`) for `Board::matrix()`.
+- `GET /api/agents` JSON cached per matrix build (was: once at startup). `GET /api/system` gains `agents?: MatrixStatusView { source, readAt, reason }`.
+- Last good (FD5): `<data>/agents.json` written on each `source: orca` build whose content changed; loaded at start as `stale`; malformed file -> renamed `.bad-<ms>` (`reads.rs` pattern), `unavailable`.
+- Start plan (C8 check phase): `worker_model = Some(model id)` when the agent offers models and the item model is listed (or stale-passed); `pass_effort` when the item effort is in the model's `efforts`; agent without models -> `--agent` only; record actor model = item model, else `default`.
+
+### C15 Limit — `pernix-engine/src/limit.rs` (new), `core.rs`, `board.rs`; `pernix-rules/src/board.rs`, `table.rs`, `flags.rs`, `transition.rs`
+- `Limit { in_progress: u16 }` load/save `<data>/settings.json` (FD10). `Core::limit() -> InProgressView`, `Core::set_limit(n, actor) -> Result<InProgressView, CoreError>` (actor check FD11, range 1..=99, write then swap). `Ctx.cap` = stored limit at every site that read `cfg.cap` (7 sites in `core.rs`).
+- Count (FD7 O2, FD9 O1): `Board::running(&self, repo)` -> `Board::in_progress(&self) -> u16`; `counts_toward_cap(item)` = status Specifying or In Progress and `open_assignment(item).is_some()`; engine count + live leases whose item is not the one being checked (D18).
+- `blocked (capacity)` flag at Planned keeps its rule with the new count (global: every Planned item while full). No new flag, `Pre`, `PreFailure`, `Op`.
+
+### C16 Limit route, CLI, `--force` — `pernix-api/src/limit.rs` (new), `routes.rs`; `pernix-cli/src/cli.rs`, `build.rs`, `start.rs`, `exit.rs`, `out.rs`
+- `GET /api/limit` -> `InProgressView { count, limit }` (`On::Both`); `PUT /api/limit` body `SetLimit { inProgressLimit }` (`On::Both`; UI = H) -> `InProgressView`. `Board.inProgress?`, `SystemStatus.inProgress?` (FD13).
+- `pernix limit [--json]` (plain `in-progress: 2/3`), `pernix limit set <n>` (FD14).
+- `pernix item start --force [--reason <text>]` (FD12 O3); help: `Start even when the in-progress item limit is reached. Use only on clear human instruction, an urgent request or a blocker. Recorded in the item history with you as the actor.`
+- Exit **22** `Start::LimitReached` (D17).
+
+### Data models and wire (rev 3, additive vs main `445f39f`; PROTOCOL stays 2)
+- `AgentMatrixView` + `source: MatrixSource`, `readAt: number | null`, `reason?`. `AgentEntryView`: `name`, `label`, `isDefault`, `models` (drops `efforts`, `passEffort`). `ModelEntryView`: `id` (was `name` + `workerStart`), `label`, `isDefault`, `efforts: Effort[]`, `recommended`. All three types are new in this spec, no hand-written `web/` file imports them: additive vs main.
+- New exported types: `MatrixSource`, `MatrixStatusView`, `InProgressView`, `SetLimit` (4 new files, one commit each task, <= 8). New optional fields: `SystemStatus.agents?`, `SystemStatus.inProgress?`, `Board.inProgress?`.
+- No new member in any web-switched union (`Op`, `RuleError`, `Action`, `FlagReason`, `Pre`, `PreFailure`). `Method` names are plain strings on the wire. `PROTOCOL` stays 2: no field removed or retyped vs main.
+- No new dependency (FD3 O1). FD3 O2 would add `rusqlite`: explicit question first.
+
+### Decisions (rev 3)
+- **D14 Swap point.** Task 11's free functions `matrix::agents()`, `agent()`, `check()` become `Matrix` methods reached through `Board::matrix()` (rules) and `Core::matrix()` (api). Rejected: `Ctx.matrix` (`evaluate`, `moves`, `flags` take `board` + `cap`, not `Ctx`: wider signature change); a process-wide `RwLock<Arc<Matrix>>` behind `agents()` (mutable global in a pure crate; parallel tests race).
+- **D15 Efforts per model.** Orca lists efforts per model (haiku none, some without `xhigh`), so `efforts` moves from agent to model; `--effort` is passed only with `--model` and only when listed (Orca refuses unlisted efforts, probe F5).
+- **D16 Recommended by family.** `const RECOMMENDED: &[(&str, &[&str])] = &[("claude", &["opus", "fable"])]`. A model is recommended iff its agent matches and a token of its `id` (split on any non-alphanumeric byte, lowercase) equals a family: `claude-opus-5-5`, `opus`, `fable-5-2`, `opus[1m]` -> true; `claude-sonnet-5-5`, `haiku-5-5`, codex ids -> false. No id list; new Opus/Fable versions are marked without a release. Display only (D13 unchanged).
+- **D17 Limit exit code.** `pernix item start` (start flow check phase, and record-only form) refused with primary `CapacityFull` -> exit 22, message `In-progress item limit reached (<count>/<limit>): <id> not started. Use --force only on clear human instruction, an urgent request or a blocker.` Other refusals stay 10. Record phase refused `CapacityFull` (limit lowered after the check) -> exit 21 as today, retry command printed with `--force`.
+- **D18 Limit and the start lease.** The limit check stays in the check phase (`check_ready` evaluates `Capacity`), and the count includes live leases of other items, so two concurrent starts at limit-1 cannot both pass (R13.9). The record phase re-evaluates with its own lease excluded. `--force` travels in `StartFlowRequest.capacityOverride` for both phases (field exists).
+- **D19 Restart and requests.** `Restart` (C3) has no `Capacity` pre: never blocked (R13.8). `RequestStart` ignores capacity (R3.3): never blocked (R13.7).
+
+### Existing tests whose meaning changes (FD7 O2 + FD9 O1)
+Kept meaning: at or over the limit, `Start` of an agent assignee is refused `CapacityFull { running, cap }`; override with reason passes and records `override` of `capacity`; human assignee never counted; `blocked (capacity)` at Planned while full. Changed: what is counted (open agent assignment in Specifying / In Progress, not every active status) and scope (global, not per repo). Fixtures to update: `crates/pernix-rules/tests/support/mod.rs` test board (`running` -> `in_progress`), `crates/pernix-rules/tests/preconditions.rs::t4_t5_start`, `::several_failures_listed_with_first_as_primary`, `crates/pernix-rules/tests/flags.rs::blocked_capacity_at_planned`, `::oldest_reason_wins`, `crates/pernix-rules/tests/props.rs` (generators), `crates/pernix-rules/tests/start_request.rs::request_under_full_capacity_recorded`, `crates/pernix-engine/tests/board.rs::snap_board_answers_as_index_board`, `crates/pernix-engine/tests/core.rs` capacity fixtures, `crates/pernix-daemon/tests/board_moves.rs::board_moves_equal_item_moves_per_viewer`, `crates/pernix-daemon/tests/commands.rs::every_command_kind_happy_path_and_rejection`, `crates/pernix-store/tests/index.rs` (`counts_toward_cap`). Each change is listed in worker_done of task 18. Under FD7 O1 / FD9 O2 none of these change.
+
+### Error handling (rev 3)
+8. **Catalog unreadable / unknown shape / RPC refused:** that agent offers no model choice; `source: agents-only`; matrix read and system status say "agent only, no model/effort choice"; starts proceed with `--agent` only.
+9. **Orca down:** last value kept, `source: stale`, age served; starts proceed (stored models passed as-is).
+10. **Limit reached:** exit 22, nothing spawned, lease released at once (check refused before `lease_take`).
+11. **Settings file unwritable:** `PUT /api/limit` -> `Store` error, value unchanged; malformed file at start -> renamed `.bad-<ms>`, default used, daemon log line.
+
+### Testing (rev 3)
+- Unit: catalog parsers over fixtures (strict shape, drops, effort mapping); family marker table; matrix source states; `Matrix::check` per source and `at_start`; limit load/save/range; count rule; leases in the count.
+- Integration: daemon `/api/agents` per source (fake runtime serving, refusing, bad shape, down); `/api/limit` actors and range; views; CLI `pernix agents` fallback line, `pernix limit`, start at limit (exit 22, no spawn), `--force` (history line, actor), concurrent starts on two items, fallback start argv `--agent` only, unlisted model fix text.
+- Manual (human only, never an agent): **MT-MATRIX-1** `orca agent installed --json` and, from the foreman terminal, `pernix agents --json` against the real daemon: `source` is `orca`, claude models match Orca Settings; if `agents-only`, read the daemon log reason (RPC refused -> FD3 O2 question). **MT-MATRIX-2** quit Orca: `pernix agents` shows `stale` with age, a Planned item still starts after Orca is back; restart the daemon with Orca quit: `stale` from the last-good file.
+
+| AC | Test |
+|---|---|
+| R1.1 | `crates/pernix-engine/tests/catalog.rs::matrix_built_from_catalog` (rev 3, replaces `matrix_content_matches_ruling`) |
+| R1.8 | `crates/pernix-rules/tests/matrix.rs::recommended_by_family` (+ `recommended_marker_display_only`) |
+| R12.1 | `crates/pernix-orca/tests/catalog.rs::installed_agents_strict_shape` |
+| R12.2 | `crates/pernix-orca/tests/catalog.rs::model_catalog_strict_shape` |
+| R12.3 | `crates/pernix-orca/src/schedule.rs` unit `catalog_rows_ride_t2b`; `crates/pernix-daemon/tests/alloc.rs` (existing) |
+| R12.4 | `crates/pernix-engine/tests/catalog.rs::matrix_source_states` |
+| R12.5 | `crates/pernix-engine/tests/catalog.rs::last_good_survives_restart` |
+| R12.6 | `crates/pernix-daemon/tests/agents.rs::matrix_read_reports_source`, `crates/pernix-cli/tests/agents.rs::agents_fallback_line` |
+| R12.7 | `crates/pernix-rules/tests/matrix.rs::no_model_choice_passes_start`, `crates/pernix-cli/tests/item_start.rs::fallback_start_agent_only` |
+| R12.8 | `crates/pernix-rules/tests/matrix.rs::unlisted_model_per_source`, `crates/pernix-cli/tests/item_start.rs::unlisted_model_prints_fix` |
+| R12.9 | none: MT-MATRIX-1, MT-MATRIX-2 |
+| R13.1 | `crates/pernix-engine/tests/limit.rs::limit_default_set_and_restart` |
+| R13.2 | `crates/pernix-daemon/tests/limit.rs::limit_route_read_set_actors`, `crates/pernix-cli/tests/limit.rs::limit_read_and_set` |
+| R13.3 | `crates/pernix-engine/tests/limit.rs::count_rule` |
+| R13.4 | `crates/pernix-cli/tests/item_start.rs::limit_reached_warns_exit_22` |
+| R13.5 | `crates/pernix-cli/tests/item_start.rs::force_starts_and_records_override` |
+| R13.6 | `crates/pernix-cli/tests/item_start.rs::force_help_text` |
+| R13.7 | `crates/pernix-rules/tests/start_request.rs::request_under_full_capacity_recorded` (existing) |
+| R13.8 | `crates/pernix-rules/tests/start_request.rs::restart_ignores_limit` |
+| R13.9 | `crates/pernix-cli/tests/item_start.rs::concurrent_starts_respect_limit`, `crates/pernix-engine/tests/limit.rs::leases_count_toward_limit` |
+| R13.10 | `crates/pernix-daemon/tests/limit.rs::views_carry_count_and_limit` |
+| R13.11 | `crates/pernix-cli/tests/parity.rs` (existing, `limit` rows) |
+
+### Risks (rev 3)
+- **RK6** `agentSession.modelCatalog` may refuse Pernix's token (permission "workspace") or change in any Orca release (internal RPC). Effect bounded: agent only (R12.7). MT-MATRIX-1; FD3 O2 as the next question.
+- **RK7** Global limit flags every Planned item `blocked (capacity)` while full (today: per repo). Accepted under FD9 O1; noted for W4.
+- **RK8** Model ids longer than 32 bytes would be dropped by `ModelName`; the probe's ids fit. A drop is counted in `RowDrop` and visible in the daemon log.
+
 
 ## Code Reuse Analysis
 
@@ -281,7 +415,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 
 ## Decisions
 
-- **D1 Matrix content — PROVISIONAL Q1 (O1); no stage column (Q2, R-2); `recommended` ruled (R-2, D13).**
+- **D1 Matrix content — superseded by R-3 (matrix read from Orca, C1 rev 3, C13, C14). Kept for history; no task builds this table.**
 
   | agent | models (display -> `--model`) | recommended | efforts | pass effort |
   |---|---|---|---|---|
@@ -337,7 +471,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
   - Why per-model bool: the human named models (Opus, Fable), not agents, so it sits on the model entry; one bool needs no new type, enum or union member, so 0 new generated files. Rejected: per-model `roles: Vec<Role>` hint (new role enum = new generated file and union for a single value "orchestration"; no consumer for other roles); per-agent marker (would also mark sonnet and haiku).
   - Wire: `ModelEntryView` gains `recommended`; `AgentEntryView` loses `stages`. Both types are new in this spec (absent on main `445f39f`) and no hand-written `web/` file imports them, so both edits are additive vs main and `PROTOCOL` stays 2.
   - Generated TS: `web/src/api/ModelEntryView.ts` (adds `recommended: boolean`), `web/src/api/AgentEntryView.ts` (drops `stages`, drops the `Status` import). 0 new files, entry chunk unchanged (types only).
-  - Q1 coupling: the placeholder matrix holds no `fable-5.2` yet; the Q1 content task sets `recommended` on `fable-5.2` when it adds it. If Q1 makes the matrix read-from-Orca, the marker becomes a name match on the served model list; re-planned with Q1.
+  - Q1 coupling (R-3): the marker keys on model families of the Orca-read list (D16), not on fixed ids.
 - **D11 Commits of generated TS.** New exported files: `LiveState`, `LivenessView`, `StartRequestView`, `RestartArgs`, `AgentMatrixView`, `AgentEntryView`, `ModelEntryView` (7, + edited `Op`, `FlagReason`, `CommandKind`, `CmdTag`, `ItemView`, `AssignmentView`, `BoardEntry`). Start-route types are not exported (CLI-only). Two commits by task boundary (matrix 3; request/restart/liveness 4), each <= 8. Revision 2 (D13): edits only, 0 new files.
 
 ## Wire changes (all additive; PROTOCOL stays 2)
@@ -376,6 +510,8 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 - Flag `waiting-foreman` reason `start-requested` (age = `at`).
 - Refusal texts the UI shows: `preconditions` with `agent-set` / `model-set` failing = "Agent and model must come from the Pernix agent matrix" (CLI wording; web `pre.ts` keeps "An agent" / "A model" until W4); `actor-not-allowed` action `start` = "Only you can request a start" / "Only the foreman starts workers"; `nothing-held` on cancel = "No start request to cancel"; `assignment-open` = "Already assigned".
 - Watch line: `<id> assign <key>/<n> by=<actor> start-requested <agent>·<model> | run: pernix item start <id>`.
+- Rev 3: `AgentMatrixView.source` (`orca | agents-only | stale | unavailable`), `readAt`, `reason`; show "agent only, no model/effort choice" for an agent with `models: []`; model picker from `ModelEntryView.id`/`label`, effort picker from that model's `efforts`; `SystemStatus.agents?` for the system page.
+- Rev 3 limit: `GET /api/limit` -> `InProgressView { count, limit }`; `PUT /api/limit` body `SetLimit { inProgressLimit }` (1..=99; refusal `actor-not-allowed` action `override` = "Only you or the foreman can change the limit"); `Board.inProgress?`, `SystemStatus.inProgress?`; Start button stays a request (never blocked by the limit).
 
 ## Testing Strategy
 
@@ -488,7 +624,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 
 ## Pending product answers
 
-Not design questions: the foreman asks the human (Q1, Q4, Q5; Q2, Q7, Q12 ruled R-2). Units listed in "Provisional units". Implementation tasks for those units wait for the relayed answers.
+All product questions ruled (R-2, R-3). Open: foreman decisions FD1-FD14 (section "Revision 3"); FD-held tasks wait for them.
 
 ## Links
 
