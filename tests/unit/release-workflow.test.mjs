@@ -1,0 +1,179 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// Line-structural checks: the repo has no YAML parser and adds none (design "Testing Strategy").
+const REPO = fileURLToPath(new URL('../../', import.meta.url))
+const WORKFLOW = '.github/workflows/release.yml'
+const text = readFileSync(join(REPO, WORKFLOW), 'utf8')
+const lines = text.split('\n')
+
+// Built from parts so this file never holds the literals it scans for.
+const NAME = 'pernix' + '-releases'
+const ALLOWED = ['actions/checkout', 'actions/upload-artifact', 'actions/download-artifact']
+
+// Files this spec adds (tasks.md Files lists); ones a later task has not landed yet are skipped.
+const SPEC_FILES = [
+  '.github/workflows/release.yml',
+  'tests/unit/release-workflow.test.mjs',
+  'xtask/src/release.rs',
+  'xtask/tests/cli.rs',
+  'tests/fixtures/release/manifest.txt',
+  'src/pernix/bin/manifest.txt',
+  'src/pernix/bin/pernix-bootstrap',
+  'src/pernix/bin/pernix-bootstrap.ps1',
+  'src/pernix/hooks/bin/bootstrap.sh',
+  'src/pernix/hooks/bin/pernix-bin.sh',
+  'tests/integration/bootstrap.test.mjs',
+  'tests/integration/bootstrap-ps1.test.ps1',
+  'pernix/bin/manifest.txt',
+  'pernix/agy/bin/manifest.txt',
+  'pernix/bin/pernix-bootstrap',
+  'pernix/agy/bin/pernix-bootstrap',
+  'pernix/bin/pernix-bootstrap.ps1',
+  'pernix/agy/bin/pernix-bootstrap.ps1',
+  'pernix/hooks/bin/bootstrap.sh',
+  'pernix/hooks/bin/pernix-bin.sh',
+  'pernix/agy/hooks/bin/bootstrap.sh',
+  'pernix/agy/hooks/bin/pernix-bin.sh',
+  'docs/specs/2026-11-26-release-bootstrap/ci-evidence.md',
+  'docs/test-cases/product/MT-REL-1-first-tag.md',
+]
+
+const indent = (l) => l.length - l.trimStart().length
+
+// Top-level key -> its block lines (excluding the key line).
+function block(key) {
+  const i = lines.findIndex((l) => l === `${key}:` || l.startsWith(`${key}: `))
+  assert.ok(i >= 0, `top-level ${key} missing`)
+  const out = []
+  for (let j = i + 1; j < lines.length && (lines[j] === '' || indent(lines[j]) > 0); j++) out.push(lines[j])
+  return { head: lines[i], body: out }
+}
+
+// Job name -> its lines, from the jobs block (jobs at indent 2).
+function jobs() {
+  const out = new Map()
+  let cur = null
+  for (const l of block('jobs').body) {
+    const m = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(l)
+    if (m) out.set((cur = m[1]), [])
+    else if (cur) out.get(cur).push(l)
+  }
+  return out
+}
+
+// Every `run:` command, folding `run: |` blocks.
+function runs() {
+  const out = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)(?:- )?run:\s*(.*)$/.exec(lines[i])
+    if (!m || m[2] === '') continue // `defaults: run:` mapping, not a command
+    if (m[2] === '|' || m[2] === '>') {
+      const base = indent(lines[i])
+      for (let j = i + 1; j < lines.length && (lines[j] === '' || indent(lines[j]) > base); j++) {
+        if (lines[j].trim()) out.push(lines[j].trim())
+      }
+    } else out.push(m[2])
+  }
+  return out
+}
+
+test('tag push is the only trigger', () => {
+  const on = block('on')
+  assert.equal(on.head, 'on:')
+  assert.deepEqual(
+    on.body.filter((l) => l.trim()),
+    ['  push:', "    tags: ['v[0-9]+.[0-9]+.[0-9]+']"],
+  )
+  for (const t of ['pull_request', 'schedule', 'workflow_dispatch', 'branches:']) {
+    assert.ok(!text.includes(t), `found ${t}`)
+  }
+})
+
+test('uses pinned to the three allowed actions', () => {
+  const uses = lines.filter((l) => /^\s*(- )?uses:/.test(l))
+  assert.ok(uses.length > 0)
+  const seen = new Set()
+  for (const l of uses) {
+    const m = /^\s*(?:- )?uses: ([^@\s]+)@([0-9a-f]{40}) # v\d+\.\d+\.\d+$/.exec(l)
+    assert.ok(m, `not pinned: ${l.trim()}`)
+    assert.ok(ALLOWED.includes(m[1]), `action not allowed: ${m[1]}`)
+    seen.add(m[1])
+  }
+  assert.deepEqual([...seen].sort(), [...ALLOWED].sort())
+})
+
+test('every job has timeout-minutes', () => {
+  const js = jobs()
+  assert.deepEqual([...js.keys()], ['tag', 'build', 'publish'])
+  for (const [name, body] of js) {
+    assert.ok(
+      body.some((l) => /^ {4}timeout-minutes: \d+$/.test(l)),
+      `${name} lacks timeout-minutes`,
+    )
+  }
+})
+
+test('permissions read only', () => {
+  const p = lines.filter((l) => /^\s*permissions:/.test(l))
+  assert.deepEqual(p, ['permissions:'], 'only the top-level permissions block')
+  assert.deepEqual(block('permissions').body.filter((l) => l.trim()), ['  contents: read'])
+  // The release token appears once, as GH_TOKEN on the gh release step.
+  const tok = lines.filter((l) => l.includes('secrets.'))
+  assert.deepEqual(tok.map((l) => l.trim()), ['GH_TOKEN: ${{ secrets.PERNIX_RELEASES_TOKEN }}'])
+  const i = lines.indexOf(tok[0])
+  assert.ok(lines[i - 1].trim() === 'env:' && lines[i - 2].includes('run: gh release create '))
+  assert.ok(lines[i - 2].includes('--repo "$RELEASE_REPO"'))
+})
+
+test('no PERNIX_LIVE_SVC', () => {
+  assert.ok(!text.includes('PERNIX_LIVE_SVC'))
+})
+
+test('every cargo run is cargo xtask', () => {
+  const cargo = runs().filter((r) => /\bcargo\b/.test(r))
+  assert.ok(cargo.length >= 4)
+  for (const r of cargo) {
+    assert.match(r, /^cargo xtask (tag-check|dist|sums|manifest) /, r)
+  }
+  for (const cmd of ['tag-check', 'dist', 'sums', 'manifest']) {
+    assert.ok(cargo.some((r) => r.startsWith(`cargo xtask ${cmd} `)), `missing ${cmd}`)
+  }
+  // Anything else is toolchain setup or the gh release step.
+  for (const r of runs().filter((r) => !/\bcargo\b/.test(r))) {
+    assert.match(r, /^(rustup toolchain install|rustup target add \$\{\{ matrix\.target \}\}|gh release create )/, r)
+  }
+})
+
+test('url_base_single_place', () => {
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+  // Specs and other docs record the decision; the rule covers source, script and workflow files (R1.10).
+  const hits = []
+  for (const f of files) {
+    if (f.startsWith('docs/') || f.endsWith('/manifest.txt') || f === 'manifest.txt') continue
+    const p = join(REPO, f)
+    if (!existsSync(p)) continue
+    const lns = readFileSync(p, 'utf8').split('\n')
+    lns.forEach((l, n) => {
+      if (l.includes(NAME)) hits.push(`${f}:${n + 1}: ${l.trim()}`)
+    })
+  }
+  const env = `  RELEASE_REPO: Pernix-Labs/${NAME}`
+  assert.deepEqual(hits, [`${WORKFLOW}:${lines.indexOf(env) + 1}: ${env.trim()}`])
+})
+
+test('no_private_literals', () => {
+  const bad = [/\/Users\//, /C:\\Users\\[A-Za-z]/, new RegExp('gh' + 'p_'), new RegExp('github' + '_pat_')]
+  for (const f of SPEC_FILES) {
+    const p = join(REPO, f)
+    if (!existsSync(p)) continue
+    const body = readFileSync(p, 'utf8')
+    for (const re of bad) assert.ok(!re.test(body), `${f} matches ${re}`)
+  }
+})
