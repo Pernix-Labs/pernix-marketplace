@@ -39,7 +39,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PeerClass};
-use crate::{headers, sse, start, upload, watch, web};
+use crate::{headers, limit, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -196,6 +196,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/repos/login", On::Both),
     r("PUT", "/api/logins", On::Both),
     r("GET", "/api/agents", On::Both),
+    r("GET", "/api/limit", On::Both),
+    r("PUT", "/api/limit", On::Both),
     r("POST", "/api/daemon/stop", On::Cli),
 ];
 
@@ -236,6 +238,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/logins", put(logins))
         .route("/api/daemon/stop", post(daemon_stop))
         .route("/api/agents", get(start::agents))
+        .route("/api/limit", get(limit::get).put(limit::put))
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -1281,7 +1284,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 29);
+        assert_eq!(ROUTES.len(), 31);
     }
 
     #[test]

@@ -34,7 +34,7 @@ impl Local {
     }
 }
 
-/// `pernix item start` outcomes after the check phase (D8).
+/// `pernix item start` outcomes after the check phase (D8), and the limit refusal (D17).
 #[allow(clippy::enum_variant_names, reason = "design names (D8)")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
@@ -42,6 +42,8 @@ pub enum Start {
     StartFailed,
     /// A worker started but its record phase failed; board not updated.
     StartedNotRecorded,
+    /// Refused at the in-progress item limit (D17); nothing started.
+    LimitReached,
 }
 
 impl Start {
@@ -49,6 +51,7 @@ impl Start {
         match self {
             Start::StartFailed => 20,
             Start::StartedNotRecorded => 21,
+            Start::LimitReached => 22,
         }
     }
 }
@@ -104,5 +107,6 @@ mod tests {
         }
         assert_eq!(Start::StartFailed.code(), 20);
         assert_eq!(Start::StartedNotRecorded.code(), 21);
+        assert_eq!(Start::LimitReached.code(), 22);
     }
 }

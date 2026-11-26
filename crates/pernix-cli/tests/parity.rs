@@ -65,7 +65,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 29);
+    assert_eq!(ROUTES.len(), 31);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -202,7 +202,8 @@ fn every_form_route_is_in_routes() {
 /// Leaf word paths of the clap tree (`help` subcommands included).
 fn leaves(cmd: &clap::Command, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
     let subs: Vec<_> = cmd.get_subcommands().collect();
-    if subs.is_empty() {
+    // A command whose subcommand is optional (`limit` / `limit set`) is a form of its own.
+    if subs.is_empty() || (!path.is_empty() && !cmd.is_subcommand_required_set()) {
         out.push(path.clone());
     }
     for s in subs {
@@ -351,5 +352,42 @@ fn assignee_start_forms() {
             .collect();
         assert_eq!(rows.len(), 1, "{words:?}: {rows:?}");
         assert_eq!((rows[0].words, rows[0].group), (words, group));
+    }
+}
+
+/// R13.11, FD14: `limit` reads and `limit set <n>` writes the limit route, one form each.
+#[test]
+fn limit_forms() {
+    let env = pernix_cli::Env::default();
+    for (words, route, body) in [
+        (&["limit"][..], ("GET", "/api/limit"), None),
+        (
+            &["limit", "set"],
+            ("PUT", "/api/limit"),
+            Some(r#"{"inProgressLimit":3}"#),
+        ),
+    ] {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on == On::Both && (r.method, r.path) == route)
+        );
+        let rows: Vec<_> = FORMS.iter().filter(|f| f.route == Some(route)).collect();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].words, words);
+        let args = std::iter::once("pernix")
+            .chain(words.iter().copied())
+            .chain(body.map(|_| "3"))
+            .map(Into::into);
+        let cli = pernix_cli::cli::parse(args).expect("parses");
+        let plan = pernix_cli::build::plan(&cli.cmd, &cli.global, &env).expect("plans");
+        match (plan.steps.as_slice(), body) {
+            ([pernix_cli::build::Step::Read(r)], None) => assert_eq!((r.method, r.path), route),
+            ([pernix_cli::build::Step::Mutate { route: r, body: b }], Some(want)) => {
+                assert_eq!((r.method, r.path), route);
+                assert_eq!(String::from_utf8_lossy(&b.json), want);
+            }
+            other => panic!("{words:?}: {other:?}"),
+        }
     }
 }

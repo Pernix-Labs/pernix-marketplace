@@ -153,6 +153,7 @@ pub fn build<'a>(
             read_at: core.matrix().read_at,
             reason: core.matrix().reason.as_deref().map(Cow::Borrowed),
         }),
+        in_progress: Some(core.in_progress_view()),
     }
 }
 

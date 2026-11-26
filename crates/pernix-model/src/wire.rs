@@ -127,6 +127,22 @@ pub struct LoginsRequest {
     pub logins: Box<[Box<str>]>,
 }
 
+/// `PUT /api/limit` (assignee-start C16).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetLimit {
+    pub in_progress_limit: u16,
+}
+
+/// In-progress item count and limit (R13.10): `GET`/`PUT /api/limit`, board, system status.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InProgressView {
+    pub count: u16,
+    pub limit: u16,
+}
+
 // ---- small responses ----
 
 /// `GET /healthz` (R7).
@@ -461,6 +477,13 @@ impl CmdTag {
 pub struct Board<'a> {
     pub entries: Vec<BoardEntry<'a>>,
     pub at: Millis,
+    #[serde(
+        rename = "inProgress",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub in_progress: Option<InProgressView>,
 }
 
 /// One board card (R2.5).
@@ -1262,6 +1285,13 @@ pub struct SystemStatus<'a> {
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub agents: Option<MatrixStatusView<'a>>,
+    #[serde(
+        rename = "inProgress",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub in_progress: Option<InProgressView>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

@@ -1106,6 +1106,7 @@ impl Core {
             wire::Board {
                 entries,
                 at: self.cfg.clock.now(),
+                in_progress: Some(self.in_progress_view()),
             },
             out,
         );
@@ -2160,6 +2161,14 @@ impl Core {
     /// In-progress item limit (R13.1).
     pub fn limit(&self) -> u16 {
         self.limit
+    }
+
+    /// Count and limit as the views carry them (R13.10).
+    pub fn in_progress_view(&self) -> wire::InProgressView {
+        wire::InProgressView {
+            count: self.in_progress(),
+            limit: self.limit,
+        }
     }
 
     /// In-progress count over the whole daemon (R13.3) plus every live start lease.
