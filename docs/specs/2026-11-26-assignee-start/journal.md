@@ -146,3 +146,7 @@ run: run_5b283a995bc1
 - 2026-11-26T19:15:39Z worker_done — coord 15, sha 412b41ff9b885eb38515db9faea771fd7996c093, restart command, restart requests, lease covers Restart, --restart --cause, RestartArgs.ts; compile-forced edits outside Files
 - 2026-11-26T19:15:40Z verify-minted — coord 15 round 1, task task_9e80b9f6d577
 - 2026-11-26T19:15:50Z note — coord 15 merged (412b41f); verify 15 task_9e80b9f6d577 (spec-15v); coord 21 ctx_bbd21fcfbae1 (spec-21). Gap for task 13: ItemView.startRequest never filled by the engine (R3.8)
+- 2026-11-26T19:35:35Z worker_done — coord 21, sha 78965b7f2812493e71272c9f8736472a3f7e4dcb, 1.4.278 fixtures, failure line + residual, non-ready recorded with warning, outcome_unknown attention, pins; flaky child_env_inherited_and_timeout (pre-existing, task 9)
+- 2026-11-26T19:35:35Z verify-minted — coord 21 round 1, task task_bc62e0a6bcb2
+- 2026-11-26T19:35:35Z note — coord 21 merged (78965b7); verify 21 task_bc62e0a6bcb2 queued; flaky test crates/pernix-cli/tests/item_start.rs::child_env_inherited_and_timeout (fake orca killed at 300 ms before it logs; fails on pre- and post-21 source): verify 15 or a fix task must cover it before closeout
+- 2026-11-26T19:35:51Z note — coord 12 dispatched ctx_78d19d7c6f5a (spec-12) + addenda: flaky child_env_inherited_and_timeout fix, agents.rs doc comment (verify 5 carry-over)
