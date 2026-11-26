@@ -82,6 +82,50 @@ async fn recorded_ci_served_and_watcher_woken() {
     );
 }
 
+/// CI port that panics in every round (F9: a dead `pernix-ci` lane).
+struct Panics;
+
+impl pernix_engine::ci::GitHub for Panics {
+    fn round(
+        &self,
+        _: &str,
+        _: &[u8],
+        _: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<u8>, pernix_engine::ci::Fail> {
+        panic!("test: CI port panics");
+    }
+}
+
+/// G3: a panicking round clears the recorder flight, and the lane gone never stops commits or fetches.
+#[tokio::test(flavor = "current_thread")]
+async fn ci_panic_never_stops_sync() {
+    let mut d = Daemon::new("ci-panic");
+    let session = d.ci_world();
+    d.github = Arc::new(Panics);
+    d.start();
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    ci_item(&h, &a).await;
+    d.ci_advance(&h, CI_FIRST).await;
+    until("panicked round folded", async || {
+        ci_state_is(&h, "bad-output").await
+    })
+    .await;
+    // Next round is due: the lane is gone.
+    d.ci_advance(&h, 2 * MIN).await;
+    // The world forbids pushes (`local-commits-only`): commits and fetch folds show the scheduler.
+    let sync = async || ok(&h.get("/api/system").await)["sync"].clone();
+    let before = sync().await;
+    create(&h, "after-panic", "one-off", "After").await;
+    d.ci_advance(&h, 30 * MIN).await;
+    until("committed and fetched after the CI lane died", async || {
+        let s = sync().await;
+        s["commitsWaiting"].as_u64() > before["commitsWaiting"].as_u64()
+            && s["lastFetch"].as_i64() > before["lastFetch"].as_i64()
+    })
+    .await;
+    ok(&h.get("/healthz").await);
+}
+
 /// fake-gh children of this process whose argv holds `needle`.
 #[cfg(unix)]
 fn fake_gh_pids(needle: &str) -> Vec<u32> {

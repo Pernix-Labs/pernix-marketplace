@@ -347,7 +347,18 @@ fn run(
             let cancel = Arc::clone(&cancel);
             move || {
                 for job in ci_rx {
-                    if ci_done_tx.send(job.run(&cancel)).is_err() {
+                    let round = job.round.clone();
+                    let run = std::panic::AssertUnwindSafe(|| job.run(&cancel));
+                    // A panicking round is reported failed (clears the recorder flight), then the
+                    // lane ends; the scheduler disables CI and keeps syncing (G3).
+                    let (done, alive) = match std::panic::catch_unwind(run) {
+                        Ok(done) => (done, true),
+                        Err(_) => {
+                            let res = Err(pernix_engine::ci::Fail::BadOutput);
+                            (CiDone { round, res }, false)
+                        }
+                    };
+                    if ci_done_tx.send(done).is_err() || !alive {
                         break;
                     }
                 }
@@ -557,9 +568,11 @@ async fn scheduler(
     ci: CiLane,
 ) {
     let CiLane {
-        tx: ci_tx,
+        tx,
         done: mut ci_done,
     } = ci;
+    // `None` once `pernix-ci` is gone: CI is off, sync goes on (G3).
+    let mut ci_tx = Some(tx);
     let (job_tx, job_rx) = std::sync::mpsc::channel::<NetJob>();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Fold>();
     // Ends when `job_tx` drops (scheduler gone); a job in flight is abandoned.
@@ -589,7 +602,7 @@ async fn scheduler(
         else {
             return;
         };
-        let ci_due = ci_due.filter(|d| Some(*d) != ci_parked);
+        let ci_due = ci_due.filter(|d| Some(*d) != ci_parked && ci_tx.is_some());
         let ci_first = ci_due.is_some_and(|d| next.is_none_or(|(at, _, _)| d < at));
         let at = if ci_first {
             ci_due
@@ -604,7 +617,13 @@ async fn scheduler(
                 if ci_first {
                     let now = clock.now();
                     match pool(&core, move |c| c.ci_job(now)).await.flatten() {
-                        Some(j) => { if ci_tx.send(j).is_err() { return; } }
+                        Some(j) => {
+                            let Some(Err(e)) = ci_tx.as_ref().map(|tx| tx.send(j)) else { continue };
+                            // Lane gone: clear the flight this round set, then turn CI off.
+                            ci_tx = None;
+                            let done = CiDone { round: e.0.round, res: Err(pernix_engine::ci::Fail::Cancelled) };
+                            pool(&core, move |c| c.fold_ci(done, now)).await;
+                        }
                         None => ci_parked = ci_due,
                     }
                     continue;
