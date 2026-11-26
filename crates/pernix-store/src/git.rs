@@ -11,7 +11,7 @@ use std::time::Duration;
 #[cfg(test)]
 use std::time::Instant;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use crate::child::DRAIN_GRACE;
 use crate::child::{self, Out};
 use crate::error::{GitOp, StoreError};

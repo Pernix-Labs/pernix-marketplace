@@ -1,7 +1,9 @@
 //! `gh::Gh` against the cargo-built `fake-gh`, run in place by absolute path (R10.3, R11.2).
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 

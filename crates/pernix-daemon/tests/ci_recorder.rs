@@ -12,8 +12,10 @@ use bytes::Bytes;
 use pernix_engine::Clock as _;
 use pernix_engine::ci::gh::GhCli;
 use serde_json::{Value, json};
+#[cfg(unix)]
+use support::Scratch;
 use support::world::*;
-use support::{CI_FIRST, Client, Daemon, GH_MARKER, GH_NO_LOGIN, Scratch, ci_item, gh_ok};
+use support::{CI_FIRST, Client, Daemon, GH_MARKER, GH_NO_LOGIN, ci_item, gh_ok};
 
 const MIN: u64 = 60_000;
 const TOKEN: &str = "fake-token-1";
@@ -383,6 +385,7 @@ async fn ci_child() {
     }
 }
 
+#[cfg(unix)]
 struct ChildRun {
     out: String,
     path_gh_ran: bool,
