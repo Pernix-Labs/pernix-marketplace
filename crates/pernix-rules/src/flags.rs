@@ -53,7 +53,7 @@ pub fn flags<B: Board>(
             raise(K::Blocked, reason, item.status_since.max(d.added_at));
         }
     }
-    if item.status == Status::Planned && board.running(&item.repo) >= cap {
+    if item.status == Status::Planned && board.in_progress() >= cap {
         raise(K::Blocked, R::Capacity, item.status_since);
     }
 

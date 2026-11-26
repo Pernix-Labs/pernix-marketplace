@@ -42,7 +42,7 @@ pub use table::{Inputs, MoveOption, MoveVerdict, Row, TRANSITIONS, Target, moves
 pub use threads::{Turn, turn};
 
 use pernix_model::{
-    Actor, Assignee, Command, CommandKind, CreateItem, IdemKey, Item, RuleError, TextError,
+    Actor, Command, CommandKind, CreateItem, IdemKey, Item, RuleError, Status, TextError,
 };
 
 use board::Stamp;
@@ -105,9 +105,10 @@ pub fn apply<B: Board>(
     })
 }
 
-/// Active, not report-only, not human-assigned (R5.8).
+/// Specifying or In Progress with an open agent assignment (R13.3, FD7 O2).
 pub fn counts_toward_cap(item: &Item) -> bool {
-    item.status.is_active() && !item.skips.is_all() && item.assignee != Assignee::Human
+    matches!(item.status, Status::Specifying | Status::InProgress)
+        && table::open_assignment(item).is_some()
 }
 
 /// Maps a body length failure to `BodyTooLarge` (R15.1).

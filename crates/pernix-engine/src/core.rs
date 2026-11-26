@@ -37,6 +37,7 @@ use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::lease::{LeaseRef, Leases};
+use crate::limit;
 use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::orca::Published;
@@ -67,7 +68,7 @@ impl DataDir {
 /// Engine configuration; tests inject clock, entropy, git env and the Orca reader config.
 pub struct Config {
     pub data: DataDir,
-    /// Running cap per repo (default 2).
+    /// In-progress item limit when `<data>/settings.json` has none (daemon `--cap`, default 3).
     pub cap: u16,
     /// `credential_filter` on (DE10).
     pub git: GitEnv,
@@ -198,6 +199,8 @@ pub struct Core {
     leases: Leases,
     /// Agent matrix every rules call reads (D14).
     matrix: Arc<Matrix>,
+    /// In-progress item limit, `Ctx.cap` of every rules call (R13.1).
+    limit: u16,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
 }
@@ -379,6 +382,7 @@ impl Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
+        let limit = limit::load(&cfg.data, cfg.cap, cfg.clock.now());
         let mut core = Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -398,6 +402,7 @@ impl Core {
             agents_json: catalog::json(&matrix).into(),
             matrix: Arc::new(matrix),
             matrix_in: None,
+            limit,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -503,6 +508,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
             };
             let Some(ix) = self.index.index(id) else {
                 continue;
@@ -519,7 +525,7 @@ impl Core {
                 continue;
             };
             note_open(&mut self.open, &item);
-            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.cfg.cap, now);
+            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit, now);
             if !seen_too && let Some(old) = self.derived.get_mut(&id) {
                 d.seen = std::mem::take(&mut old.seen);
             }
@@ -709,12 +715,13 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
             };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
                 entropy: &[],
                 board: &board,
-                cap: self.cfg.cap,
+                cap: self.limit,
                 channel: Channel::CliTerminal,
             };
             pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override, restart_cause)
@@ -827,6 +834,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -834,7 +842,7 @@ impl Core {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.cfg.cap,
+                    cap: self.limit,
                     channel,
                 };
                 result = pernix_rules::apply(&mut item, cmd.clone(), actor, &ctx);
@@ -903,12 +911,13 @@ impl Core {
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(item.id)),
         };
         let e = self
             .index
             .index(item.id)
             .map(|ix| obs(self.index.get(ix), &self.live, item));
-        let d = derive(item, &board, &e.unwrap_or_default(), self.cfg.cap, now);
+        let d = derive(item, &board, &e.unwrap_or_default(), self.limit, now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
         if item.status == status && counted == counts_toward_cap(item) {
@@ -917,10 +926,7 @@ impl Core {
         let mut ixs = Vec::new();
         dependents(&self.index, item.id, &mut ixs);
         if counted != counts_toward_cap(item) {
-            ixs.extend((0..self.index.len()).filter(|&ix| {
-                let e = self.index.get(ix);
-                e.status == pernix_model::Status::Planned && *self.index.repo_key(e) == item.repo
-            }));
+            self.planned_ixs(&mut ixs);
         }
         let ids: Vec<ItemId> = ixs
             .into_iter()
@@ -1031,6 +1037,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                in_progress: self.in_progress_for(None),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1038,7 +1045,7 @@ impl Core {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.cfg.cap,
+                    cap: self.limit,
                     channel,
                 };
                 result = pernix_rules::create(cmd.clone(), key, actor, &ctx);
@@ -1185,10 +1192,11 @@ impl Core {
                 &IndexBoard {
                     index: &self.index,
                     matrix: &self.matrix,
+                    in_progress: self.in_progress_for(None),
                 },
                 Arc::clone(&self.matrix),
             ),
-            cap: self.cfg.cap,
+            cap: self.limit,
             viewer: *viewer,
         }
     }
@@ -1330,13 +1338,14 @@ impl Core {
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(item.id)),
         };
         Texts {
             description,
             posts,
             notes,
             files,
-            moves: moves(item, viewer, &board, self.cfg.cap),
+            moves: moves(item, viewer, &board, self.limit),
         }
     }
 
@@ -1610,7 +1619,10 @@ impl Core {
         // Tampered (status, counted), so a restored status refreshes dependents and capacity.
         let prev = [self.index.index(id).map(|ix| {
             let e = self.index.get(ix);
-            (e.status, board::counts(e))
+            (
+                e.status,
+                board::counts(e, self.open.iter().any(|o| o.item == id)),
+            )
         })];
         // The tamper may have changed `item.md` keys the board and search read (R4.4).
         self.index.refresh(repo, &[id]);
@@ -1850,7 +1862,10 @@ impl Core {
                     .map(|&id| {
                         self.index.index(id).map(|ix| {
                             let e = self.index.get(ix);
-                            (e.status, board::counts(e))
+                            (
+                                e.status,
+                                board::counts(e, self.open.iter().any(|o| o.item == id)),
+                            )
                         })
                     })
                     .collect();
@@ -2063,9 +2078,10 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
             };
             if let Some(d) = self.derived.get_mut(&id) {
-                d.flags = pernix_rules::flags(&item, &board, &o, self.cfg.cap, now);
+                d.flags = pernix_rules::flags(&item, &board, &o, self.limit, now);
             }
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
@@ -2139,6 +2155,84 @@ impl Core {
         };
         self.agents_json = catalog::json(&next).into();
         self.matrix = Arc::new(next);
+    }
+
+    /// In-progress item limit (R13.1).
+    pub fn limit(&self) -> u16 {
+        self.limit
+    }
+
+    /// In-progress count over the whole daemon (R13.3) plus every live start lease.
+    pub fn in_progress(&self) -> u16 {
+        self.in_progress_for(None)
+    }
+
+    /// Items in Specifying or In Progress with an open agent assignment, plus live start leases
+    /// of items other than `except` that are not counted already (D18).
+    fn in_progress_for(&self, except: Option<ItemId>) -> u16 {
+        let counted = |id: ItemId| {
+            self.open.iter().any(|o| o.item == id)
+                && self.index.index(id).is_some_and(|ix| {
+                    let s = self.index.get(ix).status;
+                    matches!(
+                        s,
+                        pernix_model::Status::Specifying | pernix_model::Status::InProgress
+                    )
+                })
+        };
+        let open = self.open.iter().filter(|o| counted(o.item)).count();
+        let leased = self
+            .leases
+            .live_ids(self.cfg.clock.now())
+            .filter(|&id| Some(id) != except && !counted(id))
+            .count();
+        u16::try_from(open + leased).unwrap_or(u16::MAX)
+    }
+
+    /// Sets the limit (FD11): H or FM, `1..=99`; written before it applies. Item history is
+    /// untouched; the daemon log gets one line.
+    pub fn set_limit(&mut self, n: u16, actor: &Actor) -> Result<u16, CoreError> {
+        let role = match actor {
+            Actor::Human => None,
+            Actor::Agent(a) if a.foreman => None,
+            Actor::Agent(_) => Some(Role::AG),
+            Actor::System => Some(Role::SYS),
+        };
+        if let Some(role) = role {
+            return Err(CoreError::Rule(RuleError::ActorNotAllowed {
+                role,
+                action: pernix_model::Action::Override,
+            }));
+        }
+        if !limit::RANGE.contains(&n) {
+            return Err(CoreError::BadRequest("inProgressLimit"));
+        }
+        limit::save(&self.cfg.data, n).map_err(|e| {
+            CoreError::Store(StoreError::Io {
+                path: self.cfg.data.0.join("settings.json"),
+                kind: e.kind(),
+            })
+        })?;
+        let old = std::mem::replace(&mut self.limit, n);
+        let by = match actor {
+            Actor::Agent(a) => a.handle.as_str(),
+            _ => "human",
+        };
+        eprintln!("pernixd: limit in-progress {old} -> {n} by {by}");
+        // `blocked (capacity)` of every Planned item follows the new limit.
+        let mut ixs = Vec::new();
+        self.planned_ixs(&mut ixs);
+        let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
+        self.rederive(&ids, false);
+        Ok(n)
+    }
+
+    /// Index positions of every Planned item: the limit is global (FD9).
+    fn planned_ixs(&self, ixs: &mut Vec<u32>) {
+        ixs.extend(
+            (0..self.index.len())
+                .filter(|&ix| self.index.get(ix).status == pernix_model::Status::Planned),
+        );
     }
 
     /// Open agent assignments the liveness join reads (R6.9).

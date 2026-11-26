@@ -514,7 +514,7 @@ fn check_pre<B: Board>(
         P::StartEdges => edges(Until::Start),
         P::ImplementEdges => edges(Until::Implement),
         P::Capacity => {
-            let running = board.running(&item.repo);
+            let running = board.in_progress();
             let ok = input.assignee == Some(AssigneeKind::Human)
                 || running < cap
                 || input.capacity_override;
@@ -747,7 +747,7 @@ mod tests {
         fn deps(&self, _: u32) -> &[pernix_model::Dependency] {
             &[]
         }
-        fn running(&self, _: &pernix_model::RepoKey) -> u16 {
+        fn in_progress(&self) -> u16 {
             0
         }
         fn matrix(&self) -> &crate::matrix::Matrix {

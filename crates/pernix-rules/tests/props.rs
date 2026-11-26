@@ -402,7 +402,8 @@ fn is_move(ix: u8) -> bool {
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
-/// One other item is active, so `Start` stays under the cap of 2 and walks leave Planned.
+/// No other item counts toward the cap (R13.3), so `Start` stays under the cap of 2 and walks
+/// leave Planned.
 fn board(item: &Item) -> VecBoard {
     let mut b = VecBoard::of(&[item]);
     for (n, s) in (2..=8).zip([

@@ -308,7 +308,7 @@ pub(crate) fn start_checks<B: Board>(
         .map_err(RuleError::Preconditions)?;
     let overridden = kind == AssigneeKind::Agent
         && capacity_override.is_some()
-        && ctx.board.running(&item.repo) >= ctx.cap;
+        && ctx.board.in_progress() >= ctx.cap;
     Ok(StartPlan {
         row: row.id,
         to,

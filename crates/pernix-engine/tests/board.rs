@@ -14,7 +14,7 @@ use pernix_rules::counts_toward_cap;
 use pernix_store::{Entry, SealState, Who};
 use proptest::prelude::*;
 
-/// The entry `Index::put` writes for `item` (fields `counts` reads mapped the same way).
+/// The entry `Index::put` writes for `item`.
 fn entry(item: &Item) -> Entry {
     Entry {
         id: item.id,
@@ -43,13 +43,17 @@ fn entry(item: &Item) -> Entry {
 
 proptest! {
     #[test]
-    fn counts_matches_rules(st in 0usize..9, sk in 0u8..8, who in 0u8..3, spec: bool) {
+    fn counts_matches_rules(st in 0usize..9, sk in 0u8..8, who in 0u8..3, spec: bool, open: bool) {
         let ty = if spec { ItemType::Spec } else { ItemType::OneOff };
         let mut item = rules::fixture(ty, Status::ALL[st]);
         let stages = [Stage::CodeReview, Stage::Qa, Stage::Pr];
         item.skips = (0..3).filter(|i| sk & (1 << i) != 0).fold(Skips::NONE, |s, i| s.with(stages[i]));
         item.assignee = [Assignee::None, Assignee::Human, Assignee::Agent(0)][usize::from(who)];
-        prop_assert_eq!(counts(&entry(&item)), counts_toward_cap(&item));
+        if !open {
+            item.assignments.clear();
+        }
+        // The engine reads the open assignment from its own index (`Core.open`), not the entry.
+        prop_assert_eq!(counts(&entry(&item), item.assignments.iter().any(|r| r.end.is_none())), counts_toward_cap(&item));
     }
 }
 
@@ -83,7 +87,7 @@ fn snap_board_answers_as_index_board() {
     use pernix_engine::board::{IndexBoard, SnapBoard};
     use pernix_engine::roots::Root;
     use pernix_engine::{Config, Core, DataDir};
-    use pernix_model::text::{parse_idem_key, parse_repo_key};
+    use pernix_model::text::parse_idem_key;
     use pernix_model::{Actor, Channel, Command, CommandKind, CreateItem};
     use pernix_rules::Board;
     use pernix_store::GitEnv;
@@ -170,6 +174,7 @@ fn snap_board_answers_as_index_board() {
     let ib = IndexBoard {
         index: core.index(),
         matrix: core.matrix(),
+        in_progress: core.in_progress(),
     };
     let snap = SnapBoard::new(&ib, std::sync::Arc::clone(core.matrix()));
     assert_eq!(snap.len(), ib.len());
@@ -182,9 +187,6 @@ fn snap_board_answers_as_index_board() {
     assert!(ib.deps(ib.index(ids[0]).unwrap()).len() == 1);
     let unknown = pernix_model::ItemId::from_raw([0xee; 5]);
     assert_eq!(snap.index(unknown), ib.index(unknown));
-    for r in ["pernix", "other"] {
-        let r = parse_repo_key(r).unwrap();
-        assert_eq!(snap.running(&r), ib.running(&r));
-    }
-    assert_eq!(snap.running(&parse_repo_key("pernix").unwrap()), 1);
+    assert_eq!(snap.in_progress(), ib.in_progress());
+    assert_eq!(snap.in_progress(), 1);
 }

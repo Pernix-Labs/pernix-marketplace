@@ -266,8 +266,10 @@ fn t4_t5_start() {
             expect_pre(&mut i, &H, start(), &b, row, Pre::ImplementEdges, fail);
         }
 
-        // Capacity: blocker (5) and a second running item fill the cap of 2.
-        b.add(6, Status::CodeReview);
+        // Capacity: blocker (5) and a Specifying item fill the cap of 2; Code Review is not
+        // counted (R13.3).
+        b.add(6, Status::Specifying);
+        b.add(7, Status::CodeReview);
         let mut i = fixture(ty, Status::Planned);
         expect_pre(
             &mut i,

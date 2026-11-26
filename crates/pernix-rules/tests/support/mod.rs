@@ -145,6 +145,8 @@ pub fn matrix_from(source: MatrixSource) -> Matrix {
 /// Board of summaries and edges, indexed in insertion order.
 pub struct VecBoard {
     pub items: Vec<(Summary, Vec<Dependency>)>,
+    /// Ids that `counts_toward_cap` (the engine keeps this from its open-assignment index).
+    pub counted: Vec<ItemId>,
     pub matrix: Matrix,
 }
 
@@ -152,6 +154,7 @@ impl Default for VecBoard {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            counted: Vec::new(),
             matrix: matrix(),
         }
     }
@@ -172,17 +175,20 @@ impl VecBoard {
                 ty: item.ty,
                 status: item.status,
                 repo: item.repo,
-                counts_toward_cap: counts_toward_cap(item),
             },
             item.deps.clone(),
         );
+        self.counted.retain(|id| *id != item.id);
+        if counts_toward_cap(item) {
+            self.counted.push(item.id);
+        }
         match self.items.iter_mut().find(|(s, _)| s.id == item.id) {
             Some(slot) => *slot = entry,
             None => self.items.push(entry),
         }
     }
 
-    /// A bare item `id` in `status`, counted toward the cap when active.
+    /// A bare item `id` in `status`, counted toward the cap in Specifying or In Progress.
     pub fn add(&mut self, n: u8, status: Status) -> ItemId {
         let mut it = fixture(ItemType::OneOff, status);
         it.id = id(n);
@@ -207,11 +213,8 @@ impl Board for VecBoard {
     fn deps(&self, ix: u32) -> &[Dependency] {
         &self.items[ix as usize].1
     }
-    fn running(&self, repo: &RepoKey) -> u16 {
-        self.items
-            .iter()
-            .filter(|(s, _)| s.repo == *repo && s.counts_toward_cap)
-            .count() as u16
+    fn in_progress(&self) -> u16 {
+        self.counted.len() as u16
     }
     fn matrix(&self) -> &Matrix {
         &self.matrix
