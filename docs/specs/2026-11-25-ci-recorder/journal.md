@@ -87,3 +87,6 @@ run: run_51b2f6e5b99d
 - 2026-11-26T01:23:44Z note — independent review round 2 (fix commits) dispatched: task_60ed0bc6767a
 - 2026-11-26T01:28:10Z note — review 2: 0 blocking, F11 should-fix, F12-F14 nits; fixing F11+F13 (task_83381df2a0a2); recorded F12, F14; no third review round
 - 2026-11-26T01:56:06Z note — review fix round 2 merged: F13 b3830ad, F11 e3bd3f0; gate green 1398+1422 passed; F12, F14 recorded not fixed
+- 2026-11-26T01:56:51Z note — branch pushed f7df54b; local CI evidence worker task_e90fd87d3d02 (J1 cargo macOS, J2 web macOS, J3 Windows cross-clippy, J4 check + J5 cargo ubuntu:24.04 non-root, R9 root red-first, R10 Linux)
+- 2026-11-26T02:41:20Z note — local CI f7df54b: J1 green (1 load flake in untouched pernix-cli login test, rerun green), J2 green, J4 green, J5 green, R9 root red-first ok, R10 ok; J3 Windows cross-clippy (msvc) FAILS: 4 unix-only unused items from this branch -> fix worker task_b7f72d9308d2
+- 2026-11-26T02:44:00Z note — Windows clippy fix cefb8f6 (cfg(unix) on 4 test items); rerunning J1, J3, J5 on new head
