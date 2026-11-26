@@ -83,3 +83,7 @@ run: run_51b2f6e5b99d
 - 2026-11-26T00:28:42Z note — review 1: 0 blocking, 4 should-fix, 6 nits; fixing F1-F7,F9 test-first (task_6095b294e031); not fixed: F8 (group kill needs unsafe), F10 (clock-behind parking)
 - 2026-11-26T00:56:29Z verdict — coord 11 APPROVE
 - 2026-11-26T00:56:35Z closeout — all 12 coords approved; tasks.md completedAt 2026-11-26T00:56:35Z; review-fix round 1 running
+- 2026-11-26T01:23:31Z note — review fix round 1 merged: F1 b9032e9 F2 4d3e016 F3 ee9a31c F4 e0e3348 F5 0728a55 F6 fa39e49 F7 7877fbf F9 5625121; gate green 2818 passed
+- 2026-11-26T01:23:44Z note — independent review round 2 (fix commits) dispatched: task_60ed0bc6767a
+- 2026-11-26T01:28:10Z note — review 2: 0 blocking, F11 should-fix, F12-F14 nits; fixing F11+F13 (task_83381df2a0a2); recorded F12, F14; no third review round
+- 2026-11-26T01:56:06Z note — review fix round 2 merged: F13 b3830ad, F11 e3bd3f0; gate green 1398+1422 passed; F12, F14 recorded not fixed
