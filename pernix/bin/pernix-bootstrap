@@ -184,7 +184,7 @@ tmp=$stage.tmp
 
 if [ -f "$bin/pernixd$exe" ]; then
   if [ "$mode" = hook ]; then
-    "$bin/pernixd$exe" --version >"$tmp" 2>&1 </dev/null &
+    "$bin/pernixd$exe" --version >"$tmp" 2>&1 </dev/null 3>&- &
     pid=$!
     # 0.5 s, not design's 0.8: measured 0.87 s for a hung probe at 0.8, over the 1 s hook bound under load.
     watchdog 0.5 "$pid"
@@ -270,11 +270,11 @@ else
 fi
 rc=$?
 [ "$rc" -eq 75 ] && exit 0
-if [ "$rc" -ne 0 ]; then
-  first=
-  [ -s "$tmp" ] && IFS= read -r first <"$tmp"
-  fail "install failed (exit $rc): $first"
-fi
+first=
+[ -s "$tmp" ] && IFS= read -r first <"$tmp"
+[ "$rc" -eq 0 ] || fail "install failed (exit $rc): $first"
+# --respect-uninstall found a marker written after the check above: nothing was installed.
+[ "$first" = 'skipped: uninstalled by the user' ] && exit 0
 rm -f "$state/last.txt"
 
 hint=

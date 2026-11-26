@@ -18,7 +18,7 @@ const isRoot = process.getuid?.() === 0
 
 const stubPernixd = (v) => `#!/bin/sh
 [ "$1" = --version ] || exit 2
-[ -n "\${STUB_HANG:-}" ] && exec sleep 30
+case "\${STUB_HANG:-}" in '') ;; child) sleep 4 ;; *) exec sleep 30 ;; esac
 echo "pernixd ${v}"
 `
 const stubPernix = (v) => `#!/bin/sh
@@ -532,6 +532,36 @@ test('hung probe', async (t) => {
   assert.deepEqual(installedState(c), before)
 })
 
+test('hung probe with child keeps no hook stdout', async (t) => {
+  // Not exec: kill -9 hits the shell, its sleep child lives on and must not hold the hook's stdout.
+  const c = await setup(t, { env: { STUB_HANG: 'child' } })
+  c.preinstall('0.1.0')
+  c.manifest('0.2.0')
+  const r = await c.run(['--hook'])
+  assert.ok(r.ms < 1000, `hook stdout open for ${r.ms} ms`)
+  assert.deepEqual([r.code, r.stdout], [0, 'pernix: cannot read installed version (no output); nothing changed\n'])
+})
+
+test('flag skip is not treated as installed', async (t) => {
+  // Marker written after the pre-check (stub sees one in its own data dir): silent, last.txt kept, no -PathOnly.
+  const c = await setup(t, { env: { FAKE_UNAME_S: 'MINGW64_NT-10.0-26100', PROCESSOR_ARCHITECTURE: 'AMD64' } })
+  const psLog = join(c.scratch, 'ps.log')
+  exec(join(c.fake, 'powershell.exe'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${psLog}'\n`)
+  writeFileSync(join(c.plugin, 'bin/pernix-bootstrap.ps1'), '# stand-in\n')
+  c.manifest('0.1.0', { target: 'x86_64-pc-windows-msvc' })
+  const stubData = join(c.scratch, 'stub-data')
+  mkdirSync(stubData)
+  writeFileSync(join(stubData, 'uninstalled'), 'marker\n')
+  const state = join(c.scratch, 'winprofile/.pernix/bootstrap')
+  mkdirSync(state, { recursive: true })
+  writeFileSync(join(state, 'last.txt'), 'old failure\n')
+  const r = await c.run(['--run'], { STUB_BIN: join(c.scratch, 'stub-bin'), STUB_DATA: stubData })
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, '', ''])
+  assert.match(c.calls()[0], / --respect-uninstall$/)
+  assert.equal(readFileSync(join(state, 'last.txt'), 'utf8'), 'old failure\n')
+  assert.equal(existsSync(psLog), false, 'ran -PathOnly')
+})
+
 test('deadline', async (t) => {
   const c = await setup(t)
   c.preinstall('0.1.0')
@@ -642,6 +672,7 @@ test('bootstrap_scan sh', () => {
   const rest = code
     .replace(/\[ -[freL] "\$data\/uninstalled" \]/g, '')
     .replace('"cannot read uninstall marker $data/uninstalled; not installing"', '')
+    .replace("'skipped: uninstalled by the user'", '')
   assert.doesNotMatch(rest, /uninstalled/)
   assert.ok(statSync(BOOT).mode & 0o111, 'bootstrap is executable')
 })
