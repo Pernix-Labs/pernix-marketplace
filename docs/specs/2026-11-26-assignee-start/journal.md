@@ -160,3 +160,6 @@ run: run_5b283a995bc1
 - 2026-11-26T19:57:18Z note — coord 12 merged (ae8e96f); verify 12 task_d073e8d8a8f8 (spec-12v); coord 13 ctx_fd8b9efaf1d2 (spec-13) + addenda: Q5 ruling, ItemView.startRequest fill, HEARTBEAT_GRACE import, web arms/caps
 - 2026-11-26T20:11:54Z verdict — coord 12 APPROVE
 - 2026-11-26T20:11:54Z note — verify 12 APPROVE; closeout deviations: may_spawn = FM && !H (roles.rs H|FM; design.md:53/:414 show literal form), core.rs:279 outside Files, child_env_inherited_and_timeout restructured (flake fix)
+- 2026-11-26T20:22:54Z worker_done — coord 13, sha c9f530eb5fad273656333c4b3fd493c60b290a38, start requests ruled H|FM, StartRequested flag, ItemView.startRequest filled, HEARTBEAT_GRACE shared; web arms; entry 39987 B
+- 2026-11-26T20:22:54Z verify-minted — coord 13 round 1, task task_85d4b49a5c69
+- 2026-11-26T20:23:15Z note — coord 13 merged (c9f530e); verify 13 task_85d4b49a5c69 (spec-13v); coord 20 ctx_38dd6dc048e2 (spec-20)
