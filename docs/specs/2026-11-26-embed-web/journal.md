@@ -15,3 +15,10 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:08:37Z gate — ask gate_e5080aaadb58 on task_e8f7c6f39291 (status completed): tasks.md pending-review, 9 tasks, depth 5
 - 2026-11-26T09:09:08Z gate — tasks.md approve (foreman) incl. core.rs/stop.rs deviations; change: no shared CARGO_TARGET_DIR between concurrent cargo workers (C chose per-task worktree target, deleted before worker_done); after T9 assisted-review, verifier on fix commits, PR + verdict ask. Fold-in -> A task task_c18cb3bb55ae
 - 2026-11-26T09:09:36Z note — tasks.md approved 2026-11-26T09:09:36Z after fold-in task_c18cb3bb55ae
+- 2026-11-26T09:09:39Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_d4d7ae349d94/dag-map.json)
+- 2026-11-26T09:10:06Z note — impl start: coord 2 ctx_9efcde408df4 (spec-2), coord 1 ctx_a38953aab81a (spec-1); A disposed
+- 2026-11-26T09:10:15Z note — child worktrees spawn at main (ad04c10); told coords 1,2 to ff-merge avataraps/spec-embed-web first. Later dispatches: same note.
+- 2026-11-26T09:12:11Z note — coord 2 Q: Site::state() needs WebState from coord 1 -> moved to coord 3 (O1)
+- 2026-11-26T09:16:19Z note — coord 2 Q: C1 rerun claim false (missing rerun path = always Dirty); accepted O1 watch web/dist if present else web/ (design deviation, list at verdict)
+- 2026-11-26T09:17:37Z worker_done — coord 2, sha 51ce43f, C1 rerun deviation: watch web/ when dist absent; Site::state() moved to coord 3
+- 2026-11-26T09:17:37Z verify-minted — coord 2 round 1, task task_29295fc2049d
