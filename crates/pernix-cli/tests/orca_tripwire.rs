@@ -1,5 +1,7 @@
 //! R10.1, R10.2: tests reach `orca` only through `PERNIX_TEST_ORCA` in a fake-feature build.
 
+mod common;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -7,6 +9,7 @@ use pernix_cli::Env;
 use pernix_cli::orca_write::orca_source;
 
 const EXE: &str = if cfg!(windows) { "orca.exe" } else { "orca" };
+const APP: &str = "Applications/Orca.app/Contents/Resources/bin";
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pernix-tripwire-{name}-{}", std::process::id()));
@@ -18,7 +21,7 @@ fn scratch(name: &str) -> PathBuf {
 /// A `PATH` dir and a scratch `HOME` that both hold an `orca` the normal build would find.
 fn planted(dir: &Path) -> Env {
     let bin = dir.join("bin");
-    let app = dir.join("Applications/Orca.app/Contents/Resources/bin");
+    let app = dir.join(APP);
     for d in [&bin, &app] {
         std::fs::create_dir_all(d).unwrap();
         std::fs::write(d.join(EXE), b"").unwrap();
@@ -50,19 +53,27 @@ fn orca_source_needs_fake_feature() {
 
 #[test]
 fn test_env_resolves_no_orca() {
-    let dir = scratch("resolve");
-    // The harness `PATH` (fake-tool personas only) holds no `orca`.
-    let fakes = dir.join("fakes");
-    std::fs::create_dir_all(&fakes).unwrap();
-    assert!(!fakes.join(EXE).exists());
-    let harness = Env {
-        path: Some(fakes.into_os_string()),
-        home: Some(dir.as_os_str().to_owned()),
-        ..Env::default()
-    };
-    assert_eq!(orca_source(true, &harness), None);
+    // The item-start harness, with every fake-tool persona the suite installs.
+    let (d, fakes, _orca, _repo) = common::start_world("orca-tripwire");
+    common::fakes(
+        &fakes,
+        &["gh", "git", "open", "xdg-open", "rundll32", "agy"],
+    );
+    let path = common::harness_path(&fakes);
+    let home = d.scratch.root.join("home");
+    for dir in std::env::split_paths(&path).chain([home.join(APP)]) {
+        for exe in ["orca", "orca.exe"] {
+            assert!(!dir.join(exe).exists(), "harness puts {exe} in {dir:?}");
+        }
+    }
+    // `/Applications/Orca.app` exists on dev Macs; the harness must add nothing to it.
+    assert_eq!(
+        pernix_orca::resolve_cli(Some(&path), Some(home.as_os_str())),
+        pernix_orca::resolve_cli(None, None)
+    );
 
     // A fake build never reads `PATH`, `HOME` or `/Applications/Orca.app` for `orca`.
+    let dir = scratch("resolve");
     let env = planted(&dir);
     assert_eq!(orca_source(true, &env), None);
     std::fs::remove_dir_all(&dir).unwrap();

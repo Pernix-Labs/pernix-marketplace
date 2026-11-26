@@ -66,31 +66,59 @@ fn scanner_catches_spawns() {
     }
 }
 
-/// `pernix-*` names a manifest links into its binaries: `[dependencies]`, `[build-dependencies]`
-/// and `[target.'…'.dependencies]` (plus their `[….pernix-x]` table forms), never `[dev-dependencies]`.
+/// `pernix-*` packages a manifest links into its binaries: `[dependencies]`, `[build-dependencies]`
+/// and `[target.<spec>.dependencies]` (`<spec>` bare, `'…'` or `"…"`), plus their `[….x]` table
+/// forms, never `[dev-dependencies]`. A `package = "…"` rename names the package, not the key.
 fn normal_deps(manifest: &str) -> Vec<String> {
-    let linked = |h: &str| {
-        let h = h
-            .strip_prefix("target.")
-            .map_or(h, |t| t.split_once("'.").map_or(t, |x| x.1));
-        h.starts_with("dependencies") || h.starts_with("build-dependencies")
+    // Header -> the part after `dependencies` (`""` or `".key"`) when the section links.
+    fn linked(h: &str) -> Option<&str> {
+        let h = match h.strip_prefix("target.") {
+            Some(t) => match t.chars().next() {
+                Some(q @ ('\'' | '"')) => t[1..].split_once(q)?.1.strip_prefix('.')?,
+                _ => t.split_once('.')?.1,
+            },
+            None => h,
+        };
+        h.strip_prefix("dependencies")
+            .or_else(|| h.strip_prefix("build-dependencies"))
+    }
+    let package = |v: &str| {
+        v.split(['{', ',', '}']).find_map(|kv| {
+            let v = kv
+                .trim()
+                .strip_prefix("package")?
+                .trim_start()
+                .strip_prefix('=')?;
+            Some(v.trim().trim_matches(['"', '\'']).to_string())
+        })
     };
-    let (mut on, mut out) = (false, Vec::new());
-    for l in manifest.lines().map(str::trim) {
+    let (mut list, mut table, mut out) = (false, false, Vec::new());
+    for l in manifest.lines() {
+        let l = l.split('#').next().unwrap_or("").trim();
         if let Some(h) = l.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-            on = linked(h) && h.ends_with("dependencies");
-            if let Some((_, name)) = h.split_once("dependencies.").filter(|_| linked(h)) {
-                out.push(name.to_string());
+            let rest = linked(h.trim());
+            list = rest == Some("");
+            table = false;
+            if let Some(key) = rest.and_then(|r| r.strip_prefix('.')) {
+                out.push(key.trim_matches(['"', '\'']).to_string());
+                table = true;
             }
-        } else if on {
-            out.extend(
-                l.split(['=', '.', ' '])
-                    .next()
-                    .filter(|n| n.starts_with("pernix-"))
-                    .map(String::from),
-            );
+        } else if table {
+            if let (Some(p), Some(last)) = (package(l), out.last_mut()) {
+                *last = p;
+            }
+        } else if list && !l.is_empty() {
+            let (key, value) = l.split_once('=').unwrap_or((l, ""));
+            let key = key
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches(['"', '\'']);
+            out.push(package(value).unwrap_or_else(|| key.to_string()));
         }
     }
+    out.retain(|n| n.starts_with("pernix-"));
     out
 }
 
@@ -123,6 +151,26 @@ fn daemon_dependency_graph_excludes_writer() {
          [dev-dependencies.pernix-dev2]\npath = \"../dev2\"\n",
     );
     assert_eq!(parsed, ["pernix-a", "pernix-b", "pernix-c", "pernix-d"]);
+    for (manifest, want) in [
+        (
+            "[target.\"cfg(unix)\".dependencies]\npernix-cli = { path = \"../cli\" }\n",
+            &["pernix-cli"][..],
+        ),
+        (
+            "[dependencies] # linked\npernix-cli = { path = \"../cli\" }\n",
+            &["pernix-cli"],
+        ),
+        (
+            "[dependencies]\nx = { package = \"pernix-cli\", path = \"../cli\" }\n",
+            &["pernix-cli"],
+        ),
+        (
+            "[dependencies.x]\npackage = \"pernix-cli\"\npath = \"../cli\"\n",
+            &["pernix-cli"],
+        ),
+    ] {
+        assert_eq!(normal_deps(manifest), want, "{manifest}");
+    }
 
     let closure = daemon_closure();
     for must in ["pernix-orca", "pernix-store", "pernix-model"] {

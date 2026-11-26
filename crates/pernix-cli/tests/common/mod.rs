@@ -30,6 +30,11 @@ pub fn fakes(dir: &Path, personas: &[&str]) {
     }
 }
 
+/// The `PATH` every spawned `pernix` gets: the fakes dir only.
+pub fn harness_path(fakes: &Path) -> std::ffi::OsString {
+    fakes.as_os_str().to_owned()
+}
+
 /// Runs `pernix --data-dir <d.data> <args>` with `env_clear()`, scratch `HOME`/`USERPROFILE`,
 /// `PATH` = `fakes` only, plus `extra_env`. Asserts the CLI token is in neither stdout nor stderr.
 pub fn pernix(d: &Daemon, fakes: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
@@ -83,7 +88,7 @@ pub fn run_pernix(
         .env_clear()
         .env("HOME", home)
         .env("USERPROFILE", home)
-        .env("PATH", fakes)
+        .env("PATH", harness_path(fakes))
         .envs(extra_env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -246,7 +251,7 @@ impl Watcher {
             .env_clear()
             .env("HOME", home)
             .env("USERPROFILE", home)
-            .env("PATH", fakes)
+            .env("PATH", harness_path(fakes))
             .envs(extra_env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
