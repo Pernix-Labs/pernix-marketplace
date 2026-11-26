@@ -169,3 +169,6 @@ run: run_5b283a995bc1
 - 2026-11-26T20:49:42Z note — verify 20 dispatched (spec-20v); 10.2 task_cfae8b3e4815 ready, waits for a slot
 - 2026-11-26T20:52:47Z verdict — coord 13 APPROVE
 - 2026-11-26T20:52:53Z note — verify 13 APPROVE; load flake seen: watch_perf.rs::board_arm_holds_and_item_show_latency (691ms vs 50ms, passed rerun; closeout note); coord 10.2 ctx_ec61cf354080 (spec-10-2)
+- 2026-11-26T21:02:46Z note — coord 10.2 question msg_25f89016936b: O1 worker argv literal -> --model opus-5.5 (worker_start = catalog id); compile-forced edits granted
+- 2026-11-26T21:15:16Z verdict — coord 20 APPROVE
+- 2026-11-26T21:15:16Z note — verify 20 APPROVE (e2e not rerun by verifier; impl ran 820/78); deviation build.rs:1457 usage case huge -> X-High
