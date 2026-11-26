@@ -39,6 +39,12 @@ const SPEC_FILES = [
   'pernix/hooks/bin/pernix-bin.sh',
   'pernix/agy/hooks/bin/bootstrap.sh',
   'pernix/agy/hooks/bin/pernix-bin.sh',
+  'src/pernix/hooks/hooks.src.yaml',
+  'pernix/hooks/hooks.json',
+  'pernix/hooks/wrap-claude.sh',
+  'pernix/opencode/plugin.ts',
+  'pernix/agy/hooks.json',
+  'pernix/agy/hooks/wrap-agy.sh',
   'docs/specs/2026-11-26-release-bootstrap/ci-evidence.md',
   'docs/test-cases/product/MT-REL-1-first-tag.md',
 ]
