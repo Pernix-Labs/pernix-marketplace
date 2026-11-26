@@ -145,7 +145,10 @@ v22.18.0
 12.18.0
 cargo-deny 0.20.2
 4728a2cc63fdaa63182dcf614fd816d9e13746ed
-__CF_USER_TEXT_ENCODING _ CARGO_HOME CARGO_TARGET_DIR HOME LANG PATH PWD RUSTUP_HOME SHLVL TERM TMPDIR ```
+__CF_USER_TEXT_ENCODING _ CARGO_HOME CARGO_TARGET_DIR HOME LANG PATH PWD RUSTUP_HOME SHLVL TERM TMPDIR
+```
+
+`docker info` precondition (R9.7, checked before the Linux and ps1 legs): exit 0, server 29.9.2 running (journal note 2026-11-26T06:12:19Z), so both container legs ran.
 
 #### C1
 
@@ -821,6 +824,12 @@ cargo-deny 0.20.2
 runner
 ```
 
+#### L1
+
+```text
+jq is already the newest version (1.7.1-3ubuntu0.24.04.2)
+```
+
 #### L2
 
 ```text
@@ -1239,3 +1248,142 @@ ok 29 - bootstrap_scan sh
 # duration_ms 11966.48513
 ```
 
+
+# Closeout (task 9, R10)
+
+## Merge report
+
+Paste this section verbatim into the PR body and the human notice (R10.3, R10.5).
+
+### Unproven (R10.1)
+
+Human ruling O1: no tag was pushed, no GitHub release was created and no workflow ran. Everything below is unproven until MT-REL-1 (`docs/test-cases/product/MT-REL-1-first-tag.md`) or a later run proves it.
+
+- U1. A real tag-triggered `Release` run on GitHub (`.github/workflows/release.yml`). Only static checks (E1) and local runs of the same `cargo xtask` commands (E2, E3) ran. The `tag` → `build` → `publish` chain, `fail-fast`, the artifact upload and download, and "nothing is published when a target fails" (R1.9) never ran.
+- U2. Release upload to `Pernix-Labs/pernix-releases` with `PERNIX_RELEASES_TOKEN` (`gh release create`). The repo and the secret do not exist yet.
+- U3. The 5 targets other than `aarch64-apple-darwin` on real runners: `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` (cross clippy only, E4), `x86_64-unknown-linux-musl` (built and linked in an arm64 container, never run, E3c/E3i), `aarch64-unknown-linux-musl` (built and run `--version` in a container only, E3).
+- U4. `x86_64-apple-darwin` and both Windows binaries running. None was built.
+- U5. Windows Git Bash sh bootstrap on real Windows: target mapping by `PROCESSOR_ARCHITECTURE`/`PROCESSOR_ARCHITEW6432`, the HKCU `Path` edit, and `PERNIX_BIN` as a `cygpath -u` path (`/c/...`).
+- U6. ps1 bootstrap on real Windows. ps1 ran only under pwsh 7.4.7 in the Linux amd64 image (emulated on arm64, E6, 13/13 passed). Windows PowerShell 5.1 and the HKCU `Environment` `Path` registry write (`AddPath`, kept as `REG_EXPAND_SZ`, `WM_SETTINGCHANGE` broadcast) never ran (`path only skipped off Windows`).
+- U7. A live-built (`PERNIX_LIVE_SVC=1`) `pernix daemon install` driven by the bootstrap on any real host with a real service manager. Live binaries ran `--version` only. Install ran with non-live binaries under `PERNIX_SVC_FAKE` (E5c).
+- U8. SmartScreen and Gatekeeper first-run behaviour of the unsigned binaries (Q13 (a)).
+- U9. The `cargo (windows-2025)` and `web (windows-2025)` CI jobs (X1 is a cross clippy only).
+- U10. The `real binaries` bootstrap case ran on the Mac only (E5c). It was skipped in the Linux container (E3j, L2: no `PERNIX_TEST_REAL_BIN_DIR`).
+- U11. The plain-uninstall path that skips a default data dir that is not a pernix dir (pernix never installed there) writes no uninstall marker (`default_dir_without_marker_skips_data_step`). The bootstrap hook would then install again. Not covered by R11.1 tests as a marker case.
+- U12. `crates/pernix-svc/src/swap.rs` install step S2 generic metadata-error branch (marker metadata error other than not found) has no test. `respect_uninstall_fails_closed_on_unreadable` covers the not-a-regular-file case only.
+- U13. The Linux `check` job step `sudo apt-get install -y jq` ran as root without `sudo` in the container (L1). The real `sudo` on `ubuntu-24.04` never ran.
+
+### Behaviour changes in the P8 service CLI (R10.5)
+
+1. `pernix daemon uninstall --purge` keeps `<data>` (`~/.pernix`, `%USERPROFILE%\.pernix` on Windows) holding `install.lock` and `uninstalled` instead of removing it. It prints one line saying the marker is kept and how to remove it.
+2. `pernix daemon uninstall` (with or without `--purge`) writes the uninstall marker `<data>/uninstalled`. `pernix daemon install` clears it.
+3. New flag `pernix daemon install --respect-uninstall`: with the marker present it changes nothing, prints `skipped: uninstalled by the user` and exits 0. The SessionStart hook and the background run use it, so the plugin never reinstalls after an explicit uninstall. A foreground `sh pernix/bin/pernix-bootstrap` does not, so it reinstalls and clears the marker.
+
+### Follow-ups the human can ask for (R10.4)
+
+- F1. Bootstrap opt-out env switch (Q8 (b)). Not in this spec: product change.
+- F2. Run MT-REL-1 at the first tag, then move each item it proves off the unproven list.
+- F3. Windows legs (U5, U6, U9) once Actions billing allows Windows runners.
+
+## Design amendments recorded at implementation
+
+The shipped contract differs from `design.md` text in these points (C ruling for task 9, msg_d378099714d5; `design.md` is not edited).
+
+| # | Amendment | Commit |
+|---|---|---|
+| DA1 | Hook `pernixd --version` probe watchdog is 0.5 s, not 0.8 s (0.87 s measured against the 1 s hook bound; foreman accepted msg_d9b8cbc96dcb). | `5b048b3` |
+| DA2 | The deadline line prints the effective limit (`gave up after <limit> s (...)`). | `5b048b3` |
+| DA3 | Last background failure line (C answer O1): when an install is due, the hook line gets the suffix `(last attempt failed: <msg>)`; when none is due, the hook prints `pernix: last background install failed: <msg>`. | `5b048b3` |
+| DA4 | sh `say()` writes to saved fd 3, so lines from bounded steps with redirected stdout still reach the caller. | `bbfe852` |
+| DA5 | ps1 DR12: user `Path` read and written raw through the HKCU `Environment` registry key, keeping `REG_EXPAND_SZ`, then a `WM_SETTINGCHANGE` broadcast, instead of `SetEnvironmentVariable`. | `d88eb6d` |
+| DA6 | ps1 downloads use an `HttpWebRequest` chunk loop bounded by min(120 s, time left), instead of `Invoke-WebRequest -TimeoutSec`. | `d88eb6d` |
+| DA7 | ps1 runs `daemon install` through `Process` with a one-line failure on a start error. | `4cba73e`, `d88eb6d` |
+| DA8 | `PERNIX_BIN` on Windows Git Bash is a `cygpath -u` path (`/c/...`). | `5b048b3` |
+
+## Requirement-to-test table
+
+Pass/fail is from the task 8 runs above. Node tests ran in E1a (`release-workflow.test.mjs`, `build.test.mjs`), E5a/E5c (Mac) and E3j/L2 (Linux, dash). Rust tests ran in C8/C9 (Mac) and L14/L15 (Linux). ps1 cases ran in E6. "Pass" means every listed test passed in each run that included it. "Unproven" items refer to U1-U13.
+
+| Req | Test name(s) or evidence step | Result |
+|---|---|---|
+| R1.1 | `tag push is the only trigger` | pass (E1a, L2) |
+| R1.2 | `tag_check_ok`, `tag_check_mismatch_names_both` (`xtask/src/release.rs`), `tag_check_cli` (`xtask/tests/cli.rs`) | pass (C8, L14); real run U1 |
+| R1.3 | `expected_names`, `exe_suffix`; matrix read in E1d | pass (C8, L14); no test asserts the matrix target list; U3, U4 |
+| R1.4 | `no PERNIX_LIVE_SVC`; `tripwire.rs` `workflows_never_build_live_tests`; E2a | pass (E1a, L2, C8, L14) |
+| R1.5 | `every cargo run is cargo xtask` | pass (E1a, L2) |
+| R1.6 | `uses pinned to the three allowed actions`, `permissions read only` (gh release step) | pass (E1a, L2) |
+| R1.7 | `permissions read only` | pass (E1a, L2); U2 |
+| R1.8 | `every job has timeout-minutes` | pass (E1a, L2) |
+| R1.9 | none (job `needs:` read only) | unproven (U1) |
+| R1.10 | `url_base_single_place` | pass (E1a, L2) |
+| R2.1 | `sums_golden`, `manifest_golden`, `expected_names`, `help_lists_release_commands`; E2a-E2d, E3b-E3f | pass |
+| R2.2 | `help_is_ok`, `bogus_is_usage`, `help_lists_release_commands` | pass (C8, L14) |
+| R2.3 | C11/L17 `cargo deny`, every cargo step `--locked`; `xtask/Cargo.toml` adds only `sha2.workspace = true` | pass |
+| R2.4 | `sums_missing_binary_fails`, `sums_extra_file_fails`, `manifest_set_mismatch_fails` | pass (C8, L14) |
+| R2.5 | `sums_twice_identical` | pass (C8, L14) |
+| R2.6 | `no PERNIX_LIVE_SVC`; E2a (xtask sets it on its `cargo build` child); no test asserts "no xtask `cargo test` with it set" | pass; review only for the last clause |
+| R2.7 | `version_line_check`, `dist_wrong_version_refused_before_cargo`; E2e, E3g | pass |
+| R3.1 | `manifest_golden`, `manifest_bad_line_fails`, `manifest_url_rules`; E2d, E3f | pass |
+| R3.2 | `committed_manifest_parses`, `manifest_bad_line_fails` | pass (C8, L14) |
+| R3.3 | `manifest_empty`, `empty manifest` | pass |
+| R3.4 | `every cargo run is cargo xtask` (only xtask, rustup and `gh release create` steps) | pass (E1a, L2); manual step MT-REL-1 step 7 |
+| R3.5 | `manifest_version_not_above_workspace` | pass (C8, L14) |
+| R4.1 | `bin files emitted to claude and agy trees with modes` | pass (E1a, L2) |
+| R4.2 | `bin dir entry and symlink refused`, `bin name colliding with agy/bin refused` | pass (E1a, L2) |
+| R4.3 | `--check reports missing, drifted, mode drifted and extra bin files`, `removed bin source is pruned`; E1b, L3 | pass |
+| R4.4 | `plugin without bin/ output unchanged`; `tests/unit/golden.test.mjs` unchanged | pass (E1a, L2) |
+| R4.5 | `hook backgrounds the install` (runs `hooks/bin/bootstrap.sh` from the generated tree, then removes the bootstrap) | pass; agy tree path not run directly |
+| R5.1 | `target map`, `unsupported platform` | pass; Git Bash and Rosetta unproven (U5) |
+| R5.2 | `idempotent rerun` | pass |
+| R5.3 | `never downgrade` | pass |
+| R5.4 | `fresh install`, `non-https URL` | pass |
+| R5.5 | `bad checksum` | pass |
+| R5.6 | `fresh install`, `real binaries` (E5c), `bootstrap_scan sh` | pass; live install U7 |
+| R5.7 | `exit 75`, `install fails` | pass |
+| R5.8 | `concurrent` | pass |
+| R5.9 | stage check in `fresh install`, `bad checksum`, `interrupted download`, `deadline` | pass |
+| R5.10 | `writes confined`, `real HOME untouched`, `bootstrap_scan sh` | pass |
+| R5.11 | `background failure shown next session` | pass |
+| R5.12 | `missing checksum` | pass |
+| R5.13 | `failed download 404 and 500`, `interrupted download` | pass |
+| R5.14 | `deadline` | pass |
+| R6.1 | ps1 cases `fresh`, `idempotent`, `upgrade`, `never downgrade`, `bad checksum`, `missing checksum`, `404`, `drop mid-body`, `stalled body hits deadline`, `install start failure`, `unsupported`, `exit 75`; `bootstrap_scan ps1` | pass (E6 13/13, E1a); PS 5.1 unproven (U6) |
+| R6.2 | hooks call only the sh bootstrap (`src/pernix/hooks/bin/bootstrap.sh`); `hook backgrounds the install` | pass |
+| R6.3 | ps1 `path only skipped off Windows`; unix hint in `fresh install` (hint optional in the assert) | pass for the skip; Windows `Path` edit unproven (U5, U6) |
+| R7.1 | `hook backgrounds the install` (`PERNIX_BIN` from `pernix-bin.sh` before and after install); E1b | pass |
+| R7.2 | `hook backgrounds the install`, `background failure shown next session` | pass (< 1000 ms) |
+| R7.3 | `hook backgrounds the install` (bootstrap removed: exit 0, no output) | pass |
+| R7.4 | `hook backgrounds the install` (second hook run prints nothing) | pass |
+| R7.5 | `node scripts/build.mjs --check` (E1b, L3); `tests/unit/agy-emission.test.mjs` | pass |
+| R7.6 | `hook with network down`, `hung probe` | pass (< 1000 ms) |
+| R8.1 | `uses pinned to the three allowed actions`, `every job has timeout-minutes` | pass |
+| R8.2 | `bootstrap_scan sh`, `bootstrap_scan ps1` | pass |
+| R8.3 | `crates/pernix-svc/tests/tripwire.rs` (`not_live`, `select_refuses_without_fake`, `executor_is_only_spawner`, `workflows_never_build_live_tests`), file unchanged | pass (C8, L14) |
+| R8.4 | `real binaries` uses non-live E5b binaries under `PERNIX_SVC_FAKE`; stubs elsewhere; E2e/E3g `--version` only | pass |
+| R8.5 | `web/scripts/check-pm.test.mjs` (W4); `node:test` only in new tests | pass |
+| R8.6 | `no_private_literals` | pass (E1a, L2) |
+| R9.1 | E1a-E1d; `every cargo run is cargo xtask` | pass |
+| R9.2 | E2a-E2e | pass |
+| R9.3 | E3a-E3i | pass (x86_64 built only) |
+| R9.4 | E4b-E4d | pass (cross-check only) |
+| R9.5 | E5a, E5c (`tests/integration/bootstrap.test.mjs`, 29 tests) | pass |
+| R9.6 | E5b, E5c `real binaries` | pass |
+| R9.7 | E3j (Linux container), E6 (pwsh image), `docker info` precondition (V0 tail) | pass; script logic only (U6) |
+| R9.8 | E7; `real HOME untouched` | pass |
+| R9.9 | this file | pass |
+| R10.1 | "Unproven (R10.1)" above | done |
+| R10.2 | `docs/test-cases/product/MT-REL-1-first-tag.md` | done (human, not run) |
+| R10.3 | "Merge report" section above | done |
+| R10.4 | "Follow-ups" above | done |
+| R10.5 | "Behaviour changes" above | done |
+| R11.1 | `uninstall_writes_marker`, `uninstall_creates_data_for_marker`, `uninstall_failure_writes_no_marker` (`purge.rs`); `full_uninstall_leaves_no_service_files` (`svc_uninstall.rs`) | pass (C8, L14); see U11 |
+| R11.2 | `purge_keeps_marker_and_dir`, `purge_after_marker_passes_resolve`, `purge_keeps_unknown_entries` (`purge.rs`); `purge_removes_known_and_keeps_unknown` (`svc_uninstall.rs`) | pass |
+| R11.3 | `install_clears_marker`, `install_marker_remove_error_changes_nothing` (`swap.rs`); `explicit_install_after_uninstall_clears_marker` | pass |
+| R11.4 | `respect_uninstall_skips_with_marker`, `respect_uninstall_fails_closed_on_unreadable` (`swap.rs`); `uninstall_then_flagged_install_skips`, `flagged_install_json_skipped` (`svc_install.rs`) | pass; metadata-error branch U12 |
+| R11.5 | `respect_uninstall_without_marker_installs`, `respect_uninstall_upgrade_unaffected` | pass |
+| R11.6 | `uninstall then hook`, `explicit install then hook`, `hook and run pass the flag` | pass |
+| R11.7 | `marker unreadable` | pass |
+| R11.8 | `bootstrap_scan sh` (no marker write or delete) | pass |
+| R11.9 | rows R11.1-R11.7 | pass |
+| R11.10 | `purge_removes_known_and_keeps_unknown` (`kept_line` asserted once) | pass |
+| R11.11 | `purge_keeps_unknown_entries`, `purge_removes_known_and_keeps_unknown`, `repo_dir_untouched_by_bytes_and_mtime` (updated, not deleted) | pass |
