@@ -94,3 +94,4 @@ run: run_3f311a80c91b
 - 2026-11-26T07:33:07Z note — verify fixA: REJECT only for design.md not amended (code verified, revert spot-checks fail as expected); design amendment worker task_3360ab2016da dispatched (record-only, no gate per foreman rule)
 - 2026-11-26T07:34:35Z note — approved-doc hook refused design.md amendment; C flipped design to draft (0515d2e); amendment worker task_9d62a5de3ea3; foreman ask to re-approve follows
 - 2026-11-26T07:37:01Z gate — ask gate_6910478787f4 on task_9d62a5de3ea3 (status completed): re-approve design.md shipped-contract amendment bbfef64
+- 2026-11-26T07:37:18Z gate — design.md re-approved (foreman msg_e260789728e9); both residuals go to closeout limits and human notice

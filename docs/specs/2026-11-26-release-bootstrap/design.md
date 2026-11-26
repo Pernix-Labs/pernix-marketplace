@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-11-26T04:44:33Z
-updatedAt: 2026-11-26T07:36:29Z
-approvedAt: null
+updatedAt: 2026-11-26T07:37:18Z
+approvedAt: 2026-11-26T07:37:18Z
 ---
 
 # Design: release-bootstrap
