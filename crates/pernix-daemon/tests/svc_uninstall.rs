@@ -31,6 +31,16 @@ fn kept_line(s: &Svc) -> String {
     )
 }
 
+/// DR14 line when `--purge` kept unknown entries: names only Pernix's two files.
+fn kept_unknown_line(s: &Svc) -> String {
+    let d = s.data.display();
+    format!(
+        "data: kept {d} with install.lock and uninstalled (the uninstall marker stops the plugin \
+         reinstalling); to remove them run rm -f {d}/install.lock {d}/uninstalled, or reinstall \
+         with pernix daemon install"
+    )
+}
+
 /// Entry names of `dir`, sorted.
 fn names(dir: &Path) -> Vec<String> {
     let mut v: Vec<_> = std::fs::read_dir(dir)
@@ -126,9 +136,13 @@ fn purge_removes_known_and_keeps_unknown() {
         o.out.ends_with(&format!(
             "kept 1 unknown entries in {}\n{}\n",
             s.data.display(),
-            kept_line(&s)
+            kept_unknown_line(&s)
         )),
         "{o:?}"
+    );
+    assert!(
+        !o.out.contains("rm -rf"),
+        "R3: never hint deleting kept entries: {o:?}"
     );
     // R11.2: install.lock and the marker stay; every other entry is gone.
     assert_eq!(names(&s.data), ["install.lock", "notes.txt", "uninstalled"]);
