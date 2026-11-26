@@ -46,3 +46,5 @@ run: run_3f311a80c91b
 - 2026-11-26T05:37:12Z worker_done — coord 4, sha 5b048b35cb6493240dc791261eec9182b8f594cc, sh bootstrap + hooks, 266 pass 1 skip; departures: O1 last-failure line, 0.5 s probe watchdog, effective deadline line; hook scripts 100644 (agy copies 100755)
 - 2026-11-26T05:37:12Z verify-minted — coord 4 round 1, task task_eaeda17ceb39
 - 2026-11-26T05:37:23Z note — coord 4 merged (5b048b3); verify-4 dispatched; queue: verify-5, coord 6
+- 2026-11-26T05:42:24Z rework-minted — coord 4 round 1, task task_d565ae3f1c48
+- 2026-11-26T05:42:34Z note — verify-4 REJECT (foreground deadline line lost); rework task_d565ae3f1c48 dispatched; cygpath PERNIX_BIN note deferred to closeout unproven list
