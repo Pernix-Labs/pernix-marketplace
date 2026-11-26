@@ -534,6 +534,29 @@ mod tests {
         }
     }
 
+    /// Dead-worker watch line (assignee-start Q7 a2): the generic line, its detail skipped.
+    #[test]
+    fn attention_line() {
+        let detail = EventDetail::Attention {
+            reason: pernix_model::FlagReason::TerminalGone,
+            dispatch: pernix_model::text::parse_dispatch_id("ctx_702cb0f3d905").unwrap(),
+        };
+        let data = frame(
+            EventKind::Attention,
+            ActorView::System,
+            "worker terminal gone",
+            detail,
+            None,
+        );
+        assert!(std::str::from_utf8(&data).unwrap().contains(
+            r#""detail":{"attention":{"reason":"terminal-gone","dispatch":"ctx_702cb0f3d905"}}"#
+        ));
+        assert_eq!(
+            human(&data),
+            "it_3f9a01c2d4 attention k_7a2f/0 by=system worker terminal gone\n"
+        );
+    }
+
     #[test]
     fn event_lines() {
         let op = op();

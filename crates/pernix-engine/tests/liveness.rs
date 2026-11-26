@@ -960,3 +960,160 @@ fn agents_only_change_runs_the_join() {
     t.update(&next, one, Millis(NOW + 1_000));
     assert_eq!(state(&t, &o), LivenessState::Blocked);
 }
+
+/// The `data` of an `ev` frame, as JSON.
+fn ev(b: &bytes::Bytes) -> Option<Value> {
+    let t = std::str::from_utf8(b).unwrap();
+    t.lines()
+        .find_map(|l| l.strip_prefix("data: "))
+        .filter(|_| t.lines().any(|l| l == "event: ev"))
+        .map(|d| serde_json::from_str(d).unwrap())
+}
+
+/// `ev` frames sent on a watch stream since the last call.
+fn frames(rx: &mut tokio::sync::mpsc::Receiver<bytes::Bytes>) -> Vec<Value> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|b| ev(&b))
+        .collect()
+}
+
+type Rx = tokio::sync::mpsc::Receiver<bytes::Bytes>;
+
+/// The watcher: an agent on no terminal of the test, so the human's events are not its own.
+fn watch_actor() -> Actor {
+    Actor::Agent(agent_actor(
+        "term_00000000-0000-4000-8000-0000000000aa",
+        false,
+    ))
+}
+
+/// An agent's watch stream on `a`, armed through replay: sid, receiver, replayed `ev` frames.
+fn watcher(core: &mut Core, a: &pernix_engine::watch::WatchArgs) -> (u64, Rx, Vec<Value>) {
+    use pernix_engine::watch::{CHANNEL, KeyRef, SLICE};
+    let p = live(vec![], vec![], vec![]);
+    let (tx, rx) = tokio::sync::mpsc::channel(CHANNEL);
+    let k = KeyRef {
+        actor: &watch_actor(),
+        pane: None,
+        pty: None,
+        wt: None,
+    };
+    let sid = core
+        .watch_arm_begin(k, a, &p.snap, &p.terms, tx)
+        .unwrap()
+        .sid;
+    while core.watch_arm_slice(sid, SLICE) {}
+    let replay = core.watch_arm_finish(sid).iter().filter_map(ev).collect();
+    (sid, rx, replay)
+}
+
+fn ack_all(core: &mut Core, sid: u64, evs: &[Value]) {
+    use pernix_engine::watch::KeyRef;
+    let ids: Vec<pernix_model::wire::EventIdent> = evs
+        .iter()
+        .map(|e| pernix_model::wire::EventIdent {
+            item: ItemId::parse(e["id"]["item"].as_str().unwrap()).unwrap(),
+            key: parse_idem_key(e["id"]["key"].as_str().unwrap()).unwrap(),
+            group: u16::try_from(e["id"]["group"].as_u64().unwrap()).unwrap(),
+        })
+        .collect();
+    let k = KeyRef {
+        actor: &watch_actor(),
+        pane: None,
+        pty: None,
+        wt: None,
+    };
+    let a = pernix_model::wire::WatchAck {
+        watch: sid,
+        events: ids.into(),
+        mail: Default::default(),
+    };
+    let now = core.cfg().clock.now();
+    core.watch_ack(k, &a, now).unwrap();
+}
+
+/// Q7 a2 (R-2): a dead worker sends one `attention` watch line per (dispatch, reason) to the
+/// item's live watchers, even when every history event was delivered; not history, nothing
+/// journaled for a watcher without a live stream.
+#[test]
+fn attention_line_once_per_reason() {
+    use pernix_engine::watch::{BoardArg, WatchArgs};
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let items = WatchArgs {
+        items: vec![id],
+        ..WatchArgs::default()
+    };
+    // Replay delivers the item's history; acking all of it leaves nothing undelivered.
+    let (sid, mut rx, replay) = watcher(&mut core, &items);
+    assert!(!replay.is_empty());
+    ack_all(&mut core, sid, &replay);
+    let log = |core: &Core| match core.log().since(core.log().boot(), 0) {
+        pernix_engine::events::Since::Replay(it) => it.count(),
+        pernix_engine::events::Since::Resync => 0,
+    };
+    let log_before = log(&core);
+    let ev_count = item(&mut core, id)["history"].as_array().map(Vec::len);
+
+    let failed = || {
+        let mut w = worker(&d(1), Some(H1));
+        w.dispatch_status = Some("failed".into());
+        w
+    };
+    // Terminal gone: one line; a repeat observation sends none.
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    let got = frames(&mut rx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    let e = &got[0];
+    assert_eq!(e["kind"], "attention");
+    assert_eq!(e["id"]["item"], id.to_string());
+    assert_eq!(e["id"]["key"], d(1).as_str());
+    assert_eq!(e["actor"], "system");
+    assert_eq!(e["detail"]["attention"]["reason"], "terminal-gone", "{e}");
+    assert_eq!(e["detail"]["attention"]["dispatch"], d(1).as_str());
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert!(frames(&mut rx).is_empty());
+    // A second reason on the same dispatch: one more line, distinct identity.
+    core.observe_orca(&live(vec![], vec![failed()], vec![]));
+    let got = frames(&mut rx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0]["detail"]["attention"]["reason"], "dispatch-failed");
+    assert_ne!(got[0]["id"]["group"], e["id"]["group"]);
+    ack_all(&mut core, sid, &got);
+    // Flapping back and forth repeats nothing.
+    core.observe_orca(&live(
+        vec![term(H1, "tab1:leaf1", "pty1", Some(NOW))],
+        vec![],
+        vec![],
+    ));
+    core.observe_orca(&live(vec![], vec![failed()], vec![]));
+    assert!(frames(&mut rx).is_empty());
+    // Not history: no event log entry, no history event.
+    assert_eq!(log(&core), log_before);
+    assert_eq!(
+        item(&mut core, id)["history"].as_array().map(Vec::len),
+        ev_count
+    );
+    drop(rx);
+
+    // A board watcher with no live stream: nothing sent, nothing journaled.
+    let b = started(&mut core, "b", 2, H2);
+    let board = WatchArgs {
+        board: BoardArg::Set(pernix_model::wire::BoardQuery {
+            project: Some(parse_project_key("proj").unwrap()),
+            repo: None,
+        }),
+        ..WatchArgs::default()
+    };
+    let (_, rx, _) = watcher(&mut core, &board);
+    drop(rx);
+    let journal = env.s.root.join("data/watch.jsonl");
+    let before = std::fs::read(&journal).unwrap_or_default();
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(
+        flag(&core, b, FlagKind::Attention),
+        Some(FlagReason::TerminalGone)
+    );
+    assert_eq!(std::fs::read(&journal).unwrap_or_default(), before);
+}
