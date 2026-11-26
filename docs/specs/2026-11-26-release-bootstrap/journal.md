@@ -14,3 +14,6 @@ run: run_3f311a80c91b
 - 2026-11-26T04:53:33Z gate — ask gate on task_467dede44496 (status completed): approve amended requirements + design (RK7 marker)
 - 2026-11-26T04:54:22Z gate — requirements (R11) + design approve (foreman, msg_538356b9c2a2) with conditions: purge output line about kept marker, purge tests updated not deleted, P8 changes + new flag in human notice; A folds conditions before flip
 - 2026-11-26T04:55:25Z note — conditions folded (task_b353309a6304); requirements + design approved
+- 2026-11-26T04:55:32Z note — dag dispatched to A: task_1aaf73cba00d dispatch ctx_4ca39e3bc10e
+- 2026-11-26T04:58:40Z gate — ask gate on task_1aaf73cba00d (status completed): approve tasks.md (9 tasks, validate-dag OK)
+- 2026-11-26T04:58:58Z gate — tasks.md approve (foreman, msg_2d271be94e3f): deviation + per-task target dirs accepted; task 5 shas from official actions/* repos read-only with tag recorded; after task 9 assisted-review, verifier on fix commits, PR + verdict ask with R-to-test table
