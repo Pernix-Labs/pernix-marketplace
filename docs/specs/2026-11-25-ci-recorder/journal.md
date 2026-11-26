@@ -90,3 +90,6 @@ run: run_51b2f6e5b99d
 - 2026-11-26T01:56:51Z note — branch pushed f7df54b; local CI evidence worker task_e90fd87d3d02 (J1 cargo macOS, J2 web macOS, J3 Windows cross-clippy, J4 check + J5 cargo ubuntu:24.04 non-root, R9 root red-first, R10 Linux)
 - 2026-11-26T02:41:20Z note — local CI f7df54b: J1 green (1 load flake in untouched pernix-cli login test, rerun green), J2 green, J4 green, J5 green, R9 root red-first ok, R10 ok; J3 Windows cross-clippy (msvc) FAILS: 4 unix-only unused items from this branch -> fix worker task_b7f72d9308d2
 - 2026-11-26T02:44:00Z note — Windows clippy fix cefb8f6 (cfg(unix) on 4 test items); rerunning J1, J3, J5 on new head
+- 2026-11-26T02:44:17Z note — local CI rerun J1, J3 (msvc cross-clippy), J5 on 89e3f8b: task_0e8204081cec
+- 2026-11-26T03:05:27Z note — resume notes: after CI rerun -> gh pr create (body drafted in C scratchpad), gate+journal+commit+push, verdict ask to foreman with evidence summary (.claude/orca-spec/runs/run_51b2f6e5b99d/ci-evidence*.md), closeout.md table, review-1/2 findings (F8,F10,F12,F14 not fixed), deviations, PROTOCOL 2
+- 2026-11-26T03:30:00Z gate — ask gate_067bfa89e529 on task_131b6b1c3281 (status completed): PR verdict https://github.com/Pernix-Labs/pernix-marketplace/pull/26 at head 89e3f8b+journal; local CI green (J1, J2, J3 cross-clippy, J4, J5, R9 root, R10)
