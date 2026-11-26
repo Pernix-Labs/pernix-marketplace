@@ -318,3 +318,75 @@ fn unchanged_catalog_publishes_nothing() {
     assert!(Arc::ptr_eq(&before, &r.snapshot().catalog.rows));
     assert_eq!(env.catalog_calls().len(), 4, "both agents read again");
 }
+
+// R12.3: a reorder-only answer publishes, in Orca order (efforts inside a model keep theirs).
+#[test]
+fn reordered_catalog_publishes_orca_order() {
+    let env = Env::new("cat-order");
+    let mut r = env.reader();
+    r.tick(0);
+    env.models("models-reordered.json");
+    let t = r.tick(T2B);
+    assert!(t.changed.contains(Sections::CATALOG), "{:?}", t.changed);
+    let mut want = own(CLAUDE);
+    want.reverse();
+    assert_eq!(listed(&r, "claude"), want);
+}
+
+/// Adds a reachable `status --json` to the fake CLI (Degraded instead of Unavailable).
+fn cli_status(env: &Env) {
+    use std::io::Write;
+    let rule = format!(
+        "status --json\t{}\t0\n",
+        support::fixtures_dir()
+            .join("1.4.259/cli/status.json")
+            .display()
+    );
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(env.cli.with_file_name("fake-orca.cfg"))
+        .unwrap()
+        .write_all(rule.as_bytes())
+        .unwrap();
+}
+
+// D22: socket down with the CLI up (Degraded, `ModelCatalog` off): every listed agent carries
+// `Unreachable`, last good models kept.
+#[test]
+fn socket_down_marks_every_agent_unreachable() {
+    let env = Env::new("cat-down");
+    cli_status(&env);
+    env.fake.stop();
+    let mut r = env.reader();
+    r.tick(0);
+    assert!(
+        matches!(r.state(), OrcaState::Degraded { .. }),
+        "{}",
+        r.state()
+    );
+    assert_eq!(
+        agents(&r).iter().map(|a| a.0.as_str()).collect::<Vec<_>>(),
+        ["claude", "codex"]
+    );
+    for a in ["claude", "codex"] {
+        assert_eq!(models_of(&r, a).miss, Some(CatalogMiss::Unreachable), "{a}");
+        assert!(models_of(&r, a).models.is_empty(), "{a}");
+    }
+
+    let env = Env::new("cat-drop");
+    cli_status(&env);
+    let mut r = env.reader();
+    r.tick(0);
+    assert_eq!(models_of(&r, "claude").miss, None);
+    env.fake.stop();
+    r.tick(T2B);
+    assert!(
+        matches!(r.state(), OrcaState::Degraded { off, .. } if off.iter().any(|(m, _)| *m == Method::ModelCatalog)),
+        "{}",
+        r.state()
+    );
+    for a in ["claude", "codex"] {
+        assert_eq!(models_of(&r, a).miss, Some(CatalogMiss::Unreachable), "{a}");
+    }
+    assert_eq!(listed(&r, "claude"), own(CLAUDE));
+}

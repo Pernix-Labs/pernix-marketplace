@@ -130,7 +130,7 @@ pub fn check_page(
     Ok(c)
 }
 
-/// Sorts `scratch` and returns the sections that differ from `snap` (with `partial` from
+/// Sorts `scratch` (catalog rows excepted) and returns the sections that differ from `snap` (with `partial` from
 /// the read). `terminal.show` and CLI `status` fill no section: always empty.
 pub fn compare(
     method: Method,
@@ -138,7 +138,10 @@ pub fn compare(
     snap: &Snapshot,
     partial: Option<Partial>,
 ) -> Sections {
-    scratch.a.sort_unstable();
+    // Catalog rows stay in Orca order: a reorder is a change (C13).
+    if method != Method::ModelCatalog {
+        scratch.a.sort_unstable();
+    }
     let mut changed = Sections::EMPTY;
     let mut cmp = |bit, old: &[u64], new: &[u64], moved: bool| {
         if old != new || moved {
@@ -167,7 +170,7 @@ pub fn compare(
         Method::RepoList => cmp(Sections::REPOS, &snap.repos.hashes, a, false),
         Method::ProjectList => cmp(Sections::PROJECTS, &snap.projects.hashes, a, false),
         Method::AgentsInstalled => cmp(Sections::CATALOG, &snap.catalog.hashes, a, false),
-        // Compared per agent by the reader over the sorted `a`.
+        // Compared per agent by the reader over `a` in row order.
         Method::TerminalShow | Method::CliStatus | Method::ModelCatalog => {}
     }
     changed

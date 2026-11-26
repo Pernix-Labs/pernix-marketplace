@@ -75,7 +75,7 @@ fn miss_of(kind: ErrorKind) -> CatalogMiss {
     }
 }
 
-/// Round signature of a miss (an answer's is its sorted row hashes).
+/// Round signature of a miss (an answer's is its row hashes in Orca order).
 fn miss_sig(m: &CatalogMiss) -> u64 {
     let mut h = DefaultHasher::new();
     match m {
@@ -962,15 +962,17 @@ impl Reader {
     /// agent's miss, never a route or state change, except a gone socket. Builds only on change.
     fn read_models(&mut self, now_ms: u64) -> Sections {
         let m = Method::ModelCatalog;
-        if self.sched.is_unavailable() || self.routes[m.index()].next(m, now_ms).is_none() {
+        if self.sched.is_unavailable() {
             return Sections::EMPTY;
         }
+        // Off (no CLI path, R8.2): every listed agent misses as `Unreachable` (D22).
+        let off = self.routes[m.index()].next(m, now_ms).is_none();
         let snap = Arc::clone(&self.snapshot);
         let listed = &snap.catalog.rows.agents;
         let agents = &listed[..listed.len().min(MAX_AGENTS)];
         let mut got: [Option<CatalogGot>; MAX_AGENTS] = std::array::from_fn(|_| None);
         let mut moved = agents.len() != self.cat.len();
-        let (mut down, mut reprobe) = (false, false);
+        let (mut down, mut reprobe) = (off, false);
         let mut drops = None;
         for (i, a) in agents.iter().enumerate() {
             let read = if down {
