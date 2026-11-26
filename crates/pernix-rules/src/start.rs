@@ -17,9 +17,9 @@ pub const REQUEST_BY: RoleSet = RoleSet::of(Role::H).with(Role::FM);
 pub const CANCEL_BY: RoleSet = RoleSet::of(Role::H).with(Role::FM);
 
 /// The caller may run `worker-start` itself (R4.2).
-// PROVISIONAL Q4: task 12
 pub fn may_spawn(roles: RoleSet) -> bool {
-    roles.intersects(RoleSet::of(Role::H).with(Role::FM))
+    // H also holds FM (R4.3); ruling R-3 keeps the human from spawning.
+    roles.contains(Role::FM) && !roles.contains(Role::H)
 }
 
 /// `Start` with an agent assignee (or, with `restart_cause`, `Restart`) minus the receipt

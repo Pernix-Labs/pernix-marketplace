@@ -276,7 +276,7 @@ fn may_spawn(item: &Item, actor: &Actor) -> Result<(), CoreError> {
     if pernix_rules::start::may_spawn(roles) {
         return Ok(());
     }
-    let role = [Role::FM, Role::AS, Role::RV, Role::QA]
+    let role = [Role::H, Role::FM, Role::AS, Role::RV, Role::QA]
         .into_iter()
         .find(|r| roles.contains(*r))
         .unwrap_or(Role::AG);
