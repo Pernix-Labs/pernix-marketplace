@@ -127,3 +127,4 @@ run: run_5b283a995bc1
 - 2026-11-26T18:37:50Z note — coord 10.1 dispatched ctx_59cd81ef0b3e (worktree spec-10-1)
 - 2026-11-26T18:39:21Z note — foreman msg_015930ef7f4a (Orca 1.4.278 probe): F2 fixture states, F3 failure parse, F4 no --full + starting/outcome_unknown recording, F5 installedAgents bare strings + settings, F6 modelCatalog savedOnly/no listing/unknown=no catalog, (d) --repo must be repo root. F5/F6 sent to running 10.1; F2/F3/F4/(d) -> new fix task 21 + record-only doc amendment rev 3.2
 - 2026-11-26T18:39:39Z note — ask msg_b96dc66cb4ac: plan for probe findings (F5/F6 in 10.1; F2/F3/F4/(d) new task 21 after 15 before 12; F4 non-ready receipts recorded with warning, no auto-retry; rev 3.2 record-only)
+- 2026-11-26T18:39:50Z gate — foreman msg_b96dc66cb4ac: probe plan ok; rev 3.2 record-only, no gate; task 21 adds: outcome_unknown receipt recorded as started puts the attention flag on the item, with a test
