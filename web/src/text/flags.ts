@@ -40,6 +40,8 @@ export function flagReasonText(r: FlagReason): string {
       return "Fleet pause. The last pushed SHA is kept.";
     case "seal-mismatch":
       return "This item's files no longer match its seal.";
+    case "start-requested":
+      return "Start requested";
     default:
       return assertNever(r, "Flagged.");
   }

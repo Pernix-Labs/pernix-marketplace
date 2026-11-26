@@ -1770,3 +1770,53 @@ fn start_commit_releases_lease_on_any_path() {
     core.lease_take(id, &parse_handle("term_b2").unwrap())
         .unwrap();
 }
+
+/// R3.8: a pending request shows in the item view and raises `waiting: foreman`; cancel clears both.
+#[test]
+fn pending_request_in_view_and_flags() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "q1");
+    env.tick();
+    let at = env.clock.now().0;
+    run(
+        &mut core,
+        id,
+        "rq",
+        CommandKind::RequestStart,
+        &foreman("term_f1"),
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let foreman_flag = |v: &Value| {
+        v["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "waiting-foreman")
+            .cloned()
+    };
+    let v = item(&mut core, id, &Actor::Human);
+    let by = v["history"].as_array().unwrap().last().unwrap()["actor"].clone();
+    assert_eq!(
+        v["startRequest"],
+        serde_json::json!({"by": by, "at": at, "restart": false})
+    );
+    assert_eq!(
+        foreman_flag(&v),
+        Some(
+            serde_json::json!({"kind": "waiting-foreman", "reason": "start-requested", "raisedAt": at})
+        )
+    );
+    env.tick();
+    human(
+        &mut core,
+        id,
+        "cx",
+        CommandKind::CancelStartRequest { reason: None },
+    )
+    .unwrap();
+    let v = item(&mut core, id, &Actor::Human);
+    assert_eq!(v.get("startRequest"), None);
+    assert_eq!(foreman_flag(&v), None);
+}

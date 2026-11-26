@@ -77,15 +77,20 @@ fn request_refusals() {
         Err(RuleError::InvalidTransition { .. })
     ));
 
-    // Actor outside REQUEST_BY.
+    // Actor outside REQUEST_BY (R-3: only H and FM).
     let mut item = fixture(ItemType::OneOff, Status::Planned);
-    assert!(matches!(
-        request(&mut item, "k1", &ag()),
-        Err(RuleError::ActorNotAllowed {
-            action: Action::Start,
-            ..
-        })
-    ));
+    for who in [as_(), rv(), qa(), SYS, ag()] {
+        assert!(
+            matches!(
+                request(&mut item, "k1", &who),
+                Err(RuleError::ActorNotAllowed {
+                    action: Action::Start,
+                    ..
+                })
+            ),
+            "{who:?}"
+        );
+    }
 
     // Already pending.
     request(&mut item, "k1", &H).unwrap();
@@ -156,13 +161,18 @@ fn cancel_clears_and_refuses_when_none() {
 
     for (n, who) in [H, fm()].into_iter().enumerate() {
         request(&mut item, &format!("r{n}"), &H).unwrap();
-        assert!(matches!(
-            cancel(&mut item, "c-ag", &ag()),
-            Err(RuleError::ActorNotAllowed {
-                action: Action::Start,
-                ..
-            })
-        ));
+        for bad in [as_(), rv(), qa(), SYS, ag()] {
+            assert!(
+                matches!(
+                    cancel(&mut item, "c-ag", &bad),
+                    Err(RuleError::ActorNotAllowed {
+                        action: Action::Start,
+                        ..
+                    })
+                ),
+                "{bad:?}"
+            );
+        }
         cancel(&mut item, &format!("c{n}"), &who).unwrap();
         assert_eq!(item.start_request, None);
         assert_eq!(

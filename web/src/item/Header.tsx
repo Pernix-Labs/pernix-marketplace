@@ -84,6 +84,7 @@ export function humanActions(v: ItemView) {
       case "no-heartbeat":
       case "paused":
       case "seal-mismatch":
+      case "start-requested":
         break;
       default:
         assertNever(r, "");

@@ -382,6 +382,14 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         v.effort.map_or_else(|| "-".into(), |e| name(&e)),
         assignee(&v.assignee)
     );
+    if let Some(r) = &v.start_request {
+        let _ = writeln!(
+            s,
+            "start requested  by {}  {}",
+            actor(&r.by),
+            since(n, r.at)
+        );
+    }
     s.push_str("\nDescription\n");
     s.push_str(if o.html {
         v.description_html

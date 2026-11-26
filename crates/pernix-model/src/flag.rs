@@ -47,6 +47,7 @@ pub enum FlagReason {
     NoHeartbeat,
     Paused,
     SealMismatch,
+    StartRequested,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

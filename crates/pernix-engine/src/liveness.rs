@@ -16,15 +16,13 @@ use pernix_model::{
     Liveness, Millis, ModelName, Observations,
 };
 use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
+use pernix_rules::HEARTBEAT_GRACE;
 
 use crate::events::{ActorKey, Audience, Meta};
 use crate::orca::{NEVER, Published};
 
 /// `working` while the last output or worker observation is at most this old (D5).
 pub const WORKING_MS: i64 = 60_000;
-
-/// No-heartbeat grace after the record start; same value as `HEARTBEAT_GRACE` in pernix-rules flags.rs.
-pub const HEARTBEAT_GRACE: i64 = 300_000;
 
 /// One open agent assignment (`Core` index, kept on load and write).
 #[derive(Clone, Debug, PartialEq, Eq)]
