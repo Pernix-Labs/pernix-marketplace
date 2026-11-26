@@ -188,3 +188,5 @@ run: run_5b283a995bc1
 - 2026-11-26T22:19:24Z worker_done — coord 18, sha e1e641e304d1b66e41c8c57e16f3428e94d36294, stored global limit, in_progress count incl. leases, cap default 3
 - 2026-11-26T22:19:24Z verify-minted — coord 18 round 1, task task_a44baa26dd66
 - 2026-11-26T22:19:44Z note — coord 18 merged (e1e641e); verify 18 task_a44baa26dd66 (spec-18v, asked to judge lease-flag rederive + snapshot lease exclusion); coord 19 ctx_e93270db101a (spec-19)
+- 2026-11-26T22:35:36Z rework-minted — coord 18 round 1, task task_d573162c94ee
+- 2026-11-26T22:35:48Z note — verify 18 REJECT: board-read count includes own lease; lease take/release does not rederive Planned capacity flags. C: same flip check on lazy expiry if a code point exists, else accepted residual. Rework task_d573162c94ee (spec-18-rework1)
