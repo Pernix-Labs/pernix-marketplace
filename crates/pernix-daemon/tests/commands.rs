@@ -16,9 +16,11 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 43] = [
+const TAGS: [&str; 45] = [
     "move",
     "start",
+    "request-start",
+    "cancel-start-request",
     "override",
     "edit-title",
     "edit-description",
@@ -61,9 +63,6 @@ const TAGS: [&str; 43] = [
     "resume",
     "record-ruling",
 ];
-
-/// Kinds whose rules are a placeholder (refused): task 3 (assignee-start C2) moves them into `TAGS`.
-const PENDING: [&str; 2] = ["request-start", "cancel-start-request"];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
 /// HTTP they have a rejection only.
@@ -209,6 +208,9 @@ async fn every_command_kind_happy_path_and_rejection() {
 
     // Planned, started with agent A, paused and resumed.
     w.ok(&h, &x, mv("planned")).await;
+    w.ok(&h, &x, json!({"kind": "request-start"})).await;
+    let cancel = json!({"kind": "cancel-start-request", "reason": "not yet"});
+    w.ok(&h, &x, cancel).await;
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
         "actor": actor(A)}}});
@@ -310,7 +312,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     .await;
 
     // A new tag fails here until `TAGS` lists it (`Create` is the one `CmdTag` not listed).
-    assert_eq!(TAGS.len() + PENDING.len() + 1, pernix_engine::CmdTag::COUNT);
+    assert_eq!(TAGS.len() + 1, pernix_engine::CmdTag::COUNT);
     let expected: BTreeSet<String> = TAGS
         .iter()
         .filter(|t| !SYSTEM_ONLY.contains(t))

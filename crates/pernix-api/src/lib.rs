@@ -8,6 +8,7 @@ pub mod markdown;
 pub mod peer;
 pub mod routes;
 pub mod sse;
+pub mod start;
 pub mod upload;
 pub mod watch;
 pub mod web;

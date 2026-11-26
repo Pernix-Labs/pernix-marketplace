@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use pernix_model::text::parse_machine_name;
+use pernix_model::text::{parse_agent_name, parse_machine_name, parse_model_name};
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -18,9 +18,9 @@ use pernix_model::wire::{
     ThreadView,
 };
 use pernix_model::{
-    Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
-    MediaType, Millis, Observations, Op, PostId, RuleError, SealCheck, TextError, TextField,
-    ThreadId, ThreadState,
+    Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, Handle, IdemKey, Item,
+    ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role, RuleError,
+    SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
@@ -34,6 +34,7 @@ use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
+use crate::lease::{LeaseRef, Leases};
 use crate::liveness::{LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::orca::Published;
@@ -191,6 +192,18 @@ pub struct Core {
     open: Vec<Open>,
     /// Liveness join state (C5), memory only.
     live: LiveTracker,
+    /// Start leases (D12), memory only.
+    leases: Leases,
+}
+
+/// What the start check phase hands the route (C8): the item and its repo slot.
+pub struct StartReady {
+    pub item: Item,
+    /// Lease token, hex.
+    pub lease: Box<str>,
+    /// Orca repo id of the item's slot.
+    pub repo: Box<str>,
+    pub path: PathBuf,
 }
 
 /// One CI round to run off the core lock (`run`), then `Core::fold_ci`.
@@ -355,6 +368,7 @@ impl Core {
             ci: Recorder::default(),
             open: Vec::new(),
             live: LiveTracker::default(),
+            leases: Leases::default(),
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -561,12 +575,191 @@ impl Core {
         load_from(&mut self.repos, &self.index, &self.src, id)
     }
 
-    /// Writes `wire::Applied` JSON into `out`.
+    /// Writes `wire::Applied` JSON into `out`. A `Start` is refused while another caller holds
+    /// the item's start lease (D12).
+    pub fn command(
+        &mut self,
+        id: ItemId,
+        cmd: Command,
+        actor: &Actor,
+        channel: Channel,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.start_gate(id, &cmd, None, actor)?;
+        self.apply(id, cmd, actor, channel, render, out)
+    }
+
+    /// `command` that passes the lease gate with `lease` (or as its holder), then releases the
+    /// lease whether the command committed or was refused (R5.6).
+    #[allow(clippy::too_many_arguments, reason = "command plus the lease token")]
+    pub fn command_leased(
+        &mut self,
+        id: ItemId,
+        cmd: Command,
+        actor: &Actor,
+        channel: Channel,
+        lease: Option<&str>,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.start_gate(id, &cmd, lease, actor)?;
+        let r = self.apply(id, cmd, actor, channel, render, out);
+        let now = self.cfg.clock.now();
+        if let Some(t) = lease {
+            self.leases.release(id, LeaseRef::Token(t), now);
+        }
+        if let Actor::Agent(a) = actor {
+            self.leases.release(id, LeaseRef::Holder(&a.handle), now);
+        }
+        r
+    }
+
+    fn start_gate(
+        &mut self,
+        id: ItemId,
+        cmd: &Command,
+        lease: Option<&str>,
+        actor: &Actor,
+    ) -> Result<(), CoreError> {
+        if !matches!(cmd.kind, pernix_model::CommandKind::Start(_)) {
+            return Ok(());
+        }
+        let holder = match actor {
+            Actor::Agent(a) => Some(a.handle),
+            Actor::Human | Actor::System => None,
+        };
+        let by: Vec<LeaseRef<'_>> = lease
+            .map(LeaseRef::Token)
+            .into_iter()
+            .chain(holder.as_ref().map(LeaseRef::Holder))
+            .collect();
+        let now = self.cfg.clock.now();
+        self.leases.gate(id, &by, now).map_err(CoreError::Rule)
+    }
+
+    /// Takes `id`'s start lease for `holder`; a live lease refuses `AssignmentOpen` (D11b).
+    pub fn lease_take(&mut self, id: ItemId, holder: &Handle) -> Result<Box<str>, CoreError> {
+        let mut b = [0u8; 8];
+        self.cfg.entropy.fill(&mut b);
+        let token: Box<str> = b.iter().map(|x| format!("{x:02x}")).collect();
+        let now = self.cfg.clock.now();
+        self.leases
+            .take(id, *holder, token.clone(), now)
+            .map_err(CoreError::Rule)?;
+        Ok(token)
+    }
+
+    /// Releases `id`'s lease named by token or holder; absent or expired = no-op.
+    pub fn lease_release(&mut self, id: ItemId, by: LeaseRef<'_>) {
+        let now = self.cfg.clock.now();
+        self.leases.release(id, by, now);
+    }
+
+    /// Start check phase (C8): the caller may spawn, the item would start, then the lease.
+    /// Nothing about the item changes.
+    pub fn start_check(
+        &mut self,
+        id: ItemId,
+        actor: &Actor,
+        capacity_override: Option<&str>,
+    ) -> Result<StartReady, CoreError> {
+        let Actor::Agent(caller) = actor else {
+            return Err(CoreError::BadRequest("actor"));
+        };
+        let (slot, item) = self.load(id)?;
+        let roles = pernix_rules::roles(&item, actor);
+        if !pernix_rules::start::may_spawn(roles) {
+            let role = [Role::FM, Role::AS, Role::RV, Role::QA]
+                .into_iter()
+                .find(|r| roles.contains(*r))
+                .unwrap_or(Role::AG);
+            return Err(CoreError::Rule(RuleError::ActorNotAllowed {
+                role,
+                action: pernix_model::Action::Start,
+            }));
+        }
+        {
+            let board = IndexBoard { index: &self.index };
+            let ctx = pernix_rules::Ctx {
+                now: self.cfg.clock.now(),
+                entropy: &[],
+                board: &board,
+                cap: self.cfg.cap,
+                channel: Channel::CliTerminal,
+            };
+            pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override)
+                .map_err(CoreError::Rule)?;
+        }
+        let lease = self.lease_take(id, &caller.handle)?;
+        let s = &self.repos[slot];
+        Ok(StartReady {
+            item,
+            lease,
+            repo: s.orca_id.clone(),
+            path: s.path.clone(),
+        })
+    }
+
+    /// Start record phase (C8): the receipt as a `Start` whose assignee carries the item's agent
+    /// and model, through `command_leased`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "receipt fields plus the command inputs"
+    )]
+    pub fn start_record(
+        &mut self,
+        id: ItemId,
+        key: IdemKey,
+        capacity_override: Option<Box<str>>,
+        receipt: &wire::StartReceipt,
+        worktree: Box<str>,
+        actor: &Actor,
+        lease: Option<&str>,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        let (_, item) = self.load(id)?;
+        // Unset since the check: `unknown` reaches the rules, which refuse on AgentSet / ModelSet.
+        let agent = item.agent.or_else(|| AgentName::new("unknown"));
+        let model = item.model.or_else(|| ModelName::new("unknown"));
+        let (Some(agent), Some(model)) = (agent, model) else {
+            return Err(CoreError::BadRequest("agent"));
+        };
+        let kind = pernix_model::CommandKind::Start(pernix_model::StartArgs {
+            assignee: pernix_model::StartAssignee::Agent(pernix_model::AssignmentStart {
+                dispatch: receipt.dispatch,
+                task: receipt.task,
+                worktree,
+                actor: pernix_model::AgentActor {
+                    handle: receipt.terminal,
+                    agent,
+                    model,
+                    foreman: false,
+                },
+            }),
+            capacity_override,
+        });
+        let cmd = Command { key, kind };
+        self.command_leased(id, cmd, actor, Channel::CliTerminal, lease, render, out)
+    }
+
+    /// Agent and model of the open assignment whose record actor is `handle` (C7, Q10).
+    pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, ModelName)> {
+        let o = self.open.iter().find(|o| o.handle.as_str() == handle)?;
+        let e = self.index.get(self.index.index(o.item)?);
+        let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
+        Some((
+            parse_agent_name(name(e.agent)?).ok()?,
+            parse_model_name(name(e.model)?).ok()?,
+        ))
+    }
+
     #[allow(
         clippy::needless_pass_by_value,
         reason = "owned API; rules consume one clone per IdCollision try"
     )]
-    pub fn command(
+    fn apply(
         &mut self,
         id: ItemId,
         cmd: Command,

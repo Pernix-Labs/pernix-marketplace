@@ -1,0 +1,239 @@
+//! `GET /api/agents` and the CLI-only start flow route `POST /api/items/{id}/start`
+//! (assignee-start C8). The daemon plans and records; the CLI spawns.
+
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
+use pernix_engine::lease::LeaseRef;
+use pernix_engine::orca::Published;
+use pernix_engine::prompt::start_prompt;
+use pernix_engine::rules::matrix::{self, MATRIX};
+use pernix_engine::verify::NotVerified;
+use pernix_model::wire::{
+    AgentEntryView, AgentMatrixView, ModelEntryView, Placement, StartFlowRequest, StartPhase,
+    StartPlan, StartReceipt, VerifyReason,
+};
+use pernix_model::{Actor, Item};
+
+use crate::errors::ApiError;
+use crate::listen::Listener;
+use crate::routes::{Conn, Gate, JSON_MAX, Who, item_id, json_bytes, only, parse, renderer};
+use crate::routes::{json, to_json, with_core};
+
+/// Record phase wait for the receipt's worker or terminal row (D10).
+const RECORD_WAIT: Duration = Duration::from_secs(3);
+
+/// The matrix as JSON, encoded once.
+pub async fn agents(_g: Gate, _who: Who) -> Response {
+    static BODY: OnceLock<Bytes> = OnceLock::new();
+    let b = BODY.get_or_init(|| {
+        let v = AgentMatrixView {
+            agents: MATRIX
+                .iter()
+                .map(|a| AgentEntryView {
+                    name: a.name,
+                    models: a
+                        .models
+                        .iter()
+                        .map(|m| ModelEntryView {
+                            name: m.name,
+                            worker_start: m.worker_start,
+                        })
+                        .collect(),
+                    efforts: a.efforts.to_vec(),
+                    pass_effort: a.pass_effort,
+                    stages: a.stages.to_vec(),
+                })
+                .collect(),
+        };
+        Bytes::from(serde_json::to_vec(&v).unwrap_or_default())
+    });
+    json_bytes(b.clone())
+}
+
+pub async fn start(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    let id = item_id(&id)?;
+    let req: StartFlowRequest = parse(body, JSON_MAX)?;
+    // The spawn names the caller as `--from`: a verified terminal only.
+    let Actor::Agent(caller) = who.actor else {
+        return Err(ApiError::NotVerified(NotVerified {
+            reason: VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
+            data_age_ms: None,
+        }));
+    };
+    let app = &c.app;
+    match req.phase {
+        StartPhase::Check => {
+            let p = app.published();
+            let cap = req.capacity_override;
+            with_core(app, move |core, _| {
+                let r = core.start_check(id, &who.actor, cap.as_deref())?;
+                let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
+                Ok(to_json(&plan(
+                    &r.item,
+                    r.lease,
+                    r.path.to_string_lossy().into(),
+                    placement,
+                    base_branch,
+                )))
+            })
+            .await
+        }
+        StartPhase::Abort { lease, reason } => {
+            eprintln!("pernixd: start of {id} aborted by the CLI: {reason:?}");
+            with_core(app, move |core, _| {
+                core.lease_release(id, LeaseRef::Token(&lease));
+                Ok(())
+            })
+            .await?;
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        StartPhase::Record { lease, receipt } => {
+            let Some(worktree) = resolve_worktree(&c, &receipt).await else {
+                with_core(app, move |core, _| {
+                    match &lease {
+                        Some(t) => core.lease_release(id, LeaseRef::Token(t)),
+                        None => core.lease_release(id, LeaseRef::Holder(&caller.handle)),
+                    }
+                    Ok(())
+                })
+                .await?;
+                return Err(ApiError::Unavailable("worktree"));
+            };
+            let (key, cap) = (req.key, req.capacity_override);
+            let r = with_core(app, move |core, cache| {
+                let mut out = Vec::new();
+                core.start_record(
+                    id,
+                    key,
+                    cap,
+                    &receipt,
+                    worktree,
+                    &who.actor,
+                    lease.as_deref(),
+                    &mut renderer(cache),
+                    &mut out,
+                )?;
+                Ok(json(out))
+            })
+            .await;
+            app.wake.notify_one();
+            r
+        }
+    }
+}
+
+/// D2 inputs from the item and the matrix.
+fn plan(
+    item: &Item,
+    lease: Box<str>,
+    repo_path: Box<str>,
+    placement: Placement,
+    base_branch: Option<Box<str>>,
+) -> StartPlan {
+    let agent = item.agent.as_ref().map_or("", |a| a.as_str());
+    let model = item.model.as_ref().map_or("", |m| m.as_str());
+    let entry = matrix::agent(agent);
+    StartPlan {
+        item: item.id,
+        lease,
+        agent: agent.into(),
+        model: model.into(),
+        worker_model: entry
+            .and_then(|e| e.models.iter().find(|m| m.name == model))
+            .and_then(|m| m.worker_start)
+            .map(Into::into),
+        effort: item.effort,
+        pass_effort: entry.is_some_and(|e| e.pass_effort),
+        repo_path,
+        placement,
+        base_branch,
+        name: format!("{}-{}", item.id, item.assignments.len() + 1).into(),
+        task_title: format!("{} {}", item.id, item.title).into(),
+        prompt: start_prompt(item).into(),
+    }
+}
+
+/// Caller in a worktree of the item's repo with a known main branch: `new-child` from that
+/// branch; else `new-top-level` (D2).
+fn placement(p: &Published, caller: &str, repo: &str) -> (Placement, Option<Box<str>>) {
+    let s = &p.snap;
+    let wt = |id: &str| s.worktrees.rows.iter().find(|w| *w.id == *id);
+    let same_repo = s
+        .terminals
+        .rows
+        .iter()
+        .find(|t| *t.handle == *caller)
+        .and_then(|t| wt(&t.worktree_id))
+        .is_some_and(|w| *w.repo_id == *repo);
+    let base = s
+        .worktrees
+        .rows
+        .iter()
+        .find(|w| *w.repo_id == *repo && w.main == Some(true))
+        .and_then(|w| w.branch.as_deref())
+        .map(|b| b.strip_prefix("refs/heads/").unwrap_or(b));
+    match base {
+        Some(b) if same_repo => (Placement::NewChild, Some(b.into())),
+        _ => (Placement::NewTopLevel, None),
+    }
+}
+
+/// Worktree path of the receipt: worker row by dispatch, else terminal row by handle; the
+/// worktree row's path, else the part after `::` of its id. Waits for a fresh read (D10).
+async fn resolve_worktree(c: &Conn, r: &StartReceipt) -> Option<Box<str>> {
+    let app = &c.app;
+    let mut p = app.published();
+    if let Some(w) = worktree_of(&p, r) {
+        return Some(w);
+    }
+    app.orca.read_now.store(true, Ordering::Release);
+    app.orca.thread.unpark();
+    let t0 = tokio::time::Instant::now();
+    while t0.elapsed() < RECORD_WAIT {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let next = app.published();
+        if !Arc::ptr_eq(&p, &next) {
+            p = next;
+            if let Some(w) = worktree_of(&p, r) {
+                return Some(w);
+            }
+        }
+    }
+    None
+}
+
+fn worktree_of(p: &Published, r: &StartReceipt) -> Option<Box<str>> {
+    let s = &p.snap;
+    let id = s
+        .workers
+        .rows
+        .iter()
+        .find(|w| *w.dispatch_id == *r.dispatch.as_str())
+        .and_then(|w| w.worktree_id.as_deref())
+        .or_else(|| {
+            s.terminals
+                .rows
+                .iter()
+                .find(|t| *t.handle == *r.terminal.as_str())
+                .map(|t| &*t.worktree_id)
+        })?;
+    match s.worktrees.rows.iter().find(|w| *w.id == *id) {
+        Some(w) => Some(w.path.clone()),
+        None => id.split_once("::").map(|(_, path)| path.into()),
+    }
+}
