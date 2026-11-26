@@ -9,7 +9,7 @@ use common::support::Daemon;
 use common::support::world::handle;
 use common::{
     FM, WORKER, WORKTREE, env_ref, expect, fm_env, orca_rule, orca_starts, pernix, planned,
-    prompt_files, receipt_fixture, show, start_world, worker_argv,
+    prompt_files, receipt_fixture, show, start_world, start_world_with, worker_argv,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -341,15 +341,12 @@ fn worker_start_failure_records_nothing() {
     );
     assert_eq!(code, 20, "{out}{err}");
     for want in [
-        "worker-start failed (exit 1)",
-        "spawn_failed",
-        "agent exited before its first turn",
-        "failedStage",
-        "residualResources",
-        "task_000000000001 created",
+        "worker-start failed at sample-stage: sample error message",
+        "residual: terminal term_00000000-0000-4000-8000-000000000001",
     ] {
         assert!(err.contains(want), "{want}: {err}");
     }
+    assert!(!err.contains("nextCommands"), "raw JSON printed: {err}");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
     assert_eq!(orca_starts(&orca).len(), 1);
 }
@@ -509,4 +506,84 @@ fn failure_report_releases_lease() {
     assert_eq!(code, 0, "lease still held: {err}");
     assert_eq!(orca_starts(&orca).len(), 2);
     let _ = FM;
+}
+
+/// R4.6 (D3, R-3c): `starting` and `outcome_unknown` receipts are recorded as started with the
+/// warning lines; `worker-start` runs once each, never retried.
+#[test]
+fn unconfirmed_states_recorded_with_warning() {
+    let (d, fakes, orca, main) = start_world("start-unconfirmed");
+    let env = fm_env(&d, Some(&orca));
+    let unknown = "worker start outcome unknown: the worker may not exist; \
+                   check orca orchestration worker-list before starting again";
+    for (title, fixture, state) in [
+        ("Starting", "starting.json", "starting"),
+        ("Unknown", "turn-unobserved.json", "outcome_unknown"),
+    ] {
+        let id = planned(&d, &fakes, title);
+        let log = orca.parent().unwrap().join("fake-orca.log");
+        let _ = std::fs::remove_file(&log);
+        let argv = worker_argv(&id, title, &main, 1);
+        orca_rule(&orca, &argv, &receipt_fixture(fixture), 0, "");
+        let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+        assert_eq!(code, 0, "{fixture}: {err}");
+        assert!(
+            err.contains(&format!(
+                "worker started, first turn not seen yet (state {state})"
+            )),
+            "{fixture}: {err}"
+        );
+        assert_eq!(err.contains(unknown), state == "outcome_unknown", "{err}");
+        assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+        assert_eq!(orca_starts(&orca).len(), 1, "{fixture}");
+    }
+}
+
+/// R4.4 (D2, probe d): a caller in a child worktree of the item's repo; `--repo` is the
+/// registered root, never the worktree path.
+#[test]
+fn repo_is_registered_root_from_worktree() {
+    let (d, fakes, orca, main) = start_world_with("start-repo-root", |d, main| {
+        use serde_json::json;
+        let child = format!("{}-child", main.display());
+        let p = d.fixtures.join("worktree.ps.json");
+        let mut ps: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        let row = |path: &str, is_main: bool| {
+            json!({"worktreeId": format!("r1::{path}"), "repoId": "r1", "path": path,
+                   "branch": "refs/heads/main", "isMainWorktree": is_main, "agents": []})
+        };
+        ps["worktrees"] = json!([row(main.to_str().unwrap(), true), row(&child, false)]);
+        std::fs::write(&p, ps.to_string()).unwrap();
+        let p = d.fixtures.join("terminal.list.json");
+        let mut t: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        for r in t["terminals"].as_array_mut().unwrap() {
+            if r["handle"] == handle(FM).as_str() {
+                r["worktreeId"] = json!(format!("r1::{child}"));
+            }
+        }
+        std::fs::write(&p, t.to_string()).unwrap();
+    });
+    let child = format!("{}-child", main.display());
+    let id = planned(&d, &fakes, "Root");
+    let argv = worker_argv(&id, "Root", &main, 1).replace(
+        "--worktree new-top-level",
+        "--worktree new-child --base-branch main",
+    );
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let mut env = fm_env(&d, Some(&orca));
+    for (k, v) in &mut env {
+        if *k == "ORCA_WORKTREE_ID" {
+            *v = format!("r1::{child}");
+        }
+    }
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let got = &starts[0].0;
+    assert!(
+        got.contains(&format!("--repo path:{} ", main.display())),
+        "{got}"
+    );
+    assert!(!got.contains(&child), "worktree path sent: {got}");
 }

@@ -259,10 +259,18 @@ pub fn run(
     };
     // Orca's own string: scrubbed before it is printed or echoed in `--json`.
     let state: Box<str> = scrub(&receipt.state).into();
+    // Recorded as started, never retried here (D3, R-3c).
     if &*state != "ready" {
         let _ = writeln!(
             err,
             "worker started, first turn not seen yet (state {state})"
+        );
+    }
+    if &*state == "outcome_unknown" {
+        let _ = writeln!(
+            err,
+            "worker start outcome unknown: the worker may not exist; \
+             check orca orchestration worker-list before starting again"
         );
     }
 
@@ -394,14 +402,7 @@ fn failure(e: StartError, exe: &Path) -> (StartAbort, u8, String) {
             "worker-start timed out; it may have started: check `orca orchestration worker-list`"
                 .into(),
         ),
-        StartError::Failed { code, error } => {
-            let code = code.map_or_else(|| "signal".into(), |c| c.to_string());
-            (
-                StartAbort::Failed,
-                failed,
-                format!("worker-start failed (exit {code}): {}", scrub(&error)),
-            )
-        }
+        StartError::Failed { error, .. } => (StartAbort::Failed, failed, scrub(&error)),
         StartError::BadReceipt(raw) => (
             StartAbort::BadReceipt,
             failed,

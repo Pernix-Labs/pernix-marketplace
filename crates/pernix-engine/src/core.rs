@@ -767,7 +767,12 @@ impl Core {
             }),
         };
         let cmd = Command { key, kind };
-        self.command_leased(id, cmd, actor, Channel::CliTerminal, lease, render, out)
+        self.command_leased(id, cmd, actor, Channel::CliTerminal, lease, render, out)?;
+        // The worker may not exist: attention at once, not after the grace (D3a).
+        if &*receipt.state == "outcome_unknown" {
+            self.live.mark_unknown(receipt.dispatch);
+        }
+        Ok(())
     }
 
     /// Agent and model of the open assignment whose record actor is `handle` (C7, Q10).

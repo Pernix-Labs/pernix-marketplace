@@ -1,7 +1,7 @@
 //! Liveness join (R6, design C5, D5): open agent assignments joined to Orca rows on an Orca
 //! change. Engine memory only: nothing here writes an item, history line or commit (R6.6).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,6 +48,9 @@ pub struct LiveTracker {
     fresh: Option<(Arc<[AtomicU64; 9]>, usize)>,
     /// Wall clock of the last join: a grace crossing since then is a flag change.
     at: i64,
+    /// Dispatches recorded with Orca state `outcome_unknown`: no-heartbeat from the record
+    /// time, no grace (D3a). Memory only; a restart falls back to the grace.
+    unknown: HashSet<DispatchId>,
 }
 
 #[derive(Clone, Debug)]
@@ -163,6 +166,8 @@ impl LiveTracker {
         }
         self.rows
             .retain(|d, _| open.iter().any(|o| o.dispatch == *d));
+        self.unknown
+            .retain(|d| open.iter().any(|o| o.dispatch == *d));
         let snap = &p.snap;
         for o in open {
             let worker = snap
@@ -261,6 +266,11 @@ impl LiveTracker {
         out
     }
 
+    /// Marks `d` as started with an unknown outcome (D3a): no-heartbeat skips the grace.
+    pub fn mark_unknown(&mut self, d: DispatchId) {
+        self.unknown.insert(d);
+    }
+
     /// Flag facts of `d` (`seal` left to the caller).
     pub fn obs(&self, d: &DispatchId) -> Observations {
         self.rows.get(d).map(Track::obs).unwrap_or_default()
@@ -269,7 +279,11 @@ impl LiveTracker {
     /// The no-heartbeat flag of `o` at read time, so the grace crossing shows without an Orca
     /// change (same rule as pernix-rules flags; R6.5).
     pub fn no_heartbeat(&self, o: &Open, now: Millis) -> Option<Flag> {
-        let due = grace_end(o.started);
+        let due = if self.unknown.contains(&o.dispatch) {
+            o.started
+        } else {
+            grace_end(o.started)
+        };
         let hb = self.rows.get(&o.dispatch).and_then(|t| t.heartbeat);
         (now >= due && hb.is_none_or(|h| h < o.started)).then_some(Flag {
             kind: FlagKind::Attention,

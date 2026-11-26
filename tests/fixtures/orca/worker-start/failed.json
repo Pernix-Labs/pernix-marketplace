@@ -1,1 +1,1 @@
-{"ok":false,"error":{"code":"spawn_failed","message":"agent exited before its first turn"},"failedStage":"spawn","effects":["task_000000000001 created"],"residualResources":["term_00000000-0000-4000-8000-000000000001"]}
+{"ok":false,"result":{"state":"failed","failedStage":"sample-stage","lastError":"sample error message","residualResources":["terminal term_00000000-0000-4000-8000-000000000001"],"nextCommands":["sample next command"]}}

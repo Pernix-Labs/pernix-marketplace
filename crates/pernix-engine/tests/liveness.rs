@@ -1117,3 +1117,67 @@ fn attention_line_once_per_reason() {
     );
     assert_eq!(std::fs::read(&journal).unwrap_or_default(), before);
 }
+
+/// R-3c (D3a): an `outcome_unknown` record flags `Attention` / `NoHeartbeat` from the record
+/// time; `starting` waits for the grace; a heartbeat at or after the start clears it.
+#[test]
+fn outcome_unknown_start_flags_attention() {
+    let env = Env::new();
+    let mut core = env.core();
+    let fm = Actor::Agent(agent_actor(H3, true));
+    let record = |core: &mut Core, k: &str, n: u8, hd: &str, state: &str| {
+        let id = create(core, k, Status::Planned);
+        let receipt = pernix_model::wire::StartReceipt {
+            dispatch: d(n),
+            task: parse_task_id(&format!("task_{n:012}")).unwrap(),
+            terminal: parse_handle(hd).unwrap(),
+            state: state.into(),
+        };
+        core.start_record(
+            id,
+            parse_idem_key(&format!("{k}-rec")).unwrap(),
+            None,
+            None,
+            &receipt,
+            "/wt".into(),
+            &fm,
+            None,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+        id
+    };
+    let attention = |core: &mut Core, id| {
+        item(core, id)["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "attention")
+            .map(|f| f["reason"].clone())
+    };
+    let unknown = record(&mut core, "u", 1, H1, "outcome_unknown");
+    let starting = record(&mut core, "s", 2, H2, "starting");
+    assert_eq!(
+        attention(&mut core, unknown),
+        Some(Value::from("no-heartbeat"))
+    );
+    assert_eq!(attention(&mut core, starting), None);
+    // Still before the grace end: only the unknown one.
+    env.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    let silent = |out| {
+        vec![
+            term(H1, "tab1:leaf1", "pty1", out),
+            term(H2, "tab2:leaf2", "pty2", None),
+        ]
+    };
+    core.observe_orca(&live(silent(None), vec![], vec![]));
+    assert_eq!(
+        attention(&mut core, unknown),
+        Some(Value::from("no-heartbeat"))
+    );
+    assert_eq!(attention(&mut core, starting), None);
+    // First heartbeat at or after the start clears it.
+    core.observe_orca(&live(silent(Some(NOW)), vec![], vec![]));
+    assert_eq!(attention(&mut core, unknown), None);
+}
