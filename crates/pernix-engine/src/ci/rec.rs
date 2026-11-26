@@ -389,18 +389,12 @@ impl Recorder {
             next: None,
             until: None,
         };
-        for p in self
-            .polls
-            .values()
-            .filter(|p| p.t.slot == slot && !p.skip_repo)
-        {
+        for p in self.polls.values().filter(|p| p.t.slot == slot && p.live()) {
             s.items += 1;
             s.head_mismatch += u32::from(p.mismatch);
             let l = login(&self.logins, &p.t.login);
-            if !p.closed {
-                let e = effective(&self.logins, p);
-                s.next = Some(s.next.map_or(e, |n| n.min(e)));
-            }
+            let e = effective(&self.logins, p);
+            s.next = Some(s.next.map_or(e, |n| n.min(e)));
             s.last_ok = s.last_ok.max(l.and_then(|l| l.last_ok));
             let state = match l.and_then(|l| l.fail) {
                 Some(Fail::GhMissing) => CiRecState::GhMissing,
@@ -580,6 +574,22 @@ mod tests {
             r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
             assert_eq!(poll_due(&r, 1), at(now, FAST));
         }
+    }
+
+    #[test]
+    fn status_skips_closed_polls() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        r.note(id(2), Some(target("alpha")), T0, 0);
+        let now = at(T0, FIRST);
+        let merged = br#"{"data":{"i0":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"i1":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
+        let st = pending();
+        let round = r.round(now, gh).unwrap();
+        let ds = r.fold(&round, Ok(merged), now, MID, |_| Some(&st));
+        assert_eq!(ds.len(), 2);
+        assert_eq!(r.status(0), None, "only closed polls: no ci status");
+        r.note(id(3), Some(target("alpha")), now, 0);
+        assert_eq!(r.status(0).unwrap().items, 1, "closed polls not counted");
     }
 
     #[test]
