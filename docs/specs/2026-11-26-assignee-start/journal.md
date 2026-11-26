@@ -119,3 +119,4 @@ run: run_5b283a995bc1
 - 2026-11-26T18:23:44Z verdict — coord 11 APPROVE
 - 2026-11-26T18:33:10Z gate — ask gate_96ea2caeb493 on task_13f4fd08ca41 (status completed): rev 3.1 (R-3b effort open, web W1/W2 beyond Q6 grant, compat additive)
 - 2026-11-26T18:33:26Z note — ask msg_124aee2f2721 rev 3.1 pending; coord 15 dispatched ctx_baea390d5462 (worktree spec-15) with notes (restart clears request, lease gate covers Restart); 10.1 waits for re-materialize after rev 3.1 approval
+- 2026-11-26T18:33:38Z gate — rev 3.1 approve (foreman, ask msg_124aee2f2721): W1+W2 web edits granted (only those); Effort Low|Medium|High|Other(string), PROTOCOL 2; closeout lists forward-skew limit; W4 seam: effort picker offers Orca-listed efforts for the chosen model

@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-26T13:09:28Z
-updatedAt: 2026-11-26T18:10:28Z
-approvedAt: 2026-11-26T18:10:28Z
+updatedAt: 2026-11-26T18:33:38Z
+approvedAt: 2026-11-26T18:33:38Z
 ---
 
 # Design: Assignee start (agent matrix, liveness join, start request, `pernix item start`)
@@ -19,7 +19,7 @@ Four parts, one PR, crates + regenerated `web/src/api` + granted compile-only we
 3. **Start flow** (`pernix-cli` incl. its own writer + new CLI-only route `POST /api/items/{id}/start`): daemon checks, takes a start lease and plans, CLI spawns `orca orchestration worker-start`, daemon records the receipt. Daemon never spawns it.
 4. **Liveness** (`pernix-engine/src/liveness.rs`): joins open assignments to Orca rows on Orca change, fills `Observations`, serves `liveness` on views. Nothing written to items.
 
-Isolated provisional units (Q1, Q4, Q5) were tagged **PROVISIONAL Qn**; all are ruled (Q2, Q7, Q12 by R-2; Q1, Q4, Q5 by R-3). Revision 3 adds parts 5 and 6, specified in "Revision 3" below; open choices there are FD1-FD14.
+Isolated provisional units (Q1, Q4, Q5) were tagged **PROVISIONAL Qn**; all are ruled (Q2, Q7, Q12 by R-2; Q1, Q4, Q5 by R-3). Revision 3 adds parts 5 and 6, specified in "Revision 3" below; FD1-FD14 ruled = recommendations. Revision 3.1 (R-3b) makes effort an open value checked against the Orca catalog and adds the matrix mode reason: "Revision 3.1" below.
 
 5. **Orca-read matrix** (C1 rev 3, C13, C14): agents and per-model efforts read by the daemon's Orca reader; fallback "agent only", never blocks a start.
 6. **In-progress item limit** (C15, C16): the running cap stored, settable, global; `pernix item start` exit 22 at the limit; `--force`.
@@ -41,6 +41,7 @@ Foreman, 2026-11-26 (verbatim quote in the task brief). Effect on this design:
 | Q7 (R-2) | msg_9c97b43c985f: rec a2 + b1 confirmed | C3 restart, C5 `attention_events` no longer provisional. |
 | Q12 (R-2) | msg_9c97b43c985f: names as proposed | C11 names final (`agents`, `item request-start`, `item cancel-start`, `item start --restart --cause`). Actors of request/cancel stay PROVISIONAL Q4/Q5. |
 | R-3 | msg_83b0d0fcdfd6 (human final answers; verbatim in requirements Rulings): Q1 O2 read from Orca; Q2 confirmed, marker on families opus/fable; Q4/Q5 H+FM request and cancel, FM spawns, `waiting: foreman`; new in-progress limit + `--force` | Section "Revision 3": C1 rev 3, C13-C16, D14-D19, FD1-FD14. `REQUEST_BY`/`CANCEL_BY` = H\|FM, `may_spawn` = FM, `start_request_flag` = (`WaitingForeman`, `StartRequested`). D1 superseded. |
+| R-3b | msg_7f291753b955 (rev 3 verdict; verbatim in requirements Rulings): FD1-FD14 = recs; NG7 dropped, effort open value validated against the item model's Orca catalog entry; MT-MATRIX-1 exact; mode and why in system status | Section "Revision 3.1": D20-D22, task 20, 10.1/10.2/10.3/17 amended. |
 | R-L | msg_ca56c6e6427b: in-memory per-item start lease from check phase; released by record or CLI failure report; expires after kill bound + margin; second check refused, exit 10, no spawn; exit 21 only for spawned-but-record-failed | D12; C8 phases `check` / `record` / `abort`; refusal reuses `RuleError::AssignmentOpen` (requirements R5.3-R5.10). |
 
 ## Provisional units (all ruled)
@@ -53,13 +54,13 @@ Foreman, 2026-11-26 (verbatim quote in the task brief). Effect on this design:
 
 ## Revision 3 (ruling R-3, foreman msg_83b0d0fcdfd6)
 
-Three changes. Tasks 1-9, 11 done; 14, 15 run from their unchanged blocks. New parts wait for the foreman's approval of rev 3; parts that also wait on a decision below are **FD-held** in tasks.md.
+Three changes. Tasks 1-9, 11 done; 14, 15 run from their unchanged blocks. New parts wait for the foreman's approval of rev 3; FD1-FD14 below are ruled = recommendations (R-3b).
 
 1. **Orca-read matrix** (R12): the const placeholder is replaced by a matrix the daemon builds from two read-only Orca rows; the task-11 accessors become the swap point (D14).
 2. **Request actors** (R-3 Q4/Q5): `REQUEST_BY = H|FM`, `CANCEL_BY = H|FM` (task-3 scaffold values, now ruled), `may_spawn` = FM only, flag `waiting: foreman` / `start-requested` (C2, C4 rec confirmed). Human clarification on Spec assignees: nothing to build; C6 prompt stays neutral (it already says only "Do the work the description asks").
 3. **In-progress item limit** (R13): the existing running cap made stored, settable and global, enforced with its own CLI exit code, overridden by `--force` (D17-D19).
 
-### Pending foreman decisions (rec first; each decides only its unit)
+### Foreman decisions (ruled: all = rec, foreman msg_7f291753b955)
 
 | FD | Question | Options | Rec | Unit / tasks |
 |---|---|---|---|---|
@@ -86,7 +87,7 @@ pub struct Matrix { pub source: MatrixSource, pub read_at: Option<Millis>, pub r
 pub struct AgentEntry { pub name: AgentName, pub label: Box<str>, pub is_default: bool,
                         pub models: Box<[ModelEntry]> }                  // empty = no model choice
 pub struct ModelEntry { pub id: ModelName, pub label: Box<str>, pub is_default: bool,
-                        pub efforts: EffortSet, pub recommended: bool }  // id = `worker-start --model`
+                        pub efforts: Box<[Effort]>, pub recommended: bool }  // id = `worker-start --model`; efforts in Orca order (R-3b, D21)
 impl Matrix {
     pub fn agents(&self) -> &[AgentEntry];  pub fn agent(&self, name: &str) -> Option<&AgentEntry>;
     pub fn check(&self, agent, model, effort, at_start: bool) -> Result<(), PreFailure>;
@@ -94,7 +95,7 @@ impl Matrix {
 }
 pub trait Board { /* … */ fn matrix(&self) -> &Matrix; }
 ```
-- Checks: `AgentSet` passes iff agent set and (listed, or `source == Unavailable`). `ModelSet`: agent without models -> pass (no model/effort choice, R12.7); else model set, listed, effort `None` or in the model's `efforts`; unlisted model or effort fails `ModelMissing`, except `at_start` with `source != Orca` -> pass (R12.8, FD6). Create/edit always check the list when the agent has one.
+- Checks: `AgentSet` passes iff agent set and (listed, or `source == Unavailable`). `ModelSet`: agent without models -> pass (no model/effort choice, R12.7); else model set and listed; unlisted model fails `ModelMissing`, except `at_start` with `source != Orca` -> pass (R12.8, FD6). Create/edit always check the model list when the agent has one. Effort (R-3b, D21): fails `ModelMissing` only when `source == Orca`, the model is listed and the effort is not in its `efforts`; never fails in another source.
 - Rule change (listed for closeout): T4/T5 "agent and model set" now passes without a model for an agent that offers no model choice (replaces the D1 `default` pseudo-model of opencode/antigravity).
 - `const MATRIX` removed from the crate; rules tests get `support::matrix()` (synthetic claude/codex/opencode rows); daemon and CLI tests compare served output with the fake runtime's catalog fixture.
 
@@ -102,16 +103,17 @@ pub trait Board { /* … */ fn matrix(&self) -> &Matrix; }
 - `Method::AgentsInstalled`: socket `preflight.installedAgents` `{}`, tier T2b, CLI `["agent","installed"]`, floor 1800 s. `Method::ModelCatalog`: socket `agentSession.modelCatalog`, dynamic param `agent` added by the client (precedent: `terminal.show` handle), tier T2b, no CLI path; any error, `complete: false` or listing-in-progress = no catalog for that agent this round (kept from last round if any). Calls only for agents of the latest installed list, at most 16.
 - Table freeze: `Method::COUNT` 10 -> 12, `Method::ALL` 9 -> 11 socket methods; `from_name` still refuses every other name. Changed existing tests: `crates/pernix-orca/tests/allowlist.rs` (table names and count), `crates/pernix-orca/tests/drift.rs` (`dropped` array length), `method.rs` unit tests.
 - `Snapshot.catalog: Section<Catalog>`, `Sections::CATALOG = 1 << 9`; `Catalog { agents: Box<[InstalledAgent]>, models: Box<[AgentModels]> }`. `OrcaView.sections` stays 9 entries (TS tuple unchanged); catalog age goes to `SystemStatus.agents?`.
-- Strict parsers (R12.1, R12.2): installed agents from CLI `{ok, result:{agents:[{id,name,default}]}}` or socket `{agents:[…]}`; models from `{models:[{id, label?, isDefault?, efforts?:[{value, label?}]}], complete?}`. Invalid rows -> `RowDrop` counters; unknown top-level shape -> `ProtocolReason` shape error (existing kinds).
+- Strict parsers (R12.1, R12.2): installed agents from CLI `{ok, result:{agents:[{id,name,default}]}}` or socket `{agents:[…]}`; models from `{models:[{id, label?, isDefault?, efforts?:[{value, label?}]}], complete?}`; effort `value` kept as a string (1-16 ASCII bytes, else dropped), no `Effort` mapping in the reader (R-3b, D21). Invalid rows -> `RowDrop` counters; unknown top-level shape -> `ProtocolReason` shape error (existing kinds). Agent without a catalog this round keeps its cause `CatalogMiss` (D22).
 - Zero alloc (R12.3): rows run only on T2b; responses hashed into the reused buffers (DD4); same hash -> no publish, no change bit.
-- Fake: `fake/script.rs` serves both methods from fixture files; fixtures `tests/fixtures/orca/catalog/{installed.json, installed-cli.json, models-claude.json, models-codex.json, models-incomplete.json, bad-shape.json}`: synthetic ids (`claude`, `codex`, `opencode`; models `claude-opus-5-5`, `opus`, `fable-5-2`, `claude-sonnet-5-5`, `haiku-5-5`, `gpt-6-luna`; efforts incl. `xhigh`, `max`, `ultra` to prove the drop), no paths, scanned by `pernix-orca/tests/fixtures.rs`.
+- Fake: `fake/script.rs` serves both methods from fixture files; fixtures `tests/fixtures/orca/catalog/{installed.json, installed-cli.json, models-claude.json, models-codex.json, models-incomplete.json, bad-shape.json}`: synthetic ids (`claude`, `codex`, `opencode`; models `claude-opus-5-5`, `opus`, `fable-5-2`, `claude-sonnet-5-5`, `haiku-5-5`, `gpt-6-luna`; efforts incl. `xhigh`, `max`, `ultra` to prove they are kept, one model with no efforts, one 17-byte and one non-string effort to prove the drop, one `X-High` for the engine-side parse drop), no paths, scanned by `pernix-orca/tests/fixtures.rs`.
 
 ### C14 Engine matrix — `pernix-engine/src/catalog.rs` (new), `core.rs`, `board.rs`, `status.rs`; `pernix-api/src/start.rs`
 - `Core.matrix: Arc<Matrix>`; rebuilt only when a publish changes `CATALOG` or the Orca state changes between up and down (source `stale`). Build: agents from installed list in Orca order; models from that agent's catalog; `recommended` per D16; source per R12.4 (worst over agents: any agent without catalog -> `agents-only`).
 - `IndexBoard` / `SnapBoard` carry the matrix (`&Matrix` / `Arc<Matrix>`) for `Board::matrix()`.
 - `GET /api/agents` JSON cached per matrix build (was: once at startup). `GET /api/system` gains `agents?: MatrixStatusView { source, readAt, reason }`.
 - Last good (FD5): `<data>/agents.json` written on each `source: orca` build whose content changed; loaded at start as `stale`; malformed file -> renamed `.bad-<ms>` (`reads.rs` pattern), `unavailable`.
-- Start plan (C8 check phase): `worker_model = Some(model id)` when the agent offers models and the item model is listed (or stale-passed); `pass_effort` when the item effort is in the model's `efforts`; agent without models -> `--agent` only; record actor model = item model, else `default`.
+- Start plan (C8 check phase): `worker_model = Some(model id)` when the agent offers models and the item model is listed (or stale-passed); `pass_effort` when `worker_model` is set and the item effort is in the model's `efforts` (D21), else `effort_note` for the CLI's `effort <e> not passed: <note>` line; agent without models -> `--agent` only; record actor model = item model, else `default`.
+- Effort values from the catalog parsed with `Effort::parse`; drops logged (D21). `MatrixStatusView.reason` / `AgentMatrixView.reason` per D22.
 
 ### C15 Limit — `pernix-engine/src/limit.rs` (new), `core.rs`, `board.rs`; `pernix-rules/src/board.rs`, `table.rs`, `flags.rs`, `transition.rs`
 - `Limit { in_progress: u16 }` load/save `<data>/settings.json` (FD10). `Core::limit() -> InProgressView`, `Core::set_limit(n, actor) -> Result<InProgressView, CoreError>` (actor check FD11, range 1..=99, write then swap). `Ctx.cap` = stored limit at every site that read `cfg.cap` (7 sites in `core.rs`).
@@ -125,7 +127,7 @@ pub trait Board { /* … */ fn matrix(&self) -> &Matrix; }
 - Exit **22** `Start::LimitReached` (D17).
 
 ### Data models and wire (rev 3, additive vs main `445f39f`; PROTOCOL stays 2)
-- `AgentMatrixView` + `source: MatrixSource`, `readAt: number | null`, `reason?`. `AgentEntryView`: `name`, `label`, `isDefault`, `models` (drops `efforts`, `passEffort`). `ModelEntryView`: `id` (was `name` + `workerStart`), `label`, `isDefault`, `efforts: Effort[]`, `recommended`. All three types are new in this spec, no hand-written `web/` file imports them: additive vs main.
+- `AgentMatrixView` + `source: MatrixSource`, `readAt: number | null`, `reason?`. `AgentEntryView`: `name`, `label`, `isDefault`, `models` (drops `efforts`, `passEffort`). `ModelEntryView`: `id` (was `name` + `workerStart`), `label`, `isDefault`, `efforts: Effort[]` (`Effort` = `string` after task 20, R-3b), `recommended`. All three types are new in this spec, no hand-written `web/` file imports them: additive vs main.
 - New exported types: `MatrixSource`, `MatrixStatusView`, `InProgressView`, `SetLimit` (4 new files, one commit each task, <= 8). New optional fields: `SystemStatus.agents?`, `SystemStatus.inProgress?`, `Board.inProgress?`.
 - No new member in any web-switched union (`Op`, `RuleError`, `Action`, `FlagReason`, `Pre`, `PreFailure`). `Method` names are plain strings on the wire. `PROTOCOL` stays 2: no field removed or retyped vs main.
 - No new dependency (FD3 O1). FD3 O2 would add `rusqlite`: explicit question first.
@@ -150,7 +152,7 @@ Kept meaning: at or over the limit, `Start` of an agent assignee is refused `Cap
 ### Testing (rev 3)
 - Unit: catalog parsers over fixtures (strict shape, drops, effort mapping); family marker table; matrix source states; `Matrix::check` per source and `at_start`; limit load/save/range; count rule; leases in the count.
 - Integration: daemon `/api/agents` per source (fake runtime serving, refusing, bad shape, down); `/api/limit` actors and range; views; CLI `pernix agents` fallback line, `pernix limit`, start at limit (exit 22, no spawn), `--force` (history line, actor), concurrent starts on two items, fallback start argv `--agent` only, unlisted model fix text.
-- Manual (human only, never an agent): **MT-MATRIX-1** `orca agent installed --json` and, from the foreman terminal, `pernix agents --json` against the real daemon: `source` is `orca`, claude models match Orca Settings; if `agents-only`, read the daemon log reason (RPC refused -> FD3 O2 question). **MT-MATRIX-2** quit Orca: `pernix agents` shows `stale` with age, a Planned item still starts after Orca is back; restart the daemon with Orca quit: `stale` from the last-good file.
+- Manual (human only, never an agent): **MT-MATRIX-1** exact commands and output meaning in D22 (rev 3.1). **MT-MATRIX-2** quit Orca: `pernix agents` shows `stale` with age, a Planned item still starts after Orca is back; restart the daemon with Orca quit: `stale` from the last-good file.
 
 | AC | Test |
 |---|---|
@@ -176,11 +178,106 @@ Kept meaning: at or over the limit, `Start` of an agent assignee is refused `Cap
 | R13.9 | `crates/pernix-cli/tests/item_start.rs::concurrent_starts_respect_limit`, `crates/pernix-engine/tests/limit.rs::leases_count_toward_limit` |
 | R13.10 | `crates/pernix-daemon/tests/limit.rs::views_carry_count_and_limit` |
 | R13.11 | `crates/pernix-cli/tests/parity.rs` (existing, `limit` rows) |
+| R12.10 | `crates/pernix-model/tests/wire_roundtrip.rs::effort_open_value`, `crates/pernix-rules/tests/idempotency.rs::effort_fingerprint_unchanged_for_old_values`, `crates/pernix-store/tests/compat.rs::old_effort_values_round_trip_byte_identical` |
+| R12.11 | `crates/pernix-engine/tests/catalog.rs::matrix_efforts_exactly_as_listed`; reader part in `crates/pernix-orca/tests/catalog.rs::model_catalog_strict_shape` |
+| R12.12 | `crates/pernix-rules/tests/matrix.rs::unlisted_effort_refused_fresh`, `crates/pernix-cli/tests/item_start.rs::unlisted_effort_prints_fix` |
+| R12.13 | `crates/pernix-rules/tests/matrix.rs::effort_never_blocks_when_not_fresh`, `crates/pernix-cli/tests/item_start.rs::stale_effort_passed_or_omitted` |
+| R12.14 | `crates/pernix-daemon/tests/agents.rs::system_status_reports_matrix_mode`, `crates/pernix-cli/tests/system.rs::system_plain_shows_matrix_mode` |
 
 ### Risks (rev 3)
 - **RK6** `agentSession.modelCatalog` may refuse Pernix's token (permission "workspace") or change in any Orca release (internal RPC). Effect bounded: agent only (R12.7). MT-MATRIX-1; FD3 O2 as the next question.
 - **RK7** Global limit flags every Planned item `blocked (capacity)` while full (today: per repo). Accepted under FD9 O1; noted for W4.
 - **RK8** Model ids longer than 32 bytes would be dropped by `ModelName`; the probe's ids fit. A drop is counted in `RowDrop` and visible in the daemon log.
+
+
+## Revision 3.1 (ruling R-3b, foreman msg_7f291753b955)
+
+NG7 dropped. Efforts offered and accepted for a model are exactly the ones Orca lists for it. New task 20 (type, store, fingerprint, gen-ts, compile-only web); 10.1 (forced, see tasks.md), 10.2, 10.3, 17 amended.
+
+### D20 `Effort` type — `pernix-model/src/item.rs`
+Today: `#[derive(Clone, Copy, …, Serialize, Deserialize)]`, `#[serde(rename_all = "kebab-case")] pub enum Effort { Low, Medium, High }`; TS `"low" | "medium" | "high"`.
+```rust
+/// Effort value Orca lists for a model (ruling R-3b): 1-16 bytes `[a-z0-9-]`.
+/// `low`, `medium`, `high` always parse to their named variant, never `Other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Effort { Low, Medium, High, Other(OtherEffort) }
+/// Private field: only `Effort::parse` builds one, so it never holds `low`, `medium` or `high`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OtherEffort(InlineStr<16>);
+impl Effort {
+    pub fn parse(s: &str) -> Option<Effort>;  // shape check, then named variant or Other
+    pub fn as_str(&self) -> &str;
+}
+// serde by hand: serialize `as_str()`; deserialize `parse`, error "invalid effort: 1-16 bytes of [a-z0-9-]".
+// TS by hand: named export kept, generated `web/src/api/Effort.ts` = `export type Effort = string;`
+```
+- Why an `Other` arm: every existing `Effort::Low/Medium/High` use (rules, store, CLI, ~25 test literals) compiles unchanged, and the old variants keep their fingerprint tags by construction. Rejected: `struct Effort(InlineStr<16>)` with consts (renames every literal; fingerprint needs a string match); `Box<str>` (drops `Copy`, ripples through `Item`, `Op`, `CommandKind`).
+- `OtherEffort` never deserializes on its own (the `InlineStr` deserializer validates `N = 16` as a dispatch id). No `TextField` member (TS `TextField` is pinned by `refusal_unions_unchanged`): a bad value is a serde error, so `BadRequest` on a body and usage exit 2 on the CLI (`de::<Effort>`).
+- `Copy` kept; `Item`, `Op::Effort`, `CommandKind::EditEffort`, `CreateItem` grow by about 17 B each.
+
+### Stored format and idempotency (old data byte-identical)
+| Place | Today | After | Old values |
+|---|---|---|---|
+| item file token `effort <v>` (`pernix-store/src/item_io.rs`, `text.rs` `names!` `effort_name` / `parse_effort`) | closed table | `effort_name(e) = e.as_str()`, `parse_effort = Effort::parse`; `names!` row removed | same bytes |
+| history op `effort {from, to}` (`lines.rs` `D::Effort`) | same table | same fns | same bytes |
+| idempotency fingerprint (`pernix-rules/src/idem.rs` `tags!` `Effort { Low = 0, Medium = 1, High = 2 }`), persisted as `fp` in history lines | tag byte | manual impl: `Low` 0, `Medium` 1, `High` 2, `Other(v)` tag 3 + `count` + bytes | same `fp`: a replayed old key still matches (no `IdempotencyConflict`) |
+| wire JSON | `"low"`, `"medium"`, `"high"` | `as_str()` | same strings |
+
+### Wire and TS
+- gen-ts changes only `web/src/api/Effort.ts` (`"low" | "medium" | "high"` -> `string`); importers (`AgentEntryView`, `CommandKind`, `CreateItem`, `ItemView`, `Op`, later `ModelEntryView`) unchanged; 0 new files.
+- `crates/pernix-model/tests/ts.rs::generated_types_additive` fails on it (a union widening to `string` is neither an unchanged token nor "union grows at the end"). Updated, not deleted: a union of string literals may widen to `string` (accepts every old value); everything else unchanged; plus `ts("Effort")` contains `export type Effort = string;`.
+- Web typecheck with `Effort = string` gives exactly two errors:
+  1. `web/src/text/labels.ts` `effortLabel`: default arm `assertNever(e, …)`; `e` narrows to `string`, not `never` (TS2345).
+  2. `web/src/text/labels.test.ts:83` `true satisfies Covers<Effort, typeof efforts>`: `Exclude<string, "low" | "medium" | "high">` is `string`, so `Covers` is `false` (TS1360).
+  Checked, not broken: `web/src/text/history.ts` (calls `effortLabel`), `web/src/text/rules.ts` and `web/src/form/text.ts` (switch on command kind / field key `"effort"`, not on `Effort`), `web/src/form/state.ts` (`Effort | ""` = `string`), `web/src/form/SidePanels.tsx` (`EFFORTS: Effort[]` of literals, `e as Effort | ""`), unit tests and e2e fixtures (string literals). Biome lint has no type rules. `Select` shows a value missing from its options by its raw text (`labelOf`), so an item with `xhigh` displays `xhigh`, and saving other fields sends no `edit-effort`.
+- Smallest compile-only web change, **beyond the Q6 grant: needs the foreman's approval** (task 20 held until then):
+  - **W1** `web/src/text/labels.ts`: `effortLabel(e)` body becomes `return e;` (label = raw value; today's labels already equal the raw values, so no text changes). Bytes go down; no import added.
+  - **W2** `web/src/text/labels.test.ts`: the `Covers<Effort, …>` line becomes `true satisfies (string extends Effort ? true : false);` (pins the open set), plus `expect(effortLabel("xhigh")).toBe("xhigh")`; the `efforts` list stays for the non-empty test.
+  - Not built: the `SidePanels.tsx` effort picker keeps offering `low`, `medium`, `high` until W4 drives it from `ModelEntryView.efforts` (web seam).
+
+### Compatibility verdict: additive, PROTOCOL stays 2
+- Old data under new code: loads, round-trips byte-identical, replays idempotency keys (table above).
+- Same-version CLI, daemon and embedded web: compatible (the web ships inside the daemon).
+- Forward skew only, same class as this spec's new `Op` members (accepted in "Wire changes"): an old CLI decoding an item or history line that holds a new value (`xhigh`) fails decode; an old `pernix` on another machine reading a committed item file with a new value reports that item unreadable; a new CLI sending `xhigh` to an old daemon gets `BadRequest`. No existing value changes meaning. The `PROTOCOL` check does not catch it; the release bootstrap upgrades CLI and daemon together.
+
+### D21 Effort validation and argv (R12.11-R12.13)
+- Catalog: the reader (10.1) keeps effort `value` strings; the engine build (10.3) parses them with `Effort::parse` and drops the rest with a daemon log line `catalog <agent>/<model>: <n> effort values dropped`. `ModelEntry.efforts: Box<[Effort]>`, Orca order, empty = none listed.
+- `Matrix::check` effort arm: `source == Orca`, model listed, effort set and not in `efforts` -> `ModelMissing` (create, edit, start). Any other source: the effort never fails. Model checks unchanged (C1 rev 3).
+- Start plan: `pass_effort = worker_model.is_some() && efforts.contains(item effort)`. With `source == Orca` an unlisted effort never reaches the plan (refused at check). Effort set but not passed: plan `effort_note` = `not in the last Orca list for <model>` or `<agent> offers no model/effort choice`; the CLI prints `effort <e> not passed: <note>` and continues.
+- CLI fix on a `ModelSet` refusal caused by the effort (model listed, effort not): reads `GET /api/agents`, prints `efforts Orca lists for <model>: <v1> <v2> …` (or `none`) and `fix: pernix item edit <id> --effort <v1>` (or `--effort none`), exit 10.
+
+### D22 Matrix mode and why; MT-MATRIX-1 (R12.9, R12.14)
+- 10.1 keeps, per agent without a catalog this round, the cause `CatalogMiss`: `Refused { code, message }` (`ErrorKind::Remote`: Orca answered the RPC with an error), `Shape` (`Shape` or `Protocol`), `Incomplete` (`complete: false` or listing in progress), `Unreachable` (connect, timeout, discovery). Message token-scrubbed and capped by the reader's existing rules.
+- Reason (`AgentMatrixView.reason`, `MatrixStatusView.reason`; `null` for `orca`), parts joined with `; `:
+
+  | mode | reason |
+  |---|---|
+  | `orca` | none |
+  | `agents-only` | per agent: `catalog refused by Orca for <agent>: <code> <message>`, `catalog shape unknown for <agent>`, `catalog incomplete for <agent>`, `catalog unreachable for <agent>` |
+  | `stale` | `orca unreachable since <UTC time>; last list read <UTC time>`, or `last-good list from <UTC time>, no Orca read yet` |
+  | `unavailable` | `nothing read from Orca and no last-good list`, or `last-good list malformed, renamed <file name>` |
+- `pernix system` plain: new line `agents  <mode>  read <age> ago[  <reason>]`; `--json`: `agents: { source, readAt, reason }`. `pernix agents` plain: header `source: <mode> (read <age> ago): <reason>` when not `orca`.
+- **MT-MATRIX-1** (human only; Orca open; the daemon of this build running; from the foreman's Orca terminal):
+  1. `orca agent installed --json`: expect `"ok": true` and `result.agents` listing `claude` (agent list readable).
+  2. `pernix system`: wait until the `orca` line says `connected`, then read the `agents` line.
+  3. `pernix agents --json`.
+  - **RPC reachable:** `"source": "orca"` and `"reason": null`; the `claude` entry has non-empty `models` whose ids and `efforts` match Orca Settings (e.g. `xhigh`, `max` where Orca lists them); `pernix system` shows `agents  orca  read <age> ago`.
+  - **Refused:** `"source": "agents-only"` and `reason` contains `catalog refused by Orca for claude:` followed by Orca's error code and message; `pernix agents` prints `claude  agent only, no model/effort choice`. Send the reason to the foreman: FD3 O2 (cache-file read) is the next question.
+  - **Other:** `catalog shape unknown` -> send the `pernix agents --json` output to the foreman (Orca's answer changed); `catalog incomplete` -> rerun step 3 after 5 min (T2b); `stale` or `unavailable` -> the daemon cannot reach Orca: check the `orca` line of `pernix system` first.
+- Closeout (task 17) says plainly: "Until the human runs MT-MATRIX-1, the model list may be in agent-only fallback on real Orca (`pernix system` line `agents  agents-only …`): items then start with `--agent` only, with no model or effort choice."
+
+### Existing tests whose meaning changes (R-3b; updated, never deleted)
+- `crates/pernix-model/tests/ts.rs::generated_types_additive` (string-literal union may widen to `string`): task 20.
+- `web/src/text/labels.test.ts` `Covers<Effort, …>` (W2): task 20.
+- `crates/pernix-store/src/text.rs` unit round trip over the `EFFORT` names table (table gone: loop over `low medium high xhigh`): task 20.
+- `crates/pernix-cli/src/cli.rs` unit `or_none::<Effort>` (+ `xhigh` parses, `X-High` refused): task 20.
+- `crates/pernix-store/tests/roundtrip.rs` `effort()` generator, `crates/pernix-rules/tests/props.rs` effort column (+ one `Other` value): task 20.
+- `crates/pernix-rules/tests/matrix.rs::matrix_entries_are_valid_names` (`matches!(e, Low | Medium | High)` -> `Effort::parse(e.as_str()) == Some(e)`), `::effort_outside_agent_refused` (per model, `source: orca`): task 10.2.
+- `crates/pernix-orca/tests/catalog.rs::model_catalog_strict_shape` and catalog fixtures (`xhigh`, `max`, `ultra` kept, not dropped): task 10.1.
+
+### Risks (rev 3.1)
+- **RK9** An Orca effort value outside `[a-z0-9-]{1,16}` is dropped (logged), so it is not offered. The values seen so far (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`) fit.
+- **RK10** Forward skew of new effort values to old binaries (verdict above); accepted like new `Op` members.
 
 
 ## Code Reuse Analysis
@@ -624,7 +721,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 
 ## Pending product answers
 
-All product questions ruled (R-2, R-3). Open: foreman decisions FD1-FD14 (section "Revision 3"); FD-held tasks wait for them.
+All product questions ruled (R-2, R-3). FD1-FD14 ruled = recommendations (R-3b). Open: foreman approval of web change W1, W2 ("Revision 3.1"); task 20 waits for it.
 
 ## Links
 
