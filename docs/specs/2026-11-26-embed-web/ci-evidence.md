@@ -197,7 +197,7 @@ LV0 and LV1 record the user, tool versions, commit and arch. `rustup -V` in LV0 
 Summed Rust results, macOS C8+C9+C10: passed 3182, failed 0, ignored 12.
 Summed Rust results, Linux L13+L14+L15: passed 3185, failed 0, ignored 10.
 
-macOS ignores one more test than Linux because `crates/pernix-api/tests/procargs.rs` is compiled only on macOS and holds the ignored `procargs_child` helper (read from the source, not from the run logs).
+macOS has one more ignored test per workspace run than Linux because `crates/pernix-api/tests/procargs.rs` is compiled only on macOS and holds the ignored `procargs_child` helper (read from the source, not from the run logs).
 
 ## History
 
@@ -213,6 +213,123 @@ Procedure errors on my side during this run, none in the code under test. The ta
 - Deleted: the scratch clone (with its `web/dist`, `node_modules` and Playwright cache), the `git archive` main tree, the scratch HOME, the footprint run dirs and binaries, the `xtask dist` output dir and the repo tar. No `pernixd`, `fake-orca` or `web_host` process left.
 - After the clone was deleted, `cargo clean -p <all members>` (dev: 81 files removed) and `cargo clean -p <all members> --release` ran in the shared target dir.
 - Real HOME: the entry names of `~/.pernix` (absent before and after), `~/.claude`, `~/.local/bin` and `~/Library/LaunchAgents` are identical before and after the run.
+
+## Merge report
+
+Task 9 (R10.1). Everything from here to `## Step tails` is the ready-to-paste PR body.
+
+---
+
+Embeds the built `web/dist` into `pernixd` at compile time and serves it on the UI listener (spec `docs/specs/2026-11-26-embed-web`). Step-by-step commands, exits, durations and tails are in `docs/specs/2026-11-26-embed-web/ci-evidence.md` (R10.2).
+
+### Requirement-to-test table
+
+Step codes refer to the tables above: C = macOS `cargo` job, W = macOS `web` job, E = macOS `embed` job, R = R6.8 rerun check, X = Windows cross-clippy, D = release link, F = footprint, L = Linux `check` and `cargo` jobs. Rust tests ran in C8/C9 (macOS) and L13/L14 (Linux). `web/scripts/*.test.mjs` run under vitest in W4. Every listed step exited 0, every listed test passed.
+
+| Req | Test (file) or evidence step | Result |
+|---|---|---|
+| R1.1 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R1.2 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R1.3 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R1.4 | `ui_shell_and_assets_cli_and_methods`, `api_paths_unchanged` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R1.5 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R1.6 | "open lands on the board, token gone, Connected, New item enabled" (`web/e2e-daemon/smoke.spec.ts`) | pass E9 |
+| R2.1 | `api_paths_unchanged` (`crates/pernix-daemon/tests/web.rs`), `is_api_table` (`crates/pernix-api/src/web.rs`). Limit: the API rows assert not-HTML, `no-store` and no `Content-Encoding`. Unchanged API and SSE behaviour otherwise rests on the existing `ROUTES` parity test in `crates/pernix-api/src/routes.rs` (unchanged, green) | pass C8, C9, L13, L14 |
+| R2.2 | `is_asset_table` (`crates/pernix-api/src/web.rs`) | pass C8, C9, L13, L14 |
+| R2.3 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`); "deep links render after reload", "unknown route shows the client not-found page" (`web/e2e-daemon/smoke.spec.ts`) | pass C8, C9, L13, L14, E9 |
+| R2.4 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`), `ctype_table` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R2.5 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`); "missing asset is 404, empty, not HTML" (`web/e2e-daemon/smoke.spec.ts`) | pass C8, C9, L13, L14, E9 |
+| R2.6 | `file_lookup_hit_and_miss` (`crates/pernix-api/src/web.rs`); traversal and `%2e%2e` rows in `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R2.7 | `ui_shell_and_assets_cli_and_methods` (`/theme-boot.js`, `/agents/claude.png`, `crates/pernix-daemon/tests/web.rs`); "menu Dark persists across reload" (`web/e2e-daemon/smoke.spec.ts`) | pass C8, C9, L13, L14, E9 |
+| R3.1 | `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`); "every dist file decodes to its bytes in every coding, with ETag and cache rules" (`web/e2e-daemon/bytes.spec.ts`) | pass C8, C9, L13, L14, E9 |
+| R3.2 | `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`); `bytes.spec.ts` as R3.1; "shell carries CSP, no-cache and an ETag" (`web/e2e-daemon/smoke.spec.ts`) | pass C8, C9, L13, L14, E9 |
+| R3.3 | `etag_format_codings_and_change` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R3.4 | `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`), `not_modified_table` (`crates/pernix-api/src/web.rs`) | pass C8, C9, L13, L14 |
+| R3.5 | `etag_format_codings_and_change` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R3.6 | `api_paths_unchanged` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R4.1 | "br and gz siblings decode to the identity bytes", "skips files of 1 KiB or less, files that do not shrink, and .vite" (`web/scripts/compress.test.mjs`) | pass W4 |
+| R4.2 | `coding_table` (`crates/pernix-api/src/web.rs`), `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R4.3 | `negotiation_etag_304_and_head` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R4.4 | `bytes.spec.ts` as R3.1; "br and gz siblings decode to the identity bytes" (`web/scripts/compress.test.mjs`) | pass E9, W4 |
+| R4.5 | No test asserts the level: review of `gzipSync(body, { level: 9 })` in `web/scripts/compress.mjs`. The R4.4 round-trip tests cover the gzip output | review, W4 |
+| R4.6 | `api_paths_unchanged` (`crates/pernix-daemon/tests/web.rs`) | pass C8, C9, L13, L14 |
+| R4.7 | "check-size and check-dist see the same results before and after (R4.7)" (`web/scripts/compress.test.mjs`) | pass W4 |
+| R5.1 | `ui_shell_and_assets_cli_and_methods` (`crates/pernix-daemon/tests/web.rs`); "shell carries CSP, no-cache and an ETag" (`web/e2e-daemon/smoke.spec.ts`) | pass C8, C9, L13, L14, E9 |
+| R5.2 | `inline_violation_table` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R5.3 | console, page-error and CSP fixture of every smoke test (`web/e2e-daemon/test.ts`) | pass E9 |
+| R6.1 | `build_script_spawns_nothing_and_pernix_web_is_no_feature` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R6.2 | `plan_table`, `render_names_placeholder_only_in_placeholder_mode` (`crates/pernix-api/tests/embed_gen.rs`); placeholder warning printed in R4 | pass C8, C9, L13, L14, R4 |
+| R6.3 | `placeholder_site` (`crates/pernix-daemon/tests/web.rs`), `placeholder_page_is_static_and_marked` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R6.4 | `plan_table` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R6.5 | `ctype_table` (`crates/pernix-api/tests/embed_gen.rs`) | pass C8, C9, L13, L14 |
+| R6.6 | `build_script_spawns_nothing_and_pernix_web_is_no_feature` (`crates/pernix-api/tests/embed_gen.rs`); C9 and L14 run `--all-features` with no `web/dist` | pass C8, C9, L13, L14 |
+| R6.7 | `crates/pernix-daemon/tests/web.rs` uses the checked-in fixture site. The `cargo` job ran with no `web/dist` and no node step (C1-C13, L6-L18) | pass |
+| R6.8 | No test: cargo fingerprint behaviour. Evidence R1-R5 (touched dist file and removed `web/dist` mark `pernix-api` Dirty, unchanged inputs stay Fresh) | pass R1-R5 |
+| R6.9 | `placeholder_site`, `real_embedded_reports_build_state` (`crates/pernix-daemon/tests/web.rs`), `system_prints_web_state` (`crates/pernix-cli/src/out.rs`). Additive `DaemonInfo.web` field | pass C8, C9, L13, L14 |
+| R7.1 | "build downloads web-dist before xtask dist", "every cargo run is cargo xtask" (`tests/unit/release-workflow.test.mjs`) | pass L1 |
+| R7.2 | `dist_index_absent_copies_nothing`, `dist_asset_absent_copies_nothing`, `dist_all_web_bytes_present_copies` (`xtask/src/release.rs`); real binary check in D1 | pass C8, C9, L13, L14, D1 |
+| R7.3 | `dist_without_web_dist_refused_before_cargo` (`xtask/src/release.rs`) | pass C8, C9, L13, L14 |
+| R7.4 | "uses pinned to the allowed actions", "web job holds no secret and no cargo", "permissions read only" (`tests/unit/release-workflow.test.mjs`) | pass L1 |
+| R7.5 | `crates/pernix-svc/tests/tripwire.rs`, every `xtask` test | pass C8, C9, L13, L14 |
+| R7.6 | `tests/unit/release-workflow.test.mjs` (extended: allowed actions, `web` job, xtask-only exception for the `web` job's two pnpm lines) | pass L1 |
+| R7.7 | `dist_placeholder_build_copies_nothing` (`xtask/src/release.rs`) | pass C8, C9, L13, L14 |
+| R8.1 | `web/playwright.daemon.config.ts`, `web/e2e-daemon/setup.ts` against `web_host` built with `PERNIX_WEB=require` (amended R8.1) | pass E4, E9 |
+| R8.2 | every test in `web/e2e-daemon/smoke.spec.ts` | pass E9 |
+| R8.3 | "every dist file decodes to its bytes in every coding, with ETag and cache rules" (`web/e2e-daemon/bytes.spec.ts`) | pass E9 |
+| R8.4 | `embed` job in `.github/workflows/build.yml`. Local macOS run only, the job has not run on a real runner | pass E1-E9 (local) |
+| R9.1 | No test: report only (ruling Q4). Footprint table | reported F0-F4 |
+| R9.2 | No test: report only (ruling Q4). Idle RSS 4.7 MiB < 40 MB, idle CPU < 0.0034 % < 0.15 %, size 4.51 MiB | pass (measured) |
+| R9.3 | `serve_embedded_asset` (`crates/pernix-daemon/tests/alloc.rs`) | pass C8, C9, L13, L14 |
+| R9.4 | No test: review. The generated table is `static` and no start-up code path touches it | review |
+| R10.1 | This table | done |
+| R10.2 | Step tables in `ci-evidence.md` (macOS `cargo`, `web`, `embed`, Linux `cargo` and `check`) | done |
+| R10.3 | C8-C10, L13-L15 (cargo workspace), W4 (vitest, includes `web/scripts/check-pm.test.mjs`), W7 (e2e vs fake), L1 (node unit tests) | pass |
+
+### Footprint
+
+aarch64-apple-darwin release `pernixd`, same host, same commands (F0-F4):
+
+| | main | branch |
+|---|---|---|
+| file size | 4,120,160 B (3.93 MiB) | 4,731,568 B (4.51 MiB), +611,408 B |
+| idle RSS at 60 s | 4.6 MiB | 4.7 MiB |
+| RSS 60 s after one app load | 4.8 MiB | 5.3 MiB |
+| idle CPU over 300 s | < 0.0034 % | < 0.0034 % |
+
+Binary size vs the 6-10 MB expectation (`architecture.md:251`): 4.51 MiB, below the range and under the 10 MB stop line, so no foreman ruling is needed (Q4). The `xtask dist` release `pernixd` (D1) is 4,731,584 B.
+
+### Closeout notes
+
+- Real `pernixd` serving to a browser is covered only by the `xtask dist` byte check (D1: every embedded `web/dist` file's bytes present in the release binary, placeholder marker absent) plus the existing daemon tests of `pernixd` `main.rs` glue. The browser smoke runs against the `web_host` example on the production `pernix_api::start` path, not the `pernixd` binary (design OQ1 = O1).
+- `crate::PROTOCOL` is unchanged for the additive `DaemonInfo.web`: `git diff main -- crates/pernix-api/src/lib.rs` has no `PROTOCOL` line, and `PROTOCOL` stays `2`.
+- R8.1 record-only amendment (requirements.md "Amendments", 2026-11-26): "against a `pernixd` built with `PERNIX_WEB=require`" became "against a daemon built from the production `pernix_api::start` path with `PERNIX_WEB=require`".
+
+### Deviations from design
+
+1. D-a. Design C1: `build.rs` watches `web/` when `web/dist` is absent, because a missing `rerun-if-changed` path is always Dirty on cargo 1.100.0. No-op build 0.06 s, and 0.19 s with a 40k-file `node_modules`.
+2. D-b. `Site::state()` was added in task 3, not task 2.
+3. D-c. `coding()` takes `has_br` and `has_gz` beyond the design signature (R4.2 fall-through).
+4. D-d. The `embed` CI job and the local smoke also build `fake-gh` (`Daemon::new` needs it).
+5. D-e. Tests touch files beyond the design Files list: `crates/pernix-engine/tests/core.rs`, `crates/pernix-daemon/tests/stop.rs` (foreman-approved).
+6. D-f. `web/tsconfig.json` `include` line (foreman OQ2), while requirements NG1 still names only the two `package.json` lines.
+7. D-g. R8.1 record-only amendment (example host, not the `pernixd` binary).
+8. D-h. `real_embedded_reports_build_state` checks `Path::exists` at run time, not at compile time.
+9. D-i. `xtask dist` checks every embedded file's bytes, not only `index.html` (foreman addition).
+
+### Known limits and nits
+
+- Reviewer nits, not fixed: the `embed.rs` inline check accepts `<script data-src=...>` (design-literal). `compress.mjs` deletes `.br`/`.gz` only when the base file exists. `xtask` `web_files` would demand `x.br.gz` if `x.br` existed (never produced).
+- Pre-existing, not this spec: `cargo test -p pernix-cli` alone needs `--features pernix-engine/seams`.
+
+### Unproven
+
+1. `embed` job on real Linux, Windows and macOS runners (GitHub refuses macOS jobs for billing, the macOS leg ran locally).
+2. Release workflow run, including the new `web` job.
+3. Windows and Linux binaries serving the app. Windows is cross-clippy only (X1-X2) and no Windows test ran.
+4. On Linux, vitest, the `web` job, Playwright against the fake and the daemon smoke did not run. Only the `check` and `cargo` jobs ran there.
+5. FCL3's position relative to D1 and F0-F3, FCL3's duration, and F4's duration and exact command line were not recorded.
+
+---
 
 ## Step tails (last 20 lines)
 
