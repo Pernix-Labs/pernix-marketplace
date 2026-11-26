@@ -166,3 +166,6 @@ run: run_5b283a995bc1
 - 2026-11-26T20:49:32Z worker_done — coord 20, sha 8142cea7ede3954146c160d095332fb09e56486e, Effort open value, old fingerprints pinned, W1+W2; build.rs one-line test fix outside Files
 - 2026-11-26T20:49:32Z verify-minted — coord 20 round 1, task task_6587651f84a8
 - 2026-11-26T20:49:32Z note — coord 20 merged (8142cea); verify 20 task_6587651f84a8 queued (slot: verify 13 running)
+- 2026-11-26T20:49:42Z note — verify 20 dispatched (spec-20v); 10.2 task_cfae8b3e4815 ready, waits for a slot
+- 2026-11-26T20:52:47Z verdict — coord 13 APPROVE
+- 2026-11-26T20:52:53Z note — verify 13 APPROVE; load flake seen: watch_perf.rs::board_arm_holds_and_item_show_latency (691ms vs 50ms, passed rerun; closeout note); coord 10.2 ctx_ec61cf354080 (spec-10-2)
