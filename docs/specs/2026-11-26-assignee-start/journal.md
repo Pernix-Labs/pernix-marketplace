@@ -90,3 +90,8 @@ run: run_5b283a995bc1
 - 2026-11-26T16:27:47Z verify-minted — coord 9 round 2, task task_855c4808719e
 - 2026-11-26T16:27:55Z note — verify 9 round 2 dispatched (worktree spec-9v2)
 - 2026-11-26T16:40:50Z verdict — coord 9 APPROVE
+- 2026-11-26T16:41:03Z note — ask msg_9c97b43c985f: human answers for Q1 Q2 Q4 Q5 Q7 Q12 (tasks 10-16)
+- 2026-11-26T17:28:19Z gate — foreman msg_9c97b43c985f (partial human answers): Q7 a2+b1 confirmed (release 14, 15); Q12 names confirmed, request-start/cancel-start wait on Q4/Q5; Q2 no stage gate (stage_allowed true, task 11 = record + tests every agent passes every stage); new: Claude Opus and Fable 'recommended for orchestration roles' as smallest additive marker, nothing refused/defaulted, propose as design amendment; Q1 HOLD (investigation whether Orca exposes agent/model lists); Q4/Q5 HOLD (tasks 12, 13)
+- 2026-11-26T17:28:45Z note — revision 2 (Q2 no stage gate, recommended marker, Q7/Q12 confirmed, deps fix): Architect task task_16b074d4ec4e
+- 2026-11-26T17:34:13Z gate — ask gate_7d3d70d4a008 on task_16b074d4ec4e (status completed): rev 2 docs (R-2 recorded, R1.7 no stage gate, R1.8 recommended marker, deps reordered, task 16 folded into 15)
+- 2026-11-26T17:34:35Z gate — rev 2 approve (foreman msg_767b6ecc9ec2): marker recommended: bool per model, task 16 dropped; Q1 note: agents available via documented 'orca agent installed --json', models/efforts internal only; human choosing hybrid / all-Orca / built-in; keep matrix source swappable without touching callers (report claude-marketplace .orca-spec-foreman/pernix/research/orca-agents-probe.md)

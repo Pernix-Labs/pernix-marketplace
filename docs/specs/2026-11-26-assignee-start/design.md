@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-11-26T13:09:28Z
-updatedAt: 2026-11-26T13:15:10Z
-approvedAt: 2026-11-26T13:15:10Z
+updatedAt: 2026-11-26T17:34:34Z
+approvedAt: 2026-11-26T17:34:34Z
 ---
 
 # Design: Assignee start (agent matrix, liveness join, start request, `pernix item start`)
@@ -19,7 +19,7 @@ Four parts, one PR, crates + regenerated `web/src/api` + granted compile-only we
 3. **Start flow** (`pernix-cli` incl. its own writer + new CLI-only route `POST /api/items/{id}/start`): daemon checks, takes a start lease and plans, CLI spawns `orca orchestration worker-start`, daemon records the receipt. Daemon never spawns it.
 4. **Liveness** (`pernix-engine/src/liveness.rs`): joins open assignments to Orca rows on Orca change, fills `Observations`, serves `liveness` on views. Nothing written to items.
 
-Isolated provisional units (Q1, Q2, Q4, Q5, Q7, Q12) are tagged **PROVISIONAL Qn** wherever they appear; each lives in one small unit (table "Provisional units").
+Isolated provisional units (Q1, Q4, Q5) are tagged **PROVISIONAL Qn** wherever they appear; each lives in one small unit (table "Provisional units"). Q2, Q7, Q12 are ruled (revision 2, R-2).
 
 ## Rulings
 
@@ -34,6 +34,9 @@ Foreman, 2026-11-26 (verbatim quote in the task brief). Effect on this design:
 | Q10 | Rec (O3): daemon fills agent/model from the open assignment record (authoritative); prompt also tells the worker to set the env | `Core::assignee_identity(handle)` in actor verification (C7); prompt line with `PERNIX_AGENT` / `PERNIX_MODEL`. |
 | Q11 | Rec (O1): print receipt + exact record command, leave worker, distinct exit | Exit 21 + printed `pernix item start <id> --dispatch … --task … --handle …` (D8). |
 | R-W | msg_ca56c6e6427b: writer in `pernix-cli` (or a crate only it depends on); tripwire asserts the dependency graph plus source scan | Writer = `pernix-cli/src/orca_write.rs`; `pernix-orca` gets no write code and no `write` feature; C12 walks manifests (requirements R8.1, R8.2 amended). |
+| Q2 (R-2) | msg_9c97b43c985f, human: "Ideally I want no restrictions. Just claude opus or fable being recommended for orchestration roles"; foreman: no stage gate at all | Stage gate removed: `AgentEntry.stages`, `AgentEntryView.stages`, `stage_allowed` dropped, `P::AgentSet` checks membership only (D1). Display-only marker D13. |
+| Q7 (R-2) | msg_9c97b43c985f: rec a2 + b1 confirmed | C3 restart, C5 `attention_events` no longer provisional. |
+| Q12 (R-2) | msg_9c97b43c985f: names as proposed | C11 names final (`agents`, `item request-start`, `item cancel-start`, `item start --restart --cause`). Actors of request/cancel stay PROVISIONAL Q4/Q5. |
 | R-L | msg_ca56c6e6427b: in-memory per-item start lease from check phase; released by record or CLI failure report; expires after kill bound + margin; second check refused, exit 10, no spawn; exit 21 only for spawned-but-record-failed | D12; C8 phases `check` / `record` / `abort`; refusal reuses `RuleError::AssignmentOpen` (requirements R5.3-R5.10). |
 
 ## Provisional units (pending human answers)
@@ -42,12 +45,9 @@ Foreman asks the human in a thread. Each answer changes only its unit (+ its tes
 
 | Q | Provisional choice (rec) | Unit (only place it lives) |
 |---|---|---|
-| Q1 matrix content | O1: claude, codex, opencode, antigravity (D1) | `pernix-rules/src/matrix.rs` `const MATRIX` |
-| Q2 stage dimension | O1: Specifying only `claude`; In Progress all; RV/QA ungated | `pernix-rules/src/matrix.rs` `fn stage_allowed(agent, to)` + `AgentEntry.stages` column |
+| Q1 matrix content | O1: claude, codex, opencode, antigravity (D1). Investigation running (R-2): Orca may expose agent/model lists, so the matrix may become read-from-Orca or hybrid | `pernix-rules/src/matrix.rs` `const MATRIX` |
 | Q4 who spawns | O1: foreman only | `pernix-rules/src/start.rs` `fn may_spawn(roles) -> bool` |
 | Q5 request rules | (a) H requests, (b) H + FM cancel, (c) `waiting: foreman` | `pernix-rules/src/start.rs` `REQUEST_BY`, `CANCEL_BY`; `pernix-rules/src/flags.rs` `fn start_request_flag()` |
-| Q7 dead worker / restart | a2: flag + one watch line; b1: `restart` command, status unchanged | a2: `pernix-engine/src/liveness.rs` `fn attention_events()`; b1: `pernix-rules/src/restart.rs` + `CommandKind::Restart` + CLI `--restart` |
-| Q12 CLI names | O1: `item request-start`, `item cancel-start`, `agents`, `item start --restart --cause` | `pernix-cli/src/cli.rs` clap names only |
 
 ## Code Reuse Analysis
 
@@ -128,21 +128,20 @@ sequenceDiagram
 - **Purpose:** R1, R2 data and checks.
 - **Interfaces:**
   ```rust
-  pub struct ModelEntry { pub name: &'static str, pub worker_start: Option<&'static str> }
+  pub struct ModelEntry { pub name: &'static str, pub worker_start: Option<&'static str>,
+                         pub recommended: bool }      // D13, display only
   pub struct AgentEntry {
       pub name: &'static str,
       pub models: &'static [ModelEntry],
       pub efforts: &'static [Effort],   // empty = item effort must be None
       pub pass_effort: bool,            // `--effort` passed (Orca: requires `--model`)
-      pub stages: &'static [Status],    // PROVISIONAL Q2
   }
   pub const MATRIX: &[AgentEntry];      // PROVISIONAL Q1 (D1)
   pub fn agent(name: &str) -> Option<&'static AgentEntry>;
   pub fn check(agent: Option<&str>, model: Option<&str>, effort: Option<Effort>) -> Result<(), PreFailure>;
-  pub fn stage_allowed(agent: &str, to: Status) -> bool;   // PROVISIONAL Q2
   ```
-- **Wiring:** `table.rs` `P::AgentSet` passes iff agent set, in `MATRIX`, and (on T4/T5) `stage_allowed`; `P::ModelSet` passes iff model set and listed for the agent and effort allowed. `transition.rs` create (T1 has no `AgentSet` pre: values that are set are still checked). `fields.rs` `EditAgentModel` / `EditEffort`: when the new value fails, refuse `RuleError::Preconditions` with `row` = the item type's start row (T4 Spec, T5 One-Off), `checked = {AgentSet, ModelSet}`, `failed` = the failing one, `primary` = `PreFailure::AgentMissing` / `ModelMissing` (existing members, Q6).
-- **Reuses:** `Effort`, `Status`, `PreFailure`.
+- **Wiring:** `table.rs` `P::AgentSet` passes iff agent set and in `MATRIX` (no stage gate, Q2 R-2); `P::ModelSet` passes iff model set and listed for the agent and effort allowed. `transition.rs` create (T1 has no `AgentSet` pre: values that are set are still checked). `fields.rs` `EditAgentModel` / `EditEffort`: when the new value fails, refuse `RuleError::Preconditions` with `row` = the item type's start row (T4 Spec, T5 One-Off), `checked = {AgentSet, ModelSet}`, `failed` = the failing one, `primary` = `PreFailure::AgentMissing` / `ModelMissing` (existing members, Q6).
+- **Reuses:** `Effort`, `PreFailure`. No rule reads `recommended`.
 
 ### C2 Start rules — `pernix-rules/src/start.rs` (new)
 - **Purpose:** R3 request/cancel; start check (dry run); spawn-caller check.
@@ -157,10 +156,10 @@ sequenceDiagram
   pub fn check_cancel(item, by, reason) -> Result<(), RuleError>;
   pub fn commit_cancel(item, reason, st);
   ```
-- **Rules:** request: actor in `REQUEST_BY` else `ActorNotAllowed { action: Start }`; Planned + T4/T5 `evaluate` with `assignee = Some(Agent)` and capacity ignored (R3.1, R3.3); or, PROVISIONAL Q7 b1, Specifying / In Progress with an open assignment = restart request. Refused (R3.2): request already pending or open assignment on a non-restart request -> `AssignmentOpen` (existing; text "Already assigned or requested"); failing precondition -> `Preconditions` from the T4/T5 `evaluate`; wrong status -> `InvalidTransition` (existing). Cancel: actor in `CANCEL_BY`; none pending -> `RuleError::NothingHeld` (existing). Any status change clears a pending request (R3.5, R3.6): one line in `commit_move`, `commit_start`, `commit_restart`.
+- **Rules:** request: actor in `REQUEST_BY` else `ActorNotAllowed { action: Start }`; Planned + T4/T5 `evaluate` with `assignee = Some(Agent)` and capacity ignored (R3.1, R3.3); or, Q7 b1, Specifying / In Progress with an open assignment = restart request. Refused (R3.2): request already pending or open assignment on a non-restart request -> `AssignmentOpen` (existing; text "Already assigned or requested"); failing precondition -> `Preconditions` from the T4/T5 `evaluate`; wrong status -> `InvalidTransition` (existing). Cancel: actor in `CANCEL_BY`; none pending -> `RuleError::NothingHeld` (existing). Any status change clears a pending request (R3.5, R3.6): one line in `commit_move`, `commit_start`, `commit_restart`.
 - **Dependencies:** C1, `table.rs`.
 
-### C3 Restart — `pernix-rules/src/restart.rs` (new) — PROVISIONAL Q7 b1
+### C3 Restart — `pernix-rules/src/restart.rs` (new) — Q7 b1 (ruled R-2)
 - `CommandKind::Restart(RestartArgs { cause: Box<str>, start: AssignmentStart })`. Actors H, FM (`Action::Start`). Status Specifying or In Progress, open assignment required (`NoOpenAssignment` else), `check_reason(cause)`, duplicate dispatch check, matrix check. Commit: end open record `Failed` with cause (`Op::AssignmentEnded`), push new record (`Op::AssignmentStarted`), status unchanged, request cleared. No new `Op`.
 
 ### C4 Flags — `pernix-rules/src/flags.rs` (edit)
@@ -177,7 +176,7 @@ sequenceDiagram
       pub fn update(&mut self, p: &Published, open: &[(ItemId, DispatchId, &Handle)], now: Millis) -> Changed;
       pub fn obs(&self, d: &DispatchId) -> Observations;            // liveness, dispatch, last_heartbeat
       pub fn view(&self, d: &DispatchId, now: Millis) -> Option<LivenessView>;
-      pub fn attention_events(&mut self, changed: &Changed) -> impl Iterator<Item = (ItemId, FlagReason, DispatchId)>; // PROVISIONAL Q7 a2
+      pub fn attention_events(&mut self, changed: &Changed) -> impl Iterator<Item = (ItemId, FlagReason, DispatchId)>; // Q7 a2 (R-2)
   }
   ```
 - **Join (R6.1):** dispatch id -> `Worker` row; terminal by `worker.terminal_handle`, else remembered pane key / pty id (four-identity resolver order: pane key, pty id, handle), else record actor handle via `TermIndex::row`; terminal `pane_key` -> `Agent` row (`worktree.ps`). Pane key / pty id remembered on first resolve (in memory; restart falls back to handle).
@@ -222,15 +221,15 @@ Do the work the description asks. Record progress through pernix commands, never
 - Normal-build resolution: `pernix_orca::resolve_cli(PATH, HOME)` (the reader's `resolve`, now public, pure).
 
 ### C10 CLI start flow — `pernix-cli/src/start.rs` (new) + `cli.rs` / `build.rs` (edit)
-- `pernix item start <id>` (no receipt flags, no `--human`): check (takes lease) -> spawn -> record, or abort on any failure after the check (sequence above). Lease token kept in memory only. `--capacity-override <reason>` kept. `--restart --cause <text>` PROVISIONAL Q7/Q12.
+- `pernix item start <id>` (no receipt flags, no `--human`): check (takes lease) -> spawn -> record, or abort on any failure after the check (sequence above). Lease token kept in memory only. `--capacity-override <reason>` kept. `--restart --cause <text>` (Q7 b1, Q12, ruled R-2).
 - Receipt flags all given (`--dispatch --task --worktree --handle --agent --model`): record only via command route (today). `--dispatch --task --handle` without `--worktree`: record via start route record phase, no lease token (D8 retry form; accepted as lease holder or when no live lease exists).
 - Orca exe (D7): build with feature `fake` -> `PERNIX_TEST_ORCA` only; else `pernix_orca::resolve_cli(PATH, HOME)`. Orca not found after the check -> abort (`orca-missing`), exit 5.
 - Check refused `AssignmentOpen`: CLI reads `GET /api/items/{id}`; no open assignment -> prints "Start already in progress for <id> (another `pernix item start` holds it; retry after it finishes or in 3 min)", else "<id> is already assigned". Exit 10 either way.
 - `--from` = `ORCA_TERMINAL_HANDLE` of the caller (same value the daemon verified).
 - Prompt file: `temp_dir()/pernix-start-<16 hex>.md`, `create_new`, mode 0600 (unix `OpenOptionsExt`), deleted after the child exits (also on error paths).
 
-### C11 CLI commands and lines — `pernix-cli/src/cli.rs`, `out.rs`, `line.rs` (edit) — names PROVISIONAL Q12
-- `pernix agents [--json]` -> `GET /api/agents`; plain: `claude  models: opus-5.5 sonnet-5.5 …  efforts: low medium high  stages: specifying in-progress`.
+### C11 CLI commands and lines — `pernix-cli/src/cli.rs`, `out.rs`, `line.rs` (edit) — names ruled (Q12 O1, R-2)
+- `pernix agents [--json]` -> `GET /api/agents`; plain: `claude  models: opus-5.5 sonnet-5.5 …  efforts: low medium high  recommended for orchestration: opus-5.5 fable-5.2` (last segment only when the agent has a recommended model).
 - `pernix item request-start <id>`; `pernix item cancel-start <id> [--reason <text>]`.
 - Watch line suffix for `start-requested`: ` | run: pernix item start <id>` (restart: ` --restart --cause "<text>"`).
 
@@ -245,12 +244,12 @@ Do the work the description asks. Record progress through pernix commands, never
 ```rust
 // pernix-model/src/item.rs
 pub struct Item { /* … */ pub start_request: Option<StartRequest> }
-pub struct StartRequest { pub by: ActorRef, pub at: Millis, pub restart: bool } // restart: PROVISIONAL Q7
+pub struct StartRequest { pub by: ActorRef, pub at: Millis, pub restart: bool } // restart: Q7 b1
 
 // pernix-model/src/command.rs
 CommandKind::RequestStart
 CommandKind::CancelStartRequest { reason: Option<Box<str>> }
-CommandKind::Restart(RestartArgs)                       // PROVISIONAL Q7
+CommandKind::Restart(RestartArgs)                       // Q7 b1
 pub struct RestartArgs { pub cause: Box<str>, pub start: AssignmentStart }
 
 // pernix-model/src/history.rs
@@ -265,8 +264,8 @@ pub enum LiveState { Working, Idle, Blocked, Gone, Unknown }
 pub struct LivenessView { state: LiveState, since: Millis, heartbeat: Option<Millis>, observed_age_ms: Option<u64> }
 pub struct StartRequestView<'a> { by: ActorView<'a>, at: Millis, restart: bool }
 pub struct AgentMatrixView<'a> { agents: Vec<AgentEntryView<'a>> }
-pub struct AgentEntryView<'a> { name: &'a str, models: Vec<ModelEntryView<'a>>, efforts: Vec<Effort>, pass_effort: bool, stages: Vec<Status> }
-pub struct ModelEntryView<'a> { name: &'a str, worker_start: Option<&'a str> }
+pub struct AgentEntryView<'a> { name: &'a str, models: Vec<ModelEntryView<'a>>, efforts: Vec<Effort>, pass_effort: bool }   // stages dropped (R-2)
+pub struct ModelEntryView<'a> { name: &'a str, worker_start: Option<&'a str>, recommended: bool }                       // D13
 // CLI-only route types (no ts export):
 pub struct StartFlowRequest { key: IdemKey, capacity_override: Option<Box<str>>, restart_cause: Option<Box<str>>, phase: StartPhase }
 pub enum StartPhase { Check, Record { lease: Option<Box<str>>, receipt: StartReceipt }, Abort { lease: Box<str>, reason: StartAbort } }  // serde tag "phase"
@@ -282,14 +281,14 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 
 ## Decisions
 
-- **D1 Matrix content — PROVISIONAL Q1 (O1), stages PROVISIONAL Q2 (O1).**
+- **D1 Matrix content — PROVISIONAL Q1 (O1); no stage column (Q2, R-2); `recommended` ruled (R-2, D13).**
 
-  | agent | models (display -> `--model`) | efforts | pass effort | stages |
+  | agent | models (display -> `--model`) | recommended | efforts | pass effort |
   |---|---|---|---|---|
-  | claude | opus-5.5 -> claude-opus-5-5; sonnet-5.5 -> claude-sonnet-5-5; haiku-5.5 -> claude-haiku-5-5; fable-5.2 -> claude-fable-5-2 | low medium high | yes | specifying, in-progress |
-  | codex | gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5 (same value) | low medium high | yes | in-progress |
-  | opencode | default (no `--model`: Orca needs an existing worktree) | none | no | in-progress |
-  | antigravity | default (no `--model`) | none | no | in-progress |
+  | claude | opus-5.5 -> claude-opus-5-5; sonnet-5.5 -> claude-sonnet-5-5; haiku-5.5 -> claude-haiku-5-5; fable-5.2 -> claude-fable-5-2 | opus-5.5, fable-5.2 | low medium high | yes |
+  | codex | gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5 (same value) | none | low medium high | yes |
+  | opencode | default (no `--model`: Orca needs an existing worktree) | none | none | no |
+  | antigravity | default (no `--model`) | none | none | no |
 
   Invariant test: `pass_effort` implies every model has `worker_start` (`--effort requires --model`).
 - **D2 `worker-start` argv** (Orca 1.4.267 help):
@@ -334,13 +333,19 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
   - Gate: `Core::command` refuses `Start` and `Restart` (commands route, record-only CLI form) with `AssignmentOpen` while another holder's lease is live; `request-start` and other commands are not gated.
   - Token: 8 random bytes (existing entropy source), hex in `StartPlan.lease`; never persisted, never in history.
   - Residual: a daemon restart between check and record drops the lease; a second caller may then start a second worker, and the later record is refused (exit 21). Needs a daemon restart inside a 180 s window; accepted (R5.10 "drops leases safely": no stuck item, no lost record).
-- **D11 Commits of generated TS.** New exported files: `LiveState`, `LivenessView`, `StartRequestView`, `RestartArgs`, `AgentMatrixView`, `AgentEntryView`, `ModelEntryView` (7, + edited `Op`, `FlagReason`, `CommandKind`, `CmdTag`, `ItemView`, `AssignmentView`, `BoardEntry`). Start-route types are not exported (CLI-only). Two commits by task boundary (matrix 3; request/restart/liveness 4), each <= 8.
+- **D13 Orchestration recommendation marker (R-2, R1.8).** `ModelEntry.recommended: bool` -> `ModelEntryView.recommended: boolean` (always present). True for claude `opus-5.5` and `fable-5.2`, false elsewhere. Display only: no rule, check, default, preselect or start argv reads it; served by `GET /api/agents` and `pernix agents` (plain segment per C11, `--json` field).
+  - Why per-model bool: the human named models (Opus, Fable), not agents, so it sits on the model entry; one bool needs no new type, enum or union member, so 0 new generated files. Rejected: per-model `roles: Vec<Role>` hint (new role enum = new generated file and union for a single value "orchestration"; no consumer for other roles); per-agent marker (would also mark sonnet and haiku).
+  - Wire: `ModelEntryView` gains `recommended`; `AgentEntryView` loses `stages`. Both types are new in this spec (absent on main `445f39f`) and no hand-written `web/` file imports them, so both edits are additive vs main and `PROTOCOL` stays 2.
+  - Generated TS: `web/src/api/ModelEntryView.ts` (adds `recommended: boolean`), `web/src/api/AgentEntryView.ts` (drops `stages`, drops the `Status` import). 0 new files, entry chunk unchanged (types only).
+  - Q1 coupling: the placeholder matrix holds no `fable-5.2` yet; the Q1 content task sets `recommended` on `fable-5.2` when it adds it. If Q1 makes the matrix read-from-Orca, the marker becomes a name match on the served model list; re-planned with Q1.
+- **D11 Commits of generated TS.** New exported files: `LiveState`, `LivenessView`, `StartRequestView`, `RestartArgs`, `AgentMatrixView`, `AgentEntryView`, `ModelEntryView` (7, + edited `Op`, `FlagReason`, `CommandKind`, `CmdTag`, `ItemView`, `AssignmentView`, `BoardEntry`). Start-route types are not exported (CLI-only). Two commits by task boundary (matrix 3; request/restart/liveness 4), each <= 8. Revision 2 (D13): edits only, 0 new files.
 
 ## Wire changes (all additive; PROTOCOL stays 2)
 
 - New command kinds `request-start`, `cancel-start-request`, `restart` (+ `CmdTag` members). Not switched by web.
 - New `Op` members `start-requested`, `start-request-cancelled`; new `FlagReason` member `start-requested`: switched by web, covered by granted arms (Q6).
 - New optional fields: `ItemView.startRequest?`, `AssignmentView.liveness?` (open record only), `BoardEntry.liveness?: LiveState`.
+- Revision 2 (D13): `AgentEntryView.stages` removed, `ModelEntryView.recommended` added; both types new vs main, so still additive.
 - New types: listed in D11; start-route types not exported.
 - New routes: `GET /api/agents`, `POST /api/items/{id}/start` (CLI listener; phases `check`, `record`, `abort`). Lease and failure report add only CLI-only, non-exported types (`StartPhase`, `StartAbort`, `StartPlan.lease`); nothing new in `web/src/api`.
 - Refusals reuse `Preconditions`, `ActorNotAllowed { action: Start }`, `AssignmentOpen` (also the lease refusal, D11b), `NoOpenAssignment`, `NothingHeld`, `DuplicateDispatch`, `NotVerified`, `Unavailable`.
@@ -361,12 +366,12 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 4b. **CLI killed between check and record:** no abort; lease expires after 180 s; item unchanged (R5.9). If the worker was spawned, it is unrecorded: the foreman sees it in Orca; retry command form `--dispatch --task --handle` records it.
 5. **Orca down:** liveness frozen with age; start flow still runs (CLI talks to `orca` directly); record phase may hit D10 -> exit 21.
 6. **Handle churn:** resolver follows pane key / pty id; no `gone`.
-7. **Dead worker:** flag + one watch line per (dispatch, reason) (PROVISIONAL Q7 a2); status kept.
+7. **Dead worker:** flag + one watch line per (dispatch, reason) (Q7 a2, R-2); status kept.
 
 ## Web seams (closeout copies into tasks.md, R11)
 
-- `GET /api/agents` -> `AgentMatrixView` (replace `web/src/form/agents.ts` suggestions).
-- Start button = command `{kind: "request-start"}` on `POST /api/items/{id}/commands`; Cancel = `{kind: "cancel-start-request", reason?}`; Request restart = `request-start` on an item with an open assignment (PROVISIONAL Q7).
+- `GET /api/agents` -> `AgentMatrixView` (replace `web/src/form/agents.ts` suggestions). `ModelEntryView.recommended`: mark as "recommended for orchestration"; never preselect or filter by it (D13).
+- Start button = command `{kind: "request-start"}` on `POST /api/items/{id}/commands`; Cancel = `{kind: "cancel-start-request", reason?}`; Request restart = `request-start` on an item with an open assignment (Q7 b1).
 - `ItemView.startRequest?` (`by`, `at`, `restart`) -> "Start requested" banner; `AssignmentView.liveness?` -> Current assignment card; `BoardEntry.liveness?` -> card dot.
 - Flag `waiting-foreman` reason `start-requested` (age = `at`).
 - Refusal texts the UI shows: `preconditions` with `agent-set` / `model-set` failing = "Agent and model must come from the Pernix agent matrix" (CLI wording; web `pre.ts` keeps "An agent" / "A model" until W4); `actor-not-allowed` action `start` = "Only you can request a start" / "Only the foreman starts workers"; `nothing-held` on cancel = "No start request to cancel"; `assignment-open` = "Already assigned".
@@ -375,7 +380,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 ## Testing Strategy
 
 ### Unit
-- Rules: matrix invariants and each D1 row; request / cancel / restart tables; flag reason; clear-on-status-change.
+- Rules: matrix invariants and each D1 row; no stage gate (every agent, both start rows); `recommended` read by no rule; request / cancel / restart tables; flag reason; clear-on-status-change.
 - Engine: liveness mapping table (D5) row by row with synthetic `Published`; churn; freeze; observations write nothing (store call counter = 0); identity fill.
 - CLI writer (`pernix-cli/src/orca_write.rs` unit tests): receipt shape (D3) over fixtures; envelope failure fields; timeout kill.
 - Engine leases: take / refuse / release by token or holder / lazy expiry / gate on `Start` and `Restart`, fake clock.
@@ -401,7 +406,8 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 | R1.4 | `crates/pernix-rules/tests/matrix.rs::effort_outside_agent_refused` |
 | R1.5 | `crates/pernix-rules/tests/matrix.rs::start_refuses_item_outside_matrix` |
 | R1.6 | `crates/pernix-store/tests/compat.rs::pre_matrix_items_load_unchanged` |
-| R1.7 | `crates/pernix-rules/tests/matrix.rs::stage_not_allowed_for_agent_refused` |
+| R1.7 | `crates/pernix-rules/tests/matrix.rs::every_agent_allowed_every_start_stage` (renamed from `stage_not_allowed_for_agent_refused`, R-2) |
+| R1.8 | `crates/pernix-rules/tests/matrix.rs::recommended_marker_display_only` (+ field asserted in `matrix_read_returns_all_entries`, `agents_plain_and_json`) |
 | R2.1 | `crates/pernix-daemon/tests/agents.rs::matrix_read_returns_all_entries` |
 | R2.2 | `crates/pernix-cli/tests/agents.rs::agents_plain_and_json` |
 | R2.3 | `crates/pernix-cli/tests/parity.rs` (existing, `agents` row) |
@@ -482,7 +488,7 @@ Store: `state.json` key `startRequest: {"by":…, "at":…, "restart":…}`; abs
 
 ## Pending product answers
 
-Not design questions: the foreman asks the human (Q1, Q2, Q4, Q5, Q7, Q12). Units listed in "Provisional units". Implementation tasks for those units wait for the relayed answers.
+Not design questions: the foreman asks the human (Q1, Q4, Q5; Q2, Q7, Q12 ruled R-2). Units listed in "Provisional units". Implementation tasks for those units wait for the relayed answers.
 
 ## Links
 
