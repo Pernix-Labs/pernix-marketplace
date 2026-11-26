@@ -202,3 +202,4 @@ run: run_5b283a995bc1
 - 2026-11-26T23:06:40Z verdict — coord 19 APPROVE
 - 2026-11-26T23:06:46Z note — verify 19 APPROVE (e2e denied by the verifier's permission classifier, runs in task 17 evidence); gap: D17 record-phase exit 21 untested -> one-off test task task_b7cda3c7427a (ctx_f55df40169b1, spec-d17t); 17 held until it merges
 - 2026-11-26T23:14:12Z note — one-off D17 test merged (21047ee): record_phase_capacity_full_exits_21_with_force_hint, failing-first shown
+- 2026-11-26T23:14:31Z note — coord 17 (evidence + closeout.md) dispatched ctx_38dffc93014f (current tree, clean detached worktree for evidence; docker up, AC power)
