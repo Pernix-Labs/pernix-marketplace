@@ -29,6 +29,8 @@ mod schema;
 pub mod snapshot;
 mod transport;
 
+/// The `orca` CLI from `PATH` and `HOME` the way the reader finds it, for the CLI writer (D7).
+pub use cli::resolve as resolve_cli;
 pub use error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
 pub use method::{Method, NotAllowed};
 pub use reader::{Reader, Stats, Tick};
