@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-25T14:55:16Z
-updatedAt: 2026-11-25T14:55:16Z
+updatedAt: 2026-11-26T00:56:35Z
 approvedAt: 2026-11-25T14:58:51Z
-completedAt: null
+completedAt: 2026-11-26T00:56:35Z
 ---
 
 # Tasks: CI recorder (daemon records PR checks from GitHub)
@@ -18,7 +18,7 @@ Placeholder (unavoidable, stated): task 5 ships `aggregate` with the recommended
 
 Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` (R1-R11, D1-D12, NFR, RK1-RK4, FU1-FU4), `amendments.md` (A1 record triggers, A2 token-stall backoff), `design.md` (Overview BC1-BC3 + billing case, Code Reuse, Components, Data Models, DS1-DS7, Error Handling, Fixes, Testing Strategy, File map).
 
-- [ ] 1 R9 fix: `purge_refusals` correct for any uid (test-first, own commit)
+- [x] 1 R9 fix: `purge_refusals` correct for any uid (test-first, own commit)
   - Files: crates/pernix-daemon/tests/svc_uninstall.rs
   - Agent: any
   - Verify: Gate list of this task, in order, all exit 0; diff touches only `svc_uninstall.rs`; product code (`crates/pernix-svc`, `crates/pernix-cli/src/svc.rs`) unchanged
@@ -40,7 +40,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no product code change; a needed change elsewhere -> escalate. No subagents or helper workers.
 
-- [ ] 2 R10 fix: ETXTBSY-tolerant run of fresh test executables (test-first, own commit)
+- [x] 2 R10 fix: ETXTBSY-tolerant run of fresh test executables (test-first, own commit)
   - Files: crates/pernix-daemon/tests/support/exe.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/exe_fresh.rs, crates/pernix-daemon/tests/pr_data.rs
   - Agent: any
   - Verify: Gate list of this task, in order, all exit 0; `exe_fresh.rs` red-first test exists and is `#[cfg(target_os = "linux")]`; `pr_data.rs` runs its stub only through `run_fresh`
@@ -63,7 +63,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no product code change. `support/mod.rs` gets the module line only. No subagents or helper workers.
 
-- [ ] 3 Foundations: store `child::run` (moved, + cancel), `parse_utc_seconds`, rules exports
+- [x] 3 Foundations: store `child::run` (moved, + cancel), `parse_utc_seconds`, rules exports
   - Files: crates/pernix-store/src/child.rs, crates/pernix-store/src/git.rs, crates/pernix-store/src/text.rs, crates/pernix-store/src/lib.rs, crates/pernix-rules/src/pr.rs, crates/pernix-rules/src/lib.rs
   - Agent: any
   - Verify: Gate list of this task, in order, all exit 0; every existing `git.rs` test passes unchanged; git `SPAWNS` still counts only git children
@@ -86,7 +86,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; a needed change elsewhere -> escalate. No new dependency. No subagents or helper workers.
 
-- [ ] 4 Wire: `RepoRow.ci`, `CiStatusView`, `CiRecState`, construction sites, gen-ts, web read-only gate
+- [x] 4 Wire: `RepoRow.ci`, `CiStatusView`, `CiRecState`, construction sites, gen-ts, web read-only gate
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/status.rs, crates/pernix-cli/src/out.rs, web/src/api/
   - Agent: any
   - Verify: Gate list of this task, in order, all exit 0; `git status --porcelain web/` lists only `web/src/api/` paths; new generated files exactly `CiStatusView.ts`, `CiRecState.ts`; `RepoRow.ts` gains only `ci?:`; no existing TS field renamed, removed or retyped
@@ -109,7 +109,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no hand-written file under `web/`. New wire fields and types carry no `///` doc comment (`//` only). No new dependency. No subagents or helper workers.
 
-- [ ] 5 Engine `ci` core: port, map (parse, shape, decide with A1 triggers, aggregate placeholder), recorder state (cadence, backoff incl. A2), Scripted fake
+- [x] 5 Engine `ci` core: port, map (parse, shape, decide with A1 triggers, aggregate placeholder), recorder state (cadence, backoff incl. A2), Scripted fake
   - Deps: 3
   - Files: crates/pernix-engine/src/ci/mod.rs, crates/pernix-engine/src/ci/port.rs, crates/pernix-engine/src/ci/map.rs, crates/pernix-engine/src/ci/rec.rs, crates/pernix-engine/src/ci/testing.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/tests/fixtures/gh/
   - Agent: any
@@ -135,7 +135,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no `Core`, scheduler or wire change. No new dependency. No subagents or helper workers.
 
-- [ ] 6 `GhCli` adapter + `fake-gh` bin + classification tests
+- [x] 6 `GhCli` adapter + `fake-gh` bin + classification tests
   - Deps: 5
   - Files: crates/pernix-engine/src/ci/gh.rs, crates/pernix-engine/src/ci/mod.rs, crates/pernix-engine/src/bin/fake-gh.rs, crates/pernix-engine/Cargo.toml, Cargo.lock, crates/pernix-engine/tests/gh_cli.rs
   - Agent: any
@@ -159,7 +159,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no `Core` change. No subagents or helper workers.
 
-- [ ] 7 `Core` glue, `Config.github`, every `Config` literal, status fill, support default fake-gh (fail mode)
+- [x] 7 `Core` glue, `Config.github`, every `Config` literal, status fill, support default fake-gh (fail mode)
   - Deps: 2, 4, 6
   - Files: crates/pernix-engine/src/core.rs, crates/pernix-engine/src/status.rs, crates/pernix-engine/tests/core.rs, crates/pernix-engine/tests/board.rs, crates/pernix-engine/tests/reads.rs, crates/pernix-engine/tests/watch.rs, crates/pernix-engine/tests/watch_alloc.rs, crates/pernix-daemon/src/main.rs, crates/pernix-daemon/tests/perf.rs, crates/pernix-daemon/tests/alloc.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/support/world.rs
   - Agent: any
@@ -185,7 +185,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no scheduler (`pernix-api`) change, no `--gh` flag, no CLI output change (task 9). No subagents or helper workers.
 
-- [ ] 8 Engine integration tests: eligibility, A1 record-count bound, billing, idle, failures
+- [x] 8 Engine integration tests: eligibility, A1 record-count bound, billing, idle, failures
   - Deps: 7
   - Files: crates/pernix-engine/tests/ci.rs, crates/pernix-engine/tests/fixtures/gh/
   - Agent: any
@@ -207,7 +207,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; product code bug found -> escalate, do not fix here. No subagents or helper workers.
 
-- [ ] 9 Scheduler `pernix-ci` thread + cancel, `--gh` flag, CLI `ci` suffix, daemon tests, R6.4 `pr_data`, tripwire
+- [x] 9 Scheduler `pernix-ci` thread + cancel, `--gh` flag, CLI `ci` suffix, daemon tests, R6.4 `pr_data`, tripwire
   - Deps: 7
   - Files: crates/pernix-api/src/lib.rs, crates/pernix-daemon/src/main.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/system.rs, crates/pernix-daemon/tests/ci_recorder.rs, crates/pernix-daemon/tests/pr_data.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/fixtures/gh/
   - Agent: any
@@ -233,7 +233,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; no wire type change (task 4 owns them; gen-ts output stays unchanged: `git status --porcelain web/` empty). No subagents or helper workers.
 
-- [ ] 10 HELD: `ci::map::aggregate` per human Q1/Q2 + its tests
+- [x] 10 HELD: `ci::map::aggregate` per human Q1/Q2 + its tests
   - Deps: 5
   - Files: crates/pernix-engine/src/ci/map.rs, crates/pernix-engine/tests/ci_aggregate.rs
   - Agent: any
@@ -255,7 +255,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; nothing outside `aggregate` and its hooks in `map.rs`. No subagents or helper workers.
 
-- [ ] 11 Alloc row, quiet-machine recheck, final drift, manual cases for the human
+- [x] 11 Alloc row, quiet-machine recheck, final drift, manual cases for the human
   - Deps: 8, 9
   - Files: crates/pernix-daemon/tests/alloc.rs, docs/test-cases/product/MT-CI-1-keychain-token-read.md, docs/test-cases/product/MT-CI-2-real-graphql-shape.md, docs/test-cases/product/MT-CI-3-footprint.md
   - Agent: any
@@ -280,7 +280,7 @@ Docs every worker may read: `docs/specs/2026-11-25-ci-recorder/requirements.md` 
     - Q1/Q2 independence: until task 10 lands, `ci::map::aggregate` is a placeholder (task 5). Tests outside task 10 never depend on its answer: every scripted check carries `isRequired: true` and no response has zero checks unless the test is in task 10.
     - Scope: write only this task's Files; never run a manual case or real `gh`. Never loosen an alloc assertion. No subagents or helper workers.
 
-- [ ] 12 Closeout: requirement-to-test table (incl. A1/A2), RK1 residual notice, api-gaps amendment record, architecture doc
+- [x] 12 Closeout: requirement-to-test table (incl. A1/A2), RK1 residual notice, api-gaps amendment record, architecture doc
   - Deps: 1, 10, 11
   - Files: docs/specs/2026-11-25-ci-recorder/closeout.md, docs/architecture/ci-recorder.md
   - Agent: any
