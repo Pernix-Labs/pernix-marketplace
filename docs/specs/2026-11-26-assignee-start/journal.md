@@ -143,3 +143,6 @@ run: run_5b283a995bc1
 - 2026-11-26T19:09:05Z note — 10.1 rework 1 merged (492ce66); verify round 2 task_581a222583c1 (spec-10-1v2)
 - 2026-11-26T19:12:04Z verdict — coord 10.1 APPROVE
 - 2026-11-26T19:12:04Z note — verify 10.1 round 2 APPROVE; non-blocking: installed-agent reorder does not republish (no requirement); listed for closeout limits
+- 2026-11-26T19:15:39Z worker_done — coord 15, sha 412b41ff9b885eb38515db9faea771fd7996c093, restart command, restart requests, lease covers Restart, --restart --cause, RestartArgs.ts; compile-forced edits outside Files
+- 2026-11-26T19:15:40Z verify-minted — coord 15 round 1, task task_9e80b9f6d577
+- 2026-11-26T19:15:50Z note — coord 15 merged (412b41f); verify 15 task_9e80b9f6d577 (spec-15v); coord 21 ctx_bbd21fcfbae1 (spec-21). Gap for task 13: ItemView.startRequest never filled by the engine (R3.8)
