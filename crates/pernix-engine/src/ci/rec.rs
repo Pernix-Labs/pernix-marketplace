@@ -351,23 +351,23 @@ impl Recorder {
         if f.token_ok() {
             l.stalls = 0;
         }
+        let w = LADDER
+            .get(usize::from(l.streak))
+            .copied()
+            .unwrap_or(LADDER[LADDER.len() - 1]);
+        let rung = w - w / 10 + spread(w / 5, entropy);
         let wait = match f {
             Fail::GhMissing | Fail::Auth => AUTH_WAIT,
             Fail::TokenStall => {
                 l.stalls = l.stalls.saturating_add(1);
                 (STALL_BASE << u32::from(l.stalls - 1).min(4)).min(STALL_CAP)
             }
-            Fail::RateLimited { until: Some(u) } => (u.0 - now.0).clamp(0, RATE_CAP),
+            // A reset at or before our clock (clock skew) must not re-poll at once (D7).
+            Fail::RateLimited { until: Some(u) } => (u.0 - now.0).max(rung).min(RATE_CAP),
             Fail::RateLimited { until: None }
             | Fail::Offline
             | Fail::BadOutput
-            | Fail::Cancelled => {
-                let w = LADDER
-                    .get(usize::from(l.streak))
-                    .copied()
-                    .unwrap_or(LADDER[LADDER.len() - 1]);
-                w - w / 10 + spread(w / 5, entropy)
-            }
+            | Fail::Cancelled => rung,
         };
         l.streak = l.streak.saturating_add(1);
         l.fail = Some(f);
@@ -696,6 +696,19 @@ mod tests {
         let now = at(until, 60 * MIN);
         cycle(&mut r, now, Err(Fail::RateLimited { until: None }), MID);
         assert!(r.due().unwrap() > now, "no time -> ladder");
+    }
+
+    #[test]
+    fn rate_limit_reset_in_past_waits_ladder_rung() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        let mut now = at(T0, FIRST);
+        for (m, past) in [(1, 0), (2, 5 * MIN)] {
+            let until = Some(at(now, -past));
+            cycle(&mut r, now, Err(Fail::RateLimited { until }), MID);
+            assert_eq!(r.due(), Some(at(now, m * MIN)), "rung {m} min");
+            now = at(now, m * MIN);
+        }
     }
 
     #[test]
