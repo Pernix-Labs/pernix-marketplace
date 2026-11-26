@@ -8,8 +8,8 @@ use std::path::Path;
 use common::support::Daemon;
 use common::support::world::handle;
 use common::{
-    FM, WORKER, WORKTREE, env_ref, expect, fm_env, orca_rule, orca_starts, pernix, planned,
-    prompt_files, receipt_fixture, show, start_world, start_world_with, worker_argv,
+    FM, WORKER, WORKTREE, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts, pernix,
+    planned, prompt_files, receipt_fixture, show, start_world, start_world_with, worker_argv,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -175,7 +175,6 @@ fn child_env_inherited_and_timeout() {
     let argv = worker_argv(&id, "Env", &main, 1);
     orca_rule(&orca, &argv, &fixture, 0, "sleep-ms 5000\n");
     let mut env = fm_env(&d, Some(&orca));
-    env.push(("PERNIX_INHERIT_MARK", "1".into()));
     env.push(("PERNIX_TEST_KILL_MS", "300".into()));
     let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
     assert_eq!(code, 20, "{out}{err}");
@@ -183,9 +182,15 @@ fn child_env_inherited_and_timeout() {
     assert!(err.contains("orca orchestration worker-list"), "{err}");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
     assert!(prompt_files(&d).is_empty());
-    // Env names as the child saw them (the fake logs before it sleeps).
+    // Lease released by the abort: the next start runs at once. The env check rides on this
+    // run: the killed child may die before it logs.
+    orca_rule(&orca, &argv, &fixture, 0, "");
+    let mut env = fm_env(&d, Some(&orca));
+    env.push(("PERNIX_INHERIT_MARK", "1".into()));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
     let starts = orca_starts(&orca);
-    let names: Vec<&str> = starts[0].1.split(' ').collect();
+    let names: Vec<&str> = starts.last().expect("logged start").1.split(' ').collect();
     for n in [
         "PERNIX_INHERIT_MARK",
         "ORCA_TERMINAL_HANDLE",
@@ -196,15 +201,33 @@ fn child_env_inherited_and_timeout() {
     ] {
         assert!(names.contains(&n), "{n} not inherited: {names:?}");
     }
-    // Lease released by the abort: the next start runs at once.
-    orca_rule(&orca, &argv, &fixture, 0, "");
-    let (code, _, err) = run(
-        &d,
-        &fakes,
-        &fm_env(&d, Some(&orca)),
-        &["item", "start", &id],
-    );
-    assert_eq!(code, 0, "{err}");
+}
+
+/// R4.2: only the foreman spawns. A human and a plain agent are refused (exit 10) with the
+/// request-start hint, and `orca` never runs.
+#[test]
+fn caller_not_allowed_no_spawn() {
+    let (d, fakes, orca, main) = start_world("start-not-allowed");
+    let id = planned(&d, &fakes, "Nope");
+    ready(&orca, &id, "Nope", &main);
+    let tail = fm_env(&d, Some(&orca)).split_off(claim_env(FM).len());
+    let mut plain = claim_env(WORKER);
+    // `start_world` moved the worker into Orca worktree `r1::/wt/one`.
+    plain[2].1 = format!("r1::{WORKTREE}");
+    plain.extend(tail.clone());
+    for (who, env) in [("human", tail), ("agent", plain)] {
+        let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+        assert_eq!(code, 10, "{who}: {out}{err}");
+        assert!(err.starts_with("rule: "), "{who}: {err}");
+        assert!(
+            err.ends_with(&format!("pernix item request-start {id}\n")),
+            "{who}: {err}"
+        );
+    }
+    let log = orca.parent().expect("orca dir").join("fake-orca.log");
+    assert!(!log.exists(), "orca ran");
+    assert!(prompt_files(&d).is_empty());
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
 
 /// R4.6: the receipt is posted as `Start` (dispatch, task, worktree, worker handle, item agent

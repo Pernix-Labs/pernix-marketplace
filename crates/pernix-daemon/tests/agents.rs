@@ -35,7 +35,7 @@ async fn matrix_read_returns_all_entries() {
     }
 }
 
-/// Start check (C8): `may_spawn` refuses before the verified-terminal check.
+/// Start check (C8): a plain agent (no FM bit) is refused `ActorNotAllowed { action: Start }`.
 #[tokio::test(flavor = "current_thread")]
 async fn start_check_refuses_non_spawner_first() {
     let mut d = Daemon::new("start-roles");
@@ -53,4 +53,26 @@ async fn start_check_refuses_non_spawner_first() {
         e["detail"]["rule"]["actor-not-allowed"]["action"], "start",
         "{e}"
     );
+}
+
+/// Start check (C8): a human (H, though it holds FM) is refused
+/// `ActorNotAllowed { action: Start }` before the verified-terminal check answers `NotVerified`.
+#[tokio::test(flavor = "current_thread")]
+async fn start_check_refuses_human_before_not_verified() {
+    let mut d = Daemon::new("start-human");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &["a1"]);
+    let session = seed_session(&d);
+    d.start();
+    let id = create(&human(&d, &session), "c1", "one-off", "Start").await;
+    let body = json!({"key": "k1", "capacityOverride": null, "phase": "check"});
+    let r = d
+        .cli()
+        .post_json(&format!("/api/items/{id}/start"), &body)
+        .await;
+    let e = err(&r, 403);
+    assert_eq!(e["kind"], "rule", "{e}");
+    let na = &e["detail"]["rule"]["actor-not-allowed"];
+    assert_eq!(na["action"], "start", "{e}");
+    assert_eq!(na["role"], "H", "{e}");
 }
