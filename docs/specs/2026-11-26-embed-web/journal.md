@@ -65,3 +65,4 @@ run: run_d4d7ae349d94
 - 2026-11-26T11:45:03Z worker_done — coord 9, sha f2046ee, R4.5 test added; evidence sha cef44b7 now behind head: rerun evidence on final PR head before verdict
 - 2026-11-26T11:45:03Z verify-minted — coord 9 round 2, task task_9b0ca198b2be
 - 2026-11-26T11:46:03Z verdict — coord 9 APPROVE
+- 2026-11-26T11:47:33Z closeout — all 9 coords approved; closeout docs 7757e90; completedAt 2026-11-26T11:47:33Z

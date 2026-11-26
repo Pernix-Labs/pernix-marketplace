@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-26T09:07:27Z
-updatedAt: 2026-11-26T09:09:36Z
+updatedAt: 2026-11-26T11:47:33Z
 approvedAt: 2026-11-26T09:09:36Z
-completedAt: null
+completedAt: 2026-11-26T11:47:33Z
 ---
 
 # Tasks: embed-web
@@ -29,7 +29,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
 - Entry chunk: no import added to the web entry's static graph, no new preload path (this spec changes no `web/src` source).
 - No real user name, home path, private repo name or token-shaped literal in committed files. Commits carry no co-author line. Disk: stop and ask if free space < 8 GiB; delete scratch dirs before worker_done.
 
-- [ ] 1 Additive wire field `DaemonInfo.web` + CLI line + generated types
+- [x] 1 Additive wire field `DaemonInfo.web` + CLI line + generated types
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-api/src/routes.rs, crates/pernix-engine/tests/core.rs, crates/pernix-cli/src/out.rs, web/src/api/DaemonInfo.ts, web/src/api/WebState.ts, web/src/api/index.ts
   - Isolation: worktree
   - Purpose: R6.9 wire side (design C7, C8, DD7).
@@ -39,7 +39,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`; `cargo test -p pernix-model --all-features --locked`; `cargo test -p pernix-cli --locked`; `cargo test -p pernix-engine --all-features --locked`; in `web/`: `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run lint`, `pnpm test`.
   - Proves: R6.9 (wire, CLI).
 
-- [ ] 2 Build-time embed generator, `Site` types, placeholder page
+- [x] 2 Build-time embed generator, `Site` types, placeholder page
   - Files: crates/pernix-api/build.rs, crates/pernix-api/build/embed.rs, crates/pernix-api/src/web.rs, crates/pernix-api/src/placeholder.html, crates/pernix-api/src/lib.rs, crates/pernix-api/Cargo.toml, crates/pernix-api/tests/embed_gen.rs
   - Isolation: worktree
   - Purpose: R5.2, R6.1-R6.6, R6.8, R3.3, R3.5, R2.7 (generator side) (design C1, C2, C6, the type part of C3, D2, DD3, DD4, DD6).
@@ -49,7 +49,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `cargo fmt --all --check`; `cargo clippy -p pernix-api --all-targets --locked -- -D warnings`; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`; `cargo test -p pernix-api --locked`; `cargo test -p pernix-svc --test tripwire --locked`.
   - Proves: R5.2, R6.1, R6.2, R6.4, R6.5, R6.6, R6.8, R3.3, R3.5.
 
-- [ ] 3 Serve from the UI listener: `web::serve`, `fallback`, `Opts.web` seam, daemon tests
+- [x] 3 Serve from the UI listener: `web::serve`, `fallback`, `Opts.web` seam, daemon tests
   - Deps: 1, 2
   - Files: crates/pernix-api/src/web.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/lib.rs, crates/pernix-daemon/src/main.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/support/web.rs, crates/pernix-daemon/tests/web.rs, crates/pernix-daemon/tests/alloc.rs, crates/pernix-daemon/tests/stop.rs
   - Isolation: worktree
@@ -59,7 +59,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`; `cargo build -p pernix-orca --features fake --bin fake-orca`; `cargo test --workspace --locked`; `cargo test --workspace --all-features --locked`. Run once without `web/dist` and confirm every daemon test result is identical with a built `web/dist` except the single EMBEDDED test's branch (R6.7).
   - Proves: R1.1-R1.5, R2.1-R2.7, R3.1-R3.6, R4.2, R4.3, R4.6, R5.1, R6.3, R6.7, R6.9, R9.3, R9.4.
 
-- [ ] 4 `xtask dist`: require the web app, prove every embedded file is in `pernixd`
+- [x] 4 `xtask dist`: require the web app, prove every embedded file is in `pernixd`
   - Deps: 2
   - Files: xtask/src/release.rs
   - Isolation: worktree
@@ -69,7 +69,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `cargo fmt --all --check`; `cargo clippy -p xtask --all-targets --locked -- -D warnings`; `cargo test -p xtask --locked`; `cargo test -p pernix-svc --test tripwire --locked`.
   - Proves: R7.2, R7.3, R7.7, release-link half of R8 (design map row R8).
 
-- [ ] 5 Precompress `web/dist` after the checks
+- [x] 5 Precompress `web/dist` after the checks
   - Files: web/scripts/compress.mjs, web/scripts/compress.test.mjs, web/package.json
   - Isolation: worktree
   - Purpose: R4.1, R4.4 (round trip), R4.5, R4.7 (design C11, D3, ruling Q1 O1).
@@ -78,7 +78,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate (in `web/`): `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint`; `pnpm test`; `pnpm run build` (then confirm `.br`/`.gz` siblings exist under `dist/assets/` and check-size output equals a run without `compress.mjs`); `pnpm run e2e:install`; `pnpm run e2e` (existing fake-server suite unchanged and green).
   - Proves: R4.1, R4.4 (unit), R4.5, R4.7.
 
-- [ ] 6 Release workflow: `web` job, `web-dist` into every build, extended workflow test
+- [x] 6 Release workflow: `web` job, `web-dist` into every build, extended workflow test
   - Files: .github/workflows/release.yml, tests/unit/release-workflow.test.mjs
   - Isolation: worktree
   - Purpose: R7.1, R7.4, R7.5, R7.6 (design C14, C15, ruling Q3 O1).
@@ -87,7 +87,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs`; `node scripts/build.mjs --check`; `cargo test -p pernix-svc --test tripwire --locked`.
   - Proves: R7.1, R7.4, R7.5, R7.6.
 
-- [ ] 7 Daemon smoke: `web_host` example, `e2e-daemon` suite, `embed` CI job
+- [x] 7 Daemon smoke: `web_host` example, `e2e-daemon` suite, `embed` CI job
   - Deps: 3, 5
   - Files: crates/pernix-daemon/examples/web_host.rs, web/playwright.daemon.config.ts, web/e2e-daemon/setup.ts, web/e2e-daemon/test.ts, web/e2e-daemon/smoke.spec.ts, web/e2e-daemon/bytes.spec.ts, web/package.json, web/tsconfig.json, .github/workflows/build.yml
   - Isolation: worktree
@@ -97,7 +97,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: the local run above green; in `web/`: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run e2e` (fake suite unchanged); `cargo clippy -p pernix-daemon --all-targets --locked -- -D warnings`; `cargo test -p pernix-svc --test tripwire --locked`; `node --test --test-concurrency=1 tests/unit/*.test.mjs`.
   - Proves: R1.6, R2.3, R2.5, R2.7 (browser), R3 (HTTP), R4.4, R5.3, R8.1-R8.4.
 
-- [ ] 8 Local CI evidence and footprint into `ci-evidence.md`
+- [x] 8 Local CI evidence and footprint into `ci-evidence.md`
   - Deps: 1, 2, 3, 4, 5, 6, 7
   - Files: docs/specs/2026-11-26-embed-web/ci-evidence.md
   - Purpose: R9.1, R9.2, R10.2, R10.3 and the CI ruling (GitHub refuses macOS jobs for billing).
@@ -113,7 +113,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Any failure: record it, fix nothing outside this file, report `--outcome failed` naming the step unless C says otherwise.
   - Proves: R9.1, R9.2, R10.2, R10.3, R6.8 (evidence), R7.2 on a real binary.
 
-- [ ] 9 Requirement-to-test table, closeout notes, merge report
+- [x] 9 Requirement-to-test table, closeout notes, merge report
   - Deps: 8
   - Files: docs/specs/2026-11-26-embed-web/ci-evidence.md
   - Purpose: R10.1 and design "Closeout notes".
