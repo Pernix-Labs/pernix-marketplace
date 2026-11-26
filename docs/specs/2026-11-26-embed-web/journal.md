@@ -53,3 +53,6 @@ run: run_d4d7ae349d94
 - 2026-11-26T10:30:12Z verdict — coord 3 APPROVE
 - 2026-11-26T10:30:12Z note — verify 3 nits: real_embedded uses runtime Path::exists; R2.1 API rows assert not-html/no-store/no-encoding, unchanged API behaviour otherwise rests on existing route tests
 - 2026-11-26T10:30:22Z note — coord 8 dispatched ctx_b0cabf2f3ec1 on cef44b7
+- 2026-11-26T11:36:06Z worker_done — coord 8, sha 6de0cd2, all steps exit 0; pernixd +611 KB (4.73 MB); idle RSS 4.7 MiB
+- 2026-11-26T11:36:06Z verify-minted — coord 8 round 1, task task_d06f8ec19ef2
+- 2026-11-26T11:37:44Z rework-minted — coord 8 round 1, task task_804d4e003e29
