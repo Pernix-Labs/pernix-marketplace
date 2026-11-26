@@ -97,6 +97,8 @@ pub struct Recorder {
     logins: Vec<LoginState>,
     next: Option<Millis>,
     flight: bool,
+    /// The CI lane is gone: nothing is planned again (see `off`).
+    off: bool,
 }
 
 fn login<'l>(logins: &'l [LoginState], name: &str) -> Option<&'l LoginState> {
@@ -170,9 +172,15 @@ impl Recorder {
         self.next
     }
 
+    /// The CI lane is gone for good: no round is planned, status shows bad-output and no `next`.
+    pub fn off(&mut self) {
+        self.off = true;
+        self.plan();
+    }
+
     fn plan(&mut self) {
         let logins = &self.logins;
-        self.next = if self.flight {
+        self.next = if self.flight || self.off {
             None
         } else {
             self.polls
@@ -190,7 +198,7 @@ impl Recorder {
         now: Millis,
         remote: impl Fn(SlotIx) -> Option<&'r str>,
     ) -> Option<Round> {
-        if self.flight {
+        if self.flight || self.off {
             return None;
         }
         loop {
@@ -394,9 +402,10 @@ impl Recorder {
             s.head_mismatch += u32::from(p.mismatch);
             let l = login(&self.logins, &p.t.login);
             let e = effective(&self.logins, p);
-            s.next = Some(s.next.map_or(e, |n| n.min(e)));
+            s.next = (!self.off).then(|| s.next.map_or(e, |n| n.min(e)));
             s.last_ok = s.last_ok.max(l.and_then(|l| l.last_ok));
             let state = match l.and_then(|l| l.fail) {
+                _ if self.off => CiRecState::BadOutput,
                 Some(Fail::GhMissing) => CiRecState::GhMissing,
                 Some(Fail::Auth | Fail::TokenStall) => CiRecState::AuthFailed,
                 Some(Fail::Offline) => CiRecState::Offline,
@@ -574,6 +583,19 @@ mod tests {
             r.fold(&round, Ok(&b), now, MID, |_| Some(&st));
             assert_eq!(poll_due(&r, 1), at(now, FAST));
         }
+    }
+
+    #[test]
+    fn off_shows_bad_output_without_next() {
+        let mut r = Recorder::default();
+        r.note(id(1), Some(target("alpha")), T0, 0);
+        r.off();
+        assert_eq!(r.due(), None);
+        let s = r.status(0).unwrap();
+        assert_eq!((s.state, s.next), (CiRecState::BadOutput, None));
+        r.note(id(2), Some(target("beta")), T0, 0);
+        assert_eq!(r.due(), None, "no round is planned once off");
+        assert_eq!(r.status(0).unwrap().next, None);
     }
 
     #[test]

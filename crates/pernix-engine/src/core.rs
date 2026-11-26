@@ -1801,6 +1801,11 @@ impl Core {
         }
     }
 
+    /// The `pernix-ci` lane is gone: no more rounds, status shows bad-output with no next.
+    pub fn ci_off(&mut self) {
+        self.ci.off();
+    }
+
     /// Recorder status of slot `ix`; `None` when it has no eligible item (R5.2).
     pub fn ci_status(&self, ix: SlotIx) -> Option<CiStatus> {
         self.ci.status(ix)

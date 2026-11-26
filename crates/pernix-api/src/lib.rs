@@ -346,19 +346,26 @@ fn run(
         .spawn({
             let cancel = Arc::clone(&cancel);
             move || {
+                let mut panicked = false;
                 for job in ci_rx {
                     let round = job.round.clone();
                     let run = std::panic::AssertUnwindSafe(|| job.run(&cancel));
-                    // A panicking round is reported failed (clears the recorder flight), then the
-                    // lane ends; the scheduler disables CI and keeps syncing (G3).
-                    let (done, alive) = match std::panic::catch_unwind(run) {
-                        Ok(done) => (done, true),
+                    // A panicking round folds as bad-output (backoff, flight cleared) and the lane
+                    // stays up, so a later good round self-heals (G3, R5.2).
+                    let done = match std::panic::catch_unwind(run) {
+                        Ok(done) => {
+                            panicked = false;
+                            done
+                        }
                         Err(_) => {
+                            if !std::mem::replace(&mut panicked, true) {
+                                eprintln!("pernixd: ci lane job panicked");
+                            }
                             let res = Err(pernix_engine::ci::Fail::BadOutput);
-                            (CiDone { round, res }, false)
+                            CiDone { round, res }
                         }
                     };
-                    if ci_done_tx.send(done).is_err() || !alive {
+                    if ci_done_tx.send(done).is_err() {
                         break;
                     }
                 }
@@ -619,10 +626,10 @@ async fn scheduler(
                     match pool(&core, move |c| c.ci_job(now)).await.flatten() {
                         Some(j) => {
                             let Some(Err(e)) = ci_tx.as_ref().map(|tx| tx.send(j)) else { continue };
-                            // Lane gone: clear the flight this round set, then turn CI off.
+                            // Lane gone: clear the flight this round set, then turn CI off for good.
                             ci_tx = None;
                             let done = CiDone { round: e.0.round, res: Err(pernix_engine::ci::Fail::Cancelled) };
-                            pool(&core, move |c| c.fold_ci(done, now)).await;
+                            pool(&core, move |c| { c.fold_ci(done, now); c.ci_off(); }).await;
                         }
                         None => ci_parked = ci_due,
                     }
