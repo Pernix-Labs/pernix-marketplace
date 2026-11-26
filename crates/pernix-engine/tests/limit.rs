@@ -334,6 +334,12 @@ fn leases_count_toward_limit() {
     let c = create(&mut core, "c", ItemType::OneOff, "r");
     let ready = core.start_check(b, &fm(), None, None).unwrap();
     assert_eq!(core.in_progress(), 2, "b's lease counts");
+    // Board-read moves of the leased item exclude its own lease, as its item read does.
+    let viewer = fm();
+    assert_eq!(
+        board_moves(&mut core, b, &viewer),
+        item_moves(&mut core, b, &viewer)
+    );
     let r = core.start_check(c, &fm(), None, None);
     let Err(CoreError::Rule(RuleError::Preconditions(rep))) = r else {
         panic!("{:?}", r.err());
@@ -367,4 +373,63 @@ fn leases_count_toward_limit() {
     let lease_ms = i64::try_from(pernix_engine::lease::START_LEASE.as_millis()).unwrap();
     env.clock.0.fetch_add(lease_ms, Ordering::Relaxed);
     assert_eq!(core.in_progress(), 2);
+}
+
+/// Board-read (agent viewer, sliced path) moves of `id`.
+fn board_moves(core: &mut Core, id: ItemId, viewer: &Actor) -> serde_json::Value {
+    let mut read = core.board_begin(&pernix_model::wire::BoardQuery::default(), viewer);
+    while core.board_load(&mut read, pernix_engine::watch::SLICE) {
+        read.compute();
+    }
+    let v: serde_json::Value = serde_json::from_slice(&read.finish()).unwrap();
+    v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == id.to_string())
+        .unwrap()["moves"]
+        .clone()
+}
+
+fn item_view(core: &mut Core, id: ItemId, viewer: &Actor) -> serde_json::Value {
+    let mut out = Vec::new();
+    core.item(id, viewer, &mut render(), &mut out).unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn item_moves(core: &mut Core, id: ItemId, viewer: &Actor) -> serde_json::Value {
+    item_view(core, id, viewer)["moves"].clone()
+}
+
+fn capacity_blocked(core: &mut Core, id: ItemId) -> bool {
+    item_view(core, id, &Actor::Human)["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["kind"] == "blocked" && f["reason"] == "capacity")
+}
+
+/// C15, D18: a lease take or release that moves the count across the limit rederives
+/// `blocked (capacity)` of Planned items.
+#[test]
+fn lease_flip_rederives_planned() {
+    let env = Env::new(&["r"]);
+    let mut core = env.core(2);
+    started(&mut core, "a", ItemType::OneOff, "r", 1);
+    let p = create(&mut core, "p", ItemType::OneOff, "r");
+    let x = create(&mut core, "x", ItemType::OneOff, "r");
+    assert!(!capacity_blocked(&mut core, p));
+    let ready = core.start_check(x, &fm(), None, None).unwrap();
+    assert!(capacity_blocked(&mut core, p), "x's lease fills the limit");
+    let q = create(&mut core, "q", ItemType::OneOff, "r");
+    assert!(
+        capacity_blocked(&mut core, q),
+        "derived in the lease window"
+    );
+    core.lease_release(x, pernix_engine::lease::LeaseRef::Token(&ready.lease));
+    assert!(!capacity_blocked(&mut core, p));
+    assert!(
+        !capacity_blocked(&mut core, q),
+        "spawn failed, lease released"
+    );
 }
