@@ -49,6 +49,8 @@ function Bounded([string]$step, [string]$exe, [string[]]$argv) {
   @{ rc = $p.ExitCode; first = $first }
 }
 
+# https, or plain http only to 127.0.0.1 with a port (loopback tests).
+function UrlOk([string]$u) { $u -cmatch '^https://' -or $u -cmatch '^http://127\.0\.0\.1:[0-9]+/' }
 function IsVer([string]$v) { $v -cmatch '^[0-9]+\.[0-9]+\.[0-9]+$' }
 function VCmp([string]$a, [string]$b) {
   $x = $a.Split('.'); $y = $b.Split('.')
@@ -102,6 +104,8 @@ function Fetch([string]$url, [string]$out) {
   $resp = $null; $f = $null
   try {
     $resp = Await $req $req.GetResponseAsync() $end
+    $u = $resp.ResponseUri.AbsoluteUri
+    if (-not (UrlOk $u)) { Fail "refusing URL $u (https only); nothing installed" }
     $s = $resp.GetResponseStream()
     $f = [IO.File]::Create($out)
     $buf = New-Object byte[] 65536
@@ -192,7 +196,7 @@ try {
   $locked = $true
   foreach ($x in 'pernix', 'pernixd') {
     $u = $want[$x].url
-    if ($u -cnotmatch '^https://' -and $u -cnotmatch '^http://127\.0\.0\.1:[0-9]+/') {
+    if (-not (UrlOk $u)) {
       Fail "refusing URL $u (https only); nothing installed"
     }
   }
