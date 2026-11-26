@@ -681,6 +681,72 @@ fn observations_raise_flags() {
     );
     core.observe_orca(&live(both(Some(at)), vec![], vec![]));
     assert_eq!(flag(&core, id, FlagKind::Attention), None);
+
+    // joined silent before the grace; the first join after it (another terminal printed) raises
+    let id = create(&mut core, "c", Status::Planned);
+    let kind = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: d(3),
+            task: parse_task_id("task_000000000003").unwrap(),
+            worktree: "/wt".into(),
+            actor: agent_actor(H3, false),
+        }),
+        // a and b hold the cap of 2
+        capacity_override: Some("third".into()),
+    });
+    run(&mut core, id, "c-st", kind, &Actor::Human);
+    let three = |out| {
+        vec![
+            term(H1, pane, "pty1", Some(out)),
+            term(H3, "tab3:leaf3", "pty3", None),
+        ]
+    };
+    core.observe_orca(&live(three(NOW), vec![], vec![]));
+    assert_eq!(flag(&core, id, FlagKind::Attention), None);
+    env.clock.0.fetch_add(400_000, Ordering::Relaxed);
+    core.observe_orca(&live(three(env.clock.now().0), vec![], vec![]));
+    assert_eq!(
+        flag(&core, id, FlagKind::Attention),
+        Some(FlagReason::NoHeartbeat)
+    );
+}
+
+/// A fully quiet system: no Orca change after the grace, the read still shows the flag.
+#[test]
+fn no_heartbeat_without_publish() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let silent = live(vec![term(H1, "tab1:leaf1", "pty1", None)], vec![], vec![]);
+    core.observe_orca(&silent);
+    let attention = |v: &Value| {
+        v["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "attention")
+            .cloned()
+    };
+    assert_eq!(attention(&item(&mut core, id)), None);
+    assert_eq!(attention(&board_entry(&core, id)), None);
+    env.clock.0.fetch_add(400_000, Ordering::Relaxed);
+    let read = attention(&item(&mut core, id)).expect("item attention");
+    assert_eq!(read["reason"], "no-heartbeat");
+    assert_eq!(attention(&board_entry(&core, id)), Some(read.clone()));
+    // the read-time flag matches what the rules raise on the next join
+    core.observe_orca(&live(
+        vec![
+            term(H1, "tab1:leaf1", "pty1", None),
+            term(H2, "tab2:leaf2", "pty2", None),
+        ],
+        vec![],
+        vec![],
+    ));
+    assert_eq!(
+        flag(&core, id, FlagKind::Attention),
+        Some(FlagReason::NoHeartbeat)
+    );
+    assert_eq!(attention(&item(&mut core, id)), Some(read));
 }
 
 /// Every file under `dir` with its bytes, `.git` included.

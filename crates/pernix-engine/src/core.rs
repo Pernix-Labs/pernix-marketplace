@@ -18,9 +18,9 @@ use pernix_model::wire::{
     ThreadView,
 };
 use pernix_model::{
-    Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, Handle, IdemKey, Item,
-    ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role, RuleError,
-    SealCheck, TextError, TextField, ThreadId, ThreadState,
+    Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
+    IdemKey, Item, ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role,
+    RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
@@ -1077,7 +1077,7 @@ impl Core {
             login: self.index.name(u32::from(e.login)),
             gates: d.and_then(|d| d.gates),
             seal: seal_view(e.seal),
-            flags: d.map(|d| d.flags).unwrap_or_default(),
+            flags: self.flags(e.id, d),
             writable: self.writable(e),
             error,
             moves: d
@@ -1493,11 +1493,7 @@ impl Core {
                 })
                 .collect(),
             moves: t.moves.each_ref().map(move_view),
-            flags: self
-                .derived
-                .get(&item.id)
-                .map(|d| d.flags)
-                .unwrap_or_default(),
+            flags: self.flags(item.id, self.derived.get(&item.id)),
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
             writable: entry.is_some_and(|e| self.writable(e)),
             locks: Some(pernix_rules::locks(item)),
@@ -1998,6 +1994,21 @@ impl Core {
         }
     }
 
+    /// Derived flags of `id` plus the no-heartbeat flag due by now (R6.5): the grace crossing
+    /// shows on read even when no Orca change arrives.
+    fn flags(&self, id: ItemId, d: Option<&Derived>) -> FlagSet {
+        let Some(d) = d else {
+            return FlagSet::default();
+        };
+        let mut f = d.flags;
+        if let Some(o) = self.open.iter().find(|o| o.item == id)
+            && let Some(nh) = self.live.no_heartbeat(o, self.cfg.clock.now())
+        {
+            f.insert(nh);
+        }
+        f
+    }
+
     /// Open agent assignments the liveness join reads (R6.9).
     pub fn open_assignments(&self) -> &[Open] {
         &self.open
@@ -2161,14 +2172,14 @@ impl Core {
     }
 }
 
-/// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
-/// `Core::load` over split borrows (watch slices load while `Core.watch` is borrowed).
 /// Replaces `item`'s row in the open-assignment index.
 fn note_open(open: &mut Vec<Open>, item: &Item) {
     open.retain(|o| o.item != item.id);
     open.extend(open_of(item));
 }
 
+/// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
+/// `Core::load` over split borrows (watch slices load while `Core.watch` is borrowed).
 fn load_from(
     repos: &mut [Slot],
     index: &Index,

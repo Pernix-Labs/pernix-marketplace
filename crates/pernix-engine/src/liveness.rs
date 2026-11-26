@@ -6,13 +6,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pernix_model::wire::{LivenessState, LivenessView};
-use pernix_model::{DispatchHealth, DispatchId, Handle, ItemId, Liveness, Millis, Observations};
+use pernix_model::{
+    DispatchHealth, DispatchId, Flag, FlagKind, FlagReason, Handle, ItemId, Liveness, Millis,
+    Observations,
+};
 use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
 
 use crate::orca::{NEVER, Published};
 
 /// `working` while the last output or worker observation is at most this old (D5).
 pub const WORKING_MS: i64 = 60_000;
+
+/// No-heartbeat grace after the record start; same value as `HEARTBEAT_GRACE` in pernix-rules flags.rs.
+pub const HEARTBEAT_GRACE: i64 = 300_000;
 
 /// One open agent assignment (`Core` index, kept on load and write).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +37,8 @@ pub struct LiveTracker {
     /// `Published::fresh` and the terminals slot of the last join: shared with the Orca
     /// thread, so the observation age stays current while nothing is joined (R6.3).
     fresh: Option<(Arc<[AtomicU64; 9]>, usize)>,
+    /// Wall clock of the last join: a grace crossing since then is a flag change.
+    at: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -47,8 +55,8 @@ struct Track {
     dispatch: Option<(DispatchHealth, Millis)>,
 }
 
-/// Facts the flag rules read: liveness kind, dispatch, heartbeat after the record start.
-type FlagKey = (Option<Liveness>, Option<DispatchHealth>, bool);
+/// Facts the flag rules read: liveness kind, dispatch, heartbeat after the record start, grace over.
+type FlagKey = (Option<Liveness>, Option<DispatchHealth>, bool, bool);
 
 impl Track {
     fn obs(&self) -> Observations {
@@ -67,14 +75,19 @@ impl Track {
         }
     }
 
-    fn key(&self, started: Millis) -> FlagKey {
+    fn key(&self, started: Millis, now: Millis) -> FlagKey {
         let o = self.obs();
         (
             o.liveness.map(|l| l.0),
             o.dispatch.map(|d| d.0),
             o.last_heartbeat.is_some_and(|h| h >= started),
+            now >= grace_end(started),
         )
     }
+}
+
+fn grace_end(started: Millis) -> Millis {
+    Millis(started.0.saturating_add(HEARTBEAT_GRACE))
 }
 
 /// Liveness joins only on a publish whose terminals, workers or agents rows changed (R6.8).
@@ -139,7 +152,10 @@ impl LiveTracker {
                 .rows
                 .iter()
                 .find(|w| *w.dispatch_id == *o.dispatch.as_str());
-            let before = self.rows.get(&o.dispatch).map(|t| t.key(o.started));
+            let before = self
+                .rows
+                .get(&o.dispatch)
+                .map(|t| t.key(o.started, Millis(self.at)));
             let term = resolve(p, worker, self.rows.get(&o.dispatch), o.handle.as_str());
             let agent =
                 term.and_then(|r| snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key));
@@ -190,16 +206,29 @@ impl LiveTracker {
             if t.dispatch.map(|d| d.0) != health {
                 t.dispatch = health.map(|h| (h, now));
             }
-            if before != Some(t.key(o.started)) {
+            if before != Some(t.key(o.started, now)) {
                 changed.push(o.item);
             }
         }
+        self.at = now.0;
         changed
     }
 
     /// Flag facts of `d` (`seal` left to the caller).
     pub fn obs(&self, d: &DispatchId) -> Observations {
         self.rows.get(d).map(Track::obs).unwrap_or_default()
+    }
+
+    /// The no-heartbeat flag of `o` at read time, so the grace crossing shows without an Orca
+    /// change (same rule as pernix-rules flags; R6.5).
+    pub fn no_heartbeat(&self, o: &Open, now: Millis) -> Option<Flag> {
+        let due = grace_end(o.started);
+        let hb = self.rows.get(&o.dispatch).and_then(|t| t.heartbeat);
+        (now >= due && hb.is_none_or(|h| h < o.started)).then_some(Flag {
+            kind: FlagKind::Attention,
+            reason: FlagReason::NoHeartbeat,
+            raised_at: due,
+        })
     }
 
     /// Wire liveness of an open record; `working` vs `idle` at `now` (R6.7). `mono`: the Orca
