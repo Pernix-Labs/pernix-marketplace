@@ -56,3 +56,6 @@ run: run_d4d7ae349d94
 - 2026-11-26T11:36:06Z worker_done — coord 8, sha 6de0cd2, all steps exit 0; pernixd +611 KB (4.73 MB); idle RSS 4.7 MiB
 - 2026-11-26T11:36:06Z verify-minted — coord 8 round 1, task task_d06f8ec19ef2
 - 2026-11-26T11:37:44Z rework-minted — coord 8 round 1, task task_804d4e003e29
+- 2026-11-26T11:39:20Z worker_done — coord 8, sha 010f2a3, FCL3 position/duration and F4 duration not recorded (stated in file)
+- 2026-11-26T11:39:20Z verify-minted — coord 8 round 2, task task_d93ec26ee001
+- 2026-11-26T11:40:09Z verdict — coord 8 APPROVE
