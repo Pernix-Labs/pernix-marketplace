@@ -75,3 +75,11 @@ run: run_3f311a80c91b
 - 2026-11-26T06:12:07Z verdict — coord 7 APPROVE
 - 2026-11-26T06:12:07Z note — coord 7 approved; residuals for closeout: no marker when plain uninstall skips a not-a-pernix default dir (pernix never installed there); swap.rs S2 generic metadata-error branch untested
 - 2026-11-26T06:12:19Z note — coord 8 dispatched on head 8887649 (AC power, docker 29.9.2 up); plan: rerun affected evidence on PR head after review-round fixes
+- 2026-11-26T07:07:54Z worker_done — coord 8, sha a96a5fff0c38b67069c20ab36892f1d0bc029826, evidence on 4728a2c; macOS 1430 passed/1454, Linux 1431/1455, 0 failed; E5 29/29, ps1 13/13
+- 2026-11-26T07:07:55Z verify-minted — coord 8 round 1, task task_2d5b08f31225
+- 2026-11-26T07:08:22Z note — coord 8 done (a96a5ff); verify-8 ctx_0afa9238492c and coord 9 ctx_f0c889d56aff dispatched; amendments/residuals list sent to coord 9 (msg_d378099714d5)
+- 2026-11-26T07:09:22Z verdict — coord 8 APPROVE
+- 2026-11-26T07:09:48Z note — coord 8 approved (3 doc nits forwarded to coord 9); assisted-review round 1 task_135859cb5a7d ctx_3ab411300a8e started on code diff (docs excluded) in parallel with coord 9
+- 2026-11-26T07:12:43Z worker_done — coord 9, sha b055a9bd02eb4eb359f3e34caf9bdb74d4e8a598, closeout docs: merge report U1-U13, DA1-DA8, R-to-test table, MT-REL-1
+- 2026-11-26T07:12:43Z verify-minted — coord 9 round 1, task task_e46fbbc2c686
+- 2026-11-26T07:12:43Z note — coord 9 done (b055a9b); table gaps for review-round tests: R1.3 matrix target list, R1.9 publish needs build, R2.6 no live cargo test in xtask
