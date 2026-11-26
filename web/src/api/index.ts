@@ -152,4 +152,5 @@ export type * from "./WatchAck";
 export type * from "./WatchHello";
 export type * from "./WatchLine";
 export type * from "./WatchState";
+export type * from "./WebState";
 export type * from "./WorktreeFate";

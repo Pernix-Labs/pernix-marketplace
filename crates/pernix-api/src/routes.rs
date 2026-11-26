@@ -1098,6 +1098,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
             read_marks: core
                 .read_marks_damage()
                 .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
+            web: None,
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(

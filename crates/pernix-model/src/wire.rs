@@ -155,6 +155,15 @@ pub enum UiState {
     BindFailed,
 }
 
+/// Web app the daemon serves: the embedded build or the placeholder page (R6.9).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WebState {
+    Embedded,
+    Placeholder,
+}
+
 /// `POST /api/session/token`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1087,6 +1096,9 @@ pub struct DaemonInfo<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub read_marks: Option<JournalDamage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub web: Option<WebState>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
