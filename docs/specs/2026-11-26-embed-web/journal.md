@@ -32,3 +32,7 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:23:14Z note — coord 3 dispatched ctx_8e21f3db0d4f (spec-3); verify 5 deferred (would write web/dist in spec checkout while verify 1 builds there)
 - 2026-11-26T09:27:51Z verdict — coord 1 APPROVE
 - 2026-11-26T09:31:44Z verdict — coord 5 APPROVE
+- 2026-11-26T09:33:27Z worker_done — coord 4, sha 50fd2c7
+- 2026-11-26T09:33:27Z verify-minted — coord 4 round 1, task task_5b1973a15742
+- 2026-11-26T09:34:38Z verdict — coord 4 APPROVE
+- 2026-11-26T09:34:38Z note — review notes: compress.mjs deletes siblings only with base (nit); xtask web_files would demand x.br.gz if x.br existed (nit, not produced)
