@@ -10,6 +10,11 @@ $stage = $null
 $locked = $false
 
 function Say([string]$m) { [Console]::Out.WriteLine("pernix: $m") }
+function Cause($err) {
+  $x = $err.Exception
+  while ($x.InnerException) { $x = $x.InnerException }
+  @("$($x.Message)" -split "`r?`n")[0]
+}
 function Fail([string]$m) { Say $m; exit 1 }
 
 $limit = 300
@@ -31,7 +36,7 @@ function Bounded([string]$step, [string]$exe, [string[]]$argv) {
   $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
-  $p = [Diagnostics.Process]::Start($psi)
+  try { $p = [Diagnostics.Process]::Start($psi) } catch { throw "cannot start ${exe}: $(Cause $_)" }
   $p.StandardInput.Close()
   $o = $p.StandardOutput.ReadToEndAsync()
   $e = $p.StandardError.ReadToEndAsync()
@@ -60,18 +65,61 @@ function BinDir {
   Join-Path (Join-Path $local 'Pernix') 'bin'
 }
 
+# Reads and writes HKCU\Environment Path raw, so %VAR% entries and REG_EXPAND_SZ survive.
 function AddPath([string]$dir) {
-  $cur = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if ($null -eq $cur) { $cur = '' }
-  $have = @($cur -split ';' | ForEach-Object { $_.TrimEnd('\') })
-  if ($have -contains $dir.TrimEnd('\')) { return }
-  $new = (@($cur.TrimEnd(';'), $dir) | Where-Object { $_ -ne '' }) -join ';'
-  [Environment]::SetEnvironmentVariable('Path', $new, 'User')
+  $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+  try {
+    $cur = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $want = $dir.TrimEnd('\')
+    foreach ($e in $cur -split ';') {
+      if ($e.TrimEnd('\') -eq $want -or [Environment]::ExpandEnvironmentVariables($e).TrimEnd('\') -eq $want) { return }
+    }
+    $kind = if ($null -ne $key.GetValue('Path')) { $key.GetValueKind('Path') } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+    $new = (@($cur.TrimEnd(';'), $dir) | Where-Object { $_ -ne '' }) -join ';'
+    $key.SetValue('Path', $new, $kind)
+  } finally { $key.Close() }
+  # Deleting an unset variable broadcasts WM_SETTINGCHANGE so new shells see the Path.
+  [Environment]::SetEnvironmentVariable('PERNIX_PATH_REFRESH', $null, 'User')
+}
+
+# Waits on a request task until $end (stopwatch ms); aborts the request on timeout.
+function Await($req, $task, [double]$end) {
+  $ms = [int][Math]::Max(0, $end - $clock.Elapsed.TotalMilliseconds)
+  if (-not $task.Wait($ms)) { $req.Abort(); throw 'timed out' }
+  $task.Result
+}
+
+# Downloads $url to $out within min(120 s, time left): every wait, headers and each body chunk, is bounded.
+function Fetch([string]$url, [string]$out) {
+  $n = Left
+  if ($n -le 0) { GaveUp download }
+  if ($n -gt 120) { $n = 120 }
+  $end = $clock.Elapsed.TotalMilliseconds + $n * 1000
+  $req = [Net.WebRequest]::Create($url)
+  $req.Timeout = $n * 1000
+  $req.ReadWriteTimeout = $n * 1000
+  $req.MaximumAutomaticRedirections = 5
+  $resp = $null; $f = $null
+  try {
+    $resp = Await $req $req.GetResponseAsync() $end
+    $s = $resp.GetResponseStream()
+    $f = [IO.File]::Create($out)
+    $buf = New-Object byte[] 65536
+    $total = 0
+    while (($k = Await $req $s.ReadAsync($buf, 0, $buf.Length) $end) -gt 0) { $f.Write($buf, 0, $k); $total += $k }
+    if ($resp.ContentLength -ge 0 -and $total -ne $resp.ContentLength) {
+      throw "connection closed after $total of $($resp.ContentLength) bytes"
+    }
+  } finally {
+    if ($f) { $f.Close() }
+    if ($resp) { $resp.Close() }
+  }
 }
 
 try {
+  $ErrorActionPreference = 'Stop'
   if ($PathOnly) {
-    if ($onWindows) { AddPath (BinDir) }
+    if ($onWindows) { try { AddPath (BinDir) } catch { Fail "cannot add the bin dir to the user Path ($(Cause $_))" } }
     exit 0
   }
 
@@ -156,15 +204,9 @@ try {
   foreach ($x in 'pernix', 'pernixd') {
     $w = $want[$x]
     $out = Join-Path $stage "$x.exe"
-    $n = Left
-    if ($n -le 0) { GaveUp download }
-    if ($n -gt 120) { $n = 120 }
-    try {
-      Invoke-WebRequest -UseBasicParsing -Uri $w.url -OutFile $out -TimeoutSec $n -MaximumRedirection 5 -ErrorAction Stop
-    } catch {
+    try { Fetch $w.url $out } catch {
       if ((Left) -le 0) { GaveUp download }
-      $cause = @("$($_.Exception.Message)" -split "`r?`n")[0]
-      Fail "download failed for $($w.file) ($cause); nothing installed"
+      Fail "download failed for $($w.file) ($(Cause $_)); nothing installed"
     }
     try { $got = (Get-FileHash -LiteralPath $out -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() }
     catch { Fail "cannot hash $($w.file); nothing installed" }
@@ -173,14 +215,18 @@ try {
   if (-not $onWindows) { & chmod 0755 (Join-Path $stage 'pernix.exe') (Join-Path $stage 'pernixd.exe') }
 
   if ((Left) -lt 60) { GaveUp install }
-  $r = Bounded install (Join-Path $stage 'pernix.exe') @('daemon', 'install', '--from', $stage)
+  try { $r = Bounded install (Join-Path $stage 'pernix.exe') @('daemon', 'install', '--from', $stage) }
+  catch { Fail "install failed ($(Cause $_))" }
   if ($r.rc -eq 75) { exit 0 }
   if ($r.rc -ne 0) { Fail "install failed (exit $($r.rc)): $($r.first)" }
   Remove-Item -LiteralPath (Join-Path $state 'last.txt') -Force -ErrorAction SilentlyContinue
 
-  if ($onWindows) { AddPath $bin }
+  # Same as the sh script: a Path failure does not undo a finished install.
+  if ($onWindows) { try { AddPath $bin } catch { } }
   Say "installed $version"
   exit 0
+} catch {
+  Fail "unexpected error ($(Cause $_)); nothing installed"
 } finally {
   if ($stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
   if ($locked) { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }
