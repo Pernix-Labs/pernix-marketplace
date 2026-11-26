@@ -69,3 +69,5 @@ run: run_d4d7ae349d94
 - 2026-11-26T11:47:49Z note — assisted-review round 1 dispatched task task_9d7052c2219b
 - 2026-11-26T11:53:02Z note — review round 1: important build.yml job-level env uses runner context -> fix task task_51393f845342. Nits recorded, not fixed: embed hashed() loose ('-' + 8 chars), symlinks not refused in scan, only first Accept-Encoding/If-None-Match header line read, xtask web_files duplicates scan selection, no ADR for include_bytes over include_dir (no docs/adr dir), web::Cache name collides with markdown::Cache
 - 2026-11-26T11:55:53Z note — fix 0cefeb4 verified APPROVE (workflow round 2 clean; nit: EXE tied to literal windows-2025)
+- 2026-11-26T11:56:10Z note — final evidence rerun on code head 226b221 dispatched task task_3c86f81d5fa9
+- 2026-11-26T12:46:51Z gate — ask gate_aa40a0ae65b8 on task_9f18c830aef2 (status completed): PR verdict
