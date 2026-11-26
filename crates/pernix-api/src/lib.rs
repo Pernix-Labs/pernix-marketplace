@@ -58,6 +58,8 @@ pub struct Opts {
     #[doc(hidden)]
     pub ack_hook: Option<watch::AckHook>,
     pub starts_at_login: Option<StartsAtLogin>,
+    /// `&web::EMBEDDED` in production; tests pass a fixture.
+    pub web: &'static web::Site,
 }
 
 /// A started daemon: own thread, `current_thread` runtime, blocking pool of 2.
@@ -93,6 +95,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         procs,
         ack_hook,
         starts_at_login,
+        web,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -146,6 +149,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         minter: minter.clone(),
         ack_hook,
         starts_at_login,
+        web,
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -231,6 +235,7 @@ struct Parts {
     minter: routes::Minter,
     ack_hook: Option<watch::AckHook>,
     starts_at_login: Option<StartsAtLogin>,
+    web: &'static web::Site,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -463,6 +468,7 @@ async fn serve(
         sync: p.sync,
         ack_hook: p.ack_hook,
         starts_at_login: p.starts_at_login,
+        web: p.web,
         stop: Notify::new(),
     });
     let router = routes::router();
