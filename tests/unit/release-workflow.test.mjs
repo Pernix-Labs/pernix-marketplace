@@ -115,7 +115,7 @@ test('uses pinned to the three allowed actions', () => {
 
 test('every job has timeout-minutes', () => {
   const js = jobs()
-  assert.deepEqual([...js.keys()], ['tag', 'build', 'publish'])
+  assert.deepEqual([...js.keys()], ['tag', 'build', 'assemble', 'publish'])
   for (const [name, body] of js) {
     assert.ok(
       body.some((l) => /^ {4}timeout-minutes: \d+$/.test(l)),
@@ -190,4 +190,46 @@ test('bootstrap_scan ps1', () => {
   for (const bad of [/\biex\b/i, /Invoke-Expression/i, /RunAs/i, /Set-ExecutionPolicy/i, /\bsudo\b/i]) {
     assert.doesNotMatch(code, bad, `${f} names ${bad}`)
   }
+})
+
+// Job name -> its `needs:` value.
+const needs = (body) => body.find((l) => /^ {4}needs: /.test(l))?.trim().slice('needs: '.length)
+
+test('token only in a job without checkout or cargo', () => {
+  const holders = [...jobs()].filter(([, body]) => body.some((l) => l.includes('secrets.')))
+  assert.deepEqual(holders.map(([n]) => n), ['publish'])
+  const body = holders[0][1].join('\n')
+  for (const bad of ['actions/checkout', 'cargo', 'rustup']) assert.ok(!body.includes(bad), `publish names ${bad}`)
+})
+
+test('checkout never persists credentials', () => {
+  const at = lines.flatMap((l, i) => (/uses: actions\/checkout@/.test(l) ? [i] : []))
+  assert.ok(at.length > 0)
+  for (const i of at) {
+    assert.deepEqual([lines[i + 1].trim(), lines[i + 2].trim()], ['with:', 'persist-credentials: false'], `checkout at line ${i + 1}`)
+  }
+})
+
+test('build matrix is exactly the six R1.3 targets', () => {
+  // DR1 runner map.
+  const want = {
+    'aarch64-apple-darwin': 'macos-15',
+    'x86_64-apple-darwin': 'macos-15',
+    'x86_64-pc-windows-msvc': 'windows-2025',
+    'aarch64-pc-windows-msvc': 'windows-2025',
+    'x86_64-unknown-linux-musl': 'ubuntu-24.04',
+    'aarch64-unknown-linux-musl': 'ubuntu-24.04',
+  }
+  const rows = jobs().get('build').filter((l) => /^\s*- \{ target:/.test(l))
+  const got = rows.map((l) => /^\s*- \{ target: (\S+), os: (\S+) \}$/.exec(l)).map((m) => (assert.ok(m), [m[1], m[2]]))
+  assert.equal(got.length, 6)
+  assert.deepEqual(Object.fromEntries(got), want)
+})
+
+test('publish needs every build via assemble', () => {
+  const js = jobs()
+  assert.equal(needs(js.get('build')), 'tag')
+  assert.equal(needs(js.get('assemble')), 'build')
+  assert.equal(needs(js.get('publish')), 'assemble')
+  assert.ok(js.get('build').some((l) => l.trim() === 'fail-fast: true'))
 })
