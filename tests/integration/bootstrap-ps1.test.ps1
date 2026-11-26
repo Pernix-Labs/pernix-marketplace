@@ -13,7 +13,8 @@ $srv = Join-Path $root 'srv'
 New-Item -ItemType Directory -Path $srv | Out-Null
 $log = Join-Path $root 'requests.log'
 
-# Loopback HTTP server: GET /<name> serves srv/<name>; srv/<name>.drop sends half the body then closes.
+# Loopback HTTP server: GET /<name> serves srv/<name>; srv/<name>.drop sends half the body then closes;
+# srv/<name>.stall sends half the body then holds the connection until the .stall file is gone (60 s max).
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
 $port = $listener.LocalEndpoint.Port
@@ -34,7 +35,10 @@ $job = Start-ThreadJob -ArgumentList $listener, $srv, $log -ScriptBlock {
         $n = if (Test-Path -LiteralPath "$f.drop") { [int]($b.Length / 2) } else { $b.Length }
         $hd = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: $($b.Length)`r`nConnection: close`r`n`r`n")
         $s.Write($hd, 0, $hd.Length)
+        if (Test-Path -LiteralPath "$f.stall") { $n = [int]($b.Length / 2) }
         $s.Write($b, 0, $n)
+        $s.Flush()
+        for ($i = 0; $i -lt 600 -and (Test-Path -LiteralPath "$f.stall"); $i++) { Start-Sleep -Milliseconds 100 }
       } else {
         $hd = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 404 Not Found`r`nContent-Length: 0`r`nConnection: close`r`n`r`n")
         $s.Write($hd, 0, $hd.Length)
@@ -193,6 +197,32 @@ $cases = [ordered]@{
     try { $r = Run (Plugin '3.0.0') } finally { Remove-Item -LiteralPath (Join-Path $srv "$file.drop") }
     Check ($r.rc -eq 1) "rc $($r.rc)"
     Check ($r.out -clike "pernix: download failed for $file (*); nothing installed") "out: $($r.out)"
+    Check ((BinState $h) -ceq $was) 'bin changed'
+    Clean $h
+  }
+  'stalled body hits deadline' = {
+    $was = BinState $h
+    $file = "pernixd-3.0.0-$target.exe"
+    [IO.File]::WriteAllText((Join-Path $srv "$file.stall"), '')
+    $env:PERNIX_BOOTSTRAP_DEADLINE_S = '5'
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    try { $r = Run (Plugin '3.0.0') } finally {
+      Remove-Item Env:PERNIX_BOOTSTRAP_DEADLINE_S
+      Remove-Item -LiteralPath (Join-Path $srv "$file.stall")
+    }
+    Check ($t.Elapsed.TotalSeconds -lt 12) "took $($t.Elapsed.TotalSeconds) s"
+    Check ($r.rc -eq 1) "rc $($r.rc)"
+    Check ($r.out -ceq 'pernix: gave up after 5 s (download); nothing installed') "out: $($r.out)"
+    Check ((BinState $h) -ceq $was) 'bin changed'
+    Clean $h
+  }
+  'install start failure' = {
+    Publish '4.0.0'
+    [IO.File]::WriteAllText((Join-Path $srv "pernix-4.0.0-$target.exe"), "not a program`n")
+    $was = BinState $h
+    $r = Run (Plugin '4.0.0')
+    Check ($r.rc -eq 1) "rc $($r.rc)"
+    Check ($r.out -clike 'pernix: install failed (*)' -and $r.out -notmatch '\n') "out: $($r.out)"
     Check ((BinState $h) -ceq $was) 'bin changed'
     Clean $h
   }
