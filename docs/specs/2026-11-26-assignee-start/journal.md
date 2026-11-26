@@ -150,3 +150,5 @@ run: run_5b283a995bc1
 - 2026-11-26T19:35:35Z verify-minted — coord 21 round 1, task task_bc62e0a6bcb2
 - 2026-11-26T19:35:35Z note — coord 21 merged (78965b7); verify 21 task_bc62e0a6bcb2 queued; flaky test crates/pernix-cli/tests/item_start.rs::child_env_inherited_and_timeout (fake orca killed at 300 ms before it logs; fails on pre- and post-21 source): verify 15 or a fix task must cover it before closeout
 - 2026-11-26T19:35:51Z note — coord 12 dispatched ctx_78d19d7c6f5a (spec-12) + addenda: flaky child_env_inherited_and_timeout fix, agents.rs doc comment (verify 5 carry-over)
+- 2026-11-26T19:40:51Z verdict — coord 15 APPROVE
+- 2026-11-26T19:40:51Z note — verify 15 APPROVE; closeout deviation: StartPlan has no restart flag (design Data Models lists it, acceptance does not)
