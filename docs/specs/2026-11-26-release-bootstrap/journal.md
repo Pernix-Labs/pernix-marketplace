@@ -89,3 +89,4 @@ run: run_3f311a80c91b
 - 2026-11-26T07:17:11Z closeout — closeout worker ac77593 (README, MT-SVC-8, MT-SVC-11, ci-evidence nits); fix-round item: crates/pernix-cli/src/cli.rs:873 stale --purge help
 - 2026-11-26T07:17:41Z note — assisted-review round 1 (ctx_3ab411300a8e): 0 blockers, should-fix R1 token job isolation, R2 hook probe fd 3 (reproduced 4.05 s), R3 purge rm -rf hint with unknown entries, R4 --purge help; nits R5-R10; (d) refuted. C: fix R1-R6, R8-R10 test-first + tests for R1.3, R1.9, R2.6; R7 documented as residual
 - 2026-11-26T07:18:25Z note — review round 1 fixes dispatched: A task_36e4b3d31a37 (release.yml split assemble/publish, hook probe fd3, flag-skip, xtask nits, ps1 redirect, gitattributes, tests R1.3/R1.9/R2.6), B task_fdeb5865636d (purge hint, --purge help)
+- 2026-11-26T07:27:31Z note — fixA merged: R1 49016e9, R2+R6 a68897f, R9 a4b01c2, R5+R8+R2.6 da8e423, R10 0e92a20; awaiting fixB
