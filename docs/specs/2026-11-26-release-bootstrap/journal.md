@@ -97,3 +97,4 @@ run: run_3f311a80c91b
 - 2026-11-26T07:37:18Z gate — design.md re-approved (foreman msg_e260789728e9); both residuals go to closeout limits and human notice
 - 2026-11-26T07:43:32Z note — fixB verified APPROVE (N1 weak negative assert, N2 covered by design amendment); evidence rerun on final head a857308: task_38f52ea6d7b2
 - 2026-11-26T08:40:55Z note — evidence on final head a857308 all pass (8759402): macOS cargo 3126/0/12, vitest 1171, playwright 820/0/78, node 98/0/1; Linux cargo 3129/0/10, node 311/0/2; ps1 14/14; Windows cross-clippy only
+- 2026-11-26T08:41:51Z gate — ask gate_3072a778a5be on task_38f52ea6d7b2 (status completed): PR #27 verdict
