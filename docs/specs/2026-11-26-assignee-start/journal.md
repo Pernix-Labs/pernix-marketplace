@@ -185,3 +185,6 @@ run: run_5b283a995bc1
 - 2026-11-26T22:05:52Z note — coord 18 question msg_ba3f71f30375: daemon main.rs cap default 2->3 and engine test compile fixes granted
 - 2026-11-26T22:11:50Z verdict — coord 10.3 APPROVE
 - 2026-11-26T22:11:50Z note — verify 10.3 APPROVE; closeout notes: N1 catalog.rs:161 non-NotFound read error renamed .bad (cache file, rebuilt on next orca read), N2 stale effort test runs agents-only, N3 AgentMatrixView.reason always serialized (design says reason?)
+- 2026-11-26T22:19:24Z worker_done — coord 18, sha e1e641e304d1b66e41c8c57e16f3428e94d36294, stored global limit, in_progress count incl. leases, cap default 3
+- 2026-11-26T22:19:24Z verify-minted — coord 18 round 1, task task_a44baa26dd66
+- 2026-11-26T22:19:44Z note — coord 18 merged (e1e641e); verify 18 task_a44baa26dd66 (spec-18v, asked to judge lease-flag rederive + snapshot lease exclusion); coord 19 ctx_e93270db101a (spec-19)
