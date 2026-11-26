@@ -1,0 +1,537 @@
+//! `pernix item start <id>` without receipt flags (assignee-start C10): the daemon checks and
+//! takes the start lease, this process runs `worker-start`, the daemon records the receipt.
+//! Any failure after the check reports `abort`, which frees the lease (R5.7).
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use pernix_model::text::{DispatchId, check_reason, parse_idem_key};
+use pernix_model::wire::{
+    Applied, Error, ErrorDetail, ErrorKind, StartAbort, StartFlowRequest, StartPhase, StartPlan,
+    StartReceipt,
+};
+use pernix_model::{IdemKey, ItemId, RuleError};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::Env;
+use crate::cli::{self, Global};
+use crate::conn::{self, Conn};
+use crate::exit::{self, Local};
+use crate::http::{self, Body, Head, Headers, Method};
+use crate::orca_write::{self, StartError, WorkerStart};
+use crate::out::{self, Shape};
+
+/// `--json` success: the applied result plus the receipt (R4.8).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct Started<'a> {
+    #[serde(borrow)]
+    pub applied: Applied<'a>,
+    pub receipt: StartReceipt,
+}
+
+/// No receipt flag and no `--human`: the start flow; else the record-only forms (R4.1).
+pub fn spawns(s: &cli::Start) -> bool {
+    !s.human
+        && s.dispatch.is_none()
+        && s.task.is_none()
+        && s.worktree.is_none()
+        && s.handle.is_none()
+        && s.agent.is_none()
+        && s.model.is_none()
+}
+
+/// Record key: one per dispatch, so a retried record replays (R4.6, R4.9).
+pub fn record_key(d: &DispatchId) -> Option<IdemKey> {
+    parse_idem_key(&format!("start-{d}")).ok()
+}
+
+/// Runs of 32+ ASCII alphanumerics (token-shaped) -> `<redacted>`. Ids, uuids and paths keep
+/// their shorter runs.
+pub fn scrub(s: &str) -> String {
+    const RUN: usize = 32;
+    let mut out = String::with_capacity(s.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        if run.len() >= RUN {
+            out.push_str("<redacted>");
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    };
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() {
+            run.push(c);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+/// The CLI listener, its token and the claim headers.
+struct Daemon<'a> {
+    listener: PathBuf,
+    token: [u8; 64],
+    timeout: Duration,
+    terminal: Option<Box<str>>,
+    agent: Option<Box<str>>,
+    env: &'a Env,
+}
+
+impl Daemon<'_> {
+    /// One request on a fresh connection (a `worker-start` may outlast a keep-alive).
+    /// `health`: `/healthz` first, a protocol mismatch printed by it.
+    fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: &[u8],
+        health: bool,
+        err: &mut dyn Write,
+    ) -> Result<(Head, Vec<u8>), Local> {
+        let mut c: Conn =
+            conn::connect(&self.listener, self.timeout).map_err(|_| Local::Unreachable)?;
+        // shortcut: no read timeout on a Windows pipe (as `pernix watch`); a hung daemon hangs here there.
+        let _ = c.set_read_timeout(Some(self.timeout));
+        let h = Headers {
+            token: &self.token,
+            terminal: self.terminal.as_deref(),
+            agent: self.agent.as_deref(),
+            key: None,
+        };
+        if health && let Some(r) = http::healthz(&mut c, &h, err)? {
+            return Ok(r);
+        }
+        let b = if body.is_empty() {
+            Body::Empty
+        } else {
+            Body::Json(body)
+        };
+        let head = http::request(&mut c, method, path, &h, b)?;
+        let body = http::read_body(&mut c, &head)?;
+        Ok((head, body))
+    }
+}
+
+fn request(key: &IdemKey, cap: Option<&str>, phase: StartPhase) -> Vec<u8> {
+    let r = StartFlowRequest {
+        key: *key,
+        capacity_override: cap.map(Into::into),
+        phase,
+    };
+    // shortcut: these wire types have no fallible serialize path; an error would send an empty body the daemon rejects.
+    serde_json::to_vec(&r).unwrap_or_default()
+}
+
+pub fn run(
+    s: &cli::Start,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let cap = match s.capacity_override.as_deref().map(check_reason).transpose() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = writeln!(err, "invalid value for '--capacity-override': {e:?}");
+            return Local::Usage.code();
+        }
+    };
+    let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
+        let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
+        return Local::Unreachable.code();
+    };
+    let listener = match conn::listener(&data) {
+        Ok(l) => l,
+        Err(e) => {
+            conn::unreachable(err, &data, &data.join("run").join("pipe"), &e);
+            return Local::Unreachable.code();
+        }
+    };
+    let token = match conn::token(&data) {
+        Ok(t) => t,
+        Err(e) => {
+            conn::unreachable(err, &data, &listener, &e);
+            return Local::Unreachable.code();
+        }
+    };
+    let d = Daemon {
+        listener,
+        token,
+        timeout: Duration::from_secs(global.timeout),
+        terminal: crate::build::claim(env),
+        agent: crate::build::agent(env),
+        env,
+    };
+    let Some(check_key) = parse_idem_key("start-check").ok() else {
+        return Local::Internal.code();
+    };
+    let path = format!("/api/items/{}/start", s.id);
+
+    // 1. Check: rules + lease; nothing spawned on a refusal (R4.3, R5.4).
+    let body = request(&check_key, cap, StartPhase::Check);
+    let plan: StartPlan = match d.call(Method::Post, &path, &body, true, err) {
+        Ok((h, b)) if (200..300).contains(&h.status) => match serde_json::from_slice(&b) {
+            Ok(p) => p,
+            Err(_) => return internal(err),
+        },
+        Ok((h, b)) => return check_refused(&d, s.id, &h, &b, global, out, err),
+        Err(l) => return lost(err, l, &data, &d.listener),
+    };
+    let abort = |reason: StartAbort| {
+        let phase = StartPhase::Abort {
+            lease: plan.lease.clone(),
+            reason,
+        };
+        // Unreachable: the lease expires on its own (design Error Handling 3).
+        let _ = d.call(
+            Method::Post,
+            &path,
+            &request(&check_key, cap, phase),
+            false,
+            &mut io::sink(),
+        );
+    };
+
+    // 2. Spawn in this process (R4.4, R4.5).
+    let Some(exe) = orca_write::orca_source(cfg!(feature = "fake"), env) else {
+        abort(StartAbort::OrcaMissing);
+        let _ = writeln!(err, "orca not found: install Orca or put orca on PATH");
+        return Local::Local.code();
+    };
+    let spec = match prompt_file(&plan.prompt) {
+        Ok(p) => p,
+        Err(e) => {
+            abort(StartAbort::PromptFile);
+            let _ = writeln!(err, "prompt file: {e}");
+            return Local::Local.code();
+        }
+    };
+    let effort = plan
+        .effort
+        .filter(|_| plan.pass_effort)
+        .map(|e| out::name(&e));
+    let from = d
+        .env
+        .orca_terminal_handle
+        .as_deref()
+        .and_then(|h| h.to_str())
+        .unwrap_or_default();
+    let w = WorkerStart {
+        agent: &plan.agent,
+        model: plan.worker_model.as_deref(),
+        effort: effort.as_deref(),
+        from,
+        repo_path: &plan.repo_path,
+        placement: plan.placement,
+        base_branch: plan.base_branch.as_deref(),
+        name: &plan.name,
+        task_title: &plan.task_title,
+        spec_file: &spec,
+    };
+    let started = orca_write::worker_start(&exe, &w, kill_after(env));
+    let _ = fs::remove_file(&spec);
+    let receipt = match started {
+        Ok(r) => r,
+        Err(e) => {
+            let (reason, code, line) = failure(e, &exe);
+            abort(reason);
+            let _ = writeln!(err, "{line}");
+            return code;
+        }
+    };
+    if &*receipt.state != "ready" {
+        let _ = writeln!(
+            err,
+            "worker started, first turn not seen yet (state {})",
+            receipt.state
+        );
+    }
+
+    // 3. Record (R4.6); a transport loss is retried once with the same key (R4.9).
+    let rec = StartReceipt {
+        dispatch: receipt.dispatch,
+        task: receipt.task,
+        terminal: receipt.terminal,
+        state: receipt.state,
+    };
+    let Some(key) = record_key(&rec.dispatch) else {
+        return internal(err);
+    };
+    let phase = || StartPhase::Record {
+        lease: Some(plan.lease.clone()),
+        receipt: rec.clone(),
+    };
+    let mut r = d.call(
+        Method::Post,
+        &path,
+        &request(&key, cap, phase()),
+        false,
+        err,
+    );
+    if matches!(r, Err(Local::Unreachable)) {
+        r = d.call(
+            Method::Post,
+            &path,
+            &request(&key, cap, phase()),
+            false,
+            err,
+        );
+    }
+    match r {
+        Ok((h, b)) if (200..300).contains(&h.status) => {
+            if global.json {
+                let _ = out.write_all(b"{\"applied\":");
+                let _ = out.write_all(&b);
+                let _ = out.write_all(b",\"receipt\":");
+                let _ = serde_json::to_writer(&mut *out, &rec);
+                let _ = out.write_all(b"}\n");
+            } else {
+                let _ = writeln!(
+                    out,
+                    "started {}: {} {} worker {} dispatch {}",
+                    s.id, plan.agent, plan.model, rec.terminal, rec.dispatch
+                );
+            }
+            0
+        }
+        r => {
+            let unavailable = match &r {
+                Ok((h, b)) => {
+                    let _ = refused(h, b, global, out, err);
+                    error_kind(b) == Some(ErrorKind::Unavailable)
+                }
+                Err(_) => {
+                    let _ = writeln!(err, "connection to pernixd lost");
+                    false
+                }
+            };
+            let retry = format!(
+                "pernix item start {} --dispatch {} --task {} --handle {}",
+                s.id, rec.dispatch, rec.task, rec.terminal
+            );
+            let _ = writeln!(
+                err,
+                "worker started, not recorded: dispatch {} task {} terminal {}\nrecord it with: {retry}",
+                rec.dispatch, rec.task, rec.terminal
+            );
+            if unavailable {
+                let _ = writeln!(
+                    err,
+                    "or, while Orca does not show its worktree: {retry} --worktree <path> --agent {} --model {}",
+                    plan.agent, plan.model
+                );
+            }
+            exit::Start::StartedNotRecorded.code()
+        }
+    }
+}
+
+/// Kill bound: 150 s (D4); fake builds take `PERNIX_TEST_KILL_MS` for the timeout test.
+fn kill_after(env: &Env) -> Duration {
+    let test = env
+        .pernix_test_kill_ms
+        .as_deref()
+        .and_then(|v| v.to_str()?.parse().ok())
+        .filter(|_| cfg!(feature = "fake"));
+    test.map_or(orca_write::KILL_AFTER, Duration::from_millis)
+}
+
+/// `temp_dir()/pernix-start-<16 hex>.md`, created new, owner-only (C10).
+fn prompt_file(text: &str) -> io::Result<PathBuf> {
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).map_err(|_| io::Error::other("no entropy"))?;
+    let p = std::env::temp_dir().join(format!("pernix-start-{:016x}.md", u64::from_le_bytes(b)));
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(&p)?;
+    if let Err(e) = f.write_all(text.as_bytes()) {
+        let _ = fs::remove_file(&p);
+        return Err(e);
+    }
+    Ok(p)
+}
+
+/// Abort reason, exit code and the stderr line of a failed `worker-start` (D8, R5.1, R5.2).
+fn failure(e: StartError, exe: &Path) -> (StartAbort, u8, String) {
+    let failed = exit::Start::StartFailed.code();
+    match e {
+        StartError::NotFound => (
+            StartAbort::OrcaMissing,
+            Local::Local.code(),
+            format!("orca not found: {}", exe.display()),
+        ),
+        StartError::Spawn(e) => (
+            StartAbort::Failed,
+            failed,
+            format!("worker-start could not run: {e}"),
+        ),
+        StartError::Timeout => (
+            StartAbort::Timeout,
+            failed,
+            "worker-start timed out; it may have started: check `orca orchestration worker-list`"
+                .into(),
+        ),
+        StartError::Failed { code, error } => {
+            let code = code.map_or_else(|| "signal".into(), |c| c.to_string());
+            (
+                StartAbort::Failed,
+                failed,
+                format!("worker-start failed (exit {code}): {}", scrub(&error)),
+            )
+        }
+        StartError::BadReceipt(raw) => (
+            StartAbort::BadReceipt,
+            failed,
+            format!("worker-start receipt not understood: {}", scrub(&raw)),
+        ),
+    }
+}
+
+fn error_kind(body: &[u8]) -> Option<ErrorKind> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    Error::deserialize(&v).ok().map(|e| e.kind)
+}
+
+/// A check refusal; the lease refusal (`AssignmentOpen`) gets the C10 text.
+fn check_refused(
+    d: &Daemon<'_>,
+    id: ItemId,
+    head: &Head,
+    body: &[u8],
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let v: Option<Value> = serde_json::from_slice(body).ok();
+    let open = v.as_ref().and_then(|v| Error::deserialize(v).ok()).is_some_and(|e| {
+        matches!(&e.detail, ErrorDetail::Rule(r) if matches!(&**r, RuleError::AssignmentOpen))
+    });
+    if !open || global.json {
+        return refused(head, body, global, out, err);
+    }
+    let assigned = d
+        .call(Method::Get, &format!("/api/items/{id}"), &[], false, err)
+        .ok()
+        .filter(|(h, _)| h.status == 200)
+        .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
+        .is_some_and(|it| {
+            it["assignments"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|r| r["end"].is_null()))
+        });
+    let _ = if assigned {
+        writeln!(err, "rule: {id} is already assigned")
+    } else {
+        writeln!(
+            err,
+            "rule: Start already in progress for {id} (another `pernix item start` holds it; \
+             retry after it finishes or in 3 min)"
+        )
+    };
+    exit::code(ErrorKind::Rule)
+}
+
+/// An error answer printed like other commands; returns its exit code.
+fn refused(
+    head: &Head,
+    body: &[u8],
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    if !head.json {
+        let _ = writeln!(err, "internal: HTTP {} from pernixd", head.status);
+        return Local::Internal.code();
+    }
+    if global.json {
+        let code = out::error(&mut io::sink(), body);
+        let _ = out::json(out, body);
+        return code.unwrap_or_else(|l| l.code());
+    }
+    out::refusal(err, body, Shape::Applied).unwrap_or_else(|l| {
+        let _ = writeln!(err, "internal: undecodable error body from pernixd");
+        l.code()
+    })
+}
+
+fn lost(err: &mut dyn Write, l: Local, data: &Path, listener: &Path) -> u8 {
+    match l {
+        Local::Unreachable => {
+            conn::unreachable(err, data, listener, &io::Error::other("lost"));
+        }
+        Local::Protocol => {} // `healthz` printed the mismatch line
+        _ => {
+            let _ = writeln!(err, "internal: unexpected response from pernixd");
+        }
+    }
+    l.code()
+}
+
+fn internal(err: &mut dyn Write) -> u8 {
+    let _ = writeln!(err, "internal: unexpected response from pernixd");
+    Local::Internal.code()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrub_hides_token_runs_only() {
+        // Built at runtime: no token-shaped literal in the source.
+        let hex = "0f".repeat(32);
+        let gh = format!("ghp_{}", "Ab1".repeat(12));
+        let raw = format!(
+            r#"{{"auth":"{hex}","gh":"{gh}","dispatchId":"ctx_000000000001","terminal":"term_00000000-0000-4000-8000-000000000001","path":"/h/u/seg-1"}}"#
+        );
+        let s = scrub(&raw);
+        assert!(!s.contains(&hex) && !s.contains(&gh[4..]), "{s}");
+        assert!(s.contains(r#""auth":"<redacted>""#), "{s}");
+        assert!(s.contains(r#""gh":"ghp_<redacted>""#), "{s}");
+        for keep in [
+            "ctx_000000000001",
+            "term_00000000-0000-4000-8000-000000000001",
+            "/h/u/seg-1",
+        ] {
+            assert!(s.contains(keep), "{keep}: {s}");
+        }
+        assert_eq!(scrub(&"a".repeat(31)), "a".repeat(31));
+        assert_eq!(scrub(""), "");
+    }
+
+    #[test]
+    fn record_key_is_per_dispatch() {
+        let d = pernix_model::text::parse_dispatch_id("ctx_000000000001").unwrap();
+        assert_eq!(record_key(&d).unwrap().as_str(), "start-ctx_000000000001");
+    }
+
+    fn start(a: &[&str]) -> cli::Start {
+        let argv = ["pernix", "item", "start", "it_0123456789"]
+            .iter()
+            .chain(a)
+            .map(std::ffi::OsString::from);
+        match cli::parse(argv).unwrap().cmd {
+            cli::Cmd::Item(cli::Item::Start(s)) => s,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn spawns_only_without_receipt_flags() {
+        assert!(spawns(&start(&[])));
+        assert!(spawns(&start(&["--capacity-override", "r"])));
+        assert!(!spawns(&start(&["--human"])));
+        assert!(!spawns(&start(&["--dispatch", "ctx_000000000001"])));
+        assert!(!spawns(&start(&["--model", "opus-5.5"])));
+    }
+}

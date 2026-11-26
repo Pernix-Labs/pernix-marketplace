@@ -2237,3 +2237,43 @@ fn arm_without_entropy_unavailable() {
         .unwrap();
     assert_eq!(a.sid, u64::from_le_bytes([0x5a; 8]), "injected source");
 }
+
+/// R3.7: a start request reaches the item's watcher and a board-query watcher as one event
+/// naming item, requester, agent and model; the CLI line builds `pernix item start <id>` from it
+/// (golden in `pernix-cli/src/line.rs`).
+#[test]
+fn start_request_line_names_command() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = create_as(&mut core, "c1", Status::Planned, &Actor::Human);
+    env.tick();
+    let mut on_item = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    let mut on_board = arm(&mut core, &agent("term_fb"), None, board("proj"));
+    env.tick();
+    assert!(run(
+        &mut core,
+        id,
+        "rq",
+        CommandKind::RequestStart,
+        &Actor::Human
+    ));
+    for s in [&mut on_item, &mut on_board] {
+        let got: Vec<Value> = s
+            .drain()
+            .into_iter()
+            .filter(|f| f.0 == "ev")
+            .map(|f| f.1)
+            .collect();
+        assert_eq!(got.len(), 1, "{got:?}");
+        let ev = &got[0];
+        assert_eq!(ev["id"]["item"], id.to_string());
+        assert_eq!(ev["id"]["key"], "rq");
+        assert_eq!(ev["kind"], "assign");
+        assert_eq!(ev["actor"], "human");
+        assert_eq!(
+            ev["detail"]["op"]["start-requested"],
+            serde_json::json!({"agent": "claude", "model": "opus-5.5"})
+        );
+    }
+}

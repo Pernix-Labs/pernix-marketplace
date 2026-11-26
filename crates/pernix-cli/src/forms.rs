@@ -23,6 +23,8 @@ pub const SEARCH: (&str, &str) = ("GET", "/api/board/search");
 pub const CREATE: (&str, &str) = ("POST", "/api/items");
 pub const COMMANDS: (&str, &str) = ("POST", "/api/items/{id}/commands");
 pub const ITEM: (&str, &str) = ("GET", "/api/items/{id}");
+pub const START: (&str, &str) = ("POST", "/api/items/{id}/start");
+pub const AGENTS: (&str, &str) = ("GET", "/api/agents");
 pub const READ: (&str, &str) = ("POST", "/api/items/{id}/threads/{th}/read");
 pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
 pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
@@ -129,6 +131,7 @@ pub const FORMS: &[Form] = &[
     f(&["item", "notes"], NOTES),
     f(&["render"], RENDER),
     f(&["system"], SYSTEM),
+    f(&["agents"], AGENTS),
     f(&["repo", "push"], PUSH_POLICY),
     f(&["repo", "sync"], SYNC),
     f(&["orca", "read-now"], READ_NOW),
@@ -150,6 +153,15 @@ pub const FORMS: &[Form] = &[
     },
     c(&["item", "move"], CmdTag::Move),
     c(&["item", "start"], CmdTag::Start),
+    Form {
+        words: &["item", "start"],
+        route: Some(START),
+        tag: None,
+        group: Some("flow"),
+        svc: false,
+    },
+    c(&["item", "request-start"], CmdTag::RequestStart),
+    c(&["item", "cancel-start"], CmdTag::CancelStartRequest),
     c(&["item", "override"], CmdTag::Override),
     g(&["item", "edit"], "title", CmdTag::EditTitle),
     g(&["item", "edit"], "description", CmdTag::EditDescription),

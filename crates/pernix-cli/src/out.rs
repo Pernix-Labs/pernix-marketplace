@@ -6,10 +6,10 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 
 use pernix_model::wire::{
-    ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemPath,
-    ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
-    RepoState, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged,
-    SystemStatus, ThreadStateView, VerifyReason,
+    ActorView, AgentMatrixView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail,
+    Health, ItemPath, ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy,
+    ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges, SealPathView, SearchHits,
+    SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{FlagSet, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ pub enum Shape {
     Restore,
     /// `thread read`; its agent refusal gets mark-read text (DS4).
     ReadMark,
+    /// `agents`: one line per matrix agent.
+    Agents,
     Other,
 }
 
@@ -126,8 +128,32 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let r: ReadMark = decode(&v)?;
             w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
+        Shape::Agents => agents(out, &decode(&v)?),
         Shape::Other => other(out, &v),
     }
+}
+
+/// `<agent>  models: a b  efforts: low medium high  stages: specifying in-progress` (C11).
+fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>) -> Result<(), Local> {
+    fn names<T: Serialize>(v: &[T]) -> String {
+        if v.is_empty() {
+            return "none".into();
+        }
+        v.iter().map(name).collect::<Vec<_>>().join(" ")
+    }
+    let mut s = String::new();
+    for a in &m.agents {
+        let models: Vec<&str> = a.models.iter().map(|x| x.name).collect();
+        let _ = writeln!(
+            s,
+            "{}  models: {}  efforts: {}  stages: {}",
+            a.name,
+            models.join(" "),
+            names(&a.efforts),
+            names(&a.stages)
+        );
+    }
+    w(out.write_all(s.as_bytes()))
 }
 
 /// `changed a.md, added b.md`, or `-`.

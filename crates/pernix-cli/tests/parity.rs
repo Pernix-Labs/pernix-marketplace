@@ -11,9 +11,6 @@ use pernix_model::wire::CmdTag;
 const UI_ONLY: [(&str, &str, &str); 1] =
     [("POST", "/api/session", "UI-only token exchange (P5 R5.7)")];
 
-/// Routes without a form yet: task 9 removes.
-const PENDING: [(&str, &str); 2] = [("POST", "/api/items/{id}/start"), ("GET", "/api/agents")];
-
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
 
@@ -22,7 +19,6 @@ fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.on != On::Ui)
-        .filter(|r| !PENDING.contains(&(r.method, r.path)))
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
@@ -150,9 +146,7 @@ fn daemon_verbs_are_svc_forms() {
 
 #[test]
 fn every_tag_in_exactly_one_form() {
-    // No CLI form yet: task 9 (assignee-start C11) adds `item request-start` / `item cancel-start`.
-    let pending = [CmdTag::RequestStart, CmdTag::CancelStartRequest];
-    for tag in CmdTag::ALL.into_iter().filter(|t| !pending.contains(t)) {
+    for tag in CmdTag::ALL {
         let rows: Vec<_> = FORMS.iter().filter(|f| f.tag == Some(tag)).collect();
         assert_eq!(
             rows.len(),
@@ -324,5 +318,38 @@ fn seal_and_path_forms() {
             .collect();
         assert_eq!(steps, [route], "{words:?}");
         assert_eq!(plan.keyed(), 0, "{words:?}");
+    }
+}
+
+/// R2.3, R3.10: the matrix read, the start route and the request commands each have a form.
+#[test]
+fn assignee_start_forms() {
+    for (words, group, route, tag) in [
+        (&["agents"][..], None, ("GET", "/api/agents"), None),
+        (
+            &["item", "start"],
+            Some("flow"),
+            ("POST", "/api/items/{id}/start"),
+            None,
+        ),
+        (
+            &["item", "request-start"],
+            None,
+            ("POST", "/api/items/{id}/commands"),
+            Some(CmdTag::RequestStart),
+        ),
+        (
+            &["item", "cancel-start"],
+            None,
+            ("POST", "/api/items/{id}/commands"),
+            Some(CmdTag::CancelStartRequest),
+        ),
+    ] {
+        let rows: Vec<_> = FORMS
+            .iter()
+            .filter(|f| f.route == Some(route) && f.tag == tag)
+            .collect();
+        assert_eq!(rows.len(), 1, "{words:?}: {rows:?}");
+        assert_eq!((rows[0].words, rows[0].group), (words, group));
     }
 }

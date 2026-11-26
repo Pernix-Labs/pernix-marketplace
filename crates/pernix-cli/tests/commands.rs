@@ -222,8 +222,10 @@ fn every_form_happy_path_and_rejection() {
     let v = w.ok(h, &["doc", "approve", &s, "requirements"]);
     assert_eq!(v["itemView"]["docs"][0]["gate"], "approved", "{v}");
 
-    // Planned, started, paused, resumed.
+    // Planned, start requested and cancelled, started, paused, resumed.
     w.ok(h, &["item", "move", &x, "--to", "planned"]);
+    w.ok(h, &["item", "request-start", &x]);
+    w.ok(h, &["item", "cancel-start", &x, "--reason", "not yet"]);
     let ha = handle(A);
     w.ok(
         h,

@@ -339,3 +339,146 @@ impl Drop for Watcher {
         let _ = self.child.wait();
     }
 }
+
+// ---- start flow (assignee-start task 9) ----
+
+/// Foreman terminal of [`start_world`] (root coordinator of a run).
+pub const FM: &str = "00";
+/// Worker terminal of [`start_world`]: the receipt's `terminal`, in worktree `/wt/one`.
+pub const WORKER: &str = "01";
+pub const WORKTREE: &str = "/wt/one";
+
+/// Started [`world`]-like daemon for the start flow: foreman `00`, worker terminal `01` in Orca
+/// worktree `r1::/wt/one`. Returns the daemon, the fakes dir (no `orca` on `PATH`), the
+/// fake `orca` (own dir and log, apart from the daemon's reader fake) and the repo path.
+pub fn start_world(tag: &str) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    use serde_json::json;
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    let main = support::world::one_repo(&d, "alice", &[FM, WORKER]);
+    let path = d.fixtures.join("terminal.list.json");
+    let mut t: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("terminals")).expect("json");
+    for row in t["terminals"].as_array_mut().expect("rows") {
+        if row["handle"] == support::world::handle(WORKER).as_str() {
+            row["worktreeId"] = json!(format!("r1::{WORKTREE}"));
+        }
+    }
+    std::fs::write(&path, t.to_string()).expect("terminals");
+    let mut runs = support::world::fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(support::world::handle(FM));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes dir");
+    std::fs::create_dir_all(d.scratch.root.join("tmp")).expect("tmp dir");
+    let orca = support::fake_orca(&d.scratch.root.join("worker"));
+    (d, fakes, orca, main)
+}
+
+/// Foreman claim env, `TMPDIR` in scratch, and `PERNIX_TEST_ORCA` when `orca` is given.
+pub fn fm_env(d: &Daemon, orca: Option<&Path>) -> Vec<(&'static str, String)> {
+    let mut e = claim_env(FM);
+    let tmp = d.scratch.root.join("tmp");
+    e.push(("TMPDIR", tmp.to_str().expect("utf-8").to_owned()));
+    if let Some(o) = orca {
+        e.push(("PERNIX_TEST_ORCA", o.to_str().expect("utf-8").to_owned()));
+    }
+    e
+}
+
+/// Committed synthetic `worker-start` receipt (`tests/fixtures/orca/worker-start`).
+pub fn receipt_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/orca/worker-start")
+        .join(name)
+}
+
+/// The `worker-start` argv (D2) the CLI sends for a planned one-off `id` titled `title`
+/// (claude, opus-5.5, effort high, caller `00` outside the item's repo: `new-top-level`).
+pub fn worker_argv(id: &str, title: &str, repo: &Path, n: u32) -> String {
+    format!(
+        "orchestration worker-start --spec-file @SPEC --agent claude --model claude-opus-5-5 \
+         --effort high --worktree new-top-level --repo path:{} --name {id}-{n} \
+         --task-title {id} {title} --from {} --timeout-ms 120000 --json",
+        repo.display(),
+        support::world::handle(FM)
+    )
+}
+
+/// Replaces the fake `orca` rules: `argv` answers `fixture` with `code`, plus `extra` lines.
+pub fn orca_rule(orca: &Path, argv: &str, fixture: &Path, code: u8, extra: &str) {
+    let dir = orca.parent().expect("orca dir");
+    let cfg = format!("{extra}{argv}\t{}\t{code}\n", fixture.display());
+    std::fs::write(dir.join("fake-orca.cfg"), cfg).expect("fake-orca.cfg");
+}
+
+/// `worker-start` lines of the fake `orca` log: `(argv, env names, rest)`.
+pub fn orca_starts(orca: &Path) -> Vec<(String, String, String)> {
+    let log = orca.parent().expect("orca dir").join("fake-orca.log");
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with("orchestration worker-start"))
+        .map(|l| {
+            let mut p = l.splitn(3, '\t');
+            let mut f = || p.next().unwrap_or_default().to_owned();
+            (f(), f(), f())
+        })
+        .collect()
+}
+
+/// Human creates a Planned one-off (claude, opus-5.5, effort high); returns its id.
+pub fn planned(d: &Daemon, fakes: &Path, title: &str) -> String {
+    let desc = d.scratch.root.join("desc.md");
+    std::fs::write(&desc, "Do the work.\n").expect("description");
+    let out = expect(
+        d,
+        fakes,
+        &[],
+        &[
+            "--json",
+            "item",
+            "create",
+            "--type",
+            "one-off",
+            "--title",
+            title,
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--status",
+            "planned",
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+            "--effort",
+            "high",
+            "--description-file",
+            desc.to_str().expect("utf-8"),
+        ],
+        0,
+    );
+    let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+    v["item"].as_str().expect("item id").to_owned()
+}
+
+/// `GET /api/items/{id}` through `pernix item show --json`.
+pub fn show(d: &Daemon, fakes: &Path, id: &str) -> serde_json::Value {
+    serde_json::from_str(&expect(d, fakes, &[], &["--json", "item", "show", id], 0)).expect("json")
+}
+
+/// `pernix-start-*` prompt files left in the scratch `TMPDIR`.
+pub fn prompt_files(d: &Daemon) -> Vec<String> {
+    std::fs::read_dir(d.scratch.root.join("tmp"))
+        .expect("tmp dir")
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with("pernix-start-"))
+        .collect()
+}

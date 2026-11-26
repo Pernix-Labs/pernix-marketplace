@@ -175,6 +175,8 @@ pub enum Cmd {
     Orca(Orca),
     /// System status. GET /api/system
     System,
+    /// Agent matrix: agents, models, efforts, stages. GET /api/agents
+    Agents,
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -203,8 +205,14 @@ pub enum Item {
     Path(IdOnly),
     /// Move. POST /api/items/{id}/commands
     Move(Move),
-    /// Start (records only). POST /api/items/{id}/commands
+    /// Start a worker and record it (foreman); with receipt flags or --human, record only.
+    /// POST /api/items/{id}/start, POST /api/items/{id}/commands
     Start(Start),
+    // PROVISIONAL Q12: task 16 (command names)
+    /// Ask the foreman to start this item. POST /api/items/{id}/commands
+    RequestStart(IdOnly),
+    /// Cancel a pending start request. POST /api/items/{id}/commands
+    CancelStart(CancelStart),
     /// Lift a held round cap. POST /api/items/{id}/commands
     Override(WithReason),
     /// Edit fields, one command per group. POST /api/items/{id}/commands
@@ -356,6 +364,14 @@ pub struct Start {
     /// Reason for starting past full capacity.
     #[arg(long)]
     pub capacity_override: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct CancelStart {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Args)]
