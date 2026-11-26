@@ -65,3 +65,5 @@ run: run_3f311a80c91b
 - 2026-11-26T05:56:53Z note — coord 6 merged (4cba73e), pwsh image digest sha256:663a1728...; verify-5 round 2 dispatched; verify-6 queued
 - 2026-11-26T05:57:56Z verdict — coord 5 APPROVE
 - 2026-11-26T05:58:00Z note — coord 5 approved round 2; verify-6 dispatched
+- 2026-11-26T06:03:42Z rework-minted — coord 6 round 1, task task_94627c6d0ea6
+- 2026-11-26T06:03:54Z note — verify-6 REJECT (registry Path REG_EXPAND_SZ, body download not deadline-bounded, Process.Start failure not one line); rework task_94627c6d0ea6; design amendments to list at verdict: DR12 registry read/write, ps1 download chunk loop bounded by remaining time, ps1 Process-based install with one-line failure, 0.5 s probe watchdog
