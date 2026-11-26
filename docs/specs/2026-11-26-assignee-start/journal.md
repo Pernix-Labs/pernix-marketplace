@@ -134,3 +134,5 @@ run: run_5b283a995bc1
 - 2026-11-26T18:53:52Z note — coord 10.1 merged (7b2b527); rev 3.2 record-only Architect task task_fc049af89b27; verify 10.1 queued
 - 2026-11-26T18:54:11Z note — handoff note written (.spec-workflow/2b3d7bf6-.../handoff.md); live: 15 ctx_baea390d5462, rev 3.2 ctx_63cb53eb16b7; queued verify 10.1 task_4e365805a39b
 - 2026-11-26T19:00:02Z gate — rev 3.2 record-only approved by C under foreman msg_b96dc66cb4ac (no gate): R-3c, task 21 (Deps 15; 12 Deps 15,21); D3a outcome_unknown attention reuses Attention/NoHeartbeat from record time, memory-only (RK12); StartPlan --repo already = repo root, task 21 pins it by test
+- 2026-11-26T19:00:11Z dag-materialized — 1 created, 8 replaced, 0 orphaned, 4 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T19:00:21Z note — re-materialized rev 3.2: 21 task_6443e4b4938b, 12 task_d05a7b9f4566, 13 task_2fa2cea98953, 20 task_0e388abcb493, 10.2 task_cfae8b3e4815, 10.3 task_0ec49694cf94, 18 task_87607241d05e, 19 task_38495b83c645, 17 task_b6997940a03d; superseded rev 3.1 ids cancelled
