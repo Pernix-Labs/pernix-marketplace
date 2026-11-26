@@ -76,6 +76,11 @@ impl Leases {
         }
     }
 
+    /// Drops `id`'s lease, whoever holds it.
+    pub fn clear(&mut self, id: ItemId) {
+        self.map.remove(&id);
+    }
+
     /// No-op when absent, expired or named by neither token nor holder.
     pub fn release(&mut self, id: ItemId, by: LeaseRef<'_>, now: Millis) {
         if self.live(id, now).is_some_and(|l| l.matches(by)) {

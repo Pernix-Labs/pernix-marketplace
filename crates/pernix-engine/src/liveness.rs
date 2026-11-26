@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use pernix_model::wire::{LivenessState, LivenessView};
 use pernix_model::{
-    DispatchHealth, DispatchId, Flag, FlagKind, FlagReason, Handle, ItemId, Liveness, Millis,
-    Observations,
+    AgentName, DispatchHealth, DispatchId, Flag, FlagKind, FlagReason, Handle, ItemId, Liveness,
+    Millis, ModelName, Observations,
 };
 use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
 
@@ -27,6 +27,9 @@ pub struct Open {
     pub dispatch: DispatchId,
     /// Record actor handle.
     pub handle: Handle,
+    /// Record actor agent and model: authoritative for the assignee (C7, Q10).
+    pub agent: AgentName,
+    pub model: ModelName,
     pub started: Millis,
 }
 

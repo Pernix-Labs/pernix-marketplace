@@ -35,3 +35,23 @@ async fn matrix_read_returns_all_entries() {
         assert_eq!(r.json(), json!({ "agents": want }));
     }
 }
+
+/// Start check (C8): `may_spawn` refuses before the verified-terminal check.
+#[tokio::test(flavor = "current_thread")]
+async fn start_check_refuses_non_spawner_first() {
+    let mut d = Daemon::new("start-roles");
+    one_repo(&d, "alice", &["a1"]);
+    let session = seed_session(&d);
+    d.start();
+    let id = create(&human(&d, &session), "c1", "one-off", "Start").await;
+    let body = json!({"key": "k1", "capacityOverride": null, "phase": "check"});
+    let r = agent(&d, "a1")
+        .post_json(&format!("/api/items/{id}/start"), &body)
+        .await;
+    let e = err(&r, 403);
+    assert_eq!(e["kind"], "rule", "{e}");
+    assert_eq!(
+        e["detail"]["rule"]["actor-not-allowed"]["action"], "start",
+        "{e}"
+    );
+}

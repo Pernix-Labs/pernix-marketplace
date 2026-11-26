@@ -167,6 +167,8 @@ fn open(n: u8, handle: &str) -> Open {
         item: ItemId::from_raw([n; 5]),
         dispatch: d(n),
         handle: parse_handle(handle).unwrap(),
+        agent: pernix_model::text::parse_agent_name("claude").unwrap(),
+        model: pernix_model::text::parse_model_name("opus-5.5").unwrap(),
         started: Millis(NOW - 1_000),
     }
 }

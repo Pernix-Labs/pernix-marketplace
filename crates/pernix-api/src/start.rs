@@ -68,14 +68,16 @@ pub async fn start(
     let who = who?;
     let id = item_id(&id)?;
     let req: StartFlowRequest = parse(body, JSON_MAX)?;
-    // The spawn names the caller as `--from`: a verified terminal only.
+    let app = &c.app;
+    // The spawn names the caller as `--from`: a verified terminal only, after `may_spawn` (C8).
     let Actor::Agent(caller) = who.actor else {
+        let actor = who.actor;
+        with_core(app, move |core, _| Ok(core.start_may_spawn(id, &actor)?)).await?;
         return Err(ApiError::NotVerified(NotVerified {
             reason: VerifyReason::InOrcaTerminalWithoutClaim { handle: None },
             data_age_ms: None,
         }));
     };
-    let app = &c.app;
     match req.phase {
         StartPhase::Check => {
             let p = app.published();

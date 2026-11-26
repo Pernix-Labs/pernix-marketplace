@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use pernix_model::text::{parse_agent_name, parse_machine_name, parse_model_name};
+use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -259,12 +259,31 @@ fn open_record(item: &Item) -> Option<&pernix_model::AssignmentRecord> {
 /// `item`'s open agent assignment, if any.
 fn open_of(item: &Item) -> Option<Open> {
     let r = open_record(item)?;
+    let a = item.actors.get(usize::from(r.actor))?;
     Some(Open {
         item: item.id,
         dispatch: r.dispatch,
-        handle: item.actors.get(usize::from(r.actor))?.handle,
+        handle: a.handle,
+        agent: a.agent,
+        model: a.model,
         started: r.started,
     })
+}
+
+/// `ActorNotAllowed { action: Start }` unless `actor` may spawn on `item` (C8).
+fn may_spawn(item: &Item, actor: &Actor) -> Result<(), CoreError> {
+    let roles = pernix_rules::roles(item, actor);
+    if pernix_rules::start::may_spawn(roles) {
+        return Ok(());
+    }
+    let role = [Role::FM, Role::AS, Role::RV, Role::QA]
+        .into_iter()
+        .find(|r| roles.contains(*r))
+        .unwrap_or(Role::AG);
+    Err(CoreError::Rule(RuleError::ActorNotAllowed {
+        role,
+        action: pernix_model::Action::Start,
+    }))
 }
 
 fn seal_view(s: SealState) -> SealView {
@@ -664,21 +683,11 @@ impl Core {
         actor: &Actor,
         capacity_override: Option<&str>,
     ) -> Result<StartReady, CoreError> {
+        let (slot, item) = self.load(id)?;
+        may_spawn(&item, actor)?;
         let Actor::Agent(caller) = actor else {
             return Err(CoreError::BadRequest("actor"));
         };
-        let (slot, item) = self.load(id)?;
-        let roles = pernix_rules::roles(&item, actor);
-        if !pernix_rules::start::may_spawn(roles) {
-            let role = [Role::FM, Role::AS, Role::RV, Role::QA]
-                .into_iter()
-                .find(|r| roles.contains(*r))
-                .unwrap_or(Role::AG);
-            return Err(CoreError::Rule(RuleError::ActorNotAllowed {
-                role,
-                action: pernix_model::Action::Start,
-            }));
-        }
         {
             let board = IndexBoard { index: &self.index };
             let ctx = pernix_rules::Ctx {
@@ -699,6 +708,12 @@ impl Core {
             repo: s.orca_id.clone(),
             path: s.path.clone(),
         })
+    }
+
+    /// First start check (C8): `actor` may spawn on `id`, before any terminal check.
+    pub fn start_may_spawn(&mut self, id: ItemId, actor: &Actor) -> Result<(), CoreError> {
+        let (_, item) = self.load(id)?;
+        may_spawn(&item, actor)
     }
 
     /// Start record phase (C8): the receipt as a `Start` whose assignee carries the item's agent
@@ -747,12 +762,7 @@ impl Core {
     /// Agent and model of the open assignment whose record actor is `handle` (C7, Q10).
     pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, ModelName)> {
         let o = self.open.iter().find(|o| o.handle.as_str() == handle)?;
-        let e = self.index.get(self.index.index(o.item)?);
-        let name = |n: Option<u16>| n.map(|n| self.index.name(u32::from(n)));
-        Some((
-            parse_agent_name(name(e.agent)?).ok()?,
-            parse_model_name(name(e.model)?).ok()?,
-        ))
+        Some((o.agent, o.model))
     }
 
     #[allow(
@@ -821,6 +831,10 @@ impl Core {
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
+        // The start the lease guarded has committed, by whichever route (D12).
+        if matches!(cmd.kind, pernix_model::CommandKind::Start(_)) {
+            self.leases.clear(id);
+        }
         self.after_write(&item, status, counted, now);
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);

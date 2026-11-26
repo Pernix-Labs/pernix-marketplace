@@ -1572,9 +1572,13 @@ fn planned(core: &mut Core, k: &str) -> ItemId {
 }
 
 fn start_cmd(k: &str, dispatch: &str, worker: &str) -> Command {
+    start_cmd_model(k, dispatch, worker, "opus-5.5")
+}
+
+fn start_cmd_model(k: &str, dispatch: &str, worker: &str, model: &str) -> Command {
     let kind = serde_json::json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": dispatch, "task": "task_00000000000a", "worktree": "/wt/a1",
-        "actor": {"handle": worker, "agent": "claude", "model": "opus-5.5", "foreman": false}}}});
+        "actor": {"handle": worker, "agent": "claude", "model": model, "foreman": false}}}});
     Command {
         key: key(k),
         kind: serde_json::from_value(kind).unwrap(),
@@ -1717,16 +1721,18 @@ fn identity_from_open_record() {
     let mut core = env.core(&env.s.repo("r"), "data", "alice");
     let id = planned(&mut core, "l1");
     assert_eq!(core.assignee_identity("term_c1"), None);
+    // A commands-route Start may name a model other than the item's: the record wins.
     leased(
         &mut core,
         id,
-        start_cmd("s1", "ctx_00000000000a", "term_c1"),
+        start_cmd_model("s1", "ctx_00000000000a", "term_c1", "sonnet-5.5"),
         &foreman("term_f1"),
         None,
     )
     .unwrap();
+    assert_eq!(item(&mut core, id, &Actor::Human)["model"], "opus-5.5");
     let (a, m) = core.assignee_identity("term_c1").unwrap();
-    assert_eq!((a.as_str(), m.as_str()), ("claude", "opus-5.5"));
+    assert_eq!((a.as_str(), m.as_str()), ("claude", "sonnet-5.5"));
     assert_eq!(core.assignee_identity("term_f1"), None);
     // Ended: no longer the assignee.
     human(
@@ -1740,4 +1746,27 @@ fn identity_from_open_record() {
     )
     .unwrap();
     assert_eq!(core.assignee_identity("term_c1"), None);
+}
+
+#[test]
+fn start_commit_releases_lease_on_any_path() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "l1");
+    let f = foreman("term_f1");
+    core.lease_take(id, &parse_handle("term_f1").unwrap())
+        .unwrap();
+    // The holder starts through the plain commands route, not `command_leased`.
+    let mut out = Vec::new();
+    core.command(
+        id,
+        start_cmd("s1", "ctx_00000000000a", "term_c1"),
+        &f,
+        Channel::CliTerminal,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap();
+    core.lease_take(id, &parse_handle("term_b2").unwrap())
+        .unwrap();
 }
