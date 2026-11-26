@@ -34,3 +34,4 @@ run: run_3f311a80c91b
 - 2026-11-26T05:09:22Z verify-minted — coord 3 round 1, task task_e6a82e82bf8a
 - 2026-11-26T05:11:35Z verdict — coord 3 APPROVE
 - 2026-11-26T05:11:46Z note — coord 3 approved; coord 4 dispatched (spec-4)
+- 2026-11-26T05:14:32Z note — coord 4 question msg_2e84a2395d48 (last.txt line form): answered O1 (C, design-level)
