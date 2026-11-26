@@ -864,6 +864,9 @@ pub enum Daemon {
         /// Directory holding the `pernix` and `pernixd` binaries to install.
         #[arg(long, value_name = "dir")]
         from: Option<PathBuf>,
+        /// Skip, changing nothing, when `pernix daemon uninstall` left its marker.
+        #[arg(long)]
+        respect_uninstall: bool,
     },
     /// Remove the login service and installed binaries.
     Uninstall {
