@@ -57,3 +57,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:49:18Z rework-minted — coord 5 round 1, task task_fc0a56fb3278
 - 2026-11-26T05:49:29Z verdict — coord 4 APPROVE
 - 2026-11-26T05:49:40Z note — verify-5 REJECT (SPEC_FILES incomplete), rework task_fc0a56fb3278; coord 4 approved round 2; nit for review round: pernix-bootstrap:187 hook probe should get 3>&- (surviving probe grandchild could hold hook stdout); verify-7 dispatched; coord 6 waits for rework-5 (shares release-workflow.test.mjs)
+- 2026-11-26T05:50:26Z worker_done — coord 5, sha 9152fcaf2aa6b69b9c9f45c466de8b46325baff2, rework 1: SPEC_FILES += 6 hook files; spec docs excluded on purpose
+- 2026-11-26T05:50:26Z verify-minted — coord 5 round 2, task task_e7d18e934555
+- 2026-11-26T05:50:31Z note — coord 5 rework merged (9152fca), verify-5 round 2 queued; coord 6 dispatched (spec-6)
