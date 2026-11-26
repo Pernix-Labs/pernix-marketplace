@@ -47,3 +47,8 @@ run: run_d4d7ae349d94
 - 2026-11-26T10:06:40Z note — task 7 reports pnpm 12 rejects 'pnpm --dir web install --frozen-lockfile'; one-off fix task task_3431371df7af (reproduce first; switch release.yml/fix texts to in-web form if confirmed). fake-gh build in embed job accepted.
 - 2026-11-26T10:07:46Z note — pnpm --dir fix: not reproduced with pnpm 12.18.0 native (~/.cache/node/corepack/v1/pnpm/12.18.0/pnpm); no change. embed job's working-directory form also fine.
 - 2026-11-26T10:14:37Z rework-minted — coord 7 round 1, task task_2776b13e262b
+- 2026-11-26T10:16:02Z worker_done — coord 7, sha 4324903
+- 2026-11-26T10:16:02Z verify-minted — coord 7 round 2, task task_842df617454e
+- 2026-11-26T10:17:19Z verdict — coord 7 APPROVE
+- 2026-11-26T10:30:12Z verdict — coord 3 APPROVE
+- 2026-11-26T10:30:12Z note — verify 3 nits: real_embedded uses runtime Path::exists; R2.1 API rows assert not-html/no-store/no-encoding, unchanged API behaviour otherwise rests on existing route tests
