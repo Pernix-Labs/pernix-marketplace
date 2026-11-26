@@ -85,3 +85,5 @@ run: run_3f311a80c91b
 - 2026-11-26T07:12:43Z note — coord 9 done (b055a9b); table gaps for review-round tests: R1.3 matrix target list, R1.9 publish needs build, R2.6 no live cargo test in xtask
 - 2026-11-26T07:14:54Z verdict — coord 9 APPROVE
 - 2026-11-26T07:14:54Z note — coord 9 approved; doc nits for fix round: ci-evidence.md:1382 R11.4 test file is svc_uninstall.rs:299; R4.5 agy tree path not run -> add U14
+- 2026-11-26T07:15:11Z note — DAG complete (all 9 approved); closeout worker task_7c8b5d4cb19e ctx_67ed0e26f304 started (docs/architecture present, no docs/adr); if it skips the ci-evidence nits (rendered spec forbids spec-dir edits) they go to the review fix round
+- 2026-11-26T07:17:11Z closeout — closeout worker ac77593 (README, MT-SVC-8, MT-SVC-11, ci-evidence nits); fix-round item: crates/pernix-cli/src/cli.rs:873 stale --purge help

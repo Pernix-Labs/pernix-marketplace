@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-26T04:57:52Z
-updatedAt: 2026-11-26T04:58:58Z
+updatedAt: 2026-11-26T07:17:11Z
 approvedAt: 2026-11-26T04:58:58Z
-completedAt: null
+completedAt: 2026-11-26T07:17:11Z
 ---
 
 # Tasks: release-bootstrap
@@ -21,7 +21,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
 - JS: pnpm only, `node:test` only, no new dependency, check-pm test stays green. No new action, crate or tool beyond design.md.
 - Every task leaves `node scripts/build.mjs --check` green. No real user name, home path, private repo name or token-shaped literal in committed files. Commits carry no co-author line.
 
-- [ ] 1 xtask release commands (`tag-check`, `dist`, `sums`, `manifest`)
+- [x] 1 xtask release commands (`tag-check`, `dist`, `sums`, `manifest`)
   - Files: xtask/src/release.rs, xtask/src/main.rs, xtask/Cargo.toml, xtask/tests/cli.rs, tests/fixtures/release/manifest.txt, Cargo.lock
   - Isolation: worktree
   - Purpose: R2 commands, the only code that builds, hashes and writes the manifest (design "Components: xtask", DR3, DR4, DR5, "Data Models").
@@ -32,7 +32,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `cargo fmt --all --check`; `cargo clippy -p xtask --all-targets --locked -- -D warnings`; `cargo test -p xtask --locked`; `cargo test -p pernix-svc --test tripwire --locked`; `node scripts/build.mjs --check`. Never run `dist` in this task (task 8 does).
   - Proves: R2.1-R2.7, R1.2 (command side), R3.2 format side.
 
-- [ ] 2 Generator asset rule for `src/<plugin>/bin/`
+- [x] 2 Generator asset rule for `src/<plugin>/bin/`
   - Files: scripts/build.mjs, tests/unit/build.test.mjs
   - Isolation: worktree
   - Purpose: R4 (design "scripts/build.mjs (changed)", reuse table).
@@ -43,7 +43,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs`; `node scripts/build.mjs --check`.
   - Proves: R4.1-R4.4.
 
-- [ ] 3 Plugin manifest, version decoupling, LF attributes
+- [x] 3 Plugin manifest, version decoupling, LF attributes
   - Deps: 1, 2
   - Files: src/pernix/bin/manifest.txt, src/pernix/VERSION, xtask/src/main.rs, Cargo.toml, .gitattributes, pernix/bin/manifest.txt, pernix/agy/bin/manifest.txt, pernix/.claude-plugin/plugin.json
   - Isolation: worktree
@@ -52,7 +52,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `cargo test -p xtask --locked`; `cargo clippy -p xtask --all-targets --locked -- -D warnings`; `node scripts/build.mjs --check`; `node --test --test-concurrency=1 tests/unit/*.test.mjs`.
   - Proves: R3.2, R3.3, R3.5 (`manifest_version_not_above_workspace`, `committed_manifest_parses`).
 
-- [ ] 4 POSIX sh bootstrap, SessionStart hooks, bootstrap integration tests
+- [x] 4 POSIX sh bootstrap, SessionStart hooks, bootstrap integration tests
   - Deps: 3
   - Files: src/pernix/bin/pernix-bootstrap, src/pernix/hooks/hooks.src.yaml, src/pernix/hooks/bin/bootstrap.sh, src/pernix/hooks/bin/pernix-bin.sh, tests/integration/bootstrap.test.mjs, .github/workflows/build.yml, pernix/bin/pernix-bootstrap, pernix/agy/bin/pernix-bootstrap, pernix/hooks/hooks.json, pernix/hooks/wrap-claude.sh, pernix/hooks/bin/bootstrap.sh, pernix/hooks/bin/pernix-bin.sh, pernix/opencode/plugin.ts, pernix/agy/hooks.json, pernix/agy/hooks/wrap-agy.sh, pernix/agy/hooks/bin/bootstrap.sh, pernix/agy/hooks/bin/pernix-bin.sh
   - Isolation: worktree
@@ -63,7 +63,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs`; `sh -n` on bootstrap and both hook scripts; `node scripts/build.mjs --check`; `cargo test -p pernix-svc --test tripwire --locked`.
   - Proves: R5.1-R5.14, R7.1-R7.6, R11.6-R11.8, R8.2 (sh half), R8.4, R9.5 cases, NFR up-to-date < 200 ms (`idempotent rerun`).
 
-- [ ] 5 Release workflow and its static test
+- [x] 5 Release workflow and its static test
   - Deps: 1
   - Files: .github/workflows/release.yml, tests/unit/release-workflow.test.mjs
   - Isolation: worktree
@@ -73,7 +73,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: those tests; `/usr/bin/ruby -ryaml -e 'YAML.load_file(ARGV[0])' .github/workflows/release.yml`; `cargo test -p pernix-svc --test tripwire --locked` (`workflows_never_build_live_tests` green with the new file); `node scripts/build.mjs --check`.
   - Proves: R1.1-R1.10 (static), R8.1, R8.3, R8.6, R9.1 (static part).
 
-- [ ] 6 PowerShell bootstrap and its tests
+- [x] 6 PowerShell bootstrap and its tests
   - Deps: 4, 5
   - Files: src/pernix/bin/pernix-bootstrap.ps1, tests/integration/bootstrap-ps1.test.ps1, tests/unit/release-workflow.test.mjs, pernix/bin/pernix-bootstrap.ps1, pernix/agy/bin/pernix-bootstrap.ps1
   - Isolation: worktree
@@ -84,7 +84,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate: `node --test --test-concurrency=1 tests/unit/*.test.mjs`; `node scripts/build.mjs --check`; ps1 container run (or recorded static-only).
   - Proves: R6.1-R6.3, R8.2 (ps1 half), R9.7 (ps1 part).
 
-- [ ] 7 Uninstall marker in pernix-svc and pernix-cli
+- [x] 7 Uninstall marker in pernix-svc and pernix-cli
   - Deps: 1
   - Files: crates/pernix-svc/src/purge.rs, crates/pernix-svc/src/swap.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/svc.rs, crates/pernix-daemon/tests/svc_uninstall.rs, crates/pernix-daemon/tests/svc_install.rs
   - Isolation: worktree
@@ -95,7 +95,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Gate (own scratch `CARGO_TARGET_DIR`): `cargo clean -p pernix-svc -p pernix-cli -p pernix-daemon -p pernix-orca -p pernix-store`; `cargo build -p pernix-orca --features fake --bin fake-orca`; `cargo build -p pernix-store --features fake --bin fake-gh`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings`; `cargo test -p pernix-svc -p pernix-cli -p pernix-daemon --locked`; `cargo test -p pernix-cli --test parity --locked`; tripwire green. Then `cargo test --workspace --all-features --locked` once.
   - Proves: R11.1-R11.5, R11.9-R11.11, R8.3, NG3 scope.
 
-- [ ] 8 Local CI evidence (E1-E7)
+- [x] 8 Local CI evidence (E1-E7)
   - Deps: 2, 4, 5, 6, 7
   - Files: docs/specs/2026-11-26-release-bootstrap/ci-evidence.md
   - Purpose: R9.1-R9.9 (design "Local evidence" E1-E7) plus local runs of every CI job step (CI ruling: GitHub refuses macOS jobs for billing).
@@ -108,7 +108,7 @@ Common to every task (repeat of binding rules; each worker reads this block plus
   - Any failure: record it, fix nothing outside this file, report `--outcome failed` naming the step unless C says otherwise.
   - Proves: R9.1-R9.9, R5 NFR timing, R8.4.
 
-- [ ] 9 Closeout docs: unproven list, first-tag checklist, follow-ups, requirement-to-test table
+- [x] 9 Closeout docs: unproven list, first-tag checklist, follow-ups, requirement-to-test table
   - Deps: 8
   - Files: docs/specs/2026-11-26-release-bootstrap/ci-evidence.md, docs/test-cases/product/MT-REL-1-first-tag.md
   - Purpose: R10.1-R10.5 (design "Closeout (R10)").
