@@ -361,6 +361,7 @@ fn first() -> Item {
         relates_to: Box::new([id(0x13)]),
         outcome: Some(Outcome::Superseded(id(0x14))),
         history: History::new(),
+        start_request: None,
     };
     ev(
         &mut item,

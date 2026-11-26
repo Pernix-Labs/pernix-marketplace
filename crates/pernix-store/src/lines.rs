@@ -22,7 +22,8 @@ use pernix_model::{
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dependency,
     DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange, LwwLoss,
     MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound,
-    RunReport, Skips, Stage, Submission, TextError, TextField, ThreadState, Waiver, WorktreeFate,
+    RunReport, Skips, Stage, StartRequest, Submission, TextError, TextField, ThreadState, Waiver,
+    WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -679,6 +680,14 @@ enum OpDto<'a> {
     Ruling {
         quote: S<'a>,
     },
+    StartRequested {
+        agent: S<'a>,
+        model: S<'a>,
+    },
+    StartRequestCancelled {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: O<'a>,
+    },
     Lww {
         won_at: S<'a>,
         lost_at: S<'a>,
@@ -908,6 +917,13 @@ fn op_dto<'e>(
             reason: b(reason),
         },
         Op::Ruling { quote } => D::Ruling { quote: b(quote) },
+        Op::StartRequested { agent, model } => D::StartRequested {
+            agent: b(agent.as_str()),
+            model: b(model.as_str()),
+        },
+        Op::StartRequestCancelled { reason } => D::StartRequestCancelled {
+            reason: ob(reason.as_deref()),
+        },
         Op::Lww(x) => D::Lww {
             won_at: t(x.won_at),
             lost_at: t(x.lost_at),
@@ -1171,6 +1187,13 @@ fn op_model(
         },
         D::Ruling { quote } => Op::Ruling {
             quote: quote.text(check_quote)?,
+        },
+        D::StartRequested { agent, model } => Op::StartRequested {
+            agent: agent.val(parse_agent_name)?,
+            model: model.val(parse_model_name)?,
+        },
+        D::StartRequestCancelled { reason } => Op::StartRequestCancelled {
+            reason: otext(reason, check_reason)?,
         },
         D::Lww {
             won_at,
@@ -1980,6 +2003,15 @@ struct StateDto<'a> {
     qa: Option<QaDto<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pr: Option<PrDto<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_request: Option<StartRequestDto<'a>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct StartRequestDto<'a> {
+    by: S<'a>,
+    at: S<'a>,
 }
 
 /// Renders `state.json`: pretty, 2-space indent, trailing LF.
@@ -2041,11 +2073,18 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         merged: p.merged.as_ref().map(|x| o(x)),
         cleanup_done: p.cleanup_done,
     });
+    let start_request = opt(item.start_request, |r| {
+        Ok(StartRequestDto {
+            by: actor_text(&item.actors, r.by)?,
+            at: t(r.at),
+        })
+    })?;
     let x = StateDto {
         docs: item.docs.as_deref().map(docs_dto),
         review,
         qa,
         pr,
+        start_request,
     };
     serde_json::to_writer_pretty(&mut *out, &x).map_err(|_| Corruption::Json)?;
     out.push(b'\n');
@@ -2110,6 +2149,12 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             cleanup_done: p.cleanup_done,
             checks: opt(p.checks, checks_model)?,
             run_url: otext(p.run_url, check_url)?,
+        })
+    })?;
+    item.start_request = opt(x.start_request, |r| {
+        Ok(StartRequest {
+            by: actors.resolve(&r.by.0)?,
+            at: r.at.time()?,
         })
     })?;
     Ok(())
@@ -2417,6 +2462,7 @@ mod tests {
             relates_to: Box::new([]),
             outcome: None,
             history: History::new(),
+            start_request: None,
         }
     }
 

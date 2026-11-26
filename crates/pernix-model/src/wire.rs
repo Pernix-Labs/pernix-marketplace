@@ -339,10 +339,12 @@ pub enum CmdTag {
     Pause,
     Resume,
     RecordRuling,
+    RequestStart,
+    CancelStartRequest,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::RecordRuling as usize + 1;
+    pub const COUNT: usize = Self::CancelStartRequest as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -390,6 +392,8 @@ impl CmdTag {
         Self::Pause,
         Self::Resume,
         Self::RecordRuling,
+        Self::RequestStart,
+        Self::CancelStartRequest,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -439,6 +443,8 @@ impl CmdTag {
             K::Pause { .. } => Self::Pause,
             K::Resume => Self::Resume,
             K::RecordRuling { .. } => Self::RecordRuling,
+            K::RequestStart => Self::RequestStart,
+            K::CancelStartRequest { .. } => Self::CancelStartRequest,
         }
     }
 }
@@ -483,6 +489,9 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub skips: Option<Skips>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub liveness: Option<LivenessState>,
 }
 
 /// Seal state of the item's committed files (P3 seals).
@@ -553,6 +562,18 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub tampered: Option<Vec<SealPathView<'a>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub start_request: Option<StartRequestView<'a>>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct StartRequestView<'a> {
+    #[serde(borrow)]
+    pub by: ActorView<'a>,
+    pub at: Millis,
 }
 
 /// One history event, ordered by `(at, file order)` (R3.3).
@@ -721,6 +742,131 @@ pub struct AssignmentView<'a> {
     pub last_pushed: Option<GitSha>,
     pub pause: Option<Cow<'a, Pause>>,
     pub worktree_fate: Option<Cow<'a, WorktreeFate>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub liveness: Option<LivenessView>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LivenessState {
+    Working,
+    Idle,
+    Blocked,
+    Gone,
+    Unknown,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LivenessView {
+    pub state: LivenessState,
+    pub since: Millis,
+    pub heartbeat: Option<Millis>,
+    pub observed_age_ms: Option<u64>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct AgentMatrixView<'a> {
+    #[serde(borrow)]
+    pub agents: Vec<AgentEntryView<'a>>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct AgentEntryView<'a> {
+    pub name: &'a str,
+    #[serde(borrow)]
+    pub models: Vec<ModelEntryView<'a>>,
+    pub efforts: Vec<Effort>,
+    pub pass_effort: bool,
+    pub stages: Vec<Status>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ModelEntryView<'a> {
+    pub name: &'a str,
+    pub worker_start: Option<&'a str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartFlowRequest {
+    pub key: IdemKey,
+    pub capacity_override: Option<Box<str>>,
+    #[serde(flatten)]
+    pub phase: StartPhase,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "phase",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum StartPhase {
+    Check,
+    Record {
+        lease: Option<Box<str>>,
+        receipt: StartReceipt,
+    },
+    Abort {
+        lease: Box<str>,
+        reason: StartAbort,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartAbort {
+    OrcaMissing,
+    Failed,
+    Timeout,
+    BadReceipt,
+    PromptFile,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartReceipt {
+    pub dispatch: DispatchId,
+    pub task: TaskId,
+    pub terminal: Handle,
+    pub state: Box<str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartPlan {
+    pub item: ItemId,
+    pub lease: Box<str>,
+    pub agent: Box<str>,
+    pub model: Box<str>,
+    pub worker_model: Option<Box<str>>,
+    pub effort: Option<Effort>,
+    pub pass_effort: bool,
+    pub repo_path: Box<str>,
+    pub placement: Placement,
+    pub base_branch: Option<Box<str>>,
+    pub name: Box<str>,
+    pub task_title: Box<str>,
+    pub prompt: Box<str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Placement {
+    NewChild,
+    NewTopLevel,
 }
 
 /// `pernix_rules::MoveOption` as data (model cannot depend on rules).
@@ -1420,7 +1566,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 44);
+        assert_eq!(CmdTag::COUNT, 46);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

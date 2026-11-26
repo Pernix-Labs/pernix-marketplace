@@ -732,6 +732,9 @@ fn variant(k: &CommandKind) -> usize {
         C::Pause { .. } => 40,
         C::Resume => 41,
         C::RecordRuling { .. } => 42,
+        // Not generated yet (rules are a placeholder): task 3 adds them to `kind` and `VARIANTS`.
+        C::RequestStart => 43,
+        C::CancelStartRequest { .. } => 44,
     }
 }
 

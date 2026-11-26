@@ -767,6 +767,7 @@ mod tests {
             relates_to: Box::new([]),
             outcome: None,
             history: pernix_model::History::new(),
+            start_request: None,
         }
     }
 

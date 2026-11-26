@@ -232,6 +232,10 @@ pub enum CommandKind {
     RecordRuling {
         quote: Box<str>,
     },
+    RequestStart,
+    CancelStartRequest {
+        reason: Option<Box<str>>,
+    },
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).

@@ -972,6 +972,11 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             _ => Outcome::Superseded(id5(x)),
         }),
         history: History::new(),
+        // Bit 7 is above every `Stage` bit `skips` reads.
+        start_request: (h.sets.0 >> 7 == 1).then(|| StartRequest {
+            by: ar(h.created_by),
+            at: h.since,
+        }),
     };
     // One `thread-opened` per thread in vec order (load orders threads by it), then random ops.
     let key = |i: usize| parse_idem_key(&format!("k-{i}")).unwrap();

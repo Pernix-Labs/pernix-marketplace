@@ -472,6 +472,8 @@ impl Fingerprint for CommandKind {
             C::Pause { sha, note } => h.tag(40).put(sha).put(note),
             C::Resume => h.tag(41),
             C::RecordRuling { quote } => h.tag(42).put(quote),
+            C::RequestStart => h.tag(43),
+            C::CancelStartRequest { reason } => h.tag(44).put(reason),
         };
     }
 }

@@ -248,6 +248,12 @@ fn item_view<'a>(
                 note: Some("n".into()),
             })),
             worktree_fate: Some(Cow::Owned(WorktreeFate::Kept("/w/k".into()))),
+            liveness: Some(LivenessView {
+                state: LivenessState::Blocked,
+                since: Millis(5),
+                heartbeat: Some(Millis(4)),
+                observed_age_ms: None,
+            }),
         }],
         attachments: vec![AttachmentView {
             id: att(),
@@ -318,6 +324,10 @@ fn item_view<'a>(
         locks: None,
         pr_url: None,
         tampered: None,
+        start_request: Some(StartRequestView {
+            by: ActorView::Human,
+            at: Millis(6),
+        }),
     }
 }
 
@@ -603,6 +613,7 @@ fn item_board_events() {
         error: Some(TRICKY),
         moves: None,
         skips: Some(Skips::NONE.with(Stage::Qa)),
+        liveness: Some(LivenessState::Idle),
     };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
@@ -1400,4 +1411,85 @@ fn daemon_info_web_round_trip() {
         assert!(json.ends_with(&format!(r#","web":"{tag}"}}"#)), "{json}");
         roundtrip!(DaemonInfo, d);
     }
+}
+
+#[test]
+fn agent_matrix_and_start_route() {
+    roundtrip!(
+        AgentMatrixView,
+        AgentMatrixView {
+            agents: vec![AgentEntryView {
+                name: "claude",
+                models: vec![
+                    ModelEntryView {
+                        name: "opus-5.5",
+                        worker_start: Some("claude-opus-5-5"),
+                    },
+                    ModelEntryView {
+                        name: "default",
+                        worker_start: None,
+                    },
+                ],
+                efforts: vec![Effort::Low, Effort::High],
+                pass_effort: true,
+                stages: vec![Status::Specifying, Status::InProgress],
+            }],
+        }
+    );
+    let key = parse_idem_key("start-1").unwrap();
+    let receipt = StartReceipt {
+        dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
+        task: text::parse_task_id("task_0123456789ab").unwrap(),
+        terminal: parse_handle("term_0b7a11").unwrap(),
+        state: "ready".into(),
+    };
+    for phase in [
+        StartPhase::Check,
+        StartPhase::Record {
+            lease: Some("00ff00ff00ff00ff".into()),
+            receipt: receipt.clone(),
+        },
+        StartPhase::Record {
+            lease: None,
+            receipt,
+        },
+        StartPhase::Abort {
+            lease: "00ff00ff00ff00ff".into(),
+            reason: StartAbort::BadReceipt,
+        },
+    ] {
+        roundtrip!(
+            StartFlowRequest,
+            StartFlowRequest {
+                key: key.clone(),
+                capacity_override: Some(TRICKY.into()),
+                phase,
+            }
+        );
+    }
+    let v = serde_json::to_value(StartFlowRequest {
+        key,
+        capacity_override: None,
+        phase: StartPhase::Check,
+    })
+    .unwrap();
+    assert_eq!(v["phase"], "check");
+    roundtrip!(
+        StartPlan,
+        StartPlan {
+            item: item(),
+            lease: "00ff00ff00ff00ff".into(),
+            agent: "claude".into(),
+            model: "opus-5.5".into(),
+            worker_model: Some("claude-opus-5-5".into()),
+            effort: Some(Effort::Medium),
+            pass_effort: true,
+            repo_path: "/r".into(),
+            placement: Placement::NewChild,
+            base_branch: Some("main".into()),
+            name: "it_0102030405-1".into(),
+            task_title: TRICKY.into(),
+            prompt: TRICKY.into(),
+        }
+    );
 }

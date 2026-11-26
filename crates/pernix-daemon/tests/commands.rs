@@ -62,6 +62,9 @@ const TAGS: [&str; 43] = [
     "record-ruling",
 ];
 
+/// Kinds whose rules are a placeholder (refused): task 3 (assignee-start C2) moves them into `TAGS`.
+const PENDING: [&str; 2] = ["request-start", "cancel-start-request"];
+
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
 /// HTTP they have a rejection only.
 const SYSTEM_ONLY: [&str; 3] = ["record-ci", "record-conflict", "record-merged"];
@@ -307,7 +310,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     .await;
 
     // A new tag fails here until `TAGS` lists it (`Create` is the one `CmdTag` not listed).
-    assert_eq!(TAGS.len() + 1, pernix_engine::CmdTag::COUNT);
+    assert_eq!(TAGS.len() + PENDING.len() + 1, pernix_engine::CmdTag::COUNT);
     let expected: BTreeSet<String> = TAGS
         .iter()
         .filter(|t| !SYSTEM_ONLY.contains(t))

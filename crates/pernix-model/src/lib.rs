@@ -74,7 +74,7 @@ pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
 };
 pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
-pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
+pub use item::{Assignee, Dependency, Effort, Item, Outcome, StartRequest, Until};
 pub use note::{LineRange, Note, Submission};
 pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};

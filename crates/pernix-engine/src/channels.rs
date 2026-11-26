@@ -66,6 +66,11 @@ mod tests {
             assert!(ALL_CH.iter().all(|ch| set.contains(*ch)));
         }
         assert_eq!(check(&CHANNELS, CmdTag::RecordRuling, Channel::Ui), Ok(()));
+        for tag in [CmdTag::RequestStart, CmdTag::CancelStartRequest] {
+            for ch in [Channel::Ui, Channel::CliHuman, Channel::CliTerminal] {
+                assert_eq!(check(&CHANNELS, tag, ch), Ok(()));
+            }
+        }
     }
 
     #[test]

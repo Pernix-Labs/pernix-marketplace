@@ -146,7 +146,9 @@ fn daemon_verbs_are_svc_forms() {
 
 #[test]
 fn every_tag_in_exactly_one_form() {
-    for tag in CmdTag::ALL {
+    // No CLI form yet: task 9 (assignee-start C11) adds `item request-start` / `item cancel-start`.
+    let pending = [CmdTag::RequestStart, CmdTag::CancelStartRequest];
+    for tag in CmdTag::ALL.into_iter().filter(|t| !pending.contains(t)) {
         let rows: Vec<_> = FORMS.iter().filter(|f| f.tag == Some(tag)).collect();
         assert_eq!(
             rows.len(),

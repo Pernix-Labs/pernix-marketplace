@@ -139,6 +139,7 @@ pub fn create<B: Board>(
         relates_to: cmd.relates_to,
         outcome: None,
         history,
+        start_request: None,
     };
     let st = Stamp {
         at: ctx.now,

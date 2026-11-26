@@ -56,6 +56,13 @@ pub struct Item {
     pub relates_to: Box<[ItemId]>,
     pub outcome: Option<Outcome>,
     pub history: History,
+    pub start_request: Option<StartRequest>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartRequest {
+    pub by: ActorRef,
+    pub at: Millis,
 }
 
 /// `Agent(i)` indexes `Item.actors`.

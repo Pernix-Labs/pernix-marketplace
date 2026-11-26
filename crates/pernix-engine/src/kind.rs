@@ -30,7 +30,9 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::AssignmentStarted { .. }
         | Op::AssignmentEnded { .. }
         | Op::Paused { .. }
-        | Op::Resumed { .. } => K::Assign,
+        | Op::Resumed { .. }
+        | Op::StartRequested { .. }
+        | Op::StartRequestCancelled { .. } => K::Assign,
         Op::AttachmentAdded(_) | Op::DocUploaded { .. } => K::Attach,
         Op::DocSubmitted(_) | Op::DocApproved { .. } | Op::DocReset { .. } => K::Doc,
         Op::ChangesRequested { .. } => K::ChangesRequested,
@@ -74,6 +76,13 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
         Op::DocSubmitted(d) => write!(out, "{d:?} submitted"),
         Op::DocApproved { doc, .. } => write!(out, "{doc:?} approved"),
         Op::DocReset { doc, .. } => write!(out, "{doc:?} approval reset"),
+        Op::StartRequested { agent, model } => {
+            write!(out, "start requested for {agent} \u{b7} {model}")
+        }
+        Op::StartRequestCancelled { reason: Some(r) } => {
+            write!(out, "start request cancelled: {r}")
+        }
+        Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
         _ => write!(out, "{:?}", kind(op)),
     };
     clean(out);
@@ -116,6 +125,10 @@ mod tests {
             ),
             (Op::DocSubmitted(DocKind::Tasks), EventKind::Doc),
             (Op::Ruling { quote: "q".into() }, EventKind::Ruling),
+            (
+                Op::StartRequestCancelled { reason: None },
+                EventKind::Assign,
+            ),
             (
                 Op::Outcome(pernix_model::Outcome::Superseded(ItemId::from_raw([3; 5]))),
                 EventKind::Status,

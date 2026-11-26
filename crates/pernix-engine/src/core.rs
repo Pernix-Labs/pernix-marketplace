@@ -857,6 +857,7 @@ impl Core {
                 .filter(|_| human && e.error.is_none())
                 .map(|d| d.moves_h.each_ref().map(move_view)),
             skips: Some(e.skips),
+            liveness: None,
         }
     }
 
@@ -1154,6 +1155,7 @@ impl Core {
                     last_pushed: a.last_pushed,
                     pause: a.pause.as_ref().map(Cow::Borrowed),
                     worktree_fate: a.worktree_fate.as_ref().map(Cow::Borrowed),
+                    liveness: None,
                 })
                 .collect(),
             attachments: item
@@ -1280,6 +1282,7 @@ impl Core {
                     .unwrap_or_default(),
                 _ => Vec::new(),
             }),
+            start_request: None,
         }
     }
 

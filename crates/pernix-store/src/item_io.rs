@@ -421,6 +421,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         relates_to: relates_to.ok_or(missing)?,
         outcome,
         history: History::default(),
+        start_request: None,
     };
     Ok((item, rev.ok_or(missing)?, wrote.ok_or(missing)?, machine))
 }

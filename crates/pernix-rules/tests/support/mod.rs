@@ -267,6 +267,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         relates_to: Box::new([]),
         outcome: None,
         history: History::new(),
+        start_request: None,
     };
     if active_or_later {
         item.assignee = Assignee::Agent(0);

@@ -186,6 +186,14 @@ fn check<B: Board>(
         | C::EndAssignment { .. }
         | C::Pause { .. }
         | C::Resume => Plan::Assignment(assignment::check(item, kind, by, ctx)?),
+        // Placeholder until task 3 (start rules, assignee-start C2).
+        C::RequestStart | C::CancelStartRequest { .. } => {
+            return Err(RuleError::InvalidTransition {
+                ty: item.ty,
+                from: item.status,
+                to: item.status,
+            });
+        }
     })
 }
 

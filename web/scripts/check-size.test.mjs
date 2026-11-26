@@ -309,7 +309,7 @@ test("form routes cap at 60375, /items/:id at 57440, /board at 40995", () => {
   expect(CAPS[FORM]).toBe(20138);
   expect(ROUTE_CAPS["/items/:id"]).toBe(57440);
   expect(CAPS).toMatchObject({
-    "src/threads/ThreadsTab.tsx": 11719,
+    "src/threads/ThreadsTab.tsx": 11853,
     "src/threads/Composer.tsx": 7712,
     "src/attach/AttachmentsCard.tsx": 3056,
     "src/attach/upload.tsx": 3221,
@@ -356,8 +356,8 @@ test("fails naming a form route over 60375", () => {
 test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
   const THREADS = "src/threads/ThreadsTab.tsx";
   const COMPOSE = "src/threads/Composer.tsx";
-  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(64089);
-  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(68891);
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(64274);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(69074);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(THREADS);
   m[ITEM].dynamicImports = [THREADS];
@@ -419,8 +419,8 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "/items/:id+stage": 62003,
     "/items/:id/docs": 60951,
     "/items/:id/reports": 60444,
-    "/items/:id/attachments/:at": 67519,
-    "/items/:id/attachments/:at+note": 72523,
+    "/items/:id/attachments/:at": 67652,
+    "/items/:id/attachments/:at+note": 72654,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {

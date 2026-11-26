@@ -387,7 +387,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 50] = [
+pub(crate) const OP_NAMES: [&str; 52] = [
     "created",
     "status",
     "outcome",
@@ -438,6 +438,8 @@ pub(crate) const OP_NAMES: [&str; 50] = [
     "override",
     "ruling",
     "lww",
+    "start-requested",
+    "start-request-cancelled",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -494,6 +496,8 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Override { .. } => 47,
         Op::Ruling { .. } => 48,
         Op::Lww(_) => 49,
+        Op::StartRequested { .. } => 50,
+        Op::StartRequestCancelled { .. } => 51,
     };
     OP_NAMES[i]
 }
