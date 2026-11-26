@@ -39,3 +39,4 @@ run: run_3f311a80c91b
 - 2026-11-26T05:29:46Z note — foreman ruling msg_6f29e4e9d470: O1 [comment-verbosity-ok] for coord 4 + /pernix/** linguist-generated in .gitattributes; sent to ctx_2e3e87097219
 - 2026-11-26T05:30:41Z note — coord 4 failed: permission check refused .gitattributes linguist-generated edit; staged in spec-4 (17 files); ask msg_d9b8cbc96dcb
 - 2026-11-26T05:30:47Z note — coord 5 dispatched (spec-5)
+- 2026-11-26T05:30:58Z note — foreman msg_d9b8cbc96dcb: O2, drop .gitattributes line; retry coord 4 commit-only in spec-4 with [comment-verbosity-ok] at next free slot (2 live: 5, 7); accepted departures: 0.5 s probe watchdog (amendment), effective limit in deadline line
