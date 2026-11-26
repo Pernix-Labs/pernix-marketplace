@@ -198,3 +198,4 @@ run: run_5b283a995bc1
 - 2026-11-26T22:51:37Z note — 18 rework 1 merged (09b9bc4) on top of 19; verify 18 round 2 task_df6a15280a0d (ctx_6c7cd27d1d94, spec-18v2); accepted residual: lease expiry leaves stale blocked(capacity) until next rederive (closeout limit)
 - 2026-11-26T23:06:01Z verdict — coord 18 APPROVE
 - 2026-11-26T23:06:01Z note — verify 18 round 2 APPROVE on combined head (1591 tests passed)
+- 2026-11-26T23:06:09Z note — task 17 (evidence) ready but held by C until verify 19 approves: evidence must run on the final head
