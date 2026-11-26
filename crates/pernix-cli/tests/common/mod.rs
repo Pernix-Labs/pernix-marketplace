@@ -172,9 +172,14 @@ pub fn env_ref<'a>(v: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a st
 /// Started daemon over one repo `r1` bound to `alice` with fake terminals `terms`; claim-less
 /// CLI callers are `Human` (`outside_peer`). Returns the daemon and an empty fakes dir.
 pub fn world(tag: &str, terms: &[&str]) -> (Daemon, PathBuf) {
+    world_with(tag, terms, |_| {})
+}
+
+pub fn world_with(tag: &str, terms: &[&str], prep: impl FnOnce(&Daemon)) -> (Daemon, PathBuf) {
     let mut d = Daemon::new(tag);
     d.procs = Some(support::outside_peer());
     support::world::one_repo(&d, "alice", terms);
+    prep(&d);
     d.start();
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes dir");
@@ -210,6 +215,34 @@ macro_rules! roundtrip {
         );
         v
     }};
+}
+
+pub fn agents_until(d: &Daemon, fakes: &Path, mode: &str) -> serde_json::Value {
+    let t0 = Instant::now();
+    loop {
+        let out = expect(d, fakes, &[], &["--json", "agents"], 0);
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        if v["source"] == mode || t0.elapsed() > Duration::from_secs(10) {
+            return v;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub fn refuse_catalog(d: &Daemon) {
+    d.fake.script(
+        pernix_orca::Method::ModelCatalog,
+        pernix_orca::fake::Script::Error {
+            code: "fake_capability_denied".into(),
+            message: "savedOnly is not supported by this host".into(),
+        },
+    );
+}
+
+pub fn refused_reason(agent: &str) -> String {
+    format!(
+        "catalog refused by Orca for {agent}: fake_capability_denied savedOnly is not supported by this host"
+    )
 }
 
 // ---- watch (P7 task 5) ----
@@ -415,10 +448,22 @@ pub fn receipt_fixture(name: &str) -> PathBuf {
 /// The `worker-start` argv (D2) the CLI sends for a planned one-off `id` titled `title`
 /// (claude, opus-5.5, effort high, caller `00` outside the item's repo: `new-top-level`).
 pub fn worker_argv(id: &str, title: &str, repo: &Path, n: u32) -> String {
-    // `--model` is the matrix model id as-is (C1 rev 3); placeholder ids until task 10.3.
+    worker_argv_with(id, title, repo, n, Some("opus-5.5"), Some("high"))
+}
+
+pub fn worker_argv_with(
+    id: &str,
+    title: &str,
+    repo: &Path,
+    n: u32,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> String {
+    let model = model.map(|m| format!(" --model {m}")).unwrap_or_default();
+    let effort = effort.map(|e| format!(" --effort {e}")).unwrap_or_default();
     format!(
-        "orchestration worker-start --spec-file @SPEC --agent claude --model opus-5.5 \
-         --effort high --worktree new-top-level --repo path:{} --name {id}-{n} \
+        "orchestration worker-start --spec-file @SPEC --agent claude{model}{effort} \
+         --worktree new-top-level --repo path:{} --name {id}-{n} \
          --task-title {id} {title} --from {} --timeout-ms 120000 --json",
         repo.display(),
         support::world::handle(FM)
@@ -449,6 +494,10 @@ pub fn orca_starts(orca: &Path) -> Vec<(String, String, String)> {
 
 /// Human creates a Planned one-off (claude, opus-5.5, effort high); returns its id.
 pub fn planned(d: &Daemon, fakes: &Path, title: &str) -> String {
+    planned_with(d, fakes, title, "opus-5.5", "high")
+}
+
+pub fn planned_with(d: &Daemon, fakes: &Path, title: &str, model: &str, effort: &str) -> String {
     let desc = d.scratch.root.join("desc.md");
     std::fs::write(&desc, "Do the work.\n").expect("description");
     let out = expect(
@@ -472,9 +521,9 @@ pub fn planned(d: &Daemon, fakes: &Path, title: &str) -> String {
             "--agent",
             "claude",
             "--model",
-            "opus-5.5",
+            model,
             "--effort",
-            "high",
+            effort,
             "--description-file",
             desc.to_str().expect("utf-8"),
         ],

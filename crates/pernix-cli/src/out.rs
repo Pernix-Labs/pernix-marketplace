@@ -7,11 +7,11 @@ use std::io::{self, Write};
 
 use pernix_model::wire::{
     ActorView, AgentMatrixView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail,
-    Health, ItemPath, ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy,
-    ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges, SealPathView, SearchHits,
-    SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    Health, ItemPath, ItemView, LoginBound, MatrixSource, MoveVerdictView, Notes, OwnLogins,
+    PushPolicy, ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges, SealPathView,
+    SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
-use pernix_model::{FlagSet, Millis, Op, RuleError};
+use pernix_model::{Effort, FlagSet, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -128,34 +128,49 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let r: ReadMark = decode(&v)?;
             w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
-        Shape::Agents => agents(out, &decode(&v)?),
+        Shape::Agents => agents(out, &decode(&v)?, o.now),
         Shape::Other => other(out, &v),
     }
 }
 
-/// `<agent>  models: a b  efforts: low medium high[  recommended for orchestration: a]` (C11).
-fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>) -> Result<(), Local> {
-    fn names<T: Serialize>(v: &[T]) -> String {
-        if v.is_empty() {
-            return "none".into();
-        }
-        v.iter().map(name).collect::<Vec<_>>().join(" ")
-    }
+/// Source header when not `orca`, then one line per agent (C11, R12.6, D22).
+fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>, now: i64) -> Result<(), Local> {
     let mut s = String::new();
-    for a in &m.agents {
-        let models: Vec<&str> = a.models.iter().map(|x| x.name).collect();
+    if m.source != MatrixSource::Orca {
         let _ = write!(
             s,
-            "{}  models: {}  efforts: {}",
-            a.name,
-            models.join(" "),
-            names(&a.efforts)
+            "source: {} ({})",
+            name(&m.source),
+            read_age(m.read_at, now)
         );
+        if let Some(r) = &m.reason {
+            let _ = write!(s, ": {r}");
+        }
+        s.push('\n');
+    }
+    for a in &m.agents {
+        if a.models.is_empty() {
+            let _ = writeln!(s, "{}  agent only, no model/effort choice", a.name);
+            continue;
+        }
+        let models: Vec<String> = a
+            .models
+            .iter()
+            .map(|x| {
+                let e: Vec<&str> = x.efforts.iter().map(Effort::as_str).collect();
+                if e.is_empty() {
+                    format!("{} (no effort)", x.id)
+                } else {
+                    format!("{} ({})", x.id, e.join(" "))
+                }
+            })
+            .collect();
+        let _ = write!(s, "{}  models: {}", a.name, models.join(" "));
         let rec: Vec<&str> = a
             .models
             .iter()
             .filter(|x| x.recommended)
-            .map(|x| x.name)
+            .map(|x| x.id)
             .collect();
         if !rec.is_empty() {
             let _ = write!(s, "  recommended for orchestration: {}", rec.join(" "));
@@ -163,6 +178,13 @@ fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>) -> Result<(), Local> {
         s.push('\n');
     }
     w(out.write_all(s.as_bytes()))
+}
+
+fn read_age(at: Option<Millis>, now: i64) -> String {
+    at.map_or_else(
+        || "never read".into(),
+        |t| format!("read {} ago", since(now, t)),
+    )
 }
 
 /// `changed a.md, added b.md`, or `-`.
@@ -712,6 +734,18 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
             sec.age_ms.map_or_else(|| "-".into(), ms)
         );
     }
+    if let Some(a) = &s.agents {
+        let _ = write!(
+            t,
+            "agents  {}  {}",
+            name(&a.source),
+            read_age(a.read_at, now)
+        );
+        if let Some(r) = &a.reason {
+            let _ = write!(t, "  {r}");
+        }
+        t.push('\n');
+    }
     let y = &s.sync;
     let when = |m: Option<Millis>| m.map_or_else(|| "-".into(), |m| since(now, m));
     let _ = writeln!(
@@ -1049,6 +1083,7 @@ mod tests {
                 ),
             ],
             projects: None,
+            agents: None,
         };
         let body = serde_json::to_vec(&s).unwrap();
         let mut o = Vec::new();
@@ -1122,6 +1157,7 @@ mod tests {
             },
             repos: vec![],
             projects: None,
+            agents: None,
         };
         let run = |s: &SystemStatus<'_>| {
             let mut o = Vec::new();

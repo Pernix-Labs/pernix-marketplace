@@ -16,8 +16,7 @@ use pernix_engine::prompt::start_prompt;
 use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
-    AgentEntryView, AgentMatrixView, ModelEntryView, Placement, StartFlowRequest, StartPhase,
-    StartPlan, StartReceipt, VerifyReason,
+    Placement, StartFlowRequest, StartPhase, StartPlan, StartReceipt, VerifyReason,
 };
 use pernix_model::{Actor, Item};
 
@@ -29,41 +28,10 @@ use crate::routes::{json, to_json, with_core};
 /// Record phase wait for the receipt's worker or terminal row (D10).
 const RECORD_WAIT: Duration = Duration::from_secs(3);
 
-/// The core's matrix as JSON. Wire unchanged until task 10.3: agent efforts = union of its
-/// models' efforts, `workerStart` = model id.
+/// The core's matrix as JSON (C14).
 pub async fn agents(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
-    let m = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-    let v = AgentMatrixView {
-        agents: m
-            .agents()
-            .iter()
-            .map(|a| {
-                let mut efforts = Vec::new();
-                for e in a.models.iter().flat_map(|m| m.efforts.iter()) {
-                    if !efforts.contains(e) {
-                        efforts.push(*e);
-                    }
-                }
-                AgentEntryView {
-                    name: a.name.as_str(),
-                    models: a
-                        .models
-                        .iter()
-                        .map(|m| ModelEntryView {
-                            name: m.id.as_str(),
-                            worker_start: Some(m.id.as_str()),
-                            recommended: m.recommended,
-                        })
-                        .collect(),
-                    pass_effort: !efforts.is_empty(),
-                    efforts,
-                }
-            })
-            .collect(),
-    };
-    Ok(json_bytes(Bytes::from(
-        serde_json::to_vec(&v).unwrap_or_default(),
-    )))
+    let body = with_core(&c.app, |core, _| Ok(core.agents_json())).await?;
+    Ok(json_bytes(body))
 }
 
 pub async fn start(
@@ -150,7 +118,7 @@ pub async fn start(
     }
 }
 
-/// D2 inputs from the item and the matrix.
+/// D2 inputs from the item and the matrix (C14, D21, R12.8, R12.13).
 fn plan(
     matrix: &Matrix,
     item: &Item,
@@ -161,17 +129,29 @@ fn plan(
 ) -> StartPlan {
     let agent = item.agent.as_ref().map_or("", |a| a.as_str());
     let model = item.model.as_ref().map_or("", |m| m.as_str());
-    let entry = matrix.agent(agent);
+    let models = matrix.agent(agent).map_or(&[][..], |e| &e.models);
+    let worker_model = (!models.is_empty() && !model.is_empty()).then(|| model.into());
+    let listed = models.iter().find(|m| m.id.as_str() == model);
+    let pass_effort = worker_model.is_some()
+        && item
+            .effort
+            .is_some_and(|e| listed.is_some_and(|m| m.efforts.contains(&e)));
+    let effort_note = match item.effort {
+        Some(_) if !pass_effort && models.is_empty() => {
+            Some(format!("{agent} offers no model/effort choice").into())
+        }
+        Some(_) if !pass_effort => Some(format!("not in the last Orca list for {model}").into()),
+        _ => None,
+    };
     StartPlan {
         item: item.id,
         lease,
         agent: agent.into(),
         model: model.into(),
-        worker_model: entry
-            .and_then(|e| e.models.iter().find(|m| m.id.as_str() == model))
-            .map(|m| m.id.as_str().into()),
+        worker_model,
         effort: item.effort,
-        pass_effort: entry.is_some_and(|e| e.models.iter().any(|m| !m.efforts.is_empty())),
+        pass_effort,
+        effort_note,
         repo_path,
         placement,
         base_branch,
