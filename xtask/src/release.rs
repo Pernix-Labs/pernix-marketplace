@@ -249,25 +249,39 @@ fn dist(target: &str, version: &str, out: &Path) -> Result<(), String> {
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../target"));
-    let built = target_dir.join(target).join("release");
+    copy_built(
+        &target_dir.join(target).join("release"),
+        out,
+        target,
+        version,
+    )
+}
+
+/// Copies the built binaries from `built` into `out` under their asset names.
+fn copy_built(built: &Path, out: &Path, target: &str, version: &str) -> Result<(), String> {
+    // Check every built file before copying any, so a failure leaves nothing in `out`.
+    for bin in BINS {
+        let from = built.join(format!("{bin}{}", exe(target)));
+        if !from.is_file() {
+            return Err(format!("missing binary {}", from.display()));
+        }
+        if bin == "pernixd" {
+            let bytes =
+                fs::read(&from).map_err(|e| format!("cannot read {}: {e}", from.display()))?;
+            if !version_line_ok(&bytes, version) {
+                return Err(format!(
+                    "{}: version line \"pernixd {version}\" absent",
+                    from.display()
+                ));
+            }
+        }
+    }
     fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     for bin in BINS {
         let from = built.join(format!("{bin}{}", exe(target)));
         let to = out.join(asset(bin, version, target));
-        if !from.is_file() {
-            return Err(format!("missing binary {}", from.display()));
-        }
         fs::copy(&from, &to)
             .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
-        if bin == "pernixd" {
-            let bytes = fs::read(&to).map_err(|e| format!("cannot read {}: {e}", to.display()))?;
-            if !version_line_ok(&bytes, version) {
-                return Err(format!(
-                    "{}: version line \"pernixd {version}\" absent",
-                    to.display()
-                ));
-            }
-        }
     }
     Ok(())
 }
@@ -593,6 +607,41 @@ mod tests {
                 format!("bad url base {bad}")
             );
         }
+    }
+
+    #[test]
+    fn dist_bad_version_line_copies_nothing() {
+        let s = Scratch::new("dist-bad-line");
+        let (built, out) = (s.0.join("built"), s.0.join("out"));
+        fs::create_dir_all(&built).unwrap();
+        fs::write(built.join("pernix"), b"a").unwrap();
+        fs::write(built.join("pernixd"), b"pernixd 9.9.9\n").unwrap();
+        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0").unwrap_err();
+        assert!(e.ends_with("version line \"pernixd 0.1.0\" absent"), "{e}");
+        let left: Vec<_> = fs::read_dir(&out)
+            .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+            .unwrap_or_default();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// R2.6: the live-service flag reaches only the `cargo build` child; xtask spawns no `cargo test`.
+    #[test]
+    fn no_live_cargo_test() {
+        let src = include_str!("release.rs");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let flag = ["PERNIX", "LIVE", "SVC"].join("_");
+        let hits: Vec<_> = code.lines().filter(|l| l.contains(&flag)).collect();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(
+            hits[0]
+                .trim_start()
+                .starts_with(&format!(".env(\"{flag}\", \"1\")")),
+            "{hits:?}"
+        );
+        let cmd = &code[code.find("Command::new(").unwrap()..code.find(&flag).unwrap()];
+        assert!(cmd.contains("\"build\""), "{cmd}");
+        assert_eq!(code.matches("Command::new(").count(), 1);
+        assert!(!code.contains("\"test\""));
     }
 
     #[test]

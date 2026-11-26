@@ -15,6 +15,7 @@ $log = Join-Path $root 'requests.log'
 
 # Loopback HTTP server: GET /<name> serves srv/<name>; srv/<name>.drop sends half the body then closes;
 # srv/<name>.stall sends half the body then holds the connection until the .stall file is gone (60 s max).
+# srv/<name>.redirect answers 302 to the URL it holds.
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
 $port = $listener.LocalEndpoint.Port
@@ -30,7 +31,11 @@ $job = Start-ThreadJob -ArgumentList $listener, $srv, $log -ScriptBlock {
       $name = ($req -split ' ')[1].TrimStart('/')
       Add-Content -LiteralPath $log -Value $name
       $f = Join-Path $dir $name
-      if (Test-Path -LiteralPath $f -PathType Leaf) {
+      if (Test-Path -LiteralPath "$f.redirect") {
+        $to = [IO.File]::ReadAllText("$f.redirect")
+        $hd = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 302 Found`r`nLocation: $to`r`nContent-Length: 0`r`nConnection: close`r`n`r`n")
+        $s.Write($hd, 0, $hd.Length)
+      } elseif (Test-Path -LiteralPath $f -PathType Leaf) {
         $b = [IO.File]::ReadAllBytes($f)
         $n = if (Test-Path -LiteralPath "$f.drop") { [int]($b.Length / 2) } else { $b.Length }
         $hd = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: $($b.Length)`r`nConnection: close`r`n`r`n")
@@ -197,6 +202,19 @@ $cases = [ordered]@{
     try { $r = Run (Plugin '3.0.0') } finally { Remove-Item -LiteralPath (Join-Path $srv "$file.drop") }
     Check ($r.rc -eq 1) "rc $($r.rc)"
     Check ($r.out -clike "pernix: download failed for $file (*); nothing installed") "out: $($r.out)"
+    Check ((BinState $h) -ceq $was) 'bin changed'
+    Clean $h
+  }
+  'redirect to http refused' = {
+    $was = BinState $h
+    $file = "pernixd-3.0.0-$target.exe"
+    # Same listener, but not the http://127.0.0.1:<port>/ form the URL rule allows.
+    $to = "http://localhost:$port/moved-$file"
+    Copy-Item -LiteralPath (Join-Path $srv $file) -Destination (Join-Path $srv "moved-$file")
+    [IO.File]::WriteAllText((Join-Path $srv "$file.redirect"), $to)
+    try { $r = Run (Plugin '3.0.0') } finally { Remove-Item -LiteralPath (Join-Path $srv "$file.redirect"), (Join-Path $srv "moved-$file") }
+    Check ($r.rc -eq 1) "rc $($r.rc): $($r.out)"
+    Check ($r.out -ceq "pernix: refusing URL $to (https only); nothing installed") "out: $($r.out)"
     Check ((BinState $h) -ceq $was) 'bin changed'
     Clean $h
   }
