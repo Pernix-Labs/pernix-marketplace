@@ -63,3 +63,5 @@ run: run_3f311a80c91b
 - 2026-11-26T05:56:45Z worker_done — coord 6, sha 4cba73ef2242a8837ba707065978013223018540, ps1 11/11 in pinned pwsh image (amd64 emulated). Verifier judge: -PathOnly SetEnvironmentVariable rewrites User Path as REG_SZ and expands %VAR% entries (data loss for REG_EXPAND_SZ users); preferring raw HKCU:\Environment read without expansion and write preserving REG_EXPAND_SZ is a change request if you agree
 - 2026-11-26T05:56:45Z verify-minted — coord 6 round 1, task task_55d95435da03
 - 2026-11-26T05:56:53Z note — coord 6 merged (4cba73e), pwsh image digest sha256:663a1728...; verify-5 round 2 dispatched; verify-6 queued
+- 2026-11-26T05:57:56Z verdict — coord 5 APPROVE
+- 2026-11-26T05:58:00Z note — coord 5 approved round 2; verify-6 dispatched
