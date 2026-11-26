@@ -1,70 +1,21 @@
-//! `pernix agents` (assignee-start R2.2): one plain line per matrix agent; `--json` decodes to
-//! `AgentMatrixView`.
+//! `pernix agents` (assignee-start R2.2, R12.6): one plain line per matrix agent, a source
+//! header when the matrix is not fresh; `--json` decodes to `AgentMatrixView`.
 
 mod common;
 
-use std::fmt::Write as _;
-
-use common::{expect, world};
-use pernix_engine::rules::matrix::Matrix;
+use common::{agents_until, expect, refuse_catalog, refused_reason, world, world_with};
 use pernix_model::wire::AgentMatrixView;
-
-/// Kebab names of unit enum values, space-joined; `none` when empty.
-fn names<T: serde::Serialize>(v: &[T]) -> String {
-    let n: Vec<String> = v
-        .iter()
-        .map(|x| {
-            serde_json::to_value(x)
-                .unwrap()
-                .as_str()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    if n.is_empty() {
-        "none".into()
-    } else {
-        n.join(" ")
-    }
-}
 
 #[test]
 fn agents_plain_and_json() {
     let (d, fakes) = world("cli-agents", &[]);
-    let matrix = Matrix::placeholder();
-    let mut want = String::new();
-    for a in matrix.agents() {
-        let models: Vec<&str> = a.models.iter().map(|m| m.id.as_str()).collect();
-        let rec: Vec<&str> = a
-            .models
-            .iter()
-            .filter(|m| m.recommended)
-            .map(|m| m.id.as_str())
-            .collect();
-        // Wire until task 10.3: agent efforts = union of its models' efforts.
-        let mut efforts = Vec::new();
-        for e in a.models.iter().flat_map(|m| m.efforts.iter()) {
-            if !efforts.contains(e) {
-                efforts.push(*e);
-            }
-        }
-        let _ = write!(
-            want,
-            "{}  models: {}  efforts: {}",
-            a.name,
-            models.join(" "),
-            names(&efforts)
-        );
-        if !rec.is_empty() {
-            let _ = write!(want, "  recommended for orchestration: {}", rec.join(" "));
-        }
-        want.push('\n');
-    }
-    assert!(
-        want.contains("recommended for orchestration: opus-5.5"),
-        "{want}"
+    let v = agents_until(&d, &fakes, "orca");
+    assert_eq!(v["source"], "orca", "{v}");
+    assert_eq!(
+        expect(&d, &fakes, &[], &["agents"], 0),
+        "claude  models: opus-5.5 (low medium high) sonnet-5.5 (low medium high)  \
+         recommended for orchestration: opus-5.5\n"
     );
-    assert_eq!(expect(&d, &fakes, &[], &["agents"], 0), want);
 
     let out = expect(&d, &fakes, &[], &["--json", "agents"], 0);
     let v = roundtrip!(AgentMatrixView<'_>, out);
@@ -74,17 +25,32 @@ fn agents_plain_and_json() {
         .iter()
         .map(|a| a["name"].as_str().unwrap())
         .collect();
-    let want: Vec<&str> = matrix.agents().iter().map(|a| a.name.as_str()).collect();
-    assert_eq!(got, want, "matrix order");
-    for (a, e) in v["agents"].as_array().unwrap().iter().zip(matrix.agents()) {
-        assert!(a.get("stages").is_none(), "{a}");
-        let rec: Vec<bool> = a["models"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["recommended"].as_bool().unwrap())
-            .collect();
-        let want: Vec<bool> = e.models.iter().map(|m| m.recommended).collect();
-        assert_eq!(rec, want, "{a}");
-    }
+    assert_eq!(got, ["claude"], "matrix order");
+    let a = &v["agents"][0];
+    assert!(a.get("stages").is_none(), "{a}");
+    let rec: Vec<bool> = a["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["recommended"].as_bool().unwrap())
+        .collect();
+    assert_eq!(rec, [true, false], "{a}");
+    assert!(v["reason"].is_null() && v["readAt"].is_i64(), "{v}");
+}
+
+#[test]
+fn agents_fallback_line() {
+    let (d, fakes) = world_with("cli-agents-fallback", &[], refuse_catalog);
+    let v = agents_until(&d, &fakes, "agents-only");
+    assert_eq!(v["source"], "agents-only", "{v}");
+    let out = expect(&d, &fakes, &[], &["agents"], 0);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    let header = lines[0];
+    assert!(header.starts_with("source: agents-only (read "), "{out}");
+    assert!(
+        header.ends_with(&format!(" ago): {}", refused_reason("claude"))),
+        "{out}"
+    );
+    assert_eq!(lines[1], "claude  agent only, no model/effort choice");
 }

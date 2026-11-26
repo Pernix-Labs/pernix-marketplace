@@ -246,7 +246,7 @@ pub async fn ack(app: &Arc<App>, who: Who, body: Bytes) -> Result<Response, Opti
 }
 
 /// Feeds every Orca change (terminals, inbox, runs, workers) to the watch registry (DW7) and,
-/// when terminals, workers or agents changed, to the liveness join (C5).
+/// when terminals, workers or agents changed, to the liveness join (C5); matrix sync (C14).
 pub async fn orca_changes(core: Arc<Mutex<Core>>, shared: Arc<Shared>) {
     let mut last: Option<Arc<Published>> = None;
     loop {
@@ -259,6 +259,7 @@ pub async fn orca_changes(core: Arc<Mutex<Core>>, shared: Arc<Shared>) {
         let join = last.as_ref().is_none_or(|l| liveness::joins(l, &p));
         last = Some(Arc::clone(&p));
         if pool(&core, move |c| {
+            c.sync_matrix(&p);
             c.watch_orca(&p.snap, &p.terms);
             if join {
                 c.observe_orca(&p);

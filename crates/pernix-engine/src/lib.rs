@@ -1,6 +1,7 @@
 //! Pernix engine: commands, event log, subscriptions, liveness.
 
 pub mod board;
+pub mod catalog;
 pub mod channels;
 pub mod ci;
 pub mod clock;

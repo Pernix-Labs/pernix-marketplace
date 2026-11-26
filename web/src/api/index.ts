@@ -73,6 +73,8 @@ export type * from "./LoginsRequest";
 export type * from "./LwwLoss";
 export type * from "./MailView";
 export type * from "./MarkRead";
+export type * from "./MatrixSource";
+export type * from "./MatrixStatusView";
 export type * from "./MediaType";
 export type * from "./MethodReason";
 export type * from "./Millis";

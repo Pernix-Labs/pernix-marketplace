@@ -70,7 +70,7 @@ impl Matrix {
         }
     }
 
-    /// The pre-Orca content: claude with `opus-5.5` and `sonnet-5.5`, efforts low/medium/high.
+    /// Test fixture only: never used by the daemon (claude; opus-5.5, sonnet-5.5; low/medium/high).
     pub fn placeholder() -> Matrix {
         let model = |id: &str, is_default| {
             Some(ModelEntry {

@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use pernix_model::error::PreFailure;
 use pernix_model::text::{DispatchId, check_reason, parse_idem_key};
 use pernix_model::wire::{
     Applied, Error, ErrorDetail, ErrorKind, StartAbort, StartFlowRequest, StartPhase, StartPlan,
@@ -224,6 +225,9 @@ pub fn run(
             return Local::Local.code();
         }
     };
+    if let (Some(e), Some(note)) = (plan.effort, plan.effort_note.as_deref()) {
+        let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
+    }
     let effort = plan
         .effort
         .filter(|_| plan.pass_effort)
@@ -467,7 +471,15 @@ fn check_refused(
 ) -> u8 {
     let open = rule_is(body, |r| matches!(r, RuleError::AssignmentOpen));
     if !open || global.json {
-        return start_refused(id, head, body, global, out, err);
+        let code = start_refused(id, head, body, global, out, err);
+        let missing = rule_is(
+            body,
+            |r| matches!(r, RuleError::Preconditions(p) if p.primary == PreFailure::ModelMissing),
+        );
+        if missing && !global.json {
+            model_fix(d, id, err);
+        }
+        return code;
     }
     let assigned = !restart
         && d.call(Method::Get, &format!("/api/items/{id}"), &[], false, err)
@@ -489,6 +501,65 @@ fn check_refused(
         )
     };
     exit::code(ErrorKind::Rule)
+}
+
+/// What Orca lists and the one edit that fixes a `ModelMissing` refusal (FD6 O2, R12.12).
+fn model_fix(d: &Daemon<'_>, id: ItemId, err: &mut dyn Write) {
+    let get = |path: &str| {
+        d.call(Method::Get, path, &[], false, &mut io::sink())
+            .ok()
+            .filter(|(h, _)| h.status == 200)
+            .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok())
+    };
+    let (Some(item), Some(m)) = (get(&format!("/api/items/{id}")), get("/api/agents")) else {
+        return;
+    };
+    let (agent, model) = (&item["agent"], &item["model"]);
+    let Some(a) = m["agents"]
+        .as_array()
+        .and_then(|v| v.iter().find(|a| a["name"] == *agent))
+    else {
+        return;
+    };
+    let models = a["models"].as_array().map_or(&[][..], Vec::as_slice);
+    let strs = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .map(|v| {
+                v.iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (line, flag, listed) = match models.iter().find(|x| x["id"] == *model) {
+        None => (
+            format!(
+                "models Orca lists for {}",
+                agent.as_str().unwrap_or_default()
+            ),
+            "--model",
+            models
+                .iter()
+                .filter_map(|x| x["id"].as_str().map(str::to_owned))
+                .collect(),
+        ),
+        Some(x) => (
+            format!(
+                "efforts Orca lists for {}",
+                model.as_str().unwrap_or_default()
+            ),
+            "--effort",
+            strs(&x["efforts"]),
+        ),
+    };
+    let first = listed.first().map_or("none", String::as_str);
+    let all = if listed.is_empty() {
+        "none".into()
+    } else {
+        listed.join(" ")
+    };
+    let _ = writeln!(err, "{line}: {all}");
+    let _ = writeln!(err, "fix: pernix item edit {id} {flag} {first}");
 }
 
 /// An error answer printed like other commands; returns its exit code.

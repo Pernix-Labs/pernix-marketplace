@@ -774,9 +774,24 @@ pub struct LivenessView {
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MatrixSource {
+    Orca,
+    AgentsOnly,
+    Stale,
+    Unavailable,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct AgentMatrixView<'a> {
+    pub source: MatrixSource,
+    pub read_at: Option<Millis>,
+    #[serde(borrow)]
+    pub reason: Option<Cow<'a, str>>,
     #[serde(borrow)]
     pub agents: Vec<AgentEntryView<'a>>,
 }
@@ -788,19 +803,34 @@ pub struct AgentMatrixView<'a> {
 pub struct AgentEntryView<'a> {
     pub name: &'a str,
     #[serde(borrow)]
+    pub label: Cow<'a, str>,
+    pub is_default: bool,
+    #[serde(borrow)]
     pub models: Vec<ModelEntryView<'a>>,
-    pub efforts: Vec<Effort>,
-    pub pass_effort: bool,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ModelEntryView<'a> {
-    pub name: &'a str,
-    pub worker_start: Option<&'a str>,
+    pub id: &'a str,
+    #[serde(borrow)]
+    pub label: Cow<'a, str>,
+    pub is_default: bool,
+    pub efforts: Vec<Effort>,
     pub recommended: bool,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct MatrixStatusView<'a> {
+    pub source: MatrixSource,
+    pub read_at: Option<Millis>,
+    #[serde(borrow)]
+    pub reason: Option<Cow<'a, str>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -862,6 +892,9 @@ pub struct StartPlan {
     pub worker_model: Option<Box<str>>,
     pub effort: Option<Effort>,
     pub pass_effort: bool,
+    /// Effort set but not passed: why (D21).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort_note: Option<Box<str>>,
     pub repo_path: Box<str>,
     pub placement: Placement,
     pub base_branch: Option<Box<str>>,
@@ -1226,6 +1259,9 @@ pub struct SystemStatus<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub projects: Option<Vec<ProjectRow<'a>>>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub agents: Option<MatrixStatusView<'a>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

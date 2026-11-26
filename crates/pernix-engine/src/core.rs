@@ -22,7 +22,7 @@ use pernix_model::{
     IdemKey, Item, ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role,
     RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
-use pernix_rules::matrix::Matrix;
+use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
     DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
@@ -30,6 +30,7 @@ use pernix_store::{
 };
 
 use crate::board::{self, IndexBoard};
+use crate::catalog;
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
 use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
 use crate::clock::{Clock, Entropy};
@@ -197,6 +198,8 @@ pub struct Core {
     leases: Leases,
     /// Agent matrix every rules call reads (D14).
     matrix: Arc<Matrix>,
+    agents_json: bytes::Bytes,
+    matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
 }
 
 /// What the start check phase hands the route (C8): the item and its repo slot.
@@ -375,6 +378,7 @@ impl Core {
     pub fn open(cfg: Config, roots: &[Root], boot: u64) -> Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
+        let matrix = catalog::load(&cfg.data, cfg.clock.now());
         let mut core = Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -391,8 +395,9 @@ impl Core {
             open: Vec::new(),
             live: LiveTracker::default(),
             leases: Leases::default(),
-            // replaced by the Orca-read matrix in task 10.3
-            matrix: Arc::new(Matrix::placeholder()),
+            agents_json: catalog::json(&matrix).into(),
+            matrix: Arc::new(matrix),
+            matrix_in: None,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -751,9 +756,9 @@ impl Core {
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         let (_, item) = self.load(id)?;
-        // Unset since the check: `unknown` reaches the rules, which refuse on AgentSet / ModelSet.
+        // Unset since the check: `unknown` reaches the rules; no model (R12.7) -> `default`.
         let agent = item.agent.or_else(|| AgentName::new("unknown"));
-        let model = item.model.or_else(|| ModelName::new("unknown"));
+        let model = item.model.or_else(|| ModelName::new("default"));
         let (Some(agent), Some(model)) = (agent, model) else {
             return Err(CoreError::BadRequest("agent"));
         };
@@ -2090,12 +2095,53 @@ impl Core {
         f
     }
 
-    /// Open agent assignments the liveness join reads (R6.9).
     /// The agent matrix the rules check against (D14).
     pub fn matrix(&self) -> &Arc<Matrix> {
         &self.matrix
     }
 
+    pub fn agents_json(&self) -> bytes::Bytes {
+        self.agents_json.clone()
+    }
+
+    /// Rebuilds the matrix on a catalog or Orca up/down change (C14, R12.4); else no allocation.
+    pub fn sync_matrix(&mut self, p: &Published) {
+        let up = crate::orca::up(&p.state);
+        let cat = &p.snap.catalog;
+        if let Some((rows, was_up)) = &self.matrix_in
+            && Arc::ptr_eq(rows, &cat.rows)
+            && *was_up == up
+        {
+            return;
+        }
+        self.matrix_in = Some((Arc::clone(&cat.rows), up));
+        let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
+        let next = match cat.read_at {
+            Some(at) if up => {
+                let ago = i64::try_from(mono.saturating_sub(at)).unwrap_or(i64::MAX);
+                let (m, log) = catalog::build(&cat.rows, Millis(now.0.saturating_sub(ago)));
+                for l in log {
+                    eprintln!("pernixd: {l}");
+                }
+                if m.source == MatrixSource::Orca
+                    && m.agents != self.matrix.agents
+                    && let Err(e) = catalog::save(&self.cfg.data, &m)
+                {
+                    eprintln!("pernixd: agent matrix {}: {e}", catalog::FILE);
+                }
+                m
+            }
+            _ if up => return,
+            _ => match self.matrix.source {
+                MatrixSource::Orca | MatrixSource::AgentsOnly => catalog::stale(&self.matrix, now),
+                MatrixSource::Stale | MatrixSource::Unavailable => return,
+            },
+        };
+        self.agents_json = catalog::json(&next).into();
+        self.matrix = Arc::new(next);
+    }
+
+    /// Open agent assignments the liveness join reads (R6.9).
     pub fn open_assignments(&self) -> &[Open] {
         &self.open
     }

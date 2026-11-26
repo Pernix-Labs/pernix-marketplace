@@ -6,10 +6,12 @@ mod common;
 use std::path::Path;
 
 use common::support::Daemon;
+use common::support::serve_catalog;
 use common::support::world::handle;
 use common::{
-    FM, WORKER, WORKTREE, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts, pernix,
-    planned, prompt_files, receipt_fixture, show, start_world, start_world_with, worker_argv,
+    FM, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts,
+    pernix, planned, planned_with, prompt_files, receipt_fixture, refuse_catalog, show,
+    start_world, start_world_with, worker_argv, worker_argv_with,
 };
 use pernix_cli::start::Started;
 use serde_json::Value;
@@ -609,4 +611,164 @@ fn repo_is_registered_root_from_worktree() {
         "{got}"
     );
     assert!(!got.contains(&child), "worktree path sent: {got}");
+}
+
+fn orca_log(orca: &Path) -> String {
+    std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.log")).unwrap_or_default()
+}
+
+fn restart_with(d: &mut Daemon, fakes: &Path, models: &[(&str, &[&str])]) {
+    d.stop();
+    serve_catalog(&d.fixtures, &["claude"], models);
+    d.start();
+    let v = agents_until(d, fakes, "orca");
+    assert_eq!(v["agents"][0]["models"][0]["id"], models[0].0, "{v}");
+}
+
+#[test]
+fn fallback_start_agent_only() {
+    let (d, fakes, orca, main) = start_world_with("start-fallback", |d, _| refuse_catalog(d));
+    let v = agents_until(&d, &fakes, "agents-only");
+    assert_eq!(v["agents"][0]["models"], serde_json::json!([]), "{v}");
+    let id = planned(&d, &fakes, "Fallback");
+    let argv = worker_argv_with(&id, "Fallback", &main, 1, None, None);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("effort high not passed: claude offers no model/effort choice"),
+        "{err}"
+    );
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let spec = starts[0]
+        .0
+        .split(' ')
+        .skip_while(|a| *a != "--spec-file")
+        .nth(1)
+        .unwrap();
+    assert_eq!(starts[0].0.replace(spec, "@SPEC"), argv);
+    let item = show(&d, &fakes, &id);
+    assert_eq!(
+        item["assignments"][0]["actor"]["agent"]["model"],
+        "opus-5.5"
+    );
+}
+
+#[test]
+fn unlisted_model_prints_fix() {
+    let (mut d, fakes, orca, _) = start_world("start-unlisted-model");
+    let id = planned(&d, &fakes, "Unlisted");
+    let lmh: &[&str] = &["low", "medium", "high"];
+    restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 10, "{out}{err}");
+    assert!(err.starts_with("rule: "), "{err}");
+    assert!(
+        err.contains("\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!("fix: pernix item edit {id} --model sonnet-5.5\n")),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+#[test]
+fn unlisted_effort_prints_fix() {
+    let (mut d, fakes, orca, _) = start_world("start-unlisted-effort");
+    let a = planned(&d, &fakes, "Effort A");
+    let b = planned_with(&d, &fakes, "Effort B", "sonnet-5.5", "high");
+    restart_with(
+        &mut d,
+        &fakes,
+        &[("opus-5.5", &["low", "xhigh"]), ("sonnet-5.5", &[])],
+    );
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &a]);
+    assert_eq!(code, 10, "{err}");
+    assert!(
+        err.contains("\nefforts Orca lists for opus-5.5: low xhigh\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!("fix: pernix item edit {a} --effort low\n")),
+        "{err}"
+    );
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &b]);
+    assert_eq!(code, 10, "{err}");
+    assert!(
+        err.contains("\nefforts Orca lists for sonnet-5.5: none\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!("fix: pernix item edit {b} --effort none\n")),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+}
+
+#[test]
+fn stale_effort_passed_or_omitted() {
+    use pernix_orca::Method;
+    use pernix_orca::fake::Script;
+    let (d, fakes, orca, main) = start_world_with("start-effort-fallback", |d, _| {
+        let lmh: &[&str] = &["low", "medium", "high"];
+        serve_catalog(&d.fixtures, &["claude", "codex"], &[("opus-5.5", lmh)]);
+        for _ in 0..16 {
+            let own = "agentSession.modelCatalog.json".into();
+            d.fake.script(Method::ModelCatalog, Script::Fixture(own));
+            d.fake.script(
+                Method::ModelCatalog,
+                Script::Error {
+                    code: "fake_capability_denied".into(),
+                    message: "savedOnly is not supported by this host".into(),
+                },
+            );
+        }
+    });
+    let v = agents_until(&d, &fakes, "agents-only");
+    assert_eq!(v["source"], "agents-only", "{v}");
+    let env = fm_env(&d, Some(&orca));
+    let listed = planned(&d, &fakes, "Listed");
+    let argv = worker_argv(&listed, "Listed", &main, 1);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &listed]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("not passed"), "{err}");
+
+    let other = planned_with(&d, &fakes, "Other", "opus-5.5", "xhigh");
+    let argv = worker_argv_with(&other, "Other", &main, 1, Some("opus-5.5"), None);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &other]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("effort xhigh not passed: not in the last Orca list for opus-5.5\n"),
+        "{err}"
+    );
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 2, "{starts:?}");
+    for ((a, _, _), want) in starts
+        .iter()
+        .zip([worker_argv(&listed, "Listed", &main, 1), argv])
+    {
+        let spec = a
+            .split(' ')
+            .skip_while(|x| *x != "--spec-file")
+            .nth(1)
+            .unwrap();
+        assert_eq!(a.replace(spec, "@SPEC"), want);
+    }
 }

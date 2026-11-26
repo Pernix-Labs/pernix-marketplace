@@ -729,6 +729,11 @@ fn system_status() {
                 name: "n",
             },
         ]),
+        agents: Some(MatrixStatusView {
+            source: MatrixSource::AgentsOnly,
+            read_at: Some(Millis(8)),
+            reason: Some(Cow::Borrowed(TRICKY)),
+        }),
     };
     roundtrip!(
         SystemStatus,
@@ -749,6 +754,7 @@ fn system_status() {
         SystemStatus,
         SystemStatus {
             projects: None,
+            agents: None,
             ..status(OrcaStateView::Unsupported {
                 app_version: None,
                 reasons: vec![mr],
@@ -1416,28 +1422,72 @@ fn daemon_info_web_round_trip() {
 
 #[test]
 fn agent_matrix_and_start_route() {
-    roundtrip!(
-        AgentMatrixView,
-        AgentMatrixView {
-            agents: vec![AgentEntryView {
+    let matrix = |source, reason: Option<&'static str>| AgentMatrixView {
+        source,
+        read_at: Some(Millis(5)),
+        reason: reason.map(Cow::Borrowed),
+        agents: vec![
+            AgentEntryView {
                 name: "claude",
+                label: Cow::Borrowed(TRICKY),
+                is_default: true,
                 models: vec![
                     ModelEntryView {
-                        name: "opus-5.5",
-                        worker_start: Some("claude-opus-5-5"),
+                        id: "claude-opus-5-5",
+                        label: Cow::Borrowed("Opus 5.5"),
+                        is_default: true,
+                        efforts: vec![Effort::Low, Effort::parse("xhigh").unwrap()],
                         recommended: true,
                     },
                     ModelEntryView {
-                        name: "default",
-                        worker_start: None,
+                        id: "haiku-5-5",
+                        label: Cow::Borrowed("Haiku"),
+                        is_default: false,
+                        efforts: vec![],
                         recommended: false,
                     },
                 ],
-                efforts: vec![Effort::Low, Effort::High],
-                pass_effort: true,
-            }],
-        }
+            },
+            AgentEntryView {
+                name: "opencode",
+                label: Cow::Borrowed("opencode"),
+                is_default: false,
+                models: vec![],
+            },
+        ],
+    };
+    roundtrip!(AgentMatrixView, matrix(MatrixSource::Orca, None));
+    roundtrip!(
+        AgentMatrixView,
+        matrix(MatrixSource::AgentsOnly, Some(TRICKY))
     );
+    let v = serde_json::to_value(matrix(MatrixSource::Orca, None)).unwrap();
+    assert_eq!(v["source"], "orca");
+    assert_eq!(v["readAt"], 5);
+    assert!(v["reason"].is_null() && v.get("reason").is_some(), "{v}");
+    assert_eq!(v["agents"][0]["isDefault"], true);
+    assert_eq!(v["agents"][0]["models"][0]["efforts"][1], "xhigh");
+    assert!(v["agents"][0].get("efforts").is_none(), "{v}");
+    assert!(
+        v["agents"][0]["models"][0].get("workerStart").is_none(),
+        "{v}"
+    );
+    for (s, w) in [
+        (MatrixSource::Orca, "orca"),
+        (MatrixSource::AgentsOnly, "agents-only"),
+        (MatrixSource::Stale, "stale"),
+        (MatrixSource::Unavailable, "unavailable"),
+    ] {
+        assert_eq!(serde_json::to_value(s).unwrap(), w);
+        roundtrip!(
+            MatrixStatusView,
+            MatrixStatusView {
+                source: s,
+                read_at: None,
+                reason: Some(Cow::Borrowed(TRICKY)),
+            }
+        );
+    }
     let key = parse_idem_key("start-1").unwrap();
     let receipt = StartReceipt {
         dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
@@ -1489,9 +1539,29 @@ fn agent_matrix_and_start_route() {
             worker_model: Some("claude-opus-5-5".into()),
             effort: Some(Effort::Medium),
             pass_effort: true,
+            effort_note: None,
             repo_path: "/r".into(),
             placement: Placement::NewChild,
             base_branch: Some("main".into()),
+            name: "it_0102030405-1".into(),
+            task_title: TRICKY.into(),
+            prompt: TRICKY.into(),
+        }
+    );
+    roundtrip!(
+        StartPlan,
+        StartPlan {
+            item: item(),
+            lease: "00ff00ff00ff00ff".into(),
+            agent: "opencode".into(),
+            model: "".into(),
+            worker_model: None,
+            effort: Some(Effort::High),
+            pass_effort: false,
+            effort_note: Some(TRICKY.into()),
+            repo_path: "/r".into(),
+            placement: Placement::NewTopLevel,
+            base_branch: None,
             name: "it_0102030405-1".into(),
             task_title: TRICKY.into(),
             prompt: TRICKY.into(),
