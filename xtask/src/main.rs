@@ -65,11 +65,67 @@ fn gen_ts() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    const COMMITTED: &str = include_str!("../../src/pernix/bin/manifest.txt");
+
+    /// Manifest version as (major, minor, patch), or the first bad line (design `manifest.txt`).
+    fn parse(m: &str) -> Result<(u64, u64, u64), String> {
+        let mut lines = m.split_terminator('\n');
+        if lines.next() != Some("format 1") {
+            return Err("format".into());
+        }
+        let v = lines
+            .next()
+            .and_then(|l| l.strip_prefix("version "))
+            .ok_or("version")?;
+        let n: Vec<u64> = v
+            .split('.')
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .map_err(|_| v)?;
+        let [a, b, c] = n[..] else {
+            return Err(v.into());
+        };
+        for l in lines {
+            let ok = match l.split(' ').collect::<Vec<_>>()[..] {
+                ["asset", t, bin, name, sha, url] => {
+                    [t, bin, name, url]
+                        .iter()
+                        .all(|f| !f.is_empty() && !f.contains(char::is_whitespace))
+                        && sha.len() == 64
+                        && sha
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                }
+                _ => false,
+            };
+            if !ok {
+                return Err(l.into());
+            }
+        }
+        Ok((a, b, c))
+    }
+
     #[test]
-    fn version_matches_plugin() {
-        assert_eq!(
-            include_str!("../../src/pernix/VERSION").trim(),
-            env!("CARGO_PKG_VERSION")
+    fn committed_manifest_parses() {
+        parse(COMMITTED).unwrap();
+        parse(include_str!("../../tests/fixtures/release/manifest.txt")).unwrap();
+        let bad_hex = format!(
+            "format 1\nversion 0.1.0\nasset t pernix n {} https://x\n",
+            "A".repeat(64)
         );
+        assert!(parse(&bad_hex).is_err());
+        assert!(parse("format 2\nversion 0.1.0\n").is_err());
+        assert!(parse("format 1\nversion 0.1.0\nextra\n").is_err());
+    }
+
+    #[test]
+    fn manifest_version_not_above_workspace() {
+        let ws = parse(&format!(
+            "format 1\nversion {}\n",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .unwrap();
+        assert!(parse(COMMITTED).unwrap() <= ws);
+        assert_eq!(parse("format 1\nversion 0.0.0\n"), Ok((0, 0, 0)));
     }
 }
