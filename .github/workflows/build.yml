@@ -9,10 +9,11 @@ jobs:
         with:
           node-version: '22.18.0'
       - run: sudo apt-get install -y jq
-      - run: node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs
+      - run: node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs
       - run: node scripts/build.mjs --check
       - run: sh scripts/install.sh --check-tools
       - run: sh -n scripts/install.sh
+      - run: sh -n src/pernix/bin/pernix-bootstrap
   cargo:
     name: cargo (${{ matrix.os }})
     permissions:
