@@ -48,3 +48,6 @@ run: run_3f311a80c91b
 - 2026-11-26T05:37:23Z note — coord 4 merged (5b048b3); verify-4 dispatched; queue: verify-5, coord 6
 - 2026-11-26T05:42:24Z rework-minted — coord 4 round 1, task task_d565ae3f1c48
 - 2026-11-26T05:42:34Z note — verify-4 REJECT (foreground deadline line lost); rework task_d565ae3f1c48 dispatched; cygpath PERNIX_BIN note deferred to closeout unproven list
+- 2026-11-26T05:46:01Z worker_done — coord 4, sha bbfe85200b8c15b015e4599803a95de2a068b155, rework 1: say to saved fd 3, foreground deadline test
+- 2026-11-26T05:46:01Z verify-minted — coord 4 round 2, task task_5eda01a597b6
+- 2026-11-26T05:46:14Z note — coord 4 rework merged (bbfe852); verify-4 round 2 dispatched
