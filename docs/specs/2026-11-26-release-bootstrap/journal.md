@@ -26,3 +26,7 @@ run: run_3f311a80c91b
 - 2026-11-26T05:02:56Z note — coord 2 merged; verify task_225be97fb9ce dispatched
 - 2026-11-26T05:04:47Z worker_done — coord 1, sha 5f5ac519d8d9523641d65c4ec96898e366c37198, xtask release cmds, 15 unit + 5 cli
 - 2026-11-26T05:04:48Z verify-minted — coord 1 round 1, task task_1712050afdb6
+- 2026-11-26T05:05:11Z verdict — coord 2 APPROVE
+- 2026-11-26T05:05:21Z note — coord 2 approved; coord 7 dispatched (spec-7)
+- 2026-11-26T05:07:04Z verdict — coord 1 APPROVE
+- 2026-11-26T05:07:04Z note — verifier 1 nits for review round: release.rs:260-268 leaves copied asset in --out on version-line failure; xtask/tests/cli.rs:62 comment inaccurate
