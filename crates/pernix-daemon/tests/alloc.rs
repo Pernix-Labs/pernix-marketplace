@@ -17,6 +17,7 @@ use std::time::Duration;
 use http_body_util::BodyExt as _;
 use pernix_engine::core::RepoState;
 use pernix_engine::events::EventLog;
+use pernix_engine::liveness;
 use pernix_engine::model::text::{parse_idem_key, parse_project_key, parse_repo_key};
 use pernix_engine::model::wire::{BoardQuery, UiState};
 use pernix_engine::model::{
@@ -594,6 +595,20 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         thread: std::thread::current(),
         orca_changed: tokio::sync::Notify::new(),
     };
+    // R6.8: an open agent assignment for the liveness join.
+    let (mut core, _main, _clock, _, id) = world(&s, false);
+    let start = serde_json::json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/a2",
+        "actor": actor("a2")}}});
+    let steps = [
+        serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        mv("planned"),
+        start,
+    ];
+    for (n, kind) in steps.into_iter().enumerate() {
+        cmd(&mut core, id, &format!("o{n}"), kind, &Actor::Human);
+    }
+    assert_eq!(core.open_assignments().len(), 1);
     // Unwatched T0 band: every 10 s step reads T0.
     const STEP: u64 = 10_000;
     let mut t = 0;
@@ -602,9 +617,15 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         t += STEP;
     }
     let before = Arc::clone(&*shared.cur.read().expect("cur"));
+    core.observe_orca(&before);
+    // The `orca_changes` loop: an unchanged step neither wakes it nor passes the join gate.
     let ((a, r), ()) = counted(|| {
         for _ in 0..100 {
             step(&mut reader, &shared, t);
+            let cur = Arc::clone(&*shared.cur.read().expect("cur"));
+            if liveness::joins(&before, &cur) {
+                core.observe_orca(&cur);
+            }
             t += STEP;
         }
     });

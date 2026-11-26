@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use pernix_engine::Core;
 use pernix_engine::journal::MailFilter;
+use pernix_engine::liveness;
 use pernix_engine::orca::{Published, Shared};
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
 use pernix_model::text::{parse_project_key, parse_repo_key};
@@ -244,8 +245,10 @@ pub async fn ack(app: &Arc<App>, who: Who, body: Bytes) -> Result<Response, Opti
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Feeds every Orca change (terminals, inbox, runs, workers) to the watch registry (DW7).
+/// Feeds every Orca change (terminals, inbox, runs, workers) to the watch registry (DW7) and,
+/// when terminals, workers or agents changed, to the liveness join (C5).
 pub async fn orca_changes(core: Arc<Mutex<Core>>, shared: Arc<Shared>) {
+    let mut last: Option<Arc<Published>> = None;
     loop {
         let p = Arc::clone(
             &shared
@@ -253,9 +256,16 @@ pub async fn orca_changes(core: Arc<Mutex<Core>>, shared: Arc<Shared>) {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        if pool(&core, move |c| c.watch_orca(&p.snap, &p.terms))
-            .await
-            .is_none()
+        let join = last.as_ref().is_none_or(|l| liveness::joins(l, &p));
+        last = Some(Arc::clone(&p));
+        if pool(&core, move |c| {
+            c.watch_orca(&p.snap, &p.terms);
+            if join {
+                c.observe_orca(&p);
+            }
+        })
+        .await
+        .is_none()
         {
             return;
         }

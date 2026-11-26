@@ -34,7 +34,9 @@ use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
+use crate::liveness::{LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
+use crate::orca::Published;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
@@ -185,6 +187,10 @@ pub struct Core {
     reads: Reads,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
     ci: Recorder,
+    /// Open agent assignments, kept on every item load that derives (R6.9).
+    open: Vec<Open>,
+    /// Liveness join state (C5), memory only.
+    live: LiveTracker,
 }
 
 /// One CI round to run off the core lock (`run`), then `Core::fold_ci`.
@@ -218,14 +224,34 @@ const TRIES: usize = 4;
 // shortcut: a post with more than 62 images gets `EntropyExhausted`; raise if P2 ever allows that many.
 const ENTROPY: usize = 5 * 64;
 
-fn obs(e: &Entry) -> Observations {
+/// Seal from the index entry; liveness, dispatch and heartbeat of the open record (C5).
+fn obs(e: &Entry, live: &LiveTracker, item: &Item) -> Observations {
+    let o = open_record(item)
+        .map(|r| live.obs(&r.dispatch))
+        .unwrap_or_default();
     Observations {
         seal: match e.seal {
             SealState::Checked(c, at) => Some((c, at)),
             SealState::Open | SealState::Unchecked => None,
         },
-        ..Observations::default()
+        ..o
     }
+}
+
+/// The record without an end (`pernix_rules` `open_assignment`).
+fn open_record(item: &Item) -> Option<&pernix_model::AssignmentRecord> {
+    item.assignments.iter().find(|r| r.end.is_none())
+}
+
+/// `item`'s open agent assignment, if any.
+fn open_of(item: &Item) -> Option<Open> {
+    let r = open_record(item)?;
+    Some(Open {
+        item: item.id,
+        dispatch: r.dispatch,
+        handle: item.actors.get(usize::from(r.actor))?.handle,
+        started: r.started,
+    })
 }
 
 fn seal_view(s: SealState) -> SealView {
@@ -327,6 +353,8 @@ impl Core {
             watch: Watch::default(),
             reads,
             ci: Recorder::default(),
+            open: Vec::new(),
+            live: LiveTracker::default(),
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -404,6 +432,7 @@ impl Core {
             }
             keep
         });
+        self.open.retain(|o| index.index(o.item).is_some());
         self.rederive(&ids, true);
         // Slots and own logins may have changed: re-note kept items so targets follow (R1.3, R1.4).
         // Only `Pr` items can be targets; the rest are dropped without a disk read (R5.1).
@@ -443,7 +472,8 @@ impl Core {
             let Ok(item) = repo.load(id) else {
                 continue;
             };
-            let mut d = derive(&item, &board, &obs(e), self.cfg.cap, now);
+            note_open(&mut self.open, &item);
+            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.cfg.cap, now);
             if !seen_too && let Some(old) = self.derived.get_mut(&id) {
                 d.seen = std::mem::take(&mut old.seen);
             }
@@ -624,8 +654,12 @@ impl Core {
         counted: bool,
         now: Millis,
     ) {
+        note_open(&mut self.open, item);
         let board = IndexBoard { index: &self.index };
-        let e = self.index.index(item.id).map(|ix| obs(self.index.get(ix)));
+        let e = self
+            .index
+            .index(item.id)
+            .map(|ix| obs(self.index.get(ix), &self.live, item));
         let d = derive(item, &board, &e.unwrap_or_default(), self.cfg.cap, now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
@@ -857,7 +891,11 @@ impl Core {
                 .filter(|_| human && e.error.is_none())
                 .map(|d| d.moves_h.each_ref().map(move_view)),
             skips: Some(e.skips),
-            liveness: None,
+            liveness: self.open.iter().find(|o| o.item == e.id).map(|o| {
+                let now = self.cfg.clock.now();
+                let mono = self.cfg.clock.mono_ms();
+                self.live.view(&o.dispatch, o.started, now, mono).state
+            }),
         }
     }
 
@@ -1155,7 +1193,10 @@ impl Core {
                     last_pushed: a.last_pushed,
                     pause: a.pause.as_ref().map(Cow::Borrowed),
                     worktree_fate: a.worktree_fate.as_ref().map(Cow::Borrowed),
-                    liveness: None,
+                    liveness: a.end.is_none().then(|| {
+                        let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
+                        self.live.view(&a.dispatch, a.started, now, mono)
+                    }),
                 })
                 .collect(),
             attachments: item
@@ -1745,6 +1786,30 @@ impl Core {
         self.watch.mail(snap, terms, self.cfg.clock.now());
     }
 
+    /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
+    /// assignments, flags recomputed only for items whose observations changed. Writes nothing (R6.6).
+    pub fn observe_orca(&mut self, p: &Published) {
+        let now = self.cfg.clock.now();
+        for id in self.live.update(p, &self.open, now) {
+            let Ok((_, item)) = self.load(id) else {
+                continue;
+            };
+            let Some(ix) = self.index.index(id) else {
+                continue;
+            };
+            let o = obs(self.index.get(ix), &self.live, &item);
+            let board = IndexBoard { index: &self.index };
+            if let Some(d) = self.derived.get_mut(&id) {
+                d.flags = pernix_rules::flags(&item, &board, &o, self.cfg.cap, now);
+            }
+        }
+    }
+
+    /// Open agent assignments the liveness join reads (R6.9).
+    pub fn open_assignments(&self) -> &[Open] {
+        &self.open
+    }
+
     /// Earliest due CI round; `None` when nothing is eligible or a round is in flight. O(1).
     pub fn ci_due(&self) -> Option<Millis> {
         self.ci.due()
@@ -1905,6 +1970,12 @@ impl Core {
 
 /// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
 /// `Core::load` over split borrows (watch slices load while `Core.watch` is borrowed).
+/// Replaces `item`'s row in the open-assignment index.
+fn note_open(open: &mut Vec<Open>, item: &Item) {
+    open.retain(|o| o.item != item.id);
+    open.extend(open_of(item));
+}
+
 fn load_from(
     repos: &mut [Slot],
     index: &Index,

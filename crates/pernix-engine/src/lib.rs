@@ -9,6 +9,7 @@ pub mod derived;
 pub mod events;
 pub mod journal;
 pub mod kind;
+pub mod liveness;
 pub mod logins;
 pub mod orca;
 pub mod reads;

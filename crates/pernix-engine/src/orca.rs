@@ -114,6 +114,7 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
             Sections::INBOX,
             Sections::RUNS,
             Sections::WORKERS,
+            Sections::AGENTS,
         ];
         if watched.iter().any(|&s| t.changed.contains(s)) {
             shared.orca_changed.notify_one();

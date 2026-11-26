@@ -1,0 +1,894 @@
+//! Liveness join (R6, R7.1, design C5, D5): mapping table over synthetic publishes, freeze,
+//! handle churn, and the `Core` side (flags, no writes, open-assignment index).
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
+
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use pernix_engine::core::RepoState;
+use pernix_engine::liveness::{LiveTracker, Open, joins};
+use pernix_engine::orca::{NEVER, Published};
+use pernix_engine::roots::Root;
+use pernix_engine::verify::TermIndex;
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{
+    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
+    parse_project_key, parse_repo_key, parse_task_id,
+};
+use pernix_model::wire::{LivenessState, LivenessView};
+use pernix_model::{
+    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, DispatchHealth,
+    DispatchId, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, StartArgs, StartAssignee,
+    Status,
+};
+use pernix_orca::{
+    Agent, OrcaState, Path as ReadPath, Reason, Sections, Snapshot, Terminal, Worker,
+};
+use pernix_store::GitEnv;
+use serde_json::Value;
+use testutil::Scratch;
+
+const REPO: &str = "pernix";
+/// Wall clock of the synthetic publishes.
+const NOW: i64 = 1_000_000;
+/// Orca (monotonic) clock of the synthetic publishes.
+const AT: u64 = 50_000;
+const H1: &str = "term_00000000-0000-4000-8000-000000000001";
+const H2: &str = "term_00000000-0000-4000-8000-000000000002";
+const H3: &str = "term_00000000-0000-4000-8000-000000000003";
+
+fn d(n: u8) -> DispatchId {
+    parse_dispatch_id(&format!("ctx_{n:012}")).unwrap()
+}
+
+fn term(handle: &str, pane: &str, pty: &str, out: Option<i64>) -> Terminal {
+    Terminal {
+        handle: handle.into(),
+        tab_id: "tab".into(),
+        leaf_id: "leaf".into(),
+        pane_key: pane.into(),
+        pty_id: Some(pty.into()),
+        recorded_pane_key: None,
+        worktree_id: "wt1".into(),
+        agent_identity: None,
+        connected: true,
+        writable: true,
+        orphaned: false,
+        last_output_at: out,
+    }
+}
+
+fn worker(dispatch: &DispatchId, handle: Option<&str>) -> Worker {
+    Worker {
+        dispatch_id: dispatch.as_str().into(),
+        task_id: None,
+        run_id: None,
+        terminal_handle: handle.map(Into::into),
+        terminal_state: None,
+        dispatch_status: None,
+        worktree_id: None,
+        liveness: None,
+        liveness_source: None,
+        observed_at: None,
+        outcome: None,
+        requires_action: None,
+    }
+}
+
+fn agent_row(pane: &str, state: &str, blocked: Option<bool>) -> Agent {
+    Agent {
+        worktree_id: "wt1".into(),
+        pane_key: pane.into(),
+        parent_pane_key: None,
+        state: state.into(),
+        agent_type: None,
+        blocked,
+        blocked_source: None,
+    }
+}
+
+fn connected() -> OrcaState {
+    OrcaState::Connected {
+        app_version: "1.4.259".into(),
+        runtime_id: "rt".into(),
+        protocol: Some(1),
+        last_read: AT,
+    }
+}
+
+fn down() -> OrcaState {
+    OrcaState::Unavailable {
+        reason: Reason::Unreachable,
+        since: AT,
+        last_good_read: Some(AT),
+    }
+}
+
+const ORDER: [Sections; 9] = [
+    Sections::STATUS,
+    Sections::TERMINALS,
+    Sections::INBOX,
+    Sections::WORKTREES,
+    Sections::AGENTS,
+    Sections::WORKERS,
+    Sections::RUNS,
+    Sections::REPOS,
+    Sections::PROJECTS,
+];
+
+/// A reader publish at `AT`; `terms_path` = how terminals were last read (`None` = never).
+fn publish(
+    state: OrcaState,
+    terms: Vec<Terminal>,
+    workers: Vec<Worker>,
+    agents: Vec<Agent>,
+    terms_path: Option<ReadPath>,
+) -> Published {
+    let mut snap = Snapshot::empty();
+    snap.terminals.rows = Arc::from(terms);
+    snap.workers.rows = Arc::from(workers);
+    snap.agents.rows = Arc::from(agents);
+    let index = Arc::new(TermIndex::build(
+        &snap.terminals.rows,
+        &snap.runs.rows,
+        &snap.workers.rows,
+    ));
+    let fresh: Arc<[AtomicU64; 9]> = Arc::new(std::array::from_fn(|_| AtomicU64::new(AT)));
+    if terms_path.is_none() {
+        fresh[1].store(NEVER, Ordering::Relaxed);
+    }
+    Published {
+        snap: Arc::new(snap),
+        state,
+        paths: std::array::from_fn(|i| {
+            let path = if i == 1 {
+                terms_path.unwrap_or(ReadPath::Socket)
+            } else {
+                ReadPath::Socket
+            };
+            (ORDER[i], path)
+        }),
+        fresh,
+        terms: index,
+        at: AT,
+    }
+}
+
+fn live(terms: Vec<Terminal>, workers: Vec<Worker>, agents: Vec<Agent>) -> Published {
+    publish(connected(), terms, workers, agents, Some(ReadPath::Socket))
+}
+
+fn open(n: u8, handle: &str) -> Open {
+    Open {
+        item: ItemId::from_raw([n; 5]),
+        dispatch: d(n),
+        handle: parse_handle(handle).unwrap(),
+        started: Millis(NOW - 1_000),
+    }
+}
+
+fn view(t: &LiveTracker, o: &Open, now: i64) -> LivenessView {
+    t.view(&o.dispatch, o.started, Millis(now), AT)
+}
+
+fn state(t: &LiveTracker, o: &Open) -> LivenessState {
+    view(t, o, NOW).state
+}
+
+#[test]
+fn join_by_dispatch_and_resolver() {
+    let o = open(1, H1);
+    // Worker row by dispatch names a terminal other than the record handle: the worker wins.
+    let w = worker(&o.dispatch, Some(H2));
+    let p = live(
+        vec![term(H2, "tab2:leaf2", "pty2", Some(NOW - 5_000))],
+        vec![w],
+        vec![agent_row("tab2:leaf2", "idle", Some(true))],
+    );
+    let mut t = LiveTracker::default();
+    assert_eq!(
+        t.update(&p, std::slice::from_ref(&o), Millis(NOW)),
+        vec![o.item]
+    );
+    // Agent row joined by the worker terminal's pane key.
+    assert_eq!(state(&t, &o), LivenessState::Blocked);
+    assert_eq!(view(&t, &o, NOW).heartbeat, Some(Millis(NOW - 5_000)));
+
+    // No worker row: the record handle resolves the terminal.
+    let o = open(2, H3);
+    let p = live(
+        vec![term(H3, "tab3:leaf3", "pty3", Some(NOW))],
+        vec![],
+        vec![],
+    );
+    let mut t = LiveTracker::default();
+    t.update(&p, std::slice::from_ref(&o), Millis(NOW));
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    // Other dispatches stay unjoined.
+    assert_eq!(state(&t, &open(9, H1)), LivenessState::Unknown);
+}
+
+#[test]
+fn states_table() {
+    let o = open(1, H1);
+    let one = std::slice::from_ref(&o);
+    let run = |p: Published| {
+        let mut t = LiveTracker::default();
+        t.update(&p, one, Millis(NOW));
+        t
+    };
+    let pane = "tab1:leaf1";
+
+    // blocked
+    let t = run(live(
+        vec![term(H1, pane, "pty1", Some(NOW))],
+        vec![],
+        vec![agent_row(pane, "working", Some(true))],
+    ));
+    assert_eq!(state(&t, &o), LivenessState::Blocked);
+    assert_eq!(
+        t.obs(&o.dispatch).liveness,
+        Some((Liveness::BlockedOnInput, Millis(NOW)))
+    );
+
+    // gone: fresh read, no row, no worker; and worker row without a live terminal
+    let t = run(live(vec![], vec![], vec![]));
+    assert_eq!(state(&t, &o), LivenessState::Gone);
+    assert_eq!(
+        t.obs(&o.dispatch).liveness,
+        Some((Liveness::TerminalGone, Millis(NOW)))
+    );
+    let mut w = worker(&o.dispatch, Some(H1));
+    w.terminal_state = Some("exited".into());
+    assert_eq!(
+        state(&run(live(vec![], vec![w.clone()], vec![])), &o),
+        LivenessState::Gone
+    );
+    // ...but a worker whose terminal Orca calls active is not gone
+    w.terminal_state = Some("active".into());
+    assert_eq!(
+        state(&run(live(vec![], vec![w], vec![])), &o),
+        LivenessState::Unknown
+    );
+
+    // working: output within 60 s, or the agent row says working
+    let t = run(live(
+        vec![term(H1, pane, "pty1", Some(NOW - 10_000))],
+        vec![],
+        vec![],
+    ));
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    assert_eq!(
+        t.obs(&o.dispatch).liveness,
+        Some((Liveness::Working, Millis(NOW)))
+    );
+    // ...and idle later, computed at read time (R6.7)
+    let v = view(&t, &o, NOW + 60_000);
+    assert_eq!(v.state, LivenessState::Idle);
+    assert_eq!(v.since, Millis(NOW + 50_000));
+    let t = run(live(
+        vec![term(H1, pane, "pty1", Some(NOW - 600_000))],
+        vec![],
+        vec![agent_row(pane, "working", None)],
+    ));
+    assert_eq!(state(&t, &o), LivenessState::Working);
+
+    // idle: alive, quiet for over 60 s
+    let t = run(live(
+        vec![term(H1, pane, "pty1", Some(NOW - 120_000))],
+        vec![],
+        vec![],
+    ));
+    assert_eq!(state(&t, &o), LivenessState::Idle);
+    assert_eq!(
+        t.obs(&o.dispatch).last_heartbeat,
+        Some(Millis(NOW - 120_000))
+    );
+
+    // unknown: never read; no terminals read yet; chat worker without a terminal (NG9)
+    assert_eq!(state(&LiveTracker::default(), &o), LivenessState::Unknown);
+    assert_eq!(view(&LiveTracker::default(), &o, NOW).since, o.started);
+    let t = run(publish(connected(), vec![], vec![], vec![], None));
+    assert_eq!(state(&t, &o), LivenessState::Unknown);
+    let t = run(live(vec![], vec![worker(&o.dispatch, None)], vec![]));
+    assert_eq!(state(&t, &o), LivenessState::Unknown);
+    assert_eq!(t.obs(&o.dispatch).liveness, None);
+
+    // dispatch strings (D5); unknown strings are no observation
+    let health = |status: Option<&str>, outcome: Option<&str>| {
+        let mut w = worker(&o.dispatch, Some(H1));
+        w.dispatch_status = status.map(Into::into);
+        w.outcome = outcome.map(Into::into);
+        run(live(
+            vec![term(H1, pane, "pty1", Some(NOW))],
+            vec![w],
+            vec![],
+        ))
+        .obs(&o.dispatch)
+        .dispatch
+        .map(|d| d.0)
+    };
+    assert_eq!(health(Some("failed"), None), Some(DispatchHealth::Failed));
+    assert_eq!(
+        health(Some("completed"), Some("failed")),
+        Some(DispatchHealth::Failed)
+    );
+    assert_eq!(health(Some("abandoned"), None), Some(DispatchHealth::Lost));
+    assert_eq!(health(Some("lost"), None), Some(DispatchHealth::Lost));
+    assert_eq!(health(Some("dispatched"), None), None);
+    assert_eq!(health(Some("in_progress"), Some("done")), None);
+    assert_eq!(health(Some("new-orca-string"), None), None);
+}
+
+#[test]
+fn orca_down_freezes_not_gone() {
+    let o = open(1, H1);
+    let one = std::slice::from_ref(&o);
+    let mut t = LiveTracker::default();
+    t.update(
+        &live(
+            vec![term(H1, "tab1:leaf1", "pty1", Some(NOW))],
+            vec![],
+            vec![],
+        ),
+        one,
+        Millis(NOW),
+    );
+    let before = view(&t, &o, NOW);
+    assert_eq!(before.state, LivenessState::Working);
+    assert_eq!(before.observed_age_ms, Some(0));
+
+    // Orca unavailable with empty rows: kept, not gone; the age grows with the Orca clock.
+    let later = Millis(NOW + 30_000);
+    assert!(
+        t.update(
+            &publish(down(), vec![], vec![], vec![], Some(ReadPath::Socket)),
+            one,
+            later
+        )
+        .is_empty()
+    );
+    let v = t.view(&o.dispatch, o.started, Millis(NOW), AT + 30_000);
+    assert_eq!((v.state, v.since), (LivenessState::Working, Millis(NOW)));
+    assert_eq!(v.observed_age_ms, Some(30_000));
+
+    // Stale terminals (CLI fallback) or a partial list: no row is not gone.
+    t.update(
+        &publish(connected(), vec![], vec![], vec![], Some(ReadPath::Cli)),
+        one,
+        later,
+    );
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    let mut p = live(vec![], vec![], vec![]);
+    Arc::get_mut(&mut p.snap).unwrap().terminals.partial = Some(pernix_orca::Partial {
+        shown: 0,
+        total: Some(3),
+        omitted_hosts: 1,
+    });
+    t.update(&p, one, later);
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    assert_eq!(
+        t.obs(&o.dispatch).liveness,
+        Some((Liveness::Working, Millis(NOW)))
+    );
+
+    // Orca down at first observation: unknown.
+    let mut t = LiveTracker::default();
+    t.update(
+        &publish(down(), vec![], vec![], vec![], None),
+        one,
+        Millis(NOW),
+    );
+    assert_eq!(state(&t, &o), LivenessState::Unknown);
+}
+
+#[test]
+fn handle_churn_not_gone() {
+    let o = open(1, H1);
+    let one = std::slice::from_ref(&o);
+    let mut t = LiveTracker::default();
+    t.update(
+        &live(
+            vec![term(H1, "tab1:leaf1", "pty1", Some(NOW))],
+            vec![],
+            vec![],
+        ),
+        one,
+        Millis(NOW),
+    );
+    // Orca restart: new handle, same pane key.
+    t.update(
+        &live(
+            vec![term(H2, "tab1:leaf1", "pty9", Some(NOW + 1_000))],
+            vec![],
+            vec![],
+        ),
+        one,
+        Millis(NOW + 1_000),
+    );
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    assert_eq!(view(&t, &o, NOW).heartbeat, Some(Millis(NOW + 1_000)));
+    // Another restart: new handle and placeholder pane key, same pty id.
+    t.update(
+        &live(
+            vec![term(H3, "pty:pty9", "pty9", Some(NOW + 2_000))],
+            vec![],
+            vec![],
+        ),
+        one,
+        Millis(NOW + 2_000),
+    );
+    assert_eq!(state(&t, &o), LivenessState::Working);
+    assert_eq!(view(&t, &o, NOW).since, Millis(NOW));
+    assert_eq!(view(&t, &o, NOW).heartbeat, Some(Millis(NOW + 2_000)));
+}
+
+#[test]
+fn joins_only_on_input_changes() {
+    let p = live(vec![term(H1, "tab1:leaf1", "pty1", None)], vec![], vec![]);
+    let mut same = p.clone();
+    same.state = down();
+    assert!(!joins(&p, &same));
+    for s in [Sections::TERMINALS, Sections::WORKERS, Sections::AGENTS] {
+        let mut snap = (*p.snap).clone();
+        match s {
+            Sections::TERMINALS => snap.terminals.rows = Arc::from(vec![]),
+            Sections::WORKERS => snap.workers.rows = Arc::from(vec![]),
+            _ => snap.agents.rows = Arc::from(vec![]),
+        }
+        let mut next = p.clone();
+        next.snap = Arc::new(snap);
+        assert!(joins(&p, &next), "{s:?}");
+    }
+}
+
+// --- `Core` side ------------------------------------------------------------------------
+
+struct TestClock(AtomicI64);
+impl Clock for TestClock {
+    fn now(&self) -> Millis {
+        Millis(self.0.load(Ordering::Relaxed))
+    }
+    fn mono_ms(&self) -> u64 {
+        AT
+    }
+}
+
+#[derive(Default)]
+struct TestEntropy {
+    script: Mutex<VecDeque<[u8; 5]>>,
+    n: AtomicU64,
+}
+impl Entropy for TestEntropy {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(5) {
+            let n = self.n.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x77][..chunk.len()]);
+        }
+        if let Some(first) = self.script.lock().unwrap().pop_front() {
+            buf[..5].copy_from_slice(&first);
+        }
+    }
+}
+
+struct Env {
+    s: Scratch,
+    clock: Arc<TestClock>,
+}
+
+impl Env {
+    fn new() -> Env {
+        Env {
+            s: Scratch::new(),
+            clock: Arc::new(TestClock(AtomicI64::new(NOW))),
+        }
+    }
+
+    fn core(&self) -> Core {
+        let main = self.s.repo("r");
+        let data = self.s.root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let (clear, set) = self.s.env();
+        let cfg = Config {
+            data: DataDir(data),
+            cap: 2,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            orca: pernix_orca::Config {
+                user_data_dir: Some(self.s.root.join("orca")),
+                orca_cli: None,
+                cli_env: pernix_orca::CliEnv(Box::new([])),
+                timeouts: pernix_orca::Timeouts::default(),
+            },
+            orca_install_dir: None,
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            entropy: Arc::new(TestEntropy::default()) as Arc<dyn Entropy>,
+            github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
+        };
+        let root = Root {
+            orca_id: REPO.into(),
+            path: main,
+            folder: false,
+            remote: None,
+        };
+        let mut core = Core::open(cfg, &[root], 7);
+        if core.slots()[0].state == RepoState::NeedsLogin {
+            core.bind_login(REPO, "alice", None).unwrap();
+        }
+        assert!(core.slots()[0].repo.is_some());
+        core
+    }
+}
+
+fn agent_actor(hd: &str, foreman: bool) -> AgentActor {
+    AgentActor {
+        handle: parse_handle(hd).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman,
+    }
+}
+
+fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
+    |s: &str, _| Arc::from(s)
+}
+
+fn run(core: &mut Core, id: ItemId, k: &str, kind: CommandKind, actor: &Actor) {
+    let ch = match actor {
+        Actor::Agent(_) => Channel::CliTerminal,
+        _ => Channel::Ui,
+    };
+    let cmd = Command {
+        key: parse_idem_key(k).unwrap(),
+        kind,
+    };
+    core.command(id, cmd, actor, ch, &mut render(), &mut Vec::new())
+        .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+}
+
+fn create(core: &mut Core, k: &str, status: Status) -> ItemId {
+    let c = CreateItem {
+        ty: ItemType::OneOff,
+        status,
+        title: k.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: parse_agent_name("claude").ok(),
+        model: parse_model_name("opus-5").ok(),
+        effort: None,
+        auto_approve: None,
+        auto_merge: false,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    core.create(
+        c,
+        parse_idem_key(k).unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap()
+}
+
+/// A Planned item started by the human for dispatch `n` on terminal `hd`.
+fn started(core: &mut Core, k: &str, n: u8, hd: &str) -> ItemId {
+    let id = create(core, k, Status::Planned);
+    let kind = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: d(n),
+            task: parse_task_id(&format!("task_{n:012}")).unwrap(),
+            worktree: "/wt".into(),
+            actor: agent_actor(hd, false),
+        }),
+        capacity_override: None,
+    });
+    run(core, id, &format!("{k}-st"), kind, &Actor::Human);
+    id
+}
+
+fn flag(core: &Core, id: ItemId, kind: FlagKind) -> Option<FlagReason> {
+    core.derived(id).unwrap().flags.get(kind).map(|f| f.reason)
+}
+
+fn item(core: &mut Core, id: ItemId) -> Value {
+    let mut out = Vec::new();
+    core.item(id, &Actor::Human, &mut render(), &mut out)
+        .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn board_entry(core: &Core, id: ItemId) -> Value {
+    let mut out = Vec::new();
+    core.board(&Default::default(), &Actor::Human, &mut out)
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == id.to_string())
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn observations_raise_flags() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let pane = "tab1:leaf1";
+    let row = |out| vec![term(H1, pane, "pty1", out)];
+
+    // blocked -> waiting: human (agent blocked)
+    core.observe_orca(&live(
+        row(Some(NOW)),
+        vec![],
+        vec![agent_row(pane, "idle", Some(true))],
+    ));
+    assert_eq!(
+        flag(&core, id, FlagKind::WaitingHuman),
+        Some(FlagReason::AgentBlocked)
+    );
+    // terminal gone -> attention
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(flag(&core, id, FlagKind::WaitingHuman), None);
+    assert_eq!(
+        flag(&core, id, FlagKind::Attention),
+        Some(FlagReason::TerminalGone)
+    );
+    // dispatch failed / lost -> attention
+    for (status, reason) in [
+        ("failed", FlagReason::DispatchFailed),
+        ("lost", FlagReason::DispatchLost),
+    ] {
+        let mut w = worker(&d(1), Some(H1));
+        w.dispatch_status = Some(status.into());
+        core.observe_orca(&live(row(Some(NOW)), vec![w], vec![]));
+        assert_eq!(
+            flag(&core, id, FlagKind::Attention),
+            Some(reason),
+            "{status}"
+        );
+    }
+    // no heartbeat 5 min after start -> attention; a heartbeat after start clears it
+    let id = started(&mut core, "b", 2, H2);
+    env.clock.0.fetch_add(400_000, Ordering::Relaxed);
+    let at = env.clock.now().0;
+    let both = |out| {
+        vec![
+            term(H1, pane, "pty1", Some(NOW)),
+            term(H2, "tab2:leaf2", "pty2", out),
+        ]
+    };
+    core.observe_orca(&live(both(None), vec![], vec![]));
+    assert_eq!(
+        flag(&core, id, FlagKind::Attention),
+        Some(FlagReason::NoHeartbeat)
+    );
+    core.observe_orca(&live(both(Some(at)), vec![], vec![]));
+    assert_eq!(flag(&core, id, FlagKind::Attention), None);
+}
+
+/// Every file under `dir` with its bytes, `.git` included.
+fn tree(dir: &Path, out: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
+    let mut es: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    es.sort();
+    for p in es {
+        if p.is_dir() {
+            tree(&p, out);
+        } else {
+            let b = std::fs::read(&p).unwrap();
+            out.push((p, b));
+        }
+    }
+}
+
+#[test]
+fn observations_write_nothing() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let snap = |core: &Core| {
+        let mut files = Vec::new();
+        tree(&env.s.root, &mut files);
+        let e = core.index().get(core.index().index(id).unwrap()).clone();
+        let log = match core.log().since(core.log().boot(), 0) {
+            pernix_engine::events::Since::Replay(it) => it.count(),
+            pernix_engine::events::Since::Resync => 0,
+        };
+        (files, e.status, e.rev, e.wrote, log)
+    };
+    let before = snap(&core);
+    let pane = "tab1:leaf1";
+    core.observe_orca(&live(
+        vec![term(H1, pane, "pty1", Some(NOW))],
+        vec![],
+        vec![agent_row(pane, "idle", Some(true))],
+    ));
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(
+        flag(&core, id, FlagKind::Attention),
+        Some(FlagReason::TerminalGone)
+    );
+    assert!(before == snap(&core), "an observation wrote");
+}
+
+#[test]
+fn join_only_open_assignments() {
+    let env = Env::new();
+    let mut core = env.core();
+    let idle: Vec<ItemId> = (0..5)
+        .map(|i| create(&mut core, &format!("d{i}"), Status::Draft))
+        .collect();
+    let a = started(&mut core, "a", 1, H1);
+    let b = started(&mut core, "b", 2, H2);
+    let ids =
+        |core: &Core| -> Vec<ItemId> { core.open_assignments().iter().map(|o| o.item).collect() };
+    assert_eq!(ids(&core), vec![a, b]);
+    // An ended record leaves the index.
+    let fm = Actor::Agent(agent_actor(H3, true));
+    run(
+        &mut core,
+        b,
+        "end",
+        CommandKind::EndAssignment {
+            reason: pernix_model::EndReason::Failed,
+            cause: Some("gone".into()),
+        },
+        &fm,
+    );
+    assert_eq!(ids(&core), vec![a]);
+    let flags_before: Vec<_> = idle
+        .iter()
+        .map(|&i| core.derived(i).unwrap().flags)
+        .collect();
+    core.observe_orca(&live(vec![], vec![], vec![]));
+    assert_eq!(
+        flag(&core, a, FlagKind::Attention),
+        Some(FlagReason::TerminalGone)
+    );
+    assert_eq!(flag(&core, b, FlagKind::Attention), None);
+    let flags_after: Vec<_> = idle
+        .iter()
+        .map(|&i| core.derived(i).unwrap().flags)
+        .collect();
+    assert_eq!(flags_before, flags_after);
+    assert!(
+        item(&mut core, b)["assignments"][0]
+            .get("liveness")
+            .is_none()
+    );
+    assert!(board_entry(&core, b).get("liveness").is_none());
+}
+
+#[test]
+fn dead_worker_keeps_status() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let before = item(&mut core, id)["status"].clone();
+    let mut w = worker(&d(1), Some(H1));
+    w.dispatch_status = Some("failed".into());
+    core.observe_orca(&live(vec![], vec![w], vec![]));
+    let v = item(&mut core, id);
+    assert_eq!(v["status"], before);
+    let rec = &v["assignments"][0];
+    assert!(rec["end"].is_null(), "{rec}");
+    assert_eq!(rec["liveness"]["state"], "gone");
+    assert_eq!(rec["liveness"]["since"], NOW);
+    assert_eq!(rec["liveness"]["observedAgeMs"], 0);
+    assert_eq!(board_entry(&core, id)["liveness"], "gone");
+    assert_eq!(core.open_assignments().len(), 1);
+}
+
+/// An agents-only change wakes the `orca_changes` loop and passes the join gate, so a blocked
+/// agent shows without a terminals or workers change (R6.1, R6.2).
+#[test]
+fn agents_only_change_runs_the_join() {
+    use pernix_engine::orca::{Shared, step};
+    use pernix_orca::fake::FakeRuntime;
+    use pernix_orca::{CliEnv, Reader, Timeouts};
+    use std::sync::RwLock;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    let s = Scratch::new();
+    let dir = s.root.join("f");
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/orca");
+    for e in std::fs::read_dir(fixtures.join("1.4.259")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "json") {
+            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let ps = dir.join("worktree.ps.json");
+    std::fs::copy(fixtures.join("drift/ps-no-agentwait.json"), &ps).unwrap();
+    let fake = FakeRuntime::start(&dir);
+    let secs = Duration::from_secs(5);
+    let mut reader = Reader::new(pernix_orca::Config {
+        user_data_dir: Some(fake.user_data_dir().to_owned()),
+        // Missing CLI: the socket path only, nothing spawned.
+        orca_cli: Some(s.root.join("no-orca")),
+        cli_env: CliEnv::default(),
+        timeouts: Timeouts {
+            socket: secs,
+            worker_list: secs,
+            cli: secs,
+        },
+    });
+    let shared = Shared {
+        cur: RwLock::new(Arc::new(Published::of(&reader, Sections::EMPTY, None, 0))),
+        watched: AtomicBool::new(false),
+        read_now: AtomicBool::new(false),
+        thread: std::thread::current(),
+        orca_changed: tokio::sync::Notify::new(),
+    };
+    let cur = || Arc::clone(&*shared.cur.read().unwrap());
+    // Takes the stored wake-up, if any.
+    let woke = || {
+        let n = shared.orca_changed.notified();
+        let mut n = std::pin::pin!(n);
+        n.as_mut().enable()
+    };
+    step(&mut reader, &shared, 1_000);
+    let first = cur();
+    woke();
+    // A terminal with an agent row on its pane is the assignee.
+    let snap = &first.snap;
+    let row = snap
+        .terminals
+        .rows
+        .iter()
+        .find(|r| snap.agents.rows.iter().any(|a| a.pane_key == r.pane_key))
+        .expect("a terminal with an agent row");
+    let o = open(1, &row.handle);
+    let one = std::slice::from_ref(&o);
+    let mut t = LiveTracker::default();
+    t.update(&first, one, Millis(NOW));
+    assert_ne!(state(&t, &o), LivenessState::Blocked);
+
+    // Only `worktree.ps` changes: that agent now waits on the human.
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&ps).unwrap()).unwrap();
+    for w in v["worktrees"].as_array_mut().unwrap() {
+        for a in w["agents"].as_array_mut().into_iter().flatten() {
+            if a["paneKey"] == *row.pane_key {
+                a["agentWait"] = serde_json::json!({"since": 5});
+            }
+        }
+    }
+    std::fs::write(&ps, v.to_string()).unwrap();
+    shared.read_now.store(true, Ordering::Release);
+    step(&mut reader, &shared, 2_000);
+    let next = cur();
+    assert!(!Arc::ptr_eq(&first, &next), "the agents change publishes");
+    assert!(Arc::ptr_eq(
+        &first.snap.terminals.rows,
+        &next.snap.terminals.rows
+    ));
+    assert!(Arc::ptr_eq(
+        &first.snap.workers.rows,
+        &next.snap.workers.rows
+    ));
+    assert!(woke(), "an agents-only change wakes the orca_changes loop");
+    assert!(joins(&first, &next));
+    t.update(&next, one, Millis(NOW + 1_000));
+    assert_eq!(state(&t, &o), LivenessState::Blocked);
+}
