@@ -2,16 +2,22 @@
 //! change. Engine memory only: nothing here writes an item, history line or commit (R6.6).
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use pernix_model::wire::{LivenessState, LivenessView};
+use bytes::Bytes;
+use pernix_model::text::parse_idem_key;
+use pernix_model::wire::{
+    ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, LivenessState, LivenessView,
+};
 use pernix_model::{
-    AgentName, DispatchHealth, DispatchId, Flag, FlagKind, FlagReason, Handle, ItemId, Liveness,
-    Millis, ModelName, Observations,
+    AgentName, Channel, DispatchHealth, DispatchId, Flag, FlagKind, FlagReason, Handle, ItemId,
+    Liveness, Millis, ModelName, Observations,
 };
 use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
 
+use crate::events::{ActorKey, Audience, Meta};
 use crate::orca::{NEVER, Published};
 
 /// `working` while the last output or worker observation is at most this old (D5).
@@ -56,7 +62,16 @@ struct Track {
     busy: bool,
     heartbeat: Option<Millis>,
     dispatch: Option<(DispatchHealth, Millis)>,
+    /// `DEAD` bits whose watch line was sent (Q7 a2: once per dispatch and reason).
+    raised: u8,
 }
+
+/// Dead-worker reasons with their `raised` bit; the bit is also the line's event group.
+const DEAD: [(FlagReason, u8); 3] = [
+    (FlagReason::TerminalGone, 1),
+    (FlagReason::DispatchFailed, 2),
+    (FlagReason::DispatchLost, 4),
+];
 
 /// Facts the flag rules read: liveness kind, dispatch, heartbeat after the record start, grace over.
 type FlagKey = (Option<Liveness>, Option<DispatchHealth>, bool, bool);
@@ -170,6 +185,7 @@ impl LiveTracker {
                 busy: false,
                 heartbeat: None,
                 dispatch: None,
+                raised: 0,
             });
             if let Some(r) = term {
                 if t.pane.as_deref() != Some(&*r.pane_key) {
@@ -217,6 +233,34 @@ impl LiveTracker {
         changed
     }
 
+    /// Dead-worker reasons of the `changed` items' open records not yet announced, marked
+    /// announced: one watch line per (dispatch, reason) for the record's life (Q7 a2, R-2).
+    pub fn attention_events(
+        &mut self,
+        open: &[Open],
+        changed: &[ItemId],
+    ) -> Vec<(ItemId, FlagReason, DispatchId)> {
+        let mut out = Vec::new();
+        for o in open.iter().filter(|o| changed.contains(&o.item)) {
+            let Some(t) = self.rows.get_mut(&o.dispatch) else {
+                continue;
+            };
+            let f = t.obs();
+            let now = [
+                f.liveness.is_some_and(|l| l.0 == Liveness::TerminalGone),
+                f.dispatch.is_some_and(|d| d.0 == DispatchHealth::Failed),
+                f.dispatch.is_some_and(|d| d.0 == DispatchHealth::Lost),
+            ];
+            for ((reason, bit), on) in DEAD.into_iter().zip(now) {
+                if on && t.raised & bit == 0 {
+                    t.raised |= bit;
+                    out.push((o.item, reason, o.dispatch));
+                }
+            }
+        }
+        out
+    }
+
     /// Flag facts of `d` (`seal` left to the caller).
     pub fn obs(&self, d: &DispatchId) -> Observations {
         self.rows.get(d).map(Track::obs).unwrap_or_default()
@@ -262,4 +306,54 @@ impl LiveTracker {
             observed_age_ms,
         }
     }
+}
+
+/// The `attention` watch frame of `(item, reason, dispatch)` and its match `Meta`: identity
+/// (item, dispatch id as key, reason bit as group), system actor, pos 0 (not in the event log).
+pub fn attention_frame(
+    boot: u64,
+    item: ItemId,
+    reason: FlagReason,
+    dispatch: &DispatchId,
+    at: Millis,
+) -> Option<(Meta, Bytes)> {
+    let group = DEAD.iter().find(|d| d.0 == reason)?.1.into();
+    let key = parse_idem_key(dispatch.as_str()).ok()?;
+    let summary = match reason {
+        FlagReason::TerminalGone => "worker terminal gone",
+        FlagReason::DispatchFailed => "worker dispatch failed",
+        _ => "worker dispatch lost",
+    };
+    let v = EventView {
+        id: EventId {
+            item,
+            key: dispatch.as_str(),
+            group,
+        },
+        pos: 0,
+        boot,
+        at,
+        actor: ActorView::System,
+        channel: Channel::System,
+        kind: EventKind::Attention,
+        summary: summary.into(),
+        detail: EventDetail::Attention {
+            reason,
+            dispatch: *dispatch,
+        },
+        thread: None,
+    };
+    let mut b = Vec::with_capacity(320);
+    // Writes into a `Vec` cannot fail; serializing borrowed wire views cannot fail.
+    let _ = write!(b, "id: {boot:016x}-0\nevent: ev\ndata: ");
+    let _ = serde_json::to_writer(&mut b, &v);
+    b.extend_from_slice(b"\n\n");
+    let meta = Meta {
+        id: EventIdent { item, key, group },
+        actor: ActorKey::System,
+        thread: None,
+        audience: Audience::All,
+        at,
+    };
+    Some((meta, Bytes::from(b)))
 }

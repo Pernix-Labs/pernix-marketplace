@@ -35,7 +35,7 @@ use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::lease::{LeaseRef, Leases};
-use crate::liveness::{LiveTracker, Open};
+use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::orca::Published;
 use crate::reads::Reads;
@@ -1990,10 +1990,12 @@ impl Core {
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
-    /// assignments, flags recomputed only for items whose observations changed. Writes nothing (R6.6).
+    /// assignments, flags recomputed only for items whose observations changed. Writes nothing
+    /// (R6.6); a dead worker reaches live watchers as an `attention` line (Q7 a2).
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
-        for id in self.live.update(p, &self.open, now) {
+        let changed = self.live.update(p, &self.open, now);
+        for &id in &changed {
             let Ok((_, item)) = self.load(id) else {
                 continue;
             };
@@ -2004,6 +2006,16 @@ impl Core {
             let board = IndexBoard { index: &self.index };
             if let Some(d) = self.derived.get_mut(&id) {
                 d.flags = pernix_rules::flags(&item, &board, &o, self.cfg.cap, now);
+            }
+        }
+        // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
+        for (id, reason, d) in self.live.attention_events(&self.open, &changed) {
+            if let Some(ix) = self.index.index(id)
+                && let Some((m, frame)) =
+                    liveness::attention_frame(self.log.boot(), id, reason, &d, now)
+            {
+                self.watch
+                    .notice(&self.index, self.index.get(ix), &m, &frame);
             }
         }
     }

@@ -932,6 +932,28 @@ impl Watch {
         self.board_hits(index, e, m);
     }
 
+    /// Non-history line (dead-worker `attention`, Q7 a2): only `Streaming` streams whose key
+    /// passes audience, not self and a subscription (item, thread or board now). No delivered
+    /// check, no hit journal, no replay: a key without a live stream misses it.
+    pub fn notice(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
+        let state = &self.state;
+        self.live.retain_mut(|l| {
+            if l.tx.is_closed() {
+                return false;
+            }
+            let Some(k) = state.keys.get(&l.key) else {
+                return false;
+            };
+            if !matches!(l.mode, Mode::Streaming)
+                || !for_key(k, m)
+                || !(subscribed(k, m) || board_now(k, m, index, e))
+            {
+                return true;
+            }
+            l.tx.try_send(frame.clone()).is_ok()
+        });
+    }
+
     /// Board matches, live stream or not, journaled as hits (R3.5: match at event time); the
     /// ack removes a hit, so replay is the hits not yet delivered (Q2, R5.5).
     fn board_hits(&mut self, index: &Index, e: &Entry, m: &Meta) {

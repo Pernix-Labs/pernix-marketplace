@@ -12,7 +12,7 @@ use crate::attachment::{AttachmentKind, MediaType, Origin};
 use crate::command::CommandKind;
 use crate::docs::{DocGate, DocSet, DocState};
 use crate::error::{Field, RuleError};
-use crate::flag::FlagSet;
+use crate::flag::{FlagReason, FlagSet};
 use crate::history::{Channel, Op};
 use crate::id::{AttachmentId, ItemId, NoteId, PostId, SubmissionId, ThreadId};
 use crate::item::{Dependency, Effort, Outcome};
@@ -1175,6 +1175,8 @@ pub enum EventKind {
     Ruling,
     Lww,
     Report,
+    /// Dead-worker watch line (assignee-start Q7 a2), not history.
+    Attention,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1196,6 +1198,11 @@ pub enum EventDetail<'a> {
     },
     /// Item-scoped store report (R12.5), not history.
     Report(StoreErrorView<'a>),
+    /// Dead worker of open record `dispatch` (assignee-start Q7 a2), not history.
+    Attention {
+        reason: FlagReason,
+        dispatch: DispatchId,
+    },
 }
 
 // ---- system status (R15) ----
