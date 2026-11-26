@@ -62,11 +62,15 @@ pub struct SnapBoard {
     /// `(id, index position)` sorted by id.
     by_id: Vec<(ItemId, u32)>,
     in_progress: u16,
+    /// `in_progress` over the whole daemon, and the leased ids it counts by lease only (D18).
+    total: u16,
+    leased: Vec<ItemId>,
     matrix: Arc<Matrix>,
 }
 
 impl SnapBoard {
-    pub fn new<B: Board>(b: &B, matrix: Arc<Matrix>) -> SnapBoard {
+    /// `b.in_progress()` is the whole-daemon count; `leased` = ids it counts by lease only.
+    pub fn new<B: Board>(b: &B, matrix: Arc<Matrix>, leased: Vec<ItemId>) -> SnapBoard {
         let rows: Vec<_> = (0..b.len())
             .map(|ix| (b.summary(ix), b.deps(ix).into()))
             .collect();
@@ -78,8 +82,15 @@ impl SnapBoard {
             rows,
             by_id,
             in_progress: b.in_progress(),
+            total: b.in_progress(),
+            leased,
             matrix,
         }
+    }
+
+    /// Count as `id`'s moves see it: its own lease excluded (`Core::in_progress_for(Some(id))`).
+    pub fn view_as(&mut self, id: ItemId) {
+        self.in_progress = self.total - u16::from(self.leased.contains(&id));
     }
 }
 

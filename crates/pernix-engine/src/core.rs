@@ -644,12 +644,14 @@ impl Core {
         self.start_gate(id, &cmd, lease, actor)?;
         let r = self.apply(id, cmd, actor, channel, render, out);
         let now = self.cfg.clock.now();
+        let before = self.in_progress_for(None);
         if let Some(t) = lease {
             self.leases.release(id, LeaseRef::Token(t), now);
         }
         if let Actor::Agent(a) = actor {
             self.leases.release(id, LeaseRef::Holder(&a.handle), now);
         }
+        self.lease_moved(before);
         r
     }
 
@@ -685,16 +687,20 @@ impl Core {
         self.cfg.entropy.fill(&mut b);
         let token: Box<str> = b.iter().map(|x| format!("{x:02x}")).collect();
         let now = self.cfg.clock.now();
+        let before = self.in_progress_for(None);
         self.leases
             .take(id, *holder, token.clone(), now)
             .map_err(CoreError::Rule)?;
+        self.lease_moved(before);
         Ok(token)
     }
 
     /// Releases `id`'s lease named by token or holder; absent or expired = no-op.
     pub fn lease_release(&mut self, id: ItemId, by: LeaseRef<'_>) {
         let now = self.cfg.clock.now();
+        let before = self.in_progress_for(None);
         self.leases.release(id, by, now);
+        self.lease_moved(before);
     }
 
     /// Start check phase (C8): the caller may spawn, the item would start, then the lease.
@@ -1196,6 +1202,7 @@ impl Core {
                     in_progress: self.in_progress_for(None),
                 },
                 Arc::clone(&self.matrix),
+                self.lease_only().collect(),
             ),
             cap: self.limit,
             viewer: *viewer,
@@ -2179,23 +2186,42 @@ impl Core {
     /// Items in Specifying or In Progress with an open agent assignment, plus live start leases
     /// of items other than `except` that are not counted already (D18).
     fn in_progress_for(&self, except: Option<ItemId>) -> u16 {
-        let counted = |id: ItemId| {
-            self.open.iter().any(|o| o.item == id)
-                && self.index.index(id).is_some_and(|ix| {
-                    let s = self.index.get(ix).status;
-                    matches!(
-                        s,
-                        pernix_model::Status::Specifying | pernix_model::Status::InProgress
-                    )
-                })
-        };
-        let open = self.open.iter().filter(|o| counted(o.item)).count();
-        let leased = self
-            .leases
-            .live_ids(self.cfg.clock.now())
-            .filter(|&id| Some(id) != except && !counted(id))
-            .count();
+        let open = self.open.iter().filter(|o| self.counted(o.item)).count();
+        let leased = self.lease_only().filter(|&id| Some(id) != except).count();
         u16::try_from(open + leased).unwrap_or(u16::MAX)
+    }
+
+    /// Specifying or In Progress with an open agent assignment.
+    fn counted(&self, id: ItemId) -> bool {
+        self.open.iter().any(|o| o.item == id)
+            && self.index.index(id).is_some_and(|ix| {
+                matches!(
+                    self.index.get(ix).status,
+                    pernix_model::Status::Specifying | pernix_model::Status::InProgress
+                )
+            })
+    }
+
+    /// Items with a live start lease that the count does not hold by assignment already.
+    fn lease_only(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.leases
+            .live_ids(self.cfg.clock.now())
+            .filter(|&id| !self.counted(id))
+    }
+
+    /// After a lease take or release: when the count crossed the limit, as seen by an item
+    /// without a lease (`n >= limit`) or with its own (`n > limit`), Planned items rederive
+    /// `blocked (capacity)` (C15). An expiry has no event: it shows at the next rederive.
+    fn lease_moved(&mut self, before: u16) {
+        let l = self.limit;
+        let side = |n: u16| n.clamp(l.saturating_sub(1), l.saturating_add(1));
+        if side(before) == side(self.in_progress_for(None)) {
+            return;
+        }
+        let mut ixs = Vec::new();
+        self.planned_ixs(&mut ixs);
+        let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
+        self.rederive(&ids, false);
     }
 
     /// Sets the limit (FD11): H or FM, `1..=99`; written before it applies. Item history is
@@ -2584,6 +2610,7 @@ impl BoardRead {
     pub fn compute(&mut self) {
         for (at, item) in std::mem::take(&mut self.loaded) {
             let end = self.todo[at].1;
+            self.snap.view_as(item.id);
             let m = moves(&item, &self.viewer, &self.snap, self.cap);
             self.out.extend_from_slice(&self.json[self.cursor..end]);
             self.out.extend_from_slice(b",\"moves\":");
