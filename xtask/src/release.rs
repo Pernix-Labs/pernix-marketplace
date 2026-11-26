@@ -24,6 +24,8 @@ pub const TARGETS: [&str; 6] = [
 const BINS: [&str; 2] = ["pernix", "pernixd"];
 const WORKSPACE: &str = env!("CARGO_PKG_VERSION");
 const EMPTY_MANIFEST: &str = "format 1\nversion 0.0.0\n";
+/// Marker comment in `crates/pernix-api/src/placeholder.html`: its presence means no web app embedded.
+const PLACEHOLDER_MARKER: &str = "pernix-web-placeholder";
 
 pub enum Error {
     /// Bad arguments: caller prints usage, exit 2.
@@ -54,7 +56,8 @@ pub fn run(cmd: &str, args: &[OsString]) -> Result<(), Error> {
             let version = a.one("--version")?;
             let out = a.one("--out")?;
             a.done()?;
-            Ok(dist(&target, &version, Path::new(&out))?)
+            let web_dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/dist");
+            Ok(dist_in(&target, &version, Path::new(&out), &web_dist)?)
         }
         "sums" => {
             let version = a.one("--version")?;
@@ -216,11 +219,14 @@ pub fn version_line_ok(bytes: &[u8], version: &str) -> bool {
     bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
 }
 
-fn dist(target: &str, version: &str, out: &Path) -> Result<(), String> {
+fn dist_in(target: &str, version: &str, out: &Path, web_dist: &Path) -> Result<(), String> {
     if version != WORKSPACE {
         return Err(format!("version {version} != workspace {WORKSPACE}"));
     }
     check_target(target)?;
+    if !web_dist.join("index.html").is_file() {
+        return Err("web/dist/index.html missing: run pnpm --dir web install --frozen-lockfile && pnpm --dir web run build".into());
+    }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
     cmd.args([
@@ -233,7 +239,8 @@ fn dist(target: &str, version: &str, out: &Path) -> Result<(), String> {
         "pernix-daemon",
     ])
     .args(["--bin", "pernix", "--bin", "pernixd", "--target", target])
-    .env("PERNIX_LIVE_SVC", "1"); // DR3: only here, only on cargo build (R2.6)
+    .env("PERNIX_LIVE_SVC", "1") // DR3: only here, only on cargo build (R2.6)
+    .env("PERNIX_WEB", "require"); // R7.2
     if target.ends_with("-linux-musl") {
         let var = format!(
             "CARGO_TARGET_{}_LINKER",
@@ -254,11 +261,18 @@ fn dist(target: &str, version: &str, out: &Path) -> Result<(), String> {
         out,
         target,
         version,
+        web_dist,
     )
 }
 
 /// Copies the built binaries from `built` into `out` under their asset names.
-fn copy_built(built: &Path, out: &Path, target: &str, version: &str) -> Result<(), String> {
+fn copy_built(
+    built: &Path,
+    out: &Path,
+    target: &str,
+    version: &str,
+    web_dist: &Path,
+) -> Result<(), String> {
     // Check every built file before copying any, so a failure leaves nothing in `out`.
     for bin in BINS {
         let from = built.join(format!("{bin}{}", exe(target)));
@@ -274,6 +288,7 @@ fn copy_built(built: &Path, out: &Path, target: &str, version: &str) -> Result<(
                     from.display()
                 ));
             }
+            web_check(&bytes, web_dist, &from)?;
         }
     }
     fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
@@ -284,6 +299,60 @@ fn copy_built(built: &Path, out: &Path, target: &str, version: &str) -> Result<(
             .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
     }
     Ok(())
+}
+
+/// R7.7: `pernixd` (`bytes`, read from `path`) embeds every file of `web_dist`, not the placeholder.
+fn web_check(bytes: &[u8], web_dist: &Path, path: &Path) -> Result<(), String> {
+    let has = |needle: &[u8]| needle.is_empty() || bytes.windows(needle.len()).any(|w| w == needle);
+    if has(PLACEHOLDER_MARKER.as_bytes()) {
+        return Err(format!(
+            "{}: web app not embedded (placeholder build)",
+            path.display()
+        ));
+    }
+    // shortcut: naive contiguous search per file, about 30 files over a ~10 MB binary; switch to a single-pass multi-pattern search if `xtask dist` time grows noticeably.
+    for rel in web_files(web_dist)? {
+        let file = web_dist.join(&rel);
+        let want = fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        if !has(&want) {
+            return Err(format!(
+                "{}: bytes of web/dist/{rel} absent",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Files the embed takes from `dir` (as `embed::scan`): no dotfiles or dot dirs, `.br`/`.gz` only beside their base. Sorted.
+fn web_files(dir: &Path) -> Result<Vec<String>, String> {
+    fn walk(dir: &Path, prefix: &str, out: &mut BTreeSet<String>) -> Result<(), String> {
+        let io = |e: std::io::Error| format!("cannot read {}: {e}", dir.display());
+        for ent in fs::read_dir(dir).map_err(io)? {
+            let ent = ent.map_err(io)?;
+            let name = ent.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let rel = format!("{prefix}{name}");
+            if ent.file_type().map_err(io)?.is_dir() {
+                walk(&ent.path(), &format!("{rel}/"), out)?;
+            } else {
+                out.insert(rel);
+            }
+        }
+        Ok(())
+    }
+    let mut all = BTreeSet::new();
+    walk(dir, "", &mut all)?;
+    Ok(all
+        .iter()
+        .filter(|f| {
+            let base = f.strip_suffix(".br").or_else(|| f.strip_suffix(".gz"));
+            base.is_none_or(|b| all.contains(b))
+        })
+        .cloned()
+        .collect())
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
@@ -616,12 +685,130 @@ mod tests {
         fs::create_dir_all(&built).unwrap();
         fs::write(built.join("pernix"), b"a").unwrap();
         fs::write(built.join("pernixd"), b"pernixd 9.9.9\n").unwrap();
-        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0").unwrap_err();
+        let web = s.0.join("web");
+        fs::create_dir_all(&web).unwrap();
+        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0", &web).unwrap_err();
         assert!(e.ends_with("version line \"pernixd 0.1.0\" absent"), "{e}");
         let left: Vec<_> = fs::read_dir(&out)
             .map(|d| d.map(|e| e.unwrap().file_name()).collect())
             .unwrap_or_default();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    fn out_files(out: &Path) -> Vec<OsString> {
+        fs::read_dir(out)
+            .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+            .unwrap_or_default()
+    }
+
+    const INDEX: &[u8] = b"<!doctype html><script src=/assets/a-12345678.js></script>";
+    const JS: &[u8] = b"console.log('web app js')";
+    const GZ: &[u8] = b"\x1f\x8bfake gz of a-12345678.js";
+
+    /// Scratch `web/dist` (index, one hashed js and its `.gz`, a `.vite` dir and an orphan `.br`)
+    /// and a `built` dir whose `pernixd` is the version line plus `parts`.
+    fn web_case(name: &str, parts: &[&[u8]]) -> (Scratch, PathBuf, PathBuf, PathBuf) {
+        let s = Scratch::new(name);
+        let (built, out, web) = (s.0.join("built"), s.0.join("out"), s.0.join("dist"));
+        fs::create_dir_all(web.join("assets")).unwrap();
+        fs::create_dir_all(web.join(".vite")).unwrap();
+        fs::write(web.join("index.html"), INDEX).unwrap();
+        fs::write(web.join("assets/a-12345678.js"), JS).unwrap();
+        fs::write(web.join("assets/a-12345678.js.gz"), GZ).unwrap();
+        fs::write(web.join(".vite/manifest.json"), b"not embedded").unwrap();
+        fs::write(web.join("assets/gone-12345678.js.br"), b"orphan").unwrap();
+        fs::create_dir_all(&built).unwrap();
+        fs::write(built.join("pernix"), b"a").unwrap();
+        let mut d = b"\0pernixd 0.1.0\n\0".to_vec();
+        for p in parts {
+            d.extend_from_slice(p);
+            d.push(0);
+        }
+        fs::write(built.join("pernixd"), d).unwrap();
+        (s, built, out, web)
+    }
+
+    #[test]
+    fn dist_placeholder_build_copies_nothing() {
+        let (_s, built, out, web) = web_case(
+            "dist-placeholder",
+            &[b"<!-- pernix-web-placeholder -->", INDEX, JS, GZ],
+        );
+        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0", &web).unwrap_err();
+        assert!(
+            e.ends_with("pernixd: web app not embedded (placeholder build)"),
+            "{e}"
+        );
+        assert!(out_files(&out).is_empty());
+    }
+
+    #[test]
+    fn dist_index_absent_copies_nothing() {
+        let (_s, built, out, web) = web_case("dist-index-absent", &[JS, GZ]);
+        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0", &web).unwrap_err();
+        assert!(
+            e.ends_with("pernixd: bytes of web/dist/index.html absent"),
+            "{e}"
+        );
+        assert!(out_files(&out).is_empty());
+    }
+
+    #[test]
+    fn dist_asset_absent_copies_nothing() {
+        let (_s, built, out, web) = web_case("dist-asset-absent", &[INDEX, GZ]);
+        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0", &web).unwrap_err();
+        assert!(
+            e.ends_with("pernixd: bytes of web/dist/assets/a-12345678.js absent"),
+            "{e}"
+        );
+        assert!(out_files(&out).is_empty());
+        let (_s, built, out, web) = web_case("dist-gz-absent", &[INDEX, JS]);
+        let e = copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0", &web).unwrap_err();
+        assert!(
+            e.ends_with("web/dist/assets/a-12345678.js.gz absent"),
+            "{e}"
+        );
+        assert!(out_files(&out).is_empty());
+    }
+
+    #[test]
+    fn dist_all_web_bytes_present_copies() {
+        let (_s, built, out, web) = web_case("dist-all-present", &[GZ, JS, INDEX]);
+        copy_built(&built, &out, "aarch64-apple-darwin", "0.1.0", &web).unwrap();
+        let mut got = out_files(&out);
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                "pernix-0.1.0-aarch64-apple-darwin",
+                "pernixd-0.1.0-aarch64-apple-darwin"
+            ]
+        );
+    }
+
+    #[test]
+    fn dist_without_web_dist_refused_before_cargo() {
+        let s = Scratch::new("dist-no-web");
+        let out = s.0.join("out");
+        // The index check returns before `Command::new`, so cargo never runs here.
+        let e = dist_in(
+            "aarch64-apple-darwin",
+            WORKSPACE,
+            &out,
+            &s.0.join("web/dist"),
+        )
+        .unwrap_err();
+        assert_eq!(
+            e,
+            "web/dist/index.html missing: run pnpm --dir web install --frozen-lockfile && pnpm --dir web run build"
+        );
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn placeholder_holds_marker() {
+        let html = include_str!("../../crates/pernix-api/src/placeholder.html");
+        assert!(html.contains(PLACEHOLDER_MARKER));
     }
 
     /// R2.6: the live-service flag reaches only the `cargo build` child; xtask spawns no `cargo test`.
