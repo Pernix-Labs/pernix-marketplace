@@ -172,3 +172,6 @@ run: run_5b283a995bc1
 - 2026-11-26T21:02:46Z note — coord 10.2 question msg_25f89016936b: O1 worker argv literal -> --model opus-5.5 (worker_start = catalog id); compile-forced edits granted
 - 2026-11-26T21:15:16Z verdict — coord 20 APPROVE
 - 2026-11-26T21:15:16Z note — verify 20 APPROVE (e2e not rerun by verifier; impl ran 820/78); deviation build.rs:1457 usage case huge -> X-High
+- 2026-11-26T21:19:54Z worker_done — coord 10.2, sha fd37d100142ffb122a1be57645febbbc35a6d891, owned Matrix behind Board::matrix, C1 rev3/FD6/D21 checks; not test-first
+- 2026-11-26T21:19:54Z verify-minted — coord 10.2 round 1, task task_088200525bd0
+- 2026-11-26T21:20:13Z note — coord 10.2 merged (fd37d10); verify 10.2  (spec-10-2v); coord 10.3 ctx_57003bce45cb (spec-10-3)
