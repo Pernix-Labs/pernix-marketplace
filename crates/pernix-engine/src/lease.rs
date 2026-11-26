@@ -76,6 +76,14 @@ impl Leases {
         }
     }
 
+    /// Items with a live lease at `now`; expired ones are skipped, not dropped.
+    pub fn live_ids(&self, now: Millis) -> impl Iterator<Item = ItemId> + '_ {
+        self.map
+            .iter()
+            .filter(move |(_, l)| l.until > now)
+            .map(|(id, _)| *id)
+    }
+
     /// Drops `id`'s lease, whoever holds it.
     pub fn clear(&mut self, id: ItemId) {
         self.map.remove(&id);

@@ -133,7 +133,7 @@ fn request_under_full_capacity_recorded() {
         let mut b = VecBoard::of(&[&item]);
         b.add(2, Status::InProgress);
         b.add(3, Status::InProgress);
-        assert!(b.running(&item.repo) >= CAP);
+        assert!(b.in_progress() >= CAP);
         // Start itself is refused on capacity.
         let start = apply(
             &mut item.clone(),
@@ -256,6 +256,25 @@ fn restart(
 ) -> Result<Applied, RuleError> {
     let b = VecBoard::of(&[item]);
     run(item, k, kind, actor, &b)
+}
+
+/// R13.8 (D19): `Restart` of a counted item has no `Capacity` pre: a full limit never blocks it.
+#[test]
+fn restart_ignores_limit() {
+    for (ty, status) in [
+        (ItemType::Spec, Status::Specifying),
+        (ItemType::OneOff, Status::InProgress),
+    ] {
+        let mut item = fixture(ty, status);
+        let mut b = VecBoard::of(&[&item]);
+        b.add(2, Status::InProgress);
+        b.add(3, Status::InProgress);
+        assert!(b.in_progress() > CAP);
+        let kind = restart_args("ctx_000000000002", "terminal gone");
+        run(&mut item, "k1", kind, &fm(), &b).unwrap();
+        assert_eq!(item.status, status);
+        assert!(item.assignments[1].end.is_none());
+    }
 }
 
 /// Q7 b1 (R-2): the open record ends `failed` with the cause, a new record starts, the status

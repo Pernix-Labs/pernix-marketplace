@@ -142,7 +142,7 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
     let opts = pernix_api::Opts {
         engine: Config {
             data,
-            cap: f.cap.unwrap_or(2),
+            cap: f.cap.unwrap_or(3),
             github: Arc::new(GhCli::new(f.gh, &git)),
             git,
             orca: orca_config(f.orca_user_data, f.orca_cli),

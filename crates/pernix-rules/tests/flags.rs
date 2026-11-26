@@ -126,7 +126,10 @@ fn blocked_capacity_at_planned() {
     let mut board = VecBoard::of(&[&item]);
     board.add(2, Status::InProgress);
     assert_eq!(run(&item, &board, &quiet()).get(FlagKind::Blocked), None);
+    // QA is not counted (R13.3); a Specifying item fills the cap.
     board.add(3, Status::Qa);
+    assert_eq!(run(&item, &board, &quiet()).get(FlagKind::Blocked), None);
+    board.add(4, Status::Specifying);
     let f = run(&item, &board, &quiet()).get(FlagKind::Blocked).unwrap();
     assert_eq!((f.reason, f.raised_at), (FlagReason::Capacity, Millis(100)));
     // Not raised outside Planned.

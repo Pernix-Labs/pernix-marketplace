@@ -13,7 +13,6 @@ pub struct Summary {
     pub ty: ItemType,
     pub status: Status,
     pub repo: RepoKey,
-    pub counts_toward_cap: bool,
 }
 
 /// Read-only board view filled by the caller. Indices are dense `0..len()` (design D10).
@@ -26,8 +25,9 @@ pub trait Board {
     /// `ix` comes from `index`.
     fn summary(&self, ix: u32) -> Summary;
     fn deps(&self, ix: u32) -> &[Dependency];
-    /// Items of `repo` that count toward the running cap (`counts_toward_cap`).
-    fn running(&self, repo: &RepoKey) -> u16;
+    /// In-progress count over the whole board (R13.3): items that `counts_toward_cap`, plus
+    /// live start leases of items other than the one being checked (D18).
+    fn in_progress(&self) -> u16;
     /// Agent matrix the create, edit and start checks read (design D14).
     fn matrix(&self) -> &Matrix;
 }
@@ -38,7 +38,7 @@ pub struct Ctx<'a, B: Board> {
     /// 5 bytes per minted id, consumed in order.
     pub entropy: &'a [u8],
     pub board: &'a B,
-    /// Running cap per repo (configuration, default 2).
+    /// In-progress item limit, global (R13.1; stored, default 3).
     pub cap: u16,
     /// Recorded on every event; no rule reads it (P5 DE7).
     pub channel: Channel,

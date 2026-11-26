@@ -558,6 +558,7 @@ fn billing_all_fail_is_red_not_merge_ready() {
     let board = IndexBoard {
         index: core.index(),
         matrix: core.matrix(),
+        in_progress: core.in_progress(),
     };
     let report = pernix_rules::merge_ready(&item, &board).unwrap_err();
     assert_eq!(report.primary, PreFailure::CiNotGreen);

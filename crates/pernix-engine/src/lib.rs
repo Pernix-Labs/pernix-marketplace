@@ -11,6 +11,7 @@ pub mod events;
 pub mod journal;
 pub mod kind;
 pub mod lease;
+pub mod limit;
 pub mod liveness;
 pub mod logins;
 pub mod orca;

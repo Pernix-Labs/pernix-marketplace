@@ -1,21 +1,24 @@
 //! `pernix_rules::Board` over the store `Index`.
 
 use pernix_model::wire::BoardQuery;
-use pernix_model::{Dependency, ItemId, RepoKey};
+use pernix_model::{Dependency, ItemId, Status};
 use std::sync::Arc;
 
 use pernix_rules::matrix::Matrix;
 use pernix_rules::{Board, Summary};
-use pernix_store::{Entry, Index, Who};
+use pernix_store::{Entry, Index};
 
 pub struct IndexBoard<'a> {
     pub index: &'a Index,
     pub matrix: &'a Matrix,
+    /// `Core::in_progress_for`: open-assignment count plus other items' live leases (D18).
+    pub in_progress: u16,
 }
 
-/// Same predicate as `pernix_rules::counts_toward_cap`: active, not report-only, not human.
-pub fn counts(e: &Entry) -> bool {
-    e.status.is_active() && !e.skips.is_all() && e.assignee != Who::Human
+/// Same predicate as `pernix_rules::counts_toward_cap`; `open` = the item has an open agent
+/// assignment (the entry does not carry it).
+pub fn counts(e: &Entry, open: bool) -> bool {
+    matches!(e.status, Status::Specifying | Status::InProgress) && open
 }
 
 pub fn matches(index: &Index, e: &Entry, q: &BoardQuery) -> bool {
@@ -37,18 +40,13 @@ impl Board for IndexBoard<'_> {
             ty: e.ty,
             status: e.status,
             repo: *self.index.repo_key(e),
-            counts_toward_cap: counts(e),
         }
     }
     fn deps(&self, ix: u32) -> &[Dependency] {
         &self.index.get(ix).deps
     }
-    fn running(&self, repo: &RepoKey) -> u16 {
-        let n = (0..self.index.len())
-            .map(|ix| self.index.get(ix))
-            .filter(|e| counts(e) && self.index.repo_key(e) == repo)
-            .count();
-        u16::try_from(n).unwrap_or(u16::MAX)
+    fn in_progress(&self) -> u16 {
+        self.in_progress
     }
     fn matrix(&self) -> &Matrix {
         self.matrix
@@ -63,6 +61,7 @@ pub struct SnapBoard {
     rows: Vec<(Summary, Box<[Dependency]>)>,
     /// `(id, index position)` sorted by id.
     by_id: Vec<(ItemId, u32)>,
+    in_progress: u16,
     matrix: Arc<Matrix>,
 }
 
@@ -78,6 +77,7 @@ impl SnapBoard {
         SnapBoard {
             rows,
             by_id,
+            in_progress: b.in_progress(),
             matrix,
         }
     }
@@ -97,13 +97,8 @@ impl Board for SnapBoard {
     fn deps(&self, ix: u32) -> &[Dependency] {
         &self.rows[ix as usize].1
     }
-    fn running(&self, repo: &RepoKey) -> u16 {
-        let n = self
-            .rows
-            .iter()
-            .filter(|(s, _)| s.counts_toward_cap && s.repo == *repo)
-            .count();
-        u16::try_from(n).unwrap_or(u16::MAX)
+    fn in_progress(&self) -> u16 {
+        self.in_progress
     }
     fn matrix(&self) -> &Matrix {
         &self.matrix
