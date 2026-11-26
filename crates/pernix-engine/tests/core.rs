@@ -1369,7 +1369,7 @@ fn ci_core(env: &Env, gh: &Arc<Scripted>) -> (Core, ItemId) {
     let steps = [
         (
             false,
-            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             false,

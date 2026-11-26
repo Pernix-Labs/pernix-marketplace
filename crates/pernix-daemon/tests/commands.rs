@@ -133,7 +133,7 @@ async fn every_command_kind_happy_path_and_rejection() {
         .await;
     w.ok(&h, &x, json!({"kind": "edit-type", "type": "one-off"}))
         .await;
-    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"});
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     w.ok(&h, &x, am).await;
     let dep = json!({"kind": "add-dependency", "target": y, "until": "merge"});
     w.ok(&h, &x, dep).await;
@@ -448,7 +448,7 @@ async fn save_failure_foreign_login_and_sealed_change_nothing() {
         ),
         (
             "s2",
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         ("s3", mv("planned")),
         (

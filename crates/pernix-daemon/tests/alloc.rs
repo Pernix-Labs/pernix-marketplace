@@ -186,7 +186,7 @@ fn to_pr(core: &mut Core, id: ItemId) {
     let steps = [
         (
             false,
-            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             false,
@@ -601,7 +601,7 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/a2",
         "actor": actor("a2")}}});
     let steps = [
-        serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+        serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         mv("planned"),
         start,
     ];

@@ -111,7 +111,7 @@ fn create(d: &Daemon, fakes: &Path, desc: &str) -> String {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
             "--description-file",
             desc,
         ],

@@ -52,7 +52,7 @@ async fn sealed_item(h: &support::Client) -> String {
         ),
         (
             "s2",
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         ("s3", mv("planned")),
         (

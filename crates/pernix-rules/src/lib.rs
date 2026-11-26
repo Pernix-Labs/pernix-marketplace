@@ -18,6 +18,7 @@ mod docs;
 mod fields;
 mod flags;
 mod idem;
+pub mod matrix;
 mod notes;
 mod pr;
 mod qa;

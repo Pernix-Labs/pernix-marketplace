@@ -169,7 +169,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 .then(|| parse_agent_name("claude").unwrap()),
             model: q
                 .is_multiple_of(2)
-                .then(|| parse_model_name("opus-5").unwrap()),
+                .then(|| parse_model_name("opus-5.5").unwrap()),
         },
         6 => C::EditEffort {
             effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],

@@ -130,7 +130,7 @@ fn snap_board_answers_as_index_board() {
     for i in 0..4 {
         let c: CreateItem = serde_json::from_value(json!({
             "type": "one-off", "status": "draft", "title": format!("Item {i}"), "description": "d",
-            "project": "proj", "repo": "pernix", "agent": "claude", "model": "opus-5",
+            "project": "proj", "repo": "pernix", "agent": "claude", "model": "opus-5.5",
             "effort": null, "autoApprove": null, "autoMerge": false, "relatesTo": [], "quote": null
         }))
         .unwrap();

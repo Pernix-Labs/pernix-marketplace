@@ -100,7 +100,7 @@ fn entry_holds_every_r14_2_field() {
     };
     assert_eq!(ix.name(h), rules::as_agent().handle.as_str());
     assert_eq!(ix.name(e.agent.unwrap().into()), "claude");
-    assert_eq!(ix.name(e.model.unwrap().into()), "opus-5");
+    assert_eq!(ix.name(e.model.unwrap().into()), "opus-5.5");
     assert_eq!((e.wrote, e.rev), (Millis(40), 1));
     assert_eq!(e.seal, SealState::Open);
     assert_eq!(e.error, None);

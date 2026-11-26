@@ -154,7 +154,7 @@ fn new_item(status: Status, title: &str) -> CreateItem {
         project: parse_project_key("proj").unwrap(),
         repo: parse_repo_key(REPO).unwrap(),
         agent: parse_agent_name("claude").ok(),
-        model: parse_model_name("opus-5").ok(),
+        model: parse_model_name("opus-5.5").ok(),
         effort: None,
         auto_approve: None,
         auto_merge: false,

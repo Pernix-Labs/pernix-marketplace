@@ -9,6 +9,7 @@ use pernix_model::{
 
 use crate::board::Board;
 use crate::deps;
+use crate::matrix;
 use crate::roles::{self, primary};
 
 /// Where a row moves the item.
@@ -486,8 +487,25 @@ fn check_pre<B: Board>(
     match p {
         P::TitleValid => pass(check_title(&item.title).is_ok(), F::TitleInvalid),
         P::DescriptionSet => pass(!item.description.trim().is_empty(), F::DescriptionMissing),
-        P::AgentSet => pass(item.agent.is_some(), F::AgentMissing),
-        P::ModelSet => pass(item.model.is_some(), F::ModelMissing),
+        // Matrix membership (C1); start rows also gate the stage.
+        P::AgentSet => pass(
+            item.agent.is_some_and(|a| {
+                matrix::agent(a.as_str()).is_some()
+                    && (!matches!(row, RowId::T4 | RowId::T5)
+                        || matrix::stage_allowed(a.as_str(), to))
+            }),
+            F::AgentMissing,
+        ),
+        P::ModelSet => pass(
+            item.model.is_some()
+                && matrix::check(
+                    item.agent.as_ref().map(|a| a.as_str()),
+                    item.model.as_ref().map(|m| m.as_str()),
+                    item.effort,
+                )
+                .is_ok(),
+            F::ModelMissing,
+        ),
         P::HumanQuote => pass(roles.contains(H) || input.quote.is_some(), F::QuoteRequired),
         P::AssigneeResolved => pass(input.assignee.is_some(), F::AssigneeRequired),
         P::StartEdges => edges(Until::Start),

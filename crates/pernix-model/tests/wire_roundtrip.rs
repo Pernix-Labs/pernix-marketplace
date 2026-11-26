@@ -1461,7 +1461,7 @@ fn agent_matrix_and_start_route() {
         roundtrip!(
             StartFlowRequest,
             StartFlowRequest {
-                key: key.clone(),
+                key,
                 capacity_override: Some(TRICKY.into()),
                 phase,
             }

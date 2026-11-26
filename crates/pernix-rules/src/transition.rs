@@ -17,7 +17,7 @@ use crate::table::{
     AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
     row_by_id,
 };
-use crate::{deps, fields};
+use crate::{deps, fields, matrix};
 
 /// T1/T2: a new item in Draft or Planned.
 pub fn create<B: Board>(
@@ -74,6 +74,12 @@ pub fn create<B: Board>(
         }),
     )
     .map_err(RuleError::Preconditions)?;
+    matrix::check(
+        cmd.agent.as_ref().map(|a| a.as_str()),
+        cmd.model.as_ref().map(|m| m.as_str()),
+        cmd.effort,
+    )
+    .map_err(|f| matrix::refusal(row.id, f))?;
     // Commit builds a provisional item, then deps and skips run through the same checks
     // as `add-dependency` / `set-skips` on it (R13.2); any error drops it before minting.
     let fp = fingerprint(&cmd);

@@ -263,7 +263,7 @@ pub async fn ci_item(h: &Client, a: &Client) -> String {
     let steps = [
         (
             h,
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             h,

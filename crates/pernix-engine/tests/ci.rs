@@ -242,7 +242,7 @@ fn push(sha: &str) -> Step {
 
 fn to_pr() -> Vec<Step> {
     vec![
-        human(json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"})),
+        human(json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"})),
         human(json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"})),
         human(mv("planned", None)),
         human(
