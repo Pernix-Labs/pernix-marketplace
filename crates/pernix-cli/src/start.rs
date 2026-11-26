@@ -12,7 +12,7 @@ use pernix_model::wire::{
     Applied, Error, ErrorDetail, ErrorKind, StartAbort, StartFlowRequest, StartPhase, StartPlan,
     StartReceipt,
 };
-use pernix_model::{IdemKey, ItemId, RuleError};
+use pernix_model::{Action, IdemKey, ItemId, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -247,11 +247,12 @@ pub fn run(
             return code;
         }
     };
-    if &*receipt.state != "ready" {
+    // Orca's own string: scrubbed before it is printed or echoed in `--json`.
+    let state: Box<str> = scrub(&receipt.state).into();
+    if &*state != "ready" {
         let _ = writeln!(
             err,
-            "worker started, first turn not seen yet (state {})",
-            receipt.state
+            "worker started, first turn not seen yet (state {state})"
         );
     }
 
@@ -260,7 +261,7 @@ pub fn run(
         dispatch: receipt.dispatch,
         task: receipt.task,
         terminal: receipt.terminal,
-        state: receipt.state,
+        state,
     };
     let Some(key) = record_key(&rec.dispatch) else {
         return internal(err);
@@ -402,6 +403,42 @@ fn error_kind(body: &[u8]) -> Option<ErrorKind> {
     Error::deserialize(&v).ok().map(|e| e.kind)
 }
 
+/// Whether `body` is a rule refusal matching `f`.
+fn rule_is(body: &[u8], f: impl Fn(&RuleError) -> bool) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    Error::deserialize(&v).is_ok_and(|e| matches!(&e.detail, ErrorDetail::Rule(r) if f(r)))
+}
+
+/// `refused`, plus the request-start command when the caller may not spawn (R4.2).
+fn start_refused(
+    id: ItemId,
+    head: &Head,
+    body: &[u8],
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let code = refused(head, body, global, out, err);
+    let not_allowed = rule_is(body, |r| {
+        matches!(
+            r,
+            RuleError::ActorNotAllowed {
+                action: Action::Start,
+                ..
+            }
+        )
+    });
+    if not_allowed && !global.json {
+        let _ = writeln!(
+            err,
+            "ask for a start instead: pernix item request-start {id}"
+        );
+    }
+    code
+}
+
 /// A check refusal; the lease refusal (`AssignmentOpen`) gets the C10 text.
 fn check_refused(
     d: &Daemon<'_>,
@@ -412,12 +449,9 @@ fn check_refused(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
-    let v: Option<Value> = serde_json::from_slice(body).ok();
-    let open = v.as_ref().and_then(|v| Error::deserialize(v).ok()).is_some_and(|e| {
-        matches!(&e.detail, ErrorDetail::Rule(r) if matches!(&**r, RuleError::AssignmentOpen))
-    });
+    let open = rule_is(body, |r| matches!(r, RuleError::AssignmentOpen));
     if !open || global.json {
-        return refused(head, body, global, out, err);
+        return start_refused(id, head, body, global, out, err);
     }
     let assigned = d
         .call(Method::Get, &format!("/api/items/{id}"), &[], false, err)
@@ -523,6 +557,55 @@ mod tests {
         match cli::parse(argv).unwrap().cmd {
             cli::Cmd::Item(cli::Item::Start(s)) => s,
             other => panic!("{other:?}"),
+        }
+    }
+
+    fn rule_body(r: RuleError) -> Vec<u8> {
+        serde_json::to_vec(&Error {
+            kind: ErrorKind::Rule,
+            detail: ErrorDetail::Rule(std::borrow::Cow::Owned(r)),
+            message: "refused",
+        })
+        .unwrap()
+    }
+
+    fn start_refusal(r: RuleError, json: bool) -> (u8, String) {
+        let head = Head {
+            status: 409,
+            len: None,
+            json: true,
+        };
+        let global = Global {
+            json,
+            data_dir: None,
+            timeout: 30,
+            key: None,
+        };
+        let id = ItemId::parse("it_0123456789").unwrap();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = start_refused(id, &head, &rule_body(r), &global, &mut out, &mut err);
+        (code, String::from_utf8(err).unwrap())
+    }
+
+    #[test]
+    fn not_allowed_refusal_names_request_start() {
+        let na = |action| RuleError::ActorNotAllowed {
+            role: pernix_model::Role::AS,
+            action,
+        };
+        let (code, err) = start_refusal(na(Action::Start), false);
+        assert_eq!(code, exit::code(ErrorKind::Rule));
+        assert!(
+            err.ends_with("pernix item request-start it_0123456789\n"),
+            "{err}"
+        );
+        for (r, json) in [
+            (na(Action::Start), true),
+            (na(Action::Override), false),
+            (RuleError::ItemTerminal, false),
+        ] {
+            let (_, err) = start_refusal(r, json);
+            assert!(!err.contains("request-start"), "{err}");
         }
     }
 

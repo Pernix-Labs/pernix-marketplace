@@ -84,6 +84,58 @@ async fn start_moves_item_and_records_assignment() {
     assert_eq!(a[0]["worktree"], "/wt/one");
     assert_eq!(a[0]["actor"]["agent"]["handle"], handle(WORKER));
     assert_eq!(a[0]["actor"]["agent"]["model"], "opus-5.5");
+    // Auto-watched: a human edit on the item reaches the assignee's watch stream, one on an
+    // item the worker never touched does not. Not a post: a post watches the assignee itself.
+    #[cfg(unix)]
+    {
+        let other = planned(&h, "Other").await;
+        let mut s = worker_stream(&d).await;
+        let title = json!({"kind": "edit-title", "title": "Renamed"});
+        ok(&cmd(&h, &other, "title-0", &title).await);
+        ok(&cmd(&h, &id, "title-1", &title).await);
+        let seen = read_until(&mut s, &id).await;
+        assert!(!seen.contains(&other), "{seen}");
+    }
+}
+
+/// `GET /api/events` on the CLI socket as the worker terminal, read past its `hello`.
+#[cfg(unix)]
+async fn worker_stream(d: &Daemon) -> tokio::net::UnixStream {
+    use tokio::io::AsyncWriteExt as _;
+    let token = std::fs::read_to_string(d.data.join("cli.token")).expect("cli.token");
+    let mut s = tokio::net::UnixStream::connect(&d.running.as_ref().expect("up").cli)
+        .await
+        .expect("connect cli");
+    let n = WORKER;
+    let req = format!(
+        "GET /api/events HTTP/1.1\r\nhost: localhost\r\nx-pernix-token: {}\r\n\
+         x-pernix-terminal: {} tab-{n}:leaf-{n} r1::/wt/one\r\nx-pernix-agent: claude opus-5\r\n\r\n",
+        token.trim(),
+        handle(n)
+    );
+    s.write_all(req.as_bytes()).await.expect("request");
+    read_until(&mut s, "\"watch\":\"").await;
+    s
+}
+
+/// Reads `s` until the text read contains `needle`; panics after 5 s or on close.
+#[cfg(unix)]
+async fn read_until(s: &mut tokio::net::UnixStream, needle: &str) -> String {
+    use tokio::io::AsyncReadExt as _;
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut buf))
+            .await
+            .unwrap_or_else(|_| panic!("{needle} in time: {}", String::from_utf8_lossy(&got)))
+            .expect("read");
+        assert!(n > 0, "stream closed: {}", String::from_utf8_lossy(&got));
+        got.extend_from_slice(&buf[..n]);
+        let t = String::from_utf8_lossy(&got);
+        if t.contains(needle) {
+            return t.into_owned();
+        }
+    }
 }
 
 /// R5.6: a record refused after a state change frees the lease; the next check passes.
