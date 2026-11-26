@@ -19,3 +19,10 @@ run: run_3f311a80c91b
 - 2026-11-26T04:58:58Z gate — tasks.md approve (foreman, msg_2d271be94e3f): deviation + per-task target dirs accepted; task 5 shas from official actions/* repos read-only with tag recorded; after task 9 assisted-review, verifier on fix commits, PR + verdict ask with R-to-test table
 - 2026-11-26T04:59:01Z dag-materialized — 9 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_3f311a80c91b/dag-map.json)
 - 2026-11-26T04:59:48Z note — standards.md += binding safety block (brief: put these lines in every task); DAG re-materialized
+- 2026-11-26T04:59:52Z dag-materialized — 0 created, 9 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_3f311a80c91b/dag-map.json)
+- 2026-11-26T05:00:13Z note — impl dispatched: coord 1 ctx_98902049dc5a (spec-1), coord 2 ctx_0d013e541dd4 (spec-2)
+- 2026-11-26T05:02:47Z worker_done — coord 2, sha 252ee1e35eb483de1f67af44e7669414a4e2bd38, build.mjs bin rule, 238/238 node tests
+- 2026-11-26T05:02:47Z verify-minted — coord 2 round 1, task task_225be97fb9ce
+- 2026-11-26T05:02:56Z note — coord 2 merged; verify task_225be97fb9ce dispatched
+- 2026-11-26T05:04:47Z worker_done — coord 1, sha 5f5ac519d8d9523641d65c4ec96898e366c37198, xtask release cmds, 15 unit + 5 cli
+- 2026-11-26T05:04:48Z verify-minted — coord 1 round 1, task task_1712050afdb6
