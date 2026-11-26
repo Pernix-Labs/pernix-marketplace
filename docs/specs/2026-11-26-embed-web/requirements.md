@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-26T08:49:24Z
-updatedAt: 2026-11-26T08:54:08Z
+updatedAt: 2026-11-26T09:04:29Z
 approvedAt: 2026-11-26T08:54:08Z
 ---
 
@@ -179,7 +179,7 @@ K18 (Rust, performance, few heap allocations): assets live in the binary's read-
 
 #### Acceptance Criteria
 
-1. The smoke SHALL run headless Chromium (no visible window) at the desktop (1440x900) and mobile (393x852) projects against a `pernixd` built with `PERNIX_WEB=require`, started with scratch HOME, scratch data dir, fake orca, `--ui-addr 127.0.0.1:0`, env scrubbed of `CLAUDE_CONFIG_DIR` and `ORCA_*`, under a hard timeout.
+1. The smoke SHALL run headless Chromium (no visible window) at the desktop (1440x900) and mobile (393x852) projects against a daemon built from the production `pernix_api::start` path with `PERNIX_WEB=require` (the `web_host` example host, design C12), started with scratch HOME, scratch data dir, fake orca, `--ui-addr 127.0.0.1:0`, env scrubbed of `CLAUDE_CONFIG_DIR` and `ORCA_*`, under a hard timeout.
 2. The smoke SHALL get its URL from the real `pernix open --no-browser` against that daemon and SHALL cover: first open lands on the board with the token gone from the address bar; SSE reaches Connected; reload of a deep link (`/items/<seeded id>`, `/board`) with the cookie renders that page; direct load of an unknown route shows the client not-found page; a missing asset URL returns 404 not HTML; theme switch persists across reload (`theme-boot.js`); zero console errors, page errors and CSP violations (fixture of `web/e2e/test.ts`).
 3. The smoke SHALL check R4.4 in Node: for each file in `web/dist`, fetch with `br`, `gzip` and no `Accept-Encoding`, decode with Node zlib, compare to the file bytes.
 4. The smoke SHALL run in PR CI (Q2, Q3) and locally on this Mac as macOS evidence.
@@ -240,3 +240,7 @@ Foreman 2026-11-26 (journal gate entry 08:53:03Z): "approve requirements.md. D1-
 4. [x] **Q4. Binary size?** Report only; above 10 MB comes to the foreman before merge (R9.2).
 
 Added by the foreman with the approval: placeholder wording in plain words (R6.3); app-embedded exposure on `pernix system` or `/healthz`, additive field only if needed, decided in design (R6.9, NG3); `xtask dist` failing on a placeholder build proven by a test (R7.7).
+
+## Amendments
+
+- 2026-11-26, record-only, ordered by the foreman at the design gate (ruling on design OQ1 = O1: "example host on the production pernix_api::start path with the real embedded table; no peer override switch in product code, O2 refused. Record the R8.1 wording amendment."): R8.1 "against a `pernixd` built with `PERNIX_WEB=require`" -> "against a daemon built from the production `pernix_api::start` path with `PERNIX_WEB=require`". No gate.
