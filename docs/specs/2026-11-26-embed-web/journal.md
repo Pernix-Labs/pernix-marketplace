@@ -36,3 +36,6 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:33:27Z verify-minted — coord 4 round 1, task task_5b1973a15742
 - 2026-11-26T09:34:38Z verdict — coord 4 APPROVE
 - 2026-11-26T09:34:38Z note — review notes: compress.mjs deletes siblings only with base (nit); xtask web_files would demand x.br.gz if x.br existed (nit, not produced)
+- 2026-11-26T09:39:14Z worker_done — coord 6, sha 07e3060, pins pnpm/action-setup v6.1.1 73e4699, setup-node v4.4.0 49933ea
+- 2026-11-26T09:39:14Z verify-minted — coord 6 round 1, task task_597305c64605
+- 2026-11-26T09:41:49Z verdict — coord 6 APPROVE
