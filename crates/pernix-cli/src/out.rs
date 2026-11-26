@@ -133,7 +133,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
     }
 }
 
-/// `<agent>  models: a b  efforts: low medium high  stages: specifying in-progress` (C11).
+/// `<agent>  models: a b  efforts: low medium high[  recommended for orchestration: a]` (C11).
 fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>) -> Result<(), Local> {
     fn names<T: Serialize>(v: &[T]) -> String {
         if v.is_empty() {
@@ -144,14 +144,23 @@ fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>) -> Result<(), Local> {
     let mut s = String::new();
     for a in &m.agents {
         let models: Vec<&str> = a.models.iter().map(|x| x.name).collect();
-        let _ = writeln!(
+        let _ = write!(
             s,
-            "{}  models: {}  efforts: {}  stages: {}",
+            "{}  models: {}  efforts: {}",
             a.name,
             models.join(" "),
-            names(&a.efforts),
-            names(&a.stages)
+            names(&a.efforts)
         );
+        let rec: Vec<&str> = a
+            .models
+            .iter()
+            .filter(|x| x.recommended)
+            .map(|x| x.name)
+            .collect();
+        if !rec.is_empty() {
+            let _ = write!(s, "  recommended for orchestration: {}", rec.join(" "));
+        }
+        s.push('\n');
     }
     w(out.write_all(s.as_bytes()))
 }

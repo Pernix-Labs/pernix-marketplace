@@ -1424,15 +1424,16 @@ fn agent_matrix_and_start_route() {
                     ModelEntryView {
                         name: "opus-5.5",
                         worker_start: Some("claude-opus-5-5"),
+                        recommended: true,
                     },
                     ModelEntryView {
                         name: "default",
                         worker_start: None,
+                        recommended: false,
                     },
                 ],
                 efforts: vec![Effort::Low, Effort::High],
                 pass_effort: true,
-                stages: vec![Status::Specifying, Status::InProgress],
             }],
         }
     );

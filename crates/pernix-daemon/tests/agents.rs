@@ -2,7 +2,7 @@
 
 mod support;
 
-use pernix_engine::rules::matrix::MATRIX;
+use pernix_engine::rules::matrix;
 use serde_json::{Value, json};
 use support::Daemon;
 use support::world::*;
@@ -13,17 +13,16 @@ async fn matrix_read_returns_all_entries() {
     one_repo(&d, "alice", &["a1"]);
     let session = seed_session(&d);
     d.start();
-    let want: Vec<Value> = MATRIX
+    let want: Vec<Value> = matrix::agents()
         .iter()
         .map(|a| {
             json!({
                 "name": a.name,
                 "models": a.models.iter()
-                    .map(|m| json!({"name": m.name, "workerStart": m.worker_start}))
+                    .map(|m| json!({"name": m.name, "workerStart": m.worker_start, "recommended": m.recommended}))
                     .collect::<Vec<_>>(),
                 "efforts": a.efforts,
                 "passEffort": a.pass_effort,
-                "stages": a.stages,
             })
         })
         .collect();

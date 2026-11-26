@@ -786,7 +786,6 @@ pub struct AgentEntryView<'a> {
     pub models: Vec<ModelEntryView<'a>>,
     pub efforts: Vec<Effort>,
     pub pass_effort: bool,
-    pub stages: Vec<Status>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -796,6 +795,7 @@ pub struct AgentEntryView<'a> {
 pub struct ModelEntryView<'a> {
     pub name: &'a str,
     pub worker_start: Option<&'a str>,
+    pub recommended: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -13,7 +13,7 @@ use bytes::Bytes;
 use pernix_engine::lease::LeaseRef;
 use pernix_engine::orca::Published;
 use pernix_engine::prompt::start_prompt;
-use pernix_engine::rules::matrix::{self, MATRIX};
+use pernix_engine::rules::matrix;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
     AgentEntryView, AgentMatrixView, ModelEntryView, Placement, StartFlowRequest, StartPhase,
@@ -34,7 +34,7 @@ pub async fn agents(_g: Gate, _who: Who) -> Response {
     static BODY: OnceLock<Bytes> = OnceLock::new();
     let b = BODY.get_or_init(|| {
         let v = AgentMatrixView {
-            agents: MATRIX
+            agents: matrix::agents()
                 .iter()
                 .map(|a| AgentEntryView {
                     name: a.name,
@@ -44,11 +44,11 @@ pub async fn agents(_g: Gate, _who: Who) -> Response {
                         .map(|m| ModelEntryView {
                             name: m.name,
                             worker_start: m.worker_start,
+                            recommended: m.recommended,
                         })
                         .collect(),
                     efforts: a.efforts.to_vec(),
                     pass_effort: a.pass_effort,
-                    stages: a.stages.to_vec(),
                 })
                 .collect(),
         };

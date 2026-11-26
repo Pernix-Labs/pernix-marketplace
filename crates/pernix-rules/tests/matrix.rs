@@ -169,3 +169,74 @@ fn start_refuses_item_outside_matrix() {
         assert_eq!(try_apply(&mut i, CommandKind::Start(start_args())), Ok(()));
     }
 }
+
+/// R1.7: no stage gate. Every matrix agent passes `AgentSet` on both start rows.
+#[test]
+fn every_agent_allowed_every_start_stage() {
+    assert!(!matrix::agents().is_empty());
+    for a in matrix::agents() {
+        for ty in [ItemType::Spec, ItemType::OneOff] {
+            let mut i = fixture(ty, Status::Planned);
+            i.agent = agent(a.name);
+            i.model = a.models.first().and_then(|m| model(m.name));
+            i.effort = None;
+            let mut r = i.clone();
+            assert_eq!(
+                try_apply(&mut i, CommandKind::Start(start_args())),
+                Ok(()),
+                "{} {ty:?}",
+                a.name
+            );
+            let b = VecBoard::of(&[&r]);
+            let res = apply(
+                &mut r,
+                cmd("k2", CommandKind::RequestStart),
+                &fm(),
+                &ctx(&b),
+            );
+            assert!(res.is_ok(), "{} {ty:?} request: {res:?}", a.name);
+        }
+    }
+}
+
+/// R1.8: the orchestration marker is display only.
+#[test]
+fn recommended_marker_display_only() {
+    for a in matrix::agents() {
+        for m in a.models {
+            let want =
+                a.name == "claude" && (m.name.starts_with("opus-") || m.name.starts_with("fable-"));
+            assert_eq!(m.recommended, want, "{} {}", a.name, m.name);
+        }
+    }
+    let claude = matrix::agent("claude").unwrap();
+    let plain = claude.models.iter().find(|m| !m.recommended).unwrap();
+    let rec = claude.models.iter().find(|m| m.recommended).unwrap();
+    let b = VecBoard::default();
+    for ty in [ItemType::OneOff, ItemType::Spec] {
+        for m in [plain, rec] {
+            let mut c = create_args(ty, Status::Planned);
+            c.model = model(m.name);
+            assert!(create(c, key("c1"), &H, &ctx(&b)).is_ok(), "{}", m.name);
+            let mut i = fixture(ty, Status::Planned);
+            let kind = CommandKind::EditAgentModel {
+                agent: agent("claude"),
+                model: model(m.name),
+            };
+            assert_eq!(try_apply(&mut i, kind), Ok(()), "{}", m.name);
+            let b1 = VecBoard::of(&[&i]);
+            let r = apply(
+                &mut i,
+                cmd("k2", CommandKind::Start(start_args())),
+                &H,
+                &ctx(&b1),
+            );
+            assert!(r.is_ok(), "{}: {r:?}", m.name);
+        }
+        let mut c = create_args(ty, Status::Draft);
+        c.agent = None;
+        c.model = None;
+        let i = create(c, key("c1"), &H, &ctx(&b)).unwrap();
+        assert_eq!((i.agent, i.model), (None, None));
+    }
+}

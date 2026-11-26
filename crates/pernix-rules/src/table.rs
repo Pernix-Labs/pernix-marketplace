@@ -487,13 +487,10 @@ fn check_pre<B: Board>(
     match p {
         P::TitleValid => pass(check_title(&item.title).is_ok(), F::TitleInvalid),
         P::DescriptionSet => pass(!item.description.trim().is_empty(), F::DescriptionMissing),
-        // Matrix membership (C1); start rows also gate the stage.
+        // Matrix membership (C1).
         P::AgentSet => pass(
-            item.agent.is_some_and(|a| {
-                matrix::agent(a.as_str()).is_some()
-                    && (!matches!(row, RowId::T4 | RowId::T5)
-                        || matrix::stage_allowed(a.as_str(), to))
-            }),
+            item.agent
+                .is_some_and(|a| matrix::agent(a.as_str()).is_some()),
             F::AgentMissing,
         ),
         P::ModelSet => pass(

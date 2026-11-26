@@ -2,13 +2,15 @@
 //! `worker-start` accepts, and the checks create, edit and start run against it.
 
 use pernix_model::{
-    Effort, ItemType, Pre, PreFailure, PreSet, PreconditionReport, RowId, RuleError, Status,
+    Effort, ItemType, Pre, PreFailure, PreSet, PreconditionReport, RowId, RuleError,
 };
 
 pub struct ModelEntry {
     pub name: &'static str,
     /// `worker-start --model` value. `None` = the agent takes no model.
     pub worker_start: Option<&'static str>,
+    /// Recommended for orchestration roles (D13). Display only: nothing checks it.
+    pub recommended: bool,
 }
 
 pub struct AgentEntry {
@@ -18,7 +20,6 @@ pub struct AgentEntry {
     pub efforts: &'static [Effort],
     /// `--effort` is passed (Orca: requires `--model`).
     pub pass_effort: bool,
-    pub stages: &'static [Status],
 }
 
 // PROVISIONAL Q1: task 10 replaces
@@ -28,19 +29,25 @@ pub const MATRIX: &[AgentEntry] = &[AgentEntry {
         ModelEntry {
             name: "opus-5.5",
             worker_start: Some("claude-opus-5-5"),
+            recommended: true,
         },
         ModelEntry {
             name: "sonnet-5.5",
             worker_start: Some("claude-sonnet-5-5"),
+            recommended: false,
         },
     ],
     efforts: &[Effort::Low, Effort::Medium, Effort::High],
     pass_effort: true,
-    stages: &[Status::Specifying, Status::InProgress],
 }];
 
+/// Every agent. Callers read the matrix through here, never `MATRIX`, so its source can change.
+pub fn agents() -> &'static [AgentEntry] {
+    MATRIX
+}
+
 pub fn agent(name: &str) -> Option<&'static AgentEntry> {
-    MATRIX.iter().find(|a| a.name == name)
+    agents().iter().find(|a| a.name == name)
 }
 
 /// Checks the values that are set. No agent = nothing to check against.
@@ -57,12 +64,6 @@ pub fn check(
     } else {
         Err(PreFailure::ModelMissing)
     }
-}
-
-// PROVISIONAL Q2: task 11
-pub fn stage_allowed(agent: &str, to: Status) -> bool {
-    let _ = (agent, to);
-    true
 }
 
 /// Start row of the item type: T4 Spec, T5 One-Off.

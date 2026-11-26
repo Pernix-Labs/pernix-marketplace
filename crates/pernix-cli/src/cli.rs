@@ -175,7 +175,7 @@ pub enum Cmd {
     Orca(Orca),
     /// System status. GET /api/system
     System,
-    /// Agent matrix: agents, models, efforts, stages. GET /api/agents
+    /// Agent matrix: agents, models, efforts, recommended models. GET /api/agents
     Agents,
     /// Daemon health and its login service.
     #[command(subcommand)]
