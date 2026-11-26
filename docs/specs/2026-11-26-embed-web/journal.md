@@ -42,3 +42,8 @@ run: run_d4d7ae349d94
 - 2026-11-26T09:56:20Z worker_done — coord 3, sha aff2d4c, coding() also takes has_br/has_gz for fall-through
 - 2026-11-26T09:56:20Z verify-minted — coord 3 round 1, task task_e29efcd65daa
 - 2026-11-26T09:56:41Z note — coord 7 dispatched ctx_acf169038983 (spec-7) in parallel with verify 3 ctx_12d819935c5c
+- 2026-11-26T10:06:14Z worker_done — coord 7, sha 8868242, embed job also builds fake-gh (accepted); pnpm --dir web install may fail on pnpm 12 -> fix task
+- 2026-11-26T10:06:15Z verify-minted — coord 7 round 1, task task_0e458f441b3c
+- 2026-11-26T10:06:40Z note — task 7 reports pnpm 12 rejects 'pnpm --dir web install --frozen-lockfile'; one-off fix task task_3431371df7af (reproduce first; switch release.yml/fix texts to in-web form if confirmed). fake-gh build in embed job accepted.
+- 2026-11-26T10:07:46Z note — pnpm --dir fix: not reproduced with pnpm 12.18.0 native (~/.cache/node/corepack/v1/pnpm/12.18.0/pnpm); no change. embed job's working-directory form also fine.
+- 2026-11-26T10:14:37Z rework-minted — coord 7 round 1, task task_2776b13e262b
