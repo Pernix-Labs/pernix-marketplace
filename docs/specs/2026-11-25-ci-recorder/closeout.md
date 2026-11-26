@@ -18,7 +18,7 @@ Every test name confirmed with `grep -n 'fn <test>' <file>` at 187eb12. One test
 | R1.4 | `stops_polling_after_ineligible` | `crates/pernix-engine/tests/ci.rs` | 8 |
 | R1.5 | `closed_pr_not_polled_again_until_new_head` | `crates/pernix-engine/tests/ci.rs` | 8 |
 | R1.5 | `decide_closed_merged_stop` | `crates/pernix-engine/src/ci/map.rs` | 5 |
-| R1.6 | No test (structural). `Recorder::note` has one caller, `Core::note_ci` (`crates/pernix-engine/src/core.rs`), called only from derive sites: `rederive`, the rescan re-note, and the post-write derive. No tick or scheduler path calls it. | - | 7 |
+| R1.6 | No test (structural). `Recorder::note` has two callers in `crates/pernix-engine/src/core.rs`: `Core::note_ci`, called only from derive sites (`rederive`, the rescan re-note, and the post-write derive), and the rescan prune, which calls `recorder.note(id, None, ..)` to drop targets for items gone from the index. No tick or scheduler path calls it. | - | 7 |
 | R2.1 | `token_read_uses_login_user_flag` | `crates/pernix-store/tests/gh_cli.rs` | 6 |
 | R2.2 | `token_only_in_query_child_env` | `crates/pernix-store/tests/gh_cli.rs` | 6 |
 | R2.2 | `token_absent_from_log_status_history` | `crates/pernix-daemon/tests/ci_recorder.rs` | 9 |
