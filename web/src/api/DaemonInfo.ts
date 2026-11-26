@@ -2,6 +2,7 @@
 import type { JournalDamage } from "./JournalDamage";
 import type { StartsAtLogin } from "./StartsAtLogin";
 import type { UiState } from "./UiState";
+import type { WebState } from "./WebState";
 
 export type DaemonInfo = { version: string, build: string, uptimeMs: number, uiAddr: string, ui: UiState, cliSocket: string, 
 /**
@@ -11,4 +12,4 @@ startsAtLogin: StartsAtLogin | null, orcaInstallDir: string | null,
 /**
  * Watch journal found damaged at start and moved aside (R5.9); absent when it loaded clean.
  */
-watchJournal?: JournalDamage, readMarks?: JournalDamage, };
+watchJournal?: JournalDamage, readMarks?: JournalDamage, web?: WebState, };
