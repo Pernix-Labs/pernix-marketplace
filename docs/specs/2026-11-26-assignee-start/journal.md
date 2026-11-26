@@ -193,3 +193,6 @@ run: run_5b283a995bc1
 - 2026-11-26T22:49:40Z worker_done — coord 19, sha 67d5dd545d5f23f21c012b7d067ffed0717425b2, limit route + CLI, --force, exit 22; forms.rs, ts.rs outside Files; web build/e2e not run by impl
 - 2026-11-26T22:49:40Z verify-minted — coord 19 round 1, task task_fdda2d48a309
 - 2026-11-26T22:49:46Z note — coord 19 merged (67d5dd5); verify 19 task_fdda2d48a309 (ctx_2e59f4e3aa8f, spec-19v) asked to run web build/size/e2e
+- 2026-11-26T22:51:31Z worker_done — coord 18, sha 09b9bc4c22a382910f767c49883629fb6408d27b, rework 1: board count excludes own lease, lease flip rederives Planned; expiry residual accepted
+- 2026-11-26T22:51:31Z verify-minted — coord 18 round 2, task task_df6a15280a0d
+- 2026-11-26T22:51:37Z note — 18 rework 1 merged (09b9bc4) on top of 19; verify 18 round 2 task_df6a15280a0d (ctx_6c7cd27d1d94, spec-18v2); accepted residual: lease expiry leaves stale blocked(capacity) until next rederive (closeout limit)
