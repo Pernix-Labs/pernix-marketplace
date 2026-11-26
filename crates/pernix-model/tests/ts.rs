@@ -300,6 +300,23 @@ fn generated_types_additive() {
                 it.next();
                 break;
             }
+            // R-3b: a union of string literals may widen to `string` (accepts every old value).
+            let widened = it.peek().is_some_and(|c| {
+                let (Some((lhs, union)), Some(rhs)) =
+                    (c.split_once(" = "), tok.strip_suffix(" = string;"))
+                else {
+                    return false;
+                };
+                lhs == rhs
+                    && union.strip_suffix(';').is_some_and(|u| {
+                        u.split(" | ")
+                            .all(|v| v.len() > 1 && v.starts_with('"') && v.ends_with('"'))
+                    })
+            });
+            if widened {
+                it.next();
+                continue;
+            }
             let (head, _) = tok.split_once(": ").unwrap_or((tok, ""));
             assert!(
                 head.ends_with('?') && head[..head.len() - 1].chars().all(char::is_alphanumeric),
@@ -309,6 +326,11 @@ fn generated_types_additive() {
         let left: Vec<_> = it.collect();
         assert!(left.is_empty(), "{name}: lost or retyped {left:?}");
     }
+    let effort = new.get("Effort.ts").expect("Effort.ts");
+    assert!(
+        effort.iter().any(|l| l == "export type Effort = string;"),
+        "{effort:?}"
+    );
 }
 
 /// R7.2: the refusal unions and the action list equal the main-era lines.

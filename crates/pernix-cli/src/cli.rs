@@ -996,6 +996,11 @@ mod tests {
         assert!(key("").is_err() && key("a b").is_err());
         assert_eq!(or_none::<Effort>("none"), Ok(OrNone(None)));
         assert_eq!(or_none::<Effort>("low"), Ok(OrNone(Some(Effort::Low))));
+        assert_eq!(
+            or_none::<Effort>("xhigh"),
+            Ok(OrNone(Effort::parse("xhigh")))
+        );
+        assert!(or_none::<Effort>("X-High").is_err());
     }
 
     fn args(a: &[&str]) -> Vec<OsString> {

@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_agent_name, parse_idem_key, parse_machine_name, parse_model_name};
 use pernix_model::{
-    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Field, Id, ItemType, LwwLoss, Millis, Op,
-    Post, SealCheck, Stage, StartRequest, Status, Thread, ThreadState, Verdict,
+    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Effort, Field, Id, ItemType, LwwLoss,
+    Millis, Op, Post, SealCheck, Stage, StartRequest, Status, Thread, ThreadState, Verdict,
 };
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
@@ -406,4 +406,50 @@ fn request_key_absent_and_round_trip() {
     repo.save(&it, Millis(50)).unwrap();
     let state = fs::read_to_string(dir.join("state.json")).unwrap();
     assert!(!state.contains("startRequest"), "cleared: {state}");
+}
+
+/// R12.10 (R-3b): an item file and a history line with each old effort keep their bytes,
+/// load and re-save byte-identical; `xhigh` writes and round-trips the same way.
+#[test]
+fn old_effort_values_round_trip_byte_identical() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main);
+    let staging = s.root.join("staging");
+    let mut buf = Vec::new();
+    for (n, v) in ["low", "medium", "high", "xhigh"].into_iter().enumerate() {
+        let e = Effort::parse(v).unwrap();
+        let mut it = rules::fixture(ItemType::OneOff, Status::Planned);
+        it.id = Id::from_raw([0x3f, 0x9a, 0x02, 0xc2, n as u8]);
+        it.effort = Some(e);
+        it.history.append(
+            Millis(20),
+            ActorRef::Human,
+            Channel::Ui,
+            parse_idem_key("ef-1").unwrap(),
+            1,
+            Op::Effort {
+                from: None,
+                to: Some(e),
+            },
+        );
+        repo.create(&it, Millis(30)).unwrap();
+        let dir = repo.item_dir(it.id).unwrap();
+        let want = files(&dir);
+        let text = |name: &str| {
+            let (_, b) = want.iter().find(|(p, _)| p == name).unwrap();
+            String::from_utf8_lossy(b).into_owned()
+        };
+        assert!(text("item.md").contains(&format!("\neffort: {v}\n")), "{v}");
+        assert!(
+            text("history.jsonl").contains(&format!("\"op\":\"effort\",\"to\":\"{v}\"}}")),
+            "{v}: {}",
+            text("history.jsonl")
+        );
+        let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+        assert_eq!(got, it, "{v}");
+        let t = save_dir(&dir, &got, &mut p, &staging, Millis(40), &mut buf, None).unwrap();
+        assert!(t.paths.is_empty(), "{v} re-save wrote {:?}", t.paths);
+        assert_eq!(files(&dir), want, "{v}");
+    }
 }
