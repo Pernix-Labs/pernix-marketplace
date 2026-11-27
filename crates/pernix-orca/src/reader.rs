@@ -1019,6 +1019,8 @@ impl Reader {
                             down = true;
                             self.failed(e, now_ms);
                         } else {
+                            // One timeout per tick: the rest miss without waiting it out again.
+                            down |= e.kind == ErrorKind::Timeout;
                             self.errors[m.index()] = Some(e);
                         }
                         Err(miss)
