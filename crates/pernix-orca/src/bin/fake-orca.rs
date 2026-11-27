@@ -27,7 +27,10 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let argv = args.join(" ");
     let (key, spec) = rule_key(&args);
+    #[cfg(unix)]
     let mut mode = String::new();
+    #[cfg(not(unix))]
+    let mode = String::new();
     if let Some(p) = spec {
         let _ = fs::copy(p, dir.join("fake-orca.spec"));
         #[cfg(unix)]
