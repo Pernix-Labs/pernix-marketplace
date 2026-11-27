@@ -362,7 +362,7 @@ fn ctrl_c_during_create_outcome_unknown() {
     let env = fm_env(&d, Some(&orca));
     let home = d.scratch.root.join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_pernix"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pernix"))
         .arg("--data-dir")
         .arg(&d.data)
         .args(args)
@@ -377,20 +377,35 @@ fn ctrl_c_during_create_outcome_unknown() {
         .process_group(0)
         .spawn()
         .unwrap();
+    // `--` before the negative pgid: procps-ng kill (Linux) rejects it otherwise.
+    let pgid = format!("-{}", child.id());
+    let kill_group = |sig: &str| {
+        Command::new("/bin/kill")
+            .args([sig, "--", &pgid])
+            .status()
+            .unwrap()
+    };
     let log = orca.parent().unwrap().join("fake-orca.log");
     let deadline = Instant::now() + Duration::from_secs(60);
     while !std::fs::read_to_string(&log)
         .unwrap_or_default()
         .contains("task-create")
     {
-        assert!(Instant::now() < deadline, "task-create never started");
+        if Instant::now() >= deadline {
+            kill_group("-KILL");
+            panic!("task-create never started within 60 s");
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let killed = Command::new("/bin/kill")
-        .args(["-INT", &format!("-{}", child.id())])
-        .status()
-        .unwrap();
-    assert!(killed.success());
+    assert!(kill_group("-INT").success());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            kill_group("-KILL");
+            panic!("pernix still running 30 s after SIGINT");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let o = child.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&o.stderr);
     assert_eq!(o.status.code(), Some(32), "{o:?}");
