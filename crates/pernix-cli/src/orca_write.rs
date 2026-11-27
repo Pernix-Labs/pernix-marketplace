@@ -207,7 +207,7 @@ mod tests {
         }
     }
 
-    /// `fake-orca` copied to a scratch dir as `orca`, answering `key` with `fixture` / `code`.
+    /// `fake-orca` linked (or copied) to a scratch dir as `orca`, answering `key` with `fixture` / `code`.
     fn fake(fixture: &str, code: u8, extra: &str) -> Fake {
         let mut r = [0u8; 8];
         getrandom::fill(&mut r).unwrap();
@@ -225,7 +225,10 @@ mod tests {
                 "fake-orca not built: cargo build -p pernix-orca --features fake --bin fake-orca",
             );
         let exe = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
-        fs::copy(built, &exe).unwrap();
+        // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+        fs::hard_link(&built, &exe)
+            .or_else(|_| fs::copy(&built, &exe).map(drop))
+            .unwrap();
         let spec = dir.join("spec.md");
         fs::write(&spec, "prompt").unwrap();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))

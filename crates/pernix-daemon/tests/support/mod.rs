@@ -222,7 +222,10 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).expect("bin dir");
     let cli = bin.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(built, &cli).expect("copy fake-orca");
+    // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+    std::fs::hard_link(&built, &cli)
+        .or_else(|_| std::fs::copy(&built, &cli).map(drop))
+        .expect("link fake-orca");
     std::fs::write(bin.join("fake-orca.cfg"), "").expect("fake-orca.cfg");
     cli
 }

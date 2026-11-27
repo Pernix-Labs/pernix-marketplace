@@ -26,7 +26,10 @@ pub fn fakes(dir: &Path, personas: &[&str]) {
     std::fs::create_dir_all(dir).expect("fakes dir");
     for p in personas {
         let to = dir.join(format!("{p}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::copy(&built, to).expect("copy fake-tool");
+        // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+        std::fs::hard_link(&built, &to)
+            .or_else(|_| std::fs::copy(&built, &to).map(drop))
+            .expect("link fake-tool");
     }
 }
 

@@ -68,7 +68,11 @@ impl Env {
         let bin = s.root.join("bin");
         fs::create_dir_all(&bin).unwrap();
         for h in helpers {
-            fs::copy(FAKE, bin.join(format!("{h}{EXE}"))).unwrap();
+            let to = bin.join(format!("{h}{EXE}"));
+            // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+            fs::hard_link(FAKE, &to)
+                .or_else(|_| fs::copy(FAKE, &to).map(drop))
+                .unwrap();
         }
         Self { s, bin }
     }
