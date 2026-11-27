@@ -67,6 +67,8 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
       return depsText("implement", ctx);
     case "merge-edges":
       return depsText("merge", ctx);
+    case "dag-complete":
+      return "Every DAG task approved";
     case "capacity":
       return "A free slot under the running cap";
     case "docs-approved":

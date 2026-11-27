@@ -205,6 +205,12 @@ fn check<B: Board>(
             by,
             ctx.board.matrix(),
         )?),
+        // shortcut: placeholder refusal, task 2 of spec-engine adds the DAG rules.
+        C::Dag(_) => {
+            return Err(RuleError::Dag(Box::new(
+                pernix_model::DagRefusal::NotMaterialized,
+            )));
+        }
     })
 }
 

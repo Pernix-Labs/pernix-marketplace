@@ -127,6 +127,10 @@ export function actionText(a: Action): string {
       return "bind a login";
     case "set-logins":
       return "change logins";
+    case "spec-dag":
+      return "run the spec DAG";
+    case "spec-dag-override":
+      return "override a DAG cap";
     default:
       return assertNever(a, "do that");
   }
@@ -393,6 +397,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   if ("spec-only" in e) return `Only Spec items can ${actionText(e["spec-only"].action)}.`;
   if ("duplicate-dispatch" in e)
     return `Dispatch ${e["duplicate-dispatch"].dispatch} is already recorded.`;
+  if ("dag" in e) return fallback;
   return assertNever(e, fallback);
 }
 
@@ -410,6 +415,7 @@ export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {
       return `${docLabel(f["doc-not-approved"].doc)} is not approved yet.`;
     if ("round-cap-reached" in f)
       return `${stageLabel(f["round-cap-reached"].stage)} reached its round cap.`;
+    if ("dag-incomplete" in f) return "Every DAG task approved";
     return assertNever(f, "Not allowed");
   }
   switch (f) {

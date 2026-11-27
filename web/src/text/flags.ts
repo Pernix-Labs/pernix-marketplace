@@ -42,6 +42,8 @@ export function flagReasonText(r: FlagReason): string {
       return "This item's files no longer match its seal.";
     case "start-requested":
       return "Start requested";
+    case "dag-cap":
+      return "A DAG task hit its rework cap.";
     default:
       return assertNever(r, "Flagged.");
   }

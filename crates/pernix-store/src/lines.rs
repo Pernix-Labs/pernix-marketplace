@@ -19,11 +19,11 @@ use pernix_model::text::{
 };
 use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
-    AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dependency,
-    DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange, LwwLoss,
-    MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState, ReviewRound,
-    RunReport, Skips, Stage, StartRequest, Submission, TextError, TextField, ThreadState, Waiver,
-    WorktreeFate,
+    AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, DagChange,
+    Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange,
+    LwwLoss, MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState,
+    ReviewRound, RunReport, Skips, Stage, StartRequest, Submission, TextError, TextField,
+    ThreadState, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -703,6 +703,10 @@ enum OpDto<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         lost_on: O<'a>,
     },
+    /// The model's `DagChange` wire form (spec-engine C6).
+    Dag {
+        change: Box<DagChange>,
+    },
 }
 
 /// History line of `e`; `seq` is never written (D17).
@@ -944,6 +948,7 @@ fn op_dto<'e>(
             won_on: x.won_on.as_ref().map(|m| b(m.as_str())),
             lost_on: x.lost_on.as_ref().map(|m| b(m.as_str())),
         },
+        Op::Dag(x) => D::Dag { change: x.clone() },
     })
 }
 
@@ -1225,6 +1230,7 @@ fn op_model(
             won_on: opt(won_on, |m| m.val(parse_machine_name))?,
             lost_on: opt(lost_on, |m| m.val(parse_machine_name))?,
         })),
+        D::Dag { change } => Op::Dag(change),
     })
 }
 
@@ -2480,6 +2486,7 @@ mod tests {
             outcome: None,
             history: History::new(),
             start_request: None,
+            dag: None,
         }
     }
 
@@ -2515,6 +2522,24 @@ mod tests {
         let mut back = sample_item();
         read_state(&out, &mut back, &mut ActorTable::default()).unwrap();
         assert_eq!(back, item);
+    }
+
+    #[test]
+    fn dag_line_round_trips() {
+        let l = FIXTURE
+            .lines()
+            .find(|l| l.contains(r#""op":"dag""#))
+            .unwrap();
+        let e = read_event(l.as_bytes(), &mut ActorTable::default(), &[], &[]).unwrap();
+        let Op::Dag(c) = &e.op else {
+            panic!("{:?}", e.op)
+        };
+        assert!(
+            matches!(&**c, DagChange::Round { coord, round: 1, verify_task: Some(_), .. } if coord.as_str() == "2.1")
+        );
+        let mut out = Vec::new();
+        write_event(&e, &[], &[], &[], &mut out).unwrap();
+        assert_eq!(out, format!("{l}\n").into_bytes());
     }
 
     #[test]

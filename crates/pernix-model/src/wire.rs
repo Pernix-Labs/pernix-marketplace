@@ -358,10 +358,11 @@ pub enum CmdTag {
     RequestStart,
     CancelStartRequest,
     Restart,
+    Dag,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::Restart as usize + 1;
+    pub const COUNT: usize = Self::Dag as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -412,6 +413,7 @@ impl CmdTag {
         Self::RequestStart,
         Self::CancelStartRequest,
         Self::Restart,
+        Self::Dag,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -464,6 +466,7 @@ impl CmdTag {
             K::RequestStart => Self::RequestStart,
             K::CancelStartRequest { .. } => Self::CancelStartRequest,
             K::Restart(_) => Self::Restart,
+            K::Dag(_) => Self::Dag,
         }
     }
 }
@@ -1241,6 +1244,7 @@ pub enum EventKind {
     Report,
     /// Dead-worker watch line (assignee-start Q7 a2), not history.
     Attention,
+    Dag,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1647,7 +1651,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 47);
+        assert_eq!(CmdTag::COUNT, 48);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

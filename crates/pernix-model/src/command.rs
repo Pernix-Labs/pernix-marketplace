@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::actor::AgentActor;
 use crate::assignment::{EndReason, WorktreeFate};
 use crate::attachment::MediaType;
+use crate::dag::DagCommand;
 use crate::docs::{DocKind, DocSet, Via};
 use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
 use crate::item::{Effort, Until};
@@ -238,6 +239,9 @@ pub enum CommandKind {
     },
     /// Ends the open record `failed` with `cause` and records a new one; status unchanged (Q7 b1).
     Restart(RestartArgs),
+    /// Spec DAG command. Not in the TS union: the web never sends it (spec-engine D6).
+    #[cfg_attr(feature = "ts", ts(skip))]
+    Dag(Box<DagCommand>),
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).

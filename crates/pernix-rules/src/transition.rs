@@ -155,6 +155,7 @@ pub fn create<B: Board>(
         outcome: None,
         history,
         start_request: None,
+        dag: None,
     };
     let st = Stamp {
         at: ctx.now,

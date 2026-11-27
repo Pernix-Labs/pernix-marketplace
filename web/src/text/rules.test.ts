@@ -92,6 +92,7 @@ const errors = variants<RuleError>()(
   "case-passed",
   { "spec-only": { action: "submit-doc" } },
   { "duplicate-dispatch": { dispatch: "ctx_1" } },
+  { dag: "not-materialized" },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -131,6 +132,7 @@ const pres = variants<Pre>()(
   "verdict-approved",
   "merge-permission",
   "merge-edges",
+  "dag-complete",
 );
 true satisfies Covers<Pre, typeof pres>;
 
@@ -168,6 +170,7 @@ const failures = variants<PreFailure>()(
   "conflict",
   "verdict-not-approved",
   "merge-permission-missing",
+  { "dag-incomplete": { open: 1, total: 2 } },
 );
 true satisfies Covers<PreFailure, typeof failures>;
 
@@ -321,6 +324,8 @@ const actions = variants<Action>()(
   "set-push-policy",
   "bind-login",
   "set-logins",
+  "spec-dag",
+  "spec-dag-override",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(

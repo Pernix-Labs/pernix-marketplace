@@ -188,6 +188,7 @@ export function opText(op: Op, item: ItemView): string {
   }
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;
+  if ("dag" in op) return "DAG updated";
   return assertNever(op, "Changed");
 }
 

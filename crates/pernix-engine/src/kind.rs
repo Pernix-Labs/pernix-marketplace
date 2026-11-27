@@ -53,6 +53,7 @@ pub const fn kind(op: &Op) -> EventKind {
         Op::Override { .. } => K::Override,
         Op::Ruling { .. } => K::Ruling,
         Op::Lww(_) => K::Lww,
+        Op::Dag(_) => K::Dag,
     }
 }
 
@@ -88,6 +89,8 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
             write!(out, "start request cancelled: {r}")
         }
         Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
+        // shortcut: one text for every change, task 4 of spec-engine writes the real summaries.
+        Op::Dag(_) => write!(out, "DAG updated"),
         _ => write!(out, "{:?}", kind(op)),
     };
     clean(out);

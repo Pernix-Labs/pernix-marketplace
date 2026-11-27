@@ -362,6 +362,7 @@ fn first() -> Item {
         outcome: Some(Outcome::Superseded(id(0x14))),
         history: History::new(),
         start_request: None,
+        dag: None,
     };
     ev(
         &mut item,

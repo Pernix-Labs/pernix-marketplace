@@ -778,6 +778,8 @@ fn variant(k: &CommandKind) -> usize {
         C::RequestStart => 43,
         C::CancelStartRequest { .. } => 44,
         C::Restart(_) => 45,
+        // Not generated until spec-engine task 2 gives `Dag` its rules.
+        C::Dag(_) => VARIANTS,
     }
 }
 

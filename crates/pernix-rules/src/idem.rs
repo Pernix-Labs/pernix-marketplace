@@ -5,10 +5,11 @@
 
 use pernix_model::{
     AgentActor, AssignmentStart, CaseOutcome, CaseResult, CaseReview, Check, CheckState, Ci,
-    CommandKind, ContentHash, CreateItem, DocKind, DocSet, Effort, EndReason, FailClass, GitSha,
-    History, Id, IdemKey, InlineStr, ItemType, LineRange, MediaType, Millis, MoveArgs,
-    NewAttachment, NewDependency, NewPost, PrVerdict, RedCause, RuleError, Skips, Stage, StartArgs,
-    StartAssignee, Status, Until, Verdict, Via, Waiver, WorktreeFate,
+    CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind, DocSet,
+    Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType, LineRange,
+    MaterializeResult, MediaType, Millis, MoveArgs, NewAttachment, NewDependency, NewPost, Pick,
+    PrVerdict, RedCause, Round, RuleError, Skips, Stage, StartArgs, StartAssignee, Status, Until,
+    Verdict, VerifyMode, Via, Waiver, WorktreeFate,
 };
 
 use crate::Applied;
@@ -191,6 +192,7 @@ tags! {
     EndReason { EndReason::Done = 0, EndReason::Dropped = 1, EndReason::Failed = 2, EndReason::Superseded = 3 }
     FailClass { FailClass::Code = 0, FailClass::Case = 1, FailClass::Env = 2 }
     CheckState { CheckState::Pass = 0, CheckState::Fail = 1, CheckState::Running = 2 }
+    DagVerdict { DagVerdict::Approve = 0, DagVerdict::Reject = 1 }
 }
 
 /// Old values keep their tags 0-2 (stored `fp`, R-3b); `Other` is tag 3 + length + bytes.
@@ -391,6 +393,90 @@ impl Fingerprint for CreateItem {
     }
 }
 
+impl Fingerprint for Pick {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.agent).put(&self.model).put(&self.effort);
+    }
+}
+impl Fingerprint for VerifyMode {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            VerifyMode::Standard => h.tag(0),
+            VerifyMode::None => h.tag(1),
+            VerifyMode::Custom(t) => h.tag(2).put(t),
+        };
+    }
+}
+impl Fingerprint for Round {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.sha)
+            .put(&self.verify_task)
+            .put(&self.verdict)
+            .put(&self.at);
+    }
+}
+impl Fingerprint for DagCoord {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.coord)
+            .put(&self.title)
+            .put(&self.task)
+            .put(&self.replaced)
+            .put(&self.pick)
+            .put(&self.verify)
+            .put(&self.isolation)
+            .put(&self.spec_hash)
+            .put(&self.removed)
+            .put(&self.rounds[..])
+            .put(&self.rework)
+            .put(&self.rework_task)
+            .put(&self.approved)
+            .put(&self.escalated)
+            .put(&self.grants);
+    }
+}
+impl Fingerprint for Dag {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.from)
+            .put(&self.hash)
+            .put(&self.at)
+            .put(&self.coords[..]);
+    }
+}
+impl Fingerprint for MaterializeResult {
+    fn write(&self, h: &mut Fnv) {
+        h.put(&self.dag)
+            .put(&self.created)
+            .put(&self.replaced)
+            .put(&self.orphaned)
+            .put(&self.unchanged)
+            .put(&self.warned);
+    }
+}
+impl Fingerprint for DagCommand {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            DagCommand::Materialize(r) => h.tag(0).put(r),
+            DagCommand::Round {
+                coord,
+                sha,
+                verify_task,
+            } => h.tag(1).put(coord).put(sha).put(verify_task),
+            DagCommand::Verdict {
+                coord,
+                verdict,
+                requests,
+                rework_task,
+            } => h
+                .tag(2)
+                .put(coord)
+                .put(verdict)
+                .put(requests)
+                .put(rework_task),
+            DagCommand::Override { coord, reason } => h.tag(3).put(coord).put(reason),
+        };
+    }
+}
+
 impl Fingerprint for CommandKind {
     fn write(&self, h: &mut Fnv) {
         use CommandKind as C;
@@ -486,6 +572,7 @@ impl Fingerprint for CommandKind {
             C::RequestStart => h.tag(43),
             C::CancelStartRequest { reason } => h.tag(44).put(reason),
             C::Restart(a) => h.tag(45).put(&a.cause).put(&a.start),
+            C::Dag(d) => h.tag(46).put(d),
         };
     }
 }

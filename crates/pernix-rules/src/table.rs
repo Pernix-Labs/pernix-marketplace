@@ -614,6 +614,8 @@ fn check_pre<B: Board>(
         P::CiGreen | P::NoConflict | P::VerdictApproved | P::MergePermission | P::MergeEdges => {
             None // merge readiness only, see `deps::merge_ready`
         }
+        // shortcut: in no row yet, task 2 of spec-engine adds it to T7.
+        P::DagComplete => None,
     }
 }
 
@@ -792,6 +794,7 @@ mod tests {
             outcome: None,
             history: pernix_model::History::new(),
             start_request: None,
+            dag: None,
         }
     }
 

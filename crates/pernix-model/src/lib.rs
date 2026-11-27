@@ -39,6 +39,7 @@ pub mod actor;
 pub mod assignment;
 pub mod attachment;
 pub mod command;
+pub mod dag;
 pub mod docs;
 pub mod error;
 pub mod flag;
@@ -61,6 +62,10 @@ pub use attachment::{Attachment, AttachmentKind, FILE_MAX, IMAGE_MAX, MediaType,
 pub use command::{
     AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewDependency,
     NewPost, RestartArgs, StartArgs, StartAssignee,
+};
+pub use dag::{
+    Coord, Dag, DagChange, DagCommand, DagCoord, DagRefusal, DagVerdict, IssueLevel,
+    MaterializeResult, Pick, Round, TaskIssue, VerifyMode, parse_coord,
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{

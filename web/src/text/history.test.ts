@@ -100,6 +100,7 @@ const ops = variants<Op>()(
   { lww: { wonAt: 1, lostAt: 0, itemMd: "", state: "" } },
   { "start-requested": { agent: "claude", model: "opus-5.5", restart: false } },
   { "start-request-cancelled": { reason: "Wrong model" } },
+  { dag: { escalated: { coord: "2.1", rejects: 3 } } },
 );
 true satisfies Covers<Op, typeof ops>;
 
