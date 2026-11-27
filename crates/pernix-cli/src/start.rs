@@ -98,7 +98,8 @@ fn uuid(s: &str) -> bool {
         })
 }
 
-/// Echoed Orca text past 4 KiB is cut at a char boundary and marked.
+/// Echoed Orca text past 4 KiB is cut at a char boundary and marked; runs after the scrub,
+/// so no token survives the cut in part.
 fn clip(s: &str) -> std::borrow::Cow<'_, str> {
     const MAX: usize = 4 << 10;
     if s.len() <= MAX {
@@ -452,13 +453,17 @@ fn failure(e: StartError, exe: &Path) -> (StartAbort, u8, String) {
             "worker-start timed out; it may have started: check `orca orchestration worker-list`"
                 .into(),
         ),
-        StartError::Failed { error, .. } => (StartAbort::Failed, failed, scrub(&clip(&error))),
+        StartError::Failed { error, .. } => (
+            StartAbort::Failed,
+            failed,
+            clip(&scrub(&error)).into_owned(),
+        ),
         StartError::BadReceipt(raw) => (
             StartAbort::BadReceipt,
             failed,
             format!(
                 "worker-start receipt not understood: {}",
-                scrub(&clip(&raw))
+                clip(&scrub(&raw))
             ),
         ),
     }
@@ -688,6 +693,27 @@ mod tests {
         let under = format!("sk_{}", "Zz9_".repeat(9));
         let s = scrub(&format!("a {dashed} b {under} c"));
         assert_eq!(s, "a <redacted> b <redacted> c");
+    }
+
+    /// Review round 2: a token straddling the 4 KiB cut shows no part of itself.
+    #[test]
+    fn token_at_the_cut_is_hidden() {
+        // Built at runtime: no token-shaped literal in the source.
+        let token = format!("{}_{}", "Qw7-".repeat(5), "Er8x".repeat(5));
+        assert_eq!(token.len(), 40);
+        let echo = format!("{}{token}{}", " ".repeat(4080), " ".repeat(200));
+        let exe = Path::new("/x");
+        let failed = StartError::Failed {
+            code: Some(1),
+            error: echo.clone().into(),
+        };
+        for line in [
+            failure(failed, exe).2,
+            failure(StartError::BadReceipt(echo.into()), exe).2,
+        ] {
+            assert!(!line.contains("Qw7"), "{line}");
+            assert!(line.ends_with("[truncated]"), "{line}");
+        }
     }
 
     /// Review round 1 F4: a terminal handle and a bare uuid survive the scrub.
