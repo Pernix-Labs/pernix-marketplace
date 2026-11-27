@@ -56,3 +56,5 @@ run: run_a60f0e0c7e82
 - 2026-11-27T16:50:48Z note — independent review round 1 dispatched (task_4ceabfe2778d), assisted-review on edb09c5..039b70a
 - 2026-11-27T16:58:09Z note — review r1: F1 blocking, F2/F3 should-fix, F4/F6 nits fixed; F5 recorded as L12; rework task_4fee01e9ee7d dispatched
 - 2026-11-27T17:34:03Z note — review r1 fixes e31608e; review round 2 (final) dispatched task_7cc640c50333
+- 2026-11-27T17:42:24Z note — review r2: F1/F2 should-fix (F2 vacuous R10.2 tripwire; checked: guarded, no real orca ever ran), F3 nit; fix worker task_224a5cd4f1a6; no third review round
+- 2026-11-27T17:59:09Z note — review r2 fixes df04d83; reviews done (2 rounds)
