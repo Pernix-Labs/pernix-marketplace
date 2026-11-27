@@ -193,7 +193,6 @@ fn outcome_orca_missing() {
 
 #[test]
 fn held_found_anywhere_in_receipt() {
-    let s = support::Scratch::new("bell-held-any");
     for (i, body) in [
         r#"{"ok":true,"result":{"messageId":"msg_000000000001","delivery":{"warnings":[{"code":"recipient_delivery_held"}]}}}"#,
         r#"{"ok":true,"result":{"messageId":"msg_000000000001"},"_meta":{"notes":["recipient_delivery_held"]}}"#,
@@ -202,6 +201,8 @@ fn held_found_anywhere_in_receipt() {
     .into_iter()
     .enumerate()
     {
+        // A fresh bin dir each time: re-copying over an exe that already ran can get the exec killed on macOS.
+        let s = support::Scratch::new(&format!("bell-held-any-{i}"));
         let p = s.path().join(format!("r{i}.json"));
         fs::write(&p, body).unwrap();
         let exe = fake(&s, &p, 0, &[]);
