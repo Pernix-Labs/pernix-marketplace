@@ -160,6 +160,11 @@ Round 2: head `aa39967`, report counts 0 blocker / 1 should-fix / 4 nit.
 - **G4** (nit) a CLI killed without its handler blocks the item's DAG until lease expiry: recorded as limit LS11.
 - **G5** (nit) sweep's live-dispatch guard sees only the scoped run's rows: recorded as limit LS13.
 
+Local CI run at `e559ce1` (section 9.6):
+
+- **E1** Windows cross-clippy dead code in `crates/pernix-cli/tests/worker_dispose.rs` helpers used only by `#[cfg(unix)]` tests: fixed in `8b0845f`.
+- **E3** `crates/pernix-cli/tests/spec_event.rs::ctrl_c_during_create_outcome_unknown` hung on Linux because procps `kill` needs `--` before `-<pgid>`: fixed in `7444eb9`.
+
 ## 2. Rulings
 
 Requirements gate (foreman msg_2fd92bf600ec):
@@ -330,7 +335,104 @@ Task 7 rerun at `75d11c7`, each under its hard timeout, after `cargo clean -p` o
 | `pnpm -C web build` | rc 0 |
 | `cargo test --release -p pernix-rules --test tasks_validate pure_and_fast -- --nocapture` | 200 tasks, median 3.255 ms (R2.7 target 5 ms) |
 
-Toolchain: rustc and cargo 1.100.0, node v22.18.0, pnpm 12.18.0. The first task 7 run at `8f3e7a4` was red: 2 daemon tests and the web size gate. Both were fixed by `79f617d` and `6e8b133` (section 10). C adds the macOS and Linux workflow-job evidence before the PR verdict.
+Toolchain: rustc and cargo 1.100.0, node v22.18.0, pnpm 12.18.0. The first task 7 run at `8f3e7a4` was red: 2 daemon tests and the web size gate. Both were fixed by `79f617d` and `6e8b133` (section 10). The macOS and Linux workflow-job evidence follows in 9.1-9.6.
+
+### 9.1 Workflow-job evidence: head and method
+
+Head `778f46dc51e3abe4b8551a0b7468ca8e2aa2509d` (after the review fixes and the CI fixes `8b0845f` and `7444eb9`), run 2026-11-27. GitHub jobs were not rerun, nothing was pushed and no workflow was triggered.
+
+- **macOS.** Every step of the cargo, web and embed jobs of `.github/workflows/build.yml`, plus Windows cross-clippy, in a clean detached worktree of the sha. Scratch HOME, scratch `CARGO_HOME` (cargo-deny copied into its bin) and a scratch `CARGO_TARGET_DIR`, deleted and recreated for this run. `RUSTUP_HOME` was the real toolchain store, read-only use. `PATH` had no `orca`, `claude`, `opencode` or `agy` (`command -v` empty for each). Env scrubbed by explicit `unset` lines for every `ORCA_*` variable and `CLAUDE_CONFIG_DIR`, with a post-check that none remained.
+- **Timeouts.** Every step ran under `timeout -k 30`: cargo test 3600 s, others 1800 s or 600 s. Cargo test steps used `--no-fail-fast`.
+- **Power.** The Mac was on battery for the whole run, per foreman ruling msg_4addddf78a78. Every job ran under `caffeinate -i -s`, and each job start and end recorded `pmset -g batt` and the `pmset -g log` sleep count (9.5).
+- **Linux.** Run after the macOS jobs ended, so no test steps overlapped. Container `ubuntu:24.04`, non-root user `ci` (uid 1001). The repo came from a `git bundle` of the sha copied in with `docker cp`: no bind mount, no host env, credentials, SSH keys, gh auth or sockets. Network only for apt, node, rustup, cargo-deny and crates downloads. `CARGO_TARGET_DIR=~/target` inside the container.
+- **Linux limits (foreman ruling).** `--memory 8319504384` = Docker `MemTotal` (7.75 GiB, NCPU 10). Swap limit left at the default. `CARGO_BUILD_JOBS=2` for every cargo step of the cargo job. The host-side script ran under `caffeinate -i -s -w <pid>`.
+
+Tools. macOS: macOS 27.2.1 (Darwin 27.2.0 arm64), rustc/cargo 1.100.0, cargo-deny 0.20.2, node v22.18.0, pnpm 12.18.0 (corepack cache launcher), jq 1.7.1, git 2.54.0. Linux: Ubuntu 24.04.5 LTS aarch64 (linuxkit 7.0.14), rustc/cargo 1.100.0 (rustup per `rust-toolchain.toml`), cargo-deny 0.20.2, node v22.18.0, jq 1.7, git 2.43.0.
+
+Totals at `778f46d`:
+
+| Run | macOS | Linux |
+|---|---|---|
+| `cargo test --workspace` | 165 suites, 1738 passed, 0 failed, 5 ignored | 165 suites, 1739 passed, 0 failed, 4 ignored |
+| `--all-features` | 166 suites, 1762 passed, 0 failed, 7 ignored | 166 suites, 1763 passed, 0 failed, 6 ignored |
+| `-p pernix-orca --all-features` | 16 suites, 245 passed | 16 suites, 246 passed |
+| **cargo sum** | 347 suites, 3745 passed, 0 failed, 12 ignored | 347 suites, 3748 passed, 0 failed, 10 ignored |
+| web | vitest 1177 (80 files), e2e 820 (78 skipped), e2e:daemon 12 (1 skipped): 2009 passed, 0 failed | – |
+| check job | – | `node --test` 286 tests, 285 passed, 0 failed, 1 skipped |
+
+No step failed and nothing was rerun at `778f46d`.
+
+### 9.2 macOS (cargo, web, embed jobs)
+
+| # | Command | Exit | Duration | Last lines |
+|---|---|---|---|---|
+| 1 | `cargo fmt --all --check` | 0 | 2 s | (no output) |
+| 2 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 27 s | `Finished` |
+| 3 | same `--all-features` | 0 | 21 s | `Finished` |
+| 4 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 3 s | `Finished` |
+| 5 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 1 s | `Finished` |
+| 6 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 4 s | `Finished` |
+| 7-9 | fake builds: `fake-orca`; `pernix-store --features fake --bins`; `pernix-cli --features fake --bins` | 0 | 2 s, 10 s, 12 s | `Finished` |
+| 10 | `cargo test --workspace --locked --no-fail-fast` | 0 | 804 s | 165 suites, 1738 passed, 0 failed, 5 ignored |
+| 11 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 828 s | 166 suites, 1762 passed, 0 failed, 7 ignored |
+| 12 | `cargo test -p pernix-orca --all-features --locked --no-fail-fast` | 0 | 27 s | 16 suites, 245 passed |
+| 13 | `cargo deny --locked check advisories licenses bans` + both `deny-pure.toml` bans checks | 0 | 5 s | `bans ok` |
+| 14 | `cargo xtask gen-ts` + `git diff --exit-code web/src/api` + no untracked | 0 | 17 s | clean |
+| 15 | `pnpm install --frozen-lockfile` + `git diff --exit-code pnpm-lock.yaml` | 0 | 13 s | lockfile untouched |
+| 16 | `pnpm run typecheck` | 0 | 1 s | (no output) |
+| 17 | `pnpm run lint` | 0 | 2 s | `Checked 513 files … No fixes applied.` |
+| 18 | `pnpm test` | 0 | 4 s | 80 files, 1177 tests passed |
+| 19 | `pnpm run build` | 0 | 1 s | entry 40 041 B (budget 40 960), total 115 148 B |
+| 20 | `pnpm run e2e:install` | 0 | 21 s | done |
+| 21 | `pnpm run e2e` | 0 | 117 s | 820 passed, 78 skipped (1.9 m) |
+| 22 | `PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host` | 0 | 12 s | `Finished` |
+| 23-25 | `pernix` bin, `fake-orca`, `fake-gh` builds | 0 | 5 s, 1 s, 0 s | `Finished` |
+| 26 | `pnpm --dir web run e2e:daemon` (web_host + pernix from the scratch target) | 0 | 5 s | 12 passed, 1 skipped |
+| 27 | `git status --porcelain` | 0 | 0 s | clean |
+
+### 9.3 Linux (`ubuntu:24.04`, non-root; check and cargo jobs, cargo steps with `CARGO_BUILD_JOBS=2`)
+
+| # | Command | Exit | Duration | Last lines |
+|---|---|---|---|---|
+| 1 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 39 s | 286 tests, 285 pass, 0 fail (1 skipped) |
+| 2 | `node scripts/build.mjs --check` | 0 | 0 s | clean (1 owned plugin, 17 generated files) |
+| 3 | `sh scripts/install.sh --check-tools` | 0 | 0 s | `agy: not found` |
+| 4-5 | `sh -n scripts/install.sh`, `sh -n src/pernix/bin/pernix-bootstrap` | 0 | 0 s | (no output) |
+| 6 | `cargo fmt --all --check` | 0 | 1 s | (no output) |
+| 7-11 | the five clippy steps of 9.2 #2-#6 | 0 | 41 s, 29 s, 4 s, 0 s, 3 s | `Finished` |
+| 12-14 | fake builds | 0 | 2 s, 10 s, 13 s | `Finished` |
+| 15 | `cargo test --workspace --locked --no-fail-fast` | 0 | 777 s | 165 suites, 1739 passed, 0 failed, 4 ignored |
+| 16 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 782 s | 166 suites, 1763 passed, 0 failed, 6 ignored |
+| 17 | `cargo test -p pernix-orca --all-features --locked --no-fail-fast` | 0 | 25 s | 16 suites, 246 passed |
+| 18 | `cargo deny` (3 checks) | 0 | 2 s | `bans ok` |
+| 19 | `cargo xtask gen-ts` diff | 0 | 16 s | clean |
+| 20 | `git status --porcelain` | 0 | 0 s | clean |
+
+### 9.4 Windows
+
+Cross-clippy only (no Windows host): `cargo clippy --keep-going --workspace --all-targets [--all-features] --locked --target x86_64-pc-windows-msvc -- -D warnings` on macOS at `778f46d`, exit 0 both times (21 s, 20 s). Windows tests and web not run.
+
+### 9.5 Power and sleep per job
+
+| Job | Start (+0200) | End (+0200) | Wall | Sum of steps | Battery | Sleep count |
+|---|---|---|---|---|---|---|
+| macOS cargo | 13:30:32 | 13:59:59 | 1767 s | 1763 s | 100% → 80% | 131 → 131 |
+| macOS web | 14:00:01 | 14:02:42 | 161 s | 159 s | 80% → 78% | 131 → 131 |
+| macOS embed | 14:02:44 | 14:03:09 | 25 s | 23 s | 78% → 77% | 131 → 131 |
+| Windows cross-clippy | 14:03:11 | 14:03:54 | 43 s | 41 s | 77% → 76% | 131 → 131 |
+| Linux check | 14:05:17 | 14:05:58 | 41 s | 39 s | 76% → 76% | 132 → 132 |
+| Linux cargo | 14:06:00 | 14:34:28 | 1708 s | 1705 s | 76% → 69% | 132 → 131 |
+
+The Mac stayed on battery and discharging throughout, never below 69%. The sleep count is not monotonic because `pmset -g log` rotates old entries out, so the log was checked by timestamp: no Sleep entry between 13:30:32 and 14:34:28 +0200. Each job's wall clock matches its step sum within 2-4 s.
+
+### 9.6 Findings
+
+- **E1.** Fixed in `8b0845f`. At the superseded head `e559ce1` Windows cross-clippy exited 101 both times: four helpers in `crates/pernix-cli/tests/worker_dispose.rs` (`real_git`, `git`, `ref_exists`, `rm_world`), reachable only from `#[cfg(unix)]` tests, were dead code on the Windows target under `-D warnings`. Introduced in `9cb1725` (task 5). Exit 0 both times at `778f46d`.
+- **E2.** Environment, not code. At `e559ce1` Linux steps 15 and 16 failed to link (`collect2: fatal error: ld terminated with signal 9 [Killed]` in the `pernix-cli` test `alloc` and the `pernix-daemon` test `commands`): the container had no `--memory` flag and the default 10 parallel debug links exceeded the 7.75 GiB Docker VM. At `778f46d`, `--memory` = `MemTotal` and `CARGO_BUILD_JOBS=2` removed it, and both steps passed.
+- **E3.** Fixed in `7444eb9`. The `e559ce1` Linux rerun of step 15 with `CARGO_BUILD_JOBS=4` hung in `crates/pernix-cli/tests/spec_event.rs::ctrl_c_during_create_outcome_unknown` after 23 suites (309 passed, 0 failed), twice: once interrupted (exit 130), once stopped after more than 40 min. procps `kill` rejects `/bin/kill -INT -<pgid>` without `--`, so the child was never signalled. The test passed in all 4 workspace test steps at `778f46d`.
+- **E4.** The macOS `e559ce1` run was on AC power under `caffeinate -s`. All its cargo, web and embed steps passed with the same totals as `778f46d`, and its Linux and Windows failures are E1-E3. The whole `e559ce1` run is superseded by `778f46d`.
+- **E5.** The only Sleep in `pmset -g log` that day is an Idle Sleep at 12:34:35 UTC (14:34:35 +0200), 7 s after the Linux cargo job ended at 12:34:28 UTC and after its caffeinate assertion was released. No job overlapped a sleep, so none was rerun.
+- **E6.** The known flakes `orca_write::tests::ready_receipt_parses` and `crates/pernix-cli/tests/login.rs::slow_gh_outlasts_the_request_timeout` passed in all 4 workspace test steps at `778f46d`. No isolated reruns were needed in either run.
 
 Environment notes:
 - Pre-existing flake `pernix-cli` unit `orca_write::ready_receipt_parses` (since `7ccf461`), about 1 in 31 runs.
