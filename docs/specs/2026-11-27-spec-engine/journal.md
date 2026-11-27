@@ -58,3 +58,5 @@ run: run_7cd75aac1e4d
 - 2026-11-27T08:40:11Z note — fix1 79f617d merged: daemon TAGS lists dag (rejection-only), dag::spec checks only(Cli) before auth
 - 2026-11-27T08:40:24Z note — fix2: check-size.test.mjs cap literals granted; 9 caps rise (dedupe removed a gzip-friendly duplicate; failure text now correct). pnpm 12.18.0 corepack binary broken locally (missing bin/pnpm.cjs); worker uses cached 11.3.0 self-switch
 - 2026-11-27T08:41:17Z note — fix2 6e8b133 merged: dag-incomplete failure text, 9 caps raised by exact remainder (closeout Bundle caps), entry 40041
+- 2026-11-27T08:55:50Z worker_done — coord 7, sha 75d11c7, rerun green: fmt, clippy, cargo test --workspace 1722 passed/0 failed/5 ignored (164 suites), gen-ts clean, web typecheck/lint/test 1177/build green, R2.7 200 tasks median 3.255 ms release
+- 2026-11-27T08:59:44Z worker_done — coord 8, sha 0194386, closeout.md + docs/architecture/spec-engine.md
