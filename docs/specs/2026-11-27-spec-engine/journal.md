@@ -60,3 +60,4 @@ run: run_7cd75aac1e4d
 - 2026-11-27T08:41:17Z note — fix2 6e8b133 merged: dag-incomplete failure text, 9 caps raised by exact remainder (closeout Bundle caps), entry 40041
 - 2026-11-27T08:55:50Z worker_done — coord 7, sha 75d11c7, rerun green: fmt, clippy, cargo test --workspace 1722 passed/0 failed/5 ignored (164 suites), gen-ts clean, web typecheck/lint/test 1177/build green, R2.7 200 tasks median 3.255 ms release
 - 2026-11-27T08:59:44Z worker_done — coord 8, sha 0194386, closeout.md + docs/architecture/spec-engine.md
+- 2026-11-27T09:01:35Z closeout — all 8 coords approved; closeout.md 0194386; stale sweep no changes

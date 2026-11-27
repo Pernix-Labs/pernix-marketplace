@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-27T06:09:00Z
-updatedAt: 2026-11-27T06:13:50Z
+updatedAt: 2026-11-27T09:01:35Z
 approvedAt: 2026-11-27T06:13:50Z
-completedAt: null
+completedAt: 2026-11-27T09:01:35Z
 ---
 
 # Tasks: Spec engine (tasks parser and validator, materialize, prompt render, DAG events, dispose)
