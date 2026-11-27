@@ -53,3 +53,8 @@ run: run_7cd75aac1e4d
 - 2026-11-27T08:08:08Z verify-minted — coord 6 round 3, task task_a9bb17e3025c
 - 2026-11-27T08:15:24Z verdict — coord 6 APPROVE
 - 2026-11-27T08:15:24Z note — pre-existing flake orca_write::ready_receipt_parses (7ccf461) 1/31; gates need fake-gh build after cleaning pernix-store
+- 2026-11-27T08:37:08Z note — task 7 gate red (8f3e7a4): daemon commands.rs TAGS lacks Dag, routes.rs /dag/spec 401 on ui, web size caps over (ItemPage +21 B, 4 routes +59..77 B). One-off fix task_11e8b9bf9ab7 for daemon tests; size cap edit asked to foreman msg_b2764f8600e0. Coord 7 not recorded until a green rerun.
+- 2026-11-27T08:37:43Z note — foreman msg_b2764f8600e0: size caps: dedupe first, no unclear texts, raise only exceeded caps by measured remainder, log in closeout Bundle caps; one-off fix task_1483c2b11153 (web)
+- 2026-11-27T08:40:11Z note — fix1 79f617d merged: daemon TAGS lists dag (rejection-only), dag::spec checks only(Cli) before auth
+- 2026-11-27T08:40:24Z note — fix2: check-size.test.mjs cap literals granted; 9 caps rise (dedupe removed a gzip-friendly duplicate; failure text now correct). pnpm 12.18.0 corepack binary broken locally (missing bin/pnpm.cjs); worker uses cached 11.3.0 self-switch
+- 2026-11-27T08:41:17Z note — fix2 6e8b133 merged: dag-incomplete failure text, 9 caps raised by exact remainder (closeout Bundle caps), entry 40041
