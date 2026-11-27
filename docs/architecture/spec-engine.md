@@ -1,0 +1,62 @@
+# Spec engine
+
+How a Spec item's approved Tasks doc becomes Orca tasks and how each coord moves to approved: the tasks parser and validator, `pernix spec materialize`, prompt render, DAG events on item history, and `pernix worker` dispose.
+
+Spec: [2026-11-27-spec-engine](../specs/2026-11-27-spec-engine/requirements.md), shipped state in its [closeout](../specs/2026-11-27-spec-engine/closeout.md). Start flow and leases it builds on: [assignee-start](assignee-start.md).
+
+## Components
+
+| Component | Where | Role |
+|---|---|---|
+| Parser and validator | `crates/pernix-rules/src/tasks.rs` | Pure. `parse` / `parse_bytes` (ticked boxes accepted, string coord compare), staged `validate(p, Option<&Matrix>)`, `pick` for `Agent:` hints, `plan_check` for the Tasks submit and approve gate. |
+| Render | `crates/pernix-rules/src/render.rs` | Pure, deterministic. Impl, verify, rework and architect phase specs. Task block normalized to `- [ ]`. Standards appended when given. |
+| DAG core | `crates/pernix-rules/src/dag.rs` | Pure. `spec_hash` (FNV-1a over spec bytes and dep task ids), `topo`, `decide` / `decide_orphan`, coord state machine (cap = 2 + grants), `check` / `apply` for `CommandKind::Dag`, `dag_complete` (T7), `escalated_since` (`dag-cap` flag). |
+| Model | `crates/pernix-model/src/dag.rs` | `Dag`, `DagCoord`, `Round`, `DagChange` (history), `DagCommand`, `DagRefusal`, wire views (`DagView`, `TasksCheck`). `Item.dag: Option<Box<Dag>>`. |
+| Store | `crates/pernix-store/src/lines.rs` | Optional `dag` key in `state.json`. Last-writer-wins as for every key. `lost_dag_tasks` reads Orca task ids out of `Op::Lww` loser texts. |
+| Engine | `crates/pernix-engine/src/dag.rs`, `core.rs`, `lease.rs`, `prompt.rs`, `kind.rs` | `dag_check` / `dag_record` / `dag_abort` / `dag_spec`. Reads the approved Tasks bytes at the approval hash, renders every spec with repo standards, plans, holds the DAG lease, recomputes spec hashes on record. Coordinator start prompt for Spec items. Event summaries. |
+| API | `crates/pernix-api/src/dag.rs` | `POST /api/items/{id}/dag` (phases `check`, `record`, `abort`) and `GET /api/items/{id}/dag/spec`, CLI listener only. |
+| CLI `spec` | `crates/pernix-cli/src/spec.rs` | `validate`, `materialize`, `event impl-done`, `verify-done`, `override`, `render`, `status`. Runs the Orca calls, prints dispatch commands, maps exit codes 30-35. |
+| CLI `worker` | `crates/pernix-cli/src/worker.rs` | `dispose`, `sweep`, `rm-worktree`. Orca and git only, no daemon call. Archives in `<data dir>/archives/<dispatch>/`. |
+| Orca writers | `crates/pernix-cli/src/orca_write.rs`, `orca_worker.rs` | `task-create`, `task-update --status blocked`, `task-list` beside `worker-start`. `worker-show`, `worker-list`, `worker-release`, `terminal list`, `terminal close`, `worktree rm`. Each child: caller env, stdin null, 30 s kill, output scrubbed and clipped. |
+
+## Materialize flow
+
+```mermaid
+sequenceDiagram
+    participant C as C (pernix CLI)
+    participant D as pernixd
+    participant O as orca CLI
+    C->>D: POST /dag {check, materialize}
+    D->>D: rules (Spec, In Progress, AS or FM), Tasks approved at hash, validate, render, take DAG lease
+    D-->>C: MaterializePlan (specs, deps, prev tasks) or refusal (exit 10)
+    C->>O: task-list --json (only when a coord has a previous task)
+    loop topo order
+        C->>C: decide(prev, hash, status)
+        C->>O: task-update --status blocked (drift)
+        C->>O: task-create --spec-file f [--deps ids] --json
+    end
+    C->>D: POST /dag {record, lease, results}
+    D->>D: recompute hashes, apply, one dag history event, release lease
+    D-->>C: Applied
+```
+
+1. **Decide.** An unchanged coord is skipped. Drift on a `completed` or `dispatched` task, or an unknown status, keeps the coord and warns (exit 31). Any other status blocks the old task and creates a new one. A removed coord is blocked unless completed or dispatched.
+2. **Failure.** An Orca error, timeout or SIGINT stops the loop after the current call. The record carries what succeeded, exit 32. A refused or unreachable record prints every created task, exit 33.
+3. **Events.** `pernix spec event` uses the same check and record route. `impl-done` mints a verify task (or approves on `Verify: none`). A reject mints rework until the cap, then escalates (exit 34, flag `waiting: foreman`). FM or H override adds one grant. C then resends the reject.
+
+Each commit appends one `Op::Dag` history event. It reaches watchers as `<id> dag <key>/<group> by=<actor> <coord> <change>`.
+
+## Leases
+
+- `Core.dag_leases` is a second `Leases` map, separate from the start lease. Mint lease 60 s. Materialize lease `(1 + 2 × coords + orphans) × 30 s + 30 s`. Expiry is lazy. A daemon restart drops every lease.
+- Another caller holding the item's DAG lease gets `Busy { until }`. A live start lease on the item gives `RestartPending`.
+- A record passes only with its own live lease, or with none when its idempotency key is already applied (replay). Otherwise `LeaseLost`.
+- The DAG lease never counts toward the in-progress limit and never blocks a start.
+
+## Orca-write placement
+
+`pernixd` writes nothing to Orca. Every Orca write lives in `pernix-cli` and runs in the caller's process. No daemon-side crate depends on `pernix-cli`. `crates/pernix-daemon/tests/nospawn.rs` enforces it: `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`, and `daemon_sources_never_name_orca_writes` (fails if engine, api or daemon sources name the writer modules, functions or verbs).
+
+## Limits
+
+See closeout section 6 (LS1-LS9). The main ones: a daemon restart between check and record, or Orca creating a task after the kill, can leave a duplicate or stray Orca task, and SIGKILL during materialize loses the record.
