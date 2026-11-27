@@ -36,3 +36,8 @@ run: run_a60f0e0c7e82
 - 2026-11-27T14:32:28Z worker_done — coord 4, sha 37b63d0, R1.3 stream-close wake added; Running::core() doc-hidden test hook; bell_perf 69 us/ring at 32 keys
 - 2026-11-27T14:32:28Z verify-minted — coord 4 round 1, task task_c382c89cea2c
 - 2026-11-27T14:32:28Z note — task 5 held until coord 4 verify approves (gate evidence must be on final code)
+- 2026-11-27T14:44:58Z rework-minted — coord 4 round 1, task task_b5ae5de02124
+- 2026-11-27T14:44:58Z note — rustfmt also flags crates/pernix-daemon/tests/watch_stream.rs:194 (task 2); task 5 fixes fmt in task-2 files
+- 2026-11-27T14:59:24Z worker_done — coord 4, sha d3a5eb2, C4 tripwire scans ring names/imports, planted-handler self-test; mod bell private
+- 2026-11-27T14:59:24Z verify-minted — coord 4 round 2, task task_e75c001f98d9
+- 2026-11-27T15:12:57Z verdict — coord 4 APPROVE
