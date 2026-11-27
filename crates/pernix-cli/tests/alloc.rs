@@ -123,7 +123,7 @@ fn create(d: &Daemon, fakes: &Path, desc: &Path, title: &str) -> String {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
             "--description-file",
             desc.to_str().expect("utf-8 path"),
         ],
@@ -584,7 +584,9 @@ fn watch_every_event_kind_decodes_without_allocations() {
     r(h, &["item", "edit", &x, "--description-file", &desc]);
     r(
         h,
-        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     let t = r(a, &["thread", "open", &x, "--body", "question"]);
     let th = t["itemView"]["threads"][0]["id"]
@@ -635,7 +637,7 @@ fn watch_every_event_kind_decodes_without_allocations() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     r(a, &["item", "branch", &x, "feat/kinds"]);

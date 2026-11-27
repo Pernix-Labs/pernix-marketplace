@@ -1,0 +1,1 @@
+{"ok":false,"result":{"state":"failed","failedStage":"sample-stage","lastError":"sample error message","residualResources":["terminal term_00000000-0000-4000-8000-000000000001"],"nextCommands":["sample next command"]}}

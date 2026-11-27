@@ -1,0 +1,168 @@
+//! Agent matrix (assignee-start R1, R12, design C1 rev 3): which agents, models and efforts
+//! `worker-start` accepts, and the checks create, edit and start run against it. Runtime
+//! data: rules read it through `Board::matrix()` (D14).
+
+use pernix_model::{
+    AgentName, Effort, InlineStr, ItemType, Millis, ModelName, Pre, PreFailure, PreSet,
+    PreconditionReport, RowId, RuleError,
+};
+
+/// Where the matrix came from (R12.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatrixSource {
+    Orca,
+    AgentsOnly,
+    Stale,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Matrix {
+    pub source: MatrixSource,
+    pub read_at: Option<Millis>,
+    pub reason: Option<Box<str>>,
+    pub agents: Box<[AgentEntry]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentEntry {
+    pub name: AgentName,
+    pub label: Box<str>,
+    pub is_default: bool,
+    /// Empty = no model or effort choice (R12.7).
+    pub models: Box<[ModelEntry]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelEntry {
+    /// `worker-start --model` value.
+    pub id: ModelName,
+    pub label: Box<str>,
+    pub is_default: bool,
+    /// Orca order; empty = none listed (D15, D21).
+    pub efforts: Box<[Effort]>,
+    /// Recommended for orchestration roles (D16). Display only: nothing checks it.
+    pub recommended: bool,
+}
+
+/// Model families recommended for orchestration, per agent (D16).
+pub const RECOMMENDED: &[(&str, &[&str])] = &[("claude", &["opus", "fable"])];
+
+/// True iff a token of `model` (split on non-alphanumeric bytes, lowercased) is a
+/// recommended family of `agent` (D16).
+pub fn recommended(agent: &str, model: &str) -> bool {
+    RECOMMENDED.iter().any(|(a, fams)| {
+        *a == agent
+            && model
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|t| fams.iter().any(|f| f.eq_ignore_ascii_case(t)))
+    })
+}
+
+impl Matrix {
+    /// Empty, source `Unavailable`.
+    pub fn unavailable() -> Matrix {
+        Matrix {
+            source: MatrixSource::Unavailable,
+            read_at: None,
+            reason: None,
+            agents: Box::new([]),
+        }
+    }
+
+    /// Test fixture only: never used by the daemon (claude; opus-5.5, sonnet-5.5; low/medium/high).
+    pub fn placeholder() -> Matrix {
+        let model = |id: &str, is_default| {
+            Some(ModelEntry {
+                id: InlineStr::new(id)?,
+                label: id.into(),
+                is_default,
+                efforts: Box::new([Effort::Low, Effort::Medium, Effort::High]),
+                recommended: recommended("claude", id),
+            })
+        };
+        let claude = || {
+            Some(AgentEntry {
+                name: InlineStr::new("claude")?,
+                label: "claude".into(),
+                is_default: true,
+                models: Box::new([model("opus-5.5", true)?, model("sonnet-5.5", false)?]),
+            })
+        };
+        claude().map_or_else(Matrix::unavailable, |a| Matrix {
+            source: MatrixSource::Orca,
+            read_at: None,
+            reason: None,
+            agents: Box::new([a]),
+        })
+    }
+
+    pub fn agents(&self) -> &[AgentEntry] {
+        &self.agents
+    }
+
+    pub fn agent(&self, name: &str) -> Option<&AgentEntry> {
+        self.agents.iter().find(|a| a.name.as_str() == name)
+    }
+
+    /// The agent is listed and offers a model choice: the item must name one of its models.
+    pub fn model_required(&self, agent: &str) -> bool {
+        self.agent(agent).is_some_and(|a| !a.models.is_empty())
+    }
+
+    /// Checks the values that are set (C1 rev 3). No agent = nothing to check against.
+    pub fn check(
+        &self,
+        agent: Option<&str>,
+        model: Option<&str>,
+        effort: Option<Effort>,
+        at_start: bool,
+    ) -> Result<(), PreFailure> {
+        let Some(a) = agent else { return Ok(()) };
+        let Some(e) = self.agent(a) else {
+            return match self.source {
+                MatrixSource::Unavailable => Ok(()),
+                _ => Err(PreFailure::AgentMissing),
+            };
+        };
+        let Some(m) = model.filter(|_| !e.models.is_empty()) else {
+            return Ok(());
+        };
+        let fresh = self.source == MatrixSource::Orca;
+        let Some(listed) = e.models.iter().find(|x| x.id.as_str() == m) else {
+            // FD6: a start outside `orca` passes the stored model as-is (R12.8).
+            return if at_start && !fresh {
+                Ok(())
+            } else {
+                Err(PreFailure::ModelMissing)
+            };
+        };
+        match effort {
+            Some(x) if fresh && !listed.efforts.contains(&x) => Err(PreFailure::ModelMissing),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Start row of the item type: T4 Spec, T5 One-Off.
+pub(crate) const fn start_row(ty: ItemType) -> RowId {
+    match ty {
+        ItemType::Spec => RowId::T4,
+        ItemType::OneOff => RowId::T5,
+    }
+}
+
+/// `Preconditions` refusal for a failed [`Matrix::check`] (design C1, Q6).
+pub(crate) fn refusal(row: RowId, primary: PreFailure) -> RuleError {
+    let failed = if primary == PreFailure::AgentMissing {
+        Pre::AgentSet
+    } else {
+        Pre::ModelSet
+    };
+    RuleError::Preconditions(PreconditionReport {
+        row,
+        checked: PreSet::of(Pre::AgentSet).with(Pre::ModelSet),
+        failed: PreSet::of(failed),
+        primary,
+    })
+}

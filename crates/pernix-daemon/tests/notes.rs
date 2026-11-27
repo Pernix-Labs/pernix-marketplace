@@ -197,7 +197,7 @@ async fn done_item_refuses_notes_reads_work() {
     let skips =
         json!({"kind": "set-skips", "skips": ["code-review", "qa", "pr"], "reason": "report only"});
     ok(&cmd(&h, &id, "k1", &skips).await);
-    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"});
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     ok(&cmd(&h, &id, "m0", &am).await);
     ok(&cmd(&h, &id, "m1", &mv("planned")).await);
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {

@@ -1,6 +1,7 @@
 //! Pernix engine: commands, event log, subscriptions, liveness.
 
 pub mod board;
+pub mod catalog;
 pub mod channels;
 pub mod ci;
 pub mod clock;
@@ -9,8 +10,12 @@ pub mod derived;
 pub mod events;
 pub mod journal;
 pub mod kind;
+pub mod lease;
+pub mod limit;
+pub mod liveness;
 pub mod logins;
 pub mod orca;
+pub mod prompt;
 pub mod reads;
 pub mod roots;
 pub mod sched;
@@ -22,6 +27,8 @@ pub use pernix_model as model;
 pub use pernix_model::wire::CmdTag;
 /// The daemon wiring reads the reader and the repos section without its own `pernix-orca` edge.
 pub use pernix_orca;
+/// The api reads the agent matrix and spawn rule without its own `pernix-rules` edge.
+pub use pernix_rules as rules;
 
 pub use crate::clock::{Clock, Entropy};
 pub use crate::core::{Config, Core, CoreError, DataDir};

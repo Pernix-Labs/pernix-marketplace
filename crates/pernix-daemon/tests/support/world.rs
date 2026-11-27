@@ -173,7 +173,7 @@ pub async fn to_code_review(d: &Daemon, h: &Client, id: &str, n: &str) {
     let steps = [
         (
             h,
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (h, mv("planned")),
         (h, start),

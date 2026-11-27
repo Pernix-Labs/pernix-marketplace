@@ -528,7 +528,7 @@ mod tests {
         for m in Method::ALL {
             let r = &rs[m.index()];
             match m {
-                Method::TerminalShow => assert_eq!(r.next(m, 0), None),
+                Method::TerminalShow | Method::ModelCatalog => assert_eq!(r.next(m, 0), None),
                 _ => assert_eq!(r.path(), Path::Cli, "{m}"),
             }
         }
@@ -541,11 +541,17 @@ mod tests {
         let OrcaState::Degraded { cli, off, .. } = &s else {
             panic!("{s:?}")
         };
-        assert_eq!(cli.len(), 8);
+        assert_eq!(cli.len(), 9);
         assert!(cli.contains(&(Method::TerminalList, Reason::Unreachable, 300)));
         assert!(cli.contains(&(Method::RunList, Reason::Shape, 600)));
         assert!(cli.contains(&(Method::StatusGet, Reason::Unreachable, 1800)));
-        assert_eq!(**off, [(Method::TerminalShow, Reason::Unreachable)]);
+        assert_eq!(
+            **off,
+            [
+                (Method::TerminalShow, Reason::Unreachable),
+                (Method::ModelCatalog, Reason::Unreachable)
+            ]
+        );
     }
 
     #[test]

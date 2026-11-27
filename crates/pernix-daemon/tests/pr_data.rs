@@ -25,7 +25,7 @@ fn to_pr() -> Vec<(bool, Value)> {
     vec![
         (
             false,
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             false,

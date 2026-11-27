@@ -60,7 +60,7 @@ pub use assignment::{AssignmentEnd, AssignmentRecord, EndReason, Pause, Worktree
 pub use attachment::{Attachment, AttachmentKind, FILE_MAX, IMAGE_MAX, MediaType, Origin};
 pub use command::{
     AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewDependency,
-    NewPost, StartArgs, StartAssignee,
+    NewPost, RestartArgs, StartArgs, StartAssignee,
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
@@ -74,7 +74,7 @@ pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
 };
 pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
-pub use item::{Assignee, Dependency, Effort, Item, Outcome, Until};
+pub use item::{Assignee, Dependency, Effort, Item, OtherEffort, Outcome, StartRequest, Until};
 pub use note::{LineRange, Note, Submission};
 pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};

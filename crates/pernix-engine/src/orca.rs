@@ -65,6 +65,13 @@ impl Published {
     }
 }
 
+pub fn up(s: &OrcaState) -> bool {
+    !matches!(
+        s,
+        OrcaState::Unavailable { .. } | OrcaState::Unsupported { .. }
+    )
+}
+
 /// `Published::fresh` value of a never-read section.
 pub const NEVER: u64 = u64::MAX;
 
@@ -87,7 +94,7 @@ pub struct Shared {
     pub read_now: AtomicBool,
     /// The Orca thread, unparked on `read_now` or `watched` changes.
     pub thread: Thread,
-    /// Notified when terminals, inbox, runs or workers changed (watch mail, DW7).
+    /// Notified when watched sections changed or Orca went up/down (watch mail DW7, matrix C14).
     pub orca_changed: Notify,
 }
 
@@ -108,14 +115,17 @@ pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
         // A poisoned lock still holds a whole `Arc`: keep publishing.
         let prev = Arc::clone(&*shared.cur.read().unwrap_or_else(|e| e.into_inner()));
         let next = Arc::new(Published::of(reader, t.changed, Some(&prev), now));
+        let flipped = up(&prev.state) != up(&next.state);
         *shared.cur.write().unwrap_or_else(|e| e.into_inner()) = next;
         let watched = [
             Sections::TERMINALS,
             Sections::INBOX,
             Sections::RUNS,
             Sections::WORKERS,
+            Sections::AGENTS,
+            Sections::CATALOG,
         ];
-        if watched.iter().any(|&s| t.changed.contains(s)) {
+        if flipped || watched.iter().any(|&s| t.changed.contains(s)) {
             shared.orca_changed.notify_one();
         }
     }

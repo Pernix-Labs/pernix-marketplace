@@ -347,6 +347,22 @@ mod tests {
         assert_eq!(times(&ticks, Tier::T2b), [0, 300, 600]);
     }
 
+    // R12.3 / FD4: both catalog rows read on T2b only; the CLI twin of the agent list keeps its floor.
+    #[test]
+    fn catalog_rows_ride_t2b() {
+        for m in [Method::AgentsInstalled, Method::ModelCatalog] {
+            assert_eq!(m.tier(), Tier::T2b, "{m}");
+        }
+        assert_eq!(Method::ModelCatalog.cli_args(), None);
+        assert!(!cli_ready(Method::ModelCatalog, None, 0));
+        assert!(cli_ready(Method::AgentsInstalled, None, 0));
+        assert!(!cli_ready(Method::AgentsInstalled, Some(0), 1799 * S));
+        assert!(cli_ready(Method::AgentsInstalled, Some(0), 1800 * S));
+        let mut s = Schedule::new(0);
+        let ticks = run(&mut s, 0, 601 * S);
+        assert_eq!(times(&ticks, Tier::T2b), [0, 300, 600]);
+    }
+
     #[test]
     fn backoff_walks_rungs_caps_and_resets() {
         let mut s = Schedule::new(0);

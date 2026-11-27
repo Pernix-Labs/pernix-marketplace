@@ -240,8 +240,8 @@ fn kill(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// `PATH` scan, else the macOS app paths (R5.2).
-fn resolve(path: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
+/// `PATH` scan, else the macOS app paths (R5.2). Pure: no spawn.
+pub fn resolve(path: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
     scan_path(path).or_else(|| app_paths(home).into_iter().find(|p| p.is_file()))
 }
 

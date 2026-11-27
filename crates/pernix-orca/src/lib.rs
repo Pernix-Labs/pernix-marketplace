@@ -29,13 +29,16 @@ mod schema;
 pub mod snapshot;
 mod transport;
 
+/// The `orca` CLI from `PATH` and `HOME` the way the reader finds it, for the CLI writer (D7).
+pub use cli::resolve as resolve_cli;
 pub use error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
 pub use method::{Method, NotAllowed};
 pub use reader::{Reader, Stats, Tick};
 pub use route::{OrcaState, Reason};
 pub use snapshot::{
-    Agent, BlockedSource, Inbox, Message, Partial, Path, Project, Repo, Run, Section, Sections,
-    Snapshot, Status, Terminal, Worker, Worktree,
+    Agent, AgentModels, BlockedSource, Catalog, CatalogMiss, CatalogModel, Inbox, InstalledAgent,
+    Message, Partial, Path, Project, Repo, Run, Section, Sections, Snapshot, Status, Terminal,
+    Worker, Worktree,
 };
 
 /// Reader configuration. Tests always build it explicitly.

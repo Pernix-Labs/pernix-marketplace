@@ -39,7 +39,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PeerClass};
-use crate::{headers, sse, upload, watch, web};
+use crate::{headers, limit, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -177,6 +177,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/items", On::Both),
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
+    r("POST", "/api/items/{id}/start", On::Cli),
     r("POST", "/api/items/{id}/threads/{th}/read", On::Both),
     r("GET", "/api/items/{id}/seal", On::Both),
     r("POST", "/api/items/{id}/seal/restore", On::Both),
@@ -194,6 +195,9 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/orca/read-now", On::Both),
     r("POST", "/api/repos/login", On::Both),
     r("PUT", "/api/logins", On::Both),
+    r("GET", "/api/agents", On::Both),
+    r("GET", "/api/limit", On::Both),
+    r("PUT", "/api/limit", On::Both),
     r("POST", "/api/daemon/stop", On::Cli),
 ];
 
@@ -214,6 +218,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/seal/restore", post(restore))
         .route("/api/items/{id}/path", get(item_path))
         .route("/api/items/{id}/commands", post(command))
+        .route("/api/items/{id}/start", post(start::start))
         .route("/api/items/{id}/threads/{th}/read", post(mark_read))
         .route("/api/items/{id}/uploads", post(uploads))
         .route("/api/items/{id}/attachments/{at}", get(attachment))
@@ -232,6 +237,8 @@ pub fn router() -> Router<Conn> {
         .route("/api/repos/login", post(login))
         .route("/api/logins", put(logins))
         .route("/api/daemon/stop", post(daemon_stop))
+        .route("/api/agents", get(start::agents))
+        .route("/api/limit", get(limit::get).put(limit::put))
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -333,10 +340,21 @@ impl FromRequestParts<Conn> for Who {
             Listener::Cli => {
                 cli_token(parts, app)?;
                 match claim(&parts.headers) {
-                    Some(c) => verified(app, &c).await.map(|a| Who {
-                        actor: Actor::Agent(a),
-                        channel: Channel::CliTerminal,
-                    }),
+                    Some(c) => {
+                        let mut a = verified(app, &c).await?;
+                        // The open assignment record is authoritative for its assignee (C7, Q10).
+                        let h = a.handle;
+                        let id =
+                            with_core(app, move |core, _| Ok(core.assignee_identity(h.as_str())))
+                                .await?;
+                        if let Some((agent, model)) = id {
+                            (a.agent, a.model) = (agent, model);
+                        }
+                        Ok(Who {
+                            actor: Actor::Agent(a),
+                            channel: Channel::CliTerminal,
+                        })
+                    }
                     None => peer_who(app, state.info.peer),
                 }
             }
@@ -507,7 +525,7 @@ impl FromRequestParts<Conn> for Idem {
 // ---- helpers ----
 
 /// Route absent on this listener (R5.7: no exchange on CLI, no mint or revoke on UI).
-fn only(c: &Conn, l: Listener) -> Result<(), ApiError> {
+pub(crate) fn only(c: &Conn, l: Listener) -> Result<(), ApiError> {
     if c.info.listener == l {
         Ok(())
     } else {
@@ -529,25 +547,25 @@ fn json_body(body: Result<Bytes, BytesRejection>, cap: u64) -> Result<Bytes, Api
     Ok(b)
 }
 
-fn parse<T: DeserializeOwned>(
+pub(crate) fn parse<T: DeserializeOwned>(
     body: Result<Bytes, BytesRejection>,
     cap: u64,
 ) -> Result<T, ApiError> {
     serde_json::from_slice(&json_body(body, cap)?).map_err(|e| ApiError::Body(e.to_string().into()))
 }
 
-fn json(body: Vec<u8>) -> Response {
+pub(crate) fn json(body: Vec<u8>) -> Response {
     let mut r = body.into_response();
     r.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     r
 }
 
-fn to_json<T: serde::Serialize>(v: &T) -> Response {
+pub(crate) fn to_json<T: serde::Serialize>(v: &T) -> Response {
     json(serde_json::to_vec(v).unwrap_or_default())
 }
 
-fn item_id(s: &str) -> Result<ItemId, ApiError> {
+pub(crate) fn item_id(s: &str) -> Result<ItemId, ApiError> {
     ItemId::parse(s).map_err(|_| ApiError::BadRequest("id"))
 }
 
@@ -556,7 +574,7 @@ fn attachment_id(s: &str) -> Result<AttachmentId, ApiError> {
 }
 
 /// Runs `f` under the core lock on the blocking pool (DE1).
-async fn with_core<R, F>(app: &Arc<App>, f: F) -> Result<R, ApiError>
+pub(crate) async fn with_core<R, F>(app: &Arc<App>, f: F) -> Result<R, ApiError>
 where
     R: Send + 'static,
     F: FnOnce(&mut Core, &Cache) -> Result<R, ApiError> + Send + 'static,
@@ -571,7 +589,7 @@ where
 }
 
 /// Markdown for views; the engine stays renderer-free.
-fn renderer(cache: &Cache) -> impl FnMut(&str, ItemId) -> Arc<str> + '_ {
+pub(crate) fn renderer(cache: &Cache) -> impl FnMut(&str, ItemId) -> Arc<str> + '_ {
     |src, item| cache.get(src, Mode { lines: false, item })
 }
 
@@ -596,7 +614,7 @@ async fn healthz(_g: Gate, State(c): State<Conn>) -> Response {
     json_bytes(lock(&c.app.health).clone())
 }
 
-fn json_bytes(b: Bytes) -> Response {
+pub(crate) fn json_bytes(b: Bytes) -> Response {
     let mut r = Body::from(b).into_response();
     r.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -1266,7 +1284,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 27);
+        assert_eq!(ROUTES.len(), 31);
     }
 
     #[test]

@@ -183,7 +183,7 @@ pub(crate) fn render_md(
     if let Some(m) = &item.model {
         w.tokens("model", m.as_str());
     }
-    if let Some(e) = item.effort {
+    if let Some(e) = &item.effort {
         w.tokens("effort", effort_name(e));
     }
     if let Some(a) = &assignee {
@@ -421,6 +421,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         relates_to: relates_to.ok_or(missing)?,
         outcome,
         history: History::default(),
+        start_request: None,
     };
     Ok((item, rev.ok_or(missing)?, wrote.ok_or(missing)?, machine))
 }

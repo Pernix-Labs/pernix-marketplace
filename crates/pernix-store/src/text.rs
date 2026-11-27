@@ -206,11 +206,13 @@ names!(Stage, stage_name, parse_stage, STAGE {
     [Stage::Qa] "qa",
     [Stage::Pr] "pr",
 });
-names!(Effort, effort_name, parse_effort, EFFORT {
-    [Effort::Low] "low",
-    [Effort::Medium] "medium",
-    [Effort::High] "high",
-});
+/// Open value (R-3b): the bytes are the value, so `low`, `medium`, `high` keep their bytes.
+pub(crate) fn effort_name(e: &Effort) -> &str {
+    e.as_str()
+}
+pub(crate) fn parse_effort(s: &str) -> Option<Effort> {
+    Effort::parse(s)
+}
 names!(Until, until_name, parse_until, UNTIL {
     [Until::Start] "start",
     [Until::Implement] "implement",
@@ -387,7 +389,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 50] = [
+pub(crate) const OP_NAMES: [&str; 52] = [
     "created",
     "status",
     "outcome",
@@ -438,6 +440,8 @@ pub(crate) const OP_NAMES: [&str; 50] = [
     "override",
     "ruling",
     "lww",
+    "start-requested",
+    "start-request-cancelled",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -494,6 +498,8 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Override { .. } => 47,
         Op::Ruling { .. } => 48,
         Op::Lww(_) => 49,
+        Op::StartRequested { .. } => 50,
+        Op::StartRequestCancelled { .. } => 51,
     };
     OP_NAMES[i]
 }
@@ -684,7 +690,6 @@ mod tests {
             STATUS status_name parse_status,
             ITEM_TYPE item_type_name parse_item_type,
             STAGE stage_name parse_stage,
-            EFFORT effort_name parse_effort,
             UNTIL until_name parse_until,
             DOC_KIND doc_kind_name parse_doc_kind,
             DOC_GATE doc_gate_name parse_doc_gate,
@@ -702,6 +707,11 @@ mod tests {
         assert_eq!(STATUS.len(), Status::ALL.len());
         assert_eq!(Field::ALL.map(field_name), FIELD);
         assert_eq!(parse_status("In-Progress"), None);
+        // Effort is an open value (R-3b): no table, every valid value round-trips.
+        for s in ["low", "medium", "high", "xhigh"] {
+            assert_eq!(parse_effort(s).as_ref().map(effort_name), Some(s), "{s}");
+        }
+        assert_eq!(parse_effort("X-High"), None);
     }
 
     #[test]

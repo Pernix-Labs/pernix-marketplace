@@ -13,10 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pernix_model::{
-    Assignee, Dependency, Item, ItemId, ItemType, Millis, RepoKey, SealCheck, Skips, Stage, Status,
-    Until,
+    Assignee, Dependency, Item, ItemId, ItemType, Millis, SealCheck, Skips, Stage, Status, Until,
 };
-use pernix_rules::{Board, Summary, counts_toward_cap};
+use pernix_rules::matrix::Matrix;
+use pernix_rules::{Board, Summary};
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{
     Entry, GitEnv, Index, PushPolicy, RemoteInfo, Repo, RepoOpts, SealState, StoreError, Who,
@@ -100,7 +100,7 @@ fn entry_holds_every_r14_2_field() {
     };
     assert_eq!(ix.name(h), rules::as_agent().handle.as_str());
     assert_eq!(ix.name(e.agent.unwrap().into()), "claude");
-    assert_eq!(ix.name(e.model.unwrap().into()), "opus-5");
+    assert_eq!(ix.name(e.model.unwrap().into()), "opus-5.5");
     assert_eq!((e.wrote, e.rev), (Millis(40), 1));
     assert_eq!(e.seal, SealState::Open);
     assert_eq!(e.error, None);
@@ -257,7 +257,7 @@ fn put_needs_no_disk_read() {
 }
 
 /// P5's adapter (D14): `Board` over `Index` without a store -> rules edge.
-struct IndexBoard<'a>(&'a Index);
+struct IndexBoard<'a>(&'a Index, Matrix);
 
 impl Board for IndexBoard<'_> {
     fn len(&self) -> u32 {
@@ -273,22 +273,17 @@ impl Board for IndexBoard<'_> {
             ty: e.ty,
             status: e.status,
             repo: *self.0.repo_key(e),
-            counts_toward_cap: e.status.is_active()
-                && !e.skips.is_all()
-                && e.assignee != Who::Human,
         }
     }
     fn deps(&self, ix: u32) -> &[Dependency] {
         &self.0.get(ix).deps
     }
-    fn running(&self, repo: &RepoKey) -> u16 {
-        let n = (0..self.len())
-            .filter(|&i| {
-                let s = self.summary(i);
-                s.repo == *repo && s.counts_toward_cap
-            })
-            .count();
-        u16::try_from(n).unwrap()
+    /// The count comes from the engine's open-assignment index (R13.3), not the store index.
+    fn in_progress(&self) -> u16 {
+        0
+    }
+    fn matrix(&self) -> &Matrix {
+        &self.1
     }
 }
 
@@ -317,26 +312,16 @@ fn board_adapter_matches_rules() {
         }
     }
     let ix = scan(&[&repo]);
-    let board = IndexBoard(&ix);
+    let board = IndexBoard(&ix, Matrix::placeholder());
     assert_eq!(board.len() as usize, items.len());
-    let mut running = 0;
     for it in &items {
         let loaded = repo.load(it.id).unwrap();
         let i = board.index(it.id).unwrap();
         let sum = board.summary(i);
         assert_eq!(
-            sum.counts_toward_cap,
-            counts_toward_cap(&loaded),
-            "{:?}",
-            it.status
-        );
-        assert_eq!(
             (sum.id, sum.ty, sum.status, sum.repo),
             (loaded.id, loaded.ty, loaded.status, loaded.repo)
         );
         assert_eq!(board.deps(i), &loaded.deps[..]);
-        running += u16::from(counts_toward_cap(&loaded));
     }
-    assert!(running > 0);
-    assert_eq!(board.running(&rules::repo()), running);
 }

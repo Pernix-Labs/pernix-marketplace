@@ -7,8 +7,8 @@ use crate::error::{ErrorKind, JsonType, ProtocolReason, ReadError, RowDrop};
 use crate::json::{ScanError, Scanner, Span, Token, parse_i64, unescape};
 use crate::method::Method;
 use crate::snapshot::{
-    Agent, BlockedSource, Inbox, Message, Partial, Path, Project, Repo, Run, Sections, Snapshot,
-    Status, Terminal, Worker, Worktree,
+    Agent, BlockedSource, CatalogModel, Inbox, InstalledAgent, Message, Partial, Path, Project,
+    Repo, Run, Sections, Snapshot, Status, Terminal, Worker, Worktree,
 };
 
 /// Reused hash buffers, one per section a method fills (`worktree.ps` fills two).
@@ -35,6 +35,9 @@ pub struct Check {
     pub cursor: Option<Span>,
     /// `terminal.show`: `agentWait` non-null, or `None` when absent.
     pub blocked: Option<bool>,
+    /// `agentSession.modelCatalog`: `complete: false`, `listingInProgress: true` or
+    /// `origin: "unknown"` (probe F6). Rows are still hashed; the caller keeps no catalog.
+    pub incomplete: bool,
     /// `terminal.show`: `key_hash` of `terminal.handle`. CLI `status`: kept-field hash of
     /// `runtime` (reachable, runtimeId, appVersion), compared by the caller. 0 otherwise.
     pub hash: u64,
@@ -62,6 +65,10 @@ pub enum Built {
     Runs(Box<[Run]>),
     Repos(Box<[Repo]>),
     Projects(Box<[Project]>),
+    /// Enabled agents: socket ids minus `settings.disabledTuiAgents`, or the CLI rows (F5).
+    Installed(Box<[InstalledAgent]>),
+    /// One agent's catalog, in Orca order.
+    Models(Box<[CatalogModel]>),
 }
 
 /// Pass 1: types, row drops, caps, kept-field hashes into `scratch`, compare with `snap`.
@@ -101,6 +108,11 @@ pub fn check_page(
     };
     match method {
         Method::StatusGet => scratch.a.push(row_hash(result, &top)),
+        // Socket: one hash over the id list, disabled list and default (no rows).
+        Method::AgentsInstalled if path == Path::Socket => {
+            scratch.a.push(row_hash(result, &top));
+        }
+        Method::ModelCatalog => c.incomplete = incomplete(result, &top),
         Method::CliStatus => c.hash = row_hash(result, &top),
         Method::TerminalShow => {
             c.blocked = show_blocked(top[1]);
@@ -118,7 +130,7 @@ pub fn check_page(
     Ok(c)
 }
 
-/// Sorts `scratch` and returns the sections that differ from `snap` (with `partial` from
+/// Sorts `scratch` (catalog rows excepted) and returns the sections that differ from `snap` (with `partial` from
 /// the read). `terminal.show` and CLI `status` fill no section: always empty.
 pub fn compare(
     method: Method,
@@ -126,7 +138,10 @@ pub fn compare(
     snap: &Snapshot,
     partial: Option<Partial>,
 ) -> Sections {
-    scratch.a.sort_unstable();
+    // Catalog rows stay in Orca order: a reorder is a change (C13).
+    if method != Method::ModelCatalog {
+        scratch.a.sort_unstable();
+    }
     let mut changed = Sections::EMPTY;
     let mut cmp = |bit, old: &[u64], new: &[u64], moved: bool| {
         if old != new || moved {
@@ -154,7 +169,9 @@ pub fn compare(
         Method::RunList => cmp(Sections::RUNS, &snap.runs.hashes, a, false),
         Method::RepoList => cmp(Sections::REPOS, &snap.repos.hashes, a, false),
         Method::ProjectList => cmp(Sections::PROJECTS, &snap.projects.hashes, a, false),
-        Method::TerminalShow | Method::CliStatus => {}
+        Method::AgentsInstalled => cmp(Sections::CATALOG, &snap.catalog.hashes, a, false),
+        // Compared per agent by the reader over `a` in row order.
+        Method::TerminalShow | Method::CliStatus | Method::ModelCatalog => {}
     }
     changed
 }
@@ -204,7 +221,52 @@ pub fn build(method: Method, path: Path, result: &[u8]) -> Result<Built, ReadErr
         Method::RunList => Built::Runs(out.runs.into()),
         Method::RepoList => Built::Repos(out.repos.into()),
         Method::ProjectList => Built::Projects(out.projects.into()),
+        Method::AgentsInstalled if path == Path::Socket => {
+            let default = text(top[2])?;
+            let disabled = out.strs;
+            Built::Installed(
+                out.ids
+                    .into_iter()
+                    .filter(|id| !disabled.contains(id))
+                    .map(|id| InstalledAgent {
+                        is_default: default.as_deref() == Some(&*id),
+                        id,
+                        name: None,
+                    })
+                    .collect(),
+            )
+        }
+        Method::AgentsInstalled => Built::Installed(out.installed.into()),
+        Method::ModelCatalog => Built::Models(out.models.into()),
     })
+}
+
+/// `AgentName` rule of `pernix-model` (`[a-z0-9-]{1,24}`), kept here: no dependency on it.
+pub(crate) fn agent_id(b: &[u8]) -> bool {
+    (1..=24).contains(&b.len())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// `ModelName` rule of `pernix-model` (`[a-z0-9.-]{1,32}`).
+fn model_id(b: &[u8]) -> bool {
+    (1..=32).contains(&b.len())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'.'))
+}
+
+/// Effort `value`: 1-16 printable ASCII bytes with no escape, so raw = text (R-3b; `Effort` parse
+/// is the engine's).
+fn effort_value(b: &[u8]) -> bool {
+    // Length cap: `Ty::Str(EFFORT_LEN)`.
+    !b.is_empty() && b.iter().all(|c| (0x20..0x7f).contains(c) && *c != b'\\')
+}
+
+/// Probe F6: no saved catalog yet, or a listing still running.
+fn incomplete(src: &[u8], top: &[V; N]) -> bool {
+    top[1] == V::Bool(false)
+        || top[2] == V::Bool(true)
+        || matches!(top[3], V::Str(s) if s.bytes(src) == b"unknown")
 }
 
 // ---- static schemas (design "Schemas"; string caps R4.7) ----
@@ -215,6 +277,9 @@ const HANDLE: u32 = 64;
 const PATH: u32 = 4096;
 const VERSION: u32 = 64;
 const CURSOR: u32 = 1024;
+const AGENT_ID: u32 = 24;
+const MODEL_ID: u32 = 32;
+const EFFORT_LEN: u32 = 16;
 
 #[derive(Clone, Copy)]
 enum Ty {
@@ -234,6 +299,8 @@ enum Ty {
     Strs(u32),
     /// Array kept as its length.
     Count,
+    /// Array of agent ids (`agent_id`); other elements dropped and counted like rows (F5).
+    Ids,
     Rows(&'static Table),
 }
 
@@ -245,7 +312,7 @@ impl Ty {
             Ty::Bool => JsonType::Bool,
             Ty::Any | Ty::AnyStr(_) => JsonType::Any,
             Ty::Obj(_) => JsonType::Obj,
-            Ty::Strs(_) | Ty::Count | Ty::Rows(_) => JsonType::Arr,
+            Ty::Strs(_) | Ty::Count | Ty::Ids | Ty::Rows(_) => JsonType::Arr,
         }
     }
 }
@@ -286,6 +353,9 @@ enum Kind {
     Run,
     Repo,
     Project,
+    Installed,
+    Model,
+    Effort,
 }
 
 struct Table {
@@ -485,7 +555,55 @@ const PROJECT: Table = Table {
 
 const PROJECT_LIST: &[F] = &[req("projects", Ty::Rows(&PROJECT), 0)];
 
-fn fields(method: Method) -> &'static [F] {
+/// Socket `preflight.installedAgents`: bare ids plus settings (probe F5).
+const INSTALLED_SOCKET: &[F] = &[
+    req("agents", Ty::Ids, 0),
+    opt(
+        "settings",
+        Ty::Obj(&[
+            opt("disabledTuiAgents", Ty::Strs(ID), 1),
+            opt("defaultTuiAgent", Ty::StrN(ID), 2),
+        ]),
+        0,
+    ),
+];
+
+/// CLI `agent installed --json`: rows mapped by the CLI, disabled agents already left out.
+const INSTALLED: Table = Table {
+    kind: Kind::Installed,
+    fields: &[
+        req("id", Ty::Str(AGENT_ID), 0),
+        opt("name", Ty::Str(ID), 1),
+        opt("default", Ty::Bool, 2),
+    ],
+};
+
+const INSTALLED_CLI: &[F] = &[req("agents", Ty::Rows(&INSTALLED), 0)];
+
+const EFFORT_ROW: Table = Table {
+    kind: Kind::Effort,
+    fields: &[req("value", Ty::Str(EFFORT_LEN), 0)],
+};
+
+const MODEL_ROW: Table = Table {
+    kind: Kind::Model,
+    fields: &[
+        req("id", Ty::Str(MODEL_ID), 0),
+        opt("label", Ty::Str(ID), 1),
+        opt("isDefault", Ty::Bool, 2),
+        opt("efforts", Ty::Rows(&EFFORT_ROW), 3),
+    ],
+};
+
+/// `models` may be absent only in an incomplete answer (`origin: "unknown"`).
+const MODEL_CATALOG: &[F] = &[
+    opt("models", Ty::Rows(&MODEL_ROW), 0),
+    opt("complete", Ty::Bool, 1),
+    opt("listingInProgress", Ty::Bool, 2),
+    opt("origin", Ty::Str(ID), 3),
+];
+
+fn fields(method: Method, path: Path) -> &'static [F] {
     match method {
         Method::StatusGet => STATUS_GET,
         Method::CliStatus => CLI_STATUS,
@@ -497,6 +615,9 @@ fn fields(method: Method) -> &'static [F] {
         Method::RunList => RUN_LIST,
         Method::RepoList => REPO_LIST,
         Method::ProjectList => PROJECT_LIST,
+        Method::AgentsInstalled if path == Path::Cli => INSTALLED_CLI,
+        Method::AgentsInstalled => INSTALLED_SOCKET,
+        Method::ModelCatalog => MODEL_CATALOG,
     }
 }
 
@@ -631,6 +752,10 @@ struct Out {
     repos: Vec<Repo>,
     projects: Vec<Project>,
     strs: Vec<Box<str>>,
+    ids: Vec<Box<str>>,
+    installed: Vec<InstalledAgent>,
+    models: Vec<CatalogModel>,
+    efforts: Vec<Box<str>>,
 }
 
 /// Lengths to roll back to when a row drops (nested agents, `Strs` elements).
@@ -639,6 +764,7 @@ struct Mark {
     b: usize,
     agents: usize,
     strs: usize,
+    efforts: usize,
     nested: (u32, u32, Option<Bad>),
 }
 
@@ -683,7 +809,7 @@ fn run(
         hashes,
         out: Out::default(),
     };
-    let top = match w.top(fields(method)) {
+    let top = match w.top(fields(method, path)) {
         Ok(top) => top,
         Err(stop) => return Err(read_error(method, path, stop, &w.at)),
     };
@@ -693,6 +819,16 @@ fn run(
         && let Some(b) = w.nested_bad
     {
         return Err(read_error(method, path, Stop::Shape(Box::new(b)), &b.at));
+    }
+    if method == Method::ModelCatalog && top[0] == V::Absent && !incomplete(result, &top) {
+        let mut at = Where::default();
+        at.push("models");
+        let bad = Bad {
+            at,
+            expected: JsonType::Arr,
+            got: JsonType::Missing,
+        };
+        return Err(read_error(method, path, Stop::Shape(Box::new(bad)), &at));
     }
     // CLI only: a narrowed `worker-list` scope is drift (dashboard `cliScopeAll`).
     if method == Method::WorkerList && path == Path::Cli {
@@ -805,6 +941,7 @@ impl Walk<'_, '_> {
             (Ty::Obj(sub), Token::ObjStart) => return self.obj(sub, vals),
             (Ty::Rows(t), Token::ArrStart) => return self.rows(t, f.slot, vals),
             (Ty::Strs(cap), Token::ArrStart) => return self.strs(cap, f.slot, vals),
+            (Ty::Ids, Token::ArrStart) => return self.ids(f.slot, vals),
             (Ty::Count, Token::ArrStart) => {
                 let mut n = 0;
                 while self.sc.next_elem(n)? {
@@ -890,6 +1027,72 @@ impl Walk<'_, '_> {
         Ok(bad)
     }
 
+    /// Like `rows` for an array of bare ids: invalid elements dropped and counted; a non-empty
+    /// array with none kept fails the read (R4.2).
+    fn ids(&mut self, slot: usize, vals: &mut [V; N]) -> Result<Option<Bad>, Stop> {
+        let mut h = DefaultHasher::new();
+        let (mut n, mut kept, mut first) = (0, 0, None);
+        while self.sc.next_elem(n)? {
+            self.at.set_idx(Some(n));
+            let got = match self.sc.next_token()?.ok_or(BAD)? {
+                Token::Str(s) if agent_id(s.bytes(self.src)) => {
+                    let raw = s.bytes(self.src);
+                    h.write(raw);
+                    h.write_u8(0xff);
+                    if self.hashes.is_none() {
+                        self.out.ids.push(unescape(raw)?);
+                    }
+                    kept += 1;
+                    None
+                }
+                Token::Str(_) => Some(JsonType::Str),
+                t => {
+                    self.skip_rest(t)?;
+                    Some(kind_of(t))
+                }
+            };
+            if let Some(got) = got {
+                let b = self.bad(JsonType::Str, got);
+                self.dropped += 1;
+                self.first_drop.get_or_insert_with(|| RowDrop {
+                    key: b.at.key(),
+                    expected: b.expected,
+                    got: b.got,
+                });
+                first = first.or(Some(b));
+            }
+            n += 1;
+        }
+        self.at.set_idx(None);
+        set(vals, slot, V::List(h.finish()));
+        match first {
+            Some(b) if kept == 0 => Err(Stop::Shape(Box::new(b))),
+            _ => Ok(None),
+        }
+    }
+
+    /// A kept row whose id (or effort value) fails its name rule, as a row drop.
+    fn invalid(&self, t: &Table, row: &[V; N]) -> Option<Bad> {
+        let ok: fn(&[u8]) -> bool = match t.kind {
+            Kind::Installed => agent_id,
+            Kind::Model => model_id,
+            Kind::Effort => effort_value,
+            _ => return None,
+        };
+        match row[0] {
+            V::Str(s) if ok(s.bytes(self.src)) => None,
+            _ => {
+                let mut at = self.at;
+                at.push(t.fields[0].key);
+                Some(Bad {
+                    at,
+                    expected: JsonType::Str,
+                    got: JsonType::Str,
+                })
+            }
+        }
+    }
+
     fn rows(
         &mut self,
         t: &'static Table,
@@ -904,7 +1107,10 @@ impl Walk<'_, '_> {
             let mark = self.mark();
             let mut row = [V::Absent; N];
             let bad = match self.sc.next_token()?.ok_or(BAD)? {
-                Token::ObjStart => self.obj(t.fields, &mut row)?,
+                Token::ObjStart => match self.obj(t.fields, &mut row)? {
+                    None => self.invalid(t, &row),
+                    bad => bad,
+                },
                 tok => {
                     self.skip_rest(tok)?;
                     Some(self.bad(JsonType::Obj, kind_of(tok)))
@@ -931,7 +1137,8 @@ impl Walk<'_, '_> {
         self.at.set_idx(None);
         self.nest -= 1;
         set(vals, slot, V::Rows { n, kept });
-        if nested {
+        // Only agent rows: a model whose efforts all drop keeps the model (R12.2).
+        if nested && t.kind == Kind::Agent {
             self.nested_seen += n;
             self.nested_kept += kept;
             self.nested_bad = self.nested_bad.or(first);
@@ -948,6 +1155,7 @@ impl Walk<'_, '_> {
             b: self.hashes.as_ref().map_or(0, |s| s.b.len()),
             agents: self.out.agents.len(),
             strs: self.out.strs.len(),
+            efforts: self.out.efforts.len(),
             nested: (self.nested_seen, self.nested_kept, self.nested_bad),
         }
     }
@@ -958,6 +1166,7 @@ impl Walk<'_, '_> {
         }
         self.out.agents.truncate(m.agents);
         self.out.strs.truncate(m.strs);
+        self.out.efforts.truncate(m.efforts);
         (self.nested_seen, self.nested_kept, self.nested_bad) = m.nested;
     }
 
@@ -980,6 +1189,17 @@ impl Walk<'_, '_> {
                         *a = x.finish();
                     }
                     s.a.push(h);
+                }
+                Kind::Effort => s.b.push(h),
+                // Efforts in Orca order, folded into their model's hash.
+                Kind::Model => {
+                    let mut x = DefaultHasher::new();
+                    x.write_u64(h);
+                    for e in s.b.get(m.b..).unwrap_or_default() {
+                        x.write_u64(*e);
+                    }
+                    s.b.truncate(m.b);
+                    s.a.push(x.finish());
                 }
                 Kind::Run => {
                     s.a.push(h);
@@ -1087,6 +1307,21 @@ impl Walk<'_, '_> {
                 kind: o(r[3])?,
                 remote: o(r[4])?,
             }),
+            Kind::Installed => out.installed.push(InstalledAgent {
+                id: s(r[0])?,
+                name: o(r[1])?,
+                is_default: flag(r[2]).unwrap_or_default(),
+            }),
+            Kind::Effort => out.efforts.push(s(r[0])?),
+            Kind::Model => {
+                let efforts = out.efforts.drain(m.efforts..).collect();
+                out.models.push(CatalogModel {
+                    id: s(r[0])?,
+                    label: o(r[1])?,
+                    is_default: flag(r[2]).unwrap_or_default(),
+                    efforts,
+                });
+            }
             Kind::Project => {
                 let repo_ids = out.strs.drain(m.strs..).collect();
                 out.projects.push(Project {

@@ -248,6 +248,12 @@ fn item_view<'a>(
                 note: Some("n".into()),
             })),
             worktree_fate: Some(Cow::Owned(WorktreeFate::Kept("/w/k".into()))),
+            liveness: Some(LivenessView {
+                state: LivenessState::Blocked,
+                since: Millis(5),
+                heartbeat: Some(Millis(4)),
+                observed_age_ms: None,
+            }),
         }],
         attachments: vec![AttachmentView {
             id: att(),
@@ -318,6 +324,11 @@ fn item_view<'a>(
         locks: None,
         pr_url: None,
         tampered: None,
+        start_request: Some(StartRequestView {
+            by: ActorView::Human,
+            at: Millis(6),
+            restart: true,
+        }),
     }
 }
 
@@ -603,6 +614,7 @@ fn item_board_events() {
         error: Some(TRICKY),
         moves: None,
         skips: Some(Skips::NONE.with(Stage::Qa)),
+        liveness: Some(LivenessState::Idle),
     };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
@@ -616,7 +628,30 @@ fn item_board_events() {
                 },
             ],
             at: Millis(2),
+            in_progress: Some(InProgressView { count: 2, limit: 3 }),
         }
+    );
+    roundtrip!(
+        Board,
+        Board {
+            entries: vec![],
+            at: Millis(2),
+            in_progress: None,
+        }
+    );
+    roundtrip!(InProgressView, InProgressView { count: 4, limit: 3 });
+    roundtrip!(
+        SetLimit,
+        SetLimit {
+            in_progress_limit: 99
+        }
+    );
+    assert_eq!(
+        serde_json::to_string(&SetLimit {
+            in_progress_limit: 3
+        })
+        .unwrap(),
+        r#"{"inProgressLimit":3}"#
     );
     roundtrip!(
         Notes,
@@ -717,6 +752,12 @@ fn system_status() {
                 name: "n",
             },
         ]),
+        agents: Some(MatrixStatusView {
+            source: MatrixSource::AgentsOnly,
+            read_at: Some(Millis(8)),
+            reason: Some(Cow::Borrowed(TRICKY)),
+        }),
+        in_progress: Some(InProgressView { count: 1, limit: 3 }),
     };
     roundtrip!(
         SystemStatus,
@@ -737,6 +778,8 @@ fn system_status() {
         SystemStatus,
         SystemStatus {
             projects: None,
+            agents: None,
+            in_progress: None,
             ..status(OrcaStateView::Unsupported {
                 app_version: None,
                 reasons: vec![mr],
@@ -1400,4 +1443,188 @@ fn daemon_info_web_round_trip() {
         assert!(json.ends_with(&format!(r#","web":"{tag}"}}"#)), "{json}");
         roundtrip!(DaemonInfo, d);
     }
+}
+
+#[test]
+fn agent_matrix_and_start_route() {
+    let matrix = |source, reason: Option<&'static str>| AgentMatrixView {
+        source,
+        read_at: Some(Millis(5)),
+        reason: reason.map(Cow::Borrowed),
+        agents: vec![
+            AgentEntryView {
+                name: "claude",
+                label: Cow::Borrowed(TRICKY),
+                is_default: true,
+                models: vec![
+                    ModelEntryView {
+                        id: "claude-opus-5-5",
+                        label: Cow::Borrowed("Opus 5.5"),
+                        is_default: true,
+                        efforts: vec![Effort::Low, Effort::parse("xhigh").unwrap()],
+                        recommended: true,
+                    },
+                    ModelEntryView {
+                        id: "haiku-5-5",
+                        label: Cow::Borrowed("Haiku"),
+                        is_default: false,
+                        efforts: vec![],
+                        recommended: false,
+                    },
+                ],
+            },
+            AgentEntryView {
+                name: "opencode",
+                label: Cow::Borrowed("opencode"),
+                is_default: false,
+                models: vec![],
+            },
+        ],
+    };
+    roundtrip!(AgentMatrixView, matrix(MatrixSource::Orca, None));
+    roundtrip!(
+        AgentMatrixView,
+        matrix(MatrixSource::AgentsOnly, Some(TRICKY))
+    );
+    let v = serde_json::to_value(matrix(MatrixSource::Orca, None)).unwrap();
+    assert_eq!(v["source"], "orca");
+    assert_eq!(v["readAt"], 5);
+    assert!(v["reason"].is_null() && v.get("reason").is_some(), "{v}");
+    assert_eq!(v["agents"][0]["isDefault"], true);
+    assert_eq!(v["agents"][0]["models"][0]["efforts"][1], "xhigh");
+    assert!(v["agents"][0].get("efforts").is_none(), "{v}");
+    assert!(
+        v["agents"][0]["models"][0].get("workerStart").is_none(),
+        "{v}"
+    );
+    for (s, w) in [
+        (MatrixSource::Orca, "orca"),
+        (MatrixSource::AgentsOnly, "agents-only"),
+        (MatrixSource::Stale, "stale"),
+        (MatrixSource::Unavailable, "unavailable"),
+    ] {
+        assert_eq!(serde_json::to_value(s).unwrap(), w);
+        roundtrip!(
+            MatrixStatusView,
+            MatrixStatusView {
+                source: s,
+                read_at: None,
+                reason: Some(Cow::Borrowed(TRICKY)),
+            }
+        );
+    }
+    let key = parse_idem_key("start-1").unwrap();
+    let receipt = StartReceipt {
+        dispatch: text::parse_dispatch_id("ctx_0123456789ab").unwrap(),
+        task: text::parse_task_id("task_0123456789ab").unwrap(),
+        terminal: parse_handle("term_0b7a11").unwrap(),
+        state: "ready".into(),
+    };
+    for phase in [
+        StartPhase::Check,
+        StartPhase::Record {
+            lease: Some("00ff00ff00ff00ff".into()),
+            receipt: receipt.clone(),
+        },
+        StartPhase::Record {
+            lease: None,
+            receipt,
+        },
+        StartPhase::Abort {
+            lease: "00ff00ff00ff00ff".into(),
+            reason: StartAbort::BadReceipt,
+        },
+    ] {
+        roundtrip!(
+            StartFlowRequest,
+            StartFlowRequest {
+                key,
+                capacity_override: Some(TRICKY.into()),
+                restart_cause: Some(TRICKY.into()),
+                phase,
+            }
+        );
+    }
+    let v = serde_json::to_value(StartFlowRequest {
+        key,
+        capacity_override: None,
+        restart_cause: None,
+        phase: StartPhase::Check,
+    })
+    .unwrap();
+    assert_eq!(v["phase"], "check");
+    assert!(v.get("restartCause").is_none(), "{v}");
+    roundtrip!(
+        StartPlan,
+        StartPlan {
+            item: item(),
+            lease: "00ff00ff00ff00ff".into(),
+            agent: "claude".into(),
+            model: "opus-5.5".into(),
+            worker_model: Some("claude-opus-5-5".into()),
+            effort: Some(Effort::Medium),
+            pass_effort: true,
+            effort_note: None,
+            repo_path: "/r".into(),
+            placement: Placement::NewChild,
+            base_branch: Some("main".into()),
+            name: "it_0102030405-1".into(),
+            task_title: TRICKY.into(),
+            prompt: TRICKY.into(),
+        }
+    );
+    roundtrip!(
+        StartPlan,
+        StartPlan {
+            item: item(),
+            lease: "00ff00ff00ff00ff".into(),
+            agent: "opencode".into(),
+            model: "".into(),
+            worker_model: None,
+            effort: Some(Effort::High),
+            pass_effort: false,
+            effort_note: Some(TRICKY.into()),
+            repo_path: "/r".into(),
+            placement: Placement::NewTopLevel,
+            base_branch: None,
+            name: "it_0102030405-1".into(),
+            task_title: TRICKY.into(),
+            prompt: TRICKY.into(),
+        }
+    );
+}
+
+/// R12.10 (R-3b): effort is an open value of 1-16 bytes `[a-z0-9-]`; old values keep their variants.
+#[test]
+fn effort_open_value() {
+    for (s, e) in [
+        ("low", Effort::Low),
+        ("medium", Effort::Medium),
+        ("high", Effort::High),
+    ] {
+        assert_eq!(Effort::parse(s), Some(e));
+        assert_eq!(
+            serde_json::from_str::<Effort>(&format!("\"{s}\"")).unwrap(),
+            e
+        );
+        assert_eq!(serde_json::to_string(&e).unwrap(), format!("\"{s}\""));
+    }
+    for s in ["xhigh", "max", "ultra", "a", "0123456789abcdef"] {
+        let e = Effort::parse(s).unwrap();
+        assert!(matches!(e, Effort::Other(_)), "{s}");
+        assert_eq!(e.as_str(), s);
+        let json = serde_json::to_string(&e).unwrap();
+        assert_eq!(json, format!("\"{s}\""));
+        assert_eq!(serde_json::from_str::<Effort>(&json).unwrap(), e);
+    }
+    for s in ["", "X-High", "x high", "caf\u{e9}", "0123456789abcdef0"] {
+        assert_eq!(Effort::parse(s), None, "{s:?}");
+        let err = serde_json::from_value::<Effort>(Value::String(s.into())).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("invalid effort: 1-16 bytes of [a-z0-9-]"),
+            "{s:?}: {err}"
+        );
+    }
+    assert!(serde_json::from_str::<Effort>("1").is_err());
 }

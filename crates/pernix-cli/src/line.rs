@@ -24,6 +24,10 @@ pub struct Event<'a> {
     pub thread: Option<ThreadId>,
     /// `changes-requested` file name; the line builds the read command from it (R6.2).
     pub file: Option<Cow<'a, str>>,
+    /// A `start-requested` op: the line appends the start command (assignee-start R3.7).
+    pub start: bool,
+    /// That op is a restart request (Q7 b1): the command gets `--restart --cause`.
+    pub restart: bool,
 }
 
 /// [`ActorView`] plus `Other(variant)`: an actor kind from a newer daemon prints by name (R2-F14).
@@ -44,9 +48,9 @@ struct EvWire<'a> {
     kind: &'a str,
     #[serde(deserialize_with = "summary")]
     summary: Cow<'a, str>,
-    /// The `changes-requested` file; `None` for every other detail variant, known or not.
+    /// The `changes-requested` file and the `start-requested` op; other variants skipped.
     #[serde(deserialize_with = "detail")]
-    detail: Option<Cow<'a, str>>,
+    detail: Detail<'a>,
     #[serde(default)]
     thread: Option<ThreadId>,
 }
@@ -112,30 +116,83 @@ fn actor<'de, D: Deserializer<'de>>(d: D) -> Result<Actor<'de>, D::Error> {
     d.deserialize_any(V)
 }
 
-/// Externally tagged `EventDetail`: the `changes-requested` file, any other variant skipped.
-fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Cow<'de, str>>, D::Error> {
+/// What a line needs of an `EventDetail`.
+#[derive(Default)]
+struct Detail<'a> {
+    file: Option<Cow<'a, str>>,
+    start: bool,
+    restart: bool,
+}
+
+/// Externally tagged `EventDetail`: the `changes-requested` file and whether an `op` is
+/// `start-requested`; any other variant skipped.
+fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
     struct V;
     impl<'de> Visitor<'de> for V {
-        type Value = Option<Cow<'de, str>>;
+        type Value = Detail<'de>;
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("an event detail")
         }
         fn visit_borrowed_str<E>(self, _: &'de str) -> Result<Self::Value, E> {
-            Ok(None)
+            Ok(Detail::default())
         }
         fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
-            let mut file = None;
+            let mut d = Detail::default();
             while let Some(tag) = a.next_key::<&'de str>()? {
                 if tag == "changes-requested" {
-                    file = Some(a.next_value::<CrWire<'de>>()?.file);
+                    d.file = Some(a.next_value::<CrWire<'de>>()?.file);
+                } else if tag == "op" {
+                    let op = a.next_value::<StartOp>()?;
+                    (d.start, d.restart) = (op.start, op.restart);
                 } else {
                     a.next_value::<Skip>()?;
                 }
             }
-            Ok(file)
+            Ok(d)
         }
     }
     d.deserialize_any(V)
+}
+
+/// Externally tagged `Op`: whether it is `start-requested`, and its `restart` field.
+#[derive(Default)]
+struct StartOp {
+    start: bool,
+    restart: bool,
+}
+
+#[derive(Deserialize)]
+struct StartFields {
+    #[serde(default)]
+    restart: bool,
+}
+
+impl<'de> Deserialize<'de> for StartOp {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<StartOp, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = StartOp;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an op")
+            }
+            fn visit_str<E>(self, _: &str) -> Result<StartOp, E> {
+                Ok(StartOp::default())
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<StartOp, A::Error> {
+                let mut op = StartOp::default();
+                while let Some(tag) = a.next_key::<&'de str>()? {
+                    if tag == "start-requested" {
+                        op.start = true;
+                        op.restart = a.next_value::<StartFields>()?.restart;
+                    } else {
+                        a.next_value::<Skip>()?;
+                    }
+                }
+                Ok(op)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 thread_local! {
@@ -236,7 +293,9 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         kind: w.kind,
         summary: w.summary,
         thread: w.thread,
-        file: w.detail,
+        file: w.detail.file,
+        start: w.detail.start,
+        restart: w.detail.restart,
     })
 }
 
@@ -260,7 +319,9 @@ fn clean(out: &mut Vec<u8>, s: &str, max: usize) {
 
 const THREAD_KINDS: [&str; 3] = ["thread-open", "thread-post", "thread-state"];
 
-/// `<item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]\n`
+/// `<item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]\n`;
+/// `start-requested` ends with ` | run: pernix item start <item>` (restart request:
+/// ` --restart --cause "<text>"` appended).
 pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
     let id = &e.ident;
     // Writes into a `Vec` cannot fail.
@@ -289,6 +350,12 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
             out.extend_from_slice(b"-- "); // else the name parses as a flag
         }
         quote(out, file);
+    }
+    if e.start {
+        let _ = write!(out, " | run: pernix item start {}", id.item);
+        if e.restart {
+            out.extend_from_slice(br#" --restart --cause "<text>""#);
+        }
     }
     out.push(b'\n');
 }
@@ -490,6 +557,29 @@ mod tests {
         }
     }
 
+    /// Dead-worker watch line (assignee-start Q7 a2): the generic line, its detail skipped.
+    #[test]
+    fn attention_line() {
+        let detail = EventDetail::Attention {
+            reason: pernix_model::FlagReason::TerminalGone,
+            dispatch: pernix_model::text::parse_dispatch_id("ctx_702cb0f3d905").unwrap(),
+        };
+        let data = frame(
+            EventKind::Attention,
+            ActorView::System,
+            "worker terminal gone",
+            detail,
+            None,
+        );
+        assert!(std::str::from_utf8(&data).unwrap().contains(
+            r#""detail":{"attention":{"reason":"terminal-gone","dispatch":"ctx_702cb0f3d905"}}"#
+        ));
+        assert_eq!(
+            human(&data),
+            "it_3f9a01c2d4 attention k_7a2f/0 by=system worker terminal gone\n"
+        );
+    }
+
     #[test]
     fn event_lines() {
         let op = op();
@@ -564,6 +654,60 @@ mod tests {
             format!("it_3f9a01c2d4 field k_7a2f/0 by=human {want}\n")
         );
         assert_eq!(want.chars().count(), CUT);
+    }
+
+    /// R3.7: a start request names the command to run.
+    #[test]
+    fn start_requested_run_suffix() {
+        let op = Op::StartRequested {
+            agent: pernix_model::text::parse_agent_name("claude").unwrap(),
+            model: pernix_model::text::parse_model_name("opus-5.5").unwrap(),
+            restart: false,
+        };
+        let f = frame(
+            EventKind::Assign,
+            ActorView::Human,
+            "start requested for claude \u{b7} opus-5.5",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        );
+        assert!(decode_event(&f).unwrap().start);
+        assert_eq!(
+            human(&f),
+            "it_3f9a01c2d4 assign k_7a2f/0 by=human start requested for claude \u{b7} opus-5.5 | run: pernix item start it_3f9a01c2d4\n"
+        );
+        // Any other op: no suffix.
+        let other = op_line();
+        assert!(!other.contains(" | run:"), "{other}");
+
+        // Restart request (Q7 b1): the restart flags follow.
+        let op = Op::StartRequested {
+            agent: pernix_model::text::parse_agent_name("claude").unwrap(),
+            model: pernix_model::text::parse_model_name("opus-5.5").unwrap(),
+            restart: true,
+        };
+        let f = frame(
+            EventKind::Assign,
+            ActorView::Human,
+            "restart requested for claude \u{b7} opus-5.5",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        );
+        assert_eq!(
+            human(&f),
+            "it_3f9a01c2d4 assign k_7a2f/0 by=human restart requested for claude \u{b7} opus-5.5 | run: pernix item start it_3f9a01c2d4 --restart --cause \"<text>\"\n"
+        );
+    }
+
+    fn op_line() -> String {
+        let op = op();
+        human(&frame(
+            EventKind::Assign,
+            ActorView::Human,
+            "s",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        ))
     }
 
     /// F15: the read command quotes the file name for display; it never runs a shell.

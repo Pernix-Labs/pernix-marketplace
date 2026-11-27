@@ -1,0 +1,227 @@
+# Journal: 2026-11-26-assignee-start
+run: run_5b283a995bc1
+
+- 2026-11-26T12:50:27Z run-created — run_5b283a995bc1
+- 2026-11-26T12:50:27Z supervised — task task_fec2a2dfb75e dispatch ctx_2eb7ff771a1c
+- 2026-11-26T12:51:04Z note — requirements: A task task_f1c505ec2f17 dispatch ctx_04781e74b429 terminal term_5eb9c743-2a0c-43a1-a01a-6f0b372c87bc
+- 2026-11-26T12:59:49Z gate — ask gate_2ff4a69dfc16 on task_f1c505ec2f17 (status completed): requirements.md R1-R11, open Q1-Q12
+- 2026-11-26T13:00:47Z gate — requirements.md approve (foreman msg_c8632b4f71a1): Q3 rec, Q6 O1 web compile-only arms granted, PROTOCOL 2, Q8 no probe (help texts in foreman orca-help/, strict receipt shape ok/result.dispatchId/taskId/state/terminal, --base-branch with new-child), Q9-Q11 rec; Q1 Q2 Q4 Q5 Q7 Q12 provisional (human thread by foreman)
+- 2026-11-26T13:01:05Z note — design: task task_06bf99c22f2f to A terminal
+- 2026-11-26T13:10:18Z gate — ask gate_b0ba10212ccf on task_06bf99c22f2f (status completed): design.md; restored task_f1c505ec2f17 to completed after gate-resolve set it ready
+- 2026-11-26T13:10:52Z gate — design.md request-changes (foreman msg_ca56c6e6427b): writer moves to pernix-cli (R8.1 amended, dependency-graph tripwire); daemon start lease per item replaces two-worker race; requirements.md back to draft for R8.1/R5.4 amendment
+- 2026-11-26T13:10:58Z note — revision 1 (R8.1 writer move, start lease): task task_574bfa641f02 to A terminal
+- 2026-11-26T13:14:52Z gate — ask gate_1b0d4c1c7bee on task_574bfa641f02 (status completed): requirements.md amended (R-W, R-L) + design.md rev 1
+- 2026-11-26T13:15:10Z gate — requirements.md (amended) + design.md rev 1 approve (foreman msg_045918bd4941): AssignmentOpen reuse + 'Start already in progress' ok; restart residual accepted, list in closeout limits; provisional units Q1 Q2 Q4 Q5 Q7 Q12 separate tasks, not dispatched until relayed
+- 2026-11-26T13:15:32Z note — dag: task task_de86321e9dcf to A terminal
+- 2026-11-26T13:19:21Z gate — ask gate_56c97393d3a6 on task_de86321e9dcf (status completed): tasks.md 17 tasks, validate-dag OK depth 11
+- 2026-11-26T13:19:40Z gate — tasks.md approve (foreman msg_b566f5655d36): start 1-9, hold 10-16 until relayed; concurrent cargo workers use own scratch CARGO_TARGET_DIR (deleted before worker_done) or serialize gates
+- 2026-11-26T13:19:45Z standards — per-worker scratch CARGO_TARGET_DIR (foreman msg_b566f5655d36)
+- 2026-11-26T13:19:54Z dag-materialized — 17 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T13:20:08Z gate — hold gate_01326cdd80d9 on task_e20fd398a3ca coord 10 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:09Z gate — hold gate_670320386916 on task_7cff38a779d1 coord 11 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:09Z gate — hold gate_f5c77f655b67 on task_1ab268445599 coord 12 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:09Z gate — hold gate_0483532ea80a on task_641432e9fd77 coord 13 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:09Z gate — hold gate_ca0d34c5608c on task_929c74313237 coord 14 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:09Z gate — hold gate_e82da1026f03 on task_575b9cd61e03 coord 15 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:09Z gate — hold gate_6e90b9ca4270 on task_f3dcd67b9eef coord 16 (status pending): PROVISIONAL, awaiting human answer via foreman
+- 2026-11-26T13:20:25Z note — dispatched coord 1 ctx_e908c27af6bf (current), coord 6 ctx_e0f22ed459c4 (worktree spec-6)
+- 2026-11-26T13:23:07Z worker_done — coord 6, sha 4b8e8b66604c4f3aab87f272ba6a7f6cbb3d9b4f, resolve_cli, fake-orca --spec-file, 5 synthetic fixtures; merged into spec branch
+- 2026-11-26T13:23:07Z verify-minted — coord 6 round 1, task task_09b2e7f96268
+- 2026-11-26T13:23:17Z note — verify coord 6 dispatched in worktree spec-6v (tree shared with coord 1 edits)
+- 2026-11-26T13:24:42Z verdict — coord 6 APPROVE
+- 2026-11-26T13:34:19Z note — coord 1 question msg_e636067cd471: LiveState clashes with web/src/live.ts store type (api-guard test); ruled rename Rust enum to LivenessState, deviation from D11 for closeout
+- 2026-11-26T13:35:51Z note — coord 1 question msg_702a5d20e1ee: history arms push 5 lazy route/group caps over (+3..+57 B); granted raise failing caps to measured+128 in check-size.mjs + test pins (human ruling a); entry 39 992 B; standards line added
+- 2026-11-26T13:53:29Z worker_done — coord 1, sha 0a4a7bfd430e31ec71e401816fd818465fdb9e43, wire/model/store scaffolding, 6 TS files, LiveState->LivenessState, 5 lazy caps +measured+128; compile-forced edits outside Files listed in worker_done
+- 2026-11-26T13:53:30Z verify-minted — coord 1 round 1, task task_d7a5a18240c4
+- 2026-11-26T13:53:49Z note — dispatched coord 2 ctx_9a0245eb49fc (current), coord 4 ctx_acfa66c432f8 (worktree spec-4); queued: verify 1 task_d7a5a18240c4, coord 7
+- 2026-11-26T14:03:09Z note — coord 4 question msg_d9b903a0cd8c: granted one-line AGENTS notify in pernix-engine/src/orca.rs step() so agents-only changes run the liveness join
+- 2026-11-26T14:07:08Z worker_done — coord 4, sha 32fc8eab3d14df69149d5c8ae248e9d5f7247b29, liveness join + agents_only_change_runs_the_join; one-line AGENTS notify in orca.rs (granted); merged
+- 2026-11-26T14:07:08Z verify-minted — coord 4 round 1, task task_edabba6fc182
+- 2026-11-26T14:07:20Z note — coord 2 question msg_edc2325c9229: granted fixture literal swaps in ~28 test files outside Files; placeholder MATRIX gains claude sonnet-5.5 for change tests
+- 2026-11-26T14:07:31Z note — dispatched coord 7 in worktree spec-7 (main tree holds coord 2 edits); queued verify 1 task_d7a5a18240c4, verify 4 task_edabba6fc182
+- 2026-11-26T14:18:09Z worker_done — coord 7, sha 3e1faf4, orca_write, run_inherit, exit 20/21 (separate enum); leftovers: token-scrub raw Orca JSON in task 9, gate needs --features pernix-engine/seams
+- 2026-11-26T14:18:09Z verify-minted — coord 7 round 1, task task_4445fba9cb10
+- 2026-11-26T14:18:18Z note — dispatched coord 8 worktree spec-8; queued verifies 1, 4, 7 (task_4445fba9cb10); task 9 must token-scrub raw Orca JSON (coord 7 leftover)
+- 2026-11-26T14:19:00Z note — coord 8 question msg_0fa714269ba1: source scan = closure-wide orca_write + 'worker_start(' call form; engine/api/daemon also 'worker-start' string (R8.2 text); matrix field worker_start allowed; C12 wording deviation for closeout; tasks 5/9 must keep 'worker-start' text out of engine/api/daemon sources
+- 2026-11-26T14:20:32Z note — coord 2 question msg_dfbb1401f410: granted liveness.rs fixture swap and task-1 clippy fix (wire_roundtrip.rs clone_on_copy) in coord 2 commit
+- 2026-11-26T14:21:19Z worker_done — coord 8, sha a87ac7254b256a1ef7c1257c906fa62f56482df7, dependency-graph + source-scan tripwires; C12 wording deviation per msg_d869adb5fec2
+- 2026-11-26T14:21:20Z verify-minted — coord 8 round 1, task task_2f8ec08edf01
+- 2026-11-26T14:21:30Z note — verify 1 dispatched in worktree spec-1v
+- 2026-11-26T14:32:49Z worker_done — coord 2, sha 0643d967ead7d9e4ff5c1c446d75c78a89c2e8ba, matrix scaffold (claude opus-5.5 + sonnet-5.5), checks wired; fixture swaps out of Files granted; fields.rs agent_model() clears to None (task 10 restores a real agent change)
+- 2026-11-26T14:32:50Z verify-minted — coord 2 round 1, task task_eadaca68a45f
+- 2026-11-26T14:32:56Z note — dispatched coord 3 (current)
+- 2026-11-26T14:38:39Z worker_done — coord 3, sha 5b2b21c9a543dd000ffa3264014e7ea576182d2e, start rules scaffold; props.rs edited out of Files; check_ready has no dedicated test
+- 2026-11-26T14:38:39Z verify-minted — coord 3 round 1, task task_06ecf70f4388
+- 2026-11-26T14:38:50Z note — dispatched coord 5 ctx_e8c8c4c2dfde (current) + addenda: daemon commands.rs PENDING removal, nospawn text rule
+- 2026-11-26T14:40:29Z note — coord 5 question msg_d67343c4eff3: START_LEASE const 180 s instead of Config field (D12 deviation)
+- 2026-11-26T14:44:39Z verdict — coord 1 APPROVE
+- 2026-11-26T14:44:39Z note — verify 1 deviations accepted: LivenessState name; history arm omits 'by {who}' (row shows actor); ItemView.startRequest filled by task 13
+- 2026-11-26T14:59:18Z note — coord 5 question msg_0e5a421f2208: parity.rs PENDING for GET /api/agents and POST /api/items/{id}/start; task 9 must remove it
+- 2026-11-26T15:07:52Z verdict — coord 2 APPROVE
+- 2026-11-26T15:09:52Z verdict — coord 3 APPROVE
+- 2026-11-26T15:09:52Z note — verify 3 notes: check_ready untested and signature differs from C2 (task 9 verifier checks coverage); task 15 must clear request on restart
+- 2026-11-26T15:10:22Z worker_done — coord 5, sha 1cb58996e5acbeb76196771c69cc83e73616d90a, lease, prompt, identity, start route, /api/agents; START_LEASE const; parity PENDING for task 9; human caller NotVerified on start route; tests not run red first
+- 2026-11-26T15:10:22Z verify-minted — coord 5 round 1, task task_85f90bc57cc0
+- 2026-11-26T15:10:34Z note — dispatched coord 9 ctx_733ddfbcdf18 (current) + addenda: parity PENDING removal, token-scrub, check_ready coverage, nospawn text rule, seams feature
+- 2026-11-26T15:13:35Z rework-minted — coord 4 round 1, task task_063f719e843c
+- 2026-11-26T15:13:44Z note — verify 4 REJECT (no-heartbeat flag never raises for silent worker; doc comment misplaced); C added quiet-system case; rework task_063f719e843c in worktree spec-4-rework1
+- 2026-11-26T15:18:33Z worker_done — coord 4, sha 8f01b2383ecf3a878922de63f1efdcf2134bc787, rework 1: grace in flag key + read-time no-heartbeat overlay on board/item reads; HEARTBEAT_GRACE duplicated in engine; Derived.flags stale until next join
+- 2026-11-26T15:18:33Z verify-minted — coord 4 round 2, task task_aa5971624bdd
+- 2026-11-26T15:18:45Z note — verify 4 round 2 ctx_a68ae7f02ce7 in worktree spec-4v2, focus: overlay coverage of all flag consumers
+- 2026-11-26T15:22:10Z verdict — coord 4 APPROVE
+- 2026-11-26T15:22:10Z note — verify 4 round 2 APPROVE; follow-up for task 13 (edits flags.rs): make pernix-rules HEARTBEAT_GRACE pub and import it in engine liveness.rs
+- 2026-11-26T15:26:17Z rework-minted — coord 5 round 1, task task_4c91bf2a2bb2
+- 2026-11-26T15:26:26Z note — verify 5 REJECT: CR1 (Config field) withdrawn per C ruling; rework task_4c91bf2a2bb2 in worktree spec-5-rework1: identity from open record, may_spawn before NotVerified, release lease on Start commit any path
+- 2026-11-26T15:41:37Z worker_done — coord 5, sha 051ca9a96de7854c457060aa331b2f4a3d19157f, rework 1: identity from record, may_spawn first, lease released on Start commit; liveness.rs test fixture out of Files
+- 2026-11-26T15:41:37Z verify-minted — coord 5 round 2, task task_f86e3249e4b1
+- 2026-11-26T15:53:53Z worker_done — coord 9, sha bb384288e865fc9913e9e052759e0edd9277b32a, CLI start flow, agents, request-start, cancel-start, watch run suffix; scrub in start.rs; PERNIX_TEST_KILL_MS fake-only env; forms.rs + tests/commands.rs out of Files
+- 2026-11-26T15:53:54Z verify-minted — coord 9 round 1, task task_e68be08672fd
+- 2026-11-26T15:54:08Z note — verify 9 ctx_a12f3b6b5913 in worktree spec-9v; all non-provisional impl tasks done, verifies 5/7/8/9 pending; 10-16 held
+- 2026-11-26T15:56:10Z note — verify 5 round 2 REJECT overridden by C to APPROVE: item 1 (Config.start_lease) contradicts C ruling msg_d67343c4eff3 (const); item 2 (start_check_refuses_non_spawner_first doc comment overstates coverage) moved to task 12 (Q4), which makes the non-agent may_spawn branch refusable; item 3 closeout deviations: liveness.rs Open agent/model + tests/liveness.rs out of Files, extra tests start_commit_releases_lease_on_any_path, start_check_refuses_non_spawner_first
+- 2026-11-26T15:56:11Z verdict — coord 5 APPROVE
+- 2026-11-26T16:04:23Z verdict — coord 7 APPROVE
+- 2026-11-26T16:04:23Z note — verify 7 APPROVE; follow-up: orca_tripwire.rs::test_env_resolves_no_orca checks its own empty dir, not the common::fakes PATH (R10.2 weak) -> fix task after verifies; gate lines need --features pernix-engine/seams + fake bins (evidence task uses CI commands)
+- 2026-11-26T16:06:53Z verdict — coord 8 APPROVE
+- 2026-11-26T16:07:03Z note — verify 8 APPROVE; follow-up task task_b9e56332738a (worktree spec-fix-tw): R10.2 harness-PATH tripwire, R8.1 manifest parser cases (quoted target header, trailing comment, renamed dep)
+- 2026-11-26T16:08:19Z rework-minted — coord 9 round 1, task task_bbabded209a9
+- 2026-11-26T16:08:29Z note — verify 9 REJECT: request-start hint on ActorNotAllowed, scrub receipt.state; C added auto-watch assertion and already-assigned test; rework task_bbabded209a9 in worktree spec-9-rework1
+- 2026-11-26T16:10:47Z note — tripwire follow-up 411d407 merged: harness PATH asserted via common::harness_path; manifest parser cases; deviation: resolve_cli checks /Applications/Orca.app on dev Macs, test compares to resolve_cli(None,None); fake builds never call resolve_cli (D7)
+- 2026-11-26T16:27:47Z worker_done — coord 9, sha 720dd832c310f6b1fc220725fd35667d38a2858f, rework 1: request-start hint, scrub state, auto-watch assert, already-assigned test (edits store file in scratch repo)
+- 2026-11-26T16:27:47Z verify-minted — coord 9 round 2, task task_855c4808719e
+- 2026-11-26T16:27:55Z note — verify 9 round 2 dispatched (worktree spec-9v2)
+- 2026-11-26T16:40:50Z verdict — coord 9 APPROVE
+- 2026-11-26T16:41:03Z note — ask msg_9c97b43c985f: human answers for Q1 Q2 Q4 Q5 Q7 Q12 (tasks 10-16)
+- 2026-11-26T17:28:19Z gate — foreman msg_9c97b43c985f (partial human answers): Q7 a2+b1 confirmed (release 14, 15); Q12 names confirmed, request-start/cancel-start wait on Q4/Q5; Q2 no stage gate (stage_allowed true, task 11 = record + tests every agent passes every stage); new: Claude Opus and Fable 'recommended for orchestration roles' as smallest additive marker, nothing refused/defaulted, propose as design amendment; Q1 HOLD (investigation whether Orca exposes agent/model lists); Q4/Q5 HOLD (tasks 12, 13)
+- 2026-11-26T17:28:45Z note — revision 2 (Q2 no stage gate, recommended marker, Q7/Q12 confirmed, deps fix): Architect task task_16b074d4ec4e
+- 2026-11-26T17:34:13Z gate — ask gate_7d3d70d4a008 on task_16b074d4ec4e (status completed): rev 2 docs (R-2 recorded, R1.7 no stage gate, R1.8 recommended marker, deps reordered, task 16 folded into 15)
+- 2026-11-26T17:34:35Z gate — rev 2 approve (foreman msg_767b6ecc9ec2): marker recommended: bool per model, task 16 dropped; Q1 note: agents available via documented 'orca agent installed --json', models/efforts internal only; human choosing hybrid / all-Orca / built-in; keep matrix source swappable without touching callers (report claude-marketplace .orca-spec-foreman/pernix/research/orca-agents-probe.md)
+- 2026-11-26T17:34:40Z dag-materialized — 0 created, 7 replaced, 1 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T17:35:00Z note — re-materialized rev 2: coords 10-15, 17 replaced (new ids), 16 orphaned; old tasks' hold gates resolved 'superseded' and tasks set failed 'cancelled: superseded'
+- 2026-11-26T17:35:08Z gate — hold gate_73a8cee4c996 on task_df7f1cd639f3 coord 10 (status pending): PROVISIONAL Q1 held
+- 2026-11-26T17:35:09Z gate — hold gate_f05a36250a6b on task_11d9fa6d7212 coord 12 (status pending): PROVISIONAL Q4 held
+- 2026-11-26T17:35:09Z gate — hold gate_803ea643723f on task_b7d006f29e28 coord 13 (status pending): PROVISIONAL Q5 held
+- 2026-11-26T17:35:30Z note — dispatched coord 11 ctx_67fe6e7423c4 (current) + addendum: callers read matrix via functions (swappable source)
+- 2026-11-26T17:53:12Z note — foreman nudge: ask msg_83b0d0fcdfd6 'Foreman instruction?' pending
+- 2026-11-26T17:53:55Z gate — foreman msg_83b0d0fcdfd6 (human final answers): Q1 O2 read agents/models/efforts from Orca (design amendment, fallback agent-only, never block start); Q2 confirmed, marker keys on model families opus/fable; Q4+Q5 one action: H and FM request, FM runs start, both cancel, waiting:foreman; NEW in-progress item limit (stored, settable by human route + foreman CLI, start at limit warns with own exit code unless --force, force recorded in history, queueing never blocked, restart not blocked); rev 3 needed, foreman approves before building new parts; released tasks continue
+- 2026-11-26T17:54:27Z note — revision 3 (R-3: Orca-read matrix, request actors H+FM, in-progress limit + --force): Architect task task_5b4d073e6bbd; task 11 keeps running
+- 2026-11-26T18:00:06Z worker_done — coord 11, sha 218b1f20ed5bc86eed525c1ad86acbc9023455fd, stage gate dropped, recommended marker (opus-5.5), matrix::agents() accessor
+- 2026-11-26T18:00:07Z verify-minted — coord 11 round 1, task task_c7e59efb66b7
+- 2026-11-26T18:00:19Z note — coord 14 dispatched ctx_702cb0f3d905 (worktree spec-14); verify 11 task_c7e59efb66b7 queued; told rev 3 Architect not to change 14/15 blocks
+- 2026-11-26T18:02:08Z note — coord 14 question msg_95701da85b1d: granted watch.rs Watch::notice for non-history attention lines (dispatch drops events for Complete keys); live streams only, not replayed
+- 2026-11-26T18:09:31Z gate — ask gate_d972e37618ba on task_5b4d073e6bbd (status completed): rev 3 docs (R12 Orca-read matrix, R13 in-progress limit, tasks 10.1-10.3, 12, 13, 18, 19, 17) + FD1-FD14
+- 2026-11-26T18:10:13Z gate — rev 3 approve (foreman msg_7f291753b955): FD1-FD14 = recs; change: NG7 dropped, effort = open value validated against the model's Orca catalog entry (fresh: unlisted effort refused like FD6 with listed values + edit command; stale/agents-only: pass through or omit, never block); incompatible wire/stored change -> ask first, additive widening ok; update (never delete) tests pinning the old effort set; MT-MATRIX-1 exact command + reachable/refused output; closeout states agent-only fallback until MT-MATRIX-1 run; system status shows mode and why; release 12, 13, new tasks
+- 2026-11-26T18:10:34Z dag-materialized — 5 created, 3 replaced, 1 orphaned, 3 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T18:10:51Z note — re-materialized rev 3: new 10.1 task_952d4b8202f0, 10.2 task_b6ac1b6fd6e1, 10.3 task_d7c1dc5e1452, 12 task_855d3c57641a, 13 task_2ff7f04f31ce, 18 task_0ff899850b46, 19 task_ab4115f9152f, 17 task_caacbc925a22; old 10/12/13/17 cancelled as superseded (holds resolved). Effort amendment (rev 3.1) pending before 10.2+
+- 2026-11-26T18:20:11Z worker_done — coord 14, sha 9c7758defce3528dbfcc7be28a2b6b28bcb69f29, attention watch line via Watch::notice; EventKind/EventDetail additive (check web typecheck); dedupe in memory
+- 2026-11-26T18:20:11Z verify-minted — coord 14 round 1, task task_b94d102599d9
+- 2026-11-26T18:20:34Z note — coord 14 merged; revision 3.1 (effort open value, MT-MATRIX-1, mode in system status): Architect task task_13f4fd08ca41; verify 14 task_b94d102599d9 and coord 10.1 queued
+- 2026-11-26T18:23:44Z note — verify 11 REJECT overridden by C to APPROVE: the only request (remove matrix::agents() accessor) contradicts the foreman's instruction msg_767b6ecc9ec2 relayed in C's addendum (callers read the matrix through functions so the source can be swapped); content test reading MATRIX is the allowed exception. Verifier noted pnpm install --frozen-lockfile --offline fails ERR_PNPM_BROKEN_LOCKFILE in a fresh worktree (lockfile unchanged vs main): evidence task must check online install
+- 2026-11-26T18:23:44Z verdict — coord 11 APPROVE
+- 2026-11-26T18:33:10Z gate — ask gate_96ea2caeb493 on task_13f4fd08ca41 (status completed): rev 3.1 (R-3b effort open, web W1/W2 beyond Q6 grant, compat additive)
+- 2026-11-26T18:33:26Z note — ask msg_124aee2f2721 rev 3.1 pending; coord 15 dispatched ctx_baea390d5462 (worktree spec-15) with notes (restart clears request, lease gate covers Restart); 10.1 waits for re-materialize after rev 3.1 approval
+- 2026-11-26T18:33:38Z gate — rev 3.1 approve (foreman, ask msg_124aee2f2721): W1+W2 web edits granted (only those); Effort Low|Medium|High|Other(string), PROTOCOL 2; closeout lists forward-skew limit; W4 seam: effort picker offers Orca-listed efforts for the chosen model
+- 2026-11-26T18:33:45Z dag-materialized — 1 created, 6 replaced, 0 orphaned, 5 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T18:33:52Z note — re-materialized rev 3.1: 10.1 task_caede90c1e30, 10.2 task_0651c31adea8, 10.3 task_93d00e855f6d, 17 task_e45b66578d0a, 18 task_2bb4776f65d8, 19 task_72690ff59ca5, 20 task_bde677f137a6 (new); superseded rev 3 ids cancelled. Next: 10.1 when a slot frees (15 and verify 14 running)
+- 2026-11-26T18:37:45Z verdict — coord 14 APPROVE
+- 2026-11-26T18:37:45Z note — verify 14 APPROVE; pnpm lockfile error is global pnpm 10.30.3 vs pinned 12.18.0 (packageManager), lockfile fine: evidence uses the pinned pnpm; nits: liveness.rs duplicates watch::ev_frame, attention_events signature (open, changed)
+- 2026-11-26T18:37:50Z note — coord 10.1 dispatched ctx_59cd81ef0b3e (worktree spec-10-1)
+- 2026-11-26T18:39:21Z note — foreman msg_015930ef7f4a (Orca 1.4.278 probe): F2 fixture states, F3 failure parse, F4 no --full + starting/outcome_unknown recording, F5 installedAgents bare strings + settings, F6 modelCatalog savedOnly/no listing/unknown=no catalog, (d) --repo must be repo root. F5/F6 sent to running 10.1; F2/F3/F4/(d) -> new fix task 21 + record-only doc amendment rev 3.2
+- 2026-11-26T18:39:39Z note — ask msg_b96dc66cb4ac: plan for probe findings (F5/F6 in 10.1; F2/F3/F4/(d) new task 21 after 15 before 12; F4 non-ready receipts recorded with warning, no auto-retry; rev 3.2 record-only)
+- 2026-11-26T18:39:50Z gate — foreman msg_b96dc66cb4ac: probe plan ok; rev 3.2 record-only, no gate; task 21 adds: outcome_unknown receipt recorded as started puts the attention flag on the item, with a test
+- 2026-11-26T18:41:36Z note — coord 10.1 question msg_2b847903583f: granted status.rs method_word arms for AgentsInstalled/ModelCatalog
+- 2026-11-26T18:53:47Z worker_done — coord 10.1, sha 7b2b527350c0e5e232f835a360ec3b2ba76d65ea, catalog rows, F5 bare-string agents + settings, F6 savedOnly + no-catalog cases; status.rs arms granted
+- 2026-11-26T18:53:47Z verify-minted — coord 10.1 round 1, task task_4e365805a39b
+- 2026-11-26T18:53:52Z note — coord 10.1 merged (7b2b527); rev 3.2 record-only Architect task task_fc049af89b27; verify 10.1 queued
+- 2026-11-26T18:54:11Z note — handoff note written (.spec-workflow/2b3d7bf6-.../handoff.md); live: 15 ctx_baea390d5462, rev 3.2 ctx_63cb53eb16b7; queued verify 10.1 task_4e365805a39b
+- 2026-11-26T19:00:02Z gate — rev 3.2 record-only approved by C under foreman msg_b96dc66cb4ac (no gate): R-3c, task 21 (Deps 15; 12 Deps 15,21); D3a outcome_unknown attention reuses Attention/NoHeartbeat from record time, memory-only (RK12); StartPlan --repo already = repo root, task 21 pins it by test
+- 2026-11-26T19:00:11Z dag-materialized — 1 created, 8 replaced, 0 orphaned, 4 unchanged (map: .claude/orca-spec/runs/run_5b283a995bc1/dag-map.json)
+- 2026-11-26T19:00:21Z note — re-materialized rev 3.2: 21 task_6443e4b4938b, 12 task_d05a7b9f4566, 13 task_2fa2cea98953, 20 task_0e388abcb493, 10.2 task_cfae8b3e4815, 10.3 task_0ec49694cf94, 18 task_87607241d05e, 19 task_38495b83c645, 17 task_b6997940a03d; superseded rev 3.1 ids cancelled
+- 2026-11-26T19:04:24Z rework-minted — coord 10.1 round 1, task task_224769fa148c
+- 2026-11-26T19:04:35Z note — verify 10.1 REJECT (off route leaves agents without CatalogMiss Unreachable; reorder not published); rework task_224769fa148c worktree spec-10-1-rework1
+- 2026-11-26T19:08:59Z worker_done — coord 10.1, sha 492ce66ccfde787a2b36f6a9e87c1b3a4226be54, rework 1: off route -> Unreachable miss per agent; reorder publishes
+- 2026-11-26T19:09:00Z verify-minted — coord 10.1 round 2, task task_581a222583c1
+- 2026-11-26T19:09:05Z note — 10.1 rework 1 merged (492ce66); verify round 2 task_581a222583c1 (spec-10-1v2)
+- 2026-11-26T19:12:04Z verdict — coord 10.1 APPROVE
+- 2026-11-26T19:12:04Z note — verify 10.1 round 2 APPROVE; non-blocking: installed-agent reorder does not republish (no requirement); listed for closeout limits
+- 2026-11-26T19:15:39Z worker_done — coord 15, sha 412b41ff9b885eb38515db9faea771fd7996c093, restart command, restart requests, lease covers Restart, --restart --cause, RestartArgs.ts; compile-forced edits outside Files
+- 2026-11-26T19:15:40Z verify-minted — coord 15 round 1, task task_9e80b9f6d577
+- 2026-11-26T19:15:50Z note — coord 15 merged (412b41f); verify 15 task_9e80b9f6d577 (spec-15v); coord 21 ctx_bbd21fcfbae1 (spec-21). Gap for task 13: ItemView.startRequest never filled by the engine (R3.8)
+- 2026-11-26T19:35:35Z worker_done — coord 21, sha 78965b7f2812493e71272c9f8736472a3f7e4dcb, 1.4.278 fixtures, failure line + residual, non-ready recorded with warning, outcome_unknown attention, pins; flaky child_env_inherited_and_timeout (pre-existing, task 9)
+- 2026-11-26T19:35:35Z verify-minted — coord 21 round 1, task task_bc62e0a6bcb2
+- 2026-11-26T19:35:35Z note — coord 21 merged (78965b7); verify 21 task_bc62e0a6bcb2 queued; flaky test crates/pernix-cli/tests/item_start.rs::child_env_inherited_and_timeout (fake orca killed at 300 ms before it logs; fails on pre- and post-21 source): verify 15 or a fix task must cover it before closeout
+- 2026-11-26T19:35:51Z note — coord 12 dispatched ctx_78d19d7c6f5a (spec-12) + addenda: flaky child_env_inherited_and_timeout fix, agents.rs doc comment (verify 5 carry-over)
+- 2026-11-26T19:40:51Z verdict — coord 15 APPROVE
+- 2026-11-26T19:40:51Z note — verify 15 APPROVE; closeout deviation: StartPlan has no restart flag (design Data Models lists it, acceptance does not)
+- 2026-11-26T19:41:28Z note — coord 12 question msg_392cc6c51e08: H holds FM (roles.rs R4.3), so may_spawn = FM && !H; core.rs:274 refused human role label fixed (granted)
+- 2026-11-26T19:56:41Z verdict — coord 21 APPROVE
+- 2026-11-26T19:56:41Z note — verify 21 APPROVE (no changes)
+- 2026-11-26T19:57:08Z worker_done — coord 12, sha ae8e96f893b5be35a7237a42a0ecd44837963333, may_spawn FM && !H; core.rs refused-human role; flaky test fixed (20/20)
+- 2026-11-26T19:57:08Z verify-minted — coord 12 round 1, task task_d073e8d8a8f8
+- 2026-11-26T19:57:18Z note — coord 12 merged (ae8e96f); verify 12 task_d073e8d8a8f8 (spec-12v); coord 13 ctx_fd8b9efaf1d2 (spec-13) + addenda: Q5 ruling, ItemView.startRequest fill, HEARTBEAT_GRACE import, web arms/caps
+- 2026-11-26T20:11:54Z verdict — coord 12 APPROVE
+- 2026-11-26T20:11:54Z note — verify 12 APPROVE; closeout deviations: may_spawn = FM && !H (roles.rs H|FM; design.md:53/:414 show literal form), core.rs:279 outside Files, child_env_inherited_and_timeout restructured (flake fix)
+- 2026-11-26T20:22:54Z worker_done — coord 13, sha c9f530eb5fad273656333c4b3fd493c60b290a38, start requests ruled H|FM, StartRequested flag, ItemView.startRequest filled, HEARTBEAT_GRACE shared; web arms; entry 39987 B
+- 2026-11-26T20:22:54Z verify-minted — coord 13 round 1, task task_85d4b49a5c69
+- 2026-11-26T20:23:15Z note — coord 13 merged (c9f530e); verify 13 task_85d4b49a5c69 (spec-13v); coord 20 ctx_38dd6dc048e2 (spec-20)
+- 2026-11-26T20:49:32Z worker_done — coord 20, sha 8142cea7ede3954146c160d095332fb09e56486e, Effort open value, old fingerprints pinned, W1+W2; build.rs one-line test fix outside Files
+- 2026-11-26T20:49:32Z verify-minted — coord 20 round 1, task task_6587651f84a8
+- 2026-11-26T20:49:32Z note — coord 20 merged (8142cea); verify 20 task_6587651f84a8 queued (slot: verify 13 running)
+- 2026-11-26T20:49:42Z note — verify 20 dispatched (spec-20v); 10.2 task_cfae8b3e4815 ready, waits for a slot
+- 2026-11-26T20:52:47Z verdict — coord 13 APPROVE
+- 2026-11-26T20:52:53Z note — verify 13 APPROVE; load flake seen: watch_perf.rs::board_arm_holds_and_item_show_latency (691ms vs 50ms, passed rerun; closeout note); coord 10.2 ctx_ec61cf354080 (spec-10-2)
+- 2026-11-26T21:02:46Z note — coord 10.2 question msg_25f89016936b: O1 worker argv literal -> --model opus-5.5 (worker_start = catalog id); compile-forced edits granted
+- 2026-11-26T21:15:16Z verdict — coord 20 APPROVE
+- 2026-11-26T21:15:16Z note — verify 20 APPROVE (e2e not rerun by verifier; impl ran 820/78); deviation build.rs:1457 usage case huge -> X-High
+- 2026-11-26T21:19:54Z worker_done — coord 10.2, sha fd37d100142ffb122a1be57645febbbc35a6d891, owned Matrix behind Board::matrix, C1 rev3/FD6/D21 checks; not test-first
+- 2026-11-26T21:19:54Z verify-minted — coord 10.2 round 1, task task_088200525bd0
+- 2026-11-26T21:20:13Z note — coord 10.2 merged (fd37d10); verify 10.2  (spec-10-2v); coord 10.3 ctx_57003bce45cb (spec-10-3)
+- 2026-11-26T21:22:14Z note — coord 10.3 question msg_9d9c62e824da: watch.rs sync_matrix line granted; Matrix::placeholder kept as test-only fixture (deviation from 'delete')
+- 2026-11-26T21:34:30Z verdict — coord 10.2 APPROVE
+- 2026-11-26T21:34:31Z note — verify 10.2 APPROVE; core.rs doc-line nit handed to 10.3; closeout: until 10.3 the argv carried the placeholder id
+- 2026-11-26T21:55:13Z worker_done — coord 10.3, sha f5c52b1e49a94875e71600a710ed0546d41a3c49, Orca-read matrix, D22 modes/reasons, last-good agents.json, fallback argv; 12 deviations in report-10.3.txt
+- 2026-11-26T21:55:13Z verify-minted — coord 10.3 round 1, task task_01a03b8c907b
+- 2026-11-26T21:55:18Z note — coord 10.3 merged (f5c52b1); full report (12 deviations, MT-MATRIX-1/2 text) saved at .claude/orca-spec/runs/run_5b283a995bc1/report-10.3.txt for closeout; verify 10.3 task_01a03b8c907b (spec-10-3v)
+- 2026-11-26T21:55:42Z note — coord 18 dispatched ctx_ffaf9a750d33 (spec-18)
+- 2026-11-26T22:05:52Z note — coord 18 question msg_ba3f71f30375: daemon main.rs cap default 2->3 and engine test compile fixes granted
+- 2026-11-26T22:11:50Z verdict — coord 10.3 APPROVE
+- 2026-11-26T22:11:50Z note — verify 10.3 APPROVE; closeout notes: N1 catalog.rs:161 non-NotFound read error renamed .bad (cache file, rebuilt on next orca read), N2 stale effort test runs agents-only, N3 AgentMatrixView.reason always serialized (design says reason?)
+- 2026-11-26T22:19:24Z worker_done — coord 18, sha e1e641e304d1b66e41c8c57e16f3428e94d36294, stored global limit, in_progress count incl. leases, cap default 3
+- 2026-11-26T22:19:24Z verify-minted — coord 18 round 1, task task_a44baa26dd66
+- 2026-11-26T22:19:44Z note — coord 18 merged (e1e641e); verify 18 task_a44baa26dd66 (spec-18v, asked to judge lease-flag rederive + snapshot lease exclusion); coord 19 ctx_e93270db101a (spec-19)
+- 2026-11-26T22:35:36Z rework-minted — coord 18 round 1, task task_d573162c94ee
+- 2026-11-26T22:35:48Z note — verify 18 REJECT: board-read count includes own lease; lease take/release does not rederive Planned capacity flags. C: same flip check on lazy expiry if a code point exists, else accepted residual. Rework task_d573162c94ee (spec-18-rework1)
+- 2026-11-26T22:49:40Z worker_done — coord 19, sha 67d5dd545d5f23f21c012b7d067ffed0717425b2, limit route + CLI, --force, exit 22; forms.rs, ts.rs outside Files; web build/e2e not run by impl
+- 2026-11-26T22:49:40Z verify-minted — coord 19 round 1, task task_fdda2d48a309
+- 2026-11-26T22:49:46Z note — coord 19 merged (67d5dd5); verify 19 task_fdda2d48a309 (ctx_2e59f4e3aa8f, spec-19v) asked to run web build/size/e2e
+- 2026-11-26T22:51:31Z worker_done — coord 18, sha 09b9bc4c22a382910f767c49883629fb6408d27b, rework 1: board count excludes own lease, lease flip rederives Planned; expiry residual accepted
+- 2026-11-26T22:51:31Z verify-minted — coord 18 round 2, task task_df6a15280a0d
+- 2026-11-26T22:51:37Z note — 18 rework 1 merged (09b9bc4) on top of 19; verify 18 round 2 task_df6a15280a0d (ctx_6c7cd27d1d94, spec-18v2); accepted residual: lease expiry leaves stale blocked(capacity) until next rederive (closeout limit)
+- 2026-11-26T23:06:01Z verdict — coord 18 APPROVE
+- 2026-11-26T23:06:01Z note — verify 18 round 2 APPROVE on combined head (1591 tests passed)
+- 2026-11-26T23:06:09Z note — task 17 (evidence) ready but held by C until verify 19 approves: evidence must run on the final head
+- 2026-11-26T23:06:40Z verdict — coord 19 APPROVE
+- 2026-11-26T23:06:46Z note — verify 19 APPROVE (e2e denied by the verifier's permission classifier, runs in task 17 evidence); gap: D17 record-phase exit 21 untested -> one-off test task task_b7cda3c7427a (ctx_f55df40169b1, spec-d17t); 17 held until it merges
+- 2026-11-26T23:14:12Z note — one-off D17 test merged (21047ee): record_phase_capacity_full_exits_21_with_force_hint, failing-first shown
+- 2026-11-26T23:14:31Z note — coord 17 (evidence + closeout.md) dispatched ctx_38dffc93014f (current tree, clean detached worktree for evidence; docker up, AC power)
+- 2026-11-26T23:41:34Z note — task 17 background-wait escalation: worker waits on its own macOS cargo test run (evidence sha 5f32b91 = branch head; fmt, clippy, fakes rc=0); left running
+- 2026-11-27T00:13:52Z note — task 17: Linux container cargo test hit ETXTBSY in crates/pernix-cli/src/orca_write.rs:228 tests (fs::copy fake-orca then exec while parallel tests fork); macOS green; worker rerunning --no-fail-fast; expect a test-fix task before PR (GitHub Linux CI would fail)
+- 2026-11-27T00:18:01Z worker_done — coord 17, sha 62842383094a96526828ed043b1dc0caa6fde3b1, closeout.md + architecture doc; evidence at 5f32b91: macOS 27/27 green, Linux check green, Linux cargo test red (ETXTBSY), Windows cross-clippy red (unused mut)
+- 2026-11-27T00:18:01Z verify-minted — coord 17 round 1, task task_ff44a23b41e4
+- 2026-11-27T00:18:23Z note — 17 done (6284238): macOS 27/27 green, Linux check green; reds: Linux ETXTBSY (orca_write.rs fake(), task 7), Windows cross-clippy unused mut (fake-orca.rs:30, task 6). One-off fix + full evidence refresh on new head task_4f9341fe70ad (ctx_6ac3e6044786); verify 17 task_ff44a23b41e4 held until it finishes
+- 2026-11-27T02:18:24Z note — CI-fix evidence: Linux smoke test fake_cli_runs_at_once_while_other_threads_fork running 40+ min at full CPU; worker told to compare against 5f32b91 and treat as pre-existing if it hangs there too (skip stated)
+- 2026-11-27T02:41:23Z note — Linux hang root cause: hard_link fallback copied fake-orca onto its own stale link (0-byte binary); fixed c23e138 (remove stale link first, 4 helpers); smoke test passes alone on both heads; full evidence rerun on c23e138 running
+- 2026-11-27T03:04:29Z note — denied CI-fix worker prompt apr_0864864897842aa9 (unguarded rm -rf $SCR/*): told to use a literal path or ${SCR:?}
+- 2026-11-27T03:05:43Z note — CI-fix one-off done: 85d684c, 4285862, c23e138 + closeout evidence 72e6d66; at c23e138 macOS 27/27, Linux 20/20 steps, Windows cross-clippy both green; flake E4 login.rs slow_gh_outlasts_the_request_timeout under overlapping load
+- 2026-11-27T03:05:49Z note — verify 17 dispatched ctx_ab161ef55b14 (spec-17v), incl. review of CI-fix commits
+- 2026-11-27T03:08:57Z verdict — coord 17 APPROVE
+- 2026-11-27T03:09:01Z note — verify 17 APPROVE; closeout worker task_9afbe2257eec (ctx_1fa8a3f9a24e) with 2 doc nits (R9.5 test location DV, copy-fallback L-line)
+- 2026-11-27T03:10:38Z note — closeout Q msg_7508bafcada7: closeout.md edits allowed (DV29, L17); design/screens notes.py stale strings left, recorded as L18
+- 2026-11-27T03:11:26Z closeout — all 22 coords approved; closeout.md (DV1-DV29, L1-L18, MT-START-1/2, MT-MATRIX-1/2, web seams, req-to-test) + docs/architecture/assignee-start.md; CI evidence at c23e138; checkboxes stay '- [ ]' (validate-dag rejects '- [x]'), completedAt set
+- 2026-11-27T03:11:49Z note — closeout committed (f88077f); independent review round 1: two non-author code-reviewer agents (engine/rules/model/store; cli/api/daemon/orca/web/tests), read-only
+- 2026-11-27T03:14:59Z note — review round 1: F1 major rederive open-set order (boot/rescan stale capacity), F2 record rereads agent/model (record from lease), F3 reader timeout not marking socket down, F4 Orca output cap + scrub dashed tokens; F5 timeout abort kept per D4 -> L19. Fix + evidence refresh task_5cb45f767150 (ctx_70c5facd5b42); review round 2 on the fix diff after
+- 2026-11-27T03:21:27Z note — review-fix Q msg_68a7a9c78bcf: F4 scrub O2 (dashed runs redacted, exact term_<uuid>/uuid kept for cleanup)
+- 2026-11-27T03:54:00Z note — review round 2: F1-F3 confirmed fixed; F4 clip-before-scrub can print up to 31 chars of a token straddling the cut -> sent to review-fix worker (scrub then clip), evidence restarts on the new head; F2 effort not stamped (not recorded anyway)
+- 2026-11-27T05:26:11Z note — review fixes merged in-tree (bacb2d9, 5bd6724, 1012c9c, 233d4a2, bd5926b, b559759, e779d47); closeout 6c973d0; evidence green at e779d47 (macOS 29/29, Linux 20/20, Windows cross-clippy); standards.md spec-local lines restored
+- 2026-11-27T05:26:56Z note — PR opened: https://github.com/Pernix-Labs/pernix-marketplace/pull/29 (head pushed)
+- 2026-11-27T05:27:25Z gate — ask gate_890ea3627eea on task_9afbe2257eec (closeout): PR #29 verdict
+- 2026-11-27T05:27:41Z note — ask msg_eb6d88118ae4 PR verdict pending; GitHub jobs all not started (billing/spending limit), status correction sent to foreman

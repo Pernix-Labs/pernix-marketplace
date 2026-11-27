@@ -280,7 +280,9 @@ fn auto_watch_create_command_attach_assignment_and_q1_post() {
         &d,
         &fakes,
         None,
-        &["item", "edit", &s, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &s, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     run(&d, &fakes, None, &["item", "move", &s, "--to", "planned"]);
     let hb = handle(B);
@@ -303,7 +305,7 @@ fn auto_watch_create_command_attach_assignment_and_q1_post() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     let wa = Watcher::spawn(&d, &fakes, &[], &env_ref(&ea));

@@ -56,7 +56,7 @@ fn start(n: &str, k: &str) -> Value {
 /// Draft one-off with agent and model, moved to Planned.
 async fn planned(h: &Client, key: &str, title: &str) -> String {
     let id = create(h, key, "one-off", title).await;
-    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"});
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     step(h, &id, &format!("{key}-am"), am).await;
     step(h, &id, &format!("{key}-pl"), mv("planned")).await;
     id

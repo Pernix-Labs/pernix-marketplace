@@ -4,13 +4,14 @@
 //! Locks are checked before actors and win (DD1). Old values move into the event (D3).
 
 use pernix_model::{
-    Action, AgentModelChange, CommandKind, DocGate, DocKind, DocSet, Field, Item, ItemType, Op,
-    Role, RoleSet, RuleError, Skips, Stage, Status,
+    Action, AgentModelChange, AgentName, CommandKind, DocGate, DocKind, DocSet, Effort, Field,
+    Item, ItemType, ModelName, Op, Role, RoleSet, RuleError, Skips, Stage, Status,
     text::{check_body, check_quote, check_reason, check_title},
 };
 
 use crate::board::{Board, Ctx, Stamp};
 use crate::body_error;
+use crate::matrix;
 use crate::roles::{By, primary};
 
 /// Checks carry everything commit needs; the command supplies the new values.
@@ -29,7 +30,6 @@ pub fn check<B: Board>(
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
-    let _ = ctx;
     use CommandKind as C;
     let human = by.roles.contains(Role::H);
     match kind {
@@ -41,7 +41,7 @@ pub fn check<B: Board>(
             allow(by, H_FM_AS, Action::EditDescription)?;
             check_body(description).map_err(body_error)?;
         }
-        C::EditAgentModel { agent, .. } => {
+        C::EditAgentModel { agent, model } => {
             let field = if *agent == item.agent {
                 Field::Model
             } else {
@@ -49,10 +49,12 @@ pub fn check<B: Board>(
             };
             planning_only(item, field)?;
             allow(by, H_FM, Action::EditAgentModel)?;
+            in_matrix(item, agent.as_ref(), model.as_ref(), item.effort, ctx)?;
         }
-        C::EditEffort { .. } => {
+        C::EditEffort { effort } => {
             planning_only(item, Field::Effort)?;
             allow(by, H_FM, Action::EditEffort)?;
+            in_matrix(item, item.agent.as_ref(), item.model.as_ref(), *effort, ctx)?;
         }
         C::EditType { .. } => {
             planning_only(item, Field::Type)?;
@@ -97,6 +99,21 @@ pub fn check<B: Board>(
         _ => return Err(RuleError::NothingHeld),
     }
     Ok(Plan::Edit)
+}
+
+/// Matrix check of the new values, refused as the item's start row (design C1).
+fn in_matrix<B: Board>(
+    item: &Item,
+    agent: Option<&AgentName>,
+    model: Option<&ModelName>,
+    effort: Option<Effort>,
+    ctx: &Ctx<'_, B>,
+) -> Result<(), RuleError> {
+    let m = model.map(|m| m.as_str());
+    ctx.board
+        .matrix()
+        .check(agent.map(|a| a.as_str()), m, effort, false)
+        .map_err(|f| matrix::refusal(matrix::start_row(item.ty), f))
 }
 
 /// Spec-only fields reject a One-Off for every actor, before the H-only rule (R2.1).

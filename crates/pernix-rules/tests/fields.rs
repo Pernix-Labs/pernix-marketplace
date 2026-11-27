@@ -52,10 +52,11 @@ fn description() -> CommandKind {
         description: "New body".into(),
     }
 }
+/// Changes the agent: the placeholder matrix has one agent, so clear it.
 fn agent_model() -> CommandKind {
     CommandKind::EditAgentModel {
-        agent: Some(text::parse_agent_name("codex").unwrap()),
-        model: Some(text::parse_model_name("gpt-6").unwrap()),
+        agent: None,
+        model: None,
     }
 }
 fn effort() -> CommandKind {
@@ -105,7 +106,7 @@ fn lock_names_model_when_agent_unchanged() {
     let mut i = fixture(ItemType::OneOff, Status::InProgress);
     let kind = CommandKind::EditAgentModel {
         agent: i.agent,
-        model: Some(text::parse_model_name("gpt-6").unwrap()),
+        model: Some(text::parse_model_name("sonnet-5.5").unwrap()),
     };
     assert_eq!(
         try_apply(&mut i, kind, &H),
@@ -542,7 +543,7 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
         Field::Agent => agent_model(),
         Field::Model => CommandKind::EditAgentModel {
             agent: claude,
-            model: Some(text::parse_model_name("gpt-6").unwrap()),
+            model: Some(text::parse_model_name("sonnet-5.5").unwrap()),
         },
         Field::Effort => effort(),
         Field::Type => edit_type(),

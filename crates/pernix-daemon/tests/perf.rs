@@ -124,7 +124,7 @@ fn to_pr(core: &mut Core, id: ItemId) {
     let steps = vec![
         (
             false,
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             false,
@@ -151,7 +151,7 @@ fn to_done(core: &mut Core, id: ItemId) {
         ),
         (
             false,
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (false, mv("planned")),
         (false, start('b')),

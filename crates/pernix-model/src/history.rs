@@ -217,6 +217,15 @@ pub enum Op {
     },
     /// A store merge resolved two edits of one item by last writer wins (P3 D8).
     Lww(Box<LwwLoss>),
+    StartRequested {
+        agent: AgentName,
+        model: ModelName,
+        #[serde(default)]
+        restart: bool,
+    },
+    StartRequestCancelled {
+        reason: Option<Box<str>>,
+    },
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

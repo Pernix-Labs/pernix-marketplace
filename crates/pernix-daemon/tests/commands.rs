@@ -16,9 +16,12 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 43] = [
+const TAGS: [&str; 46] = [
     "move",
     "start",
+    "request-start",
+    "cancel-start-request",
+    "restart",
     "override",
     "edit-title",
     "edit-description",
@@ -101,6 +104,8 @@ fn merged(mut a: Value, kind: &str) -> Value {
 #[tokio::test(flavor = "current_thread")]
 async fn every_command_kind_happy_path_and_rejection() {
     let mut d = Daemon::new("cmds");
+    // Claim-less CLI calls are `Human` on `cli-human`: the one channel `restart` takes here.
+    d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A, B, C, D]);
     let session = seed_session(&d);
     d.start();
@@ -130,7 +135,7 @@ async fn every_command_kind_happy_path_and_rejection() {
         .await;
     w.ok(&h, &x, json!({"kind": "edit-type", "type": "one-off"}))
         .await;
-    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"});
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
     w.ok(&h, &x, am).await;
     let dep = json!({"kind": "add-dependency", "target": y, "until": "merge"});
     w.ok(&h, &x, dep).await;
@@ -206,6 +211,9 @@ async fn every_command_kind_happy_path_and_rejection() {
 
     // Planned, started with agent A, paused and resumed.
     w.ok(&h, &x, mv("planned")).await;
+    w.ok(&h, &x, json!({"kind": "request-start"})).await;
+    let cancel = json!({"kind": "cancel-start-request", "reason": "not yet"});
+    w.ok(&h, &x, cancel).await;
     let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
         "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
         "actor": actor(A)}}});
@@ -217,6 +225,14 @@ async fn every_command_kind_happy_path_and_rejection() {
     )
     .await;
     w.ok(&h, &x, json!({"kind": "resume"})).await;
+    // Restart (Q7 b1), CLI only: a new record for agent A, status unchanged.
+    let restart = json!({"kind": "restart", "cause": "terminal gone", "start": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/a1",
+        "actor": actor(A)}});
+    let ui = err(&cmd(&h, &x, "restart-ui", &restart).await, 403);
+    assert_eq!(ui["kind"], "channel-not-allowed", "{ui}");
+    let v = w.ok(&d.cli(), &x, restart).await;
+    assert_eq!(v["itemView"]["status"], "in-progress");
     w.ok(
         &a,
         &x,
@@ -302,7 +318,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     w.ok(
         &h,
         &x,
-        json!({"kind": "record-cleanup", "fates": ["removed"]}),
+        json!({"kind": "record-cleanup", "fates": ["removed", "removed"]}),
     )
     .await;
 
@@ -321,7 +337,12 @@ async fn every_command_kind_happy_path_and_rejection() {
     let before = item(&h, &z).await;
     let mut rejected = BTreeSet::new();
     for (i, body) in w.bodies.iter().chain(&sys).enumerate() {
-        let r = cmd(&h, &z, &format!("z{i}"), body).await;
+        let c = if body["kind"] == "restart" {
+            d.cli()
+        } else {
+            h.clone()
+        };
+        let r = cmd(&c, &z, &format!("z{i}"), body).await;
         let e = err(&r, 409);
         assert_eq!(e["detail"]["rule"], "item-terminal", "{body}: {e}");
         rejected.insert(body["kind"].as_str().expect("kind").to_owned());
@@ -445,7 +466,7 @@ async fn save_failure_foreign_login_and_sealed_change_nothing() {
         ),
         (
             "s2",
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         ("s3", mv("planned")),
         (

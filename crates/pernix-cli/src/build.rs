@@ -13,12 +13,14 @@ use pernix_model::text::{
     check_reason, check_title, check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
+    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest, SetLimit,
+    StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
     ContentHash, CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
-    Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via, Waiver,
+    RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via,
+    Waiver,
 };
 use serde::Serialize;
 
@@ -237,6 +239,24 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::System => {
             p.steps.push(Step::Read(Route::new(forms::SYSTEM, None)));
             p.shape = Shape::System;
+        }
+        Cmd::Agents => {
+            p.steps.push(Step::Read(Route::new(forms::AGENTS, None)));
+            p.shape = Shape::Agents;
+        }
+        Cmd::Limit(l) => {
+            match l.set {
+                None => p.steps.push(Step::Read(Route::new(forms::LIMIT, None))),
+                Some(cli::LimitSet::Set { n }) => p.steps.push(mutate(
+                    forms::LIMIT_SET,
+                    None,
+                    &SetLimit {
+                        in_progress_limit: n,
+                    },
+                    vec![],
+                )),
+            }
+            p.shape = Shape::Limit;
         }
         Cmd::Open(o) => {
             p.steps.push(empty(forms::TOKEN));
@@ -494,12 +514,46 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
             p.steps.push(command(m.id, &kind, vec![]));
         }
         I::Start(s) => {
+            let cap = crate::start::capacity_reason(s)
+                .map(|(flag, r)| check(flag, check_reason, r).map(Into::into))
+                .transpose()?;
+            p.shape = Shape::Start(s.id);
+            let cause = opt("--cause", check_reason, s.cause.as_ref())?;
+            let retry = (s.worktree.is_none() && s.agent.is_none() && s.model.is_none())
+                .then_some((s.dispatch, s.task, s.handle));
+            if let Some((Some(dispatch), Some(task), Some(terminal))) = retry {
+                // Record phase of the start route (D8 retry form): the daemon resolves the
+                // worktree, agent and model; same key as the first record, so it replays.
+                let key = crate::start::record_key(&dispatch)
+                    .ok_or_else(|| usage("invalid value for '--dispatch'"))?;
+                let req = StartFlowRequest {
+                    key,
+                    capacity_override: cap,
+                    restart_cause: cause,
+                    phase: StartPhase::Record {
+                        lease: None,
+                        receipt: StartReceipt {
+                            dispatch,
+                            task,
+                            terminal,
+                            state: "unknown".into(),
+                        },
+                    },
+                };
+                p.steps
+                    .push(mutate(forms::START, Some(Ref::Id(s.id)), &req, vec![]));
+                return Ok(());
+            }
+            if crate::start::spawns(s) {
+                // `lib::run` hands the start flow to `start::run` before planning.
+                return Err(usage("item start: the start flow is not a request form"));
+            }
             let assignee = if s.human {
                 StartAssignee::Human
             } else {
                 let miss = |f: &str| usage(format!("item start needs --human or {f}"));
                 let worktree = s.worktree.as_deref().ok_or_else(|| miss("--worktree"))?;
-                StartAssignee::Agent(AssignmentStart {
+                let start = AssignmentStart {
                     dispatch: s.dispatch.ok_or_else(|| miss("--dispatch"))?,
                     task: s.task.ok_or_else(|| miss("--task"))?,
                     worktree: check("--worktree", check_worktree_path, worktree)?.into(),
@@ -510,17 +564,30 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                         // The daemon derives the foreman bit (R4.6).
                         foreman: false,
                     },
-                })
+                };
+                if let Some(cause) = cause {
+                    let kind = CommandKind::Restart(RestartArgs { cause, start });
+                    p.steps.push(command(s.id, &kind, vec![]));
+                    return Ok(());
+                }
+                StartAssignee::Agent(start)
             };
             let kind = CommandKind::Start(StartArgs {
                 assignee,
-                capacity_override: opt(
-                    "--capacity-override",
-                    check_reason,
-                    s.capacity_override.as_ref(),
-                )?,
+                capacity_override: cap,
             });
             p.steps.push(command(s.id, &kind, vec![]));
+        }
+        I::RequestStart(r) => p
+            .steps
+            .push(command(r.id, &CommandKind::RequestStart, vec![])),
+        I::CancelStart(c) => {
+            let reason = opt("--reason", check_reason, c.reason.as_ref())?;
+            p.steps.push(command(
+                c.id,
+                &CommandKind::CancelStartRequest { reason },
+                vec![],
+            ));
         }
         I::Override(o) => {
             let reason = check("--reason", check_reason, &o.reason)?.into();
@@ -1113,8 +1180,28 @@ mod tests {
                 "r",
             ],
             (["item", "move"], _) => vec![ID, "--to", "in-progress", "--reason", "go"],
+            (["item", "start"], Some("restart")) => vec![
+                ID,
+                "--dispatch",
+                "ctx_000000000002",
+                "--task",
+                "task_000000000002",
+                "--worktree",
+                "/tmp/wt2",
+                "--handle",
+                "term_a1",
+                "--agent",
+                "claude",
+                "--model",
+                "opus-5.5",
+                "--restart",
+                "--cause",
+                "terminal gone",
+            ],
             (["item", "start"], _) => vec![ID, "--human"],
             (["item", "override"], _) => vec![ID, "--reason", "r"],
+            (["item", "request-start"], _) => vec![ID],
+            (["item", "cancel-start"], _) => vec![ID, "--reason", "r"],
             (["item", "edit"], Some("title")) => vec![ID, "--title", "New"],
             (["item", "edit"], Some("description")) => vec![ID, "--description-file", "d.md"],
             (["item", "edit"], Some("agent-model")) => {
@@ -1380,7 +1467,7 @@ mod tests {
                 "r",
             ],
             &["item", "edit", ID],
-            &["item", "edit", ID, "--effort", "huge"],
+            &["item", "edit", ID, "--effort", "X-High"],
             &["item", "start", ID],
             &["item", "start", ID, "--human", "--agent", "claude"],
             &["item", "skips", ID, "--skip", "qa,bogus", "--reason", "r"],
@@ -1769,5 +1856,44 @@ mod tests {
         };
         assert_eq!(cases.len(), 2);
         assert_eq!(cases[0].waiver.as_ref().map(|w| &*w.reason), Some("flaky"));
+    }
+
+    /// assignee-start C10/C11: the retry form is one unkeyed record phase; `agents` one read.
+    #[test]
+    fn start_retry_and_agents_forms() {
+        let term = "term_00000000-0000-4000-8000-000000000001";
+        let p = ok(&[
+            "item",
+            "start",
+            ID,
+            "--dispatch",
+            "ctx_000000000001",
+            "--task",
+            "task_000000000001",
+            "--handle",
+            term,
+        ]);
+        assert_eq!(p.keyed(), 0);
+        let [(route, body)] = mutations(&p)[..] else {
+            panic!("{:?}", p.steps)
+        };
+        assert_eq!((route.method, route.path), forms::START);
+        let req: StartFlowRequest = serde_json::from_slice(&body.json).unwrap();
+        assert_eq!(req.key.as_str(), "start-ctx_000000000001");
+        let StartPhase::Record {
+            lease: None,
+            receipt,
+        } = req.phase
+        else {
+            panic!("{:?}", req.phase)
+        };
+        assert_eq!(receipt.terminal.as_str(), term);
+        assert!(plan_of(&["item", "start", ID], &Env::default()).is_err());
+        let p = ok(&["agents"]);
+        let [Step::Read(r)] = &p.steps[..] else {
+            panic!("{:?}", p.steps)
+        };
+        assert_eq!((r.method, r.path), forms::AGENTS);
+        assert_eq!(p.shape, Shape::Agents);
     }
 }

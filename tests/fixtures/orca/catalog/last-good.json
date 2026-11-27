@@ -1,0 +1,1 @@
+{"source":"orca","readAt":1795000000000,"reason":null,"agents":[{"name":"claude","label":"Claude","isDefault":true,"models":[{"id":"opus-5.5","label":"Opus 5.5","isDefault":true,"efforts":["low","medium","high"],"recommended":true},{"id":"sonnet-5.5","label":"Sonnet 5.5","isDefault":false,"efforts":["low","medium","high"],"recommended":false}]}]}

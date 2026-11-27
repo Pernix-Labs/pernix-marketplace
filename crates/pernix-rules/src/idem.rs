@@ -182,7 +182,6 @@ tags! {
         Status::Draft = 0, Status::Planned = 1, Status::Specifying = 2, Status::InProgress = 3,
         Status::CodeReview = 4, Status::Qa = 5, Status::Pr = 6, Status::Done = 7, Status::Abandoned = 8,
     }
-    Effort { Effort::Low = 0, Effort::Medium = 1, Effort::High = 2 }
     Until { Until::Start = 0, Until::Implement = 1, Until::Merge = 2 }
     DocKind { DocKind::Requirements = 0, DocKind::Design = 1, DocKind::Tasks = 2 }
     Via { Via::Ui = 0, Via::Cli = 1, Via::Verbal = 2, Via::AutoApprove = 3 }
@@ -192,6 +191,18 @@ tags! {
     EndReason { EndReason::Done = 0, EndReason::Dropped = 1, EndReason::Failed = 2, EndReason::Superseded = 3 }
     FailClass { FailClass::Code = 0, FailClass::Case = 1, FailClass::Env = 2 }
     CheckState { CheckState::Pass = 0, CheckState::Fail = 1, CheckState::Running = 2 }
+}
+
+/// Old values keep their tags 0-2 (stored `fp`, R-3b); `Other` is tag 3 + length + bytes.
+impl Fingerprint for Effort {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            Effort::Low => h.tag(0),
+            Effort::Medium => h.tag(1),
+            Effort::High => h.tag(2),
+            Effort::Other(_) => h.tag(3).put(self.as_str()),
+        };
+    }
 }
 
 impl Fingerprint for Millis {
@@ -472,6 +483,9 @@ impl Fingerprint for CommandKind {
             C::Pause { sha, note } => h.tag(40).put(sha).put(note),
             C::Resume => h.tag(41),
             C::RecordRuling { quote } => h.tag(42).put(quote),
+            C::RequestStart => h.tag(43),
+            C::CancelStartRequest { reason } => h.tag(44).put(reason),
+            C::Restart(a) => h.tag(45).put(&a.cause).put(&a.start),
         };
     }
 }

@@ -18,11 +18,14 @@ mod docs;
 mod fields;
 mod flags;
 mod idem;
+pub mod matrix;
 mod notes;
 mod pr;
 mod qa;
+mod restart;
 mod review;
 mod roles;
+pub mod start;
 mod table;
 mod threads;
 mod transition;
@@ -30,7 +33,7 @@ mod transition;
 pub use board::{Board, Ctx, Summary};
 pub use deps::{EdgeState, edge_state, merge_ready};
 pub use fields::locks;
-pub use flags::flags;
+pub use flags::{HEARTBEAT_GRACE, flags};
 pub use idem::{Fingerprint, Fnv, fingerprint};
 pub use pr::{MAX_CHECKS, check_url};
 pub use review::ROUND_CAP;
@@ -39,7 +42,7 @@ pub use table::{Inputs, MoveOption, MoveVerdict, Row, TRANSITIONS, Target, moves
 pub use threads::{Turn, turn};
 
 use pernix_model::{
-    Actor, Assignee, Command, CommandKind, CreateItem, IdemKey, Item, RuleError, TextError,
+    Actor, Command, CommandKind, CreateItem, IdemKey, Item, RuleError, Status, TextError,
 };
 
 use board::Stamp;
@@ -102,9 +105,10 @@ pub fn apply<B: Board>(
     })
 }
 
-/// Active, not report-only, not human-assigned (R5.8).
+/// Specifying or In Progress with an open agent assignment (R13.3, FD7 O2).
 pub fn counts_toward_cap(item: &Item) -> bool {
-    item.status.is_active() && !item.skips.is_all() && item.assignee != Assignee::Human
+    matches!(item.status, Status::Specifying | Status::InProgress)
+        && table::open_assignment(item).is_some()
 }
 
 /// Maps a body length failure to `BodyTooLarge` (R15.1).
@@ -132,6 +136,9 @@ enum Plan {
     Qa(qa::Plan),
     Pr(pr::Plan),
     Assignment(assignment::Plan),
+    RequestStart(bool),
+    CancelStartRequest,
+    Restart(restart::Plan),
 }
 
 fn check<B: Board>(
@@ -186,6 +193,18 @@ fn check<B: Board>(
         | C::EndAssignment { .. }
         | C::Pause { .. }
         | C::Resume => Plan::Assignment(assignment::check(item, kind, by, ctx)?),
+        C::RequestStart => Plan::RequestStart(start::check_request(item, by, ctx)?),
+        C::CancelStartRequest { reason } => {
+            start::check_cancel(item, reason.as_deref(), by)?;
+            Plan::CancelStartRequest
+        }
+        C::Restart(a) => Plan::Restart(restart::check(
+            item,
+            &a.cause,
+            Some(&a.start),
+            by,
+            ctx.board.matrix(),
+        )?),
     })
 }
 
@@ -207,8 +226,20 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         (Plan::Qa(p), k) => qa::commit(item, p, k, st),
         (Plan::Pr(p), k) => pr::commit(item, p, k, st),
         (Plan::Assignment(p), k) => assignment::commit(item, p, k, st),
+        (Plan::RequestStart(restart), _) => start::commit_request(item, restart, st),
+        (Plan::CancelStartRequest, CommandKind::CancelStartRequest { reason }) => {
+            start::commit_cancel(item, reason, st);
+        }
+        (Plan::Restart(p), CommandKind::Restart(a)) => restart::commit(item, p, a, st),
         // `check` pairs each plan with its own command kind.
-        (Plan::Move(_) | Plan::Start(_) | Plan::Override(_), _) => {}
+        (
+            Plan::Move(_)
+            | Plan::Start(_)
+            | Plan::Override(_)
+            | Plan::CancelStartRequest
+            | Plan::Restart(_),
+            _,
+        ) => {}
     }
 }
 

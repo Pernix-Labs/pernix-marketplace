@@ -21,7 +21,7 @@ fn config() -> ProptestConfig {
 }
 
 /// 43 `CommandKind` variants (indices 0..=42) plus 3 extra `Move` slots.
-const KINDS: u8 = 46;
+const KINDS: u8 = 48;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -169,10 +169,15 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 .then(|| parse_agent_name("claude").unwrap()),
             model: q
                 .is_multiple_of(2)
-                .then(|| parse_model_name("opus-5").unwrap()),
+                .then(|| parse_model_name("opus-5.5").unwrap()),
         },
         6 => C::EditEffort {
-            effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
+            effort: [
+                None,
+                Some(Effort::Low),
+                Some(Effort::High),
+                Effort::parse("xhigh"),
+            ][usize::from(p % 4)],
         },
         7 => C::EditType {
             ty: [ItemType::OneOff, ItemType::Spec][usize::from(p % 2)],
@@ -337,6 +342,26 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         },
         41 => C::Resume,
         42 => C::RecordRuling { quote: text(p) },
+        43 => C::RequestStart,
+        44 => C::CancelStartRequest {
+            reason: opt_text(p),
+        },
+        // A dispatch not yet on the item (odd `q`), else a reused one.
+        45 => C::Restart(RestartArgs {
+            cause: text(p),
+            start: AssignmentStart {
+                dispatch: pernix_model::text::parse_dispatch_id(&format!(
+                    "ctx_{:012}",
+                    if q % 2 == 1 {
+                        100 + item.assignments.len()
+                    } else {
+                        1
+                    }
+                ))
+                .unwrap(),
+                ..start_args_agent()
+            },
+        }),
         // Weight moves up: most interesting state changes are moves.
         _ => C::Move(MoveArgs {
             to: status(p),
@@ -373,11 +398,12 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 43..)
+    matches!(ix % KINDS, 0 | 45..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
-/// One other item is active, so `Start` stays under the cap of 2 and walks leave Planned.
+/// No other item counts toward the cap (R13.3), so `Start` stays under the cap of 2 and walks
+/// leave Planned.
 fn board(item: &Item) -> VecBoard {
     let mut b = VecBoard::of(&[item]);
     for (n, s) in (2..=8).zip([
@@ -478,8 +504,9 @@ const START: [Status; 13] = {
 
 /// Entity seeds, each a step biased to a permitted actor: a markdown attachment, a note
 /// on it, a thread, a Requirements doc upload and submit (Spec only), a pause, QA cases,
-/// a dependency on item 2 until merge, and merge permission (unmerged PR only).
-const SEED: [Step; 9] = [
+/// a dependency on item 2 until merge, merge permission (unmerged PR only) and a passing
+/// case review (QA only).
+const SEED: [Step; 10] = [
     (15, [1, 0, 0, 0], 0, true),
     (19, [0, 1, 1, 1], 0, true),
     (23, [1, 1, 1, 1], 0, true),
@@ -489,9 +516,10 @@ const SEED: [Step; 9] = [
     (30, [1, 0, 0, 0], 0, true),
     (8, [1, 2, 0, 0], 0, true),
     (13, [0, 0, 0, 0], 0, true),
+    (31, [1, 0, 0, 0], 0, true),
 ];
 
-/// An item of `ty` at `start`, optionally with its stage pending (see below), seeded with a
+/// An item of `ty` at `start`, optionally with its stage pending (see below) or a start request, seeded with a
 /// subset of `SEED`, then a random allowed path: each step is an option `moves()`
 /// reports `Allowed` for a permitted actor.
 fn arb_item() -> impl Strategy<Value = Item> {
@@ -534,8 +562,23 @@ fn arb_item() -> impl Strategy<Value = Item> {
                 let r = step(&mut item, 1000 + i, k, &who);
                 assert!(r.is_ok(), "moves() allowed but apply rejected: {r:?}");
             }
+            // A start request waiting for the foreman (seed bit 10).
+            if seed >> 10 & 1 == 1 && item.status == Status::Planned {
+                item.start_request = Some(StartRequest {
+                    by: ActorRef::Human,
+                    at: NOW,
+                    restart: false,
+                });
+            }
             item
         })
+}
+
+fn start_args_agent() -> AssignmentStart {
+    match start_args().assignee {
+        StartAssignee::Agent(s) => s,
+        StartAssignee::Human => unreachable!(),
+    }
 }
 
 /// Seqs run 1, 2, 3, ... with no gap (R17.5).
@@ -682,7 +725,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 43;
+const VARIANTS: usize = 46;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -732,6 +775,9 @@ fn variant(k: &CommandKind) -> usize {
         C::Pause { .. } => 40,
         C::Resume => 41,
         C::RecordRuling { .. } => 42,
+        C::RequestStart => 43,
+        C::CancelStartRequest { .. } => 44,
+        C::Restart(_) => 45,
     }
 }
 

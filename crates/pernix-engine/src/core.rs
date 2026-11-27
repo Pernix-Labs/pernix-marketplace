@@ -18,10 +18,11 @@ use pernix_model::wire::{
     ThreadView,
 };
 use pernix_model::{
-    Actor, Assignee, AttachmentId, Channel, Command, CreateItem, IdemKey, Item, ItemId, LineRange,
-    MediaType, Millis, Observations, Op, PostId, RuleError, SealCheck, TextError, TextField,
-    ThreadId, ThreadState,
+    Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
+    IdemKey, Item, ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role,
+    RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
+use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
 use pernix_store::{
     DefaultPolicy, Due, Entry, FetchJob, FetchResult, GitEnv, Index, PushJob, PushResult, Repo,
@@ -29,12 +30,17 @@ use pernix_store::{
 };
 
 use crate::board::{self, IndexBoard};
+use crate::catalog;
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
 use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
+use crate::lease::{LeaseRef, Leases};
+use crate::limit;
+use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
+use crate::orca::Published;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
@@ -62,7 +68,7 @@ impl DataDir {
 /// Engine configuration; tests inject clock, entropy, git env and the Orca reader config.
 pub struct Config {
     pub data: DataDir,
-    /// Running cap per repo (default 2).
+    /// In-progress item limit when `<data>/settings.json` has none (daemon `--cap`, default 3).
     pub cap: u16,
     /// `credential_filter` on (DE10).
     pub git: GitEnv,
@@ -185,6 +191,28 @@ pub struct Core {
     reads: Reads,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
     ci: Recorder,
+    /// Open agent assignments, kept on every item load that derives (R6.9).
+    open: Vec<Open>,
+    /// Liveness join state (C5), memory only.
+    live: LiveTracker,
+    /// Start leases (D12), memory only.
+    leases: Leases,
+    /// Agent matrix every rules call reads (D14).
+    matrix: Arc<Matrix>,
+    /// In-progress item limit, `Ctx.cap` of every rules call (R13.1).
+    limit: u16,
+    agents_json: bytes::Bytes,
+    matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
+}
+
+/// What the start check phase hands the route (C8): the item and its repo slot.
+pub struct StartReady {
+    pub item: Item,
+    /// Lease token, hex.
+    pub lease: Box<str>,
+    /// Orca repo id of the item's slot.
+    pub repo: Box<str>,
+    pub path: PathBuf,
 }
 
 /// One CI round to run off the core lock (`run`), then `Core::fold_ci`.
@@ -218,14 +246,53 @@ const TRIES: usize = 4;
 // shortcut: a post with more than 62 images gets `EntropyExhausted`; raise if P2 ever allows that many.
 const ENTROPY: usize = 5 * 64;
 
-fn obs(e: &Entry) -> Observations {
+/// Seal from the index entry; liveness, dispatch and heartbeat of the open record (C5).
+fn obs(e: &Entry, live: &LiveTracker, item: &Item) -> Observations {
+    let o = open_record(item)
+        .map(|r| live.obs(&r.dispatch))
+        .unwrap_or_default();
     Observations {
         seal: match e.seal {
             SealState::Checked(c, at) => Some((c, at)),
             SealState::Open | SealState::Unchecked => None,
         },
-        ..Observations::default()
+        ..o
     }
+}
+
+/// The record without an end (`pernix_rules` `open_assignment`).
+fn open_record(item: &Item) -> Option<&pernix_model::AssignmentRecord> {
+    item.assignments.iter().find(|r| r.end.is_none())
+}
+
+/// `item`'s open agent assignment, if any.
+fn open_of(item: &Item) -> Option<Open> {
+    let r = open_record(item)?;
+    let a = item.actors.get(usize::from(r.actor))?;
+    Some(Open {
+        item: item.id,
+        dispatch: r.dispatch,
+        handle: a.handle,
+        agent: a.agent,
+        model: a.model,
+        started: r.started,
+    })
+}
+
+/// `ActorNotAllowed { action: Start }` unless `actor` may spawn on `item` (C8).
+fn may_spawn(item: &Item, actor: &Actor) -> Result<(), CoreError> {
+    let roles = pernix_rules::roles(item, actor);
+    if pernix_rules::start::may_spawn(roles) {
+        return Ok(());
+    }
+    let role = [Role::H, Role::FM, Role::AS, Role::RV, Role::QA]
+        .into_iter()
+        .find(|r| roles.contains(*r))
+        .unwrap_or(Role::AG);
+    Err(CoreError::Rule(RuleError::ActorNotAllowed {
+        role,
+        action: pernix_model::Action::Start,
+    }))
 }
 
 fn seal_view(s: SealState) -> SealView {
@@ -314,6 +381,8 @@ impl Core {
     pub fn open(cfg: Config, roots: &[Root], boot: u64) -> Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
+        let matrix = catalog::load(&cfg.data, cfg.clock.now());
+        let limit = limit::load(&cfg.data, cfg.cap, cfg.clock.now());
         let mut core = Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -327,6 +396,13 @@ impl Core {
             watch: Watch::default(),
             reads,
             ci: Recorder::default(),
+            open: Vec::new(),
+            live: LiveTracker::default(),
+            leases: Leases::default(),
+            agents_json: catalog::json(&matrix).into(),
+            matrix: Arc::new(matrix),
+            matrix_in: None,
+            limit,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -404,6 +480,7 @@ impl Core {
             }
             keep
         });
+        self.open.retain(|o| index.index(o.item).is_some());
         self.rederive(&ids, true);
         // Slots and own logins may have changed: re-note kept items so targets follow (R1.3, R1.4).
         // Only `Pr` items can be targets; the rest are dropped without a disk read (R5.1).
@@ -425,10 +502,27 @@ impl Core {
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
+    /// Open assignments noted on the way can move the count: Planned items derived before
+    /// that rederive once more (boot, rescan).
     fn rederive(&mut self, ids: &[ItemId], seen_too: bool) {
+        let before = self.in_progress_for(None);
+        self.derive_ids(ids, seen_too);
+        if before != self.in_progress_for(None) {
+            let mut ixs = Vec::new();
+            self.planned_ixs(&mut ixs);
+            let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
+            self.derive_ids(&ids, false);
+        }
+    }
+
+    fn derive_ids(&mut self, ids: &[ItemId], seen_too: bool) {
         let now = self.cfg.clock.now();
         for &id in ids {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
+            };
             let Some(ix) = self.index.index(id) else {
                 continue;
             };
@@ -443,7 +537,8 @@ impl Core {
             let Ok(item) = repo.load(id) else {
                 continue;
             };
-            let mut d = derive(&item, &board, &obs(e), self.cfg.cap, now);
+            note_open(&mut self.open, &item);
+            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit, now);
             if !seen_too && let Some(old) = self.derived.get_mut(&id) {
                 d.seen = std::mem::take(&mut old.seen);
             }
@@ -531,12 +626,214 @@ impl Core {
         load_from(&mut self.repos, &self.index, &self.src, id)
     }
 
-    /// Writes `wire::Applied` JSON into `out`.
+    /// Writes `wire::Applied` JSON into `out`. A `Start` or `Restart` is refused while another
+    /// caller holds the item's start lease (D12).
+    pub fn command(
+        &mut self,
+        id: ItemId,
+        cmd: Command,
+        actor: &Actor,
+        channel: Channel,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.start_gate(id, &cmd, None, actor)?;
+        self.apply(id, cmd, actor, channel, render, out)
+    }
+
+    /// `command` that passes the lease gate with `lease` (or as its holder), then releases the
+    /// lease whether the command committed or was refused (R5.6).
+    #[allow(clippy::too_many_arguments, reason = "command plus the lease token")]
+    pub fn command_leased(
+        &mut self,
+        id: ItemId,
+        cmd: Command,
+        actor: &Actor,
+        channel: Channel,
+        lease: Option<&str>,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.start_gate(id, &cmd, lease, actor)?;
+        let r = self.apply(id, cmd, actor, channel, render, out);
+        let now = self.cfg.clock.now();
+        let before = self.in_progress_for(None);
+        if let Some(t) = lease {
+            self.leases.release(id, LeaseRef::Token(t), now);
+        }
+        if let Actor::Agent(a) = actor {
+            self.leases.release(id, LeaseRef::Holder(&a.handle), now);
+        }
+        self.lease_moved(before);
+        r
+    }
+
+    fn start_gate(
+        &mut self,
+        id: ItemId,
+        cmd: &Command,
+        lease: Option<&str>,
+        actor: &Actor,
+    ) -> Result<(), CoreError> {
+        if !matches!(
+            cmd.kind,
+            pernix_model::CommandKind::Start(_) | pernix_model::CommandKind::Restart(_)
+        ) {
+            return Ok(());
+        }
+        let holder = match actor {
+            Actor::Agent(a) => Some(a.handle),
+            Actor::Human | Actor::System => None,
+        };
+        let by: Vec<LeaseRef<'_>> = lease
+            .map(LeaseRef::Token)
+            .into_iter()
+            .chain(holder.as_ref().map(LeaseRef::Holder))
+            .collect();
+        let now = self.cfg.clock.now();
+        self.leases.gate(id, &by, now).map_err(CoreError::Rule)
+    }
+
+    /// Takes `id`'s start lease for `holder`; a live lease refuses `AssignmentOpen` (D11b).
+    pub fn lease_take(&mut self, id: ItemId, holder: &Handle) -> Result<Box<str>, CoreError> {
+        let mut b = [0u8; 8];
+        self.cfg.entropy.fill(&mut b);
+        let token: Box<str> = b.iter().map(|x| format!("{x:02x}")).collect();
+        let now = self.cfg.clock.now();
+        let before = self.in_progress_for(None);
+        self.leases
+            .take(id, *holder, token.clone(), now)
+            .map_err(CoreError::Rule)?;
+        self.lease_moved(before);
+        Ok(token)
+    }
+
+    /// Releases `id`'s lease named by token or holder; absent or expired = no-op.
+    pub fn lease_release(&mut self, id: ItemId, by: LeaseRef<'_>) {
+        let now = self.cfg.clock.now();
+        let before = self.in_progress_for(None);
+        self.leases.release(id, by, now);
+        self.lease_moved(before);
+    }
+
+    /// Start check phase (C8): the caller may spawn, the item would start, then the lease.
+    /// Nothing about the item changes.
+    pub fn start_check(
+        &mut self,
+        id: ItemId,
+        actor: &Actor,
+        capacity_override: Option<&str>,
+        restart_cause: Option<&str>,
+    ) -> Result<StartReady, CoreError> {
+        let (slot, item) = self.load(id)?;
+        may_spawn(&item, actor)?;
+        let Actor::Agent(caller) = actor else {
+            return Err(CoreError::BadRequest("actor"));
+        };
+        {
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
+            };
+            let ctx = pernix_rules::Ctx {
+                now: self.cfg.clock.now(),
+                entropy: &[],
+                board: &board,
+                cap: self.limit,
+                channel: Channel::CliTerminal,
+            };
+            pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override, restart_cause)
+                .map_err(CoreError::Rule)?;
+        }
+        let lease = self.lease_take(id, &caller.handle)?;
+        self.leases.stamp(id, (item.agent, item.model));
+        let s = &self.repos[slot];
+        Ok(StartReady {
+            item,
+            lease,
+            repo: s.orca_id.clone(),
+            path: s.path.clone(),
+        })
+    }
+
+    /// First start check (C8): `actor` may spawn on `id`, before any terminal check.
+    pub fn start_may_spawn(&mut self, id: ItemId, actor: &Actor) -> Result<(), CoreError> {
+        let (_, item) = self.load(id)?;
+        may_spawn(&item, actor)
+    }
+
+    /// Start record phase (C8): the receipt as a `Start` (or, with `restart_cause`, a `Restart`)
+    /// whose assignee carries the item's agent and model, through `command_leased`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "receipt fields plus the command inputs"
+    )]
+    pub fn start_record(
+        &mut self,
+        id: ItemId,
+        key: IdemKey,
+        capacity_override: Option<Box<str>>,
+        restart_cause: Option<Box<str>>,
+        receipt: &wire::StartReceipt,
+        worktree: Box<str>,
+        actor: &Actor,
+        lease: Option<&str>,
+        render: Render<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        let (_, item) = self.load(id)?;
+        // The lease holds the pick the check saw (and the caller spawned); edits since don't count.
+        let now = self.cfg.clock.now();
+        let (agent, model) = lease
+            .and_then(|t| self.leases.pick(id, t, now))
+            .unwrap_or((item.agent, item.model));
+        // Unset since the check: `unknown` reaches the rules; no model (R12.7) -> `default`.
+        let agent = agent.or_else(|| AgentName::new("unknown"));
+        let model = model.or_else(|| ModelName::new("default"));
+        let (Some(agent), Some(model)) = (agent, model) else {
+            return Err(CoreError::BadRequest("agent"));
+        };
+        let start = pernix_model::AssignmentStart {
+            dispatch: receipt.dispatch,
+            task: receipt.task,
+            worktree,
+            actor: pernix_model::AgentActor {
+                handle: receipt.terminal,
+                agent,
+                model,
+                foreman: false,
+            },
+        };
+        let kind = match restart_cause {
+            Some(cause) => {
+                pernix_model::CommandKind::Restart(pernix_model::RestartArgs { cause, start })
+            }
+            None => pernix_model::CommandKind::Start(pernix_model::StartArgs {
+                assignee: pernix_model::StartAssignee::Agent(start),
+                capacity_override,
+            }),
+        };
+        let cmd = Command { key, kind };
+        self.command_leased(id, cmd, actor, Channel::CliTerminal, lease, render, out)?;
+        // The worker may not exist: attention at once, not after the grace (D3a).
+        if &*receipt.state == "outcome_unknown" {
+            self.live.mark_unknown(receipt.dispatch);
+        }
+        Ok(())
+    }
+
+    /// Agent and model of the open assignment whose record actor is `handle` (C7, Q10).
+    pub fn assignee_identity(&self, handle: &str) -> Option<(AgentName, ModelName)> {
+        let o = self.open.iter().find(|o| o.handle.as_str() == handle)?;
+        Some((o.agent, o.model))
+    }
+
     #[allow(
         clippy::needless_pass_by_value,
         reason = "owned API; rules consume one clone per IdCollision try"
     )]
-    pub fn command(
+    fn apply(
         &mut self,
         id: ItemId,
         cmd: Command,
@@ -559,14 +856,18 @@ impl Core {
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
         {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
+            };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
                 let ctx = pernix_rules::Ctx {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.cfg.cap,
+                    cap: self.limit,
                     channel,
                 };
                 result = pernix_rules::apply(&mut item, cmd.clone(), actor, &ctx);
@@ -598,6 +899,13 @@ impl Core {
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
+        // The start the lease guarded has committed, by whichever route (D12).
+        if matches!(
+            cmd.kind,
+            pernix_model::CommandKind::Start(_) | pernix_model::CommandKind::Restart(_)
+        ) {
+            self.leases.clear(id);
+        }
         self.after_write(&item, status, counted, now);
         self.watch.auto(&item, before, actor, now);
         let poss = self.publish(&item, before);
@@ -624,9 +932,17 @@ impl Core {
         counted: bool,
         now: Millis,
     ) {
-        let board = IndexBoard { index: &self.index };
-        let e = self.index.index(item.id).map(|ix| obs(self.index.get(ix)));
-        let d = derive(item, &board, &e.unwrap_or_default(), self.cfg.cap, now);
+        note_open(&mut self.open, item);
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(item.id)),
+        };
+        let e = self
+            .index
+            .index(item.id)
+            .map(|ix| obs(self.index.get(ix), &self.live, item));
+        let d = derive(item, &board, &e.unwrap_or_default(), self.limit, now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
         if item.status == status && counted == counts_toward_cap(item) {
@@ -635,10 +951,7 @@ impl Core {
         let mut ixs = Vec::new();
         dependents(&self.index, item.id, &mut ixs);
         if counted != counts_toward_cap(item) {
-            ixs.extend((0..self.index.len()).filter(|&ix| {
-                let e = self.index.get(ix);
-                e.status == pernix_model::Status::Planned && *self.index.repo_key(e) == item.repo
-            }));
+            self.planned_ixs(&mut ixs);
         }
         let ids: Vec<ItemId> = ixs
             .into_iter()
@@ -746,14 +1059,18 @@ impl Core {
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
         {
-            let board = IndexBoard { index: &self.index };
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+                in_progress: self.in_progress_for(None),
+            };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
                 let ctx = pernix_rules::Ctx {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.cfg.cap,
+                    cap: self.limit,
                     channel,
                 };
                 result = pernix_rules::create(cmd.clone(), key, actor, &ctx);
@@ -814,6 +1131,7 @@ impl Core {
             wire::Board {
                 entries,
                 at: self.cfg.clock.now(),
+                in_progress: Some(self.in_progress_view()),
             },
             out,
         );
@@ -850,13 +1168,18 @@ impl Core {
             login: self.index.name(u32::from(e.login)),
             gates: d.and_then(|d| d.gates),
             seal: seal_view(e.seal),
-            flags: d.map(|d| d.flags).unwrap_or_default(),
+            flags: self.flags(e.id, d),
             writable: self.writable(e),
             error,
             moves: d
                 .filter(|_| human && e.error.is_none())
                 .map(|d| d.moves_h.each_ref().map(move_view)),
             skips: Some(e.skips),
+            liveness: self.open.iter().find(|o| o.item == e.id).map(|o| {
+                let now = self.cfg.clock.now();
+                let mono = self.cfg.clock.mono_ms();
+                self.live.view(&o.dispatch, o.started, now, mono).state
+            }),
         }
     }
 
@@ -891,8 +1214,16 @@ impl Core {
             next: 0,
             loaded: Vec::new(),
             cursor: 0,
-            snap: board::SnapBoard::new(&IndexBoard { index: &self.index }),
-            cap: self.cfg.cap,
+            snap: board::SnapBoard::new(
+                &IndexBoard {
+                    index: &self.index,
+                    matrix: &self.matrix,
+                    in_progress: self.in_progress_for(None),
+                },
+                Arc::clone(&self.matrix),
+                self.lease_only().collect(),
+            ),
+            cap: self.limit,
             viewer: *viewer,
         }
     }
@@ -1031,13 +1362,17 @@ impl Core {
                 files.push((n.target, text));
             }
         }
-        let board = IndexBoard { index: &self.index };
+        let board = IndexBoard {
+            index: &self.index,
+            matrix: &self.matrix,
+            in_progress: self.in_progress_for(Some(item.id)),
+        };
         Texts {
             description,
             posts,
             notes,
             files,
-            moves: moves(item, viewer, &board, self.cfg.cap),
+            moves: moves(item, viewer, &board, self.limit),
         }
     }
 
@@ -1154,6 +1489,10 @@ impl Core {
                     last_pushed: a.last_pushed,
                     pause: a.pause.as_ref().map(Cow::Borrowed),
                     worktree_fate: a.worktree_fate.as_ref().map(Cow::Borrowed),
+                    liveness: a.end.is_none().then(|| {
+                        let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
+                        self.live.view(&a.dispatch, a.started, now, mono)
+                    }),
                 })
                 .collect(),
             attachments: item
@@ -1257,11 +1596,7 @@ impl Core {
                 })
                 .collect(),
             moves: t.moves.each_ref().map(move_view),
-            flags: self
-                .derived
-                .get(&item.id)
-                .map(|d| d.flags)
-                .unwrap_or_default(),
+            flags: self.flags(item.id, self.derived.get(&item.id)),
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
             writable: entry.is_some_and(|e| self.writable(e)),
             locks: Some(pernix_rules::locks(item)),
@@ -1279,6 +1614,11 @@ impl Core {
                     .and_then(|r| r.seal_paths(item.id).ok())
                     .unwrap_or_default(),
                 _ => Vec::new(),
+            }),
+            start_request: item.start_request.map(|r| wire::StartRequestView {
+                by: av(r.by),
+                at: r.at,
+                restart: r.restart,
             }),
         }
     }
@@ -1306,7 +1646,10 @@ impl Core {
         // Tampered (status, counted), so a restored status refreshes dependents and capacity.
         let prev = [self.index.index(id).map(|ix| {
             let e = self.index.get(ix);
-            (e.status, board::counts(e))
+            (
+                e.status,
+                board::counts(e, self.open.iter().any(|o| o.item == id)),
+            )
         })];
         // The tamper may have changed `item.md` keys the board and search read (R4.4).
         self.index.refresh(repo, &[id]);
@@ -1546,7 +1889,10 @@ impl Core {
                     .map(|&id| {
                         self.index.index(id).map(|ix| {
                             let e = self.index.get(ix);
-                            (e.status, board::counts(e))
+                            (
+                                e.status,
+                                board::counts(e, self.open.iter().any(|o| o.item == id)),
+                            )
                         })
                     })
                     .collect();
@@ -1742,6 +2088,212 @@ impl Core {
         self.watch.mail(snap, terms, self.cfg.clock.now());
     }
 
+    /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
+    /// assignments, flags recomputed only for items whose observations changed. Writes nothing
+    /// (R6.6); a dead worker reaches live watchers as an `attention` line (Q7 a2).
+    pub fn observe_orca(&mut self, p: &Published) {
+        let now = self.cfg.clock.now();
+        let changed = self.live.update(p, &self.open, now);
+        for &id in &changed {
+            let Ok((_, item)) = self.load(id) else {
+                continue;
+            };
+            let Some(ix) = self.index.index(id) else {
+                continue;
+            };
+            let o = obs(self.index.get(ix), &self.live, &item);
+            let board = IndexBoard {
+                index: &self.index,
+                matrix: &self.matrix,
+                in_progress: self.in_progress_for(Some(id)),
+            };
+            if let Some(d) = self.derived.get_mut(&id) {
+                d.flags = pernix_rules::flags(&item, &board, &o, self.limit, now);
+            }
+        }
+        // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
+        for (id, reason, d) in self.live.attention_events(&self.open, &changed) {
+            if let Some(ix) = self.index.index(id)
+                && let Some((m, frame)) =
+                    liveness::attention_frame(self.log.boot(), id, reason, &d, now)
+            {
+                self.watch
+                    .notice(&self.index, self.index.get(ix), &m, &frame);
+            }
+        }
+    }
+
+    /// Derived flags of `id` plus the no-heartbeat flag due by now (R6.5): the grace crossing
+    /// shows on read even when no Orca change arrives.
+    fn flags(&self, id: ItemId, d: Option<&Derived>) -> FlagSet {
+        let Some(d) = d else {
+            return FlagSet::default();
+        };
+        let mut f = d.flags;
+        if let Some(o) = self.open.iter().find(|o| o.item == id)
+            && let Some(nh) = self.live.no_heartbeat(o, self.cfg.clock.now())
+        {
+            f.insert(nh);
+        }
+        f
+    }
+
+    /// The agent matrix the rules check against (D14).
+    pub fn matrix(&self) -> &Arc<Matrix> {
+        &self.matrix
+    }
+
+    pub fn agents_json(&self) -> bytes::Bytes {
+        self.agents_json.clone()
+    }
+
+    /// Rebuilds the matrix on a catalog or Orca up/down change (C14, R12.4); else no allocation.
+    pub fn sync_matrix(&mut self, p: &Published) {
+        let up = crate::orca::up(&p.state);
+        let cat = &p.snap.catalog;
+        if let Some((rows, was_up)) = &self.matrix_in
+            && Arc::ptr_eq(rows, &cat.rows)
+            && *was_up == up
+        {
+            return;
+        }
+        self.matrix_in = Some((Arc::clone(&cat.rows), up));
+        let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
+        let next = match cat.read_at {
+            Some(at) if up => {
+                let ago = i64::try_from(mono.saturating_sub(at)).unwrap_or(i64::MAX);
+                let (m, log) = catalog::build(&cat.rows, Millis(now.0.saturating_sub(ago)));
+                for l in log {
+                    eprintln!("pernixd: {l}");
+                }
+                if m.source == MatrixSource::Orca
+                    && m.agents != self.matrix.agents
+                    && let Err(e) = catalog::save(&self.cfg.data, &m)
+                {
+                    eprintln!("pernixd: agent matrix {}: {e}", catalog::FILE);
+                }
+                m
+            }
+            _ if up => return,
+            _ => match self.matrix.source {
+                MatrixSource::Orca | MatrixSource::AgentsOnly => catalog::stale(&self.matrix, now),
+                MatrixSource::Stale | MatrixSource::Unavailable => return,
+            },
+        };
+        self.agents_json = catalog::json(&next).into();
+        self.matrix = Arc::new(next);
+    }
+
+    /// In-progress item limit (R13.1).
+    pub fn limit(&self) -> u16 {
+        self.limit
+    }
+
+    /// Count and limit as the views carry them (R13.10).
+    pub fn in_progress_view(&self) -> wire::InProgressView {
+        wire::InProgressView {
+            count: self.in_progress(),
+            limit: self.limit,
+        }
+    }
+
+    /// In-progress count over the whole daemon (R13.3) plus every live start lease.
+    pub fn in_progress(&self) -> u16 {
+        self.in_progress_for(None)
+    }
+
+    /// Items in Specifying or In Progress with an open agent assignment, plus live start leases
+    /// of items other than `except` that are not counted already (D18).
+    fn in_progress_for(&self, except: Option<ItemId>) -> u16 {
+        let open = self.open.iter().filter(|o| self.counted(o.item)).count();
+        let leased = self.lease_only().filter(|&id| Some(id) != except).count();
+        u16::try_from(open + leased).unwrap_or(u16::MAX)
+    }
+
+    /// Specifying or In Progress with an open agent assignment.
+    fn counted(&self, id: ItemId) -> bool {
+        self.open.iter().any(|o| o.item == id)
+            && self.index.index(id).is_some_and(|ix| {
+                matches!(
+                    self.index.get(ix).status,
+                    pernix_model::Status::Specifying | pernix_model::Status::InProgress
+                )
+            })
+    }
+
+    /// Items with a live start lease that the count does not hold by assignment already.
+    fn lease_only(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.leases
+            .live_ids(self.cfg.clock.now())
+            .filter(|&id| !self.counted(id))
+    }
+
+    /// After a lease take or release: when the count crossed the limit, as seen by an item
+    /// without a lease (`n >= limit`) or with its own (`n > limit`), Planned items rederive
+    /// `blocked (capacity)` (C15). An expiry has no event: it shows at the next rederive.
+    fn lease_moved(&mut self, before: u16) {
+        let l = self.limit;
+        let side = |n: u16| n.clamp(l.saturating_sub(1), l.saturating_add(1));
+        if side(before) == side(self.in_progress_for(None)) {
+            return;
+        }
+        let mut ixs = Vec::new();
+        self.planned_ixs(&mut ixs);
+        let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
+        self.rederive(&ids, false);
+    }
+
+    /// Sets the limit (FD11): H or FM, `1..=99`; written before it applies. Item history is
+    /// untouched; the daemon log gets one line.
+    pub fn set_limit(&mut self, n: u16, actor: &Actor) -> Result<u16, CoreError> {
+        let role = match actor {
+            Actor::Human => None,
+            Actor::Agent(a) if a.foreman => None,
+            Actor::Agent(_) => Some(Role::AG),
+            Actor::System => Some(Role::SYS),
+        };
+        if let Some(role) = role {
+            return Err(CoreError::Rule(RuleError::ActorNotAllowed {
+                role,
+                action: pernix_model::Action::Override,
+            }));
+        }
+        if !limit::RANGE.contains(&n) {
+            return Err(CoreError::BadRequest("inProgressLimit"));
+        }
+        limit::save(&self.cfg.data, n).map_err(|e| {
+            CoreError::Store(StoreError::Io {
+                path: self.cfg.data.0.join("settings.json"),
+                kind: e.kind(),
+            })
+        })?;
+        let old = std::mem::replace(&mut self.limit, n);
+        let by = match actor {
+            Actor::Agent(a) => a.handle.as_str(),
+            _ => "human",
+        };
+        eprintln!("pernixd: limit in-progress {old} -> {n} by {by}");
+        // `blocked (capacity)` of every Planned item follows the new limit.
+        let mut ixs = Vec::new();
+        self.planned_ixs(&mut ixs);
+        let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
+        self.rederive(&ids, false);
+        Ok(n)
+    }
+
+    /// Index positions of every Planned item: the limit is global (FD9).
+    fn planned_ixs(&self, ixs: &mut Vec<u32>) {
+        ixs.extend(
+            (0..self.index.len())
+                .filter(|&ix| self.index.get(ix).status == pernix_model::Status::Planned),
+        );
+    }
+
+    /// Open agent assignments the liveness join reads (R6.9).
+    pub fn open_assignments(&self) -> &[Open] {
+        &self.open
+    }
+
     /// Earliest due CI round; `None` when nothing is eligible or a round is in flight. O(1).
     pub fn ci_due(&self) -> Option<Millis> {
         self.ci.due()
@@ -1898,6 +2450,12 @@ impl Core {
             Err(e) => s.reports.push(e),
         }
     }
+}
+
+/// Replaces `item`'s row in the open-assignment index.
+fn note_open(open: &mut Vec<Open>, item: &Item) {
+    open.retain(|o| o.item != item.id);
+    open.extend(open_of(item));
 }
 
 /// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
@@ -2071,6 +2629,7 @@ impl BoardRead {
     pub fn compute(&mut self) {
         for (at, item) in std::mem::take(&mut self.loaded) {
             let end = self.todo[at].1;
+            self.snap.view_as(item.id);
             let m = moves(&item, &self.viewer, &self.snap, self.cap);
             self.out.extend_from_slice(&self.json[self.cursor..end]);
             self.out.extend_from_slice(b",\"moves\":");

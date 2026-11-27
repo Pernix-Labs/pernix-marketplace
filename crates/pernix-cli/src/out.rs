@@ -5,13 +5,14 @@
 use std::fmt::Write as _;
 use std::io::{self, Write};
 
+use pernix_model::error::PreFailure;
 use pernix_model::wire::{
-    ActorView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail, Health, ItemPath,
-    ItemView, LoginBound, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
-    RepoState, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged,
-    SystemStatus, ThreadStateView, VerifyReason,
+    ActorView, AgentMatrixView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail,
+    Health, InProgressView, ItemPath, ItemView, LoginBound, MatrixSource, MoveVerdictView, Notes,
+    OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges,
+    SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
-use pernix_model::{FlagSet, Millis, Op, RuleError};
+use pernix_model::{Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -35,6 +36,12 @@ pub enum Shape {
     Restore,
     /// `thread read`; its agent refusal gets mark-read text (DS4).
     ReadMark,
+    /// `agents`: one line per matrix agent.
+    Agents,
+    /// `item start` record-only forms: applied, or the limit line at the in-progress limit (D17).
+    Start(ItemId),
+    /// `limit`, `limit set`: `in-progress: <count>/<limit>`.
+    Limit,
     Other,
 }
 
@@ -81,7 +88,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
     match shape {
         Shape::Board => board(out, &decode(&v)?),
         Shape::Item => item(out, &decode(&v)?, o),
-        Shape::Applied => applied(out, &decode(&v)?, o),
+        Shape::Applied | Shape::Start(_) => applied(out, &decode(&v)?, o),
         Shape::Notes => notes(out, &decode(&v)?, o),
         Shape::Staged => {
             let s: Staged = decode(&v)?;
@@ -126,8 +133,67 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let r: ReadMark = decode(&v)?;
             w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
+        Shape::Agents => agents(out, &decode(&v)?, o.now),
+        Shape::Limit => {
+            let l: InProgressView = decode(&v)?;
+            w(writeln!(out, "in-progress: {}/{}", l.count, l.limit))
+        }
         Shape::Other => other(out, &v),
     }
+}
+
+/// Source header when not `orca`, then one line per agent (C11, R12.6, D22).
+fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>, now: i64) -> Result<(), Local> {
+    let mut s = String::new();
+    if m.source != MatrixSource::Orca {
+        let _ = write!(
+            s,
+            "source: {} ({})",
+            name(&m.source),
+            read_age(m.read_at, now)
+        );
+        if let Some(r) = &m.reason {
+            let _ = write!(s, ": {r}");
+        }
+        s.push('\n');
+    }
+    for a in &m.agents {
+        if a.models.is_empty() {
+            let _ = writeln!(s, "{}  agent only, no model/effort choice", a.name);
+            continue;
+        }
+        let models: Vec<String> = a
+            .models
+            .iter()
+            .map(|x| {
+                let e: Vec<&str> = x.efforts.iter().map(Effort::as_str).collect();
+                if e.is_empty() {
+                    format!("{} (no effort)", x.id)
+                } else {
+                    format!("{} ({})", x.id, e.join(" "))
+                }
+            })
+            .collect();
+        let _ = write!(s, "{}  models: {}", a.name, models.join(" "));
+        let rec: Vec<&str> = a
+            .models
+            .iter()
+            .filter(|x| x.recommended)
+            .map(|x| x.id)
+            .collect();
+        if !rec.is_empty() {
+            let _ = write!(s, "  recommended for orchestration: {}", rec.join(" "));
+        }
+        s.push('\n');
+    }
+    w(out.write_all(s.as_bytes()))
+}
+
+fn read_age(at: Option<Millis>, now: i64) -> String {
+    at.map_or_else(
+        || "never read".into(),
+        |t| format!("read {} ago", since(now, t)),
+    )
 }
 
 /// `changed a.md, added b.md`, or `-`.
@@ -347,6 +413,14 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         v.effort.map_or_else(|| "-".into(), |e| name(&e)),
         assignee(&v.assignee)
     );
+    if let Some(r) = &v.start_request {
+        let _ = writeln!(
+            s,
+            "start requested  by {}  {}",
+            actor(&r.by),
+            since(n, r.at)
+        );
+    }
     s.push_str("\nDescription\n");
     s.push_str(if o.html {
         v.description_html
@@ -669,6 +743,18 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
             sec.age_ms.map_or_else(|| "-".into(), ms)
         );
     }
+    if let Some(a) = &s.agents {
+        let _ = write!(
+            t,
+            "agents  {}  {}",
+            name(&a.source),
+            read_age(a.read_at, now)
+        );
+        if let Some(r) = &a.reason {
+            let _ = write!(t, "  {r}");
+        }
+        t.push('\n');
+    }
     let y = &s.sync;
     let when = |m: Option<Millis>| m.map_or_else(|| "-".into(), |m| since(now, m));
     let _ = writeln!(
@@ -746,6 +832,17 @@ fn variant<T: Serialize>(v: &T) -> String {
 
 /// [`error`], except `item restore`'s human-only refusal prints restore text (Q-D1).
 pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Local> {
+    if let Shape::Start(id) = shape {
+        let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+        if let Some((count, limit)) = limit_full(&decode(&v)?) {
+            w(writeln!(
+                err,
+                "In-progress item limit reached ({count}/{limit}): {id} not started. \
+                 Use --force only on clear human instruction, an urgent request or a blocker."
+            ))?;
+            return Ok(crate::exit::Start::LimitReached.code());
+        }
+    }
     if shape == Shape::Restore {
         let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
         let e: Error<'_> = decode(&v)?;
@@ -778,6 +875,21 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
     error(err, body)
 }
 
+/// `(count, limit)` of a refusal whose primary failure is `CapacityFull`. Only `Start` checks
+/// capacity, so this is always a start refused at the in-progress limit (D17).
+fn limit_full(e: &Error<'_>) -> Option<(u16, u16)> {
+    match &e.detail {
+        ErrorDetail::Rule(r) => match &**r {
+            RuleError::Preconditions(p) => match p.primary {
+                PreFailure::CapacityFull { running, cap } => Some((running, cap)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// `wire::Error` body -> `<kind>: <message>` plus detail lines; returns the exit code.
 pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
@@ -804,6 +916,9 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
             }
         }
         _ => {}
+    }
+    if limit_full(&e).is_some() {
+        return Ok(crate::exit::Start::LimitReached.code());
     }
     Ok(crate::exit::code(e.kind))
 }
@@ -1006,6 +1121,8 @@ mod tests {
                 ),
             ],
             projects: None,
+            agents: None,
+            in_progress: None,
         };
         let body = serde_json::to_vec(&s).unwrap();
         let mut o = Vec::new();
@@ -1079,6 +1196,8 @@ mod tests {
             },
             repos: vec![],
             projects: None,
+            agents: None,
+            in_progress: None,
         };
         let run = |s: &SystemStatus<'_>| {
             let mut o = Vec::new();

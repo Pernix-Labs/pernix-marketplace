@@ -1,0 +1,985 @@
+//! `pernix item start` start flow (assignee-start C10, R4, R5) over the test daemon and a fake
+//! `orca` reached only through `PERNIX_TEST_ORCA` (D7). Never the real `orca`.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::support::Daemon;
+use common::support::serve_catalog;
+use common::support::world::handle;
+use common::{
+    FM, WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_rule, orca_starts,
+    pernix, planned, planned_with, prompt_files, receipt_fixture, refuse_catalog, show,
+    start_world, start_world_with, worker_argv, worker_argv_with,
+};
+use pernix_cli::start::Started;
+use serde_json::Value;
+
+const CTX: &str = "ctx_000000000001";
+const TASK: &str = "task_000000000001";
+
+fn ready(orca: &Path, id: &str, title: &str, repo: &Path) {
+    orca_rule(
+        orca,
+        &worker_argv(id, title, repo, 1),
+        &receipt_fixture("ready.json"),
+        0,
+        "",
+    );
+}
+
+fn run(
+    d: &Daemon,
+    fakes: &Path,
+    env: &[(&'static str, String)],
+    args: &[&str],
+) -> (i32, String, String) {
+    let o = pernix(d, fakes, args, &env_ref(env));
+    (
+        o.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&o.stdout).into_owned(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
+    )
+}
+
+fn status(d: &Daemon, fakes: &Path, id: &str) -> (String, usize) {
+    let v = show(d, fakes, id);
+    (
+        v["status"].as_str().expect("status").to_owned(),
+        v["assignments"].as_array().map_or(0, Vec::len),
+    )
+}
+
+/// R4.1: receipt flags record through the commands route only; nothing runs `orca`.
+#[test]
+fn receipt_flags_keep_record_only() {
+    let (d, fakes, orca, _) = start_world("start-receipt-flags");
+    let id = planned(&d, &fakes, "Flags");
+    let w = handle(WORKER);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "start",
+            &id,
+            "--dispatch",
+            CTX,
+            "--task",
+            TASK,
+            "--worktree",
+            WORKTREE,
+            "--handle",
+            &w,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+    assert!(orca_starts(&orca).is_empty());
+    // A partial receipt is a usage error, still without `orca`.
+    let (code, _, _) = run(&d, &fakes, &env, &["item", "start", &id, "--dispatch", CTX]);
+    assert_eq!(code, 2);
+    assert!(orca_starts(&orca).is_empty());
+}
+
+/// R4.3: a check refusal prints as a rule refusal, exit 10, spawns nothing, writes no file.
+/// Covers `pernix_rules::start::check_ready` refusing (wrong status) through the start route.
+#[test]
+fn precheck_refusal_spawns_nothing() {
+    let (d, fakes, orca, main) = start_world("start-precheck");
+    let id = planned(&d, &fakes, "Precheck");
+    ready(&orca, &id, "Precheck", &main);
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["item", "move", &id, "--to", "draft", "--reason", "later"],
+        0,
+    );
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 10, "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.starts_with("rule: "), "{err}");
+    assert!(orca_starts(&orca).is_empty());
+    assert!(prompt_files(&d).is_empty());
+    // A caller with no claim is no foreman: refused before any spawn too.
+    let tmp = fm_env(&d, Some(&orca)).split_off(5);
+    let (code, _, _) = run(&d, &fakes, &tmp, &["item", "start", &id]);
+    assert_ne!(code, 0);
+    assert!(orca_starts(&orca).is_empty());
+    assert_eq!(status(&d, &fakes, &id), ("draft".into(), 0));
+}
+
+/// R4.4: one `worker-start` with the matrix's `--model`/`--effort`, `--from` = caller handle,
+/// prompt by an owner-only file deleted after the call. Covers `check_ready` passing.
+#[test]
+fn worker_start_argv_from_matrix() {
+    let (d, fakes, orca, main) = start_world("start-argv");
+    let id = planned(&d, &fakes, "Argv check");
+    ready(&orca, &id, "Argv check", &main);
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let (argv, _, rest) = &starts[0];
+    let spec = argv
+        .split(' ')
+        .skip_while(|a| *a != "--spec-file")
+        .nth(1)
+        .expect("--spec-file");
+    assert_eq!(
+        argv.replace(spec, "@SPEC"),
+        worker_argv(&id, "Argv check", &main, 1)
+    );
+    let tmp = d.scratch.root.join("tmp");
+    assert!(Path::new(spec).starts_with(&tmp), "{spec}");
+    #[cfg(unix)]
+    assert_eq!(rest, "mode=600");
+    let _ = rest;
+    let prompt = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.spec")).unwrap();
+    assert!(
+        prompt.starts_with(&format!(
+            "You are the assignee of Pernix item {id} (one-off): Argv check\n"
+        )),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5"),
+        "{prompt}"
+    );
+    assert!(prompt_files(&d).is_empty(), "prompt file kept");
+}
+
+/// R4.5: the child inherits the caller's env; past the kill bound it is killed, exit 20,
+/// nothing recorded, the lease released.
+#[test]
+fn child_env_inherited_and_timeout() {
+    let (d, fakes, orca, main) = start_world("start-env");
+    let id = planned(&d, &fakes, "Env");
+    let fixture = receipt_fixture("ready.json");
+    let argv = worker_argv(&id, "Env", &main, 1);
+    orca_rule(&orca, &argv, &fixture, 0, "sleep-ms 5000\n");
+    let mut env = fm_env(&d, Some(&orca));
+    env.push(("PERNIX_TEST_KILL_MS", "300".into()));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 20, "{out}{err}");
+    assert!(err.contains("worker-start timed out"), "{err}");
+    assert!(err.contains("orca orchestration worker-list"), "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert!(prompt_files(&d).is_empty());
+    // Lease released by the abort: the next start runs at once. The env check rides on this
+    // run: the killed child may die before it logs.
+    orca_rule(&orca, &argv, &fixture, 0, "");
+    let mut env = fm_env(&d, Some(&orca));
+    env.push(("PERNIX_INHERIT_MARK", "1".into()));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    let names: Vec<&str> = starts.last().expect("logged start").1.split(' ').collect();
+    for n in [
+        "PERNIX_INHERIT_MARK",
+        "ORCA_TERMINAL_HANDLE",
+        "ORCA_PANE_KEY",
+        "ORCA_WORKTREE_ID",
+        "PERNIX_TEST_ORCA",
+        "HOME",
+    ] {
+        assert!(names.contains(&n), "{n} not inherited: {names:?}");
+    }
+}
+
+/// R4.2: only the foreman spawns. A human and a plain agent are refused (exit 10) with the
+/// request-start hint, and `orca` never runs.
+#[test]
+fn caller_not_allowed_no_spawn() {
+    let (d, fakes, orca, main) = start_world("start-not-allowed");
+    let id = planned(&d, &fakes, "Nope");
+    ready(&orca, &id, "Nope", &main);
+    let tail = fm_env(&d, Some(&orca)).split_off(claim_env(FM).len());
+    let mut plain = claim_env(WORKER);
+    // `start_world` moved the worker into Orca worktree `r1::/wt/one`.
+    plain[2].1 = format!("r1::{WORKTREE}");
+    plain.extend(tail.clone());
+    for (who, env) in [("human", tail), ("agent", plain)] {
+        let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+        assert_eq!(code, 10, "{who}: {out}{err}");
+        assert!(err.starts_with("rule: "), "{who}: {err}");
+        assert!(
+            err.ends_with(&format!("pernix item request-start {id}\n")),
+            "{who}: {err}"
+        );
+    }
+    let log = orca.parent().expect("orca dir").join("fake-orca.log");
+    assert!(!log.exists(), "orca ran");
+    assert!(prompt_files(&d).is_empty());
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// R4.6: the receipt is posted as `Start` (dispatch, task, worktree, worker handle, item agent
+/// and model) under key `start-<ctx>`.
+#[test]
+fn receipt_posted_as_start() {
+    let (d, fakes, orca, main) = start_world("start-receipt");
+    let id = planned(&d, &fakes, "Receipt");
+    ready(&orca, &id, "Receipt", &main);
+    let out = expect(
+        &d,
+        &fakes,
+        &env_ref(&fm_env(&d, Some(&orca))),
+        &["--json", "item", "start", &id],
+        0,
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let keys: Vec<&str> = v["applied"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"]["key"].as_str().unwrap())
+        .collect();
+    assert!(
+        !keys.is_empty() && keys.iter().all(|k| *k == format!("start-{CTX}")),
+        "{keys:?}"
+    );
+    let item = show(&d, &fakes, &id);
+    let a = &item["assignments"][0];
+    assert_eq!(a["dispatch"], CTX);
+    assert_eq!(a["task"], TASK);
+    assert_eq!(a["worktree"], WORKTREE);
+    let actor = &a["actor"]["agent"];
+    assert_eq!(actor["handle"], handle(WORKER));
+    assert_eq!(actor["agent"], "claude");
+    assert_eq!(actor["model"], "opus-5.5");
+}
+
+/// R4.8: one plain line; `--json` = applied result plus receipt as one typed object.
+#[test]
+fn success_output_plain_and_json() {
+    let (d, fakes, orca, main) = start_world("start-output");
+    let env = fm_env(&d, Some(&orca));
+    let id = planned(&d, &fakes, "Plain");
+    ready(&orca, &id, "Plain", &main);
+    let out = expect(&d, &fakes, &env_ref(&env), &["item", "start", &id], 0);
+    assert_eq!(
+        out,
+        format!(
+            "started {id}: claude opus-5.5 worker {} dispatch {CTX}\n",
+            handle(WORKER)
+        )
+    );
+    let id = planned(&d, &fakes, "Json");
+    ready(&orca, &id, "Json", &main);
+    let out = expect(
+        &d,
+        &fakes,
+        &env_ref(&env),
+        &["--json", "item", "start", &id],
+        0,
+    );
+    let v = roundtrip!(Started<'_>, out);
+    assert_eq!(v["receipt"]["dispatch"], CTX);
+    assert_eq!(v["receipt"]["task"], TASK);
+    assert_eq!(v["receipt"]["terminal"], handle(WORKER));
+    assert_eq!(v["receipt"]["state"], "ready");
+    assert_eq!(v["applied"]["item"], id.as_str());
+    assert_eq!(v["applied"]["replayed"], false);
+}
+
+/// R4.9: the record retried with the same key (the printed retry form) replays: success, one
+/// assignment.
+#[test]
+fn post_retry_same_key_replays() {
+    let (d, fakes, orca, main) = start_world("start-replay");
+    let env = fm_env(&d, Some(&orca));
+    let id = planned(&d, &fakes, "Replay");
+    ready(&orca, &id, "Replay", &main);
+    expect(&d, &fakes, &env_ref(&env), &["item", "start", &id], 0);
+    let w = handle(WORKER);
+    let retry = [
+        "--json",
+        "item",
+        "start",
+        &id,
+        "--dispatch",
+        CTX,
+        "--task",
+        TASK,
+        "--handle",
+        &w,
+    ];
+    let out = expect(&d, &fakes, &env_ref(&env), &retry, 0);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["replayed"], true, "{v}");
+    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
+/// R4.10: no `orca` (no injection in a fake build): exit 5 naming `orca`, nothing changed,
+/// the lease released.
+#[test]
+fn orca_missing_changes_nothing() {
+    let (d, fakes, orca, main) = start_world("start-no-orca");
+    let id = planned(&d, &fakes, "Missing");
+    let (code, out, err) = run(&d, &fakes, &fm_env(&d, None), &["item", "start", &id]);
+    assert_eq!(code, 5, "{out}{err}");
+    assert!(err.contains("orca not found"), "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert!(prompt_files(&d).is_empty());
+    ready(&orca, &id, "Missing", &main);
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 0, "{err}");
+}
+
+/// R5.1: `ok:false` / non-zero exit: Orca's error fields printed, exit 20, nothing recorded.
+#[test]
+fn worker_start_failure_records_nothing() {
+    let (d, fakes, orca, main) = start_world("start-failed");
+    let id = planned(&d, &fakes, "Fails");
+    let argv = worker_argv(&id, "Fails", &main, 1);
+    orca_rule(&orca, &argv, &receipt_fixture("failed.json"), 1, "");
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 20, "{out}{err}");
+    for want in [
+        "worker-start failed at sample-stage: sample error message",
+        "residual: terminal term_00000000-0000-4000-8000-000000000001",
+    ] {
+        assert!(err.contains(want), "{want}: {err}");
+    }
+    assert!(!err.contains("nextCommands"), "raw JSON printed: {err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
+/// R5.2: exit 0 but a receipt failing the shape check: raw receipt printed token-scrubbed,
+/// exit 20, nothing recorded.
+#[test]
+fn bad_receipt_records_nothing() {
+    let (d, fakes, orca, main) = start_world("start-bad-receipt");
+    let id = planned(&d, &fakes, "Bad");
+    // Built at runtime: no token-shaped literal in the source.
+    let token = "ab".repeat(32);
+    let raw = format!(r#"{{"ok":true,"result":{{"dispatchId":"task_1","auth":"{token}"}}}}"#);
+    let fixture = d.scratch.root.join("bad-receipt.json");
+    std::fs::write(&fixture, &raw).unwrap();
+    orca_rule(&orca, &worker_argv(&id, "Bad", &main, 1), &fixture, 0, "");
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 20, "{out}{err}");
+    assert!(err.contains("receipt not understood"), "{err}");
+    assert!(err.contains(r#""dispatchId":"task_1""#), "{err}");
+    assert!(
+        !err.contains(&token) && !out.contains(&token),
+        "token printed: {err}"
+    );
+    assert!(err.contains("<redacted>"), "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// R5.3: a worker started but its record failed (worktree unresolved): exit 21, receipt and
+/// the retry command printed; the retry command records it once Orca shows the worker.
+#[test]
+fn started_not_recorded_exit() {
+    let (d, fakes, orca, main) = start_world("start-not-recorded");
+    let id = planned(&d, &fakes, "Lost");
+    let ghost = handle("99");
+    let fixture = d.scratch.root.join("ghost.json");
+    std::fs::write(
+        &fixture,
+        format!(
+            r#"{{"ok":true,"result":{{"dispatchId":"ctx_000000000099","taskId":"task_000000000099","state":"ready","terminal":"{ghost}"}}}}"#
+        ),
+    )
+    .unwrap();
+    orca_rule(&orca, &worker_argv(&id, "Lost", &main, 1), &fixture, 0, "");
+    let env = fm_env(&d, Some(&orca));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 21, "{out}{err}");
+    let retry = format!(
+        "pernix item start {id} --dispatch ctx_000000000099 --task task_000000000099 --handle {ghost}"
+    );
+    assert!(err.contains("worker started, not recorded"), "{err}");
+    assert!(err.contains(&retry), "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    // Orca now shows the worker's terminal: the printed command records it.
+    let path = d.fixtures.join("terminal.list.json");
+    let mut t: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut row = t["terminals"][0].clone();
+    row["handle"] = ghost.into();
+    row["worktreeId"] = "r1::/wt/ghost".into();
+    row["tabId"] = "tab-99".into();
+    row["leafId"] = "leaf-99".into();
+    row["ptyId"] = "wt-99@@0".into();
+    t["terminals"].as_array_mut().unwrap().push(row);
+    std::fs::write(&path, t.to_string()).unwrap();
+    // Past the 2 s `read_now` rate limit of the failed record (injected monotonic clock).
+    d.clock.advance(3_000);
+    let args: Vec<&str> = retry.split(' ').skip(1).collect();
+    let (code, _, err) = run(&d, &fakes, &env, &args);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
+/// R5.4: two concurrent starts: one `worker-start`; the other refused at check, exit 10.
+#[test]
+fn concurrent_starts_one_worker_start() {
+    let (d, fakes, orca, main) = start_world("start-race");
+    let id = planned(&d, &fakes, "Race");
+    let argv = worker_argv(&id, "Race", &main, 1);
+    orca_rule(
+        &orca,
+        &argv,
+        &receipt_fixture("ready.json"),
+        0,
+        "sleep-ms 3000\n",
+    );
+    let env = fm_env(&d, Some(&orca));
+    let (a, b) = std::thread::scope(|s| {
+        let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
+        let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
+        (one.join().unwrap(), two.join().unwrap())
+    });
+    let mut codes = [a.0, b.0];
+    codes.sort_unstable();
+    assert_eq!(codes, [0, 10], "{a:?} {b:?}");
+    let loser = if a.0 == 10 { &a } else { &b };
+    assert!(
+        loser
+            .2
+            .contains(&format!("Start already in progress for {id}")),
+        "{loser:?}"
+    );
+    assert_eq!(orca_starts(&orca).len(), 1);
+    assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+    // Once assigned, the refusal says so.
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 10);
+    assert!(!err.contains("already in progress"), "{err}");
+}
+
+/// C10: a check refused for an open assignment (no lease) says the item is already assigned.
+#[test]
+fn assigned_refusal_says_assigned() {
+    let (d, fakes, orca, main) = start_world("start-assigned");
+    let id = planned(&d, &fakes, "Assigned");
+    ready(&orca, &id, "Assigned", &main);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    // Planned with the assignment still open, a state no command reaches (a move back ends
+    // it): edited on disk while the daemon is down. The check then refuses `AssignmentOpen`.
+    let mut d = d;
+    d.stop();
+    let md = main.join(format!(".pernix/alice/items/{id}/item.md"));
+    let raw = std::fs::read_to_string(&md).expect("item.md");
+    assert!(raw.contains("\nstatus: in-progress\n"), "{raw}");
+    let raw = raw.replace("\nstatus: in-progress\n", "\nstatus: planned\n");
+    std::fs::write(&md, raw).expect("item.md");
+    d.scratch
+        .ok(&main.join(".pernix"), &["commit", "-qam", "replan"]);
+    d.start();
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 1));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 10, "{err}");
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(err, format!("rule: {id} is already assigned\n"));
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
+/// R5.7: a failed start reports to the daemon, which frees the lease at once.
+#[test]
+fn failure_report_releases_lease() {
+    let (d, fakes, orca, main) = start_world("start-abort");
+    let id = planned(&d, &fakes, "Abort");
+    let argv = worker_argv(&id, "Abort", &main, 1);
+    orca_rule(&orca, &argv, &receipt_fixture("bad-shape.json"), 0, "");
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 20, "{err}");
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "lease still held: {err}");
+    assert_eq!(orca_starts(&orca).len(), 2);
+    let _ = FM;
+}
+
+/// R4.6 (D3, R-3c): `starting` and `outcome_unknown` receipts are recorded as started with the
+/// warning lines; `worker-start` runs once each, never retried.
+#[test]
+fn unconfirmed_states_recorded_with_warning() {
+    let (d, fakes, orca, main) = start_world("start-unconfirmed");
+    let env = fm_env(&d, Some(&orca));
+    let unknown = "worker start outcome unknown: the worker may not exist; \
+                   check orca orchestration worker-list before starting again";
+    for (title, fixture, state) in [
+        ("Starting", "starting.json", "starting"),
+        ("Unknown", "turn-unobserved.json", "outcome_unknown"),
+    ] {
+        let id = planned(&d, &fakes, title);
+        let log = orca.parent().unwrap().join("fake-orca.log");
+        let _ = std::fs::remove_file(&log);
+        let argv = worker_argv(&id, title, &main, 1);
+        orca_rule(&orca, &argv, &receipt_fixture(fixture), 0, "");
+        let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+        assert_eq!(code, 0, "{fixture}: {err}");
+        assert!(
+            err.contains(&format!(
+                "worker started, first turn not seen yet (state {state})"
+            )),
+            "{fixture}: {err}"
+        );
+        assert_eq!(err.contains(unknown), state == "outcome_unknown", "{err}");
+        assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+        assert_eq!(orca_starts(&orca).len(), 1, "{fixture}");
+    }
+}
+
+/// R4.4 (D2, probe d): a caller in a child worktree of the item's repo; `--repo` is the
+/// registered root, never the worktree path.
+#[test]
+fn repo_is_registered_root_from_worktree() {
+    let (d, fakes, orca, main) = start_world_with("start-repo-root", |d, main| {
+        use serde_json::json;
+        let child = format!("{}-child", main.display());
+        let p = d.fixtures.join("worktree.ps.json");
+        let mut ps: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        let row = |path: &str, is_main: bool| {
+            json!({"worktreeId": format!("r1::{path}"), "repoId": "r1", "path": path,
+                   "branch": "refs/heads/main", "isMainWorktree": is_main, "agents": []})
+        };
+        ps["worktrees"] = json!([row(main.to_str().unwrap(), true), row(&child, false)]);
+        std::fs::write(&p, ps.to_string()).unwrap();
+        let p = d.fixtures.join("terminal.list.json");
+        let mut t: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        for r in t["terminals"].as_array_mut().unwrap() {
+            if r["handle"] == handle(FM).as_str() {
+                r["worktreeId"] = json!(format!("r1::{child}"));
+            }
+        }
+        std::fs::write(&p, t.to_string()).unwrap();
+    });
+    let child = format!("{}-child", main.display());
+    let id = planned(&d, &fakes, "Root");
+    let argv = worker_argv(&id, "Root", &main, 1).replace(
+        "--worktree new-top-level",
+        "--worktree new-child --base-branch main",
+    );
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let mut env = fm_env(&d, Some(&orca));
+    for (k, v) in &mut env {
+        if *k == "ORCA_WORKTREE_ID" {
+            *v = format!("r1::{child}");
+        }
+    }
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 0, "{err}");
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let got = &starts[0].0;
+    assert!(
+        got.contains(&format!("--repo path:{} ", main.display())),
+        "{got}"
+    );
+    assert!(!got.contains(&child), "worktree path sent: {got}");
+}
+
+fn orca_log(orca: &Path) -> String {
+    std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.log")).unwrap_or_default()
+}
+
+fn restart_with(d: &mut Daemon, fakes: &Path, models: &[(&str, &[&str])]) {
+    d.stop();
+    serve_catalog(&d.fixtures, &["claude"], models);
+    d.start();
+    let v = agents_until(d, fakes, "orca");
+    assert_eq!(v["agents"][0]["models"][0]["id"], models[0].0, "{v}");
+}
+
+#[test]
+fn fallback_start_agent_only() {
+    let (d, fakes, orca, main) = start_world_with("start-fallback", |d, _| refuse_catalog(d));
+    let v = agents_until(&d, &fakes, "agents-only");
+    assert_eq!(v["agents"][0]["models"], serde_json::json!([]), "{v}");
+    let id = planned(&d, &fakes, "Fallback");
+    let argv = worker_argv_with(&id, "Fallback", &main, 1, None, None);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("effort high not passed: claude offers no model/effort choice"),
+        "{err}"
+    );
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let spec = starts[0]
+        .0
+        .split(' ')
+        .skip_while(|a| *a != "--spec-file")
+        .nth(1)
+        .unwrap();
+    assert_eq!(starts[0].0.replace(spec, "@SPEC"), argv);
+    let item = show(&d, &fakes, &id);
+    assert_eq!(
+        item["assignments"][0]["actor"]["agent"]["model"],
+        "opus-5.5"
+    );
+}
+
+#[test]
+fn unlisted_model_prints_fix() {
+    let (mut d, fakes, orca, _) = start_world("start-unlisted-model");
+    let id = planned(&d, &fakes, "Unlisted");
+    let lmh: &[&str] = &["low", "medium", "high"];
+    restart_with(&mut d, &fakes, &[("sonnet-5.5", lmh), ("haiku-5-5", &[])]);
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 10, "{out}{err}");
+    assert!(err.starts_with("rule: "), "{err}");
+    assert!(
+        err.contains("\nmodels Orca lists for claude: sonnet-5.5 haiku-5-5\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!("fix: pernix item edit {id} --model sonnet-5.5\n")),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+#[test]
+fn unlisted_effort_prints_fix() {
+    let (mut d, fakes, orca, _) = start_world("start-unlisted-effort");
+    let a = planned(&d, &fakes, "Effort A");
+    let b = planned_with(&d, &fakes, "Effort B", "sonnet-5.5", "high");
+    restart_with(
+        &mut d,
+        &fakes,
+        &[("opus-5.5", &["low", "xhigh"]), ("sonnet-5.5", &[])],
+    );
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &a]);
+    assert_eq!(code, 10, "{err}");
+    assert!(
+        err.contains("\nefforts Orca lists for opus-5.5: low xhigh\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!("fix: pernix item edit {a} --effort low\n")),
+        "{err}"
+    );
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &b]);
+    assert_eq!(code, 10, "{err}");
+    assert!(
+        err.contains("\nefforts Orca lists for sonnet-5.5: none\n"),
+        "{err}"
+    );
+    assert!(
+        err.ends_with(&format!("fix: pernix item edit {b} --effort none\n")),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+}
+
+#[test]
+fn stale_effort_passed_or_omitted() {
+    use pernix_orca::Method;
+    use pernix_orca::fake::Script;
+    let (d, fakes, orca, main) = start_world_with("start-effort-fallback", |d, _| {
+        let lmh: &[&str] = &["low", "medium", "high"];
+        serve_catalog(&d.fixtures, &["claude", "codex"], &[("opus-5.5", lmh)]);
+        for _ in 0..16 {
+            let own = "agentSession.modelCatalog.json".into();
+            d.fake.script(Method::ModelCatalog, Script::Fixture(own));
+            d.fake.script(
+                Method::ModelCatalog,
+                Script::Error {
+                    code: "fake_capability_denied".into(),
+                    message: "savedOnly is not supported by this host".into(),
+                },
+            );
+        }
+    });
+    let v = agents_until(&d, &fakes, "agents-only");
+    assert_eq!(v["source"], "agents-only", "{v}");
+    let env = fm_env(&d, Some(&orca));
+    let listed = planned(&d, &fakes, "Listed");
+    let argv = worker_argv(&listed, "Listed", &main, 1);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &listed]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("not passed"), "{err}");
+
+    let other = planned_with(&d, &fakes, "Other", "opus-5.5", "xhigh");
+    let argv = worker_argv_with(&other, "Other", &main, 1, Some("opus-5.5"), None);
+    orca_rule(&orca, &argv, &receipt_fixture("ready.json"), 0, "");
+    let (code, _, err) = run(&d, &fakes, &env, &["item", "start", &other]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("effort xhigh not passed: not in the last Orca list for opus-5.5\n"),
+        "{err}"
+    );
+    let starts = orca_starts(&orca);
+    assert_eq!(starts.len(), 2, "{starts:?}");
+    for ((a, _, _), want) in starts
+        .iter()
+        .zip([worker_argv(&listed, "Listed", &main, 1), argv])
+    {
+        let spec = a
+            .split(' ')
+            .skip_while(|x| *x != "--spec-file")
+            .nth(1)
+            .unwrap();
+        assert_eq!(a.replace(spec, "@SPEC"), want);
+    }
+}
+
+const LIMIT_RULE: &str =
+    "Use --force only on clear human instruction, an urgent request or a blocker.";
+
+/// Record-only receipt start of `id` on the worker terminal (no `orca`).
+fn record_only<'a>(id: &'a str, dispatch: &'a str, w: &'a str) -> Vec<&'a str> {
+    vec![
+        "item",
+        "start",
+        id,
+        "--dispatch",
+        dispatch,
+        "--task",
+        TASK,
+        "--worktree",
+        WORKTREE,
+        "--handle",
+        w,
+        "--agent",
+        "claude",
+        "--model",
+        "opus-5.5",
+    ]
+}
+
+/// Limit 1 filled by a record-only start of a first item (no `orca` run).
+fn full_world(tag: &str) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    let (d, fakes, orca, main) = start_world(tag);
+    let first = planned(&d, &fakes, "Full");
+    expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+    let w = handle(WORKER);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &record_only(&first, CTX, &w));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+    (d, fakes, orca, main)
+}
+
+/// R13.4, D17: at the limit the start flow and the record-only form exit 22 with the limit
+/// line; nothing spawned, no prompt file, no lease kept, the item unchanged.
+#[test]
+fn limit_reached_warns_exit_22() {
+    let (d, fakes, orca, main) = full_world("start-limit");
+    let id = planned(&d, &fakes, "Over");
+    ready(&orca, &id, "Over", &main);
+    let env = fm_env(&d, Some(&orca));
+    let (code, out, err) = run(&d, &fakes, &env, &["item", "start", &id]);
+    assert_eq!(code, 22, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(
+        err,
+        format!("In-progress item limit reached (1/1): {id} not started. {LIMIT_RULE}\n")
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert!(prompt_files(&d).is_empty());
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+
+    let (code, out, _) = run(&d, &fakes, &env, &["--json", "item", "start", &id]);
+    assert_eq!(code, 22, "{out}");
+    assert!(out.contains("capacity-full"), "{out}");
+
+    let w = handle(WORKER);
+    let (code, _, err) = run(&d, &fakes, &env, &record_only(&id, "ctx_000000000002", &w));
+    assert_eq!(code, 22, "{err}");
+    assert!(
+        err.contains("In-progress item limit reached (1/1)"),
+        "{err}"
+    );
+    assert!(orca_log(&orca).is_empty(), "nothing ran");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+}
+
+/// R13.5: `--force` starts above the limit; history records `override` of `capacity` with the
+/// caller as event actor and the default or given reason.
+#[test]
+fn force_starts_and_records_override() {
+    let (d, fakes, orca, main) = full_world("start-force");
+    let env = fm_env(&d, Some(&orca));
+    let fm = handle(FM);
+    for (title, extra, reason) in [
+        ("Forced", &[][..], "in-progress limit overridden (--force)"),
+        ("Urgent", &["--reason", "urgent fix"][..], "urgent fix"),
+    ] {
+        let id = planned(&d, &fakes, title);
+        ready(&orca, &id, title, &main);
+        let mut args = vec!["item", "start", &id, "--force"];
+        args.extend_from_slice(extra);
+        let (code, _, err) = run(&d, &fakes, &env, &args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
+        let v = show(&d, &fakes, &id);
+        let ev = v["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["op"]["override"]["of"] == "capacity")
+            .unwrap_or_else(|| panic!("no override event: {v}"));
+        assert_eq!(ev["op"]["override"]["reason"], reason, "{ev}");
+        assert!(ev["actor"].to_string().contains(&fm), "{ev}");
+    }
+    assert_eq!(orca_starts(&orca).len(), 2);
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 3/1\n");
+    // `--force` and `--capacity-override` are one concept: given together, a usage error.
+    let (code, _, _) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "start",
+            "it_0123456789",
+            "--force",
+            "--capacity-override",
+            "r",
+        ],
+    );
+    assert_eq!(code, 2);
+}
+
+/// R13.6: the `--force` help text.
+#[test]
+fn force_help_text() {
+    let (d, fakes, _, _) = start_world("start-force-help");
+    let out = expect(&d, &fakes, &[], &["item", "start", "--help"], 0);
+    assert!(
+        out.contains(
+            "Start even when the in-progress item limit is reached. Use only on clear human \
+             instruction, an urgent request or a blocker. Recorded in the item history with you \
+             as the actor."
+        ),
+        "{out}"
+    );
+}
+
+/// R13.9: two starts of different items at one below the limit: exactly one `worker-start`,
+/// the other exits 22 at the check.
+#[test]
+fn concurrent_starts_respect_limit() {
+    let (d, fakes, orca, main) = start_world("start-limit-race");
+    expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+    let (a, b) = (planned(&d, &fakes, "One"), planned(&d, &fakes, "Two"));
+    let fixture = receipt_fixture("ready.json");
+    let cfg = format!(
+        "sleep-ms 3000\n{}\t{f}\t0\n{}\t{f}\t0\n",
+        worker_argv(&a, "One", &main, 1),
+        worker_argv(&b, "Two", &main, 1),
+        f = fixture.display()
+    );
+    std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
+    let env = fm_env(&d, Some(&orca));
+    let (x, y) = std::thread::scope(|s| {
+        let one = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &a]));
+        let two = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &b]));
+        (one.join().unwrap(), two.join().unwrap())
+    });
+    let mut codes = [x.0, y.0];
+    codes.sort_unstable();
+    assert_eq!(codes, [0, 22], "{x:?} {y:?}");
+    let loser = if x.0 == 22 { &x } else { &y };
+    assert!(
+        loser.2.contains("In-progress item limit reached (1/1)"),
+        "{loser:?}"
+    );
+    assert_eq!(orca_starts(&orca).len(), 1);
+}
+
+/// D17, R5.6: the check passed and `worker-start` ran, then the limit was lowered: the record
+/// phase is refused `CapacityFull`, exit 21, and the retry line carries `--force`. The refused
+/// record keeps no lease (the count is the other item only) and the item is unchanged.
+#[test]
+fn record_phase_capacity_full_exits_21_with_force_hint() {
+    let (d, fakes, orca, main) = start_world("start-record-full");
+    let first = planned(&d, &fakes, "Full");
+    expect(&d, &fakes, &[], &["limit", "set", "2"], 0);
+    let env = fm_env(&d, Some(&orca));
+    let (code, _, err) = run(&d, &fakes, &env, &record_only(&first, CTX, &handle(WORKER)));
+    assert_eq!(code, 0, "{err}");
+    let id = planned(&d, &fakes, "Late");
+    let cfg = format!(
+        "sleep-ms 3000\n{}\t{}\t0\n",
+        worker_argv(&id, "Late", &main, 1),
+        receipt_fixture("ready.json").display()
+    );
+    std::fs::write(orca.parent().unwrap().join("fake-orca.cfg"), cfg).unwrap();
+    let (code, out, err) = std::thread::scope(|s| {
+        let start = s.spawn(|| run(&d, &fakes, &env, &["item", "start", &id]));
+        // The check passed once its lease counts; lower the limit while `worker-start` sleeps.
+        while expect(&d, &fakes, &[], &["limit"], 0) != "in-progress: 2/2\n" {
+            assert!(!start.is_finished(), "start ended before its lease showed");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        expect(&d, &fakes, &[], &["limit", "set", "1"], 0);
+        start.join().unwrap()
+    });
+    assert_eq!(code, 21, "{out}{err}");
+    assert_eq!(orca_starts(&orca).len(), 1);
+    let rec: Value =
+        serde_json::from_slice(&std::fs::read(receipt_fixture("ready.json")).unwrap()).unwrap();
+    let r = &rec["result"];
+    let retry = format!(
+        "pernix item start {id} --dispatch {} --task {} --handle {} --force",
+        r["dispatchId"].as_str().unwrap(),
+        r["taskId"].as_str().unwrap(),
+        r["terminal"].as_str().unwrap()
+    );
+    assert!(err.contains("worker started, not recorded"), "{err}");
+    assert!(err.contains(&format!("record it with: {retry}\n")), "{err}");
+    assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
+    assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
+}

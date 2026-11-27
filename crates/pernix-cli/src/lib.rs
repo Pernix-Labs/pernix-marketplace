@@ -10,10 +10,12 @@ pub mod http;
 pub mod line;
 pub mod login;
 pub mod media;
+pub mod orca_write;
 pub mod out;
 pub mod run;
 pub mod sig;
 pub mod spawn;
+pub mod start;
 mod svc;
 pub mod watch;
 
@@ -39,6 +41,10 @@ pub struct Env {
     pub username: Option<OsString>,
     /// Recording fake service manager dir (tests; refused by live builds, DS2).
     pub pernix_svc_fake: Option<OsString>,
+    /// Fake `orca` for tests; honoured only by fake-feature builds (D7).
+    pub pernix_test_orca: Option<OsString>,
+    /// `worker-start` kill bound in ms for tests; honoured only by fake-feature builds.
+    pub pernix_test_kill_ms: Option<OsString>,
 }
 
 impl Env {
@@ -60,6 +66,8 @@ impl Env {
             userdomain: var("USERDOMAIN"),
             username: var("USERNAME"),
             pernix_svc_fake: var("PERNIX_SVC_FAKE"),
+            pernix_test_orca: var("PERNIX_TEST_ORCA"),
+            pernix_test_kill_ms: var("PERNIX_TEST_KILL_MS"),
         }
     }
 }
@@ -100,6 +108,11 @@ where
     };
     if let cli::Cmd::Watch(w) = &cli.cmd {
         return run::watch(w, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Item(cli::Item::Start(s)) = &cli.cmd
+        && start::spawns(s)
+    {
+        return start::run(s, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

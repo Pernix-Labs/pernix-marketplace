@@ -222,7 +222,11 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).expect("bin dir");
     let cli = bin.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(built, &cli).expect("copy fake-orca");
+    // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+    let _ = std::fs::remove_file(&cli); // a stale link must not become a copy onto itself
+    std::fs::hard_link(&built, &cli)
+        .or_else(|_| std::fs::copy(&built, &cli).map(drop))
+        .expect("link fake-orca");
     std::fs::write(bin.join("fake-orca.cfg"), "").expect("fake-orca.cfg");
     cli
 }
@@ -263,7 +267,7 @@ pub async fn ci_item(h: &Client, a: &Client) -> String {
     let steps = [
         (
             h,
-            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             h,
@@ -313,6 +317,48 @@ pub fn fake_gh(dir: &Path, cfg: &str, git: &GitEnv) -> Arc<dyn GitHub> {
     Arc::new(GhCli::new(Some(fake_gh_exe()), &env))
 }
 
+pub fn catalog_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/orca/catalog")
+        .join(name)
+}
+
+pub fn serve_catalog(fixtures: &Path, agents: &[&str], models: &[(&str, &[&str])]) {
+    use serde_json::json;
+    let installed = json!({"agents": agents,
+        "settings": {"disabledTuiAgents": [], "defaultTuiAgent": agents.first()}});
+    let rows: Vec<_> = models
+        .iter()
+        .enumerate()
+        .map(|(i, (id, efforts))| {
+            let e: Vec<_> = efforts.iter().map(|v| json!({"value": v})).collect();
+            json!({"id": id, "label": id, "isDefault": i == 0, "efforts": e})
+        })
+        .collect();
+    let catalog = json!({"origin": "saved", "complete": true, "models": rows});
+    std::fs::write(
+        fixtures.join("preflight.installedAgents.json"),
+        installed.to_string(),
+    )
+    .expect("installed agents");
+    std::fs::write(
+        fixtures.join("agentSession.modelCatalog.json"),
+        catalog.to_string(),
+    )
+    .expect("model catalog");
+}
+
+fn seed_matrix(data: &Path, fixtures: &Path) {
+    std::fs::create_dir_all(data).expect("data dir");
+    std::fs::copy(catalog_fixture("last-good.json"), data.join("agents.json")).expect("seed");
+    let lmh: &[&str] = &["low", "medium", "high"];
+    serve_catalog(
+        fixtures,
+        &["claude"],
+        &[("opus-5.5", lmh), ("sonnet-5.5", lmh)],
+    );
+}
+
 /// One daemon over scratch state. `new` prepares, `start` runs, drop stops it.
 pub struct Daemon {
     pub clock: Arc<TestClock>,
@@ -346,6 +392,7 @@ impl Daemon {
         let fake = FakeRuntime::start(&fixtures);
         let orca_cli = fake_orca(&scratch.root);
         let data = scratch.root.join("data");
+        seed_matrix(&data, &fixtures);
         let gh_dir = scratch.root.join("gh");
         let github = fake_gh(&gh_dir, GH_FAIL, &scratch.git_env());
         Daemon {

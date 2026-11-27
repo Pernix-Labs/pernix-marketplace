@@ -12,6 +12,7 @@ import type { MoveArgs } from "./MoveArgs";
 import type { NewAttachment } from "./NewAttachment";
 import type { NewPost } from "./NewPost";
 import type { PrVerdict } from "./PrVerdict";
+import type { RestartArgs } from "./RestartArgs";
 import type { Stage } from "./Stage";
 import type { StartArgs } from "./StartArgs";
 import type { Until } from "./Until";
@@ -31,4 +32,4 @@ hash: string, via: Via, quote: string | null, } | { "kind": "add-note", target: 
 /**
  * Index into `QaState.runs`.
  */
-run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: string, ci: Ci, checks?: Array<Check>, runUrl?: string, } | { "kind": "record-conflict", conflict: boolean, } | { "kind": "record-merged", sha: string, } | { "kind": "record-verdict", verdict: PrVerdict, } | { "kind": "record-cleanup", fates: Array<WorktreeFate>, } | { "kind": "end-assignment", reason: EndReason, cause: string | null, } | { "kind": "pause", sha: string | null, note: string | null, } | { "kind": "resume" } | { "kind": "record-ruling", quote: string, };
+run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: string, ci: Ci, checks?: Array<Check>, runUrl?: string, } | { "kind": "record-conflict", conflict: boolean, } | { "kind": "record-merged", sha: string, } | { "kind": "record-verdict", verdict: PrVerdict, } | { "kind": "record-cleanup", fates: Array<WorktreeFate>, } | { "kind": "end-assignment", reason: EndReason, cause: string | null, } | { "kind": "pause", sha: string | null, note: string | null, } | { "kind": "resume" } | { "kind": "record-ruling", quote: string, } | { "kind": "request-start" } | { "kind": "cancel-start-request", reason: string | null, } | { "kind": "restart" } & RestartArgs;

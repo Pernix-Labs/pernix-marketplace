@@ -14,7 +14,8 @@ use crate::route::{self, OrcaState, Reason, Route};
 use crate::schedule::{self, Due, Schedule};
 use crate::schema::{self, Built, Check, Scratch, key_hash};
 use crate::snapshot::{
-    Agent, BlockedSource, Partial, Path, Run, Section, Sections, Snapshot, Status, Terminal,
+    Agent, AgentModels, BlockedSource, CatalogMiss, CatalogModel, Partial, Path, Run, Section,
+    Sections, Snapshot, Status, Terminal,
 };
 use crate::{CliEnv, Config, Timeouts};
 
@@ -52,6 +53,44 @@ const MAX_PAGES: u32 = 20;
 const ROWS_HINT: usize = 1024;
 const SHOWS_HINT: usize = 64;
 const CURSOR_CAP: usize = 1024;
+/// Catalog calls per round: agents of the latest installed list, at most this many (C13).
+const MAX_AGENTS: usize = 16;
+
+/// One agent's catalog read this round.
+enum CatalogGot {
+    /// Same answer (or same miss) as last round.
+    Same,
+    Models(Box<[CatalogModel]>),
+    Miss(CatalogMiss),
+}
+
+/// D22 cause of a failed catalog read.
+fn miss_of(kind: ErrorKind) -> CatalogMiss {
+    match kind {
+        ErrorKind::Remote { code, message } => CatalogMiss::Refused { code, message },
+        ErrorKind::Connect(_) | ErrorKind::Timeout | ErrorKind::Discovery(_) => {
+            CatalogMiss::Unreachable
+        }
+        _ => CatalogMiss::Shape,
+    }
+}
+
+/// Round signature of a miss (an answer's is its row hashes in Orca order).
+fn miss_sig(m: &CatalogMiss) -> u64 {
+    let mut h = DefaultHasher::new();
+    match m {
+        CatalogMiss::Refused { code, message } => {
+            h.write_u8(1);
+            h.write(code.as_bytes());
+            h.write_u8(0xff);
+            h.write(message.as_bytes());
+        }
+        CatalogMiss::Shape => h.write_u8(2),
+        CatalogMiss::Incomplete => h.write_u8(3),
+        CatalogMiss::Unreachable => h.write_u8(4),
+    }
+    h.finish()
+}
 
 /// `terminal.show` gate state for one agent terminal (design "Tick flow" step 3).
 #[derive(Clone, Copy, Debug)]
@@ -207,6 +246,7 @@ fn sections_of(m: Method) -> Sections {
         Method::RunList => Sections::RUNS,
         Method::RepoList => Sections::REPOS,
         Method::ProjectList => Sections::PROJECTS,
+        Method::AgentsInstalled | Method::ModelCatalog => Sections::CATALOG,
     }
 }
 
@@ -223,6 +263,7 @@ fn section_meta(s: &Snapshot, m: Method) -> (Path, Option<u64>) {
         Method::RunList => (s.runs.path, s.runs.read_at),
         Method::RepoList => (s.repos.path, s.repos.read_at),
         Method::ProjectList => (s.projects.path, s.projects.read_at),
+        Method::AgentsInstalled | Method::ModelCatalog => (s.catalog.path, s.catalog.read_at),
     }
 }
 
@@ -297,6 +338,8 @@ pub struct Reader {
     /// Next `runList` read is a full re-read (start, re-probe) that replaces the section.
     runs_full: bool,
     shows: Vec<ShowEntry>,
+    /// `(key_hash(agent id), round signature)` per catalog entry, installed-list order.
+    cat: Vec<(u64, u64)>,
     /// Last CLI `status` kept-field hash and its `reachable`.
     cli_status: Option<(u64, bool)>,
     /// Unavailable reason and since (R8.1).
@@ -352,6 +395,7 @@ impl Reader {
             run_meta: Vec::with_capacity(ROWS_HINT),
             runs_full: true,
             shows: Vec::with_capacity(SHOWS_HINT),
+            cat: Vec::with_capacity(MAX_AGENTS),
             cli_status: None,
             down: None,
             last_read: None,
@@ -418,6 +462,8 @@ impl Reader {
             if has(Tier::T2b) {
                 changed.insert(self.read(Method::RepoList, now_ms));
                 changed.insert(self.read(Method::ProjectList, now_ms));
+                changed.insert(self.read(Method::AgentsInstalled, now_ms));
+                changed.insert(self.read_models(now_ms));
             }
         }
         changed.insert(self.side);
@@ -644,8 +690,19 @@ impl Reader {
             }
             Built::Repos(r) => put(&mut s.repos, Arc::from(r), a, path, None, now_ms),
             Built::Projects(p) => put(&mut s.projects, Arc::from(p), a, path, None, now_ms),
-            // Paged and CLI status results are stored by their own readers.
-            Built::Workers(_) | Built::Runs(_) | Built::Show | Built::CliStatus { .. } => {}
+            // Catalogs follow in `read_models`, which drops entries of agents no longer listed.
+            Built::Installed(agents) => {
+                Arc::make_mut(&mut s.catalog.rows).agents = agents;
+                s.catalog.hashes = a.into();
+                s.catalog.read_at = Some(now_ms);
+                s.catalog.path = path;
+            }
+            // Paged, CLI status and catalog results are stored by their own readers.
+            Built::Workers(_)
+            | Built::Runs(_)
+            | Built::Show
+            | Built::CliStatus { .. }
+            | Built::Models(_) => {}
         }
         if reprobe {
             self.reprobe();
@@ -899,6 +956,135 @@ impl Reader {
         self.sched.set_hot(is_hot(&agents));
         s.agents.rows = Arc::from(agents);
         Sections::AGENTS
+    }
+
+    /// One saved-only `agentSession.modelCatalog` per listed agent (C13, F6). A failed read is that
+    /// agent's miss, never a route or state change, except a gone socket. Builds only on change.
+    fn read_models(&mut self, now_ms: u64) -> Sections {
+        let m = Method::ModelCatalog;
+        if self.sched.is_unavailable() {
+            return Sections::EMPTY;
+        }
+        // Off (no CLI path, R8.2): every listed agent misses as `Unreachable` (D22).
+        let off = self.routes[m.index()].next(m, now_ms).is_none();
+        let snap = Arc::clone(&self.snapshot);
+        let listed = &snap.catalog.rows.agents;
+        let agents = &listed[..listed.len().min(MAX_AGENTS)];
+        let mut got: [Option<CatalogGot>; MAX_AGENTS] = std::array::from_fn(|_| None);
+        let mut moved = agents.len() != self.cat.len();
+        let (mut down, mut reprobe) = (off, false);
+        let mut drops = None;
+        for (i, a) in agents.iter().enumerate() {
+            let read = if down {
+                Err(CatalogMiss::Unreachable)
+            } else {
+                match self.io.fetch(m, Path::Socket, false, Param::Agent(&a.id)) {
+                    Ok(g) => {
+                        reprobe |= g.runtime_changed;
+                        let res =
+                            schema::check(m, Path::Socket, g.result, &mut self.scratch, &snap);
+                        match res {
+                            Ok(c) => {
+                                drops = Some(c);
+                                if c.incomplete {
+                                    Err(CatalogMiss::Incomplete)
+                                } else {
+                                    let mut h = DefaultHasher::new();
+                                    for x in &self.scratch.a {
+                                        h.write_u64(*x);
+                                    }
+                                    let sig = h.finish();
+                                    let key = (key_hash(a.id.as_bytes()), sig);
+                                    if self.cat.get(i) == Some(&key) {
+                                        Ok((sig, CatalogGot::Same))
+                                    } else {
+                                        let built = match schema::build(m, Path::Socket, g.result) {
+                                            Ok(Built::Models(ms)) => CatalogGot::Models(ms),
+                                            _ => CatalogGot::Miss(CatalogMiss::Shape),
+                                        };
+                                        Ok((sig, built))
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                let miss = miss_of(e.kind.clone());
+                                self.errors[m.index()] = Some(e);
+                                Err(miss)
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let miss = miss_of(e.kind.clone());
+                        if socket_down(&e.kind) {
+                            down = true;
+                            self.failed(e, now_ms);
+                        } else {
+                            // One timeout per tick: the rest miss without waiting it out again.
+                            down |= e.kind == ErrorKind::Timeout;
+                            self.errors[m.index()] = Some(e);
+                        }
+                        Err(miss)
+                    }
+                }
+            };
+            if let Some(c) = drops.take() {
+                self.io.stats.drop(m, &c);
+            }
+            let (sig, g) = match read {
+                Ok(x) => x,
+                Err(miss) => (miss_sig(&miss), CatalogGot::Miss(miss)),
+            };
+            let key = (key_hash(a.id.as_bytes()), sig);
+            let g = match self.cat.get_mut(i) {
+                Some(k) if *k == key => CatalogGot::Same,
+                Some(k) => {
+                    *k = key;
+                    g
+                }
+                None => {
+                    self.cat.push(key);
+                    g
+                }
+            };
+            moved |= !matches!(g, CatalogGot::Same);
+            got[i] = Some(g);
+        }
+        self.cat.truncate(agents.len());
+        if reprobe {
+            self.reprobe();
+        }
+        if !moved {
+            return Sections::EMPTY;
+        }
+        let old = &snap.catalog.rows.models;
+        let prev = |id: &str| old.iter().find(|e| &*e.agent == id);
+        let models: Box<[AgentModels]> = agents
+            .iter()
+            .zip(got)
+            .map(|(a, g)| match g {
+                Some(CatalogGot::Models(models)) => AgentModels {
+                    agent: a.id.clone(),
+                    models,
+                    miss: None,
+                },
+                // Last round's models kept, marked with this round's cause.
+                Some(CatalogGot::Miss(miss)) => AgentModels {
+                    agent: a.id.clone(),
+                    models: prev(&a.id).map(|e| e.models.clone()).unwrap_or_default(),
+                    miss: Some(miss),
+                },
+                _ => prev(&a.id).cloned().unwrap_or_else(|| AgentModels {
+                    agent: a.id.clone(),
+                    models: Box::default(),
+                    miss: Some(CatalogMiss::Unreachable),
+                }),
+            })
+            .collect();
+        drop(snap);
+        let s = Arc::make_mut(&mut self.snapshot);
+        Arc::make_mut(&mut s.catalog.rows).models = models;
+        s.catalog.read_at = Some(now_ms);
+        Sections::CATALOG
     }
 
     /// `workerList` / `runList`: pages until done (socket) or one page per CLI slot (step 4).

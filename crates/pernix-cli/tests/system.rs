@@ -229,3 +229,51 @@ async fn system_ci_suffix_and_json() {
     assert!(line.contains(" mismatch 1"), "{text}");
     assert!(line.contains(" until "), "{text}");
 }
+
+#[test]
+fn system_plain_shows_matrix_mode() {
+    let (d, fakes) = world("cli-system-matrix", &[]);
+    common::agents_until(&d, &fakes, "orca");
+    let v = roundtrip!(
+        SystemStatus<'_>,
+        expect(&d, &fakes, &[], &["--json", "system"], 0)
+    );
+    assert_eq!(v["agents"]["source"], "orca", "{v}");
+    assert!(
+        v["agents"]["reason"].is_null() && v["agents"]["readAt"].is_i64(),
+        "{v}"
+    );
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("agents  "))
+        .expect(&text);
+    assert!(
+        line.starts_with("agents  orca  read ") && line.ends_with(" ago"),
+        "{line}"
+    );
+
+    let (d, fakes) = common::world_with("cli-system-fallback", &[], common::refuse_catalog);
+    common::agents_until(&d, &fakes, "agents-only");
+    let v = roundtrip!(
+        SystemStatus<'_>,
+        expect(&d, &fakes, &[], &["--json", "system"], 0)
+    );
+    let a = &v["agents"];
+    assert_eq!(a["source"], "agents-only", "{v}");
+    assert_eq!(
+        a["reason"],
+        common::refused_reason("claude").as_str(),
+        "{v}"
+    );
+    let text = expect(&d, &fakes, &[], &["system"], 0);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("agents  "))
+        .expect(&text);
+    assert!(line.starts_with("agents  agents-only  read "), "{line}");
+    assert!(
+        line.ends_with(&format!(" ago  {}", common::refused_reason("claude"))),
+        "{line}"
+    );
+}

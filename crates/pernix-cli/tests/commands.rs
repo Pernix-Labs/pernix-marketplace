@@ -167,7 +167,9 @@ fn every_form_happy_path_and_rejection() {
     w.ok(h, &["item", "edit", &x, "--type", "one-off"]);
     w.ok(
         h,
-        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     w.ok(h, &["item", "dep", "add", &x, &y, "--until", "merge"]);
     w.ok(h, &["item", "dep", "rm", &x, &y]);
@@ -220,8 +222,10 @@ fn every_form_happy_path_and_rejection() {
     let v = w.ok(h, &["doc", "approve", &s, "requirements"]);
     assert_eq!(v["itemView"]["docs"][0]["gate"], "approved", "{v}");
 
-    // Planned, started, paused, resumed.
+    // Planned, start requested and cancelled, started, paused, resumed.
     w.ok(h, &["item", "move", &x, "--to", "planned"]);
+    w.ok(h, &["item", "request-start", &x]);
+    w.ok(h, &["item", "cancel-start", &x, "--reason", "not yet"]);
     let ha = handle(A);
     w.ok(
         h,
@@ -240,7 +244,7 @@ fn every_form_happy_path_and_rejection() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     w.ok(h, &["item", "pause", &x, "--note", "lunch"]);
@@ -931,7 +935,9 @@ fn review_record_findings_flag() {
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(
         None,
-        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     w.ok(None, &["item", "move", &x, "--to", "planned"]);
     let ha = handle(A);
@@ -952,7 +958,7 @@ fn review_record_findings_flag() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     w.ok(a, &["item", "branch", &x, "feat/findings"]);
@@ -1031,7 +1037,9 @@ fn qa_case_review_case_flag() {
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(
         None,
-        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     w.ok(None, &["item", "move", &x, "--to", "planned"]);
     let ha = handle(A);
@@ -1052,7 +1060,7 @@ fn qa_case_review_case_flag() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     w.ok(a, &["item", "branch", &x, "feat/cases"]);
@@ -1140,7 +1148,9 @@ fn item_show_json_equals_http() {
     w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
     w.ok(
         None,
-        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     w.ok(None, &["item", "move", &x, "--to", "planned"]);
     let ha = handle(A);
@@ -1161,7 +1171,7 @@ fn item_show_json_equals_http() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     // Past the read baseline (daemon start on a frozen clock): the agent's post is unread.

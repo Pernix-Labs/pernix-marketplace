@@ -3,8 +3,9 @@
 use std::borrow::Cow;
 
 use pernix_model::wire::{
-    CiRecState, CiStatusView, CliRouted, DaemonInfo, MethodReason, OrcaStateView, OrcaView,
-    ProjectRow, ReadPath, RepoRow, RepoState as RepoStateView, SectionAge, SyncView, SystemStatus,
+    CiRecState, CiStatusView, CliRouted, DaemonInfo, MatrixStatusView, MethodReason, OrcaStateView,
+    OrcaView, ProjectRow, ReadPath, RepoRow, RepoState as RepoStateView, SectionAge, SyncView,
+    SystemStatus,
 };
 use pernix_orca::{Method, OrcaState, Path, Reason, Sections};
 
@@ -147,6 +148,12 @@ pub fn build<'a>(
                 })
                 .collect(),
         ),
+        agents: Some(MatrixStatusView {
+            source: crate::catalog::source(core.matrix().source),
+            read_at: core.matrix().read_at,
+            reason: core.matrix().reason.as_deref().map(Cow::Borrowed),
+        }),
+        in_progress: Some(core.in_progress_view()),
     }
 }
 
@@ -260,6 +267,8 @@ fn method_word(m: Method) -> &'static str {
         Method::RunList => "run-list",
         Method::RepoList => "repo-list",
         Method::ProjectList => "project-list",
+        Method::AgentsInstalled => "agents-installed",
+        Method::ModelCatalog => "model-catalog",
         Method::CliStatus => "cli-status",
     }
 }

@@ -13,7 +13,7 @@ use crate::pr::PrState;
 use crate::qa::QaState;
 use crate::review::ReviewState;
 use crate::status::{ItemType, Skips, Status};
-use crate::text::{AgentName, GitSha, ModelName, ProjectKey, RepoKey};
+use crate::text::{AgentName, GitSha, InlineStr, ModelName, ProjectKey, RepoKey};
 use crate::thread::Thread;
 use crate::time::Millis;
 
@@ -56,6 +56,15 @@ pub struct Item {
     pub relates_to: Box<[ItemId]>,
     pub outcome: Option<Outcome>,
     pub history: History,
+    pub start_request: Option<StartRequest>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartRequest {
+    pub by: ActorRef,
+    pub at: Millis,
+    /// Restart of the open assignment (Q7 b1).
+    pub restart: bool,
 }
 
 /// `Agent(i)` indexes `Item.actors`.
@@ -69,13 +78,63 @@ pub enum Assignee {
     Agent(u16),
 }
 
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+// Effort value Orca lists for a model (ruling R-3b): 1-16 bytes `[a-z0-9-]`. `low`, `medium`,
+// `high` always parse to their named variant, never `Other`. Plain comments: a doc comment
+// would land in the generated `Effort.ts`.
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export_to = "web/src/api/", type = "string")
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effort {
     Low,
     Medium,
     High,
+    Other(OtherEffort),
+}
+
+/// Private field: only `Effort::parse` builds one, so it never holds `low`, `medium` or `high`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OtherEffort(InlineStr<16>);
+
+impl Effort {
+    /// `None` unless 1-16 bytes of `[a-z0-9-]`.
+    pub fn parse(s: &str) -> Option<Self> {
+        let ok = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+        if s.is_empty() || !s.bytes().all(ok) {
+            return None;
+        }
+        Some(match s {
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "high" => Self::High,
+            _ => Self::Other(OtherEffort(InlineStr::new(s)?)),
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Other(v) => v.0.as_str(),
+        }
+    }
+}
+
+impl Serialize for Effort {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Effort {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = <std::borrow::Cow<'de, str>>::deserialize(d)?;
+        Self::parse(&s)
+            .ok_or_else(|| serde::de::Error::custom("invalid effort: 1-16 bytes of [a-z0-9-]"))
+    }
 }
 
 /// `isBlockedBy` edge (R7.1). Resolved when `target` is Done.

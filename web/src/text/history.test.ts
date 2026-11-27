@@ -98,6 +98,8 @@ const ops = variants<Op>()(
   { override: { of: { "round-cap": "code-review" }, reason: "r" } },
   { ruling: { quote: "go" } },
   { lww: { wonAt: 1, lostAt: 0, itemMd: "", state: "" } },
+  { "start-requested": { agent: "claude", model: "opus-5.5", restart: false } },
+  { "start-request-cancelled": { reason: "Wrong model" } },
 );
 true satisfies Covers<Op, typeof ops>;
 
@@ -124,6 +126,18 @@ test("design strings (03 History)", () => {
   expect(opText(ops[3], view)).toBe("Assigned opencode · gpt-5.5");
   expect(opText({ "assignment-ended": { index: 0, reason: "dropped" } }, view)).toBe(
     "Assignment of opencode was dropped",
+  );
+  expect(
+    opText({ "start-requested": { agent: "claude", model: "opus-5.5", restart: false } }, view),
+  ).toBe("Start requested for claude · opus-5.5");
+  expect(
+    opText({ "start-requested": { agent: "claude", model: "opus-5.5", restart: true } }, view),
+  ).toBe("Restart requested for claude · opus-5.5");
+  expect(opText({ "start-request-cancelled": { reason: "Wrong model" } }, view)).toBe(
+    "Start request cancelled: Wrong model",
+  );
+  expect(opText({ "start-request-cancelled": { reason: null } }, view)).toBe(
+    "Start request cancelled",
   );
   expect(actorText("human")).toBe("you");
   expect(actorText("system")).toBe("system");

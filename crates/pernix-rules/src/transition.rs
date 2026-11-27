@@ -2,10 +2,10 @@
 //! effects (R3, R5, R12.1, R12.4, design D11, D12).
 
 use pernix_model::{
-    Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, Ci, CommandKind,
-    CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs, Op, Outcome,
-    OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role, RowId, RuleError,
-    Skips, Stage, StartArgs, StartAssignee, Status,
+    Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
+    CommandKind, CreateItem, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType, MoveArgs,
+    Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase, ReviewRound, Role,
+    RowId, RuleError, Skips, Stage, StartArgs, StartAssignee, Status,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -17,7 +17,7 @@ use crate::table::{
     AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
     row_by_id,
 };
-use crate::{deps, fields};
+use crate::{deps, fields, matrix};
 
 /// T1/T2: a new item in Draft or Planned.
 pub fn create<B: Board>(
@@ -66,7 +66,13 @@ pub fn create<B: Board>(
                     pass(!cmd.description.trim().is_empty(), F::DescriptionMissing)
                 }
                 Pre::AgentSet => pass(cmd.agent.is_some(), F::AgentMissing),
-                Pre::ModelSet => pass(cmd.model.is_some(), F::ModelMissing),
+                Pre::ModelSet => pass(
+                    cmd.model.is_some()
+                        || !cmd
+                            .agent
+                            .is_some_and(|a| ctx.board.matrix().model_required(a.as_str())),
+                    F::ModelMissing,
+                ),
                 Pre::HumanQuote => pass(human || cmd.quote.is_some(), F::QuoteRequired),
                 _ => None,
             };
@@ -74,6 +80,15 @@ pub fn create<B: Board>(
         }),
     )
     .map_err(RuleError::Preconditions)?;
+    ctx.board
+        .matrix()
+        .check(
+            cmd.agent.as_ref().map(|a| a.as_str()),
+            cmd.model.as_ref().map(|m| m.as_str()),
+            cmd.effort,
+            false,
+        )
+        .map_err(|f| matrix::refusal(row.id, f))?;
     // Commit builds a provisional item, then deps and skips run through the same checks
     // as `add-dependency` / `set-skips` on it (R13.2); any error drops it before minting.
     let fp = fingerprint(&cmd);
@@ -139,6 +154,7 @@ pub fn create<B: Board>(
         relates_to: cmd.relates_to,
         outcome: None,
         history,
+        start_request: None,
     };
     let st = Stamp {
         at: ctx.now,
@@ -223,7 +239,7 @@ pub fn commit_move(item: &mut Item, plan: MovePlan, a: MoveArgs, st: &Stamp) {
 #[derive(Clone, Copy, Debug)]
 pub struct StartPlan {
     row: RowId,
-    to: Status,
+    pub(crate) to: Status,
     overridden: bool,
 }
 
@@ -231,6 +247,22 @@ pub struct StartPlan {
 pub fn check_start<B: Board>(
     item: &Item,
     a: &StartArgs,
+    by: &By<'_>,
+    ctx: &Ctx<'_, B>,
+) -> Result<StartPlan, RuleError> {
+    let (kind, receipt) = match &a.assignee {
+        StartAssignee::Human => (AssigneeKind::Human, None),
+        StartAssignee::Agent(s) => (AssigneeKind::Agent, Some(s)),
+    };
+    start_checks(item, kind, receipt, a.capacity_override.as_deref(), by, ctx)
+}
+
+/// `Start` checks; `receipt` None skips the receipt checks (start dry run, C2).
+pub(crate) fn start_checks<B: Board>(
+    item: &Item,
+    kind: AssigneeKind,
+    receipt: Option<&AssignmentStart>,
+    capacity_override: Option<&str>,
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<StartPlan, RuleError> {
@@ -245,10 +277,6 @@ pub fn check_start<B: Board>(
             to,
         })?;
     actor_allowed(row, item, by.roles, Action::Start)?;
-    let kind = match &a.assignee {
-        StartAssignee::Human => AssigneeKind::Human,
-        StartAssignee::Agent(_) => AssigneeKind::Agent,
-    };
     // T4 "H only for human assignee", R12.2.
     if kind == AssigneeKind::Human && !by.roles.contains(Role::H) {
         return Err(RuleError::ActorNotAllowed {
@@ -259,7 +287,7 @@ pub fn check_start<B: Board>(
     if open_assignment(item).is_some() {
         return Err(RuleError::AssignmentOpen);
     }
-    if let StartAssignee::Agent(s) = &a.assignee {
+    if let Some(s) = receipt {
         check_worktree_path(&s.worktree)?;
         // Store keys assignment snapshots by dispatch id (P3 store D7).
         if item.assignments.iter().any(|r| r.dispatch == s.dispatch) {
@@ -268,19 +296,19 @@ pub fn check_start<B: Board>(
             });
         }
     }
-    if let Some(r) = &a.capacity_override {
+    if let Some(r) = capacity_override {
         check_reason(r)?;
     }
     let input = MoveInput {
         assignee: Some(kind),
-        capacity_override: a.capacity_override.is_some(),
+        capacity_override: capacity_override.is_some(),
         ..MoveInput::default()
     };
     evaluate(row, item, to, by.roles, &input, ctx.board, ctx.cap)
         .map_err(RuleError::Preconditions)?;
     let overridden = kind == AssigneeKind::Agent
-        && a.capacity_override.is_some()
-        && ctx.board.running(&item.repo) >= ctx.cap;
+        && capacity_override.is_some()
+        && ctx.board.in_progress() >= ctx.cap;
     Ok(StartPlan {
         row: row.id,
         to,
@@ -397,6 +425,8 @@ fn enter(
 ) {
     let from = item.status;
     item.status = to;
+    // Any status change ends a pending start request (R3.5, R3.6).
+    item.start_request = None;
     item.status_since = st.at;
     st.push(
         item,

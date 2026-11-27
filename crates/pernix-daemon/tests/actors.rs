@@ -162,7 +162,7 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     let h = human(&d, &session);
     for (k, n, claimed, want) in [("s1", A, true, false), ("s2", "00", false, true)] {
         let x = create(&h, k, "one-off", "Assigned").await;
-        let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"});
+        let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
         ok(&cmd(&h, &x, "m0", &am).await);
         ok(&cmd(&h, &x, "m1", &mv("planned")).await);
         let mut a = actor(n);

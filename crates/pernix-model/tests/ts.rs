@@ -11,11 +11,11 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
-    Applied, Board, BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView, EventsQuery,
-    Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead, Notes,
-    OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest,
-    Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken, Staged,
-    SystemStatus, WatchAck, WatchHello, WatchLine,
+    AgentMatrixView, Applied, Board, BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView,
+    EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
+    Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
+    RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
+    SetLimit, Staged, SystemStatus, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -39,6 +39,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         RepoRequest,
         LoginRequest,
         LoginsRequest,
+        SetLimit,
         CreateItem,
         CommandKind,
         Health<'static>,
@@ -66,6 +67,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ItemPath<'static>,
         MarkRead,
         ReadMark,
+        AgentMatrixView<'static>,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -276,7 +278,7 @@ fn write_main_era_fixture() {
     fs::write(path, render_fixture(&files)).unwrap();
 }
 
-/// R7.1: every main-era field keeps its name and type; every added field is `?:`.
+/// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at the end.
 #[test]
 fn generated_types_additive() {
     let old = fixture();
@@ -290,6 +292,32 @@ fn generated_types_additive() {
                 it.next();
                 continue;
             }
+            let grew = it.len() == 1
+                && it
+                    .peek()
+                    .and_then(|c| c.strip_suffix(';'))
+                    .is_some_and(|c| tok.strip_prefix(c).is_some_and(|r| r.starts_with(" | ")));
+            if grew {
+                it.next();
+                break;
+            }
+            // R-3b: a union of string literals may widen to `string` (accepts every old value).
+            let widened = it.peek().is_some_and(|c| {
+                let (Some((lhs, union)), Some(rhs)) =
+                    (c.split_once(" = "), tok.strip_suffix(" = string;"))
+                else {
+                    return false;
+                };
+                lhs == rhs
+                    && union.strip_suffix(';').is_some_and(|u| {
+                        u.split(" | ")
+                            .all(|v| v.len() > 1 && v.starts_with('"') && v.ends_with('"'))
+                    })
+            });
+            if widened {
+                it.next();
+                continue;
+            }
             let (head, _) = tok.split_once(": ").unwrap_or((tok, ""));
             assert!(
                 head.ends_with('?') && head[..head.len() - 1].chars().all(char::is_alphanumeric),
@@ -299,6 +327,11 @@ fn generated_types_additive() {
         let left: Vec<_> = it.collect();
         assert!(left.is_empty(), "{name}: lost or retyped {left:?}");
     }
+    let effort = new.get("Effort.ts").expect("Effort.ts");
+    assert!(
+        effort.iter().any(|l| l == "export type Effort = string;"),
+        "{effort:?}"
+    );
 }
 
 /// R7.2: the refusal unions and the action list equal the main-era lines.

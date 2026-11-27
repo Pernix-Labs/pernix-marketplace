@@ -1369,7 +1369,7 @@ fn ci_core(env: &Env, gh: &Arc<Scripted>) -> (Core, ItemId) {
     let steps = [
         (
             false,
-            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"}),
+            serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
         ),
         (
             false,
@@ -1543,4 +1543,280 @@ fn ci_targets_follow_roots_and_logins() {
     core.set_logins(&[]).unwrap();
     assert!(core.ci_due().is_none());
     assert!(core.ci_status(0).is_none());
+}
+
+// ---- start lease (D12, R5.5, R5.8, R5.9) and identity fill (C7) ----
+
+fn foreman(h: &str) -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle(h).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5.5").unwrap(),
+        foreman: true,
+    })
+}
+
+/// A Planned one-off with a matrix agent and model.
+fn planned(core: &mut Core, k: &str) -> ItemId {
+    let (id, _) = create(core, k, new_item(ItemType::OneOff, "Lease"));
+    for (n, kind) in [
+        serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        serde_json::json!({"kind": "move", "to": "planned", "reason": null, "quote": null, "supersededBy": null, "pr": null}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        human(core, id, &format!("{k}p{n}"), serde_json::from_value(kind).unwrap()).unwrap();
+    }
+    id
+}
+
+fn start_cmd(k: &str, dispatch: &str, worker: &str) -> Command {
+    start_cmd_model(k, dispatch, worker, "opus-5.5")
+}
+
+fn start_cmd_model(k: &str, dispatch: &str, worker: &str, model: &str) -> Command {
+    let kind = serde_json::json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": dispatch, "task": "task_00000000000a", "worktree": "/wt/a1",
+        "actor": {"handle": worker, "agent": "claude", "model": model, "foreman": false}}}});
+    Command {
+        key: key(k),
+        kind: serde_json::from_value(kind).unwrap(),
+    }
+}
+
+fn leased(
+    core: &mut Core,
+    id: ItemId,
+    cmd: Command,
+    actor: &Actor,
+    lease: Option<&str>,
+) -> Result<(), CoreError> {
+    let mut out = Vec::new();
+    core.command_leased(
+        id,
+        cmd,
+        actor,
+        Channel::CliTerminal,
+        lease,
+        &mut render(),
+        &mut out,
+    )
+}
+
+fn assignment_open<T: std::fmt::Debug>(r: &Result<T, CoreError>) {
+    assert!(
+        matches!(r, Err(CoreError::Rule(RuleError::AssignmentOpen))),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn start_lease_blocks_second_start() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "l1");
+    let (f, g) = (foreman("term_f1"), foreman("term_b2"));
+    let hf = parse_handle("term_f1").unwrap();
+    let token = core.lease_take(id, &hf).unwrap();
+    assert_eq!(token.len(), 16);
+    // A second check and a commands-route Start by another caller are both refused.
+    assignment_open(&core.lease_take(id, &parse_handle("term_b2").unwrap()));
+    let mut out = Vec::new();
+    assignment_open(&core.command(
+        id,
+        start_cmd("s1", "ctx_00000000000b", "term_c2"),
+        &g,
+        Channel::CliTerminal,
+        &mut render(),
+        &mut out,
+    ));
+    assignment_open(&leased(
+        &mut core,
+        id,
+        start_cmd("s2", "ctx_00000000000b", "term_c2"),
+        &g,
+        Some("0000000000000000"),
+    ));
+    // The holder records with its token; the lease is released after the command.
+    leased(
+        &mut core,
+        id,
+        start_cmd("s3", "ctx_00000000000a", "term_c1"),
+        &f,
+        Some(&token),
+    )
+    .unwrap();
+    assert_eq!(item(&mut core, id, &Actor::Human)["status"], "in-progress");
+    core.lease_take(id, &parse_handle("term_b2").unwrap())
+        .unwrap();
+}
+
+#[test]
+fn start_lease_expires() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "l1");
+    let (hf, hg) = (
+        parse_handle("term_f1").unwrap(),
+        parse_handle("term_b2").unwrap(),
+    );
+    core.lease_take(id, &hf).unwrap();
+    env.clock.0.fetch_add(
+        i64::try_from(pernix_engine::lease::START_LEASE.as_millis()).unwrap() - 1,
+        Ordering::Relaxed,
+    );
+    assignment_open(&core.lease_take(id, &hg));
+    env.clock.0.fetch_add(1, Ordering::Relaxed);
+    core.lease_take(id, &hg).unwrap();
+    // Release by holder and by token; an unknown or expired lease is a no-op.
+    core.lease_release(id, pernix_engine::lease::LeaseRef::Holder(&hf));
+    assignment_open(&core.lease_take(id, &hf));
+    core.lease_release(id, pernix_engine::lease::LeaseRef::Holder(&hg));
+    let t = core.lease_take(id, &hf).unwrap();
+    core.lease_release(
+        id,
+        pernix_engine::lease::LeaseRef::Token("ffffffffffffffff"),
+    );
+    assignment_open(&core.lease_take(id, &hg));
+    core.lease_release(id, pernix_engine::lease::LeaseRef::Token(&t));
+    core.lease_take(id, &hg).unwrap();
+}
+
+#[test]
+fn lease_freed_after_holder_crash() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "l1");
+    let g = foreman("term_b2");
+    // The holder's CLI dies after the check: no record, no abort.
+    core.lease_take(id, &parse_handle("term_f1").unwrap())
+        .unwrap();
+    assignment_open(&leased(
+        &mut core,
+        id,
+        start_cmd("s1", "ctx_00000000000b", "term_c2"),
+        &g,
+        None,
+    ));
+    assert_eq!(item(&mut core, id, &Actor::Human)["status"], "planned");
+    env.clock.0.fetch_add(
+        i64::try_from(pernix_engine::lease::START_LEASE.as_millis()).unwrap(),
+        Ordering::Relaxed,
+    );
+    leased(
+        &mut core,
+        id,
+        start_cmd("s2", "ctx_00000000000b", "term_c2"),
+        &g,
+        None,
+    )
+    .unwrap();
+    assert_eq!(item(&mut core, id, &Actor::Human)["status"], "in-progress");
+}
+
+#[test]
+fn identity_from_open_record() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "l1");
+    assert_eq!(core.assignee_identity("term_c1"), None);
+    // A commands-route Start may name a model other than the item's: the record wins.
+    leased(
+        &mut core,
+        id,
+        start_cmd_model("s1", "ctx_00000000000a", "term_c1", "sonnet-5.5"),
+        &foreman("term_f1"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(item(&mut core, id, &Actor::Human)["model"], "opus-5.5");
+    let (a, m) = core.assignee_identity("term_c1").unwrap();
+    assert_eq!((a.as_str(), m.as_str()), ("claude", "sonnet-5.5"));
+    assert_eq!(core.assignee_identity("term_f1"), None);
+    // Ended: no longer the assignee.
+    human(
+        &mut core,
+        id,
+        "e1",
+        serde_json::from_value(
+            serde_json::json!({"kind": "end-assignment", "reason": "done", "cause": null}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(core.assignee_identity("term_c1"), None);
+}
+
+#[test]
+fn start_commit_releases_lease_on_any_path() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "l1");
+    let f = foreman("term_f1");
+    core.lease_take(id, &parse_handle("term_f1").unwrap())
+        .unwrap();
+    // The holder starts through the plain commands route, not `command_leased`.
+    let mut out = Vec::new();
+    core.command(
+        id,
+        start_cmd("s1", "ctx_00000000000a", "term_c1"),
+        &f,
+        Channel::CliTerminal,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap();
+    core.lease_take(id, &parse_handle("term_b2").unwrap())
+        .unwrap();
+}
+
+/// R3.8: a pending request shows in the item view and raises `waiting: foreman`; cancel clears both.
+#[test]
+fn pending_request_in_view_and_flags() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let id = planned(&mut core, "q1");
+    env.tick();
+    let at = env.clock.now().0;
+    run(
+        &mut core,
+        id,
+        "rq",
+        CommandKind::RequestStart,
+        &foreman("term_f1"),
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    let foreman_flag = |v: &Value| {
+        v["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "waiting-foreman")
+            .cloned()
+    };
+    let v = item(&mut core, id, &Actor::Human);
+    let by = v["history"].as_array().unwrap().last().unwrap()["actor"].clone();
+    assert_eq!(
+        v["startRequest"],
+        serde_json::json!({"by": by, "at": at, "restart": false})
+    );
+    assert_eq!(
+        foreman_flag(&v),
+        Some(
+            serde_json::json!({"kind": "waiting-foreman", "reason": "start-requested", "raisedAt": at})
+        )
+    );
+    env.tick();
+    human(
+        &mut core,
+        id,
+        "cx",
+        CommandKind::CancelStartRequest { reason: None },
+    )
+    .unwrap();
+    let v = item(&mut core, id, &Actor::Human);
+    assert_eq!(v.get("startRequest"), None);
+    assert_eq!(foreman_flag(&v), None);
 }

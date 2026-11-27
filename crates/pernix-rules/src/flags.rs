@@ -12,7 +12,7 @@ use crate::table::{live_pr, open_assignment};
 use crate::threads::{Turn, turn};
 
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
-const HEARTBEAT_GRACE: i64 = 300_000;
+pub const HEARTBEAT_GRACE: i64 = 300_000;
 
 /// Flags of `item` from the board, observations, running cap and `now` (R13.1).
 /// One flag per kind; when several reasons hold, the oldest `raised_at` wins.
@@ -53,7 +53,7 @@ pub fn flags<B: Board>(
             raise(K::Blocked, reason, item.status_since.max(d.added_at));
         }
     }
-    if item.status == Status::Planned && board.running(&item.repo) >= cap {
+    if item.status == Status::Planned && board.in_progress() >= cap {
         raise(K::Blocked, R::Capacity, item.status_since);
     }
 
@@ -136,6 +136,10 @@ pub fn flags<B: Board>(
         _ => {}
     }
 
+    if let Some((kind, reason, at)) = start_request_flag(item) {
+        raise(kind, reason, at);
+    }
+
     if let Some(rec) = open_assignment(item).and_then(|i| item.assignments.get(i)) {
         let due = Millis(rec.started.0.saturating_add(HEARTBEAT_GRACE));
         if now >= due && obs.last_heartbeat.is_none_or(|h| h < rec.started) {
@@ -147,6 +151,12 @@ pub fn flags<B: Board>(
     }
 
     set
+}
+
+/// Flag a pending start request raises (R3.8).
+fn start_request_flag(item: &Item) -> Option<(FlagKind, FlagReason, Millis)> {
+    let req = item.start_request?;
+    Some((FlagKind::WaitingForeman, FlagReason::StartRequested, req.at))
 }
 
 /// `until` gates the item's next gated move: start (incl. One-Off T5's implement

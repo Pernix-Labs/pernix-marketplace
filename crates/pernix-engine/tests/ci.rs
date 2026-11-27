@@ -242,7 +242,7 @@ fn push(sha: &str) -> Step {
 
 fn to_pr() -> Vec<Step> {
     vec![
-        human(json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5"})),
+        human(json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"})),
         human(json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"})),
         human(mv("planned", None)),
         human(
@@ -557,6 +557,8 @@ fn billing_all_fail_is_red_not_merge_ready() {
     assert_eq!(item.pr.as_ref().unwrap().ci, Ci::Red(RedCause::Own));
     let board = IndexBoard {
         index: core.index(),
+        matrix: core.matrix(),
+        in_progress: core.in_progress(),
     };
     let report = pernix_rules::merge_ready(&item, &board).unwrap_err();
     assert_eq!(report.primary, PreFailure::CiNotGreen);

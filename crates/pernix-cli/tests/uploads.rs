@@ -221,7 +221,9 @@ fn doc_review_and_qa_reports_upload_first() {
     let x = t.create("one-off");
     t.json(
         None,
-        &["item", "edit", &x, "--agent", "claude", "--model", "opus-5"],
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
     );
     t.json(None, &["item", "move", &x, "--to", "planned"]);
     let ha = handle(A);
@@ -242,7 +244,7 @@ fn doc_review_and_qa_reports_upload_first() {
             "--agent",
             "claude",
             "--model",
-            "opus-5",
+            "opus-5.5",
         ],
     );
     let head = "ab".repeat(20);

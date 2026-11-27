@@ -8,6 +8,9 @@
 //!
 //! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
 //! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set. Unknown argv exits 2.
+//!
+//! Argv holding `--spec-file <p>`: the file is copied to `fake-orca.spec`, `\tmode=<octal>` (unix)
+//! is appended to the log line, and rules match with `<p>` replaced by `@SPEC`.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -23,6 +26,19 @@ fn main() -> ExitCode {
     };
     let args: Vec<String> = env::args().skip(1).collect();
     let argv = args.join(" ");
+    let (key, spec) = rule_key(&args);
+    #[cfg(unix)]
+    let mut mode = String::new();
+    #[cfg(not(unix))]
+    let mode = String::new();
+    if let Some(p) = spec {
+        let _ = fs::copy(p, dir.join("fake-orca.spec"));
+        #[cfg(unix)]
+        if let Ok(m) = fs::metadata(p) {
+            use std::os::unix::fs::PermissionsExt;
+            mode = format!("\tmode={:o}", m.permissions().mode() & 0o777);
+        }
+    }
     let mut names: Vec<String> = env::vars_os()
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .collect();
@@ -35,7 +51,7 @@ fn main() -> ExitCode {
         let udp = env::var_os("ORCA_USER_DATA_PATH")
             .map(|v| format!("\t{}", v.to_string_lossy()))
             .unwrap_or_default();
-        let _ = writeln!(log, "{argv}\t{}{udp}", names.join(" "));
+        let _ = writeln!(log, "{argv}\t{}{udp}{mode}", names.join(" "));
     }
 
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();
@@ -46,7 +62,7 @@ fn main() -> ExitCode {
         } else if let Some(ms) = line.strip_prefix("sleep-ms ") {
             sleep_ms = ms.trim().parse().unwrap_or(0);
         } else if let Some((args, rest)) = line.split_once('\t')
-            && args == argv
+            && args == key
         {
             rule = rest.split_once('\t');
         }
@@ -72,5 +88,43 @@ fn main() -> ExitCode {
             eprintln!("fake-orca: {fixture}: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// Rule key: argv joined by spaces, the `--spec-file` value replaced by `@SPEC`; plus that value.
+fn rule_key(args: &[String]) -> (String, Option<&str>) {
+    let at = args.iter().position(|a| a == "--spec-file").map(|i| i + 1);
+    let spec = at.and_then(|i| args.get(i)).map(String::as_str);
+    let key = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| if Some(i) == at { "@SPEC" } else { a.as_str() })
+        .collect::<Vec<_>>()
+        .join(" ");
+    (key, spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rule_key;
+
+    fn key(args: &[&str]) -> (String, Option<String>) {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let (k, s) = rule_key(&args);
+        (k, s.map(str::to_owned))
+    }
+
+    #[test]
+    fn spec_file_value_matches_as_spec() {
+        assert_eq!(
+            key(&["a", "--spec-file", "/tmp/x/s.md", "--json"]),
+            (
+                "a --spec-file @SPEC --json".into(),
+                Some("/tmp/x/s.md".into())
+            )
+        );
+        assert_eq!(key(&["a", "--json"]), ("a --json".into(), None));
+        // a trailing flag with no value keeps the argv unchanged
+        assert_eq!(key(&["a", "--spec-file"]), ("a --spec-file".into(), None));
     }
 }

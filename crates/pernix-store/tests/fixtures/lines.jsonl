@@ -79,3 +79,6 @@
 {"k":"k1","fp":"00000000000000ff","at":"2026-11-17T08:40:02.113Z","a":"human","op":"ruling","quote":"do it"}
 {"k":"lww-0123456789abcdef","fp":"0000000000000000","at":"2026-11-17T08:40:02.113Z","a":"system","ch":"system","op":"lww","wonAt":"2026-11-17T08:40:02.113Z","lostAt":"2026-11-17T08:40:01.000Z","itemMd":"---\nid: it_3f9a01c2d4\n---\n","state":"{}\n"}
 {"k":"lww-0123456789abcdef","fp":"0000000000000000","at":"2026-11-23T14:05:00.000Z","a":"system","ch":"system","op":"lww","wonAt":"2026-11-23T14:05:00.000Z","lostAt":"2026-11-23T14:04:10.000Z","itemMd":"---\nid: it_3f9a01c2d4\nmachine: linux-09bc\n---\n","state":"{}\n","fields":["title","skip-qa"],"wonOn":"mac-7f3a","lostOn":"linux-09bc"}
+{"k":"k1","fp":"00000000000000ff","at":"2026-11-26T09:00:00.000Z","a":"human","ch":"ui","op":"start-requested","agent":"claude","model":"opus-5.5"}
+{"k":"k2","fp":"00000000000000ff","at":"2026-11-26T09:01:00.000Z","a":"human","ch":"ui","op":"start-request-cancelled","reason":"Wrong model"}
+{"k":"k3","fp":"00000000000000ff","at":"2026-11-26T09:02:00.000Z","a":"human","ch":"ui","op":"start-request-cancelled"}

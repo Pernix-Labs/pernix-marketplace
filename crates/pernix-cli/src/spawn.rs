@@ -63,6 +63,10 @@ const PASS_THROUGH: [&str; 7] = [
     "DBUS_SESSION_BUS_ADDRESS",
 ];
 const POLL: Duration = Duration::from_millis(10);
+/// [`run_inherit`] stdout cap, as `pernix_orca::cli::MAX_STDOUT` (private outside its fake builds).
+pub const MAX_STDOUT: u64 = 16 << 20;
+/// stderr kept by every run; the rest is drained unread.
+const MAX_STDERR: u64 = 1 << 20;
 
 /// Absolute path of `prog` from `PATH` entries only (Windows: `<name>.exe`).
 pub fn which(prog: Prog, env: &Env) -> Option<PathBuf> {
@@ -125,10 +129,25 @@ pub fn run(
         cmd.envs(GH_ENV);
     }
     cmd.envs(env_add.iter().copied());
+    collect(cmd, timeout, u64::MAX)
+}
+
+/// Runs `exe` with null stdin and the caller's env inherited (no `env_clear`: Orca's
+/// `worker-start` needs the caller's session, R4.5); stdout kept up to
+/// [`MAX_STDOUT`] bytes; killed after `timeout`.
+pub fn run_inherit(exe: &Path, args: &[&OsStr], timeout: Duration) -> io::Result<Output> {
+    let mut cmd = command(exe);
+    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    collect(cmd, timeout, MAX_STDOUT)
+}
+
+/// Spawns `cmd`, drains both pipes (stdout kept up to `cap` bytes, stderr up to
+/// [`MAX_STDERR`]), kills at `timeout`.
+fn collect(mut cmd: Command, timeout: Duration, cap: u64) -> io::Result<Output> {
     let mut child = cmd.spawn()?;
     // Pipes drain on threads so a chatty child cannot block on a full pipe before the deadline.
-    let out = drain(child.stdout.take());
-    let err = drain(child.stderr.take());
+    let out = drain(child.stdout.take(), cap);
+    let err = drain(child.stderr.take(), MAX_STDERR);
     let status = wait(&mut child, timeout);
     let stdout = out.join().unwrap_or_default();
     let stderr = err.join().unwrap_or_default();
@@ -139,11 +158,13 @@ pub fn run(
     })
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+/// Reads up to `cap` bytes, then discards the rest so the child never blocks on a full pipe.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>, cap: u64) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut p) = pipe {
-            let _ = p.read_to_end(&mut buf);
+            let _ = (&mut p).take(cap).read_to_end(&mut buf);
+            let _ = io::copy(&mut p, &mut io::sink());
         }
         buf
     })
@@ -212,6 +233,19 @@ mod tests {
                 out.push((p.clone(), fs::read_to_string(&p).unwrap()));
             }
         }
+    }
+
+    /// Review round 1 F4: stderr is kept up to 1 MiB, the rest drained.
+    #[cfg(unix)]
+    #[test]
+    fn stderr_drain_is_capped() {
+        let args = [
+            OsStr::new("-c"),
+            OsStr::new("head -c 2000000 /dev/zero >&2"),
+        ];
+        let out = run_inherit(Path::new("/bin/sh"), &args, Duration::from_secs(30)).unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stderr.len(), 1 << 20);
     }
 
     /// AM3: `std::process` (beyond the exit code and `exit`) and the constructor only here.

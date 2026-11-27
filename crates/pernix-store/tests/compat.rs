@@ -14,10 +14,10 @@ mod rules;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use pernix_model::text::{parse_idem_key, parse_machine_name};
+use pernix_model::text::{parse_agent_name, parse_idem_key, parse_machine_name, parse_model_name};
 use pernix_model::{
-    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Field, Id, ItemType, LwwLoss, Millis, Op,
-    Post, SealCheck, Stage, Status, Thread, ThreadState, Verdict,
+    ActorRef, CaseReview, Channel, Check, CheckState, Ci, Effort, Field, Id, ItemType, LwwLoss,
+    Millis, Op, Post, SealCheck, Stage, StartRequest, Status, Thread, ThreadState, Verdict,
 };
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
@@ -302,4 +302,154 @@ fn new_keys_round_trip() {
     let t = save_dir(&dir, &got, &mut p, &staging, Millis(90), &mut buf, None).unwrap();
     assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
     assert_eq!(files(&dir), want);
+}
+
+/// R1.6: pre-matrix items (agent/model outside it) load unchanged and re-render byte-identical.
+#[test]
+fn pre_matrix_items_load_unchanged() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    let fixture = Path::new(FIXTURES).join("item-golden");
+    let want = files(&fixture);
+    let dir = s.root.join("item");
+    copy_dir(&fixture, &dir);
+    let mut buf = Vec::new();
+    let (item, mut p) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(item.agent.as_ref().map(|a| a.as_str()), Some("claude"));
+    assert_eq!(
+        item.model.as_ref().map(|m| m.as_str()),
+        Some("claude-opus-5-5")
+    );
+    assert_eq!(item.start_request, None);
+    let t = save_dir(&dir, &item, &mut p, &staging, Millis(9), &mut buf, None).unwrap();
+    assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
+    assert_eq!(files(&dir), want);
+}
+
+/// R9.4: `startRequest` is absent unless pending; set, it and both ops round-trip byte-identical.
+#[test]
+fn request_key_absent_and_round_trip() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main);
+    let mut it = rules::fixture(ItemType::OneOff, Status::Planned);
+    repo.create(&it, Millis(10)).unwrap();
+    let dir = repo.item_dir(it.id).unwrap();
+    let state = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state.contains("startRequest"), "absent: {state}");
+
+    it.start_request = Some(StartRequest {
+        by: ActorRef::Human,
+        at: Millis(20),
+        restart: true,
+    });
+    let mut ev = |key: &str, op| {
+        let fp = it.history.len() as u64 + 1;
+        it.history.append(
+            Millis(20),
+            ActorRef::Human,
+            Channel::Ui,
+            parse_idem_key(key).unwrap(),
+            fp,
+            op,
+        );
+    };
+    ev(
+        "rs-1",
+        Op::StartRequested {
+            agent: parse_agent_name("claude").unwrap(),
+            model: parse_model_name("opus-5.5").unwrap(),
+            restart: false,
+        },
+    );
+    ev(
+        "rs-2",
+        Op::StartRequested {
+            agent: parse_agent_name("claude").unwrap(),
+            model: parse_model_name("opus-5.5").unwrap(),
+            restart: true,
+        },
+    );
+    ev(
+        "cs-1",
+        Op::StartRequestCancelled {
+            reason: Some("Wrong model".into()),
+        },
+    );
+    ev("cs-2", Op::StartRequestCancelled { reason: None });
+    repo.save(&it, Millis(30)).unwrap();
+
+    let want = files(&dir);
+    let text = |name: &str| {
+        let (_, b) = want.iter().find(|(p, _)| p == name).unwrap();
+        String::from_utf8_lossy(b).into_owned()
+    };
+    let state = text("state.json");
+    assert!(state.contains("\"startRequest\""), "set: {state}");
+    assert!(state.contains("\"restart\": true"), "restart: {state}");
+    let history = text("history.jsonl");
+    // `restart` is written only when set (Q7 b1): one of the two request lines carries it.
+    assert_eq!(history.matches("\"restart\":true").count(), 1, "{history}");
+    for key in ["\"start-requested\"", "\"start-request-cancelled\""] {
+        assert!(history.contains(key), "{key}: {history}");
+    }
+
+    let mut buf = Vec::new();
+    let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, it);
+    let staging = s.root.join("staging");
+    let t = save_dir(&dir, &got, &mut p, &staging, Millis(40), &mut buf, None).unwrap();
+    assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
+    assert_eq!(files(&dir), want);
+
+    it.start_request = None;
+    repo.save(&it, Millis(50)).unwrap();
+    let state = fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state.contains("startRequest"), "cleared: {state}");
+}
+
+/// R12.10 (R-3b): an item file and a history line with each old effort keep their bytes,
+/// load and re-save byte-identical; `xhigh` writes and round-trips the same way.
+#[test]
+fn old_effort_values_round_trip_byte_identical() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main);
+    let staging = s.root.join("staging");
+    let mut buf = Vec::new();
+    for (n, v) in ["low", "medium", "high", "xhigh"].into_iter().enumerate() {
+        let e = Effort::parse(v).unwrap();
+        let mut it = rules::fixture(ItemType::OneOff, Status::Planned);
+        it.id = Id::from_raw([0x3f, 0x9a, 0x02, 0xc2, n as u8]);
+        it.effort = Some(e);
+        it.history.append(
+            Millis(20),
+            ActorRef::Human,
+            Channel::Ui,
+            parse_idem_key("ef-1").unwrap(),
+            1,
+            Op::Effort {
+                from: None,
+                to: Some(e),
+            },
+        );
+        repo.create(&it, Millis(30)).unwrap();
+        let dir = repo.item_dir(it.id).unwrap();
+        let want = files(&dir);
+        let text = |name: &str| {
+            let (_, b) = want.iter().find(|(p, _)| p == name).unwrap();
+            String::from_utf8_lossy(b).into_owned()
+        };
+        assert!(text("item.md").contains(&format!("\neffort: {v}\n")), "{v}");
+        assert!(
+            text("history.jsonl").contains(&format!("\"op\":\"effort\",\"to\":\"{v}\"}}")),
+            "{v}: {}",
+            text("history.jsonl")
+        );
+        let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+        assert_eq!(got, it, "{v}");
+        let t = save_dir(&dir, &got, &mut p, &staging, Millis(40), &mut buf, None).unwrap();
+        assert!(t.paths.is_empty(), "{v} re-save wrote {:?}", t.paths);
+        assert_eq!(files(&dir), want, "{v}");
+    }
 }

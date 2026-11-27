@@ -5,6 +5,7 @@ use pernix_model::text::{
     parse_dispatch_id, parse_handle, parse_idem_key, parse_repo_key, parse_task_id,
 };
 use pernix_model::*;
+use pernix_rules::matrix::{AgentEntry, Matrix, MatrixSource, ModelEntry, recommended};
 use pernix_rules::{Board, Ctx, Summary, counts_toward_cap};
 
 pub const NOW: Millis = Millis(1_000_000);
@@ -36,7 +37,7 @@ fn agent(handle: &str, foreman: bool) -> AgentActor {
     AgentActor {
         handle: parse_handle(handle).unwrap(),
         agent: text::parse_agent_name("claude").unwrap(),
-        model: text::parse_model_name("opus-5").unwrap(),
+        model: text::parse_model_name("opus-5.5").unwrap(),
         foreman,
     }
 }
@@ -88,10 +89,75 @@ pub fn role_pool() -> [(Role, Actor); 7] {
     ]
 }
 
+fn efforts(v: &[&str]) -> Box<[Effort]> {
+    v.iter().map(|e| Effort::parse(e).unwrap()).collect()
+}
+
+fn model_row(agent: &str, id: &str, e: &[&str]) -> ModelEntry {
+    ModelEntry {
+        id: text::parse_model_name(id).unwrap(),
+        label: id.into(),
+        is_default: false,
+        efforts: efforts(e),
+        recommended: recommended(agent, id),
+    }
+}
+
+fn agent_row(name: &str, models: &[(&str, &[&str])]) -> AgentEntry {
+    AgentEntry {
+        name: text::parse_agent_name(name).unwrap(),
+        label: name.into(),
+        is_default: name == "claude",
+        models: models
+            .iter()
+            .map(|(id, e)| model_row(name, id, e))
+            .collect(),
+    }
+}
+
+/// Synthetic matrix, `source: orca`: claude (`opus-5.5` incl. `xhigh`, `sonnet-5.5`,
+/// `haiku-5.5` with no efforts), codex (`gpt-6-luna`), opencode (no model choice).
+pub fn matrix() -> Matrix {
+    matrix_from(MatrixSource::Orca)
+}
+
+/// [`matrix`] with another `source`.
+pub fn matrix_from(source: MatrixSource) -> Matrix {
+    Matrix {
+        source,
+        read_at: Some(NOW),
+        reason: None,
+        agents: Box::new([
+            agent_row(
+                "claude",
+                &[
+                    ("opus-5.5", &["low", "medium", "high", "xhigh"]),
+                    ("sonnet-5.5", &["low", "medium", "high"]),
+                    ("haiku-5.5", &[]),
+                ],
+            ),
+            agent_row("codex", &[("gpt-6-luna", &["low", "medium", "high"])]),
+            agent_row("opencode", &[]),
+        ]),
+    }
+}
+
 /// Board of summaries and edges, indexed in insertion order.
-#[derive(Default)]
 pub struct VecBoard {
     pub items: Vec<(Summary, Vec<Dependency>)>,
+    /// Ids that `counts_toward_cap` (the engine keeps this from its open-assignment index).
+    pub counted: Vec<ItemId>,
+    pub matrix: Matrix,
+}
+
+impl Default for VecBoard {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            counted: Vec::new(),
+            matrix: matrix(),
+        }
+    }
 }
 
 impl VecBoard {
@@ -109,17 +175,20 @@ impl VecBoard {
                 ty: item.ty,
                 status: item.status,
                 repo: item.repo,
-                counts_toward_cap: counts_toward_cap(item),
             },
             item.deps.clone(),
         );
+        self.counted.retain(|id| *id != item.id);
+        if counts_toward_cap(item) {
+            self.counted.push(item.id);
+        }
         match self.items.iter_mut().find(|(s, _)| s.id == item.id) {
             Some(slot) => *slot = entry,
             None => self.items.push(entry),
         }
     }
 
-    /// A bare item `id` in `status`, counted toward the cap when active.
+    /// A bare item `id` in `status`, counted toward the cap in Specifying or In Progress.
     pub fn add(&mut self, n: u8, status: Status) -> ItemId {
         let mut it = fixture(ItemType::OneOff, status);
         it.id = id(n);
@@ -144,11 +213,11 @@ impl Board for VecBoard {
     fn deps(&self, ix: u32) -> &[Dependency] {
         &self.items[ix as usize].1
     }
-    fn running(&self, repo: &RepoKey) -> u16 {
-        self.items
-            .iter()
-            .filter(|(s, _)| s.repo == *repo && s.counts_toward_cap)
-            .count() as u16
+    fn in_progress(&self) -> u16 {
+        self.counted.len() as u16
+    }
+    fn matrix(&self) -> &Matrix {
+        &self.matrix
     }
 }
 
@@ -239,7 +308,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         project: text::parse_project_key("pernix").unwrap(),
         repo: repo(),
         agent: Some(text::parse_agent_name("claude").unwrap()),
-        model: Some(text::parse_model_name("opus-5").unwrap()),
+        model: Some(text::parse_model_name("opus-5.5").unwrap()),
         effort: Some(Effort::Medium),
         assignee: Assignee::None,
         deps: Vec::new(),
@@ -267,6 +336,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         relates_to: Box::new([]),
         outcome: None,
         history: History::new(),
+        start_request: None,
     };
     if active_or_later {
         item.assignee = Assignee::Agent(0);
@@ -370,7 +440,7 @@ pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
         project: text::parse_project_key("pernix").unwrap(),
         repo: repo(),
         agent: Some(text::parse_agent_name("claude").unwrap()),
-        model: Some(text::parse_model_name("opus-5").unwrap()),
+        model: Some(text::parse_model_name("opus-5.5").unwrap()),
         effort: None,
         auto_approve: None,
         auto_merge: false,

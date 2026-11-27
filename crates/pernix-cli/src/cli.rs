@@ -175,6 +175,10 @@ pub enum Cmd {
     Orca(Orca),
     /// System status. GET /api/system
     System,
+    /// Agent matrix: agents, models, efforts, recommended models. GET /api/agents
+    Agents,
+    /// In-progress item limit and count. GET /api/limit
+    Limit(LimitArgs),
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -185,6 +189,18 @@ pub enum Cmd {
     /// Stream events, mail and state lines. GET /api/events, POST /api/watch/acks
     #[command(override_help = crate::watch::HELP)]
     Watch(WatchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct LimitArgs {
+    #[command(subcommand)]
+    pub set: Option<LimitSet>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LimitSet {
+    /// Set the limit (human or foreman), 1-99. PUT /api/limit
+    Set { n: u16 },
 }
 
 #[derive(Debug, Subcommand)]
@@ -203,8 +219,13 @@ pub enum Item {
     Path(IdOnly),
     /// Move. POST /api/items/{id}/commands
     Move(Move),
-    /// Start (records only). POST /api/items/{id}/commands
+    /// Start a worker and record it (foreman); with receipt flags or --human, record only.
+    /// POST /api/items/{id}/start, POST /api/items/{id}/commands
     Start(Start),
+    /// Ask the foreman to start this item. POST /api/items/{id}/commands
+    RequestStart(IdOnly),
+    /// Cancel a pending start request. POST /api/items/{id}/commands
+    CancelStart(CancelStart),
     /// Lift a held round cap. POST /api/items/{id}/commands
     Override(WithReason),
     /// Edit fields, one command per group. POST /api/items/{id}/commands
@@ -354,8 +375,33 @@ pub struct Start {
     #[arg(long, value_parser = de::<ModelName>)]
     pub model: Option<ModelName>,
     /// Reason for starting past full capacity.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "restart")]
     pub capacity_override: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["capacity_override", "restart"],
+        help = "Start even when the in-progress item limit is reached. Use only on clear human \
+                instruction, an urgent request or a blocker. Recorded in the item history with \
+                you as the actor."
+    )]
+    pub force: bool,
+    /// Why the limit is overridden (with --force).
+    #[arg(long, requires = "force")]
+    pub reason: Option<String>,
+    /// Restart the open assignment: it ends failed with --cause; the status stays.
+    #[arg(long, requires = "cause", conflicts_with = "human")]
+    pub restart: bool,
+    /// Why the open assignment failed (with --restart).
+    #[arg(long, requires = "restart")]
+    pub cause: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct CancelStart {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(long)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -975,6 +1021,11 @@ mod tests {
         assert!(key("").is_err() && key("a b").is_err());
         assert_eq!(or_none::<Effort>("none"), Ok(OrNone(None)));
         assert_eq!(or_none::<Effort>("low"), Ok(OrNone(Some(Effort::Low))));
+        assert_eq!(
+            or_none::<Effort>("xhigh"),
+            Ok(OrNone(Effort::parse("xhigh")))
+        );
+        assert!(or_none::<Effort>("X-High").is_err());
     }
 
     fn args(a: &[&str]) -> Vec<OsString> {
