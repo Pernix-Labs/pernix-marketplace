@@ -215,3 +215,5 @@ run: run_5b283a995bc1
 - 2026-11-27T03:05:49Z note — verify 17 dispatched ctx_ab161ef55b14 (spec-17v), incl. review of CI-fix commits
 - 2026-11-27T03:08:57Z verdict — coord 17 APPROVE
 - 2026-11-27T03:09:01Z note — verify 17 APPROVE; closeout worker task_9afbe2257eec (ctx_1fa8a3f9a24e) with 2 doc nits (R9.5 test location DV, copy-fallback L-line)
+- 2026-11-27T03:10:38Z note — closeout Q msg_7508bafcada7: closeout.md edits allowed (DV29, L17); design/screens notes.py stale strings left, recorded as L18
+- 2026-11-27T03:11:26Z closeout — all 22 coords approved; closeout.md (DV1-DV29, L1-L18, MT-START-1/2, MT-MATRIX-1/2, web seams, req-to-test) + docs/architecture/assignee-start.md; CI evidence at c23e138; checkboxes stay '- [ ]' (validate-dag rejects '- [x]'), completedAt set
