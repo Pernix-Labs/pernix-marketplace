@@ -61,3 +61,7 @@ run: run_7cd75aac1e4d
 - 2026-11-27T08:55:50Z worker_done — coord 7, sha 75d11c7, rerun green: fmt, clippy, cargo test --workspace 1722 passed/0 failed/5 ignored (164 suites), gen-ts clean, web typecheck/lint/test 1177/build green, R2.7 200 tasks median 3.255 ms release
 - 2026-11-27T08:59:44Z worker_done — coord 8, sha 0194386, closeout.md + docs/architecture/spec-engine.md
 - 2026-11-27T09:01:35Z closeout — all 8 coords approved; closeout.md 0194386; stale sweep no changes
+- 2026-11-27T09:02:23Z note — PR #30 open at 68fde9f; independent assisted-review round 1 task_ae62f55d7af8
+- 2026-11-27T09:18:27Z note — review r1 (2 blocker, 4 should-fix, 3 nit): fixes r1a task_c910b01d8891 (F1 clip title, F2 refuse own live lease, F4, F5) and r1b task_00fe454de954 (F3, F6, F7, F8); F9 -> closeout limit LS10
+- 2026-11-27T09:27:08Z note — r1a 9caedb3 merged (F1 F2 F4 F5); note: F2 refuses lease-taking checks only, direct commits pass for holder
+- 2026-11-27T09:29:18Z note — r1b 20514f5 merged (F3 F6 F7 F8) at 595ecbd
