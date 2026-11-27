@@ -71,3 +71,5 @@ run: run_7cd75aac1e4d
 - 2026-11-27T09:59:21Z note — local CI evidence task_7984d44a7b2c at e559ce1 (macOS cargo/web/embed, then Linux check/cargo in ubuntu:24.04 non-root, Windows cross-clippy)
 - 2026-11-27T10:37:20Z note — CI evidence at e559ce1: macOS 27 steps green; Windows cross-clippy 101 (dead unix-only helpers in pernix-cli tests/worker_dispose.rs) -> fix task_b177f56e44fd; Linux run continues; evidence rerun at the fixed head
 - 2026-11-27T10:40:52Z note — winfix 8b0845f merged (cfg(unix) test helpers); Windows cross-clippy green
+- 2026-11-27T11:26:25Z note — Linux CI at e559ce1: link OOM (ld signal 9) and spec_event ctrl_c test hang (procps kill needs '--' for negative pid); fix task_5bace1af7e93; CI worker told to hold for the new head
+- 2026-11-27T11:28:41Z note — killfix 7444eb9 merged (kill -INT -- -pgid, hard deadlines)
