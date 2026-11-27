@@ -5,11 +5,16 @@
 //!   Relative fixture paths resolve against the executable's dir.
 //! - `reject-full`: argv containing `--full` prints an `invalid_argument` envelope, exit 1.
 //! - `sleep-ms <n>`: sleep before answering.
+//! - `seq <argv>\t<fixture1>,<fixture2>,…\t<exit code>`: the n-th matching call prints the n-th
+//!   fixture, the last one repeating (counter `fake-orca.seq`, one `<argv>\t<n>` line per key).
+//! - `worktree-rm-removes`: `worktree rm --worktree id:<repo>::<path> …` removes `<path>` and the
+//!   git admin dir its `.git` file names, as `git worktree remove` does.
 //!
 //! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
 //! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set. Unknown argv exits 2.
 //!
-//! Argv holding `--spec-file <p>`: the file is copied to `fake-orca.spec`, `\tmode=<octal>` (unix)
+//! Argv holding `--spec-file <p>`: the file is copied to `fake-orca.spec` and `fake-orca.spec.<n>`
+//! (n = 1-based count of `--spec-file` calls, counted in `fake-orca.seq`), `\tmode=<octal>` (unix)
 //! is appended to the log line, and rules match with `<p>` replaced by `@SPEC`.
 
 use std::io::Write;
@@ -33,6 +38,8 @@ fn main() -> ExitCode {
     let mode = String::new();
     if let Some(p) = spec {
         let _ = fs::copy(p, dir.join("fake-orca.spec"));
+        let n = bump(&dir, "--spec-file");
+        let _ = fs::copy(p, dir.join(format!("fake-orca.spec.{n}")));
         #[cfg(unix)]
         if let Ok(m) = fs::metadata(p) {
             use std::os::unix::fs::PermissionsExt;
@@ -55,10 +62,17 @@ fn main() -> ExitCode {
     }
 
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();
-    let (mut reject_full, mut sleep_ms, mut rule) = (false, 0, None);
+    let (mut reject_full, mut sleep_ms, mut rule, mut seq, mut rm) = (false, 0, None, None, false);
     for line in cfg.lines() {
         if line == "reject-full" {
             reject_full = true;
+        } else if line == "worktree-rm-removes" {
+            rm = true;
+        } else if let Some(rest) = line.strip_prefix("seq ")
+            && let Some((args, rest)) = rest.split_once('\t')
+            && args == key
+        {
+            seq = rest.split_once('\t');
         } else if let Some(ms) = line.strip_prefix("sleep-ms ") {
             sleep_ms = ms.trim().parse().unwrap_or(0);
         } else if let Some((args, rest)) = line.split_once('\t')
@@ -75,7 +89,18 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(1);
     }
-    let Some((fixture, code)) = rule else {
+    if rm && let Some(path) = worktree_rm_path(&args) {
+        remove_worktree(std::path::Path::new(path));
+    }
+    let picked = match seq {
+        Some((list, code)) => {
+            let fixtures: Vec<&str> = list.split(',').collect();
+            let n = bump(&dir, &key).min(fixtures.len());
+            Some((fixtures[n - 1], code))
+        }
+        None => rule,
+    };
+    let Some((fixture, code)) = picked else {
         eprintln!("fake-orca: unknown argv: {argv}");
         return ExitCode::from(2);
     };
@@ -89,6 +114,43 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Increments and returns the 1-based call count of `key` in `fake-orca.seq`.
+fn bump(dir: &std::path::Path, key: &str) -> usize {
+    let file = dir.join("fake-orca.seq");
+    let text = fs::read_to_string(&file).unwrap_or_default();
+    let mut n = 1;
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        match line.rsplit_once('\t') {
+            Some((k, c)) if k == key => n = c.parse::<usize>().unwrap_or(0) + 1,
+            _ => lines.push(line.to_owned()),
+        }
+    }
+    lines.push(format!("{key}\t{n}"));
+    let _ = fs::write(&file, lines.join("\n") + "\n");
+    n
+}
+
+/// `<path>` of `worktree rm --worktree id:<repo>::<path> …`.
+fn worktree_rm_path(args: &[String]) -> Option<&str> {
+    match args {
+        [w, r, flag, id, ..] if w == "worktree" && r == "rm" && flag == "--worktree" => {
+            id.strip_prefix("id:")?.split_once("::").map(|(_, p)| p)
+        }
+        _ => None,
+    }
+}
+
+/// `<path>` and the admin dir its `.git` file (`gitdir: <dir>`) names.
+fn remove_worktree(path: &std::path::Path) {
+    if let Ok(dotgit) = fs::read_to_string(path.join(".git"))
+        && let Some(admin) = dotgit.trim().strip_prefix("gitdir: ")
+    {
+        let _ = fs::remove_dir_all(admin);
+    }
+    let _ = fs::remove_dir_all(path);
 }
 
 /// Rule key: argv joined by spaces, the `--spec-file` value replaced by `@SPEC`; plus that value.
@@ -106,7 +168,7 @@ fn rule_key(args: &[String]) -> (String, Option<&str>) {
 
 #[cfg(test)]
 mod tests {
-    use super::rule_key;
+    use super::{rule_key, worktree_rm_path};
 
     fn key(args: &[&str]) -> (String, Option<String>) {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
@@ -126,5 +188,23 @@ mod tests {
         assert_eq!(key(&["a", "--json"]), ("a --json".into(), None));
         // a trailing flag with no value keeps the argv unchanged
         assert_eq!(key(&["a", "--spec-file"]), ("a --spec-file".into(), None));
+    }
+
+    #[test]
+    fn worktree_rm_path_takes_the_id_path() {
+        let a = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect::<Vec<String>>();
+        let args = a(&[
+            "worktree",
+            "rm",
+            "--worktree",
+            "id:r1::/scratch/wt",
+            "--json",
+        ]);
+        assert_eq!(worktree_rm_path(&args), Some("/scratch/wt"));
+        assert_eq!(
+            worktree_rm_path(&a(&["worktree", "rm", "--worktree", "r1"])),
+            None
+        );
+        assert_eq!(worktree_rm_path(&a(&["terminal", "list"])), None);
     }
 }
