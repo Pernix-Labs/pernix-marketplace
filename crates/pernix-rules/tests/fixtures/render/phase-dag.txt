@@ -17,4 +17,4 @@ Grammar (one task; fields indented two spaces):
   - Verify: standard           optional; standard | none | <custom instruction line>
   - Isolation: worktree        optional; task runs in a fresh child worktree, merged back on done
   - <body: purpose, leverage, acceptance criteria — self-contained; worker sees ONLY this + docs refs>
-MUST pass before pending-review flip: pernix spec validate <spec-dir>/tasks.md
+MUST pass before pending-review flip: pernix spec validate docs/specs/2026-01-01-example/tasks.md

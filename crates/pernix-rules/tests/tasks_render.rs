@@ -163,7 +163,7 @@ fn phase_specs_golden() {
     }
     let dag = render(|o| phase_spec(Phase::Dag, dir, None, None, o));
     assert!(dag.contains(
-        "MUST pass before pending-review flip: pernix spec validate <spec-dir>/tasks.md"
+        "MUST pass before pending-review flip: pernix spec validate docs/specs/2026-01-01-example/tasks.md"
     ));
     assert!(dag.contains("Agent: any | <agent>[:<model-id>[:<effort>]]"));
     assert!(!dag.contains(".sh"), "no plugin script paths (DV8)");

@@ -195,7 +195,10 @@ pub fn phase_spec(
         ),
         Phase::Dag => {
             out.push_str(DAG);
-            Ok(())
+            writeln!(
+                out,
+                "MUST pass before pending-review flip: pernix spec validate {spec_dir}/tasks.md"
+            )
         }
         Phase::Closeout => write!(
             out,
@@ -222,7 +225,6 @@ Grammar (one task; fields indented two spaces):
   - Verify: standard           optional; standard | none | <custom instruction line>
   - Isolation: worktree        optional; task runs in a fresh child worktree, merged back on done
   - <body: purpose, leverage, acceptance criteria — self-contained; worker sees ONLY this + docs refs>
-MUST pass before pending-review flip: pernix spec validate <spec-dir>/tasks.md
 ";
 
 const CLOSEOUT: &str = "\
