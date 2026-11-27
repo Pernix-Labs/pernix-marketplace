@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-27T13:04:19Z
-updatedAt: 2026-11-27T13:09:51Z
+updatedAt: 2026-11-27T18:40:00Z
 approvedAt: 2026-11-27T13:08:42Z
 ---
 
@@ -295,6 +295,18 @@ Per send (F29, measured on real Orca 1.4.278, `env -i`): 0.19 s wall, 0.16 s use
 | 32 | 1 920 sends/h = 384 s CPU/h = 10.7 % (serial: 32 x 0.2 s = 6.4 s per minute, fits) | 192 sends/h = 1.1 % |
 
 Worst case needs every key to drain within each minute and get a new event each time; R4.1 caps it. Counted outside the pernixd K18 budget (ruling). Daemon-side cost per ring (lock holds, lane, journal) is measured with fake-orca by `crates/pernix-daemon/tests/bell_perf.rs` (release asserts, debug 10x) for 1, 8 and 32 keys and recorded here as a record-only amendment: `bell_due` + `bell_job` + `fold_bell` lock time per ring <= 1 ms at 32 keys; 0 allocations in `bell_due`.
+
+**Measured (record-only amendment, task 5).** `cargo test --release -p pernix-daemon --test bell_perf -- --nocapture` (`ring_cost_1_8_32_keys`), Apple M1 Pro, macOS 27.2 (Darwin 27.2.0 arm64), rustc 1.100.0, three release runs at `7d22d6d` and `9b2d9e6`:
+
+| Keys | Lock per ring (`bell_due` + `bell_job` + `fold_bell`), mean | max | `bell_due` allocs | Lane ring through fake-orca, mean |
+|---|---|---|---|---|
+| 1 | 64-417 µs (one ring per run) | 64-417 µs | 0 | 253-405 ms (first spawn, cold) |
+| 8 | 50-66 µs | 76-111 µs | 0 | 15.3-15.5 ms |
+| 32 | 100-129 µs | 405-482 µs | 0 | 14.8-15.4 ms |
+
+Every figure is within the 1 ms lock and 0 allocation targets. The fake-orca in this test has no `send` rule, so each ring ends `Failed(exit)` and logs `pernixd: doorbell w<n>: exit`. The lane figure is spawn plus exit of the fake, not real Orca.
+
+Shipped differently from this design (record-only): see [closeout.md](./closeout.md) section 2.2. In short: `Cli::run_argv` returns `Result<bool, …>` and is `pub(crate)`, the `cli` module is `pub`, `bell::ring` takes the snapshot repo paths as a third argument (DB4 guard), `WatchAck.caughtUp` is a required boolean in TS, the drain sends its `caughtUp` ack as a separate POST after the last burst ack, `bell_due` returns `Millis(0)` for a lazily swept closed stream, a stream close notifies `bell_wake` (R1.3), and C4 allows the one serve site `bell::orca_ring(&p.orca)` in `crates/pernix-api/src/lib.rs`.
 
 ### K18 allocation budgets (R4.5)
 
