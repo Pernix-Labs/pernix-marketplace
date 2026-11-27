@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use pernix_engine::journal::{CrashAt, Damage, Delivered, Journal, KEY_TTL, Op, State};
+use pernix_engine::journal::{CrashAt, Damage, Delivered, Journal, KEY_TTL, Op, Out, State};
 use pernix_model::wire::BoardQuery;
 use pernix_model::{Handle, IdemKey, ItemId, Millis, ProjectKey, ThreadId};
 
@@ -703,4 +703,169 @@ fn unknown_op_skipped() {
     );
     let s = load(&d);
     assert_eq!(s.keys[&0].used, Some(NOW));
+}
+
+/// A doorbell cycle as ops: key 0 rang twice (re-ring) and holds a note; key 1 rang once,
+/// then a moved mailbox answered not-found; key 2's cycle ended.
+fn bell_history(d: &Dir) {
+    let run = pernix_orca::bell::Mailbox::run("run_a1").expect("run");
+    let term = pernix_orca::bell::Mailbox::term("term_b").expect("term");
+    let note = |w, g, at| Op::Note {
+        w,
+        item: item(1),
+        k: k("ctx_000000000001"),
+        g,
+        at: Millis(at),
+    };
+    write(
+        d,
+        &[
+            key(0, "term_a", Millis(10)),
+            key(1, "term_b", Millis(10)),
+            key(2, "term_c", Millis(10)),
+            Op::Used {
+                w: 0,
+                at: NOW,
+                live: false,
+            },
+            Op::Used {
+                w: 1,
+                at: NOW,
+                live: false,
+            },
+            Op::Bell {
+                w: 0,
+                at: Millis(20),
+            },
+            Op::Rang {
+                w: 0,
+                to: &run,
+                at: Millis(22),
+                out: Out::Accepted,
+            },
+            Op::Rang {
+                w: 0,
+                to: &run,
+                at: Millis(1_822),
+                out: Out::Held,
+            },
+            note(0, 1, 30),
+            note(0, 2, 31),
+            Op::Bell {
+                w: 1,
+                at: Millis(40),
+            },
+            Op::Rang {
+                w: 1,
+                to: &run,
+                at: Millis(42),
+                out: Out::Unknown,
+            },
+            Op::Rang {
+                w: 1,
+                to: &term,
+                at: Millis(140),
+                out: Out::NotFound,
+            },
+            Op::Bell {
+                w: 2,
+                at: Millis(50),
+            },
+            Op::Rang {
+                w: 2,
+                to: &term,
+                at: Millis(52),
+                out: Out::Accepted,
+            },
+            Op::Quiet { w: 2 },
+            note(2, 1, 53),
+            Op::Ack {
+                w: 2,
+                item: item(1),
+                k: k("ctx_000000000001"),
+                g: 1,
+            },
+        ],
+    );
+}
+
+/// Doorbell R1.7: `bell`, `rang`, `quiet`, `note` fold, survive compaction, and a loaded open
+/// cycle is `blind`; acked notes and ended cycles leave nothing.
+#[test]
+fn bell_ops_round_trip() {
+    let d = Dir::new();
+    bell_history(&d);
+    let check = |s: &State| {
+        let b = &s.keys[&0].bell;
+        assert_eq!(b.since, Some(Millis(20)));
+        assert_eq!(b.to.as_ref().map(|m| m.as_str()), Some("run:run_a1"));
+        assert_eq!(
+            (b.sent_at, b.first_at),
+            (Some(Millis(1_822)), Some(Millis(22)))
+        );
+        assert_eq!(
+            (b.sends, b.out, b.rerung, b.blind),
+            (2, Some(Out::Held), true, true)
+        );
+        assert!(!b.inflight && b.owed.is_empty());
+        let notes = &s.keys[&0].notes[&item(1)];
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        let b = &s.keys[&1].bell;
+        assert_eq!(b.to.as_ref().map(|m| m.as_str()), Some("term_b"));
+        assert_eq!(
+            (b.sent_at, b.first_at),
+            (Some(Millis(140)), Some(Millis(42)))
+        );
+        assert_eq!((b.out, b.rerung), (Some(Out::NotFound), false));
+        assert_eq!(s.keys[&2].bell, Default::default());
+        assert!(s.keys[&2].notes.values().all(Vec::is_empty));
+    };
+    let s = load(&d);
+    check(&s);
+    assert_eq!(s.keys[&1].bell.sends, 1);
+    let mut j = Journal::open(&d.file()).expect("open");
+    j.rewrite(&s).expect("rewrite");
+    let text = fs::read_to_string(d.file()).expect("read");
+    assert!(!text.contains("\"quiet\""), "{text}");
+    let again = load(&d);
+    check(&again);
+    // Key 1 rewrites as an unknown send at `first_at` then the last send: sends 2 to `term_b`.
+    assert_eq!(again.keys[&1].bell.sends, 2);
+    // Notes go with their item; the cycle stays.
+    let mut c = again;
+    c.compact(NOW, |i| i != item(1));
+    assert!(c.keys[&0].notes.is_empty());
+    assert_eq!(c.keys[&0].bell.since, Some(Millis(20)));
+    // `quiet` ends a loaded cycle.
+    write(&d, &[Op::Quiet { w: 0 }]);
+    assert_eq!(load(&d).keys[&0].bell, Default::default());
+}
+
+/// Doorbell R1.7: a compaction crash at any step loads either the old or the new fold, both
+/// with the open cycle and its notes.
+#[test]
+fn bell_crash_points() {
+    for at in [CrashAt::TmpWritten, CrashAt::Synced, CrashAt::Renamed] {
+        let d = Dir::new();
+        bell_history(&d);
+        let before = load(&d);
+        let mut compacted = before.clone();
+        compacted.compact(NOW, |i| i != item(1));
+        assert_ne!(compacted, before, "fixture must change the fold");
+        let mut j = Journal::open(&d.file()).expect("open");
+        j.rewrite_crash(&compacted, at).expect("rewrite");
+        let after = load(&d);
+        assert!(!d.tmp().exists(), "{at:?}");
+        let b = &after.keys[&0].bell;
+        assert_eq!(
+            (b.since, b.sends, b.rerung, b.blind),
+            (Some(Millis(20)), 2, true, true),
+            "{at:?}"
+        );
+        assert_eq!(
+            after.keys[&0].notes.is_empty(),
+            at == CrashAt::Renamed,
+            "{at:?}"
+        );
+    }
 }

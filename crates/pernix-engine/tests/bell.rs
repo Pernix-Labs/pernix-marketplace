@@ -1,0 +1,866 @@
+//! Doorbell cycle in the engine (doorbell design "Doorbell state machine", "Mailbox", R1, R2.5,
+//! R3, R4): when `Core::bell_job` hands out a ring, where to, and when it stays silent. No Orca
+//! process: `fold_bell` gets the answer a send would have had.
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+
+use bytes::Bytes;
+use pernix_engine::core::{BellDone, BellJob, RepoState};
+use pernix_engine::events::{ActorKey, Audience, Meta};
+use pernix_engine::orca::Published;
+use pernix_engine::roots::Root;
+use pernix_engine::verify::TermIndex;
+use pernix_engine::watch::{ArmCtx, CHANNEL, KeyRef, SLICE, Watch, WatchArgs};
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{
+    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
+    parse_project_key, parse_repo_key, parse_task_id,
+};
+use pernix_model::wire::{EventIdent, WatchAck};
+use pernix_model::{
+    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
+    ItemType, Millis, StartArgs, StartAssignee, Status,
+};
+use pernix_orca::bell::Outcome;
+use pernix_orca::{OrcaState, Path as ReadPath, Reason, Run, Sections, Snapshot, Terminal, Worker};
+use pernix_store::GitEnv;
+use serde_json::Value;
+use testutil::Scratch;
+use tokio::sync::mpsc;
+
+const REPO: &str = "pernix";
+const T0: i64 = 1_000_000;
+const SETTLE: i64 = 2_000;
+const MIN: i64 = 60_000;
+/// The watcher agent and its terminal row.
+const A: &str = "term_00000000-0000-4000-8000-00000000000a";
+/// A dispatched worker (attention notes).
+const W: &str = "term_00000000-0000-4000-8000-00000000000b";
+
+struct TestClock(AtomicI64);
+impl Clock for TestClock {
+    fn now(&self) -> Millis {
+        Millis(self.0.load(Ordering::Relaxed))
+    }
+    fn mono_ms(&self) -> u64 {
+        0
+    }
+}
+
+#[derive(Default)]
+struct TestEntropy(AtomicU64);
+impl Entropy for TestEntropy {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(8) {
+            let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&n[..chunk.len()]);
+        }
+    }
+}
+
+struct Env {
+    s: Scratch,
+    main: PathBuf,
+    clock: Arc<TestClock>,
+    ent: Arc<TestEntropy>,
+}
+
+impl Env {
+    fn new() -> Env {
+        let s = Scratch::new();
+        let main = s.repo("r");
+        Env {
+            s,
+            main,
+            clock: Arc::new(TestClock(AtomicI64::new(T0))),
+            ent: Arc::new(TestEntropy::default()),
+        }
+    }
+
+    fn config(&self, data: &Path) -> Config {
+        std::fs::create_dir_all(data).unwrap();
+        let (clear, set) = self.s.env();
+        Config {
+            data: DataDir(data.to_path_buf()),
+            cap: 2,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            orca: pernix_orca::Config {
+                user_data_dir: Some(self.s.root.join("orca")),
+                orca_cli: None,
+                cli_env: pernix_orca::CliEnv(Box::new([])),
+                timeouts: pernix_orca::Timeouts::default(),
+            },
+            orca_install_dir: None,
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            entropy: Arc::clone(&self.ent) as Arc<dyn Entropy>,
+            github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
+        }
+    }
+
+    /// A core over the scratch repo; the same data dir each time (a restart).
+    fn core(&self) -> Core {
+        let root = Root {
+            orca_id: REPO.into(),
+            path: self.main.clone(),
+            folder: false,
+            remote: None,
+        };
+        let mut core = Core::open(self.config(&self.s.root.join("data")), &[root], 7);
+        if core.slots()[0].state == RepoState::NeedsLogin {
+            core.bind_login(REPO, "alice", None).unwrap();
+        }
+        core
+    }
+
+    fn set(&self, t: i64) {
+        self.clock.0.store(t, Ordering::Relaxed);
+    }
+}
+
+fn agent_actor(hd: &str) -> AgentActor {
+    AgentActor {
+        handle: parse_handle(hd).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: false,
+    }
+}
+
+fn agent(hd: &str) -> Actor {
+    Actor::Agent(agent_actor(hd))
+}
+
+fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
+    |s: &str, _| Arc::from(s)
+}
+
+fn channel(a: &Actor) -> Channel {
+    match a {
+        Actor::Agent(_) => Channel::CliTerminal,
+        _ => Channel::Ui,
+    }
+}
+
+fn create_as(core: &mut Core, k: &str, status: Status) -> ItemId {
+    let item = CreateItem {
+        ty: ItemType::OneOff,
+        status,
+        title: k.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: parse_agent_name("claude").ok(),
+        model: parse_model_name("opus-5.5").ok(),
+        effort: None,
+        auto_approve: None,
+        auto_merge: false,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    let mut out = Vec::new();
+    core.create(
+        item,
+        parse_idem_key(k).unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap()
+}
+
+fn command(core: &mut Core, id: ItemId, k: &str, kind: CommandKind, actor: &Actor) {
+    let mut out = Vec::new();
+    let c = Command {
+        key: parse_idem_key(k).unwrap(),
+        kind,
+    };
+    core.command(id, c, actor, channel(actor), &mut render(), &mut out)
+        .unwrap();
+}
+
+/// A title edit: one history event.
+fn title(core: &mut Core, id: ItemId, k: &str, actor: &Actor) {
+    let kind = CommandKind::EditTitle { title: k.into() };
+    command(core, id, k, kind, actor);
+}
+
+/// A thread opened by `actor` (agents may post, not edit titles).
+fn post(core: &mut Core, id: ItemId, k: &str, actor: &Actor) {
+    let p = pernix_model::NewPost {
+        body: "q".into(),
+        needs_reply: false,
+        images: Box::new([]),
+        cites: Box::new([]),
+        title: None,
+    };
+    command(core, id, k, CommandKind::OpenThread(p), actor);
+}
+
+fn human_title(core: &mut Core, id: ItemId, k: &str) {
+    title(core, id, k, &Actor::Human);
+}
+
+fn term(handle: &str, pane: &str, pty: &str) -> Terminal {
+    Terminal {
+        handle: handle.into(),
+        tab_id: "tab".into(),
+        leaf_id: "leaf".into(),
+        pane_key: pane.into(),
+        pty_id: Some(pty.into()),
+        recorded_pane_key: None,
+        worktree_id: "wt1".into(),
+        agent_identity: None,
+        connected: true,
+        writable: true,
+        orphaned: false,
+        last_output_at: None,
+    }
+}
+
+fn row_a() -> Terminal {
+    term(A, "tab1:leaf1", "pty1")
+}
+
+fn coordinator(id: &str) -> Run {
+    Run {
+        id: id.into(),
+        coordinator_handle: Some(A.into()),
+    }
+}
+
+const ORDER: [Sections; 9] = [
+    Sections::STATUS,
+    Sections::TERMINALS,
+    Sections::INBOX,
+    Sections::WORKTREES,
+    Sections::AGENTS,
+    Sections::WORKERS,
+    Sections::RUNS,
+    Sections::REPOS,
+    Sections::PROJECTS,
+];
+
+fn published(up: bool, terms: Vec<Terminal>, runs: Vec<Run>, workers: Vec<Worker>) -> Published {
+    let mut snap = Snapshot::empty();
+    snap.terminals.rows = Arc::from(terms);
+    snap.runs.rows = Arc::from(runs);
+    snap.workers.rows = Arc::from(workers);
+    let terms = Arc::new(TermIndex::build(
+        &snap.terminals.rows,
+        &snap.runs.rows,
+        &snap.workers.rows,
+    ));
+    let state = if up {
+        OrcaState::Connected {
+            app_version: "1.4.278".into(),
+            runtime_id: "rt".into(),
+            protocol: Some(1),
+            last_read: 1,
+        }
+    } else {
+        OrcaState::Unavailable {
+            reason: Reason::Unreachable,
+            since: 1,
+            last_good_read: Some(1),
+        }
+    };
+    Published {
+        snap: Arc::new(snap),
+        state,
+        paths: std::array::from_fn(|i| (ORDER[i], ReadPath::Socket)),
+        fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(1))),
+        terms,
+        at: 1,
+    }
+}
+
+/// An Orca change as the API's `orca_changes` task applies it.
+fn orca(core: &mut Core, up: bool, terms: Vec<Terminal>, runs: Vec<Run>) {
+    let p = published(up, terms, runs, vec![]);
+    core.sync_matrix(&p);
+    core.watch_orca(&p.snap, &p.terms);
+}
+
+fn parse(b: &Bytes) -> (String, Value) {
+    let t = std::str::from_utf8(b).unwrap();
+    let ev = t.lines().find_map(|l| l.strip_prefix("event: ")).unwrap();
+    let data = t.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
+    (ev.to_owned(), serde_json::from_str(data).unwrap())
+}
+
+struct Stream {
+    sid: u64,
+    rx: mpsc::Receiver<Bytes>,
+    replay: Vec<(String, Value)>,
+}
+
+impl Stream {
+    fn live(&mut self) -> Vec<(String, Value)> {
+        std::iter::from_fn(|| self.rx.try_recv().ok())
+            .map(|b| parse(&b))
+            .collect()
+    }
+}
+
+fn kref<'a>(actor: &'a Actor, row: &'a Terminal) -> KeyRef<'a> {
+    KeyRef {
+        actor,
+        pane: Some(&row.pane_key),
+        pty: row.pty_id.as_deref(),
+        wt: Some(&row.worktree_id),
+    }
+}
+
+/// Agent A arms (`drain` or a stream) through replay.
+fn arm(core: &mut Core, items: &[ItemId], drain: bool) -> Stream {
+    let p = published(true, vec![], vec![], vec![]);
+    let (actor, row) = (agent(A), row_a());
+    let a = WatchArgs {
+        items: items.to_vec(),
+        drain,
+        ..WatchArgs::default()
+    };
+    let (tx, rx) = mpsc::channel(CHANNEL);
+    let sid = core
+        .watch_arm_begin(kref(&actor, &row), &a, &p.snap, &p.terms, tx)
+        .unwrap()
+        .sid;
+    while core.watch_arm_slice(sid, SLICE) {}
+    let replay = core.watch_arm_finish(sid).iter().map(parse).collect();
+    Stream { sid, rx, replay }
+}
+
+fn idents(frames: &[(String, Value)]) -> Vec<EventIdent> {
+    frames
+        .iter()
+        .filter(|f| f.0 == "ev")
+        .map(|f| {
+            let id = &f.1["id"];
+            EventIdent {
+                item: ItemId::parse(id["item"].as_str().unwrap()).unwrap(),
+                key: parse_idem_key(id["key"].as_str().unwrap()).unwrap(),
+                group: u16::try_from(id["group"].as_u64().unwrap()).unwrap(),
+            }
+        })
+        .collect()
+}
+
+/// Agent A acks `events` on stream `sid`.
+fn ack(core: &mut Core, sid: u64, events: &[EventIdent], caught_up: bool) {
+    let (actor, row) = (agent(A), row_a());
+    let a = WatchAck {
+        watch: sid,
+        events: events.into(),
+        caught_up,
+    };
+    let now = core.cfg().clock.now();
+    core.watch_ack(kref(&actor, &row), &a, now).unwrap();
+}
+
+/// A's key subscribed to `it` with its replay acked and no live stream; returns the key.
+fn subscribe(core: &mut Core, it: ItemId) -> u32 {
+    let s = arm(core, &[it], false);
+    ack(core, s.sid, &idents(&s.replay), false);
+    core.watch().key_of(s.sid).unwrap()
+}
+
+/// Env, core with Orca up showing A's row, an item, A subscribed to it.
+fn setup() -> (Env, Core, ItemId, u32) {
+    let env = Env::new();
+    let mut core = env.core();
+    orca(&mut core, true, vec![row_a()], vec![]);
+    let it = create_as(&mut core, "it", Status::Draft);
+    let w = subscribe(&mut core, it);
+    (env, core, it, w)
+}
+
+fn job(core: &mut Core, at: i64) -> Option<BellJob> {
+    core.bell_job(Millis(at))
+}
+
+/// Takes the ring due at `at` and folds `out` for it; returns its mailbox and count.
+fn ring(core: &mut Core, at: i64, out: Outcome) -> Option<(String, u32)> {
+    let j = core.bell_job(Millis(at))?;
+    let got = (j.ring.to.as_str().to_owned(), j.ring.events);
+    let d = BellDone {
+        w: j.w,
+        to: j.ring.to,
+        out,
+    };
+    core.fold_bell(d, Millis(at));
+    Some(got)
+}
+
+fn since(core: &Core, w: u32) -> Option<Millis> {
+    core.watch().state().keys[&w].bell.since
+}
+
+// ---- R1.1, R1.2 ----
+
+#[test]
+fn rings_once_after_settle() {
+    let (env, mut c, it, w) = setup();
+    let t1 = T0 + 10_000;
+    env.set(t1);
+    human_title(&mut c, it, "t1");
+    assert_eq!(c.bell_due(), Some(Millis(t1 + SETTLE)));
+    assert!(job(&mut c, t1 + SETTLE - 1).is_none());
+    let j = job(&mut c, t1 + SETTLE).expect("due after the settle delay");
+    assert_eq!((j.w, j.ring.to.as_str(), j.ring.events), (w, A, 1));
+    // In flight: nothing else for the key.
+    assert!(job(&mut c, t1 + SETTLE).is_none());
+    c.fold_bell(
+        BellDone {
+            w,
+            to: j.ring.to,
+            out: Outcome::Accepted,
+        },
+        Millis(t1 + SETTLE),
+    );
+    assert!(job(&mut c, t1 + SETTLE + MIN).is_none());
+    assert_eq!(c.bell_due(), Some(Millis(t1 + SETTLE + 30 * MIN)));
+}
+
+#[test]
+fn burst_rings_once() {
+    let (env, mut c, it, _) = setup();
+    let t1 = T0 + 10_000;
+    for (i, dt) in [0, 500, 1_500].into_iter().enumerate() {
+        env.set(t1 + dt);
+        human_title(&mut c, it, &format!("b{i}"));
+    }
+    assert_eq!(c.bell_due(), Some(Millis(t1 + SETTLE)));
+    assert_eq!(
+        ring(&mut c, t1 + SETTLE, Outcome::Accepted),
+        Some((A.into(), 3))
+    );
+    assert!(job(&mut c, t1 + 10 * MIN).is_none());
+}
+
+#[test]
+fn outstanding_sends_nothing_more() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 1);
+    human_title(&mut c, it, "one");
+    let s = T0 + 1 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Accepted).is_some());
+    for (i, dt) in [10_000, 5 * MIN].into_iter().enumerate() {
+        env.set(s + dt);
+        human_title(&mut c, it, &format!("more{i}"));
+        assert!(job(&mut c, s + dt + MIN + SETTLE).is_none(), "{dt}");
+    }
+    assert_eq!(c.bell_due(), Some(Millis(s + 30 * MIN)));
+}
+
+// ---- R1.3 ----
+
+#[test]
+fn live_stream_suppresses() {
+    let (env, mut c, it, w) = setup();
+    let mut s = arm(&mut c, &[], false);
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "live");
+    assert_eq!(s.live().len(), 1);
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
+    assert_eq!(since(&c, w), None);
+    drop(s);
+}
+
+#[test]
+fn stream_end_with_unacked_rings() {
+    let (env, mut c, it, w) = setup();
+    let mut s = arm(&mut c, &[], false);
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "unacked");
+    assert_eq!(s.live().len(), 1);
+    drop(s);
+    // A closed stream is due now: the lane's next step sweeps it.
+    assert_eq!(c.bell_due(), Some(Millis(0)));
+    let end = T0 + 9_000;
+    assert!(job(&mut c, end).is_none());
+    assert_eq!(since(&c, w), Some(Millis(end)));
+    assert_eq!(
+        ring(&mut c, end + SETTLE, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+}
+
+#[test]
+fn replay_dropped_mid_way_rings() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    let p = published(true, vec![], vec![], vec![]);
+    let (actor, row) = (agent(A), row_a());
+    let (tx, rx) = mpsc::channel(CHANNEL);
+    let a = WatchArgs::default();
+    let sid = c
+        .watch_arm_begin(kref(&actor, &row), &a, &p.snap, &p.terms, tx)
+        .unwrap()
+        .sid;
+    drop(rx);
+    assert!(!c.watch_arm_slice(sid, SLICE));
+    assert_eq!(since(&c, w), Some(Millis(T0 + 5_000)));
+    assert!(c.watch().state().keys[&w].bell.blind);
+    assert_eq!(c.bell_due(), Some(Millis(T0 + 5_000 + SETTLE)));
+    assert!(ring(&mut c, T0 + 5_000 + SETTLE, Outcome::Accepted).is_some());
+    let _ = it;
+}
+
+// ---- R1.4 ----
+
+#[test]
+fn self_and_prestart_events_never_ring() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    post(&mut c, it, "mine", &agent(A));
+    // Before the subscription started (a clone's clock behind).
+    env.set(T0 - 5_000);
+    human_title(&mut c, it, "early");
+    // Another item: no subscription.
+    env.set(T0 + 6_000);
+    let other = create_as(&mut c, "other", Status::Draft);
+    human_title(&mut c, other, "elsewhere");
+    assert_eq!(since(&c, w), None);
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
+}
+
+#[test]
+fn draft_audience_never_rings() {
+    let env = Env::new();
+    let mut core = env.core();
+    let it = create_as(&mut core, "it", Status::Draft);
+    let index = core.index();
+    let mut w = Watch::load(&env.s.root.join("solo.jsonl"), Millis(0), |_| true);
+    let ctx = ArmCtx {
+        index,
+        boot: 7,
+        now: Millis(0),
+        orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
+    };
+    let (tx, rx) = mpsc::channel(CHANNEL);
+    let actor = agent(A);
+    let k = KeyRef {
+        actor: &actor,
+        pane: None,
+        pty: None,
+        wt: None,
+    };
+    let args = WatchArgs {
+        items: vec![it],
+        ..WatchArgs::default()
+    };
+    let sid = w.arm_begin(k, &args, &ctx, tx).unwrap().sid;
+    while w.arm_slice(sid, &ctx, &mut |_| None, SLICE) {}
+    w.arm_finish(sid);
+    drop(rx);
+    let e = index.get(index.index(it).unwrap());
+    let f = Bytes::from_static(b"event: ev\ndata: {}\n\n");
+    let meta = |k: &str, audience| Meta {
+        id: EventIdent {
+            item: it,
+            key: parse_idem_key(k).unwrap(),
+            group: 0,
+        },
+        actor: ActorKey::Human,
+        thread: None,
+        audience,
+        at: Millis(5),
+    };
+    let draft = Audience::Author(ActorKey::Agent(parse_handle(W).unwrap()));
+    w.dispatch(index, e, &meta("draft", draft), &f);
+    assert_eq!(w.bell_due(), None);
+    w.dispatch(index, e, &meta("sent", Audience::All), &f);
+    assert_eq!(w.bell_due(), Some(Millis(5 + SETTLE)));
+}
+
+// ---- R1.5 ----
+
+#[test]
+fn ack_to_head_ends_cycle() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    assert!(since(&c, w).is_some());
+    let s = arm(&mut c, &[], false);
+    assert_eq!(idents(&s.replay).len(), 1);
+    ack(&mut c, s.sid, &idents(&s.replay), false);
+    assert_eq!(since(&c, w), None);
+    drop(s);
+    assert!(job(&mut c, T0 + 60 * MIN).is_none());
+    assert_eq!(since(&c, w), None);
+}
+
+#[test]
+fn caught_up_ends_cycle() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    // A restart: the cycle loads `blind`, so acks alone cannot end it.
+    drop(c);
+    let mut c = env.core();
+    assert!(c.watch().state().keys[&w].bell.blind);
+    let s = arm(&mut c, &[], false);
+    ack(&mut c, s.sid, &idents(&s.replay), false);
+    assert!(
+        since(&c, w).is_some(),
+        "blind: a stream ack does not end it"
+    );
+    drop(s);
+    let d = arm(&mut c, &[], true);
+    assert_eq!(
+        d.replay.last().map(|f| f.1.clone()),
+        Some(Value::from("caught-up"))
+    );
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), None);
+}
+
+#[test]
+fn event_after_marker_starts_new_cycle() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "before");
+    let d = arm(&mut c, &[], true);
+    assert_eq!(idents(&d.replay).len(), 1);
+    // The drain ended at its marker: a later event is owed, not sent.
+    env.set(T0 + 6_000);
+    human_title(&mut c, it, "after");
+    env.set(T0 + 7_000);
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), Some(Millis(T0 + 7_000)));
+    let b = &c.watch().state().keys[&w].bell;
+    assert_eq!((b.events, b.owed.len(), b.sent_at), (1, 1, None));
+    assert_eq!(
+        ring(&mut c, T0 + 7_000 + SETTLE, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+}
+
+// ---- R1.7 ----
+
+#[test]
+fn restart_no_storm() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Accepted).is_some());
+    drop(c);
+    env.set(s + 2 * MIN);
+    let mut c = env.core();
+    orca(&mut c, true, vec![row_a()], vec![]);
+    let b = &c.watch().state().keys[&w].bell;
+    assert_eq!(
+        (b.blind, b.first_at, b.sent_at),
+        (true, Some(Millis(s)), Some(Millis(s)))
+    );
+    assert!(job(&mut c, s + 2 * MIN).is_none());
+    assert!(job(&mut c, s + 30 * MIN - 1).is_none());
+    assert_eq!(
+        ring(&mut c, s + 30 * MIN, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+    assert!(job(&mut c, s + 300 * MIN).is_none());
+}
+
+#[test]
+fn restart_unrung_cycle_rings() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    drop(c);
+    env.set(T0 + 5_500);
+    let mut c = env.core();
+    assert_eq!(since(&c, w), Some(Millis(T0 + 5_000)));
+    // No Orca publish yet since the restart: no mailbox.
+    assert!(job(&mut c, T0 + 5_000 + SETTLE).is_none());
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert!(ring(&mut c, T0 + 5_000 + SETTLE, Outcome::Accepted).is_some());
+}
+
+// ---- R1.8 (Q2 O1, DB6) ----
+
+#[test]
+fn attention_note_durable_and_rings() {
+    let env = Env::new();
+    let mut c = env.core();
+    orca(
+        &mut c,
+        true,
+        vec![row_a(), term(W, "tab2:leaf2", "pty2")],
+        vec![],
+    );
+    let it = create_as(&mut c, "it", Status::Planned);
+    let start = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: parse_task_id("task_000000000001").unwrap(),
+            worktree: "/tmp/wt".into(),
+            actor: agent_actor(W),
+        }),
+        capacity_override: None,
+    });
+    command(&mut c, it, "st", start, &Actor::Human);
+    let w = subscribe(&mut c, it);
+    // The worker's terminal is gone: one attention notice, journaled for A's key.
+    env.set(T0 + 5_000);
+    let p = published(true, vec![row_a()], vec![], vec![]);
+    c.sync_matrix(&p);
+    c.watch_orca(&p.snap, &p.terms);
+    c.observe_orca(&p);
+    assert_eq!(
+        c.watch().state().keys[&w].notes.get(&it).map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(since(&c, w), Some(Millis(T0 + 5_000)));
+    assert_eq!(
+        ring(&mut c, T0 + 5_000 + SETTLE, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+    // Durable: after a restart the next arm replays it as an attention line.
+    drop(c);
+    let mut c = env.core();
+    let s = arm(&mut c, &[], false);
+    let att: Vec<&Value> = s
+        .replay
+        .iter()
+        .filter(|f| f.1["kind"] == "attention")
+        .map(|f| &f.1)
+        .collect();
+    assert_eq!(att.len(), 1, "{:?}", s.replay);
+    assert_eq!(att[0]["detail"]["attention"]["reason"], "terminal-gone");
+    assert_eq!(
+        att[0]["detail"]["attention"]["dispatch"],
+        "ctx_000000000001"
+    );
+    ack(&mut c, s.sid, &idents(&s.replay), false);
+    assert!(c.watch().state().keys[&w].notes.values().all(Vec::is_empty));
+    drop(s);
+    assert!(arm(&mut c, &[], false).replay.is_empty());
+}
+
+// ---- R2.5, R3 ----
+
+#[test]
+fn no_row_or_orca_down_no_send_then_rings() {
+    let (env, mut c, it, w) = setup();
+    orca(&mut c, true, vec![], vec![]);
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let due = T0 + 5_000 + SETTLE;
+    assert!(job(&mut c, due).is_none(), "no terminal row");
+    assert_eq!(c.bell_due(), None, "waits for the next Orca change");
+    orca(&mut c, false, vec![row_a()], vec![]);
+    assert!(job(&mut c, due).is_none(), "Orca down");
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert_eq!(ring(&mut c, due, Outcome::Accepted), Some((A.into(), 1)));
+    assert!(since(&c, w).is_some());
+}
+
+#[test]
+fn not_found_not_resent_same_mailbox() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::NotFound).is_some());
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, s + 60 * MIN).is_none());
+    orca(&mut c, true, vec![row_a()], vec![]);
+    env.set(s + 61 * MIN);
+    human_title(&mut c, it, "more");
+    assert!(job(&mut c, s + 120 * MIN).is_none());
+}
+
+#[test]
+fn mailbox_change_rings_again() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert_eq!(ring(&mut c, s, Outcome::Accepted), Some((A.into(), 1)));
+    // A becomes a run's coordinator: its mailbox is `run:<id>` now.
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    assert_eq!(c.bell_due(), Some(Millis(s + MIN)));
+    assert_eq!(
+        ring(&mut c, s + MIN, Outcome::Accepted),
+        Some(("run:run_c1".into(), 1))
+    );
+    // Once per change: the second send of the cycle was it.
+    assert!(job(&mut c, s + 300 * MIN).is_none());
+}
+
+// ---- R4 ----
+
+#[test]
+fn spacing_60s() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::NotFound).is_some());
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    assert!(job(&mut c, s + MIN - 1).is_none());
+    assert_eq!(
+        ring(&mut c, s + MIN, Outcome::Accepted),
+        Some(("run:run_c1".into(), 1))
+    );
+}
+
+#[test]
+fn rering_once_at_30min() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Held).is_some());
+    assert!(job(&mut c, s + 30 * MIN - 1).is_none());
+    assert_eq!(
+        ring(&mut c, s + 30 * MIN, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+    assert_eq!(c.bell_due(), None);
+    assert!(job(&mut c, s + 300 * MIN).is_none());
+}
+
+#[test]
+fn two_ignored_sends_then_silence() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "one");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Accepted).is_some());
+    assert!(
+        ring(
+            &mut c,
+            s + 30 * MIN,
+            Outcome::Failed(pernix_orca::bell::Code::Timeout)
+        )
+        .is_some()
+    );
+    env.set(s + 40 * MIN);
+    human_title(&mut c, it, "two");
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert!(job(&mut c, s + 300 * MIN).is_none());
+    assert_eq!(c.bell_due(), None);
+    // Nothing was marked delivered: the next arm replays both events.
+    let r = arm(&mut c, &[], false);
+    assert_eq!(idents(&r.replay).len(), 2, "{:?}", r.replay);
+}

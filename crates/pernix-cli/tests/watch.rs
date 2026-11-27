@@ -944,6 +944,84 @@ fn drain_human_key() {
     assert_eq!(l[1], CAUGHT_UP);
 }
 
+/// R1.8 (Q2 O1, DB6): a dead-worker notice for a key with no stream is kept and printed by its
+/// next drain, once.
+#[test]
+fn drain_replays_attention_note() {
+    let (d, fakes) = world("watch-drain-note", &[A, B]);
+    let ea = claim_env(A);
+    let it = create(&d, &fakes, None, "Worker dies");
+    let desc = file(&d, "desc.md", b"Body\n");
+    run(
+        &d,
+        &fakes,
+        None,
+        &["item", "edit", &it, "--description-file", &desc],
+    );
+    run(
+        &d,
+        &fakes,
+        None,
+        &[
+            "item", "edit", &it, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    run(&d, &fakes, None, &["item", "move", &it, "--to", "planned"]);
+    let hb = handle(B);
+    run(
+        &d,
+        &fakes,
+        None,
+        &[
+            "item",
+            "start",
+            &it,
+            "--dispatch",
+            "ctx_00000000000b",
+            "--task",
+            "task_00000000000b",
+            "--worktree",
+            "/wt/b2",
+            "--handle",
+            &hb,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let (code, l) = drain(&d, &fakes, &["--item", &it], &env_ref(&ea));
+    assert_eq!(
+        (code, l.last().map(String::as_str)),
+        (0, Some(CAUGHT_UP)),
+        "{l:?}"
+    );
+    // B's dispatch fails while A has no stream.
+    let mut list = fixture("orchestration.workerList.json");
+    let mut wk = list["workers"][0].clone();
+    wk["dispatchId"] = json!("ctx_00000000000b");
+    wk["projection"]["dispatchId"] = json!("ctx_00000000000b");
+    wk["projection"]["id"] = json!("ctx_00000000000b");
+    wk["agentTerminalHandle"] = json!(hb);
+    wk["dispatchStatus"] = json!("failed");
+    list["workers"] = json!([wk]);
+    let path = d.fixtures.join("orchestration.workerList.json");
+    std::fs::write(path, list.to_string()).expect("workers");
+    read_now(&d, &fakes);
+    let (code, l) = drain(&d, &fakes, &[], &env_ref(&ea));
+    assert_eq!(code, 0, "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert!(
+        l[0].starts_with(&format!("{it} attention ctx_00000000000b/")),
+        "{l:?}"
+    );
+    assert_eq!(l[1], CAUGHT_UP);
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
+    );
+}
+
 /// R6.5 (Q5 O1): an agent's long-lived stream is not refused.
 #[test]
 fn agent_stream_allowed() {

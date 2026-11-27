@@ -1,5 +1,6 @@
 //! Watch registry inside `Core` (design DW1-DW4, DW7, DW11, "Algorithms"): watcher keys,
-//! subscriptions, self-exclusion, delivered sets, replay in bounded slices, drains.
+//! subscriptions, self-exclusion, delivered sets, replay in bounded slices, drains, and the
+//! doorbell cycle per key (doorbell design "Doorbell state machine", "Mailbox").
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write as _;
@@ -8,19 +9,22 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use pernix_model::wire::{
-    BoardQuery, EventIdent, EventView, WatchAck, WatchHello, WatchState,
+use pernix_model::text::parse_dispatch_id;
+use pernix_model::wire::{BoardQuery, EventIdent, EventView, WatchAck, WatchHello, WatchState};
+use pernix_model::{
+    Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, Millis, Op as HOp, Status,
 };
-use pernix_model::{Actor, ActorRef, Assignee, Handle, Item, ItemId, Millis, Op as HOp, Status};
 use pernix_orca::Snapshot;
+use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
 use pernix_store::{Entry, Index};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use crate::Entropy;
 use crate::board;
 use crate::core::CoreError;
 use crate::events::{self, ActorKey, Audience, Meta, Parts};
-use crate::journal::{Damage, Delivered, Journal, Key, Op, State};
+use crate::journal::{Bell, Damage, Delivered, Journal, Key, Op, Out, State};
+use crate::liveness;
 use crate::verify::TermIndex;
 
 /// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
@@ -32,6 +36,47 @@ pub const SLICE: Duration = Duration::from_millis(4);
 const SENT: usize = 256;
 /// Journal size that triggers compaction after an ack (or twice the last compacted size).
 const COMPACT_AT: u64 = 8 << 20;
+/// Doorbell settle delay after a cycle starts (R1.1).
+const SETTLE: i64 = 2_000;
+/// Doorbell spacing per key, any cause (R4.1).
+const SPACING: i64 = 60_000;
+/// Re-ring after an outstanding doorbell (R4.2).
+const RERING: i64 = 30 * 60_000;
+/// `Bell.owed` cap (DB7): past it the cycle is `blind`.
+const OWED: usize = 64;
+
+/// Worker states that mean the dispatch is over (DA1): never rung (F8).
+pub const SETTLED: [&str; 10] = [
+    "succeeded",
+    "completed",
+    "failed",
+    "stopped",
+    "cancelled",
+    "exited",
+    "released",
+    "abandoned",
+    "lost",
+    "gone",
+];
+/// Worker states known to be live (DA1): rung without a log line.
+pub const KNOWN_LIVE: [&str; 8] = [
+    "ready",
+    "starting",
+    "outcome_unknown",
+    "in_progress",
+    "dispatched",
+    "live",
+    "working",
+    "idle",
+];
+
+/// Why a key has no doorbell mailbox now (R2.4, R2.5): the cycle stays un-rung.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoMail {
+    NoRow,
+    OrcaDown,
+    InactiveWorker,
+}
 
 /// Whether a journal of `len` bytes is due for compaction, `base` = size after the last one.
 fn compact_due(len: u64, base: u64) -> bool {
@@ -98,6 +143,9 @@ enum Mode {
 struct Live {
     key: u32,
     sid: u64,
+    /// `ArmCtx.{boot, now}` of the latest arm step (note frames, drain end).
+    boot: u64,
+    at: Millis,
     tx: mpsc::Sender<Bytes>,
     drain: bool,
     sent: VecDeque<EventIdent>,
@@ -112,8 +160,9 @@ pub struct Watch {
     journal: Option<Journal>,
     path: PathBuf,
     live: Vec<Live>,
-    /// Every stream id handed out this boot -> its key (acks of a replaced stream still count).
-    sids: HashMap<u64, u32>,
+    /// Every stream id handed out this boot -> its key and whether it was a drain (acks of a
+    /// replaced stream still count).
+    sids: HashMap<u64, (u32, bool)>,
     /// What load moved aside (system status).
     damage: Option<Damage>,
     /// Journal size after the last compaction.
@@ -124,8 +173,15 @@ pub struct Watch {
     hit_ops: Vec<Op<'static>>,
     terms: Arc<TermIndex>,
     /// Last Orca snapshot (`orca`), for doorbell mailboxes.
-    #[allow(dead_code)]
     snap: Option<Arc<Snapshot>>,
+    /// Orca was up at the last `orca` (else `NoMail::OrcaDown`).
+    up: bool,
+    /// Notified when a key's next doorbell due time may have moved earlier (DB9).
+    bell_wake: Arc<Notify>,
+    /// Unknown worker state values already logged this boot (DA1).
+    logged: Vec<Box<str>>,
+    /// The repo-at-cwd refusal was logged this boot.
+    root_logged: bool,
     /// Longest single `arm_*` step (gate C2 perf test).
     #[cfg(feature = "seams")]
     pub max_hold: Duration,
@@ -229,6 +285,201 @@ fn push_sent(sent: &mut VecDeque<EventIdent>, id: EventIdent) {
     }
     sent.push_back(id);
 }
+
+/// A stream that ended without `Replaced` (closed, stalled, drain end): what it owes (R1.3).
+struct Gone {
+    key: u32,
+    sent: VecDeque<EventIdent>,
+    /// Dropped mid-replay with candidates or collected frames left: owed set unknown.
+    partial: bool,
+}
+
+impl Gone {
+    fn of(l: &mut Live) -> Gone {
+        let partial = match &l.mode {
+            Mode::Replaying { todo, got, held } => {
+                !todo.is_empty() || !got.is_empty() || !held.is_empty()
+            }
+            Mode::Streaming => false,
+        };
+        Gone {
+            key: l.key,
+            sent: std::mem::take(&mut l.sent),
+            partial,
+        }
+    }
+}
+
+/// Opens a doorbell cycle at `now` when none is open (`bell` op); `true` = opened.
+fn start_cycle(b: &mut Bell, w: u32, now: Millis, ops: &mut Vec<Op<'_>>) -> bool {
+    if b.since.is_some() {
+        return false;
+    }
+    *b = Bell {
+        since: Some(now),
+        inflight: b.inflight,
+        owed: std::mem::take(&mut b.owed),
+        ..Bell::default()
+    };
+    ops.push(Op::Bell { w, at: now });
+    true
+}
+
+/// Owes `id` to key `w`, which has no live stream (R1.1, DB7); `true` = a cycle opened.
+fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) -> bool {
+    let b = &mut k.bell;
+    let opened = start_cycle(b, w, now, ops);
+    if b.owed.contains(&id) {
+        return opened;
+    }
+    b.events = b.events.saturating_add(1);
+    if b.owed.len() >= OWED {
+        b.blind = true;
+    } else {
+        if b.owed.capacity() == 0 {
+            b.owed.reserve_exact(OWED);
+        }
+        b.owed.push(id);
+    }
+    opened
+}
+
+/// Earliest time key bell `b` may send (R1.1, R4.1, R4.2); `None` = nothing to send until an
+/// owe, an ack or an Orca change. `sends == 0` with a `to` = an Orca change moved the mailbox.
+fn due(b: &Bell) -> Option<Millis> {
+    let since = b.since?;
+    if b.inflight || b.park {
+        return None;
+    }
+    let Some(sent) = b.sent_at else {
+        return Some(Millis(since.0.saturating_add(SETTLE)));
+    };
+    let spaced = Millis(sent.0.saturating_add(SPACING));
+    if b.sends == 0 {
+        return Some(spaced);
+    }
+    if b.out == Some(Out::NotFound) || b.rerung || b.sends >= 2 {
+        return None;
+    }
+    Some(
+        b.first_at
+            .map_or(spaced, |f| spaced.max(Millis(f.0.saturating_add(RERING)))),
+    )
+}
+
+/// Whether `b` may ring `mb` at `now` (design "eligible"; spacing is `due`'s).
+fn eligible(b: &Bell, mb: &Mailbox, now: Millis) -> bool {
+    let same = b.to.as_ref() == Some(mb);
+    !(same
+        && (b.sends >= 2
+            || b.out == Some(Out::NotFound)
+            || b.rerung
+            || b.first_at
+                .is_some_and(|f| now.0 < f.0.saturating_add(RERING))))
+}
+
+/// Logs an unknown worker state once per distinct value per boot (DA1); `true` = logged now.
+fn log_unknown(seen: &mut Vec<Box<str>>, field: &str, value: &str) -> bool {
+    let plain = (1..=32).contains(&value.len())
+        && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    let v = if plain { value } else { "?" };
+    if seen.iter().any(|s| &**s == v) {
+        return false;
+    }
+    eprintln!("pernixd: doorbell: unknown worker state {field}={v}");
+    seen.push(v.into());
+    true
+}
+
+/// The doorbell mailbox of key `k` (design "Mailbox" steps 1-5). Never `dispatch:`.
+pub fn mailbox(k: &Key, snap: &Snapshot, terms: &TermIndex) -> Result<Mailbox, NoMail> {
+    mailbox_with(k, snap, terms, &mut |_, _| {})
+}
+
+/// `mailbox`; `unknown(field, value)` for a worker state in neither `SETTLED` nor `KNOWN_LIVE`.
+fn mailbox_with(
+    k: &Key,
+    snap: &Snapshot,
+    terms: &TermIndex,
+    unknown: &mut dyn FnMut(&'static str, &str),
+) -> Result<Mailbox, NoMail> {
+    // 1: the key's current handle, latest joined; a key without pane and pty takes any row.
+    let h = k
+        .joined
+        .iter()
+        .filter(|(h, _)| {
+            terms
+                .row(h.as_str())
+                .is_some_and(|r| match (&k.pane, &k.pty) {
+                    (None, None) => true,
+                    (pane, pty) => {
+                        pane.as_deref() == Some(&*r.pane_key)
+                            || pty.is_some() && pty.as_deref() == r.pty_id.as_deref()
+                    }
+                })
+        })
+        .max_by_key(|j| j.1)
+        .map(|j| j.0)
+        .ok_or(NoMail::NoRow)?;
+    let h = h.as_str();
+    // 2: coordinator of a run; several -> the last in snapshot order.
+    if let Some(r) = snap
+        .runs
+        .rows
+        .iter()
+        .rfind(|r| r.coordinator_handle.as_deref() == Some(h))
+    {
+        return Mailbox::run(&r.id).ok_or(NoMail::NoRow);
+    }
+    // 3: a worker terminal is rung only while some dispatch on it is not settled (DA1).
+    let mut rows = snap
+        .workers
+        .rows
+        .iter()
+        .filter(|w| w.terminal_handle.as_deref() == Some(h))
+        .peekable();
+    if rows.peek().is_some() {
+        let mut active = false;
+        for w in rows {
+            let fields = [
+                ("dispatch_status", &w.dispatch_status),
+                ("outcome", &w.outcome),
+                ("terminal_state", &w.terminal_state),
+                ("liveness", &w.liveness),
+            ];
+            let values = || fields.iter().filter_map(|(f, v)| Some((*f, v.as_deref()?)));
+            if values().any(|(_, v)| SETTLED.contains(&v)) {
+                continue;
+            }
+            active = true;
+            for (f, v) in values().filter(|(_, v)| !KNOWN_LIVE.contains(v)) {
+                unknown(f, v);
+            }
+        }
+        if !active {
+            return Err(NoMail::InactiveWorker);
+        }
+    }
+    // 4: a coordinator-less active worker or a plain agent terminal: the bare handle.
+    Mailbox::term(h).ok_or(NoMail::NoRow)
+}
+
+/// The attention frame of a journaled note (DB6), rebuilt as `liveness::attention_frame` made it.
+fn note_frame(boot: u64, item: ItemId, k: IdemKey, g: u16, at: Millis) -> Option<Got3> {
+    let d = parse_dispatch_id(k.as_str()).ok()?;
+    [
+        FlagReason::TerminalGone,
+        FlagReason::DispatchFailed,
+        FlagReason::DispatchLost,
+    ]
+    .into_iter()
+    .filter_map(|r| liveness::attention_frame(boot, item, r, &d, at))
+    .find(|(m, _)| m.id.group == g)
+    .map(|(m, f)| (at, m.id, f))
+}
+
+/// A replay frame with its time and identity.
+type Got3 = (Millis, EventIdent, Bytes);
 
 /// Applies `op` to the fold now and queues it for the journal.
 fn put<'a>(state: &mut State, ops: &mut Vec<Op<'a>>, op: Op<'a>) {
@@ -391,6 +642,110 @@ impl Watch {
         &self.state
     }
 
+    /// Notified when a doorbell may be due earlier than the lane last read (DB9).
+    pub fn bell_wake(&self) -> Arc<Notify> {
+        Arc::clone(&self.bell_wake)
+    }
+
+    /// Earliest doorbell due time over keys with no live stream; a closed stream not yet swept
+    /// is due now (its end may owe). O(keys x streams), no allocation.
+    pub fn bell_due(&self) -> Option<Millis> {
+        if self.live.iter().any(|l| l.tx.is_closed()) {
+            return Some(Millis(0));
+        }
+        self.state
+            .keys
+            .iter()
+            .filter(|(w, k)| !k.human && !self.live.iter().any(|l| l.key == **w))
+            .filter_map(|(_, k)| due(&k.bell))
+            .min()
+    }
+
+    /// The next doorbell due by `now`: key, ring and the snapshot it was addressed from (root
+    /// guard). Marks the key `inflight`; a key with no mailbox, or nothing more to send to it,
+    /// waits for the next Orca change (`park`).
+    pub fn bell_job(&mut self, now: Millis) -> Option<(u32, Ring, Arc<Snapshot>)> {
+        self.sweep(now);
+        loop {
+            let live = &self.live;
+            let (w, _) = self
+                .state
+                .keys
+                .iter()
+                .filter(|(w, k)| !k.human && !live.iter().any(|l| l.key == **w))
+                .filter_map(|(w, k)| Some((*w, due(&k.bell).filter(|d| *d <= now)?)))
+                .min_by_key(|x| x.1)?;
+            let k = self.state.keys.get_mut(&w)?;
+            let mb = match &self.snap {
+                Some(snap) if self.up => {
+                    let logged = &mut self.logged;
+                    mailbox_with(k, snap, &self.terms, &mut |f, v| {
+                        log_unknown(logged, f, v);
+                    })
+                }
+                _ => Err(NoMail::OrcaDown),
+            };
+            match mb {
+                Ok(mb) if eligible(&k.bell, &mb, now) => {
+                    k.bell.inflight = true;
+                    let events = k.bell.events.max(1);
+                    let snap = Arc::clone(self.snap.as_ref()?);
+                    return Some((w, Ring { to: mb, events }, snap));
+                }
+                _ => k.bell.park = true,
+            }
+        }
+    }
+
+    /// Folds Orca's answer to the ring of key `w` (`rang` op, R3). A send refused because a repo
+    /// sits at the send cwd counts as not rung (DB4).
+    pub fn fold_bell(&mut self, w: u32, to: &Mailbox, out: &Outcome, now: Millis) {
+        let Some(k) = self.state.keys.get_mut(&w) else {
+            return;
+        };
+        k.bell.inflight = false;
+        if k.bell.since.is_none() {
+            return;
+        }
+        let out = match out {
+            Outcome::Accepted => Out::Accepted,
+            Outcome::Held => Out::Held,
+            Outcome::NotFound => Out::NotFound,
+            Outcome::Failed(Code::RootRepo) => {
+                if !std::mem::replace(&mut self.root_logged, true) {
+                    eprintln!("pernixd: doorbell: a repo or worktree is at the send cwd; not sent");
+                }
+                k.bell.park = true;
+                return;
+            }
+            Outcome::Failed(c) => {
+                eprintln!("pernixd: doorbell w{w}: {}", c.as_str());
+                Out::Unknown
+            }
+        };
+        let mut ops = Vec::with_capacity(1);
+        put(
+            &mut self.state,
+            &mut ops,
+            Op::Rang {
+                w,
+                to,
+                at: now,
+                out,
+            },
+        );
+        self.flush(&ops);
+        self.bell_wake.notify_one();
+    }
+
+    /// Lane recovery after a panic (DA2): no send is running.
+    pub fn bell_recover(&mut self) {
+        for k in self.state.keys.values_mut() {
+            k.bell.inflight = false;
+        }
+        self.bell_wake.notify_one();
+    }
+
     /// Whether stream `sid` is registered (not replaced, stalled or closed).
     pub fn is_live(&self, sid: u64) -> bool {
         self.live.iter().any(|l| l.sid == sid)
@@ -398,7 +753,7 @@ impl Watch {
 
     /// Key of stream `sid`.
     pub fn key_of(&self, sid: u64) -> Option<u32> {
-        self.sids.get(&sid).copied()
+        self.sids.get(&sid).map(|s| s.0)
     }
 
     /// Journals `ops` (already in the fold). After a failed write the next flush rewrites the
@@ -420,12 +775,62 @@ impl Watch {
     }
 
     /// Drops stream `sid` if its receiver is gone; `true` = dropped.
-    fn drop_closed(&mut self, sid: u64) -> bool {
+    fn drop_closed(&mut self, sid: u64, now: Millis) -> bool {
         let i = self
             .live
             .iter()
             .position(|l| l.sid == sid && l.tx.is_closed());
-        i.map(|i| self.live.swap_remove(i)).is_some()
+        let Some(i) = i else { return false };
+        let mut l = self.live.swap_remove(i);
+        self.ended(vec![Gone::of(&mut l)], now);
+        true
+    }
+
+    /// Drops every stream whose receiver is gone (closed, R1.3).
+    fn sweep(&mut self, now: Millis) {
+        let mut gone = Vec::new();
+        self.live.retain_mut(|l| {
+            if l.tx.is_closed() {
+                gone.push(Gone::of(l));
+                return false;
+            }
+            true
+        });
+        self.ended(gone, now);
+    }
+
+    /// Streams that ended (not `Replaced`): their unacked sent events are owed; a replay cut
+    /// short opens a `blind` cycle (R1.3).
+    fn ended(&mut self, gone: Vec<Gone>, now: Millis) {
+        if gone.is_empty() {
+            return;
+        }
+        let mut ops = Vec::new();
+        let mut opened = false;
+        for g in gone {
+            if self.live.iter().any(|l| l.key == g.key) {
+                continue;
+            }
+            let Some(k) = self.state.keys.get_mut(&g.key) else {
+                continue;
+            };
+            if k.human {
+                continue;
+            }
+            for id in g.sent {
+                if !k.is_delivered(id.item, &id.key, id.group) {
+                    opened |= owe(k, g.key, id, now, &mut ops);
+                }
+            }
+            if g.partial {
+                opened |= start_cycle(&mut k.bell, g.key, now, &mut ops);
+                k.bell.blind = true;
+            }
+        }
+        self.flush(&ops);
+        if opened {
+            self.bell_wake.notify_one();
+        }
     }
 
     #[cfg(feature = "seams")]
@@ -595,11 +1000,13 @@ impl Watch {
 
         self.flush(&ops);
         drop(ops);
-        self.sids.insert(sid, w);
+        self.sids.insert(sid, (w, a.drain));
         let replaced = tx.clone().try_reserve_owned().ok();
         self.live.push(Live {
             key: w,
             sid,
+            boot: ctx.boot,
+            at: now,
             replaced,
             tx,
             drain: a.drain,
@@ -623,12 +1030,13 @@ impl Watch {
         budget: Duration,
     ) -> bool {
         let t0 = Instant::now();
-        if self.drop_closed(sid) {
+        if self.drop_closed(sid, ctx.now) {
             return false;
         }
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
             return false;
         };
+        live.at = ctx.now;
         let w = live.key;
         let Mode::Replaying { todo, got, held } = &mut live.mode else {
             return false;
@@ -674,12 +1082,17 @@ impl Watch {
         left
     }
 
-    /// Design "Replay" step 3: replay (now-delivered dropped, sorted), held live frames; the
-    /// stream turns `Streaming`. A drain ends with `caught-up` and leaves `live` (its sid still
-    /// takes acks), so the body ends and later events stay undelivered (doorbell R5.3).
+    /// Design "Replay" step 3: replay (now-delivered dropped, sorted), held live frames and
+    /// attention notes (DB6) in `at` order; the stream turns `Streaming`. A drain ends with
+    /// `caught-up` and leaves `live` (its sid still takes acks), so the body ends and later
+    /// events stay undelivered (doorbell R5.3); what it sent is owed until acked.
     pub fn arm_finish(&mut self, sid: u64) -> Vec<Bytes> {
         let t0 = Instant::now();
-        if self.drop_closed(sid) {
+        let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
+            return Vec::new();
+        };
+        let (boot, now) = (live.boot, live.at);
+        if self.drop_closed(sid, now) {
             return Vec::new();
         }
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
@@ -696,10 +1109,15 @@ impl Watch {
         let fresh = |id: &EventIdent| !key.is_delivered(id.item, &id.key, id.group);
         got.sort_by_key(|g| (g.0, g.1, g.2));
         // Held frames join in event-time order (R5.1); the stable sort keeps ties in place.
-        let mut all: Vec<(Millis, EventIdent, Bytes)> = got
+        let notes = key.notes.iter().flat_map(|(&item, v)| {
+            v.iter()
+                .filter_map(move |&(k, g, at)| note_frame(boot, item, k, g, at))
+        });
+        let mut all: Vec<Got3> = got
             .into_iter()
             .map(|g| (g.0, g.3, g.4))
             .chain(held)
+            .chain(notes)
             .collect();
         all.retain(|g| fresh(&g.1));
         all.sort_by_key(|g| g.0);
@@ -710,7 +1128,9 @@ impl Watch {
         }
         if live.drain {
             out.push(state_frame(&WatchState::CaughtUp));
+            let gone = Gone::of(live);
             self.live.retain(|l| l.sid != sid);
+            self.ended(vec![gone], now);
         }
         self.held(t0);
         out
@@ -794,12 +1214,15 @@ impl Watch {
     }
 
     /// Live dispatch of one published event (design "Match" 1-5, "Replay" boundary). No allocation
-    /// for a `Streaming` stream; a full or closed channel drops the stream (R11.5).
+    /// for a `Streaming` stream; a full or closed channel drops the stream (R11.5). A matching
+    /// key with no live stream owes the event (doorbell R1.1) from its time `m.at`.
     pub fn dispatch(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
-        let state = &self.state;
+        let (state, now) = (&self.state, m.at);
+        let mut gone = Vec::new();
         self.live.retain_mut(|l| {
             // A `Replaying` stream never sends, so a gone receiver is only seen here.
             if l.tx.is_closed() {
+                gone.push(Gone::of(l));
                 return false;
             }
             let Some(k) = state.keys.get(&l.key) else {
@@ -827,34 +1250,91 @@ impl Watch {
                         push_sent(&mut l.sent, m.id);
                         true
                     }
-                    Err(_) => false,
+                    Err(_) => {
+                        gone.push(Gone::of(l));
+                        false
+                    }
                 },
             }
         });
+        self.ended(gone, now);
         // After the drops above: a stream that just stalled or closed missed this event too.
+        self.owe_offline(index, e, m, now);
         self.board_hits(index, e, m);
     }
 
-    /// Non-history line (dead-worker `attention`, Q7 a2): only `Streaming` streams whose key
-    /// passes audience, not self and a subscription (item, thread or board now). No delivered
-    /// check, no hit journal, no replay: a key without a live stream misses it.
+    /// Keys with no live stream, not human, that `matches` the event owe it. No allocation
+    /// for keys whose cycle does not change (R4.5).
+    fn owe_offline(&mut self, index: &Index, e: &Entry, m: &Meta, now: Millis) {
+        let mut ops = std::mem::take(&mut self.hit_ops);
+        ops.clear();
+        let live = &self.live;
+        let mut opened = false;
+        for (&w, k) in &mut self.state.keys {
+            if k.human || live.iter().any(|l| l.key == w) || !matches(k, m, index, e) {
+                continue;
+            }
+            opened |= owe(k, w, m.id, now, &mut ops);
+        }
+        self.flush(&ops);
+        self.hit_ops = ops;
+        if opened {
+            self.bell_wake.notify_one();
+        }
+    }
+
+    /// Non-history line (dead-worker `attention`, Q7 a2): `Streaming` streams whose key passes
+    /// audience, not self and a subscription (item, thread or board now) get the frame. Every
+    /// such key not yet acked journals a `note` (DB6): replayed at the next arm or drain, and
+    /// owed (doorbell) by a key with no live stream.
     pub fn notice(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
-        let state = &self.state;
+        let (state, now) = (&self.state, m.at);
+        let wants = |k: &Key| for_key(k, m) && (subscribed(k, m) || board_now(k, m, index, e));
+        let mut gone = Vec::new();
         self.live.retain_mut(|l| {
             if l.tx.is_closed() {
+                gone.push(Gone::of(l));
                 return false;
             }
             let Some(k) = state.keys.get(&l.key) else {
                 return false;
             };
-            if !matches!(l.mode, Mode::Streaming)
-                || !for_key(k, m)
-                || !(subscribed(k, m) || board_now(k, m, index, e))
-            {
+            if !matches!(l.mode, Mode::Streaming) || !wants(k) {
                 return true;
             }
-            l.tx.try_send(frame.clone()).is_ok()
+            if l.tx.try_send(frame.clone()).is_ok() {
+                push_sent(&mut l.sent, m.id);
+                return true;
+            }
+            gone.push(Gone::of(l));
+            false
         });
+        self.ended(gone, now);
+        let (id, live) = (m.id, &self.live);
+        let mut ops = Vec::new();
+        let mut opened = false;
+        for (&w, k) in &mut self.state.keys {
+            if !wants(k) || k.is_delivered(id.item, &id.key, id.group) {
+                continue;
+            }
+            ops.push(Op::Note {
+                w,
+                item: id.item,
+                k: id.key,
+                g: id.group,
+                at: m.at,
+            });
+            if !k.human && !live.iter().any(|l| l.key == w) {
+                opened |= owe(k, w, id, now, &mut ops);
+            }
+        }
+        for op in &ops {
+            self.state.apply(op);
+        }
+        self.flush(&ops);
+        if opened {
+            self.bell_wake.notify_one();
+        }
     }
 
     /// Board matches, live stream or not, journaled as hits (R3.5: match at event time); the
@@ -912,11 +1392,35 @@ impl Watch {
     }
 
     /// Orca change: handles seen on another terminal leave their old key; keeps `terms` for
-    /// auto-watch and `snap` for doorbell mailboxes.
-    pub fn orca(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>, now: Millis) {
+    /// auto-watch and `snap` for doorbell mailboxes; `up` = Orca reachable. Every open cycle is
+    /// re-evaluated; a moved mailbox may ring again (R2.5, R3.5).
+    pub fn orca(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>, up: bool, now: Millis) {
         self.terms = Arc::clone(terms);
         self.snap = Some(Arc::clone(snap));
+        self.up = up;
         self.close_moved(terms, now);
+        self.sweep(now);
+        let mut open = false;
+        let logged = &mut self.logged;
+        for k in self.state.keys.values_mut() {
+            if k.human || k.bell.since.is_none() {
+                continue;
+            }
+            open = true;
+            k.bell.park = false;
+            if up
+                && let Some(to) = &k.bell.to
+                && let Ok(mb) = mailbox_with(k, snap, terms, &mut |f, v| {
+                    log_unknown(logged, f, v);
+                })
+                && mb != *to
+            {
+                k.bell.sends = 0;
+            }
+        }
+        if open {
+            self.bell_wake.notify_one();
+        }
     }
 
     /// Closes, for its key, every handle whose terminal row is now on another pane and pty
@@ -954,7 +1458,7 @@ impl Watch {
         now: Millis,
         keep: impl Fn(ItemId) -> bool,
     ) -> Result<(), CoreError> {
-        if self.sids.get(&a.watch) != Some(&w) || !self.state.keys.contains_key(&w) {
+        if self.sids.get(&a.watch).map(|s| s.0) != Some(w) || !self.state.keys.contains_key(&w) {
             return Err(CoreError::NoWatch);
         }
         let mut ops = Vec::new();
@@ -967,6 +1471,29 @@ impl Watch {
                     g: id.group,
                 };
                 put(&mut self.state, &mut ops, op);
+            }
+        }
+        // Doorbell cycle end (R1.5, DB8): acks reached what was owed, or a drain caught up.
+        let caught = a.caught_up && self.sids.get(&a.watch).is_some_and(|s| s.1);
+        let k = self.state.keys.get_mut(&w).expect("checked above");
+        if k.bell.since.is_some() {
+            let mut owed = std::mem::take(&mut k.bell.owed);
+            owed.retain(|id| !k.is_delivered(id.item, &id.key, id.group));
+            if caught {
+                k.bell.blind = false;
+            }
+            if !k.bell.blind && owed.is_empty() {
+                put(&mut self.state, &mut ops, Op::Quiet { w });
+            } else if !caught {
+                k.bell.owed = owed;
+            } else {
+                // Events after the drain's marker: a new cycle from now.
+                put(&mut self.state, &mut ops, Op::Quiet { w });
+                let b = &mut self.state.keys.get_mut(&w).expect("checked above").bell;
+                start_cycle(b, w, now, &mut ops);
+                b.events = u32::try_from(owed.len()).unwrap_or(u32::MAX);
+                b.owed = owed;
+                self.bell_wake.notify_one();
             }
         }
         self.flush(&ops);
@@ -1021,6 +1548,174 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use pernix_model::{Handle, Millis};
+    use pernix_orca::{Run, Snapshot, Terminal, Worker};
+
+    use super::{KNOWN_LIVE, NoMail, SETTLED, log_unknown, mailbox, mailbox_with};
+    use crate::journal::{Key, Op, State};
+    use crate::verify::TermIndex;
+
+    const H: &str = "term_00000000-0000-4000-8000-00000000000a";
+
+    fn key() -> Key {
+        let mut s = State::default();
+        s.apply(&Op::Key {
+            w: 0,
+            pane: Some("tab1:leaf1"),
+            pty: Some("pty1"),
+            h: Handle::new(H),
+            wt: Some("wt1"),
+            human: false,
+            at: Millis(1),
+        });
+        s.keys.remove(&0).expect("key")
+    }
+
+    fn row(pane: &str) -> Terminal {
+        Terminal {
+            handle: H.into(),
+            tab_id: "tab1".into(),
+            leaf_id: "leaf1".into(),
+            pane_key: pane.into(),
+            pty_id: Some("pty-other".into()),
+            recorded_pane_key: None,
+            worktree_id: "wt1".into(),
+            agent_identity: None,
+            connected: true,
+            writable: true,
+            orphaned: false,
+            last_output_at: None,
+        }
+    }
+
+    fn run(id: &str) -> Run {
+        Run {
+            id: id.into(),
+            coordinator_handle: Some(H.into()),
+        }
+    }
+
+    fn worker(field: usize, v: &str) -> Worker {
+        let mut w = Worker {
+            dispatch_id: "ctx_000000000001".into(),
+            task_id: None,
+            run_id: Some("run_other".into()),
+            terminal_handle: Some(H.into()),
+            terminal_state: None,
+            dispatch_status: None,
+            worktree_id: None,
+            liveness: None,
+            liveness_source: None,
+            observed_at: None,
+            outcome: None,
+            requires_action: None,
+        };
+        let slot = match field {
+            0 => &mut w.dispatch_status,
+            1 => &mut w.outcome,
+            2 => &mut w.terminal_state,
+            _ => &mut w.liveness,
+        };
+        *slot = Some(v.into());
+        w
+    }
+
+    fn snap(terms: Vec<Terminal>, runs: Vec<Run>, workers: Vec<Worker>) -> (Snapshot, TermIndex) {
+        let mut s = Snapshot::empty();
+        s.terminals.rows = Arc::from(terms);
+        s.runs.rows = Arc::from(runs);
+        s.workers.rows = Arc::from(workers);
+        let t = TermIndex::build(&s.terminals.rows, &s.runs.rows, &s.workers.rows);
+        (s, t)
+    }
+
+    fn mb(terms: Vec<Terminal>, runs: Vec<Run>, workers: Vec<Worker>) -> Result<String, NoMail> {
+        let (s, t) = snap(terms, runs, workers);
+        mailbox(&key(), &s, &t).map(|m| m.as_str().to_owned())
+    }
+
+    #[test]
+    fn mailbox_coordinator_run_worker_term_plain_term() {
+        let here = || vec![row("tab1:leaf1")];
+        // Coordinator: its run; several runs -> the last in snapshot order.
+        assert_eq!(
+            mb(here(), vec![run("run_a1")], vec![]),
+            Ok("run:run_a1".into())
+        );
+        assert_eq!(
+            mb(
+                here(),
+                vec![run("run_a1"), run("run_b2")],
+                vec![worker(0, "ready")]
+            ),
+            Ok("run:run_b2".into())
+        );
+        // Active worker, plain agent terminal: the bare handle, never `dispatch:`.
+        assert_eq!(
+            mb(here(), vec![], vec![worker(0, "dispatched")]),
+            Ok(H.into())
+        );
+        assert_eq!(mb(here(), vec![], vec![]), Ok(H.into()));
+        // The row matches by pty when the pane moved; no row or another pane+pty -> NoRow.
+        let mut moved = row("tab9:leaf9");
+        moved.pty_id = Some("pty1".into());
+        assert_eq!(mb(vec![moved], vec![], vec![]), Ok(H.into()));
+        assert_eq!(
+            mb(vec![row("tab9:leaf9")], vec![], vec![]),
+            Err(NoMail::NoRow)
+        );
+        assert_eq!(mb(vec![], vec![run("run_a1")], vec![]), Err(NoMail::NoRow));
+    }
+
+    #[test]
+    fn settled_worker_states_never_rung() {
+        for v in SETTLED {
+            for f in 0..4 {
+                let got = mb(vec![row("tab1:leaf1")], vec![], vec![worker(f, v)]);
+                assert_eq!(got, Err(NoMail::InactiveWorker), "field {f} = {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn live_worker_states_rung() {
+        for v in KNOWN_LIVE {
+            for f in 0..4 {
+                let got = mb(vec![row("tab1:leaf1")], vec![], vec![worker(f, v)]);
+                assert_eq!(got, Ok(H.into()), "field {f} = {v}");
+            }
+        }
+        // DA1: Orca 1.4.278 shows a working worker as ready / in_progress / live.
+        let mut w = worker(0, "ready");
+        w.outcome = Some("in_progress".into());
+        w.liveness = Some("live".into());
+        assert_eq!(mb(vec![row("tab1:leaf1")], vec![], vec![w]), Ok(H.into()));
+    }
+
+    #[test]
+    fn unknown_worker_state_rung_and_logged_once() {
+        let (s, t) = snap(
+            vec![row("tab1:leaf1")],
+            vec![],
+            vec![worker(0, "brand_new"), worker(3, "Not-Plain")],
+        );
+        let mut seen = Vec::new();
+        let mut logged = Vec::new();
+        for _ in 0..3 {
+            let got = mailbox_with(&key(), &s, &t, &mut |f, v| {
+                if log_unknown(&mut seen, f, v) {
+                    logged.push(format!("{f}={v}"));
+                }
+            });
+            assert_eq!(got.map(|m| m.as_str().to_owned()), Ok(H.into()));
+        }
+        // Once per distinct value per boot; a value outside `[a-z_]{1,32}` is logged as `?`.
+        assert_eq!(logged, ["dispatch_status=brand_new", "liveness=Not-Plain"]);
+        assert_eq!(seen, [Box::from("brand_new"), Box::from("?")]);
+    }
+
     #[test]
     fn compact_due_doubles() {
         use super::{COMPACT_AT, compact_due};

@@ -6,8 +6,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use pernix_model::wire::BoardQuery;
+use pernix_model::wire::{BoardQuery, EventIdent};
 use pernix_model::{Handle, IdemKey, ItemId, Millis, ProjectKey, RepoKey, ThreadId};
+use pernix_orca::bell::Mailbox;
 use serde_json::Value;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -33,6 +34,79 @@ pub enum Delivered {
     Reopened(Vec<(IdemKey, u16)>),
 }
 
+/// Orca's answer to a doorbell, as journaled (`rang.out`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Out {
+    Accepted,
+    Held,
+    NotFound,
+    Unknown,
+}
+
+impl Out {
+    fn as_str(self) -> &'static str {
+        match self {
+            Out::Accepted => "ok",
+            Out::Held => "held",
+            Out::NotFound => "nf",
+            Out::Unknown => "unknown",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Out> {
+        Some(match s {
+            "ok" => Out::Accepted,
+            "held" => Out::Held,
+            "nf" => Out::NotFound,
+            "unknown" => Out::Unknown,
+            _ => return None,
+        })
+    }
+}
+
+/// Doorbell cycle of one key (doorbell design "Doorbell state machine"). Equality compares
+/// the journaled fields only, so a reloaded fold equals the live one.
+#[derive(Clone, Debug, Default)]
+pub struct Bell {
+    /// Cycle start; `None` = no cycle.
+    pub since: Option<Millis>,
+    /// Matches counted this cycle (saturating).
+    pub events: u32,
+    /// In memory, cap 64: identities owed this cycle.
+    pub owed: Vec<EventIdent>,
+    /// `owed` incomplete (overflow, restart): the cycle ends only on a completed drain.
+    pub blind: bool,
+    /// Mailbox of the last send this cycle.
+    pub to: Option<Mailbox>,
+    /// Last send (any outcome).
+    pub sent_at: Option<Millis>,
+    /// First accepted, held or unknown send of the cycle.
+    pub first_at: Option<Millis>,
+    /// Sends to `to` this cycle (<= 2); 0 after an Orca change moved the mailbox.
+    pub sends: u8,
+    pub out: Option<Out>,
+    pub rerung: bool,
+    /// In memory: a send is running.
+    pub inflight: bool,
+    /// In memory: nothing to send until the next Orca change (no mailbox, or nothing more to
+    /// this one).
+    pub park: bool,
+}
+
+impl PartialEq for Bell {
+    fn eq(&self, o: &Bell) -> bool {
+        // `sends` too may differ after a rewrite (an earlier send rewrites as one to `to`).
+        self.since == o.since
+            && self.to == o.to
+            && self.sent_at == o.sent_at
+            && self.first_at == o.first_at
+            && self.out == o.out
+            && self.rerung == o.rerung
+    }
+}
+
+impl Eq for Bell {}
+
 /// One watcher key (design "Engine state"; live streams stay in `watch`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Key {
@@ -56,6 +130,9 @@ pub struct Key {
     pub delivered: HashMap<ItemId, Delivered>,
     /// Board matches journaled while the key had no stream (R3.5): replayed exactly these.
     pub hits: HashMap<ItemId, Vec<(IdemKey, u16)>>,
+    /// Undelivered attention notices (doorbell DB6): `(dispatch, group, at)` per item.
+    pub notes: HashMap<ItemId, Vec<(IdemKey, u16, Millis)>>,
+    pub bell: Bell,
     /// In memory only: key created after a reset, `StateReset` not yet sent.
     pub reset: bool,
     /// `key` op time.
@@ -83,6 +160,8 @@ impl Key {
             board: None,
             delivered: HashMap::new(),
             hits: HashMap::new(),
+            notes: HashMap::new(),
+            bell: Bell::default(),
             reset,
             created: at,
             used: None,
@@ -211,6 +290,30 @@ pub enum Op<'a> {
         at: Millis,
         live: bool,
     },
+    /// Doorbell cycle start.
+    Bell {
+        w: u32,
+        at: Millis,
+    },
+    /// A doorbell send to `to` at `at` and its answer.
+    Rang {
+        w: u32,
+        to: &'a Mailbox,
+        at: Millis,
+        out: Out,
+    },
+    /// Doorbell cycle end.
+    Quiet {
+        w: u32,
+    },
+    /// Durable attention notice `(item, dispatch k, group g)` (DB6).
+    Note {
+        w: u32,
+        item: ItemId,
+        k: IdemKey,
+        g: u16,
+        at: Millis,
+    },
 }
 
 impl State {
@@ -299,10 +402,14 @@ impl State {
                 {
                     v.remove(i);
                 }
+                if let Some(v) = key.notes.get_mut(item) {
+                    v.retain(|n| n.0 != *k || n.1 != *g);
+                }
             }
             Op::Done { item, .. } => {
                 key.delivered.insert(*item, Delivered::Complete);
                 key.hits.remove(item);
+                key.notes.remove(item);
             }
             Op::Open { item, .. } => {
                 if let Some(d @ Delivered::Complete) = key.delivered.get_mut(item) {
@@ -338,6 +445,47 @@ impl State {
                 key.used = Some(*at);
                 key.live = *live;
             }
+            Op::Bell { at, .. } => {
+                let b = &mut key.bell;
+                if b.since.is_none() {
+                    // Loaded: owed unknown until a completed drain (the live owe clears it).
+                    *b = Bell {
+                        since: Some(*at),
+                        blind: true,
+                        inflight: b.inflight,
+                        ..Bell::default()
+                    };
+                }
+            }
+            Op::Rang { to, at, out, .. } => {
+                let b = &mut key.bell;
+                b.sends = if b.to.as_ref() == Some(*to) {
+                    b.sends.saturating_add(1)
+                } else {
+                    1
+                };
+                b.to = Some((*to).clone());
+                b.sent_at = Some(*at);
+                b.out = Some(*out);
+                if *out != Out::NotFound {
+                    b.rerung |= b.first_at.is_some();
+                    b.first_at = b.first_at.or(Some(*at));
+                }
+            }
+            Op::Quiet { .. } => {
+                key.bell = Bell {
+                    inflight: key.bell.inflight,
+                    ..Bell::default()
+                };
+            }
+            Op::Note { item, k, g, at, .. } => {
+                if !key.is_delivered(*item, k, *g) {
+                    let v = key.notes.entry(*item).or_default();
+                    if !v.iter().any(|n| n.0 == *k && n.1 == *g) {
+                        v.push((*k, *g, *at));
+                    }
+                }
+            }
         }
     }
 
@@ -354,6 +502,7 @@ impl State {
             }
             k.delivered.retain(|item, _| keep(*item));
             k.hits.retain(|item, v| !v.is_empty() && keep(*item));
+            k.notes.retain(|item, v| !v.is_empty() && keep(*item));
         }
     }
 
@@ -417,6 +566,49 @@ impl State {
             for (&item, v) in &k.hits {
                 for &(ik, g) in v {
                     encode(buf, &Op::Hit { w, item, k: ik, g });
+                }
+            }
+            for (&item, v) in &k.notes {
+                for &(ik, g, at) in v {
+                    encode(
+                        buf,
+                        &Op::Note {
+                            w,
+                            item,
+                            k: ik,
+                            g,
+                            at,
+                        },
+                    );
+                }
+            }
+            // An open cycle: `bell` + its last `rang` (two when a re-ring or an earlier
+            // send set `first_at`, so `rerung` and the 30 min clock survive).
+            let b = &k.bell;
+            if let Some(at) = b.since {
+                encode(buf, &Op::Bell { w, at });
+                if let (Some(to), Some(sent), Some(out)) = (&b.to, b.sent_at, b.out) {
+                    if let Some(first) = b.first_at.filter(|f| *f != sent) {
+                        let out = Out::Unknown;
+                        encode(
+                            buf,
+                            &Op::Rang {
+                                w,
+                                to,
+                                at: first,
+                                out,
+                            },
+                        );
+                    }
+                    encode(
+                        buf,
+                        &Op::Rang {
+                            w,
+                            to,
+                            at: sent,
+                            out,
+                        },
+                    );
                 }
             }
             for (&item, d) in &k.delivered {
@@ -546,6 +738,28 @@ impl State {
                 at: at()?,
                 live: v.get("live").and_then(Value::as_bool) == Some(true),
             }),
+            "bell" => self.apply(&Op::Bell { w, at: at()? }),
+            "rang" => {
+                let to = v.get("to")?.as_str()?;
+                let to = match to.strip_prefix("run:") {
+                    Some(id) => Mailbox::run(id)?,
+                    None => Mailbox::term(to)?,
+                };
+                self.apply(&Op::Rang {
+                    w,
+                    to: &to,
+                    at: at()?,
+                    out: Out::parse(v.get("out")?.as_str()?)?,
+                });
+            }
+            "quiet" => self.apply(&Op::Quiet { w }),
+            "note" => self.apply(&Op::Note {
+                w,
+                item: item()?,
+                k: IdemKey::new(v.get("k")?.as_str()?)?,
+                g: u16::try_from(v.get("g")?.as_u64()?).ok()?,
+                at: at()?,
+            }),
             // A later daemon's op (downgrade): skipped, not damage (dropped at rewrite).
             _ => {}
         }
@@ -568,7 +782,11 @@ impl Op<'_> {
             | Op::Fresh { w, .. }
             | Op::Hit { w, .. }
             | Op::Close { w, .. }
-            | Op::Used { w, .. } => *w,
+            | Op::Used { w, .. }
+            | Op::Bell { w, .. }
+            | Op::Rang { w, .. }
+            | Op::Quiet { w }
+            | Op::Note { w, .. } => *w,
         }
     }
 }
@@ -614,6 +832,10 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Hit { .. } => "hit",
         Op::Close { .. } => "hclose",
         Op::Used { .. } => "used",
+        Op::Bell { .. } => "bell",
+        Op::Rang { .. } => "rang",
+        Op::Quiet { .. } => "quiet",
+        Op::Note { .. } => "note",
     };
     let _ = write!(buf, "{{\"op\":\"{name}\",\"w\":{}", op.w());
     match op {
@@ -666,6 +888,19 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Used { at, live, .. } => {
             put!(buf, "at", at);
             put!(buf, "live", live);
+        }
+        Op::Bell { at, .. } => put!(buf, "at", at),
+        Op::Rang { to, at, out, .. } => {
+            put!(buf, "to", to.as_str());
+            put!(buf, "at", at);
+            put!(buf, "out", out.as_str());
+        }
+        Op::Quiet { .. } => {}
+        Op::Note { item, k, g, at, .. } => {
+            put!(buf, "item", item);
+            put!(buf, "k", k);
+            put!(buf, "g", g);
+            put!(buf, "at", at);
         }
     }
     buf.extend_from_slice(b"}\n");
