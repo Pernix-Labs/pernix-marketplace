@@ -11,6 +11,7 @@ use pernix_engine::core::BellDone;
 use pernix_engine::pernix_orca::Config;
 use pernix_engine::pernix_orca::bell::{self, Code, Outcome, Ring};
 use pernix_engine::{Clock, Core};
+use pernix_model::Millis;
 use tokio::sync::oneshot;
 
 use crate::{pool, sleep_or_never};
@@ -43,21 +44,15 @@ where
         }
     };
     let mut thread: Option<Sender<Job>> = None;
-    // A job came back empty: a due time already past waits for a wake, not a busy loop.
-    let mut idle = false;
+    // When the last job came back empty.
+    let mut empty_at = None;
     loop {
         let now = clock.now();
         let Some(due) = pool(&core, |c| c.bell_due()).await else {
             backoff.fail(&core).await;
             continue;
         };
-        let wait = match due {
-            Some(d) if d > now => Some(Duration::from_millis(
-                u64::try_from(d.0 - now.0).unwrap_or(0),
-            )),
-            Some(_) if !idle => Some(Duration::ZERO),
-            _ => None,
-        };
+        let wait = wait(due, now, empty_at);
         if wait != Some(Duration::ZERO) {
             tokio::select! {
                 () = sleep_or_never(wait) => {}
@@ -71,12 +66,12 @@ where
                 continue;
             }
             Some(None) => {
-                idle = true;
+                empty_at = Some(now);
                 continue;
             }
             Some(Some(j)) => j,
         };
-        idle = false;
+        empty_at = None;
         let (w, since, to) = (job.w, job.since, job.ring.to.clone());
         let roots = job.roots().into_iter().map(Box::from).collect();
         let tx = thread.get_or_insert_with(|| spawn(&ring));
@@ -102,6 +97,18 @@ where
             continue;
         }
         backoff.0 = FIRST;
+    }
+}
+
+/// How long the lane sleeps before its next job; `None` = until a wake. A due time already past
+/// when a job came back empty waits for a wake, not a busy loop.
+fn wait(due: Option<Millis>, now: Millis, empty_at: Option<Millis>) -> Option<Duration> {
+    match due {
+        Some(d) if d > now => Some(Duration::from_millis(
+            u64::try_from(d.0 - now.0).unwrap_or(0),
+        )),
+        Some(d) if empty_at.is_none_or(|t| d > t) => Some(Duration::ZERO),
+        _ => None,
     }
 }
 
@@ -190,6 +197,25 @@ mod tests {
         // Same thread, next job sent.
         assert_eq!(send(&tx, 2), Outcome::Accepted);
         assert_eq!(*seen.lock().unwrap(), [(2, "/r".to_owned())]);
+    }
+
+    #[test]
+    fn due_passed_after_empty_job_rings() {
+        let t = |ms| Millis(ms);
+        // Woken early at 1 000 for a ring due at 2 000; the clock passes 2 000 before the lane
+        // reads the due again: ring now, not wait for a wake that may never come.
+        assert_eq!(
+            wait(Some(t(2_000)), t(2_500), Some(t(1_000))),
+            Some(Duration::ZERO)
+        );
+        // Due was already past at the empty job: wait for a wake, no busy loop.
+        assert_eq!(wait(Some(t(2_000)), t(2_500), Some(t(2_000))), None);
+        assert_eq!(wait(Some(t(2_000)), t(2_500), None), Some(Duration::ZERO));
+        assert_eq!(
+            wait(Some(t(2_000)), t(500), Some(t(400))),
+            Some(Duration::from_millis(1_500))
+        );
+        assert_eq!(wait(None, t(500), None), None);
     }
 
     #[tokio::test(start_paused = true)]

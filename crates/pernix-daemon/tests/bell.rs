@@ -75,12 +75,22 @@ fn pinned(argv: &str) -> bool {
     })
 }
 
-/// Polls up to 10 s for at least `n` sends.
+/// No ring taken and not yet folded: the lane's `rang` (or recovery) is in, so a clock move
+/// after this cannot shift the cycle's send times.
+fn folded(d: &Daemon) -> bool {
+    let core = d.running.as_ref().expect("up").core().expect("core");
+    let c = core
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    c.watch().state().keys.values().all(|k| !k.bell.inflight)
+}
+
+/// Polls up to 10 s for at least `n` sends, folded.
 async fn until_sends(d: &Daemon, n: usize) -> Vec<String> {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         let s = sends(d);
-        if s.len() >= n {
+        if s.len() >= n && folded(d) {
             return s;
         }
         assert!(
@@ -91,14 +101,30 @@ async fn until_sends(d: &Daemon, n: usize) -> Vec<String> {
     }
 }
 
-/// Moves the clock past the settle until `n` sends show (the lane may have computed its sleep
-/// before or after the owe).
+/// Moves the clock past the settle until `n` sends show, folded (the lane may have computed its
+/// sleep before or after the owe).
 async fn settle(d: &Daemon, n: usize) -> Vec<String> {
+    settle_by(d, n, |_| true).await
+}
+
+/// [`settle`] counting only the sends `f` keeps.
+async fn settle_by(d: &Daemon, n: usize, f: impl Fn(&str) -> bool) -> Vec<String> {
+    let s = ring(d, n, f).await;
+    let end = Instant::now() + Duration::from_secs(10);
+    while !folded(d) {
+        assert!(Instant::now() < end, "ring never folded: {s:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    s
+}
+
+/// [`settle_by`] without the fold: returns as soon as the `n`th child has logged its send.
+async fn ring(d: &Daemon, n: usize, f: impl Fn(&str) -> bool) -> Vec<String> {
     for _ in 0..4 {
         d.clock.advance(SETTLE);
         let end = Instant::now() + Duration::from_secs(3);
         while Instant::now() < end {
-            let s = sends(d);
+            let s: Vec<String> = sends(d).into_iter().filter(|a| f(a)).collect();
             if s.len() >= n {
                 return s;
             }
@@ -211,10 +237,9 @@ async fn ui_merge_ci_system_events_ring() {
         "{got:?}"
     );
 
-    // CI recorder round: a System-actor event on the `system` channel.
+    // CI recorder round: a System-actor event on the `system` channel. Drained before the clock
+    // moves, so the round cannot record first; `a1` (the assignee) rings too, so count `W`'s.
     let ci = support::ci_item(&h, &a).await;
-    d.clock.advance(MIN);
-    settle(&d, 2).await;
     drain(&d, W).await;
     d.ci_advance(&h, support::CI_FIRST + MIN).await;
     let end = Instant::now() + Duration::from_secs(10);
@@ -222,7 +247,7 @@ async fn ui_merge_ci_system_events_ring() {
         assert!(Instant::now() < end, "ci not recorded");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    settle(&d, 3).await;
+    settle_by(&d, 2, |a| to(a) == handle(W)).await;
     let got = drain(&d, W).await;
     assert!(
         got.iter()
@@ -438,7 +463,7 @@ async fn command_returns_before_send() {
         t.elapsed()
     );
     assert!(sends(&d).is_empty(), "sent on the request path");
-    settle(&d, 1).await;
+    ring(&d, 1, |_| true).await;
     // The child sleeps 3 s now; commands still answer at once.
     let t = Instant::now();
     create(&h, "c2", "one-off", "During the send").await;
@@ -458,7 +483,7 @@ async fn one_child_at_a_time() {
     register(&d, "a1").await;
     register(&d, W).await;
     create(&human(&d, &s), "o1", "one-off", "Both owe").await;
-    settle(&d, 1).await;
+    ring(&d, 1, |_| true).await;
     let first = Instant::now();
     until_sends(&d, 2).await;
     assert!(
