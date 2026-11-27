@@ -223,3 +223,5 @@ run: run_5b283a995bc1
 - 2026-11-27T03:54:00Z note — review round 2: F1-F3 confirmed fixed; F4 clip-before-scrub can print up to 31 chars of a token straddling the cut -> sent to review-fix worker (scrub then clip), evidence restarts on the new head; F2 effort not stamped (not recorded anyway)
 - 2026-11-27T05:26:11Z note — review fixes merged in-tree (bacb2d9, 5bd6724, 1012c9c, 233d4a2, bd5926b, b559759, e779d47); closeout 6c973d0; evidence green at e779d47 (macOS 29/29, Linux 20/20, Windows cross-clippy); standards.md spec-local lines restored
 - 2026-11-27T05:26:56Z note — PR opened: https://github.com/Pernix-Labs/pernix-marketplace/pull/29 (head pushed)
+- 2026-11-27T05:27:25Z gate — ask gate_890ea3627eea on task_9afbe2257eec (closeout): PR #29 verdict
+- 2026-11-27T05:27:41Z note — ask msg_eb6d88118ae4 PR verdict pending; GitHub jobs all not started (billing/spending limit), status correction sent to foreman
