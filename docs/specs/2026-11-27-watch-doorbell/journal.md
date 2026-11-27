@@ -24,3 +24,9 @@ run: run_a60f0e0c7e82
 - 2026-11-27T13:38:49Z note — one-off fix N2 ecee5b1 cherry-picked onto task 2 commit f5061f1
 - 2026-11-27T13:39:07Z worker_done — coord 2, sha f5061f1, web typecheck not run (cached pnpm install rewrites lockfile, restored); grep evidence for R9.3; run.rs 2-line compile-forced edit; clippy allow large_enum_variant on WatchLine
 - 2026-11-27T13:39:07Z verify-minted — coord 2 round 1, task task_6ad30fa8a35f
+- 2026-11-27T13:39:30Z note — coord 2 verify ctx_555ff2c6d048 (worktree spec-v2) || coord 3 impl (current); web typecheck deferred to task 5 (install-then-restore lockfile per spec-engine precedent)
+- 2026-11-27T13:52:37Z verdict — coord 2 APPROVE
+- 2026-11-27T13:52:37Z note — coord 2 verify nits for final review: (N3) engine orca.rs:97 stale 'watch mail DW7' doc comment; (N4) drain sends a separate caughtUp ack POST after the last burst ack (design step 5 describes one); deviation to record
+- 2026-11-27T14:01:57Z note — coord 3: granted 2 liveness.rs assertion changes (observations_write_nothing, attention_line_once_per_reason) per Q2 O1 durable notes; changed tests for closeout
+- 2026-11-27T14:05:07Z worker_done — coord 3, sha deda7f8, signatures kept; Orca up/down from sync_matrix; bell_due Millis(0) for lazily swept closed streams (lane must run now); rustfmt diffs from task 2 in cli tests watch.rs/watch_loop.rs left for task 5
+- 2026-11-27T14:05:08Z verify-minted — coord 3 round 1, task task_81b3c1c46a00
