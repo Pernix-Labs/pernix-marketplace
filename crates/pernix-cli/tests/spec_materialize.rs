@@ -441,6 +441,24 @@ fn child_env_inherited_and_timeout() {
     assert_eq!(code, 0, "lease kept: {err}");
 }
 
+/// F8: a `task-create` child killed by a signal may have created the task: outcome unknown, the
+/// stray-task check is printed, exit 32.
+#[cfg(unix)]
+#[test]
+fn signal_killed_create_outcome_unknown() {
+    let (d, fakes, orca, _) = start_world("spec-mat-signal");
+    let id = spec_item(&d, &fakes, SPEC_TASKS);
+    orca_cfg(&orca, &format!("signal {}\n", create_key(&[])));
+    let (code, out, err) = fm_run(&d, &fakes, &orca, &["spec", "materialize", &id]);
+    assert_eq!(code, 32, "{out}{err}");
+    assert!(
+        err.starts_with("failed at 1: ")
+            && err.contains("outcome unknown\ncheck: orca orchestration task-list --json"),
+        "{err}"
+    );
+    assert!(show(&d, &fakes, &id)["dag"].is_null());
+}
+
 /// R13.3: no resolvable `orca`: the local error names it, no check runs, nothing changes.
 #[test]
 fn orca_missing_changes_nothing() {

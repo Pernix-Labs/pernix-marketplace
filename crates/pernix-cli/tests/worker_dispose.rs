@@ -409,6 +409,105 @@ fn sweep_scoped() {
             .contains("orchestration worker-list --limit 100 --json --full")
     );
     assert!(!w.log().contains("terminal close"));
+
+    // F6, no --run: the caller's own dispatch (on T9) is bound to run_0001, so only that run is
+    // swept; another run's settled terminal T5 stays open.
+    let (d5, d9) = ("ctx_000000000005", "ctx_000000000009");
+    let all = w.put(
+        "list-all.json",
+        &format!(
+            r#"{{"ok":true,"result":{{"workers":[{{"dispatchId":"{d5}","dispatchStatus":"completed","agentTerminalHandle":"{T5}"}},{{"dispatchId":"{d9}","dispatchStatus":"dispatched","agentTerminalHandle":"{T9}"}}],"page":{{"hasMore":false}}}}}}"#
+        ),
+    );
+    let mine = w.put(
+        "show-9.json",
+        &fx("worker-show-dispatched.json")
+            .replace(D2, d9)
+            .replace(T2, T9),
+    );
+    let mut r = vec![
+        rule(&show(d9), &mine),
+        rule(&release(D1), "worker-release.json"),
+        rule(&release("ctx_000000000003"), "worker-release.json"),
+        rule(&release(d5), "worker-release.json"),
+        rule(&close(T1), "terminal-close.json"),
+        rule(&close(T3), "terminal-close.json"),
+        rule(&close(T5), "terminal-close.json"),
+        format!("seq {TL}\tterminal-list-live.json,terminal-list-closed.json\t0"),
+        rule("orchestration worker-list --limit 100 --json --full", &all),
+    ];
+    r.extend(list(Some("run_0001"), "worker-list.json"));
+    w.rules(&r);
+    let (code, out, err) = w.pernix(&["worker", "sweep"], &[("ORCA_TERMINAL_HANDLE", T9)]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&format!("{D1}  {T1}  closed")), "{out}");
+    let log = w.log();
+    assert!(
+        log.contains("orchestration worker-list --run run_0001"),
+        "{log}"
+    );
+    assert!(
+        !log.contains(&close(T5)),
+        "another run's terminal closed:\n{log}"
+    );
+    assert!(!log.contains(&release(d5)), "{log}");
+}
+
+/// Sets exit 1 on the `worker-list` rule of `page` (1: first page, 2: the `--cursor` page).
+fn fail_list(w: &W, page: u8) {
+    let cfg = w.odir().join("fake-orca.cfg");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("orchestration worker-list") && l.contains("--cursor") == (page == 2) {
+                l.strip_suffix("\t0")
+                    .map_or_else(|| l.to_owned(), |x| format!("{x}\t1"))
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&cfg, lines.join("\n") + "\n").unwrap();
+}
+
+/// F3: a failed or truncated `worker-list` stops dispose and sweep before any release or close.
+#[test]
+fn worker_list_failure_changes_nothing() {
+    let w = world("listfail");
+    stock(&w);
+    for page in [1, 2] {
+        w.rules(&dispose_rules(
+            "worker-show-settled.json",
+            "worker-list.json",
+        ));
+        fail_list(&w, page);
+        let (code, out, err) = w.pernix(&["worker", "dispose", D1], &[]);
+        assert_eq!(code, 2, "page {page}: {out}{err}");
+        assert!(err.contains("worker-list failed"), "{err}");
+        let log = w.log();
+        assert!(
+            !log.contains("worker-release") && !log.contains("terminal close"),
+            "page {page}:\n{log}"
+        );
+
+        let mut r = vec![
+            rule(&release(D1), "worker-release.json"),
+            rule(&close(T1), "terminal-close.json"),
+            format!("seq {TL}\tterminal-list-live.json,terminal-list-closed.json\t0"),
+        ];
+        r.extend(list(None, "worker-list.json"));
+        w.rules(&r);
+        fail_list(&w, page);
+        let (code, out, err) = w.pernix(&["worker", "sweep"], &[]);
+        assert_eq!(code, 2, "page {page}: {out}{err}");
+        assert!(err.contains("worker-list failed"), "{err}");
+        let log = w.log();
+        assert!(
+            !log.contains("worker-release") && !log.contains("terminal close"),
+            "page {page}:\n{log}"
+        );
+    }
 }
 
 // ---- rm-worktree (scratch git) ----
@@ -716,6 +815,42 @@ fn sweep_worktrees_removes_merged_keeps_unmerged() {
         "unmerged rm attempted:\n{log}"
     );
     assert!(!log.contains("--force"), "{log}");
+}
+
+/// F3: rm-worktree --abandoned with a failed `worker-list` skips nothing: no archive, no rm.
+#[cfg(unix)]
+#[test]
+fn rm_worktree_list_failure_changes_nothing() {
+    for page in [1, 2] {
+        let (w, wt) = rm_world(&format!("rmlist{page}"), true);
+        fail_list(&w, page);
+        let (code, out, err) = w.pernix(&["worker", "rm-worktree", D1, "--abandoned"], &[]);
+        assert_eq!(code, 2, "page {page}: {out}{err}");
+        assert!(err.contains("worker-list failed"), "{err}");
+        assert!(wt.is_dir() && ref_exists(&w, "refs/heads/spec-1"));
+        assert!(!w.data.exists(), "archived");
+        assert!(!w.log().contains("worktree rm"), "{}", w.log());
+    }
+}
+
+/// F7: `orca worktree rm` leaves the path: exit 5 and the index is put back as found.
+#[cfg(unix)]
+#[test]
+fn rm_still_present_restores_index() {
+    let (w, wt) = rm_world("rmstay", true);
+    let cfg = w.odir().join("fake-orca.cfg");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(&cfg, text.replace("worktree-rm-removes\n", "")).unwrap();
+    let index = w.cwd.join(".git/worktrees/wt/index");
+    let before = std::fs::read(&index).unwrap();
+    let (code, out, err) = w.pernix(&["worker", "rm-worktree", D1], &[]);
+    assert_eq!(code, 5, "{out}{err}");
+    assert!(out.contains("STILL PRESENT"), "{out}");
+    assert!(wt.is_dir());
+    assert!(
+        std::fs::read(&index).unwrap() == before,
+        "index left staged"
+    );
 }
 
 #[test]
