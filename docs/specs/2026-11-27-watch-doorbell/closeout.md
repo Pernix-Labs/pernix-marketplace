@@ -155,7 +155,7 @@ Changed:
 | `human_watch_arm_with_mail_is_bad_request` -> `watch_arm_with_mail_is_bad_request` | `crates/pernix-daemon/tests/auth.rs` | renamed: an old CLI's `mail=1` arm (and `types=`) is now `bad-request` `query` for the human and for an agent (R7.2) |
 | `ack_with_a_failing_claim_is_403`, `ack_of_another_agents_stream_is_404` | `crates/pernix-daemon/tests/auth.rs` | ack body without the removed `mail` member; status asserts unchanged |
 | `ack_handler_counts` | `crates/pernix-daemon/tests/watch_alloc.rs` | ack body without `mail`, with `caughtUp` |
-| `fold_every_op`, `corrupt_middle_resets` | `crates/pernix-engine/tests/journal.rs` | `mail`/`pend`/`mack` ops no longer fold; new ops folded |
+| `fold_every_op` | `crates/pernix-engine/tests/journal.rs` | `mail`/`pend`/`mack` ops no longer fold; new ops folded |
 | `retention` | `crates/pernix-engine/tests/journal.rs` | `mack` ops and the `mail_done` retention assert removed; delivered retention unchanged |
 | `crash_during_compaction` | `crates/pernix-engine/tests/journal.rs` | per-key `pending` mail assert removed (field gone); delivered sets still compared |
 | `observations_write_nothing` | `crates/pernix-engine/tests/liveness.rs` | Q2 O1: a dead-worker notice now journals a `note` op |
@@ -165,7 +165,7 @@ Changed:
 | `watch_lines` | `crates/pernix-model/tests/wire_roundtrip.rs` | mail member gone, `caught-up` state added |
 | `watch_lines_decode_from_str_with_escapes` | `crates/pernix-model/tests/wire_roundtrip.rs` | mail line and escaped mail-id ack cases removed; asserts an ack without `caughtUp` decodes as `false` |
 
-Derivation: every `#[test]`/`#[tokio::test]` fn in each `.rs` file of `git diff edb09c5..9b2d9e6`, old body against new body with whitespace ignored. `glued_fragment_skipped` (`crates/pernix-engine/tests/journal.rs`) is unchanged: its body and doc line match `edb09c5`, and the diff hunk only names it as the context line above the `pending_cap_and_retention` removal. `corrupt_middle_resets` changed through the shared `history` fixture, not its own body. `open_token_exchange_one_use_and_expiry` (auth.rs) and `tags_match_serde` (ts.rs), listed here before rework 1, are unchanged and were removed from the table. `daemon_sources_never_name_orca_writes` and `test_env_resolves_no_orca` are tripwires (2.5).
+Derivation: every `#[test]`/`#[tokio::test]` fn in each `.rs` file of `git diff edb09c5..9b2d9e6`, old body against new body with whitespace ignored. `glued_fragment_skipped` (`crates/pernix-engine/tests/journal.rs`) is unchanged: its body and doc line match `edb09c5`, and the diff hunk only names it as the context line above the `pending_cap_and_retention` removal. `open_token_exchange_one_use_and_expiry` (auth.rs) and `tags_match_serde` (ts.rs), listed here before rework 1, are unchanged and were removed from the table. `daemon_sources_never_name_orca_writes` and `test_env_resolves_no_orca` are tripwires (2.5).
 
 ### 2.5 Tripwire changes
 
