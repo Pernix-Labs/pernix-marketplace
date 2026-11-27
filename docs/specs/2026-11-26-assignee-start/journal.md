@@ -213,3 +213,5 @@ run: run_5b283a995bc1
 - 2026-11-27T03:04:29Z note — denied CI-fix worker prompt apr_0864864897842aa9 (unguarded rm -rf $SCR/*): told to use a literal path or ${SCR:?}
 - 2026-11-27T03:05:43Z note — CI-fix one-off done: 85d684c, 4285862, c23e138 + closeout evidence 72e6d66; at c23e138 macOS 27/27, Linux 20/20 steps, Windows cross-clippy both green; flake E4 login.rs slow_gh_outlasts_the_request_timeout under overlapping load
 - 2026-11-27T03:05:49Z note — verify 17 dispatched ctx_ab161ef55b14 (spec-17v), incl. review of CI-fix commits
+- 2026-11-27T03:08:57Z verdict — coord 17 APPROVE
+- 2026-11-27T03:09:01Z note — verify 17 APPROVE; closeout worker task_9afbe2257eec (ctx_1fa8a3f9a24e) with 2 doc nits (R9.5 test location DV, copy-fallback L-line)
