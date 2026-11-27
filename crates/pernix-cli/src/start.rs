@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn token_at_the_cut_is_hidden() {
         // Built at runtime: no token-shaped literal in the source.
-        let token = format!("{}_{}", "Qw7-".repeat(5), "Er8x".repeat(5));
+        let token = format!("{}{}", "Qw7-".repeat(5), "Er8_".repeat(5));
         assert_eq!(token.len(), 40);
         let echo = format!("{}{token}{}", " ".repeat(4080), " ".repeat(200));
         let exe = Path::new("/x");
