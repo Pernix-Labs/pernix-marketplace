@@ -63,14 +63,14 @@ pub fn record_key(d: &DispatchId) -> Option<IdemKey> {
     parse_idem_key(&format!("start-{d}")).ok()
 }
 
-/// Runs of 32+ ASCII alphanumerics (token-shaped) -> `<redacted>`. Ids, uuids and paths keep
-/// their shorter runs.
+/// Runs of 32+ `[A-Za-z0-9_-]` (token-shaped) -> `<redacted>`. Ids and paths keep their
+/// shorter runs.
 pub fn scrub(s: &str) -> String {
     const RUN: usize = 32;
     let mut out = String::with_capacity(s.len());
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        if run.len() >= RUN {
+        if run.len() >= RUN && !uuid(run.strip_prefix("term_").unwrap_or(run)) {
             out.push_str("<redacted>");
         } else {
             out.push_str(run);
@@ -78,7 +78,7 @@ pub fn scrub(s: &str) -> String {
         run.clear();
     };
     for c in s.chars() {
-        if c.is_ascii_alphanumeric() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
             run.push(c);
         } else {
             flush(&mut run, &mut out);
@@ -87,6 +87,28 @@ pub fn scrub(s: &str) -> String {
     }
     flush(&mut run, &mut out);
     out
+}
+
+/// A bare uuid: kept by the scrub, as a terminal handle (`term_<uuid>`) is, for cleanup.
+fn uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// Echoed Orca text past 4 KiB is cut at a char boundary and marked.
+fn clip(s: &str) -> std::borrow::Cow<'_, str> {
+    const MAX: usize = 4 << 10;
+    if s.len() <= MAX {
+        return s.into();
+    }
+    let end = (0..=MAX)
+        .rev()
+        .find(|&i| s.is_char_boundary(i))
+        .unwrap_or(0);
+    format!("{} [truncated]", &s[..end]).into()
 }
 
 /// The CLI listener, its token and the claim headers.
@@ -430,11 +452,14 @@ fn failure(e: StartError, exe: &Path) -> (StartAbort, u8, String) {
             "worker-start timed out; it may have started: check `orca orchestration worker-list`"
                 .into(),
         ),
-        StartError::Failed { error, .. } => (StartAbort::Failed, failed, scrub(&error)),
+        StartError::Failed { error, .. } => (StartAbort::Failed, failed, scrub(&clip(&error))),
         StartError::BadReceipt(raw) => (
             StartAbort::BadReceipt,
             failed,
-            format!("worker-start receipt not understood: {}", scrub(&raw)),
+            format!(
+                "worker-start receipt not understood: {}",
+                scrub(&clip(&raw))
+            ),
         ),
     }
 }
@@ -643,7 +668,7 @@ mod tests {
         let s = scrub(&raw);
         assert!(!s.contains(&hex) && !s.contains(&gh[4..]), "{s}");
         assert!(s.contains(r#""auth":"<redacted>""#), "{s}");
-        assert!(s.contains(r#""gh":"ghp_<redacted>""#), "{s}");
+        assert!(s.contains(r#""gh":"<redacted>""#), "{s}");
         for keep in [
             "ctx_000000000001",
             "term_00000000-0000-4000-8000-000000000001",
@@ -653,6 +678,47 @@ mod tests {
         }
         assert_eq!(scrub(&"a".repeat(31)), "a".repeat(31));
         assert_eq!(scrub(""), "");
+    }
+
+    /// Review round 1 F4: `_` and `-` join a run, so a dashed or underscored token redacts.
+    #[test]
+    fn scrub_hides_dashed_tokens() {
+        // Built at runtime: no token-shaped literal in the source.
+        let dashed = ["Ab1x"; 10].join("-");
+        let under = format!("sk_{}", "Zz9_".repeat(9));
+        let s = scrub(&format!("a {dashed} b {under} c"));
+        assert_eq!(s, "a <redacted> b <redacted> c");
+    }
+
+    /// Review round 1 F4: a terminal handle and a bare uuid survive the scrub.
+    #[test]
+    fn scrub_keeps_handles_and_uuids() {
+        let uuid = "00000000-0000-4000-8000-000000000001";
+        let line = format!("residual: terminal term_{uuid}; id {uuid}");
+        assert_eq!(scrub(&line), line);
+    }
+
+    /// Review round 1 F4: echoed Orca text is cut at 4 KiB (marked) before the scrub.
+    #[test]
+    fn echoed_orca_text_is_clipped() {
+        let long = "x ".repeat(5000);
+        let exe = Path::new("/x");
+        let failed = StartError::Failed {
+            code: Some(1),
+            error: long.clone().into(),
+        };
+        for line in [
+            failure(failed, exe).2,
+            failure(StartError::BadReceipt(long.into()), exe).2,
+        ] {
+            assert!(line.len() < 4200, "{}", line.len());
+            assert!(line.ends_with("[truncated]"), "{line}");
+        }
+        let short = StartError::Failed {
+            code: Some(1),
+            error: "short".into(),
+        };
+        assert_eq!(failure(short, exe).2, "short");
     }
 
     #[test]
