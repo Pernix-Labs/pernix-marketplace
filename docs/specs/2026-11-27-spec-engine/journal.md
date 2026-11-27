@@ -12,3 +12,4 @@ run: run_7cd75aac1e4d
 - 2026-11-27T06:11:52Z note — tasks.md revision 2 to A: prelude as per-task Prelude field (renderer drops the comment block)
 - 2026-11-27T06:12:32Z gate — ask gate_6cc7d2c3e828 on task_0be9ff8fbbb0 (status completed): approve tasks.md (8 tasks)
 - 2026-11-27T06:13:07Z gate — tasks approve (foreman msg_4fbf1ec45f19: condition per-task CARGO_TARGET_DIR for concurrent tasks, record-only Prelude change, no new gate; Verify none on 7, 8 accepted)
+- 2026-11-27T06:13:52Z dag-materialized — 8 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7cd75aac1e4d/dag-map.json)
