@@ -232,7 +232,7 @@ fn ack_handler_counts() {
         serde_json::to_vec(&WatchAck {
             watch: sid,
             events: events.into(),
-            mail: Vec::new().into(),
+            caught_up: false,
         })
         .expect("ack json")
     };

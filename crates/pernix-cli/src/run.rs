@@ -42,8 +42,7 @@ pub fn watch(
         project: a.project.clone(),
         repo: a.repo.clone(),
         no_board: a.no_board.into(),
-        mail: a.mail.into(),
-        mail_types: a.mail_types.clone(),
+        drain: a.drain.into(),
         json: global.json.into(),
         agy: a.agy.into(),
     };

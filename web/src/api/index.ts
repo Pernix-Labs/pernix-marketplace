@@ -79,7 +79,6 @@ export type * from "./LoginBound";
 export type * from "./LoginRequest";
 export type * from "./LoginsRequest";
 export type * from "./LwwLoss";
-export type * from "./MailView";
 export type * from "./MarkRead";
 export type * from "./MatrixSource";
 export type * from "./MatrixStatusView";

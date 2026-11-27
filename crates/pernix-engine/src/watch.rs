@@ -1,5 +1,5 @@
 //! Watch registry inside `Core` (design DW1-DW4, DW7, DW11, "Algorithms"): watcher keys,
-//! subscriptions, self-exclusion, delivered sets, replay in bounded slices, mail.
+//! subscriptions, self-exclusion, delivered sets, replay in bounded slices, drains.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write as _;
@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use pernix_model::wire::{
-    BoardQuery, EventIdent, EventView, MailView, WatchAck, WatchHello, WatchState,
+    BoardQuery, EventIdent, EventView, WatchAck, WatchHello, WatchState,
 };
 use pernix_model::{Actor, ActorRef, Assignee, Handle, Item, ItemId, Millis, Op as HOp, Status};
-use pernix_orca::{Message, Snapshot};
+use pernix_orca::Snapshot;
 use pernix_store::{Entry, Index};
 use tokio::sync::mpsc;
 
@@ -20,7 +20,7 @@ use crate::Entropy;
 use crate::board;
 use crate::core::CoreError;
 use crate::events::{self, ActorKey, Audience, Meta, Parts};
-use crate::journal::{Damage, Delivered, Journal, Key, MailFilter, Op, State};
+use crate::journal::{Damage, Delivered, Journal, Key, Op, State};
 use crate::verify::TermIndex;
 
 /// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
@@ -30,8 +30,6 @@ pub const CHANNEL: usize = 65;
 pub const SLICE: Duration = Duration::from_millis(4);
 /// Recently sent identities per stream (two clones publish one identity twice, R5.4).
 const SENT: usize = 256;
-/// T0 inbox read size (`{"limit":10}`).
-const INBOX_LIMIT: usize = 10;
 /// Journal size that triggers compaction after an ack (or twice the last compacted size).
 const COMPACT_AT: u64 = 8 << 20;
 
@@ -55,8 +53,8 @@ pub struct WatchArgs {
     pub items: Vec<ItemId>,
     pub threads: Vec<(ItemId, pernix_model::ThreadId)>,
     pub board: BoardArg,
-    /// `mail=1`; the stored filter is replaced by this one.
-    pub mail: Option<MailFilter>,
+    /// `drain=1`: the stream ends after the replay with `caught-up` (doorbell R5.3).
+    pub drain: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -101,7 +99,7 @@ struct Live {
     key: u32,
     sid: u64,
     tx: mpsc::Sender<Bytes>,
-    mail: bool,
+    drain: bool,
     sent: VecDeque<EventIdent>,
     mode: Mode,
     /// Channel slot reserved for `Replaced`: a full channel still learns it was replaced.
@@ -124,9 +122,10 @@ pub struct Watch {
     dirty: bool,
     /// Reused `board_hits` op buffer (no allocation per dispatch once grown).
     hit_ops: Vec<Op<'static>>,
-    /// Newest inbox `sequence` seen this boot (not persisted).
-    newest: Option<i64>,
     terms: Arc<TermIndex>,
+    /// Last Orca snapshot (`orca`), for doorbell mailboxes.
+    #[allow(dead_code)]
+    snap: Option<Arc<Snapshot>>,
     /// Longest single `arm_*` step (gate C2 perf test).
     #[cfg(feature = "seams")]
     pub max_hold: Duration,
@@ -155,10 +154,6 @@ fn ev_frame(boot: u64, v: &EventView<'_>) -> Bytes {
 
 fn state_frame(s: &WatchState<'_>) -> Bytes {
     frame!("state", s)
-}
-
-fn mail_frame(m: &MailView<'_>) -> Bytes {
-    frame!("mail", m)
 }
 
 /// `Meta` of history event `ix` (its `group` given), as `EventLog::append` builds it.
@@ -226,49 +221,6 @@ fn replays(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
     for_key(k, m)
         && (subscribed(k, m) || k.is_hit(item, key, g) || at_start())
         && !k.is_delivered(item, key, g)
-}
-
-fn wants(f: &MailFilter, kind: &str) -> bool {
-    kind != "heartbeat"
-        && match f {
-            MailFilter::Default => true,
-            MailFilter::Types(t) => t.iter().any(|x| **x == *kind),
-        }
-}
-
-/// Whether `to` is a mailbox of `k` (DW7): a current handle, `run:` it coordinates, `dispatch:` it runs.
-pub fn addressed(k: &Key, snap: &Snapshot, terms: &TermIndex, to: &str) -> bool {
-    k.handles
-        .iter()
-        .map(Handle::as_str)
-        .filter(|h| terms.row(h).is_some())
-        .any(|h| {
-            to == h
-                || to.strip_prefix("run:").is_some_and(|r| {
-                    snap.runs
-                        .rows
-                        .iter()
-                        .any(|x| *x.id == *r && x.coordinator_handle.as_deref() == Some(h))
-                })
-                || to.strip_prefix("dispatch:").is_some_and(|d| {
-                    // shortcut: every listed worker counts, not only active ones; filter by status if stale dispatches get mail.
-                    snap.workers
-                        .rows
-                        .iter()
-                        .any(|x| *x.dispatch_id == *d && x.terminal_handle.as_deref() == Some(h))
-                })
-        })
-}
-
-fn view(m: &Message) -> MailView<'_> {
-    MailView {
-        id: (&*m.id).into(),
-        kind: (&*m.kind).into(),
-        from: m.from.as_deref().map(Into::into),
-        to: m.to.as_deref().unwrap_or("").into(),
-        subject: m.subject.as_deref().unwrap_or("").into(),
-        sequence: m.sequence,
-    }
 }
 
 fn push_sent(sent: &mut VecDeque<EventIdent>, id: EventIdent) {
@@ -602,18 +554,6 @@ impl Watch {
                 at: now,
             }),
         }
-        let types: Option<Vec<&str>> = match &a.mail {
-            Some(MailFilter::Types(t)) => Some(t.iter().map(|s| &**s).collect()),
-            _ => None,
-        };
-        if let Some(f) = &a.mail
-            && key.mail.as_ref() != Some(f)
-        {
-            add.push(Op::Mail {
-                w,
-                types: types.as_deref(),
-            });
-        }
         add.push(Op::Used {
             w,
             at: now,
@@ -621,39 +561,6 @@ impl Watch {
         });
         for op in add {
             put(&mut self.state, &mut ops, op);
-        }
-
-        // First mail arm: unread rows already in the window (R7.5, probe c).
-        let key = &self.state.keys[&w];
-        if let (Some(f), Some(s)) = (&key.mail, snap)
-            && a.mail.is_some()
-            && key.mail_done.is_empty()
-            && key.pending.is_empty()
-        {
-            let unread: Vec<&Message> = s
-                .inbox
-                .rows
-                .rows
-                .iter()
-                .filter(|m| {
-                    m.read == Some(false)
-                        && wants(f, &m.kind)
-                        && m.to
-                            .as_deref()
-                            .is_some_and(|to| addressed(key, s, terms, to))
-                })
-                .collect();
-            for m in unread {
-                put(
-                    &mut self.state,
-                    &mut ops,
-                    Op::Pend {
-                        w,
-                        m: view(m),
-                        at: now,
-                    },
-                );
-            }
         }
 
         let key = self.state.keys.get_mut(&w).expect("resolved key");
@@ -695,7 +602,7 @@ impl Watch {
             sid,
             replaced,
             tx,
-            mail: a.mail.is_some(),
+            drain: a.drain,
             sent: VecDeque::with_capacity(SENT),
             mode: Mode::Replaying {
                 todo: todo.into(),
@@ -767,8 +674,9 @@ impl Watch {
         left
     }
 
-    /// Design "Replay" step 3: replay (now-delivered dropped, sorted), held live frames, pending
-    /// mail, gap; the stream turns `Streaming`.
+    /// Design "Replay" step 3: replay (now-delivered dropped, sorted), held live frames; the
+    /// stream turns `Streaming`. A drain ends with `caught-up` and leaves `live` (its sid still
+    /// takes acks), so the body ends and later events stay undelivered (doorbell R5.3).
     pub fn arm_finish(&mut self, sid: u64) -> Vec<Bytes> {
         let t0 = Instant::now();
         if self.drop_closed(sid) {
@@ -782,7 +690,7 @@ impl Watch {
         else {
             return Vec::new();
         };
-        let Some(key) = self.state.keys.get_mut(&live.key) else {
+        let Some(key) = self.state.keys.get(&live.key) else {
             return Vec::new();
         };
         let fresh = |id: &EventIdent| !key.is_delivered(id.item, &id.key, id.group);
@@ -800,14 +708,9 @@ impl Watch {
             push_sent(&mut live.sent, id);
             out.push(f);
         }
-        if live.mail {
-            let mut p: Vec<_> = key.pending.iter().collect();
-            p.sort_by_key(|m| m.sequence);
-            out.extend(p.into_iter().map(|m| mail_frame(&m.view())));
-            if key.gap {
-                key.gap = false;
-                out.push(state_frame(&WatchState::MailGap));
-            }
+        if live.drain {
+            out.push(state_frame(&WatchState::CaughtUp));
+            self.live.retain(|l| l.sid != sid);
         }
         self.held(t0);
         out
@@ -1008,72 +911,16 @@ impl Watch {
         self.flush(&ops);
     }
 
-    /// Mail (design "Mail", R7) on an Orca change: handles seen on another terminal leave their
-    /// old key, pending rows for mail keys, frames to live mail streams, gap flag. Keeps `terms`
-    /// for auto-watch.
-    pub fn mail(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>, now: Millis) {
+    /// Orca change: handles seen on another terminal leave their old key; keeps `terms` for
+    /// auto-watch and `snap` for doorbell mailboxes.
+    pub fn orca(&mut self, snap: &Arc<Snapshot>, terms: &Arc<TermIndex>, now: Millis) {
         self.terms = Arc::clone(terms);
+        self.snap = Some(Arc::clone(snap));
         self.close_moved(terms, now);
-        let rows = &snap.inbox.rows.rows;
-        let prev = self.newest;
-        let newest = rows.iter().map(|m| m.sequence).max();
-        if newest > prev {
-            self.newest = newest;
-        }
-        // First read this boot: unread rows only (a restart must not replay taken mail).
-        let fresh = |m: &Message| prev.map_or_else(|| m.read == Some(false), |p| m.sequence > p);
-        let gap =
-            prev.is_some_and(|p| rows.len() >= INBOX_LIMIT && rows.iter().all(|m| m.sequence > p));
-        let mut hits: Vec<(u32, &Message)> = Vec::new();
-        for (&w, k) in &mut self.state.keys {
-            let Some(f) = &k.mail else { continue };
-            for m in rows.iter().filter(|m| fresh(m)) {
-                if wants(f, &m.kind)
-                    && m.to
-                        .as_deref()
-                        .is_some_and(|to| addressed(k, snap, terms, to))
-                    && !k.mail_done.contains_key(&m.id)
-                    && !k.pending.iter().any(|p| p.id == m.id)
-                {
-                    hits.push((w, m));
-                }
-            }
-            if gap {
-                k.gap = true;
-            }
-        }
-        let mut ops = Vec::with_capacity(hits.len());
-        for &(w, m) in &hits {
-            let op = Op::Pend {
-                w,
-                m: view(m),
-                at: now,
-            };
-            put(&mut self.state, &mut ops, op);
-        }
-        self.flush(&ops);
-        let state = &mut self.state;
-        self.live.retain_mut(|l| {
-            if !l.mail || !matches!(l.mode, Mode::Streaming) {
-                return true;
-            }
-            let mut ok = hits
-                .iter()
-                .filter(|h| h.0 == l.key)
-                .all(|h| l.tx.try_send(mail_frame(&view(h.1))).is_ok());
-            if let Some(k) = state.keys.get_mut(&l.key)
-                && ok
-                && k.gap
-            {
-                k.gap = false;
-                ok = l.tx.try_send(state_frame(&WatchState::MailGap)).is_ok();
-            }
-            ok
-        });
     }
 
     /// Closes, for its key, every handle whose terminal row is now on another pane and pty
-    /// (F13 owner interval): mail to it and events by it no longer count as this key's.
+    /// (F13 owner interval): events by it no longer count as this key's.
     fn close_moved(&mut self, terms: &TermIndex, now: Millis) {
         let mut ops = Vec::new();
         for (&w, k) in &self.state.keys {
@@ -1098,7 +945,7 @@ impl Watch {
     }
 
     /// Records the CLI's ack (R5.3) for key `w`, the caller's verified key: event identities into
-    /// delivered sets, mail ids out of pending. A sid of another key is `NoWatch` (the sid is the
+    /// delivered sets. A sid of another key is `NoWatch` (the sid is the
     /// capability). `keep` = items whose records stay, for compaction.
     pub fn ack(
         &mut self,
@@ -1120,12 +967,6 @@ impl Watch {
                     g: id.group,
                 };
                 put(&mut self.state, &mut ops, op);
-            }
-        }
-        for id in a.mail.iter().map(|m| &**m) {
-            let k = &self.state.keys[&w];
-            if !k.mail_done.contains_key(id) || k.pending.iter().any(|p| *p.id == *id) {
-                put(&mut self.state, &mut ops, Op::Mack { w, id, at: now });
             }
         }
         self.flush(&ops);

@@ -6,18 +6,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use pernix_model::wire::{BoardQuery, MailView};
+use pernix_model::wire::BoardQuery;
 use pernix_model::{Handle, IdemKey, ItemId, Millis, ProjectKey, RepoKey, ThreadId};
 use serde_json::Value;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 /// Keys unused this long are dropped at compaction.
 pub const KEY_TTL: Millis = Millis(30 * DAY);
-/// Delivered mail ids are kept this long after their `mack`.
-pub const MAIL_TTL: Millis = Millis(7 * DAY);
-
-/// Pending mail rows kept per key; older ones are dropped and the gap flag set.
-pub const PEND_CAP: usize = 1000;
 
 /// What load moved aside: when, and how many bytes (system status shows it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,51 +23,6 @@ pub struct Damage {
 
 /// `Some` when load found a damaged journal (R5.9): the readable prefix is kept, the rest moved aside.
 pub type Reset = Option<Damage>;
-
-/// Mail type filter of a key: `Default` = every type except `heartbeat`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MailFilter {
-    Default,
-    Types(Vec<Box<str>>),
-}
-
-/// Owned inbox row not yet delivered (`MailView` fields).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mail {
-    pub id: Box<str>,
-    pub kind: Box<str>,
-    pub from: Option<Box<str>>,
-    pub to: Box<str>,
-    pub subject: Box<str>,
-    pub sequence: i64,
-    /// `pend` time (retention).
-    pub at: Millis,
-}
-
-impl Mail {
-    pub fn view(&self) -> MailView<'_> {
-        MailView {
-            id: (&*self.id).into(),
-            kind: (&*self.kind).into(),
-            from: self.from.as_deref().map(Into::into),
-            to: (&*self.to).into(),
-            subject: (&*self.subject).into(),
-            sequence: self.sequence,
-        }
-    }
-
-    pub fn of(m: &MailView<'_>, at: Millis) -> Self {
-        Self {
-            at,
-            id: (&*m.id).into(),
-            kind: (&*m.kind).into(),
-            from: m.from.as_deref().map(Into::into),
-            to: (&*m.to).into(),
-            subject: (&*m.subject).into(),
-            sequence: m.sequence,
-        }
-    }
-}
 
 /// Delivered identities of one item for one key: sorted by key text then group, no duplicates.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,12 +56,6 @@ pub struct Key {
     pub delivered: HashMap<ItemId, Delivered>,
     /// Board matches journaled while the key had no stream (R3.5): replayed exactly these.
     pub hits: HashMap<ItemId, Vec<(IdemKey, u16)>>,
-    pub mail: Option<MailFilter>,
-    /// Delivered message id -> `mack` time.
-    pub mail_done: HashMap<Box<str>, Millis>,
-    pub pending: Vec<Mail>,
-    /// In memory only: set by the mail reader, cleared once reported.
-    pub gap: bool,
     /// In memory only: key created after a reset, `StateReset` not yet sent.
     pub reset: bool,
     /// `key` op time.
@@ -139,10 +83,6 @@ impl Key {
             board: None,
             delivered: HashMap::new(),
             hits: HashMap::new(),
-            mail: None,
-            mail_done: HashMap::new(),
-            pending: Vec::new(),
-            gap: false,
             reset,
             created: at,
             used: None,
@@ -229,26 +169,11 @@ pub enum Op<'a> {
         q: Option<&'a BoardQuery>,
         at: Millis,
     },
-    /// `types: None` = default filter.
-    Mail {
-        w: u32,
-        types: Option<&'a [&'a str]>,
-    },
-    Pend {
-        w: u32,
-        m: MailView<'a>,
-        at: Millis,
-    },
     Ack {
         w: u32,
         item: ItemId,
         k: IdemKey,
         g: u16,
-    },
-    Mack {
-        w: u32,
-        id: &'a str,
-        at: Millis,
     },
     Done {
         w: u32,
@@ -348,23 +273,6 @@ impl State {
                 }
             }
             Op::Board { q, at, .. } => key.board = q.map(|q| (q.clone(), *at)),
-            Op::Mail { types, .. } => {
-                key.mail = Some(match types {
-                    None => MailFilter::Default,
-                    Some(t) => MailFilter::Types(t.iter().map(|s| (*s).into()).collect()),
-                });
-            }
-            Op::Pend { m, at, .. } => {
-                if !key.mail_done.contains_key(&*m.id)
-                    && !key.pending.iter().any(|p| *p.id == *m.id)
-                {
-                    if key.pending.len() >= PEND_CAP {
-                        key.pending.remove(0);
-                        key.gap = true;
-                    }
-                    key.pending.push(Mail::of(m, *at));
-                }
-            }
             Op::Ack { item, k, g, .. } => {
                 let d = key
                     .delivered
@@ -391,10 +299,6 @@ impl State {
                 {
                     v.remove(i);
                 }
-            }
-            Op::Mack { id, at, .. } => {
-                key.pending.retain(|p| *p.id != **id);
-                key.mail_done.entry((*id).into()).or_insert(*at);
             }
             Op::Done { item, .. } => {
                 key.delivered.insert(*item, Delivered::Complete);
@@ -438,11 +342,9 @@ impl State {
     }
 
     /// Retention (design "Journal lines"): keys unused for `KEY_TTL` (never-armed from `created`,
-    /// orphaned ones alike), delivered records and hits of items `keep` rejects, mail ids and
-    /// pending mail past `MAIL_TTL`.
+    /// orphaned ones alike), delivered records and hits of items `keep` rejects.
     pub fn compact(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
         let key_cut = now.saturating_sub(KEY_TTL);
-        let mail_cut = now.saturating_sub(MAIL_TTL);
         self.keys
             .retain(|_, k| k.used.unwrap_or(k.created) >= key_cut);
         let live: Vec<u32> = self.keys.keys().copied().collect();
@@ -452,11 +354,6 @@ impl State {
             }
             k.delivered.retain(|item, _| keep(*item));
             k.hits.retain(|item, v| !v.is_empty() && keep(*item));
-            k.mail_done.retain(|_, at| *at >= mail_cut);
-            let n = k.pending.len();
-            k.pending.retain(|m| m.at >= mail_cut);
-            // Undelivered mail dropped: the key's next mail arm says `MailGap`.
-            k.gap |= k.pending.len() < n;
         }
     }
 
@@ -517,24 +414,6 @@ impl State {
                     },
                 );
             }
-            match &k.mail {
-                None => {}
-                Some(MailFilter::Default) => encode(buf, &Op::Mail { w, types: None }),
-                Some(MailFilter::Types(t)) => {
-                    let t: Vec<&str> = t.iter().map(|s| &**s).collect();
-                    encode(buf, &Op::Mail { w, types: Some(&t) });
-                }
-            }
-            for m in &k.pending {
-                encode(
-                    buf,
-                    &Op::Pend {
-                        w,
-                        m: m.view(),
-                        at: m.at,
-                    },
-                );
-            }
             for (&item, v) in &k.hits {
                 for &(ik, g) in v {
                     encode(buf, &Op::Hit { w, item, k: ik, g });
@@ -555,9 +434,6 @@ impl State {
                         }
                     }
                 }
-            }
-            for (id, &at) in &k.mail_done {
-                encode(buf, &Op::Mack { w, id, at });
             }
         }
     }
@@ -638,43 +514,13 @@ impl State {
                     at: at()?,
                 });
             }
-            "mail" => match v.get("types")? {
-                Value::Null => self.apply(&Op::Mail { w, types: None }),
-                t => {
-                    let t: Option<Vec<&str>> = t.as_array()?.iter().map(Value::as_str).collect();
-                    self.apply(&Op::Mail {
-                        w,
-                        types: Some(&t?),
-                    });
-                }
-            },
-            "pend" => {
-                let m = v.get("m")?;
-                let s = |f: &str| m.get(f).and_then(Value::as_str);
-                self.apply(&Op::Pend {
-                    w,
-                    m: MailView {
-                        id: s("id")?.into(),
-                        kind: s("kind")?.into(),
-                        from: opt_str(m, "from")?.map(Into::into),
-                        to: s("to")?.into(),
-                        subject: s("subject")?.into(),
-                        sequence: m.get("sequence")?.as_i64()?,
-                    },
-                    // Lines before retention had no time: dropped by the next compaction (gap set).
-                    at: at().unwrap_or(Millis(0)),
-                });
-            }
+            // Mail ops of journals before the doorbell (R7.3): ignored, dropped at rewrite.
+            "mail" | "pend" | "mack" => {}
             "ack" => self.apply(&Op::Ack {
                 w,
                 item: item()?,
                 k: IdemKey::new(v.get("k")?.as_str()?)?,
                 g: u16::try_from(v.get("g")?.as_u64()?).ok()?,
-            }),
-            "mack" => self.apply(&Op::Mack {
-                w,
-                id: v.get("id")?.as_str()?,
-                at: at()?,
             }),
             "done" => self.apply(&Op::Done { w, item: item()? }),
             "open" => self.apply(&Op::Open { w, item: item()? }),
@@ -716,10 +562,7 @@ impl Op<'_> {
             | Op::Item { w, .. }
             | Op::Thread { w, .. }
             | Op::Board { w, .. }
-            | Op::Mail { w, .. }
-            | Op::Pend { w, .. }
             | Op::Ack { w, .. }
-            | Op::Mack { w, .. }
             | Op::Done { w, .. }
             | Op::Open { w, .. }
             | Op::Fresh { w, .. }
@@ -764,10 +607,7 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Item { .. } => "item",
         Op::Thread { .. } => "thread",
         Op::Board { .. } => "board",
-        Op::Mail { .. } => "mail",
-        Op::Pend { .. } => "pend",
         Op::Ack { .. } => "ack",
-        Op::Mack { .. } => "mack",
         Op::Done { .. } => "done",
         Op::Open { .. } => "open",
         Op::Fresh { .. } => "fresh",
@@ -813,19 +653,10 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "repo", &q.repo);
             put!(buf, "at", at);
         }
-        Op::Mail { types, .. } => put!(buf, "types", types),
-        Op::Pend { m, at, .. } => {
-            put!(buf, "m", m);
-            put!(buf, "at", at);
-        }
         Op::Ack { item, k, g, .. } | Op::Hit { item, k, g, .. } | Op::Fresh { item, k, g, .. } => {
             put!(buf, "item", item);
             put!(buf, "k", k);
             put!(buf, "g", g);
-        }
-        Op::Mack { id, at, .. } => {
-            put!(buf, "id", id);
-            put!(buf, "at", at);
         }
         Op::Done { item, .. } | Op::Open { item, .. } => put!(buf, "item", item),
         Op::Close { h, at, .. } => {

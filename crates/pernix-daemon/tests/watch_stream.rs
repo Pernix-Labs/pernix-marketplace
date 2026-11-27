@@ -164,3 +164,37 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
     // Commands were never delayed by the stalled stream.
     create(&h, "after", "one-off", "After").await;
 }
+
+/// Doorbell R5.3: a drain arm's body ends right after its one `caught-up` state frame; the
+/// connection closes without the client hanging up.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn drain_stream_ends_after_marker() {
+    let mut d = Daemon::new("watch-drain-end");
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    d.start();
+    let path = d.running.as_ref().expect("up").cli.clone();
+    let token = std::fs::read_to_string(d.data.join("cli.token")).expect("cli.token");
+    let mut s = tokio::net::UnixStream::connect(&path)
+        .await
+        .expect("connect cli");
+    let req = format!(
+        "GET /api/events?board=set&drain=1 HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\nx-pernix-token: {}\r\nx-pernix-terminal: {} tab-{A}:leaf-{A} wt-{A}\r\nx-pernix-agent: claude opus-5\r\n\r\n",
+        token.trim(),
+        handle(A),
+    );
+    s.write_all(req.as_bytes()).await.expect("request");
+    let mut got = Vec::new();
+    let end = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut got)).await;
+    let t = String::from_utf8_lossy(&got);
+    assert!(matches!(end, Ok(Ok(_))), "drain body still open: {t}");
+    assert!(t.starts_with("HTTP/1.1 200"), "{t}");
+    let marker = "event: state\ndata: \"caught-up\"\n\n";
+    let at = t.find(marker).unwrap_or_else(|| panic!("no marker: {t}"));
+    assert_eq!(t.matches(marker).count(), 1, "{t}");
+    assert!(t.find("event: hello").is_some_and(|h| h < at), "{t}");
+    assert!(!t[at + marker.len()..].contains("event:"), "frame after the marker: {t}");
+    assert!(t.ends_with("0\r\n\r\n"), "chunked body ended: {t:?}");
+    d.stop();
+}

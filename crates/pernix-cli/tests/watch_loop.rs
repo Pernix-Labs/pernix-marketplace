@@ -22,9 +22,7 @@ use std::time::{Duration, Instant};
 use common::support::Scratch;
 use pernix_cli::Env;
 use pernix_cli::watch::{self, WatchOpts};
-use pernix_model::wire::{
-    ActorView, EventDetail, EventId, EventKind, EventView, Health, MailView, UiState,
-};
+use pernix_model::wire::{ActorView, EventDetail, EventId, EventKind, EventView, Health, UiState};
 use pernix_model::{Channel, ItemId, Millis, Op, Status};
 use serde_json::Value;
 
@@ -270,21 +268,6 @@ fn ev(key: &str, summary: &str) -> Act {
     Act::Frame(format!("id: 7-1\nevent: ev\ndata: {data}\n\n"))
 }
 
-fn mail(id: &str) -> Act {
-    let m = MailView {
-        id: id.into(),
-        kind: "worker_done".into(),
-        from: Some("term_8ca9".into()),
-        to: "run:r1".into(),
-        subject: "done".into(),
-        sequence: 3,
-    };
-    Act::Frame(format!(
-        "event: mail\ndata: {}\n\n",
-        serde_json::to_string(&m).unwrap()
-    ))
-}
-
 fn replaced() -> Act {
     Act::Frame("event: state\ndata: \"replaced\"\n\n".into())
 }
@@ -419,7 +402,6 @@ fn burst_coalesces_into_one_write_then_acks() {
                 keepalive(),
                 ev("k_a", "one"),
                 ev("k_b", "two\ttab"),
-                mail("msg_1"),
                 Act::Pause(300),
                 replaced(),
             ]]),
@@ -434,11 +416,7 @@ fn burst_coalesces_into_one_write_then_acks() {
     assert_eq!(writes.len(), 2, "{writes:?}");
     assert_eq!(
         String::from_utf8(writes[0].clone()).unwrap(),
-        format!(
-            "{}{}mail worker_done msg_1 from=term_8ca9 done\n",
-            line("k_a", "one"),
-            line("k_b", "two tab")
-        )
+        format!("{}{}", line("k_a", "one"), line("k_b", "two tab"))
     );
     assert_eq!(writes[1], b"pernix: replaced by another watch\n");
     let acks = stub.acks();
@@ -449,7 +427,7 @@ fn burst_coalesces_into_one_write_then_acks() {
     );
     assert_eq!(acks[0]["watch"], "00000000000000ab");
     assert_eq!(idents(&acks[0]), ["k_a", "k_b"]);
-    assert_eq!(acks[0]["mail"], serde_json::json!(["msg_1"]));
+    assert_eq!(acks[0]["caughtUp"], false);
     let log = stub.log();
     assert_eq!(log[0], "GET /healthz");
     assert_eq!(log[1], format!("GET /api/events?item={IT}"));
@@ -557,6 +535,80 @@ fn protocol_mismatch_exits_4() {
         out.text(),
         format!(
             "pernix: protocol mismatch: daemon 99, cli {}\n",
+            pernix_api::PROTOCOL
+        )
+    );
+    assert_eq!(stub.log(), ["GET /healthz"]);
+}
+
+fn drain_opts(stub: &Stub) -> WatchOpts {
+    WatchOpts {
+        drain: 1,
+        ..stub.opts()
+    }
+}
+
+/// Doorbell R5.5: no daemon -> one `daemon unavailable` line, exit 3, no backoff.
+#[test]
+fn drain_unreachable_exits_3() {
+    let _g = serial();
+    let stub = Stub::new(pernix_api::PROTOCOL, Script::default());
+    let out = Out::default();
+    let t = Instant::now();
+    let (code, err) = finish(start(stub.env(), drain_opts(&stub), &out), 5);
+    assert_eq!(code, 3, "{err}");
+    assert!(t.elapsed() < Duration::from_secs(2), "no backoff");
+    assert_eq!(out.text(), "pernix: daemon unavailable: entity not found\n");
+}
+
+/// Doorbell R5.5: the stream closes before `caught-up` -> lines written and acked, one
+/// `stream closed` line, exit 3, no reconnect.
+#[test]
+fn drain_eof_before_marker_exits_3() {
+    let _g = serial();
+    let stub = Stub::new(
+        pernix_api::PROTOCOL,
+        Script {
+            arms: VecDeque::from([vec![hello(1), ev("k_a", "a"), Act::Pause(200), Act::Close]]),
+            ..Script::default()
+        },
+    );
+    stub.serve();
+    let out = Out::default();
+    let (code, err) = finish(start(stub.env(), drain_opts(&stub), &out), 10);
+    assert_eq!(code, 3, "{err}");
+    assert_eq!(
+        out.text(),
+        format!(
+            "{}pernix: daemon unavailable: stream closed\n",
+            line("k_a", "a")
+        )
+    );
+    let acks = stub.acks();
+    assert_eq!(acks.len(), 1, "{acks:?}");
+    assert_eq!(idents(&acks[0]), ["k_a"]);
+    assert_eq!(acks[0]["caughtUp"], false);
+    let arms = stub.log().iter().filter(|l| l.starts_with("GET /api/events")).count();
+    assert_eq!(arms, 1, "no reconnect");
+    assert_eq!(
+        stub.log()[1],
+        format!("GET /api/events?item={IT}&drain=1")
+    );
+}
+
+/// Doorbell addition (c): a new CLI against an old daemon (protocol 2) exits 4.
+#[test]
+fn drain_protocol_mismatch_exits_4() {
+    let _g = serial();
+    let stub = Stub::new(2, Script::default());
+    stub.serve();
+    let out = Out::default();
+    let (code, err) = finish(start(stub.env(), drain_opts(&stub), &out), 10);
+    assert_eq!(code, 4, "{err}");
+    assert_eq!(
+        out.text(),
+        format!(
+            "pernix: protocol mismatch: daemon 2, cli {}\n",
             pernix_api::PROTOCOL
         )
     );

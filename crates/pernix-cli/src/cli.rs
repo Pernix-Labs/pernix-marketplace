@@ -186,7 +186,7 @@ pub enum Cmd {
     Open(OpenArgs),
     /// Render markdown with the daemon's renderer. POST /api/render
     Render(RenderArgs),
-    /// Stream events, mail and state lines. GET /api/events, POST /api/watch/acks
+    /// Stream events and state lines, or drain what was missed. GET /api/events, POST /api/watch/acks
     #[command(override_help = crate::watch::HELP)]
     Watch(WatchArgs),
     /// Dispose finished Orca workers: close terminals, remove created worktrees. Orca and git only.
@@ -1091,9 +1091,7 @@ pub struct WatchArgs {
     #[arg(long, action = clap::ArgAction::Count)]
     pub no_board: u8,
     #[arg(long, action = clap::ArgAction::Count)]
-    pub mail: u8,
-    #[arg(long, value_name = "csv")]
-    pub mail_types: Vec<String>,
+    pub drain: u8,
     #[arg(long, action = clap::ArgAction::Count)]
     pub agy: u8,
 }

@@ -307,32 +307,24 @@ async fn healthz_without_store() {
     d.stop();
 }
 
-/// R7.7: the human key has no mailbox, so a claim-less watch arm with `mail=1` is
-/// `bad-request` naming `mail`; an agent's arm with `mail=1` streams.
+/// Doorbell R7.2: an old CLI's `mail=1` arm is `bad-request` naming `query`, for the human
+/// and for an agent alike (no stream opens).
 #[tokio::test(flavor = "current_thread")]
-async fn human_watch_arm_with_mail_is_bad_request() {
-    let mut d = Daemon::new("auth-human-mail");
+async fn watch_arm_with_mail_is_bad_request() {
+    let mut d = Daemon::new("auth-arm-mail");
     d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A]);
     d.start();
-    let r = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        d.cli().get("/api/events?mail=1"),
-    )
-    .await
-    .expect("human mail arm answers at once");
-    let e = err(&r, 400);
-    assert_eq!(e["detail"]["bad-request"]["field"], "mail", "{e}");
-    let open = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        agent(&d, A).get("/api/events?mail=1"),
-    )
-    .await;
-    assert!(
-        open.is_err(),
-        "agent mail arm closed: {:?}",
-        open.map(|r| r.status)
-    );
+    for (c, q) in [
+        (d.cli(), "/api/events?mail=1"),
+        (agent(&d, A), "/api/events?mail=1&types=status"),
+    ] {
+        let r = tokio::time::timeout(std::time::Duration::from_secs(5), c.get(q))
+            .await
+            .expect("mail arm answers at once");
+        let e = err(&r, 400);
+        assert_eq!(e["detail"]["bad-request"]["field"], "query", "{e}");
+    }
     d.stop();
 }
 
@@ -378,7 +370,7 @@ async fn ack_with_a_failing_claim_is_403() {
     d.procs = Some(support::outside_peer());
     one_repo(&d, "alice", &[A]);
     d.start();
-    let body = json!({"watch": "0000000000000001", "events": [], "mail": []});
+    let body = json!({"watch": "0000000000000001", "events": []});
     for claim in [
         format!("{} tab-{A}:leaf-{A} wt-zz", handle("d4")),
         format!("{} tab-zz:leaf-zz wt-{A}", handle("d4")),
@@ -403,7 +395,7 @@ async fn ack_of_another_agents_stream_is_404() {
     one_repo(&d, "alice", &[A, "b2"]);
     d.start();
     let (_a, sid) = cli_stream(&d, A).await;
-    let body = json!({"watch": sid, "events": [], "mail": ["msg_1"]});
+    let body = json!({"watch": sid, "events": []});
     let r = agent(&d, "b2").post_json("/api/watch/acks", &body).await;
     let e = err(&r, 404);
     assert_eq!(e["kind"], "not-found", "{e}");

@@ -1026,7 +1026,7 @@ fn ack_all(core: &mut Core, sid: u64, evs: &[Value]) {
     let a = pernix_model::wire::WatchAck {
         watch: sid,
         events: ids.into(),
-        mail: Default::default(),
+        caught_up: false,
     };
     let now = core.cfg().clock.now();
     core.watch_ack(k, &a, now).unwrap();

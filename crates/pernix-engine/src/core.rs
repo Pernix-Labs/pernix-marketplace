@@ -2096,10 +2096,10 @@ impl Core {
         self.watch.journal_damage().map(|d| (d.at, d.bytes))
     }
 
-    /// Orca change (`orca_changed`, `Published.{snap, terms}`): mail rows, mailboxes, current
-    /// terminals for watch keys.
+    /// Orca change (`orca_changed`, `Published.{snap, terms}`): mailboxes, current terminals
+    /// for watch keys.
     pub fn watch_orca(&mut self, snap: &Arc<pernix_orca::Snapshot>, terms: &Arc<TermIndex>) {
-        self.watch.mail(snap, terms, self.cfg.clock.now());
+        self.watch.orca(snap, terms, self.cfg.clock.now());
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
