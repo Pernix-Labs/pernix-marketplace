@@ -171,13 +171,13 @@ impl Cli {
     }
 
     /// Stdout of the last `run_argv`.
-    pub fn out(&self) -> &[u8] {
+    pub(crate) fn out(&self) -> &[u8] {
         &self.out
     }
 
     /// Spawns `argv` in `cwd` (`None` = inherited) with the fixed env, reads stdout into
     /// `self.out` under `cap` and the deadline. `Ok(true)` when the child exited 0.
-    pub fn run_argv(
+    pub(crate) fn run_argv(
         &mut self,
         argv: &[&str],
         cwd: Option<&FsPath>,

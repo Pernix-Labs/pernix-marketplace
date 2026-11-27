@@ -63,7 +63,7 @@ const PASS_THROUGH: [&str; 7] = [
     "DBUS_SESSION_BUS_ADDRESS",
 ];
 const POLL: Duration = Duration::from_millis(10);
-/// [`run_inherit`] stdout cap, as `pernix_orca::cli::MAX_STDOUT` (private outside its fake builds).
+/// [`run_inherit`] stdout cap, as `pernix_orca::cli::MAX_STDOUT`.
 pub const MAX_STDOUT: u64 = 16 << 20;
 /// stderr kept by every run; the rest is drained unread.
 const MAX_STDERR: u64 = 1 << 20;
