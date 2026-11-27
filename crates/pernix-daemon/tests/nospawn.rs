@@ -235,6 +235,189 @@ fn daemon_sources_never_name_worker_start() {
     );
 }
 
+/// Quoted Orca write verbs (doorbell S1 C1, C2): orchestration writes and the `terminal` /
+/// `worktree` write subcommands, as argv literals.
+const WRITE_VERBS: [&str; 16] = [
+    "\"send\"",
+    "\"reply\"",
+    "\"ask\"",
+    "\"check\"",
+    "\"task-create\"",
+    "\"task-update\"",
+    "\"worker-start\"",
+    "\"worker-release\"",
+    "\"run-create\"",
+    "\"gate-resolve\"",
+    "\"create\"",
+    "\"split\"",
+    "\"close\"",
+    "\"rename\"",
+    "\"focus\"",
+    "\"rm\"",
+];
+
+/// The doorbell, the one Orca write site (C1); the only file allowed `"send"`.
+const BELL: &str = "pernix-orca/src/bell.rs";
+
+/// `file:line: text` for every quoted write verb in the linked part of `src` (up to its first
+/// `#[cfg(test)]`); `"send"` is allowed in [`BELL`] only.
+fn write_verbs(src: &str, file: &str) -> Vec<String> {
+    let bell = file.replace('\\', "/").ends_with(BELL);
+    src.lines()
+        .take_while(|l| l.trim() != "#[cfg(test)]")
+        .enumerate()
+        .filter(|(_, l)| {
+            WRITE_VERBS
+                .iter()
+                .any(|v| l.contains(v) && !(bell && *v == "\"send\""))
+        })
+        .map(|(n, l)| format!("{file}:{}: {}", n + 1, l.trim()))
+        .collect()
+}
+
+/// Files of `src` (linked part) holding a quoted `"send"`.
+fn send_sites(files: &[(String, String)]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|(_, src)| {
+            src.lines()
+                .take_while(|l| l.trim() != "#[cfg(test)]")
+                .any(|l| l.contains("\"send\""))
+        })
+        .map(|(f, _)| f.replace('\\', "/"))
+        .collect()
+}
+
+/// Every `.rs` under `dir`, as (path, text); `skip` = a path part left out (`src/bin`).
+fn sources(dir: &Path, skip: Option<&str>, out: &mut Vec<(String, String)>) {
+    for e in std::fs::read_dir(dir).expect("read dir") {
+        let p = e.expect("entry").path();
+        let name = p.display().to_string().replace('\\', "/");
+        if skip.is_some_and(|s| name.ends_with(s)) {
+            continue;
+        }
+        if p.is_dir() {
+            sources(&p, skip, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push((name, std::fs::read_to_string(&p).expect("read source")));
+        }
+    }
+}
+
+/// Linked sources of the crates the write rules hold strictly: engine, api, daemon, and
+/// pernix-orca without `src/bin/` (fake-orca, test only).
+fn strict_sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut out = Vec::new();
+    for c in daemon_closure() {
+        match c.as_str() {
+            "pernix-engine" | "pernix-api" | "pernix-daemon" => {
+                sources(&crates.join(&c).join("src"), None, &mut out);
+            }
+            "pernix-orca" => sources(&crates.join(&c).join("src"), Some("/src/bin"), &mut out),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// C1: `crates/pernix-orca/src/bell.rs` is the only daemon-side file with an Orca write verb,
+/// and `"send"` is its only one.
+#[test]
+fn only_bell_writes_to_orca() {
+    // Self-test: a planted second site fails, so does any other verb, even in the bell.
+    let planted = [
+        (format!("x/{BELL}"), "let a = [\"send\"];\n".to_owned()),
+        (
+            "x/pernix-api/src/other.rs".into(),
+            "[\"orchestration\", \"send\"]\n".into(),
+        ),
+    ];
+    assert_eq!(send_sites(&planted).len(), 2);
+    assert_eq!(write_verbs(&planted[1].1, &planted[1].0).len(), 1);
+    assert!(write_verbs(&planted[0].1, &planted[0].0).is_empty());
+    assert_eq!(write_verbs("[\"send\", \"reply\"]", BELL).len(), 1);
+    assert_eq!(write_verbs("\"check\"", "x.rs").len(), 1);
+    assert!(write_verbs("#[cfg(test)]\n\"check\"", "x.rs").is_empty());
+
+    let files = strict_sources();
+    let sites = send_sites(&files);
+    assert!(
+        sites.len() == 1 && sites[0].ends_with(BELL),
+        "Orca send sites: {sites:?}"
+    );
+    let found: Vec<String> = files.iter().flat_map(|(f, s)| write_verbs(s, f)).collect();
+    assert!(
+        found.is_empty(),
+        "daemon-side sources name an Orca write verb:\n{}",
+        found.join("\n")
+    );
+}
+
+/// C3: the doorbell crate links no `pernix-*` crate, so it cannot name an item type.
+#[test]
+fn bell_crate_links_no_model() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pernix-orca/Cargo.toml");
+    let deps = normal_deps(&std::fs::read_to_string(manifest).expect("read manifest"));
+    assert!(deps.is_empty(), "pernix-orca links {deps:?}");
+}
+
+/// C4: only the api bell lane names `bell::ring(` and `bell_job(` (the engine defines
+/// `bell_job`; `pernix-orca` defines `ring`); no route or handler does.
+#[test]
+fn ring_only_from_lane() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let lane = "pernix-api/src/bell.rs";
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(&crates).expect("crates") {
+        let c = e.expect("entry").path();
+        let src = c.join("src");
+        if !src.is_dir() {
+            continue;
+        }
+        let engine = c.ends_with("pernix-engine");
+        let mut files = Vec::new();
+        sources(&src, None, &mut files);
+        for (f, s) in files {
+            if f.ends_with(lane) {
+                assert!(
+                    s.contains("bell::ring(") && s.contains("bell_job("),
+                    "{f}: the lane must hold both calls"
+                );
+                continue;
+            }
+            for (n, l) in s.lines().enumerate() {
+                if l.contains("bell::ring(") || (!engine && l.contains("bell_job(")) {
+                    found.push(format!("{f}:{}: {}", n + 1, l.trim()));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "ring or bell_job named outside the lane:\n{}",
+        found.join("\n")
+    );
+    // The request path never names them, linked or test code.
+    for f in [
+        "routes.rs",
+        "watch.rs",
+        "start.rs",
+        "dag.rs",
+        "limit.rs",
+        "upload.rs",
+        "auth.rs",
+        "web.rs",
+        "lib.rs",
+    ] {
+        let s = std::fs::read_to_string(crates.join("pernix-api/src").join(f)).expect(f);
+        assert!(
+            !s.contains("bell::ring") && !s.contains("bell_job"),
+            "{f} names the doorbell send"
+        );
+    }
+}
+
 /// `file:line: text` naming an Orca write in `src` (spec-engine "No Orca write from pernixd" 2):
 /// the writer modules and calls anywhere; with `strict`, the Orca verbs too.
 fn orca_write_names(src: &str, file: &str, strict: bool) -> Vec<String> {
@@ -289,6 +472,10 @@ fn daemon_sources_never_name_orca_writes() {
         assert!(orca_write_names(fine, "x.rs", true).is_empty(), "{fine}");
     }
 
+    // Doorbell C2: the quoted write verbs join the strict rule; pernix-orca is strict too,
+    // except `src/bin/` (fake-orca) and `"send"` in the bell.
+    assert_eq!(write_verbs("\"worker-start\"", "x.rs").len(), 1);
+
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = Vec::new();
     for c in daemon_closure() {
@@ -298,6 +485,12 @@ fn daemon_sources_never_name_orca_writes() {
         };
         scan(&crates.join(&c).join("src"), check, &mut found);
     }
+    for (f, s) in strict_sources() {
+        found.extend(orca_write_names(&s, &f, true));
+        found.extend(write_verbs(&s, &f));
+    }
+    found.sort();
+    found.dedup();
     assert!(
         found.is_empty(),
         "daemon-side sources name an Orca write:\n{}",

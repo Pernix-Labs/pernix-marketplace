@@ -137,13 +137,16 @@ pub async fn arm(
     let args = parse(query)?;
     let p = app.published();
     let (tx, rx) = mpsc::channel(watch::CHANNEL);
-    let armed = pool(&app.core, move |core| {
+    let (armed, wake) = pool(&app.core, move |core| {
         let k = key_ref(&who, &p);
-        core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx)
+        (
+            core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx),
+            core.bell_wake(),
+        )
     })
     .await
-    .ok_or(ApiError::Unavailable("core"))?
-    .map_err(ApiError::Core)?;
+    .ok_or(ApiError::Unavailable("core"))?;
+    let armed = armed.map_err(ApiError::Core)?;
     let (out, body) = sse::channel();
     let core = Arc::clone(&app.core);
     tokio::spawn(async move {
@@ -153,6 +156,8 @@ pub async fn arm(
         {
             a.0.notify_one();
         }
+        // The receiver is gone: the lane sweeps the stream, which owes its unacked events (R1.3).
+        wake.notify_one();
     });
     let mut r = body.into_response();
     r.headers_mut()

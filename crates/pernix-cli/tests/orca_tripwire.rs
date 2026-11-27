@@ -71,6 +71,9 @@ fn test_env_resolves_no_orca() {
         pernix_orca::resolve_cli(Some(&path), Some(home.as_os_str())),
         pernix_orca::resolve_cli(None, None)
     );
+    // The daemon of that harness: its Orca child env (reader fallback, doorbell) resolves
+    // nothing either (watch-doorbell R10.2).
+    common::support::assert_harness_resolves_no_orca(&d);
 
     // The spec and worker commands in that harness, without the injection: the local error
     // names `orca`, nothing runs (spec-engine R14.1, R14.2).

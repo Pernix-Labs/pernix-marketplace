@@ -1,0 +1,206 @@
+//! The doorbell lane (watch-doorbell DB1, DB9, DB10, DA2): one due ring at a time from
+//! `Core::bell_job`, sent on the `pernix-bell` thread off the core lock, folded back with
+//! `Core::fold_bell`. The only caller of `bell_job` and of `pernix_orca::bell::ring` (C4).
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use pernix_engine::core::BellDone;
+use pernix_engine::pernix_orca::Config;
+use pernix_engine::pernix_orca::bell::{self, Code, Outcome, Ring};
+use pernix_engine::{Clock, Core};
+use tokio::sync::oneshot;
+
+use crate::{pool, sleep_or_never};
+
+/// Lane restart delay after a panic: 1 s doubling to 60 s, reset after a completed ring (DA2).
+const FIRST: Duration = Duration::from_secs(1);
+const CAP: Duration = Duration::from_secs(60);
+
+/// One ring for the thread: the ring, the cwd-guard roots, where the outcome goes.
+type Job = (Ring, Vec<Box<str>>, oneshot::Sender<Outcome>);
+
+/// The production ring: a doorbell `Cli` over the Orca config, owned by the `pernix-bell` thread.
+pub fn orca_ring(cfg: &Config) -> impl FnMut(&Ring, &[&str]) -> Outcome + Send + 'static {
+    let mut cli = bell::cli(cfg);
+    move |r, roots| bell::ring(&mut cli, r, roots)
+}
+
+/// Runs until aborted (with `serve`): wait for the earliest due time or a wake, take one job,
+/// ring it on the thread, await the outcome, fold it. One job in flight at a time.
+pub async fn lane<F>(core: Arc<Mutex<Core>>, clock: Arc<dyn Clock>, ring: F)
+where
+    F: FnMut(&Ring, &[&str]) -> Outcome + Send + 'static,
+{
+    let ring = Arc::new(Mutex::new(ring));
+    let mut backoff = Backoff(FIRST);
+    let wake = loop {
+        match pool(&core, |c| c.bell_wake()).await {
+            Some(w) => break w,
+            None => backoff.fail(&core).await,
+        }
+    };
+    let mut thread: Option<Sender<Job>> = None;
+    // A job came back empty: a due time already past waits for a wake, not a busy loop.
+    let mut idle = false;
+    loop {
+        let now = clock.now();
+        let Some(due) = pool(&core, |c| c.bell_due()).await else {
+            backoff.fail(&core).await;
+            continue;
+        };
+        let wait = match due {
+            Some(d) if d > now => Some(Duration::from_millis(
+                u64::try_from(d.0 - now.0).unwrap_or(0),
+            )),
+            Some(_) if !idle => Some(Duration::ZERO),
+            _ => None,
+        };
+        if wait != Some(Duration::ZERO) {
+            tokio::select! {
+                () = sleep_or_never(wait) => {}
+                () = wake.notified() => {}
+            }
+        }
+        let now = clock.now();
+        let job = match pool(&core, move |c| c.bell_job(now)).await {
+            None => {
+                backoff.fail(&core).await;
+                continue;
+            }
+            Some(None) => {
+                idle = true;
+                continue;
+            }
+            Some(Some(j)) => j,
+        };
+        idle = false;
+        let (w, to) = (job.w, job.ring.to.clone());
+        let roots = job.roots().into_iter().map(Box::from).collect();
+        let tx = thread.get_or_insert_with(|| spawn(&ring));
+        let (done, out) = oneshot::channel();
+        let out = match tx.send((job.ring, roots, done)) {
+            Ok(()) => out.await.ok(),
+            Err(_) => None,
+        };
+        let Some(out) = out else {
+            // The thread is gone: respawn it on the next job, after the backoff.
+            thread = None;
+            backoff.fail(&core).await;
+            continue;
+        };
+        let now = clock.now();
+        if pool(&core, move |c| c.fold_bell(BellDone { w, to, out }, now))
+            .await
+            .is_none()
+        {
+            backoff.fail(&core).await;
+            continue;
+        }
+        backoff.0 = FIRST;
+    }
+}
+
+/// The `pernix-bell` thread: runs `ring` per job; a panicking ring answers `Failed(panic)` and
+/// the thread lives on. Ends when the lane drops its sender. A failed spawn yields a closed
+/// sender, which the lane treats as a gone thread.
+fn spawn<F>(ring: &Arc<Mutex<F>>) -> Sender<Job>
+where
+    F: FnMut(&Ring, &[&str]) -> Outcome + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel::<Job>();
+    let ring = Arc::clone(ring);
+    let _ = std::thread::Builder::new()
+        .name("pernix-bell".into())
+        .spawn(move || {
+            for (r, roots, done) in rx {
+                let roots: Vec<&str> = roots.iter().map(|s| &**s).collect();
+                let mut f = ring.lock().unwrap_or_else(PoisonError::into_inner);
+                let out =
+                    catch_unwind(AssertUnwindSafe(|| (*f)(&r, &roots))).unwrap_or_else(|_| {
+                        eprintln!("pernixd: doorbell ring panicked");
+                        Outcome::Failed(Code::Panic)
+                    });
+                drop(f);
+                if done.send(out).is_err() {
+                    break;
+                }
+            }
+        });
+    tx
+}
+
+/// Lane restart delay (DA2).
+struct Backoff(Duration);
+
+impl Backoff {
+    /// The delay to wait now; the next one doubles, capped at 60 s.
+    fn step(&mut self) -> Duration {
+        let d = self.0;
+        self.0 = (d * 2).min(CAP);
+        d
+    }
+
+    /// A lane step panicked or the thread is gone: one log line, clear `inflight`, wait.
+    async fn fail(&mut self, core: &Arc<Mutex<Core>>) {
+        let d = self.step();
+        eprintln!(
+            "pernixd: doorbell lane panicked; retry in {} s",
+            d.as_secs()
+        );
+        pool(core, Core::bell_recover).await;
+        tokio::time::sleep(d).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pernix_engine::pernix_orca::bell::Mailbox;
+
+    fn ring(n: u32) -> Ring {
+        Ring {
+            to: Mailbox::term("term_0").expect("mailbox"),
+            events: n,
+        }
+    }
+
+    fn send(tx: &Sender<Job>, n: u32) -> Outcome {
+        let (done, out) = oneshot::channel();
+        tx.send((ring(n), vec!["/r".into()], done))
+            .expect("thread alive");
+        out.blocking_recv().expect("outcome")
+    }
+
+    #[test]
+    fn lane_survives_ring_panic() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let f = Arc::new(Mutex::new(move |r: &Ring, roots: &[&str]| {
+            assert_ne!(r.events, 1, "injected ring panic");
+            log.lock().unwrap().push((r.events, roots.join(",")));
+            Outcome::Accepted
+        }));
+        let tx = spawn(&f);
+        assert_eq!(send(&tx, 1), Outcome::Failed(Code::Panic));
+        // Same thread, next job sent.
+        assert_eq!(send(&tx, 2), Outcome::Accepted);
+        assert_eq!(*seen.lock().unwrap(), [(2, "/r".to_owned())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn backoff_capped_at_60s() {
+        let mut b = Backoff(FIRST);
+        let mut waits = Vec::new();
+        for _ in 0..9 {
+            let t0 = tokio::time::Instant::now();
+            tokio::time::sleep(b.step()).await;
+            waits.push(t0.elapsed().as_secs());
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+        b.0 = FIRST;
+        assert_eq!(b.step(), FIRST);
+    }
+}

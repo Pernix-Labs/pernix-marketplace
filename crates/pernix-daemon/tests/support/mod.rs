@@ -231,6 +231,37 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     cli
 }
 
+/// `path` without the dirs that hold an `orca`: an Orca child of the harness (reader fallback,
+/// doorbell) can only ever find the fake (watch-doorbell R10.2).
+pub fn no_orca_path(path: &OsStr) -> OsString {
+    let dirs = std::env::split_paths(path)
+        .filter(|d| !["orca", "orca.exe"].iter().any(|e| d.join(e).exists()));
+    std::env::join_paths(dirs).unwrap_or_default()
+}
+
+/// The daemon harness's Orca child env resolves no `orca` of its own: none on its `PATH`, none
+/// under its `HOME`, so a resolve finds only what the machine has outside the harness.
+pub fn assert_harness_resolves_no_orca(d: &Daemon) {
+    let opts = d.opts();
+    let env = &opts.engine.orca.cli_env.0;
+    let var = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let (path, home) = (var("PATH"), var("HOME"));
+    let app = Path::new("Applications/Orca.app/Contents/Resources/bin");
+    let dirs = path.iter().flat_map(std::env::split_paths);
+    for dir in dirs.chain(home.iter().map(|h| Path::new(h).join(app))) {
+        for exe in ["orca", "orca.exe"] {
+            assert!(
+                !dir.join(exe).exists(),
+                "harness Orca env finds {exe} in {dir:?}"
+            );
+        }
+    }
+    assert_eq!(
+        pernix_orca::resolve_cli(path.as_deref(), home.as_deref()),
+        pernix_orca::resolve_cli(None, None)
+    );
+}
+
 /// PR head of [`ci_item`]; the `tests/fixtures/gh` responses report it.
 pub const CI_HEAD: &str = "0909090909090909090909090909090909090909";
 /// First recorder poll after an item becomes eligible (15 s) plus slack.
@@ -460,6 +491,10 @@ impl Daemon {
             .vars()
             .into_iter()
             .filter(|(k, _)| k == "PATH" || k == "HOME" || k == "USERPROFILE")
+            .map(|(k, v)| {
+                let v = if k == "PATH" { no_orca_path(&v) } else { v };
+                (k, v)
+            })
             .collect();
         Opts {
             engine: Config {

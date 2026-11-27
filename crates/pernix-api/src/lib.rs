@@ -1,6 +1,7 @@
 //! Pernix HTTP API: server, auth, SSE, embedded SPA.
 
 pub mod auth;
+pub mod bell;
 pub mod dag;
 pub mod errors;
 pub mod headers;
@@ -74,6 +75,7 @@ pub struct Running {
     pub cli: PathBuf,
     pub boot: u64,
     minter: routes::Minter,
+    core: std::sync::Weak<Mutex<Core>>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<io::Result<()>>>,
 }
@@ -120,6 +122,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         &peer::known_dirs(|k| std::env::var_os(k)),
     );
 
+    let orca = cfg.orca.clone();
     let orca_stop = Arc::new(AtomicBool::new(false));
     let repos_changed = Arc::new(Notify::new());
     let shared = orca_thread(
@@ -138,8 +141,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
     let parts = Parts {
-        core,
+        core: Arc::clone(&core),
         shared,
+        orca,
         cli_token,
         sessions,
         clock,
@@ -179,6 +183,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             cli,
             boot,
             minter,
+            core: Arc::downgrade(&core),
             stop: Some(stop_tx),
             thread: Some(thread),
         }),
@@ -198,6 +203,12 @@ impl Running {
     #[doc(hidden)]
     pub fn issue_open_token(&self) -> Box<str> {
         self.minter.issue()
+    }
+
+    /// Test hook: the daemon's core, for engine `seams` (doorbell DA2 injected panics).
+    #[doc(hidden)]
+    pub fn core(&self) -> Option<Arc<Mutex<Core>>> {
+        self.core.upgrade()
     }
 
     /// Blocks until the daemon exits (signal or `shutdown`).
@@ -226,6 +237,8 @@ impl Running {
 struct Parts {
     core: Arc<Mutex<Core>>,
     shared: Arc<Shared>,
+    /// Orca config of the doorbell lane's own `Cli` (DB5).
+    orca: pernix_engine::pernix_orca::Config,
     cli_token: CliToken,
     sessions: Sessions,
     clock: Arc<dyn Clock>,
@@ -502,6 +515,11 @@ async fn serve(
         Arc::clone(&p.core),
         Arc::clone(&p.shared),
     ));
+    let bell_task = tokio::spawn(bell::lane(
+        Arc::clone(&p.core),
+        Arc::clone(&p.clock),
+        bell::orca_ring(&p.orca),
+    ));
 
     let sched = tokio::spawn(scheduler(
         Arc::clone(&p.core),
@@ -523,6 +541,7 @@ async fn serve(
     cli_task.abort();
     sched.abort();
     orca_task.abort();
+    bell_task.abort();
     app.stopping.store(true, Ordering::SeqCst);
     let t0 = Instant::now();
     while app.inflight.load(Ordering::SeqCst) > 0 && t0.elapsed() < DRAIN {
