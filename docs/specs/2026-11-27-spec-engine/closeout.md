@@ -8,7 +8,7 @@ Architecture: [docs/architecture/spec-engine.md](../../architecture/spec-engine.
 
 ## 1. Requirement to test
 
-Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 names, all found). A row without a test gives the reason.
+Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 names, all found). The rows marked with a finding code (F1-F8, G1, G3) were added by the review fixes and confirmed the same way at the final head. A row without a test gives the reason.
 
 | Req | Test | File |
 |---|---|---|
@@ -26,6 +26,7 @@ Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 
 | R2.5 | `stages_stop_on_broken_graph` | `crates/pernix-rules/tests/tasks_validate.rs` |
 | R2.6 | `agent_hints_against_matrix` | `crates/pernix-rules/tests/tasks_validate.rs` |
 | R2.7 | `pure_and_fast` (RG9 bound: median of 5 runs < 100 ms in the test profile; release measurement in section 9) | `crates/pernix-rules/tests/tasks_validate.rs` |
+| R2 | `record_title_fits_store_limit` (F1, `9caedb3`) | `crates/pernix-rules/tests/tasks_parse.rs` |
 | R3.1 | `plain_output_and_exit` | `crates/pernix-cli/tests/spec_validate.rs` |
 | R3.2 | `json_decodes` | `crates/pernix-cli/tests/spec_validate.rs` |
 | R3.3 | `offline_still_validates` | `crates/pernix-cli/tests/spec_validate.rs` |
@@ -33,6 +34,7 @@ Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 
 | R3.5 | `invalid_tasks_refused_at_submit` | `crates/pernix-rules/tests/docs.rs` |
 | R3.5 | `submit_and_approve_check_tasks` | `crates/pernix-engine/tests/dag.rs` |
 | R4.1 | `dag_state_round_trip` | `crates/pernix-store/tests/dag.rs` |
+| R4.1 | `long_and_empty_titles_keep_item_loadable` (F1, `9caedb3`) | `crates/pernix-engine/tests/dag.rs` |
 | R4.2 | `dag_keys_absent_and_round_trip` | `crates/pernix-store/tests/compat.rs` |
 | R4.3 | `every_change_has_history` | `crates/pernix-engine/tests/dag.rs` |
 | R4.4 | `item_view_carries_dag` | `crates/pernix-engine/tests/dag.rs` |
@@ -40,6 +42,8 @@ Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 
 | R5.1 | `materialize_preconditions` | `crates/pernix-engine/tests/dag.rs` |
 | R5.2 | `concurrent_materialize_one_writer` | `crates/pernix-cli/tests/spec_materialize.rs` |
 | R5.2 | `dag_lease_busy_restart_pending_expiry` (lease side) | `crates/pernix-engine/tests/dag.rs` |
+| R5.2 | `same_holder_second_check_busy` (F2, `9caedb3`) | `crates/pernix-engine/tests/dag.rs` |
+| R5.2 | `same_holder_materialize_race_one_writer` (F2, `9caedb3`) | `crates/pernix-cli/tests/spec_race.rs` |
 | R5.3 | `new_coords_created_in_topo_order` | `crates/pernix-cli/tests/spec_materialize.rs` |
 | R5.4 | `unchanged_rerun_writes_nothing` | `crates/pernix-cli/tests/spec_materialize.rs` |
 | R5.5 | `drift_replace_orphan_reintroduce` | `crates/pernix-cli/tests/spec_materialize.rs` |
@@ -64,12 +68,15 @@ Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 
 | R8.1 | `impl_done_mints_verify_or_approves` | `crates/pernix-engine/tests/dag.rs` |
 | R8.2 | `impl_done_replay_noop` | `crates/pernix-cli/tests/spec_event.rs` |
 | R8.3 | `verify_done_approve_reject_replay` | `crates/pernix-engine/tests/dag.rs` |
+| R8.3 | `requests_over_cap_refused` (F5, `9caedb3`) | `crates/pernix-rules/tests/dag.rs` |
+| R8.3 | `event_text_over_cap_refused` (F5, `9caedb3`) | `crates/pernix-engine/tests/dag.rs` |
 | R8.4 | `dispatch_command_printed` | `crates/pernix-cli/tests/spec_event.rs` |
 | R8.5 | `third_reject_escalates` | `crates/pernix-engine/tests/dag.rs` |
 | R8.5 | `third_reject_exits_escalated` (CLI exit 34) | `crates/pernix-cli/tests/spec_event.rs` |
 | R8.5 | `dag_cap_waiting_foreman` (flag) | `crates/pernix-rules/tests/flags.rs` |
 | R8.5 | `coord_machine_cap_and_grants` | `crates/pernix-rules/tests/dag.rs` |
 | R8.6 | `one_task_per_round_under_race` | `crates/pernix-cli/tests/spec_event.rs` |
+| R8.6 | `same_holder_impl_done_race_one_create` (F2, `9caedb3`) | `crates/pernix-cli/tests/spec_event.rs` |
 | R8.7 | `event_refusals` | `crates/pernix-engine/tests/dag.rs` |
 | R8.8 | `event_actor_and_status` | `crates/pernix-engine/tests/dag.rs` |
 | R9.1 | `table_and_exit` | `crates/pernix-cli/tests/spec_status.rs` |
@@ -77,6 +84,7 @@ Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 
 | R9.3 | `not_materialized` | `crates/pernix-cli/tests/spec_status.rs` |
 | R9.4 | `t7_spec_needs_dag_complete` | `crates/pernix-rules/tests/preconditions.rs` |
 | R9.4 | `t7_refusal_names_coords` (RG2 text) | `crates/pernix-cli/tests/spec_status.rs` |
+| R9.4 | `reject_after_approval_reopens_coord`, `escalating_reject_after_approval_reopens_coord` (F4, `9caedb3`) | `crates/pernix-rules/tests/dag.rs` |
 | R10.1 | `dag_events_published_and_replayed` | `crates/pernix-engine/tests/watch.rs` |
 | R10.2 | `dag_lines_and_self_exclusion` | `crates/pernix-engine/tests/watch.rs` |
 | R10.2 | unit `dag_escalation_line` | `crates/pernix-cli/src/line.rs` |
@@ -86,14 +94,20 @@ Every test name confirmed with `grep -E 'fn <test>\b' <file>` at `75d11c7` (100 
 | R11.2 | `override_idempotent` | `crates/pernix-engine/tests/dag.rs` |
 | R12.1 | `dispose_one_closes_terminal` | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.2 | `refuses_own_and_live` | `crates/pernix-cli/tests/worker_dispose.rs` |
+| R12.2 | `worker_list_failure_changes_nothing` (F3, `20514f5`) | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.3 | `created_worktree_occupancy` | `crates/pernix-cli/tests/worker_dispose.rs` |
+| R12.3 | `rm_worktree_list_failure_changes_nothing` (F3, `20514f5`) | `crates/pernix-cli/tests/worker_dispose.rs` |
+| R12.3 | `occupant_show_failure_refuses` (G1, `aa496bf`) | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.4 | `still_alive_exit` | `crates/pernix-cli/tests/worker_dispose.rs` |
-| R12.5 | `sweep_scoped` | `crates/pernix-cli/tests/worker_dispose.rs` |
+| R12.5 | `sweep_scoped` (bound-run case added by F6, `20514f5`) | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.6 | `rm_worktree_archives_first`, `rm_worktree_prints_archive_path` (DQ3) | `crates/pernix-cli/tests/worker_dispose.rs` |
+| R12.6 | `rm_still_present_restores_index` (F7, `20514f5`) | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.7 | `no_item_change` | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.8 | `exit_codes_documented` | `crates/pernix-cli/tests/worker_dispose.rs` |
 | R12.8 | unit `worker_codes` | `crates/pernix-cli/src/exit.rs` |
 | R13.1 | `child_env_inherited_and_timeout` | `crates/pernix-cli/tests/spec_materialize.rs` |
+| R13.1 | `signal_killed_create_outcome_unknown` (F8, `20514f5`) | `crates/pernix-cli/tests/spec_materialize.rs` |
+| R13.1 | `ctrl_c_during_create_outcome_unknown` (G3, `aa496bf`) | `crates/pernix-cli/tests/spec_event.rs` |
 | R13.2 | `daemon_sources_never_name_orca_writes` (+ existing `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`) | `crates/pernix-daemon/tests/nospawn.rs` |
 | R13.3 | `orca_missing_changes_nothing` | `crates/pernix-cli/tests/spec_materialize.rs` |
 | R13.4 | `orca_text_scrubbed` | `crates/pernix-cli/tests/spec_materialize.rs` |
@@ -123,6 +137,28 @@ Tests added by rulings:
 | (c) | unit `spec_codes` (30-35), `worker_codes` | `crates/pernix-cli/src/exit.rs` |
 | DQ4 / DD2 | `repeat_reject_without_grant_changes_nothing` | `crates/pernix-rules/tests/dag.rs` |
 | DQ4 / DD2 | `override_grants_one_round` | `crates/pernix-engine/tests/dag.rs` |
+
+## 1a. Independent review
+
+Round 1: head `68fde9f`, report counts 2 blocker / 4 should-fix / 3 nit.
+
+- **F1** (blocker) task title over 120 chars or empty bricks the item after materialize: fixed in `9caedb3`.
+- **F2** (blocker) the same caller's second DAG check took over its own lease: fixed in `9caedb3`.
+- **F3** (should-fix) a failed `worker-list` read as no workers: fixed in `20514f5`.
+- **F4** (should-fix) a reject after approval left `approved` set: fixed in `9caedb3`.
+- **F5** (should-fix) the daemon accepted unbounded verifier requests: fixed in `9caedb3`.
+- **F6** (should-fix) `worker sweep` without `--run` ignored the bound run: fixed in `20514f5`.
+- **F7** (nit) rm-worktree left the index staged when `orca worktree rm` failed: fixed in `20514f5`.
+- **F8** (nit) a signal-killed `task-create` was not reported as outcome unknown: fixed in `20514f5` (materialize), event path completed by G3.
+- **F9** (nit) spec hash covers title, attachment ids and standards: recorded as limit LS10.
+
+Round 2: head `aa39967`, report counts 0 blocker / 1 should-fix / 4 nit.
+
+- **G1** (should-fix) occupancy check treated a failed `worker-show` as not in the worktree: fixed in `aa496bf`.
+- **G2** (nit) sweep scope falls back to the unscoped list when the bound run cannot be resolved: recorded as limit LS12.
+- **G3** (nit) Ctrl-C during an event's `task-create` killed pernix before it reported: fixed in `aa496bf`.
+- **G4** (nit) a CLI killed without its handler blocks the item's DAG until lease expiry: recorded as limit LS11.
+- **G5** (nit) sweep's live-dispatch guard sees only the scoped run's rows: recorded as limit LS13.
 
 ## 2. Rulings
 
@@ -248,6 +284,10 @@ New union members: `Op` `dag`, `RuleError` `dag`, `Action` `spec-dag` and `spec-
 - **LS7.** Lost tasks (ruling a) whose coord is in neither the plan nor the DAG are offered again on each materialize.
 - **LS8.** A live Orca worker row with a malformed dispatch id is dropped, so the live-dispatch refusal cannot see it (coord 5 verifier note, theoretical).
 - **LS9.** An all-unchanged materialize posts no record, so it writes no idempotency key.
+- **LS10 (F9).** The spec hash covers the item title, the Requirements and Design attachment ids and the standards. Editing any of them drifts every coord, and kept coords warn on every later run (exit 31).
+- **LS11 (G4).** A CLI killed without its handler (SIGKILL, panic) blocks the item's DAG until the lease expires. A materialize lease is up to 30 s × (2 + 2·coords + orphans).
+- **LS12 (G2).** When the bound run cannot be resolved, sweep falls back to `worker-list` without `--run` (Orca's own bound-run scope). A terminal reused across runs can pass an old run.
+- **LS13 (G5).** Sweep's live-dispatch guard sees only the scoped run's rows (inherited from `dispose-worker.sh`).
 
 ## 7. Manual cases (human only, never run by an agent)
 
@@ -311,6 +351,10 @@ Environment notes:
 - **`WarnUnknown`.** `Decision` and `Orphan` gained a `WarnUnknown` variant for an unknown or missing Orca status (RK4), separate from `WarnCompleted` / `WarnDispatched`.
 - **`DagView`.** `from` and `at` are optional, and `lost: DagLostView[]` was added (ruling a). `DagLostView` replaces the design's possible `Coord` alias as the ninth new generated file.
 - **`DagRequest`.** The idempotency `key` sits at the top level of the request, beside the flattened phase, not inside `Record`.
+- **F1 stored title.** The stored `DagCoord.title` is clipped to 120 chars (the coord when blank). The rendered spec keeps the full title.
+- **F5 text cap.** Verifier requests and the impl-done note are capped at 16 KiB, enforced in the daemon (`pernix_rules::dag::TEXT_MAX`), shared with the CLI cap.
+- **F2 lease.** A lease-taking DAG check refuses `Busy` on any live lease, the caller's own included. Direct no-Orca commits still pass for the holder.
+- **F8 signal detection.** A signal-killed Orca child is detected by `orca_write`'s `exit signal:` error text. shortcut: a typed error is the follow-up.
 - **R14.1 test name.** The design names `injection_ignored_without_test_feature`. The existing test is `orca_source_needs_fake_feature`, unchanged. The command extensions went into `test_env_resolves_no_orca`.
 
 ### Grants beyond declared Files

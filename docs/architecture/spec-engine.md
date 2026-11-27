@@ -49,7 +49,7 @@ Each commit appends one `Op::Dag` history event. It reaches watchers as `<id> da
 ## Leases
 
 - `Core.dag_leases` is a second `Leases` map, separate from the start lease. Mint lease 60 s. Materialize lease `(1 + 2 × coords + orphans) × 30 s + 30 s`. Expiry is lazy. A daemon restart drops every lease.
-- Another caller holding the item's DAG lease gets `Busy { until }`. A live start lease on the item gives `RestartPending`.
+- Any live DAG lease on the item, the caller's own included, gives a lease-taking check `Busy { until }`. A live start lease on the item gives `RestartPending`.
 - A record passes only with its own live lease, or with none when its idempotency key is already applied (replay). Otherwise `LeaseLost`.
 - The DAG lease never counts toward the in-progress limit and never blocks a start.
 
@@ -59,4 +59,4 @@ Each commit appends one `Op::Dag` history event. It reaches watchers as `<id> da
 
 ## Limits
 
-See closeout section 6 (LS1-LS9). The main ones: a daemon restart between check and record, or Orca creating a task after the kill, can leave a duplicate or stray Orca task, and SIGKILL during materialize loses the record.
+See closeout section 6 (LS1-LS13). The main ones: a daemon restart between check and record, or Orca creating a task after the kill, can leave a duplicate or stray Orca task, and SIGKILL during materialize loses the record.
