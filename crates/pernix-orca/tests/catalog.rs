@@ -401,7 +401,11 @@ fn timeout_skips_the_remaining_agents() {
     let before = env.catalog_calls().len();
     env.fake.script(Method::ModelCatalog, Script::Delay(800));
     r.tick(T2B);
-    assert_eq!(env.catalog_calls().len() - before, 1, "one call waits out the timeout");
+    assert_eq!(
+        env.catalog_calls().len() - before,
+        1,
+        "one call waits out the timeout"
+    );
     for a in ["claude", "codex"] {
         assert_eq!(models_of(&r, a).miss, Some(CatalogMiss::Unreachable), "{a}");
     }
