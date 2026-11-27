@@ -502,7 +502,20 @@ impl Core {
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
+    /// Open assignments noted on the way can move the count: Planned items derived before
+    /// that rederive once more (boot, rescan).
     fn rederive(&mut self, ids: &[ItemId], seen_too: bool) {
+        let before = self.in_progress_for(None);
+        self.derive_ids(ids, seen_too);
+        if before != self.in_progress_for(None) {
+            let mut ixs = Vec::new();
+            self.planned_ixs(&mut ixs);
+            let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
+            self.derive_ids(&ids, false);
+        }
+    }
+
+    fn derive_ids(&mut self, ids: &[ItemId], seen_too: bool) {
         let now = self.cfg.clock.now();
         for &id in ids {
             let board = IndexBoard {

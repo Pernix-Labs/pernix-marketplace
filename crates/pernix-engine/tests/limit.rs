@@ -433,3 +433,26 @@ fn lease_flip_rederives_planned() {
         "spawn failed, lease released"
     );
 }
+
+/// Review round 1 F1: on boot a Planned item ahead of an open In Progress item in index
+/// (scan) order still sees the full limit.
+#[test]
+fn boot_planned_before_open_is_capacity_blocked() {
+    let env = Env::new(&["r"]);
+    let mut core = env.core(1);
+    let a = started(&mut core, "a", ItemType::OneOff, "r", 1);
+    // Scan order is the filesystem's: add Planned items until one sits ahead of `a`.
+    let mut ahead = None;
+    for n in 0..64 {
+        let p = create(&mut core, &format!("p{n}"), ItemType::OneOff, "r");
+        drop(core);
+        core = env.core(1);
+        if core.index().index(p) < core.index().index(a) {
+            ahead = Some(p);
+            break;
+        }
+    }
+    let p = ahead.expect("a Planned item ahead of the open one");
+    assert_eq!(core.in_progress(), 1);
+    assert!(capacity_blocked(&mut core, p), "limit full at boot");
+}
