@@ -44,6 +44,8 @@ const SPACING: i64 = 60_000;
 const RERING: i64 = 30 * 60_000;
 /// `Bell.owed` cap (DB7): past it the cycle is `blind`.
 const OWED: usize = 64;
+/// Distinct mailboxes one cycle may ring (R1-F2): bounds a flapping mailbox to 2 sends each.
+const MAILBOXES: usize = 4;
 
 /// Worker states that mean the dispatch is over (DA1): never rung (F8).
 pub const SETTLED: [&str; 10] = [
@@ -346,15 +348,19 @@ fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) 
 
 /// Earliest time key bell `b` may send (R1.1, R4.1, R4.2); `None` = nothing to send until an
 /// owe, an ack or an Orca change. `sends == 0` with a `to` = an Orca change moved the mailbox.
-fn due(b: &Bell) -> Option<Millis> {
+fn due(k: &Key) -> Option<Millis> {
+    let b = &k.bell;
     let since = b.since?;
     if b.inflight || b.park {
         return None;
     }
+    // R4.1 from the key's last send, of this cycle or an earlier one (R1-F1).
+    let spaced = k.last_ring.map(|l| Millis(l.0.saturating_add(SPACING)));
     let Some(sent) = b.sent_at else {
-        return Some(Millis(since.0.saturating_add(SETTLE)));
+        let settle = Millis(since.0.saturating_add(SETTLE));
+        return Some(spaced.map_or(settle, |s| s.max(settle)));
     };
-    let spaced = Millis(sent.0.saturating_add(SPACING));
+    let spaced = spaced.unwrap_or_else(|| Millis(sent.0.saturating_add(SPACING)));
     if b.sends == 0 {
         return Some(spaced);
     }
@@ -369,13 +375,19 @@ fn due(b: &Bell) -> Option<Millis> {
 
 /// Whether `b` may ring `mb` at `now` (design "eligible"; spacing is `due`'s).
 fn eligible(b: &Bell, mb: &Mailbox, now: Millis) -> bool {
+    // Per mailbox this cycle, also after it flapped away and back (R3.3, R4.3, R1-F2).
+    let spent = match b.tried.iter().find(|t| t.0 == *mb) {
+        Some(t) => t.1 >= 2 || t.2,
+        None => b.tried.len() >= MAILBOXES,
+    };
     let same = b.to.as_ref() == Some(mb);
-    !(same
-        && (b.sends >= 2
-            || b.out == Some(Out::NotFound)
-            || b.rerung
-            || b.first_at
-                .is_some_and(|f| now.0 < f.0.saturating_add(RERING))))
+    !spent
+        && !(same
+            && (b.sends >= 2
+                || b.out == Some(Out::NotFound)
+                || b.rerung
+                || b.first_at
+                    .is_some_and(|f| now.0 < f.0.saturating_add(RERING))))
 }
 
 /// Logs an unknown worker state once per distinct value per boot (DA1); `true` = logged now.
@@ -657,14 +669,14 @@ impl Watch {
             .keys
             .iter()
             .filter(|(w, k)| !k.human && !self.live.iter().any(|l| l.key == **w))
-            .filter_map(|(_, k)| due(&k.bell))
+            .filter_map(|(_, k)| due(k))
             .min()
     }
 
     /// The next doorbell due by `now`: key, ring and the snapshot it was addressed from (root
     /// guard). Marks the key `inflight`; a key with no mailbox, or nothing more to send to it,
     /// waits for the next Orca change (`park`).
-    pub fn bell_job(&mut self, now: Millis) -> Option<(u32, Ring, Arc<Snapshot>)> {
+    pub fn bell_job(&mut self, now: Millis) -> Option<(u32, Millis, Ring, Arc<Snapshot>)> {
         self.sweep(now);
         loop {
             let live = &self.live;
@@ -673,7 +685,7 @@ impl Watch {
                 .keys
                 .iter()
                 .filter(|(w, k)| !k.human && !live.iter().any(|l| l.key == **w))
-                .filter_map(|(w, k)| Some((*w, due(&k.bell).filter(|d| *d <= now)?)))
+                .filter_map(|(w, k)| Some((*w, due(k).filter(|d| *d <= now)?)))
                 .min_by_key(|x| x.1)?;
             let k = self.state.keys.get_mut(&w)?;
             let mb = match &self.snap {
@@ -688,9 +700,12 @@ impl Watch {
             match mb {
                 Ok(mb) if eligible(&k.bell, &mb, now) => {
                     k.bell.inflight = true;
+                    // The send counts for R4.1 from now, whatever its fold (R1-F3, R1-F4).
+                    k.last_ring = Some(now);
                     let events = k.bell.events.max(1);
                     let snap = Arc::clone(self.snap.as_ref()?);
-                    return Some((w, Ring { to: mb, events }, snap));
+                    let since = k.bell.since?;
+                    return Some((w, since, Ring { to: mb, events }, snap));
                 }
                 _ => k.bell.park = true,
             }
@@ -699,12 +714,14 @@ impl Watch {
 
     /// Folds Orca's answer to the ring of key `w` (`rang` op, R3). A send refused because a repo
     /// sits at the send cwd counts as not rung (DB4).
-    pub fn fold_bell(&mut self, w: u32, to: &Mailbox, out: &Outcome, now: Millis) {
+    pub fn fold_bell(&mut self, w: u32, since: Millis, to: &Mailbox, out: &Outcome, now: Millis) {
         let Some(k) = self.state.keys.get_mut(&w) else {
             return;
         };
         k.bell.inflight = false;
-        if k.bell.since.is_none() {
+        // A ring of a cycle that ended meanwhile changes nothing (R1-F3); `bell_job` already
+        // set `last_ring`.
+        if k.bell.since != Some(since) {
             return;
         }
         let out = match out {
@@ -738,10 +755,20 @@ impl Watch {
         self.bell_wake.notify_one();
     }
 
-    /// Lane recovery after a panic (DA2): no send is running.
-    pub fn bell_recover(&mut self) {
+    /// Lane recovery after a panic (DA2): no send is running. A ring taken but not folded
+    /// counts as rung-unknown, so the key waits for its re-ring time (R1-F4).
+    pub fn bell_recover(&mut self, now: Millis) {
         for k in self.state.keys.values_mut() {
-            k.bell.inflight = false;
+            let b = &mut k.bell;
+            if std::mem::take(&mut b.inflight) && b.since.is_some() {
+                // shortcut: in memory only and charged to the open cycle even when the ring was
+                // for an ended one; a restart forgets it. Journal it if lane panics become real.
+                b.sent_at = Some(now);
+                b.rerung |= b.first_at.is_some();
+                b.first_at = b.first_at.or(Some(now));
+                b.out = Some(Out::Unknown);
+                b.sends = b.sends.saturating_add(1);
+            }
         }
         self.bell_wake.notify_one();
     }
@@ -1483,12 +1510,12 @@ impl Watch {
                 k.bell.blind = false;
             }
             if !k.bell.blind && owed.is_empty() {
-                put(&mut self.state, &mut ops, Op::Quiet { w });
+                put(&mut self.state, &mut ops, Op::Quiet { w, at: None });
             } else if !caught {
                 k.bell.owed = owed;
             } else {
                 // Events after the drain's marker: a new cycle from now.
-                put(&mut self.state, &mut ops, Op::Quiet { w });
+                put(&mut self.state, &mut ops, Op::Quiet { w, at: None });
                 let b = &mut self.state.keys.get_mut(&w).expect("checked above").bell;
                 start_cycle(b, w, now, &mut ops);
                 b.events = u32::try_from(owed.len()).unwrap_or(u32::MAX);

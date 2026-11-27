@@ -84,6 +84,9 @@ pub struct Bell {
     pub first_at: Option<Millis>,
     /// Sends to `to` this cycle (<= 2); 0 after an Orca change moved the mailbox.
     pub sends: u8,
+    /// Every mailbox rung this cycle: sends to it and whether it answered not-found (R3.3,
+    /// R4.3 under a flapping mailbox, R1-F2). At most `watch::MAILBOXES` entries.
+    pub tried: Vec<(Mailbox, u8, bool)>,
     pub out: Option<Out>,
     pub rerung: bool,
     /// In memory: a send is running.
@@ -133,6 +136,8 @@ pub struct Key {
     /// Undelivered attention notices (doorbell DB6): `(dispatch, group, at)` per item.
     pub notes: HashMap<ItemId, Vec<(IdemKey, u16, Millis)>>,
     pub bell: Bell,
+    /// Last doorbell send of the key, any cycle (R4.1, R1-F1): kept through `quiet`.
+    pub last_ring: Option<Millis>,
     /// In memory only: key created after a reset, `StateReset` not yet sent.
     pub reset: bool,
     /// `key` op time.
@@ -162,6 +167,7 @@ impl Key {
             hits: HashMap::new(),
             notes: HashMap::new(),
             bell: Bell::default(),
+            last_ring: None,
             reset,
             created: at,
             used: None,
@@ -302,9 +308,10 @@ pub enum Op<'a> {
         at: Millis,
         out: Out,
     },
-    /// Doorbell cycle end.
+    /// Doorbell cycle end; `at` = the key's last send (rewrite only, R1-F1).
     Quiet {
         w: u32,
+        at: Option<Millis>,
     },
     /// Durable attention notice `(item, dispatch k, group g)` (DB6).
     Note {
@@ -458,12 +465,19 @@ impl State {
                 }
             }
             Op::Rang { to, at, out, .. } => {
+                key.last_ring = key.last_ring.max(Some(*at));
                 let b = &mut key.bell;
-                b.sends = if b.to.as_ref() == Some(*to) {
-                    b.sends.saturating_add(1)
-                } else {
-                    1
+                let i = match b.tried.iter().position(|t| t.0 == **to) {
+                    Some(i) => i,
+                    None => {
+                        b.tried.push(((*to).clone(), 0, false));
+                        b.tried.len() - 1
+                    }
                 };
+                let t = &mut b.tried[i];
+                t.1 = t.1.saturating_add(1);
+                t.2 |= *out == Out::NotFound;
+                b.sends = t.1;
                 b.to = Some((*to).clone());
                 b.sent_at = Some(*at);
                 b.out = Some(*out);
@@ -472,7 +486,8 @@ impl State {
                     b.first_at = b.first_at.or(Some(*at));
                 }
             }
-            Op::Quiet { .. } => {
+            Op::Quiet { at, .. } => {
+                key.last_ring = key.last_ring.max(*at);
                 key.bell = Bell {
                     inflight: key.bell.inflight,
                     ..Bell::default()
@@ -582,20 +597,47 @@ impl State {
                     );
                 }
             }
-            // An open cycle: `bell` + its last `rang` (two when a re-ring or an earlier
-            // send set `first_at`, so `rerung` and the 30 min clock survive).
+            // The last send, also of an ended cycle (R4.1); before `bell`, as `quiet` resets.
+            if k.last_ring.is_some() {
+                encode(buf, &Op::Quiet { w, at: k.last_ring });
+            }
+            // An open cycle: `bell`, then per mailbox rung its sends (`to` last): earlier sends
+            // as unknown at `first_at`, the last with its answer, so `first_at`, `rerung`, the
+            // per-mailbox counts and the not-found marks survive.
             let b = &k.bell;
             if let Some(at) = b.since {
                 encode(buf, &Op::Bell { w, at });
                 if let (Some(to), Some(sent), Some(out)) = (&b.to, b.sent_at, b.out) {
-                    if let Some(first) = b.first_at.filter(|f| *f != sent) {
+                    let early = b.first_at.unwrap_or(at);
+                    let past = b.tried.iter().filter(|t| t.0 != *to);
+                    for (mb, n, nf) in past {
+                        for i in 1..=*n {
+                            let last_nf = *nf && i == *n;
+                            let (t, out) = if last_nf {
+                                (at, Out::NotFound)
+                            } else {
+                                (early, Out::Unknown)
+                            };
+                            encode(
+                                buf,
+                                &Op::Rang {
+                                    w,
+                                    to: mb,
+                                    at: t,
+                                    out,
+                                },
+                            );
+                        }
+                    }
+                    let n = b.tried.iter().find(|t| t.0 == *to).map_or(1, |t| t.1);
+                    for _ in 1..n {
                         let out = Out::Unknown;
                         encode(
                             buf,
                             &Op::Rang {
                                 w,
                                 to,
-                                at: first,
+                                at: early,
                                 out,
                             },
                         );
@@ -752,7 +794,7 @@ impl State {
                     out: Out::parse(v.get("out")?.as_str()?)?,
                 });
             }
-            "quiet" => self.apply(&Op::Quiet { w }),
+            "quiet" => self.apply(&Op::Quiet { w, at: at() }),
             "note" => self.apply(&Op::Note {
                 w,
                 item: item()?,
@@ -785,7 +827,7 @@ impl Op<'_> {
             | Op::Used { w, .. }
             | Op::Bell { w, .. }
             | Op::Rang { w, .. }
-            | Op::Quiet { w }
+            | Op::Quiet { w, .. }
             | Op::Note { w, .. } => *w,
         }
     }
@@ -895,7 +937,8 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "at", at);
             put!(buf, "out", out.as_str());
         }
-        Op::Quiet { .. } => {}
+        Op::Quiet { at: None, .. } => {}
+        Op::Quiet { at: Some(at), .. } => put!(buf, "at", at),
         Op::Note { item, k, g, at, .. } => {
             put!(buf, "item", item);
             put!(buf, "k", k);

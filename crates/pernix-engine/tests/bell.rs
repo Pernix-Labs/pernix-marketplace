@@ -398,6 +398,7 @@ fn ring(core: &mut Core, at: i64, out: Outcome) -> Option<(String, u32)> {
     let got = (j.ring.to.as_str().to_owned(), j.ring.events);
     let d = BellDone {
         w: j.w,
+        since: j.since,
         to: j.ring.to,
         out,
     };
@@ -426,6 +427,7 @@ fn rings_once_after_settle() {
     c.fold_bell(
         BellDone {
             w,
+            since: j.since,
             to: j.ring.to,
             out: Outcome::Accepted,
         },
@@ -653,6 +655,39 @@ fn event_after_marker_starts_new_cycle() {
     );
 }
 
+/// R1-F3: a send in flight while its cycle ends and the next opens folds nothing into the new
+/// cycle; R4.1 spacing still counts from that send.
+#[test]
+fn fold_from_previous_cycle_ignored() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    let j = job(&mut c, s).expect("due");
+    let d = arm(&mut c, &[], true);
+    env.set(s + 200);
+    human_title(&mut c, it, "after");
+    env.set(s + 300);
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), Some(Millis(s + 300)));
+    c.fold_bell(
+        BellDone {
+            w,
+            since: j.since,
+            to: j.ring.to,
+            out: Outcome::Accepted,
+        },
+        Millis(s + 400),
+    );
+    let b = &c.watch().state().keys[&w].bell;
+    assert_eq!((b.first_at, b.out, b.inflight), (None, None, false));
+    assert_eq!(c.bell_due(), Some(Millis(s + MIN)));
+    assert_eq!(
+        ring(&mut c, s + MIN, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+}
+
 // ---- R1.7 ----
 
 #[test]
@@ -822,6 +857,99 @@ fn spacing_60s() {
         ring(&mut c, s + MIN, Outcome::Accepted),
         Some(("run:run_c1".into(), 1))
     );
+}
+
+/// R1-F1: R4.1 spacing holds across a cycle end (a drain's `caughtUp` with an event after
+/// the marker, then a stream ack to head followed by a new event).
+#[test]
+fn spacing_60s_across_cycles() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Accepted).is_some());
+    let d = arm(&mut c, &[], true);
+    env.set(s + 2_000);
+    human_title(&mut c, it, "after");
+    env.set(s + 3_000);
+    ack(&mut c, d.sid, &idents(&d.replay), true);
+    assert_eq!(since(&c, w), Some(Millis(s + 3_000)));
+    assert!(job(&mut c, s + 3_000 + SETTLE).is_none());
+    assert_eq!(c.bell_due(), Some(Millis(s + MIN)));
+    let s2 = s + MIN;
+    assert!(ring(&mut c, s2, Outcome::Accepted).is_some());
+    // A stream acks to head (`quiet`), then a new event: still 60 s from the last send.
+    let st = arm(&mut c, &[], false);
+    ack(&mut c, st.sid, &idents(&st.replay), false);
+    assert_eq!(since(&c, w), None);
+    drop(st);
+    env.set(s2 + 1_000);
+    human_title(&mut c, it, "next");
+    assert!(job(&mut c, s2 + 1_000 + SETTLE).is_none());
+    assert_eq!(c.bell_due(), Some(Millis(s2 + MIN)));
+}
+
+/// R1-F1, R1.7: the last send time survives a cycle end and a restart (load rewrites).
+#[test]
+fn spacing_60s_across_restart() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert!(ring(&mut c, s, Outcome::Accepted).is_some());
+    let st = arm(&mut c, &[], false);
+    ack(&mut c, st.sid, &idents(&st.replay), false);
+    assert_eq!(since(&c, w), None);
+    drop(st);
+    drop(c);
+    env.set(s + 10_000);
+    let mut c = env.core();
+    orca(&mut c, true, vec![row_a()], vec![]);
+    human_title(&mut c, it, "restarted");
+    assert!(job(&mut c, s + 10_000 + SETTLE).is_none());
+    assert_eq!(c.bell_due(), Some(Millis(s + MIN)));
+    // A second restart (a second rewrite) keeps it too.
+    drop(c);
+    let mut c = env.core();
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert!(job(&mut c, s + MIN - 1).is_none());
+    assert!(ring(&mut c, s + MIN, Outcome::Accepted).is_some());
+}
+
+/// Flaps A's run row every minute for 3 h and counts sends per mailbox; `first` answers the
+/// first send.
+fn flap(first: Outcome) -> std::collections::HashMap<String, u32> {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    let mut n = std::collections::HashMap::new();
+    let (mb, _) = ring(&mut c, s, first).expect("first send");
+    *n.entry(mb).or_insert(0) += 1;
+    for i in 1..=180 {
+        let runs = if i % 2 == 1 {
+            vec![coordinator("run_c1")]
+        } else {
+            vec![]
+        };
+        orca(&mut c, true, vec![row_a()], runs);
+        if let Some((mb, _)) = ring(&mut c, s + i * MIN, Outcome::Accepted) {
+            *n.entry(mb).or_insert(0) += 1;
+        }
+    }
+    n
+}
+
+/// R1-F2: a flapping run row moves the mailbox back and forth; R4.3 (<= 2 per mailbox per
+/// cycle) and R3.3 (a not-found mailbox is never rung again this cycle) still hold.
+#[test]
+fn mailbox_flap_bounded() {
+    let n = flap(Outcome::Accepted);
+    assert!(n.values().all(|v| *v <= 2), "{n:?}");
+    assert_eq!(n.get("run:run_c1"), Some(&2), "{n:?}");
+    let n = flap(Outcome::NotFound);
+    assert_eq!(n.get(A), Some(&1), "{n:?}");
+    assert!(n.values().all(|v| *v <= 2), "{n:?}");
 }
 
 #[test]

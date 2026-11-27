@@ -208,6 +208,9 @@ pub struct Core {
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     bell_panic: bool,
+    /// Test seam (R1-F4): the next `fold_bell` panics.
+    #[cfg(feature = "seams")]
+    fold_panic: bool,
 }
 
 /// What the start check phase hands the route (C8): the item and its repo slot.
@@ -246,6 +249,8 @@ pub struct CiDone {
 #[derive(Debug)]
 pub struct BellJob {
     pub w: u32,
+    /// Cycle start the ring announces (R1-F3: a fold from an earlier cycle changes nothing).
+    pub since: Millis,
     pub ring: pernix_orca::bell::Ring,
     snap: Arc<pernix_orca::Snapshot>,
 }
@@ -267,6 +272,8 @@ impl BellJob {
 #[derive(Debug)]
 pub struct BellDone {
     pub w: u32,
+    /// `BellJob::since` of the ring.
+    pub since: Millis,
     pub to: pernix_orca::bell::Mailbox,
     pub out: pernix_orca::bell::Outcome,
 }
@@ -440,6 +447,8 @@ impl Core {
             limit,
             #[cfg(feature = "seams")]
             bell_panic: false,
+            #[cfg(feature = "seams")]
+            fold_panic: false,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -2150,14 +2159,24 @@ impl Core {
             !std::mem::take(&mut self.bell_panic),
             "seam: bell_job panic"
         );
-        let (w, ring, snap) = self.watch.bell_job(now)?;
-        Some(BellJob { w, ring, snap })
+        let (w, since, ring, snap) = self.watch.bell_job(now)?;
+        Some(BellJob {
+            w,
+            since,
+            ring,
+            snap,
+        })
     }
 
     /// Folds a finished doorbell (`rang` op) and wakes the lane.
     pub fn fold_bell(&mut self, d: BellDone, now: Millis) {
-        let BellDone { w, to, out } = d;
-        self.watch.fold_bell(w, &to, &out, now);
+        #[cfg(feature = "seams")]
+        assert!(
+            !std::mem::take(&mut self.fold_panic),
+            "seam: fold_bell panic"
+        );
+        let BellDone { w, since, to, out } = d;
+        self.watch.fold_bell(w, since, &to, &out, now);
     }
 
     /// Notified when a doorbell may be due earlier (DB9).
@@ -2167,13 +2186,19 @@ impl Core {
 
     /// Lane recovery after a panic (DA2): clears every `inflight`.
     pub fn bell_recover(&mut self) {
-        self.watch.bell_recover();
+        self.watch.bell_recover(self.cfg.clock.now());
     }
 
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     pub fn seam_panic_next_bell_job(&mut self) {
         self.bell_panic = true;
+    }
+
+    /// Test seam (R1-F4): the next `fold_bell` panics.
+    #[cfg(feature = "seams")]
+    pub fn seam_panic_next_fold_bell(&mut self) {
+        self.fold_panic = true;
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open

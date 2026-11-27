@@ -218,7 +218,15 @@ fn measure(n: usize) -> Row {
         rings.push(r0.elapsed());
         let (w, to) = (job.w, job.ring.to.clone());
         let t1 = Instant::now();
-        core.fold_bell(BellDone { w, to, out }, now);
+        core.fold_bell(
+            BellDone {
+                w,
+                since: job.since,
+                to,
+                out,
+            },
+            now,
+        );
         locks.push(held + t1.elapsed());
     }
     assert_eq!(core.bell_job(now).map(|j| j.w), None, "a key rang twice");

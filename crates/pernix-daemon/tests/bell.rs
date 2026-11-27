@@ -484,6 +484,30 @@ async fn drain_completes_cycle() {
     settle(&d, 2).await;
 }
 
+/// R1-F4: a ring whose fold panics counts as a rung-unknown send: after the lane's backoff
+/// nothing goes out before the 30 min re-ring, and the re-ring goes out once.
+#[tokio::test(flavor = "current_thread")]
+async fn fold_panic_waits_for_rering() {
+    let (d, s) = started("bell-fold-panic", &[W], |_| {});
+    register(&d, W).await;
+    let core = d.running.as_ref().expect("up").core().expect("core");
+    core.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .seam_panic_next_fold_bell();
+    create(&human(&d, &s), "f1", "one-off", "Fold panics").await;
+    settle(&d, 1).await;
+    // Past the 1 s backoff, then a minute later: still the one send.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(sends(&d).len(), 1, "re-sent after the backoff");
+    poke(&d, &s, MIN).await;
+    poke(&d, &s, 10 * MIN).await;
+    assert_eq!(sends(&d).len(), 1, "re-sent before the re-ring time");
+    poke(&d, &s, 20 * MIN).await;
+    until_sends(&d, 2).await;
+    poke(&d, &s, 31 * MIN).await;
+    assert_eq!(sends(&d).len(), 2, "rang after the re-ring");
+}
+
 /// R6.2: a send (accepted) marks nothing delivered: the next drain prints every event.
 #[tokio::test(flavor = "current_thread")]
 async fn doorbell_marks_nothing_delivered() {

@@ -736,10 +736,16 @@ impl Watch<'_> {
         let Some(sid) = self.sid else {
             return self.internal("caught-up before hello");
         };
+        // Pending identities go in `ack`'s batches under `ACK_MAX` (R1-F6); what it could not
+        // ack keeps the drain from catching up.
+        self.ack(self.timeout);
+        if !self.pending_ev.is_empty() {
+            return Flow::Down("ack failed".into());
+        }
         self.ack_buf.clear();
         let a = WatchAck {
             watch: sid,
-            events: self.pending_ev.as_slice().into(),
+            events: [].as_slice().into(),
             caught_up: true,
         };
         if serde_json::to_writer(&mut self.ack_buf, &a).is_err() {
@@ -1093,5 +1099,112 @@ mod tests {
             String::from_utf8(err).unwrap(),
             "--drain: --agy is for streams outside Orca\n"
         );
+    }
+
+    /// R1-F6: a drain end with more pending identities than one ack holds acks them in batches
+    /// under `ACK_MAX`, then posts an empty `caughtUp` ack.
+    #[cfg(unix)]
+    #[test]
+    fn drain_caught_up_ack_batched() {
+        use std::io::{BufRead as _, BufReader};
+        use std::sync::{Arc, Mutex};
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("pxack-{nanos}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("s");
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+        let seen = Arc::clone(&bodies);
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(c) = c else { return };
+                let mut w = c.try_clone().unwrap();
+                let mut r = BufReader::new(c);
+                loop {
+                    let mut len = 0;
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if r.read_line(&mut line).unwrap_or(0) == 0 {
+                            break;
+                        }
+                        if line == "\r\n" {
+                            break;
+                        }
+                        let lower = line.to_ascii_lowercase();
+                        if let Some(v) = lower.strip_prefix("content-length:") {
+                            len = v.trim().parse().unwrap();
+                        }
+                    }
+                    if line != "\r\n" {
+                        break;
+                    }
+                    let mut body = vec![0; len];
+                    r.read_exact(&mut body).unwrap();
+                    seen.lock().unwrap().push(body);
+                    w.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+                }
+            }
+        });
+        let env = claim();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let id = EventIdent {
+            item: ItemId::parse(IT).unwrap(),
+            key: pernix_model::text::parse_idem_key("k1").unwrap(),
+            group: 0,
+        };
+        const N: usize = 40_000;
+        let mut w = Watch {
+            v: opts(|o| o.drain = 1).validate(&env).unwrap(),
+            env: &env,
+            data: PathBuf::new(),
+            timeout: Duration::from_secs(10),
+            out: &mut out,
+            err: &mut err,
+            listener: sock,
+            token: [0; 64],
+            sid: Some(7),
+            ring: VecDeque::new(),
+            pending_ev: vec![id; N],
+            lines: Vec::new(),
+            ends: Vec::new(),
+            burst_ev: Vec::new(),
+            marks: Vec::new(),
+            ack_conn: None,
+            ack_buf: Vec::new(),
+            fbuf: vec![0; 8192],
+            start: 0,
+            end: 0,
+            outage: false,
+            caught: true,
+        };
+        assert!(matches!(w.caught_up(), Flow::Exit(0)));
+        drop(w);
+        assert!(
+            String::from_utf8(out)
+                .unwrap()
+                .contains("pernix: caught up")
+        );
+        let bodies = bodies.lock().unwrap();
+        assert!(bodies.len() >= 3, "{} acks", bodies.len());
+        assert!(bodies.iter().all(|b| b.len() <= ACK_MAX));
+        let v: Vec<Value> = bodies
+            .iter()
+            .map(|b| serde_json::from_slice(b).unwrap())
+            .collect();
+        let (last, rest) = v.split_last().unwrap();
+        assert_eq!(last["caughtUp"], true, "{last}");
+        assert_eq!(last["events"].as_array().map(Vec::len), Some(0));
+        assert!(rest.iter().all(|a| a["caughtUp"] != true));
+        let acked: usize = rest
+            .iter()
+            .map(|a| a["events"].as_array().unwrap().len())
+            .sum();
+        assert_eq!(acked, N);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

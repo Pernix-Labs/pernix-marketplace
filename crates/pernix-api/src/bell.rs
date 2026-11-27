@@ -77,7 +77,7 @@ where
             Some(Some(j)) => j,
         };
         idle = false;
-        let (w, to) = (job.w, job.ring.to.clone());
+        let (w, since, to) = (job.w, job.since, job.ring.to.clone());
         let roots = job.roots().into_iter().map(Box::from).collect();
         let tx = thread.get_or_insert_with(|| spawn(&ring));
         let (done, out) = oneshot::channel();
@@ -92,9 +92,11 @@ where
             continue;
         };
         let now = clock.now();
-        if pool(&core, move |c| c.fold_bell(BellDone { w, to, out }, now))
-            .await
-            .is_none()
+        if pool(&core, move |c| {
+            c.fold_bell(BellDone { w, since, to, out }, now)
+        })
+        .await
+        .is_none()
         {
             backoff.fail(&core).await;
             continue;

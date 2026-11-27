@@ -39,11 +39,16 @@ Every test name below was confirmed with `grep -E 'fn <name>\b'` in its file at 
 | R3.3 | `not_found_not_resent_same_mailbox` | `crates/pernix-engine/tests/bell.rs` |
 | R3.5 | `mailbox_change_rings_again` | `crates/pernix-engine/tests/bell.rs` |
 | R4.1-R4.3 | `spacing_60s`, `rering_once_at_30min`, `two_ignored_sends_then_silence` | `crates/pernix-engine/tests/bell.rs` |
+| R4.1, R1.7 | `spacing_60s_across_cycles`, `spacing_60s_across_restart` (review R1-F1) | `crates/pernix-engine/tests/bell.rs` |
+| R3.3, R3.5, R4.3 | `mailbox_flap_bounded` (review R1-F2) | `crates/pernix-engine/tests/bell.rs` |
+| R1.5, R4.1 | `fold_from_previous_cycle_ignored` (review R1-F3) | `crates/pernix-engine/tests/bell.rs` |
+| R4.2, R4.3 | `fold_panic_waits_for_rering` (review R1-F4) | `crates/pernix-daemon/tests/bell.rs` |
 | R4.4 | `ring_cost_1_8_32_keys` (figures in design.md "Cost" and section 5) | `crates/pernix-daemon/tests/bell_perf.rs` |
 | R4.5 | `dispatch_offline_keys_alloc_free`, `owe_cycle_allocs` | `crates/pernix-engine/tests/watch_alloc.rs` |
 | R4.5 | `ack_handler_counts` (N = 1, 8, 32 totals equal) | `crates/pernix-daemon/tests/watch_alloc.rs` |
 | R5.1 | `drain_replays_like_rearm`, `drain_with_board_flags_sets_query`, `drain_json_lines` | `crates/pernix-cli/tests/watch.rs` |
 | R5.2 | `drain_nothing_prints_caught_up` | `crates/pernix-cli/tests/watch.rs` |
+| R5.2, R5.4 | `drain_caught_up_ack_batched` (review R1-F6) | `crates/pernix-cli/src/watch.rs` |
 | R5.3 | `drain_marker_last_frame` | `crates/pernix-engine/tests/watch.rs` |
 | R5.3 | `drain_stream_ends_after_marker` | `crates/pernix-daemon/tests/watch_stream.rs` |
 | R5.4 | `drain_completes_cycle` | `crates/pernix-daemon/tests/bell.rs` |
@@ -191,7 +196,7 @@ None against design.md: all 93 names cited there are at their design files. One 
 
 ## 4. Limits and manual cases
 
-Limits (requirements L1-L7, design L8-L11):
+Limits (requirements L1-L7, design L8-L11, review round 1 L12):
 
 - **L1.** Codex: every Orca wake ends in a sandbox approval prompt and later mail is held. Doorbells to Codex are sent and do not work until the sandbox allows `orca` and `pernix`.
 - **L2.** Orca does not check `--from`. A release that enforces it stops every doorbell. Events stay safe and the daemon logs the refusal.
@@ -204,6 +209,7 @@ Limits (requirements L1-L7, design L8-L11):
 - **L9.** A lane panic delays doorbells by its backoff (at most 60 s). A lane that panics on every step logs once per backoff period and never rings.
 - **L10.** After a daemon restart an open cycle is `blind` and ends only by a completed drain, so one extra ring is possible.
 - **L11.** A settled worker string that Orca adds later and `SETTLED` lacks counts as active, so such a worker could be rung until the string is added. Unknown strings are logged.
+- **L12 (review R1-F5, not fixed).** A voluntary `pernix watch --drain` with no open cycle opens one when its stream ends. If the CLI's ack takes more than 2 s (slow stdout, large replay, paused shell), the key may get one doorbell for lines the agent is already reading. Q2 at-least-once otherwise; nothing is lost.
 
 Manual cases (human only, never run by an agent):
 
@@ -262,3 +268,19 @@ Release steps 14-16 ran twice at `9b2d9e6`: the gate run and the one rerun the s
 - **G5. Gate script (environment).** The first release run failed `pernix-cli` `alloc`/`perf` with `fake-gh not built`, because the release fake binaries had not been built. The script now builds release fake-orca, fake-gh and `pernix-cli --features fake`, and the step passes.
 - **G6. Lockfile committed by mistake, then restored.** My first `pnpm --version` probe in `web/` (run in the real HOME before the gate) self-switched pnpm and added `@pnpm/exe` 12.18.0 under `packageManagerDependencies` in `web/pnpm-lock.yaml`. My `git commit -a` for `7d22d6d` swept that change in. `3bfbb65` restores the file to `edb09c5`, so the branch carries no lockfile change against main. With the base lockfile, `pnpm install --offline` cannot resolve the pnpm self-switch (row 18), as in the spec-engine precedent. The web gate ran on the existing `node_modules`. The coordinator may want `7d22d6d` and `3bfbb65` squashed so history shows no lockfile change.
 - Windows tests, Linux jobs, the web e2e and embed jobs were not run. Only the task's gate list was run.
+
+## 6. Review round 1
+
+Fixes for [review-r1.md](./review-r1.md), each with a test that failed before the fix and passes after it.
+
+- **R1-F1 (blocking).** `Key.last_ring` records the key's last send in any cycle. `bell_job` sets it when a ring is taken, and `rang` sets it when the ring is folded. It survives `quiet` and restarts: a rewrite writes `{"op":"quiet","w":…,"at":<last send>}` before the key's cycle ops. An older doorbell daemon ignores the extra `at`. `due` now waits for `max(since + 2 s, last_ring + 60 s)`, so R4.1 holds across cycles. Tests: `spacing_60s_across_cycles`, `spacing_60s_across_restart`.
+- **R1-F2.** `Bell.tried` lists each mailbox rung in the cycle, with its send count and a not-found mark. There are at most 4 mailboxes per cycle. `eligible` refuses a mailbox that already has 2 sends or a not-found answer, and refuses a fifth distinct mailbox. A flap therefore gives at most 2 sends per mailbox (R4.3), never resends to a not-found mailbox (R3.3), and still rings once on a real change (R3.5). A total cap alone cannot meet R3.3 once A→B→A happens. A rewrite writes each mailbox's sends, so the counts survive compaction and restart. Test: `mailbox_flap_bounded`.
+- **R1-F3.** `BellJob` and `BellDone` carry the cycle start (`since`). `fold_bell` clears `inflight` and drops the `rang` when the key's `since` differs. The send still counts for R4.1, because `bell_job` set `last_ring`. Test: `fold_from_previous_cycle_ignored`.
+- **R1-F4.** If a ring was taken but never folded (the fold panicked or the thread is gone), `bell_recover` counts it in memory as a rung-unknown send. The key then waits for its 30 min re-ring, and the re-ring goes out once. This is in memory only, so a restart forgets it, and it is charged to the open cycle. With this fix, L9's "never rings" does not apply to a fold that panics: the key rings once more, at the re-ring time. New seam: `Core::seam_panic_next_fold_bell`. Test: `fold_panic_waits_for_rering`.
+- **R1-F5.** Not fixed, by coordinator ruling. Recorded as L12.
+- **R1-F6.** The drain end now sends pending identities through `ack`'s batches under `ACK_MAX`, then posts `{events: [], caughtUp: true}`. If an identity is still unacked, the drain exits 3 instead of printing `caught up`. Test: `drain_caught_up_ack_batched`.
+
+Changed existing tests: `crates/pernix-engine/tests/journal.rs::bell_ops_round_trip`. It no longer asserts that the rewrite has no `quiet`, because the rewrite now carries the last send. Key 1's rewritten count to `term_b` is 1, not 2, because counts are now per mailbox. The test also asserts the `tried` list and `last_ring`. The `Op::Quiet { w, at: None }` literals were updated in both `bell_history` and `bell_ops_round_trip`. Compile-forced edit outside the declared files, approved by the coordinator (msg_0ad6be492515): `crates/pernix-daemon/tests/bell_perf.rs`, the one `fold_bell` statement now passes `since: job.since` (rustfmt wraps it over 9 lines).
+
+Release `bell_perf` after the fixes: the first run failed with a 32-key lock max of 4.67 ms (mean 203 µs) while the host load average was about 4. Two reruns passed, with 32-key lock max 278 µs and 120 µs and mean 54 µs and 50 µs, inside the design.md "Cost" figures.
+

@@ -777,7 +777,7 @@ fn bell_history(d: &Dir) {
                 at: Millis(52),
                 out: Out::Accepted,
             },
-            Op::Quiet { w: 2 },
+            Op::Quiet { w: 2, at: None },
             note(2, 1, 53),
             Op::Ack {
                 w: 2,
@@ -825,19 +825,27 @@ fn bell_ops_round_trip() {
     assert_eq!(s.keys[&1].bell.sends, 1);
     let mut j = Journal::open(&d.file()).expect("open");
     j.rewrite(&s).expect("rewrite");
-    let text = fs::read_to_string(d.file()).expect("read");
-    assert!(!text.contains("\"quiet\""), "{text}");
     let again = load(&d);
     check(&again);
-    // Key 1 rewrites as an unknown send at `first_at` then the last send: sends 2 to `term_b`.
-    assert_eq!(again.keys[&1].bell.sends, 2);
+    // Key 1 rewrites per mailbox: one unknown send to `run_a1`, then the not-found to `term_b`.
+    assert_eq!(again.keys[&1].bell.sends, 1);
+    let tried: Vec<_> = again.keys[&1]
+        .bell
+        .tried
+        .iter()
+        .map(|t| (t.0.as_str(), t.1, t.2))
+        .collect();
+    assert_eq!(tried, [("run:run_a1", 1, false), ("term_b", 1, true)]);
+    // An ended cycle keeps only the key's last send (R4.1, R1-F1).
+    assert_eq!(again.keys[&2].last_ring, Some(Millis(52)));
+    assert_eq!(again.keys[&0].last_ring, Some(Millis(1_822)));
     // Notes go with their item; the cycle stays.
     let mut c = again;
     c.compact(NOW, |i| i != item(1));
     assert!(c.keys[&0].notes.is_empty());
     assert_eq!(c.keys[&0].bell.since, Some(Millis(20)));
     // `quiet` ends a loaded cycle.
-    write(&d, &[Op::Quiet { w: 0 }]);
+    write(&d, &[Op::Quiet { w: 0, at: None }]);
     assert_eq!(load(&d).keys[&0].bell, Default::default());
 }
 
