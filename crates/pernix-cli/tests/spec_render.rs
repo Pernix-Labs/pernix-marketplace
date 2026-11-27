@@ -135,7 +135,9 @@ fn render_prints_only() {
     );
     assert_eq!(code, 0, "{err}");
     assert!(
-        out.contains("MUST pass before pending-review flip: pernix spec validate docs/specs/x/tasks.md"),
+        out.contains(
+            "MUST pass before pending-review flip: pernix spec validate docs/specs/x/tasks.md"
+        ),
         "{out}"
     );
     assert_eq!(show(&d, &fakes, &id)["history"], before["history"]);
