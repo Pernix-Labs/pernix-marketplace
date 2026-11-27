@@ -588,12 +588,13 @@ fn drain_eof_before_marker_exits_3() {
     assert_eq!(acks.len(), 1, "{acks:?}");
     assert_eq!(idents(&acks[0]), ["k_a"]);
     assert_eq!(acks[0]["caughtUp"], false);
-    let arms = stub.log().iter().filter(|l| l.starts_with("GET /api/events")).count();
+    let arms = stub
+        .log()
+        .iter()
+        .filter(|l| l.starts_with("GET /api/events"))
+        .count();
     assert_eq!(arms, 1, "no reconnect");
-    assert_eq!(
-        stub.log()[1],
-        format!("GET /api/events?item={IT}&drain=1")
-    );
+    assert_eq!(stub.log()[1], format!("GET /api/events?item={IT}&drain=1"));
 }
 
 /// Doorbell addition (c): a new CLI against an old daemon (protocol 2) exits 4.

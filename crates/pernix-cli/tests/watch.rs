@@ -844,7 +844,10 @@ fn drain_replays_like_rearm() {
     let w = Watcher::spawn(&d, &fakes, &[], &env_ref(&ea));
     assert_eq!(w.quiet(QUIET), Vec::<String>::new());
     drop(w);
-    assert_eq!(drain(&d, &fakes, &[], &env_ref(&ea)), (0, vec![CAUGHT_UP.to_owned()]));
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
+    );
 }
 
 /// R5.1: board flags on a drain set the stored query like on a stream.
@@ -863,7 +866,10 @@ fn drain_with_board_flags_sets_query() {
     let (code, l) = drain(&d, &fakes, &["--no-board"], &env_ref(&ea));
     assert_eq!((code, l), (0, vec![CAUGHT_UP.to_owned()]));
     create(&d, &fakes, None, "After clear");
-    assert_eq!(drain(&d, &fakes, &[], &env_ref(&ea)), (0, vec![CAUGHT_UP.to_owned()]));
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
+    );
 }
 
 /// R5.1: `--json` drain lines decode to `WatchLine`; the last is the caught-up state.
@@ -886,7 +892,10 @@ fn drain_json_lines() {
 fn drain_nothing_prints_caught_up() {
     let (d, fakes) = world("watch-drain-empty", &[A]);
     let ea = claim_env(A);
-    assert_eq!(drain(&d, &fakes, &[], &env_ref(&ea)), (0, vec![CAUGHT_UP.to_owned()]));
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
+    );
     assert_eq!(drain(&d, &fakes, &[], &[]), (0, vec![CAUGHT_UP.to_owned()]));
 }
 

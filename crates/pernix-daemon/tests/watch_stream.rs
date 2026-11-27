@@ -194,7 +194,10 @@ async fn drain_stream_ends_after_marker() {
     let at = t.find(marker).unwrap_or_else(|| panic!("no marker: {t}"));
     assert_eq!(t.matches(marker).count(), 1, "{t}");
     assert!(t.find("event: hello").is_some_and(|h| h < at), "{t}");
-    assert!(!t[at + marker.len()..].contains("event:"), "frame after the marker: {t}");
+    assert!(
+        !t[at + marker.len()..].contains("event:"),
+        "frame after the marker: {t}"
+    );
     assert!(t.ends_with("0\r\n\r\n"), "chunked body ended: {t:?}");
     d.stop();
 }

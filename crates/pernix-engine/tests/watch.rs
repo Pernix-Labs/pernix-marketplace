@@ -1516,12 +1516,7 @@ fn moved_handle_closed_for_old_key() {
     let id = create(&mut core, "c1");
     let t1 = term("term_b1", "tab1:leaf1", "pty1", "W");
     orca(&mut core, vec![t1.clone()], vec![], vec![], vec![]);
-    let mut s = arm(
-        &mut core,
-        &agent("term_b1"),
-        Some(&t1),
-        items(&[id]),
-    );
+    let mut s = arm(&mut core, &agent("term_b1"), Some(&t1), items(&[id]));
     let w = core_key(&core, s.sid);
     s.drain();
     // Orca restart: the handle now names a terminal on another pane.

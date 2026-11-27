@@ -288,7 +288,9 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
     (
         "WatchState.ts",
         "} } | \"daemon-ok\" | \"replaced\" | \"state-reset\" | \"mail-gap\" | { \"protocol-mismatch\": { daemon: number",
-        Some("} } | \"daemon-ok\" | \"replaced\" | \"state-reset\" | { \"protocol-mismatch\": { daemon: number"),
+        Some(
+            "} } | \"daemon-ok\" | \"replaced\" | \"state-reset\" | { \"protocol-mismatch\": { daemon: number",
+        ),
     ),
     // Doorbell R7.5, R9.1: `WatchAck.mail`.
     ("WatchAck.ts", "mail: Array<string>", None),
