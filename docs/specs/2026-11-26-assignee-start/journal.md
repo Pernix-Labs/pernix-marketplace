@@ -212,3 +212,4 @@ run: run_5b283a995bc1
 - 2026-11-27T02:41:23Z note — Linux hang root cause: hard_link fallback copied fake-orca onto its own stale link (0-byte binary); fixed c23e138 (remove stale link first, 4 helpers); smoke test passes alone on both heads; full evidence rerun on c23e138 running
 - 2026-11-27T03:04:29Z note — denied CI-fix worker prompt apr_0864864897842aa9 (unguarded rm -rf $SCR/*): told to use a literal path or ${SCR:?}
 - 2026-11-27T03:05:43Z note — CI-fix one-off done: 85d684c, 4285862, c23e138 + closeout evidence 72e6d66; at c23e138 macOS 27/27, Linux 20/20 steps, Windows cross-clippy both green; flake E4 login.rs slow_gh_outlasts_the_request_timeout under overlapping load
+- 2026-11-27T03:05:49Z note — verify 17 dispatched ctx_ab161ef55b14 (spec-17v), incl. review of CI-fix commits
