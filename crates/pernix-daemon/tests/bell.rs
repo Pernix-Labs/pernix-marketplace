@@ -10,8 +10,11 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use bytes::Bytes;
+#[cfg(unix)]
 use http_body_util::{BodyExt as _, Empty};
+#[cfg(unix)]
 use hyper_util::rt::TokioIo;
 use pernix_engine::watch::{KNOWN_LIVE, SETTLED};
 use pernix_orca::bell::{self, Mailbox, Ring};
