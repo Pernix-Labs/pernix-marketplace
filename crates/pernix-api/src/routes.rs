@@ -39,7 +39,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PeerClass};
-use crate::{headers, limit, sse, start, upload, watch, web};
+use crate::{dag, headers, limit, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -178,6 +178,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/items/{id}/commands", On::Both),
     r("GET", "/api/items/{id}", On::Both),
     r("POST", "/api/items/{id}/start", On::Cli),
+    r("POST", "/api/items/{id}/dag", On::Cli),
+    r("GET", "/api/items/{id}/dag/spec", On::Cli),
     r("POST", "/api/items/{id}/threads/{th}/read", On::Both),
     r("GET", "/api/items/{id}/seal", On::Both),
     r("POST", "/api/items/{id}/seal/restore", On::Both),
@@ -219,6 +221,8 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/path", get(item_path))
         .route("/api/items/{id}/commands", post(command))
         .route("/api/items/{id}/start", post(start::start))
+        .route("/api/items/{id}/dag", post(dag::dag))
+        .route("/api/items/{id}/dag/spec", get(dag::spec))
         .route("/api/items/{id}/threads/{th}/read", post(mark_read))
         .route("/api/items/{id}/uploads", post(uploads))
         .route("/api/items/{id}/attachments/{at}", get(attachment))
@@ -1284,7 +1288,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 31);
+        assert_eq!(ROUTES.len(), 33);
     }
 
     #[test]

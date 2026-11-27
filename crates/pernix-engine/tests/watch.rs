@@ -2293,3 +2293,269 @@ fn start_request_line_names_command() {
         );
     }
 }
+
+// --- spec DAG events (spec-engine R10.1, R10.2 daemon side) -------------------------------
+
+const TASKS: &str = "- [ ] 1 First\n  - Agent: claude\n  - Files: a.rs\n\
+                     - [ ] 2 Second\n  - Deps: 1\n  - Agent: claude\n  - Files: b.rs\n";
+
+fn upload_doc(core: &mut Core, id: ItemId, k: &str, doc: pernix_model::DocKind, text: &str) {
+    let s = core
+        .stage(id, text.as_bytes(), &pernix_model::MediaType::Markdown)
+        .unwrap();
+    let file = pernix_model::NewAttachment {
+        name: "doc.md".into(),
+        media: pernix_model::MediaType::Markdown,
+        size: s.size,
+        hash: s.hash,
+        lines: s.lines,
+    };
+    let hash = file.hash;
+    let h = &Actor::Human;
+    assert!(run(
+        core,
+        id,
+        &format!("{k}u"),
+        CommandKind::UploadDoc { doc, file },
+        h
+    ));
+    assert!(run(
+        core,
+        id,
+        &format!("{k}s"),
+        CommandKind::SubmitDoc { doc },
+        h
+    ));
+    let approve = CommandKind::ApproveDoc {
+        doc,
+        hash,
+        via: pernix_model::Via::Ui,
+        quote: None,
+    };
+    assert!(run(core, id, &format!("{k}a"), approve, h));
+}
+
+/// A Spec item In Progress, assignee `hd`, every doc approved.
+fn spec_item(core: &mut Core, hd: &str) -> ItemId {
+    let mut out = Vec::new();
+    let mut c = new_item(Status::Planned, "Spec");
+    c.ty = ItemType::Spec;
+    let id = core
+        .create(
+            c,
+            key("sc"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    assert!(run(core, id, "ss", start(hd), &Actor::Human));
+    use pernix_model::DocKind as D;
+    upload_doc(core, id, "r", D::Requirements, "# R\n");
+    upload_doc(core, id, "d", D::Design, "# D\n");
+    upload_doc(core, id, "t", D::Tasks, TASKS);
+    let mv: CommandKind = serde_json::from_value(serde_json::json!({"kind": "move",
+        "to": "in-progress", "reason": null, "quote": null, "supersededBy": null, "pr": null}))
+    .unwrap();
+    assert!(run(core, id, "si", mv, &Actor::Human));
+    id
+}
+
+fn dag_check(
+    core: &mut Core,
+    id: ItemId,
+    k: &str,
+    op: pernix_model::wire::DagOp,
+    by: &Actor,
+) -> Value {
+    let mut out = Vec::new();
+    core.dag_check(id, key(k), op, by, &mut render(), &mut out)
+        .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn dag_record(
+    core: &mut Core,
+    id: ItemId,
+    k: &str,
+    lease: &str,
+    rec: pernix_model::wire::DagRecord,
+    by: &Actor,
+) {
+    let mut out = Vec::new();
+    core.dag_record(id, key(k), lease, rec, by, &mut render(), &mut out)
+        .unwrap();
+}
+
+/// Materialize (`m*` keys) then mint the verify round of coord 1 (`i*` keys), both by `by`.
+fn dag_run(core: &mut Core, id: ItemId, by: &Actor, tag: &str) {
+    use pernix_model::wire::{CoordAction, CoordResult, DagOp, DagRecord, MaterializePlan};
+    let v = dag_check(
+        core,
+        id,
+        &format!("m{tag}c"),
+        DagOp::Materialize { dry_run: false },
+        by,
+    );
+    let p: MaterializePlan = serde_json::from_value(v["plan"].clone()).unwrap();
+    let t1 = parse_task_id("task_0000000000b1").unwrap();
+    let t2 = parse_task_id("task_0000000000b2").unwrap();
+    let results = p
+        .coords
+        .iter()
+        .zip([t1, t2])
+        .map(|(c, t)| CoordResult {
+            coord: c.coord,
+            action: CoordAction::Create,
+            task: Some(t),
+            deps: if c.deps.is_empty() {
+                Box::new([])
+            } else {
+                Box::new([t1])
+            },
+            blocked: None,
+        })
+        .collect();
+    let rec = DagRecord::Materialize {
+        results,
+        orphans: Vec::new(),
+        failed: None,
+        interrupted: false,
+    };
+    dag_record(
+        core,
+        id,
+        &format!("m{tag}r"),
+        p.lease.as_deref().unwrap(),
+        rec,
+        by,
+    );
+    let op = DagOp::ImplDone {
+        coord: pernix_model::parse_coord("1").unwrap(),
+        sha: GitSha::parse(&"ab".repeat(20)).unwrap(),
+        note: None,
+    };
+    let v = dag_check(core, id, &format!("i{tag}c"), op, by);
+    let lease = v["mint"]["lease"].as_str().unwrap().to_owned();
+    let t = parse_task_id("task_0000000000c1").unwrap();
+    dag_record(
+        core,
+        id,
+        &format!("i{tag}r"),
+        &lease,
+        DagRecord::Mint { task: t },
+        by,
+    );
+}
+
+fn dag_frames(frames: &[(String, Value)]) -> Vec<(String, String)> {
+    frames
+        .iter()
+        .filter(|f| f.0 == "ev" && f.1["kind"] == "dag")
+        .map(|f| {
+            (
+                f.1["id"]["key"].as_str().unwrap().to_owned(),
+                f.1["summary"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn dag_events_published_and_replayed() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = spec_item(&mut core, "term_a1");
+    let mut s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    env.tick();
+    dag_run(&mut core, id, &agent("term_a1"), "");
+    let want = [
+        (
+            "mr".to_owned(),
+            "DAG materialized: 2 created, 0 replaced, 0 orphaned, 0 unchanged, 0 warning(s)"
+                .to_owned(),
+        ),
+        (
+            "ir".to_owned(),
+            "1 impl done at abababa: verify round 1 minted".to_owned(),
+        ),
+    ];
+    assert_eq!(dag_frames(&s.drain()), want, "live, once each");
+    // Not acked: a re-arm replays them from the event log.
+    drop(s);
+    let s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    assert_eq!(dag_frames(&s.replay), want);
+    // In the daemon log as `dag` events.
+    let n = match core.log().since(core.log().boot(), 0) {
+        pernix_engine::events::Since::Replay(it) => it
+            .filter(|e| {
+                std::str::from_utf8(&e.frame)
+                    .unwrap()
+                    .contains(r#""kind":"dag""#)
+            })
+            .count(),
+        pernix_engine::events::Since::Resync => 0,
+    };
+    assert_eq!(n, 2);
+}
+
+#[test]
+fn dag_lines_and_self_exclusion() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = spec_item(&mut core, "term_a1");
+    let mut own = arm(&mut core, &agent("term_a1"), None, items(&[id]));
+    let mut other = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    for s in [&own, &other] {
+        ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    }
+    env.tick();
+    dag_run(&mut core, id, &agent("term_a1"), "");
+    assert!(
+        dag_frames(&own.drain()).is_empty(),
+        "own DAG events excluded"
+    );
+    let got: Vec<Value> = other
+        .drain()
+        .into_iter()
+        .filter(|f| f.0 == "ev")
+        .map(|f| f.1)
+        .collect();
+    assert_eq!(got.len(), 2, "{got:?}");
+    let ev = &got[1];
+    // The CLI line `<item> dag <key>/<group> by=<actor> <summary>` is built from these fields.
+    assert_eq!(ev["id"]["item"], id.to_string());
+    assert_eq!(ev["kind"], "dag");
+    assert_eq!(ev["id"]["key"], "ir");
+    assert_eq!(
+        ev["summary"],
+        "1 impl done at abababa: verify round 1 minted"
+    );
+    assert!(ev["detail"]["op"]["dag"]["round"].is_object(), "{ev}");
+    // The foreman's change reaches the assignee.
+    let fm = Actor::Agent(AgentActor {
+        foreman: true,
+        ..agent_actor("term_fa")
+    });
+    let op = pernix_model::wire::DagOp::ImplDone {
+        coord: pernix_model::parse_coord("1").unwrap(),
+        sha: GitSha::parse(&"cd".repeat(20)).unwrap(),
+        note: None,
+    };
+    let v = dag_check(&mut core, id, "f1c", op, &fm);
+    let lease = v["mint"]["lease"].as_str().unwrap().to_owned();
+    let t = parse_task_id("task_0000000000c2").unwrap();
+    let rec = pernix_model::wire::DagRecord::Mint { task: t };
+    dag_record(&mut core, id, "f1r", &lease, rec, &fm);
+    assert_eq!(
+        dag_frames(&own.drain()),
+        [(
+            "f1r".to_owned(),
+            "1 impl done at cdcdcdc: verify round 2 minted".to_owned()
+        )]
+    );
+}
