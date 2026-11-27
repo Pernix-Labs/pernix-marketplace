@@ -68,3 +68,6 @@ run: run_7cd75aac1e4d
 - 2026-11-27T09:29:38Z note — review round 2 task_8b76cc124e90 at aa39967
 - 2026-11-27T09:49:06Z note — review r2 (0 blocker, 1 should-fix, 4 nit): final fix task_1a336a986757 (G1, G3 + closeout update with F9/G2/G4/G5 limits); review rounds exhausted (2 of 2)
 - 2026-11-27T09:58:36Z note — r2 fixes aa496bf (G1, G3) + closeout c023b1b merged
+- 2026-11-27T09:59:21Z note — local CI evidence task_7984d44a7b2c at e559ce1 (macOS cargo/web/embed, then Linux check/cargo in ubuntu:24.04 non-root, Windows cross-clippy)
+- 2026-11-27T10:37:20Z note — CI evidence at e559ce1: macOS 27 steps green; Windows cross-clippy 101 (dead unix-only helpers in pernix-cli tests/worker_dispose.rs) -> fix task_b177f56e44fd; Linux run continues; evidence rerun at the fixed head
+- 2026-11-27T10:40:52Z note — winfix 8b0845f merged (cfg(unix) test helpers); Windows cross-clippy green
