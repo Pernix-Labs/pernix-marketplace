@@ -298,6 +298,24 @@ impl Runner<'_> {
                     Err(e) => return e,
                 },
             };
+            if head.status >= 300
+                && let Shape::Move(id) = plan.shape
+                && out::dag_incomplete(&body)
+            {
+                // RG2: the refusal names the open coords from the item.
+                let item = Route {
+                    method: forms::ITEM.0,
+                    path: forms::ITEM.1,
+                    id: Some(crate::build::Ref::Id(id)),
+                    query: None,
+                    thread: None,
+                };
+                self.item = self
+                    .read(&item)
+                    .ok()
+                    .filter(|(h, _, _)| h.status == 200)
+                    .and_then(|(_, b, _)| serde_json::from_slice(&b).ok());
+            }
             if i == last || head.status >= 300 {
                 if let Some(h) = self.hits.as_ref().filter(|_| head.status < 300) {
                     return match out::keep(&body, h) {
@@ -844,6 +862,12 @@ fn answer(
             let code = out::error(&mut io::sink(), body);
             let _ = out::json(out, body);
             return code.unwrap_or_else(|l| l.code());
+        }
+        if let Shape::Move(id) = r.plan.shape
+            && let Some(item) = &r.item
+            && let Ok(Some(code)) = out::t7_refusal(err, id, item, body)
+        {
+            return code;
         }
         return match out::refusal(err, body, r.plan.shape) {
             Ok(c) => c,

@@ -1,10 +1,12 @@
-//! R16.4: `pernix` links only the allowed crates (no api, engine, store, rules, axum, hyper, tokio).
+//! R16.4: `pernix` links only the allowed crates (no api, engine, store, axum, hyper, tokio);
+//! `pernix-rules` is allowed since spec-engine (design "Architecture": pure, no I/O).
 
-const ALLOWED: [&str; 7] = [
+const ALLOWED: [&str; 8] = [
     "clap",
     "getrandom",
     "pernix-model",
     "pernix-orca",
+    "pernix-rules",
     "pernix-svc",
     "serde",
     "serde_json",

@@ -54,7 +54,7 @@ fn orca_source_needs_fake_feature() {
 #[test]
 fn test_env_resolves_no_orca() {
     // The item-start harness, with every fake-tool persona the suite installs.
-    let (d, fakes, _orca, _repo) = common::start_world("orca-tripwire");
+    let (d, fakes, orca, _repo) = common::start_world("orca-tripwire");
     common::fakes(
         &fakes,
         &["gh", "git", "open", "xdg-open", "rundll32", "agy"],
@@ -70,6 +70,30 @@ fn test_env_resolves_no_orca() {
     assert_eq!(
         pernix_orca::resolve_cli(Some(&path), Some(home.as_os_str())),
         pernix_orca::resolve_cli(None, None)
+    );
+
+    // The spec and worker commands in that harness, without the injection: the local error
+    // names `orca`, nothing runs (spec-engine R14.1, R14.2).
+    let env = common::fm_env(&d, None);
+    for (args, code, line) in [
+        (
+            &["spec", "materialize", "it_0000000000"][..],
+            5,
+            "orca not found: install Orca or put orca on PATH\n",
+        ),
+        (
+            &["worker", "dispose", "ctx_000000000001"],
+            2,
+            "pernix worker: orca CLI not found\n",
+        ),
+    ] {
+        let o = common::pernix(&d, &fakes, args, &common::env_ref(&env));
+        assert_eq!(o.status.code(), Some(code), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&o.stderr), line, "{args:?}");
+    }
+    assert!(
+        !orca.parent().unwrap().join("fake-orca.log").exists(),
+        "fake orca ran"
     );
 
     // A fake build never reads `PATH`, `HOME` or `/Applications/Orca.app` for `orca`.

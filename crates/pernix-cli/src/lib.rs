@@ -16,6 +16,7 @@ pub mod out;
 pub mod run;
 pub mod sig;
 pub mod spawn;
+pub mod spec;
 pub mod start;
 mod svc;
 pub mod watch;
@@ -118,6 +119,9 @@ where
     }
     if let cli::Cmd::Worker(w) = &cli.cmd {
         return worker::run(w, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Spec(s) = &cli.cmd {
+        return spec::run(s, &cli.cmd, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

@@ -18,9 +18,9 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
-    ContentHash, CreateItem, DocKind, IdemKey, ItemId, MediaType, MoveArgs, NewAttachment, NewPost,
-    RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField, ThreadId, Verdict, Via,
-    Waiver,
+    ContentHash, CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MoveArgs,
+    NewAttachment, NewPost, RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField,
+    ThreadId, Verdict, Via, Waiver,
 };
 use serde::Serialize;
 
@@ -276,6 +276,18 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::Watch(_) => return Err(Usage("watch: not a request form".into())),
         Cmd::Daemon(_) => return Err(Usage("daemon: not a request form".into())),
         Cmd::Worker(_) => return Err(Usage("worker: not a request form".into())),
+        Cmd::Spec(cli::Spec::Event(cli::SpecEvent {
+            id,
+            event: cli::Event::Override { coord, reason },
+        })) => {
+            let kind = CommandKind::Dag(Box::new(DagCommand::Override {
+                coord: *coord,
+                reason: check("--reason", check_reason, reason)?.into(),
+            }));
+            p.steps.push(command(*id, &kind, vec![]));
+        }
+        // `lib::run` hands every other spec form to `spec::run` before planning.
+        Cmd::Spec(_) => return Err(Usage("spec: not a request form".into())),
     }
     Ok(p)
 }
@@ -513,6 +525,7 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 pr: m.pr,
             });
             p.steps.push(command(m.id, &kind, vec![]));
+            p.shape = Shape::Move(m.id);
         }
         I::Start(s) => {
             let cap = crate::start::capacity_reason(s)
@@ -1201,6 +1214,7 @@ mod tests {
             ],
             (["item", "start"], _) => vec![ID, "--human"],
             (["item", "override"], _) => vec![ID, "--reason", "r"],
+            (["spec", "event", "override"], _) => vec!["--coord", "2.1", "--reason", "r"],
             (["item", "request-start"], _) => vec![ID],
             (["item", "cancel-start"], _) => vec![ID, "--reason", "r"],
             (["item", "edit"], Some("title")) => vec![ID, "--title", "New"],
@@ -1295,14 +1309,23 @@ mod tests {
             .collect()
     }
 
+    /// Words then sample args; `spec event <id> <event>` takes the id before its event word.
+    fn form_argv<'a>(words: &[&'a str], args: &'a [String]) -> Vec<&'a str> {
+        let mut a: Vec<&str> = words.to_vec();
+        if words.starts_with(&["spec", "event"]) {
+            a.insert(2, ID);
+        }
+        a.extend(args.iter().map(String::as_str));
+        a
+    }
+
     #[test]
     fn every_tagged_form_plans_its_tag() {
         for form in FORMS {
             let Some(tag) = form.tag else { continue };
             let args = sample(form.words, form.group)
                 .unwrap_or_else(|| panic!("no sample for {:?} {:?}", form.words, form.group));
-            let mut a: Vec<&str> = form.words.to_vec();
-            a.extend(args.iter().map(String::as_str));
+            let a = form_argv(form.words, &args);
             let p = ok(&a);
             let want = serde_json::to_value(tag).unwrap();
             let hit = mutations(&p).into_iter().any(|(route, body)| {
@@ -1327,8 +1350,7 @@ mod tests {
             .filter(|f| f.tag.is_some_and(|t| t != CmdTag::Create))
         {
             let args = sample(form.words, form.group).unwrap();
-            let mut a: Vec<&str> = form.words.to_vec();
-            a.extend(args.iter().map(String::as_str));
+            let a = form_argv(form.words, &args);
             for (route, body) in mutations(&ok(&a)) {
                 if route.path == forms::COMMANDS.1 {
                     serde_json::from_slice::<CommandKind>(&body.json)

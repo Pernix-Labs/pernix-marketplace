@@ -419,6 +419,7 @@ dependencies = [
  "pernix-engine",
  "pernix-model",
  "pernix-orca",
+ "pernix-rules",
  "pernix-store",
  "pernix-svc",
  "serde",

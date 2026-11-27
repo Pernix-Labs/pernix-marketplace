@@ -550,3 +550,316 @@ pub fn prompt_files(d: &Daemon) -> Vec<String> {
         .filter(|n| n.starts_with("pernix-start-"))
         .collect()
 }
+
+// ---- spec engine (spec-engine task 6) ----
+
+/// Doc order 2, 1, 3; topo order 1, 2, 3. Coord 3 has `Verify: none`, coord 2 isolates.
+pub const SPEC_TASKS: &str = "# Tasks\n\n\
+- [ ] 2 Second\n  - Deps: 1\n  - Files: b.rs\n  - Isolation: worktree\n  Do b.\n\
+- [ ] 1 First\n  - Files: a.rs\n  Do a.\n\
+- [ ] 3 Third\n  - Deps: 1\n  - Verify: none\n  - Files: c.rs\n  Do c.\n";
+
+/// Uploads `text` as `doc` of `id`, submits and approves it (human).
+pub fn spec_doc(d: &Daemon, fakes: &Path, id: &str, doc: &str, text: &str) {
+    let f = d.scratch.root.join(format!("{doc}.md"));
+    std::fs::write(&f, text).expect("doc file");
+    let f = f.to_str().expect("utf-8");
+    expect(d, fakes, &[], &["doc", "upload", id, doc, f], 0);
+    expect(d, fakes, &[], &["doc", "submit", id, doc], 0);
+    expect(d, fakes, &[], &["doc", "approve", id, doc], 0);
+}
+
+/// A Spec item of [`start_world`] In Progress, assigned to worker `01`, every doc approved,
+/// Tasks = `tasks`; the foreman ([`fm_env`]) runs `pernix spec` on it. Returns its id.
+pub fn spec_item(d: &Daemon, fakes: &Path, tasks: &str) -> String {
+    let desc = d.scratch.root.join("desc.md");
+    std::fs::write(&desc, "Spec body.\n").expect("description");
+    let out = expect(
+        d,
+        fakes,
+        &[],
+        &[
+            "--json",
+            "item",
+            "create",
+            "--type",
+            "spec",
+            "--title",
+            "Spec item",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--status",
+            "planned",
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+            "--effort",
+            "high",
+            "--description-file",
+            desc.to_str().expect("utf-8"),
+        ],
+        0,
+    );
+    let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+    let id = v["item"].as_str().expect("item id").to_owned();
+    let w = support::world::handle(WORKER);
+    let fm = fm_env(d, None);
+    expect(
+        d,
+        fakes,
+        &env_ref(&fm),
+        &[
+            "item",
+            "start",
+            &id,
+            "--dispatch",
+            "ctx_000000000001",
+            "--task",
+            "task_000000000001",
+            "--worktree",
+            WORKTREE,
+            "--handle",
+            &w,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+        0,
+    );
+    spec_doc(d, fakes, &id, "requirements", "# R\n");
+    spec_doc(d, fakes, &id, "design", "# D\n");
+    spec_doc(d, fakes, &id, "tasks", tasks);
+    expect(
+        d,
+        fakes,
+        &[],
+        &["item", "move", &id, "--to", "in-progress"],
+        0,
+    );
+    id
+}
+
+/// Committed synthetic DAG fixture (`pernix-orca/tests/fixtures/dag`).
+pub fn dag_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../pernix-orca/tests/fixtures/dag")
+        .join(name)
+}
+
+/// `task-create` rule key with `deps` task ids.
+pub fn create_key(deps: &[&str]) -> String {
+    if deps.is_empty() {
+        return "orchestration task-create --spec-file @SPEC --json".into();
+    }
+    let ids: Vec<String> = deps.iter().map(|d| format!("\"{d}\"")).collect();
+    format!(
+        "orchestration task-create --spec-file @SPEC --deps [{}] --json",
+        ids.join(",")
+    )
+}
+
+/// `task-update --status blocked` rule key.
+pub fn block_key(task: &str) -> String {
+    format!("orchestration task-update --id {task} --status blocked --json")
+}
+
+pub const LIST_KEY: &str = "orchestration task-list --json";
+
+/// Writes `fake-orca.cfg` beside the fake `orca` and clears its call counters.
+pub fn orca_cfg(orca: &Path, cfg: &str) {
+    let dir = orca.parent().expect("orca dir");
+    let _ = std::fs::remove_file(dir.join("fake-orca.seq"));
+    std::fs::write(dir.join("fake-orca.cfg"), cfg).expect("fake-orca.cfg");
+}
+
+/// `<key>\t<fixture>\t<code>` cfg line.
+pub fn rule(key: &str, fixture: &Path, code: u8) -> String {
+    format!("{key}\t{}\t{code}\n", fixture.display())
+}
+
+/// `seq <key>\t<f1>,<f2>…\t0` cfg line.
+pub fn seq(key: &str, fixtures: &[PathBuf]) -> String {
+    let list: Vec<String> = fixtures.iter().map(|f| f.display().to_string()).collect();
+    format!("seq {key}\t{}\t0\n", list.join(","))
+}
+
+/// A `task-list` fixture in the scratch dir: `(task, status)` rows.
+pub fn task_list(d: &Daemon, name: &str, rows: &[(&str, &str)]) -> PathBuf {
+    let tasks: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(id, st)| serde_json::json!({"id": id, "status": st}))
+        .collect();
+    let p = d.scratch.root.join(name);
+    std::fs::write(
+        &p,
+        serde_json::json!({"ok": true, "result": {"tasks": tasks}}).to_string(),
+    )
+    .expect("task-list fixture");
+    p
+}
+
+/// argv (spec file path replaced by `@SPEC`) of every fake `orca` call so far.
+pub fn orca_calls(orca: &Path) -> Vec<String> {
+    let log = orca.parent().expect("orca dir").join("fake-orca.log");
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| {
+            let argv = l.split('\t').next().unwrap_or_default();
+            let words: Vec<&str> = argv.split(' ').collect();
+            let at = words
+                .iter()
+                .position(|w| *w == "--spec-file")
+                .map(|i| i + 1);
+            words
+                .iter()
+                .enumerate()
+                .map(|(i, w)| if Some(i) == at { "@SPEC" } else { w })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+/// The `n`-th spec file (1-based) the fake `orca` received.
+pub fn orca_spec(orca: &Path, n: usize) -> String {
+    std::fs::read_to_string(
+        orca.parent()
+            .expect("orca dir")
+            .join(format!("fake-orca.spec.{n}")),
+    )
+    .expect("spec copy")
+}
+
+/// `pernix-spec-*` files left in the scratch `TMPDIR`.
+pub fn spec_files(d: &Daemon) -> Vec<String> {
+    std::fs::read_dir(d.scratch.root.join("tmp"))
+        .expect("tmp dir")
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with("pernix-spec-"))
+        .collect()
+}
+
+/// `pernix <args>` as the foreman with the fake `orca`: `(code, stdout, stderr)`.
+pub fn fm_run(d: &Daemon, fakes: &Path, orca: &Path, args: &[&str]) -> (i32, String, String) {
+    let env = fm_env(d, Some(orca));
+    let o = pernix(d, fakes, args, &env_ref(&env));
+    (
+        o.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&o.stdout).into_owned(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
+    )
+}
+
+/// The standard rules for a first materialize of [`SPEC_TASKS`]: 1 -> 101, 2 -> 102, 3 -> 103.
+pub fn first_creates() -> String {
+    let t1 = "task_000000000101";
+    seq(&create_key(&[]), &[dag_fixture("task-create-1.json")])
+        + &seq(
+            &create_key(&[t1]),
+            &[
+                dag_fixture("task-create-2.json"),
+                dag_fixture("task-create-3.json"),
+            ],
+        )
+}
+
+/// Ruling (a): appends to item `id` an LWW loss whose losing `state.json` names task `lost`
+/// where the current one names `task`, with the daemon stopped, then restarts it.
+pub fn lww_lose(d: &mut Daemon, fakes: &Path, main: &Path, id: &str, task: &str, lost: &str) {
+    struct Push;
+    impl pernix_store::PushPolicy for Push {
+        fn allows(&self, _r: &pernix_store::RemoteInfo<'_>) -> bool {
+            false
+        }
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(&expect(d, fakes, &[], &["--json", "item", "path", id], 0))
+            .expect("json");
+    let dir = PathBuf::from(v["path"].as_str().expect("path"));
+    let state = std::fs::read_to_string(dir.join("state.json")).expect("state.json");
+    let loser = state.replace(task, lost);
+    assert_ne!(loser, state, "{task} not in state.json");
+    d.stop();
+    {
+        let o = pernix_store::RepoOpts {
+            path: main,
+            login: Some("alice"),
+            own_logins: &[],
+            policy: &Push,
+            git: d.scratch.git_env(),
+            crash_at: None,
+        };
+        let now = pernix_model::Millis(2_000_000_000_000);
+        let (mut r, _) = pernix_store::Repo::open(&o, now).expect("open repo");
+        let item = pernix_model::ItemId::parse(id).expect("item id");
+        let mut it = r.load(item).expect("load");
+        let loss = pernix_model::LwwLoss {
+            won_at: pernix_model::Millis(2),
+            lost_at: pernix_model::Millis(1),
+            item_md: "".into(),
+            state: loser.into(),
+            fields: None,
+            won_on: None,
+            lost_on: None,
+        };
+        it.history.append(
+            now,
+            pernix_model::ActorRef::System,
+            pernix_model::Channel::System,
+            pernix_model::text::parse_idem_key("lww1").expect("key"),
+            0,
+            pernix_model::Op::Lww(Box::new(loss)),
+        );
+        r.save(&it, now).expect("save");
+    }
+    d.start();
+}
+
+/// Claim env of the assignee, worker terminal `01` in worktree `r1::/wt/one`, with the fake `orca`.
+pub fn as_env(d: &Daemon, orca: &Path) -> Vec<(&'static str, String)> {
+    let mut e = claim_env(WORKER);
+    for (k, v) in &mut e {
+        if *k == "ORCA_WORKTREE_ID" {
+            *v = format!("r1::{WORKTREE}");
+        }
+    }
+    e.push((
+        "TMPDIR",
+        d.scratch
+            .root
+            .join("tmp")
+            .to_str()
+            .expect("utf-8")
+            .to_owned(),
+    ));
+    e.push(("PERNIX_TEST_ORCA", orca.to_str().expect("utf-8").to_owned()));
+    e
+}
+
+/// A [`spec_item`] of [`SPEC_TASKS`] materialized as the foreman (1 -> 101, 2 -> 102,
+/// 3 -> 103), the fake `orca` log cleared: `(daemon, fakes, orca, repo, id)`.
+pub fn materialized(tag: &str) -> (Daemon, PathBuf, PathBuf, PathBuf, String) {
+    let (d, fakes, orca, main) = start_world(tag);
+    let id = spec_item(&d, &fakes, SPEC_TASKS);
+    orca_cfg(&orca, &first_creates());
+    let (code, out, err) = fm_run(&d, &fakes, &orca, &["spec", "materialize", &id]);
+    assert_eq!(code, 0, "{out}{err}");
+    let _ = std::fs::remove_file(orca.parent().expect("orca dir").join("fake-orca.log"));
+    (d, fakes, orca, main, id)
+}
+
+/// A synthetic `task-create` receipt for `task` in the scratch dir.
+pub fn receipt(d: &Daemon, task: &str) -> PathBuf {
+    let p = d.scratch.root.join(format!("{task}.json"));
+    std::fs::write(
+        &p,
+        format!(r#"{{"ok":true,"result":{{"taskId":"{task}"}}}}"#),
+    )
+    .expect("receipt");
+    p
+}
