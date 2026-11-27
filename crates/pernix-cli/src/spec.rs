@@ -344,7 +344,19 @@ fn call_text(e: &CallError, exe: &Path) -> String {
     match e {
         CallError::NotFound => format!("orca not found: {}", exe.display()),
         CallError::Timeout => "timed out; outcome unknown".into(),
+        CallError::Failed(_) if unknown_outcome(e) => "killed by a signal; outcome unknown".into(),
         CallError::Failed(m) => orca_text(m),
+    }
+}
+
+/// The Orca write may have happened: the child timed out or was killed by a signal (Ctrl-C).
+/// shortcut: a signal is read from `orca_write`'s `exit signal:` text; a typed variant there is
+/// the upgrade if that text changes.
+fn unknown_outcome(e: &CallError) -> bool {
+    match e {
+        CallError::Timeout => true,
+        CallError::Failed(m) => m.starts_with("exit signal:"),
+        CallError::NotFound => false,
     }
 }
 
@@ -732,7 +744,7 @@ fn materialize(
                 if let Some(old) = blocked {
                     let r = orca_write::task_update_blocked(x, &old, kill(env));
                     if let Err(e) = r {
-                        unknown |= matches!(e, CallError::Timeout);
+                        unknown |= unknown_outcome(&e);
                         failed = Some((coord, call_text(&e, x).into()));
                         break;
                     }
@@ -763,7 +775,7 @@ fn materialize(
                         };
                     }
                     Err(e) => {
-                        unknown |= matches!(e, CallError::Timeout);
+                        unknown |= unknown_outcome(&e);
                         failed = Some((coord, call_text(&e, x).into()));
                         break;
                     }
@@ -792,7 +804,7 @@ fn materialize(
                     if let Some(x) = exe.as_deref().filter(|_| !dry)
                         && let Err(e) = orca_write::task_update_blocked(x, &task, kill(env))
                     {
-                        unknown |= matches!(e, CallError::Timeout);
+                        unknown |= unknown_outcome(&e);
                         failed = Some((coord, call_text(&e, x).into()));
                         break;
                     }
@@ -1044,7 +1056,7 @@ fn event(
                     if matches!(e, CallError::NotFound) {
                         return Local::Local.code();
                     }
-                    if matches!(e, CallError::Timeout) {
+                    if unknown_outcome(&e) {
                         let _ = writeln!(
                             err,
                             "check: orca orchestration task-list --json; block a stray task with orca orchestration task-update --id <t> --status blocked"

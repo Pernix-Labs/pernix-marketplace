@@ -120,7 +120,8 @@ pub fn parse_show(v: &Value) -> Show {
 }
 
 /// Every page: `worker-list` caps at 100 rows and pages oldest-first, so live rows sit late.
-pub fn worker_list(exe: &Path, run: Option<&str>) -> Vec<Row> {
+/// `None` when any page fails: a partial list would hide live dispatches from the guards.
+pub fn worker_list(exe: &Path, run: Option<&str>) -> Option<Vec<Row>> {
     let mut rows = Vec::new();
     let mut cursor: Option<Box<str>> = None;
     let mut seen = HashSet::new();
@@ -133,7 +134,7 @@ pub fn worker_list(exe: &Path, run: Option<&str>) -> Vec<Row> {
         if let Some(c) = &cursor {
             a.extend(["--cursor", c]);
         }
-        let Some(page) = full(exe, &a) else { break };
+        let page = full(exe, &a)?;
         rows.extend(parse_rows(&page));
         let next = s(&page, "/result/page/nextCursor").or_else(|| s(&page, "/result/nextCursor"));
         let more = page.pointer("/result/page/hasMore") == Some(&Value::Bool(true))
@@ -146,7 +147,7 @@ pub fn worker_list(exe: &Path, run: Option<&str>) -> Vec<Row> {
             _ => break,
         }
     }
-    rows
+    Some(rows)
 }
 
 pub fn parse_rows(page: &Value) -> Vec<Row> {

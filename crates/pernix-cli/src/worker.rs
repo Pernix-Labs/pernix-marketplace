@@ -112,8 +112,7 @@ pub fn run(cmd: &Cmd, global: &Global, env: &Env, out: &mut dyn Write, err: &mut
         Cmd::Sweep { run, worktrees, .. } => c.sweep(run.as_deref(), *worktrees),
         Cmd::RmWorktree { dispatch, .. } => {
             c.refresh_live();
-            c.workers = orca::worker_list(&c.exe, None);
-            c.rm_worktree(dispatch.as_str())
+            c.list(None).and_then(|()| c.rm_worktree(dispatch.as_str()))
         }
     };
     if let Err(code) = done {
@@ -140,6 +139,35 @@ impl Ctx<'_> {
                 "pernix worker: warning: terminal list truncated, a leak may be missed"
             );
         }
+    }
+
+    /// Loads `workers`; a failed list stops the command (exit 2) before any destructive step.
+    fn list(&mut self, run: Option<&str>) -> Result<(), Code> {
+        match orca::worker_list(&self.exe, run) {
+            Some(rows) => {
+                self.workers = rows;
+                Ok(())
+            }
+            None => {
+                let _ = writeln!(
+                    self.err,
+                    "pernix worker: worker-list failed; nothing changed"
+                );
+                Err(Code::Usage)
+            }
+        }
+    }
+
+    /// R12.5 default scope: the run of the caller's own dispatch (the latest unsettled row on
+    /// `ORCA_TERMINAL_HANDLE`, else its latest row) in the unscoped `workers`.
+    fn bound_run(&self) -> Option<Box<str>> {
+        let rows = self.rows_for(self.me.as_deref()?);
+        let own = rows
+            .iter()
+            .rev()
+            .find(|r| !settled(&r.status))
+            .or_else(|| rows.last())?;
+        orca::worker_show(&self.exe, &own.dispatch)?.run
     }
 
     fn is_live(&self, h: &str) -> bool {
@@ -280,7 +308,7 @@ impl Ctx<'_> {
 
     fn dispose(&mut self, d: &str, wait: u64) -> Result<(), Code> {
         self.refresh_live();
-        self.workers = orca::worker_list(&self.exe, None);
+        self.list(None)?;
         // Settlement lags the worker_done mail by seconds.
         let mut waited = 0;
         loop {
@@ -299,7 +327,7 @@ impl Ctx<'_> {
             thread::sleep(Duration::from_secs(SETTLE_POLL_S));
             waited += SETTLE_POLL_S;
         }
-        self.workers = orca::worker_list(&self.exe, None); // the first snapshot predates settlement
+        self.list(None)?; // the first snapshot predates settlement
         let w = self.worktree(d);
         if let Some(id) = w.id.as_deref().filter(|_| w.created()) {
             let occ = self.occupants(d, id);
@@ -347,7 +375,12 @@ impl Ctx<'_> {
     /// By live terminal, not by worker row: a run accumulates many long-dead rows.
     fn sweep(&mut self, run: Option<&str>, worktrees: bool) -> Result<(), Code> {
         self.refresh_live();
-        self.workers = orca::worker_list(&self.exe, run);
+        self.list(run)?;
+        if run.is_none()
+            && let Some(bound) = self.bound_run()
+        {
+            self.list(Some(&bound))?;
+        }
         let queue: BTreeSet<Box<str>> = self.live.handles.iter().cloned().collect();
         let mut found = 0;
         for h in &queue {
@@ -523,7 +556,7 @@ impl Ctx<'_> {
             ));
             return Ok(());
         }
-        let saved = self.archive(d, p, dirty, (!merged).then_some((&*head, &*sha)))?;
+        let (saved, index) = self.archive(d, p, dirty, (!merged).then_some((&*head, &*sha)))?;
         let archived = if saved.is_empty() {
             String::new()
         } else {
@@ -532,12 +565,14 @@ impl Ctx<'_> {
         };
         orca::worktree_rm(&self.exe, id, dirty);
         if p.is_dir() {
-            self.note(
-                Code::StillAlive,
-                &format!(
+            // Ruling (b): the worktree stays, so its index goes back to as found.
+            let line = restore(
+                index.as_ref(),
+                format!(
                     "{d}  worktree STILL PRESENT after orca worktree rm: {ps} — report it (thread, or ask your foreman){archived}"
                 ),
             );
+            self.note(Code::StillAlive, &line);
             return Ok(());
         }
         let mut rnote = String::new();
@@ -580,16 +615,17 @@ impl Ctx<'_> {
 
     /// Archives uncommitted edits (diff) and, given `(head, sha)`, unmerged commits (patch) to
     /// `<data>/archives/<d>/`, owner-only. Ruling (b): the index is saved before `add -A` and put
-    /// back when any step fails; working files are never touched.
+    /// back when any step fails; working files are never touched. Returns the files and the
+    /// saved index (path, bytes before `add -A`).
     fn archive(
         &self,
         d: &str,
         p: &Path,
         dirty: bool,
         unmerged: Option<(&str, &str)>,
-    ) -> Result<Vec<PathBuf>, String> {
+    ) -> Result<(Vec<PathBuf>, Option<Index>), String> {
         if !dirty && unmerged.is_none() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         }
         let data = self.data.as_ref().ok_or("could not archive: no data dir")?;
         let dir = data.join("archives").join(d);
@@ -639,7 +675,7 @@ impl Ctx<'_> {
             }
             saved.push(file);
         }
-        Ok(saved)
+        Ok((saved, index))
     }
 
     fn git_ctx(&self) -> Result<Git, String> {
@@ -697,8 +733,11 @@ fn unsettled(rows: &[Row]) -> String {
         .join(" ")
 }
 
+/// A saved git index: its path and bytes (`None`: there was none).
+type Index = (PathBuf, Option<Vec<u8>>);
+
 /// Puts the saved index back (`None` bytes: there was none); returns `err`, extended on failure.
-fn restore(index: Option<&(PathBuf, Option<Vec<u8>>)>, err: String) -> String {
+fn restore(index: Option<&Index>, err: String) -> String {
     let r = match index {
         Some((p, Some(b))) => fs::write(p, b),
         Some((p, None)) => fs::remove_file(p).or_else(|e| {

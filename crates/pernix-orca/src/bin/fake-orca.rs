@@ -9,6 +9,7 @@
 //!   fixture, the last one repeating (counter `fake-orca.seq`, one `<argv>\t<n>` line per key).
 //! - `worktree-rm-removes`: `worktree rm --worktree id:<repo>::<path> …` removes `<path>` and the
 //!   git admin dir its `.git` file names, as `git worktree remove` does.
+//! - `signal <argv>`: a matching call kills itself with SIGTERM (unix) before answering.
 //!
 //! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
 //! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set. Unknown argv exits 2.
@@ -64,6 +65,9 @@ fn main() -> ExitCode {
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();
     let (mut reject_full, mut sleep_ms, mut rule, mut seq, mut rm) = (false, 0, None, None, false);
     for line in cfg.lines() {
+        if line.strip_prefix("signal ") == Some(key.as_str()) {
+            die_by_signal();
+        }
         if line == "reject-full" {
             reject_full = true;
         } else if line == "worktree-rm-removes" {
@@ -114,6 +118,15 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// SIGTERM to self via `/bin/kill` (std only, no libc); never returns.
+fn die_by_signal() -> ! {
+    let _ = std::process::Command::new("/bin/kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status();
+    thread::sleep(Duration::from_secs(10));
+    std::process::exit(2)
 }
 
 /// Increments and returns the 1-based call count of `key` in `fake-orca.seq`.
