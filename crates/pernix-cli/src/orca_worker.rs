@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::time::Duration;
 
+use pernix_model::text::parse_dispatch_id;
 use serde_json::Value;
 
 use crate::spawn;
@@ -154,8 +155,10 @@ pub fn parse_rows(page: &Value) -> Vec<Row> {
     };
     ws.iter()
         .filter_map(|w| {
+            // Orca's id is printed and joined into archive paths: drop rows whose id is malformed.
+            let dispatch = s(w, "/dispatchId").filter(|d| parse_dispatch_id(d).is_ok())?;
             Some(Row {
-                dispatch: s(w, "/dispatchId")?,
+                dispatch,
                 status: s(w, "/dispatchStatus")
                     .or_else(|| s(w, "/state"))
                     .unwrap_or_else(|| "unknown".into()),
@@ -268,9 +271,11 @@ mod tests {
     #[test]
     fn rows_normalised() {
         let p = json!({"result": {"workers": [
-            {"dispatchId": "a", "dispatchStatus": "dispatched", "agentTerminalHandle": "t1"},
-            {"dispatchId": "b", "state": "succeeded", "terminal": "t2"},
-            {"dispatchId": "c"},
+            {"dispatchId": "ctx_00000000000a", "dispatchStatus": "dispatched", "agentTerminalHandle": "t1"},
+            {"dispatchId": "ctx_00000000000b", "state": "succeeded", "terminal": "t2"},
+            {"dispatchId": "ctx_00000000000c"},
+            {"dispatchId": "../x", "state": "succeeded"},
+            {"dispatchId": "/abs", "state": "succeeded"},
             {"state": "x"}]}});
         let r = parse_rows(&p);
         assert_eq!(r.len(), 3);

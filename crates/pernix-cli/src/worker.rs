@@ -604,7 +604,12 @@ impl Ctx<'_> {
                 p,
                 &["rev-parse", "--path-format=absolute", "--git-path", "index"],
             )?);
-            let before = fs::read(&path).ok();
+            // Only a missing index means "none"; any other read error refuses before `add -A`.
+            let before = match fs::read(&path) {
+                Ok(b) => Some(b),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("could not save index {}: {e}", path.display())),
+            };
             let file = dir.join(format!("{name}-uncommitted.diff"));
             let r = self.git_ok(p, &["add", "-A"]).and_then(|_| {
                 let diff = self.git_ok(p, &["diff", "--cached", "--binary", "HEAD"])?;

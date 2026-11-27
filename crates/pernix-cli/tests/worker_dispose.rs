@@ -647,6 +647,77 @@ fn archive_failure_leaves_checkout_as_found() {
     assert!(!w.log().contains("worktree rm"));
 }
 
+#[cfg(unix)]
+#[test]
+fn sweep_worktrees_removes_merged_keeps_unmerged() {
+    // R12.6: D1's merged worktree goes; ctx_000000000003's unmerged one stays (exit 7, never --abandoned).
+    let (w, wt) = rm_world("sweepwt", false);
+    let (wt3, d3) = (w.root.join("wt3"), "ctx_000000000003");
+    git(
+        &w,
+        &w.cwd,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "spec-3",
+            wt3.to_str().unwrap(),
+        ],
+    );
+    std::fs::write(wt3.join("b.txt"), "three\n").unwrap();
+    git(&w, &wt3, &["add", "b.txt"]);
+    git(&w, &wt3, &["commit", "-q", "-m", "unmerged work"]);
+    let (wtp, wt3p) = (wt.to_str().unwrap(), wt3.to_str().unwrap());
+    let created = |p: &str, d: &str| {
+        fx("worker-show-created-worktree.json")
+            .replace(WT, p)
+            .replace(D1, d)
+    };
+    let s1 = w.put("show-1.json", &created(wtp, D1));
+    let s3 = w.put("show-3.json", &created(wt3p, d3));
+    let settled = w.put(
+        "list-settled.json",
+        &fx("worker-list.json").replace("dispatched", "completed"),
+    );
+    let mut r = vec![
+        "worktree-rm-removes".to_owned(),
+        rule(&show(D1), &s1),
+        rule(&show(D2), "worker-show-dispatched.json"),
+        rule(&show(d3), &s3),
+        rule(TL, "terminal-list-closed.json"),
+        rule(
+            &format!("worktree rm --worktree id:repo_0001::{wtp} --json"),
+            "worktree-rm.json",
+        ),
+    ];
+    r.extend(list(Some("run_0001"), &settled));
+    w.rules(&r);
+    let (code, out, err) = w.pernix(
+        &["worker", "sweep", "--run", "run_0001", "--worktrees"],
+        &[],
+    );
+    assert_eq!(code, 7, "{out}{err}");
+    assert!(
+        out.contains(&format!("{D1}  worktree removed: {wtp}")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "{d3}  REFUSED: spec-3 is not merged into main — worktree kept: {wt3p}"
+        )),
+        "{out}"
+    );
+    assert!(!wt.exists() && !ref_exists(&w, "refs/heads/spec-1"));
+    assert!(wt3.is_dir() && ref_exists(&w, "refs/heads/spec-3"));
+    let log = w.log();
+    assert!(
+        !log.contains(&format!("::{wt3p}")),
+        "unmerged rm attempted:\n{log}"
+    );
+    assert!(!log.contains("--force"), "{log}");
+}
+
 #[test]
 fn no_item_change() {
     // No daemon, no data dir: dispose and sweep run on Orca alone and write nothing there.
