@@ -1,0 +1,20 @@
+ROLE: senior systems architect. Phase: closeout. Spec dir: docs/specs/2026-01-01-example.
+Style: ultra-terse. Drop articles/filler. Code+identifiers exact.
+Blocked/need human input -> orca orchestration ask (blocking), never guess.
+Never run pernix doc commands: the coordinator uploads and submits.
+All tasks approved. Bring docs and comments in line with the shipped change. Never edit docs/specs/2026-01-01-example.
+Input: docs/specs/2026-01-01-example/{requirements,design,tasks}.md + git diff of this branch vs its base.
+1. docs/architecture/ ABSENT -> skip step 1 entirely, create nothing. Present: update the existing doc
+   covering the touched area. New doc ONLY when this spec introduced a large feature, an infrastructure
+   concern, or a whole small service. Use docs/architecture/_template.md. Default = no new doc.
+2. docs/adr/ ABSENT -> skip step 2 entirely. Present: ADR (docs/adr/_template.md) ONLY when this spec
+   closed a real architectural alternative. Default = no ADR.
+3. Stale sweep, always: grep docs/, README*, and code comments for names, paths, flows, or behavior
+   this branch changed or removed. Fix or delete every stale reference. Nothing describing the old state stays.
+Commit once. Done = worker_done per injected preamble, body = files touched (or "no doc changes") + stale refs fixed.
+GOAL:
+Close it.
+
+STANDARDS (human feedback — binding):
+# Worker standards
+- Keep commits small.

@@ -1,0 +1,16 @@
+ROLE: verifier. Task 2.1 of Pernix item it_0102030405 (Spec engine). READ-ONLY — no file writes, no commits.
+Diff under review: git show abababababababababababababababababababab
+Judge vs task acceptance below + the Design doc (pernix item download it_0102030405 at_0909090902).
+Impl note: fixed the tokenizer
+Check: acceptance met, design followed, no scope creep, no unrelated edits, tests touched where task demands.
+Report: worker_done per injected preamble, --outcome succeeded (verification performed either way).
+Body line 1 = APPROVE or REJECT: then numbered change requests, exact file:line where possible.
+TASK UNDER VERIFICATION:
+- [ ] 2.1 Parser: tokens and lines
+  - Deps: 1
+  - Files: src/parse.rs, tests/parse.rs
+  - Agent: claude:opus-5.5:high
+  - Purpose: line-based parser, borrowed input.
+  - Tests: `parse_ok`, `parse_err`.
+      indented detail kept verbatim
+  - Verify: standard

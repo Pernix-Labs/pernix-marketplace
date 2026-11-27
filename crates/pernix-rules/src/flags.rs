@@ -118,6 +118,9 @@ pub fn flags<B: Board>(
     if let Some(at) = item.qa.held_since {
         raise(K::WaitingForeman, R::RoundCap(Stage::Qa), at);
     }
+    if let Some(at) = crate::dag::escalated_since(item) {
+        raise(K::WaitingForeman, R::DagCap, at);
+    }
     if item.status == Status::Qa
         && let Some(run) = item.qa.runs.last()
         && run

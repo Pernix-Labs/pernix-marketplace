@@ -210,6 +210,7 @@ pub const TRANSITIONS: [Row; 18] = [
             P::BranchRecorded,
             P::HeadRecorded,
             P::DocsApproved,
+            P::DagComplete,
             P::RoundCap,
         ],
         Inputs::NONE,
@@ -614,8 +615,11 @@ fn check_pre<B: Board>(
         P::CiGreen | P::NoConflict | P::VerdictApproved | P::MergePermission | P::MergeEdges => {
             None // merge readiness only, see `deps::merge_ready`
         }
-        // shortcut: in no row yet, task 2 of spec-engine adds it to T7.
-        P::DagComplete => None,
+        // One-Off has no DAG: not checked (as DocsApproved).
+        P::DagComplete => match item.ty {
+            ItemType::OneOff => None,
+            ItemType::Spec => Some(crate::dag::dag_complete(item)),
+        },
     }
 }
 

@@ -376,3 +376,37 @@ fn edit_after_approval_resets() {
     );
     approve(&mut i, R, 2).unwrap();
 }
+
+#[test]
+fn invalid_tasks_refused_at_submit() {
+    use pernix_rules::tasks::plan_check;
+    let invalid = |r: Result<(), DagRefusal>| match r {
+        Err(DagRefusal::TasksInvalid { errors, first }) => (errors, first),
+        other => panic!("{other:?}"),
+    };
+    // Structure errors (R2.1) are listed; agent hints are not checked at submit.
+    let (errors, first) = invalid(plan_check(
+        b"- [ ] 1 a\n  - Deps: 2\n- [ ] 1 b\n  - Agent: nobody\n",
+    ));
+    assert_eq!(errors, 2);
+    let msgs: Vec<&str> = first.iter().map(|i| &*i.message).collect();
+    assert_eq!(msgs, ["duplicate coord 1", "task 1: unknown dep 2"]);
+    assert!(first.iter().all(|i| i.level == IssueLevel::Error));
+    // Shared files without a dep path (R2.2).
+    let (errors, _) = invalid(plan_check(
+        b"- [ ] 1 a\n  - Files: f\n- [ ] 2 b\n  - Files: f\n",
+    ));
+    assert_eq!(errors, 1);
+    // Invalid UTF-8 and an empty plan.
+    assert_eq!(invalid(plan_check(&[0xff])).0, 1);
+    assert_eq!(invalid(plan_check(b"# Tasks\n")).0, 1);
+    // Warnings pass: a chain deeper than 10, an unknown agent (no matrix at submit).
+    let deep: String = (2..=12)
+        .map(|i| format!("- [ ] {i} t\n  - Deps: {}\n", i - 1))
+        .fold("- [ ] 1 t\n  - Agent: nobody\n".to_string(), |s, t| s + &t);
+    assert_eq!(plan_check(deep.as_bytes()), Ok(()));
+    // At most 20 issues travel; the count is exact.
+    let many: String = (0..30).map(|_| "- [ ] 1 dup\n").collect();
+    let (errors, first) = invalid(plan_check(many.as_bytes()));
+    assert_eq!((errors, first.len()), (29, 20));
+}
