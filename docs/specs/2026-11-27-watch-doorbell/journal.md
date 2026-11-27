@@ -58,3 +58,6 @@ run: run_a60f0e0c7e82
 - 2026-11-27T17:34:03Z note — review r1 fixes e31608e; review round 2 (final) dispatched task_7cc640c50333
 - 2026-11-27T17:42:24Z note — review r2: F1/F2 should-fix (F2 vacuous R10.2 tripwire; checked: guarded, no real orca ever ran), F3 nit; fix worker task_224a5cd4f1a6; no third review round
 - 2026-11-27T17:59:09Z note — review r2 fixes df04d83; reviews done (2 rounds)
+- 2026-11-27T18:00:22Z note — PR #31 opened at e6da5d4; local CI evidence worker task_87c3a85fdfc1 dispatched
+- 2026-11-27T20:05:06Z note — CI evidence 6a72dfd: macOS green; Linux bell.rs flake (F3, branch-caused); fix worker task_31fb153dc386 dispatched
+- 2026-11-27T21:21:17Z note — flake fix e7844ef: real lane lost wake (due time passed after empty bell_job) + 2 test races; 10/10 Linux and macOS; one earlier 6/10 batch unexplained; full CI evidence rerun on new head
