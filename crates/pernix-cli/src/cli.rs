@@ -189,6 +189,47 @@ pub enum Cmd {
     /// Stream events, mail and state lines. GET /api/events, POST /api/watch/acks
     #[command(override_help = crate::watch::HELP)]
     Watch(WatchArgs),
+    /// Dispose finished Orca workers: close terminals, remove created worktrees. Orca and git only.
+    #[command(subcommand)]
+    Worker(Worker),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Worker {
+    /// Wait for the dispatch to settle, release it, close its terminal.
+    #[command(after_help = crate::exit::WORKER_HELP)]
+    Dispose {
+        #[arg(value_parser = de::<DispatchId>)]
+        dispatch: DispatchId,
+        /// Seconds to wait for the dispatch to settle; 0 disables.
+        #[arg(long, value_name = "s", default_value_t = 20)]
+        wait_settle: u64,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Close every live terminal of a settled dispatch in scope, without waiting.
+    #[command(after_help = crate::exit::WORKER_HELP)]
+    Sweep {
+        /// Run scope (default: the caller's bound run, else all).
+        #[arg(long, value_name = "id")]
+        run: Option<String>,
+        /// Then rm-worktree every worktree the run's dispatches created (never --abandoned).
+        #[arg(long, requires = "run")]
+        worktrees: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove the worktree the dispatch created, once merged; uncommitted edits archived first.
+    #[command(after_help = crate::exit::WORKER_HELP)]
+    RmWorktree {
+        #[arg(value_parser = de::<DispatchId>)]
+        dispatch: DispatchId,
+        /// Remove even when unmerged; unmerged commits are archived as a patch.
+        #[arg(long)]
+        abandoned: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Debug, Args)]

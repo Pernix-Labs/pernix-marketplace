@@ -1,0 +1,1 @@
+{"ok":true,"result":{"workers":[{"dispatchId":"ctx_000000000001","dispatchStatus":"completed","agentTerminalHandle":"term_00000000-0000-4000-8000-000000000001"},{"dispatchId":"ctx_000000000002","dispatchStatus":"dispatched","agentTerminalHandle":"term_00000000-0000-4000-8000-000000000002"}],"page":{"hasMore":true,"nextCursor":"cur_0001"}}}

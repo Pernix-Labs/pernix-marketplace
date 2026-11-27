@@ -1,0 +1,1 @@
+{"ok":true,"result":{"dispatch":{"id":"ctx_000000000002","status":"dispatched","runId":"run_0001"},"worker":{"dispatchId":"ctx_000000000002","agentTerminalHandle":"term_00000000-0000-4000-8000-000000000002","worktreeId":"repo_0001::/scratch/wt/one","effects":[{"kind":"worktree","action":"reused"}]}}}

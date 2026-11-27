@@ -189,7 +189,9 @@ fn every_form_route_is_in_routes() {
             ),
             None => assert!(
                 f.svc
-                    || (f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none()),
+                    || (f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none())
+                    // R12.7: `worker` commands run on Orca and git only, never the daemon.
+                    || (f.words[0] == "worker" && f.tag.is_none()),
                 "command {:?} has no route and is not local-only",
                 f.words.join(" ")
             ),

@@ -100,6 +100,9 @@ const fn svc(words: &'static [&'static str], route: Option<(&'static str, &'stat
 pub const FORMS: &[Form] = &[
     local(&["help"]),
     local(&["--version"]),
+    local(&["worker", "dispose"]),
+    local(&["worker", "sweep"]),
+    local(&["worker", "rm-worktree"]),
     svc(&["daemon", "status"], Some(HEALTH)),
     svc(&["daemon", "install"], None),
     svc(&["daemon", "uninstall"], None),
