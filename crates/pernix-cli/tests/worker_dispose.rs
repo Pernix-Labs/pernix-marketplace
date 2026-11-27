@@ -46,6 +46,7 @@ fn built(name: &str) -> PathBuf {
 }
 
 /// The real `git` from the test's own `PATH`.
+#[cfg(unix)]
 fn real_git() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|d| d.join("git"))
@@ -512,6 +513,7 @@ fn worker_list_failure_changes_nothing() {
 
 // ---- rm-worktree (scratch git) ----
 
+#[cfg(unix)]
 fn git(w: &W, dir: &Path, args: &[&str]) -> String {
     let out = Command::new(w.bin.join("git"))
         .arg("-C")
@@ -535,6 +537,7 @@ fn git(w: &W, dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
+#[cfg(unix)]
 fn ref_exists(w: &W, r: &str) -> bool {
     Command::new(w.bin.join("git"))
         .arg("-C")
@@ -551,6 +554,7 @@ fn ref_exists(w: &W, r: &str) -> bool {
 /// Spec checkout `<root>/repo` on `main`, worktree `<root>/wt` on `spec-1` (merged), a scratch
 /// bare `origin` with `refs/remotes/origin/spec-1` set locally (no push); D1 created the worktree.
 /// Returns the worktree path. `dirty`: one tracked edit and one untracked file.
+#[cfg(unix)]
 fn rm_world(tag: &str, dirty: bool) -> (W, PathBuf) {
     let mut w = world(tag);
     let (repo, wt, bare) = (
