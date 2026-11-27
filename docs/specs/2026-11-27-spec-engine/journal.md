@@ -65,3 +65,6 @@ run: run_7cd75aac1e4d
 - 2026-11-27T09:18:27Z note — review r1 (2 blocker, 4 should-fix, 3 nit): fixes r1a task_c910b01d8891 (F1 clip title, F2 refuse own live lease, F4, F5) and r1b task_00fe454de954 (F3, F6, F7, F8); F9 -> closeout limit LS10
 - 2026-11-27T09:27:08Z note — r1a 9caedb3 merged (F1 F2 F4 F5); note: F2 refuses lease-taking checks only, direct commits pass for holder
 - 2026-11-27T09:29:18Z note — r1b 20514f5 merged (F3 F6 F7 F8) at 595ecbd
+- 2026-11-27T09:29:38Z note — review round 2 task_8b76cc124e90 at aa39967
+- 2026-11-27T09:49:06Z note — review r2 (0 blocker, 1 should-fix, 4 nit): final fix task_1a336a986757 (G1, G3 + closeout update with F9/G2/G4/G5 limits); review rounds exhausted (2 of 2)
+- 2026-11-27T09:58:36Z note — r2 fixes aa496bf (G1, G3) + closeout c023b1b merged
