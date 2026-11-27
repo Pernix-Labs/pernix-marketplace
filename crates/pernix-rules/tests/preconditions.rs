@@ -1207,3 +1207,64 @@ fn round_cap_hold_survives_back_to_planned() {
     assert_eq!((i.qa.overrides, i.qa.held_since), (1, None));
     apply(&mut i, cmd("r2", mv(Status::Qa)), &rv(), &ctx(&b)).unwrap();
 }
+
+#[test]
+fn t7_spec_needs_dag_complete() {
+    let b = no_board();
+    let to = Status::CodeReview;
+    let incomplete = |open, total| PreFailure::DagIncomplete { open, total };
+    let mut i = spec(Status::InProgress);
+    i.dag = None;
+    expect_pre(
+        &mut i,
+        &as_(),
+        mv(to),
+        &b,
+        RowId::T7,
+        Pre::DagComplete,
+        incomplete(0, 0),
+    );
+    let mut i = spec(Status::InProgress);
+    i.dag = Some(Box::new(dag(&[
+        ("1", true),
+        ("2.1", false),
+        ("2.10", false),
+    ])));
+    expect_pre(
+        &mut i,
+        &as_(),
+        mv(to),
+        &b,
+        RowId::T7,
+        Pre::DagComplete,
+        incomplete(2, 3),
+    );
+    // Removed coords do not count; all others approved passes.
+    let mut i = spec(Status::InProgress);
+    let mut d = dag(&[("1", true), ("2", false)]);
+    d.coords[1].removed = true;
+    i.dag = Some(Box::new(d));
+    apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)).unwrap();
+    assert_eq!(i.status, to);
+    // All removed is not complete.
+    let mut i = spec(Status::InProgress);
+    let mut d = dag(&[("1", true)]);
+    d.coords[0].removed = true;
+    i.dag = Some(Box::new(d));
+    expect_pre(
+        &mut i,
+        &as_(),
+        mv(to),
+        &b,
+        RowId::T7,
+        Pre::DagComplete,
+        incomplete(0, 0),
+    );
+    // One-Off: not checked.
+    let mut i = one(Status::InProgress);
+    i.head = None;
+    match apply(&mut i, cmd("k1", mv(to)), &as_(), &ctx(&b)) {
+        Err(RuleError::Preconditions(r)) => assert!(!r.checked.contains(Pre::DagComplete)),
+        other => panic!("{other:?}"),
+    }
+}

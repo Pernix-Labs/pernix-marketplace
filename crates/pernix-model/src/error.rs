@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use core::fmt;
 
 use crate::actor::Role;
+use crate::dag::DagRefusal;
 use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
 use crate::item::Until;
@@ -133,6 +134,8 @@ pub enum RuleError {
     DuplicateDispatch {
         dispatch: DispatchId,
     },
+    /// Spec DAG refusal (spec-engine "Refusals and exit codes").
+    Dag(Box<DagRefusal>),
 }
 
 impl From<TextError> for RuleError {
@@ -242,6 +245,7 @@ impl fmt::Display for RuleError {
             Self::DuplicateDispatch { dispatch } => {
                 write!(f, "dispatch {dispatch} already has an assignment record")
             }
+            Self::Dag(r) => r.fmt(f),
         }
     }
 }
@@ -303,6 +307,9 @@ pub enum Action {
     SetPushPolicy,
     BindLogin,
     SetLogins,
+    /// `pernix spec` materialize and events.
+    SpecDag,
+    SpecDagOverride,
 }
 
 /// Field named by the lock table (R2.3).
@@ -431,10 +438,12 @@ pub enum Pre {
     VerdictApproved,
     MergePermission,
     MergeEdges,
+    /// Spec: every non-removed DAG coord approved (T7, RG2).
+    DagComplete,
 }
 
 impl Pre {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -470,6 +479,7 @@ impl Pre {
         Self::VerdictApproved,
         Self::MergePermission,
         Self::MergeEdges,
+        Self::DagComplete,
     ];
 }
 
@@ -556,6 +566,10 @@ pub enum PreFailure {
     Conflict,
     VerdictNotApproved,
     MergePermissionMissing,
+    DagIncomplete {
+        open: u16,
+        total: u16,
+    },
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

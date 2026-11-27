@@ -62,8 +62,10 @@ pub async fn start(
             with_core(app, move |core, _| {
                 let r = core.start_check(id, &who.actor, cap.as_deref(), cause.as_deref())?;
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
+                let standards = core.standards(id);
                 Ok(to_json(&plan(
                     core.matrix(),
+                    standards.as_deref(),
                     &r.item,
                     r.lease,
                     r.path.to_string_lossy().into(),
@@ -121,6 +123,7 @@ pub async fn start(
 /// D2 inputs from the item and the matrix (C14, D21, R12.8, R12.13).
 fn plan(
     matrix: &Matrix,
+    standards: Option<&str>,
     item: &Item,
     lease: Box<str>,
     repo_path: Box<str>,
@@ -157,7 +160,7 @@ fn plan(
         base_branch,
         name: format!("{}-{}", item.id, item.assignments.len() + 1).into(),
         task_title: format!("{} {}", item.id, item.title).into(),
-        prompt: start_prompt(item).into(),
+        prompt: start_prompt(item, standards).into(),
     }
 }
 

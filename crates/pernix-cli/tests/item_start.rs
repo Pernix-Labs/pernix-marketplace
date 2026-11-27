@@ -983,3 +983,26 @@ fn record_phase_capacity_full_exits_21_with_force_hint() {
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
     assert_eq!(expect(&d, &fakes, &[], &["limit"], 0), "in-progress: 1/1\n");
 }
+
+/// R7.3: the start prompt ends with the repo's standards, folded per R6.5.
+#[test]
+fn start_prompt_folds_standards() {
+    let (d, fakes, orca, main) = start_world("start-standards");
+    let dir = main.join(".claude").join("orca-spec");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("standards.md"), "- keep commits small\n").unwrap();
+    let id = planned(&d, &fakes, "Standards");
+    ready(&orca, &id, "Standards", &main);
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &fm_env(&d, Some(&orca)),
+        &["item", "start", &id],
+    );
+    assert_eq!(code, 0, "{err}");
+    let prompt = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.spec")).unwrap();
+    assert!(
+        prompt.ends_with("\nSTANDARDS (human feedback \u{2014} binding):\n- keep commits small\n"),
+        "{prompt}"
+    );
+}

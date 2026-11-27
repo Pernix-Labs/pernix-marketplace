@@ -1,0 +1,16 @@
+ROLE: verifier. Task 3 of Pernix item it_0102030405 (Spec engine). READ-ONLY — no file writes, no commits.
+Diff under review: git show abababababababababababababababababababab
+Judge vs task acceptance below + the Design doc (pernix item download it_0102030405 at_0909090902).
+Verify instruction (replaces standard): run `cargo test -p x` and confirm the bench is under 5 ms
+Report: worker_done per injected preamble, --outcome succeeded (verification performed either way).
+Body line 1 = APPROVE or REJECT: then numbered change requests, exact file:line where possible.
+TASK UNDER VERIFICATION:
+- [ ] 3 Custom check
+  - Deps: 2.1
+  - Verify: run `cargo test -p x` and confirm the bench is under 5 ms
+  - Isolation: worktree
+  - Purpose: tune.
+
+STANDARDS (human feedback — binding):
+# Worker standards
+- Keep commits small.

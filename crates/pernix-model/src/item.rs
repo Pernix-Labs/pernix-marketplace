@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::actor::{ActorRef, AgentActor};
 use crate::assignment::AssignmentRecord;
 use crate::attachment::Attachment;
+use crate::dag::Dag;
 use crate::docs::{DocSet, DocState};
 use crate::history::History;
 use crate::id::ItemId;
@@ -57,6 +58,8 @@ pub struct Item {
     pub outcome: Option<Outcome>,
     pub history: History,
     pub start_request: Option<StartRequest>,
+    /// Spec DAG, None until materialized. Boxed: 8 B on items without one.
+    pub dag: Option<Box<Dag>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

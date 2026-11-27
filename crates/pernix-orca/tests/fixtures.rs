@@ -126,6 +126,11 @@ fn every_fixture_is_sanitized() {
         "expected the recorded set, found {} files",
         all.len()
     );
+    // R14.3: the synthetic DAG and dispose fixtures too.
+    files(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dag"),
+        &mut all,
+    );
     let mut bad = Vec::new();
     for p in &all {
         let is_deny = p.file_name().is_some_and(|n| n == "denylist.json");

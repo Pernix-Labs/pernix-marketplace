@@ -368,6 +368,11 @@ fn every_form_happy_path_and_rejection() {
     seen.sort();
     seen.dedup();
     for f in pernix_cli::forms::FORMS.iter().filter(|f| f.tag.is_some()) {
+        // `spec event override` needs an escalated coord: its happy path is
+        // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
+        if f.tag == Some(pernix_model::wire::CmdTag::Dag) {
+            continue;
+        }
         let words = f.words[..2].join(" ");
         assert!(seen.contains(&words), "no happy path for {:?}", f.words);
     }
@@ -412,6 +417,25 @@ fn every_form_happy_path_and_rejection() {
         );
         assert!(o.stdout.is_empty(), "{a:?}");
     }
+    // The skipped `spec event override` form's rejection.
+    let a = [
+        "spec",
+        "event",
+        z.as_str(),
+        "override",
+        "--coord",
+        "1",
+        "--reason",
+        "r",
+    ];
+    let o = pernix(&d, &fakes, &a, &[]);
+    assert_eq!(
+        o.status.code(),
+        Some(10),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(o.stdout.is_empty());
 
     route_forms(&d, &fakes, &w, &x);
 }

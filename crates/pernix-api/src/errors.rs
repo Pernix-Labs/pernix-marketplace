@@ -9,7 +9,7 @@ use pernix_engine::CoreError;
 use pernix_engine::events::store_code;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{AuthReason, Error, ErrorDetail, ErrorKind, StoreErrorView};
-use pernix_model::{ImageReject, RuleError};
+use pernix_model::{DagRefusal, ImageReject, RuleError};
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -49,6 +49,9 @@ fn rule_status(e: &RuleError) -> StatusCode {
         | RuleError::ImageRejected { .. }
         | RuleError::AttachmentTooLarge { .. }
         | RuleError::LineRangeInvalid => StatusCode::UNPROCESSABLE_ENTITY,
+        RuleError::Dag(r) if matches!(**r, DagRefusal::TasksInvalid { .. }) => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
         _ if unknown_id(e).is_some() => StatusCode::NOT_FOUND,
         _ => StatusCode::CONFLICT,
     }
@@ -298,6 +301,23 @@ mod tests {
                 "rule",
             ),
             (ApiError::Image(ImageReject::MediaType), 422, "rule"),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Dag(Box::new(
+                    DagRefusal::NotMaterialized,
+                )))),
+                409,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Dag(Box::new(
+                    DagRefusal::TasksInvalid {
+                        errors: 1,
+                        first: Box::new([]),
+                    },
+                )))),
+                422,
+                "rule",
+            ),
             (
                 ApiError::Core(CoreError::ChannelNotAllowed(ChannelNotAllowed {
                     kind: CmdTag::Override,

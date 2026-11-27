@@ -6,6 +6,7 @@ pub mod channels;
 pub mod ci;
 pub mod clock;
 pub mod core;
+pub mod dag;
 pub mod derived;
 pub mod events;
 pub mod journal;

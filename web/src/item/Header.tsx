@@ -85,6 +85,7 @@ export function humanActions(v: ItemView) {
       case "paused":
       case "seal-mismatch":
       case "start-requested":
+      case "dag-cap":
         break;
       default:
         assertNever(r, "");

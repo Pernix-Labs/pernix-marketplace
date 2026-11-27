@@ -710,6 +710,48 @@ mod tests {
         ))
     }
 
+    /// R10.2 (DD1): `<id> dag <key>/<group> by=<actor> <coord> <change>`; the escalation's
+    /// `| decide:` command comes whole from the engine summary, never cut, never doubled.
+    #[test]
+    fn dag_escalation_line() {
+        // A 31-byte coord: the longest line still fits the 200-char cut.
+        let coord = pernix_model::parse_coord("10.20.30.40.50.60.70.80.90.11.1").unwrap();
+        let op = Op::Dag(Box::new(pernix_model::DagChange::Escalated {
+            coord,
+            rejects: 3,
+        }));
+        let decide = format!(
+            "pernix spec event {} override --coord {coord} --reason \"<text>\"",
+            it()
+        );
+        let summary = format!("{coord} escalated after 3 rejects | decide: {decide}");
+        let line = human(&frame(
+            EventKind::Dag,
+            agent("term_a1", false),
+            &summary,
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        ));
+        assert_eq!(
+            line,
+            format!("{} dag k_7a2f/0 by=term_a1 {summary}\n", it())
+        );
+        assert_eq!(line.matches(" | decide: ").count(), 1, "{line}");
+        assert!(!line.contains(" | run:"), "{line}");
+        // A round line: coord first, no suffix.
+        let line = human(&frame(
+            EventKind::Dag,
+            ActorView::Human,
+            "2.1 round 1 approve",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        ));
+        assert_eq!(
+            line,
+            format!("{} dag k_7a2f/0 by=human 2.1 round 1 approve\n", it())
+        );
+    }
+
     /// F15: the read command quotes the file name for display; it never runs a shell.
     #[test]
     fn read_suffix_quotes_file_names() {

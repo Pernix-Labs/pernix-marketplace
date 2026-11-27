@@ -24,6 +24,7 @@ required-features = ["fake"]
 [dependencies]
 pernix-model = { path = "../pernix-model" }
 pernix-orca = { path = "../pernix-orca" }
+pernix-rules = { path = "../pernix-rules" }
 pernix-svc = { path = "../pernix-svc" }
 clap = { workspace = true }
 serde = { workspace = true }
@@ -43,7 +44,7 @@ hyper = { workspace = true, features = ["client"] }
 hyper-util = { workspace = true }
 pernix-api = { path = "../pernix-api" }
 pernix-cli = { path = ".", features = ["fake"] } # builds the fake-tool bin for integration tests
-pernix-engine = { path = "../pernix-engine" }
+pernix-engine = { path = "../pernix-engine", features = ["seams"] }
 pernix-orca = { path = "../pernix-orca", features = ["fake"] } # FakeRuntime and fake-orca bin for tests/support
 pernix-store = { path = "../pernix-store" }
 serde_json = { workspace = true }

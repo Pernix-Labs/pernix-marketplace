@@ -337,12 +337,16 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         outcome: None,
         history: History::new(),
         start_request: None,
+        dag: None,
     };
     if active_or_later {
         item.assignee = Assignee::Agent(0);
         item.assignments.push(record(false));
         item.branch = Some("feat/fixture".into());
         item.head = Some(sha(2));
+    }
+    if ty == ItemType::Spec && matches!(status, InProgress | CodeReview | Qa | Pr | Done) {
+        item.dag = Some(Box::new(dag(&[("1", true)])));
     }
     if matches!(status, CodeReview | Qa | Pr | Done) {
         item.review.rounds.push(ReviewRound {
@@ -399,6 +403,51 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         _ => {}
     }
     item
+}
+
+pub fn coord(s: &str) -> Coord {
+    parse_coord(s).unwrap()
+}
+pub fn task(n: u8) -> TaskId {
+    parse_task_id(&format!("task_{n:012x}")).unwrap()
+}
+
+/// A coord record with task `task_…<n>`, standard verify, no rounds.
+pub fn dag_coord(c: &str, approved: bool) -> DagCoord {
+    let n = c
+        .bytes()
+        .fold(0u8, |a, b| a.wrapping_mul(31).wrapping_add(b));
+    DagCoord {
+        coord: coord(c),
+        title: format!("Task {c}").into(),
+        task: task(n),
+        replaced: Box::new([]),
+        pick: Pick {
+            agent: text::parse_agent_name("claude").unwrap(),
+            model: None,
+            effort: None,
+        },
+        verify: VerifyMode::Standard,
+        isolation: false,
+        spec_hash: 1,
+        removed: false,
+        rounds: Vec::new(),
+        rework: 0,
+        rework_task: None,
+        approved,
+        escalated: None,
+        grants: 0,
+    }
+}
+
+/// A DAG from attachment 13 with the given coords and approvals.
+pub fn dag(coords: &[(&str, bool)]) -> Dag {
+    Dag {
+        from: att(13),
+        hash: ContentHash([7; 32]),
+        at: Millis(90),
+        coords: coords.iter().map(|(c, a)| dag_coord(c, *a)).collect(),
+    }
 }
 
 /// Current round verdict `changes-requested` (T8).

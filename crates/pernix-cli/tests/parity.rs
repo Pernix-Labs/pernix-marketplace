@@ -11,6 +11,12 @@ use pernix_model::wire::CmdTag;
 const UI_ONLY: [(&str, &str, &str); 1] =
     [("POST", "/api/session", "UI-only token exchange (P5 R5.7)")];
 
+/// spec-engine R15.5: CLI-only spec forms (words, group).
+const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
+    (&["spec", "validate"], None),
+    (&["spec", "render"], Some("phase")),
+];
+
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
 
@@ -65,7 +71,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 31);
+    assert_eq!(ROUTES.len(), 33);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -185,7 +191,11 @@ fn every_form_route_is_in_routes() {
             ),
             None => assert!(
                 f.svc
-                    || (f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none()),
+                    || (f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none())
+                    // R12.7: `worker` commands run on Orca and git only, never the daemon.
+                    || (f.words[0] == "worker" && f.tag.is_none())
+                    // R15.5: `spec validate` and `spec render --phase` run locally.
+                    || LOCAL_SPEC.iter().any(|(w, g)| f.words == *w && f.group == *g),
                 "command {:?} has no route and is not local-only",
                 f.words.join(" ")
             ),
@@ -389,5 +399,112 @@ fn limit_forms() {
             }
             other => panic!("{words:?}: {other:?}"),
         }
+    }
+}
+
+/// spec-engine R15.5: `/dag` and `/dag/spec` each have spec forms; validate, render --phase and
+/// `worker *` are local; override is one keyed `Dag` command.
+#[test]
+fn spec_forms() {
+    for (route, words) in [
+        (
+            ("POST", "/api/items/{id}/dag"),
+            vec![
+                &["spec", "materialize"][..],
+                &["spec", "event", "impl-done"],
+                &["spec", "event", "verify-done"],
+            ],
+        ),
+        (
+            ("GET", "/api/items/{id}/dag/spec"),
+            vec![&["spec", "render"][..]],
+        ),
+    ] {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on == On::Cli && (r.method, r.path) == route),
+            "{route:?} is no CLI-only route"
+        );
+        let mut got: Vec<_> = FORMS
+            .iter()
+            .filter(|f| f.route == Some(route))
+            .map(|f| f.words)
+            .collect();
+        got.sort_unstable();
+        let mut want = words;
+        want.sort_unstable();
+        assert_eq!(got, want, "{route:?}");
+    }
+    for w in [
+        &["spec", "validate"][..],
+        &["worker", "dispose"],
+        &["worker", "sweep"],
+        &["worker", "rm-worktree"],
+    ] {
+        assert!(
+            FORMS.iter().any(|f| f.words == w && f.route.is_none()),
+            "{w:?} not local"
+        );
+    }
+    assert!(
+        FORMS.iter().any(|f| f.words == ["spec", "render"]
+            && f.group == Some("phase")
+            && f.route.is_none())
+    );
+    let rows: Vec<_> = FORMS
+        .iter()
+        .filter(|f| f.tag == Some(CmdTag::Dag))
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].words, ["spec", "event", "override"]);
+    let env = pernix_cli::Env::default();
+    let args = [
+        "pernix",
+        "spec",
+        "event",
+        "it_0000000000",
+        "override",
+        "--coord",
+        "2.1",
+        "--reason",
+        "one more",
+    ]
+    .map(Into::into);
+    let cli = pernix_cli::cli::parse(args).expect("parses");
+    let plan = pernix_cli::build::plan(&cli.cmd, &cli.global, &env).expect("plans");
+    assert_eq!(plan.keyed(), 1);
+    match plan.steps.as_slice() {
+        [pernix_cli::build::Step::Mutate { route: r, body: b }] => {
+            assert_eq!((r.method, r.path), ("POST", "/api/items/{id}/commands"));
+            assert_eq!(
+                String::from_utf8_lossy(&b.json),
+                r#"{"kind":"dag","override":{"coord":"2.1","reason":"one more"}}"#
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // Every other spec form runs outside the request planner.
+    for argv in [
+        &["spec", "validate", "tasks.md"][..],
+        &["spec", "materialize", "it_0000000000"],
+        &["spec", "status", "it_0000000000"],
+        &[
+            "spec",
+            "render",
+            "--phase",
+            "dag",
+            "--spec-dir",
+            "docs/specs/x",
+        ],
+    ] {
+        let args = std::iter::once("pernix")
+            .chain(argv.iter().copied())
+            .map(Into::into);
+        let cli = pernix_cli::cli::parse(args).expect("parses");
+        assert!(
+            pernix_cli::build::plan(&cli.cmd, &cli.global, &env).is_err(),
+            "{argv:?}"
+        );
     }
 }

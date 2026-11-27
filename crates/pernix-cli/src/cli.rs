@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use pernix_model::{AgentName, LineRange};
+use pernix_model::{AgentName, Coord, DagVerdict, LineRange, parse_coord};
 use pernix_model::{
     AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
     ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectKey, RepoKey,
@@ -189,6 +189,146 @@ pub enum Cmd {
     /// Stream events, mail and state lines. GET /api/events, POST /api/watch/acks
     #[command(override_help = crate::watch::HELP)]
     Watch(WatchArgs),
+    /// Dispose finished Orca workers: close terminals, remove created worktrees. Orca and git only.
+    #[command(subcommand)]
+    Worker(Worker),
+    /// Spec DAG: validate a plan, materialize it to Orca tasks, record worker events, status.
+    #[command(subcommand)]
+    Spec(Spec),
+}
+
+pub fn coord(s: &str) -> Result<Coord, String> {
+    parse_coord(s).map_err(|_| format!("expected a coord like 2.1, got {s:?}"))
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Spec {
+    /// Check a tasks.md plan; agent hints against the daemon's matrix when reachable. No write.
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    Validate { file: PathBuf },
+    /// Create the approved Tasks plan as Orca tasks, in dependency order, and record them.
+    /// POST /api/items/{id}/dag
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    Materialize {
+        #[arg(value_parser = de::<ItemId>)]
+        id: ItemId,
+        /// Print the plan; no Orca write, no item change.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Record a worker report on a coord. POST /api/items/{id}/dag, POST /api/items/{id}/commands
+    Event(SpecEvent),
+    /// Print a coord's worker spec (GET /api/items/{id}/dag/spec), or an architect phase spec (local).
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    Render(SpecRender),
+    /// One row per coord; exit 0 once every coord is approved. GET /api/items/{id}
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    Status {
+        #[arg(value_parser = de::<ItemId>)]
+        id: ItemId,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct SpecEvent {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[command(subcommand)]
+    pub event: Event,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Event {
+    /// The implementer finished at <sha>: mint the verify task (or approve, Verify: none).
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    ImplDone {
+        #[arg(long, value_parser = coord)]
+        coord: Coord,
+        #[arg(long, value_parser = de::<GitSha>)]
+        sha: GitSha,
+        /// One line for the verifier.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// The verifier's verdict; a reject mints the rework task (or escalates at the cap).
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    VerifyDone {
+        #[arg(long, value_parser = coord)]
+        coord: Coord,
+        #[arg(long, value_parser = de::<DagVerdict>)]
+        verdict: DagVerdict,
+        /// The verifier's change requests (reject), at most 16 KiB.
+        #[arg(long)]
+        requests_file: Option<PathBuf>,
+    },
+    /// Grant an escalated coord one more rework round (foreman or human).
+    #[command(after_help = crate::exit::SPEC_HELP)]
+    Override {
+        #[arg(long, value_parser = coord)]
+        coord: Coord,
+        #[arg(long)]
+        reason: String,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct SpecRender {
+    #[arg(value_parser = de::<ItemId>, required_unless_present = "phase", conflicts_with = "phase")]
+    pub id: Option<ItemId>,
+    #[arg(value_parser = coord, required_unless_present = "phase")]
+    pub coord: Option<Coord>,
+    /// The verifier spec for --sha.
+    #[arg(long, requires = "sha")]
+    pub verify: bool,
+    #[arg(long, value_parser = de::<GitSha>, requires = "verify")]
+    pub sha: Option<GitSha>,
+    #[arg(long, requires = "verify")]
+    pub note: Option<String>,
+    /// Architect phase: requirements, design, dag or closeout (local, no daemon).
+    #[arg(long, requires = "spec_dir", value_parser = ["requirements", "design", "dag", "closeout"])]
+    pub phase: Option<String>,
+    #[arg(long, requires = "phase")]
+    pub spec_dir: Option<String>,
+    #[arg(long, requires = "phase")]
+    pub goal: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Worker {
+    /// Wait for the dispatch to settle, release it, close its terminal.
+    #[command(after_help = crate::exit::WORKER_HELP)]
+    Dispose {
+        #[arg(value_parser = de::<DispatchId>)]
+        dispatch: DispatchId,
+        /// Seconds to wait for the dispatch to settle; 0 disables.
+        #[arg(long, value_name = "s", default_value_t = 20)]
+        wait_settle: u64,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Close every live terminal of a settled dispatch in scope, without waiting.
+    #[command(after_help = crate::exit::WORKER_HELP)]
+    Sweep {
+        /// Run scope (default: the caller's bound run, else all).
+        #[arg(long, value_name = "id")]
+        run: Option<String>,
+        /// Then rm-worktree every worktree the run's dispatches created (never --abandoned).
+        #[arg(long, requires = "run")]
+        worktrees: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove the worktree the dispatch created, once merged; uncommitted edits archived first.
+    #[command(after_help = crate::exit::WORKER_HELP)]
+    RmWorktree {
+        #[arg(value_parser = de::<DispatchId>)]
+        dispatch: DispatchId,
+        /// Remove even when unmerged; unmerged commits are archived as a patch.
+        #[arg(long)]
+        abandoned: bool,
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Debug, Args)]

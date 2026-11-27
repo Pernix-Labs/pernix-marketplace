@@ -1,6 +1,8 @@
-//! Orca writer (C9, ruling R-W): `orca orchestration worker-start`, from the CLI only.
+//! Orca writer (C9, ruling R-W): `orca orchestration worker-start`, and the spec DAG task verbs
+//! `task-create`, `task-update --status blocked`, `task-list` (spec-engine C10), from the CLI only.
 //! `pernixd` never links this crate, so the daemon cannot start workers (R8.1).
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,8 @@ use serde_json::Value;
 
 use crate::Env;
 use crate::spawn;
+
+pub use crate::orca_worker::ORCA_CALL_KILL;
 
 /// Orca's own wait for the first turn, passed as `--timeout-ms` (D4).
 pub const ORCA_WAIT_MS: &str = "120000";
@@ -185,6 +189,134 @@ fn failure(code: Option<i32>, env: Option<&Value>, stdout: &[u8], stderr: &[u8])
         String::from_utf8_lossy(raw.trim_ascii())
     )
     .into()
+}
+
+/// A failed task verb. `Failed` holds Orca's text: scrub before printing.
+#[derive(Debug)]
+pub enum CallError {
+    NotFound,
+    Timeout,
+    Failed(Box<str>),
+}
+
+/// Runs `orca <args>` (caller env, stdin null, killed at `timeout`): the JSON envelope of a
+/// zero exit whose `ok` is not `false`.
+fn orca_json(exe: &Path, args: &[&OsStr], timeout: Duration) -> Result<Value, CallError> {
+    let out = spawn::run_inherit(exe, args, timeout).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => CallError::NotFound,
+        io::ErrorKind::TimedOut => CallError::Timeout,
+        _ => CallError::Failed(format!("could not run orca: {e}").into()),
+    })?;
+    let env: Option<Value> = serde_json::from_slice(&out.stdout).ok();
+    let ok = env.as_ref().and_then(|v| v["ok"].as_bool()) != Some(false);
+    if out.status.success()
+        && ok
+        && let Some(v) = env
+    {
+        return Ok(v);
+    }
+    let msg = env.as_ref().and_then(|v| {
+        v.pointer("/error/message")
+            .or_else(|| v.get("error"))
+            .map(|e| e.as_str().map_or_else(|| e.to_string(), str::to_owned))
+    });
+    let raw = if out.stdout.trim_ascii().is_empty() {
+        &out.stderr
+    } else {
+        &out.stdout
+    };
+    let code = out
+        .status
+        .code()
+        .map_or_else(|| "signal".into(), |c| c.to_string());
+    Err(CallError::Failed(
+        msg.unwrap_or_else(|| {
+            format!("exit {code}: {}", String::from_utf8_lossy(raw.trim_ascii()))
+        })
+        .into(),
+    ))
+}
+
+/// `task-create` argv (C10), without the program name.
+pub fn task_create_argv(spec_file: &Path, deps: &[TaskId]) -> Vec<OsString> {
+    let mut a: Vec<OsString> = vec![
+        "orchestration".into(),
+        "task-create".into(),
+        "--spec-file".into(),
+        spec_file.into(),
+    ];
+    if !deps.is_empty() {
+        a.push("--deps".into());
+        // shortcut: task ids always serialize; an error would send `[]`, which Orca refuses or ignores.
+        a.push(serde_json::to_string(deps).unwrap_or_default().into());
+    }
+    a.push("--json".into());
+    a
+}
+
+/// `orchestration task-create --spec-file <f> [--deps <json>] --json`; the id ladder of the old
+/// script: `.result.taskId // .result.task.id // .task.id // .result.id // .id`.
+pub fn task_create(
+    exe: &Path,
+    spec_file: &Path,
+    deps: &[TaskId],
+    timeout: Duration,
+) -> Result<TaskId, CallError> {
+    let argv = task_create_argv(spec_file, deps);
+    let refs: Vec<&OsStr> = argv.iter().map(OsString::as_os_str).collect();
+    let v = orca_json(exe, &refs, timeout)?;
+    [
+        "/result/taskId",
+        "/result/task/id",
+        "/task/id",
+        "/result/id",
+        "/id",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(Value::as_str))
+    .and_then(|s| parse_task_id(s).ok())
+    .ok_or_else(|| CallError::Failed(format!("task-create receipt has no task id: {v}").into()))
+}
+
+/// `orchestration task-update --id <t> --status blocked --json`.
+pub fn task_update_blocked(exe: &Path, task: &TaskId, timeout: Duration) -> Result<(), CallError> {
+    let args = [
+        "orchestration",
+        "task-update",
+        "--id",
+        task.as_str(),
+        "--status",
+        "blocked",
+        "--json",
+    ]
+    .map(OsStr::new);
+    orca_json(exe, &args, timeout).map(drop)
+}
+
+/// `orchestration task-list --json`: every object with a task `id` and a `status` string, as the
+/// old jq `.. | objects | select(.id and .status)`.
+pub fn task_list(exe: &Path, timeout: Duration) -> Result<HashMap<TaskId, Box<str>>, CallError> {
+    let args = ["orchestration", "task-list", "--json"].map(OsStr::new);
+    let v = orca_json(exe, &args, timeout)?;
+    let mut out = HashMap::new();
+    let mut stack = vec![&v];
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Object(m) => {
+                if let (Some(id), Some(st)) = (
+                    m.get("id").and_then(Value::as_str),
+                    m.get("status").and_then(Value::as_str),
+                ) && let Ok(t) = parse_task_id(id)
+                {
+                    out.insert(t, st.into());
+                }
+                stack.extend(m.values());
+            }
+            Value::Array(a) => stack.extend(a),
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -427,6 +559,108 @@ mod tests {
             Duration::from_secs(1),
         );
         assert!(matches!(got, Err(StartError::NotFound)), "{got:?}");
+    }
+
+    /// `fake-orca` as `orca` in a scratch dir with `cfg`, for the task verbs.
+    fn verbs(cfg: &str) -> Fake {
+        let f = fake("ready.json", 0, "");
+        fs::write(f.dir.join("fake-orca.cfg"), cfg).unwrap();
+        f
+    }
+
+    fn dag(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../pernix-orca/tests/fixtures/dag")
+            .join(name)
+    }
+
+    fn t(n: u32) -> TaskId {
+        parse_task_id(&format!("task_{n:012x}")).unwrap()
+    }
+
+    #[test]
+    fn task_create_argv_and_id_ladder() {
+        let spec = Path::new("/s/spec.md");
+        let words = |a: Vec<OsString>| -> String {
+            a.iter()
+                .map(|x| x.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(
+            words(task_create_argv(spec, &[])),
+            "orchestration task-create --spec-file /s/spec.md --json"
+        );
+        assert_eq!(
+            words(task_create_argv(spec, &[t(0x101), t(0x102)])),
+            r#"orchestration task-create --spec-file /s/spec.md --deps ["task_000000000101","task_000000000102"] --json"#
+        );
+        // `.result.taskId`, `.result.task.id`, `.task.id`: one fixture per rung.
+        for (fixture, want) in [
+            ("task-create-1.json", 0x101),
+            ("task-create-2.json", 0x102),
+            ("task-create-3.json", 0x103),
+        ] {
+            let key = "orchestration task-create --spec-file @SPEC --json";
+            let f = verbs(&format!("{key}\t{}\t0\n", dag(fixture).display()));
+            let got = task_create(&f.exe, &f.spec, &[], Duration::from_secs(20)).unwrap();
+            assert_eq!(got, t(want), "{fixture}");
+        }
+        let key = "orchestration task-create --spec-file @SPEC --json";
+        let f = verbs(&format!(
+            "{key}\t{}\t1\n",
+            dag("task-create-failed.json").display()
+        ));
+        match task_create(&f.exe, &f.spec, &[], Duration::from_secs(20)) {
+            Err(CallError::Failed(m)) => assert_eq!(&*m, "sample task-create failure"),
+            other => panic!("{other:?}"),
+        }
+        // `ok: true` with no id rung: a failure naming the receipt.
+        let f = verbs(&format!(
+            "{key}\t{}\t0\n",
+            dag("worker-release.json").display()
+        ));
+        match task_create(&f.exe, &f.spec, &[], Duration::from_secs(20)) {
+            Err(CallError::Failed(m)) => {
+                assert!(m.starts_with("task-create receipt has no task id"), "{m}")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn task_list_status_map_and_block() {
+        let list = "orchestration task-list --json";
+        let block = "orchestration task-update --id task_000000000101 --status blocked --json";
+        let f = verbs(&format!(
+            "{list}\t{}\t0\n{block}\t{}\t0\n",
+            dag("task-list.json").display(),
+            dag("task-update.json").display()
+        ));
+        let m = task_list(&f.exe, Duration::from_secs(20)).unwrap();
+        let mut got: Vec<_> = m
+            .iter()
+            .map(|(k, v)| (k.as_str().to_owned(), v.to_string()))
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ("task_000000000101".into(), "pending".into()),
+                ("task_000000000102".into(), "ready".into()),
+                ("task_000000000103".into(), "dispatched".into()),
+                ("task_000000000104".into(), "completed".into()),
+            ]
+        );
+        task_update_blocked(&f.exe, &t(0x101), Duration::from_secs(20)).unwrap();
+        assert!(matches!(
+            task_update_blocked(&f.exe, &t(0x102), Duration::from_secs(20)),
+            Err(CallError::Failed(_))
+        ));
+        assert!(matches!(
+            task_list(Path::new("/nonexistent/orca"), Duration::from_secs(1)),
+            Err(CallError::NotFound)
+        ));
     }
 
     #[test]

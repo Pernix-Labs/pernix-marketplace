@@ -979,6 +979,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             at: h.since,
             restart: h.since.0 % 2 == 1,
         }),
+        dag: None,
     };
     // One `thread-opened` per thread in vec order (load orders threads by it), then random ops.
     let key = |i: usize| parse_idem_key(&format!("k-{i}")).unwrap();

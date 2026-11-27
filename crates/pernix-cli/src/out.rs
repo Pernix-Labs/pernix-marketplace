@@ -42,6 +42,8 @@ pub enum Shape {
     Start(ItemId),
     /// `limit`, `limit set`: `in-progress: <count>/<limit>`.
     Limit,
+    /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
+    Move(ItemId),
     Other,
 }
 
@@ -88,7 +90,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
     match shape {
         Shape::Board => board(out, &decode(&v)?),
         Shape::Item => item(out, &decode(&v)?, o),
-        Shape::Applied | Shape::Start(_) => applied(out, &decode(&v)?, o),
+        Shape::Applied | Shape::Start(_) | Shape::Move(_) => applied(out, &decode(&v)?, o),
         Shape::Notes => notes(out, &decode(&v)?, o),
         Shape::Staged => {
             let s: Staged = decode(&v)?;
@@ -873,6 +875,73 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
         }
     }
     error(err, body)
+}
+
+/// `(open, total)` of a refusal whose primary failure is T7 `DagIncomplete` (RG2).
+fn dag_open(e: &Error<'_>) -> Option<(u16, u16)> {
+    match &e.detail {
+        ErrorDetail::Rule(r) => match &**r {
+            RuleError::Preconditions(p) => match p.primary {
+                PreFailure::DagIncomplete { open, total } => Some((open, total)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `body` is a T7 refusal for an incomplete DAG.
+pub fn dag_incomplete(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| Error::deserialize(&v).ok().and_then(|e| dag_open(&e)))
+        .is_some()
+}
+
+/// The RG2 text of a T7 `dag-incomplete` refusal of `id`, coords from its item read, then the
+/// usual `failed:` lines; exit 10. `None` when `body` is no such refusal.
+pub fn t7_refusal(
+    err: &mut dyn Write,
+    id: ItemId,
+    item: &Value,
+    body: &[u8],
+) -> Result<Option<u8>, Local> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+    let e: Error<'_> = decode(&v)?;
+    let Some((open, total)) = dag_open(&e) else {
+        return Ok(None);
+    };
+    let head = format!("{}: {id} cannot move to Code Review", name(&e.kind));
+    let coords = item["dag"]["coords"]
+        .as_array()
+        .filter(|_| item["dag"]["from"].is_string());
+    match coords {
+        None => w(writeln!(
+            err,
+            "{head}: no DAG yet; run pernix spec materialize {id}"
+        ))?,
+        Some(cs) => {
+            let list: Vec<&str> = cs
+                .iter()
+                .filter(|c| c["removed"] != true && c["state"] != "approved")
+                .filter_map(|c| c["coord"].as_str())
+                .collect();
+            w(writeln!(
+                err,
+                "{head}: DAG tasks not approved: {} ({open} of {total}); see pernix spec status {id}",
+                list.join(", ")
+            ))?;
+        }
+    }
+    if let ErrorDetail::Rule(r) = &e.detail
+        && let RuleError::Preconditions(p) = &**r
+    {
+        for f in p.failed.iter() {
+            w(writeln!(err, "  failed: {}", name(&f)))?;
+        }
+    }
+    Ok(Some(crate::exit::code(e.kind)))
 }
 
 /// `(count, limit)` of a refusal whose primary failure is `CapacityFull`. Only `Start` checks

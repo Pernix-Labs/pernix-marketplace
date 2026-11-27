@@ -16,7 +16,7 @@ const C: &str = "c3"; // QA case author
 const D: &str = "d4"; // QA case reviewer and runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 46] = [
+const TAGS: [&str; 47] = [
     "move",
     "start",
     "request-start",
@@ -63,11 +63,16 @@ const TAGS: [&str; 46] = [
     "pause",
     "resume",
     "record-ruling",
+    "dag",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
 /// HTTP they have a rejection only.
 const SYSTEM_ONLY: [&str; 3] = ["record-ci", "record-conflict", "record-merged"];
+
+/// `dag` over `/commands` is override only (spec-engine D7), which needs a materialized DAG with an
+/// escalated coord; its happy path is in `pernix-engine/tests/dag.rs`, here it has rejections only.
+const NO_HAPPY_PATH: [&str; 1] = ["dag"];
 
 fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(20)
@@ -309,6 +314,12 @@ async fn every_command_kind_happy_path_and_rejection() {
         assert!(e["detail"]["rule"]["actor-not-allowed"].is_object(), "{e}");
         assert_eq!(item(&h, &x).await["history"], before);
     }
+    // Non-override DAG commands are refused at `/commands` (D7); override is the one plain form.
+    let round = json!({"kind": "dag", "round": {"coord": "1", "sha": sha(4),
+        "verifyTask": "task_00000000000c"}});
+    let e = err(&cmd(&h, &x, "dag-round", &round).await, 400);
+    assert_eq!(e["detail"]["bad-request"]["field"], "dag", "{e}");
+    let dag_override = json!({"kind": "dag", "override": {"coord": "1", "reason": "one more"}});
     w.ok(
         &h,
         &x,
@@ -326,7 +337,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     assert_eq!(TAGS.len() + 1, pernix_engine::CmdTag::COUNT);
     let expected: BTreeSet<String> = TAGS
         .iter()
-        .filter(|t| !SYSTEM_ONLY.contains(t))
+        .filter(|t| !SYSTEM_ONLY.contains(t) && !NO_HAPPY_PATH.contains(t))
         .map(|t| (*t).to_owned())
         .collect();
     assert_eq!(w.done, expected);
@@ -336,7 +347,13 @@ async fn every_command_kind_happy_path_and_rejection() {
     ok(&cmd(&h, &z, "gone", &mv_reason("abandoned", "dropped")).await);
     let before = item(&h, &z).await;
     let mut rejected = BTreeSet::new();
-    for (i, body) in w.bodies.iter().chain(&sys).enumerate() {
+    for (i, body) in w
+        .bodies
+        .iter()
+        .chain(&sys)
+        .chain([&dag_override])
+        .enumerate()
+    {
         let c = if body["kind"] == "restart" {
             d.cli()
         } else {

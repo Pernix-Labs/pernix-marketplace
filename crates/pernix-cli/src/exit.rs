@@ -56,6 +56,91 @@ impl Start {
     }
 }
 
+/// `pernix worker dispose | sweep | rm-worktree` (R12.8): the old `dispose-worker.sh` codes.
+/// Worker commands never call the daemon, so 3-6 cannot be read as [`Local`] there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Worker {
+    Done,
+    /// Usage or environment, incl. `orca` not found or an archive step failed.
+    Usage,
+    OwnTerminal,
+    /// A live (unsettled) dispatch holds the terminal or the dispatch itself is not settled.
+    LiveDispatch,
+    StillAlive,
+    /// The worktree this dispatch created still hosts other unsettled dispatches.
+    Occupied,
+    /// The worktree's branch is not merged into the current branch; worktree kept.
+    NotMerged,
+}
+
+impl Worker {
+    pub const fn code(self) -> u8 {
+        match self {
+            Worker::Done => 0,
+            Worker::Usage => 2,
+            Worker::OwnTerminal => 3,
+            Worker::LiveDispatch => 4,
+            Worker::StillAlive => 5,
+            Worker::Occupied => 6,
+            Worker::NotMerged => 7,
+        }
+    }
+}
+
+/// `--help` text of every worker command (R12.8).
+pub const WORKER_HELP: &str = "Exit codes (worst wins):
+  0  done or nothing to do
+  2  usage or environment (incl. orca not found, archive failed)
+  3  refused: the caller's own terminal
+  4  refused: a live dispatch holds the terminal, or the dispatch is not settled
+  5  still alive after close, or worktree still present after rm: report the handle
+  6  refused: the worktree this dispatch created is still occupied by unsettled dispatches
+  7  refused: the worktree's branch is not merged into the current branch (worktree kept)";
+
+/// `pernix spec` outcomes (spec-engine "Refusals and exit codes").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Spec {
+    /// `spec validate`: the plan has errors.
+    Invalid,
+    /// `spec materialize`: warnings remain (drift needs a decision).
+    Warnings,
+    /// An Orca call failed or timed out, or a signal stopped the run; successes recorded.
+    OrcaFailed,
+    /// Orca tasks created, not recorded (task ids printed).
+    NotRecorded,
+    /// `spec event`: the coord escalated (rework cap).
+    Escalated,
+    /// `spec status`: work remains (incl. not materialized).
+    WorkRemains,
+}
+
+impl Spec {
+    pub const fn code(self) -> u8 {
+        match self {
+            Spec::Invalid => 30,
+            Spec::Warnings => 31,
+            Spec::OrcaFailed => 32,
+            Spec::NotRecorded => 33,
+            Spec::Escalated => 34,
+            Spec::WorkRemains => 35,
+        }
+    }
+}
+
+/// `--help` text of every spec command.
+pub const SPEC_HELP: &str = "Exit codes:
+  0   done (validate: valid; status: every coord approved)
+  2   usage
+  3   pernixd unreachable
+  5   file unreadable, or orca not found
+  10-18  daemon refusal (10 rule, 15 bad request, 16 not found, 17 too large)
+  30  validate: the plan is invalid
+  31  materialize: warnings remain (drift needs a decision)
+  32  an Orca call failed or timed out, or interrupted (successes recorded)
+  33  Orca tasks created, not recorded (task ids printed)
+  34  event: the coord escalated; the foreman decides
+  35  status: work remains (incl. not materialized)";
+
 /// Exhaustive over `ErrorKind`.
 pub fn code(kind: ErrorKind) -> u8 {
     match kind {
@@ -108,5 +193,46 @@ mod tests {
         assert_eq!(Start::StartFailed.code(), 20);
         assert_eq!(Start::StartedNotRecorded.code(), 21);
         assert_eq!(Start::LimitReached.code(), 22);
+    }
+
+    #[test]
+    fn spec_codes() {
+        for (s, want) in [
+            (Spec::Invalid, 30),
+            (Spec::Warnings, 31),
+            (Spec::OrcaFailed, 32),
+            (Spec::NotRecorded, 33),
+            (Spec::Escalated, 34),
+            (Spec::WorkRemains, 35),
+        ] {
+            assert_eq!(s.code(), want, "{s:?}");
+            assert!(
+                SPEC_HELP.contains(&format!("\n  {want}  ")),
+                "{s:?} not in help"
+            );
+        }
+        // Worst wins: the order is the code order.
+        assert!(Spec::Warnings < Spec::OrcaFailed && Spec::OrcaFailed < Spec::NotRecorded);
+    }
+
+    #[test]
+    fn worker_codes() {
+        for (w, want) in [
+            (Worker::Done, 0),
+            (Worker::Usage, 2),
+            (Worker::OwnTerminal, 3),
+            (Worker::LiveDispatch, 4),
+            (Worker::StillAlive, 5),
+            (Worker::Occupied, 6),
+            (Worker::NotMerged, 7),
+        ] {
+            assert_eq!(w.code(), want, "{w:?}");
+            assert!(
+                WORKER_HELP.contains(&format!("\n  {want}  ")),
+                "{w:?} not in help"
+            );
+        }
+        // Worst wins: the order is the code order.
+        assert!(Worker::Usage < Worker::OwnTerminal && Worker::Occupied < Worker::NotMerged);
     }
 }

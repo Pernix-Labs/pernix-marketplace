@@ -329,6 +329,7 @@ fn item_view<'a>(
             at: Millis(6),
             restart: true,
         }),
+        dag: None,
     }
 }
 

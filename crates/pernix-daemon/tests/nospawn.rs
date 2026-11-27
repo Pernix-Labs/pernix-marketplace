@@ -234,3 +234,73 @@ fn daemon_sources_never_name_worker_start() {
         found.join("\n")
     );
 }
+
+/// `file:line: text` naming an Orca write in `src` (spec-engine "No Orca write from pernixd" 2):
+/// the writer modules and calls anywhere; with `strict`, the Orca verbs too.
+fn orca_write_names(src: &str, file: &str, strict: bool) -> Vec<String> {
+    const CALLS: [&str; 7] = [
+        "orca_write",
+        "orca_worker",
+        "task_create(",
+        "task_update_blocked(",
+        "worker_release(",
+        "terminal_close(",
+        "worktree_rm(",
+    ];
+    const VERBS: [&str; 5] = [
+        "task-create",
+        "task-update",
+        "worker-release",
+        "terminal close",
+        "worktree rm",
+    ];
+    src.lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            CALLS.iter().any(|n| l.contains(n)) || (strict && VERBS.iter().any(|n| l.contains(n)))
+        })
+        .map(|(n, l)| format!("{file}:{}: {}", n + 1, l.trim()))
+        .collect()
+}
+
+#[test]
+fn daemon_sources_never_name_orca_writes() {
+    for bad in [
+        "use pernix_cli::orca_worker;",
+        "let t = task_create(&exe, &f, &[], k)?;",
+        "task_update_blocked(&exe, &t, k)",
+        "orca_worker::worker_release(&exe, d)",
+        "terminal_close(&exe, h)",
+        "worktree_rm(&exe, w, true)",
+    ] {
+        assert_eq!(orca_write_names(bad, "x.rs", false).len(), 1, "{bad}");
+    }
+    for verb in [
+        "// orca orchestration task-create",
+        "\"task-update\"",
+        "worker-release",
+        "orca terminal close",
+        "orca worktree rm",
+    ] {
+        assert_eq!(orca_write_names(verb, "x.rs", true).len(), 1, "{verb}");
+        assert!(orca_write_names(verb, "x.rs", false).is_empty(), "{verb}");
+    }
+    for fine in ["let created = 3;", "task_list(", "worker_show("] {
+        assert!(orca_write_names(fine, "x.rs", true).is_empty(), "{fine}");
+    }
+
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    for c in daemon_closure() {
+        let check: fn(&str, &str) -> Vec<String> = match c.as_str() {
+            "pernix-engine" | "pernix-api" | "pernix-daemon" => |s, f| orca_write_names(s, f, true),
+            _ => |s, f| orca_write_names(s, f, false),
+        };
+        scan(&crates.join(&c).join("src"), check, &mut found);
+    }
+    assert!(
+        found.is_empty(),
+        "daemon-side sources name an Orca write:\n{}",
+        found.join("\n")
+    );
+}

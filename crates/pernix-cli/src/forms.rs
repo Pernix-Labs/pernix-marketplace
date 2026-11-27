@@ -45,6 +45,8 @@ pub const LOGINS: (&str, &str) = ("PUT", "/api/logins");
 pub const EVENTS: (&str, &str) = ("GET", "/api/events");
 pub const ACKS: (&str, &str) = ("POST", "/api/watch/acks");
 pub const DAEMON_STOP: (&str, &str) = ("POST", "/api/daemon/stop");
+pub const DAG: (&str, &str) = ("POST", "/api/items/{id}/dag");
+pub const DAG_SPEC: (&str, &str) = ("GET", "/api/items/{id}/dag/spec");
 
 const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) -> Form {
     Form {
@@ -100,6 +102,23 @@ const fn svc(words: &'static [&'static str], route: Option<(&'static str, &'stat
 pub const FORMS: &[Form] = &[
     local(&["help"]),
     local(&["--version"]),
+    local(&["worker", "dispose"]),
+    local(&["worker", "sweep"]),
+    local(&["worker", "rm-worktree"]),
+    local(&["spec", "validate"]),
+    Form {
+        words: &["spec", "render"],
+        route: None,
+        tag: None,
+        group: Some("phase"),
+        svc: false,
+    },
+    f(&["spec", "render"], DAG_SPEC),
+    f(&["spec", "materialize"], DAG),
+    f(&["spec", "event", "impl-done"], DAG),
+    f(&["spec", "event", "verify-done"], DAG),
+    c(&["spec", "event", "override"], CmdTag::Dag),
+    f(&["spec", "status"], ITEM),
     svc(&["daemon", "status"], Some(HEALTH)),
     svc(&["daemon", "install"], None),
     svc(&["daemon", "uninstall"], None),

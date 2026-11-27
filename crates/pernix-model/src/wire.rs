@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::assignment::{AssignmentEnd, Pause, WorktreeFate};
 use crate::attachment::{AttachmentKind, MediaType, Origin};
 use crate::command::CommandKind;
+use crate::dag::{Coord, DagVerdict, IssueLevel, Pick, TaskIssue, VerifyMode};
 use crate::docs::{DocGate, DocSet, DocState};
 use crate::error::{Field, RuleError};
 use crate::flag::{FlagReason, FlagSet};
@@ -358,10 +359,11 @@ pub enum CmdTag {
     RequestStart,
     CancelStartRequest,
     Restart,
+    Dag,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::Restart as usize + 1;
+    pub const COUNT: usize = Self::Dag as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -412,6 +414,7 @@ impl CmdTag {
         Self::RequestStart,
         Self::CancelStartRequest,
         Self::Restart,
+        Self::Dag,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -464,6 +467,7 @@ impl CmdTag {
             K::RequestStart => Self::RequestStart,
             K::CancelStartRequest { .. } => Self::CancelStartRequest,
             K::Restart(_) => Self::Restart,
+            K::Dag(_) => Self::Dag,
         }
     }
 }
@@ -591,6 +595,10 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub start_request: Option<StartRequestView<'a>>,
+    // Spec DAG progress (spec-engine C7); absent before materialize with no lost task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub dag: Option<DagView>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -933,6 +941,248 @@ pub enum Placement {
     NewTopLevel,
 }
 
+// ---- spec DAG (spec-engine C7, C8) ----
+
+/// `ItemView.dag`: one row per coord in document order, removed kept (R9.1).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DagView {
+    /// None when only lost tasks are known (no DAG on this clone).
+    pub from: Option<AttachmentId>,
+    pub at: Option<Millis>,
+    pub approved: u16,
+    /// Coords not removed.
+    pub total: u16,
+    pub coords: Vec<DagCoordView>,
+    /// Tasks of a `dag` record lost to last-writer-wins, absent from this DAG (ruling a).
+    pub lost: Vec<DagLostView>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DagCoordView {
+    pub coord: Coord,
+    pub title: Box<str>,
+    pub state: DagState,
+    pub round: u16,
+    pub verdict: Option<DagVerdict>,
+    pub rework: u8,
+    pub task: TaskId,
+    pub rework_task: Option<TaskId>,
+    pub removed: bool,
+    pub escalated_at: Option<Millis>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DagState {
+    AwaitingImpl,
+    Verifying,
+    Approved,
+    Escalated,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DagLostView {
+    pub coord: Coord,
+    pub task: TaskId,
+}
+
+/// `pernix spec validate --json` (R3.2).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasksCheck {
+    pub tasks: u32,
+    pub depth: u32,
+    pub issues: Vec<TaskIssue>,
+}
+
+impl TasksCheck {
+    pub fn errors(&self) -> usize {
+        self.issues
+            .iter()
+            .filter(|i| i.level == IssueLevel::Error)
+            .count()
+    }
+}
+
+/// `POST /api/items/{id}/dag` body (CLI listener only).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DagRequest {
+    /// Key of the commit this request makes (check commit or record).
+    pub key: IdemKey,
+    #[serde(flatten)]
+    pub phase: DagPhase,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "phase",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum DagPhase {
+    Check { op: DagOp },
+    Record { lease: Box<str>, rec: DagRecord },
+    Abort { lease: Box<str>, reason: Box<str> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum DagOp {
+    Materialize {
+        dry_run: bool,
+    },
+    ImplDone {
+        coord: Coord,
+        sha: GitSha,
+        note: Option<Box<str>>,
+    },
+    VerifyDone {
+        coord: Coord,
+        verdict: DagVerdict,
+        requests: Option<Box<str>>,
+    },
+}
+
+/// Check phase answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub enum DagStep<'a> {
+    /// Committed in check, or a replay.
+    Done {
+        applied: Box<Applied<'a>>,
+        outcome: DagOutcome,
+    },
+    /// Lease None when `dry_run`.
+    Plan(MaterializePlan),
+    Mint {
+        lease: Box<str>,
+        kind: MintKind,
+        coord: Coord,
+        /// Verify round, or rework number.
+        round: u16,
+        spec: Box<str>,
+        pick: Pick,
+        isolation: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum DagOutcome {
+    Approved,
+    ReplayVerify { task: TaskId },
+    ReplayVerdict { verdict: DagVerdict },
+    Escalated { rejects: u8 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MintKind {
+    Verify,
+    Rework,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterializePlan {
+    pub lease: Option<Box<str>>,
+    pub from: AttachmentId,
+    /// Topological order.
+    pub coords: Vec<PlanCoord>,
+    /// Previous tasks to block: coords gone from Tasks, then lost tasks (ruling a).
+    pub orphans: Vec<(Coord, TaskId)>,
+    pub lease_until: Option<Millis>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanCoord {
+    pub coord: Coord,
+    pub title: Box<str>,
+    pub spec: Box<str>,
+    pub deps: Box<[Coord]>,
+    pub pick: Pick,
+    pub verify: VerifyMode,
+    pub isolation: bool,
+    pub prev: Option<Prev>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prev {
+    pub task: TaskId,
+    pub spec_hash: u64,
+    pub removed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum DagRecord {
+    Materialize {
+        results: Vec<CoordResult>,
+        orphans: Vec<OrphanResult>,
+        failed: Option<(Coord, Box<str>)>,
+        interrupted: bool,
+    },
+    Mint {
+        task: TaskId,
+    },
+}
+
+/// `pernix_rules::dag::Decision` as data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoordAction {
+    Unchanged,
+    Create,
+    Reintroduce,
+    Replace,
+    WarnCompleted,
+    WarnDispatched,
+    WarnUnknown,
+}
+
+/// `pernix_rules::dag::Orphan` as data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OrphanAction {
+    Block,
+    KeptCompleted,
+    WarnDispatched,
+    WarnUnknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoordResult {
+    pub coord: Coord,
+    pub action: CoordAction,
+    /// The task created (create, reintroduce, replace).
+    pub task: Option<TaskId>,
+    /// Dep task ids passed to `task-create` (or the current ones when unchanged).
+    pub deps: Box<[TaskId]>,
+    /// The previous task blocked (replace).
+    pub blocked: Option<TaskId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrphanResult {
+    pub coord: Coord,
+    pub task: TaskId,
+    pub action: OrphanAction,
+}
+
 /// `pernix_rules::MoveOption` as data (model cannot depend on rules).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1241,6 +1491,7 @@ pub enum EventKind {
     Report,
     /// Dead-worker watch line (assignee-start Q7 a2), not history.
     Attention,
+    Dag,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1647,7 +1898,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 47);
+        assert_eq!(CmdTag::COUNT, 48);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

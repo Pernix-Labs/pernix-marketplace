@@ -452,3 +452,24 @@ fn deterministic() {
     let (item, board, obs) = busy();
     assert_eq!(run(&item, &board, &obs), run(&item, &board, &obs));
 }
+
+#[test]
+fn dag_cap_waiting_foreman() {
+    let mut i = fixture(ItemType::Spec, Status::InProgress);
+    assert_eq!(get(&i, FlagKind::WaitingForeman), None);
+    let mut d = dag(&[("1", false), ("2", false), ("3", false)]);
+    d.coords[0].escalated = Some(Millis(500));
+    d.coords[1].escalated = Some(Millis(300));
+    // A removed coord's escalation no longer counts.
+    d.coords[2].escalated = Some(Millis(200));
+    d.coords[2].removed = true;
+    i.dag = Some(Box::new(d));
+    assert_eq!(
+        get(&i, FlagKind::WaitingForeman),
+        Some((FlagReason::DagCap, Millis(300)))
+    );
+    for c in &mut i.dag.as_deref_mut().unwrap().coords {
+        c.escalated = None;
+    }
+    assert_eq!(get(&i, FlagKind::WaitingForeman), None);
+}

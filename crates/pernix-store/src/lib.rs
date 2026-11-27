@@ -49,6 +49,45 @@ impl Store {
     }
 }
 
+/// Every (coord, task id) of a `dag` record lost to last-writer-wins (`Op::Lww` loser
+/// `state.json`) and absent from the current `Item.dag`: coord task, replaced, verify and
+/// rework tasks, first seen order, no duplicates (spec-engine ruling a, storage half).
+pub fn lost_dag_tasks(
+    item: &pernix_model::Item,
+) -> Vec<(pernix_model::Coord, pernix_model::TaskId)> {
+    fn ids(c: &pernix_model::DagCoord) -> impl Iterator<Item = pernix_model::TaskId> + '_ {
+        let rounds = c.rounds.iter().filter_map(|r| r.verify_task);
+        std::iter::once(c.task)
+            .chain(c.replaced.iter().copied())
+            .chain(rounds)
+            .chain(c.rework_task)
+    }
+    let known: std::collections::HashSet<_> = item
+        .dag
+        .iter()
+        .flat_map(|d| &d.coords)
+        .flat_map(ids)
+        .collect();
+    let mut out = Vec::new();
+    for e in item.history.as_slice() {
+        let pernix_model::Op::Lww(loss) = &e.op else {
+            continue;
+        };
+        // A loser text this build cannot read holds no record it could re-create; skip it.
+        let Ok(Some(dag)) = lines::read_state_dag(loss.state.as_bytes()) else {
+            continue;
+        };
+        for c in &dag.coords {
+            for t in ids(c) {
+                if !known.contains(&t) && !out.contains(&(c.coord, t)) {
+                    out.push((c.coord, t));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Integration-test access to item file I/O.
 #[doc(hidden)]
 pub mod testing {

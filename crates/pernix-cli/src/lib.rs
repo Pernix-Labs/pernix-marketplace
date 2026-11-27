@@ -10,14 +10,17 @@ pub mod http;
 pub mod line;
 pub mod login;
 pub mod media;
+pub mod orca_worker;
 pub mod orca_write;
 pub mod out;
 pub mod run;
 pub mod sig;
 pub mod spawn;
+pub mod spec;
 pub mod start;
 mod svc;
 pub mod watch;
+pub mod worker;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -113,6 +116,12 @@ where
         && start::spawns(s)
     {
         return start::run(s, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Worker(w) = &cli.cmd {
+        return worker::run(w, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Spec(s) = &cli.cmd {
+        return spec::run(s, &cli.cmd, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

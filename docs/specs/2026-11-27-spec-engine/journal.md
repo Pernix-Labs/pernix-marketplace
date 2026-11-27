@@ -1,0 +1,79 @@
+# Journal: 2026-11-27-spec-engine
+run: run_7cd75aac1e4d
+
+- 2026-11-27T05:40:18Z run-created — run_7cd75aac1e4d
+- 2026-11-27T05:40:18Z supervised — task task_32eda75bdb8e dispatch ctx_218d9ccb2532
+- 2026-11-27T05:41:05Z note — architect A terminal term_bae740b4-6449-418d-8d7e-fcf47010ccf9 dispatch ctx_22673420b375 task task_8c7b11c0d914 (requirements)
+- 2026-11-27T05:51:38Z gate — ask gate_414e75fcdcb2 on task_8c7b11c0d914 (status completed): approve requirements.md (R1-R16, Q1-Q8 open)
+- 2026-11-27T05:52:32Z gate — requirements approve (foreman msg_2fd92bf600ec: Q1 O1 compile-only web arms, Q2 O1 refusal names coords, Q3 O1, Q4 O1, Q5 O2, Q6 O1, Q7 O1 FM/H reason mandatory, Q8 O1)
+- 2026-11-27T06:07:08Z gate — ask gate_dd14a7fc6877 on task_f343513ea24e (status completed): approve design.md (DQ1-DQ4 open)
+- 2026-11-27T06:07:44Z gate — design approve (foreman msg_6a84d1b0de09: DQ1 O1 Header.tsx arm, DQ2 record-only, DQ3 O1 print archive path, DQ4 as designed + DD2 test; add tests for LWW dag loss drift, rm-worktree archive failure leaves index, exit codes 30-35)
+- 2026-11-27T06:11:06Z note — tasks.md revision to A: Isolation worktree on 1-6, explicit shared CARGO_TARGET_DIR, timeout fallback
+- 2026-11-27T06:11:52Z note — tasks.md revision 2 to A: prelude as per-task Prelude field (renderer drops the comment block)
+- 2026-11-27T06:12:32Z gate — ask gate_6cc7d2c3e828 on task_0be9ff8fbbb0 (status completed): approve tasks.md (8 tasks)
+- 2026-11-27T06:13:07Z gate — tasks approve (foreman msg_4fbf1ec45f19: condition per-task CARGO_TARGET_DIR for concurrent tasks, record-only Prelude change, no new gate; Verify none on 7, 8 accepted)
+- 2026-11-27T06:13:52Z dag-materialized — 8 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7cd75aac1e4d/dag-map.json)
+- 2026-11-27T06:27:33Z note — task 1 question msg_06d28434d896: compile-forced out-of-Files edits; Rust ones C-approved; web Covers lists asked to foreman msg_0847aa3d8b5a
+- 2026-11-27T06:27:45Z note — foreman msg_0847aa3d8b5a: web Covers lists in text/*.test.ts granted (compile-forced type-level lists only, listed in closeout); task 1 told yes
+- 2026-11-27T06:28:34Z worker_done — coord 1, sha 98ff6b2, out-of-Files compile-forced edits granted (C + foreman msg_0847aa3d8b5a); MaterializeResult shape is a guess, task 4 owns it
+- 2026-11-27T06:28:34Z verify-minted — coord 1 round 1, task task_515528d16dc5
+- 2026-11-27T06:36:14Z rework-minted — coord 1 round 1, task task_27e4eb3ecf18
+- 2026-11-27T06:43:37Z worker_done — coord 2, sha 548cee4, Decision/Orphan gained WarnUnknown (RK4); tests/support/mod.rs fixture change
+- 2026-11-27T06:43:37Z verify-minted — coord 2 round 1, task task_86bd245bb5a8
+- 2026-11-27T06:43:47Z note — C rule: no merge into the spec checkout while a verifier runs there (verifiers use --worktree current)
+- 2026-11-27T06:45:15Z note — rework-1 done 03133fe (ctx_75f04408d419 disposed); merge + impl-done deferred until verify-2 leaves the spec checkout
+- 2026-11-27T06:46:08Z verdict — coord 2 APPROVE
+- 2026-11-27T06:46:10Z worker_done — coord 1, sha 03133fe, rework 1: parity skip for CmdTag::Dag; pernix-cli tests need --features pernix-engine/seams (pre-existing)
+- 2026-11-27T06:46:11Z verify-minted — coord 1 round 2, task task_4773ac1e223b
+- 2026-11-27T06:46:11Z note — verify-2 notes for closeout/task 4: N2 rework spec puts STANDARDS before REWORK block (old parity, differs from R6.5 wording) -> shipped deviation; N3 submit gate must call plan_check
+- 2026-11-27T06:51:17Z verdict — coord 1 APPROVE
+- 2026-11-27T06:51:17Z note — verify-1 r2 notes: N1 store roundtrip red at spec head until task 3 persists dag (task 3 told); N2 task 6 must remove parity.rs Dag skip; N3 Busy Display ms vs UTC (task 6 CLI text)
+- 2026-11-27T06:52:58Z worker_done — coord 3, sha c99386f, also fixes store roundtrip red from task 2 fixture
+- 2026-11-27T06:52:59Z verify-minted — coord 3 round 1, task task_fd9e5304567c
+- 2026-11-27T06:55:37Z verdict — coord 3 APPROVE
+- 2026-11-27T07:02:32Z note — task 5 q msg_8fc694dfbf2c: forms.rs local rows for worker * granted (O1); pernix-cli clippy/test need --features pernix-engine/seams outside --workspace (pre-existing since #26)
+- 2026-11-27T07:04:35Z worker_done — coord 5, sha 9cb1725, granted extras: forms.rs 3 local rows, parity.rs local worker forms, fixtures.rs scan covers fixtures/dag, fake-orca worktree-rm-removes switch; pernix-cli clippy/test need --features pernix-engine/seams (pre-existing)
+- 2026-11-27T07:04:35Z verify-minted — coord 5 round 1, task task_8fece220b357
+- 2026-11-27T07:07:14Z rework-minted — coord 5 round 1, task task_63d72767689a
+- 2026-11-27T07:09:49Z worker_done — coord 5, sha b301570, rework 1: dispatch id parse, index read error refuses, sweep --worktrees test
+- 2026-11-27T07:09:49Z verify-minted — coord 5 round 2, task task_dcfc01690e59
+- 2026-11-27T07:11:34Z verdict — coord 5 APPROVE
+- 2026-11-27T07:11:34Z note — coord 5 r2 note: malformed-id live row invisible to live-dispatch refusal (theoretical; limit for closeout)
+- 2026-11-27T07:15:00Z worker_done — coord 4, sha 68d485a, parity.rs ROUTES 31->33 red until task 6; Escalated summary carries decide: text; lost tasks re-offered each materialize (shortcut); too-large refusal lacks coord count
+- 2026-11-27T07:15:01Z verify-minted — coord 4 round 1, task task_7c89dc6de436
+- 2026-11-27T07:17:42Z verdict — coord 4 APPROVE
+- 2026-11-27T07:17:42Z note — coord 4 notes for closeout: too-large refusal lacks coord count (deviation); lost tasks outside plan and DAG re-offered each materialize (limit)
+- 2026-11-27T07:51:33Z worker_done — coord 6, sha 0d35715, C: check the C notes sent to task 6 (parity skip removed, route count 33, no double decide:, no record on all-unchanged, Busy UTC, seams dev-dep). Worker reports the phase dag render prints <spec-dir> literally instead of the given spec dir (crates/pernix-rules/src/render.rs, task 2): judge whether R6.4 is met; if not, request the fix (render.rs + golden edit granted). Build fake-gh (cargo build -p pernix-store --features fake --bin fake-gh) and fake-orca before CLI tests.
+- 2026-11-27T07:51:34Z verify-minted — coord 6 round 1, task task_f8e3def2793d
+- 2026-11-27T07:57:46Z rework-minted — coord 6 round 1, task task_abb26ff97168
+- 2026-11-27T07:59:53Z worker_done — coord 6, sha dd057f9, rework 1: R6.4 dag phase render interpolates spec dir
+- 2026-11-27T07:59:53Z verify-minted — coord 6 round 2, task task_8cd96ee158fc
+- 2026-11-27T08:06:41Z rework-minted — coord 6 round 2, task task_d63b80f6caed
+- 2026-11-27T08:08:07Z worker_done — coord 6, sha f8839b5, rework 2: rustfmt only; workspace fmt --check clean
+- 2026-11-27T08:08:08Z verify-minted — coord 6 round 3, task task_a9bb17e3025c
+- 2026-11-27T08:15:24Z verdict — coord 6 APPROVE
+- 2026-11-27T08:15:24Z note — pre-existing flake orca_write::ready_receipt_parses (7ccf461) 1/31; gates need fake-gh build after cleaning pernix-store
+- 2026-11-27T08:37:08Z note — task 7 gate red (8f3e7a4): daemon commands.rs TAGS lacks Dag, routes.rs /dag/spec 401 on ui, web size caps over (ItemPage +21 B, 4 routes +59..77 B). One-off fix task_11e8b9bf9ab7 for daemon tests; size cap edit asked to foreman msg_b2764f8600e0. Coord 7 not recorded until a green rerun.
+- 2026-11-27T08:37:43Z note — foreman msg_b2764f8600e0: size caps: dedupe first, no unclear texts, raise only exceeded caps by measured remainder, log in closeout Bundle caps; one-off fix task_1483c2b11153 (web)
+- 2026-11-27T08:40:11Z note — fix1 79f617d merged: daemon TAGS lists dag (rejection-only), dag::spec checks only(Cli) before auth
+- 2026-11-27T08:40:24Z note — fix2: check-size.test.mjs cap literals granted; 9 caps rise (dedupe removed a gzip-friendly duplicate; failure text now correct). pnpm 12.18.0 corepack binary broken locally (missing bin/pnpm.cjs); worker uses cached 11.3.0 self-switch
+- 2026-11-27T08:41:17Z note — fix2 6e8b133 merged: dag-incomplete failure text, 9 caps raised by exact remainder (closeout Bundle caps), entry 40041
+- 2026-11-27T08:55:50Z worker_done — coord 7, sha 75d11c7, rerun green: fmt, clippy, cargo test --workspace 1722 passed/0 failed/5 ignored (164 suites), gen-ts clean, web typecheck/lint/test 1177/build green, R2.7 200 tasks median 3.255 ms release
+- 2026-11-27T08:59:44Z worker_done — coord 8, sha 0194386, closeout.md + docs/architecture/spec-engine.md
+- 2026-11-27T09:01:35Z closeout — all 8 coords approved; closeout.md 0194386; stale sweep no changes
+- 2026-11-27T09:02:23Z note — PR #30 open at 68fde9f; independent assisted-review round 1 task_ae62f55d7af8
+- 2026-11-27T09:18:27Z note — review r1 (2 blocker, 4 should-fix, 3 nit): fixes r1a task_c910b01d8891 (F1 clip title, F2 refuse own live lease, F4, F5) and r1b task_00fe454de954 (F3, F6, F7, F8); F9 -> closeout limit LS10
+- 2026-11-27T09:27:08Z note — r1a 9caedb3 merged (F1 F2 F4 F5); note: F2 refuses lease-taking checks only, direct commits pass for holder
+- 2026-11-27T09:29:18Z note — r1b 20514f5 merged (F3 F6 F7 F8) at 595ecbd
+- 2026-11-27T09:29:38Z note — review round 2 task_8b76cc124e90 at aa39967
+- 2026-11-27T09:49:06Z note — review r2 (0 blocker, 1 should-fix, 4 nit): final fix task_1a336a986757 (G1, G3 + closeout update with F9/G2/G4/G5 limits); review rounds exhausted (2 of 2)
+- 2026-11-27T09:58:36Z note — r2 fixes aa496bf (G1, G3) + closeout c023b1b merged
+- 2026-11-27T09:59:21Z note — local CI evidence task_7984d44a7b2c at e559ce1 (macOS cargo/web/embed, then Linux check/cargo in ubuntu:24.04 non-root, Windows cross-clippy)
+- 2026-11-27T10:37:20Z note — CI evidence at e559ce1: macOS 27 steps green; Windows cross-clippy 101 (dead unix-only helpers in pernix-cli tests/worker_dispose.rs) -> fix task_b177f56e44fd; Linux run continues; evidence rerun at the fixed head
+- 2026-11-27T10:40:52Z note — winfix 8b0845f merged (cfg(unix) test helpers); Windows cross-clippy green
+- 2026-11-27T11:26:25Z note — Linux CI at e559ce1: link OOM (ld signal 9) and spec_event ctrl_c test hang (procps kill needs '--' for negative pid); fix task_5bace1af7e93; CI worker told to hold for the new head
+- 2026-11-27T11:28:41Z note — killfix 7444eb9 merged (kill -INT -- -pgid, hard deadlines)
+- 2026-11-27T11:29:33Z note — CI evidence at 778f46d held: Mac on battery; asked foreman msg_4addddf78a78
+- 2026-11-27T11:30:03Z note — foreman msg_4addddf78a78: proceed on battery with caffeinate -i -s, pmset batt + sleep checks per job, stop <30% or on sleep; Linux container memory stated
+- 2026-11-27T12:45:40Z note — evidence 778f46d: macOS 30/30 green, Linux 20/20 green (caffeinate 12:04:13-12:34:30 UTC); idle sleep 12:34:35 after job end, no rerun (foreman informed)
+- 2026-11-27T12:48:06Z gate — ask gate_2c2949a0e8c9 on task_b608dc875e9e (status completed): PR #30 verdict

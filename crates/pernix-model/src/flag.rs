@@ -48,6 +48,8 @@ pub enum FlagReason {
     Paused,
     SealMismatch,
     StartRequested,
+    /// `waiting: foreman` while a DAG coord is escalated.
+    DagCap,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

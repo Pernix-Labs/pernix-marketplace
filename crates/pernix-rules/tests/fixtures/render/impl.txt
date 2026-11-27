@@ -1,0 +1,18 @@
+ROLE: impl worker. One task, self-contained below. Spec: Pernix item it_0102030405 (Spec engine). Docs: pernix item download it_0102030405 at_0909090901 (Requirements), at_0909090902 (Design).
+Rules: touch ONLY declared Files (+tests they imply). No Spec doc edits. No scope creep.
+End = ONE commit (message normal style, mention task 2.1). Then worker_done per injected preamble;
+body MUST carry: commit SHA, 1-line summary, leftovers if any. Failure = --outcome failed, never prose-only.
+Blocked -> orca orchestration ask (blocking). Never idle-poll.
+TASK:
+- [ ] 2.1 Parser: tokens and lines
+  - Deps: 1
+  - Files: src/parse.rs, tests/parse.rs
+  - Agent: claude:opus-5.5:high
+  - Purpose: line-based parser, borrowed input.
+  - Tests: `parse_ok`, `parse_err`.
+      indented detail kept verbatim
+  - Verify: standard
+
+STANDARDS (human feedback — binding):
+# Worker standards
+- Keep commits small.

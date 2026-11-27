@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actor::ActorRef;
 use crate::assignment::EndReason;
+use crate::dag::DagChange;
 use crate::docs::{Approval, DocKind, DocSet, DocState};
 use crate::error::Field;
 use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
@@ -226,6 +227,8 @@ pub enum Op {
     StartRequestCancelled {
         reason: Option<Box<str>>,
     },
+    /// Spec DAG change (spec-engine D6).
+    Dag(Box<DagChange>),
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

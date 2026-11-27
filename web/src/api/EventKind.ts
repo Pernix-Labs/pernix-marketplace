@@ -3,4 +3,4 @@
 /**
  * Event kind, mapped from `Op` by the engine (design "Event kinds").
  */
-export type EventKind = "created" | "status" | "field" | "assign" | "attach" | "doc" | "changes-requested" | "note" | "thread-open" | "thread-post" | "thread-state" | "review" | "qa" | "pr" | "override" | "ruling" | "lww" | "report" | "attention";
+export type EventKind = "created" | "status" | "field" | "assign" | "attach" | "doc" | "changes-requested" | "note" | "thread-open" | "thread-post" | "thread-state" | "review" | "qa" | "pr" | "override" | "ruling" | "lww" | "report" | "attention" | "dag";

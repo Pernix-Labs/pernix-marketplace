@@ -15,7 +15,7 @@ use pernix_model::wire::{
     EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
     Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
     RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
-    SetLimit, Staged, SystemStatus, WatchAck, WatchHello, WatchLine,
+    SetLimit, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -68,6 +68,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         MarkRead,
         ReadMark,
         AgentMatrixView<'static>,
+        TasksCheck,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -332,21 +333,80 @@ fn generated_types_additive() {
         effort.iter().any(|l| l == "export type Effort = string;"),
         "{effort:?}"
     );
+    // spec-engine C7: `ItemView.dag?` and the TS-exported DAG views (task 4).
+    let item = new.get("ItemView.ts").expect("ItemView.ts");
+    assert!(
+        item.iter().any(|l| l.ends_with(" dag?: DagView, };")),
+        "{item:?}"
+    );
+    for name in [
+        "DagView.ts",
+        "DagCoordView.ts",
+        "DagState.ts",
+        "DagLostView.ts",
+        "TasksCheck.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
+    // spec-engine D6: one appended member per union.
+    for (name, member) in [
+        ("Op.ts", r#" | { "dag": DagChange };"#),
+        ("RuleError.ts", r#" | { "dag": DagRefusal };"#),
+        ("Action.ts", r#" | "spec-dag" | "spec-dag-override";"#),
+        ("Pre.ts", r#" | "dag-complete";"#),
+        (
+            "PreFailure.ts",
+            r#" | { "dag-incomplete": { open: number, total: number, } };"#,
+        ),
+        ("FlagReason.ts", r#" | "dag-cap";"#),
+        ("EventKind.ts", r#" | "dag";"#),
+        ("CmdTag.ts", r#" | "dag";"#),
+    ] {
+        let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("export type ") && l.ends_with(member)),
+            "{name}: no `{member}`"
+        );
+    }
 }
 
-/// R7.2: the refusal unions and the action list equal the main-era lines.
+/// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
+/// members spec-engine appends (D6): (file, appended members, added import).
 #[test]
 fn refusal_unions_unchanged() {
     let old = fixture();
     let new = fresh_lines("unions");
-    for name in [
-        "RuleError.ts",
-        "TextError.ts",
-        "TextField.ts",
-        "ErrorDetail.ts",
-        "ErrorKind.ts",
-        "Action.ts",
+    for (name, grown, import) in [
+        (
+            "RuleError.ts",
+            r#" | { "dag": DagRefusal }"#,
+            r#"import type { DagRefusal } from "./DagRefusal";"#,
+        ),
+        ("TextError.ts", "", ""),
+        ("TextField.ts", "", ""),
+        ("ErrorDetail.ts", "", ""),
+        ("ErrorKind.ts", "", ""),
+        ("Action.ts", r#" | "spec-dag" | "spec-dag-override""#, ""),
     ] {
-        assert_eq!(new.get(name), old.get(name), "{name} changed");
+        let want: Vec<String> = old[name]
+            .iter()
+            .map(|l| match l.strip_suffix(';') {
+                Some(head) if l.starts_with("export type ") => format!("{head}{grown};"),
+                _ => l.clone(),
+            })
+            .collect();
+        let got = &new[name];
+        assert!(
+            import.is_empty() || got.iter().any(|l| l == import),
+            "{name}: no `{import}`"
+        );
+        let got: Vec<_> = got
+            .iter()
+            .filter(|l| import.is_empty() || *l != import)
+            .cloned()
+            .collect();
+        assert_eq!(got, want, "{name} changed");
     }
 }

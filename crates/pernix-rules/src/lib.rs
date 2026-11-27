@@ -13,6 +13,7 @@
 mod assignment;
 mod attachments;
 mod board;
+pub mod dag;
 mod deps;
 mod docs;
 mod fields;
@@ -22,11 +23,13 @@ pub mod matrix;
 mod notes;
 mod pr;
 mod qa;
+pub mod render;
 mod restart;
 mod review;
 mod roles;
 pub mod start;
 mod table;
+pub mod tasks;
 mod threads;
 mod transition;
 
@@ -139,6 +142,7 @@ enum Plan {
     RequestStart(bool),
     CancelStartRequest,
     Restart(restart::Plan),
+    Dag(dag::Plan),
 }
 
 fn check<B: Board>(
@@ -205,6 +209,7 @@ fn check<B: Board>(
             by,
             ctx.board.matrix(),
         )?),
+        C::Dag(d) => Plan::Dag(dag::check(item, d, by)?),
     })
 }
 
@@ -231,13 +236,15 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             start::commit_cancel(item, reason, st);
         }
         (Plan::Restart(p), CommandKind::Restart(a)) => restart::commit(item, p, a, st),
+        (Plan::Dag(p), CommandKind::Dag(d)) => dag::commit(item, p, *d, st),
         // `check` pairs each plan with its own command kind.
         (
             Plan::Move(_)
             | Plan::Start(_)
             | Plan::Override(_)
             | Plan::CancelStartRequest
-            | Plan::Restart(_),
+            | Plan::Restart(_)
+            | Plan::Dag(_),
             _,
         ) => {}
     }
