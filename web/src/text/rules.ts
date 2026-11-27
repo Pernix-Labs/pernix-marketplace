@@ -415,7 +415,10 @@ export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {
       return `${docLabel(f["doc-not-approved"].doc)} is not approved yet.`;
     if ("round-cap-reached" in f)
       return `${stageLabel(f["round-cap-reached"].stage)} reached its round cap.`;
-    if ("dag-incomplete" in f) return "Every DAG task approved";
+    if ("dag-incomplete" in f) {
+      const { open, total } = f["dag-incomplete"];
+      return `${open} of ${total} DAG tasks are not approved yet.`;
+    }
     return assertNever(f, "Not allowed");
   }
   switch (f) {
