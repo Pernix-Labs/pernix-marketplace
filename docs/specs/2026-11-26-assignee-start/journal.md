@@ -203,3 +203,7 @@ run: run_5b283a995bc1
 - 2026-11-26T23:06:46Z note — verify 19 APPROVE (e2e denied by the verifier's permission classifier, runs in task 17 evidence); gap: D17 record-phase exit 21 untested -> one-off test task task_b7cda3c7427a (ctx_f55df40169b1, spec-d17t); 17 held until it merges
 - 2026-11-26T23:14:12Z note — one-off D17 test merged (21047ee): record_phase_capacity_full_exits_21_with_force_hint, failing-first shown
 - 2026-11-26T23:14:31Z note — coord 17 (evidence + closeout.md) dispatched ctx_38dffc93014f (current tree, clean detached worktree for evidence; docker up, AC power)
+- 2026-11-26T23:41:34Z note — task 17 background-wait escalation: worker waits on its own macOS cargo test run (evidence sha 5f32b91 = branch head; fmt, clippy, fakes rc=0); left running
+- 2026-11-27T00:13:52Z note — task 17: Linux container cargo test hit ETXTBSY in crates/pernix-cli/src/orca_write.rs:228 tests (fs::copy fake-orca then exec while parallel tests fork); macOS green; worker rerunning --no-fail-fast; expect a test-fix task before PR (GitHub Linux CI would fail)
+- 2026-11-27T00:18:01Z worker_done — coord 17, sha 62842383094a96526828ed043b1dc0caa6fde3b1, closeout.md + architecture doc; evidence at 5f32b91: macOS 27/27 green, Linux check green, Linux cargo test red (ETXTBSY), Windows cross-clippy red (unused mut)
+- 2026-11-27T00:18:01Z verify-minted — coord 17 round 1, task task_ff44a23b41e4
