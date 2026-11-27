@@ -30,3 +30,9 @@ run: run_a60f0e0c7e82
 - 2026-11-27T14:01:57Z note — coord 3: granted 2 liveness.rs assertion changes (observations_write_nothing, attention_line_once_per_reason) per Q2 O1 durable notes; changed tests for closeout
 - 2026-11-27T14:05:07Z worker_done — coord 3, sha deda7f8, signatures kept; Orca up/down from sync_matrix; bell_due Millis(0) for lazily swept closed streams (lane must run now); rustfmt diffs from task 2 in cli tests watch.rs/watch_loop.rs left for task 5
 - 2026-11-27T14:05:08Z verify-minted — coord 3 round 1, task task_81b3c1c46a00
+- 2026-11-27T14:05:27Z note — coord 3 verify ctx_a748820e7b82 (worktree spec-v3) || coord 4 impl ctx_c391a98d83fa (current)
+- 2026-11-27T14:09:37Z verdict — coord 3 APPROVE
+- 2026-11-27T14:09:38Z note — coord 3 approved; sent coord 4 the R1.3 stream-close wake gap with a required test (api watch.rs granted)
+- 2026-11-27T14:32:28Z worker_done — coord 4, sha 37b63d0, R1.3 stream-close wake added; Running::core() doc-hidden test hook; bell_perf 69 us/ring at 32 keys
+- 2026-11-27T14:32:28Z verify-minted — coord 4 round 1, task task_c382c89cea2c
+- 2026-11-27T14:32:28Z note — task 5 held until coord 4 verify approves (gate evidence must be on final code)
