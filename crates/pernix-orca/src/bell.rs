@@ -150,9 +150,11 @@ pub fn ring(cli: &mut Cli, r: &Ring, roots: &[&str]) -> Outcome {
     receipt(cli.out(), exited_ok)
 }
 
-/// Receipt bytes -> outcome. The envelope wins over the exit status, as for reads.
+/// Receipt bytes -> outcome. An error envelope wins over the exit status, as for reads; an ok
+/// envelope with a non-zero exit is rung-unknown (R3.4).
 fn receipt(out: &[u8], exited_ok: bool) -> Outcome {
     match parse_envelope(out, b"") {
+        Ok(_) if !exited_ok => Outcome::Failed(Code::Exit),
         // R3.6: the held warning counts wherever the receipt carries it.
         Ok(_) if out.windows(HELD.len()).any(|w| w == HELD) => Outcome::Held,
         Ok(_) => Outcome::Accepted,

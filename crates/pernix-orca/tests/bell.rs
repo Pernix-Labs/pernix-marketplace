@@ -208,3 +208,13 @@ fn held_found_anywhere_in_receipt() {
         assert_eq!(send(&exe), Outcome::Held, "{body}");
     }
 }
+
+#[test]
+fn outcome_ok_envelope_nonzero_exit_is_unknown() {
+    // R3.4: a non-zero exit is rung-unknown even when the envelope says ok or held.
+    for (name, f) in [("bell-ok-exit", "ok.json"), ("bell-held-exit", "held.json")] {
+        let s = support::Scratch::new(name);
+        let exe = fake(&s, &fixture(f), 3, &[]);
+        assert_eq!(send(&exe), Outcome::Failed(Code::Exit), "{f}");
+    }
+}
