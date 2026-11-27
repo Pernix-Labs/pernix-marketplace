@@ -76,3 +76,4 @@ run: run_7cd75aac1e4d
 - 2026-11-27T11:29:33Z note — CI evidence at 778f46d held: Mac on battery; asked foreman msg_4addddf78a78
 - 2026-11-27T11:30:03Z note — foreman msg_4addddf78a78: proceed on battery with caffeinate -i -s, pmset batt + sleep checks per job, stop <30% or on sleep; Linux container memory stated
 - 2026-11-27T12:45:40Z note — evidence 778f46d: macOS 30/30 green, Linux 20/20 green (caffeinate 12:04:13-12:34:30 UTC); idle sleep 12:34:35 after job end, no rerun (foreman informed)
+- 2026-11-27T12:48:06Z gate — ask gate_2c2949a0e8c9 on task_b608dc875e9e (status completed): PR #30 verdict
