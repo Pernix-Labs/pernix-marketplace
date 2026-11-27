@@ -11,6 +11,7 @@ use std::io;
 use std::marker::PhantomData;
 use std::path::Path;
 
+use pernix_model::dag::parse_coord;
 use pernix_model::id::Kind;
 use pernix_model::text::{
     check_body, check_branch, check_file_name, check_qa_case_path, check_quote, check_reason,
@@ -19,11 +20,11 @@ use pernix_model::text::{
 };
 use pernix_model::{
     Actor, ActorRef, AgentActor, AgentModelChange, Approval, Assignee, AssignmentEnd,
-    AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, DagChange,
-    Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id, Item, LineRange,
-    LwwLoss, MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause, Post, PrState,
-    ReviewRound, RunReport, Skips, Stage, StartRequest, Submission, TextError, TextField,
-    ThreadState, Waiver, WorktreeFate,
+    AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dag, DagChange,
+    DagCoord, DagVerdict, Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id,
+    Item, LineRange, LwwLoss, MachineName, MediaType, Millis, Note, NoteId, Op, Origin, Pause,
+    Pick, Post, PrState, ReviewRound, Round, RunReport, Skips, Stage, StartRequest, Submission,
+    TextError, TextField, ThreadState, VerifyMode, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -2006,6 +2007,187 @@ fn checks_model(c: Vec<CheckDto<'_>>) -> R<Box<[pernix_model::Check]>> {
         .collect()
 }
 
+/// `state.json` key `dag` (spec-engine design "state.json key"); optional keys skipped when
+/// none, false, zero or empty.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct DagDto<'a> {
+    from: S<'a>,
+    hash: S<'a>,
+    at: S<'a>,
+    coords: Vec<DagCoordDto<'a>>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes `&T`
+const fn zero(n: &u8) -> bool {
+    *n == 0
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
+struct DagCoordDto<'a> {
+    coord: S<'a>,
+    title: S<'a>,
+    task: S<'a>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replaced: Vec<S<'a>>,
+    agent: S<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: O<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: O<'a>,
+    verify: S<'a>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    isolation: bool,
+    spec_hash: S<'a>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    removed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rounds: Vec<RoundDto<'a>>,
+    #[serde(default, skip_serializing_if = "zero")]
+    rework: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rework_task: O<'a>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    escalated: O<'a>,
+    #[serde(default, skip_serializing_if = "zero")]
+    grants: u8,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
+struct RoundDto<'a> {
+    sha: S<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verify_task: O<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verdict: O<'a>,
+    at: S<'a>,
+}
+
+const fn dag_verdict_name(v: DagVerdict) -> &'static str {
+    match v {
+        DagVerdict::Approve => "approve",
+        DagVerdict::Reject => "reject",
+    }
+}
+
+fn parse_dag_verdict(s: &str) -> Option<DagVerdict> {
+    [DagVerdict::Approve, DagVerdict::Reject]
+        .into_iter()
+        .find(|x| dag_verdict_name(*x) == s)
+}
+
+fn dag_dto(d: &Dag) -> DagDto<'_> {
+    DagDto {
+        from: o(&d.from),
+        hash: hash_text(&d.hash),
+        at: t(d.at),
+        coords: d
+            .coords
+            .iter()
+            .map(|c| DagCoordDto {
+                coord: b(c.coord.as_str()),
+                title: b(&c.title),
+                task: b(c.task.as_str()),
+                replaced: c.replaced.iter().map(|x| b(x.as_str())).collect(),
+                agent: b(c.pick.agent.as_str()),
+                model: c.pick.model.as_ref().map(|x| b(x.as_str())),
+                effort: c.pick.effort.as_ref().map(|x| b(effort_name(x))),
+                verify: b(match &c.verify {
+                    VerifyMode::Standard => "standard",
+                    VerifyMode::None => "none",
+                    VerifyMode::Custom(x) => x,
+                }),
+                isolation: c.isolation,
+                spec_hash: o(&format_args!("{:016x}", c.spec_hash)),
+                removed: c.removed,
+                rounds: c
+                    .rounds
+                    .iter()
+                    .map(|r| RoundDto {
+                        sha: o(&r.sha),
+                        verify_task: r.verify_task.as_ref().map(|x| b(x.as_str())),
+                        verdict: r.verdict.map(|v| b(dag_verdict_name(v))),
+                        at: t(r.at),
+                    })
+                    .collect(),
+                rework: c.rework,
+                rework_task: c.rework_task.as_ref().map(|x| b(x.as_str())),
+                approved: c.approved,
+                escalated: c.escalated.map(t),
+                grants: c.grants,
+            })
+            .collect(),
+    }
+}
+
+fn dag_model(d: DagDto<'_>) -> R<Dag> {
+    let task = |s: S<'_>| s.val(parse_task_id);
+    let coords = d
+        .coords
+        .into_iter()
+        .map(|c| {
+            let spec_hash = (c.spec_hash.0.len() == 16)
+                .then(|| u64::from_str_radix(&c.spec_hash.0, 16).ok())
+                .flatten()
+                .ok_or(Corruption::Name)?;
+            Ok(DagCoord {
+                coord: c.coord.val(parse_coord)?,
+                title: c.title.text(check_title)?,
+                task: task(c.task)?,
+                replaced: c.replaced.into_iter().map(task).collect::<R<_>>()?,
+                pick: Pick {
+                    agent: c.agent.val(parse_agent_name)?,
+                    model: opt(c.model, |s| s.val(parse_model_name))?,
+                    effort: opt(c.effort, |s| s.name(parse_effort))?,
+                },
+                verify: match &*c.verify.0 {
+                    "standard" => VerifyMode::Standard,
+                    "none" => VerifyMode::None,
+                    _ => VerifyMode::Custom(c.verify.text(check_body)?),
+                },
+                isolation: c.isolation,
+                spec_hash,
+                removed: c.removed,
+                rounds: c
+                    .rounds
+                    .into_iter()
+                    .map(|r| {
+                        Ok(Round {
+                            sha: r.sha.sha()?,
+                            verify_task: opt(r.verify_task, task)?,
+                            verdict: opt(r.verdict, |s| s.name(parse_dag_verdict))?,
+                            at: r.at.time()?,
+                        })
+                    })
+                    .collect::<R<_>>()?,
+                rework: c.rework,
+                rework_task: opt(c.rework_task, task)?,
+                approved: c.approved,
+                escalated: opt(c.escalated, |s| s.time())?,
+                grants: c.grants,
+            })
+        })
+        .collect::<R<_>>()?;
+    Ok(Dag {
+        from: d.from.id()?,
+        hash: d.hash.hash()?,
+        at: d.at.time()?,
+        coords,
+    })
+}
+
 /// Keys omitted when default; `docs` absent iff `Item.docs == None`.
 #[derive(Serialize, Deserialize)]
 #[serde(
@@ -2024,6 +2206,8 @@ struct StateDto<'a> {
     pr: Option<PrDto<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_request: Option<StartRequestDto<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dag: Option<DagDto<'a>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2107,6 +2291,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
         qa,
         pr,
         start_request,
+        dag: item.dag.as_deref().map(dag_dto),
     };
     serde_json::to_writer_pretty(&mut *out, &x).map_err(|_| Corruption::Json)?;
     out.push(b'\n');
@@ -2180,7 +2365,14 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             restart: r.restart,
         })
     })?;
+    item.dag = opt(x.dag, dag_model)?.map(Box::new);
     Ok(())
+}
+
+/// The `dag` key of a `state.json` text (a `LwwLoss.state` loser), other keys parsed and dropped.
+pub(crate) fn read_state_dag(bytes: &[u8]) -> R<Option<Dag>> {
+    let x: StateDto<'_> = parse(bytes)?;
+    opt(x.dag, dag_model)
 }
 
 // ---------------------------------------------------------------- framing and folds (R3.4-R3.6)
