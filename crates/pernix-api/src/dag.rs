@@ -92,11 +92,12 @@ pub struct SpecQuery {
 pub async fn spec(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Result<Who, ApiError>,
     Path(id): Path<String>,
     q: Result<Query<SpecQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     only(&c, Listener::Cli)?;
+    who?;
     let id = item_id(&id)?;
     let Query(SpecQuery { coord, sha, note }) = q.map_err(|_| ApiError::BadRequest("query"))?;
     if sha.is_none() && note.is_some() {
