@@ -55,3 +55,4 @@ run: run_a60f0e0c7e82
 - 2026-11-27T16:50:23Z closeout — all 5 coords approved; closeout docs 465ba96; completedAt set
 - 2026-11-27T16:50:48Z note — independent review round 1 dispatched (task_4ceabfe2778d), assisted-review on edb09c5..039b70a
 - 2026-11-27T16:58:09Z note — review r1: F1 blocking, F2/F3 should-fix, F4/F6 nits fixed; F5 recorded as L12; rework task_4fee01e9ee7d dispatched
+- 2026-11-27T17:34:03Z note — review r1 fixes e31608e; review round 2 (final) dispatched task_7cc640c50333
