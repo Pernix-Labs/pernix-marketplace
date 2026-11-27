@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
-use pernix_model::{Item, Op};
+use pernix_model::{DagChange, DagVerdict, Item, Op};
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
 pub const SUMMARY_MAX: usize = 200;
@@ -58,9 +58,15 @@ pub const fn kind(op: &Op) -> EventKind {
 }
 
 /// Writes the summary of `op` on `item` into `out` (cleared first): `<title>: <what>`,
-/// at most `SUMMARY_MAX` chars, CR/LF/TAB replaced by a space.
+/// at most `SUMMARY_MAX` chars, CR/LF/TAB replaced by a space. DAG changes lead with the
+/// coord instead of the title (spec-engine D12, DD1).
 pub fn summary(item: &Item, op: &Op, out: &mut String) {
     out.clear();
+    if let Op::Dag(c) = op {
+        dag(item, c, out);
+        clean(out);
+        return;
+    }
     out.push_str(&item.title);
     out.push_str(": ");
     // `fmt::Write` into a `String` cannot fail.
@@ -89,11 +95,69 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
             write!(out, "start request cancelled: {r}")
         }
         Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
-        // shortcut: one text for every change, task 4 of spec-engine writes the real summaries.
-        Op::Dag(_) => write!(out, "DAG updated"),
         _ => write!(out, "{:?}", kind(op)),
     };
     clean(out);
+}
+
+/// spec-engine design "Events".
+fn dag(item: &Item, c: &DagChange, out: &mut String) {
+    let sha7 = |s: &pernix_model::GitSha| s.to_string().chars().take(7).collect::<String>();
+    // `fmt::Write` into a `String` cannot fail.
+    let _ = match c {
+        DagChange::Materialized {
+            created,
+            replaced,
+            orphaned,
+            unchanged,
+            warned,
+            ..
+        } => write!(
+            out,
+            "DAG materialized: {created} created, {replaced} replaced, {orphaned} orphaned, {unchanged} unchanged, {warned} warning(s)"
+        ),
+        DagChange::Round {
+            coord,
+            round,
+            sha,
+            verify_task: Some(_),
+        } => write!(
+            out,
+            "{coord} impl done at {}: verify round {round} minted",
+            sha7(sha)
+        ),
+        DagChange::Round {
+            coord,
+            sha,
+            verify_task: None,
+            ..
+        } => write!(
+            out,
+            "{coord} impl done at {}: approved (Verify none)",
+            sha7(sha)
+        ),
+        DagChange::Verdict {
+            coord,
+            round,
+            verdict,
+            ..
+        } => {
+            let v = match verdict {
+                DagVerdict::Approve => "approve",
+                DagVerdict::Reject => "reject",
+            };
+            write!(out, "{coord} round {round} {v}")
+        }
+        DagChange::Rework { coord, n, .. } => write!(out, "{coord} rework {n} minted"),
+        DagChange::Escalated { coord, rejects } => write!(
+            out,
+            "{coord} escalated after {rejects} rejects | decide: pernix spec event {} override --coord {coord} --reason \"<text>\"",
+            item.id
+        ),
+        DagChange::Override { coord, reason } => {
+            write!(out, "{coord} override: one more round ({reason})")
+        }
+    };
 }
 
 /// CR/LF/TAB -> space, then cut at `SUMMARY_MAX` chars.

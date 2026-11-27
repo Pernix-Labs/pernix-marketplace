@@ -15,7 +15,7 @@ use pernix_model::wire::{
     EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
     Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
     RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
-    SetLimit, Staged, SystemStatus, WatchAck, WatchHello, WatchLine,
+    SetLimit, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -68,6 +68,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         MarkRead,
         ReadMark,
         AgentMatrixView<'static>,
+        TasksCheck,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -332,6 +333,21 @@ fn generated_types_additive() {
         effort.iter().any(|l| l == "export type Effort = string;"),
         "{effort:?}"
     );
+    // spec-engine C7: `ItemView.dag?` and the TS-exported DAG views (task 4).
+    let item = new.get("ItemView.ts").expect("ItemView.ts");
+    assert!(
+        item.iter().any(|l| l.ends_with(" dag?: DagView, };")),
+        "{item:?}"
+    );
+    for name in [
+        "DagView.ts",
+        "DagCoordView.ts",
+        "DagState.ts",
+        "DagLostView.ts",
+        "TasksCheck.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     // spec-engine D6: one appended member per union.
     for (name, member) in [
         ("Op.ts", r#" | { "dag": DagChange };"#),

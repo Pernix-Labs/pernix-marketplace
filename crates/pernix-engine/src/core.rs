@@ -36,7 +36,7 @@ use crate::ci::{self, CiStatus, Decision, Fail, GitHub, Recorder, Round};
 use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
-use crate::lease::{LeaseRef, Leases};
+use crate::lease::{LeaseRef, Leases, START_LEASE};
 use crate::limit;
 use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
@@ -174,7 +174,7 @@ pub enum CoreError {
 }
 
 pub struct Core {
-    repos: Vec<Slot>,
+    pub(crate) repos: Vec<Slot>,
     index: Index,
     /// Slot of each index scan position (`Index::source`).
     src: Vec<usize>,
@@ -183,7 +183,7 @@ pub struct Core {
     creates: HashMap<IdemKey, ItemId>,
     log: EventLog,
     logins: Logins,
-    cfg: Config,
+    pub(crate) cfg: Config,
     /// Set by the first `verify_seals`; later rescans verify again (P3 NFR: not before listeners).
     seals: bool,
     watch: Watch,
@@ -196,9 +196,11 @@ pub struct Core {
     /// Liveness join state (C5), memory only.
     live: LiveTracker,
     /// Start leases (D12), memory only.
-    leases: Leases,
+    pub(crate) leases: Leases,
+    /// DAG leases (spec-engine "Leases"), memory only; never counted toward the limit.
+    pub(crate) dag_leases: Leases<crate::dag::Pending>,
     /// Agent matrix every rules call reads (D14).
-    matrix: Arc<Matrix>,
+    pub(crate) matrix: Arc<Matrix>,
     /// In-progress item limit, `Ctx.cap` of every rules call (R13.1).
     limit: u16,
     agents_json: bytes::Bytes,
@@ -399,6 +401,7 @@ impl Core {
             open: Vec::new(),
             live: LiveTracker::default(),
             leases: Leases::default(),
+            dag_leases: Leases::default(),
             agents_json: catalog::json(&matrix).into(),
             matrix: Arc::new(matrix),
             matrix_in: None,
@@ -613,7 +616,7 @@ impl Core {
     }
 
     /// Slot holding index entry `id`.
-    fn slot_of(&self, id: ItemId) -> Result<usize, CoreError> {
+    pub(crate) fn slot_of(&self, id: ItemId) -> Result<usize, CoreError> {
         let ix = self.index.index(id).ok_or(CoreError::NotFound(id))?;
         let slot = self.src[usize::from(self.index.source(ix))];
         if self.repos[slot].repo.is_none() {
@@ -622,7 +625,7 @@ impl Core {
         Ok(slot)
     }
 
-    fn load(&mut self, id: ItemId) -> Result<(usize, Item), CoreError> {
+    pub(crate) fn load(&mut self, id: ItemId) -> Result<(usize, Item), CoreError> {
         load_from(&mut self.repos, &self.index, &self.src, id)
     }
 
@@ -638,6 +641,13 @@ impl Core {
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         self.start_gate(id, &cmd, None, actor)?;
+        if let pernix_model::CommandKind::Dag(d) = &cmd.kind {
+            // Only override is a plain command (D7); the rest go through `dag_check` / `dag_record`.
+            if !matches!(**d, pernix_model::DagCommand::Override { .. }) {
+                return Err(CoreError::BadRequest("dag"));
+            }
+            self.dag_gate(id, actor)?;
+        }
         self.apply(id, cmd, actor, channel, render, out)
     }
 
@@ -691,7 +701,9 @@ impl Core {
             .chain(holder.as_ref().map(LeaseRef::Holder))
             .collect();
         let now = self.cfg.clock.now();
-        self.leases.gate(id, &by, now).map_err(CoreError::Rule)
+        self.leases
+            .gate(id, &by, now)
+            .map_err(|_| CoreError::Rule(RuleError::AssignmentOpen))
     }
 
     /// Takes `id`'s start lease for `holder`; a live lease refuses `AssignmentOpen` (D11b).
@@ -702,8 +714,8 @@ impl Core {
         let now = self.cfg.clock.now();
         let before = self.in_progress_for(None);
         self.leases
-            .take(id, *holder, token.clone(), now)
-            .map_err(CoreError::Rule)?;
+            .take(id, *holder, token.clone(), now, START_LEASE)
+            .map_err(|_| CoreError::Rule(RuleError::AssignmentOpen))?;
         self.lease_moved(before);
         Ok(token)
     }
@@ -833,7 +845,7 @@ impl Core {
         clippy::needless_pass_by_value,
         reason = "owned API; rules consume one clone per IdCollision try"
     )]
-    fn apply(
+    pub(crate) fn apply(
         &mut self,
         id: ItemId,
         cmd: Command,
@@ -849,6 +861,7 @@ impl Core {
             return Err(CoreError::BadRequest("via"));
         }
         let (slot, mut item) = self.load(id)?;
+        self.tasks_gate(&item, &cmd.kind)?;
         let now = self.cfg.clock.now();
         let before = item.history.len();
         let attached = item.attachments.len();
@@ -982,7 +995,7 @@ impl Core {
         clippy::too_many_arguments,
         reason = "one internal writer shared by command and create"
     )]
-    fn write_applied(
+    pub(crate) fn write_applied(
         &mut self,
         slot: usize,
         item: &Item,
@@ -1620,6 +1633,7 @@ impl Core {
                 at: r.at,
                 restart: r.restart,
             }),
+            dag: crate::dag::dag_view(item),
         }
     }
 
