@@ -127,6 +127,7 @@ Removed (R7 mail removal):
 |---|---|---|
 | `protocol_stays_2` | `crates/pernix-api/src/lib.rs` | renamed `protocol_is_3` (R9.1) |
 | `ack_out_matches_the_wire_type` | `crates/pernix-cli/src/watch.rs` | compared the CLI ack with `WatchAck.mail`, which is gone |
+| `mail_lines` | `crates/pernix-cli/src/line.rs` | the `mail` line formatter and `decode_mail` were removed (R7.1) |
 | `help_carries_the_mail_note_and_line_forms` | `crates/pernix-cli/src/watch.rs` | mail note removed from `--help`; replaced by `help_lists_drain` |
 | `help_prints_synopsis_tables_and_mail_note` | `crates/pernix-cli/tests/watch.rs` | same, through the binary |
 | `mail_lines_by_mailbox_type_filter_once_per_id_and_gap` | `crates/pernix-cli/tests/watch.rs` | mail lines removed (R7.1, R7.2) |
@@ -141,6 +142,8 @@ Changed:
 | `arm_query_parses_every_param`, `bad_values_name_the_field` | `crates/pernix-api/src/watch.rs` | `mail`/`types` params removed, `drain=1` added |
 | `query_from_flags`, `usage_errors`, `usage_exits_2_before_connecting` | `crates/pernix-cli/src/watch.rs` | `--mail`/`--mail-types` removed, `--drain` added |
 | `usage_errors_exit_2_before_connecting` | `crates/pernix-cli/tests/watch.rs` | same, through the binary |
+| `state_lines` | `crates/pernix-cli/src/line.rs` | `mail-gap` state row replaced by `caught-up` |
+| `json_lines_decode_to_watch_line` | `crates/pernix-cli/src/line.rs` | mail frame splice removed; `caught-up` state added and its exact JSON line asserted |
 | `burst_coalesces_into_one_write_then_acks` | `crates/pernix-cli/tests/watch_loop.rs` | mail frame and ack `mail` field removed; asserts `caughtUp: false` |
 | `stalled_body_through_the_binary` | `crates/pernix-cli/tests/commands.rs` | stub `/healthz` literal `"protocol":2` -> 3 |
 | `worker_start_argv_from_matrix` | `crates/pernix-cli/tests/item_start.rs` | fake-orca log gained `\tcwd=` |
@@ -150,14 +153,19 @@ Changed:
 | `argv_per_method` | `crates/pernix-orca/src/cli.rs` | argv built through `run_argv` |
 | `every_fixture_is_sanitized` | `crates/pernix-orca/tests/fixtures.rs` | scans `fixtures/bell` (R10.3) |
 | `human_watch_arm_with_mail_is_bad_request` -> `watch_arm_with_mail_is_bad_request` | `crates/pernix-daemon/tests/auth.rs` | renamed: an old CLI's `mail=1` arm (and `types=`) is now `bad-request` `query` for the human and for an agent (R7.2) |
-| `open_token_exchange_one_use_and_expiry` | `crates/pernix-daemon/tests/auth.rs` | its ack bodies dropped the removed `mail` member |
+| `ack_with_a_failing_claim_is_403`, `ack_of_another_agents_stream_is_404` | `crates/pernix-daemon/tests/auth.rs` | ack body without the removed `mail` member; status asserts unchanged |
 | `ack_handler_counts` | `crates/pernix-daemon/tests/watch_alloc.rs` | ack body without `mail`, with `caughtUp` |
 | `fold_every_op`, `corrupt_middle_resets` | `crates/pernix-engine/tests/journal.rs` | `mail`/`pend`/`mack` ops no longer fold; new ops folded |
+| `retention` | `crates/pernix-engine/tests/journal.rs` | `mack` ops and the `mail_done` retention assert removed; delivered retention unchanged |
+| `crash_during_compaction` | `crates/pernix-engine/tests/journal.rs` | per-key `pending` mail assert removed (field gone); delivered sets still compared |
 | `observations_write_nothing` | `crates/pernix-engine/tests/liveness.rs` | Q2 O1: a dead-worker notice now journals a `note` op |
 | `attention_line_once_per_reason` | `crates/pernix-engine/tests/liveness.rs` | Q2 O1: notes are durable and replay; still once per reason |
 | `arm_uses_request_publish`, `replay_boundary_each_once`, `ack_between_slices_drops_frame`, `merge_into_complete_item_delivered`, `unopened_slot_keeps_delivered`, `board_matches_at_event_time`, `moved_handle_closed_for_old_key`, `ack_only_from_own_key`, `failed_append_rewritten_at_next_write`, `joined_handle_owns_from_join`, `merge_into_complete_cost_new_only`, `dag_events_published_and_replayed`, `dag_lines_and_self_exclusion` | `crates/pernix-engine/tests/watch.rs` | signature only: `WatchArgs.mail` -> `drain`, `ack` without mail ids, `WatchAck.caught_up`; assertions on events unchanged |
-| `tags_match_serde`, `generated_types_additive` | `crates/pernix-model/tests/ts.rs` | `MailView`, `mail-gap` removed; PROTOCOL 3 removal allowlist; `caught-up` tag |
+| `generated_types_additive` | `crates/pernix-model/tests/ts.rs` | `MailView`, `mail-gap` removed; PROTOCOL 3 removal allowlist; `caught-up` tag |
 | `watch_lines` | `crates/pernix-model/tests/wire_roundtrip.rs` | mail member gone, `caught-up` state added |
+| `watch_lines_decode_from_str_with_escapes` | `crates/pernix-model/tests/wire_roundtrip.rs` | mail line and escaped mail-id ack cases removed; asserts an ack without `caughtUp` decodes as `false` |
+
+Derivation: every `#[test]`/`#[tokio::test]` fn in each `.rs` file of `git diff edb09c5..9b2d9e6`, old body against new body with whitespace ignored. `glued_fragment_skipped` (`crates/pernix-engine/tests/journal.rs`) is unchanged: its body and doc line match `edb09c5`, and the diff hunk only names it as the context line above the `pending_cap_and_retention` removal. `corrupt_middle_resets` changed through the shared `history` fixture, not its own body. `open_token_exchange_one_use_and_expiry` (auth.rs) and `tags_match_serde` (ts.rs), listed here before rework 1, are unchanged and were removed from the table. `daemon_sources_never_name_orca_writes` and `test_env_resolves_no_orca` are tripwires (2.5).
 
 ### 2.5 Tripwire changes
 
