@@ -1,0 +1,69 @@
+# Assignee start
+
+How an item gets a worker: the agent matrix read from Orca, the start request, `pernix item start` running `orca orchestration worker-start` in the caller, the daemon's start lease, the in-progress item limit, and liveness of open assignments.
+
+Spec: [2026-11-26-assignee-start](../specs/2026-11-26-assignee-start/requirements.md), shipped state in its [closeout](../specs/2026-11-26-assignee-start/closeout.md).
+
+## Components
+
+| Component | Where | Role |
+|---|---|---|
+| Catalog rows | `crates/pernix-orca/src/method.rs`, `schema.rs`, `reader.rs` | Read-only `Method::AgentsInstalled` (socket `preflight.installedAgents`, CLI fallback `orca agent installed --json`) and `Method::ModelCatalog` (socket `agentSession.modelCatalog` with `savedOnly`, one call per installed agent, at most 16). Tier T2b. Strict parsers, row drops counted, per-agent `CatalogMiss` (`Refused`, `Shape`, `Incomplete`, `Unreachable`). Unchanged answers publish nothing. |
+| `Matrix` | `crates/pernix-rules/src/matrix.rs` | Pure data and checks: `source` (`orca`, `agents-only`, `stale`, `unavailable`), agents, per-model `efforts` and display-only `recommended`. `Matrix::check` gates create, edit and start through `P::AgentSet` / `P::ModelSet`. Rules read it via `Board::matrix()`. |
+| Engine matrix | `crates/pernix-engine/src/catalog.rs` | Builds `Core.matrix` from the catalog section on change and on Orca up/down, with the D22 reason. Saves `<data>/agents.json` on changed `orca` builds, loads it as `stale` at start, renames a bad file `.bad-<ms>`. |
+| Start rules | `crates/pernix-rules/src/start.rs`, `restart.rs` | `may_spawn` (foreman only), request and cancel (H and FM), `check_ready`, restart (end open record `failed`, new record, status kept). Any status change clears a pending request. |
+| Start lease | `crates/pernix-engine/src/lease.rs` | In-memory per-item lease, 180 s (`START_LEASE`), token or holder, lazy expiry. Gates `Start` and `Restart` on every route. Empty after a daemon start. |
+| Limit | `crates/pernix-engine/src/limit.rs` | In-progress item limit, `<data>/settings.json` `{"inProgressLimit":n}`, default 3, range 1..=99. Count = items in Specifying or In Progress with an open agent assignment, daemon-wide, plus live leases of other items. It is the model-rules running cap (`Pre::Capacity`, `CapacityFull`, `blocked (capacity)`). |
+| Start route | `crates/pernix-api/src/start.rs` | `POST /api/items/{id}/start`, CLI listener only, phases `check` (rules + lease, returns `StartPlan`), `record` (receipt -> `Start` / `Restart` under the lease), `abort` (CLI failure report, frees the lease). |
+| Matrix and limit routes | `crates/pernix-api/src/routes.rs`, `limit.rs` | `GET /api/agents` (cached JSON per matrix build), `GET`/`PUT /api/limit`. `GET /api/system` carries `agents?` and `inProgress?`. |
+| Writer | `crates/pernix-cli/src/orca_write.rs` | The only `worker-start` caller. Builds the argv, runs it through `spawn::run_inherit` (caller env inherited, stdin null, 150 s kill), checks the receipt shape. `pernixd` cannot link it: no daemon-side crate depends on `pernix-cli` (`crates/pernix-daemon/tests/nospawn.rs`). |
+| CLI start flow | `crates/pernix-cli/src/start.rs` | `pernix item start <id>`: check, prompt file (0600, deleted after), spawn, record or abort. Exit 10 refusal, 20 start failed, 21 started not recorded, 22 limit reached, 5 orca not found. |
+| Liveness | `crates/pernix-engine/src/liveness.rs` | `LiveTracker` joins open agent assignments to Orca worker, terminal and agent rows, fills `Observations` (`waiting: human`, `attention` flags) and serves `liveness` on views. Writes nothing. One attention watch line per (dispatch, reason). |
+
+## Start flow
+
+```mermaid
+sequenceDiagram
+  participant F as foreman (pernix CLI)
+  participant D as pernixd
+  participant O as orca CLI
+  F->>D: POST /api/items/{id}/start {phase: check, capacityOverride?}
+  D->>D: may_spawn, rules (status, preconditions, matrix, limit incl. leases), take lease
+  D-->>F: StartPlan (lease, agent, model?, effort?, repo root, placement, prompt) or refusal (exit 10 / 22)
+  F->>O: orchestration worker-start --spec-file f --agent a [--model m] [--effort e] ... --json
+  O-->>F: receipt {ok, result{dispatchId, taskId, state, terminal}}
+  alt orca missing, failed, timed out, bad receipt
+    F->>D: {phase: abort} -> lease released; exit 5 / 20
+  end
+  F->>D: {phase: record, lease, receipt} key start-<ctx>
+  D->>D: Start or Restart under the lease, lease released
+  D-->>F: Applied (exit 0) | refused or unreachable -> exit 21 + record command
+```
+
+1. **Request.** H (UI or CLI) or FM records `request-start` on a Planned item. The item shows `waiting: foreman` / `start-requested`, and each watcher gets a line ending `| run: pernix item start <id>`. Requests are never blocked by the limit.
+2. **Check.** Only the foreman spawns. The daemon evaluates the T4/T5 row and the matrix, counts the limit including other items' leases, and takes the lease. A second check while the lease is live is refused `AssignmentOpen` ("Start already in progress"), so two concurrent starts give one `worker-start`.
+3. **Spawn.** The CLI runs `worker-start` with the caller's env and `--from` = the caller's verified Orca handle. `--model` only when the agent offers models; `--effort` only with `--model` and only when Orca lists it for that model.
+4. **Record.** The daemon resolves the worktree from the Orca reads (3 s read-now wait) and commits `Start` (Planned -> Specifying or In Progress) with one assignment record. `starting` and `outcome_unknown` receipts are recorded with a warning; `outcome_unknown` raises `attention` at once.
+
+## Matrix modes
+
+| Source | When | Start |
+|---|---|---|
+| `orca` | agents and every agent's catalog fresh | unlisted model or effort refused with the edit fix, exit 10 |
+| `agents-only` | agents read, at least one agent without catalog | that agent starts with `--agent` only |
+| `stale` | Orca down, or last-good file before the first read | stored model passed as-is, no unlisted refusal |
+| `unavailable` | nothing read and no last-good file | any parseable agent passes, `--agent` only |
+
+No matrix state blocks a start. The mode and its reason show in `pernix system`, `pernix agents` and `GET /api/system`. Until a human runs MT-MATRIX-1 on real Orca the model list may be in `agents-only`.
+
+## In-progress limit
+
+- Read by everyone (`pernix limit`, `GET /api/limit`, `Board.inProgress`, `SystemStatus.inProgress`). Set by H (UI or CLI) and FM (CLI) with `pernix limit set <n>` or `PUT /api/limit`. Setting writes no item history, only a daemon log line.
+- `pernix item start` at or above the limit exits 22 and spawns nothing. `--force [--reason <text>]` starts anyway and records `override` of `capacity` with the caller as actor. `--restart` of a counted item is never blocked.
+- The record phase re-checks with its own lease excluded. Refused at the limit there (limit lowered after the check) -> exit 21 with the retry command plus `--force`.
+
+## Limits
+
+- A daemon restart between check and record drops the lease, so a second worker is possible; the later record exits 21.
+- Lease expiry is lazy, so an expired lease can leave a stale `blocked (capacity)` on Planned items until the next rederive.
+- Leases and the `outcome_unknown` mark live in daemon memory only.
