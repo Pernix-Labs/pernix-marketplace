@@ -687,6 +687,40 @@ async fn stream_close_with_unacked_rings_without_other_events() {
     assert!(mentions(&drain(&d, W).await, &id));
 }
 
+/// B1: a ring owed behind an empty job goes out within 2 s with no wake: the lane never sleeps
+/// unbounded while a due time is past.
+#[tokio::test(flavor = "current_thread")]
+async fn owed_ring_behind_empty_job_needs_no_wake() {
+    let (d, s) = started("bell-no-wake", &[W], |_| {});
+    register(&d, W).await;
+    create(&human(&d, &s), "n1", "one-off", "Owed, no wake").await;
+    let core = d.running.as_ref().expect("up").core().expect("core");
+    let lock = || {
+        core.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    {
+        let mut c = lock();
+        c.watch_mut().mute_wake = true;
+        c.watch_mut().skip_job = true;
+    }
+    d.clock.advance(SETTLE);
+    let end = Instant::now() + Duration::from_secs(10);
+    while lock().watch().skip_job {
+        assert!(Instant::now() < end, "the lane never took the due ring");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let skipped = Instant::now();
+    while sends(&d).is_empty() {
+        assert!(
+            skipped.elapsed() < Duration::from_secs(2),
+            "owed ring not sent within 2 s of the empty job"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(to(&sends(&d)[0]), handle(W));
+}
+
 const CHILD_ENV: &str = "PNX_TEST_BELL_CHILD";
 
 /// DA2 scenario, run by [`lane_survives_job_panic`] in a child process so the daemon log is its

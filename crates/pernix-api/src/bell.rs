@@ -19,6 +19,10 @@ use crate::{pool, sleep_or_never};
 /// Lane restart delay after a panic: 1 s doubling to 60 s, reset after a completed ring (DA2).
 const FIRST: Duration = Duration::from_secs(1);
 const CAP: Duration = Duration::from_secs(60);
+/// A due time past and the last job empty: ask again after this, never sleep unbounded (B1).
+const RETRY: Duration = Duration::from_secs(1);
+/// At most one stuck-lane log line per reason per this many ms of the lane clock (B1).
+const QUIET_MS: i64 = 60_000;
 
 /// One ring for the thread: the ring, the cwd-guard roots, where the outcome goes.
 type Job = (Ring, Vec<Box<str>>, oneshot::Sender<Outcome>);
@@ -44,8 +48,10 @@ where
         }
     };
     let mut thread: Option<Sender<Job>> = None;
-    // When the last job came back empty.
+    // When the last job came back empty, and why (`Watch::bell_idle`).
     let mut empty_at = None;
+    let mut why = ("other", None);
+    let mut quiet = Quiet::default();
     loop {
         let now = clock.now();
         let Some(due) = pool(&core, |c| c.bell_due()).await else {
@@ -53,6 +59,13 @@ where
             continue;
         };
         let wait = wait(due, now, empty_at);
+        if wait == Some(RETRY) && due.is_some_and(|d| d <= now) && quiet.ok(why.0, now) {
+            let w = why.1.map(|w| format!(" w{w}")).unwrap_or_default();
+            eprintln!(
+                "pernixd: doorbell: ring due but none taken ({}){w}; retry in 1 s",
+                why.0
+            );
+        }
         if wait != Some(Duration::ZERO) {
             tokio::select! {
                 () = sleep_or_never(wait) => {}
@@ -60,16 +73,20 @@ where
             }
         }
         let now = clock.now();
-        let job = match pool(&core, move |c| c.bell_job(now)).await {
+        let job = match pool(&core, move |c| {
+            c.bell_job(now).ok_or_else(|| c.watch().bell_idle())
+        })
+        .await
+        {
             None => {
                 backoff.fail(&core).await;
                 continue;
             }
-            Some(None) => {
-                empty_at = Some(now);
+            Some(Err(idle)) => {
+                (empty_at, why) = (Some(now), idle);
                 continue;
             }
-            Some(Some(j)) => j,
+            Some(Ok(j)) => j,
         };
         empty_at = None;
         let (w, since, to) = (job.w, job.since, job.ring.to.clone());
@@ -100,15 +117,38 @@ where
     }
 }
 
-/// How long the lane sleeps before its next job; `None` = until a wake. A due time already past
-/// when a job came back empty waits for a wake, not a busy loop.
+/// How long the lane sleeps before its next job; `None` = until a wake, only with no due time.
+/// A due time already past when a job came back empty asks again after `RETRY`: no busy loop,
+/// and no ring left owed if a wake is missed (B1).
 fn wait(due: Option<Millis>, now: Millis, empty_at: Option<Millis>) -> Option<Duration> {
     match due {
         Some(d) if d > now => Some(Duration::from_millis(
             u64::try_from(d.0 - now.0).unwrap_or(0),
         )),
         Some(d) if empty_at.is_none_or(|t| d > t) => Some(Duration::ZERO),
-        _ => None,
+        Some(_) => Some(RETRY),
+        None => None,
+    }
+}
+
+/// Last stuck-lane log time per reason (B1).
+#[derive(Default)]
+struct Quiet(Vec<(&'static str, Millis)>);
+
+impl Quiet {
+    /// Whether to log `why` at `now`: its first time, or `QUIET_MS` after its last line.
+    fn ok(&mut self, why: &'static str, now: Millis) -> bool {
+        match self.0.iter_mut().find(|e| e.0 == why) {
+            Some(e) if now.0.saturating_sub(e.1.0) < QUIET_MS => false,
+            Some(e) => {
+                e.1 = now;
+                true
+            }
+            None => {
+                self.0.push((why, now));
+                true
+            }
+        }
     }
 }
 
@@ -208,14 +248,33 @@ mod tests {
             wait(Some(t(2_000)), t(2_500), Some(t(1_000))),
             Some(Duration::ZERO)
         );
-        // Due was already past at the empty job: wait for a wake, no busy loop.
-        assert_eq!(wait(Some(t(2_000)), t(2_500), Some(t(2_000))), None);
+        // Due was already past at the empty job: ask again in 1 s, never sleep unbounded while
+        // a ring is owed (B1); no busy loop either.
+        assert_eq!(
+            wait(Some(t(2_000)), t(2_500), Some(t(2_000))),
+            Some(Duration::from_secs(1))
+        );
         assert_eq!(wait(Some(t(2_000)), t(2_500), None), Some(Duration::ZERO));
         assert_eq!(
             wait(Some(t(2_000)), t(500), Some(t(400))),
             Some(Duration::from_millis(1_500))
         );
         assert_eq!(wait(None, t(500), None), None);
+    }
+
+    #[test]
+    fn stuck_log_once_per_reason_per_minute() {
+        let mut q = Quiet::default();
+        let got: Vec<bool> = [
+            ("spacing", 0),
+            ("spacing", 59_999),
+            ("other", 1),
+            ("spacing", 60_000),
+        ]
+        .into_iter()
+        .map(|(why, at)| q.ok(why, Millis(at)))
+        .collect();
+        assert_eq!(got, [true, false, true, true]);
     }
 
     #[tokio::test(start_paused = true)]

@@ -184,9 +184,17 @@ pub struct Watch {
     logged: Vec<Box<str>>,
     /// The repo-at-cwd refusal was logged this boot.
     root_logged: bool,
+    /// Why the last `bell_job` returned nothing, and the key it names (B1 lane log).
+    idle: (&'static str, Option<u32>),
     /// Longest single `arm_*` step (gate C2 perf test).
     #[cfg(feature = "seams")]
     pub max_hold: Duration,
+    /// Test seam (B1): `bell_wake` is never notified.
+    #[cfg(feature = "seams")]
+    pub mute_wake: bool,
+    /// Test seam (B1): the next ring `bell_job` would take is skipped, returning nothing.
+    #[cfg(feature = "seams")]
+    pub skip_job: bool,
 }
 
 /// `event: <name>\ndata: <json>\n\n`. A macro: the engine names no `serde` trait.
@@ -679,15 +687,21 @@ impl Watch {
     /// waits for the next Orca change (`park`).
     pub fn bell_job(&mut self, now: Millis) -> Option<(u32, Millis, Ring, Arc<Snapshot>)> {
         self.sweep(now);
+        self.idle = ("other", None);
+        let mut parked = None;
         loop {
             let live = &self.live;
-            let (w, _) = self
+            let Some((w, _)) = self
                 .state
                 .keys
                 .iter()
                 .filter(|(w, k)| !k.human && !live.iter().any(|l| l.key == **w))
                 .filter_map(|(w, k)| Some((*w, due(k).filter(|d| *d <= now)?)))
-                .min_by_key(|x| x.1)?;
+                .min_by_key(|x| x.1)
+            else {
+                self.idle = parked.map_or_else(|| self.why_none(), |w| ("not eligible", Some(w)));
+                return None;
+            };
             let k = self.state.keys.get_mut(&w)?;
             let mb = match &self.snap {
                 Some(snap) if self.up => {
@@ -700,6 +714,11 @@ impl Watch {
             };
             match mb {
                 Ok(mb) if eligible(&k.bell, &mb, now) => {
+                    #[cfg(feature = "seams")]
+                    if std::mem::take(&mut self.skip_job) {
+                        self.idle = ("other", Some(w));
+                        return None;
+                    }
                     k.bell.inflight = true;
                     // The send counts for R4.1 from now, whatever its fold (R1-F3, R1-F4).
                     k.last_ring = Some(now);
@@ -708,9 +727,43 @@ impl Watch {
                     let since = k.bell.since?;
                     return Some((w, since, Ring { to: mb, events }, snap));
                 }
-                _ => k.bell.park = true,
+                _ => {
+                    k.bell.park = true;
+                    parked = Some(w);
+                }
             }
         }
+    }
+
+    /// Why no key was due for `bell_job`: a ring in flight, or the earliest due time still ahead
+    /// (spacing, settle or re-ring gate); else `other`.
+    fn why_none(&self) -> (&'static str, Option<u32>) {
+        let keys = self.state.keys.iter().filter(|(w, k)| {
+            !k.human && k.bell.since.is_some() && !self.live.iter().any(|l| l.key == **w)
+        });
+        if let Some((w, _)) = keys.clone().find(|(_, k)| k.bell.inflight) {
+            return ("in flight", Some(*w));
+        }
+        match keys
+            .filter_map(|(w, k)| Some((*w, due(k)?)))
+            .min_by_key(|x| x.1)
+        {
+            Some((w, _)) => ("spacing", Some(w)),
+            None => ("other", None),
+        }
+    }
+
+    /// Why the last `bell_job` returned nothing, and the key it names.
+    pub fn bell_idle(&self) -> (&'static str, Option<u32>) {
+        self.idle
+    }
+
+    fn wake(&self) {
+        #[cfg(feature = "seams")]
+        if self.mute_wake {
+            return;
+        }
+        self.bell_wake.notify_one();
     }
 
     /// Folds Orca's answer to the ring of key `w` (`rang` op, R3). A send refused because a repo
@@ -753,7 +806,7 @@ impl Watch {
             },
         );
         self.flush(&ops);
-        self.bell_wake.notify_one();
+        self.wake();
     }
 
     /// Lane recovery after a panic (DA2): no send is running. A ring taken but not folded
@@ -771,7 +824,7 @@ impl Watch {
                 b.sends = b.sends.saturating_add(1);
             }
         }
-        self.bell_wake.notify_one();
+        self.wake();
     }
 
     /// Whether stream `sid` is registered (not replaced, stalled or closed).
@@ -857,7 +910,7 @@ impl Watch {
         }
         self.flush(&ops);
         if opened {
-            self.bell_wake.notify_one();
+            self.wake();
         }
     }
 
@@ -1311,7 +1364,7 @@ impl Watch {
         self.flush(&ops);
         self.hit_ops = ops;
         if opened {
-            self.bell_wake.notify_one();
+            self.wake();
         }
     }
 
@@ -1365,7 +1418,7 @@ impl Watch {
         }
         self.flush(&ops);
         if opened {
-            self.bell_wake.notify_one();
+            self.wake();
         }
     }
 
@@ -1455,7 +1508,7 @@ impl Watch {
             }
         }
         if open {
-            self.bell_wake.notify_one();
+            self.wake();
         }
     }
 
@@ -1531,7 +1584,7 @@ impl Watch {
                 b.events = u32::try_from(owed.len()).unwrap_or(u32::MAX);
                 b.owed = owed;
                 (b.blind, b.over) = (over, over);
-                self.bell_wake.notify_one();
+                self.wake();
             }
         }
         self.flush(&ops);

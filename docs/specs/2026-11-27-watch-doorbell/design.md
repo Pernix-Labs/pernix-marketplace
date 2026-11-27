@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-27T13:04:19Z
-updatedAt: 2026-11-27T17:57:28Z
+updatedAt: 2026-11-27T22:37:58Z
 approvedAt: 2026-11-27T13:08:42Z
 ---
 
@@ -311,6 +311,8 @@ Worst case needs every key to drain within each minute and get a new event each 
 Every figure is within the 1 ms lock and 0 allocation targets. The fake-orca in this test has no `send` rule, so each ring ends `Failed(exit)` and logs `pernixd: doorbell w<n>: exit`. The lane figure is spawn plus exit of the fake, not real Orca.
 
 Shipped differently from this design (record-only): see [closeout.md](./closeout.md) section 2.2. In short: `Cli::run_argv` returns `Result<bool, …>` and is `pub(crate)`, the `cli` module is `pub`, `bell::ring` takes the snapshot repo paths as a third argument (DB4 guard), `WatchAck.caughtUp` is a required boolean in TS, the drain sends its `caughtUp` ack as a separate POST after the last burst ack, `bell_due` returns `Millis(0)` for a lazily swept closed stream, a stream close notifies `bell_wake` (R1.3), and C4 allows the one serve site `bell::orca_ring(&p.orca)` in `crates/pernix-api/src/lib.rs`.
+
+Bounded lane wait (record-only, PR #31 review B1): when a due time is already past and the last `bell_job` came back empty, the lane asks again after 1 s instead of waiting for a `bell_wake`, so a missed wake cannot leave a ring owed. This is not polling in the DB9 sense: with no due time the lane still sleeps until a wake and an idle daemon does no work, and the 1 s retry runs only while a ring is due and not taken. Each such retry may log `pernixd: doorbell: ring due but none taken (<reason>) w<n>; retry in 1 s`, at most once per reason per 60 s of the lane clock, where `<reason>` is why `bell_job` returned nothing (`spacing`, `in flight`, `not eligible`, `other`). See [closeout.md](./closeout.md) section 8.
 
 ### K18 allocation budgets (R4.5)
 
