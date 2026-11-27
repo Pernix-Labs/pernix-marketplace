@@ -453,3 +453,61 @@ fn old_effort_values_round_trip_byte_identical() {
         assert_eq!(files(&dir), want, "{v}");
     }
 }
+
+/// R4.2: main-era files carry no `dag` key and load as not materialized, re-save byte-identical
+/// with no backfill, and the sealed one checks `Match`; a file with the key round-trips
+/// byte-identical.
+#[test]
+fn dag_keys_absent_and_round_trip() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let mut repo = open(&s, &main);
+    let staging = s.root.join("staging");
+    let mut buf = Vec::new();
+    for name in ["item-golden", "item-sealed"] {
+        let fixture = Path::new(FIXTURES).join(name);
+        let want = files(&fixture);
+        let state = fs::read_to_string(fixture.join("state.json")).unwrap();
+        assert!(!state.contains("\"dag\""), "{name}: {state}");
+        let (item, _) = load_dir(&fixture, &mut buf).unwrap();
+        assert_eq!(item.dag, None, "{name}");
+        let dir = repo
+            .data_dir()
+            .join(LOGIN)
+            .join("items")
+            .join(item.id.to_string());
+        copy_dir(&fixture, &dir);
+        let sealed = name == "item-sealed";
+        if sealed {
+            assert_eq!(
+                repo.seal_check(item.id, Millis(1)).unwrap().0,
+                SealCheck::Match
+            );
+            continue;
+        }
+        let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+        let t = save_dir(&dir, &got, &mut p, &staging, Millis(9), &mut buf, None).unwrap();
+        assert!(t.paths.is_empty(), "{name} re-save wrote {:?}", t.paths);
+        assert_eq!(files(&dir), want, "{name}");
+    }
+
+    let mut it = rules::fixture(ItemType::Spec, Status::InProgress);
+    it.id = Id::from_raw([0x3f, 0x9a, 0x02, 0xd0, 1]);
+    let mut d = rules::dag(&[("1", true), ("2", false)]);
+    d.coords[1].rework_task = Some(rules::task(9));
+    d.coords[1].rounds.push(pernix_model::Round {
+        sha: rules::sha(5),
+        verify_task: Some(rules::task(8)),
+        verdict: Some(pernix_model::DagVerdict::Reject),
+        at: Millis(70),
+    });
+    it.dag = Some(Box::new(d));
+    repo.create(&it, Millis(30)).unwrap();
+    let dir = repo.item_dir(it.id).unwrap();
+    let want = files(&dir);
+    let (got, mut p) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(got, it);
+    let t = save_dir(&dir, &got, &mut p, &staging, Millis(40), &mut buf, None).unwrap();
+    assert!(t.paths.is_empty(), "re-save wrote {:?}", t.paths);
+    assert_eq!(files(&dir), want);
+}
