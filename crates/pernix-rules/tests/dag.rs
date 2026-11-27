@@ -443,3 +443,64 @@ fn topo_kahn_ties_in_document_order() {
     let order: Vec<&str> = topo(&p).into_iter().map(|i| p.tasks[i].coord).collect();
     assert_eq!(order, ["3"]);
 }
+
+/// F4: a reject on a round after approval reopens the coord (rework branch).
+#[test]
+fn reject_after_approval_reopens_coord() {
+    let mut r = Run::new();
+    r.ok(round("2", 1, None));
+    r.ok(round("1", 1, Some(1)));
+    r.ok(approve("1"));
+    assert!(pernix_rules::dag::dag_complete(&r.item).is_ok());
+    r.ok(round("1", 2, Some(2)));
+    assert_eq!(r.ok(reject("1", Some(10))), 2);
+    assert!(!r.coord("1").approved);
+    assert!(pernix_rules::dag::dag_complete(&r.item).is_err());
+}
+
+/// F4: a reject on a round after approval reopens the coord (escalation branch).
+#[test]
+fn escalating_reject_after_approval_reopens_coord() {
+    let mut r = Run::new();
+    r.ok(round("2", 1, None));
+    for (s, t) in [(1u8, 10u8), (2, 11)] {
+        r.ok(round("1", s, Some(s)));
+        r.ok(reject("1", Some(t)));
+    }
+    r.ok(round("1", 3, Some(3)));
+    r.ok(approve("1"));
+    assert!(pernix_rules::dag::dag_complete(&r.item).is_ok());
+    r.ok(round("1", 4, Some(4)));
+    assert_eq!(
+        verdict_step(&r.item, coord("1"), DagVerdict::Reject, Some("x")).unwrap(),
+        VerdictStep::Escalate { rejects: 3 }
+    );
+    r.ok(reject("1", None));
+    assert!(r.coord("1").escalated.is_some());
+    assert!(!r.coord("1").approved);
+    assert!(pernix_rules::dag::dag_complete(&r.item).is_err());
+}
+
+/// F5: verifier requests over the 16 KiB cap are refused at the rules, nothing changes.
+#[test]
+fn requests_over_cap_refused() {
+    let max = pernix_rules::dag::TEXT_MAX;
+    assert_eq!(max, 16 << 10);
+    let mut r = Run::new();
+    r.ok(round("1", 1, Some(1)));
+    let with = |n: usize| {
+        let mut c = reject("1", Some(10));
+        if let DagCommand::Verdict { requests, .. } = &mut c {
+            *requests = Some("x".repeat(n).into());
+        }
+        c
+    };
+    assert_eq!(
+        r.refused(&as_(), with(max + 1)),
+        RuleError::Text(text::TextError::TooLong {
+            field: text::TextField::Body,
+            max
+        })
+    );
+    assert_eq!(r.ok(with(max)), 2);
+}

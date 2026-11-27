@@ -152,3 +152,19 @@ fn repo_plans_parse() {
     }
     assert!(n > 0);
 }
+
+/// F1: the DAG record title passes the store's title check. A long title is clipped on a
+/// char boundary, a blank one takes the coord.
+#[test]
+fn record_title_fits_store_limit() {
+    let long = "é".repeat(130);
+    let doc = format!("# Tasks\n\n- [ ] 1 {long}\n- [ ] 2\n");
+    let p = parse(&doc);
+    let t = pernix_rules::tasks::record_title(&p.tasks[0]);
+    assert_eq!(t.chars().count(), 120);
+    assert!(long.starts_with(&*t));
+    assert_eq!(&*pernix_rules::tasks::record_title(&p.tasks[1]), "2");
+    for t in &p.tasks {
+        pernix_model::text::check_title(&pernix_rules::tasks::record_title(t)).unwrap();
+    }
+}

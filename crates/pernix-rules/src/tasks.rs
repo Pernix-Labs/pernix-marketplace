@@ -724,3 +724,13 @@ pub fn topo(p: &Parsed<'_>) -> Vec<usize> {
 pub fn coord(t: &Task<'_>) -> Option<Coord> {
     parse_coord(t.coord).ok()
 }
+
+/// Title as the DAG record stores it: clipped to `check_title`'s 120 chars, the coord when
+/// blank. The rendered spec keeps the full title.
+pub fn record_title(t: &Task<'_>) -> Box<str> {
+    let s: String = t.title.trim().chars().take(120).collect();
+    match s.trim_end() {
+        "" => t.coord.into(),
+        s => s.into(),
+    }
+}

@@ -14,7 +14,7 @@ use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{
-    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+    TextError, parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
     parse_repo_key, parse_task_id,
 };
 use pernix_model::wire::{
@@ -1197,7 +1197,7 @@ fn dag_lease_busy_restart_pending_expiry() {
         )),
         DagRefusal::Busy { until }
     );
-    // The holder may check again (its own lease is replaced).
+    // A dry run takes no lease: the holder may run one.
     check(&mut core, id, "k4", mat(true), &as_()).unwrap();
     // Expiry is lazy: at `until` the lease is gone.
     env.advance(until.0 - env.clock.now().0);
@@ -1384,4 +1384,83 @@ fn open_repo(env: &Env, main: &Path) -> pernix_store::Repo {
         crash_at: None,
     };
     pernix_store::Repo::open(&o, env.clock.now()).unwrap().0
+}
+
+/// F1: a task title over 120 chars or empty materializes, records, and the item still loads.
+/// The record clips (or takes the coord); the rendered spec keeps the full title.
+#[test]
+fn long_and_empty_titles_keep_item_loadable() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main);
+    let long = "é".repeat(125);
+    let tasks = format!(
+        "# Tasks\n\n- [ ] 1 {long}\n  - Agent: claude\n  - Files: a.rs\n\
+         - [ ] 2\n  - Agent: claude\n  - Files: b.rs\n"
+    );
+    let id = spec(&mut core, "a", &tasks);
+    materialize(&mut core, id, "m");
+    let v = item(&mut core, id);
+    let clipped: String = long.chars().take(120).collect();
+    assert_eq!(coord_view(&v, "1")["title"], clipped.as_str());
+    assert_eq!(coord_view(&v, "2")["title"], "2");
+    assert!(core.dag_spec(id, c("1"), None).unwrap().contains(&long));
+}
+
+/// F2: one caller's second minting check while its own DAG lease is live is refused `Busy`,
+/// for impl-done on another coord and for materialize; released by the record.
+#[test]
+fn same_holder_second_check_busy() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main);
+    let id = spec(&mut core, "a", TASKS);
+    materialize(&mut core, id, "m");
+    let busy = |r: Result<Value, CoreError>| matches!(refusal(r), DagRefusal::Busy { .. });
+    let s1 = check(&mut core, id, "i1", impl_done("1", 1), &as_()).unwrap();
+    let lease = s1["mint"]["lease"].as_str().unwrap().to_owned();
+    assert!(busy(check(&mut core, id, "i2", impl_done("2", 2), &as_())));
+    assert!(busy(check(&mut core, id, "m2", mat(false), &as_())));
+    let rec = DagRecord::Mint { task: task(50) };
+    record(&mut core, id, "i1r", &lease, rec, &as_()).unwrap();
+    let p = plan_of(&check(&mut core, id, "m3", mat(false), &as_()).unwrap());
+    assert!(busy(check(&mut core, id, "m4", mat(false), &as_())));
+    assert!(busy(check(&mut core, id, "i3", impl_done("2", 2), &as_())));
+    core.dag_abort(
+        id,
+        pernix_engine::lease::LeaseRef::Token(p.lease.as_deref().unwrap()),
+    );
+    check(&mut core, id, "i4", impl_done("2", 2), &as_()).unwrap();
+}
+
+/// F5: the daemon refuses verify-done requests or an impl-done note over 16 KiB; nothing
+/// changes and no lease is taken.
+#[test]
+fn event_text_over_cap_refused() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main);
+    let id = spec(&mut core, "a", TASKS);
+    materialize(&mut core, id, "m");
+    mint(&mut core, id, "i1", impl_done("1", 1), task(50));
+    let before = item(&mut core, id);
+    let big = "x".repeat((16 << 10) + 1);
+    let too_long = |r: Result<Value, CoreError>| {
+        matches!(
+            r,
+            Err(CoreError::Rule(RuleError::Text(TextError::TooLong { .. })))
+        )
+    };
+    let op = verify_done("1", DagVerdict::Reject, Some(&big));
+    assert!(too_long(check(&mut core, id, "v1", op, &as_())));
+    let op = DagOp::ImplDone {
+        coord: c("2"),
+        sha: sha(2),
+        note: Some(big.as_str().into()),
+    };
+    assert!(too_long(check(&mut core, id, "i2", op, &as_())));
+    let after = item(&mut core, id);
+    assert_eq!(after["history"], before["history"]);
+    assert_eq!(after["dag"], before["dag"]);
+    check(&mut core, id, "m2", mat(false), &fm()).unwrap();
 }

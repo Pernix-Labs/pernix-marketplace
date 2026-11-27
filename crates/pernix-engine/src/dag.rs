@@ -14,7 +14,9 @@ use pernix_model::{
     DagCommand, DagCoord, DagRefusal, DagVerdict, DocGate, DocKind, GitSha, IdemKey, IssueLevel,
     Item, ItemId, MaterializeResult, Millis, RuleError, TaskId, VerifyMode, parse_coord,
 };
-use pernix_rules::dag::{RoundStep, VerdictStep, guard, round_step, spec_hash, verdict_step};
+use pernix_rules::dag::{
+    RoundStep, VerdictStep, check_text, guard, round_step, spec_hash, verdict_step,
+};
 use pernix_rules::render::{self, impl_spec, rework_spec, verify_spec};
 use pernix_rules::tasks::{self, FIRST_ISSUES, Parsed, Task};
 
@@ -447,9 +449,8 @@ impl Core {
         self.cfg.entropy.fill(&mut b);
         let token: Box<str> = b.iter().map(|x| format!("{x:02x}")).collect();
         let now = self.now();
-        // The caller's own earlier lease (a crashed run) is replaced; `dag_gate` refused others.
-        self.dag_leases
-            .release(id, LeaseRef::Holder(&a.handle), now);
+        // Any live lease refuses, the caller's own too: one minting run per item (R5.2, R8.6).
+        // A crashed run recovers by abort or expiry.
         let until = self
             .dag_leases
             .take(id, a.handle, token.clone(), now, dur)
@@ -498,6 +499,7 @@ impl Core {
                 DagStep::Plan(self.materialize_plan(slot, &item, actor, dry_run)?)
             }
             DagOp::ImplDone { coord, sha, note } => {
+                check_text(note.as_deref()).map_err(CoreError::Rule)?;
                 match round_step(&item, coord, &sha).map_err(CoreError::Rule)? {
                     RoundStep::Replay { verify_task } => {
                         let outcome = verify_task.map_or(DagOutcome::Approved, |task| {
@@ -703,7 +705,7 @@ impl Core {
             let pick = tasks::pick(t.agent, &self.matrix).map_err(|i| invalid(vec![i]))?;
             coords.push(PlanCoord {
                 coord,
-                title: t.title.into(),
+                title: tasks::record_title(t),
                 spec: spec.into(),
                 deps,
                 pick,

@@ -4,7 +4,7 @@
 use pernix_model::{
     Action, Actor, Coord, DagChange, DagCommand, DagCoord, DagRefusal, DagVerdict, GitSha, Item,
     ItemType, Millis, Op, PreFailure, Role, RoleSet, Round, RuleError, Status, TaskId, VerifyMode,
-    text::check_reason,
+    text::{TextError, TextField, check_reason},
 };
 
 use crate::board::Stamp;
@@ -15,6 +15,9 @@ pub use crate::tasks::topo;
 
 /// Rework rounds before escalation, plus one per override grant (R8.5, R11.1).
 pub const REWORK_CAP: u8 = 2;
+
+/// Cap on verify-done requests and the impl-done note, in bytes.
+pub const TEXT_MAX: usize = 16 << 10;
 
 /// Who runs `pernix spec` (materialize, events): AS or FM.
 pub const DAG_BY: RoleSet = RoleSet::of(Role::AS).with(Role::FM);
@@ -269,6 +272,7 @@ pub fn verdict_step(
         .count();
     let rejects = u8::try_from(rejects).unwrap_or(u8::MAX);
     let cap = REWORK_CAP.saturating_add(c.grants);
+    check_text(requests)?;
     let need_requests = || {
         if requests.is_some_and(|r| !r.trim().is_empty()) {
             Ok(())
@@ -297,6 +301,17 @@ pub fn verdict_step(
                 }
             })
         }
+    }
+}
+
+/// Requests or note over `TEXT_MAX` bytes: `TooLong` (the CLI cap, at the trust boundary).
+pub fn check_text(s: Option<&str>) -> Result<(), RuleError> {
+    match s {
+        Some(s) if s.len() > TEXT_MAX => Err(RuleError::Text(TextError::TooLong {
+            field: TextField::Body,
+            max: TEXT_MAX,
+        })),
+        _ => Ok(()),
     }
 }
 
@@ -461,6 +476,7 @@ pub(crate) fn commit(item: &mut Item, plan: Plan, cmd: DagCommand, st: &Stamp) {
             match step {
                 VerdictStep::Approve => c.approved = true,
                 VerdictStep::Mint { n } => {
+                    c.approved = false;
                     if let Some(task) = rework_task {
                         c.rework = n;
                         c.rework_task = Some(task);
@@ -468,6 +484,7 @@ pub(crate) fn commit(item: &mut Item, plan: Plan, cmd: DagCommand, st: &Stamp) {
                     }
                 }
                 VerdictStep::Escalate { rejects } => {
+                    c.approved = false;
                     c.escalated = Some(st.at);
                     changes.push(DagChange::Escalated { coord, rejects });
                 }

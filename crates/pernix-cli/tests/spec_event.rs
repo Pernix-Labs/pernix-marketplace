@@ -273,3 +273,60 @@ fn one_task_per_round_under_race() {
         .clone();
     assert_eq!(rounds, 1);
 }
+
+/// F2 (R8.6): the same caller's two concurrent impl-done runs on different coords: the second
+/// is refused busy while the first holds the DAG lease, so Orca gets one create only.
+#[test]
+fn same_holder_impl_done_race_one_create() {
+    let (d, fakes, orca, _, id) = materialized("spec-ev-self-race");
+    orca_cfg(
+        &orca,
+        &format!(
+            "sleep-ms 700\n{}",
+            seq(
+                &create_key(&[]),
+                &[
+                    receipt(&d, "task_000000000301"),
+                    receipt(&d, "task_000000000302")
+                ]
+            )
+        ),
+    );
+    let (s1, s2) = (sha(0xc1), sha(0xc2));
+    let one = [
+        "spec",
+        "event",
+        &id,
+        "impl-done",
+        "--coord",
+        "1",
+        "--sha",
+        &s1,
+    ];
+    let two = [
+        "spec",
+        "event",
+        &id,
+        "impl-done",
+        "--coord",
+        "2",
+        "--sha",
+        &s2,
+    ];
+    let env = fm_env(&d, Some(&orca));
+    let home = d.scratch.root.join("home");
+    let (data, f) = (d.data.clone(), fakes.clone());
+    let (first, second) = std::thread::scope(|sc| {
+        let h = sc.spawn(|| run_pernix(&data, &home, &f, &one, &env_ref(&env), b""));
+        std::thread::sleep(Duration::from_millis(400));
+        let o = pernix(&d, &fakes, &two, &env_ref(&env));
+        (h.join().unwrap(), o)
+    });
+    assert_eq!(first.status.code(), Some(0), "{first:?}");
+    assert_eq!(second.status.code(), Some(10), "{second:?}");
+    assert!(
+        String::from_utf8_lossy(&second.stderr).contains("busy"),
+        "{second:?}"
+    );
+    assert_eq!(orca_calls(&orca), [create_key(&[])]);
+}

@@ -34,7 +34,7 @@ use crate::start::scrub;
 use crate::{Env, sig};
 
 /// `verify-done --requests-file` cap.
-pub const REQUESTS_MAX: u64 = 16 << 10;
+pub const REQUESTS_MAX: u64 = pernix_rules::dag::TEXT_MAX as u64;
 /// Standards file cap (D10).
 const STANDARDS_MAX: u64 = 64 << 10;
 
