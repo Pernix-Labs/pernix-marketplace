@@ -13,3 +13,43 @@ run: run_7cd75aac1e4d
 - 2026-11-27T06:12:32Z gate — ask gate_6cc7d2c3e828 on task_0be9ff8fbbb0 (status completed): approve tasks.md (8 tasks)
 - 2026-11-27T06:13:07Z gate — tasks approve (foreman msg_4fbf1ec45f19: condition per-task CARGO_TARGET_DIR for concurrent tasks, record-only Prelude change, no new gate; Verify none on 7, 8 accepted)
 - 2026-11-27T06:13:52Z dag-materialized — 8 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_7cd75aac1e4d/dag-map.json)
+- 2026-11-27T06:27:33Z note — task 1 question msg_06d28434d896: compile-forced out-of-Files edits; Rust ones C-approved; web Covers lists asked to foreman msg_0847aa3d8b5a
+- 2026-11-27T06:27:45Z note — foreman msg_0847aa3d8b5a: web Covers lists in text/*.test.ts granted (compile-forced type-level lists only, listed in closeout); task 1 told yes
+- 2026-11-27T06:28:34Z worker_done — coord 1, sha 98ff6b2, out-of-Files compile-forced edits granted (C + foreman msg_0847aa3d8b5a); MaterializeResult shape is a guess, task 4 owns it
+- 2026-11-27T06:28:34Z verify-minted — coord 1 round 1, task task_515528d16dc5
+- 2026-11-27T06:36:14Z rework-minted — coord 1 round 1, task task_27e4eb3ecf18
+- 2026-11-27T06:43:37Z worker_done — coord 2, sha 548cee4, Decision/Orphan gained WarnUnknown (RK4); tests/support/mod.rs fixture change
+- 2026-11-27T06:43:37Z verify-minted — coord 2 round 1, task task_86bd245bb5a8
+- 2026-11-27T06:43:47Z note — C rule: no merge into the spec checkout while a verifier runs there (verifiers use --worktree current)
+- 2026-11-27T06:45:15Z note — rework-1 done 03133fe (ctx_75f04408d419 disposed); merge + impl-done deferred until verify-2 leaves the spec checkout
+- 2026-11-27T06:46:08Z verdict — coord 2 APPROVE
+- 2026-11-27T06:46:10Z worker_done — coord 1, sha 03133fe, rework 1: parity skip for CmdTag::Dag; pernix-cli tests need --features pernix-engine/seams (pre-existing)
+- 2026-11-27T06:46:11Z verify-minted — coord 1 round 2, task task_4773ac1e223b
+- 2026-11-27T06:46:11Z note — verify-2 notes for closeout/task 4: N2 rework spec puts STANDARDS before REWORK block (old parity, differs from R6.5 wording) -> shipped deviation; N3 submit gate must call plan_check
+- 2026-11-27T06:51:17Z verdict — coord 1 APPROVE
+- 2026-11-27T06:51:17Z note — verify-1 r2 notes: N1 store roundtrip red at spec head until task 3 persists dag (task 3 told); N2 task 6 must remove parity.rs Dag skip; N3 Busy Display ms vs UTC (task 6 CLI text)
+- 2026-11-27T06:52:58Z worker_done — coord 3, sha c99386f, also fixes store roundtrip red from task 2 fixture
+- 2026-11-27T06:52:59Z verify-minted — coord 3 round 1, task task_fd9e5304567c
+- 2026-11-27T06:55:37Z verdict — coord 3 APPROVE
+- 2026-11-27T07:02:32Z note — task 5 q msg_8fc694dfbf2c: forms.rs local rows for worker * granted (O1); pernix-cli clippy/test need --features pernix-engine/seams outside --workspace (pre-existing since #26)
+- 2026-11-27T07:04:35Z worker_done — coord 5, sha 9cb1725, granted extras: forms.rs 3 local rows, parity.rs local worker forms, fixtures.rs scan covers fixtures/dag, fake-orca worktree-rm-removes switch; pernix-cli clippy/test need --features pernix-engine/seams (pre-existing)
+- 2026-11-27T07:04:35Z verify-minted — coord 5 round 1, task task_8fece220b357
+- 2026-11-27T07:07:14Z rework-minted — coord 5 round 1, task task_63d72767689a
+- 2026-11-27T07:09:49Z worker_done — coord 5, sha b301570, rework 1: dispatch id parse, index read error refuses, sweep --worktrees test
+- 2026-11-27T07:09:49Z verify-minted — coord 5 round 2, task task_dcfc01690e59
+- 2026-11-27T07:11:34Z verdict — coord 5 APPROVE
+- 2026-11-27T07:11:34Z note — coord 5 r2 note: malformed-id live row invisible to live-dispatch refusal (theoretical; limit for closeout)
+- 2026-11-27T07:15:00Z worker_done — coord 4, sha 68d485a, parity.rs ROUTES 31->33 red until task 6; Escalated summary carries decide: text; lost tasks re-offered each materialize (shortcut); too-large refusal lacks coord count
+- 2026-11-27T07:15:01Z verify-minted — coord 4 round 1, task task_7c89dc6de436
+- 2026-11-27T07:17:42Z verdict — coord 4 APPROVE
+- 2026-11-27T07:17:42Z note — coord 4 notes for closeout: too-large refusal lacks coord count (deviation); lost tasks outside plan and DAG re-offered each materialize (limit)
+- 2026-11-27T07:51:33Z worker_done — coord 6, sha 0d35715, C: check the C notes sent to task 6 (parity skip removed, route count 33, no double decide:, no record on all-unchanged, Busy UTC, seams dev-dep). Worker reports the phase dag render prints <spec-dir> literally instead of the given spec dir (crates/pernix-rules/src/render.rs, task 2): judge whether R6.4 is met; if not, request the fix (render.rs + golden edit granted). Build fake-gh (cargo build -p pernix-store --features fake --bin fake-gh) and fake-orca before CLI tests.
+- 2026-11-27T07:51:34Z verify-minted — coord 6 round 1, task task_f8e3def2793d
+- 2026-11-27T07:57:46Z rework-minted — coord 6 round 1, task task_abb26ff97168
+- 2026-11-27T07:59:53Z worker_done — coord 6, sha dd057f9, rework 1: R6.4 dag phase render interpolates spec dir
+- 2026-11-27T07:59:53Z verify-minted — coord 6 round 2, task task_8cd96ee158fc
+- 2026-11-27T08:06:41Z rework-minted — coord 6 round 2, task task_d63b80f6caed
+- 2026-11-27T08:08:07Z worker_done — coord 6, sha f8839b5, rework 2: rustfmt only; workspace fmt --check clean
+- 2026-11-27T08:08:08Z verify-minted — coord 6 round 3, task task_a9bb17e3025c
+- 2026-11-27T08:15:24Z verdict — coord 6 APPROVE
+- 2026-11-27T08:15:24Z note — pre-existing flake orca_write::ready_receipt_parses (7ccf461) 1/31; gates need fake-gh build after cleaning pernix-store
