@@ -73,3 +73,6 @@ run: run_7cd75aac1e4d
 - 2026-11-27T10:40:52Z note — winfix 8b0845f merged (cfg(unix) test helpers); Windows cross-clippy green
 - 2026-11-27T11:26:25Z note — Linux CI at e559ce1: link OOM (ld signal 9) and spec_event ctrl_c test hang (procps kill needs '--' for negative pid); fix task_5bace1af7e93; CI worker told to hold for the new head
 - 2026-11-27T11:28:41Z note — killfix 7444eb9 merged (kill -INT -- -pgid, hard deadlines)
+- 2026-11-27T11:29:33Z note — CI evidence at 778f46d held: Mac on battery; asked foreman msg_4addddf78a78
+- 2026-11-27T11:30:03Z note — foreman msg_4addddf78a78: proceed on battery with caffeinate -i -s, pmset batt + sleep checks per job, stop <30% or on sleep; Linux container memory stated
+- 2026-11-27T12:45:40Z note — evidence 778f46d: macOS 30/30 green, Linux 20/20 green (caffeinate 12:04:13-12:34:30 UTC); idle sleep 12:34:35 after job end, no rerun (foreman informed)
