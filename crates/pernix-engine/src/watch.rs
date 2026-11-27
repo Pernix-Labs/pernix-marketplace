@@ -1,4 +1,4 @@
-//! Watch registry inside `Core` (design DW1-DW4, DW7, DW11, "Algorithms"): watcher keys,
+//! Watch registry inside `Core` (design DW1-DW4, DW11, "Algorithms"): watcher keys,
 //! subscriptions, self-exclusion, delivered sets, replay in bounded slices, drains, and the
 //! doorbell cycle per key (doorbell design "Doorbell state machine", "Mailbox").
 

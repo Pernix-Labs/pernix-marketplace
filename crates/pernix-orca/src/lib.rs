@@ -1,4 +1,5 @@
-//! Pernix client for the Orca runtime: the read side (P4). Synchronous; the caller owns the thread.
+//! Pernix client for the Orca runtime: the read side (P4) and the doorbell send (`bell`).
+//! Synchronous; the caller owns the thread.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
