@@ -223,6 +223,7 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(&bin).expect("bin dir");
     let cli = bin.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
     // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+    let _ = std::fs::remove_file(&cli); // a stale link must not become a copy onto itself
     std::fs::hard_link(&built, &cli)
         .or_else(|_| std::fs::copy(&built, &cli).map(drop))
         .expect("link fake-orca");

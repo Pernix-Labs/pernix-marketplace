@@ -70,6 +70,7 @@ impl Env {
         for h in helpers {
             let to = bin.join(format!("{h}{EXE}"));
             // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+            let _ = fs::remove_file(&to); // a stale link must not become a copy onto itself
             fs::hard_link(FAKE, &to)
                 .or_else(|_| fs::copy(FAKE, &to).map(drop))
                 .unwrap();

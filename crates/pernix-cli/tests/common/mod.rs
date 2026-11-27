@@ -27,6 +27,7 @@ pub fn fakes(dir: &Path, personas: &[&str]) {
     for p in personas {
         let to = dir.join(format!("{p}{}", std::env::consts::EXE_SUFFIX));
         // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+        let _ = std::fs::remove_file(&to); // a stale link must not become a copy onto itself
         std::fs::hard_link(&built, &to)
             .or_else(|_| std::fs::copy(&built, &to).map(drop))
             .expect("link fake-tool");

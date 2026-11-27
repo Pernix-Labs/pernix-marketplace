@@ -226,6 +226,7 @@ mod tests {
             );
         let exe = dir.join(format!("orca{}", std::env::consts::EXE_SUFFIX));
         // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
+        let _ = fs::remove_file(&exe); // a stale link must not become a copy onto itself
         fs::hard_link(&built, &exe)
             .or_else(|_| fs::copy(&built, &exe).map(drop))
             .unwrap();
