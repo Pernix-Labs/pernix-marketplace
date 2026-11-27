@@ -908,3 +908,50 @@ fn exit_codes_documented() {
     assert_eq!(code, 2);
     assert!(err.contains("orca CLI not found"), "{err}");
 }
+
+/// G1: an unsettled dispatch whose `worker-show` fails counts as an occupant: dispose and
+/// rm-worktree --abandoned refuse with exit 6 and remove nothing.
+#[cfg(unix)]
+#[test]
+fn occupant_show_failure_refuses() {
+    let fail_d2 = |w: &W| {
+        let cfg = w.odir().join("fake-orca.cfg");
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        let d2 = rule(&show(D2), "worker-show-dispatched.json");
+        let text = text.replace(&format!("{d2}\n"), "");
+        std::fs::write(
+            &cfg,
+            format!("{text}{}\t1\n", d2.strip_suffix("\t0").unwrap()),
+        )
+        .unwrap();
+    };
+    let w = world("occshow");
+    stock(&w);
+    w.rules(&dispose_rules(
+        "worker-show-created-worktree.json",
+        "worker-list.json",
+    ));
+    fail_d2(&w);
+    let (code, out, err) = w.pernix(&["worker", "dispose", D1], &[]);
+    assert_eq!(code, 6, "{out}{err}");
+    assert!(
+        err.contains(&format!("dispose these first: {D2}(unknown)")),
+        "{err}"
+    );
+    assert!(!w.log().contains("worker-release"), "{}", w.log());
+
+    let (w, wt) = rm_world("rmoccshow", true);
+    let cfg = w.odir().join("fake-orca.cfg");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(&cfg, text.replace("list-settled.json", "worker-list.json")).unwrap();
+    fail_d2(&w);
+    let (code, out, err) = w.pernix(&["worker", "rm-worktree", D1, "--abandoned"], &[]);
+    assert_eq!(code, 6, "{out}{err}");
+    assert!(
+        format!("{out}{err}").contains(&format!("dispose these first: {D2}(unknown)")),
+        "{out}{err}"
+    );
+    assert!(wt.is_dir() && ref_exists(&w, "refs/heads/spec-1"));
+    assert!(!w.data.exists(), "archived");
+    assert!(!w.log().contains("worktree rm"), "{}", w.log());
+}

@@ -330,3 +330,78 @@ fn same_holder_impl_done_race_one_create() {
     );
     assert_eq!(orca_calls(&orca), [create_key(&[])]);
 }
+
+/// G3: Ctrl-C (SIGINT to the whole process group) during an event's `task-create`: pernix
+/// outlives the killed child, prints the unknown outcome and the stray-task check, and aborts
+/// the lease so a rerun mints at once.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_during_create_outcome_unknown() {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+    let (d, fakes, orca, _, id) = materialized("spec-ev-ctrl-c");
+    orca_cfg(
+        &orca,
+        &format!(
+            "sleep-ms 5000\n{}",
+            seq(&create_key(&[]), &[receipt(&d, "task_000000000301")])
+        ),
+    );
+    let s = sha(0xd1);
+    let args = [
+        "spec",
+        "event",
+        &id,
+        "impl-done",
+        "--coord",
+        "1",
+        "--sha",
+        &s,
+    ];
+    let env = fm_env(&d, Some(&orca));
+    let home = d.scratch.root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_pernix"))
+        .arg("--data-dir")
+        .arg(&d.data)
+        .args(args)
+        .env_clear()
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("PATH", &fakes)
+        .envs(env_ref(&env))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let log = orca.parent().unwrap().join("fake-orca.log");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("task-create")
+    {
+        assert!(Instant::now() < deadline, "task-create never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let killed = Command::new("/bin/kill")
+        .args(["-INT", &format!("-{}", child.id())])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let o = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(32), "{o:?}");
+    assert!(
+        err.contains("outcome unknown\ncheck: orca orchestration task-list --json"),
+        "{err}"
+    );
+    orca_cfg(
+        &orca,
+        &seq(&create_key(&[]), &[receipt(&d, "task_000000000302")]),
+    );
+    let (code, out, err) = fm_run(&d, &fakes, &orca, &args);
+    assert_eq!(code, 0, "lease kept: {out}{err}");
+}

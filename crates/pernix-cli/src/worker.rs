@@ -191,20 +191,24 @@ impl Ctx<'_> {
     }
 
     fn worktree(&mut self, d: &str) -> Wt {
-        if let Some(w) = self.wts.get(d) {
-            return w.clone();
-        }
-        let w = orca::worker_show(&self.exe, d)
-            .map(|s| Wt {
-                id: s.worktree,
-                action: s.action,
-            })
-            .unwrap_or_default();
-        self.wts.insert(d.into(), w.clone());
-        w
+        self.show_wt(d).unwrap_or_default()
     }
 
-    /// Other unsettled dispatches in worktree `id`, as `d(status) …`.
+    /// `None` when `worker-show` fails; only a successful show is cached.
+    fn show_wt(&mut self, d: &str) -> Option<Wt> {
+        if let Some(w) = self.wts.get(d) {
+            return Some(w.clone());
+        }
+        let w = orca::worker_show(&self.exe, d).map(|s| Wt {
+            id: s.worktree,
+            action: s.action,
+        })?;
+        self.wts.insert(d.into(), w.clone());
+        Some(w)
+    }
+
+    /// Other unsettled dispatches in worktree `id`, as `d(status) …`; one whose show fails
+    /// counts as `d(unknown)`, so a failed read refuses the removal.
     fn occupants(&mut self, d: &str, id: &str) -> String {
         let rows: Vec<Row> = self.workers.clone();
         let mut out = Vec::new();
@@ -212,8 +216,12 @@ impl Ctx<'_> {
             .iter()
             .filter(|r| &*r.dispatch != d && !settled(&r.status))
         {
-            if self.worktree(&r.dispatch).id.as_deref() == Some(id) {
-                out.push(format!("{}({})", r.dispatch, scrub(&r.status)));
+            match self.show_wt(&r.dispatch) {
+                None => out.push(format!("{}(unknown)", r.dispatch)),
+                Some(w) if w.id.as_deref() == Some(id) => {
+                    out.push(format!("{}({})", r.dispatch, scrub(&r.status)));
+                }
+                Some(_) => {}
             }
         }
         out.join(" ")

@@ -1044,6 +1044,8 @@ fn event(
                 let _ = writeln!(err, "orca not found: install Orca or put orca on PATH");
                 return Local::Local.code();
             };
+            // Ctrl-C reaches the child too: survive it so the outcome is reported and the lease aborted.
+            let _ = sig::install();
             let task = match create(&exe, &spec, &[], env) {
                 Ok(t) => t,
                 Err(e) => {
