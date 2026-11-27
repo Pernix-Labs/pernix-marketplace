@@ -212,6 +212,10 @@ Web today renders these through the generic arms in `web/src/text/rules.ts` (e.g
 - **DV27.** CI fix after task 17 (E1): test helpers hard-link the built fake binary instead of copying it, and copy only if linking fails, so no write fd exists at exec (ETXTBSY). The stale destination is removed first (E3). Sites: `crates/pernix-cli/src/orca_write.rs` `fake()`, `crates/pernix-cli/tests/common/mod.rs::fakes`, `crates/pernix-daemon/tests/support/mod.rs::fake_orca`, `crates/pernix-store/tests/credentials.rs` `Env::new`. Commits `85d684c`, `c23e138`. `crates/pernix-orca/tests/support/mod.rs::fake_cli` keeps its probe-exec retry. The `pernixd` copy in `Svc::with_orca` stays a copy because `svc_install.rs` overwrites it.
 - **DV28.** CI fix after task 17 (E2): `crates/pernix-orca/src/bin/fake-orca.rs` declares `mode` as `mut` only under `#[cfg(unix)]`. Unix behaviour is unchanged. Commit `4285862`.
 - **DV29.** R9.5 test is `crates/pernix-api/src/lib.rs::protocol_stays_2`, not `crates/pernix-cli/tests/version.rs` (design "Requirement to test" R9.5): that file has no protocol check.
+- **DV30.** Independent review round 1, F1: a rederive whose noted open assignments move the in-progress count rederives every Planned item once more, so on boot or a rescan a Planned item scanned before an open In Progress item gets `blocked (capacity)` (`crates/pernix-engine/src/core.rs` `rederive`). Test `crates/pernix-engine/tests/limit.rs::boot_planned_before_open_is_capacity_blocked`, red first. Commit `bacb2d9`.
+- **DV31.** Independent review round 1, F2: the start check stores the item's agent and model on the lease and the record phase records those, so an agent/model edit during the lease window does not change the recorded assignment. Effort is not stamped: `start_record` never records effort. Test `crates/pernix-engine/tests/limit.rs::record_keeps_model_of_the_check`, red first. Commit `5bd6724`.
+- **DV32.** Independent review round 1, F3: a socket timeout on one agent's `modelCatalog` marks the remaining agents `Unreachable` without another call, without marking the socket failed (`crates/pernix-orca/src/reader.rs` `read_models`). Test `crates/pernix-orca/tests/catalog.rs::timeout_skips_the_remaining_agents`, red first. Commits `1012c9c`, `233d4a2` (rustfmt).
+- **DV33.** Independent review round 1, F4: child stderr is kept up to 1 MiB (`crates/pernix-cli/src/spawn.rs`), echoed Orca text is cut at 4 KiB and marked `[truncated]` before the scrub, and the scrub treats `[A-Za-z0-9_-]` as one run, keeping a bare uuid or `term_<uuid>` handle (C ruling O2) (`crates/pernix-cli/src/start.rs`). Tests `spawn::tests::stderr_drain_is_capped`, `start::tests::echoed_orca_text_is_clipped`, `start::tests::scrub_hides_dashed_tokens` (red first), `start::tests::scrub_keeps_handles_and_uuids` (guard, green before). `scrub_hides_token_runs_only` updated: `ghp_<token>` now redacts whole. Independent review round 2: the clip ran before the scrub, so a token straddling the cut kept a short run; the scrub now runs first. Test `start::tests::token_at_the_cut_is_hidden`, red first (its first cut built a 41-char token and failed on its own length check; fixed in `e779d47`, then red on the old order at the no-token assert). Commits `bd5926b`, `b559759`, `e779d47`.
 
 ### 3.2 Rev 3 rule change
 T4/T5 "agent and model set" passes without a model for an agent that offers no model choice (C1 rev 3).
@@ -252,14 +256,15 @@ T4/T5 "agent and model set" passes without a model for an agent that offers no m
 - **L16 (RK13).** `lastError` type is unknown: printed as a string, else compact JSON.
 - **L17.** Test only: the copy fallback in the four DV27 helpers (e.g. `crates/pernix-cli/src/orca_write.rs:229-232`) can still hit ETXTBSY when scratch and target sit on different filesystems (`hard_link` fails with EXDEV), and can truncate the built binary if `remove_file` fails (Windows exe in use) and the copy lands on its own hard link.
 - **L18.** `design/screens/board/build/notes.py:37` (running cap 2 per repo) and `:114` (agent matrix shipped with the plugin, efforts low, medium, high) still describe the pre-branch state; left for a later design refresh (C ruling, no edit, no re-export).
+- **L19.** Orca may create the worker just after the 150 s kill; the abort releases the lease, so another check can start a second worker for the item; MT-START covers the manual check (review round 1 F5, not fixed by C ruling: design D4).
 
 ## 6. CI evidence
 
-Head `c23e138970a7c344ffb92f0a661b016fbc1eb1b8` (after the DV27 and DV28 fixes), run 2026-11-27 in a clean detached worktree (macOS) and a clone of that sha in `ubuntu:24.04` as non-root user `ci`. Scratch HOME, own scratch `CARGO_TARGET_DIR` per concurrent run, env scrubbed of `CLAUDE_CONFIG_DIR` and `ORCA_*`, `PATH` without any `orca`, `opencode`, `agy` or `claude`, every step under `timeout` (cargo test 3600 s, others 1800 s), macOS under `caffeinate -s`. Cargo test steps run with `--no-fail-fast` for complete totals. GitHub macOS jobs not rerun (refused). The previous evidence (head `5f32b91`) found E1 and E2 below.
+Head `e779d47ba2964f90fd063874cecca628a7fcecf9` (after the review round 1 and round 2 fixes, DV30-DV33), run 2026-11-27 in a clean detached worktree (macOS) and a clone of that sha in `ubuntu:24.04` as non-root user `ci`. Scratch HOME, own scratch `CARGO_TARGET_DIR` per run, env scrubbed of `CLAUDE_CONFIG_DIR` and `ORCA_*`, `PATH` without any `orca`, `opencode`, `agy` or `claude`, every step under `timeout` (cargo test 3600 s, others 1800 s or 600 s), macOS under `caffeinate -s`. macOS ran first and Linux started after it ended, so no test steps overlapped (E4). Cargo test steps run with `--no-fail-fast` for complete totals. GitHub macOS jobs not rerun. A macOS run at `b559759` failed only `crates/pernix-cli/src/start.rs::start::tests::token_at_the_cut_is_hidden` (test bug, see DV33), so the run was repeated at `e779d47`, and an earlier run at `233d4a2` was stopped for the round 2 fix.
 
 Tools. macOS: Darwin 27.2.0 arm64 (macOS 27.2.1), cargo/rustc 1.100.0, cargo-deny 0.20.2, node v22.18.0, pnpm 12.18.0 (corepack cache binary). Linux: Ubuntu 24.04.5 LTS aarch64 (linuxkit 7.0.14), cargo/rustc 1.100.0, cargo-deny 0.20.2, node v22.18.0, jq 1.7, git 2.43.0.
 
-Totals at `c23e138`. macOS: `cargo test --workspace` 150 suites, 1592 passed, 0 failed, 5 ignored (quiet rerun, see E4). `--all-features` 151 suites, 1616 passed, 0 failed, 7 ignored. `-p pernix-orca --all-features` 16 suites, 243 passed. vitest 1177 passed, e2e 820 passed and 78 skipped, e2e:daemon 12 passed and 1 skipped. Linux: `cargo test --workspace` 150 suites, 1593 passed, 0 failed, 4 ignored. `--all-features` 151 suites, 1617 passed, 0 failed, 6 ignored. `-p pernix-orca --all-features` 16 suites, 244 passed. node 286 tests, 285 pass, 0 fail, 1 skipped.
+Totals at `e779d47`. macOS: `cargo test --workspace` 150 suites, 1600 passed, 0 failed, 5 ignored. `--all-features` 151 suites, 1624 passed, 0 failed, 7 ignored. `-p pernix-orca --all-features` 16 suites, 244 passed. vitest 1177 passed, e2e 820 passed and 78 skipped, e2e:daemon 12 passed and 1 skipped. Linux: `cargo test --workspace` 150 suites, 1601 passed, 0 failed, 4 ignored. `--all-features` 151 suites, 1625 passed, 0 failed, 6 ignored. `-p pernix-orca --all-features` 16 suites, 245 passed. node 286 tests, 285 pass, 0 fail, 1 skipped. Summed: macOS 3468 cargo passed, 2009 web passed; Linux 3471 cargo passed, 285 node passed; 0 failed anywhere.
 
 ### 6.1 macOS (cargo, web, embed jobs)
 
@@ -271,11 +276,10 @@ Totals at `c23e138`. macOS: `cargo test --workspace` 150 suites, 1592 passed, 0 
 | 4 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | `Finished` |
 | 5 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | `Finished` |
 | 6 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | `Finished` |
-| 7-9 | fake builds: `fake-orca`; `fake-gh`, `fake-credential-helper`; `pernix-cli --features fake --bins` | 0 | `Finished` |
-| 10 | `cargo test --workspace --locked --no-fail-fast` | **101** | 1591 passed, **1 failed** (`crates/pernix-cli/tests/login.rs::slow_gh_outlasts_the_request_timeout`, `no answer within 1s`), run beside the Linux job (E4), 771 s |
-| 10r | same, rerun with the machine otherwise idle | 0 | 150 suites, 1592 passed, 0 failed, 5 ignored |
-| 11 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 151 suites, 1616 passed, 0 failed, 7 ignored (821 s) |
-| 12 | `cargo test -p pernix-orca --all-features --locked` | 0 | 16 suites, 243 passed |
+| 7-9 | fake builds: `fake-orca`; `pernix-store --features fake --bins`; `pernix-cli --features fake --bins` | 0 | `Finished` |
+| 10 | `cargo test --workspace --locked --no-fail-fast` | 0 | 150 suites, 1600 passed, 0 failed, 5 ignored (701 s) |
+| 11 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 151 suites, 1624 passed, 0 failed, 7 ignored (714 s) |
+| 12 | `cargo test -p pernix-orca --all-features --locked` | 0 | 16 suites, 244 passed (24 s) |
 | 13 | `cargo deny --locked check advisories licenses bans` + both `deny-pure.toml` bans checks | 0 | `advisories ok, bans ok, licenses ok`, `bans ok`, `bans ok` |
 | 14 | `cargo xtask gen-ts` + `git diff --exit-code web/src/api` + no untracked | 0 | clean |
 | 15 | `pnpm install --frozen-lockfile` + `git diff --exit-code pnpm-lock.yaml` | 0 | lockfile untouched |
@@ -294,24 +298,23 @@ Totals at `c23e138`. macOS: `cargo test --workspace` 150 suites, 1592 passed, 0 
 
 | # | Command | Exit | Last lines |
 |---|---|---|---|
-| 1 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 286 tests, 285 pass, 0 fail (1 skipped) |
+| 1 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 286 tests, 285 pass, 0 fail (1 skipped), 340 s |
 | 2 | `node scripts/build.mjs --check` | 0 | |
 | 3 | `sh scripts/install.sh --check-tools` | 0 | |
 | 4-5 | `sh -n scripts/install.sh`, `sh -n src/pernix/bin/pernix-bootstrap` | 0 | |
 | 6 | `cargo fmt --all --check` | 0 | |
 | 7-11 | the five clippy steps of 6.1 #2-#6 | 0 | `Finished` |
 | 12-14 | fake builds | 0 | `Finished` |
-| 15 | `cargo test --workspace --locked --no-fail-fast` | 0 | 150 suites, 1593 passed, 0 failed, 4 ignored (693 s) |
-| 16 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 151 suites, 1617 passed, 0 failed, 6 ignored (708 s) |
-| 17 | `cargo test -p pernix-orca --all-features --locked` | 0 | 16 suites, 244 passed |
+| 15 | `cargo test --workspace --locked --no-fail-fast` | 0 | 150 suites, 1601 passed, 0 failed, 4 ignored (689 s) |
+| 16 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 151 suites, 1625 passed, 0 failed, 6 ignored (749 s) |
+| 17 | `cargo test -p pernix-orca --all-features --locked` | 0 | 16 suites, 245 passed (22 s) |
 | 18 | `cargo deny` (3 checks) | 0 | ok |
 | 19 | `cargo xtask gen-ts` diff | 0 | clean |
 | 20 | `git status --porcelain` | 0 | clean |
-| P | `cargo test -q --locked -p pernix-cli --lib`, 20 runs in a row (after the `fake-orca` build) | 0 | 20 of 20 runs `91 passed; 0 failed` (E1 proof) |
 
 ### 6.3 Windows
 
-Cross-clippy only (no Windows host): `cargo clippy --keep-going --workspace --all-targets [--all-features] --locked --target x86_64-pc-windows-msvc -- -D warnings` on macOS, exit 0 both times, no error. Windows tests and web not run.
+Cross-clippy only (no Windows host): `cargo clippy --keep-going --workspace --all-targets [--all-features] --locked --target x86_64-pc-windows-msvc -- -D warnings` on macOS at `e779d47`, exit 0 both times, no error. Windows tests and web not run.
 
 ### 6.4 Findings
 
@@ -319,4 +322,4 @@ Cross-clippy only (no Windows host): `cargo clippy --keep-going --workspace --al
 - **E2.** Fixed (DV28). Windows cross-clippy unused `mut` in `crates/pernix-orca/src/bin/fake-orca.rs:30`. Cross-clippy exit 0 at `c23e138`.
 - **E3.** The first DV27 cut (`85d684c`) truncated `target/debug/fake-orca` to 0 bytes on Linux. `fake_orca()` in `crates/pernix-daemon/tests/support/mod.rs` runs twice on one scratch dir, and the copy fallback copied the binary onto its own hard link. Later `fake-orca` execs failed with `Exec format error` (39 failures). `crates/pernix-orca/tests/smoke.rs::fake_cli_runs_at_once_while_other_threads_fork` hung: its panic skipped `stop`, so its fork threads never ended. Fixed in `c23e138`. That test alone with `timeout 300` passes at `c23e138` (1.34 s) and at `5f32b91` (1.50 s).
 - **E4.** `crates/pernix-cli/tests/login.rs::slow_gh_outlasts_the_request_timeout` failed in both macOS step 10 runs that overlapped the Linux job (`no answer within 1s`, exit 3). It passed 5 of 5 alone and in the idle rerun (10r). It is load-sensitive (1 s `--timeout` vs a 1.5 s fake `gh`) and is not caused by the fixes.
-- **E5.** No other failure. `crates/pernix-daemon/tests/watch_perf.rs::board_arm_holds_and_item_show_latency` passed in every run.
+- **E5.** Earlier E1-E4 were found at `5f32b91` and `c23e138`. At `e779d47` no step failed and nothing was rerun. `crates/pernix-cli/tests/login.rs::slow_gh_outlasts_the_request_timeout` (E4) and `crates/pernix-daemon/tests/watch_perf.rs::board_arm_holds_and_item_show_latency` passed in every run. The 8 new cargo tests since `c23e138` (DV30-DV33) account for the higher totals.
