@@ -94,6 +94,9 @@ pub struct Bell {
     /// In memory: nothing to send until the next Orca change (no mailbox, or nothing more to
     /// this one).
     pub park: bool,
+    /// In memory: `owed` overflowed after the last drain's marker, so `caughtUp` keeps `blind`
+    /// (R2-F1).
+    pub over: bool,
 }
 
 impl PartialEq for Bell {

@@ -337,6 +337,7 @@ fn owe(k: &mut Key, w: u32, id: EventIdent, now: Millis, ops: &mut Vec<Op<'_>>) 
     b.events = b.events.saturating_add(1);
     if b.owed.len() >= OWED {
         b.blind = true;
+        b.over = true;
     } else {
         if b.owed.capacity() == 0 {
             b.owed.reserve_exact(OWED);
@@ -1155,9 +1156,13 @@ impl Watch {
         }
         if live.drain {
             out.push(state_frame(&WatchState::CaughtUp));
-            let gone = Gone::of(live);
+            let (w, gone) = (live.key, Gone::of(live));
             self.live.retain(|l| l.sid != sid);
             self.ended(vec![gone], now);
+            // Overflow so far is pre-marker, which `caughtUp` covers (R2-F1).
+            if let Some(k) = self.state.keys.get_mut(&w) {
+                k.bell.over = false;
+            }
         }
         self.held(t0);
         out
@@ -1440,9 +1445,13 @@ impl Watch {
                 && let Ok(mb) = mailbox_with(k, snap, terms, &mut |f, v| {
                     log_unknown(logged, f, v);
                 })
-                && mb != *to
             {
-                k.bell.sends = 0;
+                // Back on `to` after a flap: its sends this cycle count again (R2-F3).
+                k.bell.sends = if mb == *to {
+                    k.bell.tried.iter().find(|t| t.0 == mb).map_or(0, |t| t.1)
+                } else {
+                    0
+                };
             }
         }
         if open {
@@ -1506,8 +1515,9 @@ impl Watch {
         if k.bell.since.is_some() {
             let mut owed = std::mem::take(&mut k.bell.owed);
             owed.retain(|id| !k.is_delivered(id.item, &id.key, id.group));
+            let over = k.bell.over;
             if caught {
-                k.bell.blind = false;
+                k.bell.blind = over;
             }
             if !k.bell.blind && owed.is_empty() {
                 put(&mut self.state, &mut ops, Op::Quiet { w, at: None });
@@ -1520,6 +1530,7 @@ impl Watch {
                 start_cycle(b, w, now, &mut ops);
                 b.events = u32::try_from(owed.len()).unwrap_or(u32::MAX);
                 b.owed = owed;
+                (b.blind, b.over) = (over, over);
                 self.bell_wake.notify_one();
             }
         }

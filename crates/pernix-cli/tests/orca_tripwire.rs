@@ -71,8 +71,9 @@ fn test_env_resolves_no_orca() {
         pernix_orca::resolve_cli(Some(&path), Some(home.as_os_str())),
         pernix_orca::resolve_cli(None, None)
     );
-    // The daemon of that harness: its Orca child env (reader fallback, doorbell) resolves
-    // nothing either (watch-doorbell R10.2).
+    // The daemon of that harness: its Orca child env (reader fallback, doorbell) adds no
+    // `orca`, and its Opts configure the scratch fake, so nothing falls back to the app bundle
+    // (watch-doorbell R10.2).
     common::support::assert_harness_resolves_no_orca(&d);
 
     // The spec and worker commands in that harness, without the injection: the local error

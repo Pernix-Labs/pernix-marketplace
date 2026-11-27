@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-27T13:04:19Z
-updatedAt: 2026-11-27T17:20:52Z
+updatedAt: 2026-11-27T17:57:28Z
 approvedAt: 2026-11-27T13:08:42Z
 ---
 
@@ -151,6 +151,8 @@ pub struct Bell {
 Per cycle per mailbox: <= 2 sends (first + one re-ring). Per key: <= 1 send per 60 s. No other path sends.
 
 **Review r1 note (record-only, no requirement changed).** R1-F1: the 60 s spacing reads a key-level `last_ring` (the last send of any cycle), not `sent_at`. `last_ring` survives `quiet` and restarts: a rewrite writes it as `quiet {w, at}`. The due time is `max(since + 2 s, last_ring + 60 s)` for the first send of a cycle. R1-F2: `Bell.tried` holds each mailbox rung this cycle (at most 4) with its send count and a not-found mark. "eligible" also checks the target mailbox's entry, so `sends < 2` and "not NotFound" hold per mailbox even when the mailbox flaps. See closeout.md section 6.
+
+**Review r2 note (record-only, no requirement changed).** R2-F1: DB8's "clears `blind`" applies to overflow before the drain's marker only. An in-memory `over` flag, reset at the drain's `arm_finish`, keeps `blind` through `caughtUp` for an overflow after the marker. R2-F2: every daemon test configures `orca_cli` under the scratch root (asserted in the harness), because `resolve` with no configured path also finds `/Applications/Orca.app`. See closeout.md section 7.
 
 ### Mailbox (R2.3, R2.4, R2.5)
 

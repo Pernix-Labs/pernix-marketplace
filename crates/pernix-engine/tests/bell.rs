@@ -992,3 +992,47 @@ fn two_ignored_sends_then_silence() {
     let r = arm(&mut c, &[], false);
     assert_eq!(idents(&r.replay).len(), 2, "{:?}", r.replay);
 }
+
+/// R2-F1: a drain replays 64+ lines, so `owed` is full with pre-marker ids; an event after the
+/// marker still opens a new cycle at `caughtUp` and rings (R1.1).
+#[test]
+fn post_marker_event_after_full_owed_rings() {
+    let (env, mut c, it, w) = setup();
+    env.set(T0 + 5_000);
+    for i in 0..70 {
+        human_title(&mut c, it, &format!("owed{i}"));
+    }
+    let d = arm(&mut c, &[], true);
+    assert_eq!(idents(&d.replay).len(), 70);
+    env.set(T0 + 6_000);
+    human_title(&mut c, it, "after");
+    env.set(T0 + 7_000);
+    ack(&mut c, d.sid, &idents(&d.replay), false);
+    ack(&mut c, d.sid, &[], true);
+    assert_eq!(since(&c, w), Some(Millis(T0 + 7_000)));
+    assert!(ring(&mut c, T0 + 7_000 + SETTLE, Outcome::Accepted).is_some());
+    // Only a completed drain ends it: a stream ack to head does not (the event overflowed).
+    let r = arm(&mut c, &[], false);
+    assert_eq!(idents(&r.replay).len(), 1, "{:?}", r.replay);
+}
+
+/// R2-F3: the mailbox flaps away and back within the 60 s spacing; the 30 min re-ring to the
+/// first mailbox still comes with no further Orca change (R4.2).
+#[test]
+fn mailbox_flap_back_keeps_rering() {
+    let (env, mut c, it, _) = setup();
+    env.set(T0 + 5_000);
+    human_title(&mut c, it, "owed");
+    let s = T0 + 5_000 + SETTLE;
+    assert_eq!(ring(&mut c, s, Outcome::Accepted), Some((A.into(), 1)));
+    env.set(s + 30_000);
+    orca(&mut c, true, vec![row_a()], vec![coordinator("run_c1")]);
+    env.set(s + 40_000);
+    orca(&mut c, true, vec![row_a()], vec![]);
+    assert!(job(&mut c, s + MIN).is_none());
+    assert_eq!(c.bell_due(), Some(Millis(s + 30 * MIN)));
+    assert_eq!(
+        ring(&mut c, s + 30 * MIN, Outcome::Accepted),
+        Some((A.into(), 1))
+    );
+}

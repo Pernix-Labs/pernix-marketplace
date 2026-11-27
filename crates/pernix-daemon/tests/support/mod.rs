@@ -239,8 +239,9 @@ pub fn no_orca_path(path: &OsStr) -> OsString {
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
-/// The daemon harness's Orca child env resolves no `orca` of its own: none on its `PATH`, none
-/// under its `HOME`, so a resolve finds only what the machine has outside the harness.
+/// The daemon harness's Orca child env puts no `orca` on its `PATH` or under its `HOME`, and
+/// its Opts name the scratch fake (R10.2). A resolve with no configured path would still find
+/// `/Applications/Orca.app` on a dev Mac, so the configured path is what keeps it unrun.
 pub fn assert_harness_resolves_no_orca(d: &Daemon) {
     let opts = d.opts();
     let env = &opts.engine.orca.cli_env.0;
@@ -256,9 +257,17 @@ pub fn assert_harness_resolves_no_orca(d: &Daemon) {
             );
         }
     }
-    assert_eq!(
-        pernix_orca::resolve_cli(path.as_deref(), home.as_deref()),
-        pernix_orca::resolve_cli(None, None)
+    assert_scratch_orca(&opts, &d.scratch.root);
+}
+
+/// Every daemon test's Opts configure an `orca` CLI under the scratch root, so `resolve` never
+/// falls back to the machine's (R10.2, R2-F2).
+fn assert_scratch_orca(opts: &Opts, root: &Path) {
+    let cli = opts.engine.orca.orca_cli.as_deref();
+    assert!(
+        cli.is_some_and(|p| p.starts_with(root)
+            && !p.components().any(|c| c == std::path::Component::ParentDir)),
+        "daemon test orca_cli {cli:?} is not under {root:?}"
     );
 }
 
@@ -422,6 +431,10 @@ impl Daemon {
         std::fs::create_dir_all(&fixtures).expect("fixtures dir");
         let fake = FakeRuntime::start(&fixtures);
         let orca_cli = fake_orca(&scratch.root);
+        assert!(
+            orca_cli.is_file() && orca_cli.starts_with(&scratch.root),
+            "fake orca {orca_cli:?}"
+        );
         let data = scratch.root.join("data");
         seed_matrix(&data, &fixtures);
         let gh_dir = scratch.root.join("gh");
@@ -496,7 +509,7 @@ impl Daemon {
                 (k, v)
             })
             .collect();
-        Opts {
+        let opts = Opts {
             engine: Config {
                 data: DataDir(self.data.clone()),
                 cap: 2,
@@ -518,7 +531,9 @@ impl Daemon {
             ack_hook: self.ack_hook.clone(),
             starts_at_login: None,
             web: self.web,
-        }
+        };
+        assert_scratch_orca(&opts, &self.scratch.root);
+        opts
     }
 
     pub fn start(&mut self) -> &Running {

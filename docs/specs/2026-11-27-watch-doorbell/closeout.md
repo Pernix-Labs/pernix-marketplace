@@ -41,6 +41,8 @@ Every test name below was confirmed with `grep -E 'fn <name>\b'` in its file at 
 | R4.1-R4.3 | `spacing_60s`, `rering_once_at_30min`, `two_ignored_sends_then_silence` | `crates/pernix-engine/tests/bell.rs` |
 | R4.1, R1.7 | `spacing_60s_across_cycles`, `spacing_60s_across_restart` (review R1-F1) | `crates/pernix-engine/tests/bell.rs` |
 | R3.3, R3.5, R4.3 | `mailbox_flap_bounded` (review R1-F2) | `crates/pernix-engine/tests/bell.rs` |
+| R1.1, R1.5 | `post_marker_event_after_full_owed_rings` (review R2-F1) | `crates/pernix-engine/tests/bell.rs` |
+| R4.2, R3.5 | `mailbox_flap_back_keeps_rering` (review R2-F3) | `crates/pernix-engine/tests/bell.rs` |
 | R1.5, R4.1 | `fold_from_previous_cycle_ignored` (review R1-F3) | `crates/pernix-engine/tests/bell.rs` |
 | R4.2, R4.3 | `fold_panic_waits_for_rering` (review R1-F4) | `crates/pernix-daemon/tests/bell.rs` |
 | R4.4 | `ring_cost_1_8_32_keys` (figures in design.md "Cost" and section 5) | `crates/pernix-daemon/tests/bell_perf.rs` |
@@ -77,7 +79,7 @@ Every test name below was confirmed with `grep -E 'fn <name>\b'` in its file at 
 | R9.3 | No test: no hand-written web file reads a changed type. Gate steps typecheck, lint, test and build pass (section 5, rows 19-22) | section 5 |
 | R10.1 | No test: procedure. Every task ran with scratch HOME, scratch data dirs and the scrubbed env; the gate procedure is in section 5 | section 5 |
 | R10.2 | `test_env_resolves_no_orca` | `crates/pernix-cli/tests/orca_tripwire.rs` |
-| R10.2 | `daemon_harness_resolves_no_orca` | `crates/pernix-daemon/tests/bell.rs` |
+| R10.2 | `daemon_harness_resolves_no_orca` (reworked for review R2-F2: runs on every host) | `crates/pernix-daemon/tests/bell.rs` |
 | R10.3 | `every_fixture_is_sanitized` (now scans `fixtures/bell`) | `crates/pernix-orca/tests/fixtures.rs` |
 | R10.4 | the rows above | – |
 | R10.5 | No test: procedure (section 5: `timeout -k 30` on every step, `cargo clean -p` of every member, fresh scratch `CARGO_TARGET_DIR`) | section 5 |
@@ -284,3 +286,12 @@ Changed existing tests: `crates/pernix-engine/tests/journal.rs::bell_ops_round_t
 
 Release `bell_perf` after the fixes: the first run failed with a 32-key lock max of 4.67 ms (mean 203 µs) while the host load average was about 4. Two reruns passed, with 32-key lock max 278 µs and 120 µs and mean 54 µs and 50 µs, inside the design.md "Cost" figures.
 
+## 7. Review round 2
+
+Fixes for [review-r2.md](./review-r2.md). R2-F1 and R2-F3 each have a test that failed before the fix and passes after it.
+
+- **R2-F1.** `Bell.over` (in memory) marks an `owed` overflow. A drain's `arm_finish` clears it after the stream's sent lines are owed, so any overflow from then on is post-marker. `caughtUp` sets `blind` to `over` instead of clearing it, and the new cycle it opens for post-marker events keeps `blind`. A post-marker event therefore always rings, and only a completed drain ends that cycle. Test: `post_marker_event_after_full_owed_rings`.
+- **R2-F2.** `Daemon::new` asserts the fake `orca` is a file under the scratch root. `Daemon::opts` asserts every Opts it builds has `orca_cli` set under the scratch root. `assert_harness_resolves_no_orca` drops the `resolve_cli` equality, which passed vacuously on a Mac with `/Applications/Orca.app`. `daemon_harness_resolves_no_orca` now rings on every host through a `Cli` whose configured path is a missing scratch file: `not-found-exe`, `spawns == 0`, no fallback to the app bundle. Shown to fail by a temporary `orca_cli: None` in `Daemon::opts` (reverted). The `orca_tripwire.rs` comment is corrected. No real Orca CLI was run.
+- **R2-F3.** `Watch::orca` sets `sends` from the `tried` count of the computed mailbox when it equals `to`, and to 0 otherwise. After A→B→A within the spacing, `due` again waits for the 30 min re-ring, so `eligible` does not refuse and the key does not park. `bell_job` still parks on any refusal: with `due` correct, a time-bound refusal no longer occurs on this path. Test: `mailbox_flap_back_keeps_rering`.
+
+Changed existing tests: `crates/pernix-daemon/tests/bell.rs::daemon_harness_resolves_no_orca` (above). Not touched: `crates/pernix-daemon/tests/perf.rs` and `crates/pernix-daemon/tests/alloc.rs` build an engine `Config` with `orca_cli: None` for `Core` only, which runs no bell lane.

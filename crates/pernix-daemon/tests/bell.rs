@@ -591,29 +591,27 @@ async fn views_independent_of_doorbell() {
     }
 }
 
-/// R10.2: the harness's Orca child env finds no `orca`; with no configured path, a doorbell
-/// fails `not-found-exe` without a spawn (checked only where the machine has no `orca` at all,
-/// so a real one is never run).
+/// R10.2: the harness's Orca child env finds no `orca` and its Opts name the scratch fake; a
+/// configured path that is missing fails `not-found-exe` without a spawn or a fallback, on
+/// every host (R2-F2).
 #[test]
 fn daemon_harness_resolves_no_orca() {
     let d = Daemon::new("bell-harness");
     support::assert_harness_resolves_no_orca(&d);
     let mut cfg = d.opts().engine.orca;
-    cfg.orca_cli = None;
-    let env = &cfg.cli_env.0;
-    let var = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-    if pernix_orca::resolve_cli(var("PATH").as_deref(), var("HOME").as_deref()).is_none() {
-        let mut cli = bell::cli(&cfg);
-        let r = Ring {
-            to: Mailbox::term(&handle(W)).expect("mailbox"),
-            events: 1,
-        };
-        assert_eq!(
-            bell::ring(&mut cli, &r, &[]),
-            bell::Outcome::Failed(bell::Code::NotFoundExe)
-        );
-        assert_eq!(cli.spawns, 0);
-    }
+    let missing = d.scratch.root.join("no-orca");
+    assert!(!missing.exists());
+    cfg.orca_cli = Some(missing);
+    let mut cli = bell::cli(&cfg);
+    let r = Ring {
+        to: Mailbox::term(&handle(W)).expect("mailbox"),
+        events: 1,
+    };
+    assert_eq!(
+        bell::ring(&mut cli, &r, &[]),
+        bell::Outcome::Failed(bell::Code::NotFoundExe)
+    );
+    assert_eq!(cli.spawns, 0);
     assert!(sends(&d).is_empty());
 }
 
