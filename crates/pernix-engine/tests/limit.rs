@@ -456,3 +456,39 @@ fn boot_planned_before_open_is_capacity_blocked() {
     assert_eq!(core.in_progress(), 1);
     assert!(capacity_blocked(&mut core, p), "limit full at boot");
 }
+
+/// Review round 1 F2: an agent/model edit inside the lease window does not change what the
+/// record phase records; the assignment carries the model checked (and spawned).
+#[test]
+fn record_keeps_model_of_the_check() {
+    let env = Env::new(&["r"]);
+    let mut core = env.core(3);
+    let b = create(&mut core, "b", ItemType::OneOff, "r");
+    let ready = core.start_check(b, &fm(), None, None).unwrap();
+    let edit = CommandKind::EditAgentModel {
+        agent: parse_agent_name("claude").ok(),
+        model: parse_model_name("sonnet-5.5").ok(),
+    };
+    run(&mut core, b, "b-edit", edit, &Actor::Human);
+    let receipt = StartReceipt {
+        dispatch: parse_dispatch_id("ctx_000000000009").unwrap(),
+        task: parse_task_id("task_000000000009").unwrap(),
+        terminal: parse_handle(&handle(9)).unwrap(),
+        state: "starting".into(),
+    };
+    core.start_record(
+        b,
+        parse_idem_key("b-rec").unwrap(),
+        None,
+        None,
+        &receipt,
+        "/wt".into(),
+        &fm(),
+        Some(&ready.lease),
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let (_, model) = core.assignee_identity(&handle(9)).unwrap();
+    assert_eq!(model.as_str(), "opus-5.5");
+}

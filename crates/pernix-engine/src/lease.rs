@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use pernix_model::{Handle, ItemId, Millis, RuleError};
+use pernix_model::{AgentName, Handle, ItemId, Millis, ModelName, RuleError};
 
 /// CLI kill bound 150 s (D4) + 30 s margin.
 pub const START_LEASE: Duration = Duration::from_secs(180);
@@ -13,6 +13,8 @@ struct Lease {
     token: Box<str>,
     holder: Handle,
     until: Millis,
+    /// Item agent and model at check time: the record phase records what was spawned.
+    pick: (Option<AgentName>, Option<ModelName>),
 }
 
 /// How a release or the gate names a lease.
@@ -63,6 +65,7 @@ impl Leases {
                 token,
                 holder,
                 until: Millis(now.0.saturating_add(ms)),
+                pick: (None, None),
             },
         );
         Ok(())
@@ -82,6 +85,25 @@ impl Leases {
             .iter()
             .filter(move |(_, l)| l.until > now)
             .map(|(id, _)| *id)
+    }
+
+    /// Stores the checked agent and model on `id`'s lease.
+    pub fn stamp(&mut self, id: ItemId, pick: (Option<AgentName>, Option<ModelName>)) {
+        if let Some(l) = self.map.get_mut(&id) {
+            l.pick = pick;
+        }
+    }
+
+    /// Agent and model stamped on `id`'s live lease named by `token`.
+    pub fn pick(
+        &mut self,
+        id: ItemId,
+        token: &str,
+        now: Millis,
+    ) -> Option<(Option<AgentName>, Option<ModelName>)> {
+        self.live(id, now)
+            .filter(|l| l.matches(LeaseRef::Token(token)))
+            .map(|l| l.pick)
     }
 
     /// Drops `id`'s lease, whoever holds it.

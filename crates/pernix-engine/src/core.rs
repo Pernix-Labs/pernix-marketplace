@@ -747,6 +747,7 @@ impl Core {
                 .map_err(CoreError::Rule)?;
         }
         let lease = self.lease_take(id, &caller.handle)?;
+        self.leases.stamp(id, (item.agent, item.model));
         let s = &self.repos[slot];
         Ok(StartReady {
             item,
@@ -782,9 +783,14 @@ impl Core {
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         let (_, item) = self.load(id)?;
+        // The lease holds the pick the check saw (and the caller spawned); edits since don't count.
+        let now = self.cfg.clock.now();
+        let (agent, model) = lease
+            .and_then(|t| self.leases.pick(id, t, now))
+            .unwrap_or((item.agent, item.model));
         // Unset since the check: `unknown` reaches the rules; no model (R12.7) -> `default`.
-        let agent = item.agent.or_else(|| AgentName::new("unknown"));
-        let model = item.model.or_else(|| ModelName::new("default"));
+        let agent = agent.or_else(|| AgentName::new("unknown"));
+        let model = model.or_else(|| ModelName::new("default"));
         let (Some(agent), Some(model)) = (agent, model) else {
             return Err(CoreError::BadRequest("agent"));
         };
