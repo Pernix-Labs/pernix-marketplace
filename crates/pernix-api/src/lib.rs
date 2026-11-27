@@ -1,7 +1,7 @@
 //! Pernix HTTP API: server, auth, SSE, embedded SPA.
 
 pub mod auth;
-pub mod bell;
+mod bell;
 pub mod dag;
 pub mod errors;
 pub mod headers;

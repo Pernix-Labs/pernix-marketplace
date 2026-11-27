@@ -362,60 +362,135 @@ fn bell_crate_links_no_model() {
     assert!(deps.is_empty(), "pernix-orca links {deps:?}");
 }
 
-/// C4: only the api bell lane names `bell::ring(` and `bell_job(` (the engine defines
-/// `bell_job`; `pernix-orca` defines `ring`); no route or handler does.
-#[test]
-fn ring_only_from_lane() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let lane = "pernix-api/src/bell.rs";
-    let mut found = Vec::new();
-    for e in std::fs::read_dir(&crates).expect("crates") {
-        let c = e.expect("entry").path();
-        let src = c.join("src");
-        if !src.is_dir() {
+/// The doorbell lane: the one file that calls `bell::ring`, `bell::cli` and `bell_job` (C4).
+const LANE: &str = "pernix-api/src/bell.rs";
+/// The one place outside the lane that names the production ring: `serve` spawning the lane.
+const SERVE: &str = "pernix-api/src/lib.rs";
+const SERVE_RING: &str = "bell::orca_ring(&p.orca)";
+
+/// `file:line: text` for every C4 breach in `src`.
+fn ring_names(src: &str, file: &str) -> Vec<String> {
+    let f = file.replace('\\', "/");
+    if f.ends_with(LANE) {
+        return Vec::new();
+    }
+    let engine = f.contains("pernix-engine/");
+    let mut out = Vec::new();
+    let mut serve_rings = 0;
+    // A `use` statement naming a `bell` module, gathered across lines: (first line, text).
+    let mut stmt: Option<(usize, String)> = None;
+    for (n, l) in src.lines().enumerate() {
+        let code = l.split("//").next().unwrap_or("");
+        let hit = |why: &str| format!("{f}:{}: {why}: {}", n + 1, l.trim());
+        if f.ends_with(SERVE) && code.contains(SERVE_RING) {
+            serve_rings += 1;
+            if serve_rings > 1 {
+                out.push(hit("second production ring"));
+            }
             continue;
         }
-        let engine = c.ends_with("pernix-engine");
-        let mut files = Vec::new();
-        sources(&src, None, &mut files);
-        for (f, s) in files {
-            if f.ends_with(lane) {
-                assert!(
-                    s.contains("bell::ring(") && s.contains("bell_job("),
-                    "{f}: the lane must hold both calls"
-                );
-                continue;
-            }
-            for (n, l) in s.lines().enumerate() {
-                if l.contains("bell::ring(") || (!engine && l.contains("bell_job(")) {
-                    found.push(format!("{f}:{}: {}", n + 1, l.trim()));
+        if ["orca_ring", "bell::cli", "bell::ring"]
+            .iter()
+            .any(|w| code.contains(w))
+            || (!engine && code.contains("bell_job"))
+        {
+            out.push(hit("doorbell send named"));
+            continue;
+        }
+        let t = code.trim_start();
+        if stmt.is_none() && (t.starts_with("use ") || t.contains(" use ")) {
+            stmt = Some((n, String::new()));
+        }
+        if let Some((first, text)) = &mut stmt {
+            text.push_str(code);
+            text.push(' ');
+            if code.contains(';') {
+                // A `ring`/`cli` import, a glob or a renamed bell module reach the send unnamed.
+                let words: Vec<&str> = text
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '*'))
+                    .collect();
+                let bell = words.iter().position(|w| *w == "bell");
+                if bell.is_some_and(|b| {
+                    words[b..]
+                        .iter()
+                        .any(|w| ["ring", "cli", "as"].contains(w) || w.contains('*'))
+                }) {
+                    out.push(format!(
+                        "{f}:{}: doorbell send imported: {}",
+                        *first + 1,
+                        text.trim()
+                    ));
                 }
+                stmt = None;
             }
         }
     }
+    out
+}
+
+/// C4: only the api bell lane calls `bell::ring`, `bell::cli` and `bell_job` (the engine
+/// defines `bell_job`; `pernix-orca` defines `ring` and `cli`), and only `serve` names the lane's
+/// production ring, once. No route or handler reaches the send by another name or an import.
+#[test]
+fn ring_only_from_lane() {
+    // Self-test: planted handlers reaching the send by any path fail.
+    let api = "x/pernix-api/src/routes.rs";
+    for planted in [
+        "let mut r = crate::bell::orca_ring(cfg);",
+        "let r = orca_ring;",
+        "let mut c = pernix_orca::bell::cli(cfg);",
+        "let o = pernix_engine::pernix_orca::bell::ring(&mut c, &r, &[]);",
+        "use pernix_orca::bell::{cli, ring};",
+        "use pernix_engine::pernix_orca::bell::{\n    Outcome,\n    ring,\n};",
+        "use pernix_orca::bell::ring as knock;",
+        "use pernix_orca::bell as b;",
+        "use pernix_orca::bell::*;",
+        "pub use crate::bell::orca_ring;",
+        "let j = c.bell_job(now);",
+    ] {
+        assert_eq!(ring_names(planted, api).len(), 1, "missed: {planted}");
+    }
+    let serve = format!("x/{SERVE}");
+    assert!(ring_names(&format!("    {SERVE_RING},"), &serve).is_empty());
+    assert_eq!(
+        ring_names(&format!("{SERVE_RING},\n{SERVE_RING},"), &serve).len(),
+        1
+    );
+    assert_eq!(ring_names("let r = bell::orca_ring(cfg);", &serve).len(), 1);
+    let engine = "x/pernix-engine/src/core.rs";
+    assert!(ring_names("pub fn bell_job(&mut self) {}", engine).is_empty());
+    assert!(
+        ring_names(
+            "use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};",
+            engine
+        )
+        .is_empty()
+    );
+    assert!(ring_names("pub ring: pernix_orca::bell::Ring,", engine).is_empty());
+    assert!(ring_names("bell::ring(&mut c, r, &[])", &format!("x/{LANE}")).is_empty());
+
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    // Every crate but `pernix-orca`, which defines `ring` and `cli`.
+    for e in std::fs::read_dir(&crates).expect("crates") {
+        let src = e.expect("entry").path().join("src");
+        if src.is_dir() && !src.starts_with(crates.join("pernix-orca")) {
+            sources(&src, None, &mut files);
+        }
+    }
+    let lane = files
+        .iter()
+        .find(|(f, _)| f.ends_with(LANE))
+        .expect("lane source");
+    for call in ["bell::ring(", "bell::cli(", "bell_job("] {
+        assert!(lane.1.contains(call), "{LANE}: the lane must hold {call}");
+    }
+    let found: Vec<String> = files.iter().flat_map(|(f, s)| ring_names(s, f)).collect();
     assert!(
         found.is_empty(),
-        "ring or bell_job named outside the lane:\n{}",
+        "doorbell send reachable outside the lane:\n{}",
         found.join("\n")
     );
-    // The request path never names them, linked or test code.
-    for f in [
-        "routes.rs",
-        "watch.rs",
-        "start.rs",
-        "dag.rs",
-        "limit.rs",
-        "upload.rs",
-        "auth.rs",
-        "web.rs",
-        "lib.rs",
-    ] {
-        let s = std::fs::read_to_string(crates.join("pernix-api/src").join(f)).expect(f);
-        assert!(
-            !s.contains("bell::ring") && !s.contains("bell_job"),
-            "{f} names the doorbell send"
-        );
-    }
 }
 
 /// `file:line: text` naming an Orca write in `src` (spec-engine "No Orca write from pernixd" 2):
