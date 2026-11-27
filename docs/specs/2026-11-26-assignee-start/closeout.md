@@ -211,6 +211,7 @@ Web today renders these through the generic arms in `web/src/text/rules.ts` (e.g
 - **DV26.** Until 10.3 the worker-start argv carried the placeholder model id (10.2). Since 10.3 it carries the Orca catalog id.
 - **DV27.** CI fix after task 17 (E1): test helpers hard-link the built fake binary instead of copying it, and copy only if linking fails, so no write fd exists at exec (ETXTBSY). The stale destination is removed first (E3). Sites: `crates/pernix-cli/src/orca_write.rs` `fake()`, `crates/pernix-cli/tests/common/mod.rs::fakes`, `crates/pernix-daemon/tests/support/mod.rs::fake_orca`, `crates/pernix-store/tests/credentials.rs` `Env::new`. Commits `85d684c`, `c23e138`. `crates/pernix-orca/tests/support/mod.rs::fake_cli` keeps its probe-exec retry. The `pernixd` copy in `Svc::with_orca` stays a copy because `svc_install.rs` overwrites it.
 - **DV28.** CI fix after task 17 (E2): `crates/pernix-orca/src/bin/fake-orca.rs` declares `mode` as `mut` only under `#[cfg(unix)]`. Unix behaviour is unchanged. Commit `4285862`.
+- **DV29.** R9.5 test is `crates/pernix-api/src/lib.rs::protocol_stays_2`, not `crates/pernix-cli/tests/version.rs` (design "Requirement to test" R9.5): that file has no protocol check.
 
 ### 3.2 Rev 3 rule change
 T4/T5 "agent and model set" passes without a model for an agent that offers no model choice (C1 rev 3).
@@ -249,6 +250,8 @@ T4/T5 "agent and model set" passes without a model for an agent that offers no m
 - **L14 (RK11).** Older Orca without `savedOnly` gives no catalog (agent only) until upgraded.
 - **L15 (RK12).** The `outcome_unknown` attention mark lives in daemon memory; after a restart the flag comes only from the 5-min no-heartbeat grace.
 - **L16 (RK13).** `lastError` type is unknown: printed as a string, else compact JSON.
+- **L17.** Test only: the copy fallback in the four DV27 helpers (e.g. `crates/pernix-cli/src/orca_write.rs:229-232`) can still hit ETXTBSY when scratch and target sit on different filesystems (`hard_link` fails with EXDEV), and can truncate the built binary if `remove_file` fails (Windows exe in use) and the copy lands on its own hard link.
+- **L18.** `design/screens/board/build/notes.py:37` (running cap 2 per repo) and `:114` (agent matrix shipped with the plugin, efforts low, medium, high) still describe the pre-branch state; left for a later design refresh (C ruling, no edit, no re-export).
 
 ## 6. CI evidence
 
