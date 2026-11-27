@@ -39,7 +39,8 @@ fn log(exe: &FsPath) -> Vec<String> {
     fs::read_to_string(exe.with_file_name("fake-orca.log"))
         .unwrap_or_default()
         .lines()
-        .map(String::from)
+        // the trailing `cwd=` field is the bell tests' concern
+        .map(|l| l.rsplit_once("\tcwd=").map_or(l, |(a, _)| a).to_owned())
         .collect()
 }
 

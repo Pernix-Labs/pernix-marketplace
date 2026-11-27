@@ -131,7 +131,19 @@ fn every_fixture_is_sanitized() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dag"),
         &mut all,
     );
+    // watch-doorbell: the synthetic send receipts; non-JSON ones are checked as one string.
+    let bell = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bell");
+    let mut bells = Vec::new();
+    files(&bell, &mut bells);
+    assert_eq!(bells.len(), 5, "bell fixtures");
     let mut bad = Vec::new();
+    for p in &bells {
+        let text = fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        let v = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        for problem in check(&v, &user, &salt, &deny, false) {
+            bad.push(format!("{}: {problem}", p.display()));
+        }
+    }
     for p in &all {
         let is_deny = p.file_name().is_some_and(|n| n == "denylist.json");
         for problem in check(&parse(p), &user, &salt, &deny, is_deny) {

@@ -20,6 +20,8 @@ use crate::snapshot::Path;
 pub const MAX_STDOUT: usize = 16 << 20;
 const POLL: Duration = Duration::from_millis(10);
 const EXE: &str = if cfg!(windows) { "orca.exe" } else { "orca" };
+/// Longest read argv: table args + `--json`, `--full`, `--cursor=<v>`.
+const MAX_ARGV: usize = 12;
 
 /// A successful CLI read: the envelope `result` bytes inside the reused stdout buffer.
 #[derive(Debug)]
@@ -127,7 +129,7 @@ impl Cli {
     }
 
     /// The child's own env, never the parent's: tests must not reach a real `orca` on PATH.
-    fn var(&self, name: &str) -> Option<&OsStr> {
+    pub(crate) fn var(&self, name: &str) -> Option<&OsStr> {
         self.env
             .0
             .iter()
@@ -135,14 +137,11 @@ impl Cli {
             .map(|(_, v)| v.as_os_str())
     }
 
-    fn command(&self, exe: &FsPath, args: &[&str], full: bool, cursor: Option<&str>) -> Command {
+    fn command(&self, exe: &FsPath, argv: &[&str], cwd: Option<&FsPath>) -> Command {
         let mut cmd = Command::new(exe);
-        cmd.args(args).arg("--json");
-        if full {
-            cmd.arg("--full");
-        }
-        if let Some(c) = cursor {
-            cmd.arg(format!("--cursor={c}"));
+        cmd.args(argv);
+        if let Some(d) = cwd {
+            cmd.current_dir(d);
         }
         cmd.env_clear()
             .envs(self.env.0.iter().map(|(k, v)| (k, v)))
@@ -158,21 +157,37 @@ impl Cli {
         cmd
     }
 
-    /// Spawns one child, reads stdout into `self.out` under the cap and the deadline.
+    /// Read argv: the table argv + `--json` (+ `--full`, + `--cursor=<v>`), inherited cwd.
     fn spawn_read(
         &mut self,
         method: Method,
         full: bool,
         cursor: Option<&str>,
     ) -> Result<(), ErrorKind> {
-        let Some(args) = method.cli_args() else {
-            return Err(ErrorKind::NotAllowed);
-        };
+        let cursor = cursor.map(|c| format!("--cursor={c}"));
+        let mut buf = [""; MAX_ARGV];
+        let argv = read_argv(method, full, cursor.as_deref(), &mut buf)?;
+        self.run_argv(argv, None, MAX_STDOUT).map(|_| ())
+    }
+
+    /// Stdout of the last `run_argv`.
+    pub fn out(&self) -> &[u8] {
+        &self.out
+    }
+
+    /// Spawns `argv` in `cwd` (`None` = inherited) with the fixed env, reads stdout into
+    /// `self.out` under `cap` and the deadline. `Ok(true)` when the child exited 0.
+    pub fn run_argv(
+        &mut self,
+        argv: &[&str],
+        cwd: Option<&FsPath>,
+        cap: usize,
+    ) -> Result<bool, ErrorKind> {
         let exe = self.resolve()?;
         let deadline = Instant::now() + self.timeout;
         let mut tries = 0;
         let mut child = loop {
-            match self.command(&exe, args, full, cursor).spawn() {
+            match self.command(&exe, argv, cwd).spawn() {
                 Ok(c) => {
                     self.spawns += 1;
                     break c;
@@ -199,11 +214,11 @@ impl Cli {
         let over = AtomicBool::new(false);
         let out = &mut self.out;
         out.clear();
-        thread::scope(|s| {
+        let ok = thread::scope(|s| {
             s.spawn(|| {
-                let mut capped = stdout.take(MAX_STDOUT as u64 + 1);
+                let mut capped = stdout.take(cap as u64 + 1);
                 let _ = capped.read_to_end(out);
-                if out.len() > MAX_STDOUT {
+                if out.len() > cap {
                     over.store(true, Ordering::Relaxed);
                 }
             });
@@ -214,7 +229,7 @@ impl Cli {
                     return Err(ErrorKind::CliTooLarge);
                 }
                 match child.try_wait() {
-                    Ok(Some(_)) => return Ok(()),
+                    Ok(Some(st)) => return Ok(st.success()),
                     Ok(None) => {}
                     Err(e) => {
                         kill(&mut child);
@@ -231,8 +246,25 @@ impl Cli {
         if over.load(Ordering::Relaxed) {
             return Err(ErrorKind::CliTooLarge);
         }
-        Ok(())
+        Ok(ok)
     }
+}
+
+/// Table argv + `--json` (+ `--full`, + the formatted `--cursor=<v>`) in `buf`.
+fn read_argv<'a>(
+    method: Method,
+    full: bool,
+    cursor: Option<&'a str>,
+    buf: &'a mut [&'a str; MAX_ARGV],
+) -> Result<&'a [&'a str], ErrorKind> {
+    let args = method.cli_args().ok_or(ErrorKind::NotAllowed)?;
+    let tail = [Some("--json"), full.then_some("--full"), cursor];
+    let mut n = 0;
+    for a in args.iter().copied().chain(tail.into_iter().flatten()) {
+        *buf.get_mut(n).ok_or(ErrorKind::NotAllowed)? = a;
+        n += 1;
+    }
+    Ok(&buf[..n])
 }
 
 fn kill(child: &mut Child) {
@@ -348,11 +380,30 @@ mod tests {
             (Method::CliStatus, &["status", "--json"]),
         ];
         for (m, want) in cases {
-            let cmd = cli.command(exe, m.cli_args().unwrap(), m.cli_full(), None);
+            let mut buf = [""; MAX_ARGV];
+            let argv = read_argv(m, m.cli_full(), None, &mut buf).unwrap();
+            let cmd = cli.command(exe, argv, None);
             assert_eq!(args(&cmd), want, "{m}");
+            assert_eq!(
+                cmd.get_current_dir(),
+                None,
+                "{m}: reads keep the inherited cwd"
+            );
         }
-        let cmd = cli.command(exe, &["run-list"], false, Some("c/2"));
-        assert_eq!(args(&cmd), ["run-list", "--json", "--cursor=c/2"]);
+        let mut buf = [""; MAX_ARGV];
+        let argv = read_argv(Method::RunList, false, Some("--cursor=c/2"), &mut buf).unwrap();
+        let cmd = cli.command(exe, argv, None);
+        assert_eq!(
+            args(&cmd),
+            [
+                "orchestration",
+                "run-list",
+                "--limit",
+                "100",
+                "--json",
+                "--cursor=c/2"
+            ]
+        );
         let envs: Vec<_> = cmd.get_envs().collect();
         assert_eq!(envs, [(OsStr::new("PATH"), Some(OsStr::new("/x")))]);
     }
