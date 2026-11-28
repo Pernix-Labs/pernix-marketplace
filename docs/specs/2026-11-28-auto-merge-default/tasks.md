@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-28T12:05:55Z
-updatedAt: 2026-11-28T12:10:20Z
+updatedAt: 2026-11-28T14:43:20Z
 approvedAt: 2026-11-28T12:10:20Z
-completedAt: null
+completedAt: 2026-11-28T14:43:20Z
 ---
 
 # Tasks: Auto Merge default (tri-state item value, human-set default)
@@ -31,7 +31,7 @@ Known red between tasks: after 1: none (a red probe is never committed; foreman 
 Common prelude and safety text: every task carries its own `- Prelude:` and `- SAFETY:` lines (workers see only their block).
 -->
 
-- [ ] 1 R9 probe: older-daemon read-side-only test on base store code
+- [x] 1 R9 probe: older-daemon read-side-only test on base store code
   - Agent: any
   - Isolation: worktree
   - Verify: standard
@@ -46,7 +46,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - worker_done body: PASS (commit sha) or FAIL (failing assert and the last lines of its output), `pmset -g batt` reading. C records a FAIL in the journal and closeout, reports the result to the foreman (R9.3) before task 2 is dispatched; after the foreman's D13b ruling task 2 adds a normal test of the SCHEMA 2 behaviour instead.
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never a real service manager (the service spec tripwire must stay green), never the human repos, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate, evidence step or manual check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch directory; never touch ~/.cache/node/corepack or ~/Library/Caches. Sanctioned exception (foreman msg_f08caf9ed9ea): CARGO_TARGET_DIR `$HOME/orca/workspaces/pernix-marketplace/.cargo-target/auto-merge-default`, created if missing, checked not a symlink (else stop and ask C), written only by cargo, never deleted by a worker; C removes it after the evidence run. Disk: keep one build target dir, stop if free space drops under 8 GiB, delete temporary files you own as soon as not needed. JavaScript uses pnpm only (pnpm-lock.yaml, packageManager pin, never npm or npx, never a package-lock.json; the check-pm test must stay green). Hard timeout on every test run; scratch HOME; env scrubbed of CLAUDE_CONFIG_DIR and ORCA_* (explicit `unset` lines); Rust toolchain at ~/.cargo/bin; CARGO_TARGET_DIR as in Prelude, never shared by concurrent test runs. Commits without co-author lines. `[comment-verbosity-ok]` only per the generated-header ruling (generated `web/src/api/*.ts` headers), never elsewhere. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 2 Tri-state item value end to end (model, rules, store, engine read path, API channel, CLI item forms, wire + gen-ts), default fixed off
+- [x] 2 Tri-state item value end to end (model, rules, store, engine read path, API channel, CLI item forms, wire + gen-ts), default fixed off
   - Deps: 1
   - Agent: any
   - Isolation: worktree
@@ -72,7 +72,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - Acceptance: all gates green; `ItemView.autoMerge` stays `boolean`; CLI-listener item JSON has no new key; no item file written by a read; `git diff --stat 9e28699 -- web/` shows only `web/src/api` files; 3 new generated files (<= 8).
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never a real service manager (the service spec tripwire must stay green), never the human repos, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate, evidence step or manual check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch directory; never touch ~/.cache/node/corepack or ~/Library/Caches. Sanctioned exception (foreman msg_f08caf9ed9ea): CARGO_TARGET_DIR `$HOME/orca/workspaces/pernix-marketplace/.cargo-target/auto-merge-default`, created if missing, checked not a symlink (else stop and ask C), written only by cargo, never deleted by a worker; C removes it after the evidence run. Disk: keep one build target dir, stop if free space drops under 8 GiB, delete temporary files you own as soon as not needed. JavaScript uses pnpm only (pnpm-lock.yaml, packageManager pin, never npm or npx, never a package-lock.json; the check-pm test must stay green). Hard timeout on every test run; scratch HOME; env scrubbed of CLAUDE_CONFIG_DIR and ORCA_* (explicit `unset` lines); Rust toolchain at ~/.cargo/bin; CARGO_TARGET_DIR as in Prelude, never shared by concurrent test runs. Commits without co-author lines. `[comment-verbosity-ok]` only per the generated-header ruling (generated `web/src/api/*.ts` headers, if the comment hook still blocks them), never elsewhere; if the permission check refuses it, stop and escalate. At most 8 new `web/src/api/*.ts` files per commit. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 3 Stored default: settings.rs, set/rederive/resync, routes, CLI settings forms, race seam
+- [x] 3 Stored default: settings.rs, set/rederive/resync, routes, CLI settings forms, race seam
   - Deps: 2
   - Agent: any
   - Isolation: worktree
@@ -94,7 +94,7 @@ Common prelude and safety text: every task carries its own `- Prelude:` and `- S
   - Acceptance: all gates green; `settings.json` older-daemon readable (`inProgressLimit` key form unchanged); no item file written on a default change; no watch line on a default change.
   - SAFETY (binding): tests run with scratch HOME and scratch data dirs, never the real ~/.pernix, never a real service manager (the service spec tripwire must stay green), never the human repos, gh auth or SSH keys, never a push to a real remote. LIVE ORCA IS FORBIDDEN: no test, gate, evidence step or manual check may call the real orca, gh, claude, agy or opencode binaries or touch real repositories, ~/.pernix or any real foreman state; fakes only. No worker writes, moves or deletes anything outside its own worktree and its mktemp scratch directory; never touch ~/.cache/node/corepack or ~/Library/Caches. Sanctioned exception (foreman msg_f08caf9ed9ea): CARGO_TARGET_DIR `$HOME/orca/workspaces/pernix-marketplace/.cargo-target/auto-merge-default`, created if missing, checked not a symlink (else stop and ask C), written only by cargo, never deleted by a worker; C removes it after the evidence run. Disk: keep one build target dir, stop if free space drops under 8 GiB, delete temporary files you own as soon as not needed. JavaScript uses pnpm only (pnpm-lock.yaml, packageManager pin, never npm or npx, never a package-lock.json; the check-pm test must stay green). Hard timeout on every test run; scratch HOME; env scrubbed of CLAUDE_CONFIG_DIR and ORCA_* (explicit `unset` lines); Rust toolchain at ~/.cargo/bin; CARGO_TARGET_DIR as in Prelude, never shared by concurrent test runs (task 4 runs no cargo). Commits without co-author lines. `[comment-verbosity-ok]` only per the generated-header ruling (generated `web/src/api/*.ts` headers), never elsewhere. No new dependency, action or tool without asking C. No real user name, home path, private repo name or token-shaped literal in committed files. `rm -rf "$SCRATCH"` before worker_done, also when failing. No subagents or helper workers; questions via `orca orchestration ask`.
 
-- [ ] 4 Web: item control, create/edit form, history text, System default card, fake server, axe light/dark
+- [x] 4 Web: item control, create/edit form, history text, System default card, fake server, axe light/dark
   - Deps: 2
   - Agent: any
   - Isolation: worktree

@@ -50,3 +50,5 @@ run: run_73e16dd4950b
 - 2026-11-28T14:21:03Z note — coord 3 merged (2ecab9c incl main 14c7713), worktree removed; verify ctx_de7ec2c5e74f at integrated HEAD
 - 2026-11-28T14:40:47Z verdict — coord 3 APPROVE
 - 2026-11-28T14:40:47Z note — coord 3 verify notes for review-fix round: N1 R2.6 log line at core.rs:1649 untested (test via daemon --log-file support::log_lines); N2 race test cannot prove B waits on the lock before go (settings.rs:499-509); N3 rederive loads all non-terminal Spec items incl own-valued (reads more than requirements perf line)
+- 2026-11-28T14:41:05Z note — closeout worker dispatched task_4fe771c830e6
+- 2026-11-28T14:43:20Z closeout — all coords approved; closeout docs dc81b37 (assignee-start.md, assignee-ui.md); merged-spec false statements reported, not edited: model-rules:265, store:276, cli:127,137, item-form:125,127,182, docs-reports-ui:76,250, assignee-start:77,119-120
