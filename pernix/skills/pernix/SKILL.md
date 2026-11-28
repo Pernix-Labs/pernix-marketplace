@@ -11,7 +11,7 @@ Pernix is the board. You read and change it only through the `pernix` CLI. Add `
 
 - Call `pernix`. When `pernix` is not on PATH, call `"$PERNIX_BIN"` with the same arguments.
 - `pernix daemon status` checks the daemon.
-- On exit 3 (daemon unavailable), run `pernix daemon start` once. If the command still exits 3, stop and report to the coordinator or human.
+- On exit 3 (daemon unreachable), run `pernix daemon start` once. If the command still exits 3, stop and report to the coordinator or human.
 - The session bootstrap installs or upgrades the binary and its service at session start. You do nothing for it.
 - Never run `pernix daemon install`, `pernix daemon uninstall` or `pernix daemon stop`.
 
@@ -32,15 +32,15 @@ An item id is `it_` plus 10 hex characters.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
 - Move: `pernix item move <id> --to <status>`, with `--reason <text>` when the move needs one.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
-- Attach a file: `pernix item attach <id> <file>`.
-- Read the notes on an attachment: `pernix item notes <id> <file>`.
+- Attach a local file: `pernix item attach <id> <path>`.
+- Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name.
 
 ## Docs
 
 - The Spec docs are `requirements`, `design` and `tasks`. Write `requirements.md`, `design.md` and `tasks.md` as local files.
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
-- Change requests arrive as notes. Read them with `pernix item notes <id> <file>`. The watch line carries this command.
+- Change requests arrive as notes. Read them with `pernix item notes <id> <attachment>`. The watch line carries this command.
 - Never edit a doc by changing files under `.pernix/`. Edit the local file and upload it again.
 
 ## Threads
@@ -58,8 +58,12 @@ An item id is `it_` plus 10 hex characters.
 - `--via auto-approve` is only for a doc in the Auto Approve set, and only the foreman uses it.
 - Never approve, review or QA work you implemented. An independent agent does it.
 - Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`.
-- QA records: `pernix qa cases <id> <file> --path <case>`, `pernix qa case-review <id> <file> --verdict <verdict> --case <case>`, `pernix qa run <id> <file> --head <sha> --case <case>`, `pernix qa waive <id> --run <n> --case <case> --follow-up <item id> --reason <text>`.
-- PR records: `pernix pr ci <id> --head <sha> --ci <state>` and `pernix pr verdict <id> <verdict>`.
+- QA records, where `<file>` is a local report and `--case` repeats:
+  - `pernix qa cases <id> <file> --path <docs/test-cases/PATH>`
+  - `pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case <PATH=pass|changes-requested[:NOTE]>`
+  - `pernix qa run <id> <file> --head <sha> --case <NAME=pass|blocked|fail:code|fail:case|fail:env>`
+  - `pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`
+- PR records: `pernix pr ci <id> --head <sha> --ci <pending|green|red:own|red:infra|red:flake>` and `pernix pr verdict <id> <pending|changes|approved>`.
 
 ## Doorbell
 
@@ -84,7 +88,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 0 | ok | done (`--drain`: caught up) |
 | 1 | internal | internal error or stdout closed |
 | 2 | usage | bad command or flag |
-| 3 | unreachable | daemon unavailable |
+| 3 | unreachable | daemon unreachable |
 | 4 | protocol | CLI and daemon versions do not match |
 | 5 | local | local file or tool failure |
 | 6 | replaced | replaced by another watch |

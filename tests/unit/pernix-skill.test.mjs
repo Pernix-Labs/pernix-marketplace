@@ -45,7 +45,9 @@ function commands(md) {
   const out = []
   for (const text of codeTexts(md)) {
     const t = text.replaceAll('"$PERNIX_BIN"', 'pernix')
-    for (const m of t.matchAll(/(?:^|[\s(])pernix ((?:(?!\bpernix )[^|])*)/g)) out.push(m[1].trim())
+    // Placeholders may hold `|` (value lists); blank them so the stage split sees only real pipes.
+    const u = t.replace(/<[^<>]*>/g, '<x>')
+    for (const m of u.matchAll(/(?:^|[\s(])pernix ((?:(?!\bpernix )[^|])*)/g)) out.push(m[1].trim())
   }
   return out
 }
@@ -108,7 +110,7 @@ test('sections in order', () => {
 })
 
 test('reach section', () => {
-  has(section('Reach'), '`pernix`', '`"$PERNIX_BIN"`', '`pernix daemon status`', 'exit 3', '`pernix daemon start` once', 'report', 'bootstrap installs or upgrades')
+  has(section('Reach'), '`pernix`', '`"$PERNIX_BIN"`', '`pernix daemon status`', 'exit 3 (daemon unreachable)', '`pernix daemon start` once', 'report', 'bootstrap installs or upgrades')
 })
 
 test('claim section', () => {
@@ -118,12 +120,12 @@ test('claim section', () => {
 
 test('items section', () => {
   has(section('Items'), '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix item create', '`pernix item edit <id>', '`pernix item move <id> --to <status>`',
-    '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <file>`', '`pernix item notes <id> <file>`')
+    '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`')
 })
 
 test('docs section', () => {
   has(section('Docs'), '`requirements`', '`design`', '`tasks`', 'local files', '`pernix doc upload <id> <doc> <path>`', '`pernix doc submit <id> <doc>`',
-    '`pernix item notes <id> <file>`', 'Never edit a doc by changing files under `.pernix/`')
+    '`pernix item notes <id> <attachment>`', 'Never edit a doc by changing files under `.pernix/`')
 })
 
 test('threads section', () => {
@@ -165,6 +167,50 @@ test('exit codes match exit.rs', () => {
   const rows = [...section('Exit codes').matchAll(/^\| (\d+) \| ([a-z-]+) \| .+ \|$/gm)].map((m) => [Number(m[1]), m[2]])
   for (const code of [0, 2, 3, 4, 12, 13, 15]) assert.ok(rows.some(([c]) => c === code), `code ${code}`)
   for (const [code, name] of rows) assert.equal(name, src.get(code), `code ${code}`)
+  // Exit 3 is the transport failure; `unavailable` is the wire kind of exit 18.
+  assert.match(section('Exit codes'), /^\| 3 \| unreachable \| daemon unreachable \|$/m)
+  assert.doesNotMatch(SKILL, /unavailable/)
+})
+
+// Kebab-case serde names of `pub enum <name>` in a pernix-model file; a `V(Inner)` variant gives `v:<inner>`.
+function enumValues(file, name) {
+  const body = read(`crates/pernix-model/src/${file}`).match(new RegExp(`pub enum ${name} \\{([^}]*)\\}`))[1]
+  const kebab = (s) => s.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()
+  return body.split('\n').map((l) => l.trim()).filter((l) => /^[A-Z]/.test(l)).flatMap((l) => {
+    const [, v, inner] = l.match(/^(\w+)(?:\((\w+)\))?/)
+    return inner ? enumValues(file, inner).map((x) => `${kebab(v)}:${x}`) : [kebab(v)]
+  })
+}
+
+test('enum placeholders list their clap values', () => {
+  const cases = [
+    [/pernix item create [^`]*--type <([^>]+)>/g, 'status.rs', 'ItemType'],
+    [/--until <([^>]+)>/g, 'item.rs', 'Until'],
+    [/pernix review record [^`]*--verdict <([^>]+)>/g, 'review.rs', 'Verdict'],
+    [/pernix qa case-review [^`]*--verdict <([^>]+)>/g, 'review.rs', 'Verdict'],
+    [/pernix pr ci [^`]*--ci <([^>]+)>/g, 'pr.rs', 'Ci'],
+    [/pernix pr verdict <id> <([^>]+)>/g, 'pr.rs', 'PrVerdict'],
+  ]
+  assert.deepEqual(enumValues('pr.rs', 'Ci'), ['pending', 'green', 'red:own', 'red:infra', 'red:flake'])
+  for (const [re, file, name] of cases) {
+    const hits = [...SKILL.matchAll(re)].map((m) => m[1])
+    assert.ok(hits.length >= 1, `no placeholder for ${name}: ${re}`)
+    for (const h of hits) assert.deepEqual(h.split('|'), enumValues(file, name), `${name}: <${h}>`)
+  }
+})
+
+test('qa lines show each --case and --path form', () => {
+  const cli = read(`${CLI}/cli.rs`)
+  const caseDoc = (struct) => cli.match(new RegExp(`pub struct ${struct} \\{[\\s\\S]*?/// \`([^\`]+)\` \\(repeatable\\)\\.\\n\\s*#\\[arg\\(long = "case"\\)\\]`))[1]
+  assert.equal(caseDoc('QaCaseReview'), 'PATH=pass|changes-requested[:NOTE]')
+  assert.equal(caseDoc('QaRun'), 'NAME=pass|blocked|fail:code|fail:case|fail:env')
+  assert.match(cli, /pub struct QaCases \{[\s\S]*?Case path under `docs\/test-cases\/`/)
+  const gates = section('Gates')
+  has(gates, `\`pernix qa cases <id> <file> --path <docs/test-cases/PATH>\``,
+    `\`pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case <${caseDoc('QaCaseReview')}>\``,
+    `\`pernix qa run <id> <file> --head <sha> --case <${caseDoc('QaRun')}>\``,
+    '`pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`')
+  assert.doesNotMatch(gates, /<case>/)
 })
 
 test('every command is a CLI form', () => {
