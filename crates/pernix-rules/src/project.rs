@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use pernix_model::text::{check_body, check_quote, check_reason};
+use pernix_model::text::{
+    check_body, check_context_link, check_context_path, check_quote, check_reason,
+};
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
     Action, Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
@@ -273,9 +275,9 @@ pub fn check(
         C::AddContext { path, link, why } => {
             h_or_fm(Action::EditContext)?;
             let target = match (path, link) {
-                (Some(p), None) if path_ok(p) => ContextTarget::Path(p.clone()),
+                (Some(p), None) if check_context_path(p).is_ok() => ContextTarget::Path(p.clone()),
                 (Some(_), None) => return Err(Refusal::BadRequest("path")),
-                (None, Some(l)) if link_ok(l) => ContextTarget::Link(l.clone()),
+                (None, Some(l)) if check_context_link(l).is_ok() => ContextTarget::Link(l.clone()),
                 (None, Some(_)) => return Err(Refusal::BadRequest("link")),
                 (None, None) | (Some(_), Some(_)) => return Err(Refusal::BadRequest("target")),
             };
@@ -299,21 +301,4 @@ pub fn check(
             Ok(ProjectOp::Remove { context: *id })
         }
     }
-}
-
-/// Repo-relative path on the default branch (R3.3).
-fn path_ok(p: &str) -> bool {
-    let b = p.as_bytes();
-    let drive = b.get(1) == Some(&b':') && b.first().is_some_and(u8::is_ascii_alphabetic);
-    !p.is_empty()
-        && !p.starts_with('/')
-        && !drive
-        && !p.contains("..")
-        && !p.contains('\\')
-        && !p.chars().any(char::is_control)
-}
-
-/// `https://` or `http://` link (R3.3).
-fn link_ok(l: &str) -> bool {
-    (l.starts_with("https://") || l.starts_with("http://")) && !l.chars().any(char::is_control)
 }

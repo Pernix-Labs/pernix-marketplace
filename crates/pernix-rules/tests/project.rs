@@ -370,6 +370,18 @@ fn context_target_and_why_rules() {
             "{p:?}"
         );
     }
+    let long_path = format!("docs/{}", "x".repeat(4092));
+    assert_eq!(
+        run(&f, &add_path(&long_path, "why"), &H),
+        Err(Refusal::BadRequest("path"))
+    );
+    assert!(run(&f, &add_path(&long_path[1..], "why"), &H).is_ok());
+    let long_link = format!("https://{}", "x".repeat(4089));
+    assert_eq!(
+        run(&f, &add_link(&long_link), &H),
+        Err(Refusal::BadRequest("link"))
+    );
+    assert!(run(&f, &add_link(&long_link[..4096]), &H).is_ok());
     for l in ["ftp://x", "example.test", "file:///x", "https://a\nb"] {
         assert_eq!(
             run(&f, &add_link(l), &H),

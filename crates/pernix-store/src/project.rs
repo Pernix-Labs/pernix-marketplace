@@ -6,7 +6,8 @@ use std::path::Path;
 
 use pernix_model::id::Kind;
 use pernix_model::text::{
-    TextError, check_body, check_quote, check_reason, parse_idem_key, parse_project_key,
+    TextError, TextField, check_body, check_context_link, check_context_path, check_quote,
+    check_reason, parse_idem_key, parse_project_key,
 };
 use pernix_model::{ContextTarget, Id, ProjectEvent, ProjectOp, RulingSource};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -156,6 +157,16 @@ fn checked(s: Box<str>, check: fn(&str) -> Result<&str, TextError>) -> R<Box<str
     Ok(s)
 }
 
+/// Context `why`: a reason on one line (R3.3).
+fn check_why(s: &str) -> Result<&str, TextError> {
+    if s.contains(['\n', '\r']) {
+        return Err(TextError::Shape {
+            field: TextField::Reason,
+        });
+    }
+    check_reason(s)
+}
+
 /// One stored line (no LF).
 pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
     let mut x: Line = serde_json::from_slice(l).map_err(|_| Corruption::Json)?;
@@ -191,11 +202,11 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
         },
         "context" => ProjectOp::Context {
             target: match (x.path.take(), x.link.take()) {
-                (Some(p), None) => ContextTarget::Path(checked(p, check_body)?),
-                (None, Some(l)) => ContextTarget::Link(checked(l, check_body)?),
+                (Some(p), None) => ContextTarget::Path(checked(p, check_context_path)?),
+                (None, Some(l)) => ContextTarget::Link(checked(l, check_context_link)?),
                 _ => return Err(Corruption::Name),
             },
-            why: checked(need(x.why.take())?, check_reason)?,
+            why: checked(need(x.why.take())?, check_why)?,
         },
         "remove" => ProjectOp::Remove {
             context: id(&need(x.context.take())?)?,

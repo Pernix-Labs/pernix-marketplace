@@ -268,3 +268,33 @@ fn bad_line_is_corrupt() {
         }
     }
 }
+
+/// F1, R3.3 on read: a context line with a non-http link, a `..` path, an over-cap target or a
+/// two-line `why` fails the file as `Corrupt`.
+#[test]
+fn context_line_shape_checked_on_read() {
+    let s = Scratch::new();
+    let r = open(&s, &s.repo("r"), 0);
+    fs::create_dir_all(file(&r).parent().unwrap()).unwrap();
+    let head = r#"{"id":"pe_00000000a1","k":"c-1","at":"2026-11-28T18:00:00.000Z","by":"human","project":"p","op":"context""#;
+    let long = format!("docs/{}", "x".repeat(4096));
+    for tail in [
+        r#","link":"javascript:alert(1)","why":"w"}"#.to_owned(),
+        r#","path":"../../etc/passwd","why":"w"}"#.to_owned(),
+        r#","path":"docs/x.md","why":"two\nlines"}"#.to_owned(),
+        r#","path":"docs/x.md","why":"cr\rx"}"#.to_owned(),
+        format!(r#","path":"{long}","why":"w"}}"#),
+    ] {
+        fs::write(file(&r), format!("{head}{tail}\n")).unwrap();
+        match r.project_events() {
+            Err(StoreError::Corrupt { path, .. }) => assert!(path.ends_with(REL), "{path:?}"),
+            other => panic!("{tail}: {other:?}"),
+        }
+    }
+    fs::write(
+        file(&r),
+        format!("{head}{}\n", r#","link":"https://x.test/a","why":"w"}"#),
+    )
+    .unwrap();
+    assert_eq!(r.project_events().unwrap().len(), 1);
+}
