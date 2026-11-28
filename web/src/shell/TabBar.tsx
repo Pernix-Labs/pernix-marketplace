@@ -29,6 +29,8 @@ export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: n
             aria-current={on ? "page" : undefined}
             aria-label={count > 0 ? `${d.label}, ${count} waiting` : undefined}
           >
+            {/* Label first in the DOM so the visible text reads in the order of the name (WCAG 2.5.3); CSS order keeps the icon on top. */}
+            <span>{d.label}</span>{" "}
             <span class="px-tab__icon">
               <Icon name={d.icon} />
               {count > 0 && (
@@ -37,7 +39,6 @@ export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: n
                 </span>
               )}
             </span>
-            <span>{d.label}</span>
           </Link>
         );
       })}

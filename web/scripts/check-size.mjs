@@ -15,23 +15,24 @@ export const ROUTE_BUDGET = 53248;
  * Caps raised by docs/specs/2026-11-27-spec-engine are logged in its closeout.
  * Caps raised by docs/specs/2026-11-28-migrate task 2 are logged in its closeout.
  * Caps added or raised by docs/specs/2026-11-28-assignee-ui are logged in its journal and closeout.
+ * Caps raised by the 2026-11-28 axe-scans a11y fixes (entry +18 B, chunk hash churn) are listed in that PR body.
  */
 export const ROUTE_CAPS = {
-  "/board": 41150,
-  "/items/:id": 60774,
-  "/items/new": 64400,
-  "/items/:id/edit": 64400,
-  "/items/:id/threads": 67453,
-  "/items/:id/threads+compose": 72250,
-  "/items/:id+stage": 65333,
-  "/items/:id/docs": 64362,
-  "/items/:id/reports": 63762,
-  "/items/:id/attachments/:at": 71000,
-  "/items/:id/attachments/:at+note": 76004,
-  "/needs-you": 47106,
-  "/project": 48049,
-  "/system": 48609,
-  "/items/:id/assignments": 65902,
+  "/board": 41168,
+  "/items/:id": 60801,
+  "/items/new": 64405,
+  "/items/:id/edit": 64405,
+  "/items/:id/threads": 67475,
+  "/items/:id/threads+compose": 72276,
+  "/items/:id+stage": 65361,
+  "/items/:id/docs": 64384,
+  "/items/:id/reports": 63782,
+  "/items/:id/attachments/:at": 71022,
+  "/items/:id/attachments/:at+note": 76024,
+  "/needs-you": 47121,
+  "/project": 48063,
+  "/system": 48628,
+  "/items/:id/assignments": 65920,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 23578,
@@ -54,7 +55,7 @@ export const CAPS = {
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6286,
   "src/project/ProjectPage.tsx": 7233,
-  "src/system/SystemPage.tsx": 7788,
+  "src/system/SystemPage.tsx": 7790,
   "src/assign/AssignTab.tsx": 9377,
 };
 /** @type {Record<string, string[]>} */
