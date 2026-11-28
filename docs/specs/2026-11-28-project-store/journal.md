@@ -11,3 +11,8 @@ run: run_2468c360b7c9
 - 2026-11-28T18:00:59Z gate — requirements approve (foreman): Q4 = O2 fan-out, fold on read, dedup by event id; design conditions: same project key as items + pin test + FU5; charter order version + deterministic tie-break, stale refused, sync conflict surfaced, loser in history; partial fan-out success >=1 repo, count in response, completed without duplicate; late-added repo behaviour stated
 - 2026-11-28T18:01:16Z note — requirements revision 2 (record Q4 ruling) task_15a711298595 to architect
 - 2026-11-28T18:02:01Z note — requirements.md approved 2026-11-28T18:02:01Z (foreman, gate_e46096883574)
+- 2026-11-28T18:02:13Z note — design task task_51a8bed9cd58 to architect
+- 2026-11-28T18:14:30Z note — design review: objection (project key path segment vs ProjectRow.key) -> revision task_05c9b42eb22c to architect
+- 2026-11-28T18:15:52Z gate — ask gate_90acbe172c81 on task_05c9b42eb22c (status completed): approve design.md, DQ1 web actionText arms
+- 2026-11-28T18:16:47Z gate — design approve (foreman): DQ1=O1 4 short arms in web/src/text/rules.ts + 1 vitest, measure entry (71 B left of 40960), raise cap only by measured remainder, report number; D4 conflicts reachable from pernix project show; T1 probe result to foreman before any other task
+- 2026-11-28T18:17:39Z note — design.md approved 2026-11-28T18:17:39Z (foreman, gate_90acbe172c81)
