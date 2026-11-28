@@ -57,6 +57,7 @@ vi.mock("../client/create", () => ({
     reply("create", b, key, () => ({
       ...item("PX-7"),
       ...b,
+      autoMerge: b.autoMerge ?? false,
       status: "planned",
       autoApprove: b.autoApprove ?? [],
       deps: [],

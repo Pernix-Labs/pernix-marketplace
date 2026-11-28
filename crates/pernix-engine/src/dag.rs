@@ -629,7 +629,17 @@ impl Core {
                 render,
                 &mut applied,
             )?,
-            None => self.write_applied(slot, item, 0..0, None, true, actor, render, &mut applied),
+            None => self.write_applied(
+                slot,
+                item,
+                0..0,
+                None,
+                true,
+                actor,
+                Channel::CliTerminal,
+                render,
+                &mut applied,
+            ),
         }
         out.extend_from_slice(br#"{"done":{"applied":"#);
         out.extend_from_slice(&applied);
@@ -772,7 +782,17 @@ impl Core {
         let now = self.now();
         if let Some(range) = key_range(&item, &key) {
             self.dag_leases.release(id, LeaseRef::Token(lease), now);
-            self.write_applied(slot, &item, range, None, true, actor, render, out);
+            self.write_applied(
+                slot,
+                &item,
+                range,
+                None,
+                true,
+                actor,
+                Channel::CliTerminal,
+                render,
+                out,
+            );
             return Ok(());
         }
         let Some(pending) = self.dag_leases.data(id, lease, now).cloned() else {
@@ -817,7 +837,17 @@ impl Core {
                     .is_some_and(|d| d.from == r.dag.from && d.coords == r.dag.coords);
                 if same {
                     // An unchanged rerun writes nothing (R5.4).
-                    self.write_applied(slot, item, 0..0, None, false, actor, render, out);
+                    self.write_applied(
+                        slot,
+                        item,
+                        0..0,
+                        None,
+                        false,
+                        actor,
+                        Channel::CliTerminal,
+                        render,
+                        out,
+                    );
                     return Ok(());
                 }
                 DagCommand::Materialize(Box::new(r))

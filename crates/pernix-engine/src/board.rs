@@ -8,11 +8,14 @@ use pernix_rules::matrix::Matrix;
 use pernix_rules::{Board, Summary};
 use pernix_store::{Entry, Index};
 
+#[derive(Clone, Copy)]
 pub struct IndexBoard<'a> {
     pub index: &'a Index,
     pub matrix: &'a Matrix,
     /// `Core::in_progress_for`: open-assignment count plus other items' live leases (D18).
     pub in_progress: u16,
+    /// `Core::auto_merge_default` (auto-merge-default D6).
+    pub auto_merge_default: bool,
 }
 
 /// Same predicate as `pernix_rules::counts_toward_cap`; `open` = the item has an open agent
@@ -51,6 +54,9 @@ impl Board for IndexBoard<'_> {
     fn matrix(&self) -> &Matrix {
         self.matrix
     }
+    fn auto_merge_default(&self) -> bool {
+        self.auto_merge_default
+    }
 }
 
 /// Owned copy of what `pernix_rules::moves` reads from a board (DS13): the agent-viewer board
@@ -66,6 +72,7 @@ pub struct SnapBoard {
     total: u16,
     leased: Vec<ItemId>,
     matrix: Arc<Matrix>,
+    auto_merge_default: bool,
 }
 
 impl SnapBoard {
@@ -85,6 +92,7 @@ impl SnapBoard {
             total: b.in_progress(),
             leased,
             matrix,
+            auto_merge_default: b.auto_merge_default(),
         }
     }
 
@@ -113,5 +121,8 @@ impl Board for SnapBoard {
     }
     fn matrix(&self) -> &Matrix {
         &self.matrix
+    }
+    fn auto_merge_default(&self) -> bool {
+        self.auto_merge_default
     }
 }

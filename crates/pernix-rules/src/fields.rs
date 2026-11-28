@@ -175,14 +175,11 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 if from != set {
                     st.push(item, Op::AutoApprove { from, to: set });
                 }
-                if core::mem::replace(&mut item.auto_merge, false) {
-                    st.push(
-                        item,
-                        Op::AutoMerge {
-                            from: true,
-                            to: false,
-                        },
-                    );
+                // Spec: unset; One-Off: stored `false` as before the tri-state (review F5).
+                let to = (!spec).then_some(false);
+                let from = core::mem::replace(&mut item.auto_merge, to);
+                if from.is_some() && from != to {
+                    st.push(item, Op::AutoMerge { from, to });
                 }
             }
             return;

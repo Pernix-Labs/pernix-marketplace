@@ -1,4 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import { SPEC, spec } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
 const ID = "it_0123456789";
@@ -34,29 +37,69 @@ const EXCLUDED: { rule: string; path: string; node: string; why: string }[] = [
   },
 ];
 
+async function scan(page: Page, path: string) {
+  // Lazy tabs and panels mark loading with aria-busy, so scan only the settled page.
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByText("Loading items")).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const skip = EXCLUDED.filter((e) => e.path === path);
+  const found = violations
+    .map((v) => ({
+      id: v.id,
+      nodes: v.nodes
+        .filter((n) => !skip.some((e) => e.rule === v.id && n.html.includes(e.node)))
+        .map((n) => `${n.target.join(" ")} ${n.html} :: ${n.failureSummary ?? ""}`),
+    }))
+    .filter((v) => v.nodes.length > 0);
+  expect(found).toEqual([]);
+}
+
+const signIn = async (page: Page, fake: Fake, path: string) => {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(path);
+};
+
 for (const scheme of ["light", "dark"] as const) {
   for (const [path, heading] of PAGES) {
     test(`axe: ${path} ${scheme} has no WCAG 2.1 A/AA violations`, async ({ fake, page }) => {
       await page.emulateMedia({ colorScheme: scheme });
-      await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-      await page.goto(path);
+      await signIn(page, fake, path);
       await expect(page.locator("main h1")).toHaveText(heading);
-      // Lazy tabs and panels mark loading with aria-busy, so scan only the settled page.
-      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-      await expect(page.getByText("Loading items")).toHaveCount(0);
-      const { violations } = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-        .analyze();
-      const skip = EXCLUDED.filter((e) => e.path === path);
-      const found = violations
-        .map((v) => ({
-          id: v.id,
-          nodes: v.nodes
-            .filter((n) => !skip.some((e) => e.rule === v.id && n.html.includes(e.node)))
-            .map((n) => `${n.target.join(" ")} ${n.html} :: ${n.failureSummary ?? ""}`),
-        }))
-        .filter((v) => v.nodes.length > 0);
-      expect(found).toEqual([]);
+      await scan(page, path);
     });
   }
+
+  test(`axe: Spec item Auto Merge menu open ${scheme}`, async ({ fake, page, isMobile }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${SPEC}`);
+    await page.getByRole("button", { name: "Use default (currently Off)" }).click();
+    await expect(
+      isMobile
+        ? page.getByRole("dialog", { name: "Auto Merge" })
+        : page.getByRole("menu", { name: "Auto Merge" }),
+    ).toBeVisible();
+    await scan(page, `/items/${SPEC}`);
+  });
+  test(`axe: Spec item Auto Merge read-only ${scheme}`, async ({ fake, page }) => {
+    fake.setItem({ ...spec, writable: false });
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${SPEC}`);
+    await expect(page.getByText("Use default (currently Off)")).toBeVisible();
+    await scan(page, `/items/${SPEC}`);
+  });
+  test(`axe: create form Auto Merge group ${scheme}`, async ({ fake, page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/items/new");
+    await page.getByRole("radio", { name: "Spec" }).check();
+    await expect(page.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
+    await scan(page, "/items/new");
+  });
+  test(`axe: System Auto Merge default card ${scheme}`, async ({ fake, page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, "/system");
+    await expect(page.getByRole("radiogroup", { name: "Auto Merge default" })).toBeVisible();
+    await scan(page, "/system");
+  });
 }

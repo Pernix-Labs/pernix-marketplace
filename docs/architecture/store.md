@@ -10,3 +10,17 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Written into:** the `machine` key of `item.md` (after `wrote`) on every item write, and the `wonOn`/`lostOn` keys of `lww` history lines. Both files are committed on the `pernix` branch, so **the machine name is committed and pushed with item files** to every remote the clone pushes to.
 - **Never written into:** paths, commit messages, log lines, error reports or outbound requests.
 - **Change it:** `pernix repo login <repo> --login <login> --machine <name>`. `repo login` prints the current name and this command. A change applies to later writes only. Existing files keep the old name.
+
+## Auto Merge
+
+From [auto-merge-default](../specs/2026-11-28-auto-merge-default/design.md) (D1-D3, D7).
+
+- **Stored in `item.md`:** optional key `autoMerge`. `true` is On, `false` is Off, no key is Use default (the item follows `<data>/settings.json` `autoMergeDefault`). Only a Spec item without an own value writes no key. A One-Off always writes `autoMerge: false`.
+- **History:** `auto-merge` lines carry `from` and `to` as `true`, `false` or `null` (`null` = Use default). Older lines with `bool` values parse unchanged.
+- **Legacy rule (D3):** a stored `false` on a non-terminal Spec with no `auto-merge` history event loads as Use default. Every other stored `false` is Off, including sealed or terminal items and One-Offs. The item's first save by the new daemon writes the decided form. The rule is a pure function of the item's bytes, so every clone gets the same answer.
+- **Limit (SL-D1):** the legacy rule depends on `history.jsonl` being append-only and union-merged. A tool that rewrites or truncates history can turn an Off item into Use default.
+- **Routes:** `GET`/`PUT /api/limit` (in-progress limit) and `GET`/`PUT /api/settings/auto-merge` (Auto Merge default, set by the human only). Both values live in `<data>/settings.json`. No item file is written when the default changes.
+
+## Upgrade
+
+Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse a Spec item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are One-Offs and only those Spec items whose Auto Merge value and history come entirely from an older daemon. Every Spec the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 4). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).

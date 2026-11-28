@@ -1,0 +1,76 @@
+# Journal: 2026-11-28-auto-merge-default
+run: run_73e16dd4950b
+
+- 2026-11-28T11:41:32Z run-created — run_73e16dd4950b
+- 2026-11-28T11:41:32Z supervised — task task_3835c10911aa dispatch ctx_0a2e54e5dad5
+- 2026-11-28T11:42:20Z note — A: task_2bdf88f233a0 dispatch ctx_b3109f77334a terminal term_06d8e7ef-9813-4eac-8c81-600a8e3a18d3 (requirements)
+- 2026-11-28T11:47:17Z gate — ask gate_ce1b6446722d on task_2bdf88f233a0 (status completed): approve requirements.md?
+- 2026-11-28T11:48:05Z gate — requirements.md approve with rulings (foreman msg_6c817e47989e): Q1 accepted+limit, Q2 closeout question, Q3 O2+resolved-unchanged test, Q4 as rec+tell foreman which, Q5/Q6/Q10 yes, Q7 changed (bare --auto-merge = on), Q8 as proposed+K14 deviation, Q9 yes+axe light/dark, Q11 accepted+next-read limit
+- 2026-11-28T11:49:30Z note — requirements.md rulings folded (task_51e225813c7c), status approved
+- 2026-11-28T11:49:42Z note — design dispatched task_674cd7ee741e to A terminal
+- 2026-11-28T11:59:48Z gate — ask gate_ca5e012c807a on task_674cd7ee741e (status completed): approve design.md?
+- 2026-11-28T12:00:23Z gate — design.md approve (foreman msg_2ecd36eb315a): DQ1-DQ5 as rec, downgrade note into Error handling 7, D3 decided once per item + explicit-Off-never-unset test incl sync, D10 rederive vs concurrent save seam test, R9 probe result to foreman first
+- 2026-11-28T12:03:04Z gate — ask on task_225b65f612d7 (status completed): revised D1 stores autoMerge on|off, O1 accept vs O2 keep true|false+event
+- 2026-11-28T12:03:28Z gate — D1 O2 (foreman msg_54a981d7c1ce): keep true|false, key absent = unset, false Off when backed by auto-merge event, no canonical change, closeout limit: legacy rule depends on append-only union-merged history
+- 2026-11-28T12:04:33Z note — design.md rulings folded (task_225b65f612d7, task_ba4345d9d486), status approved
+- 2026-11-28T12:08:48Z gate — ask on task_3adff3bd086c (status completed): approve tasks.md? (validate-dag OK, 4 tasks)
+- 2026-11-28T12:09:24Z gate — tasks.md approve (foreman msg_f08caf9ed9ea): target dir sanctioned exception, task 1 no #[ignore] on main (red = journal+closeout+report, SCHEMA 2 test in task 2, red probe not merged), task 2 verifier checks 3 named tests + skill-vs-CLI by name
+- 2026-11-28T12:10:20Z note — tasks.md revised (task_629abb90db91), status approved
+- 2026-11-28T12:10:22Z dag-materialized — 4 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_73e16dd4950b/dag-map.json)
+- 2026-11-28T12:10:51Z note — DAG materialized (4 tasks), A disposed; coord 1 dispatched ctx_a4da4292a01b worktree spec-1
+- 2026-11-28T12:16:51Z worker_done — coord 1, sha c5faa6c, R9 probe PASS: D13a holds, no SCHEMA bump
+- 2026-11-28T12:16:51Z verify-minted — coord 1 round 1, task task_0f7ef8444ebd
+- 2026-11-28T12:17:05Z note — R9 probe PASS (c5faa6c): base store code read-side only for item.md without autoMerge and history from null, new/synced/diverged; D13a no SCHEMA bump; reported to foreman
+- 2026-11-28T12:19:33Z verdict — coord 1 APPROVE
+- 2026-11-28T12:20:00Z note — coord 1 approved; coord 2 dispatched ctx_9f505ef2179c worktree spec-2 with D13a statement
+- 2026-11-28T12:24:28Z note — coord 2 Files additions (C ruling, mechanical): crates/pernix-engine/src/dag.rs, crates/pernix-daemon/tests/pr_data.rs, crates/pernix-daemon/tests/watch_perf.rs
+- 2026-11-28T12:53:06Z note — coord 2 blocked on pnpm 12 for web gates (PATH has 10.30.3, lock needs 12.18.0); asked foreman msg_82d4a3dc81da, rec O1 read-only node <corepack cache>/pnpm.mjs
+- 2026-11-28T12:53:41Z note — pnpm 12 ruling (foreman msg_82d4a3dc81da): O1 read-only node <corepack cache>/12.18.0/bin/pnpm.mjs, checks before/after (sha256 00a71c63...), fallback O2 COREPACK_HOME in scratch; same for task 4 and evidence; sent to coord 2
+- 2026-11-28T12:55:14Z note — coord 2 Files additions (C ruling, mechanical ?? false for widened types): web/e2e/fake/server.ts, web/e2e/form-create.spec.ts, web/src/form/submit.test.ts
+- 2026-11-28T13:20:19Z worker_done — coord 2, sha d89cf50, D13a; 6 C-approved Files additions; pnpm 12 O1 checksum unchanged
+- 2026-11-28T13:20:20Z verify-minted — coord 2 round 1, task task_cbfae49376e2
+- 2026-11-28T13:20:32Z note — coord 2 merged d89cf50, worktree removed; verify dispatched ctx_142f0f1ba832
+- 2026-11-28T13:20:50Z note — coord 4 dispatched ctx_6c303901c129 worktree spec-4 (no cargo); coord 3 waits for coord 2 verifier (shared cargo target)
+- 2026-11-28T13:26:45Z note — coord 4 entry +57 B (33142->33199 JS, total 40895/40960), dep-list names only; asked foreman msg_32a6c64e5e7c rec O1 accept; merge held
+- 2026-11-28T13:27:05Z note — entry ruling (foreman msg_32a6c64e5e7c): O1 accept 40895/40960; closeout Bundle caps: 65 B remain, dep-list part of entry is the growth driver, foreman rules on entry cap before next web spec
+- 2026-11-28T13:34:03Z note — coord 4 route caps: listed (FormPage +45, approvals +1642, SystemPage +2149, /items/new|edit +111, /system +2204) and 5 more by measured remainder (/board +54, /needs-you +51, /project +66, ProjectPage +3, AssignTab +107; cause entry dep-list names + Toggle chunk folded into Pickers); C ruling under DQ2, entry cap untouched
+- 2026-11-28T13:39:13Z note — coord 4 Files additions (C ruling): web/e2e/a11y.spec.ts (switch -> radio group), web/e2e/docs-lazy.spec.ts (Auto Approve trigger by role+name), web/src/form/page.test.tsx, web/src/client/http.test.ts, web/src/item/item.test.tsx
+- 2026-11-28T13:41:54Z verdict — coord 2 APPROVE
+- 2026-11-28T13:41:54Z note — coord 2 verify notes: workspace test 1952 pass; ts no_drift is cfg(feature=ts), run separately 4 pass; cargo fetched thiserror into ~/.cargo/registry for the ts feature (normal cargo cache write)
+- 2026-11-28T13:42:18Z note — coord 3 dispatched ctx_77fc41d74fb0 worktree spec-3
+- 2026-11-28T13:44:33Z note — coord 4 final caps = measured (entry 40892; /needs-you 47179, /project 48134, ProjectPage 7242, AssignTab 9490, NeedsPage 6287, FormPage 23635, approvals 3095, SystemPage 9947, /items/new|edit 64527, /system 50839); pre-existing flake drag.spec.ts:581 (3/20 on 0c3f82d, 20/20 on branch) for closeout
+- 2026-11-28T13:45:31Z note — main moved (#37 14c7713, foreman FOREMAN msg_8fba23508180 acked); trial merge: core.rs auto, conflict tests/ci.rs; coord 3 worker merges origin/main into its branch before its final gate
+- 2026-11-28T13:51:48Z worker_done — coord 4, sha c62af05, entry 40892/40960 (foreman O1); caps = measured; pnpm O1 checksum unchanged; drag.spec.ts:581 pre-existing flake
+- 2026-11-28T13:51:48Z verify-minted — coord 4 round 1, task task_d21a4d04e192
+- 2026-11-28T13:52:03Z note — coord 4 merged (e09e2a1), worktree removed; verify ctx_90a0936f7439 (no cargo)
+- 2026-11-28T14:06:18Z verdict — coord 4 APPROVE
+- 2026-11-28T14:06:18Z note — coord 4 verify nits for the review-fix round: N1 approvals.tsx:748 mergeRows duplicates form/text.ts:323 mergeOptions; N2 e2e approvals.spec.ts:92,99 and settings.spec.ts:654 pick triggers by position, use role+name; N3 older daemon (no autoMergeSetting): item menu offers Use default which that daemon refuses. Flakes seen: perf.spec.ts:163 B5 (1 long task in 1/5 samples), drag.spec.ts:581
+- 2026-11-28T14:20:49Z worker_done — coord 3, sha 6ddb9f0, fa60729 + main merge 6ddb9f0; deviations in commit body
+- 2026-11-28T14:20:50Z verify-minted — coord 3 round 1, task task_74928c1bc6fa
+- 2026-11-28T14:21:03Z note — coord 3 merged (2ecab9c incl main 14c7713), worktree removed; verify ctx_de7ec2c5e74f at integrated HEAD
+- 2026-11-28T14:40:47Z verdict — coord 3 APPROVE
+- 2026-11-28T14:40:47Z note — coord 3 verify notes for review-fix round: N1 R2.6 log line at core.rs:1649 untested (test via daemon --log-file support::log_lines); N2 race test cannot prove B waits on the lock before go (settings.rs:499-509); N3 rederive loads all non-terminal Spec items incl own-valued (reads more than requirements perf line)
+- 2026-11-28T14:41:05Z note — closeout worker dispatched task_4fe771c830e6
+- 2026-11-28T14:43:20Z closeout — all coords approved; closeout docs dc81b37 (assignee-start.md, assignee-ui.md); merged-spec false statements reported, not edited: model-rules:265, store:276, cli:127,137, item-form:125,127,182, docs-reports-ui:76,250, assignee-start:77,119-120
+- 2026-11-28T14:43:57Z note — independent assisted-review r1 dispatched task_f0118fc7aef1 (fresh agent, wrote no code), base 14c7713 head a37a1e2
+- 2026-11-28T14:54:09Z note — assisted-review r1 (ctx_84722be72bd2): 3 important (F1 idem fingerprint encoding change, F2 mixed CLI/daemon versions break under PROTOCOL 3, F3 default-change rederive does item I/O over all open Specs vs NFR), 13 nits (F4-F16); all 6 verifier notes valid. Plan: fix F1, F3-F16 test-first in two workers (rust, web+docs); F2 to foreman
+- 2026-11-28T14:56:20Z note — F2 ruling (foreman msg_69d1b9de0bd7): O1 PROTOCOL 3->4 + DV3 + both-direction mismatch test; F5: One-Off keeps writing autoMerge:false. Protocol-number grep: src/pernix and tests/unit do not name it (skill names exit code 4 only); docs/architecture/watch-doorbell.md names PROTOCOL 3 (updated by fix worker); web/e2e/fake/fixtures.ts protocol:3 is Orca runtime. Fix r1 dispatched: rust ctx_c075043d0aaf (spec-fix-rust), web+docs ctx_6f57bc344473 (spec-fix-web)
+- 2026-11-28T15:01:11Z note — main moved #38 795abc2 (pernix-foreman agent, coordinator skill, tests/unit/pernix-manuals.test.mjs checks CLI commands/flags in manuals); acked msg_938c141798b6; plan: merge main after r1 fixes, node check job before r2 ends; evidence slot free
+- 2026-11-28T15:03:18Z note — fix-web F8: shared helper would add 13 B entry (new shared chunk name) -> C ruling O3: keep both lists, drift-pinning unit test, F7 in both; assignee-start.md:18 route row added (Files addition)
+- 2026-11-28T15:08:20Z note — fix-web caps: O1 (full F7), entry 40893 (within accepted 40895), FormPage 23645, /items/new|edit 64538 by measurement
+- 2026-11-28T15:12:38Z note — fix r1 web+docs 4c738c4 merged; web gate green (unit 1338, e2e 1136), entry 40893, pnpm O1 checksum unchanged
+- 2026-11-28T15:31:51Z note — fix r1 Rust merged (799138c; 5101da5 48b7798 f9e00d5 0eb88d6 dcd6480 0b66bee): F3 implemented as Derived.other flags under the other default swapped on change (no Repo::load) instead of an index bit (deviation from design C4 rederive text); F14 no test (wake only reruns scheduler); cargo 1972 pass. origin/main #38 merged clean (f7f194d). Stale before this spec: docs/test-cases/product/MT-SVC-2-status.md:24,42 says protocol 2
+- 2026-11-28T15:37:39Z note — CI check job (macOS) green on 019127c: node tests 452 pass 0 fail 1 skip (pernix-manuals + pernix-skill unedited), build.mjs --check clean, install.sh --check-tools ok, sh -n ok
+- 2026-11-28T15:42:30Z note — assisted-review r2 (ctx_dfa57d5cdec1): r1 F1-F16 all resolved/justified; new: G1 important (edit One-Off->Spec shows Off, stores unset), G2 important doc (Specs given a value by the new daemon also unreadable by older daemon: from:null), G3 important (resync not replayed across reconnect with since), G4 important doc drift (C2 tags, rederive text, settings save, One-Off None, R1.5 vs F5), nits G5-G15, G16 pre-existing. C plan (review cap 2 reached, no r3): fix G1 G3 G6 G10 G12 G13 test-first; docs G2 G4 G5 G7 G8 G9(limit) G11; skip G14 G15 (churn); G16 recorded pre-existing
+- 2026-11-28T15:43:37Z note — fix r2 dispatched: rust ctx_52066e7a3aaa (G3 G10 G12 G13), web+docs ctx_d738f24895ad (G1 G6, docs G2 G4 G5 G7 G8 G9 G11, G16 closeout note)
+- 2026-11-28T15:44:00Z note — foreman msg_65644dbefb5c: narrow fresh-agent check of G1 and G3 fix diffs before the evidence-slot ask, plus question: any other path that makes or creates a Spec (type edit, migrate, promote, CLI and UI forms) where shown and stored value can differ? acked
+- 2026-11-28T15:56:49Z note — fix r2 web+docs 307e2ec merged: G1 G6 fixed (state.test + e2e, fail on old code), docs amended (DV4 etc.), entry 40889, FormPage 23704, /items/new|edit 64593, AssignTab 9492 (measured), web gate green (unit 1340, e2e 1140)
+- 2026-11-28T16:05:16Z note — fix r2 Rust c3025bd merged (87fefe1): G3 resync watermark (CLI watch never calls since, NG5 holds), G10 unreadable limit reads absent + file kept, G12 Item::follows_default, G13 IndexBoard Copy, Flipped deleted; cargo 1973 pass; design text matches
+- 2026-11-28T16:09:21Z note — narrow check (ctx_a0aa0213b6e4, foreman msg_65644dbefb5c): G1 holds, G3 holds; 12 create/retype paths checked, no shown/stored/foreman-resolved mismatch; nits: design.md:130 resync text drift (fixing), CLI create --type one-off --auto-merge on stores false silently (same as main: spec && auto_merge; pre-existing, not changed)
+- 2026-11-28T16:09:58Z note — evidence slot asked msg_1b6b1a12ca4f; docker info ok (29.9.2), AC 55%
+- 2026-11-28T16:10:51Z note — design C4 resync doc 2dd3a4b; evidence slot granted (foreman msg_1b6b1a12ca4f): origin/main 795abc2 included; Linux mandatory; drag.spec.ts:581 rerun+record both
+- 2026-11-28T16:11:28Z note — evidence run dispatched task_0c3c235e9c8d on 7123bc2 (macOS cargo/web/embed + windows cross-clippy, then Linux check+cargo in ubuntu:24.04 as non-root)
+- 2026-11-28T17:12:29Z note — evidence PASS on 7123bc2: 47/47 steps exit 0 first run (macOS cargo 11, web 7, embed 9, windows cross-clippy 2; Linux check 6, cargo 11+1); cargo test macOS 4234/0/12, Linux 4237/0/10; vitest 1340; e2e 1140/86 skip; e2e:daemon 12/1; node 452/0/1; tripwire 4/4; pnpm checksums equal; cleanup done; record evidence-local.md
+- 2026-11-28T17:12:55Z note — sanctioned CARGO_TARGET_DIR .cargo-target/auto-merge-default removed by C after evidence (11G); disk 113 GiB free
+- 2026-11-28T17:18:08Z note — req-test.md 0e89851: 53 criterion rows + 16 named-test rows + 25 deviations; no test: R9.2 (D13a), R9.3 (process), NFR perf allocation-free (design), NFR rel atomic write (write_atomic); partial: R2.5 log line, NFR rel 2, R10.2; measured: R5.5/R6.1
+- 2026-11-28T17:18:55Z gate — ask gate_2ac17b0a2048 on task_4fe771c830e6 (status completed): PR #39 verdict

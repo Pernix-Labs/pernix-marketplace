@@ -263,7 +263,8 @@ pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionR
         (
             Pre::MergePermission,
             pass(
-                item.auto_merge || pr.is_some_and(|p| p.permission.is_some()),
+                item.auto_merge_resolved(board.auto_merge_default())
+                    || pr.is_some_and(|p| p.permission.is_some()),
                 F::MergePermissionMissing,
             ),
         ),

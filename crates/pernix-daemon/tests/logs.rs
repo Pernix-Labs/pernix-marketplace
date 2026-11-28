@@ -122,3 +122,21 @@ async fn no_secret_in_log_after_session_mint() {
         assert!(!text.contains(secret), "secret in log: {text}");
     }
 }
+
+/// R2.6 (review F9): a default change logs one line naming old, new, actor and channel.
+#[test]
+fn default_change_logged() {
+    let s = Scratch::new("logs-amd");
+    let data = s.root.join("data");
+    let log = s.root.join("pernixd.log");
+    let mut p = Proc::spawn(&s, &data, &log_flag(&log));
+    p.wait_up();
+    let (status, body) =
+        support::peer_body(&data, "PUT", "/api/settings/auto-merge", r#"{"on":true}"#);
+    assert_eq!(status, 200, "{body}");
+    let line = wait_line(
+        &log,
+        "pernixd: settings auto-merge-default off -> on by human (cli-human)",
+    );
+    assert!(timestamped(&line), "{line}");
+}

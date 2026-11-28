@@ -84,10 +84,25 @@ export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
 export const ASSIGNEE_SET = "Set by the foreman's start.";
 export const STAGES_HELPER = "Report-only items skip all three and go from In Progress to Done.";
 export const APPROVE_HELPER = "Requirements, Design and Tasks: the foreman approves after reading.";
-export const mergeHelper = (on: boolean) =>
-  on
-    ? "The foreman merges once CI is green and QA passed."
-    : "The foreman asks you before it merges this item's PR.";
+export const mergeHelper = (on: boolean | null) =>
+  on === null
+    ? "Follows the Auto Merge default on the System page."
+    : on
+      ? "The foreman merges once CI is green and QA passed."
+      : "The foreman asks you before it merges this item's PR.";
+/** `d`: the System default, null while not yet read, undefined on an older daemon that refuses null (no row). */
+export const mergeOptions = (d: boolean | null | undefined) => [
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
+  ...(d === undefined
+    ? []
+    : [
+        {
+          value: "default",
+          label: d === null ? "Use default" : `Use default (currently ${d ? "On" : "Off"})`,
+        },
+      ]),
+];
 
 export const WHERE = "Where";
 export const WHO = "Who works on it";

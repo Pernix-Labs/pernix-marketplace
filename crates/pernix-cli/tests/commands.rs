@@ -764,7 +764,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":3,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":4,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
@@ -1261,4 +1261,104 @@ fn item_show_json_equals_http() {
     ]);
     assert_eq!(v["qa"]["caseReviews"], want, "{v}");
     d.stop();
+}
+
+/// The `auto-merge` ops of an `Applied` body, as compact JSON (`{"from":..,"to":..}`).
+fn auto_merge_ops(v: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(op) = m.get("auto-merge") {
+                    out.push(op.to_string());
+                }
+                m.values().for_each(|x| walk(x, out));
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(&v["events"], &mut out);
+    out
+}
+
+fn walk<'a>(d: &'a Daemon, fakes: &'a Path) -> Walk<'a> {
+    let files = d.scratch.root.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    Walk {
+        d,
+        fakes,
+        files,
+        n: 0,
+        done: Vec::new(),
+    }
+}
+
+/// R7.3: `--auto-merge` bare = on (also before another flag), `on|off` explicit, absent = unset.
+#[test]
+fn create_auto_merge_bare_on_off_absent() {
+    let (d, fakes) = world("cli-am-create", &[]);
+    let mut w = walk(&d, &fakes);
+    let base = [
+        "item",
+        "create",
+        "--type",
+        "spec",
+        "--project",
+        "proj",
+        "--repo",
+        "r1",
+    ];
+    for (flag, want, ops) in [
+        (
+            &["--auto-merge", "--title", "Bare"][..],
+            true,
+            &[r#"{"from":null,"to":true}"#][..],
+        ),
+        (
+            &["--title", "Bare last", "--auto-merge"],
+            true,
+            &[r#"{"from":null,"to":true}"#],
+        ),
+        (
+            &["--auto-merge", "on", "--title", "On"],
+            true,
+            &[r#"{"from":null,"to":true}"#],
+        ),
+        (
+            &["--auto-merge", "off", "--title", "Off"],
+            false,
+            &[r#"{"from":null,"to":false}"#],
+        ),
+        (&["--title", "Absent"], false, &[]),
+    ] {
+        let mut args = base.to_vec();
+        args.extend_from_slice(flag);
+        let v = w.ok(None, &args);
+        assert_eq!(v["itemView"]["autoMerge"], want, "{flag:?}");
+        assert!(v["itemView"].get("autoMergeSetting").is_none(), "{flag:?}");
+        assert_eq!(auto_merge_ops(&v), ops, "{flag:?}");
+    }
+    let mut bad = base.to_vec();
+    bad.extend_from_slice(&["--title", "Bad", "--auto-merge", "maybe"]);
+    expect(&d, &fakes, &[], &bad, 2);
+}
+
+/// R7.2: `item auto-merge <id> on|off|default` stores on, off and unset.
+#[test]
+fn item_auto_merge_tri_state() {
+    let (d, fakes) = world("cli-am-item", &[]);
+    let mut w = walk(&d, &fakes);
+    let s = w.create("spec", "Tri");
+    for (arg, want, op) in [
+        ("on", true, r#"{"from":null,"to":true}"#),
+        ("off", false, r#"{"from":true,"to":false}"#),
+        ("default", false, r#"{"from":false,"to":null}"#),
+        ("on", true, r#"{"from":null,"to":true}"#),
+    ] {
+        let v = w.ok(None, &["item", "auto-merge", &s, arg]);
+        assert_eq!(v["itemView"]["autoMerge"], want, "{arg}");
+        assert_eq!(auto_merge_ops(&v), [op], "{arg}");
+    }
+    expect(&d, &fakes, &[], &["item", "auto-merge", &s, "maybe"], 2);
 }

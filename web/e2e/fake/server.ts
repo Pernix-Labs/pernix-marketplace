@@ -8,6 +8,7 @@ import type {
   Error as ApiError,
   AttachmentView,
   AuthReason,
+  AutoMergeDefault,
   Board,
   CommandKind,
   DocKind,
@@ -62,6 +63,7 @@ export type Fake = {
   /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
   onAgents(fn: () => CommandReply): void;
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
+  onAutoMergeDefault(fn: (method: string, body: unknown) => CommandReply): void;
   /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
   dropNext(route: string): void;
   replies(route: string): number;
@@ -170,7 +172,17 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       ...Object.values(fx.ASSIGN),
     ].map((v) => [v.id, v]),
   );
-  const view = (id: string) => items.get(id) ?? fx.item(id);
+  let amDefault: AutoMergeDefault = fx.autoMergeDefault;
+  const resolved = (v: ItemView): ItemView => {
+    if (v.type !== "spec") return v;
+    const own = v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge;
+    return {
+      ...v,
+      autoMerge: own ?? amDefault.on,
+      autoMergeSetting: { own, default: amDefault.on },
+    };
+  };
+  const view = (id: string) => resolved(items.get(id) ?? fx.item(id));
   const applied = (id: string) => ({ ...fx.applied(id), itemView: view(id) });
   const rendered = new Map<string, Rendered>(Object.entries(fx.renderedOf)); // `${item}/${at}`
   const noteAt = new Map<string, string>(Object.entries(fx.noteTarget)); // note id -> attachment id
@@ -220,7 +232,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   const unflag = (v: ItemView, r: FlagReason) => v.flags.filter((f) => !same(f.reason, r));
   const save = (v: ItemView): CommandReply => {
     items.set(v.id, v);
-    return { status: 200, body: fx.applied(v) };
+    return { status: 200, body: fx.applied(resolved(v)) };
   };
   // Engine status per rule (errors.rs rule_status): text/line-range 422, unknown id 404, rest 409.
   const rule = (r: RuleError, status = 409): Refused => ({ status, body: fx.ruleError(r) });
@@ -320,7 +332,11 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       case "set-auto-approve":
         return save({ ...v, autoApprove: b.set });
       case "set-auto-merge":
-        return save({ ...v, autoMerge: b.on });
+        return save(
+          v.type === "spec"
+            ? { ...v, autoMergeSetting: { own: b.on, default: amDefault.on } }
+            : { ...v, autoMerge: b.on ?? false },
+        );
       case "grant-merge":
         return save({
           ...v,
@@ -484,6 +500,21 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return { status: 200, body: next };
   };
   let onLimit = defaultLimit;
+  let onAutoMergeDefault = (method: string, body: unknown): CommandReply => {
+    if (method === "GET") return { status: 200, body: amDefault };
+    const on = (body as { on?: unknown } | null)?.on;
+    if (typeof on !== "boolean")
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "on" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    amDefault = { on, changedAt: Date.now(), changedBy: "ui" };
+    return { status: 200, body: amDefault };
+  };
   const drops = new Set<string>();
   const replied = new Map<string, number>();
   let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
@@ -684,6 +715,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     replied.set(r, (replied.get(r) ?? 0) + 1);
     if (r === "GET /api/system") return send(res, 200, system);
     if (r === "GET /api/limit" || r === "PUT /api/limit") return reply(onLimit(method, parsed));
+    if (r === "GET /api/settings/auto-merge" || r === "PUT /api/settings/auto-merge")
+      return reply(onAutoMergeDefault(method, parsed));
     if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
@@ -809,6 +842,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onAgents(fn) {
       onAgents = fn;
+    },
+    onAutoMergeDefault(fn) {
+      onAutoMergeDefault = fn;
     },
     onLimit(fn) {
       onLimit = fn;

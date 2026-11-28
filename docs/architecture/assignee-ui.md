@@ -19,17 +19,17 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 | Tasks progress | `docs/DocHead.tsx` | " · <approved> of <total> done" from `view.dag`. Ticked boxes are ignored. |
 | Needs you | `needs/model.ts`, `needs/bulk.ts`, `needs/NeedsPage.tsx` | `needsGroups` over `waiting-human` flags, oldest first. Bulk `grant-merge` per id with page-local 5 s Undo (`revoke-merge`). Confirm chunk loads on the gesture through `loader`. |
 | Project | `project/ProjectPage.tsx` | Reads `live.system` and `live.board` only. Repos and Items by status cards. `?p=` picks the project. |
-| System status | `system/model.ts`, `system/SystemPage.tsx`, `system/Limit.tsx` | Polls `GET /api/system` every 5 s while visible and focused. Daemon, Orca, Sync, In-progress limit, Repos (with the CI line) cards, banners, Copy report. `Limit` sets `PUT /api/limit` after a gesture-loaded confirm. |
+| System status | `system/model.ts`, `system/SystemPage.tsx`, `system/Limit.tsx`, `system/AutoMergeDefault.tsx` | Polls `GET /api/system` every 5 s while visible and focused. Daemon, Orca, Sync, In-progress limit, Auto Merge default, Repos (with the CI line) cards, banners, Copy report. `Limit` sets `PUT /api/limit` after a gesture-loaded confirm. `AutoMergeDefault` reads and sets `GET`/`PUT /api/settings/auto-merge` (H only). |
 | Text | `text/rules.ts` (entry), `text/pre.ts`, `text/flags.ts` | Refusal, precondition and flag texts for start, limit, matrix and DAG cap. |
 
 ## Chunks and entry budget
 
-`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40813 after fix r2, 147 B under budget.
+`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40889 after docs/specs/2026-11-28-auto-merge-default review fix r2, 71 B under budget.
 
 - **Entry graph.** `pages/lazy.tsx`, `routes.ts`, `text/rules.ts`, `move/flow.ts`, `ui/Assignee.tsx` and the nav are on the entry. A new static import from any entry-loaded module grows the entry.
 - **Dep lists.** Each lazy `import()` in an entry module compiles to a `__vite__mapDeps` list of chunk names in the entry. A new shared chunk split under a lazy page adds names to that list and costs entry bytes even though no code moves. This spec paid 329 B this way.
 - **Shared chunks.** Rollup splits modules used by more than one lazy page into shared chunks: `assign/Pickers.tsx` with `assign/matrix.ts` (`FormPage`, `AssignTab`), `client/assign.ts`, `ui/Select.tsx`, `system/model.ts`.
-- **Known duplication kept for size.** The matrix notice copy is duplicated in `system/model.ts` instead of importing `assign/matrix.ts`, pinned equal by `system/model.test.ts`. `NeedsPage` keeps the literal "Couldn't open." instead of importing `docs/text.ts`. `NeedsPage` `Check` forks `ui/Checkbox.tsx` to add `indeterminate` and a hidden label (DV21). Two day-time formatters, `assign/model.ts` `dayTimeText` and a local copy in `system/model.ts` (DV22).
+- **Known duplication kept for size.** The matrix notice copy is duplicated in `system/model.ts` instead of importing `assign/matrix.ts`, pinned equal by `system/model.test.ts`. `NeedsPage` keeps the literal "Couldn't open." instead of importing `docs/text.ts`. `NeedsPage` `Check` forks `ui/Checkbox.tsx` to add `indeterminate` and a hidden label (DV21). Two day-time formatters, `assign/model.ts` `dayTimeText` and a local copy in `system/model.ts` (DV22). The item Auto Merge menu rows in `item/approvals.tsx` repeat the form's `mergeOptions` (`form/text.ts`), pinned equal by `item/approvals.test.tsx` (auto-merge-default F8).
 
 ## Seams
 

@@ -165,7 +165,7 @@ fn create(core: &mut Core, k: &str) -> ItemId {
         model: None,
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: None,
         deps: None,
@@ -719,6 +719,7 @@ fn billing_all_fail_is_red_not_merge_ready() {
         index: core.index(),
         matrix: core.matrix(),
         in_progress: core.in_progress(),
+        auto_merge_default: false,
     };
     let report = pernix_rules::merge_ready(&item, &board).unwrap_err();
     assert_eq!(report.primary, PreFailure::CiNotGreen);

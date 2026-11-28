@@ -568,7 +568,7 @@ fn create(core: &mut Core, k: &str, status: Status) -> ItemId {
         model: parse_model_name("opus-5.5").ok(),
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: None,
         deps: None,
@@ -608,8 +608,14 @@ fn flag(core: &Core, id: ItemId, kind: FlagKind) -> Option<FlagReason> {
 
 fn item(core: &mut Core, id: ItemId) -> Value {
     let mut out = Vec::new();
-    core.item(id, &Actor::Human, &mut render(), &mut out)
-        .unwrap();
+    core.item(
+        id,
+        &Actor::Human,
+        Channel::CliHuman,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 

@@ -1015,6 +1015,25 @@ mod tests {
         s + "---\n" + desc
     }
 
+    /// R1.6: unset (no `autoMerge:` key) is a value; a concurrent change to or from it conflicts.
+    #[test]
+    fn auto_merge_unset_lww_conflict() {
+        let unset = fm(&[], Some("mac-7f3a"), "d").replace("autoMerge: false\n", "");
+        assert!(!unset.contains("autoMerge"));
+        for v in ["true", "false"] {
+            let set = fm(&[("autoMerge", v)], Some("linux-09bc"), "d");
+            assert_eq!(
+                lww_diff(unset.as_bytes(), set.as_bytes()).0,
+                [Field::AutoMerge]
+            );
+            assert_eq!(
+                lww_diff(set.as_bytes(), unset.as_bytes()).0,
+                [Field::AutoMerge]
+            );
+        }
+        assert_eq!(lww_diff(unset.as_bytes(), unset.as_bytes()).0, []);
+    }
+
     #[test]
     fn lww_diff_fields_in_field_order_and_machines() {
         use pernix_model::{DocKind, Stage};

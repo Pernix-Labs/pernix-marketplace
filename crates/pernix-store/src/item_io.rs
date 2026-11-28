@@ -10,8 +10,8 @@ use pernix_model::text::{
 };
 use pernix_model::{
     Actor, ActorRef, Assignee, AttachmentId, Dependency, DispatchId, DocKind, DocSet, GitSha,
-    History, Id, IdError, Item, ItemId, MachineName, Millis, NoteId, Op, QaState, ReviewState,
-    Skips, Stage, TextError, Thread, ThreadId, ThreadState,
+    History, Id, IdError, Item, ItemId, ItemType, MachineName, Millis, NoteId, Op, QaState,
+    ReviewState, Skips, Stage, TextError, Thread, ThreadId, ThreadState,
 };
 
 use crate::attach::{self, io_err};
@@ -214,7 +214,9 @@ pub(crate) fn render_md(
             .filter(|d| item.auto_approve.contains(*d))
             .map(doc_kind_name),
     );
-    w.bool("autoMerge", item.auto_merge);
+    if let Some(b) = item.auto_merge {
+        w.bool("autoMerge", b);
+    }
     if let Some(b) = &item.branch {
         w.tokens("branch", b);
     }
@@ -403,7 +405,7 @@ fn read_md(bytes: &[u8], actors: &mut ActorTable) -> L<(Item, u32, Millis, Machi
         deps: deps.ok_or(missing)?,
         skips: skips.ok_or(missing)?,
         auto_approve: auto_approve.ok_or(missing)?,
-        auto_merge: auto_merge.ok_or(missing)?,
+        auto_merge,
         docs: None,
         branch,
         head: sha,
@@ -610,6 +612,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
         item.history = lines::history(events).map_err(|r| corrupt(&path, 0, r))?;
     }
     p.history = item.history.len();
+    legacy_auto_merge(&mut item);
 
     // Thread order: `thread-opened` order in history, others last by (at, id).
     let opened: Vec<ThreadId> = item
@@ -628,6 +631,22 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     item.actors = actors.into_actors();
     Ok((item, p))
+}
+
+/// D3: a stored `false` on a non-terminal Spec with no `auto-merge` event can only be a legacy
+/// never-set item (every explicit value the daemon writes carries an event), so it loads unset.
+fn legacy_auto_merge(item: &mut Item) {
+    if item.auto_merge == Some(false)
+        && item.ty == ItemType::Spec
+        && !item.status.is_terminal()
+        && !item
+            .history
+            .as_slice()
+            .iter()
+            .any(|e| matches!(e.op, Op::AutoMerge { .. }))
+    {
+        item.auto_merge = None;
+    }
 }
 
 /// Reads `threads/<th>.jsonl`: `open` line first, then posts and state snapshots.

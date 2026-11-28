@@ -203,8 +203,10 @@ test("setItem is served by GET /api/items/:id; other ids stay the default", asyn
   const e = boardOf(9).entries[3];
   const v = itemOf(e, { moves: movesFor(e.status, "override"), history: withEvents(50, e.id) });
   fake.setItem(v);
+  const served =
+    v.type === "spec" ? { ...v, autoMergeSetting: { own: v.autoMerge, default: false } } : v;
   const res = await fetch(`${fake.url}/api/items/${e.id}`, { headers: { cookie } });
-  expect(await res.json()).toEqual(v);
+  expect(await res.json()).toEqual(served);
   const other = await (await fetch(`${fake.url}/api/items/item-2`, { headers: { cookie } })).json();
   expect(other).toMatchObject({ id: "item-2", title: "Fixture item-2" });
   const cmd = await fetch(`${fake.url}/api/items/${e.id}/commands`, {
@@ -212,7 +214,7 @@ test("setItem is served by GET /api/items/:id; other ids stay the default", asyn
     headers: keyed(cookie),
     body: "{}",
   });
-  expect((await cmd.json()).itemView).toEqual(v);
+  expect((await cmd.json()).itemView).toEqual(served);
 });
 
 test("override lifts the hold; only in the held stage does it also move back (engine T8)", async ({
@@ -647,7 +649,15 @@ test("auto-approve, auto-merge, grant-merge, override needs a reason", async ({ 
   expect((await cmd({ kind: "set-auto-approve", set: ["tasks"] })).itemView.autoApprove).toEqual([
     "tasks",
   ]);
-  expect((await cmd({ kind: "set-auto-merge", on: true })).itemView.autoMerge).toBe(true);
+  const am = async (on: boolean | null) => (await cmd({ kind: "set-auto-merge", on })).itemView;
+  expect(await am(true)).toMatchObject({
+    autoMerge: true,
+    autoMergeSetting: { own: true, default: false },
+  });
+  expect(await am(null)).toMatchObject({
+    autoMerge: false,
+    autoMergeSetting: { own: null, default: false },
+  });
   fake.setItem({
     ...spec,
     flags: [{ kind: "waiting-human", reason: "merge-permission", raisedAt: 1 }],
@@ -1076,4 +1086,32 @@ test("api-gaps-2 fixtures: findings, cap, caseReviews, skips, MIX and BREAKS doc
       `<span data-sl="${big.lines}-${big.lines}">code</span>\n</code></pre>\n</div>\n`,
     ),
   ).toBe(true);
+});
+
+test("auto-merge default: GET, PUT sets it and Spec views resolve against it, bad body 400", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const path = `${fake.url}/api/settings/auto-merge`;
+  const put = (body: string) =>
+    fetch(path, {
+      method: "PUT",
+      headers: { ...keyed(cookie), "content-type": "application/json" },
+      body,
+    });
+  expect(await (await fetch(path, { headers: { cookie } })).json()).toEqual(fx.autoMergeDefault);
+  const set = await put(JSON.stringify({ on: true }));
+  expect(set.status).toBe(200);
+  expect(await set.json()).toMatchObject({ on: true, changedBy: "ui" });
+  const v = (await (await get(fake, cookie, spec.id)).json()) as ItemView;
+  expect(v).toMatchObject({ autoMerge: true, autoMergeSetting: { own: null, default: true } });
+  const oneOff = (await (await get(fake, cookie, fx.ONE_OFF)).json()) as ItemView;
+  expect(oneOff.autoMergeSetting).toBeUndefined();
+  const bad = await put(JSON.stringify({ on: "yes" }));
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toMatchObject({ detail: { "bad-request": { field: "on" } } });
+  fake.onAutoMergeDefault(() => fx.autoMergeHumanOnly);
+  const refused = await put(JSON.stringify({ on: false }));
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toEqual(fx.autoMergeHumanOnly.body);
 });

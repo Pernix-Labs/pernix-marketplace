@@ -70,7 +70,10 @@ function createsFromBody(fake: Fake, views = new Map<string, View>()) {
       model: b.model,
       effort: b.effort,
       autoApprove: b.autoApprove ?? [],
-      autoMerge: b.autoMerge,
+      autoMerge: b.autoMerge ?? false,
+      ...(b.type === "spec" && {
+        autoMergeSetting: { own: b.autoMerge ?? null, default: false },
+      }),
       relatesTo: b.relatesTo,
     });
     views.set(id, v);
@@ -334,9 +337,9 @@ test.describe("07 states", () => {
       type: "one-off",
       status: "planned",
       autoApprove: null,
-      autoMerge: false,
       quote: null,
       relatesTo: [],
+      autoMerge: false,
     });
   });
 
@@ -355,20 +358,62 @@ test.describe("07 states", () => {
       await expect(
         approve.getByText("Requirements, Design and Tasks: the foreman approves after reading."),
       ).toBeVisible();
-      await expect(page.getByRole("switch", { name: "Auto Merge" })).not.toBeChecked();
+      const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
+      await expect(merge.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
       await expect(
-        page.getByText("The foreman asks you before it merges this item's PR."),
+        merge.getByText("Follows the Auto Merge default on the System page."),
       ).toBeVisible();
       await fillRequired(page);
       await createButton(page).click();
       await expect(page).toHaveURL(/\/items\/it_/);
-      expect(createBodies(fake)[0]).toMatchObject({
-        type: "spec",
-        autoApprove: ["requirements", "design", "tasks"],
-        autoMerge: false,
-      });
+      const [b] = createBodies(fake);
+      expect(b).toMatchObject({ type: "spec", autoApprove: ["requirements", "design", "tasks"] });
+      expect(b).not.toHaveProperty("autoMerge");
     });
   }
+
+  test.describe(() => {
+    test.use({ allowed: [refusal(503)] });
+    test("Create Spec with Auto Merge On sends it; failed default read says Use default", async ({
+      fake,
+      page,
+    }) => {
+      fake.onAutoMergeDefault(() => ({ status: 503 }));
+      createsFromBody(fake);
+      await ready(page, fake);
+      await page.getByText("Spec", { exact: true }).click();
+      const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
+      await expect(merge.getByRole("radio", { name: "Use default", exact: true })).toBeChecked();
+      await merge.getByRole("radio", { name: "On", exact: true }).check();
+      await expect(
+        merge.getByText("The foreman merges once CI is green and QA passed."),
+      ).toBeVisible();
+      await fillRequired(page);
+      await createButton(page).click();
+      await expect(page).toHaveURL(/\/items\/it_/);
+      expect(createBodies(fake)[0]).toMatchObject({ type: "spec", autoMerge: true });
+    });
+  });
+
+  test.describe(() => {
+    test.use({ allowed: [refusal(404)] });
+    test("older daemon (settings 404): Spec offers no Use default, starts Off and sends it (G6)", async ({
+      fake,
+      page,
+    }) => {
+      fake.onAutoMergeDefault(() => ({ status: 404 }));
+      createsFromBody(fake);
+      await ready(page, fake);
+      await page.getByText("Spec", { exact: true }).click();
+      const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
+      await expect(merge.getByRole("radio", { name: "Off", exact: true })).toBeChecked();
+      await expect(merge.getByRole("radio", { name: /Use default/ })).toHaveCount(0);
+      await fillRequired(page);
+      await createButton(page).click();
+      await expect(page).toHaveURL(/\/items\/it_/);
+      expect(createBodies(fake)[0]).toMatchObject({ type: "spec", autoMerge: false });
+    });
+  });
 
   test("Description · preview", async ({ fake, page }) => {
     const renders: unknown[] = [];

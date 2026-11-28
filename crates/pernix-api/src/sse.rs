@@ -8,12 +8,11 @@ use std::time::Duration;
 use axum::body::Body;
 use bytes::Bytes;
 use hyper::body::{Body as HttpBody, Frame};
-use pernix_engine::events::{ActorKey, Audience, Ev};
+use pernix_engine::events::{ActorKey, Audience, Ev, RESYNC_FRAME};
 use tokio::sync::{broadcast, mpsc};
 
 pub const KEEPALIVE: Duration = Duration::from_secs(15);
 pub const KEEPALIVE_FRAME: &[u8] = b":\n\n";
-pub const RESYNC_FRAME: &[u8] = b"event: resync\ndata: {}\n\n";
 
 /// A CLI watch stream whose frame waited this long for a reader is closed (R11.5).
 pub const STALL: Duration = Duration::from_secs(30);

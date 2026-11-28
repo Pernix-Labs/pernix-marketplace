@@ -99,9 +99,10 @@ pub enum Op {
         from: DocSet,
         to: DocSet,
     },
+    // `None` = Use default.
     AutoMerge {
-        from: bool,
-        to: bool,
+        from: Option<bool>,
+        to: Option<bool>,
     },
     MergeGranted,
     MergeRevoked,

@@ -126,7 +126,7 @@ fn lock_table_open_fields() {
             assert_eq!(try_apply(&mut i, kind, &H), Ok(()), "{status:?}");
         }
         let mut spec = fixture(ItemType::Spec, status);
-        let on = CommandKind::SetAutoMerge { on: true };
+        let on = CommandKind::SetAutoMerge { on: Some(true) };
         assert_eq!(try_apply(&mut spec, on, &H), Ok(()), "{status:?}");
     }
     let mut done = fixture(ItemType::OneOff, Status::Done);
@@ -291,7 +291,7 @@ fn one_off_has_no_auto_fields() {
     for (_, actor) in role_pool() {
         let mut i = fixture(ItemType::OneOff, Status::Planned);
         assert_eq!(
-            try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &actor),
+            try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &actor),
             Err(RuleError::SpecOnly {
                 action: Action::SetAutoMerge
             })
@@ -310,7 +310,7 @@ fn one_off_has_no_auto_fields() {
 fn auto_merge_is_human_only() {
     for (role, actor) in role_pool() {
         let mut i = fixture(ItemType::Spec, Status::Draft);
-        let r = try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &actor);
+        let r = try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &actor);
         if role == Role::H {
             assert_eq!(r, Ok(()));
         } else {
@@ -450,12 +450,12 @@ fn events_carry_from_and_to() {
     assert_eq!(i.ty, ItemType::Spec);
     assert_eq!(i.docs, Some(Box::default()));
     assert_eq!(i.auto_approve, DocSet::ALL);
-    try_apply(&mut i, CommandKind::SetAutoMerge { on: true }, &H).unwrap();
+    try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &H).unwrap();
     assert_eq!(
         *last_op(&i),
         Op::AutoMerge {
-            from: false,
-            to: true
+            from: None,
+            to: Some(true)
         }
     );
     assert_eq!(i.history.len(), 8);
@@ -504,7 +504,7 @@ fn ruling_carries_quote() {
 fn edit_type_events_carry_reset_fields() {
     let mut i = fixture(ItemType::Spec, Status::Draft);
     i.auto_approve = DocSet::NONE.with(DocKind::Design);
-    i.auto_merge = true;
+    i.auto_merge = Some(true);
     let docs = i.docs.clone();
     assert!(docs.is_some());
     try_apply(
@@ -528,9 +528,10 @@ fn edit_type_events_carry_reset_fields() {
                 from: DocSet::NONE.with(DocKind::Design),
                 to: DocSet::NONE,
             },
+            // One-Off keeps stored `false` (review F5).
             Op::AutoMerge {
-                from: true,
-                to: false,
+                from: Some(true),
+                to: Some(false),
             },
         ]
     );
@@ -562,7 +563,7 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
                 item.auto_approve.with(d)
             },
         },
-        Field::AutoMerge => CommandKind::SetAutoMerge { on: true },
+        Field::AutoMerge => CommandKind::SetAutoMerge { on: Some(true) },
         Field::Project | Field::Repo | Field::Assignee | Field::Dependency => return None,
     })
 }
@@ -622,6 +623,52 @@ fn terminal_locks_everything() {
     for status in Status::ALL.into_iter().filter(|s| s.is_terminal()) {
         for ty in [ItemType::OneOff, ItemType::Spec] {
             assert_eq!(locks(&fixture(ty, status)), Field::ALL.to_vec());
+        }
+    }
+}
+
+/// R1.3: On, Off and Use default store on, off and unset; each set records one event.
+#[test]
+fn set_auto_merge_tri_state_history() {
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    let mut was = i.auto_merge;
+    assert_eq!(was, None);
+    for on in [Some(true), Some(false), None, Some(false), Some(true), None] {
+        let n = i.history.len();
+        try_apply(&mut i, CommandKind::SetAutoMerge { on }, &H).unwrap();
+        assert_eq!(i.auto_merge, on);
+        assert_eq!(i.history.len(), n + 1);
+        assert_eq!(*last_op(&i), Op::AutoMerge { from: was, to: on });
+        was = on;
+    }
+}
+
+/// R1.5: EditType resets to unset; history records the old value only when it was set.
+#[test]
+fn edit_type_resets_to_unset() {
+    for (from, to) in [
+        (ItemType::Spec, ItemType::OneOff),
+        (ItemType::OneOff, ItemType::Spec),
+    ] {
+        for own in [None, Some(false), Some(true)] {
+            let mut i = fixture(from, Status::Draft);
+            i.auto_merge = own;
+            i.auto_approve = DocSet::NONE;
+            try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
+            // One-Off keeps stored `false` (review F5).
+            let to_own = (to == ItemType::OneOff).then_some(false);
+            assert_eq!(i.auto_merge, to_own, "{from:?} {own:?}");
+            let ev = i
+                .history
+                .as_slice()
+                .iter()
+                .find(|e| matches!(e.op, Op::AutoMerge { .. }))
+                .map(|e| e.op.clone());
+            let want = (own.is_some() && own != to_own).then_some(Op::AutoMerge {
+                from: own,
+                to: to_own,
+            });
+            assert_eq!(ev, want, "{from:?} {own:?}");
         }
     }
 }

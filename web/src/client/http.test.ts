@@ -13,6 +13,7 @@ import * as routes from "./routes";
 import { action, board, command, exchange, item } from "./routes";
 import * as seal from "./seal";
 import * as search from "./search";
+import * as settings from "./settings";
 import * as threads from "./threads";
 
 type Req = { url: string; init: RequestInit };
@@ -153,6 +154,17 @@ const PINS: Record<string, Pin> = {
   "render.render": [() => render.render(b), "POST", "/api/render"],
   "assign.agents": [() => assign.agents(), "GET", "/api/agents"],
   "assign.setLimit": [() => assign.setLimit({ inProgressLimit: 3 }, k), "PUT", "/api/limit", k],
+  "settings.autoMergeDefault": [
+    () => settings.autoMergeDefault(),
+    "GET",
+    "/api/settings/auto-merge",
+  ],
+  "settings.setAutoMergeDefault": [
+    () => settings.setAutoMergeDefault(true, k),
+    "PUT",
+    "/api/settings/auto-merge",
+    k,
+  ],
   "routes.system": [() => routes.system(), "GET", "/api/system"],
   "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],

@@ -27,6 +27,8 @@ pub const START: (&str, &str) = ("POST", "/api/items/{id}/start");
 pub const AGENTS: (&str, &str) = ("GET", "/api/agents");
 pub const LIMIT: (&str, &str) = ("GET", "/api/limit");
 pub const LIMIT_SET: (&str, &str) = ("PUT", "/api/limit");
+pub const AUTO_MERGE_DEFAULT: (&str, &str) = ("GET", "/api/settings/auto-merge");
+pub const AUTO_MERGE_DEFAULT_SET: (&str, &str) = ("PUT", "/api/settings/auto-merge");
 pub const READ: (&str, &str) = ("POST", "/api/items/{id}/threads/{th}/read");
 pub const SEAL: (&str, &str) = ("GET", "/api/items/{id}/seal");
 pub const RESTORE: (&str, &str) = ("POST", "/api/items/{id}/seal/restore");
@@ -156,6 +158,14 @@ pub const FORMS: &[Form] = &[
     f(&["agents"], AGENTS),
     f(&["limit"], LIMIT),
     f(&["limit", "set"], LIMIT_SET),
+    f(&["settings", "auto-merge"], AUTO_MERGE_DEFAULT),
+    Form {
+        words: &["settings", "auto-merge"],
+        route: Some(AUTO_MERGE_DEFAULT_SET),
+        tag: None,
+        group: Some("set"),
+        svc: false,
+    },
     f(&["repo", "push"], PUSH_POLICY),
     f(&["repo", "sync"], SYNC),
     // migrate R11.2: `Cmd::Migrate`, no `CmdTag` (its own route).

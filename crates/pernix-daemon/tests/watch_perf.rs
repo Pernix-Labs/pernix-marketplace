@@ -13,7 +13,7 @@ use bytes::Bytes;
 use pernix_engine::Core;
 use pernix_engine::model::text::{parse_agent_name, parse_handle, parse_model_name};
 use pernix_engine::model::wire::BoardQuery;
-use pernix_engine::model::{Actor, AgentActor, ItemId};
+use pernix_engine::model::{Actor, AgentActor, Channel, ItemId};
 use pernix_engine::pernix_orca::Snapshot;
 use pernix_engine::verify::TermIndex;
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
@@ -78,7 +78,7 @@ fn shows(core: &Mutex<Core>, id: ItemId, stop: &AtomicBool, min: usize) -> Vec<D
     while v.len() < min || !stop.load(Ordering::Acquire) {
         let t = Instant::now();
         lock(core)
-            .item(id, &Actor::Human, &mut render, &mut body)
+            .item(id, &Actor::Human, Channel::CliHuman, &mut render, &mut body)
             .expect("item show");
         v.push(t.elapsed());
         std::thread::sleep(Duration::from_millis(1));

@@ -203,6 +203,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/agents", On::Both),
     r("GET", "/api/limit", On::Both),
     r("PUT", "/api/limit", On::Both),
+    r("GET", "/api/settings/auto-merge", On::Both),
+    r("PUT", "/api/settings/auto-merge", On::Both),
     r("POST", "/api/daemon/stop", On::Cli),
 ];
 
@@ -250,6 +252,10 @@ pub fn router() -> Router<Conn> {
         .route("/api/daemon/stop", post(daemon_stop))
         .route("/api/agents", get(start::agents))
         .route("/api/limit", get(limit::get).put(limit::put))
+        .route(
+            "/api/settings/auto-merge",
+            get(auto_merge_default).put(set_auto_merge_default),
+        )
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -853,7 +859,7 @@ async fn item(
     let id = item_id(&id)?;
     with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
-        core.item(id, &who.actor, &mut renderer(cache), &mut out)?;
+        core.item(id, &who.actor, who.channel, &mut renderer(cache), &mut out)?;
         Ok(json(out))
     })
     .await
@@ -1170,6 +1176,38 @@ async fn push_policy(
     r
 }
 
+/// The Auto Merge default (auto-merge-default C5): any actor reads it.
+async fn auto_merge_default(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    with_core(&c.app, |core, _| {
+        Ok(to_json(&core.auto_merge_default_view()))
+    })
+    .await
+}
+
+/// Sets the Auto Merge default: H only (D11), body `{"on":bool}` else `BadRequest("on")` (R2.4).
+async fn set_auto_merge_default(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    who.human_only(Action::SetAutoMerge)?;
+    let req: wire::SetAutoMergeDefault = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+        .map_err(|_| ApiError::BadRequest("on"))?;
+    let r = with_core(&c.app, move |core, _| {
+        let d = core.set_auto_merge_default(req.on, &who.actor, who.channel)?;
+        Ok(to_json(&d))
+    })
+    .await;
+    // MergePermission flags follow the new default: wake the loop as `limit::put` does.
+    c.app.wake.notify_one();
+    r
+}
+
 /// Screen 12 Retry push: commit, fetch, merge and push now, single-flight (R6.4).
 async fn repo_sync(
     _g: Gate,
@@ -1295,7 +1333,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 34);
+        assert_eq!(ROUTES.len(), 36);
     }
 
     #[test]

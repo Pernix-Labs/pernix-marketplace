@@ -350,7 +350,8 @@ pub fn build(
         deps: Vec::new(),
         skips: Skips::NONE,
         auto_approve: if spec { DocSet::ALL } else { DocSet::NONE },
-        auto_merge: false,
+        // One-Off stays stored `false`, readable by an older daemon (review F5).
+        auto_merge: (!spec).then_some(false),
         docs,
         branch: None,
         head: None,

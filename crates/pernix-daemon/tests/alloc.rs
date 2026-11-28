@@ -150,7 +150,7 @@ fn world(s: &Scratch, pr: bool) -> (Core, PathBuf, Arc<TestClock>, ItemId, ItemI
             model: None,
             effort: None,
             auto_approve: None,
-            auto_merge: false,
+            auto_merge: None,
             relates_to: Box::new([]),
             quote: None,
             deps: None,
@@ -282,14 +282,16 @@ fn engine_rows_meet_their_bounds() {
     // `Vec<HistoryView>` + 1 per non-empty view collection (assignments, actors); bound today
     // + 1 locks `Vec` + 1 prUrl `String` (+0 cache misses).
     let viewer = Actor::Human;
-    core.item(long, &viewer, &mut render(), &mut body)
+    core.item(long, &viewer, Channel::CliHuman, &mut render(), &mut body)
         .expect("item");
     let v = serde_json::from_slice::<Value>(&body).expect("item json");
     assert_eq!(v["prUrl"], "https://github.com/o/r/pull/7", "{v}");
     assert!(v["locks"].is_array(), "{v}");
     let mut hit = render();
-    let ((item_a, item_r), ()) =
-        counted(|| core.item(long, &viewer, &mut hit, &mut body).expect("item"));
+    let ((item_a, item_r), ()) = counted(|| {
+        core.item(long, &viewer, Channel::CliHuman, &mut hit, &mut body)
+            .expect("item")
+    });
 
     // Command (apply + save, no commit): composed of P2/P3 bounds plus a git spawn; printed.
     let mut out = Vec::with_capacity(64 << 10);
@@ -424,8 +426,14 @@ fn mark_read_allocs(tag: &str, marks: usize) -> ((usize, usize), usize) {
     open["kind"] = "open-thread".into();
     cmd(&mut core, long, "th0", open, &agent);
     let mut body = Vec::new();
-    core.item(long, &Actor::Human, &mut render(), &mut body)
-        .expect("item");
+    core.item(
+        long,
+        &Actor::Human,
+        Channel::CliHuman,
+        &mut render(),
+        &mut body,
+    )
+    .expect("item");
     let v = serde_json::from_slice::<Value>(&body).expect("item json");
     let th = v["threads"][0]["id"]
         .as_str()
@@ -438,8 +446,13 @@ fn mark_read_allocs(tag: &str, marks: usize) -> ((usize, usize), usize) {
 
     let mut hit = render();
     let mut read = |core: &mut Core, viewer: &Actor, body: &mut Vec<u8>| {
-        core.item(long, viewer, &mut hit, body).expect("item");
-        counted(|| core.item(long, viewer, &mut hit, body).expect("item")).0
+        core.item(long, viewer, Channel::CliHuman, &mut hit, body)
+            .expect("item");
+        counted(|| {
+            core.item(long, viewer, Channel::CliHuman, &mut hit, body)
+                .expect("item")
+        })
+        .0
     };
     let (human_a, human_r) = read(&mut core, &Actor::Human, &mut body);
     let v = serde_json::from_slice::<Value>(&body).expect("item json");

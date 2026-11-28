@@ -148,6 +148,8 @@ pub struct VecBoard {
     /// Ids that `counts_toward_cap` (the engine keeps this from its open-assignment index).
     pub counted: Vec<ItemId>,
     pub matrix: Matrix,
+    /// `Board::auto_merge_default`.
+    pub auto_merge_default: bool,
 }
 
 impl Default for VecBoard {
@@ -156,6 +158,7 @@ impl Default for VecBoard {
             items: Vec::new(),
             counted: Vec::new(),
             matrix: matrix(),
+            auto_merge_default: false,
         }
     }
 }
@@ -218,6 +221,9 @@ impl Board for VecBoard {
     }
     fn matrix(&self) -> &Matrix {
         &self.matrix
+    }
+    fn auto_merge_default(&self) -> bool {
+        self.auto_merge_default
     }
 }
 
@@ -318,7 +324,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
         } else {
             DocSet::NONE
         },
-        auto_merge: false,
+        auto_merge: None,
         docs: (ty == ItemType::Spec).then(approved_docs),
         branch: None,
         head: None,
@@ -492,7 +498,7 @@ pub fn create_args(ty: ItemType, status: Status) -> CreateItem {
         model: Some(text::parse_model_name("opus-5.5").unwrap()),
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: Some("human said go".into()),
         deps: None,

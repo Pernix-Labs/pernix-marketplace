@@ -1,14 +1,15 @@
 import type { ComponentChildren } from "preact";
-import { useId } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import type { Board, DocKind, ItemView, Stage, SystemStatus } from "../api";
 import { MatrixPickers } from "../assign/Pickers";
+import { autoMergeDefault } from "../client/settings";
 import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
 import { Icon } from "../ui/Icon";
+import { Radio } from "../ui/Radio";
 import { Select, type SelectOption } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { FieldShell, TextField } from "../ui/TextField";
-import { Toggle } from "../ui/Toggle";
 import { Deps } from "./Deps";
 import type { PanelProps } from "./MainPanel";
 import { type Option, projectOptions, repoOptions } from "./state";
@@ -26,6 +27,7 @@ import {
   FIXED,
   fieldKeyLabel,
   mergeHelper,
+  mergeOptions,
   modelHelper,
   NO_PROJECT,
   NO_PROJECT_HELPER,
@@ -235,6 +237,24 @@ export function SidePanels(
   const changed = [...v.skips].sort().join() !== [...p.baseSkips].sort().join();
   const approve = field("autoApprove", APPROVE_HELPER);
   const merge = field("autoMerge", mergeHelper(v.autoMerge));
+  const spec = v.type === "spec";
+  const known = view?.autoMergeSetting?.default;
+  // null: not read yet; undefined: an older daemon without the route (G6).
+  const [read, setRead] = useState<boolean | null | undefined>(null);
+  useEffect(() => {
+    if (spec && known === undefined && read === null)
+      void autoMergeDefault().then((r) =>
+        r.ok
+          ? setRead(r.value.on)
+          : "status" in r.fail && r.fail.status === 404 && setRead(undefined),
+      );
+  }, [spec, known, read]);
+  const old = view?.type === "spec" && !view.autoMergeSetting;
+  const d = old ? undefined : (known ?? read);
+  // No Use default row: an unset field starts Off.
+  useEffect(() => {
+    if (spec && d === undefined && v.autoMerge === null) set({ autoMerge: false });
+  }, [spec, d, v.autoMerge]);
   return (
     <div class="px-form__side">
       <Panel title={WHERE}>
@@ -326,14 +346,14 @@ export function SidePanels(
             />
           </div>
           <div data-field="autoMerge">
-            <Toggle
+            <Radio
               label={fieldKeyLabel("autoMerge")}
-              description={merge.error ?? merge.helper}
-              checked={v.autoMerge}
+              helper={merge.error ?? merge.helper}
+              options={mergeOptions(d)}
+              value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
               invalid={!!merge.error}
               readOnly={merge.readOnly}
-              size={mobile ? "touch" : "md"}
-              onChange={(autoMerge) => set({ autoMerge })}
+              onChange={(k) => set({ autoMerge: k === "default" ? null : k === "on" })}
             />
           </div>
         </Panel>

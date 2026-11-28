@@ -15,6 +15,7 @@ import { CountBadge } from "../ui/CountBadge";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
+import { AutoMergeDefault } from "./AutoMergeDefault";
 import { Limit } from "./Limit";
 import {
   ago,
@@ -273,6 +274,7 @@ export function SystemPage() {
                 onSet={(v) => got && setLimit({ v, from: got })}
               />
             )}
+            <AutoMergeDefault now={now} />
           </div>
           <section class="px-sys__repos" aria-labelledby="px-sys-repos">
             <header class="px-sys__rhead">

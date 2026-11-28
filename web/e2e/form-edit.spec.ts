@@ -58,6 +58,11 @@ function apply(v: ItemView, c: CommandKind): ItemView {
       return { ...v, deps: v.deps.filter((d) => d.target !== c.target) };
     case "add-dependency":
       return { ...v, deps: [...v.deps, { target: c.target, until: c.until, addedAt: T0 }] };
+    case "edit-type":
+      // New daemon: a Spec after edit-type is unset and carries its setting.
+      return { ...v, type: c.type, autoMergeSetting: { own: null, default: false } };
+    case "set-auto-merge":
+      return { ...v, autoMerge: c.on ?? false, autoMergeSetting: { own: c.on, default: false } };
     default:
       return v;
   }
@@ -195,6 +200,24 @@ test("Edit · Planned", async ({ fake, page }) => {
   await expect(page.getByText("Fixed after create.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
   await expect(save(page)).toBeEnabled();
+});
+
+test("G1: One-Off retyped to Spec starts at Use default; Off sends set-auto-merge false", async ({
+  fake,
+  page,
+}) => {
+  engine(fake, base());
+  await ready(page, fake);
+  await page.getByText("Spec", { exact: true }).click();
+  const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
+  await expect(merge.getByRole("radio", { name: "Use default (currently Off)" })).toBeChecked();
+  await merge.getByRole("radio", { name: "Off", exact: true }).check();
+  await save(page).click();
+  await expect(page).toHaveURL(`/items/${ID}`);
+  expect(commands(fake).map((c) => c.body)).toEqual([
+    { kind: "edit-type", type: "spec" },
+    { kind: "set-auto-merge", on: false },
+  ]);
 });
 
 test("Edit · In Progress: editable, then field-locked locks the field", async ({

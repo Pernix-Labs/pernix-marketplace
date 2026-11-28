@@ -19,8 +19,8 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role,
-    RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
+    IdemKey, Item, ItemId, ItemType, LineRange, MediaType, Millis, ModelName, Observations, Op,
+    PostId, Role, RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -37,13 +37,13 @@ use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::lease::{LeaseRef, Leases, START_LEASE};
-use crate::limit;
 use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::orca::Published;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
+use crate::settings::{self, Settings};
 use crate::verify::TermIndex;
 use crate::watch::{ArmCtx, Armed, KeyRef, Watch, WatchArgs};
 
@@ -201,10 +201,14 @@ pub struct Core {
     pub(crate) dag_leases: Leases<crate::dag::Pending>,
     /// Agent matrix every rules call reads (D14).
     pub(crate) matrix: Arc<Matrix>,
-    /// In-progress item limit, `Ctx.cap` of every rules call (R13.1).
-    limit: u16,
+    /// Stored settings (`settings.json`): in-progress limit and Auto Merge default. Every
+    /// derive and view reads it when it builds, never a captured copy (D10).
+    settings: Settings,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
+    /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
+    #[cfg(feature = "seams")]
+    after_save_hook: Option<Box<dyn FnMut() + Send>>,
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     bell_panic: bool,
@@ -426,7 +430,7 @@ impl Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
-        let limit = limit::load(&cfg.data, cfg.cap, cfg.clock.now());
+        let settings = settings::load(&cfg.data, cfg.clock.now());
         let mut core = Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -447,7 +451,9 @@ impl Core {
             agents_json: catalog::json(&matrix).into(),
             matrix: Arc::new(matrix),
             matrix_in: None,
-            limit,
+            settings,
+            #[cfg(feature = "seams")]
+            after_save_hook: None,
             #[cfg(feature = "seams")]
             bell_panic: false,
             #[cfg(feature = "seams")]
@@ -573,6 +579,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             let Some(ix) = self.index.index(id) else {
                 continue;
@@ -589,7 +596,7 @@ impl Core {
                 continue;
             };
             note_open(&mut self.open, &item);
-            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit, now);
+            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit(), now);
             if !seen_too && let Some(old) = self.derived.get_mut(&id) {
                 d.seen = std::mem::take(&mut old.seen);
             }
@@ -795,12 +802,13 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
                 entropy: &[],
                 board: &board,
-                cap: self.limit,
+                cap: self.limit(),
                 channel: Channel::CliTerminal,
             };
             pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override, restart_cause)
@@ -921,6 +929,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -928,7 +937,7 @@ impl Core {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.limit,
+                    cap: self.limit(),
                     channel,
                 };
                 result = pernix_rules::apply(&mut item, cmd.clone(), actor, &ctx);
@@ -943,7 +952,7 @@ impl Core {
                 ..usize::try_from(applied.first_seq.saturating_sub(1))
                     .unwrap_or(0)
                     .saturating_add(usize::from(applied.count));
-            self.write_applied(slot, &item, range, None, true, actor, render, out);
+            self.write_applied(slot, &item, range, None, true, actor, channel, render, out);
             return Ok(());
         }
         let repo = self.repos[slot]
@@ -960,6 +969,10 @@ impl Core {
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
+        #[cfg(feature = "seams")]
+        if let Some(hook) = self.after_save_hook.as_mut() {
+            hook();
+        }
         // The start the lease guarded has committed, by whichever route (D12).
         if matches!(
             cmd.kind,
@@ -979,6 +992,7 @@ impl Core {
             Some(&poss),
             false,
             actor,
+            channel,
             render,
             out,
         );
@@ -998,12 +1012,13 @@ impl Core {
             index: &self.index,
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
+            auto_merge_default: self.auto_merge_default(),
         };
         let e = self
             .index
             .index(item.id)
             .map(|ix| obs(self.index.get(ix), &self.live, item));
-        let d = derive(item, &board, &e.unwrap_or_default(), self.limit, now);
+        let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
         if item.status == status && counted == counts_toward_cap(item) {
@@ -1051,6 +1066,7 @@ impl Core {
         poss: Option<&[u64]>,
         replayed: bool,
         viewer: &Actor,
+        channel: Channel,
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) {
@@ -1066,7 +1082,7 @@ impl Core {
             })
             .collect();
         let texts = self.texts(slot, item, viewer, render);
-        let v = self.item_view(item, viewer, &texts);
+        let v = self.item_view(item, viewer, &texts, channel);
         json!(
             wire::Applied {
                 item: item.id,
@@ -1105,7 +1121,7 @@ impl Core {
                 .iter()
                 .take_while(|e| e.key == key)
                 .count();
-            self.write_applied(slot, &item, 0..n, None, true, actor, render, out);
+            self.write_applied(slot, &item, 0..n, None, true, actor, channel, render, out);
             return Ok(id);
         }
         let slot = self
@@ -1124,6 +1140,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(None),
+                auto_merge_default: self.auto_merge_default(),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1131,7 +1148,7 @@ impl Core {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.limit,
+                    cap: self.limit(),
                     channel,
                 };
                 result = pernix_rules::create(cmd.clone(), key, actor, &ctx);
@@ -1152,7 +1169,17 @@ impl Core {
         self.watch.auto(&item, 0, actor, now);
         let poss = self.publish(&item, 0);
         let len = item.history.len();
-        self.write_applied(slot, &item, 0..len, Some(&poss), false, actor, render, out);
+        self.write_applied(
+            slot,
+            &item,
+            0..len,
+            Some(&poss),
+            false,
+            actor,
+            channel,
+            render,
+            out,
+        );
         Ok(item.id)
     }
 
@@ -1418,11 +1445,12 @@ impl Core {
                     index: &self.index,
                     matrix: &self.matrix,
                     in_progress: self.in_progress_for(None),
+                    auto_merge_default: self.auto_merge_default(),
                 },
                 Arc::clone(&self.matrix),
                 self.lease_only().collect(),
             ),
-            cap: self.limit,
+            cap: self.limit(),
             viewer: *viewer,
         }
     }
@@ -1490,12 +1518,13 @@ impl Core {
         &mut self,
         id: ItemId,
         viewer: &Actor,
+        channel: Channel,
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         let (slot, item) = self.load(id)?;
         let texts = self.texts(slot, &item, viewer, render);
-        let v = self.item_view(&item, viewer, &texts);
+        let v = self.item_view(&item, viewer, &texts, channel);
         json!(v, out);
         Ok(())
     }
@@ -1565,17 +1594,100 @@ impl Core {
             index: &self.index,
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
+            auto_merge_default: self.auto_merge_default(),
         };
         Texts {
             description,
             posts,
             notes,
             files,
-            moves: moves(item, viewer, &board, self.limit),
+            moves: moves(item, viewer, &board, self.limit()),
         }
     }
 
-    fn item_view<'a>(&'a self, item: &'a Item, viewer: &Actor, t: &'a Texts) -> ItemView<'a> {
+    /// Auto Merge default for unset Spec items: stored value, else off (R2.1).
+    pub fn auto_merge_default(&self) -> bool {
+        self.settings.auto_merge.is_some_and(|d| d.on)
+    }
+
+    /// The default as `GET /api/settings/auto-merge` serves it (D8).
+    pub fn auto_merge_default_view(&self) -> wire::AutoMergeDefault {
+        self.settings.auto_merge.unwrap_or(wire::AutoMergeDefault {
+            on: false,
+            changed_at: None,
+            changed_by: None,
+        })
+    }
+
+    /// Sets the Auto Merge default (R2.2, R2.3, R2.6): H only, written before it applies, then
+    /// unset Spec items swap to their flags under the new default (no item read, review F3) and
+    /// UI streams get one `resync` frame. The stored value again is a no-op (review F6); an
+    /// unstored default set to off is stored, the human chose it. One `&mut self` call, so no
+    /// derive in a command can read the old value after it (D10). No item is written.
+    pub fn set_auto_merge_default(
+        &mut self,
+        on: bool,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<wire::AutoMergeDefault, CoreError> {
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetAutoMerge,
+            }));
+        }
+        if self.settings.auto_merge.is_some_and(|d| d.on == on) {
+            return Ok(self.auto_merge_default_view());
+        }
+        let d = wire::AutoMergeDefault {
+            on,
+            changed_at: Some(self.cfg.clock.now()),
+            changed_by: Some(channel),
+        };
+        let old = self.auto_merge_default();
+        self.save_settings(Settings {
+            auto_merge: Some(d),
+            ..self.settings.clone()
+        })?;
+        if old == on {
+            return Ok(d);
+        }
+        let word = |b: bool| if b { "on" } else { "off" };
+        let ch = serde_json::to_value(channel).unwrap_or_default();
+        eprintln!(
+            "pernixd: settings auto-merge-default {} -> {} by human ({})",
+            word(old),
+            word(on),
+            ch.as_str().unwrap_or("?")
+        );
+        for d in self.derived.values_mut() {
+            if let Some(other) = d.other.as_mut() {
+                std::mem::swap(&mut d.flags, other);
+            }
+        }
+        self.log.resync();
+        Ok(d)
+    }
+
+    /// Writes `next` to `settings.json`, then swaps it in; a failed write changes nothing.
+    fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
+        settings::save(&self.cfg.data, &next).map_err(|e| {
+            CoreError::Store(StoreError::Io {
+                path: self.cfg.data.0.join("settings.json"),
+                kind: e.kind(),
+            })
+        })?;
+        self.settings = next;
+        Ok(())
+    }
+
+    fn item_view<'a>(
+        &'a self,
+        item: &'a Item,
+        viewer: &Actor,
+        t: &'a Texts,
+        channel: Channel,
+    ) -> ItemView<'a> {
+        let default = self.auto_merge_default();
         let av = |r| actor_view(item, r);
         let entry = self.index.index(item.id).map(|ix| self.index.get(ix));
         let mut posts = t.posts.iter();
@@ -1625,7 +1737,7 @@ impl Core {
             deps: Cow::Borrowed(&item.deps),
             skips: item.skips,
             auto_approve: item.auto_approve,
-            auto_merge: item.auto_merge,
+            auto_merge: item.auto_merge_resolved(default),
             docs: item.docs.as_deref().map(Cow::Borrowed),
             branch: item.branch.as_deref(),
             head: item.head,
@@ -1820,6 +1932,13 @@ impl Core {
                 restart: r.restart,
             }),
             dag: crate::dag::dag_view(item),
+            // D9: the own value and the default reach the UI listener only.
+            auto_merge_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
+                wire::AutoMergeSetting {
+                    own: item.auto_merge,
+                    default,
+                },
+            ),
         }
     }
 
@@ -2332,6 +2451,13 @@ impl Core {
         self.watch.bell_recover(self.cfg.clock.now());
     }
 
+    /// Test seam (auto-merge-default R3.5): `hook` runs in `command` after `repo.save`, before
+    /// `after_write`; `None` removes it.
+    #[cfg(feature = "seams")]
+    pub fn seam_after_save(&mut self, hook: Option<Box<dyn FnMut() + Send>>) {
+        self.after_save_hook = hook;
+    }
+
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     pub fn seam_panic_next_bell_job(&mut self) {
@@ -2368,9 +2494,11 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
+            let cap = self.limit();
             if let Some(d) = self.derived.get_mut(&id) {
-                d.flags = pernix_rules::flags(&item, &board, &o, self.limit, now);
+                (d.flags, d.other) = crate::derived::flag_sets(&item, &board, &o, cap, now);
             }
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
@@ -2448,14 +2576,14 @@ impl Core {
 
     /// In-progress item limit (R13.1).
     pub fn limit(&self) -> u16 {
-        self.limit
+        self.settings.in_progress.unwrap_or(self.cfg.cap)
     }
 
     /// Count and limit as the views carry them (R13.10).
     pub fn in_progress_view(&self) -> wire::InProgressView {
         wire::InProgressView {
             count: self.in_progress(),
-            limit: self.limit,
+            limit: self.limit(),
         }
     }
 
@@ -2494,7 +2622,7 @@ impl Core {
     /// without a lease (`n >= limit`) or with its own (`n > limit`), Planned items rederive
     /// `blocked (capacity)` (C15). An expiry has no event: it shows at the next rederive.
     fn lease_moved(&mut self, before: u16) {
-        let l = self.limit;
+        let l = self.limit();
         let side = |n: u16| n.clamp(l.saturating_sub(1), l.saturating_add(1));
         if side(before) == side(self.in_progress_for(None)) {
             return;
@@ -2520,16 +2648,14 @@ impl Core {
                 action: pernix_model::Action::Override,
             }));
         }
-        if !limit::RANGE.contains(&n) {
+        if !settings::LIMIT_RANGE.contains(&n) {
             return Err(CoreError::BadRequest("inProgressLimit"));
         }
-        limit::save(&self.cfg.data, n).map_err(|e| {
-            CoreError::Store(StoreError::Io {
-                path: self.cfg.data.0.join("settings.json"),
-                kind: e.kind(),
-            })
+        let old = self.limit();
+        self.save_settings(Settings {
+            in_progress: Some(n),
+            ..self.settings.clone()
         })?;
-        let old = std::mem::replace(&mut self.limit, n);
         let by = match actor {
             Actor::Agent(a) => a.handle.as_str(),
             _ => "human",

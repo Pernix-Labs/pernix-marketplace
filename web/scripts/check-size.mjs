@@ -16,12 +16,15 @@ export const ROUTE_BUDGET = 53248;
  * Caps raised by docs/specs/2026-11-28-migrate task 2 are logged in its closeout.
  * Caps added or raised by docs/specs/2026-11-28-assignee-ui are logged in its journal and closeout.
  * Caps raised by the 2026-11-28 axe-scans a11y fixes (entry +18 B, chunk hash churn) are listed in that PR body.
+ * Caps raised by docs/specs/2026-11-28-auto-merge-default task 4 are listed in its commit body (DQ2).
+ * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/new 64538 -> 64593.
+ * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/:id/edit 64538 -> 64593.
  */
 export const ROUTE_CAPS = {
-  "/board": 41168,
+  "/board": 41222,
   "/items/:id": 60801,
-  "/items/new": 64405,
-  "/items/:id/edit": 64405,
+  "/items/new": 64593,
+  "/items/:id/edit": 64593,
   "/items/:id/threads": 67475,
   "/items/:id/threads+compose": 72276,
   "/items/:id+stage": 65361,
@@ -29,13 +32,15 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 63782,
   "/items/:id/attachments/:at": 71022,
   "/items/:id/attachments/:at+note": 76024,
-  "/needs-you": 47121,
-  "/project": 48063,
-  "/system": 48628,
+  "/needs-you": 47179,
+  "/project": 48134,
+  "/system": 50839,
   "/items/:id/assignments": 65920,
 };
+// docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
+// docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
 export const CAPS = {
-  "src/form/FormPage.tsx": 23578,
+  "src/form/FormPage.tsx": 23704,
   "src/item/ItemPage.tsx": 17333,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
@@ -48,15 +53,15 @@ export const CAPS = {
   "src/annotate/AnnotateView.tsx": 15157,
   "src/annotate/NoteEditor.tsx": 7469,
   "src/item/stages.tsx": 4677,
-  "src/item/approvals.tsx": 1449,
+  "src/item/approvals.tsx": 3095,
   "src/item/confirm.tsx": 3167,
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 6286,
-  "src/project/ProjectPage.tsx": 7233,
-  "src/system/SystemPage.tsx": 7790,
-  "src/assign/AssignTab.tsx": 9377,
+  "src/needs/NeedsPage.tsx": 6287,
+  "src/project/ProjectPage.tsx": 7242,
+  "src/system/SystemPage.tsx": 9947,
+  "src/assign/AssignTab.tsx": 9492,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

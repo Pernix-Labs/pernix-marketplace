@@ -1,15 +1,19 @@
 //! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
 
 use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations};
-use pernix_rules::{Board, Fnv, MoveOption, flags, moves};
+use pernix_rules::{Fnv, MoveOption, flags, moves};
 use pernix_store::Index;
 
+use crate::board::IndexBoard;
 use crate::events::group;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Derived {
     pub gates: Option<[DocGate; 3]>,
     pub flags: FlagSet,
+    /// `flags` under the other Auto Merge default, on a Spec without its own value only: a
+    /// default change swaps the two, no item read (review F3).
+    pub other: Option<FlagSet>,
     /// Sorted `identity` of every history event.
     pub seen: Box<[u64]>,
     /// Lowercased description, the search text (R2, DS3).
@@ -38,16 +42,18 @@ pub fn seen(item: &Item) -> Box<[u64]> {
 }
 
 /// Gates, flags, seen ids, search text and Human moves of one loaded item.
-pub fn derive<B: Board>(
+pub fn derive(
     item: &Item,
-    board: &B,
+    board: &IndexBoard<'_>,
     obs: &Observations,
     cap: u16,
     now: pernix_model::Millis,
 ) -> Derived {
+    let (flags, other) = flag_sets(item, board, obs, cap, now);
     Derived {
         gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
-        flags: flags(item, board, obs, cap, now),
+        flags,
+        other,
         seen: seen(item),
         text: item
             .description
@@ -57,6 +63,24 @@ pub fn derive<B: Board>(
             .into(),
         moves_h: moves(item, &pernix_model::Actor::Human, board, cap),
     }
+}
+
+/// `Derived::flags` and `Derived::other`.
+pub fn flag_sets(
+    item: &Item,
+    board: &IndexBoard<'_>,
+    obs: &Observations,
+    cap: u16,
+    now: pernix_model::Millis,
+) -> (FlagSet, Option<FlagSet>) {
+    let flipped = IndexBoard {
+        auto_merge_default: !board.auto_merge_default,
+        ..*board
+    };
+    let other = item
+        .follows_default()
+        .then(|| flags(item, &flipped, obs, cap, now));
+    (flags(item, board, obs, cap, now), other)
 }
 
 /// History positions of `item` whose identity is not in `seen` (sorted), in file order, with their group index.

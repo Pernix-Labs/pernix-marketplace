@@ -148,7 +148,7 @@ fn first() -> Item {
         auto_approve: DocSet::NONE
             .with(DocKind::Requirements)
             .with(DocKind::Tasks),
-        auto_merge: true,
+        auto_merge: Some(true),
         docs: Some(Box::new(docs)),
         branch: Some("alice/spec-x".into()),
         head: Some(sha(0x9f)),

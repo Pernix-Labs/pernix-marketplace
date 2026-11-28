@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { ONE_OFF, ruleError, SPEC } from "./fake/fixtures";
+import { ONE_OFF, ruleError, SPEC, spec } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -22,13 +22,32 @@ async function signIn(page: Page, fake: Fake, path = `/items/${SPEC}`) {
   await page.goto(path);
 }
 
-const trigger = (page: Page) => page.locator(".px-approvals__anchor > button");
+const trigger = (page: Page) =>
+  page
+    .locator(".px-kv")
+    .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
+    .getByRole("button");
 // The styled checkbox input is hidden; the human taps its label.
 const pick = async (scope: Page | Locator, name: string) => {
   await scope.locator("label.px-check", { hasText: name }).click();
   await expect(scope.getByRole("checkbox", { name })).toBeChecked();
 };
-const autoMerge = (page: Page) => page.getByRole("switch", { name: "Auto Merge" });
+const autoMerge = (page: Page) =>
+  page
+    .locator(".px-kv")
+    .filter({ has: page.locator("dt", { hasText: /^Auto Merge$/ }) })
+    .getByRole("button");
+const chooseMerge = async (page: Page, mobile: boolean, name: string) => {
+  await autoMerge(page).click();
+  if (!mobile)
+    return page
+      .getByRole("menu", { name: "Auto Merge" })
+      .getByRole("menuitemradio", { name, exact: true })
+      .click();
+  const sheet = page.getByRole("dialog", { name: "Auto Merge" });
+  await sheet.getByRole("radio", { name, exact: true }).check();
+  await sheet.getByRole("button", { name: "Save" }).click();
+};
 const sent = (fake: Fake, kind: string) =>
   fake
     .commands()
@@ -140,37 +159,64 @@ test.describe("04 Editing Auto Approve · mobile sheet", () => {
   });
 });
 
-test("Auto Merge toggle sends set-auto-merge and shows the daemon value", async ({
+test("Auto Merge menu sends On, Off and Use default and shows the daemon value", async ({
   fake,
   page,
+  isMobile,
 }) => {
   await signIn(page, fake);
-  await expect(autoMerge(page)).toHaveAttribute("aria-checked", "false");
-  await autoMerge(page).click();
-  await expect(autoMerge(page)).toHaveAttribute("aria-checked", "true");
-  await autoMerge(page).click();
-  await expect(autoMerge(page)).toHaveAttribute("aria-checked", "false");
+  await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+  await expect(autoMerge(page)).toHaveAttribute("aria-haspopup", isMobile ? "dialog" : "menu");
+  await chooseMerge(page, isMobile, "On");
+  await expect(autoMerge(page)).toHaveText("On");
+  await chooseMerge(page, isMobile, "Off");
+  await expect(autoMerge(page)).toHaveText("Off");
+  await chooseMerge(page, isMobile, "Use default (currently Off)");
+  await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+  await expect(autoMerge(page)).toBeFocused();
   expect(sent(fake, "set-auto-merge")).toEqual([
     { kind: "set-auto-merge", on: true },
     { kind: "set-auto-merge", on: false },
+    { kind: "set-auto-merge", on: null },
   ]);
+});
+
+test("Auto Merge: choosing the current value sends nothing", async ({ fake, page, isMobile }) => {
+  await signIn(page, fake);
+  await chooseMerge(page, isMobile, "Use default (currently Off)");
+  await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
+  expect(sent(fake, "set-auto-merge")).toEqual([]);
 });
 
 test.describe(() => {
   test.use({ allowed: [/status of 409 /] });
-  test("refusal keeps the daemon value and shows an Error toast", async ({ fake, page }) => {
+  test("refusal keeps the daemon value and shows an Error toast", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
     fake.onCommand(() => ({ status: 409, body: ruleError("nothing-held") }));
     await signIn(page, fake);
-    await autoMerge(page).click();
+    await chooseMerge(page, isMobile, "On");
     await expect(page.locator(".px-toasts")).toContainText("Nothing is held.");
-    await expect(autoMerge(page)).toHaveAttribute("aria-checked", "false");
+    await expect(autoMerge(page)).toHaveText("Use default (currently Off)");
     expect(sent(fake, "set-auto-merge")).toHaveLength(1);
   });
 });
 
-test("One-Off item: Approvals shows Auto Merge only", async ({ fake, page }) => {
+test("read-only Spec item: Auto Merge as text with the resolved default", async ({
+  fake,
+  page,
+}) => {
+  fake.setItem({ ...spec, writable: false });
+  await signIn(page, fake);
+  await expect(page.locator(".px-approvals__anchor")).toHaveCount(0);
+  await expect(page.getByText("Use default (currently Off)")).toBeVisible();
+});
+
+test("One-Off item: Approvals shows Auto Merge as text only", async ({ fake, page }) => {
   await signIn(page, fake, `/items/${ONE_OFF}`);
-  await expect(autoMerge(page)).toBeVisible();
-  await expect(trigger(page)).toHaveCount(0);
+  await expect(page.locator(".px-approvals__anchor")).toHaveCount(0);
   await expect(page.getByText("Auto Approve")).toHaveCount(0);
+  await expect(page.locator("dt", { hasText: "Auto Merge" })).toBeVisible();
 });

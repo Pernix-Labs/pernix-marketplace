@@ -548,9 +548,10 @@ enum OpDto<'a> {
         from: Vec<S<'a>>,
         to: Vec<S<'a>>,
     },
+    /// `null` = Use default (auto-merge-default D2).
     AutoMerge {
-        from: bool,
-        to: bool,
+        from: Option<bool>,
+        to: Option<bool>,
     },
     MergeGranted,
     MergeRevoked,
@@ -2636,7 +2637,7 @@ mod tests {
             deps: vec![],
             skips: Skips::NONE,
             auto_approve: DocSet::NONE,
-            auto_merge: false,
+            auto_merge: None,
             docs: Some(Box::new(docs)),
             branch: None,
             head: None,

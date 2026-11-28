@@ -113,6 +113,19 @@ pub fn on_off(s: &str) -> Result<bool, String> {
     }
 }
 
+/// `on`, `off` or `default` (None).
+pub fn on_off_default(s: &str) -> Result<Tri, String> {
+    match s {
+        "default" => Ok(None),
+        _ => on_off(s)
+            .map(Some)
+            .map_err(|_| "expected on, off or default".into()),
+    }
+}
+
+/// Alias, so clap's derive does not read the positional as optional.
+pub type Tri = Option<bool>;
+
 /// `A-B` (1-based, inclusive) or `A`.
 pub fn lines(s: &str) -> Result<LineRange, String> {
     let (a, b) = s.split_once('-').unwrap_or((s, s));
@@ -179,6 +192,9 @@ pub enum Cmd {
     Agents,
     /// In-progress item limit and count. GET /api/limit
     Limit(LimitArgs),
+    /// Daemon settings.
+    #[command(subcommand)]
+    Settings(Settings),
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -362,6 +378,16 @@ pub enum LimitSet {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum Settings {
+    /// Auto Merge default of Spec items set to Use default; on or off sets it (human only).
+    /// GET|PUT /api/settings/auto-merge
+    AutoMerge {
+        #[arg(value_parser = on_off)]
+        on: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum Item {
     /// POST /api/items
     Create(Box<Create>),
@@ -395,8 +421,8 @@ pub enum Item {
     Skips(SkipsArgs),
     /// Auto Approve set (`requirements,design,tasks` or `none`). POST /api/items/{id}/commands
     AutoApprove(AutoApprove),
-    /// Auto merge. POST /api/items/{id}/commands
-    AutoMerge(Toggle),
+    /// Auto merge: on, off or default. POST /api/items/{id}/commands
+    AutoMerge(Toggle3),
     /// Upload and attach a file. POST /api/items/{id}/commands
     Attach(IdFile),
     /// Stage a file. POST /api/items/{id}/uploads
@@ -452,8 +478,9 @@ pub struct Create {
     /// `requirements,design,tasks` or `none`; absent = type default.
     #[arg(long, value_parser = de_set::<DocSet>)]
     pub auto_approve: Option<DocSet>,
-    #[arg(long)]
-    pub auto_merge: bool,
+    /// Bare = on, `on` or `off`; absent = Use default.
+    #[arg(long, num_args = 0..=1, default_missing_value = "on", value_parser = on_off)]
+    pub auto_merge: Option<bool>,
     #[arg(long, value_parser = de::<ItemId>)]
     pub relates_to: Vec<ItemId>,
     #[arg(long)]
@@ -634,6 +661,15 @@ pub struct AutoApprove {
     pub id: ItemId,
     #[arg(value_parser = de_set::<DocSet>)]
     pub docs: DocSet,
+}
+
+#[derive(Debug, Args)]
+pub struct Toggle3 {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// on, off or default.
+    #[arg(value_parser = on_off_default)]
+    pub on: Tri,
 }
 
 #[derive(Debug, Args)]
