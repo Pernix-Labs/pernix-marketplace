@@ -51,6 +51,8 @@ struct Env {
     s: Scratch,
     clock: Arc<TestClock>,
     ent: Arc<Counter>,
+    /// `GIT_TRACE` file of every git run, when set.
+    trace: Option<PathBuf>,
 }
 
 impl Env {
@@ -59,12 +61,16 @@ impl Env {
             s: Scratch::new(),
             clock: Arc::new(TestClock(AtomicI64::new(1_000_000))),
             ent: Arc::new(Counter::default()),
+            trace: None,
         }
     }
 
     fn config(&self, data: &Path) -> Config {
         std::fs::create_dir_all(data).unwrap();
-        let (clear, set) = self.s.env();
+        let (clear, mut set) = self.s.env();
+        if let Some(t) = &self.trace {
+            set.push(("GIT_TRACE".into(), t.into()));
+        }
         Config {
             data: DataDir(data.to_path_buf()),
             cap: 2,
@@ -1010,6 +1016,10 @@ fn partial_fan_out_held_count_then_repair() {
     );
     assert_eq!(count_id(&core, 0, r.id), 1);
     assert_eq!(count_id(&core, 1, r.id), 0);
+    // Reported like a failed item write: on the failing repo's reports, not the other's.
+    assert!(core.slots()[0].reports.iter().next().is_none());
+    let rep = core.slots()[1].reports.last();
+    assert!(matches!(rep, Some(StoreError::Io { .. })), "{rep:?}");
     let next = h(&mut core, "k2", ruling("next"));
     assert_eq!(next.held, 2);
     for ix in 0..2 {
@@ -1303,4 +1313,48 @@ fn retry_key_by_other_actor_refused() {
         "{e:?}"
     );
     assert_eq!(lines(&core, 0).len(), n);
+}
+
+/// F6: the view renders the current charter and its conflicts only, not every version.
+#[test]
+fn view_renders_current_and_conflicts_only() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let mut base = None;
+    for i in 0..5 {
+        base = Some(h(&mut core, &format!("k{i}"), charter(base, &format!("v{i}"))).id);
+    }
+    let mut calls = Vec::new();
+    let mut out = Vec::new();
+    core.project_view(
+        &pk("proj"),
+        false,
+        &mut |s: &str| {
+            calls.push(s.to_owned());
+            Arc::from(s)
+        },
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(calls, ["v4"]);
+}
+
+/// F7, D5: a repo joining a project gets every missing event in one journal append.
+#[test]
+fn added_repo_repair_is_one_append() {
+    let mut env = Env::new();
+    let trace = env.s.root.join("git-trace");
+    env.trace = Some(trace.clone());
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    for i in 0..5 {
+        h(&mut core, &format!("k{i}"), ruling(&format!("r{i}")));
+    }
+    std::fs::write(&trace, "").unwrap();
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    assert_eq!(lines(&core, 1).len(), 5);
+    let t = std::fs::read_to_string(&trace).unwrap();
+    let n = t.lines().filter(|l| l.contains("git update-index")).count();
+    assert_eq!(n, 1, "{t}");
 }

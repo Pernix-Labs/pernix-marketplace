@@ -18,7 +18,7 @@ use pernix_model::{
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
-use pernix_rules::project::{self as rules, Fold, Refusal, RulingState};
+use pernix_rules::project::{self as rules, Refusal, RulingState};
 use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, Slot};
@@ -340,7 +340,8 @@ impl Core {
         Ok(m)
     }
 
-    /// Appends each event of `key`'s read set a member lacks, unchanged (presence by id, D5).
+    /// Appends each event of `key`'s read set a member lacks, unchanged, in one append per
+    /// member (presence by id, D5).
     fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
         let now = self.cfg.clock.now();
         for &m in members {
@@ -350,40 +351,42 @@ impl Core {
                 .filter(|e| seen.insert(e.id))
                 .cloned()
                 .collect();
-            for e in missing {
-                if self.append_to(m, &e, now).is_err() {
-                    break;
-                }
+            if !missing.is_empty() {
+                let _ = self.append_to(m, missing, now);
             }
         }
     }
 
-    /// One store append; the event joins the slot's memory on success. Failures are logged (D5 step 4).
+    /// One store append; the events join the slot's memory on success. A failure is logged
+    /// and reported on the slot like a failed item write (D5 step 4, R5.7).
     fn append_to(
         &mut self,
         m: usize,
-        e: &ProjectEvent,
+        evs: Vec<ProjectEvent>,
         now: pernix_model::Millis,
     ) -> Result<(), StoreError> {
         let s = &mut self.repos[m];
         // Members hold an open repo; a closed slot reads as one without a login.
         let r = s.repo.as_mut().map_or(Err(StoreError::UserUnset), |repo| {
-            repo.append_project(e, now)
+            repo.append_project(&evs, now)
         });
         match r {
             Ok(()) => {
                 let p = &mut self.projects[m];
-                p.ids.insert(e.id);
-                p.events.push(e.clone());
+                p.ids.extend(evs.iter().map(|e| e.id));
+                p.events.extend(evs);
                 Ok(())
             }
             Err(err) => {
-                eprintln!(
-                    "pernixd: project {} write to {} failed: {}",
-                    e.project,
-                    s.orca_id,
-                    store_code(&err)
-                );
+                if let Some(e) = evs.first() {
+                    eprintln!(
+                        "pernixd: project {} write to {} failed: {}",
+                        e.project,
+                        s.orca_id,
+                        store_code(&err)
+                    );
+                }
+                s.reports.push(err.clone());
                 Err(err)
             }
         }
@@ -414,7 +417,7 @@ impl Core {
         let now = self.cfg.clock.now();
         let mut first = None;
         for &m in members {
-            if let Err(e) = self.append_to(m, ev, now) {
+            if let Err(e) = self.append_to(m, vec![ev.clone()], now) {
                 first.get_or_insert(e);
             }
         }
@@ -573,7 +576,8 @@ impl Core {
             return Err(CoreError::NoEntry("project"));
         }
         let fold = rules::fold(all(&self.projects), key);
-        let html = rendered(&fold, render);
+        // The view shows the current charter and its conflicts only (F6).
+        let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
         let snap = &self.orca_projects;
         let view = ProjectView {
             project: key.as_str(),
@@ -624,7 +628,7 @@ impl Core {
             return Err(CoreError::NoEntry("project"));
         }
         let fold = rules::fold(all(&self.projects), key);
-        let html = rendered(&fold, render);
+        let html = rendered(fold.history.iter().copied(), render);
         let by_id: HashMap<ProjectEventId, &ProjectEvent> =
             fold.history.iter().map(|e| (e.id, *e)).collect();
         let rulings: HashMap<ProjectEventId, &RulingState<'_>> =
@@ -683,13 +687,12 @@ impl Core {
     }
 }
 
-/// Charter HTML per charter event of `fold`, rendered once each.
-fn rendered(
-    fold: &Fold<'_>,
+/// Charter HTML per charter event of `events`, rendered once each.
+fn rendered<'a>(
+    events: impl Iterator<Item = &'a ProjectEvent>,
     render: &mut dyn FnMut(&str) -> Arc<str>,
 ) -> HashMap<ProjectEventId, Arc<str>> {
-    fold.history
-        .iter()
+    events
         .filter_map(|e| Some((e.id, render(charter_text(e)?))))
         .collect()
 }

@@ -794,8 +794,8 @@ impl Repo {
         Ok(out)
     }
 
-    /// Appends `ev` to the own login's `project/events.jsonl` through the journal (D2).
-    pub fn append_project(&mut self, ev: &ProjectEvent, now: Millis) -> Result<(), StoreError> {
+    /// Appends `evs` to the own login's `project/events.jsonl` in one journal write (D2).
+    pub fn append_project(&mut self, evs: &[ProjectEvent], now: Millis) -> Result<(), StoreError> {
         self.writable()?;
         let login = self.login.clone();
         let rel = layout::project_events(&login);
@@ -805,20 +805,26 @@ impl Repo {
             line: 0,
             reason,
         };
-        let mut line = Vec::new();
-        project::write_event(ev, &mut line).map_err(corrupt)?;
-        // A line the reader refuses or reads back differently would fail the whole file (D16).
-        match project::read_event(&line[..line.len() - 1]) {
-            Ok(back) if back == *ev => {}
-            Ok(_) => {
-                return Err(corrupt(Corruption::Value(TextError::Shape {
-                    field: TextField::Body,
-                })));
+        let mut lines = Vec::new();
+        for ev in evs {
+            let start = lines.len();
+            project::write_event(ev, &mut lines).map_err(corrupt)?;
+            // A line the reader refuses or reads back differently would fail the whole file (D16).
+            match project::read_event(&lines[start..lines.len() - 1]) {
+                Ok(back) if back == *ev => {}
+                Ok(_) => {
+                    return Err(corrupt(Corruption::Value(TextError::Shape {
+                        field: TextField::Body,
+                    })));
+                }
+                Err(reason) => return Err(corrupt(reason)),
             }
-            Err(reason) => return Err(corrupt(reason)),
+        }
+        if lines.is_empty() {
+            return Ok(());
         }
         self.journal(&[&rel], now, None, |_, touched| {
-            append_file(&path, &line)?;
+            append_file(&path, &lines)?;
             touched.push(path.clone());
             Ok(())
         })

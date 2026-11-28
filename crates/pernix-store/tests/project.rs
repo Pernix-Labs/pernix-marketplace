@@ -116,7 +116,7 @@ fn two_clones(s: &Scratch) -> (Repo, Repo) {
     );
     s.ok(&a_main, &["push", "-q", "origin", "main"]);
     let mut a = open(s, &a_main, 0);
-    a.append_project(&context(1, "docs/base.md"), Millis(1))
+    a.append_project(&[context(1, "docs/base.md")], Millis(1))
         .unwrap();
     a.sync(Millis(2)).unwrap();
     let b_main = s.clone(&bare, "b");
@@ -162,7 +162,9 @@ fn project_file_round_trip_bytes() {
 
     let mut saved = open(&s, &s.repo("saved"), 0);
     for (i, e) in (1..).zip(&events) {
-        saved.append_project(e, Millis(i)).unwrap();
+        saved
+            .append_project(std::slice::from_ref(e), Millis(i))
+            .unwrap();
     }
     assert_eq!(fs::read_to_string(file(&saved)).unwrap(), FIXTURE);
     let again = saved.project_events().unwrap();
@@ -170,7 +172,9 @@ fn project_file_round_trip_bytes() {
 
     let mut twice = open(&s, &s.repo("twice"), 0);
     for (i, e) in (1..).zip(&again) {
-        twice.append_project(e, Millis(i)).unwrap();
+        twice
+            .append_project(std::slice::from_ref(e), Millis(i))
+            .unwrap();
     }
     assert_eq!(fs::read(file(&twice)).unwrap(), FIXTURE.as_bytes());
     // The appends are staged and commit as store writes, nothing foreign.
@@ -185,14 +189,17 @@ fn project_file_round_trip_bytes() {
 fn two_clones_rulings_context_union() {
     let s = Scratch::new();
     let (mut a, mut b) = two_clones(&s);
-    a.append_project(&ruling(2, "from a"), Millis(10)).unwrap();
-    a.append_project(&context(3, "docs/a.md"), Millis(11))
+    a.append_project(&[ruling(2, "from a")], Millis(10))
         .unwrap();
-    b.append_project(&ruling(4, "from b"), Millis(12)).unwrap();
-    b.append_project(&context(5, "docs/b.md"), Millis(13))
+    a.append_project(&[context(3, "docs/a.md")], Millis(11))
+        .unwrap();
+    b.append_project(&[ruling(4, "from b")], Millis(12))
+        .unwrap();
+    b.append_project(&[context(5, "docs/b.md")], Millis(13))
         .unwrap();
     let retire = ev(6, "pernix-marketplace", ProjectOp::Retire { ruling: pe(4) });
-    b.append_project(&retire, Millis(14)).unwrap();
+    b.append_project(std::slice::from_ref(&retire), Millis(14))
+        .unwrap();
     sync_both(&s, &mut a, &mut b);
     let all = BTreeSet::from([pe(1), pe(2), pe(3), pe(4), pe(5), pe(6)]);
     assert_eq!(ids(&a), all);
@@ -205,12 +212,12 @@ fn two_clones_rulings_context_union() {
 fn two_clones_charter_no_quarantine() {
     let s = Scratch::new();
     let (mut a, mut b) = two_clones(&s);
-    a.append_project(&charter(2, 1, None, "# v1\n"), Millis(10))
+    a.append_project(&[charter(2, 1, None, "# v1\n")], Millis(10))
         .unwrap();
     sync_both(&s, &mut a, &mut b);
-    a.append_project(&charter(3, 2, Some(pe(2)), "# from a\n"), Millis(20))
+    a.append_project(&[charter(3, 2, Some(pe(2)), "# from a\n")], Millis(20))
         .unwrap();
-    b.append_project(&charter(4, 2, Some(pe(2)), "# from b\n"), Millis(21))
+    b.append_project(&[charter(4, 2, Some(pe(2)), "# from b\n")], Millis(21))
         .unwrap();
     sync_both(&s, &mut a, &mut b);
     let key = parse_project_key("pernix-marketplace").unwrap();
@@ -236,7 +243,8 @@ fn paths_carry_no_project_key() {
     let mut r = open(&s, &s.repo("r"), 0);
     for (n, key) in [(1, "zzkey-one"), (2, "zzkey/two"), (3, "zzkey:three")] {
         let e = ev(n, key, ProjectOp::Remove { context: pe(9) });
-        r.append_project(&e, Millis(i64::from(n))).unwrap();
+        r.append_project(std::slice::from_ref(&e), Millis(i64::from(n)))
+            .unwrap();
     }
     r.commit(Millis(10_000)).unwrap();
     let files = s.ok(r.data_dir(), &["ls-files"]);
