@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-28T00:54:28Z
-updatedAt: 2026-11-28T00:59:45Z
+updatedAt: 2026-11-28T03:47:23Z
 approvedAt: 2026-11-28T01:00:44Z
 completedAt: null
 ---
@@ -30,7 +30,7 @@ Fact found while drafting: web/src/text/flags.ts is imported by web/src/board/Ca
 Bytes logging: workers put before/after bytes in commit messages (git log is the closeout source) and in worker_done; C journals.
 -->
 
-- [ ] 1 Entry graph: lazy shells, nav prefetch, Placeholder removal, text tables, board drop request-start, liveness dot
+- [x] 1 Entry graph: lazy shells, nav prefetch, Placeholder removal, text tables, board drop request-start, liveness dot
   - Isolation: worktree
   - Agent: any
   - Verify: standard
@@ -61,7 +61,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
   - Cap ruling quote for commit messages: "Do not sacrifice functionality for a lower bundle. Aim for the smallest bundle that meets my functional and non-functional requirements."
 
-- [ ] 2 Agent matrix pickers in the form (07)
+- [x] 2 Agent matrix pickers in the form (07)
   - Deps: 1
   - Isolation: worktree
   - Agent: any
@@ -88,7 +88,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 3 Item: start controls, notice arms, Assignments tab, liveness on Details (08)
+- [x] 3 Item: start controls, notice arms, Assignments tab, liveness on Details (08)
   - Deps: 2
   - Isolation: worktree
   - Agent: any
@@ -115,7 +115,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 4 Tasks live progress from DAG state (04)
+- [x] 4 Tasks live progress from DAG state (04)
   - Deps: 3
   - Isolation: worktree
   - Agent: any
@@ -140,7 +140,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 5 Needs you page with bulk Approve merges and Undo (10)
+- [x] 5 Needs you page with bulk Approve merges and Undo (10)
   - Deps: 4
   - Isolation: worktree
   - Agent: any
@@ -166,7 +166,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 6 System status page with CI recorder, degraded agent list and in-progress limit (12)
+- [x] 6 System status page with CI recorder, degraded agent list and in-progress limit (12)
   - Deps: 5
   - Isolation: worktree
   - Agent: any
@@ -194,7 +194,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 7 Project page (11)
+- [x] 7 Project page (11)
   - Deps: 6
   - Isolation: worktree
   - Agent: any
@@ -218,7 +218,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 8 Design note fixes (note sources only)
+- [x] 8 Design note fixes (note sources only)
   - Isolation: worktree
   - Agent: any
   - Verify: grep each new text from design.md "Design note fixes" in its file; `git diff --stat` of the task commit lists only design/screens/item/build/p4_docs.py and design/screens/board/build/notes.py; no .figcraft, PNG or other file changed; `python3 -m py_compile` passes on both files.
@@ -236,7 +236,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 9 Accessibility sweep and final budget check over every W4 page
+- [x] 9 Accessibility sweep and final budget check over every W4 page
   - Deps: 7
   - Isolation: worktree
   - Agent: any
@@ -259,7 +259,7 @@ Bytes logging: workers put before/after bytes in commit messages (git log is the
     - Disk: stop if free space < 8 GiB; delete own temp files before worker_done. Battery: record `pmset -g batt` per evidence job, stop below 30 %.
     - No real user name, home path, private repo name or token-shaped literal in committed files (fixtures use neutral names). Commits without co-author lines.
 
-- [ ] 11 Closeout
+- [x] 11 Closeout
   - Deps: 8, 9
   - Agent: any
   - Verify: every requirement criterion R1.1-R16.8 has a row; every test name in the table is found with `grep -n` in its file at the closeout head; every cap row matches web/scripts/check-size.mjs at head; "Designed but not built, and what it needs" holds every row of design.md "Designed but not built" incl. the item revoke control.
