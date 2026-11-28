@@ -3,12 +3,12 @@
 
 use std::fmt::Write as _;
 
-use pernix_model::text::parse_idem_key;
+use pernix_model::text::{check_body, check_file_name, check_title, parse_idem_key};
 use pernix_model::wire::{MigrateFile, MigrateItem, MigrateOutcome};
 use pernix_model::{
-    ActorRef, Approval, Approver, Attachment, AttachmentId, AttachmentKind, Channel, ContentHash,
-    DocGate, DocKind, DocSet, DocState, History, IdemKey, Item, ItemId, ItemType, MediaType,
-    Millis, Op, Origin, Outcome, ProjectKey, RepoKey, Skips, Via,
+    ActorRef, Approval, Approver, Assignee, Attachment, AttachmentId, AttachmentKind, Channel,
+    ContentHash, DocGate, DocKind, DocSet, DocState, History, IdemKey, Item, ItemId, ItemType,
+    MediaType, Millis, Op, Origin, Outcome, ProjectKey, RepoKey, Skips, Via,
 };
 use pernix_rules::Fnv;
 use pernix_store::Staged;
@@ -68,6 +68,22 @@ pub fn attached(rec: &MigrateItem) -> impl Iterator<Item = &MigrateFile> {
         .flatten()
         .map(|d| &d.file)
         .chain(rec.files.iter())
+}
+
+/// The checks the store applies on read (or render) that `Repo::create` skips for a migrated
+/// record, so a refused record is never written unloadable. `Err` names the field.
+pub fn check(rec: &MigrateItem) -> Result<(), &'static str> {
+    // Read keeps the title untrimmed but refuses 0 or 121+ chars after trim.
+    check_title(&rec.title).map_err(|_| "title")?;
+    check_body(&rec.description).map_err(|_| "description")?;
+    if attached(rec).any(|f| check_file_name(&f.name).is_err()) {
+        return Err("file name");
+    }
+    // An agent assignee renders through the item's actor table, which a migrated item lacks.
+    if matches!(rec.assignee, Assignee::Agent(_)) {
+        return Err("assignee");
+    }
+    Ok(())
 }
 
 /// Quote head caps: with the fixed run-time list every migrate quote stays under 8192 B.

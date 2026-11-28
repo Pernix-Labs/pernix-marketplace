@@ -1186,6 +1186,7 @@ impl Core {
         use wire::MigrateStatus as R;
         let slot = self.migrate_slot(req)?;
         let rec = &req.item;
+        m::check(rec).map_err(CoreError::BadRequest)?;
         let key: Box<str> = {
             let s = &self.repos[slot];
             s.remote.as_deref().unwrap_or(&s.orca_id).into()

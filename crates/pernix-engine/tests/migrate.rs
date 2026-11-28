@@ -863,3 +863,50 @@ fn unknown_or_closed_repo_refused() {
     r.repo = parse_repo_key("other").unwrap();
     assert!(matches!(w.core.migrate(&r, RUN), Err(CoreError::NoRepo(_))));
 }
+
+/// Dry and real runs both refuse `rec` with `BadRequest(field)` and leave the tree unchanged.
+fn refused(rec: &MigrateItem, field: &str) {
+    let mut w = world();
+    let tree = w.tree();
+    for dry in [true, false] {
+        match w.core.migrate(&req(rec, dry), RUN) {
+            Err(CoreError::BadRequest(f)) => assert_eq!(f, field, "dry {dry}"),
+            other => panic!("dry {dry}: {other:?}"),
+        }
+    }
+    assert_eq!(w.tree(), tree);
+    assert_eq!(w.board_len(), 0);
+}
+
+#[test]
+fn over_long_title_refused() {
+    let mut rec = done_spec("spec:2026-01-05-done-spec");
+    rec.title = "t".repeat(121).into();
+    refused(&rec, "title");
+    rec.title = "  ".into();
+    refused(&rec, "title");
+}
+
+#[test]
+fn over_long_description_refused() {
+    let mut rec = one_off("cand:a");
+    rec.description = "d".repeat(65_537).into();
+    refused(&rec, "description");
+}
+
+#[test]
+fn bad_file_names_refused() {
+    let mut rec = done_spec("spec:2026-01-05-done-spec");
+    rec.files = Box::new([file("a/b.md", "x")]);
+    refused(&rec, "file name");
+    let mut rec = done_spec("spec:2026-01-05-done-spec");
+    rec.docs[0].as_mut().unwrap().file.name = "n".repeat(256).into();
+    refused(&rec, "file name");
+}
+
+#[test]
+fn agent_assignee_refused() {
+    let mut rec = one_off("cand:a");
+    rec.assignee = Assignee::Agent(0);
+    refused(&rec, "assignee");
+}
