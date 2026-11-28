@@ -4,7 +4,7 @@
 
 import { AGY_MATCHER_ALIASES, agyMatcher } from './agy.mjs'
 import { jsonPretty } from './emit.mjs'
-import { ENVIRONMENT_MAP_JQ, FAIL_OPEN_SH, GUARD_RESPONSE_JQ, IF_APPLIES_SH, RUN_SCRIPT_RESULT_SH } from './hooks.mjs'
+import { ENVIRONMENT_MAP_JQ, FAIL_OPEN_SH, GUARD_RESPONSE_JQ, GUARD_SCRIPT_TIMEOUT_S, IF_APPLIES_SH, RUN_SCRIPT_RESULT_SH } from './hooks.mjs'
 import { ValidationError } from './frontmatter.mjs'
 
 const TOOL_INTENTS = new Set(['pre-tool-guard', 'pre-tool-hint', 'post-tool-hint'])
@@ -178,7 +178,7 @@ const HINTS_JQ = 'if ($a | length) == 0 then {} else {injectSteps: [{systemMessa
 const STARTUP_MAX_BYTES = 45000
 
 // Adapter script limit in seconds, ≥2 s below the handler timeout (D7).
-const AGY_SCRIPT_TIMEOUT = 25
+const AGY_SCRIPT_TIMEOUT = GUARD_SCRIPT_TIMEOUT_S
 
 // PreInvocation handler deadline in seconds, below agy's 30 s handler timeout (D15).
 const AGY_INVOCATION_DEADLINE = 25

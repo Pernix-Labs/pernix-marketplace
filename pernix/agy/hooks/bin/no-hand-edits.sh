@@ -5,13 +5,15 @@ def deny($r): {decision: "deny", reason: $r};
 def arg($k): .args | if type == "object" then .[$k] else null end;
 def bs: gsub("\\\\"; "/");
 def assign: test("^[A-Za-z_][A-Za-z0-9_]*=");
+def sep: "[/\\\\\\s()`;|&<>=\u0027\"]";
 def named: (if assign then sub("^[A-Za-z_][A-Za-z0-9_]*="; "") else . end)
-  | [splits("[/\\\\\\s()`;|&<>=\u0027\"]")] | any(ascii_downcase == ".pernix");
+  | [splits(sep)] | any(ascii_downcase == ".pernix");
 def rest: if length > 0 and (.[0] | assign) then .[1:] | rest else . end;
 def ispernix: . == "pernix" or . == "pernixd" or . == "$PERNIX_BIN" or . == "${PERNIX_BIN}"
   or endswith("/pernix") or endswith("/pernixd");
 def gitsub: IN("log", "show", "diff", "status", "blame");
-def allowed: rest as $w | ($w | length) > 0 and (
+def wflag: . == "--output" or startswith("--output=") or . == "--pre" or startswith("--pre=");
+def allowed: rest as $w | ($w | length) > 0 and ((.[0] | assign) | not) and ($w | any(wflag) | not) and (
   ($w[0] | IN("cat", "head", "tail", "ls", "wc", "grep", "rg"))
   or ($w[0] == "git" and ((($w[1] // "") | gitsub) or ($w[1] == "-C" and (($w[3] // "") | gitsub)))));
 
@@ -64,12 +66,13 @@ def bash_reason: "pernix: this command names .pernix/, which only the Pernix dae
     | deny("pernix: \(.p | shown) is under .pernix/, which only the Pernix daemon writes. Use pernix commands instead: pernix doc upload, pernix item edit, pernix thread reply.")
   elif .tool == "Bash" then
     arg("command") | strings | . as $t | lex as $l | ($l.stages | add // []) as $words
-    | (if $l.bad then $t | test("(^|[\\s/\\\\\u0027\"=])\\.pernix($|[\\s/\\\\\u0027\"])"; "i")
+    | (if $l.bad then $t | test("(^|" + sep + ")\\.pernix($|" + sep + ")"; "i")
        else $words | any(named) end) as $names
     | if ($names | not) then empty
       elif ($l.targets | any(named)) then deny(bash_reason)
+      elif $l.sub then deny(bash_reason)
       elif ($l.stages | length > 0 and all(rest | (.[0] // "") | ispernix)) then empty
-      elif $l.bad or $l.redir or $l.sub or ($words | any(. == "eval" or . == "xargs")) then deny(bash_reason)
+      elif $l.bad or $l.redir or ($words | any(. == "eval" or . == "xargs")) then deny(bash_reason)
       elif ($l.stages | all(allowed)) then empty
       else deny(bash_reason) end
   else empty end

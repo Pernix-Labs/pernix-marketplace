@@ -144,6 +144,18 @@ test('bash rule', (t) => {
     ['ls .pernix # > x', 'allow', 'comment'],
     ['ls .pernix # $(x)', 'allow', 'comment hides sub'],
     ['ls .pernix > x # y', 'deny', 'redirect before comment'],
+    // review round 1
+    ["cat <<EOF >.pernix/a\ndon't\nEOF", 'deny', 'F1 heredoc apostrophe, redirect after <<'],
+    ["cat >.pernix/a <<EOF\ndon't\nEOF", 'deny', 'F1 heredoc apostrophe, redirect before <<'],
+    ['pernix item show x $(rm -rf .pernix)', 'deny', 'F4 $( inside pernix'],
+    ['pernix item show x "$(rm -rf .pernix)"', 'deny', 'F4 $( in dq inside pernix'],
+    ['pernix item show x `rm -rf .pernix`', 'deny', 'F4 backtick inside pernix'],
+    ['"$PERNIX_BIN" doc show "$(touch .pernix/a)"', 'deny', 'F4 $( in dq inside $PERNIX_BIN'],
+    ['git diff --output=.pernix/items/x.md', 'deny', 'F5 --output='],
+    ['git -C .pernix diff --output=items/x.md', 'deny', 'F5 git -C --output='],
+    ['rg --pre rm x .pernix', 'deny', 'F5 --pre'],
+    ['GIT_EXTERNAL_DIFF=rm git -C .pernix diff', 'deny', 'F5 assignment prefix'],
+    ['git log --pretty=oneline -- .pernix', 'allow', 'F5 --pretty is not --pre'],
   ]
   for (const [cmd, expect, why] of rows) {
     const out = bash(t, cmd)

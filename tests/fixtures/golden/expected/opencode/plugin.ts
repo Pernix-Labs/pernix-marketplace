@@ -152,7 +152,7 @@ function runHookScript(id: string, stdinData: string, timeoutMs?: number) {
 
 const GUARDS = HOOKS.filter((h) => h.intent === "pre-tool-guard")
 // Longest one guard run may take before it is killed and the call fails open.
-const GUARD_TIMEOUT_MS = /^[1-9][0-9]*$/.test(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS ?? "") ? Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) : 25000
+const GUARD_TIMEOUT_MS = /^[1-9][0-9]*$/.test(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS ?? "") && Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) <= 2147483647 ? Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) : 25000
 const PRE_HINTS = HOOKS.filter((h) => h.intent === "pre-tool-hint")
 const HINTS = HOOKS.filter((h) => h.intent === "post-tool-hint")
 const ENVIRONMENT = HOOKS.filter((h) => h.intent === "environment-export")

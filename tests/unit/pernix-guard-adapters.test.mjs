@@ -163,6 +163,11 @@ for (const [name, guard, env] of [['crash', CRASH, {}], ['timeout', HANG, { MULT
   })
 }
 
+test('opencode guard timeout above 2147483647 ms falls back to the default', { skip: !STRIP_TYPES_OK }, (t) => {
+  const r = opencode(t, undefined, { MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS: '9999999999' })('edit', { path: GUARDED, oldString: 'a', newString: 'b' })
+  assert.equal(r.error, fileReason(GUARDED))
+})
+
 // ------------------------------ agy ------------------------------
 
 function agyPayload(name, args) {
