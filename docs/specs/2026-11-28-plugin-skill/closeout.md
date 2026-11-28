@@ -68,6 +68,7 @@ Every test name below was confirmed with `grep "^test('<name>'"` in its file at 
 - D1. DD7 (Q1 ruled O1): `scripts/lib/hooks.mjs` (OpenCode `runCapture` timeout, `GUARD_TIMEOUT_MS`, two fail-open lines) and the regenerated golden fixture `tests/fixtures/golden/expected/opencode/plugin.ts` lie outside the M1 file list (`src/pernix/`, `pernix/`, `tests/unit/`). Task 1 `dd21fdc`.
 - D2. R5.10 citation fix (record-only): requirements.md R5.10 had its citation corrected in place at the design gate (foreman msg_8438c29c296e, journal 07:58:26Z). It now reads "adapters fail open (R6.5)". No code change.
 - D3. Only `pernix/.claude-plugin/plugin.json` carries a version. The design R9 row also names the agy `plugin.json`, which carries none. `version bumped to 0.0.3` checks `src/pernix/VERSION` and every emitted manifest that has a `version`.
+- D13. E1 fix `f206e3a`: the agy generator `scripts/lib/agy-hooks.mjs` and its golden fixture `tests/fixtures/golden/expected/agy/hooks/wrap-agy.sh` lie outside the M1 file list. The change (`wait "$pid" 2>/dev/null` in `run_capture`, regenerated into `pernix/agy/hooks/wrap-agy.sh`) is needed for R6.5 on dash, where the shell printed `Terminated` for the killed guard and broke the one-line fail-open stderr contract (9.6 E1, 9.7).
 
 ### 2.2 Record-only design.md fixes (design.md not edited)
 
@@ -244,3 +245,29 @@ The Mac stayed on AC power (attached, not charging) throughout. `pmset -g log` h
 
 - **E1.** Linux check step 1 fails, macOS G1 passes. `tests/unit/pernix-guard-adapters.test.mjs:212` (`agy guard timeout fails open with one stderr line`) expects one stderr line and got two: `Terminated` followed by `pernix wrap-agy.sh: PreToolUse no-hand-edits: hook timed out after 1s` (`2 !== 1`). The wrapper's watchdog in `run_capture` (`pernix/agy/hooks/wrap-agy.sh:128-153`) sends TERM to the backgrounded guard, and on Ubuntu, where `/bin/sh` is dash, the shell prints `Terminated` for the killed job. The decision is still `allow` (fail-open holds). Only the one-line stderr contract breaks. The cause is inferred from the log, not isolated by a rerun. Not fixed here.
 - **E2.** Environment, not code. As in migrate E2, pnpm ran as the native 12.18.0 binary through a scratch symlink (9.1).
+
+### 9.7 Addendum: E1 fix on 1da9c68
+
+Head `1da9c687a6ac6355c93f0aaec09a2e61c24e9bc0`, run 2026-11-28, same method as 9.1 for the check job only. Nothing was pushed and no workflow was triggered.
+
+**E1 cause and fix.** In `run_capture` the watchdog sends TERM to the backgrounded guard, and dash (Ubuntu `/bin/sh`) reports the signal-killed job on the shell's stderr at `wait "$pid"`. Fix `f206e3a`: `wait "$pid" 2>/dev/null` in `scripts/lib/agy-hooks.mjs`, regenerated into `pernix/agy/hooks/wrap-agy.sh` and its golden fixture. The guard's own stderr is still replayed from `$tmp/err` (deviation D13).
+
+**Unchanged inputs.** `git diff --stat 0563d86..1da9c68` touches only `scripts/lib/agy-hooks.mjs`, `pernix/agy/hooks/wrap-agy.sh`, `tests/fixtures/golden/expected/agy/hooks/wrap-agy.sh`, `closeout.md` and `journal.md`. The cargo, web and embed jobs of `.github/workflows/build.yml` read `crates/`, `xtask/`, `web/`, `Cargo.*`, `deny*.toml` and `rust-toolchain.toml`, and no crate, xtask or web source references `pernix/agy`, `scripts/lib` or `tests/fixtures`. So the cargo, web, embed and Windows cross-clippy results of 9.1-9.4 at `0563d86` stand for `1da9c68`.
+
+**Method.** Linux: fresh `ubuntu:24.04` container (local image, `--pull never`, `--memory 8319504384`), apt as root only during setup, non-root user `ci` (uid 1001), node v22.18.0 release tarball, repo from a `git bundle` of `HEAD` copied in with `docker cp` and checked out detached at the sha. No bind mount, no host env, credentials or sockets. Steps ran under `env -i HOME=/home/ci PATH=/home/ci/node/bin:/usr/bin:/bin`. Host script under `caffeinate -i -s -w <pid>`, container removed at the end. macOS: clean detached worktree `git worktree add --detach <scratch>/wt 1da9c68` (removed and `git worktree prune` at the end), scratch HOME, `PATH=<scratch>/bin:/usr/bin:/bin:/usr/sbin:/sbin` (`node` symlink only), explicit `unset` of `CLAUDE_CONFIG_DIR` and all 30 `ORCA_*` variables with a post-check that none remained, `command -v` empty for `orca`, `claude`, `opencode`, `agy`, `gh` and `pernix`, run under `caffeinate -i -s`. `sudo apt-get install -y jq` was not run on macOS (system jq recorded). Every step ran under `timeout -k 30 600`.
+
+**Tools.** Linux: Ubuntu 24.04.5 LTS aarch64 (linuxkit 7.0.14), node v22.18.0, jq 1.7 (`apt-get install -y jq` installed 1.7.1-3ubuntu0.24.04.2), git 2.43.0. macOS: macOS 27.2.1 (Darwin 27.2.0 arm64), node v22.18.0, jq-1.7.1-apple, git 2.54.0.
+
+**Power.** `-InternalBattery-0 (id=37027939) 55%; AC attached; not charging present: true` at start and end of both runs. `pmset -g log` sleep count 130 before and after.
+
+| # | Command | Linux exit | Linux duration | macOS exit | macOS duration | Last lines |
+|---|---|---|---|---|---|---|
+| 0 | `sudo apt-get install -y jq` (as root in setup) | 0 | 3 s | not run | – | `Setting up jq (1.7.1-3ubuntu0.24.04.2)` |
+| 1 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 44 s | 0 | 102 s | 339 tests, 338 pass, 0 fail, 1 skipped. macOS log: `ok 271 - agy guard timeout fails open with one stderr line`, skip is `real binaries` (`PERNIX_TEST_REAL_BIN_DIR` not set) |
+| 2 | `node scripts/build.mjs --check` | 0 | 0 s | 0 | 0 s | `build.mjs --check: clean (1 owned plugin(s), 31 generated file(s))` |
+| 3 | `sh scripts/install.sh --check-tools` | 0 | 0 s | 0 | 0 s | `tools OK (git, node, jq)`, `opencode: not found`, `agy: not found` |
+| 4 | `sh -n scripts/install.sh` | 0 | 0 s | 0 | 0 s | (no output) |
+| 5 | `sh -n src/pernix/bin/pernix-bootstrap` | 0 | 0 s | 0 | 0 s | (no output) |
+| 6 | `git status --porcelain` | 0 | 0 s | 0 | 0 s | clean |
+
+Totals at `1da9c68`: Linux check job 6 of 6 steps passed, `node --test` 339 tests, 338 passed, 0 failed, 1 skipped. macOS check job 6 of 6 steps passed (apt step not run), same counts. Wall clock: Linux 12:18:37-12:19:45 +0200 (setup 21 s, check 45 s), macOS 12:20:07-12:21:50 +0200. E1 is resolved. No step failed.
