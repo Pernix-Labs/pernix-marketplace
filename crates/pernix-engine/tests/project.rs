@@ -1231,3 +1231,76 @@ fn write_emits_project_frame() {
     let last = f.last().unwrap();
     assert!(last.starts_with("id: 0000000000000007-"), "{last}");
 }
+
+fn agent() -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle("term_a1").unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: false,
+    })
+}
+
+/// D7, R2.6: a refused call writes nothing, not even the repair a member is waiting for.
+#[cfg(unix)]
+#[test]
+fn refused_actor_writes_nothing_even_with_pending_repair() {
+    let env = Env::new();
+    let mut core = two_members(&env);
+    deny(&core, 1, true);
+    let r = h(&mut core, "k1", ruling("pending"));
+    deny(&core, 1, false);
+    assert_eq!(r.held, 1);
+    let dirs: Vec<PathBuf> = (0..2)
+        .map(|ix| {
+            core.slots()[ix]
+                .repo
+                .as_ref()
+                .unwrap()
+                .data_dir()
+                .to_path_buf()
+        })
+        .collect();
+    let before: Vec<_> = dirs.iter().map(|d| tree(d)).collect();
+    for actor in [agent(), Actor::System] {
+        let e = write(
+            &mut core,
+            "proj",
+            "k2",
+            ProjectCommand::RetireRuling { id: r.id },
+            &actor,
+            Channel::CliTerminal,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(e, CoreError::Rule(RuleError::HumanOnly { .. })),
+            "{e:?}"
+        );
+    }
+    let after: Vec<_> = dirs.iter().map(|d| tree(d)).collect();
+    assert_eq!(after, before);
+    assert_eq!(count_id(&core, 1, r.id), 0);
+}
+
+/// D7: a replay of H's key and body by FM is checked like a fresh call.
+#[test]
+fn retry_key_by_other_actor_refused() {
+    let env = Env::new();
+    let mut core = one(&env);
+    h(&mut core, "k1", charter(None, "one"));
+    let n = lines(&core, 0).len();
+    let e = write(
+        &mut core,
+        "proj",
+        "k1",
+        charter(None, "one"),
+        &fm(),
+        Channel::CliTerminal,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::HumanOnly { .. })),
+        "{e:?}"
+    );
+    assert_eq!(lines(&core, 0).len(), n);
+}

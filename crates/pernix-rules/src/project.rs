@@ -177,6 +177,29 @@ pub enum Refusal {
     NoEntry(&'static str),
 }
 
+/// Role check of `cmd` by `actor` alone (D7): the engine runs it before any write, repair
+/// and idempotent retry included.
+pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
+    use ProjectCommand as C;
+    let roles = creation_roles(actor);
+    let (human_only, action) = match cmd {
+        C::SaveCharter { .. } => (true, Action::EditCharter),
+        C::RetireRuling { .. } => (true, Action::RetireRuling),
+        C::AddRuling { .. } => (false, Action::AddRuling),
+        C::AddContext { .. } | C::RemoveContext { .. } => (false, Action::EditContext),
+    };
+    if human_only && !roles.contains(Role::H) {
+        return Err(Refusal::Rule(RuleError::HumanOnly { action }));
+    }
+    if !roles.contains(Role::FM) {
+        return Err(Refusal::Rule(RuleError::ActorNotAllowed {
+            role: primary(roles),
+            action,
+        }));
+    }
+    Ok(())
+}
+
 /// Checks `cmd` by `actor` on `channel` against `fold`: role, then shape, then state (D7).
 /// Returns the op to store; the engine adds id, key, time, actor and project.
 pub fn check(
@@ -187,31 +210,13 @@ pub fn check(
     now: Millis,
 ) -> Result<ProjectOp, Refusal> {
     use ProjectCommand as C;
-    let roles = creation_roles(actor);
-    let human_only = |action| {
-        if roles.contains(Role::H) {
-            Ok(())
-        } else {
-            Err(Refusal::Rule(RuleError::HumanOnly { action }))
-        }
-    };
-    let h_or_fm = |action| {
-        if roles.contains(Role::FM) {
-            Ok(())
-        } else {
-            Err(Refusal::Rule(RuleError::ActorNotAllowed {
-                role: primary(roles),
-                action,
-            }))
-        }
-    };
+    authorize(cmd, actor)?;
     match cmd {
         C::SaveCharter {
             base,
             text,
             resolves,
         } => {
-            human_only(Action::EditCharter)?;
             check_body(text).map_err(|_| Refusal::BadRequest("text"))?;
             let current = fold.charter.and_then(|e| Some((charter_v(e)?, e.id)));
             if *base != current.map(|(_, id)| id) {
@@ -237,7 +242,6 @@ pub fn check(
             source,
             item,
         } => {
-            h_or_fm(Action::AddRuling)?;
             check_quote(quote).map_err(|_| Refusal::BadRequest("quote"))?;
             let item = item
                 .as_deref()
@@ -262,7 +266,6 @@ pub fn check(
             })
         }
         C::RetireRuling { id } => {
-            human_only(Action::RetireRuling)?;
             if !fold
                 .rulings
                 .iter()
@@ -273,7 +276,6 @@ pub fn check(
             Ok(ProjectOp::Retire { ruling: *id })
         }
         C::AddContext { path, link, why } => {
-            h_or_fm(Action::EditContext)?;
             let target = match (path, link) {
                 (Some(p), None) if check_context_path(p).is_ok() => ContextTarget::Path(p.clone()),
                 (Some(_), None) => return Err(Refusal::BadRequest("path")),
@@ -290,7 +292,6 @@ pub fn check(
             })
         }
         C::RemoveContext { id } => {
-            h_or_fm(Action::EditContext)?;
             if !fold
                 .context
                 .iter()

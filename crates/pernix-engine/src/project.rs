@@ -447,6 +447,8 @@ impl Core {
         channel: Channel,
     ) -> Result<ProjectWriteResult, CoreError> {
         let members = self.write_members(key)?;
+        // A refused actor writes nothing, repair included, and gets no retry answer (D7).
+        rules::authorize(cmd, actor).map_err(refused)?;
         self.repair(key, &members);
         let now = self.cfg.clock.now();
         let fold = rules::fold(all(&self.projects), key);
