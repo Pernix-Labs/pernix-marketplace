@@ -55,3 +55,10 @@ run: run_c33b6d6c2365
 - 2026-11-28T08:33:38Z verdict — coord 6 APPROVE
 - 2026-11-28T08:33:50Z note — all coords approved; closeout worker dispatched (ctx_026c9586b3f1)
 - 2026-11-28T08:35:04Z closeout — all 6 coords approved, gate green; closeout worker: no doc changes
+- 2026-11-28T08:35:25Z note — independent assisted-review round 1 dispatched (task_4ac57a50ba8e)
+- 2026-11-28T08:41:11Z note — review round 1: 12 findings (3 high); fixing F1-F9, F11, F12 (F10 follow-up); workers guard ctx_0b0d8a4648cc, skill+docs ctx_4cad7b628dc1
+- 2026-11-28T08:43:31Z note — rv1 guard fixes merged d533ce7 (F1 F4 F5 F8 F9)
+- 2026-11-28T08:45:04Z note — rv1 skill+docs fixes merged 693f4fb (F2 F3 F6 F7 F11 F12, closeout D9-D11, FU3)
+- 2026-11-28T08:45:15Z note — review round 2 dispatched (ctx_bec3b3ee97e5); C noted arch doc says timeout 'capped' where code falls back to default above 2147483647
+- 2026-11-28T08:51:44Z note — review round 2: 6 findings (1 medium brace expansion bypass); all fixed by one worker (ctx_101451b8b2a9) plus C7 arch doc wording
+- 2026-11-28T08:56:27Z note — rv2 fixes merged 0b0133b + 5d332f9 (281/281); worktrees swept clean; review rounds done (2 of 2)
