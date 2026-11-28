@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-28T11:13:25Z
-updatedAt: 2026-11-28T11:17:12Z
+updatedAt: 2026-11-28T12:02:56Z
 approvedAt: 2026-11-28T11:17:12Z
 completedAt: null
 ---
@@ -33,7 +33,7 @@ timeout 60 node scripts/build.mjs --check
 
 Every task block below carries the same SAFETY and STANDARDS lines; they are binding.
 
-- [ ] 1 Foreman agent `pernix-foreman`
+- [x] 1 Foreman agent `pernix-foreman`
   - Files: src/pernix/agents/pernix-foreman.src.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md
   - Isolation: worktree
   - Verify: G-node passes; `git diff --name-only` shows only Files; emitted agent at most 24000 bytes; R2.1 and R5.1 word scan of the three emitted files hits only `NEVER_LINE`
@@ -53,7 +53,7 @@ Every task block below carries the same SAFETY and STANDARDS lines; they are bin
   - SAFETY (binding): tests use scratch HOME and scratch dirs from mktemp only; env scrubbed with explicit `unset CLAUDE_CONFIG_DIR` and `unset` of every `ORCA_*` set; never run the real orca, gh, claude, agy, opencode or pernix; never touch ~/.pernix, ~/.claude, real plugin dirs, human repos, ~/.gitconfig, gh auth or SSH keys; no push, tag or workflow run; no sudo, osascript, security, sfltool; never drive desktop or browser; every gate command under a hard timeout; no writes outside your worktree and your mktemp scratch; check a target is not a symlink before writing; never touch ~/.cache/node/corepack or ~/Library/Caches; no real user name, home path, private repo name or token-shaped literal in committed files; commits carry no co-author line.
   - STANDARDS (binding): JS uses pnpm only (never npm/npx/package-lock.json), no new dependency, action or tool without asking; disk: stop and ask under 8 GiB free, delete your scratch dirs before worker_done; [comment-verbosity-ok] only for generator headers in generated files, if a commit is refused stop and ask; no subagents; questions via orca orchestration ask, never AskUserQuestion.
 
-- [ ] 2 Coordinator skill `pernix-coordinator` and `resume.md`
+- [x] 2 Coordinator skill `pernix-coordinator` and `resume.md`
   - Files: src/pernix/skills/pernix-coordinator/SKILL.src.md, src/pernix/skills/pernix-coordinator/resume.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/skills/pernix-coordinator/resume.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/resume.md, pernix/agy/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/resume.md
   - Isolation: worktree
   - Verify: G-node passes; `git diff --name-only` shows only Files; `SKILL.md` and `resume.md` each at most 24000 bytes; R2.1 and R5.1 word scan of the six emitted files hits only `NEVER_LINE` in `SKILL.md`
@@ -76,7 +76,7 @@ Every task block below carries the same SAFETY and STANDARDS lines; they are bin
   - SAFETY (binding): tests use scratch HOME and scratch dirs from mktemp only; env scrubbed with explicit `unset CLAUDE_CONFIG_DIR` and `unset` of every `ORCA_*` set; never run the real orca, gh, claude, agy, opencode or pernix; never touch ~/.pernix, ~/.claude, real plugin dirs, human repos, ~/.gitconfig, gh auth or SSH keys; no push, tag or workflow run; no sudo, osascript, security, sfltool; never drive desktop or browser; every gate command under a hard timeout; no writes outside your worktree and your mktemp scratch; check a target is not a symlink before writing; never touch ~/.cache/node/corepack or ~/Library/Caches; no real user name, home path, private repo name or token-shaped literal in committed files; commits carry no co-author line.
   - STANDARDS (binding): JS uses pnpm only (never npm/npx/package-lock.json), no new dependency, action or tool without asking; disk: stop and ask under 8 GiB free, delete your scratch dirs before worker_done; [comment-verbosity-ok] only for generator headers in generated files, if a commit is refused stop and ask; no subagents; questions via orca orchestration ask, never AskUserQuestion.
 
-- [ ] 3 Version bump, test-helper exports, M1 version assertion
+- [x] 3 Version bump, test-helper exports, M1 version assertion
   - Files: src/pernix/VERSION, pernix/.claude-plugin/plugin.json, tests/helpers/cli-forms.mjs, tests/unit/pernix-skill.test.mjs
   - Isolation: worktree
   - Verify: G-node passes; `git diff --name-only` shows only Files
@@ -90,7 +90,7 @@ Every task block below carries the same SAFETY and STANDARDS lines; they are bin
   - SAFETY (binding): tests use scratch HOME and scratch dirs from mktemp only; env scrubbed with explicit `unset CLAUDE_CONFIG_DIR` and `unset` of every `ORCA_*` set; never run the real orca, gh, claude, agy, opencode or pernix; never touch ~/.pernix, ~/.claude, real plugin dirs, human repos, ~/.gitconfig, gh auth or SSH keys; no push, tag or workflow run; no sudo, osascript, security, sfltool; never drive desktop or browser; every gate command under a hard timeout; no writes outside your worktree and your mktemp scratch; check a target is not a symlink before writing; never touch ~/.cache/node/corepack or ~/Library/Caches; no real user name, home path, private repo name or token-shaped literal in committed files; commits carry no co-author line.
   - STANDARDS (binding): JS uses pnpm only (never npm/npx/package-lock.json), no new dependency, action or tool without asking; disk: stop and ask under 8 GiB free, delete your scratch dirs before worker_done; [comment-verbosity-ok] only for generator headers in generated files, if a commit is refused stop and ask; no subagents; questions via orca orchestration ask, never AskUserQuestion.
 
-- [ ] 4 Manual-test checklists MT-MAN-1..3 (human only)
+- [x] 4 Manual-test checklists MT-MAN-1..3 (human only)
   - Files: docs/test-cases/product/MT-MAN-1-claude.md, docs/test-cases/product/MT-MAN-2-opencode.md, docs/test-cases/product/MT-MAN-3-agy.md
   - Isolation: worktree
   - Verify: G-node passes; `git diff --name-only` shows only Files; each file names cases (a)-(i)
@@ -100,7 +100,7 @@ Every task block below carries the same SAFETY and STANDARDS lines; they are bin
   - SAFETY (binding): tests use scratch HOME and scratch dirs from mktemp only; env scrubbed with explicit `unset CLAUDE_CONFIG_DIR` and `unset` of every `ORCA_*` set; never run the real orca, gh, claude, agy, opencode or pernix; never touch ~/.pernix, ~/.claude, real plugin dirs, human repos, ~/.gitconfig, gh auth or SSH keys; no push, tag or workflow run; no sudo, osascript, security, sfltool; never drive desktop or browser; every gate command under a hard timeout; no writes outside your worktree and your mktemp scratch; check a target is not a symlink before writing; never touch ~/.cache/node/corepack or ~/Library/Caches; no real user name, home path, private repo name or token-shaped literal in committed files; commits carry no co-author line.
   - STANDARDS (binding): disk: stop and ask under 8 GiB free, delete your scratch dirs before worker_done; no subagents; questions via orca orchestration ask, never AskUserQuestion.
 
-- [ ] 5 Manual tests `tests/unit/pernix-manuals.test.mjs`
+- [x] 5 Manual tests `tests/unit/pernix-manuals.test.mjs`
   - Deps: 1, 2, 3, 4
   - Files: tests/unit/pernix-manuals.test.mjs, src/pernix/agents/pernix-foreman.src.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, src/pernix/skills/pernix-coordinator/SKILL.src.md, src/pernix/skills/pernix-coordinator/resume.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/skills/pernix-coordinator/resume.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/resume.md, pernix/agy/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/resume.md, docs/test-cases/product/MT-MAN-1-claude.md, docs/test-cases/product/MT-MAN-2-opencode.md, docs/test-cases/product/MT-MAN-3-agy.md
   - Isolation: worktree
@@ -117,7 +117,7 @@ Every task block below carries the same SAFETY and STANDARDS lines; they are bin
   - SAFETY (binding): tests use scratch HOME and scratch dirs from mktemp only; env scrubbed with explicit `unset CLAUDE_CONFIG_DIR` and `unset` of every `ORCA_*` set; never run the real orca, gh, claude, agy, opencode or pernix; never touch ~/.pernix, ~/.claude, real plugin dirs, human repos, ~/.gitconfig, gh auth or SSH keys; no push, tag or workflow run; no sudo, osascript, security, sfltool; never drive desktop or browser; every gate command under a hard timeout; no writes outside your worktree and your mktemp scratch; check a target is not a symlink before writing; never touch ~/.cache/node/corepack or ~/Library/Caches; no real user name, home path, private repo name or token-shaped literal in committed files; commits carry no co-author line.
   - STANDARDS (binding): JS uses pnpm only (never npm/npx/package-lock.json), no new dependency, action or tool without asking; disk: stop and ask under 8 GiB free, delete your scratch dirs before worker_done; [comment-verbosity-ok] only for generator headers in generated files, if a commit is refused stop and ask; no subagents; questions via orca orchestration ask, never AskUserQuestion.
 
-- [ ] 6 Full gate, start-prompt check and closeout
+- [x] 6 Full gate, start-prompt check and closeout
   - Deps: 5
   - Files: docs/specs/2026-11-28-manuals-on-board/closeout.md
   - Verify: every gate command below exits 0 on the spec branch head after main is merged; closeout.md holds every section below
