@@ -162,7 +162,7 @@ test.describe(() => {
     fake.onCommand(() => ({ status: 409, body: ruleError("nothing-held") }));
     await signIn(page, fake);
     await autoMerge(page).click();
-    await expect(page.locator(".px-toasts")).toContainText("No start request to cancel");
+    await expect(page.locator(".px-toasts")).toContainText("Nothing is held.");
     await expect(autoMerge(page)).toHaveAttribute("aria-checked", "false");
     expect(sent(fake, "set-auto-merge")).toHaveLength(1);
   });

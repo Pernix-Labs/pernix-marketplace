@@ -435,7 +435,8 @@ const coord = (c: string, state: DagCoordView["state"], o: Partial<DagCoordView>
 
 test("start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)", () => {
   expect(ruleText("assignment-open")).toBe("Already assigned");
-  expect(ruleText("nothing-held")).toBe("No start request to cancel");
+  expect(ruleText("nothing-held", { cancel: true })).toBe("No start request to cancel");
+  expect(ruleText("nothing-held")).toBe("Nothing is held.");
   expect(ruleText({ "actor-not-allowed": { role: "H", action: "start" } })).toBe(
     "Only the foreman starts workers",
   );
