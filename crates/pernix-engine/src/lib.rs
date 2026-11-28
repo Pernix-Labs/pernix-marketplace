@@ -16,6 +16,7 @@ pub mod liveness;
 pub mod logins;
 pub mod migrate;
 pub mod orca;
+pub mod project;
 pub mod prompt;
 pub mod reads;
 pub mod roots;

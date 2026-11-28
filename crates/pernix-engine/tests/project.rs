@@ -1,0 +1,1174 @@
+//! project-store task 4: `Core::project_*` over scratch stores (D1, D4-D6, D13, D16).
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+
+use pernix_engine::core::{CoreError, RepoState};
+use pernix_engine::events::Since;
+use pernix_engine::roots::Root;
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{
+    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+    parse_repo_key,
+};
+use pernix_model::wire::{BoardQuery, ProjectCommand, ProjectWriteResult};
+use pernix_model::{
+    Actor, AgentActor, Channel, CreateItem, ItemId, ItemType, Millis, ProjectEventId, ProjectKey,
+    RuleError, Status,
+};
+use pernix_orca::{Project, Snapshot};
+use pernix_store::{GitEnv, StoreError};
+use serde_json::Value;
+use testutil::Scratch;
+
+struct TestClock(AtomicI64);
+impl Clock for TestClock {
+    fn now(&self) -> Millis {
+        Millis(self.0.load(Ordering::Relaxed))
+    }
+    fn mono_ms(&self) -> u64 {
+        0
+    }
+}
+
+/// A counter in every 5-byte chunk: distinct ids across every core of one `Env`.
+#[derive(Default)]
+struct Counter(AtomicU64);
+impl Entropy for Counter {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(5) {
+            let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x5a][..chunk.len()]);
+        }
+    }
+}
+
+struct Env {
+    s: Scratch,
+    clock: Arc<TestClock>,
+    ent: Arc<Counter>,
+}
+
+impl Env {
+    fn new() -> Env {
+        Env {
+            s: Scratch::new(),
+            clock: Arc::new(TestClock(AtomicI64::new(1_000_000))),
+            ent: Arc::new(Counter::default()),
+        }
+    }
+
+    fn config(&self, data: &Path) -> Config {
+        std::fs::create_dir_all(data).unwrap();
+        let (clear, set) = self.s.env();
+        Config {
+            data: DataDir(data.to_path_buf()),
+            cap: 2,
+            git: GitEnv {
+                clear,
+                set,
+                remove: Vec::new(),
+                credential_filter: false,
+            },
+            orca: pernix_orca::Config {
+                user_data_dir: Some(self.s.root.join("orca")),
+                orca_cli: None,
+                cli_env: pernix_orca::CliEnv(Box::new([])),
+                timeouts: pernix_orca::Timeouts::default(),
+            },
+            orca_install_dir: None,
+            clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+            entropy: Arc::clone(&self.ent) as Arc<dyn Entropy>,
+            github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
+        }
+    }
+
+    /// Core over `repos` (orca id, main path), data dir `<root>/<data>`, each bound to `login`.
+    fn core(&self, repos: &[(&str, &Path)], data: &str, login: &str) -> Core {
+        let roots: Vec<Root> = repos
+            .iter()
+            .map(|(id, main)| Root {
+                orca_id: (*id).into(),
+                path: main.to_path_buf(),
+                folder: false,
+                remote: None,
+            })
+            .collect();
+        let mut core = Core::open(self.config(&self.s.root.join(data)), &roots, 7);
+        for (i, (id, _)) in repos.iter().enumerate() {
+            if core.slots()[i].state == RepoState::NeedsLogin {
+                core.bind_login(id, login, None).unwrap();
+            }
+            assert!(
+                core.slots()[i].repo.is_some(),
+                "{:?}",
+                core.slots()[i].state
+            );
+        }
+        core
+    }
+
+    fn tick(&self) {
+        self.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    }
+}
+
+/// Orca snapshot listing `projects` as (name, repo ids).
+fn snap(projects: &[(&str, &[&str])]) -> Arc<Snapshot> {
+    let mut s = Snapshot::empty();
+    s.projects.rows = projects
+        .iter()
+        .map(|(name, repos)| Project {
+            id: format!("id-{name}").into(),
+            name: (*name).into(),
+            repo_ids: repos.iter().map(|r| (*r).into()).collect(),
+        })
+        .collect::<Vec<_>>()
+        .into();
+    Arc::new(s)
+}
+
+fn pk(s: &str) -> ProjectKey {
+    parse_project_key(s).unwrap()
+}
+
+fn render() -> impl FnMut(&str) -> Arc<str> {
+    |s: &str| Arc::from(format!("<p>{s}</p>"))
+}
+
+fn fm() -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle("term_f1").unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: true,
+    })
+}
+
+#[allow(clippy::needless_pass_by_value)] // call sites build the command inline
+fn write(
+    core: &mut Core,
+    key: &str,
+    k: &str,
+    c: ProjectCommand,
+    actor: &Actor,
+    ch: Channel,
+) -> Result<ProjectWriteResult, CoreError> {
+    core.project_command(&pk(key), &c, parse_idem_key(k).unwrap(), actor, ch)
+}
+
+fn h(core: &mut Core, k: &str, c: ProjectCommand) -> ProjectWriteResult {
+    write(core, "proj", k, c, &Actor::Human, Channel::Ui).unwrap()
+}
+
+fn view(core: &Core, key: &str, retired: bool) -> Result<Value, CoreError> {
+    let mut out = Vec::new();
+    core.project_view(&pk(key), retired, &mut render(), &mut out)?;
+    Ok(serde_json::from_slice(&out).unwrap())
+}
+
+fn v(core: &Core) -> Value {
+    view(core, "proj", false).unwrap()
+}
+
+fn history(core: &Core, key: &str) -> Value {
+    let mut out = Vec::new();
+    core.project_history(&pk(key), &mut render(), &mut out)
+        .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn kinds(h: &Value) -> Vec<&str> {
+    h.as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect()
+}
+
+fn charter(base: Option<ProjectEventId>, text: &str) -> ProjectCommand {
+    ProjectCommand::SaveCharter {
+        base,
+        text: text.into(),
+        resolves: None,
+    }
+}
+
+fn ruling(quote: &str) -> ProjectCommand {
+    ProjectCommand::AddRuling {
+        quote: quote.into(),
+        given: None,
+        source: None,
+        item: None,
+    }
+}
+
+fn path_ctx(p: &str) -> ProjectCommand {
+    ProjectCommand::AddContext {
+        path: Some(p.into()),
+        link: None,
+        why: "because".into(),
+    }
+}
+
+/// `alice/project/events.jsonl` in slot `ix`'s data worktree.
+fn file(core: &Core, ix: usize, login: &str) -> PathBuf {
+    core.slots()[ix]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .join(login)
+        .join("project/events.jsonl")
+}
+
+fn lines(core: &Core, ix: usize) -> Vec<String> {
+    std::fs::read_to_string(file(core, ix, "alice"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn frames(core: &Core) -> Vec<String> {
+    match core.log().since(core.log().boot(), 0) {
+        Since::Replay(it) => it
+            .map(|e| String::from_utf8(e.frame.to_vec()).unwrap())
+            .collect(),
+        Since::Resync => Vec::new(),
+    }
+}
+
+fn project_frames(core: &Core) -> usize {
+    frames(core)
+        .iter()
+        .filter(|f| f.contains("\nevent: project\ndata: {\"project\":\"proj\"}\n\n"))
+        .count()
+}
+
+/// One repo `pernix` in project `proj`.
+fn one(env: &Env) -> Core {
+    let main = env.s.repo("r");
+    let mut core = env.core(&[("pernix", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    core
+}
+
+fn rev(r: &Value) -> ProjectEventId {
+    ProjectEventId::parse(r.as_str().unwrap()).unwrap()
+}
+
+// ---- charter ----
+
+/// R1.1: no charter -> empty view, no error; a save shows text, version, who and when.
+#[test]
+fn charter_empty_then_saved_view() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let e = v(&core);
+    assert!(e.get("charter").is_none(), "{e}");
+    assert_eq!(e["conflicts"], Value::Array(vec![]));
+    assert_eq!(e["rulings"], Value::Array(vec![]));
+    assert_eq!(e["context"], Value::Array(vec![]));
+    assert_eq!(e["repos"], 1);
+    let r = h(&mut core, "c1", charter(None, "# Charter"));
+    assert_eq!((r.held, r.repos, &*r.summary), (1, 1, "Saved."));
+    let c = &v(&core)["charter"];
+    assert_eq!(c["text"], "# Charter");
+    assert_eq!(c["html"], "<p># Charter</p>");
+    assert_eq!(c["version"], 1);
+    assert_eq!(rev(&c["rev"]), r.id);
+    assert_eq!(c["by"], serde_json::json!("human"));
+    assert_eq!(c["at"], 1_000_000);
+}
+
+/// R1.2: a save from the current rev is version 2; history holds the previous text.
+#[test]
+fn save_appends_version_previous_in_history() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let first = h(&mut core, "c1", charter(None, "one"));
+    env.tick();
+    let second = h(&mut core, "c2", charter(Some(first.id), "two"));
+    let c = &v(&core)["charter"];
+    assert_eq!(
+        (c["version"].as_u64(), c["text"].as_str()),
+        (Some(2), Some("two"))
+    );
+    let hist = history(&core, "proj");
+    assert_eq!(kinds(&hist), ["charter-saved", "charter-saved"]);
+    assert_eq!(rev(&hist[0]["id"]), second.id);
+    assert_eq!(hist[0]["previous"]["text"], "one");
+    assert_eq!(hist[0]["previous"]["version"], 1);
+    assert!(hist[1].get("previous").is_none());
+    assert_eq!(lines(&core, 0).len(), 2);
+}
+
+/// R1.3: a save from a rev that is not current is `stale-charter`, naming it; nothing written.
+#[test]
+fn stale_base_refused_nothing_written() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let first = h(&mut core, "c1", charter(None, "one"));
+    let before = std::fs::read(file(&core, 0, "alice")).unwrap();
+    let other = ProjectEventId::from_raw([9; 5]);
+    for (k, base) in [("c2", None), ("c3", Some(other))] {
+        let e = write(
+            &mut core,
+            "proj",
+            k,
+            charter(base, "two"),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err();
+        let CoreError::Store(s @ StoreError::StaleCharter { current }) = &e else {
+            panic!("{e:?}")
+        };
+        assert_eq!(*current, Some((1, first.id)));
+        assert_eq!(
+            s.to_string(),
+            format!(
+                "the charter changed since you opened it; current version 1 ({})",
+                first.id
+            )
+        );
+    }
+    assert_eq!(std::fs::read(file(&core, 0, "alice")).unwrap(), before);
+    assert_eq!(v(&core)["charter"]["text"], "one");
+}
+
+/// Pushes A's commits and merges them into B (B commits its own first).
+fn sync(env: &Env, a: &mut Core, b: &mut Core) {
+    env.tick();
+    let now = env.clock.now();
+    a.commit_due(now, true);
+    b.commit_due(now, true);
+    if let Some((job, key)) = a.push_job(0) {
+        a.fold_push(&key, job.run(), now);
+    }
+    let (job, key) = b.fetch_job(0).unwrap();
+    b.fold_fetch(&key, job.run(), now);
+    assert!(
+        !matches!(b.slots()[0].state, RepoState::FetchFailing { .. }),
+        "{:?}",
+        b.slots()[0].state
+    );
+}
+
+/// Clones A and B of one remote, both login alice, in project `proj`.
+fn two_clones(env: &Env) -> (Core, Core) {
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let mut a = env.core(&[("pernix", &ma)], "data-a", "alice");
+    let mut b = env.core(&[("pernix", &mb)], "data-b", "alice");
+    assert!(a.set_push("pernix", true).unwrap());
+    for c in [&mut a, &mut b] {
+        c.observe_projects(&snap(&[("proj", &["pernix"])]));
+    }
+    (a, b)
+}
+
+/// R1.3, D4: both clones save from one rev; after sync the higher `(v, id)` is current, the
+/// other is a conflict with its text, the UI gets a frame, and `resolves` settles it.
+#[test]
+fn two_clone_saves_conflict_surfaced() {
+    let env = Env::new();
+    let (mut a, mut b) = two_clones(&env);
+    let x = h(&mut a, "c1", charter(None, "base"));
+    sync(&env, &mut a, &mut b);
+    assert_eq!(rev(&v(&b)["charter"]["rev"]), x.id);
+    let ra = h(&mut a, "c2", charter(Some(x.id), "from a"));
+    let rb = h(&mut b, "c3", charter(Some(x.id), "from b"));
+    let frames_before = project_frames(&b);
+    sync(&env, &mut a, &mut b);
+    assert_eq!(project_frames(&b), frames_before + 1, "{:?}", frames(&b));
+    let e = v(&b);
+    let (win, lose, lose_text) = if ra.id > rb.id {
+        (ra.id, rb.id, "from b")
+    } else {
+        (rb.id, ra.id, "from a")
+    };
+    assert_eq!(rev(&e["charter"]["rev"]), win);
+    let conflicts = e["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1, "{e}");
+    assert_eq!(rev(&conflicts[0]["rev"]), lose);
+    assert_eq!(conflicts[0]["text"], lose_text);
+    assert_eq!(conflicts[0]["version"], 2);
+    // Every version stays in history with its text.
+    let hist = history(&b, "proj");
+    let texts: Vec<&str> = hist
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["charter"]["text"].as_str().unwrap())
+        .collect();
+    assert!(
+        texts.contains(&"from a") && texts.contains(&"from b"),
+        "{texts:?}"
+    );
+    let settle = ProjectCommand::SaveCharter {
+        base: Some(win),
+        text: "merged".into(),
+        resolves: Some(Box::new([lose])),
+    };
+    h(&mut b, "c4", settle);
+    let e = v(&b);
+    assert_eq!(e["conflicts"], Value::Array(vec![]), "{e}");
+    assert_eq!(e["charter"]["version"], 3);
+}
+
+/// R1.6, R2.7, R3.7: same key and content -> first result, nothing written; other content -> conflict.
+#[test]
+fn retry_same_key_returns_first() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let c = h(&mut core, "k-charter", charter(None, "one"));
+    let r = h(&mut core, "k-ruling", ruling("ship it"));
+    let x = h(&mut core, "k-ctx", path_ctx("docs/a.md"));
+    let gone = h(
+        &mut core,
+        "k-retire",
+        ProjectCommand::RetireRuling { id: r.id },
+    );
+    let n = lines(&core, 0).len();
+    for (k, cmd, first) in [
+        ("k-charter", charter(None, "one"), c.id),
+        ("k-ruling", ruling("ship it"), r.id),
+        ("k-ctx", path_ctx("docs/a.md"), x.id),
+        // Retired now: the retry still answers the first result, not `not-found`.
+        (
+            "k-retire",
+            ProjectCommand::RetireRuling { id: r.id },
+            gone.id,
+        ),
+    ] {
+        let again = h(&mut core, k, cmd);
+        assert_eq!(again.id, first, "{k}");
+        assert_eq!((again.held, again.repos), (1, 1));
+    }
+    assert_eq!(lines(&core, 0).len(), n);
+    for (k, cmd) in [
+        ("k-charter", charter(None, "two")),
+        ("k-ruling", ruling("ship that")),
+        ("k-ctx", path_ctx("docs/b.md")),
+        ("k-retire", ProjectCommand::RetireRuling { id: c.id }),
+    ] {
+        let e = write(&mut core, "proj", k, cmd, &Actor::Human, Channel::Ui).unwrap_err();
+        assert!(
+            matches!(e, CoreError::Rule(RuleError::IdempotencyConflict)),
+            "{k}: {e:?}"
+        );
+    }
+    assert_eq!(lines(&core, 0).len(), n);
+}
+
+// ---- rulings ----
+
+/// R2.2: quote stored byte for byte; given defaults to the record time; source by channel.
+#[test]
+fn ruling_quote_byte_for_byte_given_default() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let quote = "  Keep it — \"exact\"\n\ttabs, trailing  ";
+    h(&mut core, "r1", ruling(quote));
+    env.tick();
+    let item = ItemId::from_raw([1, 2, 3, 4, 5]);
+    let cited = ProjectCommand::AddRuling {
+        quote: "cited".into(),
+        given: Some(Millis(5)),
+        source: None,
+        item: Some(item.to_string().into()),
+    };
+    write(&mut core, "proj", "r2", cited, &fm(), Channel::CliTerminal).unwrap();
+    write(
+        &mut core,
+        "proj",
+        "r3",
+        ruling("said"),
+        &Actor::Human,
+        Channel::CliHuman,
+    )
+    .unwrap();
+    let e = v(&core);
+    let rs = e["rulings"].as_array().unwrap();
+    // Oldest given first: r2 (given 5), r1 (1_000_000), r3 (1_001_000).
+    assert_eq!(rs[0]["quote"], "cited");
+    assert_eq!(rs[0]["given"], 5);
+    assert_eq!(rs[0]["source"], "thread");
+    assert_eq!(rs[0]["item"], item.to_string());
+    assert_eq!(rs[1]["quote"], quote);
+    assert_eq!(rs[1]["given"], 1_000_000);
+    assert_eq!(rs[1]["at"], 1_000_000);
+    assert_eq!(rs[1]["source"], "ui");
+    assert_eq!(rs[2]["source"], "verbal");
+    let stored = lines(&core, 0).concat();
+    assert!(
+        stored.contains(&serde_json::to_string(quote).unwrap()),
+        "{stored}"
+    );
+}
+
+/// R2.4: a retired ruling leaves the active list and stays in history with retirer and time.
+#[test]
+fn retire_leaves_list_stays_in_history() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let r = h(&mut core, "r1", ruling("old rule"));
+    env.tick();
+    h(&mut core, "x1", ProjectCommand::RetireRuling { id: r.id });
+    assert_eq!(v(&core)["rulings"], Value::Array(vec![]));
+    let all = view(&core, "proj", true).unwrap();
+    let got = &all["rulings"][0];
+    assert_eq!(rev(&got["id"]), r.id);
+    assert_eq!(got["retiredBy"], "human");
+    assert_eq!(got["retiredAt"], 1_001_000);
+    let hist = history(&core, "proj");
+    assert_eq!(kinds(&hist), ["ruling-retired", "ruling-added"]);
+    assert_eq!(rev(&hist[0]["ruling"]["id"]), r.id);
+    assert_eq!(hist[1]["ruling"]["quote"], "old rule");
+}
+
+/// R2.5, DV5: unknown or already retired -> `not-found` id `ruling`, nothing written.
+#[test]
+fn retire_unknown_or_retired_not_found() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let r = h(&mut core, "r1", ruling("rule"));
+    h(&mut core, "x1", ProjectCommand::RetireRuling { id: r.id });
+    let n = lines(&core, 0).len();
+    let unknown = ProjectEventId::from_raw([7; 5]);
+    for (k, id) in [("x2", unknown), ("x3", r.id)] {
+        let e = write(
+            &mut core,
+            "proj",
+            k,
+            ProjectCommand::RetireRuling { id },
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err();
+        assert!(matches!(e, CoreError::NoEntry("ruling")), "{e:?}");
+    }
+    assert_eq!(lines(&core, 0).len(), n);
+}
+
+/// R2.8: adding a ruling changes no item file.
+#[test]
+fn ruling_add_leaves_item_history() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let mut out = Vec::new();
+    let id = core
+        .create(
+            new_item("proj"),
+            parse_idem_key("i1").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut |s: &str, _| Arc::from(s),
+            &mut out,
+        )
+        .unwrap();
+    let dir = core.slots()[0].repo.as_ref().unwrap().item_dir(id).unwrap();
+    let before = tree(&dir);
+    let cited = ProjectCommand::AddRuling {
+        quote: "about this item".into(),
+        given: None,
+        source: None,
+        item: Some(id.to_string().into()),
+    };
+    h(&mut core, "r1", cited);
+    assert_eq!(tree(&dir), before);
+}
+
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                out.push((p.clone(), std::fs::read(&p).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn new_item(project: &str) -> CreateItem {
+    CreateItem {
+        ty: ItemType::OneOff,
+        status: Status::Draft,
+        title: "Item".into(),
+        description: "Body".into(),
+        project: pk(project),
+        repo: parse_repo_key("pernix").unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: None,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    }
+}
+
+// ---- context ----
+
+/// R3.2: H and FM add entries; each is a `context-added` event, list in add order.
+#[test]
+fn context_add_event() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let a = h(&mut core, "x1", path_ctx("docs/a.md"));
+    env.tick();
+    let link = ProjectCommand::AddContext {
+        path: None,
+        link: Some("https://example.com/x".into()),
+        why: "spec".into(),
+    };
+    write(&mut core, "proj", "x2", link, &fm(), Channel::CliTerminal).unwrap();
+    let cx = v(&core)["context"].clone();
+    assert_eq!(rev(&cx[0]["id"]), a.id);
+    assert_eq!(cx[0]["path"], "docs/a.md");
+    assert_eq!(cx[0]["why"], "because");
+    assert!(cx[0].get("link").is_none());
+    assert_eq!(cx[1]["link"], "https://example.com/x");
+    assert_eq!(cx[1]["by"]["agent"]["foreman"], true, "{cx}");
+    assert_eq!(
+        kinds(&history(&core, "proj")),
+        ["context-added", "context-added"]
+    );
+}
+
+/// R3.4: a removed entry leaves the list and stays in history.
+#[test]
+fn context_remove_stays_in_history() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let a = h(&mut core, "x1", path_ctx("docs/a.md"));
+    env.tick();
+    write(
+        &mut core,
+        "proj",
+        "x2",
+        ProjectCommand::RemoveContext { id: a.id },
+        &fm(),
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    assert_eq!(v(&core)["context"], Value::Array(vec![]));
+    let hist = history(&core, "proj");
+    assert_eq!(kinds(&hist), ["context-removed", "context-added"]);
+    assert_eq!(hist[0]["context"]["path"], "docs/a.md");
+}
+
+/// R3.5: unknown or removed entry -> `not-found` id `context`, nothing written.
+#[test]
+fn context_remove_unknown_not_found() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let a = h(&mut core, "x1", path_ctx("docs/a.md"));
+    h(&mut core, "x2", ProjectCommand::RemoveContext { id: a.id });
+    let n = lines(&core, 0).len();
+    for (k, id) in [("x3", ProjectEventId::from_raw([3; 5])), ("x4", a.id)] {
+        let e = write(
+            &mut core,
+            "proj",
+            k,
+            ProjectCommand::RemoveContext { id },
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err();
+        assert!(matches!(e, CoreError::NoEntry("context")), "{e:?}");
+    }
+    assert_eq!(lines(&core, 0).len(), n);
+}
+
+// ---- scope ----
+
+/// R4.1, DV1: a key neither Orca nor any event knows is `not-found` id `project`; a stored
+/// key Orca no longer lists stays readable, its writes `Unavailable`.
+#[test]
+fn unknown_key_not_found_stored_key_readable() {
+    let env = Env::new();
+    let mut core = one(&env);
+    for e in [
+        view(&core, "nope", false).unwrap_err(),
+        write(
+            &mut core,
+            "nope",
+            "k1",
+            ruling("x"),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap_err(),
+    ] {
+        assert!(matches!(e, CoreError::NoEntry("project")), "{e:?}");
+    }
+    let mut out = Vec::new();
+    let e = core
+        .project_history(&pk("nope"), &mut render(), &mut out)
+        .unwrap_err();
+    assert!(matches!(e, CoreError::NoEntry("project")), "{e:?}");
+    h(&mut core, "r1", ruling("kept"));
+    core.observe_projects(&snap(&[]));
+    assert_eq!(v(&core)["rulings"][0]["quote"], "kept");
+    assert_eq!(v(&core)["repos"], 0);
+    let e = write(
+        &mut core,
+        "proj",
+        "r2",
+        ruling("y"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap_err();
+    assert!(matches!(e, CoreError::Unavailable("project repo")), "{e:?}");
+}
+
+/// R4.2: no open repo of the project -> writes `Unavailable`, reads empty; several repos
+/// accept writes and say how many hold them.
+#[test]
+fn no_member_unavailable_multi_repo_writes() {
+    let env = Env::new();
+    let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("c"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb), ("rc", &mc)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["elsewhere"])]));
+    let e = write(
+        &mut core,
+        "proj",
+        "k1",
+        ruling("x"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap_err();
+    assert!(matches!(e, CoreError::Unavailable("project repo")), "{e:?}");
+    let e = v(&core);
+    assert_eq!(
+        (e["repos"].as_u64(), e["rulings"].as_array().map(Vec::len)),
+        (Some(0), Some(0))
+    );
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let r = h(&mut core, "k2", ruling("two"));
+    assert_eq!(
+        (r.held, r.repos, &*r.summary),
+        (2, 2, "Saved in both repos of the project.")
+    );
+    core.observe_projects(&snap(&[("proj", &["ra", "rb", "rc"])]));
+    let r = h(&mut core, "k3", ruling("three"));
+    assert_eq!(
+        (r.held, r.repos, &*r.summary),
+        (3, 3, "Saved in all 3 repos of the project.")
+    );
+}
+
+/// R4.3: every event newest first with its kind; charter-saved carries the previous text.
+#[test]
+fn history_newest_first_kinds_previous() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let c = h(&mut core, "k1", charter(None, "one"));
+    env.tick();
+    h(&mut core, "k2", charter(Some(c.id), "two"));
+    env.tick();
+    let r = h(&mut core, "k3", ruling("rule"));
+    env.tick();
+    h(&mut core, "k4", ProjectCommand::RetireRuling { id: r.id });
+    env.tick();
+    let x = h(&mut core, "k5", path_ctx("docs/a.md"));
+    env.tick();
+    h(&mut core, "k6", ProjectCommand::RemoveContext { id: x.id });
+    let hist = history(&core, "proj");
+    assert_eq!(
+        kinds(&hist),
+        [
+            "context-removed",
+            "context-added",
+            "ruling-retired",
+            "ruling-added",
+            "charter-saved",
+            "charter-saved"
+        ]
+    );
+    let at: Vec<i64> = hist
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["at"].as_i64().unwrap())
+        .collect();
+    assert!(at.windows(2).all(|w| w[0] > w[1]), "{at:?}");
+    assert_eq!(hist[4]["charter"]["text"], "two");
+    assert_eq!(hist[4]["previous"]["text"], "one");
+    assert_eq!(hist[0]["by"], "human");
+}
+
+/// R4.4: reads fold every own login and every repo, deduplicated by id; another login's
+/// file is not read.
+#[test]
+fn fold_own_logins_and_repos_dedup() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let other = env.s.repo("o");
+    // A: alice with repos `pernix` (shared remote) and `other`; B: bob on the same remote.
+    let mut a = env.core(&[("pernix", &ma), ("other", &other)], "data-a", "alice");
+    let mut b = env.core(&[("pernix", &mb)], "data-b", "bob");
+    assert!(b.set_push("pernix", true).unwrap());
+    a.observe_projects(&snap(&[("proj", &["pernix", "other"])]));
+    b.observe_projects(&snap(&[("proj", &["pernix"])]));
+    // Fan-out puts one event in both of A's repos; it reads once.
+    let mine = h(&mut a, "k1", ruling("alice says"));
+    assert_eq!((mine.held, mine.repos), (2, 2));
+    h(&mut b, "k2", ruling("bob says"));
+    sync(&env, &mut b, &mut a);
+    let quotes = |c: &Core| -> Vec<String> {
+        v(c)["rulings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["quote"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // bob is not an own login of A yet.
+    assert_eq!(quotes(&a), ["alice says"]);
+    a.set_logins(&["alice".into(), "bob".into()]).unwrap();
+    assert_eq!(quotes(&a), ["alice says", "bob says"]);
+    assert_eq!(history(&a, "proj").as_array().unwrap().len(), 2);
+    // A repairs bob's event into its own login of both repos, still read once.
+    a.observe_projects(&snap(&[("proj", &["pernix"])]));
+    a.observe_projects(&snap(&[("proj", &["pernix", "other"])]));
+    assert_eq!(lines(&a, 1).len(), 2);
+    assert_eq!(quotes(&a), ["alice says", "bob says"]);
+}
+
+// ---- storage ----
+
+/// R5.1: one event, one id, the same line under the own login dir of every member repo.
+#[test]
+fn write_fans_out_own_login_only() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let r = h(&mut core, "k1", ruling("everywhere"));
+    assert_eq!((r.held, r.repos), (2, 2));
+    let (la, lb) = (lines(&core, 0), lines(&core, 1));
+    assert_eq!(la.len(), 1);
+    assert_eq!(la, lb);
+    assert!(la[0].contains(&format!(r#""id":"{}""#, r.id)), "{}", la[0]);
+    for ix in 0..2 {
+        let data = core.slots()[ix]
+            .repo
+            .as_ref()
+            .unwrap()
+            .data_dir()
+            .to_path_buf();
+        let files: Vec<PathBuf> = tree(&data)
+            .into_iter()
+            .map(|(p, _)| p)
+            .filter(|p| p.to_string_lossy().contains("/project/"))
+            .collect();
+        assert_eq!(files, [file(&core, ix, "alice")], "{files:?}");
+        let d = core.slots()[ix].repo.as_ref().unwrap().data_dir();
+        let st = env.s.ok(d, &["status", "--porcelain"]);
+        assert!(st.is_empty() || st.contains("alice/project"), "{st}");
+    }
+}
+
+/// R5.5, D16: a repo whose project file fails to parse is out of reads and members, listed
+/// as unreadable, its file untouched; items unaffected.
+#[test]
+fn unreadable_project_file_isolated() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let repos: [(&str, &Path); 2] = [("ra", &ma), ("rb", &mb)];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let mut out = Vec::new();
+    core.create(
+        CreateItem {
+            repo: parse_repo_key("rb").unwrap(),
+            ..new_item("proj")
+        },
+        parse_idem_key("i1").unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut out,
+    )
+    .unwrap();
+    h(&mut core, "k1", ruling("first"));
+    env.tick();
+    core.commit_due(env.clock.now(), true);
+    // A bad line committed on the branch, as a merge from elsewhere would bring it.
+    let bad = file(&core, 1, "alice");
+    std::fs::write(&bad, "{not json}\n").unwrap();
+    let data = core.slots()[1]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    env.s.ok(&data, &["add", "alice/project/events.jsonl"]);
+    env.s.ok(&data, &["commit", "-q", "-m", "bad project line"]);
+    drop(core);
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let e = v(&core);
+    assert_eq!(e["unreadable"], serde_json::json!(["rb"]));
+    assert_eq!(e["repos"], 1);
+    assert_eq!(e["rulings"][0]["quote"], "first");
+    let r = h(&mut core, "k2", ruling("second"));
+    assert_eq!((r.held, r.repos), (1, 1));
+    assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{not json}\n");
+    let mut out = Vec::new();
+    core.board(&BoardQuery::default(), &Actor::Human, &mut out)
+        .unwrap();
+    let board: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(board["entries"].as_array().unwrap().len(), 1, "{board}");
+}
+
+/// R5.6: reads come from memory: the file removed after load leaves the view unchanged.
+#[test]
+fn project_reads_from_memory() {
+    let env = Env::new();
+    let mut core = one(&env);
+    h(&mut core, "k1", charter(None, "kept"));
+    h(&mut core, "k2", ruling("kept too"));
+    let before = v(&core);
+    std::fs::remove_file(file(&core, 0, "alice")).unwrap();
+    assert_eq!(v(&core), before);
+    assert_eq!(history(&core, "proj").as_array().unwrap().len(), 2);
+}
+
+#[cfg(unix)]
+fn deny(core: &Core, ix: usize, on: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = file(core, ix, "alice");
+    let (dm, fm) = if on { (0o500, 0o400) } else { (0o755, 0o644) };
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(fm)).unwrap();
+    std::fs::set_permissions(f.parent().unwrap(), std::fs::Permissions::from_mode(dm)).unwrap();
+}
+
+#[cfg(unix)]
+fn two_members(env: &Env) -> Core {
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let r = h(&mut core, "k0", ruling("both"));
+    assert_eq!(r.held, 2);
+    core
+}
+
+fn count_id(core: &Core, ix: usize, id: ProjectEventId) -> usize {
+    let needle = format!(r#""id":"{id}""#);
+    lines(core, ix)
+        .iter()
+        .filter(|l| l.contains(&needle))
+        .count()
+}
+
+/// R5.7: a write that fails on one member keeps it in the rest, says how many hold it, and
+/// the next write completes the failed member without a duplicate.
+#[cfg(unix)]
+#[test]
+fn partial_fan_out_held_count_then_repair() {
+    let env = Env::new();
+    let mut core = two_members(&env);
+    deny(&core, 1, true);
+    let r = h(&mut core, "k1", ruling("partial"));
+    deny(&core, 1, false);
+    assert_eq!(
+        (r.held, r.repos, &*r.summary),
+        (
+            1,
+            2,
+            "Saved in 1 of 2 repos; the rest get it at the next sync."
+        )
+    );
+    assert_eq!(count_id(&core, 0, r.id), 1);
+    assert_eq!(count_id(&core, 1, r.id), 0);
+    let next = h(&mut core, "k2", ruling("next"));
+    assert_eq!(next.held, 2);
+    for ix in 0..2 {
+        assert_eq!(count_id(&core, ix, r.id), 1, "slot {ix}");
+        assert_eq!(lines(&core, ix).len(), 3, "slot {ix}");
+    }
+    // Every member failing: the first store error, nothing in memory.
+    deny(&core, 0, true);
+    deny(&core, 1, true);
+    let e = write(
+        &mut core,
+        "proj",
+        "k3",
+        ruling("none"),
+        &Actor::Human,
+        Channel::Ui,
+    );
+    deny(&core, 0, false);
+    deny(&core, 1, false);
+    assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+    assert_eq!(v(&core)["rulings"].as_array().unwrap().len(), 3);
+    assert_eq!((lines(&core, 0).len(), lines(&core, 1).len()), (3, 3));
+}
+
+/// R5.7: a retry with the same key writes only the members that lack the event.
+#[cfg(unix)]
+#[test]
+fn retry_completes_without_duplicate() {
+    let env = Env::new();
+    let mut core = two_members(&env);
+    deny(&core, 1, true);
+    let first = h(&mut core, "k1", ruling("retry me"));
+    deny(&core, 1, false);
+    assert_eq!(first.held, 1);
+    let again = h(&mut core, "k1", ruling("retry me"));
+    assert_eq!(again.id, first.id);
+    assert_eq!((again.held, again.repos), (2, 2));
+    assert_eq!(&*again.summary, "Saved in both repos of the project.");
+    for ix in 0..2 {
+        assert_eq!(count_id(&core, ix, first.id), 1, "slot {ix}");
+        assert_eq!(lines(&core, ix).len(), 2, "slot {ix}");
+    }
+}
+
+/// R5.7 (Q4 condition 4): a repo added to the project gets every event of the key, once,
+/// before or at the next sync; reads lose nothing meanwhile.
+#[test]
+fn added_repo_gets_events_at_next_sync() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.repo("b");
+    let mut core = env.core(&[("pernix", &ma), ("rb", &mb)], "data", "alice");
+    assert!(core.set_push("pernix", true).unwrap());
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let c = h(&mut core, "k1", charter(None, "c"));
+    let r = h(&mut core, "k2", ruling("r"));
+    assert_eq!(lines(&core, 1).len(), 0);
+    // Orca adds rb to the project: the new mapping reaches the core before the next sync.
+    core.observe_projects(&snap(&[("proj", &["pernix", "rb"])]));
+    assert_eq!(v(&core)["repos"], 2);
+    for id in [c.id, r.id] {
+        assert_eq!(count_id(&core, 1, id), 1);
+    }
+    // The next sync (fetch merge) repairs again and adds nothing twice.
+    env.tick();
+    let now = env.clock.now();
+    core.commit_due(now, true);
+    if let Some((job, key)) = core.push_job(0) {
+        core.fold_push(&key, job.run(), now);
+    }
+    let (job, key) = core.fetch_job(0).unwrap();
+    core.fold_fetch(&key, job.run(), now);
+    assert_eq!(lines(&core, 1).len(), 2);
+    assert_eq!(v(&core)["rulings"].as_array().unwrap().len(), 1);
+}
+
+/// R5.8, D1: an Orca rename splits items and project data alike: both keep the old key,
+/// the new name starts empty and takes writes.
+#[test]
+fn rename_splits_items_and_project_alike() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let mut out = Vec::new();
+    core.create(
+        new_item("proj"),
+        parse_idem_key("i1").unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut out,
+    )
+    .unwrap();
+    h(&mut core, "k1", ruling("old name"));
+    core.observe_projects(&snap(&[("proj-new", &["pernix"])]));
+    let board = |core: &Core, p: &str| {
+        let q = BoardQuery {
+            project: Some(pk(p)),
+            ..BoardQuery::default()
+        };
+        let mut out = Vec::new();
+        core.board(&q, &Actor::Human, &mut out).unwrap();
+        let b: Value = serde_json::from_slice(&out).unwrap();
+        b["entries"].as_array().unwrap().len()
+    };
+    assert_eq!((board(&core, "proj"), board(&core, "proj-new")), (1, 0));
+    assert_eq!(v(&core)["rulings"][0]["quote"], "old name");
+    let fresh = view(&core, "proj-new", false).unwrap();
+    assert_eq!(fresh["rulings"], Value::Array(vec![]));
+    assert_eq!(fresh["repos"], 1);
+    let r = write(
+        &mut core,
+        "proj-new",
+        "k2",
+        ruling("new name"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    assert_eq!(r.held, 1);
+    let e = write(
+        &mut core,
+        "proj",
+        "k3",
+        ruling("old"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap_err();
+    assert!(matches!(e, CoreError::Unavailable("project repo")), "{e:?}");
+    assert_eq!(v(&core)["rulings"].as_array().unwrap().len(), 1);
+    // Paths hold no key: both keys' lines sit in the one own-login file.
+    assert_eq!(lines(&core, 0).len(), 2);
+}
+
+/// D13: every fold change by a write emits one `event: project` frame; refusals emit none.
+#[test]
+fn write_emits_project_frame() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let before = project_frames(&core);
+    h(&mut core, "k1", ruling("x"));
+    assert_eq!(project_frames(&core), before + 1);
+    h(&mut core, "k1", ruling("x"));
+    let _ = write(
+        &mut core,
+        "proj",
+        "k2",
+        ProjectCommand::RetireRuling {
+            id: ProjectEventId::from_raw([1; 5]),
+        },
+        &Actor::Human,
+        Channel::Ui,
+    );
+    assert_eq!(project_frames(&core), before + 1);
+    let f = frames(&core);
+    let last = f.last().unwrap();
+    assert!(last.starts_with("id: 0000000000000007-"), "{last}");
+}

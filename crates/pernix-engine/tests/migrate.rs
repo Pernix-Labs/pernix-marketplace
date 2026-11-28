@@ -1176,3 +1176,146 @@ fn one_off_writes_auto_merge_false() {
     );
     assert_eq!(w.load(unset_spec).auto_merge, None);
 }
+
+// ---- project-store task 4: `Core::project_migrate` (D10) ----
+
+use pernix_model::wire::{
+    ProjectCommand, ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult,
+};
+
+fn charter_part(text: &str) -> ProjectMigratePart {
+    ProjectMigratePart::Charter {
+        text: text.into(),
+        origin: "plan.md:3-9".into(),
+    }
+}
+
+fn ruling_part(quote: &str, line: u32) -> ProjectMigratePart {
+    ProjectMigratePart::Ruling {
+        quote: quote.into(),
+        given: Some(T1),
+        origin: format!("plan.md:{line}").into(),
+    }
+}
+
+impl World {
+    /// No Orca project lists the repo: migrate's members are `req.repo` alone (D10).
+    fn project(&mut self, part: ProjectMigratePart, dry: bool) -> ProjectMigrateResult {
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            dry_run: dry,
+            part,
+        };
+        self.core
+            .project_migrate(&parse_project_key("alpha").unwrap(), &req)
+            .unwrap()
+    }
+
+    fn project_json(&self, history: bool, retired: bool) -> serde_json::Value {
+        let key = parse_project_key("alpha").unwrap();
+        let mut out = Vec::new();
+        let mut r = |s: &str| Arc::from(s);
+        if history {
+            self.core.project_history(&key, &mut r, &mut out).unwrap();
+        } else {
+            self.core
+                .project_view(&key, retired, &mut r, &mut out)
+                .unwrap();
+        }
+        serde_json::from_slice(&out).unwrap()
+    }
+
+    fn project_file(&self) -> Vec<u8> {
+        let repo = self.core.slots()[0].repo.as_ref().unwrap();
+        std::fs::read(repo.data_dir().join("alice/project/events.jsonl")).unwrap_or_default()
+    }
+}
+
+/// R10.3, R10.4: a dry run writes nothing; a rerun answers `existing`; a stored charter that
+/// differs from the source is `changed` and is not overwritten.
+#[test]
+fn project_rerun_existing_changed_not_overwritten() {
+    let mut w = world();
+    let dry = w.project(charter_part("# Charter\n<!-- note -->"), true);
+    assert_eq!((dry.id, dry.result), (None, MigrateStatus::Created));
+    assert!(w.project_file().is_empty());
+    let c = w.project(charter_part("# Charter\n<!-- note -->"), false);
+    assert_eq!(c.result, MigrateStatus::Created);
+    let r = w.project(ruling_part("Ship small.", 12), false);
+    assert_eq!(r.result, MigrateStatus::Created);
+    let bytes = w.project_file();
+    for (part, want) in [
+        (charter_part("# Charter\n<!-- note -->"), c.id),
+        (ruling_part("Ship small.", 12), r.id),
+        // A moved source line with the same quote is the same ruling.
+        (ruling_part("Ship small.", 14), r.id),
+    ] {
+        for dry in [true, false] {
+            let again = w.project(part.clone(), dry);
+            assert_eq!((again.id, again.result), (want, MigrateStatus::Existing));
+        }
+    }
+    let changed = w.project(charter_part("# Edited elsewhere"), false);
+    assert_eq!((changed.id, changed.result), (c.id, MigrateStatus::Changed));
+    assert_eq!(w.project_file(), bytes);
+    let v = w.project_json(false, false);
+    assert_eq!(v["charter"]["text"], "# Charter\n<!-- note -->");
+    assert_eq!(v["rulings"][0]["quote"], "Ship small.");
+    assert_eq!(v["rulings"][0]["given"], T1.0);
+}
+
+/// R10.6: every migrated charter and ruling is a `migrated` history event by H.
+#[test]
+fn project_migrate_history_migrated_kind() {
+    let mut w = world();
+    w.project(charter_part("# C"), false);
+    w.project(ruling_part("One.", 20), false);
+    let h = w.project_json(true, false);
+    let rows = h.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for e in rows {
+        assert_eq!(e["kind"], "migrated", "{e}");
+        assert_eq!(e["by"], "human");
+        assert_eq!(e["at"], RUN.0);
+    }
+    assert!(rows.iter().any(|e| e["charter"]["text"] == "# C"));
+    assert!(rows.iter().any(|e| e["ruling"]["source"] == "migrated"));
+    let lines = String::from_utf8(w.project_file()).unwrap();
+    assert!(lines.contains(r#""origin":"plan.md:3-9""#), "{lines}");
+    assert!(lines.contains(r#""k":"mig-"#), "{lines}");
+}
+
+/// R10.8: a migrated ruling H retired is `existing` on a rerun and is not added again.
+#[test]
+fn rerun_does_not_readd_retired_ruling() {
+    let mut w = world();
+    let r = w.project(ruling_part("Old rule.", 30), false);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "alpha".into(),
+        repo_ids: Box::new([ORCA_ID.into()]),
+    }]
+    .into();
+    w.core.observe_projects(&Arc::new(snap));
+    w.core
+        .project_command(
+            &parse_project_key("alpha").unwrap(),
+            &ProjectCommand::RetireRuling { id: r.id.unwrap() },
+            pernix_model::text::parse_idem_key("x1").unwrap(),
+            &Actor::Human,
+            Channel::CliHuman,
+        )
+        .unwrap();
+    let bytes = w.project_file();
+    let again = w.project(ruling_part("Old rule.", 30), false);
+    assert_eq!((again.id, again.result), (r.id, MigrateStatus::Existing));
+    assert_eq!(w.project_file(), bytes);
+    assert_eq!(
+        w.project_json(false, false)["rulings"],
+        serde_json::json!([])
+    );
+    let all = w.project_json(false, true);
+    assert_eq!(all["rulings"].as_array().unwrap().len(), 1);
+    assert_eq!(all["rulings"][0]["retiredBy"], "human");
+}

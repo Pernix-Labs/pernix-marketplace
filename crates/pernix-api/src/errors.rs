@@ -105,7 +105,12 @@ impl ApiError {
             ApiError::Core(CoreError::BadRequest(_))
             | ApiError::BadRequest(_)
             | ApiError::Body(_) => StatusCode::BAD_REQUEST,
-            ApiError::Core(CoreError::NotFound(_) | CoreError::NoRepo(_) | CoreError::NoWatch)
+            ApiError::Core(
+                CoreError::NotFound(_)
+                | CoreError::NoRepo(_)
+                | CoreError::NoWatch
+                | CoreError::NoEntry(_),
+            )
             | ApiError::NotFound(_) => StatusCode::NOT_FOUND,
             ApiError::Core(CoreError::Unavailable(_)) | ApiError::Unavailable(_) => {
                 StatusCode::SERVICE_UNAVAILABLE
@@ -203,6 +208,11 @@ impl ApiError {
                 )
             }
             ApiError::Core(CoreError::NoRepo(i)) | ApiError::NotFound(i) => (
+                ErrorKind::NotFound,
+                ErrorDetail::NotFound { id: i },
+                "not found",
+            ),
+            ApiError::Core(CoreError::NoEntry(i)) => (
                 ErrorKind::NotFound,
                 ErrorDetail::NotFound { id: i },
                 "not found",

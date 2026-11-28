@@ -9,7 +9,7 @@ use bytes::Bytes;
 use pernix_model::wire::{
     ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
 };
-use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ThreadId};
+use pernix_model::{ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ProjectKey, ThreadId};
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -328,6 +328,26 @@ impl EventLog {
         self.push(Ev {
             pos,
             frame,
+            audience: Audience::All,
+        })
+    }
+
+    /// `event: project` with `{"project":"<key>"}` for UI streams (project-store D13). A ring
+    /// position, so `Last-Event-ID` replay covers it; no `Meta`, so `pernix watch` never sees it.
+    pub fn project(&mut self, key: &ProjectKey) -> u64 {
+        let pos = self.next;
+        let mut buf = Vec::with_capacity(96);
+        // Writes into a `Vec` cannot fail.
+        let _ = write!(
+            buf,
+            "id: {:016x}-{pos}\nevent: project\ndata: {{\"project\":",
+            self.boot
+        );
+        let _ = serde_json::to_writer(&mut buf, key.as_str());
+        buf.extend_from_slice(b"}\n\n");
+        self.push(Ev {
+            pos,
+            frame: Bytes::from(buf),
             audience: Audience::All,
         })
     }
