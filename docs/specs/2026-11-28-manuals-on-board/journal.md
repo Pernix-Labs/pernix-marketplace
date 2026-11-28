@@ -60,3 +60,7 @@ run: run_99f78e343847
 - 2026-11-28T12:28:16Z note — foreman F1 ruling: O1 Rust one-off (recorder records merge as System), M2 merges after it, merge main before evidence, add test row manual merged signal = recorder event kind/text; no gh polling; one narrow fresh-agent fix check on F2-F9 diff, then evidence slot ask; fix worker told role+status table test is required
 - 2026-11-28T12:34:32Z note — denied fix worker prompt apr_7c05a7eb38e2d806 (rm -rf $HOME after reassign); told to use a separate scratch var
 - 2026-11-28T12:40:32Z note — round 2 fixes merged 004040f (447 tests, 446 pass, 1 skip); narrow fix check dispatched (ctx_b2cb1a0a9917); asked foreman about item start --human needing Planned+quote (msg_82af16824fff)
+- 2026-11-28T12:41:07Z note — foreman ruled O1 on human-owned One-Off (msg_82af16824fff); fix worker dispatched (spec-review-fix3)
+- 2026-11-28T12:45:29Z note — G3 fix merged (fcd146e, 448 tests 447 pass 1 skip)
+- 2026-11-28T12:49:26Z note — fix check on 004040f: F2-F9 verified, 1 new finding (QA phase Cases stall); fix worker dispatched (spec-review-fix4)
+- 2026-11-28T12:53:16Z note — G4 fix merged (8a42626, 449 tests 448 pass 1 skip); waiting on foreman's merge-recording one-off
