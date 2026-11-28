@@ -40,7 +40,8 @@
 }
 .px-needs__count,
 .px-needs__id {
-  color: var(--ink-3);
+  /* ink-3 is for placeholders and chip ages only; it measured 3.9:1 on white here. */
+  color: var(--ink-2);
   font: var(--type-mono-12);
 }
 .px-needs__scroll,
