@@ -19,7 +19,7 @@ pub struct Ask {
 }
 
 // `#` = ask index. `isRequired` always fetched so Q2(b) is a filter change only.
-const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}}";
+const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}}";
 
 /// One GraphQL request for every ask (R2.4): `{query, variables}`, ask data in variables only.
 pub fn query(asks: &[Ask]) -> Vec<u8> {
@@ -67,6 +67,8 @@ pub struct RawCheck {
 pub struct PrObs {
     pub state: PrGh,
     pub head: GitSha,
+    /// `mergeCommit.oid`; `None` when GitHub reports none (open or closed PR).
+    pub merge: Option<GitSha>,
     pub checks: Vec<RawCheck>,
 }
 
@@ -155,6 +157,10 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
     let head = str_at(pr, "headRefOid")
         .and_then(|s| GitSha::parse(s).ok())
         .ok_or(bad)?;
+    let merge = match pr.pointer("/mergeCommit/oid") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().and_then(|s| GitSha::parse(s).ok()).ok_or(bad)?),
+    };
     let checks = match repo.pointer("/object/statusCheckRollup/contexts/nodes") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(nodes)) => nodes
@@ -166,6 +172,7 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
     Ok(Obs::Pr(PrObs {
         state,
         head,
+        merge,
         checks,
     }))
 }
@@ -362,6 +369,11 @@ pub const ZERO_WAIT: i64 = 10 * 60 * 1_000;
 pub enum Decision {
     NoAccess,
     Stop,
+    /// PR merged and not yet recorded: record `RecordMerged { sha }` once, then stop polling.
+    Merged {
+        number: u32,
+        sha: GitSha,
+    },
     Same {
         running: bool,
         mismatch: bool,
@@ -378,8 +390,16 @@ pub fn decide(pr: &PrState, item_head: GitSha, obs: &Obs, cx: &AggCtx) -> Decisi
     let Obs::Pr(o) = obs else {
         return Decision::NoAccess;
     };
-    if o.state != PrGh::Open {
-        return Decision::Stop;
+    match o.state {
+        PrGh::Open => {}
+        // No merge commit reported: the PR head is the merged sha.
+        PrGh::Merged if pr.merged.is_none() => {
+            return Decision::Merged {
+                number: pr.number,
+                sha: o.merge.unwrap_or(o.head),
+            };
+        }
+        PrGh::Merged | PrGh::Closed => return Decision::Stop,
     }
     let running = o.checks.iter().any(|c| c.state == CheckState::Running);
     let mismatch = o.head != item_head;
@@ -459,6 +479,7 @@ pub(crate) mod tests {
         Obs::Pr(PrObs {
             state: PrGh::Open,
             head: sha(head),
+            merge: None,
             checks,
         })
     }
@@ -568,12 +589,17 @@ pub(crate) mod tests {
         assert_eq!(o.checks[2].run, None);
         assert!(o.checks.iter().all(|c| c.at.is_some()));
 
-        for (f, s) in [("closed", PrGh::Closed), ("merged", PrGh::Merged)] {
+        for (f, s, m) in [
+            ("closed", PrGh::Closed, None),
+            ("merged", PrGh::Merged, Some(sha('c'))),
+        ] {
             let Obs::Pr(o) = &parse(fixture(f), 1).unwrap().obs[0] else {
                 panic!()
             };
-            assert_eq!(o.state, s);
+            assert_eq!((o.state, o.merge), (s, m));
         }
+        let bad = br#"{"data":{"i0":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mergeCommit":{"oid":"x"}}}}}"#;
+        assert_eq!(parse(bad, 1), Err(Fail::BadOutput), "malformed merge oid");
         assert_eq!(parse(fixture("not_found"), 1).unwrap().obs, [Obs::Missing]);
         let null = br#"{"data":{"i0":null},"errors":[{"type":"NOT_FOUND","path":["i0"]}]}"#;
         assert_eq!(parse(null, 1).unwrap().obs, [Obs::Missing]);
@@ -742,22 +768,36 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn decide_closed_merged_stop() {
-        for state in [PrGh::Closed, PrGh::Merged] {
-            let obs = Obs::Pr(PrObs {
+    fn decide_closed_stop_merged_once() {
+        let obs = |state, merge| {
+            Obs::Pr(PrObs {
                 state,
                 head: sha('a'),
+                merge,
                 checks: vec![raw("a", CheckState::Pass)],
-            });
-            assert_eq!(
-                decide(&pr(Ci::Pending), sha('a'), &obs, &CX),
-                Decision::Stop
-            );
-        }
+            })
+        };
+        let open = pr(Ci::Pending);
+        let d = |p: &PrState, o: &Obs| decide(p, sha('a'), o, &CX);
+        assert_eq!(d(&open, &obs(PrGh::Closed, None)), Decision::Stop);
+        let merged = |s| Decision::Merged { number: 7, sha: s };
         assert_eq!(
-            decide(&pr(Ci::Pending), sha('a'), &Obs::Missing, &CX),
-            Decision::NoAccess
+            d(&open, &obs(PrGh::Merged, Some(sha('c')))),
+            merged(sha('c'))
         );
+        assert_eq!(
+            d(&open, &obs(PrGh::Merged, None)),
+            merged(sha('a')),
+            "no merge commit: head"
+        );
+        let mut done = pr(Ci::Pending);
+        done.merged = Some(sha('c'));
+        assert_eq!(
+            d(&done, &obs(PrGh::Merged, Some(sha('c')))),
+            Decision::Stop,
+            "already recorded"
+        );
+        assert_eq!(d(&open, &Obs::Missing), Decision::NoAccess);
     }
 
     #[test]

@@ -8,7 +8,10 @@
     "i0": {
       "pullRequest": {
         "state": "MERGED",
-        "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mergeCommit": {
+          "oid": "cccccccccccccccccccccccccccccccccccccccc"
+        }
       },
       "object": {
         "statusCheckRollup": {
