@@ -82,7 +82,7 @@ const SEAMS: Seam[] = [
     name: "system projects lookup",
     re: /\bsystem\b[^\n]*\.projects\b/,
     home: "text/labels.ts",
-    allow: {},
+    allow: { "project/ProjectPage.tsx": "DS11 project switcher lists Orca projects" },
   },
   {
     name: "boardSearch",

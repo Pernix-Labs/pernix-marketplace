@@ -2,6 +2,7 @@ import type {
   CiStatusView,
   MatrixSource,
   OrcaView,
+  ProjectRow,
   RepoRow,
   RepoState,
   StartsAtLogin,
@@ -20,7 +21,7 @@ const RUN = "Run this in a terminal:";
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const hhmm = (t: number) => {
   const d = new Date(t);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -80,6 +81,17 @@ export function repoText(s: RepoState, repo: string): Word {
   if ("unreadable" in s)
     return { word: "Can't read this repo", tone: "bad", detail: s.unreadable.reason };
   return { word: assertNever(s, "Unknown state"), tone: "muted" };
+}
+
+/** DS11: `?p=` when it names a project, else the first project by name. */
+export const projectOf = (ps: ProjectRow[], p: string | null): ProjectRow | null =>
+  ps.find((x) => x.key === p) ?? [...ps].sort((a, b) => a.name.localeCompare(b.name))[0] ?? null;
+
+/** DS11 repo state: `in-sync` reads "Synced <age> ago" from the newer of the last push and fetch. */
+export function syncWord(r: RepoRow, now: number): Word {
+  const w = repoText(r.state, r.repo);
+  const t = Math.max(r.lastPush ?? -1, r.lastFetch ?? -1);
+  return r.state === "in-sync" && t >= 0 ? { ...w, word: `Synced ${ago(t, now)}` } : w;
 }
 
 const ciWord = (ci: CiStatusView): string => {
