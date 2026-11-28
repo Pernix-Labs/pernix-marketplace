@@ -117,6 +117,12 @@ test("every op and actor maps to non-empty text", () => {
   for (const a of actors) expect(actorText(a)).not.toBe("");
 });
 
+test("capacity override names the in-progress item limit (D5, F10)", () => {
+  expect(opText({ override: { of: "capacity", reason: "urgent fix" } }, view)).toBe(
+    "Override in-progress item limit: urgent fix",
+  );
+});
+
 test("design strings (03 History)", () => {
   expect(opText(ops[0], view)).toBe("Created as Draft");
   expect(opText(ops[1], view)).toBe("Draft → Planned");

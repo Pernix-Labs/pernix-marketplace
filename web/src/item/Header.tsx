@@ -10,6 +10,7 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
+import { canStart, isGone, offReason, sendApplied } from "../assign/model";
 import { KINDS, sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
@@ -93,6 +94,18 @@ export function humanActions(v: ItemView) {
   }
   return { review, merge, cap, restore: sealView(v)?.restore === true };
 }
+export type StartAction = "start" | "restart" | null;
+
+export function startAction(v: ItemView): StartAction {
+  const live = v.status === "specifying" || v.status === "in-progress";
+  if (live && isGone(v)) return "restart";
+  if (v.writable && canStart(v)) return "start";
+  return null;
+}
+
+const START_DONE = { start: "Start requested.", restart: "Restart requested." };
+const START_FAILED = "Couldn't send the start request. Try again.";
+
 export type HeaderAction = "planned" | "move" | "edit" | "pr";
 
 export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
@@ -135,6 +148,7 @@ export function Header({
   const [mod, setMod] = useState<typeof import("./confirm") | null>(null);
   const [ask, setAskState] = useState<Ask | null>(null);
   const [lost, setLost] = useState<Kind | null>(null);
+  const [starting, setStarting] = useState(false);
   const askRef = useRef(ask);
   // The ref moves with the setter, so a reply landing before the next render sees a close.
   const setAsk = (a: Ask | null) => {
@@ -217,6 +231,22 @@ export function Header({
     open?.g.close();
     setOpen(null);
   };
+  const drop = (e: MouseEvent) => {
+    const anchor = e.currentTarget as HTMLElement;
+    withUi(() => setOpen({ g: seeded(), anchor, to: "planned" }));
+  };
+  const start = async (kind: "start" | "restart") => {
+    setStarting(true);
+    const say = announcement.set;
+    await sendApplied(
+      v.id,
+      { kind: "request-start" },
+      START_FAILED,
+      { set, fresh, say },
+      START_DONE[kind],
+    );
+    setStarting(false);
+  };
 
   // DS1: the confirm group loads on the gesture; a failed load keeps the gesture for Retry.
   const openAsk = (kind: Kind) => {
@@ -251,7 +281,37 @@ export function Header({
   const size = mobile ? "touch" : "sm";
   const pr = prView(v);
   const has = actionsFor(v, canMove, planned?.kind === "allowed");
+  const sa = startAction(v);
+  const off = offReason(v, writable);
+  const human = humanActions(v);
   const actions = [
+    sa && (
+      <Button
+        key="start"
+        variant={sa === "restart" && human.review.length ? "secondary" : "primary"}
+        size={size}
+        aria-busy={starting || !!v.startRequest}
+        disabled={!!off || starting || !!v.startRequest}
+        title={off}
+        onClick={() => start(sa)}
+      >
+        {sa === "start" ? "Start" : "Request restart"}
+      </Button>
+    ),
+    sa === "restart" && (
+      <Button
+        key="drop"
+        variant="secondary"
+        size={size}
+        disabled={!canMove}
+        title={off}
+        onClick={drop}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
+        Drop assignment
+      </Button>
+    ),
     has.includes("planned") && (
       <Button
         key="planned"
@@ -300,7 +360,6 @@ export function Header({
     ),
   ].filter(Boolean);
   const flags = sortedFlags({ ...v, gates: null, error: null });
-  const human = humanActions(v);
   for (const d of human.review)
     actions.push(
       <Link

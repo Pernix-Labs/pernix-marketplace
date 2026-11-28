@@ -7,21 +7,29 @@ async function session(page: Page, fake: Fake) {
 }
 
 const ID = "it_0123456789";
-const ROUTES: [string, string, string][] = [
-  ["/needs-you", "Needs you", "Needs you · Pernix"],
-  ["/project", "Project", "Project · Pernix"],
-  ["/system", "System status", "System status · Pernix"],
-  [`/items/${ID}/assignments`, "Item", `${ID} · Pernix`],
+const ROUTES: [string, string, string, string][] = [
+  ["/needs-you", "Needs you", "Needs you · Pernix", "Needs you"],
+  ["/project", "Project", "Project · Pernix", "Project"],
+  ["/system", "pernixd", "System status · Pernix", "System"],
+  [`/items/${ID}/assignments`, `Fixture ${ID}`, `${ID} · Pernix`, "Board"],
 ];
 
-test("every R2.1 path loads directly into shell + its page + title", async ({ fake, page }) => {
+test("every R2.1 path loads directly into shell + its page + title", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
   await session(page, fake);
-  for (const [path, heading, title] of ROUTES) {
+  const current = page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]');
+  for (const [path, heading, title, nav] of ROUTES) {
     await page.goto(path);
     await expect(page.locator("header.px-header")).toBeVisible();
     await expect(page.locator("main h1")).toHaveText(heading);
-    await expect(page.getByText("This page is not available yet.")).toBeVisible();
+    await expect(page.getByText("This page is not available yet.")).toHaveCount(0);
     await expect(page).toHaveTitle(title);
+    if (isMobile && path.startsWith("/items/")) continue; // detail pages have no tab bar
+    await expect(current).toHaveCount(1);
+    await expect(current).toContainText(nav);
   }
   for (const [path, heading, title] of [
     ["/items/new", "New item", "New item · Pernix"],
@@ -88,7 +96,7 @@ test("destination nav marks active, back and forward work", async ({ fake, page 
   await expect(page).toHaveURL(`${fake.url}/needs-you`);
   await expect(current).toContainText("Needs you");
   await nav.getByRole("link", { name: "System" }).click();
-  await expect(page.locator("main h1")).toHaveText("System status");
+  await expect(page.locator("main h1")).toHaveText("pernixd");
   await expect(current).toContainText("System");
   await page.goBack();
   await expect(page).toHaveURL(`${fake.url}/needs-you`);
@@ -112,7 +120,7 @@ test("in-app links navigate client-side and focus the main h1", async ({ fake, p
   await nav.getByRole("link", { name: "System" }).click();
   await expect(page).toHaveURL(`${fake.url}/system`);
   const h1 = page.locator("main h1");
-  await expect(h1).toHaveText("System status");
+  await expect(h1).toHaveText("pernixd");
   await expect(h1).toBeFocused();
   expect(await page.evaluate(() => (window as unknown as { px?: number }).px)).toBe(1);
 });

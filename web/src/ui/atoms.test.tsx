@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
 import type { AssigneeView, DocGate, FlagKind, Status } from "../api";
@@ -119,6 +120,30 @@ describe("Assignee", () => {
     expect(html).toContain("px-assignee--full");
     expect(html).toContain("px-avatar--md");
     expect(html).toContain('<span class="px-assignee__detail">term_8ca9cf</span>');
+  });
+  test.each(["working", "idle", "blocked", "gone"] as const)(
+    "live %s: dot on the avatar and the state word for screen readers",
+    (live) => {
+      const html = renderToString(<Assignee assignee={agent("claude")} live={live} />);
+      expect(html).toContain(
+        `<span class="px-assignee__dot px-assignee__dot--${live}"></span></span>`,
+      );
+      expect(html).toContain(`<span class="px-sr-only">${live}</span>`);
+    },
+  );
+  test("live unknown or absent: no dot, no state word (DV11)", () => {
+    for (const live of ["unknown", undefined] as const) {
+      const html = renderToString(<Assignee assignee={agent("claude")} live={live} />);
+      expect(html).not.toContain("px-assignee__dot");
+      expect(html).not.toContain("px-sr-only");
+    }
+  });
+  test("dot colours come from the design tokens", () => {
+    const css = readFileSync(new URL("./atoms.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.px-assignee__dot \{[^}]*background: var\(--positive-600\)/);
+    expect(css).toMatch(/\.px-assignee__dot--idle \{\s*background: var\(--ink-3\)/);
+    expect(css).toMatch(/\.px-assignee__dot--blocked \{\s*background: var\(--caution-600\)/);
+    expect(css).toMatch(/\.px-assignee__dot--gone \{\s*background: var\(--negative-600\)/);
   });
 });
 

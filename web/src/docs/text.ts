@@ -1,7 +1,7 @@
 import type { DocKind } from "../api";
 import { docLabel } from "../text/labels";
 import { gateText } from "../text/review";
-import { age } from "../time";
+import { age, hhmm } from "../time";
 import type { DocView } from "./model";
 
 export function docStateText(s: DocView): string {
@@ -10,13 +10,12 @@ export function docStateText(s: DocView): string {
   return gateText(s);
 }
 
-const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
 const DAY = { day: "numeric", month: "short" } as const;
 
 /** 04 record time: "14:20" today, else "15 Nov 16:20". Copy of threads/Post `timeText`: importing it pulls Post into this group. */
 export function timeText(ms: number, now: number): string {
   const d = new Date(ms);
-  const hm = d.toLocaleTimeString("en-GB", HM);
+  const hm = hhmm(ms);
   return d.toDateString() === new Date(now).toDateString()
     ? hm
     : `${d.toLocaleDateString("en-GB", DAY)} ${hm}`;

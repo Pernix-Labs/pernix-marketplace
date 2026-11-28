@@ -17,20 +17,21 @@ import { HistoryList } from "./HistoryList";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
-import { annotate, attachments, docs, Panel, type Part, reports, threads } from "./panels";
+import { annotate, assign, attachments, docs, Panel, type Part, reports, threads } from "./panels";
 import { useItem } from "./useItem";
 
 export const notFound = (f: Fail) =>
   (f.type === "api" && (f.status === 404 || f.error.kind === "not-found")) ||
   (f.type === "http" && f.status === 404);
 
+const WARM = { docs, reports, threads, assignments: assign };
 /** DS1: pointer or focus on a lazy tab link prefetches its chunk (delegated: `Tabs` links take no handlers). */
 const warm = (e: Event) => {
   const a = (e.target as Element).closest?.(
-    'a[href$="/docs"], a[href$="/reports"], a[href$="/threads"]',
+    'a[href$="/docs"], a[href$="/reports"], a[href$="/threads"], a[href$="/assignments"]',
   );
-  const t = a?.getAttribute("href")?.split("/").pop() as "docs" | "reports" | "threads" | undefined;
-  if (t) ({ docs, reports, threads })[t].prefetch();
+  const t = a?.getAttribute("href")?.split("/").pop() as keyof typeof WARM | undefined;
+  if (t) WARM[t].prefetch();
 };
 
 export function ItemPage({ params }: { params: Params }) {
@@ -113,7 +114,9 @@ export function ItemPage({ params }: { params: Params }) {
           ? [reports, "Can't load this tab"]
           : tab === "threads"
             ? [threads, "Can't load this tab"]
-            : null;
+            : tab === "assignments" && !mobile
+              ? [assign, "Can't load this tab"]
+              : null;
   const lazyPanel = lazyMain && (
     <Panel
       of={lazyMain[0]}
@@ -140,14 +143,23 @@ export function ItemPage({ params }: { params: Params }) {
         set={set}
         fresh={fresh}
       />
-      <Notice view={view} mobile={mobile} />
+      <Notice view={view} mobile={mobile} set={set} fresh={fresh} />
       <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
         {mobile ? (
           <Tabs label="Item" size="touch" tabs={tabs} />
         ) : (
           <Tabs
             label="Item"
-            tabs={[...tabs, { href: `/items/${id}/history`, label: "History", active: history }]}
+            tabs={[
+              ...tabs,
+              { href: `/items/${id}/history`, label: "History", active: history },
+              {
+                href: `/items/${id}/assignments`,
+                label: "Assignments",
+                count: view.assignments.length,
+                active: tab === "assignments",
+              },
+            ]}
           />
         )}
       </div>
@@ -156,8 +168,9 @@ export function ItemPage({ params }: { params: Params }) {
           {lazyPanel ?? (
             <>
               <Overview view={view} now={now} mobile />
+              <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
               {attachmentsPanel}
-              <Details view={view} system={system} mobile set={set} fresh={fresh} />
+              <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
               {view.history.length > 0 && <HistoryList view={view} now={now} />}
             </>
           )}
@@ -176,7 +189,7 @@ export function ItemPage({ params }: { params: Params }) {
               ))}
           </div>
           <aside class="px-item__side">
-            <Details view={view} system={system} set={set} fresh={fresh} />
+            <Details view={view} system={system} now={now} set={set} fresh={fresh} />
           </aside>
         </div>
       )}

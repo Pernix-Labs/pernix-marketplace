@@ -1,6 +1,16 @@
 import type { Page } from "@playwright/test";
 import { advance } from "./clock";
-import { AT, boardOf, itemFor, post, SPEC, thread } from "./fake/fixtures";
+import {
+  ASSIGN,
+  AT,
+  boardOf,
+  itemFor,
+  needsBoard,
+  post,
+  SPEC,
+  systemProjects,
+  thread,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test } from "./test";
 
@@ -149,4 +159,46 @@ for (const [name, path, shown] of [
     expect(gestures).toEqual([]);
     await expect(page.locator(shown).first()).toBeVisible();
     await expect(page.locator(".px-conn--connected")).toBeVisible();
+  });
+
+// /system polls by design (D9); its cadence is covered in system.spec.ts.
+for (const [name, path, shown, setup] of [
+  ["/needs-you", "/needs-you", ".px-needs__group", (f: Fake) => f.setBoard(needsBoard)],
+  [
+    "/project",
+    "/project",
+    ".px-proj__card",
+    (f: Fake) => {
+      f.setBoard(boardOf(24));
+      f.setSystem(systemProjects);
+    },
+  ],
+  [
+    "/items/:id/assignments",
+    `/items/${ASSIGN.working.id}/assignments`,
+    ".px-assign .px-panel",
+    (f: Fake) => f.setItem(ASSIGN.working),
+  ],
+] as const)
+  test(`B8 idle ${name}: no /api/* requests, one stream and no confirm chunk over 120 s`, async ({
+    fake,
+    page,
+  }) => {
+    const gestures: string[] = [];
+    page.on("request", (r) => {
+      if (GESTURE_CHUNKS.test(new URL(r.url()).pathname)) gestures.push(r.url());
+    });
+    setup(fake);
+    await page.clock.install();
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(path);
+    await expect(page.locator(".px-conn--connected")).toBeVisible();
+    await expect(page.locator(shown).first()).toBeVisible();
+    await expect.poll(() => fake.requests).toContain("GET /api/system");
+    const before = api(fake);
+    await advance(page, fake, 120_000);
+    expect(api(fake)).toEqual(before);
+    expect(fake.streams()).toBe(1);
+    expect(gestures).toEqual([]);
+    await expect(page.locator(shown).first()).toBeVisible();
   });

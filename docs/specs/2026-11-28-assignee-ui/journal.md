@@ -1,0 +1,99 @@
+# Journal: 2026-11-28-assignee-ui
+run: run_39c03263f45e
+
+- 2026-11-28T00:26:23Z run-created — run_39c03263f45e
+- 2026-11-28T00:26:23Z supervised — task task_0eecd75503ee dispatch ctx_78b0e7126c79
+- 2026-11-28T00:27:03Z note — requirements: task task_fd4ac8613f86 dispatch ctx_1df52885cdd0 A terminal term_63b5bdc7-b863-4e01-8d1c-7e7f2debe8bb
+- 2026-11-28T00:35:13Z gate — ask gate_eaf972e5b740 on task_fd4ac8613f86 (status completed): approve requirements.md, Q1-Q8 open
+- 2026-11-28T00:35:55Z gate — requirements.md approve (foreman msg_2c17350e97e7): Q1 O1, Q2 O1 deviation, Q3 O1, Q4 O1 + no internal-state text rule, Q5 O1, Q6 O1, Q7 O1+yes, Q8 O1, closeout section Designed but not built
+- 2026-11-28T00:36:18Z note — design: task task_24fbeec50ca5 (fresh A, rulings fold first)
+- 2026-11-28T00:49:43Z gate — ask gate_758c03983d68 on task_24fbeec50ca5 (status completed): approve design.md, Q1-Q2 open
+- 2026-11-28T00:50:16Z gate — design.md approve (foreman msg_39d118980d89): Q1 O1, Q2 O1 (revoke-merge route named), entry bytes per edit before task 1 commit, System poll only visible+focused with test, migrate owns arms in text/review.ts docs/model.ts text/history.ts + api Via/Approver; second to merge merges main and reruns gen-ts
+- 2026-11-28T00:50:37Z note — dag: task task_54b2d761cb23 (fresh A, design rulings fold first)
+- 2026-11-28T00:51:44Z note — design.md frozen-doc hook: A flips to pending-review, applies record-only rulings fold, Open questions -> Gate rulings; C re-flips approved on foreman msg_39d118980d89
+- 2026-11-28T00:58:29Z note — design.md re-flipped approved after record-only fold (foreman msg_39d118980d89)
+- 2026-11-28T00:59:17Z note — tasks.md revision task_4f4899577b67: drop task 10, evidence = C one-off at PR head (full scope)
+- 2026-11-28T01:00:23Z gate — ask gate_b9f745453bfe on task_54b2d761cb23 (status completed): approve tasks.md (10 tasks, evidence = C one-off)
+- 2026-11-28T01:00:44Z gate — tasks.md approve (foreman msg_45096c0d8a3a): Linux evidence mandatory; docker info fails at evidence start -> stop and ask, no verdict ask without Linux check+cargo
+- 2026-11-28T01:00:51Z dag-materialized — 10 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_39c03263f45e/dag-map.json)
+- 2026-11-28T01:01:15Z note — dispatched coord 1 ctx_a6c966095e99 (spec-1), coord 8 ctx_b1d773b1f858 (spec-8)
+- 2026-11-28T01:02:12Z worker_done — coord 8, sha 10a4023, 7 note texts in p4_docs.py and notes.py, py_compile ok
+- 2026-11-28T01:02:12Z verify-minted — coord 8 round 1, task task_3f46692d767e
+- 2026-11-28T01:02:55Z verdict — coord 8 APPROVE
+- 2026-11-28T01:17:27Z gate — ask  on task_2a5813128eef (status dispatched): task 1 entry 40041->40422 (+381, E5 -105 E1 +199 E2 +161 E3 +18 E4 +108), no preload added; commit?
+- 2026-11-28T01:17:33Z note — task 1 bytes ask msg_164da8080d37 has no gate row (task dispatched; gate-create refused task_not_startable); worker ctx_a6c966095e99 waits on question msg_30327c91dd24
+- 2026-11-28T01:17:45Z gate — task 1 bytes commit (foreman msg_164da8080d37): entry 40422/40960 accepted, caps at measured; tasks 2-9 ask with bytes before any entry-graph add; closeout lists edited existing tests and the pnpm PATH shim (environment)
+- 2026-11-28T01:19:33Z worker_done — coord 1, sha 0f391ee, entry 40041->40422 (foreman-approved), gate green: unit 1202, e2e 849/81 skipped
+- 2026-11-28T01:19:34Z verify-minted — coord 1 round 1, task task_ba9ed0dae0db
+- 2026-11-28T01:22:16Z rework-minted — coord 1 round 1, task task_43eb6f1235ff
+- 2026-11-28T01:22:26Z note — coord 1 REJECT: card a11y name + nothing-held scope; C ruled ctx-scoped arm for cancel-start-request (R3.7), rework task_43eb6f1235ff
+- 2026-11-28T01:27:20Z note — coord 1 rework entry 40422->40455 (+33) approved by C under ruling (a); foreman informed by status
+- 2026-11-28T01:27:53Z worker_done — coord 1, sha 3df9579, rework 1: card name liveness word, nothing-held scoped by ctx.cancel; entry 40455
+- 2026-11-28T01:27:54Z verify-minted — coord 1 round 2, task task_0e33e83ab810
+- 2026-11-28T01:28:04Z note — carry to coord 3: cancel-start-request caller must pass RuleCtx { cancel: true } (rework 1 of coord 1). Child worktrees start at 465dbd5; workers fast-forward to the spec branch
+- 2026-11-28T01:29:05Z verdict — coord 1 APPROVE
+- 2026-11-28T01:39:09Z note — coord 2 caps: FormPage 20138->20920 (+782 matrix pickers), /items/new,/edit ->61373; six 1-2 B hash-noise caps raised to measured (C, ruling a); entry 40455->40453
+- 2026-11-28T01:42:30Z worker_done — coord 2, sha 743ffbf, pickers in Who panel per 07 frames; unit 1215, e2e 865/81 skipped
+- 2026-11-28T01:42:30Z verify-minted — coord 2 round 1, task task_d3f95818649d
+- 2026-11-28T01:45:51Z verdict — coord 2 APPROVE
+- 2026-11-28T01:45:51Z note — carry to closeout: DS2 says Where, pickers ship in Who per 07 frames (design.md text deviation); seams.test.ts edited for agents.ts deletion
+- 2026-11-28T02:02:27Z note — coord 3 entry ask (no gate row, task dispatched): entry 40453->40488 (+35, FormPage preload dep list +2 names for shared Pickers chunk), no duplication found
+- 2026-11-28T02:02:46Z gate — coord 3 entry O1 (foreman msg_63adf4c7d32c): entry 40488 accepted, shared Pickers chunk, caps at measured; closeout Bundle caps logs FormPage +1781 split overhead with no-duplication proof
+- 2026-11-28T02:02:52Z gate — coord 3 entry O1 (foreman msg_63adf4c7d32c): entry 40488 accepted, shared Pickers chunk, caps at measured; closeout Bundle caps logs FormPage +1781 split overhead with no-duplication proof
+- 2026-11-28T02:04:40Z note — coord 3 seams.test .locks: C ruled locksOf (seam) + move fieldKey into form/locks.ts so AssignTab does not walk form/errors + text/pre (+2250 B avoided)
+- 2026-11-28T02:09:03Z worker_done — coord 3, sha e30f871, worker leftovers: liveness line under assignee not detail slot; Last push sha only (no push time in API); blocked e2e lacks flag-age check
+- 2026-11-28T02:09:03Z verify-minted — coord 3 round 1, task task_af6a367db0a0
+- 2026-11-28T02:09:03Z note — carry to closeout: Last push shows sha7 only, AssignmentView has no push time (design said sha7 · age) -> deviation + Designed but not built
+- 2026-11-28T02:13:01Z verdict — coord 3 APPROVE
+- 2026-11-28T02:13:01Z note — carry to coord 9: tests for Start card edits -> edit-agent-model/edit-effort (R2.7), CL10 capacity caption (R7.4), blocked flag age (R4.3) in assign.spec.ts; gone Heartbeat 'HH:MM, <age> ago' per 08 frame. Carry to closeout: liveness line/logins render as sibling span (ui/Assignee has no detail prop), Last push sha7 only
+- 2026-11-28T02:17:35Z note — coord 4 caps: /docs 62826->62856, /attachments/:at 69438->69466, +note 74442->74460 (DocHead shared); entry 40480 (C, ruling a)
+- 2026-11-28T02:20:31Z worker_done — coord 4, sha 3c159c6, e2e 905/81 skipped
+- 2026-11-28T02:20:32Z verify-minted — coord 4 round 1, task task_b0d7060f37e4
+- 2026-11-28T02:22:25Z verdict — coord 4 APPROVE
+- 2026-11-28T02:31:23Z note — coord 5 entry ask (no gate row, task dispatched): entry 40480->40601 (+121; NeedsPage dep list +5 names incl. StatusChip split, CountBadge export)
+- 2026-11-28T02:31:44Z gate — coord 5 entry O1 (foreman msg_5ff939849eaf): entry 40601 accepted; tasks 6, 7, 9 may add dep-list names only up to entry 40760 without asking (report final); anything else on entry or past 40760 -> ask; closeout Bundle caps line on total entry dep-list cost
+- 2026-11-28T02:35:58Z worker_done — coord 5, sha 841a450, entry 40599; unit 1259, e2e 925/81 skipped
+- 2026-11-28T02:35:58Z verify-minted — coord 5 round 1, task task_00b00e8cc855
+- 2026-11-28T02:38:35Z note — coord 5 verify REJECT (static Confirm import vs design gesture-load; /needs-you route walks ConfirmDialog) overridden by C: foreman msg_5ff939849eaf chose O1 (static) over O2 (gesture-load on Approve) explicitly; ruling > design. Recorded as APPROVE; closeout lists deviation from design.md DS10/graph and Budgets /needs-you route
+- 2026-11-28T02:38:35Z verdict — coord 5 APPROVE
+- 2026-11-28T02:39:16Z note — FOREMAN msg_7bc156fa4e66 reverses coord 5 O1 on ConfirmDialog only: gesture-load on Approve with prefetch on intent, no deviation; verifier reject stands; one rework one-off after coord 6 merges, before coord 7. Rest of O1 (StatusChip split, CountBadge, dep lists, 40760 pre-approval) stays. Earlier override note withdrawn
+- 2026-11-28T02:57:31Z worker_done — coord 6, sha 8c1cd58, entry 40692 (dep-list only); CL5 text copied into system/model.ts pinned by test; client/assign shared 143 B chunk
+- 2026-11-28T02:57:31Z verify-minted — coord 6 round 1, task task_fadddc8da66d
+- 2026-11-28T02:57:47Z note — coord 6 verify dispatched; coord 5 rework one-off task_6de8b1de4bc0 (spec-5-rework1) per foreman msg_7bc156fa4e66
+- 2026-11-28T03:00:39Z verdict — coord 6 APPROVE
+- 2026-11-28T03:00:39Z note — coord 6 notes: CL5 copy in system/model.ts accepted by C (importing matrix -> entry ~40784 > 40760; pinned by model.test.ts:179) -> closeout cap table deviation; carry to coord 9: RECONNECT hint shown twice on System in read-only (SystemPage.tsx:259, Limit.tsx:99); Copy report uses toast() not copyStore (same user text) -> closeout note
+- 2026-11-28T03:05:16Z note — coord 5 rework 3a0a7f8 merged: entry 40692->40668, NeedsPage 4630->4897, /needs-you 46665->45565; uses pages/lazy loader() not part() (part import -> entry 40766 > 40760)
+- 2026-11-28T03:07:30Z note — coord 5 rework verify APPROVE (entry 40668 rebuilt and confirmed); carry to coord 9: NeedsPage hardcodes "Couldn't open." instead of OPEN_FAILED from web/src/docs/text.ts
+- 2026-11-28T03:12:17Z note — coord 7: B2 seams allow entry for ProjectPage (C); B1 entry 40668->40771 (>40760) asked of foreman
+- 2026-11-28T03:12:34Z gate — coord 7 entry O1 (foreman msg_dfaf846aef34): entry 40771 accepted, caps at measured; task 9 no-ask line 40800; closeout Bundle caps states total entry dep-list cost and 189 B headroom left
+- 2026-11-28T03:16:01Z worker_done — coord 7, sha cf9daf7, entry 40772 (1 B hash noise over ruling 40771, under 40800 line); unit 1282, e2e 985/81
+- 2026-11-28T03:16:01Z verify-minted — coord 7 round 1, task task_a380fbd37dd4
+- 2026-11-28T03:17:20Z verdict — coord 7 APPROVE
+- 2026-11-28T03:34:37Z worker_done — coord 9, sha 19dc04b, entry 40775; unit 1283, e2e 1022/84 skipped; NeedsPage keeps literal (OPEN_FAILED +1141 B)
+- 2026-11-28T03:34:37Z verify-minted — coord 9 round 1, task task_a99b6f23564f
+- 2026-11-28T03:37:35Z verdict — coord 9 APPROVE
+- 2026-11-28T03:37:35Z note — coord 9 notes: AssignTab.tsx:101 third HH:MM formatter (shell/OfflineBanner.tsx:7 hhmm exists in entry) -> review round dedupe candidate; closeout cap table must compare every entry/group/route to the 465dbd5 baseline; 16 pre-W4 caps above measured are out of scope
+- 2026-11-28T03:42:32Z worker_done — coord 11, sha 78d5a90, closeout.md: 204 test names, DV1-DV19, headroom 185 B; gaps R7.5 (FU5), R13.2 replayed shared path only
+- 2026-11-28T03:42:33Z verify-minted — coord 11 round 1, task task_371c22341b1b
+- 2026-11-28T03:42:41Z note — carry to review round: R7.5 lacks a test (inProgress change between two System reads), R13.2 replayed has no W4-specific test; closeout headroom is 185 B at 40775
+- 2026-11-28T03:44:33Z verdict — coord 11 APPROVE
+- 2026-11-28T03:45:02Z note — closeout worker task_9a988807b833; independent review round 1 task_b2820e96e060 (assisted-review, fresh agent)
+- 2026-11-28T03:47:48Z note — closeout docs 50af087: docs/architecture/assignee-ui.md, links in assignee-start.md and ci-recorder.md, tasks.md ticked; carry to review rework: web/src/move/flow.ts NEEDS_ASSIGNEE now dead outside flow.test.ts
+- 2026-11-28T03:55:26Z note — review round 1 (task_b2820e96e060): F1-F5 bugs, F6-F10 req gaps, F11-F13 test gaps, F14-F30 nits. C ruling: fix F1-F17, F19-F22, F24-F26 + dead NEEDS_ASSIGNEE; F18 DV; F27-F30 follow-ups; F23 C (completedAt). Rework task_48d407f9c293
+- 2026-11-28T04:14:06Z note — review r1 rework entry ask: 40775->40869 (+94, > 40800, non-dep-list); O1 accept / O2 dayTimeText stays lazy (~40826); C recommends O2
+- 2026-11-28T04:14:25Z gate — review r1 entry O2 (foreman msg_5bae912c8d45): dayTimeText stays lazy in item/HistoryList, system/model local day text on hhmm = DV with byte reason; entry ~40826; final figure in closeout Bundle caps
+- 2026-11-28T04:24:39Z note — review r1 rework 6692518 merged: F1-F17, F19-F26 fixed test-first; F18 DV21; F27-F30 FU6-FU9; dayTimeText in lazy assign/model (HistoryList import split item chunk ~1000 B/route), system/model local copy DV22; entry 40819; unit 1302, e2e 1042/86
+- 2026-11-28T04:24:51Z note — independent review round 2 (final) task_dc8e6bb6e2b0 on c226f91
+- 2026-11-28T04:33:19Z note — review round 2 (task_dc8e6bb6e2b0): F1 regression + F2 bugs, F3-F4 req gaps, F5-F7 test gaps, F8-F15 nits; C ruled fix F1-F15 (F1 residual deadlock -> Rust follow-up fields.rs EditEffort None), F16 C. Rework task_993fb9c45a15. No further review round (cap 2)
+- 2026-11-28T04:55:58Z note — review r2 rework 5ec2d7e merged: F1-F15 fixed test-first (DV25 null-model step, DV26 held keys drop on item event, DV27 40px kept, FU10 Rust fields.rs EditEffort None); Keys in client/assign.ts; entry 40822; unit 1307, e2e 1050/86
+- 2026-11-28T05:03:01Z note — r2 fix check REJECT: held keys dropped on own event (model.ts:84); FU10/DV25/DV26 text; pre-existing a11y.spec.ts:1139 race (14/20). Fix one-off task_8a71081e00a6
+- 2026-11-28T05:11:20Z note — fix r2 6c82a5d merged: own-event keys kept, a11y race fixed (20/20 desktop+mobile), FU10/DV25/DV26 corrected; entry 40813; unit 1309, e2e 1050/86. INCIDENT: worker overwrote ~/.cache/node/corepack/v1/pnpm/12.18.0/bin/pnpm.mjs (73 B shell wrapper now; ~/Library/Caches copy 3808 B, sha 50a8774a); restore blocked by permission classifier; escalated to foreman
+- 2026-11-28T05:11:33Z closeout — all coords approved, 2 review rounds + fix check done, head a83cf17; evidence run next
+- 2026-11-28T05:11:51Z note — evidence slot? asked of foreman at 86374db
+- 2026-11-28T05:12:00Z note — standards: foreman no-writes-outside-worktree/scratch rule appended to .claude/orca-spec/standards.md
+- 2026-11-28T05:12:34Z gate — evidence slot: wait (foreman msg_538f289ff0f6, migrate holds it). Start only on 'FOREMAN: evidence slot granted'. If main moves first: merge main, rerun gen-ts and the gate, evidence on the new head. Evidence brief ready in C scratch
+- 2026-11-28T06:19:52Z gate — evidence slot granted (foreman msg_5ca309904a36): migrate merged main 8d4231d; merge main, gen-ts, gate, then evidence on the new head
+- 2026-11-28T06:25:48Z note — main 8d4231d merged as 8d23937: cap conflicts -> larger + 13 to measured, migrate arms kept, gen-ts clean, gate green (unit 1311, e2e 1050/86, parity 14/14), entry 40820; evidence run on 8d23937 next
+- 2026-11-28T06:26:03Z note — evidence run task_1aff58634a3f started on 056a092 (slot held)
+- 2026-11-28T07:27:19Z note — evidence at 056a092: all jobs pass (macOS cargo 4150/0/12, Linux cargo 4153/0/10, vitest 1311, Playwright 1050/86, embed 12/1, node --test 285/1; overall 10961 passed 0 failed); ci-evidence.md 403d02c; slot released to foreman
+- 2026-11-28T07:28:27Z gate — ask gate_08ad958beaf9 on task_82d67ed888c1 (status completed): PR #33 verdict (local evidence all green at 056a092; hosted jobs refused)

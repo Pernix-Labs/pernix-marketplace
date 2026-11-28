@@ -1,0 +1,358 @@
+import type { Page } from "@playwright/test";
+import { advance } from "./clock";
+import { entry, event, NEEDS, NEEDS_NOW, needsBoard, ruleError } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { collectErrors, expect, test as shared } from "./test";
+
+const test = shared.extend<{ allowed: RegExp[] }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  allowed: async ({}, use) => use([]),
+  page: async ({ context, allowed }, use) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await use(page);
+    expect(
+      errors.filter((e) => !allowed.some((x) => x.test(e))),
+      "console errors, page errors or CSP violations",
+    ).toEqual([]);
+  },
+});
+
+const [M1, M2, M3] = NEEDS.merges;
+
+async function open(page: Page, fake: Fake, clock: "fixed" | "installed" = "fixed") {
+  fake.setBoard(needsBoard);
+  if (clock === "fixed") await page.clock.setFixedTime(NEEDS_NOW);
+  else await page.clock.install({ time: NEEDS_NOW });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/needs-you");
+  await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeVisible();
+  await expect(box(page, M1)).toBeChecked();
+}
+
+const box = (page: Page, id: string) => page.getByRole("checkbox", { name: `Select ${id}` });
+const tap = (page: Page, name: string) =>
+  page.locator("label.px-check", { has: page.getByRole("checkbox", { name }) }).click();
+const approve = (page: Page) => page.getByRole("button", { name: /^Approve \d+ merges?$/ });
+const group = (page: Page, title: string) =>
+  page.getByRole("region", { name: new RegExp(`^${title}`) });
+const sent = (fake: Fake, kind: string) => fake.commands().filter((c) => c.body?.kind === kind);
+const dialog = (page: Page) => page.getByRole("dialog");
+const toast = (page: Page) => page.locator(".px-toast");
+
+async function confirm(page: Page, n: number) {
+  await approve(page).click();
+  await dialog(page)
+    .getByRole("button", { name: `Approve ${n} merge${n === 1 ? "" : "s"}` })
+    .click();
+}
+
+test("10 Normal: groups oldest first, merges all selected, ages, links, no command", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  const titles = page.locator(".px-needs__gtitle");
+  await expect(titles).toHaveText([
+    "Merge permission 3",
+    "Doc approval 2",
+    "Proposal waiting for your go 1",
+    "Agent blocked on you 1",
+    "Your turn in a thread 1",
+  ]);
+  await expect(page.locator(".px-needs__head .px-badge")).toHaveText("8");
+  await expect(group(page, "Agent blocked on you")).toContainText(
+    "The agent waits for your input in its terminal.",
+  );
+  const merge = group(page, "Merge permission");
+  await expect(merge.locator(".px-needs__id")).toHaveText([M1, M2, M3]);
+  await expect(merge.locator(".px-flag__age")).toHaveText(["2d", "1d", "5h"]);
+  for (const id of NEEDS.merges) await expect(box(page, id)).toBeChecked();
+  await expect(approve(page)).toHaveText("Approve 3 merges");
+  await expect(group(page, "Doc approval").getByRole("link").first()).toHaveAttribute(
+    "href",
+    `/items/${NEEDS.doc}/docs?doc=design`,
+  );
+  await expect(group(page, "Your turn in a thread").getByRole("link")).toHaveAttribute(
+    "href",
+    `/items/${NEEDS.thread}/threads?thread=th_0a1b2c3d4e`,
+  );
+  await expect(group(page, "Agent blocked on you").getByRole("link")).toHaveAttribute(
+    "href",
+    `/items/${NEEDS.blocked}/assignments`,
+  );
+  await expect(group(page, "Doc approval").getByRole("checkbox")).toHaveCount(0);
+  expect(fake.commands()).toEqual([]);
+});
+
+test("10 Partial selection: unselect one, the count and header follow", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await open(page, fake);
+  await tap(page, `Select ${M2}`);
+  await expect(box(page, M2)).not.toBeChecked();
+  await expect(approve(page)).toHaveText("Approve 2 merges");
+  if (!isMobile) {
+    const all = page.getByRole("checkbox", { name: "Select all merges" });
+    expect(await all.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+    await tap(page, "Select all merges");
+    await expect(approve(page)).toHaveText("Approve 3 merges");
+    await tap(page, "Select all merges");
+    await expect(approve(page)).toBeDisabled();
+    await expect(approve(page)).toHaveText("Approve 0 merges");
+  }
+  expect(fake.commands()).toEqual([]);
+});
+
+test("10 Confirm: names the count and rows; Cancel sends nothing (D10)", async ({ fake, page }) => {
+  await open(page, fake);
+  await tap(page, `Select ${M2}`);
+  await approve(page).click();
+  const d = dialog(page);
+  await expect(d).toContainText("Approve 2 merges?");
+  await expect(d).toContainText("The foreman merges each PR once its checks are green.");
+  await expect(d.locator(".px-needs__picked li")).toHaveText([
+    `${M1} Fix CI cache key on Windows`,
+    `${M3} Copy install.sh with the per-marketplace ledger`,
+  ]);
+  await expect(d).toContainText(
+    "Your permission is recorded in each item's history. Undo stays open for 5 s.",
+  );
+  expect(fake.commands()).toEqual([]);
+  await d.getByRole("button", { name: "Cancel" }).click();
+  await expect(d).toHaveCount(0);
+  expect(fake.commands()).toEqual([]);
+});
+
+test("10 Approved + Undo: one grant per item with its own key, Undo revokes them", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  await tap(page, `Select ${M2}`);
+  await confirm(page, 2);
+  await expect(toast(page)).toContainText(
+    "2 merges approved. The foreman merges when checks are green.",
+  );
+  const grants = sent(fake, "grant-merge");
+  expect(grants.map((c) => c.item).sort()).toEqual([M1, M3].sort());
+  expect(new Set(grants.map((c) => c.key)).size).toBe(2);
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page)).toContainText("Merge approvals taken back.");
+  expect(
+    sent(fake, "revoke-merge")
+      .map((c) => c.item)
+      .sort(),
+  ).toEqual([M1, M3].sort());
+});
+
+test("10 Approved: Undo is gone after 5 s", async ({ fake, page }) => {
+  await open(page, fake, "installed");
+  await confirm(page, 3);
+  const undo = toast(page).getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  await advance(page, fake, 5_000);
+  await expect(undo).toHaveCount(0);
+  expect(sent(fake, "revoke-merge")).toEqual([]);
+});
+
+test.describe("partial failure", () => {
+  test.use({ allowed: [/status of 409 /] });
+
+  test("names each refused item, keeps it selected; Undo revokes applied only", async ({
+    fake,
+    page,
+  }) => {
+    fake.refuseMerge(M2, { status: 409, body: ruleError("nothing-held") });
+    await open(page, fake);
+    await confirm(page, 3);
+    const alert = page.locator(".px-needs__fail");
+    await expect(alert).toHaveAttribute("role", "alert");
+    await expect(alert.locator("p").first()).toHaveText("1 of 3 merges not approved");
+    await expect(alert.locator("p").nth(1)).toContainText(`${M2}: `);
+    await expect(box(page, M2)).toBeChecked();
+    await expect(box(page, M1)).not.toBeChecked();
+    await expect(toast(page)).toContainText("2 merges approved.");
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(toast(page)).toContainText("Merge approvals taken back.");
+    expect(
+      sent(fake, "revoke-merge")
+        .map((c) => c.item)
+        .sort(),
+    ).toEqual([M1, M3].sort());
+  });
+});
+
+test.describe("Undo failure", () => {
+  test.use({ allowed: [/status of 409 /] });
+
+  test("alerts with Retry; Retry resends the failed revoke with its key (DS14, R14.2)", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    await confirm(page, 3);
+    fake.refuseMerge(M2, { status: 409, body: ruleError("nothing-held") });
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    const alert = page.getByRole("alert").filter({ hasText: `Couldn't take back ${M2}.` });
+    await expect(alert).toBeVisible();
+    const failed = sent(fake, "revoke-merge").filter((c) => c.item === M2);
+    expect(failed).toHaveLength(1);
+    fake.refuseMerge(M2, null);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(toast(page)).toContainText("Merge approvals taken back.");
+    const again = sent(fake, "revoke-merge").filter((c) => c.item === M2);
+    expect(again).toHaveLength(2);
+    expect(again[1].key).toBe(failed[0].key);
+    expect(sent(fake, "revoke-merge")).toHaveLength(4);
+  });
+});
+
+test("10 desktop table header is the shared Table header (F8)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop table only");
+  await open(page, fake);
+  await expect(group(page, "Doc approval").getByRole("columnheader")).toHaveText([
+    "Id",
+    "Title",
+    "Status",
+    "Assignee",
+    "Flags",
+    "Updated",
+  ]);
+  const merge = group(page, "Merge permission").getByRole("columnheader");
+  await expect(merge).toHaveText([
+    "Select all merges",
+    "Id",
+    "Title",
+    "Status",
+    "Assignee",
+    "Flags",
+    "Updated",
+  ]);
+  await expect(group(page, "Merge permission").locator("td.px-needs__upd")).toHaveText([
+    "2d ago",
+    "1d ago",
+    "5h ago",
+  ]);
+});
+
+test("10 Empty: Nothing needs you with a link to the board", async ({ fake, page }) => {
+  fake.setBoard({ ...needsBoard, entries: [entry(9)] });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/needs-you");
+  await expect(page.getByRole("heading", { name: "Nothing needs you" })).toBeVisible();
+  await expect(
+    page.getByText("Approvals, thread turns and merges that wait on you land here."),
+  ).toBeVisible();
+  await expect(page.locator(".px-needs__head .px-badge")).toHaveCount(0);
+  await page.getByRole("link", { name: "Open the board" }).click();
+  await expect(page).toHaveURL(/\/board$/);
+});
+
+test("live rows on SSE: new merge arrives unselected, a cleared one leaves", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake);
+  const late = {
+    ...needsBoard.entries[0],
+    id: "it_6e2f9a0b13",
+    title: "Late merge",
+    flags: [
+      {
+        kind: "waiting-human" as const,
+        reason: "merge-permission" as const,
+        raisedAt: NEEDS_NOW - 1_000,
+      },
+    ],
+  };
+  fake.setBoard({ ...needsBoard, entries: [...needsBoard.entries.slice(1), late] });
+  fake.emit(event(M1));
+  await expect(box(page, "it_6e2f9a0b13")).not.toBeChecked();
+  await expect(box(page, M1)).toHaveCount(0);
+  await expect(approve(page)).toHaveText("Approve 2 merges");
+  await expect(page.locator(".px-needs__head .px-badge")).toHaveText("8");
+});
+
+test("offline: Approve disabled with the reconnect reason", async ({ fake, page }) => {
+  await open(page, fake);
+  fake.down(true);
+  await expect(approve(page)).toBeDisabled();
+  await expect(group(page, "Merge permission")).toContainText("Reconnect to send.");
+  expect(fake.commands()).toEqual([]);
+  fake.down(false);
+  await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
+});
+
+const CONFIRM_CHUNK = /\/assets\/ConfirmDialog-[^/]+\.js$/;
+function loads(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (r) => CONFIRM_CHUNK.test(new URL(r.url()).pathname) && seen.push(r.url()));
+  return seen;
+}
+
+test("DS1: the confirm chunk loads on the Approve press, the dialog opens after it, no command before confirm", async ({
+  fake,
+  page,
+}) => {
+  const seen = loads(page);
+  await open(page, fake);
+  expect(seen, "no confirm chunk before a gesture").toEqual([]);
+  await approve(page).click();
+  await expect(dialog(page)).toContainText("Approve 3 merges?");
+  expect(seen).toHaveLength(1);
+  expect(fake.commands()).toEqual([]);
+});
+
+for (const [g, act] of [
+  ["pointer-enter", (page: Page) => approve(page).hover()],
+  ["focus", (page: Page) => approve(page).focus()],
+] as const)
+  test(`DS1: ${g} on Approve prefetches the confirm chunk once, the press reuses it`, async ({
+    fake,
+    page,
+  }) => {
+    const seen = loads(page);
+    await open(page, fake);
+    expect(seen).toEqual([]);
+    await act(page);
+    await expect.poll(() => seen.length).toBe(1);
+    await expect(dialog(page)).toHaveCount(0);
+    await approve(page).click();
+    await expect(dialog(page)).toBeVisible();
+    expect(seen).toHaveLength(1);
+    expect(fake.commands()).toEqual([]);
+  });
+
+test.describe("confirm chunk fails to load", () => {
+  // An aborted chunk logs one resource error per load attempt.
+  test.use({ allowed: [/^Failed to load resource: net::ERR_FAILED$/] });
+
+  test("shows Couldn't open. with Retry; Retry opens the dialog, nothing sent", async ({
+    fake,
+    page,
+  }) => {
+    const seen = loads(page);
+    await page.route(CONFIRM_CHUNK, (r) => r.abort());
+    await open(page, fake);
+    await approve(page).click();
+    const alert = group(page, "Merge permission")
+      .getByRole("alert")
+      .filter({ hasText: "Couldn't open." });
+    await expect(alert).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    const failed = seen.length;
+    await page.unroute(CONFIRM_CHUNK);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(dialog(page)).toContainText("Approve 3 merges?");
+    await expect(alert).toHaveCount(0);
+    expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
+    expect(fake.commands()).toEqual([]);
+  });
+});

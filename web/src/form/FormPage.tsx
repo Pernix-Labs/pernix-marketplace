@@ -2,6 +2,7 @@ import "./form.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { EventView, ItemView } from "../api";
 import { load } from "../board/filters";
+import { Keys } from "../client/assign";
 import type { Fail } from "../client/http";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "../item/lazy";
 import { seed, useItem } from "../item/useItem";
@@ -22,7 +23,7 @@ import { locksOf } from "./locks";
 import { type FieldState, MainPanel } from "./MainPanel";
 import { SidePanels } from "./SidePanels";
 import { defaults, equal, type FieldKey, type FormValues, fromView, merge } from "./state";
-import { create, Keys, type SubmitOutcome, save } from "./submit";
+import { create, type SubmitOutcome, save } from "./submit";
 import {
   ASSIGNED_BODY,
   assignedTo,

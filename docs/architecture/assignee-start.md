@@ -2,7 +2,7 @@
 
 How an item gets a worker: the agent matrix read from Orca, the start request, `pernix item start` running `orca orchestration worker-start` in the caller, the daemon's start lease, the in-progress item limit, and liveness of open assignments.
 
-Spec: [2026-11-26-assignee-start](../specs/2026-11-26-assignee-start/requirements.md), shipped state in its [closeout](../specs/2026-11-26-assignee-start/closeout.md).
+Spec: [2026-11-26-assignee-start](../specs/2026-11-26-assignee-start/requirements.md), shipped state in its [closeout](../specs/2026-11-26-assignee-start/closeout.md). Web side: [assignee UI](assignee-ui.md).
 
 ## Components
 
@@ -54,7 +54,7 @@ sequenceDiagram
 | `stale` | Orca down, or last-good file before the first read | stored model passed as-is, no unlisted refusal |
 | `unavailable` | nothing read and no last-good file | any parseable agent passes, `--agent` only |
 
-No matrix state blocks a start. The mode and its reason show in `pernix system`, `pernix agents` and `GET /api/system`. Until a human runs MT-MATRIX-1 on real Orca the model list may be in `agents-only`.
+No matrix state blocks a start. The mode and its reason show in `pernix system`, `pernix agents` and `GET /api/system`. The web pickers and System page show a notice text instead of the mode name ([assignee UI](assignee-ui.md)). Until a human runs MT-MATRIX-1 on real Orca the model list may be in `agents-only`.
 
 ## In-progress limit
 

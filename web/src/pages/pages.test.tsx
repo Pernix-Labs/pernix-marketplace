@@ -1,23 +1,76 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { match } from "../router";
+import { lazyPage } from "./lazy";
 import { NotFound } from "./NotFound";
 import { copyPernixOpen, copyStore, OpenView, openSession, type Phase } from "./Open";
-import { Placeholder } from "./Placeholder";
 
 const TOKEN = "tok-secret-0123";
 const noop = () => {};
 
-test("placeholder: heading with name, focusable, generic body", () => {
-  const html = renderToString(<Placeholder name="System status" />);
-  expect(html).toContain('<h1 class="px-page__title" tabindex="-1">System status</h1>');
-  expect(html).toContain("This page is not available yet.");
+test("no route renders placeholder text; root pages start as their skeleton (R1.2)", () => {
+  for (const [path, title] of [
+    ["/needs-you", "Needs you"],
+    ["/project", "Project"],
+    ["/system", "System status"],
+  ]) {
+    const m = match(path);
+    const Page = m.route.page;
+    const html = renderToString(<Page params={m.params} />);
+    expect(html).toContain(`<h1 class="px-sr-only" tabindex="-1">${title}</h1>`);
+    expect(html).toContain('aria-busy="true"');
+  }
 });
 
-test("route table pages render their placeholder", () => {
-  const m = match("/needs-you");
-  const Page = m.route.page;
-  expect(renderToString(<Page params={m.params} />)).toContain("Needs you");
+test("root page shells show their title and no placeholder text", async () => {
+  for (const [load, name, title] of [
+    [() => import("../needs/NeedsPage"), "NeedsPage", "Needs you"],
+    [() => import("../project/ProjectPage"), "ProjectPage", "Project"],
+    [() => import("../system/SystemPage"), "SystemPage", "pernixd"],
+  ] as const) {
+    const P = ((await load()) as Record<string, () => preact.VNode>)[name];
+    const html = renderToString(<P />);
+    expect(html).toContain(`<h1 class="px-page__title" tabindex="-1">${title}</h1>`);
+    expect(html).not.toContain("not available yet");
+  }
+});
+
+describe("lazyPage", () => {
+  test("memoises the import; a rejection clears the memo so the next load fetches again", async () => {
+    const mod = { P: () => null };
+    const imp = vi
+      .fn<() => Promise<typeof mod>>()
+      .mockRejectedValueOnce(new Error("chunk"))
+      .mockResolvedValue(mod);
+    const page = lazyPage(imp, (m) => m.P);
+    await expect(page.load()).rejects.toThrow("chunk");
+    await expect(page.load()).resolves.toBe(mod);
+    await expect(page.load()).resolves.toBe(mod);
+    expect(imp).toHaveBeenCalledTimes(2);
+  });
+
+  test("prefetch loads once and swallows failure", async () => {
+    const imp = vi.fn(() => Promise.reject(new Error("chunk")));
+    const page = lazyPage(imp, () => () => null);
+    page.prefetch();
+    page.prefetch();
+    await Promise.resolve();
+    expect(imp).toHaveBeenCalledTimes(1);
+  });
+
+  test("route shows the PageSkeleton titled by a string skeleton", () => {
+    const page = lazyPage(
+      () => new Promise<never>(() => {}),
+      () => () => null,
+      {
+        skeleton: "Project",
+      },
+    );
+    const html = renderToString(<page.Route params={{}} />);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain(">Project</h1>");
+    expect(html.match(/px-skel/g)).toHaveLength(3);
+  });
 });
 
 test("not-found texts and board action", () => {

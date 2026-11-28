@@ -1,12 +1,18 @@
 import type {
   ActorView,
+  AgentEntryView,
+  AgentMatrixView,
   Error as ApiError,
   Applied,
   AssigneeView,
+  AssignmentView,
   AttachmentView,
   BlobInfo,
   Board,
   BoardEntry,
+  CiRecState,
+  CiStatusView,
+  DagView,
   DocGate,
   DocKind,
   DocState,
@@ -20,13 +26,16 @@ import type {
   HistoryView,
   ImageReject,
   ItemView,
+  LivenessState,
   LoginBound,
   LwwLoss,
+  MatrixSource,
   MoveVerdictView,
   MoveView,
   Needs,
   NoteView,
   Op,
+  OrcaStateView,
   OwnLogins,
   PostView,
   Pre,
@@ -34,6 +43,8 @@ import type {
   PrState,
   PushPolicy,
   Rendered,
+  RepoRow,
+  RepoState,
   Restored,
   RowId,
   RuleError,
@@ -50,6 +61,50 @@ import type {
 import { BREAKS, MIX_LINE_COUNT, MIX_LINES } from "./mix";
 
 const T0 = 1_795_000_000_000;
+
+const EFFORTS = ["low", "medium", "high"];
+const LISTED: AgentEntryView[] = [
+  {
+    name: "claude",
+    label: "Claude",
+    isDefault: true,
+    models: [
+      { id: "opus", label: "Opus", isDefault: true, efforts: EFFORTS, recommended: true },
+      { id: "sonnet", label: "Sonnet", isDefault: false, efforts: EFFORTS, recommended: false },
+    ],
+  },
+  {
+    name: "codex",
+    label: "Codex",
+    isDefault: false,
+    models: [
+      {
+        id: "gpt-5",
+        label: "GPT-5",
+        isDefault: true,
+        efforts: ["minimal", ...EFFORTS],
+        recommended: false,
+      },
+      { id: "gpt-5-mini", label: "GPT-5 mini", isDefault: false, efforts: [], recommended: false },
+    ],
+  },
+  { name: "opencode", label: "OpenCode", isDefault: false, models: [] },
+];
+export const MATRIX_REASON = "orca agents --json: exit status 2";
+
+export function agentMatrix(source: MatrixSource = "orca"): AgentMatrixView {
+  const reason = source === "orca" ? null : MATRIX_REASON;
+  switch (source) {
+    case "orca":
+      return { source, readAt: T0, reason, agents: LISTED };
+    case "agents-only":
+      return { source, readAt: T0, reason, agents: LISTED.map((a) => ({ ...a, models: [] })) };
+    case "stale":
+      return { source, readAt: T0 - 600_000, reason, agents: LISTED };
+    case "unavailable":
+      return { source, readAt: null, reason, agents: [] };
+  }
+}
 
 const waiting = {
   kind: "waiting-human",
@@ -398,6 +453,24 @@ export function boardOf(n: number, seed = 1): Board {
     } satisfies BoardEntry;
   });
   return { entries, at: T0 } satisfies Board;
+}
+
+export const LIVENESS = [
+  "working",
+  "idle",
+  "blocked",
+  "gone",
+  "unknown",
+] as const satisfies readonly LivenessState[];
+
+export function withLiveness(b: Board): Board {
+  let i = 0;
+  return {
+    ...b,
+    entries: b.entries.map((e) =>
+      typeof e.assignee === "object" ? { ...e, liveness: LIVENESS[i++ % LIVENESS.length] } : e,
+    ),
+  };
 }
 
 const NO_NEEDS = {
@@ -1128,3 +1201,421 @@ export const skipsBoard: Board = {
     skipping(11, "in-progress", ["qa"], "pr"),
   ],
 };
+
+export const HANDLE = "term_8ca9cf0a-71d4-4b8e-9c5e-2f0a1b3c4d5e";
+const AGENT = { handle: HANDLE, agent: "claude", model: "opus" };
+export const assignment = (o: Partial<AssignmentView> = {}): AssignmentView => ({
+  dispatch: "ctx_7b2b7c647a30",
+  task: "task_1f07efe1b990",
+  worktree: "/scratch/worktrees/pernix/watch-cursor",
+  actor: { agent: { ...AGENT, foreman: false } },
+  started: T0 - HOUR,
+  end: null,
+  lastPushed: "4e1b9c0aa11ce5f0",
+  pause: null,
+  worktreeFate: null,
+  liveness: { state: "working", since: T0 - 12 * 60_000, heartbeat: T0, observedAgeMs: null },
+  ...o,
+});
+const failed = assignment({
+  dispatch: "ctx_0a1b2c3d4e5f",
+  task: "task_0a1b2c3d4e5f",
+  started: T0 - 20 * HOUR,
+  end: { at: T0 - 19 * HOUR, reason: "failed", cause: "dispatch lost on restart" },
+  lastPushed: "2f8e7aa0c0ffee00",
+  liveness: undefined,
+});
+const live = (state: LivenessState, observedAgeMs: number | null = null) =>
+  assignment({
+    liveness: { state, since: T0 - 12 * 60_000, heartbeat: T0 - 6 * 60_000, observedAgeMs },
+  });
+const running = (
+  id: string,
+  state: LivenessState,
+  flags: Flag[] = [],
+  observedAgeMs: number | null = null,
+): ItemView =>
+  itemFor("in-progress", {
+    id,
+    title: `Watch cursor ${state}`,
+    agent: "claude",
+    model: "opus",
+    effort: "medium",
+    assignee: { agent: AGENT },
+    branch: "watch-cursor",
+    assignments: [failed, live(state, observedAgeMs)],
+    flags,
+  });
+const dropMoves = () => {
+  const drop = movesFor("in-progress", "confirm-drop").find((m) => m.to === "code-review");
+  return movesFor("in-progress").map((m) =>
+    m.to === "planned" && drop ? { ...m, verdict: drop.verdict } : m,
+  ) as ItemView["moves"];
+};
+const ready = (id: string, o: Partial<ItemView> = {}) =>
+  itemFor("planned", {
+    id,
+    title: "Ready to start",
+    agent: "claude",
+    model: "opus",
+    effort: "medium",
+    assignee: "none",
+    ...o,
+  });
+export const ASSIGN = {
+  ready: ready("it_a55e000001"),
+  requested: ready("it_a55e000002", {
+    title: "Start requested",
+    startRequest: { by: "human", at: T0, restart: false },
+  }),
+  noModel: ready("it_a55e000003", {
+    title: "Agent only",
+    agent: "opencode",
+    model: null,
+    effort: null,
+    startRequest: { by: "human", at: T0, restart: false },
+  }),
+  working: running("it_a55e000004", "working"),
+  blocked: running("it_a55e000005", "blocked", [
+    { kind: "waiting-human", reason: "agent-blocked", raisedAt: T0 - 12 * 60_000 },
+  ]),
+  gone: {
+    ...running("it_a55e000006", "gone", [
+      { kind: "attention", reason: "terminal-gone", raisedAt: T0 - 6 * 60_000 },
+    ]),
+    moves: dropMoves(),
+  },
+  frozen: running("it_a55e000007", "working", [], 240_000),
+  human: itemFor("in-progress", {
+    id: "it_a55e000008",
+    title: "Run the repo add on the other machine",
+    assignee: "human",
+    skips: ["code-review", "qa", "pr"],
+  }),
+  done: { ...running("it_a55e000009", "working"), status: "done", writable: true },
+} satisfies Record<string, ItemView>;
+ASSIGN.done.assignments = [
+  failed,
+  { ...assignment({ liveness: undefined }), end: { at: T0, reason: "done", cause: null } },
+];
+
+export const dagCapped: ItemView = itemFor("in-progress", {
+  id: "it_dac0000001",
+  type: "spec",
+  flags: [{ kind: "waiting-foreman", reason: "dag-cap", raisedAt: T0 }],
+  dag: {
+    from: null,
+    at: T0,
+    approved: 1,
+    total: 2,
+    lost: [],
+    coords: (["1", "2"] as const).map((coord, i) => ({
+      coord,
+      title: `Task ${coord}`,
+      state: i ? "escalated" : "approved",
+      round: 3,
+      verdict: null,
+      rework: 2,
+      task: `task_${coord}`,
+      reworkTask: null,
+      removed: false,
+      escalatedAt: i ? T0 : null,
+    })),
+  } satisfies DagView,
+});
+
+export const startRefusal = (r: "nothing-held" | "assignment-open" | "actor-not-allowed") => ({
+  status: 409,
+  body: ruleError(
+    r === "actor-not-allowed" ? { "actor-not-allowed": { role: "AG", action: "start" } } : r,
+  ),
+});
+
+const DAG_STATES = ["approved", "approved", "awaiting-impl", "verifying", "escalated"] as const;
+/** 04: coords 1-2 approved, 3 open, 4 removed, 5 escalated; 2 of 4 done. */
+export const dagSpec: ItemView = {
+  ...spec,
+  id: "it_dac0000002",
+  title: "DAG progress fixture",
+  status: "in-progress",
+  moves: movesFor("in-progress"),
+  docs: spec.docs?.map((d, i) => ({
+    ...d,
+    gate: "approved",
+    approval: {
+      by: "human",
+      via: "cli",
+      quote: null,
+      at: T0 + 1000,
+      hash: hashOf(AT[DOCS[i]]),
+    },
+  })) as ItemView["docs"],
+  flags: [{ kind: "waiting-foreman", reason: "dag-cap", raisedAt: T0 }],
+  dag: {
+    from: "tasks.md",
+    at: T0,
+    approved: 2,
+    total: 4,
+    lost: [],
+    coords: DAG_STATES.map((state, i) => ({
+      coord: `${i + 1}`,
+      title: `Task ${i + 1}`,
+      state,
+      round: state === "awaiting-impl" ? 0 : 1,
+      verdict: state === "approved" ? "approve" : null,
+      rework: state === "escalated" ? 2 : 0,
+      task: `task_${i + 1}`,
+      reworkTask: null,
+      removed: i === 3,
+      escalatedAt: state === "escalated" ? T0 : null,
+    })),
+  },
+};
+
+/** Move to Code Review refused: DAG tasks 3 and 5 open of 4. */
+export const dagIncomplete = {
+  status: 409,
+  body: ruleError(
+    report({ "dag-incomplete": { open: 2, total: 4 } }, ["dag-complete"], ["dag-complete"]),
+  ),
+};
+
+export const NEEDS_NOW = T0;
+const ago = (ms: number) => T0 - ms;
+const needsRow = (
+  id: string,
+  title: string,
+  status: Status,
+  reason: FlagReason,
+  ageMs: number,
+  assignee: AssigneeView = "human",
+) => ({
+  ...entry(0, [{ kind: "waiting-human", reason, raisedAt: ago(ageMs) }]),
+  id,
+  title,
+  status,
+  statusSince: ago(ageMs),
+  assignee,
+});
+const DAY = 24 * HOUR;
+export const NEEDS = {
+  merges: ["it_1c8f5b7e20", "it_4ac61e9b25", "it_8b21e0f7a3"],
+  doc: "it_f08e3b1d67",
+  proposal: "it_b7e41f02a8",
+  thread: "it_29f7c4b0ea",
+  blocked: "it_5d0a6c3e91",
+} as const;
+export const needsBoard = {
+  at: T0,
+  entries: [
+    needsRow(
+      NEEDS.merges[0],
+      "Fix CI cache key on Windows",
+      "pr",
+      "merge-permission",
+      2 * DAY,
+      ASSIGNEES[1],
+    ),
+    needsRow(
+      NEEDS.merges[1],
+      "Embed the web app with ETag and CSP",
+      "pr",
+      "merge-permission",
+      DAY,
+      ASSIGNEES[0],
+    ),
+    needsRow(
+      NEEDS.merges[2],
+      "Copy install.sh with the per-marketplace ledger",
+      "pr",
+      "merge-permission",
+      5 * HOUR,
+      ASSIGNEES[0],
+    ),
+    needsRow(
+      NEEDS.doc,
+      "Release bootstrap with a checksum manifest: Design",
+      "specifying",
+      { "doc-approval": "design" },
+      DAY + HOUR,
+    ),
+    needsRow(
+      "it_3f9a01c2d4",
+      "Watch command with cursor replay: Requirements",
+      "specifying",
+      { "doc-approval": "requirements" },
+      3 * HOUR,
+    ),
+    needsRow(
+      NEEDS.proposal,
+      "Research an agent list command",
+      "draft",
+      "proposal",
+      6 * HOUR,
+      "none",
+    ),
+    needsRow(
+      NEEDS.thread,
+      "Migrate plan notes onto the board",
+      "planned",
+      { "thread-turn": "th_0a1b2c3d4e" },
+      40 * 60_000,
+    ),
+    needsRow(
+      NEEDS.blocked,
+      "Watch doorbell wake",
+      "in-progress",
+      "agent-blocked",
+      2 * HOUR,
+      ASSIGNEES[0],
+    ),
+    entry(9),
+  ],
+} satisfies Board;
+
+export const SYS_NOW = T0;
+export const SYS_COMMAND = "gh auth login --hostname github.example";
+export const PUSH_REASON = "GitHub refused the login octo (login expired)";
+export const PUSH_COMMAND = "git -C /scratch/pernix/data/acme-pushlogin push origin pernix";
+export const FETCH_COMMAND = "git -C /scratch/pernix/data/acme-fetchlogin fetch origin pernix";
+
+export const ciView = (state: CiRecState, o: Partial<CiStatusView> = {}): CiStatusView => ({
+  state,
+  items: 4,
+  headMismatch: 0,
+  lastOk: T0 - 120_000,
+  next: T0 + 30_000,
+  until: null,
+  command: null,
+  ...o,
+});
+
+const repoRow = (repo: string, state: RepoState, o: Partial<RepoRow> = {}): RepoRow => ({
+  repo,
+  name: repo,
+  path: `/scratch/clones/${repo}`,
+  project: "pernix",
+  login: "octo",
+  lastPush: T0 - 40_000,
+  lastFetch: T0 - 180_000,
+  items: 12,
+  state,
+  ...o,
+});
+
+export const REPO_STATES: RepoRow[] = [
+  repoRow("acme/widgets", "in-sync", { ci: ciView("polling") }),
+  repoRow("acme/gadgets", "local-commits-only", { lastPush: null, ci: ciView("offline") }),
+  repoRow(
+    "acme/push",
+    { "push-failing": { reason: PUSH_REASON } },
+    {
+      ci: ciView("rate-limited", { until: T0 + 25 * 60_000 }),
+    },
+  ),
+  repoRow(
+    "acme/pushlogin",
+    { "push-needs-credentials": { command: PUSH_COMMAND } },
+    {
+      ci: ciView("auth-failed", { command: SYS_COMMAND }),
+    },
+  ),
+  repoRow(
+    "acme/fetch",
+    { "fetch-failing": { reason: "network unreachable" } },
+    {
+      ci: ciView("gh-missing", { command: SYS_COMMAND, lastOk: null, next: null }),
+    },
+  ),
+  repoRow(
+    "acme/fetchlogin",
+    { "fetch-needs-credentials": { command: FETCH_COMMAND } },
+    {
+      ci: ciView("no-access"),
+    },
+  ),
+  repoRow("acme/nologin", "needs-login", { login: null, ci: ciView("bad-output") }),
+  repoRow("notes", "skipped-not-git", {
+    project: null,
+    login: null,
+    lastPush: null,
+    lastFetch: null,
+    items: 0,
+  }),
+  repoRow("acme/broken", { unreadable: { reason: "index.json is not valid JSON" } }),
+];
+
+export const ORCA_STATES = {
+  connected: {
+    connected: { appVersion: "1.4.0", runtimeId: "rt-1", protocol: 3, lastRead: T0 - 1_000 },
+  },
+  degraded: {
+    degraded: {
+      appVersion: "1.4.0",
+      protocol: 3,
+      cli: [],
+      off: [],
+      partial: [],
+      lastRead: T0 - 2_000,
+    },
+  },
+  unsupported: { unsupported: { appVersion: "0.9.0", reasons: [] } },
+  unavailable: {
+    unavailable: { reason: "connection refused", since: new Date(2026, 10, 13, 14, 31).getTime() },
+  },
+} satisfies Record<string, OrcaStateView>;
+
+export const systemHealthy = {
+  ...system,
+  daemon: {
+    ...system.daemon,
+    version: "0.1.0",
+    build: "3f9a01c",
+    uptimeMs: (3 * 24 + 4) * 3_600_000,
+    uiAddr: "127.0.0.1:4417",
+    cliSocket: "/scratch/pernixd.sock",
+    startsAtLogin: { manager: "launchd", crashRestart: true },
+    orcaInstallDir: "/scratch/orca-install",
+    watchJournal: { at: T0, bytes: 4096 },
+    readMarks: { at: T0, bytes: 512 },
+    web: "embedded",
+  },
+  orca: { ...system.orca, state: ORCA_STATES.connected, terminals: 14, projects: 3 },
+  sync: {
+    reposScanned: 2,
+    lastPush: T0 - 40_000,
+    lastFetch: T0 - 180_000,
+    commitsWaiting: 0,
+    ownLogins: ["octo", "octo-work"],
+  },
+  repos: [REPO_STATES[0], REPO_STATES[1], REPO_STATES[7]].map(({ ci, ...r }) => r),
+  projects: [{ key: "pernix", name: "Core Platform" }],
+  agents: { source: "orca", readAt: T0, reason: null },
+  inProgress: { count: 3, limit: 5 },
+} satisfies SystemStatus;
+
+export const systemAll = {
+  ...systemHealthy,
+  sync: { ...systemHealthy.sync, reposScanned: 8, commitsWaiting: 7 },
+  repos: REPO_STATES,
+} satisfies SystemStatus;
+
+/** 11 Project: rows out of name order; Delta Project has no repos or items on `boardOf(24)`. */
+export const systemProjects = {
+  ...systemHealthy,
+  repos: [
+    repoRow("repo-a1", "in-sync", {
+      project: "alpha",
+      lastPush: T0 - 180_000,
+      lastFetch: T0 - 40_000,
+    }),
+    repoRow("repo-a2", { "push-failing": { reason: PUSH_REASON } }, { project: "alpha" }),
+    repoRow("repo-b1", "local-commits-only", { project: "beta", lastPush: null }),
+    repoRow("notes", "skipped-not-git", { project: null }),
+  ],
+  projects: [
+    { key: "beta", name: "Beta Project" },
+    { key: "alpha", name: "Alpha Project" },
+    { key: "delta", name: "Delta Project" },
+  ],
+} satisfies SystemStatus;

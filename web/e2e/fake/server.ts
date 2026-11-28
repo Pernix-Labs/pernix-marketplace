@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import type {
+  AgentMatrixView,
   Error as ApiError,
   AttachmentView,
   AuthReason,
@@ -11,12 +12,14 @@ import type {
   CommandKind,
   DocKind,
   DocState,
+  Effort,
   EventView,
   FlagReason,
   ItemView,
   MarkRead,
   MediaType,
   NoteView,
+  Pre,
   ReadMark,
   Rendered,
   RuleError,
@@ -47,6 +50,8 @@ export type Fake = {
   setSystem(s: SystemStatus): void;
   setItem(v: ItemView): void;
   onCommand(fn: (id: string, body: unknown) => CommandReply): void;
+  /** Default `grant-merge` / `revoke-merge` reply for `id`; null restores the 200. */
+  refuseMerge(id: string, reply: CommandReply | null): void;
   onCreate(fn: (body: unknown, key: string | null) => CommandReply): void;
   onRender(fn: (body: unknown) => CommandReply): void;
   onUpload(
@@ -54,6 +59,12 @@ export type Fake = {
   ): void;
   /** `GET /api/items/{id}`; default the stored or fixture item. */
   onItem(fn: (id: string) => CommandReply): void;
+  /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
+  onAgents(fn: () => CommandReply): void;
+  onLimit(fn: (method: string, body: unknown) => CommandReply): void;
+  /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
+  dropNext(route: string): void;
+  replies(route: string): number;
   /** `GET /api/board/search?text=`; default matches id, title or item description. */
   onSearch(fn: (text: string) => CommandReply): void;
   /** `GET /api/items/{id}/seal`; default `fx.sealChanges(id)`. */
@@ -148,7 +159,16 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let ring: { pos: number; frame: string }[] = [];
   let isDown = false;
   const items = new Map<string, ItemView>(
-    [fx.spec, fx.oneOff, fx.payloadSpec, fx.unread, fx.lines].map((v) => [v.id, v]),
+    [
+      fx.spec,
+      fx.oneOff,
+      fx.payloadSpec,
+      fx.unread,
+      fx.lines,
+      fx.dagCapped,
+      fx.dagSpec,
+      ...Object.values(fx.ASSIGN),
+    ].map((v) => [v.id, v]),
   );
   const view = (id: string) => items.get(id) ?? fx.item(id);
   const applied = (id: string) => ({ ...fx.applied(id), itemView: view(id) });
@@ -220,6 +240,58 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return n.state === "sent" ? rule("note-sent") : n;
   };
   const isReply = (x: object): x is Refused => "status" in x;
+  const matrix = (): AgentMatrixView => {
+    const r = onAgents();
+    return typeof r === "object" && r.status === 200
+      ? (r.body as AgentMatrixView)
+      : fx.agentMatrix("unavailable");
+  };
+  // Matrix::check (matrix.rs:121-138): primary failure or null.
+  const check = (
+    m: AgentMatrixView,
+    agent: string | null,
+    model: string | null,
+    e: Effort | null,
+    atStart: boolean,
+  ): "agent-missing" | "model-missing" | null => {
+    if (!agent) return null;
+    const a = m.agents.find((x) => x.name === agent);
+    if (!a) return m.source === "unavailable" ? null : "agent-missing";
+    if (!model || a.models.length === 0) return null;
+    const fresh = m.source === "orca";
+    const listed = a.models.find((x) => x.id === model);
+    if (!listed) return atStart && !fresh ? null : "model-missing";
+    return e && fresh && !listed.efforts.includes(e) ? "model-missing" : null;
+  };
+  const pre = (
+    v: ItemView,
+    checked: Pre[],
+    failed: Pre[],
+    primary: "agent-missing" | "model-missing",
+  ) => rule({ preconditions: { row: v.type === "spec" ? "T4" : "T5", checked, failed, primary } });
+  const inMatrix = (v: ItemView, agent: string | null, model: string | null, e: Effort | null) => {
+    const f = check(matrix(), agent, model, e, false);
+    return (
+      f &&
+      pre(v, ["agent-set", "model-set"], [f === "agent-missing" ? "agent-set" : "model-set"], f)
+    );
+  };
+  // table.rs check_pre AgentSet/ModelSet for T4/T5 (start.rs check_request's evaluate).
+  const startPres = (v: ItemView) => {
+    const m = matrix();
+    const agentOk = !!v.agent && check(m, v.agent, null, null, true) === null;
+    const required = !!m.agents.find((a) => a.name === v.agent)?.models.length;
+    const modelOk = (!!v.model || !required) && check(m, v.agent, v.model, v.effort, true) === null;
+    if (agentOk && modelOk) return null;
+    const checked: Pre[] = ["agent-set", "model-set", "assignee-resolved", "start-edges"];
+    if (v.type === "one-off") checked.push("implement-edges");
+    checked.push("capacity");
+    const failed: Pre[] = [
+      ...(agentOk ? [] : ["agent-set" as const]),
+      ...(modelOk ? [] : ["model-set" as const]),
+    ];
+    return pre(v, checked, failed, agentOk ? "model-missing" : "agent-missing");
+  };
 
   const review = (id: string, b: CommandKind): CommandReply => {
     const v = view(id);
@@ -313,14 +385,45 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       }
       case "move":
         return b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+      // start.rs check_request (restart::check_target's matrix check is not modelled).
+      case "request-start": {
+        const at = Date.now();
+        const held: ItemView = v;
+        if (v.status === "specifying" || v.status === "in-progress")
+          return held.startRequest
+            ? fx.startRefusal("assignment-open")
+            : save({ ...v, startRequest: { by: "human", at, restart: true } });
+        const to = v.type === "spec" ? "specifying" : "in-progress";
+        if (v.status !== "planned")
+          return rule({ "invalid-transition": { ty: v.type, from: v.status, to } });
+        if (held.startRequest || v.assignments.some((a) => a.end === null))
+          return fx.startRefusal("assignment-open");
+        return startPres(v) ?? save({ ...v, startRequest: { by: "human", at, restart: false } });
+      }
+      case "cancel-start-request": {
+        const held: ItemView = v;
+        if (!held.startRequest) return fx.startRefusal("nothing-held");
+        return save({ ...held, startRequest: undefined });
+      }
+      case "edit-agent-model":
+        return (
+          inMatrix(v, b.agent, b.model, v.effort) ?? save({ ...v, agent: b.agent, model: b.model })
+        );
+      case "edit-effort":
+        return inMatrix(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
       default:
         return { status: 200, body: applied(id) };
     }
   };
-  let onCommand = (id: string, body: unknown): CommandReply =>
-    body && typeof body === "object" && "kind" in body
-      ? review(id, body as CommandKind)
-      : { status: 200, body: applied(id) };
+  const mergeRefusals = new Map<string, CommandReply>();
+  let onCommand = (id: string, body: unknown): CommandReply => {
+    if (!body || typeof body !== "object" || !("kind" in body))
+      return { status: 200, body: applied(id) };
+    const b = body as CommandKind;
+    const refusal = mergeRefusals.get(id);
+    if (refusal && (b.kind === "grant-merge" || b.kind === "revoke-merge")) return refusal;
+    return review(id, b);
+  };
   let onCreate = (_body: unknown, _key: string | null): CommandReply => {
     const id = `it_${randomBytes(5).toString("hex")}`;
     items.set(id, fx.item(id));
@@ -362,6 +465,27 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       return { ...t, posts, unread: posts.some((p) => p.unread === true) };
     }),
   });
+  let onAgents = (): CommandReply => ({ status: 200, body: fx.agentMatrix() });
+  const defaultLimit = (method: string, body: unknown): CommandReply => {
+    const view = system.inProgress ?? { count: 0, limit: 3 };
+    if (method === "GET") return { status: 200, body: view };
+    const n = (body as { inProgressLimit?: unknown } | null)?.inProgressLimit;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 99)
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "inProgressLimit" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    const next = { ...view, limit: n };
+    system = { ...system, inProgress: next };
+    return { status: 200, body: next };
+  };
+  let onLimit = defaultLimit;
+  const drops = new Set<string>();
+  const replied = new Map<string, number>();
   let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
   // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
   let onMarkRead = (id: string, th: string, body: unknown): CommandReply => {
@@ -552,10 +676,15 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         message: "bad request",
       } satisfies ApiError);
     }
+    if (drops.delete(r))
+      return req.socket.end("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
     if (r === "GET /api/events") return events(url, res);
     if (r === "GET /api/board") return send(res, 200, board);
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
+    replied.set(r, (replied.get(r) ?? 0) + 1);
     if (r === "GET /api/system") return send(res, 200, system);
+    if (r === "GET /api/limit" || r === "PUT /api/limit") return reply(onLimit(method, parsed));
+    if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
@@ -665,6 +794,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     onCommand(fn) {
       onCommand = fn;
     },
+    refuseMerge(id, reply) {
+      if (reply) mergeRefusals.set(id, reply);
+      else mergeRefusals.delete(id);
+    },
     onCreate(fn) {
       onCreate = fn;
     },
@@ -674,6 +807,16 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     onUpload(fn) {
       onUpload = fn;
     },
+    onAgents(fn) {
+      onAgents = fn;
+    },
+    onLimit(fn) {
+      onLimit = fn;
+    },
+    dropNext(route) {
+      drops.add(route);
+    },
+    replies: (route) => replied.get(route) ?? 0,
     onItem(fn) {
       onItem = fn;
     },

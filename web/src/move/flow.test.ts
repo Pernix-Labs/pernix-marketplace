@@ -55,8 +55,9 @@ vi.mock("../live", async () => {
 vi.mock("../ui/toasts", () => ({ toast: f.toast }));
 vi.mock("./optimistic", () => f.opt);
 
-const { announcement, beginMove, choose, current, entryTargets, NEEDS_ASSIGNEE, targetsOf } =
-  await import("./flow");
+const { announcement, beginMove, choose, current, entryTargets, targetsOf } = await import(
+  "./flow"
+);
 
 const none = {
   reason: false,
@@ -396,7 +397,7 @@ test("preconditions refusal rolls back and returns the report, no toast", async 
 
 test("other rule refusal rolls back and toasts its text", async () => {
   expect(await failWith(apiErr("rule", { rule: "assignment-open" }))).toBeUndefined();
-  expect(f.toast).toHaveBeenCalledWith("error", "An assignment is still open.");
+  expect(f.toast).toHaveBeenCalledWith("error", "Already assigned");
 });
 
 test.each<[string, Result<never>]>([
@@ -636,26 +637,51 @@ test("entry status behind the gesture's from (optimistic drop): item read, not s
   ]);
 });
 
-test("needs.assignee is rejected with design text", async () => {
+test("needs.assignee is allowed with the start hint on every targets path (DS8)", async () => {
   const want = [
-    { to: "in-progress", kind: "rejected", text: NEEDS_ASSIGNEE },
+    {
+      to: "in-progress",
+      kind: "allowed",
+      needs: { ...none, assignee: true },
+      hint: "Asks the foreman to start it",
+    },
     { to: "qa", kind: "allowed", needs: none, hint: "" },
   ];
-  expect(NEEDS_ASSIGNEE).toBe(
-    "Needs an assignee. Assign it first, or ask the foreman to start it.",
-  );
   boardWith(moves(assigneeNeeded));
   const board = beginMove("it_1", "planned");
   expect(board.targets).toEqual(want);
-  void choose(board, "in-progress");
-  await flush();
-  expect(f.sent).toHaveLength(0);
   const seeded = beginMove("it_1", "planned", { item: item(assigneeNeeded), onApplied: vi.fn() });
   expect(seeded.targets).toEqual(want);
   board.close();
   f.state.set({ board: null });
   const read = await loaded(assigneeNeeded);
   expect(read.targets).toEqual(want);
+});
+
+test("choosing an assignee-needing target sends request-start without optimistic paint", async () => {
+  boardWith(moves(assigneeNeeded));
+  const g = beginMove("it_1", "planned");
+  const done = choose(g, "in-progress");
+  await flush();
+  expect(f.sent.map((x) => x.body)).toEqual([{ kind: "request-start" }]);
+  f.sent[0].res(ok({ itemView: null, events: [] } as never));
+  await done;
+  expect(f.opt.sending).not.toHaveBeenCalled();
+  expect(announcement.get()).toBe("Start requested for it_1.");
+});
+
+test("a failed start request says so, not a move (F22)", async () => {
+  boardWith(moves(assigneeNeeded));
+  const g = beginMove("it_1", "planned");
+  const done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res({ ok: false, fail: { type: "http", status: 502 } } as never);
+  await done;
+  expect(f.toast).toHaveBeenCalledWith(
+    "error",
+    "Couldn't send the start request for it_1. Nothing changed.",
+  );
+  expect(announcement.get()).toBe("Couldn't send the start request for it_1. Nothing changed.");
 });
 
 test("entry without moves: one item read (R6.2)", async () => {

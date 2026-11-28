@@ -1,7 +1,8 @@
-import type { Field, Pre, RuleError, TextField } from "../api";
+import type { Pre, RuleError, TextField } from "../api";
 import type { Fail } from "../client/http";
 import { preText } from "../text/pre";
 import { ruleText } from "../text/rules";
+import { fieldKey } from "./locks";
 import type { FieldKey } from "./state";
 import { CREATE_FAILED, fieldKeyLabel, lockedIn, noItem, SAVE_FAILED } from "./text";
 
@@ -57,21 +58,6 @@ function textKey(f: TextField): FieldKey | null {
       return "model";
     default:
       return null;
-  }
-}
-
-/** Field -> form key, shared by learned `field-locked` and served `ItemView` locks (DS9). */
-export function fieldKey(f: Field): FieldKey | null {
-  if (typeof f === "object") return "skip" in f ? "skips" : "autoApprove";
-  switch (f) {
-    case "dependency":
-      return "deps";
-    case "auto-merge":
-      return "autoMerge";
-    case "assignee":
-      return null;
-    default:
-      return f;
   }
 }
 

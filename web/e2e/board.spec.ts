@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Status } from "../src/api";
-import { boardOf, event } from "./fake/fixtures";
+import { boardOf, event, LIVENESS, withLiveness } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -230,4 +230,28 @@ test("entry chunk: item chunk only after board paint, once, from the idle prefet
   expect(t.paint).not.toBeNull();
   expect(t.chunks[0]).toBeGreaterThanOrEqual(t.paint as number);
   expect(requested).toHaveLength(1);
+});
+
+test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", async ({
+  fake,
+  page,
+}) => {
+  const b = withLiveness(boardOf(24));
+  fake.setBoard(b);
+  await ready(page, fake);
+  for (const state of LIVENESS) {
+    const e = b.entries.find((x) => x.liveness === state);
+    if (!e) throw new Error(`no ${state} entry`);
+    if (isMobile(page)) await showStatus(page, e.status);
+    const card = col(page, e.status).locator(`.px-card[data-id="${e.id}"]`);
+    await expect(card).toBeVisible();
+    const dot = card.locator(".px-assignee__dot");
+    if (state === "unknown") {
+      await expect(dot).toHaveCount(0);
+      await expect(card).not.toHaveAccessibleName(/unknown$/);
+    } else {
+      await expect(dot).toHaveClass(`px-assignee__dot px-assignee__dot--${state}`);
+      await expect(card).toHaveAccessibleName(new RegExp(`, ${state}$`));
+    }
+  }
 });

@@ -164,3 +164,45 @@ test("One-Off: no spec docs, link to Overview", () => {
   expect(h).toMatch(/href="\/items\/it_0123456789"[^>]*>Go to Overview/);
   expect(h).not.toContain("px-docswitch");
 });
+
+const dag = (approved: number, total: number): NonNullable<ItemView["dag"]> => ({
+  from: "tasks.md",
+  at: AT,
+  approved,
+  total,
+  lost: [],
+  coords: [],
+});
+const tasks = (o: Partial<ItemView> = {}) =>
+  tab(
+    spec(
+      ds("approved", "req", { approval: approval() }),
+      ds("approved", "design", { approval: approval() }),
+      ds("approved", "tasks", { approval: approval() }),
+      { status: "in-progress", ...o },
+    ),
+    `/items/${ID}/docs?doc=tasks`,
+  );
+
+test("Tasks record ends with the DAG count; none without dag; other docs never count", () => {
+  expect(tasks({ dag: dag(2, 5) })).toContain(
+    "Approved by you · 15 Nov 16:20 · in the UI · hash 8c03d1e · 2 of 5 done</p>",
+  );
+  expect(tasks()).not.toContain(" done</p>");
+  const design = spec(
+    ds("approved", "req"),
+    ds("approved", "design", { approval: approval() }),
+    ds("approved", "tasks"),
+    { dag: dag(2, 5) },
+  );
+  expect(tab(design, `/items/${ID}/docs?doc=design`)).not.toContain("of 5 done");
+});
+
+test("ticked boxes never count and the rendered markdown is unchanged", () => {
+  const html =
+    '<ul><li><input type="checkbox" checked disabled> one</li><li><input type="checkbox" checked disabled> two</li></ul>';
+  f.body = { state: "ok", html, lines: 2 };
+  const h = tasks({ dag: dag(0, 2) });
+  expect(h).toContain("· 0 of 2 done</p>");
+  expect(h).toContain(`<div class="px-md">${html}</div>`);
+});

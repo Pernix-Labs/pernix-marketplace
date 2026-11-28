@@ -17,7 +17,7 @@ Spec: [2026-11-25-ci-recorder](../specs/2026-11-25-ci-recorder/requirements.md),
 | `Core` glue | `crates/pernix-engine/src/core.rs` | `note_ci`, `ci_due`, `ci_job`, `fold_ci`, `ci_status`. |
 | `pernix-ci` thread | `crates/pernix-api/src/lib.rs` | Runs rounds off the core thread. Separate from `pernix-net` so a slow `gh` never delays push or fetch. |
 | `--gh <path>` | `crates/pernix-daemon/src/main.rs` | Explicit `gh` path. Without it, `gh` is looked up on `PATH` per round. |
-| Status | `crates/pernix-engine/src/status.rs`, `crates/pernix-cli/src/out.rs` | `RepoRow.ci` (`CiStatusView`) on `GET /api/system`, and the `ci ...` suffix on `pernix system` repo lines. |
+| Status | `crates/pernix-engine/src/status.rs`, `crates/pernix-cli/src/out.rs` | `RepoRow.ci` (`CiStatusView`) on `GET /api/system`, the `ci ...` suffix on `pernix system` repo lines, and the CI line on the web System status Repos card (`web/src/system/model.ts` `ciText`). |
 
 ## Data flow
 

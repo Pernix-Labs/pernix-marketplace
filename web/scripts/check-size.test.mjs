@@ -14,6 +14,7 @@ import {
   measure,
   ROUTE_BUDGET,
   ROUTE_CAPS,
+  ROUTES,
 } from "./check-size.mjs";
 
 const script = fileURLToPath(new URL("./check-size.mjs", import.meta.url));
@@ -130,8 +131,8 @@ test("group sums file, css and a shared chunk counted in both importing groups; 
     const form = gz("form") + sharedBytes;
     expect(lines).toContain(`${String(item).padStart(8)}  group ${ITEM} (cap ${CAPS[ITEM]})`);
     expect(lines).toContain(`${String(form).padStart(8)}  group ${FORM} (cap ${CAPS[FORM]})`);
-    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 57562)`);
-    expect(lines).toContain(`${String(gz("x")).padStart(8)}  route /board (cap 40995)`);
+    expect(lines).toContain(`${String(gz("x") + item).padStart(8)}  route /items/:id (cap 60774)`);
+    expect(lines).toContain(`${String(gz("x")).padStart(8)}  route /board (cap 41150)`);
     expect(lines).toContain(`${String(gz("x")).padStart(8)}  entry (budget ${ENTRY_BUDGET})`);
   });
 });
@@ -303,11 +304,11 @@ test("fails naming a route over its cap", () => {
   expect(errors).not.toContainEqual(expect.stringMatching(/^route \/board/));
 });
 
-test("form routes cap at 60375, /items/:id at 57562, /board at 40995", () => {
+test("form routes cap at 64400, /items/:id at 60774, /board at 41150", () => {
   expect(ROUTE_BUDGET).toBe(53248);
-  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 60375, "/items/:id/edit": 60375 });
-  expect(CAPS[FORM]).toBe(20138);
-  expect(ROUTE_CAPS["/items/:id"]).toBe(57562);
+  expect(ROUTE_CAPS).toMatchObject({ "/items/new": 64400, "/items/:id/edit": 64400 });
+  expect(CAPS[FORM]).toBe(23578);
+  expect(ROUTE_CAPS["/items/:id"]).toBe(60774);
   expect(CAPS).toMatchObject({
     "src/threads/ThreadsTab.tsx": 11853,
     "src/threads/Composer.tsx": 7712,
@@ -327,23 +328,23 @@ test("form routes cap at 60375, /items/:id at 57562, /board at 40995", () => {
     const { lines, errors } = check(dir);
     const formRoute = gz(files["assets/index-a.js"]) + gz(files["assets/form-f.js"]);
     expect(formRoute).toBeGreaterThan(ROUTE_BUDGET);
-    expect(formRoute).toBeLessThanOrEqual(60375);
+    expect(formRoute).toBeLessThanOrEqual(64400);
     expect(errors).toEqual([]);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 60375)`);
-    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 60375)`);
-    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 57562\)$/));
-    expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 40995\)$/));
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/new (cap 64400)`);
+    expect(lines).toContain(`${String(formRoute).padStart(8)}  route /items/:id/edit (cap 64400)`);
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/items\/:id \(cap 60774\)$/));
+    expect(lines).toContainEqual(expect.stringMatching(/ route \/board \(cap 41150\)$/));
   });
 });
 
-test("fails naming a form route over 60375", () => {
+test("fails naming a form route over 64400", () => {
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(FORM);
   m[FORM] = { file: "assets/form-f.js", src: FORM, isDynamicEntry: true, imports: ["index.html"] };
   const errors = errorsOf({
     ...base,
     "assets/index-a.js": randomBytes(40000),
-    "assets/form-f.js": randomBytes(21000),
+    "assets/form-f.js": randomBytes(24400),
     ".vite/manifest.json": JSON.stringify(m),
   });
   expect(errors).toContainEqual(expect.stringMatching(/^route \/items\/new over cap by \d+ B$/));
@@ -356,8 +357,8 @@ test("fails naming a form route over 60375", () => {
 test("threads read path is entry + item + threads; compose path adds the composer, shared chunk once", () => {
   const THREADS = "src/threads/ThreadsTab.tsx";
   const COMPOSE = "src/threads/Composer.tsx";
-  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(64313);
-  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(69114);
+  expect(ROUTE_CAPS["/items/:id/threads"]).toBe(67453);
+  expect(ROUTE_CAPS["/items/:id/threads+compose"]).toBe(72250);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(THREADS);
   m[ITEM].dynamicImports = [THREADS];
@@ -405,7 +406,7 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   const STAGES = "src/item/stages.tsx";
   const CARD = "src/attach/AttachmentsCard.tsx";
   expect(CAPS).toMatchObject({
-    [ITEM]: 14892,
+    [ITEM]: 17333,
     [DOCS]: 8617,
     [REPORTS]: 7792,
     [ANNOTATE]: 15157,
@@ -416,11 +417,11 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
     "src/item/ConfirmDialog.tsx": 1764,
   });
   expect(ROUTE_CAPS).toMatchObject({
-    "/items/:id+stage": 62170,
-    "/items/:id/docs": 61125,
-    "/items/:id/reports": 60571,
-    "/items/:id/attachments/:at": 67734,
-    "/items/:id/attachments/:at+note": 72739,
+    "/items/:id+stage": 65333,
+    "/items/:id/docs": 64362,
+    "/items/:id/reports": 63762,
+    "/items/:id/attachments/:at": 71000,
+    "/items/:id/attachments/:at+note": 76004,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -467,7 +468,7 @@ test("api-switch task 1 rows: search on /board, changes capped on no route", () 
   const SEARCH = "src/board/search.ts";
   const CHANGES = "src/item/changes.tsx";
   expect(CAPS).toMatchObject({ [SEARCH]: 440, [CHANGES]: 1228 });
-  expect(ROUTE_CAPS["/board"]).toBe(40995);
+  expect(ROUTE_CAPS["/board"]).toBe(41150);
   const m = JSON.parse(manifest());
   m["index.html"].dynamicImports.push(SEARCH, CHANGES);
   m[SEARCH] = {
@@ -494,8 +495,54 @@ test("api-switch task 1 rows: search on /board, changes capped on no route", () 
     expect(lines).toContain(`${String(gz("search")).padStart(8)}  group ${SEARCH} (cap 440)`);
     expect(lines).toContain(`${String(gz("changes")).padStart(8)}  group ${CHANGES} (cap 1228)`);
     expect(lines).toContain(
-      `${String(gz("x") + gz("search")).padStart(8)}  route /board (cap 40995)`,
+      `${String(gz("x") + gz("search")).padStart(8)}  route /board (cap 41150)`,
     );
+  });
+});
+
+test("assignee-ui rows: three root page groups on their own routes, AssignTab with the item page", () => {
+  const PAGES = {
+    "/needs-you": "src/needs/NeedsPage.tsx",
+    "/project": "src/project/ProjectPage.tsx",
+    "/system": "src/system/SystemPage.tsx",
+  };
+  const ASSIGN = "src/assign/AssignTab.tsx";
+  expect(CAPS).toMatchObject({
+    [PAGES["/needs-you"]]: 6286,
+    [PAGES["/project"]]: 7233,
+    [PAGES["/system"]]: 7788,
+    [ASSIGN]: 9377,
+  });
+  expect(ROUTE_CAPS).toMatchObject({
+    "/needs-you": 47106,
+    "/project": 48049,
+    "/system": 48609,
+    "/items/:id/assignments": 65902,
+  });
+  const m = JSON.parse(manifest());
+  /** @type {Record<string, string>} */
+  const files = { ...base };
+  for (const [i, src] of [...Object.values(PAGES), ASSIGN].entries()) {
+    const file = `assets/page-${i}.js`;
+    const parent = m[src === ASSIGN ? ITEM : "index.html"];
+    parent.dynamicImports = [...(parent.dynamicImports ?? []), src];
+    m[src] = { file, src, isDynamicEntry: true, imports: ["index.html"] };
+    files[file] = `page ${i}`;
+  }
+  files[".vite/manifest.json"] = JSON.stringify(m);
+  withDist(files, (dir) => {
+    const { lines, errors } = check(dir);
+    expect(errors).toEqual([]);
+    const cap = (/** @type {string} */ p) => ROUTE_CAPS[/** @type {keyof typeof ROUTE_CAPS} */ (p)];
+    for (const [i, path] of Object.keys(PAGES).entries())
+      expect(lines).toContain(
+        `${String(gz("x") + gz(`page ${i}`)).padStart(8)}  route ${path} (cap ${cap(path)})`,
+      );
+    const assign = gz("x") + gz("item") + gz("a{}") + gz("page 3");
+    expect(lines).toContain(
+      `${String(assign).padStart(8)}  route /items/:id/assignments (cap ${cap("/items/:id/assignments")})`,
+    );
+    expect(lines).toContain(`${String(gz("page 3")).padStart(8)}  group ${ASSIGN} (cap 9377)`);
   });
 });
 
@@ -510,4 +557,143 @@ test("fails when index.html has no module script", () => {
     ".vite/manifest.json": manifest(),
   });
   expect(errors).toEqual(['index.html has no <script type="module" src>']);
+});
+
+test("assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, chunk-hash noise raises", () => {
+  expect(CAPS).toMatchObject({
+    [FORM]: 23578,
+    "src/needs/NeedsPage.tsx": 6286,
+    "src/project/ProjectPage.tsx": 7233,
+    "src/system/SystemPage.tsx": 7788,
+    "src/assign/AssignTab.tsx": 9377,
+  });
+  expect(ROUTE_CAPS).toMatchObject({
+    "/items/new": 64400,
+    "/items/:id/edit": 64400,
+    "/items/:id": 60774,
+    "/items/:id/threads+compose": 72250,
+  });
+  expect(ROUTES["/items/new"]).toEqual([FORM]);
+  expect(ROUTES["/items/:id/edit"]).toEqual([FORM]);
+});
+
+test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the shared pickers chunk", () => {
+  expect(CAPS).toMatchObject({
+    [FORM]: 23578,
+    [ITEM]: 17333,
+    "src/assign/AssignTab.tsx": 9377,
+  });
+  expect(ROUTE_CAPS).toMatchObject({
+    "/items/:id": 60774,
+    "/items/:id/threads": 67453,
+    "/items/:id/threads+compose": 72250,
+    "/items/:id+stage": 65333,
+    "/items/:id/docs": 64362,
+    "/items/:id/reports": 63762,
+    "/items/:id/attachments/:at": 71000,
+    "/items/:id/attachments/:at+note": 76004,
+    "/items/new": 64400,
+    "/items/:id/edit": 64400,
+    "/items/:id/assignments": 65902,
+    "/needs-you": 47106,
+    "/project": 48049,
+    "/system": 48609,
+    "/board": 41150,
+  });
+  expect(ROUTES["/items/:id/assignments"]).toEqual([ITEM, "src/assign/AssignTab.tsx"]);
+  expect(ROUTES["/needs-you"]).toEqual(["src/needs/NeedsPage.tsx"]);
+});
+
+test("assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", () => {
+  expect(ROUTE_CAPS).toMatchObject({
+    "/items/:id/docs": 64362,
+    "/items/:id/attachments/:at": 71000,
+    "/items/:id/attachments/:at+note": 76004,
+  });
+});
+
+test("assignee-ui task 6 caps: System status page with the limit card, confirm loaded on the gesture", () => {
+  expect(CAPS).toMatchObject({
+    "src/system/SystemPage.tsx": 7788,
+    "src/item/ConfirmDialog.tsx": 1764,
+  });
+  expect(ROUTE_CAPS["/system"]).toBe(48609);
+  expect(ROUTES["/system"]).toEqual(["src/system/SystemPage.tsx"]);
+});
+
+test("assignee-ui rework of task 5: Needs you loads the confirm on the gesture, chunk-hash noise raises", () => {
+  expect(CAPS).toMatchObject({
+    "src/needs/NeedsPage.tsx": 6286,
+    "src/form/FormPage.tsx": 23578,
+    "src/item/ItemPage.tsx": 17333,
+    "src/system/SystemPage.tsx": 7788,
+  });
+  expect(ROUTE_CAPS["/needs-you"]).toBe(47106);
+  expect(ROUTES["/needs-you"]).toEqual(["src/needs/NeedsPage.tsx"]);
+});
+
+test("assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", () => {
+  expect(CAPS).toMatchObject({
+    "src/project/ProjectPage.tsx": 7233,
+    "src/system/SystemPage.tsx": 7788,
+    "src/form/FormPage.tsx": 23578,
+    "src/item/ItemPage.tsx": 17333,
+    "src/assign/AssignTab.tsx": 9377,
+  });
+  expect(ROUTE_CAPS).toMatchObject({ "/project": 48049, "/system": 48609, "/board": 41150 });
+  expect(ROUTES["/project"]).toEqual(["src/project/ProjectPage.tsx"]);
+});
+
+test("assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in AssignTab, chunk-hash noise raises", () => {
+  expect(CAPS).toMatchObject({
+    "src/needs/NeedsPage.tsx": 6286,
+    "src/assign/AssignTab.tsx": 9377,
+    "src/system/SystemPage.tsx": 7788,
+  });
+  expect(ROUTE_CAPS).toMatchObject({ "/items/:id/assignments": 65902, "/needs-you": 47106 });
+  expect(ENTRY_BUDGET).toBe(40960);
+});
+
+test("assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand in Needs you), round 1 F1-F26, round 2 F1-F15 (Keys in client/assign, Updated column)", () => {
+  expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
+    "src/form/FormPage.tsx": 23578,
+    "src/item/ItemPage.tsx": 17333,
+    "src/needs/NeedsPage.tsx": 6286,
+    "src/system/SystemPage.tsx": 7788,
+    "src/assign/AssignTab.tsx": 9377,
+    "/board": 41150,
+    "/items/:id": 60774,
+    "/items/:id/threads": 67453,
+    "/items/:id/threads+compose": 72250,
+    "/items/:id+stage": 65333,
+    "/items/:id/docs": 64362,
+    "/items/:id/reports": 63762,
+    "/items/:id/attachments/:at": 71000,
+    "/items/:id/attachments/:at+note": 76004,
+    "/items/new": 64400,
+    "/items/:id/edit": 64400,
+    "/needs-you": 47106,
+    "/project": 48049,
+    "/system": 48609,
+    "/items/:id/assignments": 65902,
+  });
+});
+
+test("assignee-ui fix r2 caps: own-event key filter in the shared assign/model chunk, chunk-hash noise raises", () => {
+  expect({ ...CAPS, ...ROUTE_CAPS }).toMatchObject({
+    "src/item/ItemPage.tsx": 17333,
+    "src/needs/NeedsPage.tsx": 6286,
+    "src/system/SystemPage.tsx": 7788,
+    "src/assign/AssignTab.tsx": 9377,
+    "/items/:id": 60774,
+    "/items/:id/threads+compose": 72250,
+    "/items/:id+stage": 65333,
+    "/items/:id/docs": 64362,
+    "/items/:id/reports": 63762,
+    "/items/:id/attachments/:at": 71000,
+    "/items/:id/attachments/:at+note": 76004,
+    "/needs-you": 47106,
+    "/items/:id/assignments": 65902,
+  });
+  expect(ENTRY_BUDGET).toBe(40960);
 });

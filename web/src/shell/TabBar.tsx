@@ -1,5 +1,5 @@
 import { Link } from "../router";
-import type { Route } from "../routes";
+import { PREFETCH, type Route } from "../routes";
 import { CountBadge } from "../ui/CountBadge";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
@@ -23,6 +23,8 @@ export function TabBar({ active, needsYou }: { active: Route["nav"]; needsYou: n
           <Link
             key={d.nav}
             href={d.href}
+            onPointerEnter={PREFETCH[d.nav]}
+            onFocus={PREFETCH[d.nav]}
             class={on ? "px-tab px-tab--active" : "px-tab"}
             aria-current={on ? "page" : undefined}
             aria-label={count > 0 ? `${d.label}, ${count} waiting` : undefined}

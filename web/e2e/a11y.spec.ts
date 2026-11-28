@@ -1,16 +1,27 @@
+import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import {
+  ASSIGN,
   AT,
   applied,
   attachment,
+  boardOf,
   capped,
   caseReviewed,
   createRefused,
   itemFor,
   merging,
+  NEEDS,
+  NEEDS_NOW,
+  needsBoard,
   post,
   refusal,
+  ruleError,
   SPEC,
+  SYS_NOW,
+  startRefusal,
+  systemHealthy,
+  systemProjects,
   tamperedItem,
   thread,
   UNREAD,
@@ -836,6 +847,377 @@ test.describe("docs, reports and annotation", () => {
       const light = await canvas();
       await page.emulateMedia({ colorScheme: "dark" });
       await expect.poll(canvas, `${path} dark canvas`).not.toBe(light);
+    }
+  });
+});
+
+test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
+  type View = { name: string; go(page: Page, fake: Fake, mobile: boolean): Promise<void> };
+  const session = (page: Page, fake: Fake) =>
+    page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  const item = (page: Page, id: string, mobile: boolean) =>
+    page.goto(mobile ? `/items/${id}` : `/items/${id}/assignments`);
+  const assignments = (page: Page) => page.getByRole("region", { name: "Assignments" });
+  const startCard = (page: Page) =>
+    assignments(page)
+      .locator(".px-panel")
+      .filter({ has: page.getByRole("heading", { name: "Start" }) });
+  const action = (page: Page, name: string) =>
+    page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
+  const polite = (page: Page, text: string) =>
+    page.locator('[aria-live="polite"]', { hasText: text });
+  const limitCard = (page: Page) => page.getByRole("region", { name: "In-progress item limit" });
+  // Limit's mount effect writes the current value; a fill that lands before it is lost.
+  const limitTo = (page: Page, n: string) =>
+    expect(async () => {
+      await limitCard(page).getByRole("textbox", { name: "Limit" }).fill(n);
+      await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeEnabled({
+        timeout: 500,
+      });
+    }).toPass();
+  const approve = (page: Page) => page.getByRole("button", { name: /^Approve \d+ merges?$/ });
+
+  const VIEWS: (View & { card: string })[] = [
+    {
+      name: "/needs-you",
+      card: ":is(.px-needs__list, .px-needs__scroll)",
+      async go(page, fake) {
+        fake.setBoard(needsBoard);
+        await page.clock.setFixedTime(NEEDS_NOW);
+        await session(page, fake);
+        await page.goto("/needs-you");
+        await expect(approve(page)).toBeVisible();
+      },
+    },
+    {
+      name: "/project",
+      card: ".px-proj__card",
+      async go(page, fake) {
+        fake.setBoard(boardOf(24));
+        fake.setSystem(systemProjects);
+        await page.clock.setFixedTime(SYS_NOW);
+        await session(page, fake);
+        await page.goto("/project");
+        await expect(page.getByRole("button", { name: "Project" })).toBeVisible();
+      },
+    },
+    {
+      name: "/system",
+      card: ".px-sys__card",
+      async go(page, fake) {
+        fake.setSystem(systemHealthy);
+        await page.clock.setFixedTime(SYS_NOW);
+        await session(page, fake);
+        await page.goto("/system");
+        await expect(limitCard(page).locator("dd")).toHaveText("3 of 5 items");
+      },
+    },
+    {
+      name: "/items/:id/assignments (Start card)",
+      card: ".px-assign .px-panel",
+      async go(page, fake, mobile) {
+        fake.setItem(ASSIGN.ready);
+        await session(page, fake);
+        await item(page, ASSIGN.ready.id, mobile);
+        await expect(startCard(page).getByLabel("Agent", { exact: true })).toBeVisible();
+      },
+    },
+    {
+      name: "/items/:id/assignments (history)",
+      card: ".px-assign .px-panel",
+      async go(page, fake, mobile) {
+        fake.setItem(ASSIGN.working);
+        await session(page, fake);
+        await item(page, ASSIGN.working.id, mobile);
+        await expect(
+          assignments(page).getByRole("heading", { name: "Assignment history" }),
+        ).toBeVisible();
+      },
+    },
+  ];
+
+  const focusState = (page: Page) =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el?.closest("main") || el.id === "main") return null;
+      const ring = (e: Element | null) => {
+        if (!e) return false;
+        const s = getComputedStyle(e);
+        const outline = s.outlineStyle !== "none" && Number.parseFloat(s.outlineWidth) > 0;
+        return outline || s.boxShadow !== "none";
+      };
+      const box = el instanceof HTMLInputElement && el.type === "checkbox";
+      return {
+        what: el.outerHTML.slice(0, 120),
+        ring:
+          ring(el) || (box && ring(el.nextElementSibling)) || ring(el.closest(".px-field__box")),
+      };
+    });
+
+  for (const v of VIEWS)
+    test(`${v.name}: named controls, labelled fields, every Tab stop in main shows focus`, async ({
+      fake,
+      page,
+      isMobile,
+    }) => {
+      await v.go(page, fake, isMobile);
+      const controls = page.locator(
+        "main :is(button, a[href], input, select, textarea, [aria-haspopup]):not([hidden])",
+      );
+      expect(await controls.count()).toBeGreaterThan(0);
+      for (const el of await controls.all()) await expect(el).toHaveAccessibleName(/\S/);
+      await page.locator("#main").focus();
+      let stops = 0;
+      for (let i = 0; i < 150; i++) {
+        await page.keyboard.press("Tab");
+        const f = await focusState(page);
+        if (!f) break;
+        expect(f.ring, `visible focus on ${f.what}`).toBe(true);
+        stops++;
+      }
+      expect(stops, "Tab stops in main").toBeGreaterThan(0);
+    });
+
+  test("key W4 controls are reached by Tab", async ({ fake, page, isMobile }) => {
+    await VIEWS[0].go(page, fake, isMobile);
+    await tabTo(page, page.getByRole("checkbox", { name: `Select ${NEEDS.merges[0]}` }));
+    await tabTo(page, approve(page));
+    await VIEWS[1].go(page, fake, isMobile);
+    await tabTo(page, page.getByRole("button", { name: "Project" }));
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "8");
+    await tabTo(page, limitCard(page).getByRole("textbox", { name: "Limit" }));
+    await page.keyboard.press("Tab");
+    await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeFocused();
+    await VIEWS[3].go(page, fake, isMobile);
+    await tabTo(page, action(page, "Start"));
+    for (const f of ["Agent", "Model", "Effort"])
+      await tabTo(page, startCard(page).getByLabel(f, { exact: true }));
+  });
+
+  test("recommended marker and liveness state are in the accessible name, not colour alone", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await VIEWS[3].go(page, fake, isMobile);
+    const model = startCard(page).getByLabel("Model", { exact: true });
+    await expect(model).toHaveAttribute("aria-haspopup", "menu");
+    await model.click();
+    await expect(page.getByRole("menuitemradio").first()).toHaveAccessibleName(
+      /^Opus\s*Recommended for orchestration$/,
+    );
+    await page.keyboard.press("Escape");
+    await expect(model).toBeFocused();
+    await VIEWS[4].go(page, fake, isMobile);
+    const who = assignments(page).locator(".px-assign__who .px-assignee");
+    await expect(who.locator(".px-sr-only")).toHaveText("working");
+  });
+
+  test("polite announcements: start request, cancel, refusal", async ({
+    fake,
+    context,
+    isMobile,
+  }) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await VIEWS[3].go(page, fake, isMobile);
+    await action(page, "Start").click();
+    await expect(polite(page, "Start requested.")).toHaveCount(1);
+    await page
+      .locator(".px-item > .px-banner")
+      .getByRole("button", { name: "Cancel request" })
+      .click();
+    await expect(polite(page, "Start request cancelled.")).toHaveCount(1);
+    fake.onCommand(() => startRefusal("assignment-open"));
+    await action(page, "Start").click();
+    await expect(polite(page, "Already assigned").first()).toBeAttached();
+    expect(errors.filter((e) => !/status of 409 /.test(e))).toEqual([]);
+  });
+
+  test("polite announcements: limit change, bulk approve and Undo; refusal as an alert", async ({
+    fake,
+    context,
+    isMobile,
+  }) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "8");
+    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
+    await expect(polite(page, "In-progress item limit set to 8.")).toHaveCount(1);
+
+    fake.refuseMerge(NEEDS.merges[1], { status: 409, body: ruleError("nothing-held") });
+    await VIEWS[0].go(page, fake, isMobile);
+    await approve(page).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve 3 merges" }).click();
+    await expect(page.locator(".px-needs__fail")).toHaveAttribute("role", "alert");
+    await expect(polite(page, "2 merges approved.")).toHaveCount(1);
+    await polite(page, "2 merges approved.").getByRole("button", { name: "Undo" }).click();
+    await expect(polite(page, "Merge approvals taken back.")).toHaveCount(1);
+    expect(errors.filter((e) => !/status of (409|500) /.test(e))).toEqual([]);
+  });
+
+  test("errors are alerts: limit refusal in the confirm, chunk failure with Retry", async ({
+    fake,
+    context,
+    isMobile,
+  }) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    fake.onLimit((m) =>
+      m === "PUT"
+        ? {
+            status: 403,
+            body: ruleError({ "actor-not-allowed": { role: "AG", action: "override" } }),
+          }
+        : { status: 200, body: systemHealthy.inProgress },
+    );
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "9");
+    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(/\S/);
+    await page.keyboard.press("Escape");
+
+    await page.route(/\/assets\/ConfirmDialog-[^/]+\.js$/, (r) => r.abort());
+    await VIEWS[0].go(page, fake, isMobile);
+    await approve(page).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn't open." })).toBeVisible();
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "7");
+    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
+    await expect(limitCard(page).getByRole("alert")).toHaveText("Couldn't open.");
+    expect(errors.filter((e) => !/status of 40[03] |net::ERR_FAILED/.test(e))).toEqual([]);
+  });
+
+  test("a confirmed success moves focus to the card heading or the page h1 (R14.3, F3)", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "8");
+    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeDisabled();
+    await expect(
+      limitCard(page).getByRole("heading", { name: "In-progress item limit" }),
+    ).toBeFocused();
+
+    await VIEWS[0].go(page, fake, isMobile);
+    await approve(page).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve 3 merges" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(approve(page)).toBeDisabled();
+    await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeFocused();
+  });
+
+  test("focus returns to the trigger after a confirm or bottom sheet closes", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await VIEWS[0].go(page, fake, isMobile);
+    await approve(page).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(approve(page)).toBeFocused();
+    await approve(page).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(approve(page)).toBeFocused();
+
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "8");
+    const set = limitCard(page).getByRole("button", { name: "Set limit" });
+    await set.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(set).toBeFocused();
+
+    fake.setItem(ASSIGN.gone);
+    await item(page, ASSIGN.gone.id, isMobile);
+    await action(page, "Drop assignment").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(action(page, "Drop assignment")).toBeFocused();
+
+    await VIEWS[3].go(page, fake, isMobile);
+    const agent = startCard(page).getByLabel("Agent", { exact: true });
+    await agent.click();
+    await expect(page.getByRole("menuitemradio").first()).toBeVisible();
+    if (isMobile) await expect(page.locator(".px-sheet")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+    await expect(agent).toBeFocused();
+    expect(fake.commands()).toEqual([]);
+    expect(fake.mutations()).toEqual([]);
+  });
+
+  test("no horizontal page scroll at 1440, 393 and 320; tables scroll in their own box", async ({
+    fake,
+    page,
+  }) => {
+    for (const v of VIEWS) {
+      // The /assignments path shows the panel in both layouts; the resize crosses them.
+      await v.go(page, fake, false);
+      for (const width of [1440, 393, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator(width < 640 ? ".px-mhead" : ".px-topbar")).toBeVisible();
+        await expect(page.locator(v.card).first()).toBeVisible();
+        const [scroll, inner, loose] = await page.evaluate(() => {
+          const boxed = (t: Element) => {
+            for (let e = t.parentElement; e && e.tagName !== "MAIN"; e = e.parentElement)
+              if (/auto|scroll/.test(getComputedStyle(e).overflowX)) return true;
+            return t.getBoundingClientRect().right <= innerWidth;
+          };
+          const tables = [...document.querySelectorAll("main table")];
+          return [
+            document.documentElement.scrollWidth,
+            innerWidth,
+            tables.filter((t) => !boxed(t)).length,
+          ];
+        });
+        expect(scroll, `scrollWidth of ${v.name} at ${width}`).toBeLessThanOrEqual(inner);
+        expect(loose, `unboxed tables on ${v.name} at ${width}`).toBe(0);
+      }
+    }
+  });
+
+  test("dark theme: W4 surfaces follow the tokens", async ({ fake, page, isMobile }) => {
+    for (const v of VIEWS) {
+      const surface = () =>
+        page.evaluate((sel) => {
+          const card = document.querySelector(sel);
+          return [
+            getComputedStyle(document.body).backgroundColor,
+            card ? getComputedStyle(card).backgroundColor : "",
+          ].join(" / ");
+        }, v.card);
+      await page.emulateMedia({ colorScheme: "light" });
+      await v.go(page, fake, isMobile);
+      await expect(page.locator(v.card).first()).toBeVisible();
+      const light = await surface();
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect.poll(surface, `${v.name} dark surfaces`).not.toBe(light);
+      const [canvas, card] = (await surface()).split(" / ");
+      expect(card, `${v.name} card is not transparent`).not.toBe("rgba(0, 0, 0, 0)");
+      expect(light.split(" / ")[1]).not.toBe(card);
+      expect(light.split(" / ")[0]).not.toBe(canvas);
+    }
+    for (const f of [
+      "needs/needs.css",
+      "project/project.css",
+      "system/system.css",
+      "assign/assign.css",
+      "assign/pickers.css",
+    ]) {
+      const css = readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+      expect(css, `${f} uses colour tokens only`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
     }
   });
 });

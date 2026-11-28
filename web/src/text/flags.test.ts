@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { FlagReason } from "../api";
+import type { DagCoordView, DagView, FlagReason } from "../api";
 import { flagReasonText } from "./flags";
 
 type Tag<T> = T extends string ? T : keyof T;
@@ -42,4 +42,43 @@ test("design strings", () => {
   expect(flagReasonText("seal-mismatch")).toBe("This item's files no longer match its seal.");
   expect(flagReasonText("proposal")).toBe("The foreman proposed it. Planned once you say go.");
   expect(flagReasonText(reasons[0])).toBe("Waits until it_e2d94a0c6b is implemented.");
+});
+
+test("capacity names the in-progress limit, with count/limit when known (D5)", () => {
+  expect(flagReasonText("capacity")).toBe("In-progress item limit reached.");
+  expect(flagReasonText("capacity", { inProgress: { count: 4, limit: 4 } })).toBe(
+    "In-progress item limit reached (4/4).",
+  );
+  for (const r of reasons) expect(flagReasonText(r)).not.toMatch(/running cap|--force/);
+});
+
+test("dag-cap names escalated coords in document order (CL19)", () => {
+  const c = (coord: string, escalatedAt: number | null) =>
+    ({
+      coord,
+      title: coord,
+      state: escalatedAt === null ? "verifying" : "escalated",
+      round: 3,
+      verdict: null,
+      rework: 3,
+      task: `task_${coord}`,
+      reworkTask: null,
+      removed: false,
+      escalatedAt,
+    }) satisfies DagCoordView;
+  const dag = (...coords: DagCoordView[]): DagView => ({
+    from: null,
+    at: null,
+    approved: 0,
+    total: coords.length,
+    coords,
+    lost: [],
+  });
+  expect(flagReasonText("dag-cap")).toBe("A DAG task hit its rework cap.");
+  expect(flagReasonText("dag-cap", { dag: dag(c("1", null), c("2", 5)) })).toBe(
+    "DAG task 2 hit its rework cap.",
+  );
+  expect(flagReasonText("dag-cap", { dag: dag(c("1", 9), c("2", null), c("3", 5)) })).toBe(
+    "DAG tasks 1, 3 hit their rework cap.",
+  );
 });

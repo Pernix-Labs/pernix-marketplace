@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { age, tick } from "./time";
+import { age, hhmm, tick } from "./time";
 
 const S = 1000;
 const M = 60 * S;
@@ -40,4 +40,10 @@ test("one shared 60 s interval, stopped with the last subscriber", () => {
   expect(b).toHaveBeenCalledTimes(1);
   tick(a)();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("hhmm: 24-hour local HH:MM (F14)", () => {
+  expect(hhmm(new Date(2026, 0, 2, 9, 5).getTime())).toBe("09:05");
+  expect(hhmm(new Date(2026, 0, 2, 0, 0).getTime())).toBe("00:00");
+  expect(hhmm(new Date(2026, 0, 2, 23, 59).getTime())).toBe("23:59");
 });

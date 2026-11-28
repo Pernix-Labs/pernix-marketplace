@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Error as ApiError } from "../api";
+import * as assign from "./assign";
 import * as attachments from "./attachments";
 import { notes } from "./attachments";
 import * as create from "./create";
@@ -150,6 +151,8 @@ const PINS: Record<string, Pin> = {
     "/api/items/it%2F1/attachments/a%3A1/notes",
   ],
   "render.render": [() => render.render(b), "POST", "/api/render"],
+  "assign.agents": [() => assign.agents(), "GET", "/api/agents"],
+  "assign.setLimit": [() => assign.setLimit({ inProgressLimit: 3 }, k), "PUT", "/api/limit", k],
   "routes.system": [() => routes.system(), "GET", "/api/system"],
   "routes.pushPolicy": [() => routes.pushPolicy(b, k), "POST", "/api/repos/push-policy", k],
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],

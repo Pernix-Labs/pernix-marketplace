@@ -180,7 +180,7 @@ export function opText(op: Op, item: ItemView): string {
   if ("merged" in op) return `Merged ${short(op.merged)}`;
   if ("override" in op) {
     const { of, reason } = op.override;
-    return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "running cap"}: ${reason}`;
+    return `Override ${typeof of === "object" ? `${stageLabel(of["round-cap"])} round cap` : "in-progress item limit"}: ${reason}`;
   }
   if ("ruling" in op) return `Ruling: “${op.ruling.quote}”`;
   if ("lww" in op) return lwwLine(op.lww) ?? "Edited on two machines";

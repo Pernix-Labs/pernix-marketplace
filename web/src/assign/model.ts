@@ -1,0 +1,142 @@
+import type {
+  Applied,
+  AssigneeView,
+  AssignmentEnd,
+  AssignmentView,
+  CommandKind,
+  EventView,
+  ItemView,
+} from "../api";
+import { Keys } from "../client/assign";
+import { command } from "../client/routes";
+import { onResync, subscribe } from "../live";
+import { assertNever } from "../text/never";
+import { type RuleCtx, ruleText } from "../text/rules";
+import { READ_ONLY, RECONNECT } from "../threads/title";
+import { age, hhmm } from "../time";
+import { toast } from "../ui/toasts";
+
+export const ago = (ms: number, now: number) => {
+  const a = age(ms, now);
+  return a === "now" ? a : `${a} ago`;
+};
+
+export const dayTimeText = (ms: number) =>
+  `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${hhmm(ms)}`;
+
+export const assigneeOf = (a: AssignmentView): AssigneeView =>
+  typeof a.actor === "object"
+    ? {
+        agent: {
+          handle: a.actor.agent.handle,
+          agent: a.actor.agent.agent,
+          model: a.actor.agent.model,
+        },
+      }
+    : "none";
+
+const handleOf = (a: AssignmentView) => (typeof a.actor === "object" ? a.actor.agent.handle : "");
+
+export function livenessLine(a: AssignmentView, now: number): string {
+  const h = handleOf(a).slice(0, 11);
+  const l = a.liveness;
+  if (!l || l.state === "unknown") return `${h} · no recent status`;
+  const line = `${h} · ${l.state} · ${age(l.since, now)}`;
+  if (l.observedAgeMs === null) return line;
+  const seen = ago(now - l.observedAgeMs, now);
+  return `${line} · as of ${seen}`;
+}
+
+export function endText(end: AssignmentEnd | null): string {
+  if (!end) return "Running";
+  switch (end.reason) {
+    case "done":
+      return "Done";
+    case "dropped":
+      return "Dropped";
+    case "failed":
+      return end.cause ? `Failed: ${end.cause}` : "Failed";
+    case "superseded":
+      return "Superseded";
+    default:
+      return assertNever(end.reason, "Ended");
+  }
+}
+
+export const attempts = (v: ItemView) => v.assignments.map((a, i) => ({ n: i + 1, a })).reverse();
+
+export const openAssignment = (v: ItemView) => v.assignments.find((a) => a.end === null);
+
+export const canStart = (v: ItemView) =>
+  v.status === "planned" && v.assignee !== "human" && !openAssignment(v);
+
+export const isGone = (v: ItemView) =>
+  openAssignment(v)?.liveness?.state === "gone" ||
+  v.flags.some((f) => f.kind === "attention" && f.reason === "terminal-gone");
+
+export const offReason = (v: ItemView, writable: boolean) =>
+  !v.writable ? READ_ONLY : writable ? undefined : RECONNECT;
+
+export type Sent = { ok: true; applied: Applied } | { ok: false; error: string };
+
+// The daemon replays a key from any point in the item's history, so a key lives only while the item is unchanged (review 2 F2).
+// An event a key of ours produced is not a change by someone else, so it keeps the keys (fix r2).
+const held = new Map<string, Keys>();
+// shortcut: `mine` keeps every key this tab sent (one UUID per new command), clear it if a tab ever sends thousands.
+const mine = new Set<string>();
+subscribe((e) => mine.has(e.id.key) || held.delete(e.id.item));
+onResync(() => held.clear());
+
+/** DS14: one key per item and body until a 200, so the next press after a failure replays it; a network loss retries once. */
+export async function sendCommand(
+  id: string,
+  body: CommandKind,
+  failed: string,
+  ctx: RuleCtx = {},
+): Promise<Sent> {
+  const keys = held.get(id) ?? new Keys();
+  held.set(id, keys);
+  const key = keys.for(body);
+  mine.add(key);
+  let r = await command(id, body, key);
+  if (!r.ok && r.fail.type === "network") r = await command(id, body, key);
+  if (r.ok) {
+    keys.done(body);
+    return { ok: true, applied: r.value };
+  }
+  const f = r.fail;
+  if (f.type === "api" && f.status < 500 && f.status !== 401) {
+    const d = f.error.detail;
+    return {
+      ok: false,
+      error: "rule" in d ? ruleText(d.rule, ctx, f.error.message) : f.error.message,
+    };
+  }
+  return { ok: false, error: failed };
+}
+
+export type Apply = {
+  set?(v: ItemView, events: EventView[]): void;
+  fresh?(): unknown;
+  say?(text: string): void;
+};
+
+export async function sendApplied(
+  id: string,
+  body: CommandKind,
+  failed: string,
+  to: Apply,
+  done?: string,
+  ctx?: RuleCtx,
+): Promise<boolean> {
+  const r = await sendCommand(id, body, failed, ctx);
+  if (!r.ok) {
+    toast("error", r.error);
+    to.say?.(r.error);
+    return false;
+  }
+  if (r.applied.itemView) to.set?.(r.applied.itemView, r.applied.events);
+  else void to.fresh?.();
+  if (done) to.say?.(done);
+  return true;
+}

@@ -184,6 +184,14 @@ describe("confirm enabled", () => {
   });
 });
 
+describe("children", () => {
+  test("rendered in the body; absent by default", () => {
+    const html = parts({ ...base, children: <p class="kid">Picked rows</p> }).html;
+    expect(html).toContain('<p class="kid">Picked rows</p>');
+    expect(parts({ ...base }).html).not.toContain("kid");
+  });
+});
+
 describe("opening", () => {
   const ok = (): Result<unknown> => ({
     ok: true,

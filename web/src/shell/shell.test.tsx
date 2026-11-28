@@ -6,8 +6,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Board } from "../api";
 import { type LiveState, live } from "../live";
 import { match } from "../router";
+import { PREFETCH } from "../routes";
+import { hhmm } from "../time";
+import { NavItem } from "../ui/NavItem";
 import { toast, toastStore } from "../ui/toasts";
-import { hhmm } from "./OfflineBanner";
 import { ShellView } from "./Shell";
 
 vi.mock("../form/lazy", async (orig) => ({
@@ -279,4 +281,44 @@ describe("New item prefetch (DS1)", () => {
       expect(prefetchForm).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("Nav prefetch on intent (R1.4)", () => {
+  test.each([false, true])("mobile=%s: each destination link prefetches its page", (mobile) => {
+    const seen: Record<string, unknown>[] = [];
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (typeof n.type === "function") seen.push(n.props);
+      prev?.(n);
+    };
+    try {
+      render({}, "/board", mobile);
+    } finally {
+      options.vnode = prev;
+    }
+    for (const nav of ["board", "needs-you", "project", "system"] as const) {
+      const link = seen.find((p) => p.href === `/${nav}`);
+      if (mobile) {
+        expect(link?.onPointerEnter).toBe(PREFETCH[nav]);
+        expect(link?.onFocus).toBe(PREFETCH[nav]);
+      } else expect(link?.onIntent).toBe(PREFETCH[nav]);
+    }
+  });
+
+  test("NavItem wires onIntent to pointerenter and focus", () => {
+    const seen: Record<string, unknown>[] = [];
+    const prev = options.vnode;
+    options.vnode = (n) => {
+      if (n.type === "a") seen.push(n.props);
+      prev?.(n);
+    };
+    const go = vi.fn();
+    try {
+      renderToString(<NavItem href="/system" icon="pulse" label="System" onIntent={go} />);
+    } finally {
+      options.vnode = prev;
+    }
+    expect(seen[0].onPointerEnter).toBe(go);
+    expect(seen[0].onFocus).toBe(go);
+  });
 });

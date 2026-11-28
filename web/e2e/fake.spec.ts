@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BoardEntry, ItemView, Status } from "../src/api";
+import type { BoardEntry, ItemView, RuleError, Status } from "../src/api";
 import * as fx from "./fake/fixtures";
 import {
   AT,
@@ -292,6 +292,14 @@ test("hold keeps matching API requests pending until release; static never held"
   expect((await pending).status).toBe(200);
   const unheld = await fetch(`${fake.url}/api/items/item-1`, { headers: { cookie } });
   expect(unheld.status).toBe(200);
+});
+
+test("withLiveness gives every agent entry a state and covers every LivenessState", () => {
+  const b = fx.withLiveness(boardOf(24));
+  const agents = b.entries.filter((e) => typeof e.assignee === "object");
+  expect(new Set(agents.map((e) => e.liveness))).toEqual(new Set(fx.LIVENESS));
+  for (const e of b.entries.filter((e) => typeof e.assignee !== "object"))
+    expect(e).not.toHaveProperty("liveness");
 });
 
 test("boardOf(300) covers every status, type, flag, assignee, project and repo", () => {
@@ -651,6 +659,64 @@ test("auto-approve, auto-merge, grant-merge, override needs a reason", async ({ 
   expect(empty.status).toBe(422);
   expect(await empty.json()).toEqual(textRefused("reason", "too-short", 1));
 });
+
+test("edit-agent-model and edit-effort check the stored effort like matrix.rs (F1)", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const v = { ...fx.ASSIGN.ready, agent: "codex", model: "gpt-5", effort: "minimal" as const };
+  fake.setItem(v);
+  const cmd = (body: unknown) => command(fake, cookie, v.id, body);
+  const refused: RuleError = {
+    preconditions: {
+      row: v.type === "spec" ? "T4" : "T5",
+      checked: ["agent-set", "model-set"],
+      failed: ["model-set"],
+      primary: "model-missing",
+    },
+  };
+  const r = await cmd({ kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" });
+  expect(r.status).toBe(409);
+  expect(await r.json()).toEqual(ruleError(refused));
+  expect((await cmd({ kind: "edit-effort", effort: null })).status).toBe(200);
+  const m = await cmd({ kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" });
+  expect((await m.json()).itemView.model).toBe("gpt-5-mini");
+  expect((await cmd({ kind: "edit-effort", effort: "low" })).status).toBe(409);
+});
+
+test("request-start follows start.rs check_request: status and startRequest branches (F13)", async ({
+  fake,
+}) => {
+  const cookie = await session(fake);
+  const start = async (v: ItemView) => {
+    fake.setItem(v);
+    const r = await command(fake, cookie, v.id, { kind: "request-start" });
+    return { status: r.status, body: await r.json() };
+  };
+  const ok = await start(fx.ASSIGN.ready);
+  expect(ok.body.itemView.startRequest).toMatchObject({ restart: false });
+  expect(await start(fx.ASSIGN.requested)).toEqual({
+    status: 409,
+    body: ruleError("assignment-open"),
+  });
+  const live = await start(fx.ASSIGN.working);
+  expect(live.body.itemView.startRequest).toMatchObject({ restart: true });
+  const held = { ...fx.ASSIGN.gone, startRequest: { by: "human" as const, at: 0, restart: true } };
+  expect((await start(held)).body).toEqual(ruleError("assignment-open"));
+  expect((await start({ ...fx.ASSIGN.working, status: "specifying" })).status).toBe(200);
+  const review = { ...fx.ASSIGN.gone, status: "code-review" as const };
+  expect(await start(review)).toEqual({
+    status: 409,
+    body: ruleError({
+      "invalid-transition": { ty: review.type, from: "code-review", to: to(review) },
+    }),
+  });
+  const draft = itemFor("draft", { id: "it_d1a0000001" });
+  expect((await start(draft)).body).toEqual(
+    ruleError({ "invalid-transition": { ty: draft.type, from: "draft", to: to(draft) } }),
+  );
+});
+const to = (v: ItemView) => (v.type === "spec" ? "specifying" : "in-progress");
 
 const objectsOf = (x: unknown, out: Record<string, unknown>[] = []) => {
   if (Array.isArray(x)) for (const y of x) objectsOf(y, out);

@@ -1,6 +1,6 @@
 import { prefetchForm } from "../form/lazy";
 import { navigate } from "../router";
-import type { Route } from "../routes";
+import { PREFETCH, type Route } from "../routes";
 import { Button } from "../ui/Button";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { LogoMark } from "../ui/LogoMark";
@@ -50,6 +50,7 @@ export function TopBar(props: TopBarProps | { bare: true }) {
             key={d.nav}
             href={d.href}
             onClick={follow}
+            onIntent={PREFETCH[d.nav]}
             icon={d.icon}
             label={d.label}
             active={d.nav === active}
