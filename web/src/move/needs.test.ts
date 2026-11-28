@@ -60,3 +60,10 @@ test("no input sends nulls; empty text fields send null", () => {
     reason: "dup",
   });
 });
+
+test("an assignee need sends request-start and opens no dialog (DS8)", () => {
+  const n: Needs = { ...combos[0], assignee: true };
+  expect(dialogFor("in-progress", n)).toBe("none");
+  expect(commandFor("in-progress", n, input)).toEqual({ kind: "request-start" });
+  expect(commandFor("specifying", n, {})).toEqual({ kind: "request-start" });
+});

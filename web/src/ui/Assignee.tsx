@@ -1,7 +1,15 @@
-import type { AssigneeView } from "../api";
+import type { AssigneeView, LivenessState } from "../api";
 import { Avatar, LOGOS } from "./Avatar";
 
-export function Assignee({ assignee, full }: { assignee: AssigneeView; full?: boolean }) {
+export function Assignee({
+  assignee,
+  full,
+  live,
+}: {
+  assignee: AssigneeView;
+  full?: boolean;
+  live?: LivenessState;
+}) {
   const size = full ? "md" : "sm";
   let avatar = <Avatar name="" size={size} empty />;
   let name = "Unassigned";
@@ -17,10 +25,12 @@ export function Assignee({ assignee, full }: { assignee: AssigneeView; full?: bo
     detail = handle;
   }
   const none = assignee === "none" ? " px-assignee--none" : "";
+  const dot = live && live !== "unknown";
   return (
     <span class={`px-assignee px-assignee--${full ? "full" : "compact"}${none}`}>
       <span class="px-assignee__avatar" aria-hidden="true">
         {avatar}
+        {dot && <span class={`px-assignee__dot px-assignee__dot--${live}`} />}
       </span>
       {full ? (
         <span class="px-assignee__text">
@@ -30,6 +40,7 @@ export function Assignee({ assignee, full }: { assignee: AssigneeView; full?: bo
       ) : (
         <span class="px-assignee__name">{name}</span>
       )}
+      {dot && <span class="px-sr-only">{live}</span>}
     </span>
   );
 }

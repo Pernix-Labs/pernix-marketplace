@@ -20,6 +20,7 @@ import type {
   HistoryView,
   ImageReject,
   ItemView,
+  LivenessState,
   LoginBound,
   LwwLoss,
   MoveVerdictView,
@@ -398,6 +399,24 @@ export function boardOf(n: number, seed = 1): Board {
     } satisfies BoardEntry;
   });
   return { entries, at: T0 } satisfies Board;
+}
+
+export const LIVENESS = [
+  "working",
+  "idle",
+  "blocked",
+  "gone",
+  "unknown",
+] as const satisfies readonly LivenessState[];
+
+export function withLiveness(b: Board): Board {
+  let i = 0;
+  return {
+    ...b,
+    entries: b.entries.map((e) =>
+      typeof e.assignee === "object" ? { ...e, liveness: LIVENESS[i++ % LIVENESS.length] } : e,
+    ),
+  };
 }
 
 const NO_NEEDS = {

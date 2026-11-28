@@ -294,6 +294,14 @@ test("hold keeps matching API requests pending until release; static never held"
   expect(unheld.status).toBe(200);
 });
 
+test("withLiveness gives every agent entry a state and covers every LivenessState", () => {
+  const b = fx.withLiveness(boardOf(24));
+  const agents = b.entries.filter((e) => typeof e.assignee === "object");
+  expect(new Set(agents.map((e) => e.liveness))).toEqual(new Set(fx.LIVENESS));
+  for (const e of b.entries.filter((e) => typeof e.assignee !== "object"))
+    expect(e).not.toHaveProperty("liveness");
+});
+
 test("boardOf(300) covers every status, type, flag, assignee, project and repo", () => {
   const { entries } = boardOf(300);
   expect(entries).toHaveLength(300);

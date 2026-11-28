@@ -523,10 +523,12 @@ describe("page states", () => {
     changesOn: null,
   } as const;
   const spec = () => v({ type: "spec", docs: [doc, doc, doc] });
-  test("desktop tabs: Overview, Threads, Reports, History for One-Off; Docs for Spec; counts", () => {
+  test("desktop tabs: Overview, Threads, Reports, History, Assignments for One-Off; Docs for Spec; counts", () => {
     state.view = v({ threads: [] });
     const s = html(<ItemPage params={{ id: ID }} />);
-    expect(labels(s)).toEqual(["Overview", "Threads", "Reports", "History"]);
+    expect(labels(s)).toEqual(["Overview", "Threads", "Reports", "History", "Assignments"]);
+    expect(s).toContain('px-tabs__label">Assignments<span class="px-tabs__count">0</span>');
+    expect(s).toContain(`href="/items/${ID}/assignments"`);
     expect(s).toContain('px-tabs__label">Threads<span class="px-tabs__count">0</span>');
     expect(s).toContain('px-tabs__label">Reports<span class="px-tabs__count">0</span>');
     expect(s).toContain(`href="/items/${ID}/threads"`);
@@ -539,6 +541,7 @@ describe("page states", () => {
       "Threads",
       "Reports",
       "History",
+      "Assignments",
     ]);
   });
   test("mobile tabs: Overview, Docs (Spec), Threads, Reports; no History tab", () => {

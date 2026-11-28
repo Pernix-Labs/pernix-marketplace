@@ -11,6 +11,7 @@ export function dialogFor(to: Status, n: Needs, hold?: Stage): DialogKind {
 }
 
 export function commandFor(to: Status, n: Needs, input: MoveInput, hold?: Stage): CommandKind {
+  if (n.assignee) return { kind: "request-start" };
   if (dialogFor(to, n, hold) === "override")
     return { kind: "override", reason: input.reason ?? "" };
   return {

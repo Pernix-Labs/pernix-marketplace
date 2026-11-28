@@ -40,7 +40,7 @@ test("empty and whitespace-only titles get the same text: the refusal carries no
 test("a failed Pre outside T1/T2 goes to the banner", () => {
   const e = toErrors(pre(["title-valid", "capacity"]), null);
   expect(e.fields.title).toBeDefined();
-  expect(e.banner).toBe("Not met: A free slot under the running cap.");
+  expect(e.banner).toBe("Not met: A free slot under the in-progress item limit.");
 });
 
 const texts = [

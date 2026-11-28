@@ -396,7 +396,7 @@ test("preconditions refusal rolls back and returns the report, no toast", async 
 
 test("other rule refusal rolls back and toasts its text", async () => {
   expect(await failWith(apiErr("rule", { rule: "assignment-open" }))).toBeUndefined();
-  expect(f.toast).toHaveBeenCalledWith("error", "An assignment is still open.");
+  expect(f.toast).toHaveBeenCalledWith("error", "Already assigned");
 });
 
 test.each<[string, Result<never>]>([
@@ -636,9 +636,14 @@ test("entry status behind the gesture's from (optimistic drop): item read, not s
   ]);
 });
 
-test("needs.assignee is rejected with design text", async () => {
+test("needs.assignee is allowed with the start hint on every targets path (DS8)", async () => {
   const want = [
-    { to: "in-progress", kind: "rejected", text: NEEDS_ASSIGNEE },
+    {
+      to: "in-progress",
+      kind: "allowed",
+      needs: { ...none, assignee: true },
+      hint: "Asks the foreman to start it",
+    },
     { to: "qa", kind: "allowed", needs: none, hint: "" },
   ];
   expect(NEEDS_ASSIGNEE).toBe(
@@ -647,15 +652,24 @@ test("needs.assignee is rejected with design text", async () => {
   boardWith(moves(assigneeNeeded));
   const board = beginMove("it_1", "planned");
   expect(board.targets).toEqual(want);
-  void choose(board, "in-progress");
-  await flush();
-  expect(f.sent).toHaveLength(0);
   const seeded = beginMove("it_1", "planned", { item: item(assigneeNeeded), onApplied: vi.fn() });
   expect(seeded.targets).toEqual(want);
   board.close();
   f.state.set({ board: null });
   const read = await loaded(assigneeNeeded);
   expect(read.targets).toEqual(want);
+});
+
+test("choosing an assignee-needing target sends request-start without optimistic paint", async () => {
+  boardWith(moves(assigneeNeeded));
+  const g = beginMove("it_1", "planned");
+  const done = choose(g, "in-progress");
+  await flush();
+  expect(f.sent.map((x) => x.body)).toEqual([{ kind: "request-start" }]);
+  f.sent[0].res(ok({ itemView: null, events: [] } as never));
+  await done;
+  expect(f.opt.sending).not.toHaveBeenCalled();
+  expect(announcement.get()).toBe("Start requested for it_1.");
 });
 
 test("entry without moves: one item read (R6.2)", async () => {

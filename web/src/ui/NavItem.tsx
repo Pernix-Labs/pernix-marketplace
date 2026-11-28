@@ -9,13 +9,24 @@ export type NavItemProps = {
   label: string;
   active?: boolean;
   count?: number;
+  onIntent?: () => void;
 };
 
-export function NavItem({ href, onClick, icon, label, active = false, count }: NavItemProps) {
+export function NavItem({
+  href,
+  onClick,
+  icon,
+  label,
+  active = false,
+  count,
+  onIntent,
+}: NavItemProps) {
   return (
     <a
       href={href}
       onClick={onClick}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       class={active ? "px-nav px-nav--active" : "px-nav"}
       aria-current={active ? "page" : undefined}
       aria-label={count !== undefined ? `${label}, ${count} waiting` : undefined}
