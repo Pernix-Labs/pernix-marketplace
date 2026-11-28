@@ -94,3 +94,5 @@ run: run_4e43f4142d17
 - 2026-11-28T05:11:56Z note — FOREMAN rule msg_10413c6309e8 acked and relayed to evidence worker: no writes outside worktree and mktemp scratch; no corepack or Library caches
 - 2026-11-28T06:04:35Z note — evidence in progress: macOS cargo/web/embed done; Windows cross-clippy fails 9 errors (std::os::unix symlink use in crates/pernix-cli/tests/migrate.rs and crates/pernix-engine/tests/migrate.rs without cfg(unix)); Linux running
 - 2026-11-28T06:13:43Z note — evidence at 0cffdd5 committed aee0764: macOS cargo 362 suites 4150 passed, Linux 362/4153, web 2011, check 285+1 skipped, all 0 failed; Windows cross-clippy red (E1: unix-only test APIs without cfg(unix)); E2 native pnpm 12.18.0 used read-only
+- 2026-11-28T06:14:07Z note — E1 Windows cfg(unix) fix worker dispatched (task task_5ee8d0079f28)
+- 2026-11-28T06:16:52Z note — E1 fixed 3e7e11f (cfg(unix) test gating; windows cross-clippy both exit 0); evidence run ended
