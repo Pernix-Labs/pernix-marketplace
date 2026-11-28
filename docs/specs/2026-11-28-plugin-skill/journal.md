@@ -48,3 +48,10 @@ run: run_c33b6d6c2365
 - 2026-11-28T08:25:34Z note — verify 4 APPROVE (note: duplicate diagnostic R4.4 loop at pernix-skill.test.mjs:199-202)
 - 2026-11-28T08:26:11Z verdict — coord 5 APPROVE
 - 2026-11-28T08:26:11Z note — verify 5 APPROVE (nits: fail-open rows do not check 'failing open' text; bash deny rows do not assert empty stderr)
+- 2026-11-28T08:26:27Z note — all of 1-5 approved; dispatched 6 (ctx_d965c822d3ca) with worker notes
+- 2026-11-28T08:30:25Z worker_done — coord 6, sha 6ad0222, gate green: 332 pass/1 skip, tripwire 4/4; closeout.md 9 sections
+- 2026-11-28T08:30:26Z verify-minted — coord 6 round 1, task task_9e2e536fbbe4
+- 2026-11-28T08:30:33Z note — 6 done 6ad0222 (gate green); dispatched verify 6
+- 2026-11-28T08:33:38Z verdict — coord 6 APPROVE
+- 2026-11-28T08:33:50Z note — all coords approved; closeout worker dispatched (ctx_026c9586b3f1)
+- 2026-11-28T08:35:04Z closeout — all 6 coords approved, gate green; closeout worker: no doc changes
