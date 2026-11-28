@@ -431,3 +431,110 @@ async fn seal_and_path_routes_on_an_open_item() {
     }
     d.stop();
 }
+
+fn spec_body(auto_merge: Value) -> Value {
+    let mut b = json!({
+        "type": "spec", "status": "draft", "title": "S", "description": "d",
+        "project": "proj", "repo": REPO, "agent": null, "model": null, "effort": null,
+        "autoApprove": null, "relatesTo": [], "quote": null
+    });
+    if !auto_merge.is_null() {
+        b["autoMerge"] = auto_merge;
+    }
+    b
+}
+
+/// `POST /api/items` through `c`; returns the id and the applied `itemView`.
+async fn create_on(c: &Client, key: &str, body: &Value) -> (String, Value) {
+    let r = idem(c, key).post_json("/api/items", body).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let v = r.json();
+    (
+        v["item"].as_str().expect("id").to_owned(),
+        v["itemView"].clone(),
+    )
+}
+
+async fn item_on(c: &Client, id: &str) -> Value {
+    let r = c.get(&format!("/api/items/{id}")).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()
+}
+
+/// R3.3, DV2: CLI listener item JSON carries only the resolved `autoMerge` (human and agent).
+#[tokio::test(flavor = "current_thread")]
+async fn cli_listener_has_no_setting_key() {
+    let mut d = Daemon::new("am-cli");
+    // Claim-less CLI calls are `Human` on `cli-human`.
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    orca_world(&d, &main);
+    d.start();
+    let h = d.cli();
+    for (n, (given, want)) in [
+        (json!(null), false),
+        (json!(true), true),
+        (json!(false), false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (id, applied) = create_on(&h, &format!("c{n}"), &spec_body(given)).await;
+        assert!(applied.get("autoMergeSetting").is_none(), "{applied}");
+        for c in [&h, &agent(&d, A, "a")] {
+            let v = item_on(c, &id).await;
+            assert_eq!(v["autoMerge"], json!(want));
+            assert!(v.get("autoMergeSetting").is_none(), "{v}");
+        }
+    }
+    d.stop();
+}
+
+/// R3.3, D9: the UI listener adds the own value and the default on Spec items only.
+#[tokio::test(flavor = "current_thread")]
+async fn ui_listener_has_setting() {
+    let mut d = Daemon::new("am-ui");
+    // Claim-less CLI calls are `Human` on `cli-human`.
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    orca_world(&d, &main);
+    let session = support::world::seed_session(&d);
+    d.start();
+    let h = support::world::human(&d, &session);
+    let (id, applied) = create_on(&h, "c1", &spec_body(json!(null))).await;
+    assert_eq!(
+        applied["autoMergeSetting"],
+        json!({"own": null, "default": false})
+    );
+    for (n, on, want) in [
+        (1, json!(true), true),
+        (2, json!(false), false),
+        (3, json!(null), false),
+    ] {
+        let body = json!({"kind": "set-auto-merge", "on": on});
+        let r = idem(&h, &format!("s{n}"))
+            .post_json(&format!("/api/items/{id}/commands"), &body)
+            .await;
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let setting = json!({"own": on, "default": false});
+        assert_eq!(r.json()["itemView"]["autoMergeSetting"], setting);
+        let v = item_on(&h, &id).await;
+        assert_eq!(v["autoMerge"], json!(want));
+        assert_eq!(v["autoMergeSetting"], setting);
+        let cli = item_on(&d.cli(), &id).await;
+        assert!(cli.get("autoMergeSetting").is_none(), "{cli}");
+    }
+    let mut one = spec_body(json!(null));
+    one["type"] = json!("one-off");
+    let (id, _) = create_on(&h, "c2", &one).await;
+    let v = item_on(&h, &id).await;
+    assert_eq!(v["autoMerge"], json!(false));
+    assert!(v.get("autoMergeSetting").is_none(), "{v}");
+    d.stop();
+}

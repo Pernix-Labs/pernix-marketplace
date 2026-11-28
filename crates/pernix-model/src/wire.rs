@@ -136,6 +136,36 @@ pub struct SetLimit {
     pub in_progress_limit: u16,
 }
 
+/// `PUT /api/settings/auto-merge` (auto-merge-default C1).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetAutoMergeDefault {
+    pub on: bool,
+}
+
+/// The Auto Merge default: `GET /api/settings/auto-merge` and `settings.json` (D7, D8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoMergeDefault {
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub changed_at: Option<Millis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub changed_by: Option<Channel>,
+}
+
+/// UI listener only, Spec only (D9): the item's own value (`None` = Use default) and the default.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoMergeSetting {
+    pub own: Option<bool>,
+    pub default: bool,
+}
+
 /// In-progress item count and limit (R13.10): `GET`/`PUT /api/limit`, board, system status.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -599,6 +629,9 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub dag: Option<DagView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub auto_merge_setting: Option<AutoMergeSetting>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

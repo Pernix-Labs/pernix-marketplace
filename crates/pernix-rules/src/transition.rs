@@ -115,6 +115,21 @@ pub fn create<B: Board>(
             quote: cmd.quote,
         },
     );
+    let auto_merge = if spec { cmd.auto_merge } else { None };
+    if auto_merge.is_some() {
+        // D4: every explicit value carries an event, so the store's legacy rule (D3) stays sound.
+        history.append(
+            ctx.now,
+            created_by,
+            ctx.channel,
+            key,
+            fp,
+            Op::AutoMerge {
+                from: None,
+                to: auto_merge,
+            },
+        );
+    }
     let mut item = Item {
         // Placeholder until minted: not on the board, so no edge can reach it.
         id: ItemId::from_raw([0; 5]),
@@ -136,7 +151,7 @@ pub fn create<B: Board>(
         } else {
             DocSet::NONE
         },
-        auto_merge: spec && cmd.auto_merge,
+        auto_merge,
         docs: spec.then(Box::default),
         branch: None,
         head: None,

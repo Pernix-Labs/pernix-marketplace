@@ -710,7 +710,8 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
             .enumerate()
             .filter(|(i, _)| h.sets.1 >> i & 1 == 1)
             .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
-        auto_merge: h.sets.2,
+        // Stored `false` needs its history event (D3); covered by the auto-merge tests.
+        auto_merge: h.sets.2.then_some(true),
         docs: s.docs.map(|d| {
             let v: Vec<DocState> = d
                 .into_iter()
@@ -1209,7 +1210,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
                 .fold(DocSet::NONE, |x, (_, d)| x.with(d)),
         },
         12 => C::SetAutoMerge {
-            on: p.is_multiple_of(2),
+            on: [None, Some(false), Some(true)][usize::from(p % 3)],
         },
         13 => C::GrantMerge,
         14 => C::RevokeMerge,
@@ -1537,5 +1538,214 @@ proptest! {
         let (got, mut lp) = load_dir(&dir, &mut buf).unwrap();
         resave_is_noop(&dir, &got, &mut lp, &staging, Millis(i64::MAX));
         resave_is_noop(&dir, &item, &mut p, &staging, Millis(i64::MIN));
+    }
+}
+
+// ---------------------------------------------------------------- Auto Merge tri-state
+
+/// `rules::fixture` with `own` stored; `event` adds an `auto-merge` line (`from` the opposite).
+fn auto_merge_fixture(ty: ItemType, status: Status, own: Option<bool>, event: bool) -> Item {
+    let mut i = rules::fixture(ty, status);
+    i.auto_merge = own;
+    if event {
+        i.history.append(
+            Millis(7),
+            ActorRef::Human,
+            Channel::Ui,
+            parse_idem_key("auto-merge-1").unwrap(),
+            0,
+            Op::AutoMerge {
+                from: own.map(|b| !b),
+                to: own,
+            },
+        );
+    }
+    i
+}
+
+/// Saves `item` into a fresh dir under `s`; returns the dir and its `item.md` text.
+fn saved(s: &Scratch, name: &str, item: &Item) -> (std::path::PathBuf, String) {
+    let (dir, staging) = (s.root.join(name), s.root.join("staging"));
+    fs::create_dir_all(&dir).unwrap();
+    stage(&staging, item);
+    let mut p = Persisted::default();
+    save_dir(
+        &dir,
+        item,
+        &mut p,
+        &staging,
+        Millis(1),
+        &mut Vec::new(),
+        None,
+    )
+    .unwrap();
+    let md = fs::read_to_string(dir.join("item.md")).unwrap();
+    (dir, md)
+}
+
+fn load(dir: &Path) -> (Item, Persisted) {
+    load_dir(dir, &mut Vec::new()).unwrap()
+}
+
+/// R1.6: `true`, `false` with its event, and no key each survive save, load, save byte for byte.
+#[test]
+fn auto_merge_three_states_byte_stable() {
+    let s = Scratch::new();
+    for (n, (own, event, line)) in [
+        (Some(true), false, Some("autoMerge: true\n")),
+        (Some(false), true, Some("autoMerge: false\n")),
+        (None, false, None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = auto_merge_fixture(ItemType::Spec, Status::InProgress, own, event);
+        let (dir, md) = saved(&s, &format!("a{n}"), &item);
+        assert_eq!(md.contains("autoMerge"), line.is_some(), "{md}");
+        if let Some(l) = line {
+            assert!(md.contains(l), "{md}");
+        }
+        let (got, mut lp) = load(&dir);
+        assert_eq!(got, item);
+        resave_is_noop(&dir, &got, &mut lp, &s.root.join("staging"), Millis(2));
+        let (_, again) = saved(&s, &format!("b{n}"), &got);
+        assert_eq!(again, md);
+    }
+}
+
+/// R8.1: a non-terminal Spec stored `false` with no `auto-merge` event loads unset.
+#[test]
+fn legacy_false_without_event_loads_unset() {
+    let s = Scratch::new();
+    for (n, st) in [
+        Status::Draft,
+        Status::Planned,
+        Status::Specifying,
+        Status::InProgress,
+        Status::CodeReview,
+        Status::Qa,
+        Status::Pr,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let legacy = auto_merge_fixture(ItemType::Spec, st, Some(false), false);
+        let (dir, md) = saved(&s, &format!("l{n}"), &legacy);
+        assert!(md.contains("autoMerge: false\n"));
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_merge, None, "{st:?}");
+        assert_eq!(got.history, legacy.history, "no conversion event");
+    }
+}
+
+/// R8.3: loading a converted item again changes nothing, and a load writes no file.
+#[test]
+fn legacy_rule_idempotent() {
+    let s = Scratch::new();
+    let legacy = auto_merge_fixture(ItemType::Spec, Status::InProgress, Some(false), false);
+    let (dir, _) = saved(&s, "it", &legacy);
+    let before = snapshot(&dir);
+    let (first, _) = load(&dir);
+    let (second, _) = load(&dir);
+    assert_eq!(first.auto_merge, None);
+    assert_eq!(first, second);
+    assert_eq!(snapshot(&dir), before);
+}
+
+/// R8.1, R8.2: sealed or terminal items, One-Off items and history-backed `false` keep `false`.
+#[test]
+fn sealed_and_one_off_not_converted() {
+    let s = Scratch::new();
+    for (n, (ty, st, event)) in [
+        (ItemType::Spec, Status::Done, false),
+        (ItemType::Spec, Status::Abandoned, false),
+        (ItemType::OneOff, Status::InProgress, false),
+        (ItemType::OneOff, Status::Done, false),
+        (ItemType::Spec, Status::InProgress, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item = auto_merge_fixture(ty, st, Some(false), event);
+        let (dir, _) = saved(&s, &format!("k{n}"), &item);
+        let (got, _) = load(&dir);
+        assert_eq!(got.auto_merge, Some(false), "{ty:?} {st:?} {event}");
+        assert_eq!(got, item);
+    }
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/item-sealed");
+    let (sealed, _) = load(&golden);
+    assert_eq!(sealed.auto_merge, Some(false));
+}
+
+/// R8.1, R8.3 (ruling point 1): the first save after conversion makes the decision durable.
+#[test]
+fn legacy_decided_once() {
+    let s = Scratch::new();
+    let staging = s.root.join("staging");
+    for (n, (event, want, line)) in [(false, None, false), (true, Some(false), true)]
+        .into_iter()
+        .enumerate()
+    {
+        let legacy = auto_merge_fixture(ItemType::Spec, Status::InProgress, Some(false), event);
+        let (dir, _) = saved(&s, &format!("d{n}"), &legacy);
+        let (mut got, mut lp) = load(&dir);
+        assert_eq!(got.auto_merge, want);
+        got.title = "Edited".into();
+        let t = save_dir(
+            &dir,
+            &got,
+            &mut lp,
+            &staging,
+            Millis(3),
+            &mut Vec::new(),
+            None,
+        )
+        .unwrap();
+        assert!(!t.paths.is_empty());
+        let md = fs::read_to_string(dir.join("item.md")).unwrap();
+        assert_eq!(md.contains("autoMerge: false\n"), line, "{md}");
+        assert_eq!(md.contains("autoMerge"), line, "{md}");
+        for _ in 0..2 {
+            let (later, _) = load(&dir);
+            assert_eq!(later.auto_merge, want);
+            assert_eq!(later, got);
+        }
+    }
+}
+
+/// R8.4: with the default off, every legacy fixture resolves the same before and after
+/// conversion. Before = the stored bool today's rules read; after = `auto_merge_resolved(false)`.
+/// One-Off `true` is left out: today's daemon never stores it (create, SpecOnly, EditType reset).
+#[test]
+fn resolved_identical_before_and_after_conversion() {
+    let s = Scratch::new();
+    let mut n = 0;
+    for (ty, st) in [
+        (ItemType::Spec, Status::Draft),
+        (ItemType::Spec, Status::InProgress),
+        (ItemType::Spec, Status::Pr),
+        (ItemType::Spec, Status::Done),
+        (ItemType::OneOff, Status::InProgress),
+        (ItemType::OneOff, Status::Done),
+    ] {
+        for (stored, event) in [(true, false), (true, true), (false, false), (false, true)] {
+            if ty == ItemType::OneOff && stored {
+                continue;
+            }
+            let legacy = auto_merge_fixture(ty, st, Some(stored), event);
+            n += 1;
+            let (dir, _) = saved(&s, &format!("r{n}"), &legacy);
+            let (got, _) = load(&dir);
+            assert_eq!(
+                got.auto_merge_resolved(false),
+                stored,
+                "{ty:?} {st:?} {stored} {event}"
+            );
+        }
+    }
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (name, stored) in [("item-golden", true), ("item-sealed", false)] {
+        let (got, _) = load(&golden.join(name));
+        assert_eq!(got.auto_merge_resolved(false), stored, "{name}");
     }
 }

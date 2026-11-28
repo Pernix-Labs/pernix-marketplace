@@ -88,7 +88,11 @@ pub fn flags<B: Board>(
         && pr.ci == Ci::Green
     {
         match pr.verdict {
-            PrVerdict::Approved if !item.auto_merge && pr.permission.is_none() && qa_ok(item) => {
+            PrVerdict::Approved
+                if !item.auto_merge_resolved(board.auto_merge_default())
+                    && pr.permission.is_none()
+                    && qa_ok(item) =>
+            {
                 let at = pr.verdict_at.map_or(pr.ci_at, |v| v.max(pr.ci_at));
                 raise(K::WaitingHuman, R::MergePermission, at);
             }

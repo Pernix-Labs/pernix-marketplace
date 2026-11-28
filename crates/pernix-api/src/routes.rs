@@ -853,7 +853,7 @@ async fn item(
     let id = item_id(&id)?;
     with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
-        core.item(id, &who.actor, &mut renderer(cache), &mut out)?;
+        core.item(id, &who.actor, who.channel, &mut renderer(cache), &mut out)?;
         Ok(json(out))
     })
     .await

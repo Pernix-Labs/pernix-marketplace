@@ -330,6 +330,7 @@ fn item_view<'a>(
             restart: true,
         }),
         dag: None,
+        auto_merge_setting: None,
     }
 }
 
@@ -1090,7 +1091,7 @@ fn api_gaps_model_optional_fields() {
         model: None,
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: Some(false),
         relates_to: Box::new([]),
         quote: None,
         deps: None,
@@ -1698,4 +1699,68 @@ fn migrate_wire_round_trip() {
             item()
         )
     );
+}
+
+/// R1.7: bodies from clients before the tri-state keep their meaning; null and absent = unset.
+#[test]
+fn old_bodies_decode() {
+    for (body, on) in [
+        (r#"{"kind":"set-auto-merge","on":true}"#, Some(true)),
+        (r#"{"kind":"set-auto-merge","on":false}"#, Some(false)),
+        (r#"{"kind":"set-auto-merge","on":null}"#, None),
+    ] {
+        let k: CommandKind = serde_json::from_str(body).unwrap();
+        assert_eq!(k, CommandKind::SetAutoMerge { on }, "{body}");
+    }
+    let base = r#"{"type":"spec","status":"draft","title":"t","description":"","project":"p","repo":"r","agent":null,"model":null,"effort":null,"autoApprove":null,"relatesTo":[],"quote":null"#;
+    for (tail, want) in [
+        (r#","autoMerge":true}"#, Some(true)),
+        (r#","autoMerge":false}"#, Some(false)),
+        (r#","autoMerge":null}"#, None),
+        ("}", None),
+    ] {
+        let c: CreateItem = serde_json::from_str(&format!("{base}{tail}")).unwrap();
+        assert_eq!(c.auto_merge, want, "{tail}");
+    }
+    let op: Op = serde_json::from_str(r#"{"auto-merge":{"from":true,"to":false}}"#).unwrap();
+    assert_eq!(
+        op,
+        Op::AutoMerge {
+            from: Some(true),
+            to: Some(false)
+        }
+    );
+}
+
+#[test]
+fn auto_merge_default_wire() {
+    roundtrip!(SetAutoMergeDefault, SetAutoMergeDefault { on: true });
+    assert!(serde_json::from_str::<SetAutoMergeDefault>(r#"{"on":true,"x":1}"#).is_err());
+    assert!(serde_json::from_str::<SetAutoMergeDefault>(r#"{"on":"yes"}"#).is_err());
+    roundtrip!(
+        AutoMergeDefault,
+        AutoMergeDefault {
+            on: true,
+            changed_at: Some(Millis(5)),
+            changed_by: Some(Channel::CliHuman),
+        }
+    );
+    let bare = AutoMergeDefault {
+        on: false,
+        changed_at: None,
+        changed_by: None,
+    };
+    assert_eq!(serde_json::to_string(&bare).unwrap(), r#"{"on":false}"#);
+    roundtrip!(AutoMergeDefault, bare);
+    for own in [None, Some(false), Some(true)] {
+        roundtrip!(AutoMergeSetting, AutoMergeSetting { own, default: true });
+    }
+    roundtrip!(
+        Op,
+        Op::AutoMerge {
+            from: None,
+            to: Some(true)
+        }
+    );
+    roundtrip!(CommandKind, CommandKind::SetAutoMerge { on: None });
 }

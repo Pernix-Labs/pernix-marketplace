@@ -17,7 +17,7 @@ status: Status, title: string, description: string, project: string, repo: strin
 /**
  * None = default for the type (Spec: all three, R2.2).
  */
-autoApprove: Array<DocKind> | null, autoMerge: boolean, relatesTo: Array<string>, 
+autoApprove: Array<DocKind> | null, autoMerge?: boolean | null, relatesTo: Array<string>, 
 /**
  * Human quote when FM creates in Planned (T2).
  */

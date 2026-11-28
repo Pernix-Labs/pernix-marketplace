@@ -46,7 +46,10 @@ pub struct CreateItem {
     pub effort: Option<Effort>,
     /// None = default for the type (Spec: all three, R2.2).
     pub auto_approve: Option<DocSet>,
-    pub auto_merge: bool,
+    // Absent or null = Use default (auto-merge-default R1.1).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub auto_merge: Option<bool>,
     pub relates_to: Box<[ItemId]>,
     /// Human quote when FM creates in Planned (T2).
     pub quote: Option<Box<str>>,
@@ -115,8 +118,9 @@ pub enum CommandKind {
     SetAutoApprove {
         set: DocSet,
     },
+    // `None` = Use default.
     SetAutoMerge {
-        on: bool,
+        on: Option<bool>,
     },
     GrantMerge,
     RevokeMerge,

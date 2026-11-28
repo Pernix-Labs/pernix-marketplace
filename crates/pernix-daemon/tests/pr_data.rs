@@ -90,7 +90,7 @@ fn system_record_ci_checks_run_url_and_pr_url() {
         out.clear();
         let html: std::sync::Arc<str> = std::sync::Arc::from("<p>x</p>");
         let mut r = move |_: &str, _| std::sync::Arc::clone(&html);
-        core.item(id, &Actor::Human, &mut r, &mut out)
+        core.item(id, &Actor::Human, Channel::CliHuman, &mut r, &mut out)
             .expect("item read");
         serde_json::from_slice(&out).expect("item json")
     };

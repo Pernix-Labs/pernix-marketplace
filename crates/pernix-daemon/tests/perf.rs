@@ -203,7 +203,7 @@ fn budgets_over_300_items() {
             model: None,
             effort: None,
             auto_approve: None,
-            auto_merge: false,
+            auto_merge: None,
             relates_to: Box::new([]),
             quote: None,
             deps: None,
@@ -290,13 +290,13 @@ fn budgets_over_300_items() {
     assert!(entries.iter().all(|e| e["moves"].is_array()));
 
     let mut hit = render();
-    core.item(long, &Actor::Human, &mut hit, &mut body)
+    core.item(long, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
         .expect("item");
     let v: Value = serde_json::from_slice(&body).expect("item json");
     assert_eq!(v["prUrl"], "https://github.com/o/r/pull/7", "{v}");
     assert!(v["locks"].as_array().is_some_and(|l| !l.is_empty()), "{v}");
     let took = mean(20, || {
-        core.item(long, &Actor::Human, &mut hit, &mut body)
+        core.item(long, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
             .expect("item");
     });
     check(
@@ -410,7 +410,7 @@ fn reads_rows(core: &mut Core, long: ItemId) {
     run(core, long, "th", vec![(true, open)]);
     let mut body = Vec::new();
     let mut hit = render();
-    core.item(long, &Actor::Human, &mut hit, &mut body)
+    core.item(long, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
         .expect("item");
     let v: Value = serde_json::from_slice(&body).expect("item json");
     let th = v["threads"][0]["id"]
@@ -424,12 +424,12 @@ fn reads_rows(core: &mut Core, long: ItemId) {
         "ra",
         vec![(true, reply("a")), (true, reply("b"))],
     );
-    core.item(long, &Actor::Human, &mut hit, &mut body)
+    core.item(long, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
         .expect("item");
     let v: Value = serde_json::from_slice(&body).expect("item json");
     assert_eq!(v["threads"][0]["unread"], true, "{v}");
     let took = mean(20, || {
-        core.item(long, &Actor::Human, &mut hit, &mut body)
+        core.item(long, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
             .expect("item");
     });
     check(
@@ -549,13 +549,13 @@ fn tampered_rows(s: &Scratch, clock: &Arc<TestClock>, roots: &[Root], id: ItemId
     core.verify_seals();
     let mut body = Vec::new();
     let mut hit = render();
-    core.item(id, &Actor::Human, &mut hit, &mut body)
+    core.item(id, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
         .expect("item");
     let v: Value = serde_json::from_slice(&body).expect("item json");
     assert_eq!(v["seal"], "mismatch", "{v}");
     assert_eq!(v["tampered"].as_array().map_or(0, Vec::len), 10, "{v}");
     let took = mean(5, || {
-        core.item(id, &Actor::Human, &mut hit, &mut body)
+        core.item(id, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
             .expect("item");
     });
     check(
@@ -583,7 +583,7 @@ fn tampered_rows(s: &Scratch, clock: &Arc<TestClock>, roots: &[Root], id: ItemId
     let took = t.elapsed();
     check("restore, 10 paths", took, Duration::from_millis(500));
     drop(restored);
-    core.item(id, &Actor::Human, &mut hit, &mut body)
+    core.item(id, &Actor::Human, Channel::CliHuman, &mut hit, &mut body)
         .expect("item");
     let v: Value = serde_json::from_slice(&body).expect("item json");
     assert_eq!(v["seal"], "match", "{v}");

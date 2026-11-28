@@ -151,7 +151,7 @@ impl Env {
             model: None,
             effort: None,
             auto_approve: None,
-            auto_merge: false,
+            auto_merge: None,
             relates_to: Box::new([]),
             quote: None,
             deps: None,
@@ -215,7 +215,8 @@ fn bot() -> Actor {
 
 fn view(core: &mut Core, id: ItemId, viewer: &Actor) -> Value {
     let mut out = Vec::new();
-    core.item(id, viewer, &mut render(), &mut out).unwrap();
+    core.item(id, viewer, Channel::CliHuman, &mut render(), &mut out)
+        .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 

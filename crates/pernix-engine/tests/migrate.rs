@@ -472,7 +472,7 @@ fn native_holder_reports_changed() {
                 model: None,
                 effort: None,
                 auto_approve: None,
-                auto_merge: false,
+                auto_merge: None,
                 relates_to: Box::new([]),
                 quote: None,
                 deps: None,

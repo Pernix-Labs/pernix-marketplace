@@ -276,7 +276,7 @@ fn spec_defaults_auto_approve_all_and_auto_merge_off() {
     )
     .unwrap();
     assert_eq!(item.auto_approve, pernix_model::DocSet::ALL);
-    assert!(!item.auto_merge);
+    assert_eq!(item.auto_merge, None);
     assert!(item.docs.is_some());
     let one = create(
         create_args(ItemType::OneOff, Status::Draft),
@@ -605,4 +605,58 @@ mod create_with_deps_and_skips {
         let item = create(ok, key("c1"), &fm(), &ctx(&b)).unwrap();
         assert_eq!(item.skips, Skips::ALL);
     }
+}
+
+/// R1.1, R1.2: create without a value stores unset; with a value stores it, Spec only.
+#[test]
+fn create_unset_or_explicit() {
+    let board = VecBoard::default();
+    for (ty, given, want) in [
+        (ItemType::Spec, None, None),
+        (ItemType::Spec, Some(true), Some(true)),
+        (ItemType::Spec, Some(false), Some(false)),
+        (ItemType::OneOff, None, None),
+        (ItemType::OneOff, Some(true), None),
+        (ItemType::OneOff, Some(false), None),
+    ] {
+        let mut c = create_args(ty, Status::Draft);
+        c.auto_merge = given;
+        let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
+        assert_eq!(item.auto_merge, want, "{ty:?} {given:?}");
+    }
+}
+
+/// D4: an explicit Spec value records `auto-merge` from unset right after `Created`, same key.
+#[test]
+fn create_explicit_records_event() {
+    use pernix_model::Op;
+    let board = VecBoard::default();
+    for v in [true, false] {
+        let mut c = create_args(ItemType::Spec, Status::Draft);
+        c.auto_merge = Some(v);
+        let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
+        let h = item.history.as_slice();
+        assert_eq!(h.len(), 2);
+        assert!(matches!(h[0].op, Op::Created { .. }));
+        assert_eq!(
+            h[1].op,
+            Op::AutoMerge {
+                from: None,
+                to: Some(v)
+            }
+        );
+        assert_eq!((&h[1].key, h[1].fingerprint), (&h[0].key, h[0].fingerprint));
+    }
+    let item = create(
+        create_args(ItemType::Spec, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert_eq!(item.history.len(), 1, "unset records nothing");
+    let mut one = create_args(ItemType::OneOff, Status::Draft);
+    one.auto_merge = Some(true);
+    let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
+    assert_eq!(item.history.len(), 1, "One-Off ignores the value");
 }

@@ -544,29 +544,27 @@ fn tree_of(s: &Scratch, dir: &Path, rev: &str, rel: &str) -> String {
         .to_owned()
 }
 
-/// `b` after the sync that brought the unknown approval: nothing reported, written, quarantined,
-/// pushed or committed because of it; the index still lists the item without an error.
+/// `b` after the sync that brought the unknown approval: `load` fails as `Corrupt` at
+/// `state.json`, and the item is read-side only (`unchanged_by_sync`).
 fn read_only(s: &Scratch, bare: &Path, b: &mut Repo, out: &pernix_store::Outcome, rel: &str) {
-    read_only_at(s, bare, b, out, rel, &["state.json"]);
+    match b.load(item(1).id) {
+        Err(StoreError::Corrupt { path, .. }) => assert!(path.ends_with("state.json"), "{path:?}"),
+        other => panic!("{other:?}"),
+    }
+    unchanged_by_sync(s, bare, b, out, rel);
 }
 
-/// `read_only` with `load` failing as `Corrupt` at one of `corrupt` (file names in the item dir).
-fn read_only_at(
+/// `b` after a sync that brought item 1 from another clone: nothing reported, written,
+/// quarantined, pushed or committed because of it; the index lists the item without an error.
+fn unchanged_by_sync(
     s: &Scratch,
     bare: &Path,
     b: &mut Repo,
     out: &pernix_store::Outcome,
     rel: &str,
-    corrupt: &[&str],
 ) {
     let id = item(1).id;
     assert!(out.reports.is_empty(), "{out:?}");
-    match b.load(id) {
-        Err(StoreError::Corrupt { path, .. }) => {
-            assert!(corrupt.iter().any(|f| path.ends_with(f)), "{path:?}")
-        }
-        other => panic!("{other:?}"),
-    }
     let (ix, errs) = pernix_store::Index::scan(&[&*b]);
     assert!(errs.is_empty(), "{errs:?}");
     let e = ix.get(ix.index(id).expect("indexed"));
@@ -658,7 +656,7 @@ fn unknown_approval_from_remote_is_read_only() {
 fn auto_merge_item() -> Item {
     use pernix_model::{ActorRef, Channel, Op};
     let mut i = item(1);
-    i.auto_merge = true;
+    i.auto_merge = Some(true);
     i.history.append(
         Millis(6),
         ActorRef::Human,
@@ -666,8 +664,8 @@ fn auto_merge_item() -> Item {
         pernix_model::text::parse_idem_key("auto-merge-1").unwrap(),
         0,
         Op::AutoMerge {
-            from: false,
-            to: true,
+            from: Some(false),
+            to: Some(true),
         },
     );
     i
@@ -710,15 +708,12 @@ fn push_newer_auto_merge(s: &Scratch, bare: &Path, name: &str, unset: bool) -> (
     (rel, sha)
 }
 
-/// R9.1, D13 probe: a daemon on this store code treats an item from a newer clone with unset
-/// Auto Merge (no `autoMerge:` key) or a tri-state `auto-merge` history line read-side only,
-/// whether the item is new to it or already synced, and a diverged merge keeps the remote's item
-/// dir byte for byte.
+/// R9.1 after D13a (the task 1 probe, flipped): an item from another clone with unset Auto Merge
+/// (no `autoMerge:` key) or a tri-state `auto-merge` history line loads, whether the item is new
+/// to B or already synced, writes nothing, and a diverged merge keeps the remote's item dir.
 #[test]
-fn newer_auto_merge_from_remote_is_read_only() {
+fn tri_state_from_remote_loads() {
     for unset in [true, false] {
-        let corrupt: &[&str] = &["item.md", "history.jsonl"];
-
         // Item new on B.
         let s = Scratch::new();
         let bare = s.bare("remote.git");
@@ -731,7 +726,8 @@ fn newer_auto_merge_from_remote_is_read_only() {
         a.sync(Millis(3)).unwrap();
         let (rel, _) = push_newer_auto_merge(&s, &bare, "c", unset);
         let out = b.sync(Millis(400_000)).unwrap();
-        read_only_at(&s, &bare, &mut b, &out, &rel, corrupt);
+        loads_tri_state(&mut b, unset);
+        unchanged_by_sync(&s, &bare, &mut b, &out, &rel);
 
         // Item already synced to B before the edit.
         let s = Scratch::new();
@@ -746,7 +742,8 @@ fn newer_auto_merge_from_remote_is_read_only() {
         assert!(b.load(item(1).id).is_ok());
         let (rel, _) = push_newer_auto_merge(&s, &bare, "c", unset);
         let out = b.sync(Millis(400_000)).unwrap();
-        read_only_at(&s, &bare, &mut b, &out, &rel, corrupt);
+        loads_tri_state(&mut b, unset);
+        unchanged_by_sync(&s, &bare, &mut b, &out, &rel);
 
         // B diverged: its own commit, then the merge keeps the remote's item dir.
         let mut i2 = item(2);
@@ -779,5 +776,87 @@ fn newer_auto_merge_from_remote_is_read_only() {
         assert_eq!(s.ok(&data, &["status", "--porcelain"]), "");
         assert!(!s.ok(&data, &["ls-files"]).contains("quarantine.jsonl"));
         assert!(b.load(i2.id).is_ok());
+        loads_tri_state(&mut b, unset);
     }
+}
+
+/// Item 1 as `push_newer_auto_merge` left it: unset, or On with a `from: null` history line.
+fn loads_tri_state(b: &mut Repo, unset: bool) {
+    use pernix_model::Op;
+    let i = b.load(item(1).id).expect("loads");
+    let last = i.history.as_slice().iter().rev().find_map(|e| match e.op {
+        Op::AutoMerge { from, to } => Some((from, to)),
+        _ => None,
+    });
+    if unset {
+        assert_eq!(i.auto_merge, None);
+        assert_eq!(last, Some((Some(false), Some(true))));
+    } else {
+        assert_eq!(i.auto_merge, Some(true));
+        assert_eq!(last, Some((None, Some(true))));
+    }
+}
+
+/// Spec items set Off by the rules: by `SetAutoMerge` (item 1) and by create with `autoMerge:
+/// false` (item 2). Both carry an `auto-merge` event (D4).
+fn explicit_off_items() -> [Item; 2] {
+    use pernix_model::CommandKind;
+    let mut set = item(1);
+    let b = rules::VecBoard::of(&[&set]);
+    let kind = CommandKind::SetAutoMerge { on: Some(false) };
+    pernix_rules::apply(
+        &mut set,
+        rules::cmd("off", kind),
+        &rules::H,
+        &rules::ctx(&b),
+    )
+    .unwrap();
+    let mut c = rules::create_args(ItemType::Spec, Status::Planned);
+    c.auto_merge = Some(false);
+    let b = rules::VecBoard::default();
+    let mut created =
+        pernix_rules::create(c, rules::key("c2"), &rules::H, &rules::ctx(&b)).unwrap();
+    created.id = rules::id(2);
+    [set, created]
+}
+
+fn assert_off(repo: &mut Repo, ids: &[pernix_model::ItemId], at: &str) {
+    for id in ids {
+        assert_eq!(repo.load(*id).unwrap().auto_merge, Some(false), "{at} {id}");
+    }
+}
+
+/// R1.3, R8.1 (ruling point 1): an explicit Off never loads as unset: after save/load, on clone
+/// B after A -> remote -> B, and back on A after B edits the title and syncs.
+#[test]
+fn explicit_off_never_loads_unset() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let mut a = open(&s, &a_main, true, 0);
+    let items = explicit_off_items();
+    let ids: Vec<_> = items.iter().map(|i| i.id).collect();
+    for i in &items {
+        assert_eq!(i.auto_merge, Some(false));
+        a.create(i, Millis(1)).unwrap();
+    }
+    assert_off(&mut a, &ids, "A save/load");
+    a.sync(Millis(2)).unwrap();
+
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, true, 3);
+    b.sync(Millis(4)).unwrap();
+    assert_off(&mut b, &ids, "B after sync");
+    for id in &ids {
+        let mut i = b.load(*id).unwrap();
+        i.title = "Edited on B".into();
+        b.save(&i, Millis(5)).unwrap();
+    }
+    b.sync(Millis(400_000)).unwrap();
+
+    a.sync(Millis(800_000)).unwrap();
+    for id in &ids {
+        assert_eq!(&*a.load(*id).unwrap().title, "Edited on B");
+    }
+    assert_off(&mut a, &ids, "A after B's edit");
 }

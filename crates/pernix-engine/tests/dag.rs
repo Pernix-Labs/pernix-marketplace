@@ -168,7 +168,7 @@ fn new_item(ty: ItemType) -> CreateItem {
         model: None,
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: None,
         deps: None,
@@ -279,8 +279,14 @@ fn spec(core: &mut Core, k: &str, tasks: &str) -> ItemId {
 
 fn item(core: &mut Core, id: ItemId) -> Value {
     let mut out = Vec::new();
-    core.item(id, &Actor::Human, &mut render(), &mut out)
-        .unwrap();
+    core.item(
+        id,
+        &Actor::Human,
+        Channel::CliHuman,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 

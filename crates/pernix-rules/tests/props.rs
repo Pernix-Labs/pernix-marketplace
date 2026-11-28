@@ -216,7 +216,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 .fold(DocSet::NONE, |s, (_, d)| s.with(d)),
         },
         12 => C::SetAutoMerge {
-            on: p.is_multiple_of(2),
+            on: [None, Some(false), Some(true)][usize::from(p % 3)],
         },
         13 => C::GrantMerge,
         14 => C::RevokeMerge,

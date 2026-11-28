@@ -320,7 +320,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       case "set-auto-approve":
         return save({ ...v, autoApprove: b.set });
       case "set-auto-merge":
-        return save({ ...v, autoMerge: b.on });
+        return save({ ...v, autoMerge: b.on ?? false });
       case "grant-merge":
         return save({
           ...v,

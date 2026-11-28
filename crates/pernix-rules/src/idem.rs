@@ -228,6 +228,11 @@ impl Fingerprint for NewDependency {
 
 /// Appends optional fields added after a command shipped. All absent writes nothing, so
 /// fingerprints stored before the fields existed keep matching (pinned vectors).
+/// Auto Merge tri-state tag: None / false / true = 0 / 1 / 2 (auto-merge-default C2).
+fn tri(v: Option<bool>) -> u8 {
+    v.map_or(0, |b| 1 + u8::from(b))
+}
+
 fn put_added(h: &mut Fnv, present: bool, write: impl FnOnce(&mut Fnv)) {
     if present {
         write(h.tag(1));
@@ -380,7 +385,7 @@ impl Fingerprint for CreateItem {
             .put(&self.model)
             .put(&self.effort)
             .put(&self.auto_approve)
-            .put(&self.auto_merge)
+            .tag(tri(self.auto_merge))
             .put(&self.relates_to)
             .put(&self.quote);
         // `deps: []` and no skips mean absent, so a retry may send or omit them (R13.3).
@@ -493,7 +498,7 @@ impl Fingerprint for CommandKind {
             C::RemoveDependency { target } => h.tag(9).put(target),
             C::SetSkips { skips, reason } => h.tag(10).put(skips).put(reason),
             C::SetAutoApprove { set } => h.tag(11).put(set),
-            C::SetAutoMerge { on } => h.tag(12).put(on),
+            C::SetAutoMerge { on } => h.tag(12).tag(tri(*on)),
             C::GrantMerge => h.tag(13),
             C::RevokeMerge => h.tag(14),
             C::AddAttachment(a) => h.tag(15).put(a),

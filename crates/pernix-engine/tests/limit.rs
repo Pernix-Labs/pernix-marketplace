@@ -175,7 +175,7 @@ fn create(core: &mut Core, k: &str, ty: ItemType, repo: &str) -> ItemId {
         model: parse_model_name("opus-5.5").ok(),
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: None,
         deps: None,
@@ -393,7 +393,8 @@ fn board_moves(core: &mut Core, id: ItemId, viewer: &Actor) -> serde_json::Value
 
 fn item_view(core: &mut Core, id: ItemId, viewer: &Actor) -> serde_json::Value {
     let mut out = Vec::new();
-    core.item(id, viewer, &mut render(), &mut out).unwrap();
+    core.item(id, viewer, Channel::CliHuman, &mut render(), &mut out)
+        .unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 

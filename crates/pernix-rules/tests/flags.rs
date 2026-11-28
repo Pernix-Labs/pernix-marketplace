@@ -176,9 +176,12 @@ fn merge_permission_waits_on_human() {
     item.pr.as_mut().unwrap().permission = None;
     let want = Some((FlagReason::MergePermission, Millis(61)));
     assert_eq!(get(&item, FlagKind::WaitingHuman), want);
-    item.auto_merge = true;
+    // Auto Merge is Spec only (auto-merge-default R3.2).
+    item.ty = ItemType::Spec;
+    item.auto_merge = Some(true);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None);
-    item.auto_merge = false;
+    item.ty = ItemType::OneOff;
+    item.auto_merge = None;
     code_fail(&mut item);
     assert_eq!(get(&item, FlagKind::WaitingHuman), None); // QA not passed
     item.skips = Skips::NONE.with(Stage::Qa);
@@ -472,4 +475,25 @@ fn dag_cap_waiting_foreman() {
         c.escalated = None;
     }
     assert_eq!(get(&i, FlagKind::WaitingForeman), None);
+}
+
+/// R3.4, R4.2: the merge-permission flag follows `own ?? default`, Spec only.
+#[test]
+fn merge_permission_follows_resolved() {
+    for ty in [ItemType::Spec, ItemType::OneOff] {
+        for own in [None, Some(false), Some(true)] {
+            for default in [false, true] {
+                let mut item = fixture(ty, Status::Pr);
+                item.pr.as_mut().unwrap().permission = None;
+                item.auto_merge = own;
+                let mut b = VecBoard::of(&[&item]);
+                b.auto_merge_default = default;
+                let waits = run(&item, &b, &quiet())
+                    .get(FlagKind::WaitingHuman)
+                    .is_some_and(|f| f.reason == FlagReason::MergePermission);
+                let resolved = ty == ItemType::Spec && own.unwrap_or(default);
+                assert_eq!(waits, !resolved, "{ty:?} {own:?} {default}");
+            }
+        }
+    }
 }

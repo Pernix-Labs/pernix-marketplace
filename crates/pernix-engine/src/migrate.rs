@@ -350,7 +350,7 @@ pub fn build(
         deps: Vec::new(),
         skips: Skips::NONE,
         auto_approve: if spec { DocSet::ALL } else { DocSet::NONE },
-        auto_merge: false,
+        auto_merge: None,
         docs,
         branch: None,
         head: None,

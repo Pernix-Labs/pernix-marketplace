@@ -303,12 +303,39 @@ fn merge_readiness() {
     let r = merge_ready(&i, &b).unwrap_err();
     assert_eq!(r.failed.len(), 5);
     assert_eq!(r.primary, PreFailure::CiNotGreen);
-    // Auto Merge implies permission (R8.10).
-    i.auto_merge = true;
+    // Auto Merge implies permission (R8.10); Spec only (auto-merge-default R3.2).
+    i.ty = ItemType::Spec;
+    i.auto_merge = Some(true);
     assert!(
         !merge_ready(&i, &b)
             .unwrap_err()
             .failed
             .contains(Pre::MergePermission)
     );
+}
+
+/// R3.4, R4.1-R4.3: T14 `MergePermission` follows `own ?? default`; no other precondition moves.
+#[test]
+fn t14_follows_resolved_only() {
+    for ty in [ItemType::Spec, ItemType::OneOff] {
+        for own in [None, Some(false), Some(true)] {
+            for default in [false, true] {
+                let mut i = fixture(ty, Status::Pr);
+                let pr = i.pr.as_mut().unwrap();
+                pr.merged = None;
+                pr.permission = None;
+                pr.ci = Ci::Red(RedCause::Own);
+                i.auto_merge = own;
+                let mut b = board_with(&i, &[]);
+                b.auto_merge_default = default;
+                let failed = merge_ready(&i, &b).unwrap_err().failed;
+                let resolved = ty == ItemType::Spec && own.unwrap_or(default);
+                let mut want = PreSet::of(Pre::CiGreen);
+                if !resolved {
+                    want = want.with(Pre::MergePermission);
+                }
+                assert_eq!(failed, want, "{ty:?} {own:?} {default}");
+            }
+        }
+    }
 }

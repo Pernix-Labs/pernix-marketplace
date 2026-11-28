@@ -70,7 +70,7 @@ function createsFromBody(fake: Fake, views = new Map<string, View>()) {
       model: b.model,
       effort: b.effort,
       autoApprove: b.autoApprove ?? [],
-      autoMerge: b.autoMerge,
+      autoMerge: b.autoMerge ?? false,
       relatesTo: b.relatesTo,
     });
     views.set(id, v);

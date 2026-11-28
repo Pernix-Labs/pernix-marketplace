@@ -163,7 +163,7 @@ fn create_as(core: &mut Core, k: &str, status: Status) -> ItemId {
         model: parse_model_name("opus-5.5").ok(),
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: None,
         deps: None,

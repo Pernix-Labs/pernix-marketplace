@@ -11,11 +11,12 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
-    AgentMatrixView, Applied, Board, BoardEntry, BoardQuery, CmdTag, Error, ErrorDetail, EventView,
-    EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
-    Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
-    RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
-    SetLimit, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    AgentMatrixView, Applied, AutoMergeDefault, Board, BoardEntry, BoardQuery, CmdTag, Error,
+    ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest,
+    LoginsRequest, MarkRead, Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark,
+    RenderRequest, Rendered, RepoRequest, Restored, Revoked, SealChanges, SearchHits,
+    SessionExchange, SessionToken, SetAutoMergeDefault, SetLimit, Staged, SystemStatus, TasksCheck,
+    WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -40,6 +41,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         LoginRequest,
         LoginsRequest,
         SetLimit,
+        SetAutoMergeDefault,
         CreateItem,
         CommandKind,
         Health<'static>,
@@ -69,6 +71,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ReadMark,
         AgentMatrixView<'static>,
         TasksCheck,
+        AutoMergeDefault,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -294,6 +297,19 @@ const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
     ),
     // Doorbell R7.5, R9.1: `WatchAck.mail`.
     ("WatchAck.ts", "mail: Array<string>", None),
+    // auto-merge-default D2, C1: Auto Merge widens to tri-state (`null` = Use default).
+    (
+        "Op.ts",
+        "} } | { \"auto-merge\": { from: boolean",
+        Some("} } | { \"auto-merge\": { from: boolean | null"),
+    ),
+    ("Op.ts", "to: boolean", Some("to: boolean | null")),
+    ("CommandKind.ts", "on: boolean", Some("on: boolean | null")),
+    (
+        "CreateItem.ts",
+        "autoMerge: boolean",
+        Some("autoMerge?: boolean | null"),
+    ),
 ];
 
 /// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
@@ -377,9 +393,22 @@ fn generated_types_additive() {
     // spec-engine C7: `ItemView.dag?` and the TS-exported DAG views (task 4).
     let item = new.get("ItemView.ts").expect("ItemView.ts");
     assert!(
-        item.iter().any(|l| l.ends_with(" dag?: DagView, };")),
+        item.iter().any(|l| l.contains(" dag?: DagView, ")),
         "{item:?}"
     );
+    // auto-merge-default C1: `ItemView.autoMergeSetting?` appended, and its three new types.
+    assert!(
+        item.iter()
+            .any(|l| l.ends_with(" dag?: DagView, autoMergeSetting?: AutoMergeSetting, };")),
+        "{item:?}"
+    );
+    for name in [
+        "AutoMergeSetting.ts",
+        "AutoMergeDefault.ts",
+        "SetAutoMergeDefault.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     for name in [
         "DagView.ts",
         "DagCoordView.ts",

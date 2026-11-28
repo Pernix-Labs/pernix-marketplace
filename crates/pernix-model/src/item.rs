@@ -37,7 +37,8 @@ pub struct Item {
     pub skips: Skips,
     /// Spec only.
     pub auto_approve: DocSet,
-    pub auto_merge: bool,
+    /// Spec only. None = Use default (auto-merge-default D1).
+    pub auto_merge: Option<bool>,
     /// Spec only, indexed by `DocKind`. Boxed so a One-Off pays 8 B.
     pub docs: Option<Box<[DocState; 3]>>,
     pub branch: Option<Box<str>>,
@@ -60,6 +61,13 @@ pub struct Item {
     pub start_request: Option<StartRequest>,
     /// Spec DAG, None until materialized. Boxed: 8 B on items without one.
     pub dag: Option<Box<Dag>>,
+}
+
+impl Item {
+    /// Own value, else `default`; One-Off is always false (auto-merge-default D5).
+    pub fn auto_merge_resolved(&self, default: bool) -> bool {
+        self.ty == ItemType::Spec && self.auto_merge.unwrap_or(default)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

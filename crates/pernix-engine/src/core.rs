@@ -19,8 +19,8 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, LineRange, MediaType, Millis, ModelName, Observations, Op, PostId, Role,
-    RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
+    IdemKey, Item, ItemId, ItemType, LineRange, MediaType, Millis, ModelName, Observations, Op,
+    PostId, Role, RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -573,6 +573,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             let Some(ix) = self.index.index(id) else {
                 continue;
@@ -795,6 +796,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
@@ -921,6 +923,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -943,7 +946,7 @@ impl Core {
                 ..usize::try_from(applied.first_seq.saturating_sub(1))
                     .unwrap_or(0)
                     .saturating_add(usize::from(applied.count));
-            self.write_applied(slot, &item, range, None, true, actor, render, out);
+            self.write_applied(slot, &item, range, None, true, actor, channel, render, out);
             return Ok(());
         }
         let repo = self.repos[slot]
@@ -979,6 +982,7 @@ impl Core {
             Some(&poss),
             false,
             actor,
+            channel,
             render,
             out,
         );
@@ -998,6 +1002,7 @@ impl Core {
             index: &self.index,
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
+            auto_merge_default: self.auto_merge_default(),
         };
         let e = self
             .index
@@ -1051,6 +1056,7 @@ impl Core {
         poss: Option<&[u64]>,
         replayed: bool,
         viewer: &Actor,
+        channel: Channel,
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) {
@@ -1066,7 +1072,7 @@ impl Core {
             })
             .collect();
         let texts = self.texts(slot, item, viewer, render);
-        let v = self.item_view(item, viewer, &texts);
+        let v = self.item_view(item, viewer, &texts, channel);
         json!(
             wire::Applied {
                 item: item.id,
@@ -1105,7 +1111,7 @@ impl Core {
                 .iter()
                 .take_while(|e| e.key == key)
                 .count();
-            self.write_applied(slot, &item, 0..n, None, true, actor, render, out);
+            self.write_applied(slot, &item, 0..n, None, true, actor, channel, render, out);
             return Ok(id);
         }
         let slot = self
@@ -1124,6 +1130,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(None),
+                auto_merge_default: self.auto_merge_default(),
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1152,7 +1159,17 @@ impl Core {
         self.watch.auto(&item, 0, actor, now);
         let poss = self.publish(&item, 0);
         let len = item.history.len();
-        self.write_applied(slot, &item, 0..len, Some(&poss), false, actor, render, out);
+        self.write_applied(
+            slot,
+            &item,
+            0..len,
+            Some(&poss),
+            false,
+            actor,
+            channel,
+            render,
+            out,
+        );
         Ok(item.id)
     }
 
@@ -1418,6 +1435,7 @@ impl Core {
                     index: &self.index,
                     matrix: &self.matrix,
                     in_progress: self.in_progress_for(None),
+                    auto_merge_default: self.auto_merge_default(),
                 },
                 Arc::clone(&self.matrix),
                 self.lease_only().collect(),
@@ -1490,12 +1508,13 @@ impl Core {
         &mut self,
         id: ItemId,
         viewer: &Actor,
+        channel: Channel,
         render: Render<'_>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
         let (slot, item) = self.load(id)?;
         let texts = self.texts(slot, &item, viewer, render);
-        let v = self.item_view(&item, viewer, &texts);
+        let v = self.item_view(&item, viewer, &texts, channel);
         json!(v, out);
         Ok(())
     }
@@ -1565,6 +1584,7 @@ impl Core {
             index: &self.index,
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
+            auto_merge_default: self.auto_merge_default(),
         };
         Texts {
             description,
@@ -1575,7 +1595,19 @@ impl Core {
         }
     }
 
-    fn item_view<'a>(&'a self, item: &'a Item, viewer: &Actor, t: &'a Texts) -> ItemView<'a> {
+    /// Auto Merge default for unset Spec items; fixed off until the stored default lands.
+    pub fn auto_merge_default(&self) -> bool {
+        false
+    }
+
+    fn item_view<'a>(
+        &'a self,
+        item: &'a Item,
+        viewer: &Actor,
+        t: &'a Texts,
+        channel: Channel,
+    ) -> ItemView<'a> {
+        let default = self.auto_merge_default();
         let av = |r| actor_view(item, r);
         let entry = self.index.index(item.id).map(|ix| self.index.get(ix));
         let mut posts = t.posts.iter();
@@ -1625,7 +1657,7 @@ impl Core {
             deps: Cow::Borrowed(&item.deps),
             skips: item.skips,
             auto_approve: item.auto_approve,
-            auto_merge: item.auto_merge,
+            auto_merge: item.auto_merge_resolved(default),
             docs: item.docs.as_deref().map(Cow::Borrowed),
             branch: item.branch.as_deref(),
             head: item.head,
@@ -1820,6 +1852,13 @@ impl Core {
                 restart: r.restart,
             }),
             dag: crate::dag::dag_view(item),
+            // D9: the own value and the default reach the UI listener only.
+            auto_merge_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
+                wire::AutoMergeSetting {
+                    own: item.auto_merge,
+                    default,
+                },
+            ),
         }
     }
 
@@ -2368,6 +2407,7 @@ impl Core {
                 index: &self.index,
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
+                auto_merge_default: self.auto_merge_default(),
             };
             if let Some(d) = self.derived.get_mut(&id) {
                 d.flags = pernix_rules::flags(&item, &board, &o, self.limit, now);

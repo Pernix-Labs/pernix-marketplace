@@ -468,7 +468,7 @@ pub fn store_core(
             model: None,
             effort: None,
             auto_approve: None,
-            auto_merge: false,
+            auto_merge: None,
             relates_to: Box::new([]),
             quote: None,
             deps: None,

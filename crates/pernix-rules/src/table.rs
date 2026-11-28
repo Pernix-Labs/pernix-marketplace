@@ -779,7 +779,7 @@ mod tests {
             deps: Vec::new(),
             skips: Skips::NONE,
             auto_approve: pernix_model::DocSet::NONE,
-            auto_merge: false,
+            auto_merge: None,
             docs: None,
             branch: None,
             head: None,

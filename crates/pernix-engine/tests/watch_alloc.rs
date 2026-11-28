@@ -131,7 +131,7 @@ fn core(s: &Scratch) -> (Core, ItemId) {
         model: None,
         effort: None,
         auto_approve: None,
-        auto_merge: false,
+        auto_merge: None,
         relates_to: Box::new([]),
         quote: None,
         deps: None,

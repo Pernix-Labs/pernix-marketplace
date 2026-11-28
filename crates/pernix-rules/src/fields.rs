@@ -175,14 +175,9 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 if from != set {
                     st.push(item, Op::AutoApprove { from, to: set });
                 }
-                if core::mem::replace(&mut item.auto_merge, false) {
-                    st.push(
-                        item,
-                        Op::AutoMerge {
-                            from: true,
-                            to: false,
-                        },
-                    );
+                let from = item.auto_merge.take();
+                if from.is_some() {
+                    st.push(item, Op::AutoMerge { from, to: None });
                 }
             }
             return;
