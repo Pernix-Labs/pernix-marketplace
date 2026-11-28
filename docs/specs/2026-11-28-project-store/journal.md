@@ -73,3 +73,6 @@ run: run_2468c360b7c9
 - 2026-11-28T22:32:04Z closeout — closeout.md + docs/architecture/project-store.md at db4d6d90; tasks.md completedAt 2026-11-28T22:32:04Z
 - 2026-11-28T22:32:30Z note — review round 1: independent assisted-review worker task_19a32f4f763a
 - 2026-11-28T22:42:50Z note — review 1: 0 blocking, 11 should-fix, 9 nit; fix F1-F8,F10,F11,F13-F17,F20(help/doc); record F12,F18,F19,F20 rest; F9: tasks.md boxes ticked by coordinator
+- 2026-11-28T23:14:34Z note — review 1 rework done 122b3290..b7557852: workspace 2067 passed 0 failed; gen-ts no change; web green, entry 40923 B; CLI history pages 20 rows (route default 50, max 200)
+- 2026-11-28T23:30:07Z note — review 2 (final): 0 blocking, 1 should-fix (history byte bound), 8 nit; rework F1-F6 (F6 socket only), F9; F7, F8, RepoRow.path to follow-ups; no third review round
+- 2026-11-28T23:50:48Z note — review 2 rework done 8c6e7971..2898c14b: workspace 2072 passed 0 failed 5 ignored (pre-existing); gen-ts no change; web green, entry 40923/40960; review rounds closed
