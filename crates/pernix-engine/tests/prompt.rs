@@ -18,7 +18,8 @@ fn spec_start_prompt_is_coordinator() {
     let want = format!(
         "You are the coordinator (assignee) of Pernix Spec item {id}: Fixture item\n\
          Read it:   pernix item show {id}\n\
-         Watch it:  pernix watch\n\
+         Skill:     pernix-coordinator\n\
+         Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
          Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
          Role: coordinate. Start architects and workers through Orca orchestration, review their work, attach and submit the docs they write (pernix doc upload, pernix doc submit). Never write Requirements, Design or Tasks yourself.\n\
          Architect brief:  pernix spec render --phase requirements|design|dag|closeout --spec-dir <dir> [--goal <text>]\n\
@@ -49,7 +50,8 @@ fn one_off_prompt_unchanged() {
     let want = format!(
         "You are the assignee of Pernix item {id} (one-off): Fixture item\n\
          Read it:   pernix item show {id}\n\
-         Watch it:  pernix watch\n\
+         Skill:     pernix\n\
+         Doorbell:  when an Orca message from pernix arrives, run pernix watch --drain. Never start a long-running watch.\n\
          Prefix every pernix call with: PERNIX_AGENT=claude PERNIX_MODEL=opus-5.5\n\
          Do the work the description asks. Record progress through pernix commands, never by editing .pernix/.\n"
     );
