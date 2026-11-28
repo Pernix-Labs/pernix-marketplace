@@ -27,6 +27,9 @@ pub(crate) const SEAL: &str = "seal";
 pub(crate) const ITEMS_DIR: &str = "items";
 pub(crate) const QUARANTINE_DIR: &str = "quarantine";
 pub(crate) const QUARANTINE_MANIFEST: &str = "quarantine.jsonl";
+/// `<login>/project/events.jsonl` (project-store D2): no project key in the path (R5.8).
+pub(crate) const PROJECT_DIR: &str = "project";
+pub(crate) const PROJECT_EVENTS: &str = "events.jsonl";
 
 /// Prefix of store temp files; deleted at open (D16).
 pub(crate) const TMP_PREFIX: &str = ".~px";
@@ -100,6 +103,11 @@ pub(crate) fn thread_path(login: &str, id: ItemId, th: ThreadId) -> String {
 /// `<login>/quarantine/<32 hex>.bin`; `hex` is the first 32 hex chars of the SHA-256.
 pub(crate) fn quarantine_blob(login: &str, hex: &str) -> String {
     format!("{login}/{QUARANTINE_DIR}/{hex}.bin")
+}
+
+/// `<login>/project/events.jsonl`.
+pub(crate) fn project_events(login: &str) -> String {
+    format!("{login}/{PROJECT_DIR}/{PROJECT_EVENTS}")
 }
 
 /// `<login>/quarantine.jsonl`.

@@ -1,0 +1,270 @@
+//! Project-store D2: `<login>/project/events.jsonl` load, append and two-clone merge (R5).
+
+#[allow(dead_code)]
+mod support;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use pernix_model::text::{parse_idem_key, parse_project_key};
+use pernix_model::{
+    Actor, ContextTarget, ItemId, Millis, ProjectEvent, ProjectEventId, ProjectOp, RulingSource,
+};
+use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
+use support::testutil::Scratch;
+
+const FIXTURE: &str = include_str!("fixtures/project/events.jsonl");
+const REL: &str = "alice/project/events.jsonl";
+
+/// Push allowed to the scratch remote.
+struct Push;
+impl PushPolicy for Push {
+    fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
+        true
+    }
+}
+
+fn open(s: &Scratch, main: &Path, now: i64) -> Repo {
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Push,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    let (repo, errs) = Repo::open(&o, Millis(now)).unwrap();
+    assert!(errs.is_empty(), "{errs:?}");
+    repo
+}
+
+fn pe(n: u8) -> ProjectEventId {
+    ProjectEventId::from_raw([0, 0, 0, 0xa0, n])
+}
+
+fn ev(n: u8, project: &str, op: ProjectOp) -> ProjectEvent {
+    ProjectEvent {
+        id: pe(n),
+        k: parse_idem_key(&format!("k-{n}")).unwrap(),
+        at: Millis(1_764_352_800_000 + i64::from(n) * 1000),
+        by: Actor::Human,
+        project: parse_project_key(project).unwrap(),
+        op,
+        origin: None,
+    }
+}
+
+fn ruling(n: u8, quote: &str) -> ProjectEvent {
+    ev(
+        n,
+        "pernix-marketplace",
+        ProjectOp::Ruling {
+            quote: quote.into(),
+            given: Millis(1_763_856_000_000),
+            source: RulingSource::Verbal,
+            item: Some(ItemId::from_raw([0, 0, 0, 0, 1])),
+        },
+    )
+}
+
+fn context(n: u8, path: &str) -> ProjectEvent {
+    ev(
+        n,
+        "pernix-marketplace",
+        ProjectOp::Context {
+            target: ContextTarget::Path(path.into()),
+            why: "notes".into(),
+        },
+    )
+}
+
+fn charter(n: u8, v: u32, base: Option<ProjectEventId>, text: &str) -> ProjectEvent {
+    ev(
+        n,
+        "pernix-marketplace",
+        ProjectOp::Charter {
+            v,
+            base,
+            resolves: Box::new([]),
+            text: text.into(),
+        },
+    )
+}
+
+fn file(r: &Repo) -> PathBuf {
+    r.data_dir().join(REL)
+}
+
+fn ids(r: &Repo) -> BTreeSet<ProjectEventId> {
+    r.project_events().unwrap().iter().map(|e| e.id).collect()
+}
+
+/// A (with item data pushed to `origin`) and B, a clone of the same remote, both login alice.
+fn two_clones(s: &Scratch) -> (Repo, Repo) {
+    let bare = s.bare("remote.git");
+    let a_main = s.repo("a");
+    s.ok(
+        &a_main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    s.ok(&a_main, &["push", "-q", "origin", "main"]);
+    let mut a = open(s, &a_main, 0);
+    a.append_project(&context(1, "docs/base.md"), Millis(1))
+        .unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(s, &b_main, 3);
+    b.sync(Millis(4)).unwrap();
+    assert_eq!(ids(&b), BTreeSet::from([pe(1)]));
+    (a, b)
+}
+
+/// Both sides wrote, then A pushes, B merges and pushes, A fetches. Nothing reported or
+/// quarantined, both files hold the same lines.
+fn sync_both(s: &Scratch, a: &mut Repo, b: &mut Repo) {
+    for (r, now) in [(&mut *a, 400_000), (&mut *b, 400_000)] {
+        let out = r.sync(Millis(now)).unwrap();
+        assert!(out.reports.is_empty(), "{out:?}");
+    }
+    let out = a.sync(Millis(800_000)).unwrap();
+    assert!(out.reports.is_empty(), "{out:?}");
+    for r in [&*a, &*b] {
+        let data = r.data_dir();
+        assert!(
+            !s.ok(data, &["ls-files"]).contains("quarantine"),
+            "quarantined"
+        );
+        assert_eq!(s.ok(data, &["status", "--porcelain"]), "");
+    }
+    let lines = |r: &Repo| {
+        let t = fs::read_to_string(file(r)).unwrap();
+        t.lines().map(str::to_owned).collect::<BTreeSet<_>>()
+    };
+    assert_eq!(lines(a), lines(b));
+}
+
+/// R5.2: fixture loaded, saved line by line, loaded and saved again: byte-identical.
+#[test]
+fn project_file_round_trip_bytes() {
+    let s = Scratch::new();
+    let r = open(&s, &s.repo("r"), 0);
+    fs::create_dir_all(file(&r).parent().unwrap()).unwrap();
+    fs::write(file(&r), FIXTURE).unwrap();
+    let events = r.project_events().unwrap();
+    assert_eq!(events.len(), FIXTURE.lines().count());
+
+    let mut saved = open(&s, &s.repo("saved"), 0);
+    for (i, e) in (1..).zip(&events) {
+        saved.append_project(e, Millis(i)).unwrap();
+    }
+    assert_eq!(fs::read_to_string(file(&saved)).unwrap(), FIXTURE);
+    let again = saved.project_events().unwrap();
+    assert_eq!(again, events);
+
+    let mut twice = open(&s, &s.repo("twice"), 0);
+    for (i, e) in (1..).zip(&again) {
+        twice.append_project(e, Millis(i)).unwrap();
+    }
+    assert_eq!(fs::read(file(&twice)).unwrap(), FIXTURE.as_bytes());
+    // The appends are staged and commit as store writes, nothing foreign.
+    let out = twice.commit(Millis(10_000)).unwrap();
+    assert!(out.reports.is_empty(), "{out:?}");
+    assert_eq!(s.ok(twice.data_dir(), &["status", "--porcelain"]), "");
+    assert!(s.ok(twice.data_dir(), &["ls-files"]).contains(REL));
+}
+
+/// R5.3: rulings and context written on two clones between syncs: both sides kept.
+#[test]
+fn two_clones_rulings_context_union() {
+    let s = Scratch::new();
+    let (mut a, mut b) = two_clones(&s);
+    a.append_project(&ruling(2, "from a"), Millis(10)).unwrap();
+    a.append_project(&context(3, "docs/a.md"), Millis(11))
+        .unwrap();
+    b.append_project(&ruling(4, "from b"), Millis(12)).unwrap();
+    b.append_project(&context(5, "docs/b.md"), Millis(13))
+        .unwrap();
+    let retire = ev(6, "pernix-marketplace", ProjectOp::Retire { ruling: pe(4) });
+    b.append_project(&retire, Millis(14)).unwrap();
+    sync_both(&s, &mut a, &mut b);
+    let all = BTreeSet::from([pe(1), pe(2), pe(3), pe(4), pe(5), pe(6)]);
+    assert_eq!(ids(&a), all);
+    assert_eq!(ids(&b), all);
+}
+
+/// R5.4: two clones save the charter from one base: both versions survive, no quarantine,
+/// and both clones fold the same current charter by `(v, id)`.
+#[test]
+fn two_clones_charter_no_quarantine() {
+    let s = Scratch::new();
+    let (mut a, mut b) = two_clones(&s);
+    a.append_project(&charter(2, 1, None, "# v1\n"), Millis(10))
+        .unwrap();
+    sync_both(&s, &mut a, &mut b);
+    a.append_project(&charter(3, 2, Some(pe(2)), "# from a\n"), Millis(20))
+        .unwrap();
+    b.append_project(&charter(4, 2, Some(pe(2)), "# from b\n"), Millis(21))
+        .unwrap();
+    sync_both(&s, &mut a, &mut b);
+    let key = parse_project_key("pernix-marketplace").unwrap();
+    for r in [&a, &b] {
+        let events = r.project_events().unwrap();
+        let f = pernix_rules::project::fold(events.iter(), &key);
+        assert_eq!(f.charter.map(|e| e.id), Some(pe(4)));
+        assert_eq!(
+            f.conflicts.iter().map(|e| e.id).collect::<Vec<_>>(),
+            [pe(3)]
+        );
+        assert!(events.iter().any(|e| matches!(
+            &e.op,
+            ProjectOp::Charter { text, .. } if &**text == "# from a\n"
+        )));
+    }
+}
+
+/// R5.8: the file path holds no project key, whatever projects the events name.
+#[test]
+fn paths_carry_no_project_key() {
+    let s = Scratch::new();
+    let mut r = open(&s, &s.repo("r"), 0);
+    for (n, key) in [(1, "zzkey-one"), (2, "zzkey/two"), (3, "zzkey:three")] {
+        let e = ev(n, key, ProjectOp::Remove { context: pe(9) });
+        r.append_project(&e, Millis(i64::from(n))).unwrap();
+    }
+    r.commit(Millis(10_000)).unwrap();
+    let files = s.ok(r.data_dir(), &["ls-files"]);
+    assert!(files.lines().any(|l| l == REL), "{files}");
+    assert!(!files.contains("zzkey"), "{files}");
+    assert_eq!(r.project_events().unwrap().len(), 3);
+}
+
+/// D16 store part: one bad line fails the repo's project data as `Corrupt` at that file.
+#[test]
+fn bad_line_is_corrupt() {
+    let s = Scratch::new();
+    let r = open(&s, &s.repo("r"), 0);
+    fs::create_dir_all(file(&r).parent().unwrap()).unwrap();
+    let first = FIXTURE.lines().next().unwrap();
+    for bad in [
+        format!("{first}\n{}\n", first.replace(r#""op""#, r#""x":1,"op""#)),
+        format!("{}\n", first.replace(r#","base":null"#, "")),
+        format!(
+            "{}\n",
+            first.replace(r#""v":1"#, r#""v":1,"ruling":"pe_0000000001""#)
+        ),
+        first.to_owned(),
+    ] {
+        fs::write(file(&r), bad).unwrap();
+        match r.project_events() {
+            Err(StoreError::Corrupt { path, .. }) => assert!(path.ends_with(REL), "{path:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+}

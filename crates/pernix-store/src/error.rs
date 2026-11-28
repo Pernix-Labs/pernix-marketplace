@@ -3,7 +3,7 @@
 use core::fmt;
 use std::path::{Path, PathBuf};
 
-use pernix_model::{GitSha, HistoryError, IdError, ItemId, Millis, TextError};
+use pernix_model::{GitSha, HistoryError, IdError, ItemId, Millis, ProjectEventId, TextError};
 
 use crate::frontmatter::FmError;
 use crate::text::TimeText;
@@ -61,6 +61,11 @@ pub enum StoreError {
     IdentityUnset,
     NotFound {
         item: ItemId,
+    },
+    /// `save-charter.base` is not the current charter rev (project-store D4); `(version, rev)`
+    /// of the current charter, `None` when there is none. Code `stale-charter`.
+    StaleCharter {
+        current: Option<(u32, ProjectEventId)>,
     },
     // seal restore (R4)
     /// Not sealed, or its seal check is `Match` (R4.7).
@@ -330,6 +335,13 @@ impl fmt::Display for StoreError {
                 "git user.name or user.email is unset — set both, pending writes are kept",
             ),
             Self::NotFound { item } => write!(f, "item {item} not found — refresh the board"),
+            Self::StaleCharter { current } => {
+                f.write_str("the charter changed since you opened it; ")?;
+                match current {
+                    Some((v, rev)) => write!(f, "current version {v} ({rev})"),
+                    None => f.write_str("no charter is saved"),
+                }
+            }
             Self::NotTampered { .. } => f.write_str(
                 "this item is not tampered (never sealed, or it matches its seal); nothing to restore",
             ),
