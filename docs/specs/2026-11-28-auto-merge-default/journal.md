@@ -58,3 +58,4 @@ run: run_73e16dd4950b
 - 2026-11-28T15:01:11Z note — main moved #38 795abc2 (pernix-foreman agent, coordinator skill, tests/unit/pernix-manuals.test.mjs checks CLI commands/flags in manuals); acked msg_938c141798b6; plan: merge main after r1 fixes, node check job before r2 ends; evidence slot free
 - 2026-11-28T15:03:18Z note — fix-web F8: shared helper would add 13 B entry (new shared chunk name) -> C ruling O3: keep both lists, drift-pinning unit test, F7 in both; assignee-start.md:18 route row added (Files addition)
 - 2026-11-28T15:08:20Z note — fix-web caps: O1 (full F7), entry 40893 (within accepted 40895), FormPage 23645, /items/new|edit 64538 by measurement
+- 2026-11-28T15:12:38Z note — fix r1 web+docs 4c738c4 merged; web gate green (unit 1338, e2e 1136), entry 40893, pnpm O1 checksum unchanged
