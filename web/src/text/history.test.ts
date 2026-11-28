@@ -155,6 +155,13 @@ test("design strings (03 History)", () => {
 
 const ends = variants<EndReason>()("done", "dropped", "failed", "superseded");
 true satisfies Covers<EndReason, typeof ends>;
+test("migrated approval names no approver", () => {
+  const migrated: Approval = { ...approval, by: "system", via: "migrated" };
+  expect(opText({ "doc-approved": { doc: "requirements", approval: migrated } }, view)).toBe(
+    "Requirements approved (migrated, approver not recorded)",
+  );
+});
+
 test("end reasons read as words", () => {
   expect(ends.map(endReasonText)).toEqual(["finished", "was dropped", "failed", "was superseded"]);
 });

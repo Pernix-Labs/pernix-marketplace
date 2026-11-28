@@ -471,3 +471,173 @@ fn two_clones_resolve_same_pair_to_identical_lww_lines() {
     assert_eq!(loss.won_on, Some(machine("mac-7f3a")));
     assert_eq!(loss.lost_on, Some(machine("linux-09bc")));
 }
+
+/// `item(1)` whose history also holds a `DocApproved` line.
+fn approved_item() -> Item {
+    use pernix_model::{ActorRef, Channel, DocKind, Op};
+    let mut i = item(1);
+    let approval = Box::new(i.docs.as_ref().unwrap()[0].approval.clone().unwrap());
+    i.history.append(
+        Millis(6),
+        ActorRef::Human,
+        Channel::Ui,
+        pernix_model::text::parse_idem_key("approve-1").unwrap(),
+        0,
+        Op::DocApproved {
+            doc: DocKind::Requirements,
+            approval,
+        },
+    );
+    i
+}
+
+/// Plain clone `name` of `bare` rewrites every approval `by`/`via` of item 1 in `state.json` and
+/// `history.jsonl` to a name this build cannot parse, commits as a store commit and pushes.
+/// Returns the item dir relative to the data root and the pushed commit.
+fn push_unknown_approval(s: &Scratch, bare: &Path, name: &str) -> (String, String) {
+    let c = s.clone(bare, name);
+    s.ok(&c, &["checkout", "-q", "pernix"]);
+    let ls = s.ok(&c, &["ls-files", "*/state.json"]);
+    let state = ls.lines().next().expect("one item").to_owned();
+    let rel = state.strip_suffix("/state.json").unwrap().to_owned();
+    let mut n = 0;
+    for f in ["state.json", "history.jsonl"] {
+        let p = c.join(&rel).join(f);
+        let Ok(text) = fs::read_to_string(&p) else {
+            continue;
+        };
+        let mut out = text.clone();
+        for v in [
+            "human",
+            "foreman",
+            "system",
+            "ui",
+            "cli",
+            "verbal",
+            "auto-approve",
+            "migrated",
+        ] {
+            for (k, sep) in [("by", ":"), ("via", ":"), ("by", ": "), ("via", ": ")] {
+                out = out.replace(
+                    &format!(r#""{k}"{sep}"{v}""#),
+                    &format!(r#""{k}"{sep}"zz-future""#),
+                );
+            }
+        }
+        n += usize::from(out != text);
+        fs::write(&p, out).unwrap();
+    }
+    assert_eq!(n, 2, "state.json and history.jsonl rewritten");
+    s.ok(
+        &c,
+        &["commit", "-q", "-am", "future", "-m", "Pernix-Store: 1"],
+    );
+    s.ok(&c, &["push", "-q", "origin", "pernix"]);
+    let sha = s.ok(&c, &["rev-parse", "HEAD"]).trim().to_owned();
+    (rel, sha)
+}
+
+/// Tree id of `rel` at `rev` in `dir`.
+fn tree_of(s: &Scratch, dir: &Path, rev: &str, rel: &str) -> String {
+    s.ok(dir, &["rev-parse", &format!("{rev}:{rel}")])
+        .trim()
+        .to_owned()
+}
+
+/// `b` after the sync that brought the unknown approval: nothing reported, written, quarantined,
+/// pushed or committed because of it; the index still lists the item without an error.
+fn read_only(s: &Scratch, bare: &Path, b: &mut Repo, out: &pernix_store::Outcome, rel: &str) {
+    let id = item(1).id;
+    assert!(out.reports.is_empty(), "{out:?}");
+    match b.load(id) {
+        Err(StoreError::Corrupt { path, .. }) => {
+            assert!(path.ends_with("state.json"), "{path:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    let (ix, errs) = pernix_store::Index::scan(&[&*b]);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = ix.get(ix.index(id).expect("indexed"));
+    assert!(e.error.is_none(), "{:?}", e.error);
+    let data = b.data_dir().to_path_buf();
+    assert_eq!(
+        tree_of(s, &data, "HEAD", rel),
+        tree_of(s, bare, "pernix", rel)
+    );
+    assert_eq!(s.ok(&data, &["status", "--porcelain"]), "");
+    assert!(
+        !s.ok(&data, &["ls-files"]).contains("quarantine.jsonl"),
+        "quarantined"
+    );
+    let head = tip(s, &data, "HEAD");
+    b.commit(Millis(10_000)).unwrap();
+    assert_eq!(tip(s, &data, "HEAD"), head, "new commit");
+    assert!(b.push_job().is_none());
+}
+
+/// Review r1 F5: a daemon that cannot parse an approval's `by`/`via` (a newer build's name, as
+/// an older build sees `system`/`migrated`) treats the item read-side only, whether the item is
+/// new to it or already synced, and a diverged merge keeps the remote's item dir byte for byte.
+#[test]
+fn unknown_approval_from_remote_is_read_only() {
+    // Item new on B.
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, true, 0);
+    b.sync(Millis(1)).unwrap();
+    let mut a = open(&s, &a_main, true, 0);
+    a.create(&approved_item(), Millis(2)).unwrap();
+    a.sync(Millis(3)).unwrap();
+    let (rel, _) = push_unknown_approval(&s, &bare, "c");
+    let out = b.sync(Millis(400_000)).unwrap();
+    read_only(&s, &bare, &mut b, &out, &rel);
+
+    // Item already synced to B before the edit.
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let mut a = open(&s, &a_main, true, 0);
+    a.create(&approved_item(), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, true, 3);
+    b.sync(Millis(4)).unwrap();
+    assert!(b.load(item(1).id).is_ok());
+    let (rel, _) = push_unknown_approval(&s, &bare, "c");
+    let out = b.sync(Millis(400_000)).unwrap();
+    read_only(&s, &bare, &mut b, &out, &rel);
+
+    // B diverged: its own commit, then the merge keeps the remote's item dir.
+    let mut i2 = item(2);
+    i2.title = "b only".into();
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(&s, "a", &bare);
+    let mut a = open(&s, &a_main, true, 0);
+    a.create(&approved_item(), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(&s, &b_main, true, 3);
+    b.sync(Millis(4)).unwrap();
+    b.create(&i2, Millis(5)).unwrap();
+    b.commit(Millis(5)).unwrap();
+    let (rel, theirs) = push_unknown_approval(&s, &bare, "c");
+    let out = b.sync(Millis(400_000)).unwrap();
+    assert!(out.reports.is_empty(), "{out:?}");
+    let data = b.data_dir().to_path_buf();
+    let parents = s.ok(&data, &["rev-list", "--parents", "-n1", "HEAD"]);
+    assert_eq!(
+        parents.split_whitespace().count(),
+        3,
+        "merge commit: {parents}"
+    );
+    assert_eq!(
+        tree_of(&s, &data, "HEAD", &rel),
+        tree_of(&s, &data, &theirs, &rel)
+    );
+    assert_eq!(s.ok(&data, &["status", "--porcelain"]), "");
+    assert!(!s.ok(&data, &["ls-files"]).contains("quarantine.jsonl"));
+    assert!(b.load(i2.id).is_ok());
+}

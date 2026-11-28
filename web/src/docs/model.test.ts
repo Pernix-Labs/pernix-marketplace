@@ -98,6 +98,11 @@ test("recordText: verbal approval quotes the human; auto approve names the gate"
   expect(text(auto)).toBe("Approved by foreman · auto approve · 15 Nov 16:20");
 });
 
+test("recordText: migrated approval names no approver", () => {
+  const v = spec(ds("approved", { approval: approval({ by: "system", via: "migrated" }) }));
+  expect(text(v)).toBe("Migrated · approver not recorded · 15 Nov 16:20");
+});
+
 test("recordText: changed after approval names the editor and the new gate", () => {
   const prev = approval();
   const history = [

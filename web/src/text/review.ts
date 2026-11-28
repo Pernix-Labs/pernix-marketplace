@@ -41,6 +41,8 @@ export function viaText(v: Via): string {
       return "verbally";
     case "auto-approve":
       return "auto approve";
+    case "migrated":
+      return "migrated";
     default:
       return assertNever(v, String(v));
   }
@@ -52,6 +54,8 @@ export function approverText(a: Approver): string {
       return "you";
     case "foreman":
       return "foreman";
+    case "system":
+      return "system";
     default:
       return assertNever(a, String(a));
   }

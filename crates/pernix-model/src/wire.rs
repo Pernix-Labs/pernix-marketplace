@@ -16,7 +16,7 @@ use crate::error::{Field, RuleError};
 use crate::flag::{FlagReason, FlagSet};
 use crate::history::{Channel, Op};
 use crate::id::{AttachmentId, ItemId, NoteId, PostId, SubmissionId, ThreadId};
-use crate::item::{Dependency, Effort, Outcome};
+use crate::item::{Assignee, Dependency, Effort, Outcome};
 use crate::note::LineRange;
 use crate::pr::PrState;
 use crate::qa::{CaseResult, CaseReview, QaPhase};
@@ -1855,6 +1855,87 @@ pub enum AuthReason {
     NoSession,
     LinkInvalid,
     BadOrigin,
+}
+
+/// `POST /api/repos/migrate` body (migrate D3): one item per request, CLI only, no `ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateRequest {
+    pub repo: RepoKey,
+    pub project: ProjectKey,
+    pub dry_run: bool,
+    pub item: MigrateItem,
+}
+
+/// One planned item grouped from the migrate sources (migrate "Data Models").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateItem {
+    /// Source key (migrate D2), e.g. `spec:<dir>` or `plan:<PlanId>`.
+    pub source: Box<str>,
+    /// Absorbed source keys.
+    pub also: Box<[Box<str>]>,
+    /// `<path>:<line>` for the Created quote.
+    pub origin: Box<str>,
+    pub ty: ItemType,
+    pub created_status: Status,
+    pub status: Status,
+    pub human_go: bool,
+    pub assignee: Assignee,
+    pub title: Box<str>,
+    pub description: Box<str>,
+    pub outcome: Option<MigrateOutcome>,
+    pub created: Option<Millis>,
+    pub ended: Option<Millis>,
+    pub docs: [Option<MigrateDoc>; 3],
+    /// Non-doc files, name order.
+    pub files: Box<[MigrateFile]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateDoc {
+    pub file: MigrateFile,
+    pub gate: DocGate,
+    pub created_at: Option<Millis>,
+    pub updated_at: Option<Millis>,
+    pub approved_at: Option<Millis>,
+}
+
+/// UTF-8 file bytes; media is derived from `name`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateFile {
+    pub name: Box<str>,
+    pub text: Box<str>,
+}
+
+/// `Outcome` with `superseded` naming a source key; the daemon resolves it to an id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MigrateOutcome {
+    Merged,
+    Report,
+    Dropped,
+    Superseded(Box<str>),
+}
+
+/// `POST /api/repos/migrate` reply (migrate D3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateResult {
+    pub id: ItemId,
+    pub result: MigrateStatus,
+    pub warnings: Box<[Box<str>]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MigrateStatus {
+    Created,
+    Existing,
+    Changed,
+    Collision,
 }
 
 #[cfg(test)]

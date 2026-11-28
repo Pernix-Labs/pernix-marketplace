@@ -141,6 +141,30 @@ pub const SPEC_HELP: &str = "Exit codes:
   34  event: the coord escalated; the foreman decides
   35  status: work remains (incl. not materialized)";
 
+/// `pernix migrate` outcomes beyond the shared codes (migrate D8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Migrate {
+    /// A request failed after at least one item was created; rerun to finish (R10.3).
+    Partial,
+}
+
+impl Migrate {
+    pub const fn code(self) -> u8 {
+        match self {
+            Migrate::Partial => 40,
+        }
+    }
+}
+
+/// `--help` text of `pernix migrate`.
+pub const MIGRATE_HELP: &str = "Exit codes:
+  0   done, skips, warnings and id collisions included
+  2   usage, or a source inside the repo's .pernix/
+  3   pernixd unreachable
+  5   source path missing or unreadable
+  10-18  daemon refusal before any item was created (16, 18: repo not open)
+  40  a request failed after items were created; rerun the same command to finish";
+
 /// Exhaustive over `ErrorKind`.
 pub fn code(kind: ErrorKind) -> u8 {
     match kind {
@@ -213,6 +237,12 @@ mod tests {
         }
         // Worst wins: the order is the code order.
         assert!(Spec::Warnings < Spec::OrcaFailed && Spec::OrcaFailed < Spec::NotRecorded);
+    }
+
+    #[test]
+    fn migrate_codes() {
+        assert_eq!(Migrate::Partial.code(), 40);
+        assert!(MIGRATE_HELP.contains("\n  40  "), "40 not in help");
     }
 
     #[test]

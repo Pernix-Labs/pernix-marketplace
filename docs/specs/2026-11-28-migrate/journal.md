@@ -1,0 +1,99 @@
+# Journal: 2026-11-28-migrate
+run: run_4e43f4142d17
+
+- 2026-11-28T00:26:45Z run-created — run_4e43f4142d17
+- 2026-11-28T00:26:45Z supervised — task task_0499f576ea9b dispatch ctx_8dcb6be2e8ff
+- 2026-11-28T00:27:27Z note — requirements: task task_fcea50b7dd26, A dispatch ctx_853c415a835d terminal term_e913e4c0-4e68-40bb-80fe-83546afea70a
+- 2026-11-28T00:35:24Z gate — ask gate_4435878cdfad on task_fcea50b7dd26 (status completed): requirements.md approval + Q1-Q5
+- 2026-11-28T00:36:23Z gate — requirements.md approve (foreman msg_4700bdf672db): Q1 O1, Q2 as proposed, Q3 O1, Q5 O1, timing recorded not asserted, R8.3 accepted with unscoped report line; Q4 changed: System actor approval else Via::Migrated with one granted compile-only web arm; A records rulings before flip
+- 2026-11-28T00:36:43Z note — requirements record-only revision: task task_5dba6a832be3, A dispatch ctx_216dcccc0cbb terminal term_554ce960-e582-4d79-8b16-407e9eba6369
+- 2026-11-28T00:38:00Z note — requirements.md approved (rulings recorded, task_5dba6a832be3)
+- 2026-11-28T00:38:13Z note — design: task task_026d129d6680, A dispatch ctx_d29c4ba4eea7 terminal term_5b470d74-e775-4524-ace1-1e07209ac5ca
+- 2026-11-28T00:49:45Z note — design DQ1 (A msg_697edbf44305): Q4 form (1) impossible without Approver::System; asked foreman O1/O2/O3 + web grant (no gate: dispatch active)
+- 2026-11-28T00:50:19Z note — DQ1 ruled by foreman (msg_2e581dcae85c): O1 Approver::System + Via::Migrated, migrate route only, client refusals tested; web grant: review.ts viaText+approverText, model.ts via arm, history.ts system text, regenerated Via.ts/Approver.ts, tsc-forced Covers lists; web size gate cap raise by remainder allowed, log bytes in closeout
+- 2026-11-28T00:51:52Z gate — ask gate_e515decfb28f on task_026d129d6680 (status completed): design.md approval, DD1-DD5, web test cases outside grant
+- 2026-11-28T00:52:25Z gate — design.md approve (foreman msg_aaf7cea46f96): web tests granted (model.test.ts, history.test.ts), DD1-DD5 accepted; add id-collision detection (in run and vs held migrated item with other source key, own report line, seam-injected test); exit 40 prints rerun hint; A records before flip
+- 2026-11-28T00:52:32Z note — design record-only revision: task task_50cbd0764a69, A dispatch ctx_2e5a81d2418e
+- 2026-11-28T00:54:30Z note — design.md approved (ruling recorded, task_50cbd0764a69)
+- 2026-11-28T00:54:37Z note — dag: task task_e27626050896, A dispatch ctx_f9fccef5b3e0
+- 2026-11-28T01:00:20Z note — tasks.md review: C objections (shared target dir: task 4 after 3, conditional cargo clean) -> A revision task task_92aa0992ddec
+- 2026-11-28T01:01:28Z gate — ask gate_1410be572d83 on task_92aa0992ddec (status completed): tasks.md approval
+- 2026-11-28T01:01:52Z gate — tasks.md approve (foreman msg_e8e388a8e086): condition T2 and T3 never use cargo together; C choice (record-only): T2 runs alone after T1, T3 dispatched only after T2 is disposed
+- 2026-11-28T01:01:57Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_4e43f4142d17/dag-map.json)
+- 2026-11-28T01:02:13Z note — impl 1 dispatched ctx_88f10c54e594 (worktree spec-1-2)
+- 2026-11-28T01:13:52Z worker_done — coord 1, sha 0486525, verify.rs, rules docs.rs, build.rs unchanged (existing arms refuse migrated); CLI refusal asserted in existing via_follows_the_claim
+- 2026-11-28T01:13:52Z verify-minted — coord 1 round 1, task task_1d2f69ee6c75
+- 2026-11-28T01:14:20Z note — impl-done 1 sha 0486525 merged (47a1aaa), worktree removed; verify 1 dispatched ctx_1d746b114356. Verifiers share CARGO_TARGET_DIR and clean routinely (identical artifact hashes across worktrees), so C runs one cargo-using worker at a time: T2 held until verify 1 is disposed
+- 2026-11-28T01:21:20Z verdict — coord 1 APPROVE
+- 2026-11-28T01:21:32Z note — verify 1 APPROVE; impl 2 dispatched ctx_a3dcbe942d1f (worktree spec-2, base avataraps/spec-migrate)
+- 2026-11-28T01:24:39Z worker_done — coord 2, sha 1d9b495, size entry 40041->40038, total 115148->115232; 10 route/group caps raised by measured remainder (closeout logs); pnpm 12.18.0 per packageManager
+- 2026-11-28T01:24:39Z verify-minted — coord 2 round 1, task task_34d5fdd7e815
+- 2026-11-28T01:24:47Z note — impl-done 2 sha 1d9b495 merged, worktree removed; verify 2 dispatched; T3 held until verify 2 disposed (one cargo user at a time)
+- 2026-11-28T01:27:22Z verdict — coord 2 APPROVE
+- 2026-11-28T01:27:27Z note — verify 2 APPROVE (1179 web tests; ts gate needs --features ts; pnpm 12.18.0 cached); impl 3 dispatched (worktree spec-3)
+- 2026-11-28T01:42:08Z note — T3 question msg_53f810124cb6: parity clap_leaves_match_forms red until T5 adds Cmd::Migrate; C ruled O1 (known red between tasks, no stub or exemption)
+- 2026-11-28T01:42:46Z worker_done — coord 3, sha b540acf, Known red: parity clap_leaves_match_forms (C ruling O1, task 5 fixes). C concern for verifier: Created quote is capped at 8192 B by the store and lists every run-time event, so a spec dir with many attached files fails the write on every run; treat as a change request unless the quote is provably bounded (e.g. summarize run-time events by op with counts) with a many-files test.
+- 2026-11-28T01:42:47Z verify-minted — coord 3 round 1, task task_2913b406f1a6
+- 2026-11-28T01:42:54Z note — impl-done 3 sha b540acf merged, worktree removed; verify 3 dispatched; T4 held until verify 3 disposed
+- 2026-11-28T01:52:42Z rework-minted — coord 3 round 1, task task_ca6f4661d9be
+- 2026-11-28T01:52:51Z note — verify 3 REJECT (unbounded Created/Status quote vs 8192 B read cap; many-files test); rework 1 dispatched (worktree spec-3-rework1)
+- 2026-11-28T02:01:43Z worker_done — coord 3, sha a99da46, Rework 1 for prior REJECT (quote bound + many-files test). Known red: parity clap_leaves_match_forms (C ruling O1). Nit (b) Unavailable(repo) test not added.
+- 2026-11-28T02:01:44Z verify-minted — coord 3 round 2, task task_34d483ef106b
+- 2026-11-28T02:01:52Z note — impl-done 3 (rework 1) sha a99da46 merged; verify 3 round 2 dispatched; T4 must keep origin '<path>:<line>' format (approval-quote dir derived from it)
+- 2026-11-28T02:11:19Z rework-minted — coord 3 round 2, task task_083ce290a1de
+- 2026-11-28T02:11:34Z note — verify 3 round 2 REJECT (title/description/file name unchecked on write); rework 2 dispatched ctx_5ac3bd13c067 with C note: sweep every read-side check
+- 2026-11-28T02:21:02Z worker_done — coord 3, sha 363603e, Rework 2: migrate::check guard (title, description, file names, agent assignee) before dry-run return; worker's sweep of read-only checks in commit body. Known red: parity clap_leaves_match_forms (C ruling O1). Nit (b) Unavailable(repo) test absent (non-blocking).
+- 2026-11-28T02:21:02Z verify-minted — coord 3 round 3, task task_1f72bd0c3699
+- 2026-11-28T02:21:10Z note — impl-done 3 (rework 2) sha 363603e merged; verify 3 round 3 dispatched
+- 2026-11-28T02:30:00Z verdict — coord 3 APPROVE
+- 2026-11-28T02:30:05Z note — verify 3 round 3 APPROVE; impl 4 dispatched ctx_5df8c13728a0 (worktree spec-4) with notes: origin format, title/description/file-name limits
+- 2026-11-28T02:31:35Z note — T4 question msg_322c6ba3cb6e: C ruled O1, pernix-store moves to [dependencies] of pernix-cli (internal, Cargo.lock unchanged) for parse_utc_seconds
+- 2026-11-28T02:41:27Z worker_done — coord 4, sha 3fcdaaa, Deviations in commit body: Cargo.toml pernix-store moved to [dependencies] (C ruling O1, Cargo.lock unchanged); titles cut to 120 never empty, 64 KiB description truncation with warn, bad file names skipped (C note after task 3 guard). Known red: parity clap_leaves_match_forms (O1, task 5). Empty fixture dir 2026-01-10-empty created by tests after copy.
+- 2026-11-28T02:41:27Z verify-minted — coord 4 round 1, task task_1323af7c4679
+- 2026-11-28T02:41:34Z note — impl-done 4 sha 3fcdaaa merged (fixture scan clean), worktree removed; verify 4 dispatched
+- 2026-11-28T02:44:54Z rework-minted — coord 4 round 1, task task_47218474177f
+- 2026-11-28T02:45:04Z note — verify 4 REJECT (DISPATCHED active lost when folded into spec dir; unreported Queue prose lines); rework 1 dispatched ctx_c3c1a7e9f02d, plus warn line nit
+- 2026-11-28T02:47:55Z worker_done — coord 4, sha 626fb07, Rework 1: both CRs + warn-line nit fixed, new fixture P8 DISPATCHED/2026-01-21-live/spec-live row. Known red: parity clap_leaves_match_forms (O1, task 5).
+- 2026-11-28T02:47:55Z verify-minted — coord 4 round 2, task task_da8c94a9e440
+- 2026-11-28T02:48:02Z note — impl-done 4 (rework 1) sha 626fb07 merged; verify 4 round 2 dispatched
+- 2026-11-28T02:50:00Z verdict — coord 4 APPROVE
+- 2026-11-28T02:50:05Z note — verify 4 round 2 APPROVE (nit: Done spec dir folded with DISPATCHED entry still active, no fixture; left for review); impl 5 dispatched ctx_fafe327c8217 with notes
+- 2026-11-28T03:10:39Z worker_done — coord 5, sha 608db2c, C CHANGE REQUEST (include it in your verdict; REJECT if not already fixed): crates/pernix-cli/tests/deps.rs normal_dependencies_are_the_allowed_set is red because task 4 moved pernix-store into pernix-cli [dependencies] on a C ruling that was wrong: cli spec R16.4 forbids linking store into pernix. Fix: move pernix-store back to [dev-dependencies] (Cargo.lock unchanged), replace pernix_store::parse_utc_seconds in crates/pernix-cli/src/migrate/specs.rs with a small local strict parser of YYYY-MM-DDTHH:MM:SSZ (no new dependency), and add a test that compares it with pernix_store::parse_utc_seconds (dev-dep) over a table of valid and invalid inputs; do not edit deps.rs ALLOWED. Deviations listed by task 5: SAME_ID is a per-Core engine seam (Core::seam_migrate_same_id) not an env var (allowed fallback); GET /seal answers not-tampered rather than match (check that this is the existing API's success value, then it is record-only).
+- 2026-11-28T03:10:39Z verify-minted — coord 5 round 1, task task_e19c77ad600d
+- 2026-11-28T03:10:39Z note — impl-done 5 sha 608db2c merged; C reversed its T4 Cargo.toml ruling (cli R16.4 forbids store in pernix); CR passed to verify 5
+- 2026-11-28T03:20:04Z rework-minted — coord 5 round 1, task task_73cbe1cfd4d4
+- 2026-11-28T03:20:16Z note — verify 5 REJECT (C dep CR: pernix-store out of CLI deps); seal not-tampered confirmed existing match-path answer (record-only); rework 1 dispatched ctx_8196bdec2e09 with nits
+- 2026-11-28T03:31:50Z worker_done — coord 5, sha d8d6a67, Rework 1 for prior REJECT: pernix-store back to dev-deps, local parser with table test, three nits. Recorded deviations: SAME_ID per-Core engine seam; seal endpoint answers not-tampered (existing match-path answer). Gate must include full cargo test -p pernix-cli and fake-gh rebuild after cleaning pernix-store.
+- 2026-11-28T03:31:50Z verify-minted — coord 5 round 2, task task_94fb44c69c88
+- 2026-11-28T03:32:01Z note — impl-done 5 (rework 1) sha d8d6a67 merged, Cargo.lock unchanged vs main; verify 5 round 2 dispatched ctx_9faca6eef053
+- 2026-11-28T03:38:50Z verdict — coord 5 APPROVE
+- 2026-11-28T03:39:04Z note — verify 5 round 2 APPROVE; closeout task 6 dispatched ctx_9e412a741303
+- 2026-11-28T03:42:07Z worker_done — coord 6, sha b41ceac
+- 2026-11-28T03:42:08Z verify-minted — coord 6 round 1, task task_78de00e3ff51
+- 2026-11-28T03:42:14Z note — impl-done 6 sha b41ceac (closeout.md); verify 6 dispatched
+- 2026-11-28T03:44:16Z verdict — coord 6 APPROVE
+- 2026-11-28T03:44:26Z note — all coords approved; closeout doc-sweep task task_e5d47f2f38c9 dispatched
+- 2026-11-28T03:45:46Z closeout — all 6 coords approved; doc sweep: no doc changes, 0 stale refs
+- 2026-11-28T03:46:09Z note — assisted review round 1 dispatched (task task_1ccaaceae31e)
+- 2026-11-28T03:52:43Z note — assisted review r1: 5 must-fix, 9 nit; 1 (route actor check) and 5 (schema compat) need foreman ruling; 2,3,4,6,7,8,9,10 to rework
+- 2026-11-28T03:53:20Z note — review r1 fix worker dispatched (task task_a6a9b7156575, worktree spec-fix-r1): findings 2,3,4,6,7,8,9,10
+- 2026-11-28T03:53:34Z note — asked foreman review r1 F1 (route actor check) and F5 (schema compat)
+- 2026-11-28T03:54:31Z note — foreman ruling msg_f02db40484bc: F1 O1 human only + status allowlist (tests agent/foreman refused, human accepted; D3 deviation); F5 O1 on condition old daemon treats unparsable item read-side only, else O2 (tell foreman first); nit 11 add docs/architecture migrate page if spec-engine has one; nit 12 C judgement. F5 probe dispatched task_b4add6211f19 (read-only, no cargo)
+- 2026-11-28T03:57:46Z note — F5 probe: READ-SIDE ONLY (only a normal merge commit carrying bytes unchanged); F5 stays O1; test unknown_approval_from_remote_is_read_only to add; status sent to foreman
+- 2026-11-28T04:06:08Z note — review r1 fixes e5ac817 merged (2,3,4,6+7,8,9,10; DR1-DR7 in closeout)
+- 2026-11-28T04:06:44Z note — review r1 fix part 2 dispatched (task task_55011eb0ad72): F1 human only + status allowlist, F5 read-only test, docs/architecture/migrate.md, closeout; nit 12 not taken (no behaviour value, widens diff before final review)
+- 2026-11-28T04:28:39Z note — review r1 fix part 2 4fe0cc0 merged (F1 human only Action::Create + status allowlist, F5 read-only test, docs/architecture/migrate.md, closeout DR8 + compat)
+- 2026-11-28T04:28:50Z note — assisted review round 2 dispatched (task task_9b3dbcba03a9)
+- 2026-11-28T04:37:10Z note — assisted review r2: 1 must-fix (id key remote vs orca_id duplicates on rerun), 6 nits; C: fix 1 by dual lookup (no new refusal rule), nits 2-6; nit 7 (gh handle in branch name) accepted as precedent
+- 2026-11-28T04:37:42Z note — review r2 fix worker dispatched (task task_33b177d82057): finding 1 dual-id lookup + nits 2-6
+- 2026-11-28T05:06:05Z note — review r2 fixes 3bff0b3 merged (DR9 dual-id lookup, check tightening, unreadable held, unreadable entries skipped, closeout notes, table 116+2)
+- 2026-11-28T05:06:23Z note — fix verification of 3bff0b3 dispatched (task task_7a3bd09075d2)
+- 2026-11-28T05:10:24Z note — fix verification 3bff0b3 APPROVE (edge left: interrupted no-remote run can dangle a superseded link)
+- 2026-11-28T05:10:41Z note — evidence slot granted (msg_fc75b1b32846): Linux mandatory, include web job, stop under 8 GiB
+- 2026-11-28T05:11:14Z note — CI evidence worker dispatched (task task_000fdcabccc2) at 0cffdd5
+- 2026-11-28T05:11:56Z note — FOREMAN rule msg_10413c6309e8 acked and relayed to evidence worker: no writes outside worktree and mktemp scratch; no corepack or Library caches
+- 2026-11-28T06:04:35Z note — evidence in progress: macOS cargo/web/embed done; Windows cross-clippy fails 9 errors (std::os::unix symlink use in crates/pernix-cli/tests/migrate.rs and crates/pernix-engine/tests/migrate.rs without cfg(unix)); Linux running
+- 2026-11-28T06:13:43Z note — evidence at 0cffdd5 committed aee0764: macOS cargo 362 suites 4150 passed, Linux 362/4153, web 2011, check 285+1 skipped, all 0 failed; Windows cross-clippy red (E1: unix-only test APIs without cfg(unix)); E2 native pnpm 12.18.0 used read-only
+- 2026-11-28T06:14:07Z note — E1 Windows cfg(unix) fix worker dispatched (task task_5ee8d0079f28)
+- 2026-11-28T06:16:52Z note — E1 fixed 3e7e11f (cfg(unix) test gating; windows cross-clippy both exit 0); evidence run ended
+- 2026-11-28T06:17:37Z gate — ask PR verdict on task_0627f00e95f3 (status completed): PR #32

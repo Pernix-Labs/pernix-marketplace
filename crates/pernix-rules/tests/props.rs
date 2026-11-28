@@ -237,7 +237,13 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
                 .and_then(|c| item.attachments.iter().find(|a| a.id == c))
                 .filter(|_| !q.is_multiple_of(4))
                 .map_or(ContentHash([q % 4; 32]), |a| a.hash),
-            via: [Via::Ui, Via::Cli, Via::Verbal, Via::AutoApprove][usize::from(r % 4)],
+            via: [
+                Via::Ui,
+                Via::Cli,
+                Via::Verbal,
+                Via::AutoApprove,
+                Via::Migrated,
+            ][usize::from(r % 5)],
             quote: opt_text(s),
         },
         19 => C::AddNote {

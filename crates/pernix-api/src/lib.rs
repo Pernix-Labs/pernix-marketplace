@@ -8,6 +8,7 @@ pub mod headers;
 pub mod limit;
 pub mod listen;
 pub mod markdown;
+mod migrate;
 pub mod peer;
 pub mod routes;
 pub mod sse;
