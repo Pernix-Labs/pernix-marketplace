@@ -764,7 +764,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":3,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":4,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()

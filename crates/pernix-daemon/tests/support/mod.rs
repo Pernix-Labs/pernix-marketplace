@@ -871,7 +871,7 @@ impl Drop for Proc {
 /// [`PeerGuard`]); the child's alarm stays below `PROC_WAIT` so a hung daemon leaves no orphan.
 const PEER_PL: &str = r#"
 use strict; use warnings; use POSIX (); use Socket; use IO::Socket::UNIX;
-my ($sock, $tokf, $method, $path, $out) = @ARGV;
+my ($sock, $tokf, $method, $path, $out, $body) = @ARGV; $body //= "";
 my $me = $$;
 my $pid = fork(); die "fork: $!" unless defined $pid;
 if ($pid) { print "$pid\n"; exit 0; }
@@ -883,7 +883,7 @@ my $resp = eval {
     open(my $t, '<', $tokf) or die "token: $!";
     my $tok = <$t>; $tok =~ s/\s+$//;
     my $s = IO::Socket::UNIX->new(Type => SOCK_STREAM, Peer => $sock) or die "connect: $!";
-    print $s "$method $path HTTP/1.1\r\nHost: localhost\r\nX-Pernix-Token: $tok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    print $s "$method $path HTTP/1.1\r\nHost: localhost\r\nX-Pernix-Token: $tok\r\n" . ($body eq "" ? "" : "Content-Type: application/json\r\n") . "Content-Length: " . length($body) . "\r\nConnection: close\r\n\r\n$body";
     local $/; my $r = <$s>; $r;
 } // "ERR $@";
 open(my $o, '>', "$out.tmp") or die; print $o $resp; close $o; rename("$out.tmp", $out);
@@ -905,6 +905,11 @@ impl Drop for PeerGuard {
 
 /// `(status, body)` of one request from an `Outside` CLI peer to the daemon of `data`.
 pub fn peer(data: &Path, method: &str, path: &str) -> (u16, String) {
+    peer_body(data, method, path, "")
+}
+
+/// `peer` with a JSON request body.
+pub fn peer_body(data: &Path, method: &str, path: &str, body: &str) -> (u16, String) {
     let out = data.with_file_name(format!(
         "peer-{}.out",
         PEER_N.fetch_add(1, Ordering::Relaxed)
@@ -916,6 +921,7 @@ pub fn peer(data: &Path, method: &str, path: &str) -> (u16, String) {
         .arg(data.join("cli.token"))
         .args([method, path])
         .arg(&out)
+        .arg(body)
         .env_clear()
         .output()
         .expect("spawn perl");

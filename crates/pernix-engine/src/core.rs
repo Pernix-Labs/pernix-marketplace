@@ -208,7 +208,7 @@ pub struct Core {
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
     /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
     #[cfg(feature = "seams")]
-    pub after_save_hook: Option<Box<dyn FnMut() + Send>>,
+    after_save_hook: Option<Box<dyn FnMut() + Send>>,
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     bell_panic: bool,
@@ -1620,8 +1620,10 @@ impl Core {
     }
 
     /// Sets the Auto Merge default (R2.2, R2.3, R2.6): H only, written before it applies, then
-    /// non-terminal Spec items rederive and UI streams get one `resync` frame. One `&mut self`
-    /// call, so no derive in a command can read the old value after it (D10). No item is written.
+    /// unset Spec items swap to their flags under the new default (no item read, review F3) and
+    /// UI streams get one `resync` frame. The stored value again is a no-op (review F6); an
+    /// unstored default set to off is stored, the human chose it. One `&mut self` call, so no
+    /// derive in a command can read the old value after it (D10). No item is written.
     pub fn set_auto_merge_default(
         &mut self,
         on: bool,
@@ -1633,6 +1635,9 @@ impl Core {
                 action: pernix_model::Action::SetAutoMerge,
             }));
         }
+        if self.settings.auto_merge.is_some_and(|d| d.on == on) {
+            return Ok(self.auto_merge_default_view());
+        }
         let d = wire::AutoMergeDefault {
             on,
             changed_at: Some(self.cfg.clock.now()),
@@ -1641,8 +1646,11 @@ impl Core {
         let old = self.auto_merge_default();
         self.save_settings(Settings {
             auto_merge: Some(d),
-            ..self.settings
+            ..self.settings.clone()
         })?;
+        if old == on {
+            return Ok(d);
+        }
         let word = |b: bool| if b { "on" } else { "off" };
         let ch = serde_json::to_value(channel).unwrap_or_default();
         eprintln!(
@@ -1651,12 +1659,11 @@ impl Core {
             word(on),
             ch.as_str().unwrap_or("?")
         );
-        let ids: Vec<ItemId> = (0..self.index.len())
-            .map(|ix| self.index.get(ix))
-            .filter(|e| e.ty == ItemType::Spec && !e.status.is_terminal())
-            .map(|e| e.id)
-            .collect();
-        self.rederive(&ids, false);
+        for d in self.derived.values_mut() {
+            if let Some(other) = d.other.as_mut() {
+                std::mem::swap(&mut d.flags, other);
+            }
+        }
         self.log.resync();
         Ok(d)
     }
@@ -2444,6 +2451,13 @@ impl Core {
         self.watch.bell_recover(self.cfg.clock.now());
     }
 
+    /// Test seam (auto-merge-default R3.5): `hook` runs in `command` after `repo.save`, before
+    /// `after_write`; `None` removes it.
+    #[cfg(feature = "seams")]
+    pub fn seam_after_save(&mut self, hook: Option<Box<dyn FnMut() + Send>>) {
+        self.after_save_hook = hook;
+    }
+
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     pub fn seam_panic_next_bell_job(&mut self) {
@@ -2484,7 +2498,7 @@ impl Core {
             };
             let cap = self.limit();
             if let Some(d) = self.derived.get_mut(&id) {
-                d.flags = pernix_rules::flags(&item, &board, &o, cap, now);
+                (d.flags, d.other) = crate::derived::flag_sets(&item, &board, &o, cap, now);
             }
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
@@ -2634,13 +2648,13 @@ impl Core {
                 action: pernix_model::Action::Override,
             }));
         }
-        if !settings::RANGE.contains(&n) {
+        if !settings::LIMIT_RANGE.contains(&n) {
             return Err(CoreError::BadRequest("inProgressLimit"));
         }
         let old = self.limit();
         self.save_settings(Settings {
             in_progress: Some(n),
-            ..self.settings
+            ..self.settings.clone()
         })?;
         let by = match actor {
             Actor::Agent(a) => a.handle.as_str(),

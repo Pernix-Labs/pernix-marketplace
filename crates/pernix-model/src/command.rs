@@ -118,8 +118,9 @@ pub enum CommandKind {
     SetAutoApprove {
         set: DocSet,
     },
-    // `None` = Use default.
+    // `None` = Use default. `null` accepted, a missing `on` refused (review F4).
     SetAutoMerge {
+        #[serde(deserialize_with = "Option::deserialize")]
         on: Option<bool>,
     },
     GrantMerge,

@@ -528,9 +528,10 @@ fn edit_type_events_carry_reset_fields() {
                 from: DocSet::NONE.with(DocKind::Design),
                 to: DocSet::NONE,
             },
+            // One-Off keeps stored `false` (review F5).
             Op::AutoMerge {
                 from: Some(true),
-                to: None,
+                to: Some(false),
             },
         ]
     );
@@ -654,16 +655,18 @@ fn edit_type_resets_to_unset() {
             i.auto_merge = own;
             i.auto_approve = DocSet::NONE;
             try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
-            assert_eq!(i.auto_merge, None, "{from:?} {own:?}");
+            // One-Off keeps stored `false` (review F5).
+            let to_own = (to == ItemType::OneOff).then_some(false);
+            assert_eq!(i.auto_merge, to_own, "{from:?} {own:?}");
             let ev = i
                 .history
                 .as_slice()
                 .iter()
                 .find(|e| matches!(e.op, Op::AutoMerge { .. }))
                 .map(|e| e.op.clone());
-            let want = own.map(|_| Op::AutoMerge {
+            let want = (own.is_some() && own != to_own).then_some(Op::AutoMerge {
                 from: own,
-                to: None,
+                to: to_own,
             });
             assert_eq!(ev, want, "{from:?} {own:?}");
         }

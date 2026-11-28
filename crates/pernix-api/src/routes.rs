@@ -1198,11 +1198,14 @@ async fn set_auto_merge_default(
     who.human_only(Action::SetAutoMerge)?;
     let req: wire::SetAutoMergeDefault = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|_| ApiError::BadRequest("on"))?;
-    with_core(&c.app, move |core, _| {
+    let r = with_core(&c.app, move |core, _| {
         let d = core.set_auto_merge_default(req.on, &who.actor, who.channel)?;
         Ok(to_json(&d))
     })
-    .await
+    .await;
+    // MergePermission flags follow the new default: wake the loop as `limit::put` does.
+    c.app.wake.notify_one();
+    r
 }
 
 /// Screen 12 Retry push: commit, fetch, merge and push now, single-flight (R6.4).

@@ -1096,3 +1096,83 @@ fn outcome_without_terminal_move_refused() {
     rec.status = Status::Planned;
     refused(&rec, "outcome");
 }
+
+/// Review F5 (foreman ruling): a One-Off always writes `autoMerge: false` as before the
+/// tri-state (created, type-edited to One-Off, migrated), so an older daemon reads it; only a
+/// Spec without its own value writes no key. Each loads as before.
+#[test]
+fn one_off_writes_auto_merge_false() {
+    let mut w = world();
+    let create = |w: &mut World, k: &str, ty: ItemType, auto_merge: Option<bool>| {
+        let c = CreateItem {
+            ty,
+            status: Status::Draft,
+            title: k.into(),
+            description: "Body".into(),
+            project: parse_project_key("alpha").unwrap(),
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            agent: None,
+            model: None,
+            effort: None,
+            auto_approve: None,
+            auto_merge,
+            relates_to: Box::new([]),
+            quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
+        };
+        let key = pernix_model::text::parse_idem_key(k).unwrap();
+        w.core
+            .create(
+                c,
+                key,
+                &Actor::Human,
+                Channel::Ui,
+                &mut |s: &str, _| Arc::from(s),
+                &mut Vec::new(),
+            )
+            .unwrap()
+    };
+    let new = create(&mut w, "n1", ItemType::OneOff, None);
+    let asked_on = create(&mut w, "n2", ItemType::OneOff, Some(true));
+    let unset_spec = create(&mut w, "n3", ItemType::Spec, None);
+    let edited = create(&mut w, "n4", ItemType::Spec, None);
+    let cmd = Command {
+        key: pernix_model::text::parse_idem_key("t1").unwrap(),
+        kind: CommandKind::EditType {
+            ty: ItemType::OneOff,
+        },
+    };
+    w.core
+        .command(
+            edited,
+            cmd,
+            &Actor::Human,
+            Channel::Ui,
+            &mut |s: &str, _| Arc::from(s),
+            &mut Vec::new(),
+        )
+        .unwrap();
+    let migrated = w.run(&one_off("cand:f5"), false).id;
+    let md = |w: &World, id| std::fs::read_to_string(w.dir(id).unwrap().join("item.md")).unwrap();
+    for (what, id) in [
+        ("new", new),
+        ("asked on", asked_on),
+        ("type-edited", edited),
+        ("migrated", migrated),
+    ] {
+        assert!(
+            md(&w, id).contains("\nautoMerge: false\n"),
+            "{what}: {}",
+            md(&w, id)
+        );
+        assert_eq!(w.load(id).auto_merge, Some(false), "{what}");
+    }
+    assert!(
+        !md(&w, unset_spec).contains("autoMerge"),
+        "{}",
+        md(&w, unset_spec)
+    );
+    assert_eq!(w.load(unset_spec).auto_merge, None);
+}

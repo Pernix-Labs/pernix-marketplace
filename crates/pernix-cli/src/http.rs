@@ -265,15 +265,17 @@ pub fn healthz(
         .ok_or(Local::Internal)?;
     conn.read_exact(body).map_err(|_| Local::Unreachable)?;
     let h: Health<'_> = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
-    if h.app != "pernix" || h.protocol != PROTOCOL {
-        let _ = writeln!(
-            err,
-            "protocol mismatch: pernix {PROTOCOL}, pernixd {}",
-            h.protocol
-        );
+    if let Some(line) = mismatch(h.app, h.protocol, PROTOCOL) {
+        let _ = writeln!(err, "{line}");
         return Err(Local::Protocol);
     }
     Ok(None)
+}
+
+/// The R1.5 refusal line when the daemon is not pernix or speaks another protocol than `cli`.
+fn mismatch(app: &str, daemon: u32, cli: u32) -> Option<String> {
+    (app != "pernix" || daemon != cli)
+        .then(|| format!("protocol mismatch: pernix {cli}, pernixd {daemon}"))
 }
 
 /// `Transfer-Encoding: chunked` body decoder (RFC 9112 7.1). The state survives a read error
@@ -384,6 +386,20 @@ impl<R: Read> Read for Chunked<R> {
 
 #[cfg(test)]
 mod tests {
+    /// R10.1 amendment (review F2): a 3-vs-4 pair refuses in both directions with the clear line.
+    #[test]
+    fn protocol_3_and_4_refuse_each_other() {
+        assert_eq!(
+            super::mismatch("pernix", 3, 4).as_deref(),
+            Some("protocol mismatch: pernix 4, pernixd 3")
+        );
+        assert_eq!(
+            super::mismatch("pernix", 4, 3).as_deref(),
+            Some("protocol mismatch: pernix 3, pernixd 4")
+        );
+        assert_eq!(super::mismatch("pernix", 4, 4), None);
+    }
+
     use super::*;
 
     #[test]
