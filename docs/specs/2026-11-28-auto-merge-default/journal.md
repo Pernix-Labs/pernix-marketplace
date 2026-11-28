@@ -71,3 +71,5 @@ run: run_73e16dd4950b
 - 2026-11-28T16:10:51Z note — design C4 resync doc 2dd3a4b; evidence slot granted (foreman msg_1b6b1a12ca4f): origin/main 795abc2 included; Linux mandatory; drag.spec.ts:581 rerun+record both
 - 2026-11-28T16:11:28Z note — evidence run dispatched task_0c3c235e9c8d on 7123bc2 (macOS cargo/web/embed + windows cross-clippy, then Linux check+cargo in ubuntu:24.04 as non-root)
 - 2026-11-28T17:12:29Z note — evidence PASS on 7123bc2: 47/47 steps exit 0 first run (macOS cargo 11, web 7, embed 9, windows cross-clippy 2; Linux check 6, cargo 11+1); cargo test macOS 4234/0/12, Linux 4237/0/10; vitest 1340; e2e 1140/86 skip; e2e:daemon 12/1; node 452/0/1; tripwire 4/4; pnpm checksums equal; cleanup done; record evidence-local.md
+- 2026-11-28T17:12:55Z note — sanctioned CARGO_TARGET_DIR .cargo-target/auto-merge-default removed by C after evidence (11G); disk 113 GiB free
+- 2026-11-28T17:18:08Z note — req-test.md 0e89851: 53 criterion rows + 16 named-test rows + 25 deviations; no test: R9.2 (D13a), R9.3 (process), NFR perf allocation-free (design), NFR rel atomic write (write_atomic); partial: R2.5 log line, NFR rel 2, R10.2; measured: R5.5/R6.1
