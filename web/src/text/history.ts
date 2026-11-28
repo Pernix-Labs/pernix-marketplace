@@ -133,6 +133,8 @@ export function opText(op: Op, item: ItemView): string {
   if ("doc-submitted" in op) return `${docLabel(op["doc-submitted"])} submitted`;
   if ("doc-approved" in op) {
     const { doc, approval } = op["doc-approved"];
+    if (approval.by === "system")
+      return `${docLabel(doc)} approved (migrated, approver not recorded)`;
     return `${docLabel(doc)} approved by ${approval.by === "human" ? "you" : "the foreman"}`;
   }
   if ("doc-reset" in op) return `${docLabel(op["doc-reset"].doc)} approval reset`;

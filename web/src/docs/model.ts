@@ -85,6 +85,8 @@ export function recordText(
       case "ui":
       case "cli":
         return { text: `${by} · ${time} · ${viaText(a.via)} · hash ${hash7(a.hash)}` };
+      case "migrated":
+        return { text: `Migrated · approver not recorded · ${time}` };
     }
     return { text: assertNever(a.via, by) };
   }
