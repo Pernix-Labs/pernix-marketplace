@@ -15,7 +15,7 @@ use pernix_model::text::{
     parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
     parse_repo_key,
 };
-use pernix_model::wire::{BoardQuery, ProjectCommand, ProjectWriteResult};
+use pernix_model::wire::{BoardQuery, HISTORY_PAGE_BYTES, ProjectCommand, ProjectWriteResult};
 use pernix_model::{
     Actor, AgentActor, Channel, CreateItem, ItemId, ItemType, Millis, ProjectEventId, ProjectKey,
     RuleError, Status,
@@ -1398,3 +1398,35 @@ fn history_pages_newest_first_before_cursor() {
     let e = page(&core, "proj", Some(ProjectEventId::from_raw([9; 5])), 3).unwrap_err();
     assert!(matches!(e, CoreError::BadRequest("before")), "{e:?}");
 }
+
+/// Review 2 F1: a history page ends once its rows pass the byte budget, with at least one row,
+/// and the pages together hold every row.
+#[test]
+fn history_page_bounded_by_bytes() {
+    let env = Env::new();
+    let mut core = one(&env);
+    let mut base = None;
+    for i in 0..30 {
+        let mut text = format!("v{i:02}\n");
+        text.push_str(&"x".repeat(65536 - text.len()));
+        base = Some(h(&mut core, &format!("k{i}"), charter(base, &text)).id);
+    }
+    let mut before = None;
+    let mut total = 0;
+    loop {
+        let mut out = Vec::new();
+        core.project_history(&pk("proj"), before, 200, &mut render(), &mut out)
+            .unwrap();
+        assert!(out.len() <= HISTORY_PAGE_BYTES, "{}", out.len());
+        let rows: Value = serde_json::from_slice(&out).unwrap();
+        let rows = rows.as_array().unwrap();
+        if rows.is_empty() {
+            break;
+        }
+        assert!(rows.len() < 30, "page not bounded: {}", rows.len());
+        total += rows.len();
+        before = rows.last().map(|r| rev(&r["id"]));
+    }
+    assert_eq!(total, 30);
+}
+

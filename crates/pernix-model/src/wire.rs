@@ -2004,6 +2004,8 @@ pub struct ProjectQuery {
 pub const HISTORY_PAGE: u32 = 50;
 /// Largest `limit` of `GET /api/project/history`.
 pub const HISTORY_PAGE_MAX: u32 = 200;
+/// A history page ends before the row that would pass this many bytes; one row at least.
+pub const HISTORY_PAGE_BYTES: usize = 4 << 20;
 
 /// `GET /api/project`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextView, MigrateStatus, ProjectCommand, ProjectEventKind,
-    ProjectEventView, ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
-    ProjectWriteResult, RulingView,
+    ActorView, CharterView, ContextView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
+    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
     Actor, Channel, ContextTarget, IdemKey, ItemId, ProjectEvent, ProjectEventId, ProjectKey,
@@ -627,7 +627,8 @@ impl Core {
     }
 
     /// `GET /api/project/history` JSON into `out`: up to `limit` events newest first, after
-    /// event `before` when given (R4.3). An unknown `before` is `BadRequest("before")`.
+    /// event `before` when given, ending before the row that passes `HISTORY_PAGE_BYTES` (R4.3).
+    /// An unknown `before` is `BadRequest("before")`.
     pub fn project_history(
         &self,
         key: &ProjectKey,
@@ -647,71 +648,72 @@ impl Core {
                 at.ok_or(CoreError::BadRequest("before"))? + 1
             }
         };
-        let page: Vec<&ProjectEvent> = fold
-            .history
-            .iter()
-            .skip(start)
-            .take(limit)
-            .copied()
-            .collect();
         let by_id: HashMap<ProjectEventId, &ProjectEvent> =
             fold.history.iter().map(|e| (e.id, *e)).collect();
-        let bases = page.iter().filter_map(|e| match &e.op {
-            ProjectOp::Charter { base: Some(b), .. } => by_id.get(b).copied(),
-            _ => None,
-        });
-        let html = rendered(page.iter().copied().chain(bases), render);
         let rulings: HashMap<ProjectEventId, &RulingState<'_>> =
             fold.rulings.iter().map(|r| (r.ev.id, r)).collect();
         let ruling = |id| rulings.get(&id).and_then(|r| ruling_view(r));
         let context = |id| by_id.get(&id).and_then(|e| context_view(e));
-        let rows: Vec<ProjectEventView<'_>> = page
-            .iter()
-            .map(|e| {
-                let mut v = ProjectEventView {
-                    id: e.id,
-                    kind: ProjectEventKind::Migrated,
-                    by: actor_view(&e.by),
-                    at: e.at,
-                    charter: None,
-                    previous: None,
-                    ruling: None,
-                    context: None,
-                };
-                let kind = match &e.op {
-                    ProjectOp::Charter { base, .. } => {
-                        v.charter = charter_view(e, &html);
-                        v.previous = base
-                            .and_then(|b| by_id.get(&b))
-                            .and_then(|b| charter_view(b, &html));
-                        ProjectEventKind::CharterSaved
-                    }
-                    ProjectOp::Ruling { .. } => {
-                        v.ruling = ruling(e.id);
-                        ProjectEventKind::RulingAdded
-                    }
-                    ProjectOp::Retire { ruling: r } => {
-                        v.ruling = ruling(*r);
-                        ProjectEventKind::RulingRetired
-                    }
-                    ProjectOp::Context { .. } => {
-                        v.context = context(e.id);
-                        ProjectEventKind::ContextAdded
-                    }
-                    ProjectOp::Remove { context: c } => {
-                        v.context = context(*c);
-                        ProjectEventKind::ContextRemoved
-                    }
-                };
-                if e.origin.is_none() {
-                    v.kind = kind;
-                }
-                v
-            })
-            .collect();
         out.clear();
-        // Wire views hold only serializable data and a `Vec` writer cannot fail.
-        let _ = serde_json::to_writer(out, &rows);
+        out.push(b'[');
+        let mut row = Vec::new();
+        for e in fold.history.iter().skip(start).take(limit) {
+            let base = match &e.op {
+                ProjectOp::Charter { base: Some(b), .. } => by_id.get(b).copied(),
+                _ => None,
+            };
+            let html = rendered(std::iter::once(*e).chain(base), render);
+            let mut v = ProjectEventView {
+                id: e.id,
+                kind: ProjectEventKind::Migrated,
+                by: actor_view(&e.by),
+                at: e.at,
+                charter: None,
+                previous: None,
+                ruling: None,
+                context: None,
+            };
+            let kind = match &e.op {
+                ProjectOp::Charter { base, .. } => {
+                    v.charter = charter_view(e, &html);
+                    v.previous = base
+                        .and_then(|b| by_id.get(&b))
+                        .and_then(|b| charter_view(b, &html));
+                    ProjectEventKind::CharterSaved
+                }
+                ProjectOp::Ruling { .. } => {
+                    v.ruling = ruling(e.id);
+                    ProjectEventKind::RulingAdded
+                }
+                ProjectOp::Retire { ruling: r } => {
+                    v.ruling = ruling(*r);
+                    ProjectEventKind::RulingRetired
+                }
+                ProjectOp::Context { .. } => {
+                    v.context = context(e.id);
+                    ProjectEventKind::ContextAdded
+                }
+                ProjectOp::Remove { context: c } => {
+                    v.context = context(*c);
+                    ProjectEventKind::ContextRemoved
+                }
+            };
+            if e.origin.is_none() {
+                v.kind = kind;
+            }
+            row.clear();
+            // Wire views hold only serializable data and a `Vec` writer cannot fail.
+            let _ = serde_json::to_writer(&mut row, &v);
+            // The page ends before the row that passes the byte budget, after one row at least.
+            if out.len() > 1 && out.len() + 1 + row.len() + 1 > HISTORY_PAGE_BYTES {
+                break;
+            }
+            if out.len() > 1 {
+                out.push(b',');
+            }
+            out.extend_from_slice(&row);
+        }
+        out.push(b']');
         Ok(())
     }
 }

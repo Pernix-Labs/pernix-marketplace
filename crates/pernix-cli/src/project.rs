@@ -85,8 +85,8 @@ fn flow(
     line(out, v["summary"].as_str().unwrap_or("Saved."))
 }
 
-/// History rows a page. A charter row carries two texts and their HTML (4 x 64 KiB at most),
-/// so 20 rows stay well under the CLI's reply cap.
+/// History rows a page asks. The daemon also ends a page at 4 MiB of rows (one row at least,
+/// under 1 MiB even for an escape-heavy charter), so a page stays under the CLI's reply cap.
 const PAGE: usize = 20;
 
 /// Every history page newest first, joined into one JSON array (F5).
@@ -109,9 +109,10 @@ fn history(d: &Daemon, query: &str, err: &mut dyn Write) -> Result<Vec<u8>, u8> 
             }
             all.extend_from_slice(inner);
         }
+        // A short page may be byte-bounded: only an empty page ends the walk.
         match rows.last() {
-            Some(last) if rows.len() == PAGE => before = format!("&before={}", last.id),
-            _ => break,
+            Some(last) => before = format!("&before={}", last.id),
+            None => break,
         }
     }
     all.push(b']');

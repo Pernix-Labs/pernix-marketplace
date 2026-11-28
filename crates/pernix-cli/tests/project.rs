@@ -634,6 +634,32 @@ fn history_reply_size_linear_in_text() {
     assert_eq!(rows.as_array().expect("rows").len(), 50);
 }
 
+/// Review 2 F1: 25 saves of a 64 KiB charter of `&` (5x HTML growth) page under the reply cap.
+#[test]
+fn history_escape_heavy_charter_pages() {
+    let (d, fakes, _) = world("cli-proj-escape");
+    let mut base = "none".to_owned();
+    for i in 0..25 {
+        let mut text = format!("v{i:02}\n");
+        text.push_str(&"&".repeat(65536 - text.len()));
+        let f = file(&d, "charter.md", &text);
+        let out = expect(
+            &d,
+            &fakes,
+            &[],
+            &p(&[
+                "--json", "project", "charter", "edit", "--file", &f, "--base", &base,
+            ]),
+            0,
+        );
+        let v: Value = serde_json::from_str(&out).expect("json");
+        base = v["id"].as_str().expect("id").to_owned();
+    }
+    let out = expect(&d, &fakes, &[], &p(&["--json", "project", "history"]), 0);
+    let rows: Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(rows.as_array().expect("rows").len(), 25);
+}
+
 /// F13: a malformed `--project` or `--item` fails locally with exit 2 and sends nothing.
 #[test]
 fn project_bad_key_exits_2_sends_nothing() {
