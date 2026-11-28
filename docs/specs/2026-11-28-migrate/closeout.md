@@ -90,6 +90,12 @@ Every test name below was confirmed at `d8d6a67` with `grep -nE 'fn <test>\b' <f
 | NFR perf | `dry_run_30_specs_150_rows` | `crates/pernix-cli/tests/migrate.rs` |
 | Task 3 guard | `over_long_title_refused`, `over_long_description_refused`, `bad_file_names_refused`, `agent_assignee_refused` | `crates/pernix-engine/tests/migrate.rs` |
 | Task 5 parser | `utc_seconds_matches_the_store_parser` | `crates/pernix-cli/src/migrate/specs.rs` |
+| R2.1 (review r1 #2) | `symlink_outside_sources_skipped` | `crates/pernix-cli/tests/migrate.rs` |
+| R3.2 (review r1 #3) | `bracket_key_reruns_existing` | `crates/pernix-engine/tests/migrate.rs` |
+| R3.2 (review r1 #4) | `keyless_registry_row_stable_on_insert` | `crates/pernix-cli/tests/migrate.rs` |
+| R3.3 (review r1 #6, #7) | `moved_entry_reports_existing` | `crates/pernix-engine/tests/migrate.rs` |
+| R11.5 (review r1 #8) | `dry_run_refuses_like_real_run` | `crates/pernix-engine/tests/migrate.rs` |
+| R5.2 (review r1 #9, K1) | `done_spec_dir_with_dispatched_queue_not_active` | `crates/pernix-cli/tests/migrate_parse.rs` |
 
 ## 2. Deviations from requirement text
 
@@ -128,6 +134,16 @@ NG7 allowed `Via::Migrated` and one compile-only web arm. The foreman's DQ1 ruli
 - **DI8 (Data Models, task 3).** `migrate::build` also takes the D2 repo key and the staged results, because the engine has no SHA-256 without a new dependency.
 - **DI9 (task 3).** `ROUTES` count is also bumped in the own test of `crates/pernix-api/src/routes.rs`.
 
+### Review round 1 fixes that differ from design text
+
+- **DR1 (D2, r1 #6, #7).** Source hash = `Fnv` over the tag `pernix-migrate-src/1\0` and a fixed field list, each field length-prefixed: source, also, type, created and final status, humanGo, assignee, outcome, created, ended, per doc slot (gate and times, name, text, or `-` when absent), file count, per file name and text. Enums and times hash by their serde value. `origin` is not hashed, so a moved source line reports `existing`. It replaces `Fnv(serde_json::to_vec(&MigrateItem))`.
+- **DR2 (D2, r1 #3).** Held-key match is the quote prefix `migrated: [<clipped request key>] `. The collision warning's held key is the quote head up to its last `] ` before ` (source `, not the first `] `, so a key holding `] ` is kept whole.
+- **DR3 (D2, r1 #4).** A registry row with empty task and worktree is keyed `task:row-<16 hex Fnv of the normalized row>`, not by its line.
+- **DR4 (D3, r1 #8).** Dry run measures each file (size limit, hash, lines, no write), builds the item and runs `Repo::check_create` (`writable`, `check_md`), so it refuses what a real run refuses.
+- **DR5 (D3, r1 #10).** `Core::migrate` calls the private `migrate_with`. `Core::migrate_at` is a `seams` wrapper only.
+- **DR6 (D8, r1 #2).** A `docs/specs` entry or spec dir file whose canonical path is outside canonical `docs/specs` is skipped as `symlink outside docs/specs`. A `plan.md` or `registry.md` resolving outside the canonical foreman dir is skipped as `symlink outside the foreman dir` and that source is treated as absent.
+- **DR7 (DD1, r1 #9).** A folded item is `active` only when its spec dir status is not terminal.
+
 ### Tests renamed, moved or seam-changed vs design
 
 - **DT1 `id_collision_reported`.** Design seam `PERNIX_TEST_MIGRATE_SAME_ID=1` (fake build env var) became the per-`Core` engine seam `Core::seam_migrate_same_id` (`seams` feature, `crates/pernix-engine/src/core.rs`), because the daemon runs in the test process and an env seam would race across test threads.
@@ -143,7 +159,7 @@ NG7 allowed `Via::Migrated` and one compile-only web arm. The foreman's DQ1 ruli
 
 ### Known limits left open
 
-- **K1.** `crates/pernix-cli/src/migrate/group.rs` sets `active` without checking the spec dir's status, so a completed spec dir folded with a DISPATCHED Queue entry reports Done with `active`. No fixture covers it.
+- **K1.** Fixed in review round 1 (DR7): a completed spec dir folded with a DISPATCHED Queue entry is not `active`. Test `done_spec_dir_with_dispatched_queue_not_active`.
 - **K2.** No test for `Unavailable("repo")`. `unknown_or_closed_repo_refused` covers `NoRepo` only.
 - **K3.** `pernix item show` reports seal `unchecked` for a migrated terminal item. Seal match evidence is the seal endpoint's `not-tampered` answer (DT3).
 
@@ -212,7 +228,6 @@ The entry cap is unchanged.
 - Run `--dry-run` first and check the counts line. A rerun of the same command finishes an interrupted run and reports created items `existing`.
 - Migrate only creates. A changed source is reported `changed` and the item is not updated (NG6).
 - Items naming no repo are migrated only when the foreman dir lies inside the target repo's checkout (R8.3).
-- Known limit K1 applies to completed spec dirs folded with a DISPATCHED Queue entry.
 
 ## 7. CI evidence
 

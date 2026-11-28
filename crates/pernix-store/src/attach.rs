@@ -43,14 +43,24 @@ pub(crate) fn staged_path(staging: &Path, hash: &ContentHash) -> PathBuf {
     staging.join(Hex(&hash.0).to_string())
 }
 
-/// Checks the limit, hashes, counts markdown lines and writes the bytes to the staging dir
-/// (tmp + rename; already staged identical bytes are kept). Over the limit writes nothing.
-pub(crate) fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
+/// `stage` without the write: the limit check, hash and markdown line count.
+pub(crate) fn measure(bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
     let (limit, size) = (limit(media), bytes.len() as u64);
     if size > limit {
         return Err(StoreError::TooLarge { limit, size });
     }
-    let hash = ContentHash(Sha256::digest(bytes).into());
+    Ok(Staged {
+        size,
+        lines: matches!(media, MediaType::Markdown).then(|| line_count(bytes)),
+        hash: ContentHash(Sha256::digest(bytes).into()),
+    })
+}
+
+/// Checks the limit, hashes, counts markdown lines and writes the bytes to the staging dir
+/// (tmp + rename; already staged identical bytes are kept). Over the limit writes nothing.
+pub(crate) fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
+    let staged = measure(bytes, media)?;
+    let hash = staged.hash;
     let dest = staged_path(staging, &hash);
     if !dest.is_file() {
         fs::create_dir_all(staging).map_err(io_err(staging))?;
@@ -65,11 +75,6 @@ pub(crate) fn stage(staging: &Path, bytes: &[u8], media: &MediaType) -> Result<S
             .and_then(|f| f.set_modified(SystemTime::now()))
             .map_err(io_err(&dest))?;
     }
-    let staged = Staged {
-        size,
-        lines: matches!(media, MediaType::Markdown).then(|| line_count(bytes)),
-        hash,
-    };
     // What the upload checks saw; a command's `NewAttachment` must match it (R9.1, R9.2).
     let meta = meta_path(staging, &hash);
     let json = serde_json::to_vec(&(media, staged.size, staged.lines)).unwrap_or_default();

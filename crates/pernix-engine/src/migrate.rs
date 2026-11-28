@@ -12,6 +12,7 @@ use pernix_model::{
 };
 use pernix_rules::Fnv;
 use pernix_store::Staged;
+use serde_json::json;
 
 /// Prefix of every migrated event's idempotency key.
 pub const KEY_PREFIX: &str = "mig-";
@@ -31,10 +32,49 @@ pub fn id_of(repo: &str, source: &str) -> ItemId {
     ItemId::from_raw(low5(h.finish()))
 }
 
-/// D2: Fnv of the record's JSON; covers every attached file, time, gate, title and description.
+/// D2: Fnv of a fixed, versioned field list: every attached file, time, gate, title and
+/// description, but not `origin`, so a moved source line stays `existing`. Each field is
+/// length-prefixed; enums and times by their serde value, never the wire struct's layout.
 pub fn source_hash(rec: &MigrateItem) -> u64 {
-    let json = serde_json::to_vec(rec).unwrap_or_default();
-    Fnv::new().bytes(&json).finish()
+    fn put(h: &mut Fnv, b: &[u8]) {
+        h.bytes(&(b.len() as u64).to_le_bytes()).bytes(b);
+    }
+    fn val(h: &mut Fnv, v: &serde_json::Value) {
+        put(h, v.to_string().as_bytes());
+    }
+    let mut h = Fnv::new();
+    h.bytes(b"pernix-migrate-src/1\0");
+    put(&mut h, rec.source.as_bytes());
+    val(&mut h, &json!(rec.also));
+    val(
+        &mut h,
+        &json!([rec.ty, rec.created_status, rec.status, rec.human_go]),
+    );
+    val(
+        &mut h,
+        &json!([rec.assignee, rec.outcome, rec.created, rec.ended]),
+    );
+    put(&mut h, rec.title.as_bytes());
+    put(&mut h, rec.description.as_bytes());
+    for d in &rec.docs {
+        match d {
+            None => put(&mut h, b"-"),
+            Some(d) => {
+                val(
+                    &mut h,
+                    &json!([d.gate, d.created_at, d.updated_at, d.approved_at]),
+                );
+                put(&mut h, d.file.name.as_bytes());
+                put(&mut h, d.file.text.as_bytes());
+            }
+        }
+    }
+    put(&mut h, &(rec.files.len() as u64).to_le_bytes());
+    for f in &rec.files {
+        put(&mut h, f.name.as_bytes());
+        put(&mut h, f.text.as_bytes());
+    }
+    h.finish()
 }
 
 /// D2: low 5 bytes of `Fnv(item id raw + "\0" + file name)`.
@@ -95,15 +135,26 @@ pub fn clip(s: &str, max: usize) -> &str {
     &s[..s.floor_char_boundary(max)]
 }
 
-/// The recorded source key of a held migrated item: its Created quote up to the first `] `.
-pub fn recorded_key(item: &Item) -> Option<&str> {
+fn created_quote(item: &Item) -> Option<&str> {
     match &item.history.as_slice().first()?.op {
-        Op::Created { quote: Some(q), .. } => q
-            .strip_prefix("migrated: [")?
-            .split_once("] ")
-            .map(|(k, _)| k),
+        Op::Created { quote: Some(q), .. } => Some(q),
         _ => None,
     }
+}
+
+/// Whether a held migrated item was created from `source`: its Created quote starts with the
+/// clipped key, so a key holding `] ` matches.
+pub fn recorded_as(item: &Item, source: &str) -> bool {
+    created_quote(item)
+        .is_some_and(|q| q.starts_with(&format!("migrated: [{}] ", clip(source, SOURCE_MAX))))
+}
+
+/// The recorded source key of a held migrated item, for the collision warning: the quote head
+/// up to its last `] ` before ` (source `, so a key holding `] ` is kept whole.
+pub fn recorded_key(item: &Item) -> Option<&str> {
+    let q = created_quote(item)?.strip_prefix("migrated: [")?;
+    let head = &q[..q.rfind(" (source ")?];
+    head.rsplit_once("] ").map(|(k, _)| k)
 }
 
 const fn doc_name(d: DocKind) -> &'static str {

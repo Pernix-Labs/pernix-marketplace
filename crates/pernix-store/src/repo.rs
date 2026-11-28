@@ -284,6 +284,17 @@ impl Repo {
         attach::stage(&self.staging(), bytes, media)
     }
 
+    /// `stage` without writing: what a staged upload of `bytes` would record, or its refusal.
+    pub fn measure(&self, bytes: &[u8], media: &MediaType) -> Result<Staged, StoreError> {
+        attach::measure(bytes, media)
+    }
+
+    /// The checks `create` runs before writing (`writable`, `check_md`); writes nothing.
+    pub fn check_create(&mut self, item: &Item) -> Result<(), StoreError> {
+        self.writable()?;
+        item_io::check_md(item, &mut self.buf)
+    }
+
     /// Media, size and lines recorded by `stage` for `hash`; `None` if unreadable.
     pub fn staged(&self, hash: &ContentHash) -> Result<Option<(MediaType, Staged)>, StoreError> {
         attach::staged(&self.staging(), hash)

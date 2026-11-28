@@ -159,7 +159,16 @@ fn task_key(r: &Row) -> String {
     let id = [&*r.task, &*r.worktree]
         .into_iter()
         .find(|s| !s.is_empty() && *s != "—");
-    id.map_or_else(|| format!("task:row-{}", r.line), |t| format!("task:{t}"))
+    // No id cell: keyed on the row text, as bullets are, so moving the row keeps its item.
+    id.map_or_else(
+        || {
+            let h = pernix_rules::Fnv::new()
+                .bytes(plan::normalize(&r.raw).as_bytes())
+                .finish();
+            format!("task:row-{h:016x}")
+        },
+        |t| format!("task:{t}"),
+    )
 }
 
 #[derive(Default)]
@@ -381,7 +390,9 @@ pub fn group(
                 .map(|&q| &*plan.queue[q].item.description)
                 .collect();
             it.description = join(&[&it.description, &queued.join("\n\n")]).into();
-            (it, g.queue.iter().any(|&q| plan.queue[q].active))
+            // K1: a finished spec dir is never active, whatever its Queue entry says.
+            let active = !it.status.is_terminal() && g.queue.iter().any(|&q| plan.queue[q].active);
+            (it, active)
         } else if let Some(&q) = g.queue.first() {
             (plan.queue[q].item.clone(), plan.queue[q].active)
         } else {

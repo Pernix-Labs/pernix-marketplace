@@ -1168,7 +1168,18 @@ impl Core {
         #[cfg(feature = "seams")]
         let source = if self.migrate_same_id { "seam" } else { source };
         let id = crate::migrate::id_of(s.remote.as_deref().unwrap_or(&s.orca_id), source);
-        self.migrate_at(req, id, now)
+        self.migrate_with(req, id, now)
+    }
+
+    /// Test seam (migrate D2 collisions): `migrate` with a forced `id`.
+    #[cfg(feature = "seams")]
+    pub fn migrate_at(
+        &mut self,
+        req: &wire::MigrateRequest,
+        id: ItemId,
+        now: Millis,
+    ) -> Result<wire::MigrateResult, CoreError> {
+        self.migrate_with(req, id, now)
     }
 
     fn migrate_slot(&self, req: &wire::MigrateRequest) -> Result<usize, CoreError> {
@@ -1183,8 +1194,8 @@ impl Core {
         Ok(slot)
     }
 
-    /// `migrate` with a forced `id` (test seam for D2 collisions). A held id writes nothing.
-    pub fn migrate_at(
+    /// `migrate` at `id`. A held id writes nothing; a dry run runs the create checks only.
+    fn migrate_with(
         &mut self,
         req: &wire::MigrateRequest,
         id: ItemId,
@@ -1210,19 +1221,17 @@ impl Core {
             None => R::Created,
             Some(item) => match item.history.as_slice().first() {
                 Some(e) if e.key.as_str().starts_with(KEY_PREFIX) => {
-                    match m::recorded_key(&item) {
-                        Some(k) if k == m::clip(&rec.source, m::SOURCE_MAX) => {
-                            if e.fingerprint == fp {
-                                R::Existing
-                            } else {
-                                R::Changed
-                            }
+                    if m::recorded_as(&item, &rec.source) {
+                        if e.fingerprint == fp {
+                            R::Existing
+                        } else {
+                            R::Changed
                         }
+                    } else {
                         // Collision first: never `existing` or `changed` for another key (D2).
-                        k => {
-                            warnings.push(k.unwrap_or("unrecorded source key").into());
-                            R::Collision
-                        }
+                        let k = m::recorded_key(&item).unwrap_or("unrecorded source key");
+                        warnings.push(k.into());
+                        R::Collision
                     }
                 }
                 _ => {
@@ -1242,13 +1251,23 @@ impl Core {
             result,
             warnings: warnings.into(),
         };
-        if result != R::Created || req.dry_run {
+        if result != R::Created {
             return Ok(done(result));
         }
         let repo = self.repos[slot]
             .repo
             .as_mut()
             .ok_or(CoreError::Unavailable("repo"))?;
+        if req.dry_run {
+            // The real run's refusals (size limit, `writable`, `check_md`), nothing written.
+            let staged = m::attached(rec)
+                .map(|f| repo.measure(f.text.as_bytes(), &m::media_of(&f.name)))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(CoreError::Store)?;
+            let item = m::build(rec, id, req.repo, req.project, &key, &staged, now);
+            repo.check_create(&item).map_err(CoreError::Store)?;
+            return Ok(done(result));
+        }
         let staged = m::attached(rec)
             .map(|f| repo.stage(f.text.as_bytes(), &m::media_of(&f.name)))
             .collect::<Result<Vec<_>, _>>()

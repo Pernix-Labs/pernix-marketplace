@@ -910,3 +910,55 @@ fn agent_assignee_refused() {
     rec.assignee = Assignee::Agent(0);
     refused(&rec, "assignee");
 }
+
+/// Review r1 #3: a source key holding `] ` (registry cell `[T1] fix`) is recognised on rerun,
+/// and a collision warning names the whole held key.
+#[test]
+fn bracket_key_reruns_existing() {
+    let mut w = world();
+    let rec = one_off("task:[T1] fix");
+    let id = w.run(&rec, false).id;
+    for dry in [true, false] {
+        assert_eq!(
+            w.run(&rec, dry).result,
+            MigrateStatus::Existing,
+            "dry {dry}"
+        );
+    }
+    let r = w
+        .core
+        .migrate_at(&req(&one_off("cand:other"), true), id, RUN)
+        .unwrap();
+    assert_eq!(r.result, MigrateStatus::Collision);
+    assert_eq!(&*r.warnings[0], "task:[T1] fix");
+}
+
+/// Review r1 #6: moving a source entry (new `origin` line) leaves it `existing`.
+#[test]
+fn moved_entry_reports_existing() {
+    let mut w = world();
+    let rec = one_off("cand:moved");
+    let id = w.run(&rec, false).id;
+    let mut moved = rec.clone();
+    moved.origin = "plan.md:99".into();
+    assert_eq!(source_hash(&moved), source_hash(&rec));
+    for dry in [true, false] {
+        let r = w.run(&moved, dry);
+        assert_eq!((r.id, r.result), (id, MigrateStatus::Existing), "dry {dry}");
+    }
+}
+
+/// Review r1 #8: a dry run refuses what the real run refuses (here a file over `FILE_MAX`).
+#[test]
+fn dry_run_refuses_like_real_run() {
+    let mut w = world();
+    let mut rec = one_off("cand:big");
+    let big = "a".repeat(pernix_model::FILE_MAX as usize + 1);
+    rec.files = Box::new([file("big.md", &big)]);
+    let tree = w.tree();
+    for dry in [true, false] {
+        let e = w.core.migrate(&req(&rec, dry), RUN);
+        assert!(matches!(e, Err(CoreError::Store(_))), "dry {dry}: {e:?}");
+    }
+    assert_eq!(w.tree(), tree);
+}

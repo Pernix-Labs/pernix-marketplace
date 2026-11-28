@@ -1130,3 +1130,24 @@ fn fixtures_synthetic_and_complete() {
         assert!(g.skips.iter().any(|x| x.reason.contains(r)), "{r}");
     }
 }
+
+/// Review r1 #9 (K1): a Done spec dir folded with a DISPATCHED Queue entry is not active.
+#[test]
+fn done_spec_dir_with_dispatched_queue_not_active() {
+    let s = scratch("k1done");
+    let plan = s.path("foreman/plan.md");
+    let text = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        text.replace(
+            "### P1 Done spec work — HOLD",
+            "### P1 Done spec work — DISPATCHED",
+        ),
+    )
+    .unwrap();
+    let g = s.run(&outside());
+    let done = record(&g, "spec:2026-01-05-done-spec");
+    assert_eq!(done.item.status, Status::Done);
+    assert!(done.item.also.iter().any(|a| &**a == "plan:P1"));
+    assert!(!done.active);
+}

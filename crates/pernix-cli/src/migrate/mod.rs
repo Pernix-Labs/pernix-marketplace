@@ -66,23 +66,57 @@ fn read_file(p: &Path, err: &mut dyn Write) -> Result<(u64, Vec<u8>), u8> {
     Ok((len, b))
 }
 
-/// A foreman file, whole; over `FILE_MAX` is an unreadable source.
-fn read_whole(p: &Path, pernix: &Path, err: &mut dyn Write) -> Result<Vec<u8>, u8> {
-    let c = canon(p, Some(pernix), err)?;
+/// A foreman file (`name` in the canonical foreman `dir`), whole; over `FILE_MAX` is an
+/// unreadable source. A symlink resolving outside `dir` is skipped (`None`), never read.
+fn read_whole(
+    dir: &Path,
+    name: &str,
+    pernix: &Path,
+    skips: &mut Vec<Skip>,
+    err: &mut dyn Write,
+) -> Result<Option<Vec<u8>>, u8> {
+    let p = dir.join(name);
+    let c = canon(&p, Some(pernix), err)?;
+    if !c.starts_with(dir) {
+        skips.push(Skip::new(
+            name,
+            None,
+            None,
+            "symlink outside the foreman dir",
+        ));
+        return Ok(None);
+    }
     let (len, b) = read_file(&c, err)?;
     if len > FILE_MAX {
-        return Err(local(err, p, &format!("over {FILE_MAX} bytes")));
+        return Err(local(err, &p, &format!("over {FILE_MAX} bytes")));
     }
-    Ok(b)
+    Ok(Some(b))
 }
 
-/// Entries directly under `docs/specs` and the files of each dir (D8 step 3).
-fn read_specs(root: &Path, pernix: &Path, err: &mut dyn Write) -> Result<Vec<Entry>, u8> {
+const OUTSIDE: &str = "symlink outside docs/specs";
+
+/// Entries directly under the canonical `root` (`docs/specs`) and the files of each dir (D8
+/// step 3). An entry resolving outside `root` (a symlink) is skipped, never read.
+fn read_specs(
+    root: &Path,
+    pernix: &Path,
+    skips: &mut Vec<Skip>,
+    err: &mut dyn Write,
+) -> Result<Vec<Entry>, u8> {
     let mut out = Vec::new();
     for e in fs::read_dir(root).map_err(|e| local(err, root, &e))? {
         let e = e.map_err(|e| local(err, root, &e))?;
         let name: Box<str> = e.file_name().to_string_lossy().into();
         let p = canon(&e.path(), Some(pernix), err)?;
+        if !p.starts_with(root) {
+            skips.push(Skip::new(
+                &format!("{}/{name}", specs::ROOT),
+                None,
+                None,
+                OUTSIDE,
+            ));
+            continue;
+        }
         if !p.is_dir() {
             out.push(Entry::File(name));
             continue;
@@ -92,6 +126,11 @@ fn read_specs(root: &Path, pernix: &Path, err: &mut dyn Write) -> Result<Vec<Ent
             let f = f.map_err(|e| local(err, &p, &e))?;
             let n: Box<str> = f.file_name().to_string_lossy().into();
             let fp = canon(&f.path(), Some(pernix), err)?;
+            if !fp.starts_with(root) {
+                let path = format!("{}/{name}/{n}", specs::ROOT);
+                skips.push(Skip::new(&path, None, None, OUTSIDE));
+                continue;
+            }
             if fp.is_dir() {
                 dirs.push(n);
                 continue;
@@ -303,15 +342,13 @@ fn flow(
         None => None,
     };
     // 3. Read every source.
-    let entries = read_specs(&specs_dir, &pernix, err)?;
+    let mut link_skips = Vec::new();
+    let entries = read_specs(&specs_dir, &pernix, &mut link_skips, err)?;
     let (plan, registry) = match &foreman {
         Some(f) => (
-            Some(plan::parse(&read_whole(&f.join(plan::PATH), &pernix, err)?)),
-            Some(registry::parse(&read_whole(
-                &f.join(registry::PATH),
-                &pernix,
-                err,
-            )?)),
+            read_whole(f, plan::PATH, &pernix, &mut link_skips, err)?.map(|b| plan::parse(&b)),
+            read_whole(f, registry::PATH, &pernix, &mut link_skips, err)?
+                .map(|b| registry::parse(&b)),
         ),
         None => (None, None),
     };
@@ -326,8 +363,9 @@ fn flow(
     };
     let parsed = specs::parse(&entries);
     let g = group::group(&parsed, plan.as_ref(), registry.as_ref(), &ctx);
+    link_skips.extend(g.skips);
     let mut rep = Report {
-        skips: g.skips,
+        skips: link_skips,
         warnings: g.warnings,
         ..Report::default()
     };

@@ -990,3 +990,76 @@ fn dry_run_30_specs_150_rows() {
     assert!(rows.iter().all(|r| r[4] == "created"));
     assert!(board(&m).is_empty());
 }
+
+/// Review r1 #2: a symlink in `docs/specs` or the foreman dir that resolves outside it is
+/// skipped and reported, never read or attached.
+#[test]
+fn symlink_outside_sources_skipped() {
+    use std::os::unix::fs::symlink;
+    let m = migrate_world("mig-symlink");
+    let root = &m.d.scratch.root;
+    let secret = root.join("outside-secret.md");
+    std::fs::write(&secret, "OUTSIDE-SECRET\n").expect("secret");
+    let outside_dir = root.join("outside-spec");
+    std::fs::create_dir_all(&outside_dir).expect("outside dir");
+    std::fs::write(outside_dir.join("requirements.md"), "# OUTSIDE-SECRET\n").expect("req");
+    let specs = m.alpha.join("docs/specs");
+    symlink(&secret, specs.join("2026-01-05-done-spec/leak.md")).expect("file link");
+    symlink(&outside_dir, specs.join("2026-03-01-leak")).expect("dir link");
+    let fm = root.join("fm-linked");
+    copy_tree(&m.foreman, &fm, root);
+    let plan = root.join("outside-plan.md");
+    std::fs::rename(fm.join("plan.md"), &plan).expect("move plan");
+    symlink(&plan, fm.join("plan.md")).expect("plan link");
+    let o = m.run(&[s(&m.alpha), "--foreman", s(&fm)], &[]);
+    code(&o, 0);
+    let text = out(&o);
+    for line in [
+        "skip  docs/specs/2026-01-05-done-spec/leak.md  symlink outside docs/specs",
+        "skip  docs/specs/2026-03-01-leak  symlink outside docs/specs",
+        "skip  plan.md  symlink outside the foreman dir",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    assert!(
+        !items(&text).iter().any(|r| r[1].starts_with("plan:")),
+        "{text}"
+    );
+    assert!(
+        !data_tree(&m.alpha)
+            .iter()
+            .any(|(_, b)| b.windows(14).any(|w| w == b"OUTSIDE-SECRET")),
+        "outside bytes attached"
+    );
+}
+
+/// Review r1 #4: a registry row with no task and no worktree keeps its item when a row is
+/// inserted above it.
+#[test]
+fn keyless_registry_row_stable_on_insert() {
+    let m = migrate_world("mig-keyless-row");
+    let root = &m.d.scratch.root;
+    let fm = root.join("fm-keyless");
+    copy_tree(&m.foreman, &fm, root);
+    let reg = fm.join("registry.md");
+    let text = std::fs::read_to_string(&reg).expect("registry");
+    let with_row = text.replace(
+        "| alpha | fix-f |",
+        "| alpha |  |  | — | done |\n| alpha | fix-f |",
+    );
+    std::fs::write(&reg, &with_row).expect("add row");
+    let first = m.run(&[s(&m.alpha), "--foreman", s(&fm)], &[]);
+    code(&first, 0);
+    assert!(out(&first).contains("task:row-"), "{}", out(&first));
+    let n = board(&m).len();
+    let above = with_row.replace(
+        "| alpha | spec-done-spec |",
+        "| alpha | x | y |\n| alpha | spec-done-spec |",
+    );
+    std::fs::write(&reg, above).expect("insert above");
+    let o = m.run(&[s(&m.alpha), "--foreman", s(&fm)], &[]);
+    code(&o, 0);
+    let rows = items(&out(&o));
+    assert!(rows.iter().all(|r| r[4] == "existing"), "{}", out(&o));
+    assert_eq!(board(&m).len(), n, "no new item");
+}
