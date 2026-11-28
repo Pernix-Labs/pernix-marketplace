@@ -246,10 +246,12 @@ test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", asy
     const card = col(page, e.status).locator(`.px-card[data-id="${e.id}"]`);
     await expect(card).toBeVisible();
     const dot = card.locator(".px-assignee__dot");
-    if (state === "unknown") await expect(dot).toHaveCount(0);
-    else {
+    if (state === "unknown") {
+      await expect(dot).toHaveCount(0);
+      await expect(card).not.toHaveAccessibleName(/unknown$/);
+    } else {
       await expect(dot).toHaveClass(`px-assignee__dot px-assignee__dot--${state}`);
-      await expect(card.locator(".px-assignee .px-sr-only")).toHaveText(state);
+      await expect(card).toHaveAccessibleName(new RegExp(`, ${state}$`));
     }
   }
 });

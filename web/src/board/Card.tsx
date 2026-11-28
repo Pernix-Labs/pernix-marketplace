@@ -41,6 +41,8 @@ export function cardName(e: BoardEntry): string {
     e.title,
     statusLabel(e.status),
     ...sortedFlags(e).map((f) => flagLabel(f.kind)),
+    // The Link's aria-label hides the Assignee's sr-only state word (R14.1, DV11).
+    ...(e.liveness && e.liveness !== "unknown" ? [e.liveness] : []),
   ].join(", ");
 }
 

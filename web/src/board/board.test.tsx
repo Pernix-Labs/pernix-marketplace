@@ -77,11 +77,16 @@ describe("Card", () => {
     for (const live of ["working", "idle", "blocked", "gone"] as const) {
       const h = card(entry("it_0000000003", { assignee: agent, liveness: live }));
       expect(h).toContain(`px-assignee__dot--${live}`);
-    }
-    for (const live of ["unknown", undefined] as const)
-      expect(card(entry("it_0000000003", { assignee: agent, liveness: live }))).not.toContain(
-        "px-assignee__dot",
+      expect(cardName(entry("it_0000000003", { assignee: agent, liveness: live }))).toMatch(
+        new RegExp(`, ${live}$`),
       );
+    }
+    for (const live of ["unknown", undefined] as const) {
+      const e = entry("it_0000000003", { assignee: agent, liveness: live });
+      expect(card(e)).not.toContain("px-assignee__dot");
+      expect(cardName(e)).not.toMatch(/unknown$/);
+      expect(cardName(e)).toBe(cardName(entry("it_0000000003", { assignee: agent })));
+    }
   });
 
   test("assignee variants", () => {

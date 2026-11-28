@@ -17,20 +17,20 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/board": 40995,
-  "/items/:id": 58033,
-  "/items/new": 60501,
-  "/items/:id/edit": 60501,
-  "/items/:id/threads": 64752,
-  "/items/:id/threads+compose": 69550,
-  "/items/:id+stage": 62592,
-  "/items/:id/docs": 61548,
-  "/items/:id/reports": 61048,
-  "/items/:id/attachments/:at": 68155,
-  "/items/:id/attachments/:at+note": 73156,
-  "/needs-you": 40642,
-  "/project": 40641,
-  "/system": 40646,
-  "/items/:id/assignments": 55554,
+  "/items/:id": 58065,
+  "/items/new": 60532,
+  "/items/:id/edit": 60532,
+  "/items/:id/threads": 64786,
+  "/items/:id/threads+compose": 69584,
+  "/items/:id+stage": 62630,
+  "/items/:id/docs": 61587,
+  "/items/:id/reports": 61086,
+  "/items/:id/attachments/:at": 68191,
+  "/items/:id/attachments/:at+note": 73193,
+  "/needs-you": 40675,
+  "/project": 40674,
+  "/system": 40679,
+  "/items/:id/assignments": 55588,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 20138,
@@ -54,7 +54,7 @@ export const CAPS = {
   "src/needs/NeedsPage.tsx": 220,
   "src/project/ProjectPage.tsx": 219,
   "src/system/SystemPage.tsx": 224,
-  "src/assign/AssignTab.tsx": 143,
+  "src/assign/AssignTab.tsx": 144,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

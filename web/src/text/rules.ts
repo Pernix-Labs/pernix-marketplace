@@ -22,8 +22,13 @@ import {
 } from "./labels";
 import { assertNever } from "./never";
 
-/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. */
-export type RuleCtx = { item?: ItemView | null; skips?: readonly Stage[]; limit?: true };
+/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. */
+export type RuleCtx = {
+  item?: ItemView | null;
+  skips?: readonly Stage[];
+  limit?: true;
+  cancel?: true;
+};
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -284,7 +289,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       case "not-markdown":
         return "Only Markdown files take line notes.";
       case "nothing-held":
-        return "No start request to cancel";
+        return ctx.cancel ? "No start request to cancel" : "Nothing is held.";
       case "idempotency-conflict":
         return "This request was already sent with different content.";
       case "id-collision":
