@@ -129,7 +129,7 @@ pub fn build<'a>(
                     },
                     age_ms: age,
                 }),
-            socket: orca.endpoint.as_deref(),
+            socket: orca.endpoint.as_deref().map(Cow::Borrowed),
             terminals_with_items: crate::orca::up(&orca.state).then(|| {
                 let mut hs: Vec<&str> = core
                     .open_assignments()

@@ -1644,7 +1644,7 @@ pub struct OrcaView<'a> {
     // Orca runtime socket path (Windows: pipe name) last discovered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
-    pub socket: Option<&'a str>,
+    pub socket: Option<Cow<'a, str>>,
     // Distinct terminals holding an open assignment record; absent when Orca is unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

@@ -1835,7 +1835,7 @@ fn project_store_old_bodies_decode() {
         [section; 9].join(",")
     );
     let o: OrcaView<'_> = serde_json::from_str(&orca).unwrap();
-    assert_eq!((o.socket, o.terminals_with_items), (None, None));
+    assert_eq!((&o.socket, o.terminals_with_items), (&None, None));
     assert_eq!(serde_json::to_string(&o).unwrap(), orca);
     let assignment = format!(
         r#"{{"dispatch":"ctx_0123456789ab","task":"task_0123456789ab","worktree":"/w/x","actor":"human","started":1,"end":null,"lastPushed":"{}","pause":null,"worktreeFate":null}}"#,
@@ -1885,7 +1885,7 @@ fn project_store_old_bodies_decode() {
     let old: MainDaemonInfo = serde_json::from_str(&json).unwrap();
     assert_eq!(&*old.cli_socket, "/scratch/sock");
     let o = OrcaView {
-        socket: Some("/scratch/.orca/runtime.sock"),
+        socket: Some(Cow::Borrowed("/scratch/.orca/runtime.sock")),
         terminals_with_items: Some(6),
         ..serde_json::from_str(&orca).unwrap()
     };
@@ -2054,4 +2054,22 @@ fn project_wire_round_trip() {
     );
     let q: ProjectQuery = serde_json::from_str(r#"{"project":"a/b:c","retired":true}"#).unwrap();
     assert_eq!((q.project.as_str(), q.retired), ("a/b:c", Some(true)));
+}
+
+/// Review 2 F6: a JSON-escaped Windows pipe name in `orca.socket` decodes through the typed
+/// `SystemStatus` path `pernix migrate` uses.
+#[test]
+fn system_status_escaped_socket_decodes() {
+    let daemon = r#"{"version":"0.0.1","build":"b","uptimeMs":1,"uiAddr":"127.0.0.1:1","ui":"ok","cliSocket":"/scratch/sock","startsAtLogin":null,"orcaInstallDir":null,"web":"embedded"}"#;
+    let section = r#"{"section":"terminals","path":"cli","ageMs":null}"#;
+    let orca = format!(
+        r#"{{"state":{{"unavailable":{{"reason":"no-socket","since":1}}}},"lastGoodRead":null,"terminals":3,"projects":1,"sections":[{}],"socket":"\\\\.\\pipe\\orca"}}"#,
+        [section; 9].join(",")
+    );
+    let body = format!(
+        r#"{{"daemon":{daemon},"orca":{orca},"sync":{{"reposScanned":0,"lastPush":null,"lastFetch":null,"commitsWaiting":0,"ownLogins":[]}},"repos":[]}}"#
+    );
+    let s: SystemStatus<'_> = serde_json::from_slice(body.as_bytes()).unwrap();
+    assert_eq!(s.orca.socket.as_deref(), Some(r"\\.\pipe\orca"));
+    assert_eq!(serde_json::to_string(&s).unwrap(), body);
 }
