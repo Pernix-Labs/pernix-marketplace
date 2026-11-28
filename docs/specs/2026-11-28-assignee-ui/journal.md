@@ -96,3 +96,4 @@ run: run_39c03263f45e
 - 2026-11-28T06:25:48Z note — main 8d4231d merged as 8d23937: cap conflicts -> larger + 13 to measured, migrate arms kept, gen-ts clean, gate green (unit 1311, e2e 1050/86, parity 14/14), entry 40820; evidence run on 8d23937 next
 - 2026-11-28T06:26:03Z note — evidence run task_1aff58634a3f started on 056a092 (slot held)
 - 2026-11-28T07:27:19Z note — evidence at 056a092: all jobs pass (macOS cargo 4150/0/12, Linux cargo 4153/0/10, vitest 1311, Playwright 1050/86, embed 12/1, node --test 285/1; overall 10961 passed 0 failed); ci-evidence.md 403d02c; slot released to foreman
+- 2026-11-28T07:28:27Z gate — ask gate_08ad958beaf9 on task_82d67ed888c1 (status completed): PR #33 verdict (local evidence all green at 056a092; hosted jobs refused)
