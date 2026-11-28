@@ -157,6 +157,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       fx.unread,
       fx.lines,
       fx.dagCapped,
+      fx.dagSpec,
       ...Object.values(fx.ASSIGN),
     ].map((v) => [v.id, v]),
   );

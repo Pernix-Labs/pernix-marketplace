@@ -418,10 +418,10 @@ test("docs-reports-ui lines: new caps, each route sums entry + item + its parts,
   });
   expect(ROUTE_CAPS).toMatchObject({
     "/items/:id+stage": 63869,
-    "/items/:id/docs": 62826,
+    "/items/:id/docs": 62856,
     "/items/:id/reports": 62328,
-    "/items/:id/attachments/:at": 69438,
-    "/items/:id/attachments/:at+note": 74442,
+    "/items/:id/attachments/:at": 69466,
+    "/items/:id/attachments/:at+note": 74460,
   });
   const m = JSON.parse(manifest());
   const dyn = (/** @type {string} */ src, /** @type {string} */ file, imports = ["index.html"]) => {
@@ -588,10 +588,10 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/items/:id/threads": 66030,
     "/items/:id/threads+compose": 70830,
     "/items/:id+stage": 63869,
-    "/items/:id/docs": 62826,
+    "/items/:id/docs": 62856,
     "/items/:id/reports": 62328,
-    "/items/:id/attachments/:at": 69438,
-    "/items/:id/attachments/:at+note": 74442,
+    "/items/:id/attachments/:at": 69466,
+    "/items/:id/attachments/:at+note": 74460,
     "/items/new": 63229,
     "/items/:id/edit": 63229,
     "/items/:id/assignments": 64151,
@@ -601,4 +601,12 @@ test("assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the sh
     "/board": 40995,
   });
   expect(ROUTES["/items/:id/assignments"]).toEqual([ITEM, "src/assign/AssignTab.tsx"]);
+});
+
+test("assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", () => {
+  expect(ROUTE_CAPS).toMatchObject({
+    "/items/:id/docs": 62856,
+    "/items/:id/attachments/:at": 69466,
+    "/items/:id/attachments/:at+note": 74460,
+  });
 });

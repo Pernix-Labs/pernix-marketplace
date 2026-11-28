@@ -1325,3 +1325,52 @@ export const startRefusal = (r: "nothing-held" | "assignment-open" | "actor-not-
     r === "actor-not-allowed" ? { "actor-not-allowed": { role: "AG", action: "start" } } : r,
   ),
 });
+
+const DAG_STATES = ["approved", "approved", "awaiting-impl", "verifying", "escalated"] as const;
+/** 04: coords 1-2 approved, 3 open, 4 removed, 5 escalated; 2 of 4 done. */
+export const dagSpec: ItemView = {
+  ...spec,
+  id: "it_dac0000002",
+  title: "DAG progress fixture",
+  status: "in-progress",
+  moves: movesFor("in-progress"),
+  docs: spec.docs?.map((d, i) => ({
+    ...d,
+    gate: "approved",
+    approval: {
+      by: "human",
+      via: "cli",
+      quote: null,
+      at: T0 + 1000,
+      hash: hashOf(AT[DOCS[i]]),
+    },
+  })) as ItemView["docs"],
+  flags: [{ kind: "waiting-foreman", reason: "dag-cap", raisedAt: T0 }],
+  dag: {
+    from: "tasks.md",
+    at: T0,
+    approved: 2,
+    total: 4,
+    lost: [],
+    coords: DAG_STATES.map((state, i) => ({
+      coord: `${i + 1}`,
+      title: `Task ${i + 1}`,
+      state,
+      round: state === "awaiting-impl" ? 0 : 1,
+      verdict: state === "approved" ? "approve" : null,
+      rework: state === "escalated" ? 2 : 0,
+      task: `task_${i + 1}`,
+      reworkTask: null,
+      removed: i === 3,
+      escalatedAt: state === "escalated" ? T0 : null,
+    })),
+  },
+};
+
+/** Move to Code Review refused: DAG tasks 3 and 5 open of 4. */
+export const dagIncomplete = {
+  status: 409,
+  body: ruleError(
+    report({ "dag-incomplete": { open: 2, total: 4 } }, ["dag-complete"], ["dag-complete"]),
+  ),
+};
