@@ -183,6 +183,7 @@ fn spec_dir_named_dirs_only() {
             "spec:2026-01-10-empty",
             "spec:2026-01-11-dup",
             "spec:2026-01-12-blob",
+            "spec:2026-01-21-live",
             "spec:2026-02-11-dup",
         ]
     );
@@ -447,6 +448,54 @@ fn queue_unknown_state_skipped() {
 }
 
 #[test]
+fn queue_dispatched_folded_into_spec_dir_stays_active() {
+    let s = scratch("r52fold");
+    let g = s.run(&outside());
+    let live = record(&g, "spec:2026-01-21-live");
+    assert!(live.active, "DD1 fold keeps the Queue entry's active line");
+    assert_eq!(
+        &*live.item.also,
+        [Box::from("plan:P8"), Box::from("task:task_1013")]
+    );
+    assert!(!g.records.iter().any(|r| &*r.item.source == "plan:P8"));
+    assert!(!record(&g, "spec:2026-01-05-done-spec").active);
+}
+
+#[test]
+fn queue_entry_stray_lines_reported() {
+    let s = scratch("r63stray");
+    let g = s.run(&outside());
+    for line in [48, 49] {
+        assert!(
+            has_skip(&g, "plan.md", Some(line), "line not migrated"),
+            "{line}"
+        );
+    }
+    assert!(
+        !rec(&g, "spec:2026-01-21-live")
+            .description
+            .contains("Free prose")
+    );
+}
+
+#[test]
+fn spec_dir_frontmatter_warnings_carry_line() {
+    let s = scratch("r42line");
+    let g = s.run(&outside());
+    let line = |file: &str, text: &str| {
+        g.warnings
+            .iter()
+            .find(|w| {
+                *w.path == *format!("{SP}/2026-01-09-bad-front/{file}") && w.text.contains(text)
+            })
+            .unwrap()
+            .line
+    };
+    assert_eq!(line("design.md", "unknown status"), Some(2));
+    assert_eq!(line("tasks.md", "updatedAt"), Some(4));
+}
+
+#[test]
 fn queue_description_verbatim() {
     let s = scratch("r54");
     let g = s.run(&outside());
@@ -581,7 +630,7 @@ fn other_sections_reported() {
                 Some(12),
                 Some(14)
             ),
-            ("section \"Archive notes\" not migrated", Some(58), Some(60)),
+            ("section \"Archive notes\" not migrated", Some(64), Some(66)),
         ]
     );
 }
@@ -590,7 +639,7 @@ fn other_sections_reported() {
 fn registry_rows_read_and_noise_reported() {
     let s = scratch("r71");
     let r = registry::parse(&s.read("foreman/registry.md"));
-    assert_eq!(r.rows.len(), 12);
+    assert_eq!(r.rows.len(), 13);
     assert_eq!(
         &*r.rows[0].raw,
         "| alpha | spec-done-spec | task_1001 | P1 | done #11 |"
@@ -763,7 +812,7 @@ fn routing_unscoped_needs_foreman_inside_repo() {
     let s = scratch("r83");
     // Foreman beside the repo: no-repo parts are reported, never created.
     let out = s.run(&outside());
-    for line in [39, 48, 49, 50, 56] {
+    for line in [39, 54, 55, 56, 62] {
         assert!(
             has_skip(&out, "plan.md", Some(line), "unscoped: migrate from fleet"),
             "{line}"

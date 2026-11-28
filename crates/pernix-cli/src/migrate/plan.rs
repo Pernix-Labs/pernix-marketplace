@@ -169,6 +169,8 @@ fn queue(s: &Section<'_>, out: &mut Plan) {
         } else if let Some((_, _, kv)) = cur.as_mut() {
             if key_value(l).is_some() {
                 kv.push(l);
+            } else if !l.trim().is_empty() {
+                not_migrated(no, out);
             }
         } else if !l.trim().is_empty() {
             not_migrated(no, out);

@@ -42,6 +42,12 @@ NEXT: P3 after P2 lands
 ### P6 Odd work — PAUSED
 - vehicle: one-off, alpha
 
+### P8 Live spec work — DISPATCHED
+- vehicle: spec, alpha
+- added: 2026-01-21
+Free prose inside an entry.
+  - indented sub-bullet
+
 ## Candidates
 
 <!-- candidates are synthetic -->

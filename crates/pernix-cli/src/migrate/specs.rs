@@ -77,21 +77,21 @@ pub fn day(date: &str) -> Option<Millis> {
 }
 
 /// Frontmatter `key: value` pairs between a first-line `---` and the next `---`.
-/// `None` when the file has no frontmatter.
-pub fn frontmatter(text: &str) -> Option<Vec<(&str, &str)>> {
+/// `None` when the file has no frontmatter. Each pair carries its 1-based line.
+pub fn frontmatter(text: &str) -> Option<Vec<(u32, &str, &str)>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
     if lines.next()? != "---" {
         return None;
     }
     let mut out = Vec::new();
-    for l in lines {
+    for (l, no) in lines.zip(2..) {
         if l == "---" {
             return Some(out);
         }
         if let Some((k, v)) = l.split_once(':') {
             let v = v.split(" #").next().unwrap_or("").trim();
-            out.push((k.trim(), v.trim_matches(['"', '\''])));
+            out.push((no, k.trim(), v.trim_matches(['"', '\''])));
         }
     }
     None
@@ -117,15 +117,20 @@ fn front(path: &str, text: &str, warnings: &mut Vec<Warn>) -> Front {
         warnings.push(Warn::new(path, Some(1), "no frontmatter, gate draft"));
         return f;
     };
-    let get = |k: &str| pairs.iter().find(|(key, _)| *key == k).map(|(_, v)| *v);
+    let get = |k: &str| {
+        pairs
+            .iter()
+            .find(|(_, key, _)| *key == k)
+            .map(|&(no, _, v)| (no, v))
+    };
     let mut time = |k: &str| match get(k) {
-        None | Some("" | "null" | "~") => None,
-        Some(v) => {
+        None | Some((_, "" | "null" | "~")) => None,
+        Some((no, v)) => {
             let t = parse_utc_seconds(v);
             if t.is_none() {
                 warnings.push(Warn::new(
                     path,
-                    None,
+                    Some(no),
                     format!("{k} {v:?} is not YYYY-MM-DDTHH:MM:SSZ"),
                 ));
             }
@@ -137,13 +142,13 @@ fn front(path: &str, text: &str, warnings: &mut Vec<Warn>) -> Front {
     f.approved = time("approvedAt");
     f.completed = time("completedAt");
     f.gate = match get("status") {
-        Some("draft") => DocGate::Draft,
-        Some("pending-review") => DocGate::PendingReview,
-        Some("approved") => DocGate::Approved,
-        Some(s) => {
+        Some((_, "draft")) => DocGate::Draft,
+        Some((_, "pending-review")) => DocGate::PendingReview,
+        Some((_, "approved")) => DocGate::Approved,
+        Some((no, s)) => {
             warnings.push(Warn::new(
                 path,
-                None,
+                Some(no),
                 format!("unknown status {s:?}, gate draft"),
             ));
             DocGate::Draft

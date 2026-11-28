@@ -381,7 +381,7 @@ pub fn group(
                 .map(|&q| &*plan.queue[q].item.description)
                 .collect();
             it.description = join(&[&it.description, &queued.join("\n\n")]).into();
-            (it, false)
+            (it, g.queue.iter().any(|&q| plan.queue[q].active))
         } else if let Some(&q) = g.queue.first() {
             (plan.queue[q].item.clone(), plan.queue[q].active)
         } else {

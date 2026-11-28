@@ -20,3 +20,4 @@ foreman run: 2026-01-20 fixture-run
 | alpha | spec-dup | task_1011 | — | done #14 |
 | alpha | broken | row |
 | alpha | draft-only | task_1012 | — | lost in restart |
+| alpha | spec-live | task_1013 | P8 | dispatched |
