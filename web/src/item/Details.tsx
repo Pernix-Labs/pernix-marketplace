@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
+import { livenessLine } from "../assign/model";
 import { KINDS } from "../board/Card";
 import { useLive } from "../live";
 import { actorText } from "../text/history";
@@ -163,12 +164,14 @@ export function Details({
   view: v,
   system,
   mobile,
+  now = Date.now(),
   set,
   fresh,
 }: {
   view: ItemView;
   system: SystemStatus | null;
   mobile?: boolean;
+  now?: number;
   /** `useItem().set`: a 200's `Applied.itemView` replaces the view. */
   set?(v: ItemView, events: EventView[]): void;
   /** `useItem().fresh`: a 200 with no `itemView` re-reads the item. */
@@ -176,12 +179,14 @@ export function Details({
 }) {
   const skips = v.skips.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
+  const open = v.assignments.find((a) => a.end === null);
   return (
     <>
       <Panel title="Details">
         <dl class="px-kvs">
           <Kv k="Assignee">
-            <Assignee assignee={v.assignee} full />
+            <Assignee assignee={v.assignee} full live={open?.liveness?.state} />
+            {open && <span class="px-kv__detail">{livenessLine(open, now)}</span>}
           </Kv>
           {!mobile && <Kv k="Agent and model">{agentText(v)}</Kv>}
           <Kv k="Project">{project}</Kv>

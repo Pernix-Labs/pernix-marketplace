@@ -1,7 +1,15 @@
 import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { attachment, item, movesFor, tamperedItem } from "../../e2e/fake/fixtures";
+import {
+  ASSIGN,
+  assignment,
+  attachment,
+  dagCapped,
+  item,
+  movesFor,
+  tamperedItem,
+} from "../../e2e/fake/fixtures";
 import type { Flag, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
@@ -404,6 +412,87 @@ describe("details", () => {
     expect(s).toContain("Created on start");
     expect(s).toContain("Auto Merge");
     expect(s).not.toContain("Auto Approve");
+  });
+});
+
+describe("start, terminal gone and dag cap notices (DS4)", () => {
+  const req = (restart: boolean) => ({ by: "human" as const, at: 0, restart });
+  const title = (x: ItemView) => noticeFor(x)?.title ?? null;
+  test("start request: Info, agent · model, Cancel request", () => {
+    expect(noticeFor(ASSIGN.requested)).toEqual({
+      tone: "info",
+      title: "Start requested",
+      body: "Waiting for the foreman to start claude · opus.",
+      action: { label: "Cancel request", cancel: true },
+    });
+    expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
+  });
+  test("CL7: no model names the agent only", () =>
+    expect(noticeFor(ASSIGN.noModel)?.body).toBe("Waiting for the foreman to start opencode."));
+  test("terminal gone: Error, agent name, heartbeat time, Open History", () => {
+    const n = noticeFor(ASSIGN.gone);
+    expect(n?.tone).toBe("error");
+    expect(n?.title).toBe("claude's terminal is gone");
+    expect(n?.body).toMatch(
+      /^No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\.$/,
+    );
+    expect(n?.action).toEqual({ label: "Open History", href: `/items/${ASSIGN.gone.id}/history` });
+  });
+  test("liveness gone without the flag, and the flag without liveness, both raise it", () => {
+    expect(title({ ...ASSIGN.gone, flags: [] })).toBe("claude's terminal is gone");
+    expect(title({ ...ASSIGN.gone, assignments: [] })).toBe(
+      `${ASSIGN.gone.agent}'s terminal is gone`,
+    );
+  });
+  test("dag cap: Warning naming escalated coords (CL19, CL20)", () =>
+    expect(noticeFor(dagCapped)).toEqual({
+      tone: "warning",
+      title: "DAG task 2 hit its rework cap.",
+      body: "The foreman decides whether it gets another round.",
+    }));
+  test("order: seal > gone > attention > paused > round cap > dag cap > start request > lww", () => {
+    const f = (kind: Flag["kind"], reason: Flag["reason"]) => flag(kind, reason);
+    const gone = f("attention", "terminal-gone");
+    const other = f("attention", "dispatch-lost");
+    const paused = f("paused", "paused");
+    const cap = f("waiting-foreman", { "round-cap": "code-review" });
+    const dag = f("waiting-foreman", "dag-cap");
+    const all = v({
+      seal: "mismatch",
+      flags: [paused, cap, dag, other, gone],
+      startRequest: req(false),
+      history: [ev(lww, 1, 0)],
+    });
+    expect(title(all)).toBe("Tampered after sealing");
+    expect(title({ ...all, seal: "match" })).toMatch(/terminal is gone$/);
+    const rest = { ...all, seal: "match" as const };
+    expect(title({ ...rest, flags: [paused, cap, dag, other] })).toBe("Needs attention");
+    expect(title({ ...rest, flags: [cap, dag, paused] })).toBe("Paused");
+    expect(title({ ...rest, flags: [dag, cap] })).toMatch(/rejection from Code Review$/);
+    expect(title({ ...rest, flags: [dag] })).toBe("A DAG task hit its rework cap.");
+    expect(title({ ...rest, flags: [] })).toBe("Start requested");
+    expect(title({ ...rest, flags: [], startRequest: undefined })).toBe("Edited on two machines");
+  });
+});
+
+describe("details liveness", () => {
+  test("open assignment: live dot state and liveness line", () => {
+    const s = html(<Details view={ASSIGN.blocked} system={null} />);
+    expect(s).toContain("px-assignee__dot--blocked");
+    expect(s).toContain("term_8ca9cf · blocked · ");
+  });
+  test("no open assignment: no line, no dot", () => {
+    const s = html(
+      <Details
+        view={{
+          ...ASSIGN.blocked,
+          assignments: [{ ...assignment(), end: { at: 0, reason: "done", cause: null } }],
+        }}
+        system={null}
+      />,
+    );
+    expect(s).not.toContain("px-assignee__dot");
+    expect(s).not.toContain("term_8ca9cf · ");
   });
 });
 

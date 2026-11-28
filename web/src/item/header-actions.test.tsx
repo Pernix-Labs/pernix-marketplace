@@ -1,7 +1,7 @@
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { item, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
+import { assignment, item, restoreRefusal, tamperedItem } from "../../e2e/fake/fixtures";
 import type { Flag, ItemView } from "../api";
 
 const H = vi.hoisted(() => ({
@@ -9,6 +9,7 @@ const H = vi.hoisted(() => ({
   slots: new Map<number, unknown>(),
   slot: 0,
   sent: [] as unknown[],
+  keys: [] as unknown[],
   pending: [] as ((r: unknown) => void)[],
   writable: true,
 }));
@@ -50,8 +51,9 @@ vi.mock("../live", async (orig) => ({
 }));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
-  command: (_id: string, body: unknown) => {
+  command: (_id: string, body: unknown, key?: string) => {
     H.sent.push(body);
+    H.keys.push(key);
     return new Promise((r) => H.pending.push(r));
   },
 }));
@@ -62,7 +64,7 @@ vi.mock("../client/seal", () => ({
   },
 }));
 
-const { Header, humanActions } = await import("./Header");
+const { Header, humanActions, startAction } = await import("./Header");
 const { announcement } = await import("../move/flow");
 const { toastStore } = await import("../ui/toasts");
 const confirm = await import("./confirm");
@@ -109,6 +111,7 @@ beforeEach(() => {
   H.hooks = false;
   H.slots = new Map();
   H.sent = [];
+  H.keys = [];
   H.pending = [];
   H.writable = true;
   announcement.set("");
@@ -324,5 +327,129 @@ describe("send owned by Header", () => {
     expect(now?.error).toBe("Couldn't approve the merge. Try again.");
     expect(now?.busy).toBe(false);
     expect(toastStore.get()).toBeNull();
+  });
+});
+
+describe("Start controls (DS3)", () => {
+  const planned = v({ status: "planned", assignee: "none", agent: "claude", model: "opus" });
+  const open = (state: "working" | "gone") => ({
+    ...assignment(),
+    liveness: { state, since: 0, heartbeat: null, observedAgeMs: null },
+  });
+  const goneFlag: Flag = { kind: "attention", reason: "terminal-gone", raisedAt: 0 };
+  test("startAction cases", () => {
+    expect(startAction(planned)).toBe("start");
+    expect(startAction({ ...planned, startRequest: { by: "human", at: 0, restart: false } })).toBe(
+      "start",
+    );
+    expect(startAction({ ...planned, writable: false })).toBeNull();
+    expect(startAction({ ...planned, assignee: "human" })).toBeNull();
+    expect(startAction({ ...planned, status: "draft" })).toBeNull();
+    expect(startAction({ ...planned, assignments: [open("working")] })).toBeNull();
+    const ip = v({ status: "in-progress", assignments: [open("working")] });
+    expect(startAction(ip)).toBeNull();
+    expect(startAction({ ...ip, assignments: [open("gone")] })).toBe("restart");
+    expect(startAction({ ...ip, flags: [goneFlag] })).toBe("restart");
+  });
+  test("Start is the first Primary; Move to… and Edit stay (DV8)", () => {
+    const s = renderToString(<Header {...props(planned)} canMove />);
+    expect(s).toMatch(/^.*?<div class="px-ihead__actions"><button[^>]*px-btn--primary[^>]*>Start</);
+    expect(s).toContain(">Move to…<");
+    expect(s).toContain(">Edit<");
+  });
+  test("busy and disabled while a start request is set", () => {
+    const s = html({ ...planned, startRequest: { by: "human", at: 0, restart: false } });
+    expect(s).toMatch(/<button[^>]*aria-busy="true"[^>]*disabled[^>]*>Start</);
+  });
+  test("offline: disabled with the reconnect reason", () => {
+    H.writable = false;
+    expect(html(planned)).toMatch(
+      /<button[^>]*disabled[^>]*title="Reconnect to send."[^>]*>Start</,
+    );
+  });
+  test("terminal gone: Request restart (Primary) and Drop assignment (Secondary)", () => {
+    const s = renderToString(
+      <Header {...props(v({ status: "in-progress", flags: [goneFlag] }))} canMove />,
+    );
+    expect(s).toMatch(/px-btn--primary[^>]*>Request restart</);
+    expect(s).toMatch(/px-btn--secondary[^>]*>Drop assignment</);
+    expect(s).not.toMatch(/>Start</);
+  });
+
+  const set = vi.fn();
+  const render = (view: ItemView) => {
+    H.hooks = true;
+    H.slot = 0;
+    try {
+      return Header(props(view, set)) as VNode;
+    } finally {
+      H.hooks = false;
+    }
+  };
+  const press = (view: ItemView, label: string) => {
+    const btn = find(render(view), (n) => n.props?.children === label);
+    if (!btn) throw new Error(`no ${label}`);
+    (btn.props.onClick as () => Promise<void>)();
+  };
+  beforeEach(() => set.mockClear());
+  test("Start sends request-start; network loss retries once with the same key; 200 sets the view", async () => {
+    press(planned, "Start");
+    expect(H.sent).toEqual([{ kind: "request-start" }]);
+    expect(find(render(planned), (n) => n.props?.children === "Start")?.props.disabled).toBe(true);
+    H.pending[0]({ ok: false, fail: { type: "network" } });
+    await tick();
+    expect(H.sent).toHaveLength(2);
+    expect(H.keys[1]).toBe(H.keys[0]);
+    const after = { ...planned, startRequest: { by: "human" as const, at: 0, restart: false } };
+    H.pending[1]({
+      ok: true,
+      status: 200,
+      value: { item: ID, replayed: true, events: [], itemView: after },
+    });
+    await tick();
+    expect(set).toHaveBeenCalledWith(after, []);
+    expect(announcement.get()).toBe("Start requested.");
+  });
+  test("refusal: toast and announcement with the seam text, view unchanged", async () => {
+    press(planned, "Start");
+    H.pending[0]({
+      ok: false,
+      fail: {
+        type: "api",
+        status: 409,
+        error: { kind: "rule", detail: { rule: "assignment-open" }, message: "x" },
+      },
+    });
+    await tick();
+    expect(toastStore.get()).toEqual({ tone: "error", text: "Already assigned" });
+    expect(announcement.get()).toBe("Already assigned");
+    expect(set).not.toHaveBeenCalled();
+    expect(H.sent).toHaveLength(1);
+  });
+  test("Request restart sends request-start; announces CL8", async () => {
+    const gone = v({ status: "in-progress", flags: [goneFlag] });
+    press(gone, "Request restart");
+    expect(H.sent).toEqual([{ kind: "request-start" }]);
+    H.pending[0]({
+      ok: true,
+      status: 200,
+      value: { item: ID, replayed: false, events: [], itemView: gone },
+    });
+    await tick();
+    expect(announcement.get()).toBe("Restart requested.");
+  });
+  test("each press is a new gesture with a new key", async () => {
+    press(planned, "Start");
+    H.pending[0]({
+      ok: false,
+      fail: { type: "api", status: 500, error: { kind: "internal", detail: {}, message: "x" } },
+    });
+    await tick();
+    expect(toastStore.get()).toEqual({
+      tone: "error",
+      text: "Couldn't send the start request. Try again.",
+    });
+    press(planned, "Start");
+    expect(H.keys[1]).not.toBe(H.keys[0]);
   });
 });

@@ -150,7 +150,15 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
   let ring: { pos: number; frame: string }[] = [];
   let isDown = false;
   const items = new Map<string, ItemView>(
-    [fx.spec, fx.oneOff, fx.payloadSpec, fx.unread, fx.lines].map((v) => [v.id, v]),
+    [
+      fx.spec,
+      fx.oneOff,
+      fx.payloadSpec,
+      fx.unread,
+      fx.lines,
+      fx.dagCapped,
+      ...Object.values(fx.ASSIGN),
+    ].map((v) => [v.id, v]),
   );
   const view = (id: string) => items.get(id) ?? fx.item(id);
   const applied = (id: string) => ({ ...fx.applied(id), itemView: view(id) });
@@ -315,6 +323,21 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       }
       case "move":
         return b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+      case "request-start": {
+        if (v.assignments.some((a) => a.end === null && a.liveness?.state !== "gone"))
+          return fx.startRefusal("assignment-open");
+        const restart = v.assignments.some((a) => a.end === null);
+        return save({ ...v, startRequest: { by: "human", at: Date.now(), restart } });
+      }
+      case "cancel-start-request": {
+        const held: ItemView = v;
+        if (!held.startRequest) return fx.startRefusal("nothing-held");
+        return save({ ...held, startRequest: undefined });
+      }
+      case "edit-agent-model":
+        return save({ ...v, agent: b.agent, model: b.model });
+      case "edit-effort":
+        return save({ ...v, effort: b.effort });
       default:
         return { status: 200, body: applied(id) };
     }
