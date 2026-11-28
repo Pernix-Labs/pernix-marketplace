@@ -69,3 +69,6 @@ run: run_99f78e343847
 - 2026-11-28T13:50:51Z note — merged-signal alignment merged (411ccb9, 453 tests 452 pass 1 skip)
 - 2026-11-28T13:51:07Z note — asked foreman 'evidence slot?' (msg_a7d4125505fc)
 - 2026-11-28T13:51:27Z note — evidence slot granted (msg_a7d4125505fc): Linux mandatory; pnpm 12.18.0 cached read-only with checksum before/after, store and cache in scratch, fallback corepack with COREPACK_HOME in scratch; drag.spec.ts:581 known flake, rerun and record both
+- 2026-11-28T13:52:27Z note — PR #38 opened (head 05d76cf); evidence worker dispatched
+- 2026-11-28T14:59:42Z note — evidence on 05d76cf: 47/47 steps rc 0; slot released
+- 2026-11-28T14:59:42Z gate — ask gate_913ee5ffa4e3 on task_2399bd90395b (status completed): PR #38 verdict
