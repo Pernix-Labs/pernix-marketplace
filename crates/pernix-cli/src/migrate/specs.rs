@@ -4,7 +4,6 @@ use std::path::Path;
 
 use pernix_model::wire::{MigrateDoc, MigrateFile, MigrateItem, MigrateOutcome};
 use pernix_model::{Assignee, DocGate, ItemType, Millis, Status, text::check_file_name};
-use pernix_store::parse_utc_seconds;
 
 use super::group::title_of;
 use super::report::{Skip, Warn};
@@ -69,6 +68,49 @@ pub fn spec_name(name: &str) -> Option<(Millis, &str)> {
         return None;
     }
     Some((day(date)?, slug))
+}
+
+/// Strict `YYYY-MM-DDTHH:MM:SSZ`, years 0000-9999 (same answers as the store's parser).
+pub fn parse_utc_seconds(s: &str) -> Option<Millis> {
+    let b = s.as_bytes();
+    let sep = [
+        (4, b'-'),
+        (7, b'-'),
+        (10, b'T'),
+        (13, b':'),
+        (16, b':'),
+        (19, b'Z'),
+    ];
+    if b.len() != 20 || !sep.iter().all(|&(i, c)| b[i] == c) {
+        return None;
+    }
+    let field = |from: usize, to: usize| {
+        let d = &b[from..to];
+        d.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| d.iter().fold(0, |n, c| n * 10 + i64::from(c - b'0')))
+    };
+    let (y, mo, d) = (field(0, 4)?, field(5, 7)?, field(8, 10)?);
+    let (h, mi, sec) = (field(11, 13)?, field(14, 16)?, field(17, 19)?);
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let month_days = match mo {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=12).contains(&mo) || !(1..=month_days).contains(&d) || h > 23 || mi > 59 || sec > 59 {
+        return None;
+    }
+    // Days from civil (Hinnant), epoch 1970-01-01.
+    let ya = if mo <= 2 { y - 1 } else { y };
+    let era = ya.div_euclid(400);
+    let yoe = ya - era * 400;
+    let doy = (153 * ((mo + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(Millis(
+        days * 86_400_000 + ((h * 60 + mi) * 60 + sec) * 1000,
+    ))
 }
 
 /// `YYYY-MM-DD` at `00:00:00Z`.
@@ -331,5 +373,49 @@ fn tasks_warnings(path: &str, f: &FileIn, completed: bool, warnings: &mut Vec<Wa
                 warnings.push(Warn::new(path, None, "all boxes ticked, no completedAt"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_utc_seconds;
+
+    #[test]
+    fn utc_seconds_matches_the_store_parser() {
+        let cases = [
+            "1970-01-01T00:00:00Z",
+            "2026-11-28T12:34:56Z",
+            "0000-01-01T00:00:00Z",
+            "9999-12-31T23:59:59Z",
+            "1969-12-31T23:59:59Z",
+            "2024-02-29T00:00:00Z",
+            "2000-02-29T00:00:00Z",
+            "1900-02-29T00:00:00Z",
+            "2023-02-29T00:00:00Z",
+            "2026-04-31T00:00:00Z",
+            "2026-13-01T00:00:00Z",
+            "2026-00-01T00:00:00Z",
+            "2026-01-00T00:00:00Z",
+            "2026-01-01T24:00:00Z",
+            "2026-01-01T00:60:00Z",
+            "2026-01-01T00:00:60Z",
+            "2026-01-01T00:00:00",
+            "2026-01-01T00:00:00.000Z",
+            "2026-01-01 00:00:00Z",
+            "2026-1-01T00:00:00Z",
+            "+026-01-01T00:00:00Z",
+            "2026-01-01T00:00:0aZ",
+            "2026-01-01",
+            "",
+            "0",
+        ];
+        for s in cases {
+            assert_eq!(
+                parse_utc_seconds(s),
+                pernix_store::parse_utc_seconds(s),
+                "{s:?}"
+            );
+        }
+        assert!(parse_utc_seconds("2026-11-28T12:34:56Z").is_some());
     }
 }

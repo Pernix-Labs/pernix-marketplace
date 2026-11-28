@@ -281,23 +281,38 @@ fn sources_untouched() {
         40,
     );
     assert_eq!(sources(&m), before, "failed run");
-    // Interrupted: killed while sending.
-    let home = m.d.scratch.root.join("home");
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_pernix"))
-        .arg("--data-dir")
-        .arg(&m.d.data)
-        .args(["migrate", s(&m.alpha), "--foreman", &fm])
-        .env_clear()
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("PATH", harness_path(&m.fakes))
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("spawn");
-    std::thread::sleep(Duration::from_millis(30));
-    let _ = child.kill();
-    let _ = child.wait();
+    // Interrupted: killed while the third request is in flight (the stub never answers it).
+    #[cfg(unix)]
+    {
+        let data = m.d.scratch.root.join("hang-data");
+        std::fs::create_dir_all(data.join("run")).expect("hang run dir");
+        std::fs::copy(m.d.data.join("cli.token"), data.join("cli.token")).expect("token");
+        let posts = stub::start(&data, m.d.data.join("run").join("pernixd.sock"), Some(3));
+        let home = m.d.scratch.root.join("home");
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_pernix"))
+            .arg("--data-dir")
+            .arg(&data)
+            .args(["migrate", s(&m.alpha), "--foreman", &fm])
+            .env_clear()
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("PATH", harness_path(&m.fakes))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn");
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while *posts.lock().expect("lock") < 3 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "third request never sent"
+            );
+            assert!(child.try_wait().expect("wait").is_none(), "run ended early");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.kill().expect("kill");
+        let _ = child.wait();
+    }
     assert_eq!(sources(&m), before, "interrupted run");
     code(&m.run(&full(&m, &fm), &[]), 0);
     assert_eq!(sources(&m), before, "real run");
@@ -455,7 +470,7 @@ fn terminal_items_sealed_match() {
             0,
         ))
         .expect("item json");
-        assert_ne!(v["seal"], "mismatch", "{}", r[0]);
+        assert_ne!(v["seal"], "mismatch", "{}", r[0]); // `item show` answers `unchecked`
         assert!(
             item_files(&m.alpha, &r[0])
                 .iter()
@@ -463,9 +478,14 @@ fn terminal_items_sealed_match() {
             "{} written without a seal",
             r[0]
         );
-        // `GET /api/items/{id}/seal` answers `not-tampered` for an item matching its seal.
+        // `GET /api/items/{id}/seal` answers `not-tampered` (409, exit 11) only when the seal
+        // check is `match`; the seal file exists, so "never sealed" is ruled out above.
         let o = pernix(&m.d, &m.fakes, &["--json", "item", "seal", &r[0]], &[]);
-        assert!(out(&o).contains("\"not-tampered\""), "{}", out(&o));
+        code(&o, 11);
+        let v: Value = serde_json::from_str(&out(&o)).expect("seal json");
+        assert_eq!(v["kind"], "store", "{}", out(&o));
+        assert_eq!(v["detail"]["store"]["code"], "not-tampered", "{}", out(&o));
+        assert_eq!(v["detail"]["store"]["item"], r[0].as_str(), "{}", out(&o));
     }
 }
 
@@ -677,9 +697,10 @@ mod stub {
     }
 
     /// CLI listener under `data` answering `POST /api/repos/migrate` with `created` and a fresh
-    /// id, writing nothing; every other request goes to the real daemon at `real`. Returns the
-    /// count of migrate requests.
-    pub fn start(data: &Path, real: PathBuf) -> Arc<Mutex<usize>> {
+    /// id, writing nothing; every other request goes to the real daemon at `real`. With
+    /// `hang_at` = n, migrate requests before n go to the real daemon and request n never gets
+    /// an answer. Returns the count of migrate requests.
+    pub fn start(data: &Path, real: PathBuf, hang_at: Option<usize>) -> Arc<Mutex<usize>> {
         let l = UnixListener::bind(data.join("run").join("pernixd.sock")).expect("bind stub");
         let n = Arc::new(Mutex::new(0usize));
         let seen = Arc::clone(&n);
@@ -689,12 +710,20 @@ mod stub {
                 let (real, seen) = (real.clone(), Arc::clone(&seen));
                 std::thread::spawn(move || {
                     while let Some(req) = message(&mut c) {
-                        let reply = if req.starts_with(b"POST /api/repos/migrate ") {
-                            let k = {
-                                let mut g = seen.lock().expect("lock");
-                                *g += 1;
-                                *g
-                            };
+                        let migrate = req.starts_with(b"POST /api/repos/migrate ");
+                        let k = if migrate {
+                            let mut g = seen.lock().expect("lock");
+                            *g += 1;
+                            *g
+                        } else {
+                            0
+                        };
+                        if hang_at.is_some_and(|h| k >= h) {
+                            loop {
+                                std::thread::park();
+                            }
+                        }
+                        let reply = if migrate && hang_at.is_none() {
                             let body = format!(
                                 r#"{{"id":"it_{k:010x}","result":"created","warnings":[]}}"#
                             );
@@ -727,7 +756,7 @@ fn cli_never_writes_pernix_dir() {
     let data = m.d.scratch.root.join("stub-data");
     std::fs::create_dir_all(data.join("run")).expect("stub run dir");
     std::fs::copy(m.d.data.join("cli.token"), data.join("cli.token")).expect("token");
-    let posts = stub::start(&data, m.d.data.join("run").join("pernixd.sock"));
+    let posts = stub::start(&data, m.d.data.join("run").join("pernixd.sock"), None);
     let before = data_tree(&m.alpha);
     let home = m.d.scratch.root.join("home");
     let o = run_pernix(
