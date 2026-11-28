@@ -146,7 +146,8 @@ run_capture() {
     sleep 1
     kill -KILL "$pid" 2>/dev/null
   ) </dev/null >/dev/null 2>&1 &
-  wait "$pid"
+  # dash reports a signal-killed job on the shell's stderr; the guard's own stderr is in $tmp/err.
+  wait "$pid" 2>/dev/null
   rc=$?
   cat "$tmp/err" >&2 2>/dev/null
   [ ! -e "$tmp/timeout" ] || fail_open "$diag: hook timed out after ${limit}s"
