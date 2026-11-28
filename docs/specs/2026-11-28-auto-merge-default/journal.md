@@ -7,3 +7,9 @@ run: run_73e16dd4950b
 - 2026-11-28T11:47:17Z gate — ask gate_ce1b6446722d on task_2bdf88f233a0 (status completed): approve requirements.md?
 - 2026-11-28T11:48:05Z gate — requirements.md approve with rulings (foreman msg_6c817e47989e): Q1 accepted+limit, Q2 closeout question, Q3 O2+resolved-unchanged test, Q4 as rec+tell foreman which, Q5/Q6/Q10 yes, Q7 changed (bare --auto-merge = on), Q8 as proposed+K14 deviation, Q9 yes+axe light/dark, Q11 accepted+next-read limit
 - 2026-11-28T11:49:30Z note — requirements.md rulings folded (task_51e225813c7c), status approved
+- 2026-11-28T11:49:42Z note — design dispatched task_674cd7ee741e to A terminal
+- 2026-11-28T11:59:48Z gate — ask gate_ca5e012c807a on task_674cd7ee741e (status completed): approve design.md?
+- 2026-11-28T12:00:23Z gate — design.md approve (foreman msg_2ecd36eb315a): DQ1-DQ5 as rec, downgrade note into Error handling 7, D3 decided once per item + explicit-Off-never-unset test incl sync, D10 rederive vs concurrent save seam test, R9 probe result to foreman first
+- 2026-11-28T12:03:04Z gate — ask on task_225b65f612d7 (status completed): revised D1 stores autoMerge on|off, O1 accept vs O2 keep true|false+event
+- 2026-11-28T12:03:28Z gate — D1 O2 (foreman msg_54a981d7c1ce): keep true|false, key absent = unset, false Off when backed by auto-merge event, no canonical change, closeout limit: legacy rule depends on append-only union-merged history
+- 2026-11-28T12:04:33Z note — design.md rulings folded (task_225b65f612d7, task_ba4345d9d486), status approved
