@@ -96,6 +96,9 @@ export function DocHead({
   const size = mobile ? "touch" : "sm";
   const state = docState(view, doc);
   const rec = head ? recordText(view, doc, now) : null;
+  // D3: progress from recorded DAG state (removed coords already left out of `total`), never ticks.
+  const dag = head && doc === "tasks" && view.dag;
+  const count = dag ? `${rec ? " · " : ""}${dag.approved} of ${dag.total} done` : "";
   const current = view.docs?.[KINDS.indexOf(doc)].current;
   const { writable } = useLive();
   const [ask, setAskState] = useState<Ask | null>(null);
@@ -188,16 +191,17 @@ export function DocHead({
                 {docStateText(state)}
               </span>
             </h2>
-            {rec && (
+            {(rec || count) && (
               <p class="px-dochead__record">
-                {rec.notes ? (
+                {rec?.notes ? (
                   <>
                     {rec.text.slice(0, -OPEN_NOTES.length)}
                     <Link href={`${base}/attachments/${rec.notes}`}>{OPEN_NOTES}</Link>
                   </>
                 ) : (
-                  rec.text
+                  rec?.text
                 )}
+                {count}
               </p>
             )}
           </div>
