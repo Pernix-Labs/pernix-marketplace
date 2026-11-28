@@ -2147,9 +2147,9 @@ pub enum ProjectCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         given: Option<Millis>,
-        /// CLI only; the UI listener stores `ui`.
+        /// CLI only; the UI listener stores `ui` and refuses this field, so TS has none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "ts", ts(optional, type = r#""thread" | "verbal""#))]
+        #[cfg_attr(feature = "ts", ts(skip))]
         source: Option<RulingSource>,
         /// Item id text, checked by the rules (R2.3).
         #[serde(default, skip_serializing_if = "Option::is_none")]

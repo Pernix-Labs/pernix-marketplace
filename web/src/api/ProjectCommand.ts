@@ -10,10 +10,6 @@ export type ProjectCommand = { "kind": "save-charter",
  */
 base: string | null, text: string, resolves?: Array<string>, } | { "kind": "add-ruling", quote: string, given?: Millis, 
 /**
- * CLI only; the UI listener stores `ui`.
- */
-source?: "thread" | "verbal", 
-/**
  * Item id text, checked by the rules (R2.3).
  */
 item?: string, } | { "kind": "retire-ruling", id: string, } | { "kind": "add-context", path?: string, link?: string, why: string, } | { "kind": "remove-context", id: string, };
