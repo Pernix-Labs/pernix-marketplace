@@ -62,3 +62,6 @@ run: run_a60f0e0c7e82
 - 2026-11-27T20:05:06Z note — CI evidence 6a72dfd: macOS green; Linux bell.rs flake (F3, branch-caused); fix worker task_31fb153dc386 dispatched
 - 2026-11-27T21:21:17Z note — flake fix e7844ef: real lane lost wake (due time passed after empty bell_job) + 2 test races; 10/10 Linux and macOS; one earlier 6/10 batch unexplained; full CI evidence rerun on new head
 - 2026-11-27T22:28:41Z gate — ask gate_fe6c7398f52a on task_d8adeb7283a9 (status completed): PR #31 verdict
+- 2026-11-27T22:30:57Z gate — PR #31 review-comments (foreman msg_f0f28931b756): B1 bounded lane wait when due past and job empty, rate-limited reason log, 100-run Linux + 30 macOS bell loop evidence, closeout section 8; G2 accepted
+- 2026-11-28T00:12:26Z note — foreman disk ruling: B1 worker cleans finished build output now, stop under 15 GiB, never prune foreign Docker volumes
+- 2026-11-28T00:22:19Z gate — ask gate_86c654cf6f12 on task_d8adeb7283a9 (status completed): PR #31 updated (B1 d4f82ea, evidence 38fd96f) verdict
