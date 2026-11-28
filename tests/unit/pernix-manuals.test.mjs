@@ -1,0 +1,754 @@
+// pernix-foreman agent and pernix-coordinator skill (manuals-on-board R1-R16): reads the emitted tree, src/pernix, MT files and CLI sources as text only.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { parseFrontmatter, unquote } from '../../scripts/lib/yaml.mjs'
+import { codeTexts, declaredFlags, exitFamily, formOf, pernixCommands } from '../helpers/cli-forms.mjs'
+import { isolatedEnv, scratchDir } from '../helpers/isolated-env.mjs'
+
+const REPO = fileURLToPath(new URL('../../', import.meta.url))
+const read = (rel) => readFileSync(join(REPO, rel), 'utf8')
+const raw = (rel) => readFileSync(join(REPO, rel))
+
+const AGENTS = ['pernix/agents/pernix-foreman.md', 'pernix/opencode/agents/pernix-foreman.md', 'pernix/agy/agents/pernix-foreman.md']
+const TREES = ['pernix/skills/pernix-coordinator', 'pernix/opencode/skills/pernix-coordinator', 'pernix/agy/skills/pernix-coordinator']
+const F = read(AGENTS[0])
+const C = read(`${TREES[0]}/SKILL.md`)
+const R = read(`${TREES[0]}/resume.md`)
+const MANUALS = { F, C, R }
+const MANUAL_FILES = [...AGENTS, ...TREES.flatMap((t) => readdirSync(join(REPO, t)).map((f) => `${t}/${f}`))]
+const MT = ['docs/test-cases/product/MT-MAN-1-claude.md', 'docs/test-cases/product/MT-MAN-2-opencode.md', 'docs/test-cases/product/MT-MAN-3-agy.md']
+const HELP = read('crates/pernix-cli/src/watch.rs').match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
+
+const NEVER_LINE = '- Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.'
+// DD7, Q7 ruled by the human (thread th_eca0a652d6).
+const MERGE_LINE = '- Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.'
+// spec-workflow-orca 1.5.0 orca-spec-foreman.src.md, verbatim.
+const PRODUCT_CHANGE = [
+  '- Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human\'s goal.',
+  '- Not a product change: doc gate verdicts, PR verdicts, choices among designs that all meet the approved requirements, test strategy, worker or agent choice, task ordering, rework.',
+].join('\n')
+// DD14.
+const ORCA_ALLOW = ['status', 'open', 'skills get', 'orchestration run-create', 'orchestration run-use', 'orchestration run-current', 'orchestration run-list',
+  'orchestration check', 'orchestration inbox', 'orchestration ask', 'orchestration reply', 'orchestration send', 'orchestration task-create', 'orchestration task-list',
+  'orchestration worker-start', 'orchestration worker-list', 'orchestration worker-show', 'orchestration worker-stop', 'terminal send', 'terminal list', 'repo add']
+const GH_ALLOW = ['pr view', 'pr diff', 'pr checks', 'pr merge', 'pr create']
+// R2.1.
+const R21 = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true|inbox-watch|orca-inbox-tail|checkpoint|check --wait|bypasssandbox|waitmsbeforeasync/i
+// R5.1, plus the *.sh names of 1.5.0 skills/orca-spec-workflow/scripts/dag/ (04f90f9).
+const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-worker.sh', 'inbox-watch.sh', 'journal-append.sh', 'materialize-dag.sh', 'render-task-spec.sh', 'thread-gates.sh', 'validate-dag.sh']
+const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
+// R14.4, main 6c96d64.
+const M1_SHA = {
+  'src/pernix/skills/pernix/SKILL.src.md': 'b72c955b492b40303d4a4713c904e5ad9b0a78b2b1bee86e05f4b9e09af7d5dc',
+  'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
+  'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
+  'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
+  'src/pernix/skills/pernix-review/SKILL.opencode.src.md': 'f3c8da0140f0d335b215bd207ee5865a34f3778f95b3467db1bd95a89e8a780f',
+  'src/pernix/skills/pernix-review/SKILL.src.md': 'ec1efbb83c4b12880e5ac77f6cb70b3cabe2a5713591c6109211170ec2926d84',
+  'src/pernix/hooks/hooks.src.yaml': 'b8dc3b4d7c79e8af97e5773c60e06dca2e20903c38d8606e0c67add854d6baed',
+  'src/pernix/hooks/bin/bootstrap.sh': 'abfdfffef552a84bbdd6caaafe5923d24a60a5f9c28b26746eaa1b60569c83df',
+  'src/pernix/hooks/bin/no-hand-edits.sh': '47dd2202d10932efa037dd6455a676cefe4459c8abe0ffd7444758a7ce81ee76',
+  'src/pernix/hooks/bin/pernix-bin.sh': 'afaeb080095d7c76556dc385349c7f4526b67d7b42378d576b544de2035afa70',
+  'src/pernix/bin/manifest.txt': 'bd4ac784fbc394b1d6bbdec9aac0215bccdd1b0d162a98f146e67649df4f7314',
+  'src/pernix/bin/pernix-bootstrap': '02f0af969fef0c85a5598f73083369374c1b5e3238e3f63e5b4abef8da66e7f4',
+  'src/pernix/bin/pernix-bootstrap.ps1': '61abc67e86c0c3bd5824de10ff7e859b46c5b4c501300ba37657b5217840c2c7',
+}
+const IDLE = 'Between wakes, end the turn with nothing running: no sleep, no loop, no polling.'
+const HARNESS = 'Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets no doorbell: its sandbox blocks orca. There is no workaround.'
+const AGY = 'agy may ask before it runs orca: approve it.'
+const RETRY = 'retry each failed post with the same `--key`'
+
+const body = (md) => md.replace(/^---\n[\s\S]*?\n---\n/, '')
+const fm = (md, key) => { const e = parseFrontmatter(md).entries.find((x) => x.key === key); return e && unquote(e.raw) }
+function section(text, name, level = '##') {
+  const m = text.match(new RegExp(`^${level} ${name}\\n([\\s\\S]*?)(?=^#{2,${level.length}} |(?![\\s\\S]))`, 'm'))
+  assert.ok(m, `section ${level} ${name}`)
+  return m[1]
+}
+const has = (text, ...needles) => { for (const n of needles) assert.ok(text.includes(n), `missing ${JSON.stringify(n)}`) }
+function inOrder(text, ...needles) {
+  let at = -1
+  for (const n of needles) {
+    const i = text.indexOf(n, at + 1)
+    assert.ok(i > at, `${JSON.stringify(n)} missing or out of order`)
+    at = i
+  }
+}
+// Codes of each "exit <n>[, <n>][ or <n>]" phrase on a line.
+const exitCodes = (line) => [...line.matchAll(/\b[Ee]xits? (\d+(?:(?:, | or | and )(?:exit )?\d+)*)/g)].flatMap((m) => m[1].match(/\d+/g).map(Number))
+// Subcommand words of each `<bin> <words>` in code text.
+function binCommands(md, bin) {
+  const out = []
+  for (const text of codeTexts(md)) {
+    for (const m of text.matchAll(new RegExp(`(?:^|[\\s(])${bin} ((?:[a-z][a-z-]*(?: |$))+)`, 'g'))) out.push(m[1].trim())
+  }
+  return out
+}
+const tree = (t) => readdirSync(join(REPO, t)).sort()
+
+// ---- R1
+
+test('manuals emitted for claude, opencode and agy', () => {
+  for (const rel of AGENTS) assert.equal(body(read(rel)), body(F), rel)
+  for (const t of TREES) {
+    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md'], t)
+    assert.equal(body(read(`${t}/SKILL.md`)), body(C), t)
+    assert.equal(read(`${t}/resume.md`), R, t)
+  }
+  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/agents')).filter((f) => f.startsWith('pernix-foreman')), ['pernix-foreman.src.md'])
+  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md'])
+})
+
+test('build check clean', (t) => {
+  const scratch = scratchDir(t, 'pernix-manuals-')
+  const r = spawnSync(process.execPath, [join(REPO, 'scripts/build.mjs'), '--check'], { cwd: REPO, env: isolatedEnv(scratch), encoding: 'utf8', timeout: 60_000 })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+})
+
+test('foreman description', () => {
+  for (const rel of AGENTS) {
+    const desc = fm(read(rel), 'description')
+    has(desc, "Pernix foreman: the human's single contact across Pernix items.", 'Start directly as a primary agent in Claude Code, OpenCode or Antigravity', 'never delegate to it')
+  }
+})
+
+test('coordinator description names triggers and fits 1024', () => {
+  for (const t of TREES) {
+    const md = read(`${t}/SKILL.md`)
+    const desc = fm(md, 'description')
+    assert.ok(desc.length >= 1 && desc.length <= 1024, `${t} length ${desc.length}`)
+    has(desc, 'coordinator (assignee) of a Pernix Spec item', '"You are the coordinator (assignee) of Pernix Spec item"', 'requirements, design, tasks and implementation')
+    assert.equal(fm(md, 'name'), 'pernix-coordinator')
+  }
+})
+
+test('coordinator is model-invocable', () => {
+  for (const text of [read('src/pernix/skills/pernix-coordinator/SKILL.src.md'), ...TREES.map((t) => read(`${t}/SKILL.md`))]) {
+    assert.doesNotMatch(text, /disable-model-invocation:\s*true/)
+    assert.doesNotMatch(text, /^allowed-tools:/m)
+  }
+})
+
+test('each manual file at most 24000 bytes', () => {
+  for (const rel of MANUAL_FILES) assert.ok(raw(rel).length <= 24000, `${rel} ${raw(rel).length} B`)
+})
+
+test('reference files named from the skill body', () => {
+  for (const t of TREES) for (const f of tree(t).filter((x) => x !== 'SKILL.md')) assert.ok(body(read(`${t}/SKILL.md`)).includes(f), `${t}/${f} not named`)
+})
+
+test('version bumped to 0.0.4', () => {
+  assert.equal(read('src/pernix/VERSION').trim(), '0.0.4')
+  assert.equal(JSON.parse(read('pernix/.claude-plugin/plugin.json')).version, '0.0.4')
+})
+
+// ---- R2
+
+test('no monitor, watcher, timer or polling words', () => {
+  // R13.5: the coordinator tree includes resume.md.
+  for (const group of [AGENTS.map((a) => [a]), TREES.map((t) => [`${t}/SKILL.md`, `${t}/resume.md`])].flat()) {
+    const hits = group.flatMap((rel) => read(rel).split('\n').filter((l) => R21.test(l)))
+    assert.deepEqual(hits, [NEVER_LINE], group.join(', '))
+    assert.ok(section(read(group[0]), 'Never').includes(NEVER_LINE), group[0])
+  }
+})
+
+test('every pernix watch uses --drain or --help', () => {
+  for (const rel of MANUAL_FILES) {
+    const hits = [...read(rel).matchAll(/pernix watch[^`\n]*/g)].map((m) => m[0])
+    for (const h of hits) assert.match(h, /--drain|--help/, `${rel}: ${h}`)
+  }
+  assert.ok([...F.matchAll(/pernix watch/g)].length >= 4)
+})
+
+test('idle between wakes stated', () => {
+  for (const md of [F, C]) has(section(md, 'Wakes'), IDLE)
+})
+
+test('never section forbids the stream', () => {
+  has(NEVER_LINE, 'stream', 'blocks the turn', 're-arming')
+  for (const md of [F, C]) has(section(md, 'Never'), NEVER_LINE)
+})
+
+// ---- R3
+
+test('wake section has three entries', () => {
+  for (const md of [F, C]) assert.deepEqual([...section(md, 'Wakes').matchAll(/^### (.+)$/gm)].map((m) => m[1]), ['Mail wake', 'Doorbell wake', 'Human-started turn'])
+})
+
+test('mail wake steps in order', () => {
+  for (const md of [F, C]) {
+    const mail = section(md, 'Mail wake', '###')
+    // F writes "End the turn.", C "Then end the turn.".
+    inOrder(mail.toLowerCase(), '`orca orchestration check --full --json`', 'handle every message', 'run it again until it returns none', '`pernix worker sweep --run <run>`', RETRY, 'end the turn')
+    assert.match(mail, /`check` fails -> .*Resume.*Restart/i)
+  }
+})
+
+test('doorbell wake steps and text equal watch HELP', () => {
+  const help = HELP.split('\n').map((l) => l.trim()).filter((l) => /^(subject|body):/.test(l))
+  assert.equal(help.length, 2)
+  for (const md of [F, C]) {
+    const bell = section(md, 'Doorbell wake', '###')
+    assert.deepEqual(bell.match(/^```text\n([\s\S]*?)\n```$/m)[1].split('\n'), help)
+    inOrder(bell.replace(/^```text\n[\s\S]*?\n```$/m, ''), '`pernix watch --drain`', '`<kind>`', '`<item> <key>/<group>` repeats', '`pernix: caught up`', RETRY)
+  }
+})
+
+test('every acted-on kind has a rule', () => {
+  const kinds = read('crates/pernix-model/src/wire.rs').match(/pub enum EventKind \{([^}]*)\}/)[1].split('\n').map((l) => l.trim())
+    .filter((l) => /^[A-Z]\w*,$/.test(l)).map((l) => l.slice(0, -1).replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase())
+  const want = {
+    F: ['created', 'status', 'assign', 'doc', 'changes-requested', 'thread-open', 'thread-post', 'thread-state', 'review', 'qa', 'pr', 'dag', 'attention'],
+    C: ['doc', 'changes-requested', 'thread-open', 'thread-post', 'thread-state', 'dag', 'override', 'attention'],
+  }
+  for (const [k, list] of Object.entries(want)) {
+    const watch = section(MANUALS[k], 'Watch lines')
+    const bullets = [...watch.matchAll(/^- `([a-z-]+)`/gm)].map((m) => m[1])
+    for (const kind of list) assert.ok(bullets.includes(kind), `${k} no rule for ${kind}`)
+    for (const kind of bullets) assert.ok(kinds.includes(kind), `${k} ${kind} not an EventKind`)
+    assert.equal(watch.trim().split('\n').at(-1), '- Other kinds: read, no action.')
+  }
+})
+
+test('human-started turn answered in the terminal', () => {
+  for (const md of [F, C]) has(section(md, 'Human-started turn', '###'), 'Answer it in the terminal in plain full sentences.', 'Later news goes to an item thread.')
+})
+
+test('turn-end wake and codex stated', () => {
+  for (const md of [F, C]) has(section(md, 'Wakes'), HARNESS, AGY)
+})
+
+test('board subscription stated', () => {
+  has(section(F, 'First action'), '`pernix watch --board --drain`', '`--project <key>`', '`--repo <key>`')
+  has(section(C, 'Wakes'), 'You are auto-watched on your item as its assignee. Add nothing.')
+  assert.doesNotMatch(C + R, /--board/)
+})
+
+// ---- R4
+
+const R21_WORDS = ['monitor', 're-arm', 'rearm', 'arm a watch', 'arm the watch', 'run_in_background', 'persistent: true', 'inbox-watch', 'orca-inbox-tail', 'checkpoint', 'check --wait', 'bypasssandbox', 'waitmsbeforeasync']
+// Case-sensitive absent words: design-mandated text holds them in other case ("Hold with", "Dispatched =", "`dispatched` worker").
+const CASED = new Set(['HOLD', 'DISPATCHED'])
+// file: F foreman, C coordinator SKILL.md, R coordinator resume.md; absent strings are checked over the role's whole file(s).
+const DUTIES = [
+  { id: 'D1', files: ['F', 'C'], absent: ['inbox-watch', 'orca-inbox-tail'] },
+  { id: 'D2', files: ['F', 'C'], absent: ['re-arm', 'armed'] },
+  { id: 'D3', files: ['F', 'C'], section: 'Watch lines', present: ['`thread-open`', '`thread-post`', '`thread-state`'], absent: ['thread list --all'] },
+  { id: 'D4', files: ['F'], absent: ['task-list --brief'] },
+  { id: 'D5', files: ['F', 'C'], section: 'Wakes', present: ['pernix worker sweep --run <run>'], absent: ['checkpoint'] },
+  { id: 'D6', files: ['F'], section: 'Starting items', present: ['pernix item list --json', 'pernix item start <id>', 'start sweep'], absent: ['plan start sweep'] },
+  { id: 'D6', files: ['F'], section: 'Watch lines', present: ['start sweep'] },
+  { id: 'D6', files: ['F'], section: 'Resume', present: ['start sweep'] },
+  { id: 'D7', files: ['F', 'C'], section: 'Wakes', present: [RETRY], absent: ['held/'] },
+  { id: 'D8', files: ['F'], section: 'Resume', present: ['orca status --json'], absent: ['orca unreachable'] },
+  { id: 'D8', files: ['R'], section: 'Restart', present: ['orca status --json'], absent: ['orca unreachable'] },
+  { id: 'D9', files: ['F', 'C'], section: 'Reaching the human', present: ['pernix daemon start'], absent: ['dash unavailable', 'dash ok'] },
+  { id: 'D10', files: ['C'], section: 'Foreman', present: ['orca orchestration ask', 'FOREMAN: answer <msg_id>', 'orca orchestration reply --id <msg> --body "ack" --json'], absent: ['pending-asks', 'ask --resume'] },
+  { id: 'D10', files: ['F'], section: 'C traffic', present: ['orca orchestration reply --id <msg_id>', '--subject "FOREMAN: answer <msg_id> re: <question subject>"'], absent: ['ask --resume'] },
+  { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
+  { id: 'D11', files: ['F'], section: 'Resume', present: ['pernix watch --drain', 'pernix item list --json'], absent: ['unseen'] },
+  { id: 'D11', files: ['R'], section: 'Compaction', present: ['pernix watch --drain', 'pernix item show <id> --json'], absent: ['unseen'] },
+  { id: 'D12', files: ['F'], section: 'Board state', present: ['assignment record', 'pernix item show <id> --json'], absent: ['registry'] },
+  { id: 'D13', files: ['F'], section: 'Board state', present: ['--status draft', '--status planned', 'pernix item dep add <id> <target> --until', 'pernix item start <id> --human', 'pernix item ruling <id> --quote'], absent: ['NEEDS-GO', 'HOLD', 'DISPATCHED', 'Candidates'] },
+  { id: 'D14', files: ['F'], section: 'Board state', present: ['item history'], absent: ['log.md'] },
+  { id: 'D15', files: ['F'], section: 'Reaching the human', present: ['pernix thread resolve'], absent: ['foreman: done'] },
+  { id: 'D16', files: ['F'], section: 'C traffic', present: ['pernix worker dispose <dispatch>'], absent: ['dispose-worker.sh'] },
+  { id: 'D16', files: ['C'], section: 'Hard rules', present: ['pernix worker dispose <dispatch>'], absent: ['dispose-worker.sh'] },
+  { id: 'D17', files: ['F'], section: 'Gates', present: ['pernix doc approve <id> <doc> --via auto-approve'], absent: ['gate-create', 'gate-resolve', 'thread-gates.sh'] },
+  { id: 'D17', files: ['C'], section: 'Spec phases', present: ['pernix doc submit <id> <doc>'], absent: ['gate-create', 'gate-resolve', 'thread-gates.sh'] },
+  { id: 'D18', files: ['C'], section: 'Start', present: ['pernix item show <id> --json', 'assignment record'], absent: ['journal'] },
+  { id: 'D19', files: ['C'], section: 'Spec phases', present: ['pernix spec render --phase', 'pernix spec validate', 'pernix spec materialize <id>'], absent: ['render-task-spec.sh', 'validate-dag.sh', 'materialize-dag.sh'] },
+  { id: 'DD16', files: ['R'], section: 'Restart', present: ['orca orchestration run-list --json', 'first match in list order', 'orca orchestration send --type status'], absent: ['newest if several'] },
+  { id: 'DD16', files: ['F'], section: 'First action', present: ['orca orchestration run-list --json', 'first match in list order'], absent: ['newest if several'] },
+  { id: 'D19', files: ['C'], section: 'Implementation', present: ['pernix spec event <id> impl-done', 'pernix spec event <id> verify-done', 'pernix spec status <id>'], absent: ['dag-event.sh', 'dag-map.json'] },
+]
+
+test('duty map placement', () => {
+  const whole = { F: [AGENTS[0]], C: [`${TREES[0]}/SKILL.md`, `${TREES[0]}/resume.md`], R: [`${TREES[0]}/SKILL.md`, `${TREES[0]}/resume.md`] }
+  for (const row of DUTIES) {
+    for (const file of row.files) {
+      const where = `${row.id} ${file} ${row.section ?? '-'}`
+      if (row.section) {
+        const sec = section(MANUALS[file], row.section)
+        for (const p of row.present) assert.ok(sec.includes(p), `${where}: missing ${JSON.stringify(p)}`)
+      }
+      // NEVER_LINE is the one allowed R2.1 hit (D2 "re-arm outside NEVER_LINE").
+      const text = whole[file].map(read).join('\n').replaceAll(NEVER_LINE, '')
+      for (const a of [...(row.absent ?? []), ...R21_WORDS, ...R51]) {
+        const hit = CASED.has(a) ? text.includes(a) : text.toLowerCase().includes(a.toLowerCase())
+        assert.ok(!hit, `${where}: holds ${JSON.stringify(a)}`)
+      }
+    }
+  }
+})
+
+// ---- R5
+
+test('no plan, registry, log, held or old script names', () => {
+  for (const rel of MANUAL_FILES) {
+    const text = read(rel).toLowerCase()
+    for (const w of R51) assert.ok(!text.includes(w.toLowerCase()), `${rel}: ${w}`)
+  }
+})
+
+test('plan concepts mapped to board forms', () => {
+  has(section(F, 'Board state'), '`pernix item create … --status draft`', 'Human-asked work: `--status planned`', 'Planned plus `pernix item dep add <id> <target> --until <start|implement|merge>`',
+    'Dispatched = started item', 'Candidate = Draft item', 'Human-owned = `pernix item start <id> --human`', '`pernix item ruling <id> --quote "<verbatim>"`', 'Thread field = item thread')
+})
+
+test('registry rows are assignment records', () => {
+  has(section(F, 'Board state'), 'assignment record `pernix item start` writes', '`pernix item show <id> --json`', 'Never copy dispatch ids, handles or timestamps')
+})
+
+test('item history replaces log lines', () => {
+  has(section(F, 'Board state'), 'The item history replaces log lines for items.', 'Non-item events are not recorded.')
+})
+
+test('foreman state file is foreman.md only', () => {
+  const fmPaths = [...F.matchAll(/\.pernix-foreman\/[^\s`"'),]*/g)].map((m) => m[0])
+  assert.ok(fmPaths.length >= 3)
+  for (const p of fmPaths) assert.equal(p, '.pernix-foreman/foreman.md')
+  const own = new Set(['SKILL.md', 'resume.md'])
+  const spec = /^(?:<dir>\/)?(?:requirements|design|tasks)\.md$/
+  for (const [k, md] of Object.entries(MANUALS)) {
+    for (const [q] of md.matchAll(/(?:<skill dir>\/)?[\w./<>-]*\.md\b/g)) {
+      const p = q.replace(/^<skill dir>\//, '')
+      const ok = p === '.pernix-foreman/foreman.md' && k === 'F' || p.startsWith('docs/') || p === '.claude/orca-spec/standards.md' || own.has(p) && k !== 'F' || spec.test(p) && k !== 'F'
+      assert.ok(ok, `${k}: ${p}`)
+    }
+  }
+  assert.doesNotMatch(C + R, /\.pernix-foreman/)
+})
+
+test('routing table', () => {
+  const rows = section(F, 'Routing a request').split('\n').filter((l) => /^\| /.test(l)).slice(2)
+  assert.equal(rows.length, 5)
+  const vehicles = ['Breakdown first', 'Spec item, started with `pernix item start <id>`', 'One-Off item, started with `pernix item start <id>`', 'Draft item, start nothing', 'Answer from the board']
+  vehicles.forEach((v, i) => has(rows[i], v))
+  has(rows[4], '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix spec status <id>`')
+})
+
+test('spec sizing and breakdown', () => {
+  has(section(F, 'Spec sizing and breakdown'), '`isBlockedBy`', '`pernix item dep add', 'disjoint files', 'Shared files', 'count as overlap', 'one thread on the parent proposal item listing the breakdown')
+})
+
+// ---- R6
+
+test('human reached only on item threads', () => {
+  for (const md of [F, C]) {
+    has(section(md, 'Reaching the human'), 'No human reads the terminal, orchestration messages, asks or notifications.', 'The only way to reach the human is an item thread', '`pernix thread open`', '`pernix thread reply`', 'Never use a built-in question tool')
+    has(section(md, 'Never'), '- Never use a built-in question tool (AskUserQuestion, OpenCode `question`).')
+  }
+})
+
+test('one topic per thread', () => {
+  has(section(F, 'Reaching the human'), 'One topic per thread', "read the item's threads (`pernix item show <id> --json`)", 'reply in an open thread on the same topic', 'a Draft One-Off', '`pernix item start <id> --human`', '`orca repo add`')
+})
+
+test('background opener and needs-reply rule', () => {
+  for (const md of [F, C]) has(section(md, 'Reaching the human'), 'Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths.', 'Every post is plain full sentences.', 'Set `--needs-reply` only on a post that asks the human something.')
+})
+
+test('outcomes not progress', () => {
+  has(section(F, 'Reaching the human'), "reply in the item's open topic thread", '`pernix thread open` and `pernix thread resolve` in the same turn', 'Never post progress: item history records it.')
+})
+
+test('coordinator opens threads only on directive', () => {
+  has(section(C, 'Reaching the human'), "only on the foreman's `thread:` directive, and only on your own item", 'Never relay thread content to another channel.')
+})
+
+test('product change defined verbatim', () => {
+  for (const md of [F, C]) has(section(md, 'Reaching the human'), PRODUCT_CHANGE)
+})
+
+test('failed post retry rule', () => {
+  for (const md of [F, C]) {
+    const reach = section(md, 'Reaching the human')
+    const codes = new Set(reach.split('\n').flatMap(exitCodes))
+    for (const n of [3, 18, 17, 2, 10, 15]) assert.ok(codes.has(n), `exit ${n}`)
+    has(reach, 'exit 3 after one `pernix daemon start`', 'same `--key` and `--body-file`', 'shorten the body', 'fix the command')
+  }
+})
+
+// ---- R7
+
+test('auto approve rule', () => {
+  has(section(F, 'Gates'), '`doc` line `<doc> submitted`', "against the item's description, earlier approved docs and rulings", 'Auto Approve set -> `pernix doc approve <id> <doc> --via auto-approve`',
+    '`pernix item note <id> <file> --lines <A-B> --body-file <f>`', '`pernix item request-changes <id> <file>`', 'Not in the Auto Approve set -> nothing', '`waiting: human`')
+})
+
+test('verbal approval rule', () => {
+  has(section(F, 'Gates'), 'A verbal approval from the human in a human-started turn: `pernix doc approve <id> <doc> --via verbal --quote "<verbatim>"`. Never otherwise.')
+})
+
+test('foreman never edits human settings', () => {
+  for (const cmd of ['pernix item auto-approve', 'pernix item auto-merge', 'pernix item skips']) {
+    const lines = F.split('\n').filter((l) => l.includes(cmd))
+    assert.ok(lines.length >= 1, cmd)
+    for (const l of lines) assert.match(l, /\bNever\b/, `${cmd}: ${l}`)
+  }
+  has(section(F, 'Gates'), 'except `pernix item skips` on a report-only One-Off')
+})
+
+test('coordinator doc review and submit', () => {
+  inOrder(section(C, 'Spec phases'), "On A's `worker_done`", '`pernix worker dispose <dispatch>`', 'Review the full doc yourself', '`pernix doc upload <id> <doc> <path>`', '`pernix doc submit <id> <doc>`', 'End the turn',
+    'arrives as a `doc` or `changes-requested` line')
+})
+
+test('changes requested and materialize', () => {
+  const watch = section(C, 'Watch lines')
+  has(watch.match(/^- `changes-requested`.*$/m)[0], "`read:` command (`pernix item notes <id> <file>`)", 'verbatim to A')
+  has(watch.match(/^- `doc`.*$/m)[0], '`tasks` approved -> `pernix spec materialize <id>`')
+  has(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix spec materialize <id>`')
+})
+
+test('no gate commands', () => {
+  for (const rel of MANUAL_FILES) for (const w of ['gate-create', 'gate-resolve', 'ask --resume', 'status: approved']) assert.ok(!read(rel).includes(w), `${rel}: ${w}`)
+})
+
+test('escalation overrides', () => {
+  has(section(F, 'Gates'), '`waiting: foreman`', '`pernix item override <id> --reason "<text>"`', '`pernix spec event <id> override --coord <c> --reason "<text>"`', 'only within your authority, with a reason', 'Else a thread to the human.')
+})
+
+// ---- R8
+
+test('items started with pernix item start', () => {
+  has(section(F, 'Starting items'), 'Start a Spec or One-Off item with `pernix item start <id>`.', 'Never `orca orchestration worker-start` for an item.', 'Never `--worktree current` for an item.')
+})
+
+test('start exits 20 21 22', () => {
+  const exit = read('crates/pernix-cli/src/exit.rs')
+  const start = section(F, 'Starting items')
+  const variants = [...exit.matchAll(/Start::(\w+) => (\d+)/g)]
+  assert.deepEqual(variants.map((m) => Number(m[2])), [20, 21, 22])
+  for (const [, name, code] of variants) {
+    const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+    const line = start.split('\n').find((l) => l.includes(`\`pernix item start\` exit ${code} (`))
+    assert.ok(line, `exit ${code}`)
+    assert.ok(line.match(/exit \d+ \(([^)]*)\)/)[1].replaceAll(',', '').startsWith(words), `exit ${code} meaning not ${words}: ${line}`)
+  }
+  has(start, '`--force --reason <text>`', '`--capacity-override <reason>`', 'only on a clear human instruction, an urgent request or a blocker')
+})
+
+test('start request line', () => {
+  has(section(F, 'Watch lines').match(/^- `assign`.*$/m)[0], '`start requested`', '`pernix item start <id>` unless a rule refuses', 'refused -> reply on the item')
+})
+
+test('start sweep', () => {
+  const start = section(F, 'Starting items')
+  has(start, 'Start sweep: `pernix item list --json`', 'Planned items with no `blocked` flag whose start the human approved', '`pernix item start <id>` each',
+    'Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.')
+  const watch = section(F, 'Watch lines')
+  has(watch.match(/^- `created`.*$/m)[0], 'start sweep')
+  has(watch.match(/^- `status`.*$/m)[0], 'to Done or Abandoned -> start sweep')
+})
+
+test('start order', () => {
+  has(section(F, 'Starting items'), 'order dependencies first, then oldest `createdAt`, unless the human named an order')
+})
+
+test('worker_done order', () => {
+  inOrder(section(F, 'C traffic'), "`worker_done` of an item's worker, in order", '`pernix worker dispose <dispatch>`', '`pernix item show <id> --json`', 'Report the outcome', 'Start sweep')
+})
+
+test('halt rule and mid-run instruction', () => {
+  has(section(F, 'C traffic'), '`orca orchestration send --to dispatch:<d> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`', 'C replies `ack`',
+    'Halt rule: malformed message, board contradicts Orca, C unresponsive', 'a thread to the human with the evidence, wait. No guessing, no takeover.')
+})
+
+test('pr verdict', () => {
+  has(section(F, 'PR verdict'), '`gh pr view <n>`', '`gh pr diff <n>`', '`gh pr checks <n>`', '`pernix pr verdict <id> <approved|changes>`', '`gh pr merge <n> --squash` only with every check green',
+    'Never `--admin`.', 'Never merge with failing or pending checks.', 'Changes -> reply to C\'s question with your comments verbatim')
+})
+
+test('merge permission line', () => {
+  for (const rel of AGENTS) {
+    const lines = read(rel).split('\n').filter((l) => l.startsWith('- Merge permission:'))
+    assert.deepEqual(lines, [MERGE_LINE], rel)
+  }
+  has(section(F, 'PR verdict'), MERGE_LINE)
+})
+
+test('fresh worktree and cli only', () => {
+  has(section(F, 'Discipline'), 'You write only `.pernix-foreman/foreman.md`.', 'Every spawn gets its own fresh worktree', 'All through the `orca` or `pernix` CLI: no raw `git worktree`, no ad-hoc PTY, no non-Orca subagent.')
+})
+
+// ---- R9
+
+test('coordinator role', () => {
+  has(section(C, 'Role'), 'you coordinate and delegate', 'The architect (A) writes', 'one terminal reused across the three doc phases', 'Workers write code', 'You never write code, docs or specs yourself.')
+})
+
+test('coordinator start', () => {
+  const start = section(C, 'Start')
+  inOrder(start, 'orca status --json', 'orca orchestration run-create --objective "pernix <id>" --json', 'orca orchestration run-use --id <run> --json', 'pernix item show <id> --json')
+  has(start, '`mkdir -p` it')
+})
+
+test('architect phases', () => {
+  const phases = section(C, 'Spec phases')
+  has(phases, '`requirements`, `design`, `dag`', 'orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --goal \'<goal>\')" --json',
+    'orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json', 'orca orchestration worker-start --task <t> --terminal <a_handle> --json')
+})
+
+test('tasks validated before submit', () => {
+  inOrder(section(C, 'Spec phases'), '`pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A)', '`pernix doc submit <id> <doc>`')
+})
+
+test('revision route', () => {
+  has(section(C, 'Spec phases'), 'A decision that changes an approved doc takes the revision route: a new version via A, `pernix doc upload <id> <doc> <path>`, `pernix doc submit <id> <doc>`. The daemon resets the approval.')
+})
+
+// ---- R10
+
+test('slots and cap', () => {
+  has(section(C, 'Implementation'), 'orca orchestration task-list --ready --brief --json', 'While live workers < cap')
+  has(section(C, 'Hard rules'), 'The cap is the `Live workers <= <n>` line of the approved `tasks.md` when present, else 2.', 'Impl, verify, rework, closeout, review and QA workers all count.')
+})
+
+test('impl worker_done order', () => {
+  inOrder(section(C, 'Implementation'), 'Impl `worker_done`', 'pernix worker dispose <dispatch>', 'merge its branch', 'pernix worker rm-worktree <dispatch>', 'pernix spec event <id> impl-done --coord <coord> --sha <sha>', 'when a slot is free')
+})
+
+test('verify worker_done and escalation', () => {
+  const impl = section(C, 'Implementation')
+  inOrder(impl, 'Verify `worker_done`', 'pernix worker dispose <dispatch>', 'pernix spec event <id> verify-done --coord <coord> --verdict approve', '--verdict reject --requests-file <f>', 'requests verbatim',
+    '`pernix spec event <id> verify-done` exit 34', '`waiting: foreman`', '`dag` override line')
+})
+
+test('worker failure', () => {
+  has(section(C, 'Implementation'), '`orca orchestration worker-show --dispatch <d> --json`', '`orca orchestration worker-start --task <t> --retry-of <d>`', '`outcome_unknown` -> `orca orchestration worker-stop`',
+    '`pernix worker rm-worktree <dispatch> --abandoned`', 'Third failure on one task -> the foreman')
+})
+
+test('loop until status exits 0', () => {
+  has(section(C, 'Implementation'), 'Loop until `pernix spec status <id>` exits 0 (exit 35: work remains, continue).')
+})
+
+test('standards file', () => {
+  has(section(C, 'Implementation'), 'human code-craft feedback -> append it to `.claude/orca-spec/standards.md` and commit it')
+})
+
+// ---- R11
+
+test('closeout worker and worktree sweep', () => {
+  inOrder(section(C, 'Closeout'), 'After `pernix spec status <id>` exits 0', 'pernix spec render --phase closeout --spec-dir <dir>', '`pernix worker dispose <dispatch>`', '`pernix worker sweep --run <run> --worktrees` clean')
+})
+
+test('branch push and code review move', () => {
+  inOrder(section(C, 'Closeout'), '`pernix item branch <id> <name>`', 'push the branch', '`pernix item pushed <id> <sha>`', '`pernix item move <id> --to code-review`')
+})
+
+test('review and qa agents', () => {
+  has(section(C, 'Closeout'), 'names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`', 'Never you, never a worker that implemented the item.',
+    '`pernix qa cases`', '`pernix qa case-review`', '`pernix qa run`', '`pernix qa waive`', 'then back through Code Review')
+})
+
+test('pr and end', () => {
+  inOrder(section(C, 'Closeout'), '`gh pr create`', '`pernix item move <id> --to pr --pr <n>`', '`pernix pr ci <id> --head <sha> --ci <state>` per head', 'ask the foreman for the verdict',
+    'the daemon records it', '`pernix item cleanup <id> --fate removed`', '`pernix item end <id> --reason done`', 'orca orchestration send --type worker_done')
+})
+
+test('report-only one-offs', () => {
+  has(section(C, 'Closeout'), 'Report-only One-Off: the skips are set at creation. It skips Code Review, QA and PR and goes In Progress -> Done.')
+})
+
+// ---- R12
+
+test('questions to the foreman', () => {
+  has(section(C, 'Foreman'), 'an escalation outside your authority, a third worker failure, a suspected product change', 'the PR verdict', 'orca orchestration ask --question')
+  has(section(C, 'Hard rules'), 'Every question outside your authority goes to the foreman', 'Keep working on what it does not block.')
+})
+
+test('answer wakes by mail', () => {
+  has(section(C, 'Foreman'), 'The answer wakes you as mail.', '`FOREMAN: answer <msg_id>`')
+  has(section(F, 'C traffic'), 'then wake C: `orca orchestration send --to dispatch:<C dispatch> --type question', '`<C dispatch>` = the open assignment\'s `dispatch` in `pernix item show <id> --json`')
+})
+
+test('foreman question acked', () => {
+  const foreman = section(C, 'Foreman')
+  has(foreman, '`orca orchestration reply --id <msg> --body "ack" --json`, then act on its body', 'A second answer for a `<msg_id>` already acted on -> ack, nothing more.',
+    'Any other `question` whose subject starts `FOREMAN:` is the foreman\'s instruction: ack it the same way, then act on it.')
+})
+
+test('blocked coords named', () => {
+  has(section(C, 'Foreman'), 'Name the coords the question blocks in its text, and dispatch nothing the pending question blocks.', 'blocked coords: X,Y')
+})
+
+test('ids from assignment record', () => {
+  has(section(C, 'Start'), 'Your own task and dispatch ids are in your open assignment record (`assignments[]` in `pernix item show <id> --json`).')
+  has(section(C, 'Closeout'), 'ids from your assignment record', '--task-id <task> --dispatch-id <dispatch>')
+})
+
+test('foreman answer mail names msg_id and question subject', () => {
+  const sends = codeTexts(section(F, 'C traffic')).filter((t) => t.startsWith('orca orchestration send') && t.includes('FOREMAN: answer'))
+  assert.equal(sends.length, 1)
+  const subject = sends[0].match(/--subject "([^"]*)"/)[1]
+  has(subject, '<msg_id>', '<question subject>')
+})
+
+test('resume compaction recovers answered asks', () => {
+  const comp = section(R, 'Compaction')
+  inOrder(comp, 'orca orchestration run-use', 'orca orchestration check --full --json', 'orca orchestration inbox', 'FOREMAN: answer <msg_id>')
+})
+
+test('run lookup takes first match and reports', () => {
+  inOrder(section(R, 'Restart'), 'first match in list order', 'orca orchestration send --type status')
+  has(section(F, 'First action'), 'first match in list order')
+  for (const rel of MANUAL_FILES) assert.doesNotMatch(read(rel), /newest if several/i, rel)
+})
+
+// ---- R13
+
+test('resume compaction', () => {
+  const fc = section(F, 'Resume').match(/^- \*\*Compaction\*\*.*$/m)[0]
+  inOrder(fc, '`orca orchestration run-current --json`', '`orca orchestration run-use --id <run> --json`', '`orca orchestration check --full --json`', '`pernix watch --drain`', '`pernix item list --json`',
+    '`orca orchestration worker-list --run <run> --json`', 'start sweep', 'Never re-dispatch a `dispatched` worker.')
+  const cc = section(R, 'Compaction')
+  inOrder(cc, 'orca orchestration run-current --json', 'orca orchestration run-use --id <run> --json', 'pernix watch --drain', 'pernix item show <id> --json', 'pernix spec status <id>',
+    'orca orchestration worker-list --run <run> --json', 'Never re-dispatch a worker that is `dispatched`.')
+})
+
+test('resume restart', () => {
+  inOrder(section(F, 'Resume'), '**Orca or terminal restart**', '`orca status --json` (not ready -> `orca open --json`)', '`.pernix-foreman/foreman.md`', '`orca orchestration run-use --id <run> --json`',
+    '`orca orchestration check --full --json`', '`orca orchestration worker-list --run <run> --json`', '`orca terminal send --terminal <handle> --text "continue" --enter --json`', '`pernix watch --drain`')
+  inOrder(section(R, 'Restart'), 'orca status --json', 'orca orchestration run-list --json', '"pernix <id>"', 'orca orchestration run-use --id <run> --json', 'orca orchestration check --full --json',
+    'orca orchestration worker-list --run <run> --json', 'orca terminal send --terminal <handle> --text "continue" --enter --json', 'pernix watch --drain')
+})
+
+test('resume reboot', () => {
+  has(section(F, 'Resume'), '**Reboot**: as restart, once the environment the workers need is back.')
+  has(section(R, 'Reboot'), 'As `## Restart`, after the environment the workers need is back')
+})
+
+test('lost mail', () => {
+  has(section(F, 'Resume'), '`orca orchestration inbox --terminal run:<run> --limit 50 --full`')
+  has(section(R, 'Lost mail'), 'orca orchestration inbox --terminal run:<run> --limit 50 --full')
+})
+
+test('run id from foreman.md', () => {
+  has(section(F, 'First action'), '`.pernix-foreman/foreman.md` has a `foreman run: <id>` line -> `orca orchestration run-use --id <id> --json`')
+  has(section(F, 'Resume'), 'Run id from `.pernix-foreman/foreman.md`')
+})
+
+test('run lookup by objective', () => {
+  const objective = (text, re) => { const m = text.match(re); assert.ok(m, String(re)); return m[1] }
+  assert.equal(objective(section(C, 'Start'), /run-create --objective "([^"]+)"/), 'pernix <id>')
+  assert.equal(objective(section(R, 'Restart'), /objective is exactly `"([^"]+)"`/), 'pernix <id>')
+  const first = section(F, 'First action')
+  assert.equal(objective(first, /run-create --objective "([^"]+)"/), 'pernix foreman: <cwd name>')
+  assert.equal(objective(first, /objective equals `"([^"]+)"` exactly/), 'pernix foreman: <cwd name>')
+  for (const l of F.split('\n').filter((x) => x.includes('run-list'))) assert.match(l, /missing/, l)
+})
+
+// ---- R14
+
+test('pernix skill loaded first', () => {
+  for (const md of [F, C]) has(section(md, 'Load first'), 'the `pernix` skill', 'reach, claim, items, docs, threads, gates, doorbell and exit codes', 'names only the commands each step runs')
+})
+
+test('exit codes match exit.rs families', () => {
+  let named = 0
+  for (const [k, md] of Object.entries(MANUALS)) {
+    let fenced = false
+    for (const line of md.split('\n')) {
+      if (line.trimStart().startsWith('```')) { fenced = !fenced; continue }
+      const codes = exitCodes(line)
+      if (codes.length === 0) continue
+      const cmds = pernixCommands(fenced ? `\`${line}\`` : line).map((c) => c.split(/\s+/).filter(Boolean))
+      assert.ok(cmds.length >= 1, `${k}: exit code with no pernix command: ${line}`)
+      for (const n of codes) {
+        assert.ok(cmds.some((w) => exitFamily(w).has(n)), `${k}: exit ${n} not in the family of ${cmds.map((w) => w.join(' ')).join(', ')}: ${line}`)
+        named++
+      }
+    }
+  }
+  assert.ok(named >= 20)
+})
+
+test('never section holds M1 rules', () => {
+  const m1 = section(read('pernix/skills/pernix/SKILL.md'), 'Never').split('\n').filter((l) => l.startsWith('- '))
+  assert.ok(m1.includes('- Never start a Monitor or a background watch.'))
+  for (const md of [F, C]) {
+    const never = section(md, 'Never')
+    has(never, 'files under `.pernix/` by hand', 'git commands in `.pernix/`', 'claim variables', 'approve, review or QA your own work', 'Monitor', 'background watch',
+      'The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.')
+    // NEVER_LINE replaces M1's Monitor line with a superset.
+    for (const l of m1) has(never, l === '- Never start a Monitor or a background watch.' ? NEVER_LINE : l)
+    assert.ok(NEVER_LINE.startsWith('- Never start a Monitor or a background watch'))
+  }
+})
+
+test('M1 files unchanged', () => {
+  for (const [rel, sha] of Object.entries(M1_SHA)) assert.equal(createHash('sha256').update(raw(rel)).digest('hex'), sha, rel)
+})
+
+// ---- R15
+
+test('every command is a CLI form', () => {
+  let n = 0
+  for (const [k, md] of Object.entries(MANUALS)) {
+    for (const cmd of pernixCommands(md)) {
+      const words = cmd.split(/\s+/).filter(Boolean)
+      if (words.length === 0 || words[0] === '--help' || words[0] === '--version') continue
+      assert.ok(formOf(words), `${k}: not a CLI form: pernix ${cmd}`)
+      n++
+    }
+  }
+  assert.ok(n > 60)
+})
+
+test('every flag is a declared long flag', () => {
+  const flags = declaredFlags()
+  const used = Object.values(MANUALS).flatMap((md) => pernixCommands(md).flatMap((c) => [...c.matchAll(/(?:^|\s)--([a-z][a-z-]*)/g)].map((m) => m[1])))
+  assert.ok(used.length > 30)
+  for (const flag of used) assert.ok(flags.has(flag), `undeclared flag --${flag}`)
+})
+
+test('orca and gh commands allowlisted', () => {
+  for (const [bin, allow] of [['orca', ORCA_ALLOW], ['gh', GH_ALLOW]]) {
+    const seen = new Set()
+    for (const [k, md] of Object.entries(MANUALS)) {
+      for (const lead of binCommands(md, bin)) {
+        const entry = allow.find((a) => `${lead} `.startsWith(`${a} `))
+        assert.ok(entry, `${k}: ${bin} ${lead} not allowlisted`)
+        seen.add(entry)
+      }
+    }
+    assert.ok(seen.size >= allow.length - 2, `${bin}: allowlist entries unused: ${allow.filter((a) => !seen.has(a))}`)
+  }
+})
+
+// ---- R16
+
+test('checklists exist and are human only', () => {
+  MT.forEach((rel, i) => {
+    assert.ok(existsSync(join(REPO, rel)), rel)
+    const md = read(rel)
+    has(md, `- **ID:** MT-MAN-${i + 1}`, '- **Kind:** manual product case, **human only, never run by an agent**', '## Preconditions', '## Steps', '## Expected', '## Record')
+  })
+})
+
+test('checklists cover cases a-i', () => {
+  for (const rel of MT) {
+    const md = read(rel)
+    for (const s of ['Steps', 'Expected']) for (const c of 'abcdefghi') assert.ok(section(md, s).includes(`**(${c})`), `${rel} ${s} (${c})`)
+  }
+})
+
+test('turn-end wake in opencode and agy checklists', () => {
+  const caseLine = (md, c) => section(md, 'Expected').split(/\n(?=\d+\. )/).find((b) => b.includes(`**(${c})**`))
+  for (const rel of MT.slice(1)) {
+    const md = read(rel)
+    for (const c of 'bcgi') assert.match(caseLine(md, c), /turn end \(LM2\)/, `${rel} (${c})`)
+  }
+  const agy = read(MT[2])
+  for (const c of 'abc') has(caseLine(agy, c), 'agy may ask before running `orca`', '(L5)')
+})

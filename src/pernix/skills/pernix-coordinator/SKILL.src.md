@@ -154,7 +154,7 @@ pernix spec event <id> verify-done --coord <coord> --verdict approve
 pernix spec event <id> verify-done --coord <coord> --verdict reject --requests-file <f>   # <f>: a mktemp file holding the verifier's requests verbatim
 ```
 
-`pernix spec event` exit 34: the coord escalated, the item shows `waiting: foreman`. Wait for a `dag` override line.
+`pernix spec event <id> verify-done` exit 34: the coord escalated, the item shows `waiting: foreman`. Wait for a `dag` override line.
 
 Worker failure: `orca orchestration worker-show --dispatch <d> --json`.
 - Failed or stopped -> `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>` plus the placement and agent flags (a retry inherits no placement).
