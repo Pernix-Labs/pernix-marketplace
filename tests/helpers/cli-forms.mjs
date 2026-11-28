@@ -74,3 +74,81 @@ export function exitFamily(words) {
   const base = [0, ...codesOf('Local'), ...codesOf('ErrorKind')]
   return new Set(words[0] === 'item' && words[1] === 'start' ? [...base, ...codesOf('Start')] : base)
 }
+
+// Long flags per form, read from the clap derive tree in cli.rs as text: `form words joined by ' '` -> Set of flags.
+// Global flags are in every form; `watch` adds its HELP flags. Map keys cover every subcommand path from `Cmd`.
+export function formFlags() {
+  const lines = cliText('cli.rs').split('\n')
+  const blocks = new Map()
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^pub (enum|struct) (\w+)\s*\{/)
+    if (!m) continue
+    let j = i + 1
+    while (lines[j] !== '}') j++
+    blocks.set(m[2], { kind: m[1], body: lines.slice(i + 1, j) })
+    i = j
+  }
+  const base = (t) => t.replace(/^(?:Option|Box|Vec)<(.*)>$/, '$1').replace(/^(?:Option|Box|Vec)<(.*)>$/, '$1')
+  // A field list: struct body or inline variant body -> { flags, flatten, sub }.
+  const fields = (body) => {
+    const out = { flags: new Set(), flatten: [], sub: null }
+    let attrs = ''
+    for (let i = 0; i < body.length; i++) {
+      const t = body[i].trim()
+      if (t.startsWith('///') || t === '') continue
+      if (t.startsWith('#[')) {
+        let a = t
+        while (!a.endsWith(']')) a += body[++i].trim()
+        attrs += a
+        continue
+      }
+      const f = t.match(/^(?:pub )?(\w+): (.+),$/)
+      if (!f) continue
+      if (attrs.includes('#[command(flatten)]')) out.flatten.push(base(f[2]))
+      else if (attrs.includes('#[command(subcommand)]')) out.sub = base(f[2])
+      else if (/#\[arg\((?:[^\]]*[,\s])?long\b/.test(attrs)) out.flags.add(attrs.match(/\blong\s*=\s*"([^"]+)"/)?.[1] ?? f[1].replaceAll('_', '-'))
+      attrs = ''
+    }
+    return out
+  }
+  const map = new Map()
+  const kebab = (n) => n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+  const visit = (words, f) => {
+    const flags = new Set(f.flags)
+    for (const t of f.flatten) for (const x of structFields(t).flags) flags.add(x)
+    map.set(words.join(' '), flags)
+    if (f.sub) variants(words, f.sub)
+  }
+  const structFields = (name) => {
+    const f = fields(blocks.get(name).body)
+    for (const t of f.flatten) for (const x of structFields(t).flags) f.flags.add(x)
+    return f
+  }
+  const variants = (words, name) => {
+    const body = blocks.get(name).body
+    let sub = false
+    for (let i = 0; i < body.length; i++) {
+      const l = body[i]
+      if (/^ {4}#\[command\(subcommand\)\]/.test(l)) { sub = true; continue }
+      const v = l.match(/^ {4}([A-Z]\w*)(?:\((.+)\))?(,| \{| \{ .* \},)$/)
+      if (!v) continue
+      const w = [...words, kebab(v[1])]
+      if (v[3].endsWith('},')) visit(w, fields([v[3].slice(3, -3)]))
+      else if (v[3] === ' {') {
+        let j = i + 1
+        while (!/^ {4}\},?$/.test(body[j])) j++
+        visit(w, fields(body.slice(i + 1, j)))
+        i = j
+      } else if (!v[2]) visit(w, { flags: new Set(), flatten: [], sub: null })
+      else if (sub) visit(w, { flags: new Set(), flatten: [], sub: base(v[2]) })
+      else visit(w, structFields(base(v[2])))
+      sub = false
+    }
+  }
+  variants([], 'Cmd')
+  const global = fields(blocks.get('Global').body).flags
+  const help = cliText('watch.rs').match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
+  for (const m of help.matchAll(/--([a-z][a-z-]*)/g)) map.get('watch').add(m[1])
+  for (const s of map.values()) for (const g of [...global, 'help']) s.add(g)
+  return map
+}

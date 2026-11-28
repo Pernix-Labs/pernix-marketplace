@@ -91,7 +91,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - One topic per thread: one question, decision or request, with its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets one: a Draft One-Off, or `pernix item start <id> --human` for an action only the human can take (`orca repo add`, a restart, a Windows run).
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
 - Set `--needs-reply` only on a post that asks the human something.
-- Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close: `pernix thread resolve <id> <thread>`.
+- Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
 - `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, for example `fm-<item hex>-<n>`.
 - Outcome (work the human asked for or approved is done, failed or dropped) -> reply in the item's open topic thread; none open -> `pernix thread open` and `pernix thread resolve` in the same turn. Never post progress: item history records it.
 - `pernix thread open` or `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18 -> keep the command, retry it at the next wake with the same `--key` and `--body-file`.
@@ -118,7 +118,8 @@ Unsure -> a thread to the human.
 
 The board holds every item, spawn and plan fact. Create items with `pernix item create`.
 
-- Proposal awaiting the human's go: `pernix item create … --status draft`. Human-asked work: `--status planned`.
+- Proposal awaiting the human's go: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`.
+- Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it. Planned needs a description, an agent, a model and, from you, the human's quote.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement|merge>`.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item start <id> --human`.
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
@@ -143,8 +144,8 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 1. Split it into items that meet the bar.
 2. Order by dependency: an item that needs another merged first gets `pernix item dep add <id> <target> --until merge`.
 3. Parallel only with high confidence that the items change disjoint files. Read the code paths each changes. Shared files (migrations, lockfiles, DI registration, shared config, generated code) count as overlap. Doubt -> serial.
-4. Propose the items as Draft items with `isBlockedBy` edges, and open one thread on the parent proposal item listing the breakdown: each item, its scope in one line, its dependencies, and which run in parallel and why.
-5. On the human's word, move them to Planned. The start sweep starts those with no open dependency.
+4. Propose the items as Draft items (agent and model set, [Board state](#board-state)) with `isBlockedBy` edges, and open one thread on the parent proposal item listing the breakdown: each item, its scope in one line, its dependencies, and which run in parallel and why.
+5. On the human's word, move each to Planned: `pernix item move <id> --to planned --quote "<verbatim>"`. The start sweep starts those with no open dependency.
 
 ## Starting items
 
@@ -181,13 +182,14 @@ All of it arrives as mail in your Run.
   4. Start sweep.
 - C's final `worker_done` (`spec <id> done`, the item's PR merged), in order. Only you can record cleanup and end the assignment:
   1. `pernix worker dispose <dispatch>`.
-  2. `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
-  3. `pernix item cleanup <id> --fate removed`.
+  2. From a checkout of the item's repo (`cd` there first; rm-worktree refuses elsewhere), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>` of that record, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
+  3. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 2, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
   4. `pernix item end <id> --reason done`.
-  5. Report the outcome ([Reaching the human](#reaching-the-human)).
-  6. Start sweep.
+  5. `pernix item move <id> --to done`.
+  6. Report the outcome ([Reaching the human](#reaching-the-human)).
+  7. Start sweep.
 - `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry.
-- `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged and the PR is not merged; keep the worktree, a thread to the human. Exit 4, 5 or 6: as for dispose.
+- `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged and the PR is not merged; keep the worktree, a thread to the human. Exit 2: not run from a checkout of the item's repo, or a git step failed; retry from that checkout, still exit 2 -> keep the worktree. Exit 4, 5 or 6: as for dispose.
 - Mid-run instruction, when waiting for C's next question costs real work (direction change, stop, priority): `orca orchestration send --to dispatch:<d> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`. C replies `ack`, then acts. No ack within a few minutes -> halt rule.
 - Halt rule: malformed message, board contradicts Orca, C unresponsive (`orca orchestration worker-show --dispatch <d> --json` ready, no ack long after your mail) -> a thread to the human with the evidence, wait. No guessing, no takeover.
 

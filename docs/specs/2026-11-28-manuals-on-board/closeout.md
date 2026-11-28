@@ -238,3 +238,47 @@ Requirement-to-test rows for the new tests:
 | R15.1, R15.2 | `substitution bodies are scanned`, `formOf keeps word order` | `pernix-manuals.test.mjs` |
 
 Gate: G1 437 tests, 436 pass, 0 fail, 1 skipped (`real binaries`); G2 `build.mjs --check: clean (1 owned plugin(s), 40 generated file(s))`. Same env method as above (scratch HOME, `CLAUDE_CONFIG_DIR` and every `ORCA_*` unset, count 0).
+
+## Review round 2 fixes
+
+Test-first as in round 1: each named test failed on the old text, then passed after the change under `src/pernix/` and `node scripts/build.mjs`. Tests are in `tests/unit/pernix-manuals.test.mjs`. F1 (merge recording) is out of scope: the foreman ruled a separate Rust One-Off for it, and the manuals keep the `pr` merged line as the signal.
+
+| Finding | Test | Change |
+|---|---|---|
+| F2 | `coordinator records no CI`; role table | C no longer runs `pernix pr ci` (RecordCi is SYS only, `crates/pernix-rules/src/pr.rs:26`). Step 8 reads `gh pr checks <n>`, the daemon records CI per head. A PR rework records the push with `pernix item pushed`. |
+| F3 | `reviewer and QA agents move the item`; role table | The Code Review agent's brief carries its move: `pass` -> `pernix item move <id> --to qa`, or `--to pr --pr <n>` when QA is skipped (T9); `changes-requested` -> `--to in-progress` (T8). QA's brief: `--to pr --pr <n>` (T12), `fail:code` -> `--to in-progress` (T10). C runs no move out of Code Review or QA. Because T9 and T12 into PR need `--pr` (PrRef), `gh pr create` moved to step 3, before the Code Review move. |
+| F4 | `in progress before materialize`; role table | C runs `pernix item move <id> --to in-progress` (T6, AS) before `pernix spec materialize <id>` on the `doc` watch line and in Spec phases; exit 10 (an open `implement` dependency) goes to the foreman. |
+| F5 | `rm-worktree from the item repo, one fate per open record` | F runs rm-worktree from a checkout of the item's repo. Exit 2 is handled: retry from that checkout, then keep. A record whose rm-worktree did not exit 0 gets `kept:<why>`, never `removed`. |
+| F6 | `rm-worktree from the item repo, one fate per open record` | F walks `assignments[]` records with no `worktreeFate` in order, rm-worktree per record's dispatch, then `pernix item cleanup <id> --fate <fate>` with one `--fate` per record in that order (a restart leaves the failed C's record open). |
+| F7 | `planned needs agent, model and the human quote`; role table | `pernix item create` lines name `--type --title --project --repo --description-file --agent --model`, and the Planned form adds `--quote "<verbatim>"`. Breakdown step 5 runs `pernix item move <id> --to planned --quote "<verbatim>"`; drafts are created with agent and model. |
+| F8 | `merged item moved to done`; role table | F's final sequence adds `pernix item move <id> --to done` (T14, FM) after `pernix item end`. It still needs MergedRecorded, which F1's One-Off supplies. |
+| F9 | `flags checked per form` | `formFlags()` in `tests/helpers/cli-forms.mjs` reads each form's own long flags from the clap tree in `cli.rs` (struct and inline variant fields, `flatten`, globals, watch HELP). Every manual flag is checked against its form; `worker dispose --abandoned` now fails. |
+| G1 (role table) | `foreman resolves only threads it opened` | ResolveThread allows only the opener or H (`crates/pernix-rules/src/threads.rs:61`). F's Close line now reads "Close a thread you opened". |
+| G2 (role table) | `reviewer and QA agents move the item` | RecordCaseReview and RecordRun refuse the case author (`independent(.., true, ..)`, `crates/pernix-rules/src/qa.rs`). C now starts QA as two tasks: a case author for `pernix qa cases`, a second agent for review, run, waivers and the move. |
+
+Role table (`role table: each command allowed for its role and status`, `role table covers every state-changing command`): rows of (manual, role, command, status) for every state-changing `pernix` command in F (FM) and C (AS, plus the RV and QA briefs). Moves, creates and starts are checked against the T1-T18 rows parsed from `crates/pernix-rules/src/table.rs` (from set, target incl. `next_stage`, actors, and the `--quote`, `--agent`, `--model`, `--reason`, `--pr` inputs the row's preconditions need). Other commands are checked against the rule text that grants roles (Role names and RoleSet consts) and the stage guard where one exists, in `assignment.rs`, `pr.rs`, `dag.rs`, `docs.rs`, `notes.rs`, `fields.rs`, `deps.rs`, `transition.rs`, `restart.rs`, `review.rs`, `qa.rs`, `threads.rs`. Commands that change no item (worker, watch, reads, daemon, local spec render/validate/status) are listed and exempt. The coverage test fails when a manual gains a state-changing command with no row. Limit: rows assign the status a step runs in by hand; the test checks the rules allow it there, not that the manual's step is at that status.
+
+Open, not fixed (needs a ruling): F routes a repo that Orca lacks to a One-Off started with `pernix item start <id> --human`. T5 starts only from Planned, and Planned from FM needs the human's quote (T2/T3 HumanQuote), which a foreman-originated topic does not have. The text is unchanged.
+
+**Deviations from requirement text.**
+- R11.4 names `pernix pr ci` per head for C; the rules give RecordCi to SYS only, so C runs none (F2). R11.4's order "PR: `gh pr create` ..." after reviews no longer holds: the PR opens at step 3 so the reviewer's or QA's move into PR can pass `--pr` (F3).
+- R11.3 names one QA agent; the rules need a second agent besides the case author (G2).
+- R7.5 "on approval of `tasks`, run `pernix spec materialize <id>`" holds with `pernix item move <id> --to in-progress` first (F4).
+- R5.2 quotes `pernix item create … --status draft` and `--status planned`; the manual now names every flag the rules need, and the Planned form carries `--quote` (F7).
+- R15.2's limit "checked against the set of declared long flags, not per command" is lifted: flags are checked per form (F9).
+requirements.md is unchanged.
+
+Requirement-to-test rows for the new tests:
+
+| Req | Test | File |
+|---|---|---|
+| R11.3, R11.4 | `coordinator records no CI` | `pernix-manuals.test.mjs` |
+| R11.2, R11.3 | `reviewer and QA agents move the item` | `pernix-manuals.test.mjs` |
+| R7.5, R9.1 | `in progress before materialize` | `pernix-manuals.test.mjs` |
+| R8.5, R11.4 | `rm-worktree from the item repo, one fate per open record`, `merged item moved to done` | `pernix-manuals.test.mjs` |
+| R5.2, R5.7 | `planned needs agent, model and the human quote` | `pernix-manuals.test.mjs` |
+| R6.4 | `foreman resolves only threads it opened` | `pernix-manuals.test.mjs` |
+| R15.2 | `flags checked per form` | `pernix-manuals.test.mjs`, `tests/helpers/cli-forms.mjs` |
+| R15.1 | `role table: each command allowed for its role and status`, `role table covers every state-changing command` | `pernix-manuals.test.mjs` |
+
+Gate: G1 447 tests, 446 pass, 0 fail, 1 skipped (`real binaries`); G2 `build.mjs --check: clean (1 owned plugin(s), 40 generated file(s))`. Same env method as above (scratch HOME, `CLAUDE_CONFIG_DIR` and every `ORCA_*` unset).
