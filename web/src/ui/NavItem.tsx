@@ -33,6 +33,7 @@ export function NavItem({
     >
       <Icon name={icon} />
       <span>{label}</span>
+      {count !== undefined && " "}
       {count !== undefined && (
         <span aria-hidden="true">
           <CountBadge count={count} tone="alert" />

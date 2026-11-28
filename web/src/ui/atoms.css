@@ -49,6 +49,9 @@
 .px-flag--waiting-human .px-flag__age,
 .px-flag--attention .px-flag__age {
   color: inherit;
+}
+/* Full ink on the waiting wash: 0.75 opacity measured 3.2:1, under WCAG AA 4.5:1. */
+.px-flag--attention .px-flag__age {
   opacity: 0.75;
 }
 
