@@ -15,3 +15,7 @@ run: run_4e43f4142d17
 - 2026-11-28T00:52:25Z gate — design.md approve (foreman msg_aaf7cea46f96): web tests granted (model.test.ts, history.test.ts), DD1-DD5 accepted; add id-collision detection (in run and vs held migrated item with other source key, own report line, seam-injected test); exit 40 prints rerun hint; A records before flip
 - 2026-11-28T00:52:32Z note — design record-only revision: task task_50cbd0764a69, A dispatch ctx_2e5a81d2418e
 - 2026-11-28T00:54:30Z note — design.md approved (ruling recorded, task_50cbd0764a69)
+- 2026-11-28T00:54:37Z note — dag: task task_e27626050896, A dispatch ctx_f9fccef5b3e0
+- 2026-11-28T01:00:20Z note — tasks.md review: C objections (shared target dir: task 4 after 3, conditional cargo clean) -> A revision task task_92aa0992ddec
+- 2026-11-28T01:01:28Z gate — ask gate_1410be572d83 on task_92aa0992ddec (status completed): tasks.md approval
+- 2026-11-28T01:01:52Z gate — tasks.md approve (foreman msg_e8e388a8e086): condition T2 and T3 never use cargo together; C choice (record-only): T2 runs alone after T1, T3 dispatched only after T2 is disposed
