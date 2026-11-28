@@ -222,7 +222,7 @@ fn foreman_approves_auto_approve_docs_only() {
         approve_via(&mut i, R, 1, Via::AutoApprove, None, &fm()),
         human_only
     );
-    for via in [Via::Ui, Via::Cli] {
+    for via in [Via::Ui, Via::Cli, Via::Migrated] {
         assert_eq!(approve_via(&mut i, R, 1, via, None, &fm()), human_only);
     }
     assert_eq!(
@@ -296,6 +296,11 @@ fn human_vias_and_other_actors() {
     );
     assert!(matches!(
         approve_via(&mut i, R, 1, Via::AutoApprove, None, &H),
+        Err(RuleError::ActorNotAllowed { .. })
+    ));
+    // migrate D1: `migrated` is written only by the migrate route.
+    assert!(matches!(
+        approve_via(&mut i, R, 1, Via::Migrated, None, &H),
         Err(RuleError::ActorNotAllowed { .. })
     ));
 }

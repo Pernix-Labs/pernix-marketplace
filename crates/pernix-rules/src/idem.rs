@@ -185,7 +185,7 @@ tags! {
     }
     Until { Until::Start = 0, Until::Implement = 1, Until::Merge = 2 }
     DocKind { DocKind::Requirements = 0, DocKind::Design = 1, DocKind::Tasks = 2 }
-    Via { Via::Ui = 0, Via::Cli = 1, Via::Verbal = 2, Via::AutoApprove = 3 }
+    Via { Via::Ui = 0, Via::Cli = 1, Via::Verbal = 2, Via::AutoApprove = 3, Via::Migrated = 4 }
     Verdict { Verdict::Pass = 0, Verdict::ChangesRequested = 1 }
     PrVerdict { PrVerdict::Pending = 0, PrVerdict::Changes = 1, PrVerdict::Approved = 2 }
     RedCause { RedCause::Own = 0, RedCause::Infra = 1, RedCause::Flake = 2 }
