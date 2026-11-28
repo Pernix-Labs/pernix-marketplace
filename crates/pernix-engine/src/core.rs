@@ -211,6 +211,9 @@ pub struct Core {
     /// Test seam (R1-F4): the next `fold_bell` panics.
     #[cfg(feature = "seams")]
     fold_panic: bool,
+    /// Test seam (migrate D2): every `migrate` id is the same id.
+    #[cfg(feature = "seams")]
+    migrate_same_id: bool,
 }
 
 /// What the start check phase hands the route (C8): the item and its repo slot.
@@ -449,6 +452,8 @@ impl Core {
             bell_panic: false,
             #[cfg(feature = "seams")]
             fold_panic: false,
+            #[cfg(feature = "seams")]
+            migrate_same_id: false,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -1149,6 +1154,144 @@ impl Core {
         let len = item.history.len();
         self.write_applied(slot, &item, 0..len, Some(&poss), false, actor, render, out);
         Ok(item.id)
+    }
+
+    /// `POST /api/repos/migrate` (migrate D2, D3): the id derived from the slot's repo key.
+    pub fn migrate(
+        &mut self,
+        req: &wire::MigrateRequest,
+        now: Millis,
+    ) -> Result<wire::MigrateResult, CoreError> {
+        let slot = self.migrate_slot(req)?;
+        let source = &*req.item.source;
+        #[cfg(feature = "seams")]
+        let source = if self.migrate_same_id { "seam" } else { source };
+        let id = self.migrate_id(slot, source);
+        self.migrate_with(req, id, now)
+    }
+
+    /// D2 id of `source`: the remote-derived id, unless only the orca_id-derived one is held
+    /// (review r2 F1: a slot learns its remote from Orca after a first run).
+    fn migrate_id(&self, slot: usize, source: &str) -> ItemId {
+        let s = &self.repos[slot];
+        let base = crate::migrate::id_of(&s.orca_id, source);
+        match s
+            .remote
+            .as_deref()
+            .map(|r| crate::migrate::id_of(r, source))
+        {
+            Some(id) if self.index.index(id).is_some() || self.index.index(base).is_none() => id,
+            _ => base,
+        }
+    }
+
+    /// Test seam (migrate D2 collisions): `migrate` with a forced `id`.
+    #[cfg(feature = "seams")]
+    pub fn migrate_at(
+        &mut self,
+        req: &wire::MigrateRequest,
+        id: ItemId,
+        now: Millis,
+    ) -> Result<wire::MigrateResult, CoreError> {
+        self.migrate_with(req, id, now)
+    }
+
+    fn migrate_slot(&self, req: &wire::MigrateRequest) -> Result<usize, CoreError> {
+        let slot = self
+            .repos
+            .iter()
+            .position(|s| *s.orca_id == *req.repo.as_str())
+            .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
+        if self.repos[slot].repo.is_none() {
+            return Err(CoreError::Unavailable("repo"));
+        }
+        Ok(slot)
+    }
+
+    /// `migrate` at `id`. A held id writes nothing; a dry run runs the create checks only.
+    fn migrate_with(
+        &mut self,
+        req: &wire::MigrateRequest,
+        id: ItemId,
+        now: Millis,
+    ) -> Result<wire::MigrateResult, CoreError> {
+        use crate::migrate::{self as m, KEY_PREFIX};
+        use wire::MigrateStatus as R;
+        let slot = self.migrate_slot(req)?;
+        let rec = &req.item;
+        m::check(rec).map_err(CoreError::BadRequest)?;
+        let fp = m::source_hash(rec);
+        let mut warnings: Vec<Box<str>> = Vec::new();
+        let result = match self.load(id) {
+            Err(CoreError::NotFound(_)) => R::Created,
+            // Review r2 F3: answer and go on, so later records are still created.
+            Err(_) => {
+                warnings.push("held item unreadable".into());
+                R::Changed
+            }
+            Ok((_, item)) => match item.history.as_slice().first() {
+                Some(e) if e.key.as_str().starts_with(KEY_PREFIX) => {
+                    if m::recorded_as(&item, &rec.source) {
+                        if e.fingerprint == fp {
+                            R::Existing
+                        } else {
+                            R::Changed
+                        }
+                    } else {
+                        // Collision first: never `existing` or `changed` for another key (D2).
+                        let k = m::recorded_key(&item).unwrap_or("unrecorded source key");
+                        warnings.push(k.into());
+                        R::Collision
+                    }
+                }
+                _ => {
+                    warnings.push("id held by a native item".into());
+                    R::Changed
+                }
+            },
+        };
+        for k in &rec.also {
+            let other = self.migrate_id(slot, k);
+            if other != id && self.index.index(other).is_some() {
+                warnings.push(format!("already migrated as {other}, not merged").into());
+            }
+        }
+        let done = |result| wire::MigrateResult {
+            id,
+            result,
+            warnings: warnings.into(),
+        };
+        if result != R::Created {
+            return Ok(done(result));
+        }
+        let sup = match &rec.outcome {
+            Some(wire::MigrateOutcome::Superseded(src)) => Some(self.migrate_id(slot, src)),
+            _ => None,
+        };
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        if req.dry_run {
+            // The real run's refusals (size limit, `writable`, `check_md`), nothing written.
+            let staged = m::attached(rec)
+                .map(|f| repo.measure(f.text.as_bytes(), &m::media_of(&f.name)))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(CoreError::Store)?;
+            let item = m::build(rec, id, req.repo, req.project, sup, &staged, now);
+            repo.check_create(&item).map_err(CoreError::Store)?;
+            return Ok(done(result));
+        }
+        let staged = m::attached(rec)
+            .map(|f| repo.stage(f.text.as_bytes(), &m::media_of(&f.name)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(CoreError::Store)?;
+        let item = m::build(rec, id, req.repo, req.project, sup, &staged, now);
+        repo.create(&item, now).map_err(CoreError::Store)?;
+        self.index.put(repo, &item);
+        self.after_write(&item, item.status, false, now);
+        self.publish(&item, 0);
+        Ok(done(R::Created))
     }
 
     fn writable(&self, e: &Entry) -> bool {
@@ -2199,6 +2342,12 @@ impl Core {
     #[cfg(feature = "seams")]
     pub fn seam_panic_next_fold_bell(&mut self) {
         self.fold_panic = true;
+    }
+
+    /// Test seam (migrate D2): from now on every `migrate` request gets one id.
+    #[cfg(feature = "seams")]
+    pub fn seam_migrate_same_id(&mut self) {
+        self.migrate_same_id = true;
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open

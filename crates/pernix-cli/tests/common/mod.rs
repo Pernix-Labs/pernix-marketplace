@@ -863,3 +863,176 @@ pub fn receipt(d: &Daemon, task: &str) -> PathBuf {
     .expect("receipt");
     p
 }
+
+// ---- migrate (migrate task 5) ----
+
+/// Orca repo ids of the migrate world's clones.
+pub const ALPHA: &str = "ra";
+pub const BETA: &str = "rb";
+
+/// Started daemon over clones `alpha` and `beta` bound to `alice`, each holding a scratch copy of
+/// its `tests/fixtures/migrate/<name>/docs`; `foreman` is a scratch copy outside both clones.
+pub struct Mig {
+    pub d: Daemon,
+    pub fakes: PathBuf,
+    pub alpha: PathBuf,
+    pub beta: PathBuf,
+    pub foreman: PathBuf,
+}
+
+pub fn migrate_fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/migrate")
+}
+
+/// Recursive copy of `from` into `to`; `to` must lie under `scratch` (R2.3, R12.4).
+pub fn copy_tree(from: &Path, to: &Path, scratch: &Path) {
+    assert_scratch(to, scratch);
+    std::fs::create_dir_all(to).expect("copy dir");
+    for e in std::fs::read_dir(from).expect("read fixture dir") {
+        let e = e.expect("entry");
+        let dst = to.join(e.file_name());
+        if e.file_type().expect("type").is_dir() {
+            copy_tree(&e.path(), &dst, scratch);
+        } else {
+            std::fs::copy(e.path(), dst).expect("copy fixture");
+        }
+    }
+}
+
+/// R12.4: `p` resolves under the scratch root.
+pub fn assert_scratch(p: &Path, scratch: &Path) {
+    let root = scratch.canonicalize().expect("scratch root");
+    let mut probe = p.to_path_buf();
+    while !probe.exists() {
+        probe = probe.parent().expect("ancestor").to_path_buf();
+    }
+    let c = probe.canonicalize().expect("canonical");
+    assert!(
+        c.starts_with(&root),
+        "{p:?} resolves outside the scratch dir"
+    );
+}
+
+pub fn migrate_world(tag: &str) -> Mig {
+    migrate_world_with(tag, |_| {})
+}
+
+/// [`migrate_world`] with `prep` run on the stopped daemon after the Orca fixtures are written.
+pub fn migrate_world_with(tag: &str, prep: impl FnOnce(&Daemon)) -> Mig {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    let root = d.scratch.root.clone();
+    let mut clones = Vec::new();
+    for name in ["alpha", "beta"] {
+        let bare = d.scratch.bare(&format!("{name}.git"));
+        let dir = d.scratch.clone(&bare, name);
+        d.scratch
+            .ok(&dir, &["config", "--local", "pernix.user", "alice"]);
+        copy_tree(
+            &migrate_fixtures().join(name).join("docs"),
+            &dir.join("docs"),
+            &root,
+        );
+        clones.push(dir);
+    }
+    // Git keeps no empty dirs: the fixture's empty spec dir is made here.
+    std::fs::create_dir_all(clones[0].join("docs/specs/2026-01-10-empty")).expect("empty dir");
+    let foreman = root.join("foreman");
+    copy_tree(&migrate_fixtures().join("foreman"), &foreman, &root);
+    support::world::orca_world(
+        &d,
+        &[],
+        &[
+            support::world::RepoRow {
+                id: ALPHA,
+                path: &clones[0],
+                kind: "git",
+            },
+            support::world::RepoRow {
+                id: BETA,
+                path: &clones[1],
+                kind: "git",
+            },
+        ],
+    );
+    let path = d.fixtures.join("repo.list.json");
+    let mut rl: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("repo.list")).expect("json");
+    for (i, name) in ["alpha", "beta"].iter().enumerate() {
+        let r = &mut rl["repos"][i];
+        r["displayName"] = (*name).into();
+        r["gitRemoteIdentity"]["canonicalKey"] = format!("example.test/o/{name}").into();
+    }
+    std::fs::write(&path, rl.to_string()).expect("repo.list");
+    prep(&d);
+    d.start();
+    let fakes = root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes dir");
+    let [alpha, beta]: [PathBuf; 2] = clones.try_into().expect("two clones");
+    let m = Mig {
+        d,
+        fakes,
+        alpha,
+        beta,
+        foreman,
+    };
+    m.wait_open(&[ALPHA, BETA]);
+    m
+}
+
+impl Mig {
+    /// Waits until each repo id in `ids` has a bound login.
+    pub fn wait_open(&self, ids: &[&str]) {
+        let t0 = Instant::now();
+        loop {
+            let out = expect(&self.d, &self.fakes, &[], &["--json", "system"], 0);
+            let v: serde_json::Value = serde_json::from_str(&out).expect("system json");
+            let open = ids.iter().all(|id| {
+                v["repos"].as_array().is_some_and(|rs| {
+                    rs.iter()
+                        .any(|r| r["repo"] == *id && r["login"].is_string())
+                })
+            });
+            if open {
+                return;
+            }
+            assert!(
+                t0.elapsed() < Duration::from_secs(20),
+                "repos not open: {v}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// `pernix migrate <args>` with `extra_env`.
+    pub fn run(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+        let mut a = vec!["migrate"];
+        a.extend_from_slice(args);
+        pernix(&self.d, &self.fakes, &a, extra_env)
+    }
+}
+
+/// Every file and dir under `root`: relative path, bytes (files), mtime (R2.1).
+pub fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd {
+            let p = e.expect("entry").path();
+            let md = std::fs::symlink_metadata(&p).expect("metadata");
+            let rel = p.strip_prefix(root).expect("under root").to_path_buf();
+            let mtime = md.modified().expect("mtime");
+            if md.is_dir() {
+                out.push((rel, Vec::new(), mtime));
+                walk(root, &p, out);
+            } else {
+                out.push((rel, std::fs::read(&p).expect("read"), mtime));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out);
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}

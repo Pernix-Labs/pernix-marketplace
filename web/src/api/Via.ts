@@ -3,4 +3,4 @@
 /**
  * How an approval arrived. `Verbal` = human quote recorded by the foreman.
  */
-export type Via = "ui" | "cli" | "verbal" | "auto-approve";
+export type Via = "ui" | "cli" | "verbal" | "auto-approve" | "migrated";

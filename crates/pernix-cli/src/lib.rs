@@ -10,6 +10,7 @@ pub mod http;
 pub mod line;
 pub mod login;
 pub mod media;
+pub mod migrate;
 pub mod orca_worker;
 pub mod orca_write;
 pub mod out;
@@ -48,6 +49,8 @@ pub struct Env {
     pub pernix_test_orca: Option<OsString>,
     /// `worker-start` kill bound in ms for tests; honoured only by fake-feature builds.
     pub pernix_test_kill_ms: Option<OsString>,
+    /// `pernix migrate` stops as if request n failed; honoured only by fake-feature builds.
+    pub pernix_test_migrate_fail_at: Option<OsString>,
 }
 
 impl Env {
@@ -71,6 +74,7 @@ impl Env {
             pernix_svc_fake: var("PERNIX_SVC_FAKE"),
             pernix_test_orca: var("PERNIX_TEST_ORCA"),
             pernix_test_kill_ms: var("PERNIX_TEST_KILL_MS"),
+            pernix_test_migrate_fail_at: var("PERNIX_TEST_MIGRATE_FAIL_AT"),
         }
     }
 }
@@ -122,6 +126,9 @@ where
     }
     if let cli::Cmd::Spec(s) = &cli.cmd {
         return spec::run(s, &cli.cmd, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Migrate(m) = &cli.cmd {
+        return migrate::run(m, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

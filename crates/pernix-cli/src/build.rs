@@ -288,6 +288,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         }
         // `lib::run` hands every other spec form to `spec::run` before planning.
         Cmd::Spec(_) => return Err(Usage("spec: not a request form".into())),
+        // `lib::run` hands `migrate` to `migrate::run` before planning.
+        Cmd::Migrate(_) => return Err(Usage("migrate: not a request form".into())),
     }
     Ok(p)
 }
@@ -1689,6 +1691,9 @@ mod tests {
         v[5] = "auto-approve";
         assert_eq!(via(&plan_of(&v, &claimed).unwrap()), "auto-approve");
         v[5] = "ui";
+        assert!(plan_of(&v, &claimed).is_err());
+        // migrate D1: `migrated` parses but is never sent from a client.
+        v[5] = "migrated";
         assert!(plan_of(&v, &claimed).is_err());
     }
 

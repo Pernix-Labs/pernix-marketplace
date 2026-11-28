@@ -104,6 +104,8 @@ pub struct Approval {
 pub enum Approver {
     Human,
     Foreman,
+    /// Migrated approval with no recorded approver; written only by the migrate route.
+    System,
 }
 
 /// How an approval arrived. `Verbal` = human quote recorded by the foreman.
@@ -115,4 +117,6 @@ pub enum Via {
     Cli,
     Verbal,
     AutoApprove,
+    /// Approval carried over by `pernix migrate`; never accepted from a client.
+    Migrated,
 }
