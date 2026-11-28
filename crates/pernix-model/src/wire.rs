@@ -1990,7 +1990,7 @@ pub enum MigrateStatus {
 
 // ---- project store (project-store D8) ----
 
-/// `?project=<key>[&retired=1]` of the project routes. CLI and api only, no `ts`.
+/// `?project=<key>[&retired=true]` of the project routes. CLI and api only, no `ts`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectQuery {
     pub project: ProjectKey,

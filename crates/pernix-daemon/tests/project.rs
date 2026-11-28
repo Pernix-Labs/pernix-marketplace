@@ -95,6 +95,8 @@ async fn project_key_is_stored_name() {
         (v["project"].clone(), v["repos"].clone()),
         (json!(KEY), json!(1))
     );
+    let v = ok(&h.get(&format!("/api/project?project={KEY}&retired=true")).await);
+    assert_eq!(v["project"], KEY);
     for path in ["/api/project", "/api/project/history"] {
         let e = err(&h.get(&format!("{path}?project={ID}")).await, 404);
         assert_eq!(e["detail"]["not-found"]["id"], "project", "{path}");
