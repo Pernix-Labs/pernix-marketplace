@@ -176,8 +176,14 @@ struct World {
 fn world() -> World {
     let s = Scratch::new();
     let main = s.repo(ORCA_ID);
+    std::fs::create_dir_all(s.root.join("data")).unwrap();
+    let core = open(&s, &main);
+    World { s, main, core }
+}
+
+/// A Core over the scratch store; a second call reloads everything from disk.
+fn open(s: &Scratch, main: &Path) -> Core {
     let data = s.root.join("data");
-    std::fs::create_dir_all(&data).unwrap();
     let (clear, set) = s.env();
     let cfg = Config {
         data: DataDir(data),
@@ -201,7 +207,7 @@ fn world() -> World {
     };
     let root = Root {
         orca_id: ORCA_ID.into(),
-        path: main.clone(),
+        path: main.to_path_buf(),
         folder: false,
         remote: None,
     };
@@ -214,7 +220,7 @@ fn world() -> World {
         "{:?}",
         core.slots()[0].state
     );
-    World { s, main, core }
+    core
 }
 
 impl World {
@@ -702,7 +708,7 @@ fn history_times_marker_and_order() {
     assert_eq!(
         quote_of(&item),
         format!(
-            "migrated: [spec:2026-01-05-done-spec] docs/specs/2026-01-05-done-spec/requirements.md:1 (source {fp:016x}); run time: design approved, tasks uploaded, closeout.md attached, journal.md attached"
+            "migrated: [spec:2026-01-05-done-spec] docs/specs/2026-01-05-done-spec/requirements.md:1 (source {fp:016x}); run time: design approved, tasks uploaded, 2 files attached"
         )
     );
     let names: Vec<_> = item
@@ -759,6 +765,37 @@ fn terminal_items_sealed_match() {
     assert_eq!(repo.seal_check(id, RUN).unwrap().0, SealCheck::Match);
     let open = w.run(&one_off("cand:b"), false).id;
     assert!(!w.dir(open).unwrap().join("seal").exists());
+}
+
+/// CR1: many long-named files and an overlong source and origin keep every quote under the
+/// 8192 B read cap, so the item reloads after a restart and a rerun reports `existing`.
+#[test]
+fn many_files_quote_bounded_and_reloads() {
+    let mut w = world();
+    let mut rec = done_spec(&format!("spec:{}", "k".repeat(3000)));
+    rec.origin = format!("{}/requirements.md:1", "o".repeat(9000)).into();
+    rec.files = (0..400)
+        .map(|i| file(&format!("{i:03}-{}.md", "n".repeat(248)), "x\n"))
+        .collect();
+    assert_eq!(rec.files[0].name.len(), 255);
+    let id = w.run(&rec, false).id;
+    let item = w.load(id);
+    for e in item.history.as_slice() {
+        let q = match &e.op {
+            Op::Created { quote, .. } | Op::Status { quote, .. } => quote.as_deref(),
+            Op::DocApproved { approval, .. } => approval.quote.as_deref(),
+            _ => None,
+        };
+        if let Some(q) = q {
+            assert!(q.len() <= 8192, "{} B", q.len());
+        }
+    }
+    assert!(quote_of(&item).ends_with(", 400 files attached"));
+    let World { s, main, core } = w;
+    drop(core);
+    let mut fresh = open(&s, &main);
+    let again = fresh.migrate(&req(&rec, false), RUN).unwrap();
+    assert_eq!((again.id, again.result), (id, MigrateStatus::Existing));
 }
 
 #[test]

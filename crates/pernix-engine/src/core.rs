@@ -1202,7 +1202,7 @@ impl Core {
             Some(item) => match item.history.as_slice().first() {
                 Some(e) if e.key.as_str().starts_with(KEY_PREFIX) => {
                     match m::recorded_key(&item) {
-                        Some(k) if k == &*rec.source => {
+                        Some(k) if k == m::clip(&rec.source, m::SOURCE_MAX) => {
                             if e.fingerprint == fp {
                                 R::Existing
                             } else {
@@ -1211,7 +1211,7 @@ impl Core {
                         }
                         // Collision first: never `existing` or `changed` for another key (D2).
                         k => {
-                            warnings.push(k.unwrap_or_default().into());
+                            warnings.push(k.unwrap_or("unrecorded source key").into());
                             R::Collision
                         }
                     }

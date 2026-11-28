@@ -70,6 +70,15 @@ pub fn attached(rec: &MigrateItem) -> impl Iterator<Item = &MigrateFile> {
         .chain(rec.files.iter())
 }
 
+/// Quote head caps: with the fixed run-time list every migrate quote stays under 8192 B.
+pub const SOURCE_MAX: usize = 1024;
+const ORIGIN_MAX: usize = 2048;
+
+/// Longest prefix of `s` within `max` bytes, on a char boundary.
+pub fn clip(s: &str, max: usize) -> &str {
+    &s[..s.floor_char_boundary(max)]
+}
+
 /// The recorded source key of a held migrated item: its Created quote up to the first `] `.
 pub fn recorded_key(item: &Item) -> Option<&str> {
     match &item.history.as_slice().first()?.op {
@@ -104,7 +113,8 @@ pub fn build(
     let ik = key_of(id);
     let head = format!(
         "migrated: [{}] {} (source {fp:016x})",
-        rec.source, rec.origin
+        clip(&rec.source, SOURCE_MAX),
+        clip(&rec.origin, ORIGIN_MAX)
     );
     let mut run: Vec<String> = Vec::new();
     let mut time = |t: Option<Millis>, what: &dyn Fn() -> String| {
@@ -121,7 +131,8 @@ pub fn build(
     let mut attachments = Vec::new();
     let mut st = staged.iter();
     let dir = {
-        let p = rec.origin.rsplit_once(':').map_or(&*rec.origin, |(p, _)| p);
+        let o = clip(&rec.origin, ORIGIN_MAX);
+        let p = o.rsplit_once(':').map_or(o, |(p, _)| p);
         match p.rsplit_once('/') {
             Some((d, f)) if f.contains('.') => d.to_owned(),
             _ => p.to_owned(),
@@ -162,7 +173,7 @@ pub fn build(
                 quote: Some(
                     format!(
                         "migrated: approved per {dir}/{} frontmatter; approver not recorded in the source",
-                        d.file.name
+                        clip(&d.file.name, 255)
                     )
                     .into(),
                 ),
@@ -208,9 +219,12 @@ pub fn build(
     }
     for f in &rec.files {
         let aid = attachment_id(id, &f.name);
-        run.push(format!("{} attached", f.name));
         attachments.push(attachment(aid, f, st.next(), AttachmentKind::File, now));
         ops.push((now, Op::AttachmentAdded(aid)));
+    }
+    // One summary entry, not one per file: the quote stays under the 8192 B quote cap.
+    if !rec.files.is_empty() {
+        run.push(format!("{} files attached", rec.files.len()));
     }
     let mut quote = head;
     if !run.is_empty() {
