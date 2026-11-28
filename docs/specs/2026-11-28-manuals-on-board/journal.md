@@ -67,3 +67,5 @@ run: run_99f78e343847
 - 2026-11-28T13:44:05Z note — asked foreman whether merge-recording one-off is still coming (msg_2336898f67c4)
 - 2026-11-28T13:45:33Z note — foreman: merge-recording one-off PR #37 merged (14c7713); merged origin/main (b9f2291); merged-signal alignment worker dispatched (spec-merged-signal)
 - 2026-11-28T13:50:51Z note — merged-signal alignment merged (411ccb9, 453 tests 452 pass 1 skip)
+- 2026-11-28T13:51:07Z note — asked foreman 'evidence slot?' (msg_a7d4125505fc)
+- 2026-11-28T13:51:27Z note — evidence slot granted (msg_a7d4125505fc): Linux mandatory; pnpm 12.18.0 cached read-only with checksum before/after, store and cache in scratch, fallback corepack with COREPACK_HOME in scratch; drag.spec.ts:581 known flake, rerun and record both
