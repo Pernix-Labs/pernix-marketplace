@@ -27,12 +27,12 @@ Shared by every case below.
 6. **(f) thread.** Post a question on the item thread.
 7. **(g) Q1.** Make C ask the foreman a question outside its authority, for example a design choice.
 8. **(h) resume.**
-   1. Trigger a context compaction in the foreman session.
+   1. Run `/compact` in the foreman session.
    2. Quit and reopen Orca.
-   3. Trigger a context compaction in a C session.
+   3. Run `/compact` in a C session.
    4. Quit and reopen Orca again.
    5. Run `orca orchestration run-list --json`.
-   6. Make C ask the foreman a question (as step 7). After the foreman answers and before C acts on it, trigger a context compaction in the C session.
+   6. Make C ask the foreman a question (as step 7). After the foreman answers and before C acts on it, run `/compact` in the C session.
    7. Move `<scratch repo>/.pernix-foreman/foreman.md` out of the repo. Quit and reopen Orca.
 9. **(i) idle.** Leave the foreman idle for 2 h. During that time approve a doc in the Pernix UI and post on a thread.
 
@@ -59,4 +59,4 @@ Any other result fails the case it belongs to.
 
 ## Record
 
-Write into the spec's closeout (`docs/specs/2026-11-28-manuals-on-board/closeout.md`) under an "MT-MAN-3" heading: the date, the agy version (from its About panel), the Orca version, and per case (a)-(i) pass or fail with the pasted command output. Remove user names and home paths before pasting.
+Write into the spec's closeout (`docs/specs/2026-11-28-manuals-on-board/closeout.md`) under an "MT-MAN-3" heading: the date, the agy version (`agy --version`), the Orca version, and per case (a)-(i) pass or fail with the pasted command output. Remove user names and home paths before pasting.
