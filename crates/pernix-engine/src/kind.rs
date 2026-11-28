@@ -95,6 +95,7 @@ pub fn summary(item: &Item, op: &Op, out: &mut String) {
             write!(out, "start request cancelled: {r}")
         }
         Op::StartRequestCancelled { reason: None } => write!(out, "start request cancelled"),
+        Op::Merged(sha) => write!(out, "merged at {:.7}", sha.to_string()),
         _ => write!(out, "{:?}", kind(op)),
     };
     clean(out);
