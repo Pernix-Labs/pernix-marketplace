@@ -94,3 +94,5 @@ run: run_39c03263f45e
 - 2026-11-28T05:12:34Z gate — evidence slot: wait (foreman msg_538f289ff0f6, migrate holds it). Start only on 'FOREMAN: evidence slot granted'. If main moves first: merge main, rerun gen-ts and the gate, evidence on the new head. Evidence brief ready in C scratch
 - 2026-11-28T06:19:52Z gate — evidence slot granted (foreman msg_5ca309904a36): migrate merged main 8d4231d; merge main, gen-ts, gate, then evidence on the new head
 - 2026-11-28T06:25:48Z note — main 8d4231d merged as 8d23937: cap conflicts -> larger + 13 to measured, migrate arms kept, gen-ts clean, gate green (unit 1311, e2e 1050/86, parity 14/14), entry 40820; evidence run on 8d23937 next
+- 2026-11-28T06:26:03Z note — evidence run task_1aff58634a3f started on 056a092 (slot held)
+- 2026-11-28T07:27:19Z note — evidence at 056a092: all jobs pass (macOS cargo 4150/0/12, Linux cargo 4153/0/10, vitest 1311, Playwright 1050/86, embed 12/1, node --test 285/1; overall 10961 passed 0 failed); ci-evidence.md 403d02c; slot released to foreman
