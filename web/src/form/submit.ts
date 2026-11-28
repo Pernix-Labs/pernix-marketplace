@@ -1,4 +1,5 @@
 import type { ItemView } from "../api";
+import type { Keys } from "../client/assign";
 import { createItem } from "../client/create";
 import type { Fail } from "../client/http";
 import * as client from "../client/routes";
@@ -11,23 +12,6 @@ export type SubmitOutcome = {
   errors: FormErrors | null;
   failure: "network" | null;
 };
-
-/** One idempotency key per JSON body, reused until a 200 drops it (A -> B -> A is a new command). */
-export class Keys {
-  private m = new Map<string, string>();
-  for(cmd: unknown): string {
-    const k = JSON.stringify(cmd);
-    let v = this.m.get(k);
-    if (v === undefined) {
-      v = crypto.randomUUID();
-      this.m.set(k, v);
-    }
-    return v;
-  }
-  done(cmd: unknown): void {
-    this.m.delete(JSON.stringify(cmd));
-  }
-}
 
 function outcome(
   saved: FieldKey[],

@@ -90,6 +90,18 @@ test("D10: no PUT before confirm, old value until the 200, then the returned vie
   ]);
 });
 
+test("review 2 F3: a dropped reply retries once with the same key", async ({ fake, page }) => {
+  await open(page, fake);
+  await field(page).fill("7");
+  await set(page).click();
+  fake.dropNext("PUT /api/limit");
+  await dialog(page).getByRole("button", { name: "Set limit" }).click();
+  await expect(count(page)).toHaveText("3 of 7 items");
+  const [a, b] = puts(fake);
+  expect(puts(fake)).toHaveLength(2);
+  expect(b.key).toBe(a.key);
+});
+
 test.describe("refusals", () => {
   test.use({ allowed: [/status of 40[03] /] });
 

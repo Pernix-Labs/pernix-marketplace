@@ -8,6 +8,7 @@ import type {
   StartsAtLogin,
   SystemStatus,
 } from "../api";
+import type { Result } from "../client/http";
 import { projectLabel } from "../text/labels";
 import { assertNever } from "../text/never";
 import { hhmm } from "../time";
@@ -16,6 +17,12 @@ export type Tone = "ok" | "info" | "warn" | "bad" | "muted";
 export type Word = { word: string; tone: Tone; detail?: string; command?: string };
 export type Row = { k: string; v: string; mono?: boolean; tone?: Tone; sub?: string };
 export type Section = { title: string; word: string; tone: Tone; caption?: string; rows: Row[] };
+
+/** DS14: a network loss retries once with the same key. */
+export async function retryOnce<T>(send: () => Promise<Result<T>>): Promise<Result<T>> {
+  const r = await send();
+  return !r.ok && r.fail.type === "network" ? send() : r;
+}
 
 export const POLL_MS = 5_000;
 export const LIMIT_ERROR = "Enter a whole number from 1 to 99.";

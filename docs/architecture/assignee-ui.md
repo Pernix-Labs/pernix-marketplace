@@ -24,12 +24,12 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 
 ## Chunks and entry budget
 
-`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40775 at closeout, 185 B under budget.
+`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40822 after review round 2, 138 B under budget.
 
 - **Entry graph.** `pages/lazy.tsx`, `routes.ts`, `text/rules.ts`, `move/flow.ts`, `ui/Assignee.tsx` and the nav are on the entry. A new static import from any entry-loaded module grows the entry.
 - **Dep lists.** Each lazy `import()` in an entry module compiles to a `__vite__mapDeps` list of chunk names in the entry. A new shared chunk split under a lazy page adds names to that list and costs entry bytes even though no code moves. This spec paid 329 B this way.
 - **Shared chunks.** Rollup splits modules used by more than one lazy page into shared chunks: `assign/Pickers.tsx` with `assign/matrix.ts` (`FormPage`, `AssignTab`), `client/assign.ts`, `ui/Select.tsx`, `system/model.ts`.
-- **Known duplication kept for size.** The matrix notice copy is duplicated in `system/model.ts` instead of importing `assign/matrix.ts`, pinned equal by `system/model.test.ts`. `NeedsPage` keeps the literal "Couldn't open." instead of importing `docs/text.ts`.
+- **Known duplication kept for size.** The matrix notice copy is duplicated in `system/model.ts` instead of importing `assign/matrix.ts`, pinned equal by `system/model.test.ts`. `NeedsPage` keeps the literal "Couldn't open." instead of importing `docs/text.ts`. `NeedsPage` `Check` forks `ui/Checkbox.tsx` to add `indeterminate` and a hidden label (DV21). Two day-time formatters, `assign/model.ts` `dayTimeText` and a local copy in `system/model.ts` (DV22).
 
 ## Seams
 

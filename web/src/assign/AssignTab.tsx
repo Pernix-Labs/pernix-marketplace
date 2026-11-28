@@ -10,18 +10,18 @@ import { hhmm, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
-import { toast } from "../ui/toasts";
 import { modelSends, type Saved } from "./matrix";
 import {
   ago,
   assigneeOf,
   attempts,
+  canStart,
   dayTimeText,
   endText,
   livenessLine,
   offReason,
   openAssignment,
-  sendCommand,
+  sendApplied,
 } from "./model";
 import { MatrixPickers } from "./Pickers";
 
@@ -47,15 +47,8 @@ function StartCard({ view: v, set, fresh }: PartProps) {
   });
   const change = async (p: Partial<Saved>) => {
     setBusy(true);
-    for (const c of modelSends({ ...saved, ...p }, saved)) {
-      const r = await sendCommand(v.id, c, SAVE_FAILED);
-      if (!r.ok) {
-        toast("error", r.error);
-        break;
-      }
-      if (r.applied.itemView) set(r.applied.itemView, r.applied.events);
-      else void fresh();
-    }
+    for (const c of modelSends({ ...saved, ...p }, saved))
+      if (!(await sendApplied(v.id, c, SAVE_FAILED, { set, fresh }))) break;
     setBusy(false);
   };
   const capacity = v.flags.some((f) => f.kind === "blocked" && f.reason === "capacity");
@@ -102,7 +95,6 @@ export function AssignTab(props: PartProps) {
   const oa = openAssignment(v);
   const open = list.find((x) => x.a === oa);
   const human = v.assignee === "human";
-  const terminal = v.status === "done" || v.status === "abandoned";
   const allSkipped = ALL_SKIPPED.every((s) => v.skips.includes(s));
   return (
     <section class="px-assign" aria-label="Assignments">
@@ -118,7 +110,7 @@ export function AssignTab(props: PartProps) {
           </p>
         </Panel>
       )}
-      {!human && !terminal && v.status === "planned" && !open && <StartCard {...props} />}
+      {canStart(v) && <StartCard {...props} />}
       {open && (
         <Panel title="Current assignment" meta={`Attempt #${open.n}`}>
           <div class="px-assign__who">

@@ -98,14 +98,28 @@ export function modelChange(m: AgentMatrixView, agent: string, model: string, ef
   return { model, effort: efforts?.includes(effort) ? effort : "" };
 }
 
-/** Agent/model/effort sends in daemon order: it checks a new model against the stored effort, so the clear (null always passes) goes first. */
-export function modelSends(next: Saved, saved: Saved): CommandKind[] {
+const listed = (m: AgentMatrixView | null, s: Saved) => {
+  if (!m) return false;
+  const a = m.agents.find((x) => x.name === s.agent);
+  if (!a) return !s.agent || m.source === "unavailable";
+  return !s.model || a.models.length === 0 || a.models.some((x) => x.id === s.model);
+};
+
+let last: AgentMatrixView | null = null;
+
+/** Agent/model/effort sends in daemon order. The effort clear goes first only for a model change under a listed pair; otherwise the agent with no model goes first, which passes with any effort. */
+export function modelSends(next: Saved, saved: Saved, m = last): CommandKind[] {
   const am = next.agent !== saved.agent || next.model !== saved.model;
   const ef = next.effort !== saved.effort;
+  const agent = next.agent || null;
   const out: CommandKind[] = [];
-  if (am && ef && saved.effort) out.push({ kind: "edit-effort", effort: null });
-  if (am)
-    out.push({ kind: "edit-agent-model", agent: next.agent || null, model: next.model || null });
+  if (am && ef && saved.effort) {
+    const viaNull = next.agent !== saved.agent || !listed(m, saved);
+    if (viaNull) out.push({ kind: "edit-agent-model", agent, model: null });
+    out.push({ kind: "edit-effort", effort: null });
+    if (!viaNull || next.model)
+      out.push({ kind: "edit-agent-model", agent, model: next.model || null });
+  } else if (am) out.push({ kind: "edit-agent-model", agent, model: next.model || null });
   if (ef && (!am || next.effort))
     out.push({ kind: "edit-effort", effort: (next.effort || null) as Effort | null });
   return out;
@@ -119,9 +133,10 @@ export function useMatrix() {
   });
   const read = useCallback(() => {
     setS((x) => ({ ...x, failed: false }));
-    void agents().then((r) =>
-      setS((x) => (r.ok ? { m: r.value, failed: false } : { ...x, failed: true })),
-    );
+    void agents().then((r) => {
+      if (r.ok) last = r.value;
+      setS((x) => (r.ok ? { m: r.value, failed: false } : { ...x, failed: true }));
+    });
   }, []);
   useEffect(read, []);
   return { ...s, retry: read };

@@ -148,6 +148,32 @@ test("12 Degraded: push banner + Retry push, every repo state, CI rows and one C
   ]);
 });
 
+test("review 2 F3: Retry push and Retry (Orca) retry once with the same key on a dropped reply", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, {
+    ...systemAll,
+    orca: { ...systemAll.orca, state: ORCA_STATES.unavailable },
+  });
+  for (const [route, title, button, done] of [
+    [
+      "POST /api/repos/sync",
+      "Push to acme/push is failing",
+      "Retry push",
+      "Sync started for acme/push.",
+    ],
+    ["POST /api/orca/read-now", "Orca is not answering", "Retry", "Orca read requested."],
+  ] as const) {
+    fake.dropNext(route);
+    await banner(page, title).getByRole("button", { name: button }).click();
+    await expect(toast(page).filter({ hasText: done })).toBeVisible();
+    const sent = fake.mutations().filter((m) => m.path === route.split(" ")[1]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].key).toBe(sent[0].key);
+  }
+});
+
 test("12 Orca disconnected: banner + Retry, Not reachable, no answer since, terminals unknown", async ({
   fake,
   page,
