@@ -1712,6 +1712,8 @@ fn old_bodies_decode() {
         let k: CommandKind = serde_json::from_str(body).unwrap();
         assert_eq!(k, CommandKind::SetAutoMerge { on }, "{body}");
     }
+    // Review F4: a missing `on` is refused (was a 400 with the bool), never read as Use default.
+    assert!(serde_json::from_str::<CommandKind>(r#"{"kind":"set-auto-merge"}"#).is_err());
     let base = r#"{"type":"spec","status":"draft","title":"t","description":"","project":"p","repo":"r","agent":null,"model":null,"effort":null,"autoApprove":null,"relatesTo":[],"quote":null"#;
     for (tail, want) in [
         (r#","autoMerge":true}"#, Some(true)),
