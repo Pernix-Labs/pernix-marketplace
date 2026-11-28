@@ -22,6 +22,7 @@ mod idem;
 pub mod matrix;
 mod notes;
 mod pr;
+pub mod project;
 mod qa;
 pub mod render;
 mod restart;

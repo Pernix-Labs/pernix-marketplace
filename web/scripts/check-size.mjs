@@ -19,12 +19,13 @@ export const ROUTE_BUDGET = 53248;
  * Caps raised by docs/specs/2026-11-28-auto-merge-default task 4 are listed in its commit body (DQ2).
  * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/new 64538 -> 64593.
  * docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): /items/:id/edit 64538 -> 64593.
+ * docs/specs/2026-11-28-project-store task 2 (entry +34 B for 4 action texts): /board 41222 -> 41253, /items/new and /items/:id/edit 64593 -> 64632, /needs-you 47179 -> 47207, /project 48134 -> 48163, /system 50839 -> 50866.
  */
 export const ROUTE_CAPS = {
-  "/board": 41222,
+  "/board": 41253,
   "/items/:id": 60801,
-  "/items/new": 64593,
-  "/items/:id/edit": 64593,
+  "/items/new": 64632,
+  "/items/:id/edit": 64632,
   "/items/:id/threads": 67475,
   "/items/:id/threads+compose": 72276,
   "/items/:id+stage": 65361,
@@ -32,15 +33,16 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 63782,
   "/items/:id/attachments/:at": 71022,
   "/items/:id/attachments/:at+note": 76024,
-  "/needs-you": 47179,
-  "/project": 48134,
-  "/system": 50839,
+  "/needs-you": 47207,
+  "/project": 48163,
+  "/system": 50866,
   "/items/:id/assignments": 65920,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (chunk-hash churn): AssignTab.tsx 9490 -> 9492.
+// docs/specs/2026-11-28-project-store task 2 (chunk-hash churn): FormPage.tsx 23704 -> 23709, AssignTab.tsx 9492 -> 9496.
 export const CAPS = {
-  "src/form/FormPage.tsx": 23704,
+  "src/form/FormPage.tsx": 23709,
   "src/item/ItemPage.tsx": 17333,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
@@ -61,7 +63,7 @@ export const CAPS = {
   "src/needs/NeedsPage.tsx": 6287,
   "src/project/ProjectPage.tsx": 7242,
   "src/system/SystemPage.tsx": 9947,
-  "src/assign/AssignTab.tsx": 9492,
+  "src/assign/AssignTab.tsx": 9496,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

@@ -134,6 +134,8 @@ pub fn build<'a>(
                     },
                     age_ms: age,
                 }),
+            socket: None,
+            terminals_with_items: None,
         },
         sync,
         repos,

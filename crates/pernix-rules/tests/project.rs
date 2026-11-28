@@ -1,0 +1,580 @@
+//! Project store fold and write checks (project-store D3, D4, D7; R1-R5).
+
+mod support;
+
+use pernix_model::text::parse_project_key;
+use pernix_model::wire::ProjectCommand;
+use pernix_model::*;
+use pernix_rules::project::{Fold, Refusal, check, fold};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
+use support::*;
+
+fn pk() -> ProjectKey {
+    parse_project_key("pernix").unwrap()
+}
+
+fn pe(n: u8) -> ProjectEventId {
+    ProjectEventId::from_raw([0, 0, 0, 0, n])
+}
+
+fn ev(n: u8, at: i64, op: ProjectOp) -> ProjectEvent {
+    ProjectEvent {
+        id: pe(n),
+        k: key(&format!("k{n}")),
+        at: Millis(at),
+        by: H,
+        project: pk(),
+        op,
+        origin: None,
+    }
+}
+
+fn charter(n: u8, v: u32, base: Option<u8>, resolves: &[u8]) -> ProjectEvent {
+    ev(
+        n,
+        i64::from(n),
+        ProjectOp::Charter {
+            v,
+            base: base.map(pe),
+            resolves: resolves.iter().copied().map(pe).collect(),
+            text: format!("text {n}").into(),
+        },
+    )
+}
+
+fn ruling(n: u8, at: i64, given: i64) -> ProjectEvent {
+    ev(
+        n,
+        at,
+        ProjectOp::Ruling {
+            quote: format!("quote {n}").into(),
+            given: Millis(given),
+            source: RulingSource::Verbal,
+            item: None,
+        },
+    )
+}
+
+fn context(n: u8, at: i64) -> ProjectEvent {
+    ev(
+        n,
+        at,
+        ProjectOp::Context {
+            target: ContextTarget::Path(format!("docs/{n}.md").into()),
+            why: "why".into(),
+        },
+    )
+}
+
+fn folded(evs: &[ProjectEvent]) -> Fold<'_> {
+    fold(evs.iter(), &pk())
+}
+
+fn run(f: &Fold<'_>, cmd: &ProjectCommand, actor: &Actor) -> Result<ProjectOp, Refusal> {
+    check(f, cmd, actor, Channel::CliHuman, NOW)
+}
+
+fn save(base: Option<ProjectEventId>, text: &str) -> ProjectCommand {
+    ProjectCommand::SaveCharter {
+        base,
+        text: text.into(),
+        resolves: None,
+    }
+}
+
+fn add_ruling(quote: &str, item: Option<&str>) -> ProjectCommand {
+    ProjectCommand::AddRuling {
+        quote: quote.into(),
+        given: None,
+        source: None,
+        item: item.map(Into::into),
+    }
+}
+
+fn add_path(p: &str, why: &str) -> ProjectCommand {
+    ProjectCommand::AddContext {
+        path: Some(p.into()),
+        link: None,
+        why: why.into(),
+    }
+}
+
+fn add_link(l: &str) -> ProjectCommand {
+    ProjectCommand::AddContext {
+        path: None,
+        link: Some(l.into()),
+        why: "why".into(),
+    }
+}
+
+fn not_allowed(role: Role, action: Action) -> Refusal {
+    Refusal::Rule(RuleError::ActorNotAllowed { role, action })
+}
+
+fn human_only(action: Action) -> Refusal {
+    Refusal::Rule(RuleError::HumanOnly { action })
+}
+
+/// Agents of every role hold only AG outside an item; System holds SYS.
+fn role_at_project(r: Role) -> Role {
+    match r {
+        Role::H | Role::FM | Role::SYS => r,
+        _ => Role::AG,
+    }
+}
+
+#[test]
+fn charter_human_only() {
+    let f = Fold::default();
+    for (role, who) in role_pool() {
+        let got = run(&f, &save(None, "# Charter"), &who);
+        if role == Role::H {
+            assert!(
+                matches!(
+                    got,
+                    Ok(ProjectOp::Charter {
+                        v: 1,
+                        base: None,
+                        ..
+                    })
+                ),
+                "{got:?}"
+            );
+        } else {
+            assert_eq!(got, Err(human_only(Action::EditCharter)), "{role:?}");
+        }
+    }
+}
+
+#[test]
+fn charter_over_64k_bad_request() {
+    let f = Fold::default();
+    let ok = "x".repeat(65536);
+    assert!(run(&f, &save(None, &ok), &H).is_ok());
+    let big = "x".repeat(65537);
+    assert_eq!(
+        run(&f, &save(None, &big), &H),
+        Err(Refusal::BadRequest("text"))
+    );
+    // Role before shape (D7).
+    assert_eq!(
+        run(&f, &save(None, &big), &fm()),
+        Err(human_only(Action::EditCharter))
+    );
+}
+
+#[test]
+fn stale_base_refused_version_named() {
+    let evs = [charter(1, 1, None, &[]), charter(2, 2, Some(1), &[])];
+    let f = folded(&evs);
+    for base in [None, Some(pe(1)), Some(pe(9))] {
+        assert_eq!(
+            run(&f, &save(base, "t"), &H),
+            Err(Refusal::StaleCharter {
+                current: Some((2, pe(2)))
+            }),
+            "{base:?}"
+        );
+    }
+    assert!(matches!(
+        run(&f, &save(Some(pe(2)), "t"), &H),
+        Ok(ProjectOp::Charter { v: 3, base: Some(b), .. }) if b == pe(2)
+    ));
+    assert_eq!(
+        run(&Fold::default(), &save(Some(pe(1)), "t"), &H),
+        Err(Refusal::StaleCharter { current: None })
+    );
+}
+
+#[test]
+fn rulings_active_oldest_first_fields() {
+    let mut r3 = ruling(3, 30, 5);
+    r3.by = fm();
+    let ProjectOp::Ruling { item, source, .. } = &mut r3.op else {
+        unreachable!()
+    };
+    *item = Some(id(7));
+    *source = RulingSource::Thread;
+    let evs = [
+        ruling(1, 10, 20),
+        ruling(2, 20, 20),
+        r3.clone(),
+        ruling(4, 40, 1),
+        ev(5, 50, ProjectOp::Retire { ruling: pe(4) }),
+    ];
+    let f = folded(&evs);
+    // Oldest first by (given, id); retired 4 leaves the active list.
+    let active: Vec<_> = f.active_rulings().map(|e| e.id).collect();
+    assert_eq!(active, [pe(3), pe(1), pe(2)]);
+    let first = f.active_rulings().next().unwrap();
+    assert_eq!(first, &r3);
+    assert_eq!(f.rulings.len(), 4);
+    let gone = f.rulings.iter().find(|r| r.ev.id == pe(4)).unwrap();
+    assert_eq!(gone.retired.map(|e| e.id), Some(pe(5)));
+    // Retire of an unknown id stays in history and changes no state.
+    let mut evs = evs.to_vec();
+    evs.push(ev(6, 60, ProjectOp::Retire { ruling: pe(99) }));
+    let f2 = folded(&evs);
+    assert_eq!(f2.active_rulings().count(), 3);
+    assert_eq!(f2.history.first().map(|e| e.id), Some(pe(6)));
+}
+
+#[test]
+fn ruling_bad_quote_or_item_refused() {
+    let f = Fold::default();
+    let long = "q".repeat(8193);
+    for (cmd, field) in [
+        (add_ruling("", None), "quote"),
+        (add_ruling(&long, None), "quote"),
+        (add_ruling("ok", Some("it_123")), "item"),
+        (add_ruling("ok", Some("th_3f9a01c2d4")), "item"),
+    ] {
+        assert_eq!(
+            run(&f, &cmd, &H),
+            Err(Refusal::BadRequest(field)),
+            "{cmd:?}"
+        );
+    }
+    let quote = "  exact \"words\"\n kept  ";
+    assert_eq!(
+        run(&f, &add_ruling(quote, Some("it_3f9a01c2d4")), &H),
+        Ok(ProjectOp::Ruling {
+            quote: quote.into(),
+            given: NOW,
+            source: RulingSource::Thread,
+            item: Some(ItemId::parse("it_3f9a01c2d4").unwrap()),
+        })
+    );
+}
+
+#[test]
+fn ruling_source_by_channel() {
+    let f = Fold::default();
+    let with = |source| ProjectCommand::AddRuling {
+        quote: "q".into(),
+        given: Some(Millis(7)),
+        source,
+        item: None,
+    };
+    let src = |r: Result<ProjectOp, Refusal>| match r {
+        Ok(ProjectOp::Ruling { source, given, .. }) => {
+            assert_eq!(given, Millis(7));
+            Ok(source)
+        }
+        Ok(op) => panic!("{op:?}"),
+        Err(e) => Err(e),
+    };
+    let ui = |c| src(check(&f, &c, &H, Channel::Ui, NOW));
+    let cli = |c| src(check(&f, &c, &H, Channel::CliHuman, NOW));
+    assert_eq!(ui(with(None)), Ok(RulingSource::Ui));
+    assert_eq!(
+        ui(with(Some(RulingSource::Verbal))),
+        Err(Refusal::BadRequest("source"))
+    );
+    assert_eq!(cli(with(None)), Ok(RulingSource::Verbal));
+    assert_eq!(
+        cli(with(Some(RulingSource::Thread))),
+        Ok(RulingSource::Thread)
+    );
+    for s in [RulingSource::Ui, RulingSource::Migrated] {
+        assert_eq!(cli(with(Some(s))), Err(Refusal::BadRequest("source")));
+    }
+}
+
+#[test]
+fn ruling_actor_table() {
+    let evs = [ruling(1, 1, 1)];
+    let f = folded(&evs);
+    let retire = ProjectCommand::RetireRuling { id: pe(1) };
+    for (role, who) in role_pool() {
+        let add = run(&f, &add_ruling("q", None), &who);
+        let ret = run(&f, &retire, &who);
+        match role {
+            Role::H => {
+                assert!(add.is_ok(), "{add:?}");
+                assert_eq!(ret, Ok(ProjectOp::Retire { ruling: pe(1) }));
+            }
+            Role::FM => {
+                assert!(add.is_ok(), "{add:?}");
+                assert_eq!(ret, Err(human_only(Action::RetireRuling)));
+            }
+            _ => {
+                assert_eq!(
+                    add,
+                    Err(not_allowed(role_at_project(role), Action::AddRuling)),
+                    "{role:?}"
+                );
+                assert_eq!(ret, Err(human_only(Action::RetireRuling)), "{role:?}");
+            }
+        }
+    }
+    // Unknown or retired -> not found (DV5).
+    let evs = [
+        ruling(1, 1, 1),
+        ev(2, 2, ProjectOp::Retire { ruling: pe(1) }),
+    ];
+    let f = folded(&evs);
+    for id in [pe(1), pe(9)] {
+        assert_eq!(
+            run(&f, &ProjectCommand::RetireRuling { id }, &H),
+            Err(Refusal::NoEntry("ruling"))
+        );
+    }
+}
+
+#[test]
+fn context_add_order_fields() {
+    let mut link = context(3, 30);
+    link.op = ProjectOp::Context {
+        target: ContextTarget::Link("https://example.test/a".into()),
+        why: "spec".into(),
+    };
+    link.by = fm();
+    let evs = [
+        context(2, 20),
+        link.clone(),
+        context(1, 20),
+        context(4, 40),
+        ev(5, 50, ProjectOp::Remove { context: pe(4) }),
+    ];
+    let f = folded(&evs);
+    let order: Vec<_> = f.active_context().map(|e| e.id).collect();
+    assert_eq!(order, [pe(1), pe(2), pe(3)]);
+    assert_eq!(f.active_context().nth(2), Some(&link));
+    let gone = f.context.iter().find(|c| c.ev.id == pe(4)).unwrap();
+    assert_eq!(gone.removed.map(|e| e.id), Some(pe(5)));
+    for id in [pe(4), pe(9)] {
+        assert_eq!(
+            run(&f, &ProjectCommand::RemoveContext { id }, &H),
+            Err(Refusal::NoEntry("context"))
+        );
+    }
+}
+
+#[test]
+fn context_target_and_why_rules() {
+    let f = Fold::default();
+    for (p, field) in [
+        ("/etc/x", "path"),
+        ("C:/x", "path"),
+        ("docs/../x", "path"),
+        ("..", "path"),
+        ("docs\\x", "path"),
+        ("docs/\u{1}x", "path"),
+        ("", "path"),
+    ] {
+        assert_eq!(
+            run(&f, &add_path(p, "why"), &H),
+            Err(Refusal::BadRequest(field)),
+            "{p:?}"
+        );
+    }
+    for l in ["ftp://x", "example.test", "file:///x", "https://a\nb"] {
+        assert_eq!(
+            run(&f, &add_link(l), &H),
+            Err(Refusal::BadRequest("link")),
+            "{l:?}"
+        );
+    }
+    for why in ["", "   ", "two\nlines", "cr\rx"] {
+        assert_eq!(
+            run(&f, &add_path("docs/x.md", why), &H),
+            Err(Refusal::BadRequest("why")),
+            "{why:?}"
+        );
+    }
+    let long = "w".repeat(2049);
+    assert_eq!(
+        run(&f, &add_path("docs/x.md", &long), &H),
+        Err(Refusal::BadRequest("why"))
+    );
+    for (path, link) in [(None, None), (Some("a"), Some("https://b"))] {
+        let c = ProjectCommand::AddContext {
+            path: path.map(Into::into),
+            link: link.map(Into::into),
+            why: "why".into(),
+        };
+        assert_eq!(run(&f, &c, &H), Err(Refusal::BadRequest("target")));
+    }
+    assert_eq!(
+        run(&f, &add_path("docs/a b.md", "one line"), &H),
+        Ok(ProjectOp::Context {
+            target: ContextTarget::Path("docs/a b.md".into()),
+            why: "one line".into(),
+        })
+    );
+    assert_eq!(
+        run(&f, &add_link("http://x.test/p?q=1"), &H),
+        Ok(ProjectOp::Context {
+            target: ContextTarget::Link("http://x.test/p?q=1".into()),
+            why: "why".into(),
+        })
+    );
+}
+
+#[test]
+fn context_actor_table() {
+    let evs = [context(1, 1)];
+    let f = folded(&evs);
+    let rm = ProjectCommand::RemoveContext { id: pe(1) };
+    for (role, who) in role_pool() {
+        let add = run(&f, &add_path("docs/x.md", "why"), &who);
+        let del = run(&f, &rm, &who);
+        if matches!(role, Role::H | Role::FM) {
+            assert!(add.is_ok(), "{add:?}");
+            assert_eq!(del, Ok(ProjectOp::Remove { context: pe(1) }));
+        } else {
+            let want = Err(not_allowed(role_at_project(role), Action::EditContext));
+            assert_eq!(add, want, "{role:?}");
+            assert_eq!(del, want, "{role:?}");
+        }
+    }
+    // Role before shape (D7).
+    assert_eq!(
+        run(&f, &add_path("/abs", ""), &ag()),
+        Err(not_allowed(Role::AG, Action::EditContext))
+    );
+}
+
+#[test]
+fn charter_order_version_then_id() {
+    // Two clones both saved v2 from v1: the higher id wins, the other is a conflict.
+    let evs = [
+        charter(1, 1, None, &[]),
+        charter(7, 2, Some(1), &[]),
+        charter(4, 2, Some(1), &[]),
+    ];
+    let f = folded(&evs);
+    assert_eq!(f.charter.map(|e| e.id), Some(pe(7)));
+    let conflicts: Vec<_> = f.conflicts.iter().map(|e| e.id).collect();
+    assert_eq!(conflicts, [pe(4)]);
+    // Version beats id and wall clock: v3 written earliest still wins.
+    let mut v3 = charter(2, 3, Some(4), &[]);
+    v3.at = Millis(0);
+    let evs = [evs[0].clone(), evs[1].clone(), evs[2].clone(), v3];
+    let f = folded(&evs);
+    assert_eq!(f.charter.map(|e| e.id), Some(pe(2)));
+    assert_eq!(
+        f.conflicts.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [pe(7)]
+    );
+    // Every version stays in history.
+    assert_eq!(f.history.len(), 4);
+}
+
+#[test]
+fn resolves_settles_conflict() {
+    let base = [
+        charter(1, 1, None, &[]),
+        charter(7, 2, Some(1), &[]),
+        charter(4, 2, Some(1), &[]),
+    ];
+    let f = folded(&base);
+    let settle = |resolves: &[u8]| ProjectCommand::SaveCharter {
+        base: Some(pe(7)),
+        text: "merged".into(),
+        resolves: Some(resolves.iter().copied().map(pe).collect()),
+    };
+    // Naming a rev that is not a conflict is a bad request.
+    for bad in [&[1u8][..], &[7], &[9], &[4, 1]] {
+        assert_eq!(
+            run(&f, &settle(bad), &H),
+            Err(Refusal::BadRequest("resolves")),
+            "{bad:?}"
+        );
+    }
+    let op = run(&f, &settle(&[4]), &H).unwrap();
+    assert_eq!(
+        op,
+        ProjectOp::Charter {
+            v: 3,
+            base: Some(pe(7)),
+            resolves: Box::new([pe(4)]),
+            text: "merged".into(),
+        }
+    );
+    let mut evs = base.to_vec();
+    evs.push(ev(9, 9, op));
+    let f = folded(&evs);
+    assert_eq!(f.charter.map(|e| e.id), Some(pe(9)));
+    assert!(f.conflicts.is_empty(), "{:?}", f.conflicts);
+    assert_eq!(f.history.len(), 4);
+}
+
+#[test]
+fn fold_filters_key_and_dedups_ids() {
+    let mut other = ruling(2, 2, 2);
+    other.project = parse_project_key("other").unwrap();
+    let evs = [ruling(1, 1, 1), ruling(1, 1, 1), other];
+    let f = folded(&evs);
+    assert_eq!(f.rulings.len(), 1);
+    assert_eq!(f.history.len(), 1);
+    assert_eq!(f.keys.get(&key("k1")), Some(&pe(1)));
+}
+
+fn arb_events() -> impl Strategy<Value = Vec<ProjectEvent>> {
+    let op = prop_oneof![
+        (
+            1u32..4,
+            proptest::option::of(0u8..12),
+            proptest::collection::vec(0u8..12, 0..2)
+        )
+            .prop_map(|(v, base, resolves)| ProjectOp::Charter {
+                v,
+                base: base.map(pe),
+                resolves: resolves.into_iter().map(pe).collect(),
+                text: "t".into(),
+            }),
+        (0i64..4).prop_map(|g| ProjectOp::Ruling {
+            quote: "q".into(),
+            given: Millis(g),
+            source: RulingSource::Verbal,
+            item: None,
+        }),
+        (0u8..12).prop_map(|r| ProjectOp::Retire { ruling: pe(r) }),
+        Just(ProjectOp::Context {
+            target: ContextTarget::Link("https://x".into()),
+            why: "w".into(),
+        }),
+        (0u8..12).prop_map(|c| ProjectOp::Remove { context: pe(c) }),
+    ];
+    proptest::collection::vec((0u8..12, 0i64..4, 0u8..3, op), 0..16).prop_map(|rows| {
+        rows.into_iter()
+            .map(|(n, at, k, op)| ProjectEvent {
+                k: key(&format!("k{k}")),
+                ..ev(n, at, op)
+            })
+            .collect()
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        failure_persistence: None,
+        rng_seed: RngSeed::Fixed(0x5052_4e58),
+        ..ProptestConfig::default()
+    })]
+
+    /// R4.4, R5.3, R5.4: any order of one event set, duplicates included, folds equal.
+    #[test]
+    fn fold_order_independent(evs in arb_events(), seed in any::<u64>()) {
+        // Same id means same event on every clone (D2), so keep the first line per id.
+        let mut uniq: Vec<ProjectEvent> = Vec::new();
+        for e in evs {
+            if !uniq.iter().any(|u| u.id == e.id) {
+                uniq.push(e);
+            }
+        }
+        let mut shuffled: Vec<ProjectEvent> = uniq.iter().chain(uniq.iter()).cloned().collect();
+        // Fisher-Yates with a seeded LCG, so the permutation is reproducible.
+        let mut s = seed | 1;
+        for i in (1..shuffled.len()).rev() {
+            s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let j = usize::try_from(s >> 33).unwrap() % (i + 1);
+            shuffled.swap(i, j);
+        }
+        prop_assert_eq!(folded(&uniq), folded(&shuffled));
+    }
+}

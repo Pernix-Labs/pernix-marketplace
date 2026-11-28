@@ -138,17 +138,21 @@ pub enum DagChange {
     },
 }
 
-/// Payload of `CommandKind::Dag`.
+/// Payload of `CommandKind::Dag`. The web sends only `Override` (spec-engine D6, project-store D11).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum DagCommand {
     /// Record phase only (lease-gated).
+    #[cfg_attr(feature = "ts", ts(skip))]
     Materialize(Box<MaterializeResult>),
+    #[cfg_attr(feature = "ts", ts(skip))]
     Round {
         coord: Coord,
         sha: GitSha,
         verify_task: Option<TaskId>,
     },
+    #[cfg_attr(feature = "ts", ts(skip))]
     Verdict {
         coord: Coord,
         verdict: DagVerdict,

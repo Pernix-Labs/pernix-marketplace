@@ -1804,6 +1804,7 @@ impl Core {
                         let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
                         self.live.view(&a.dispatch, a.started, now, mono)
                     }),
+                    pushed_at: None,
                 })
                 .collect(),
             attachments: item

@@ -15,10 +15,11 @@ use crate::docs::{DocGate, DocSet, DocState};
 use crate::error::{Field, RuleError};
 use crate::flag::{FlagReason, FlagSet};
 use crate::history::{Channel, Op};
-use crate::id::{AttachmentId, ItemId, NoteId, PostId, SubmissionId, ThreadId};
+use crate::id::{AttachmentId, ItemId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId};
 use crate::item::{Assignee, Dependency, Effort, Outcome};
 use crate::note::LineRange;
 use crate::pr::PrState;
+use crate::project::RulingSource;
 use crate::qa::{CaseResult, CaseReview, QaPhase};
 use crate::review::Verdict;
 use crate::status::{ItemType, Skips, Status};
@@ -814,6 +815,10 @@ pub struct AssignmentView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub liveness: Option<LivenessView>,
+    // Time of the latest push of `last_pushed` within this record (project-store D12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub pushed_at: Option<Millis>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1592,6 +1597,10 @@ pub struct DaemonInfo<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub web: Option<WebState>,
+    // Machine host name read once at start; absent when the OS gives none (project-store D12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub host: Option<&'a str>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1632,6 +1641,14 @@ pub struct OrcaView<'a> {
     pub terminals: u32,
     pub projects: u32,
     pub sections: [SectionAge<'a>; 9],
+    // Orca runtime socket path (Windows: pipe name) last discovered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub socket: Option<&'a str>,
+    // Distinct terminals holding an open assignment record; absent when Orca is unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub terminals_with_items: Option<u32>,
 }
 
 /// Method, reason and partial names are the orca enums' kebab names.
@@ -1969,6 +1986,225 @@ pub enum MigrateStatus {
     Existing,
     Changed,
     Collision,
+}
+
+// ---- project store (project-store D8) ----
+
+/// `?project=<key>[&retired=1]` of the project routes. CLI and api only, no `ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectQuery {
+    pub project: ProjectKey,
+    pub retired: Option<bool>,
+}
+
+/// `GET /api/project`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ProjectView<'a> {
+    pub project: &'a str,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub charter: Option<CharterView<'a>>,
+    /// Charter versions off the current chain and not yet resolved (D4).
+    pub conflicts: Vec<CharterView<'a>>,
+    pub rulings: Vec<RulingView<'a>>,
+    pub context: Vec<ContextView<'a>>,
+    /// Open repos of the project on this clone.
+    pub repos: u32,
+    /// Display names of repos whose project data failed to parse (D16).
+    pub unreadable: Vec<&'a str>,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct CharterView<'a> {
+    pub rev: ProjectEventId,
+    pub version: u32,
+    pub text: &'a str,
+    pub html: Cow<'a, str>,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct RulingView<'a> {
+    pub id: ProjectEventId,
+    pub quote: &'a str,
+    pub given: Millis,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = r#""ui" | "thread" | "verbal" | "migrated""#)
+    )]
+    pub source: RulingSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub item: Option<ItemId>,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub retired_by: Option<ActorView<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub retired_at: Option<Millis>,
+}
+
+/// Exactly one of `path` and `link`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ContextView<'a> {
+    pub id: ProjectEventId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub path: Option<&'a str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub link: Option<&'a str>,
+    pub why: &'a str,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+}
+
+/// History row kind; any event with `origin` is `migrated`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProjectEventKind {
+    CharterSaved,
+    RulingAdded,
+    RulingRetired,
+    ContextAdded,
+    ContextRemoved,
+    Migrated,
+}
+
+/// `GET /api/project/history`, newest first (R4.3).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ProjectEventView<'a> {
+    pub id: ProjectEventId,
+    #[cfg_attr(
+        feature = "ts",
+        ts(
+            type = r#""charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated""#
+        )
+    )]
+    pub kind: ProjectEventKind,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub charter: Option<CharterView<'a>>,
+    /// The `base` version of a charter save (DV3).
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub previous: Option<CharterView<'a>>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub ruling: Option<RulingView<'a>>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub context: Option<ContextView<'a>>,
+}
+
+/// `POST /api/project/commands` body.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ProjectCommand {
+    SaveCharter {
+        /// Rev the edit started from; `null` when no charter exists yet.
+        base: Option<ProjectEventId>,
+        text: Box<str>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        resolves: Option<Box<[ProjectEventId]>>,
+    },
+    AddRuling {
+        quote: Box<str>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        given: Option<Millis>,
+        /// CLI only; the UI listener stores `ui`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional, type = r#""thread" | "verbal""#))]
+        source: Option<RulingSource>,
+        /// Item id text, checked by the rules (R2.3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        item: Option<Box<str>>,
+    },
+    RetireRuling {
+        id: ProjectEventId,
+    },
+    AddContext {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        path: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        link: Option<Box<str>>,
+        why: Box<str>,
+    },
+    RemoveContext {
+        id: ProjectEventId,
+    },
+}
+
+/// Reply of a project write (D5): how many of the project's repos hold the event.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectWriteResult {
+    pub id: ProjectEventId,
+    pub held: u32,
+    pub repos: u32,
+    pub summary: Box<str>,
+}
+
+/// `POST /api/project/migrate` body (D10), CLI only, no `ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectMigrateRequest {
+    pub repo: RepoKey,
+    pub dry_run: bool,
+    pub part: ProjectMigratePart,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ProjectMigratePart {
+    Charter {
+        text: Box<str>,
+        origin: Box<str>,
+    },
+    Ruling {
+        quote: Box<str>,
+        given: Option<Millis>,
+        origin: Box<str>,
+    },
+}
+
+/// `POST /api/project/migrate` reply, CLI only, no `ts`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectMigrateResult {
+    pub id: Option<ProjectEventId>,
+    pub result: MigrateStatus,
 }
 
 #[cfg(test)]

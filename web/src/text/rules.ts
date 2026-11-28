@@ -136,6 +136,14 @@ export function actionText(a: Action): string {
       return "run the spec DAG";
     case "spec-dag-override":
       return "override a DAG cap";
+    case "edit-charter":
+      return "edit the charter";
+    case "add-ruling":
+      return "add a ruling";
+    case "retire-ruling":
+      return "retire a ruling";
+    case "edit-context":
+      return "change context";
     default:
       return assertNever(a, "do that");
   }

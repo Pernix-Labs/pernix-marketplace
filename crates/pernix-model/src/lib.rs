@@ -48,6 +48,7 @@ pub mod id;
 pub mod item;
 pub mod note;
 pub mod pr;
+pub mod project;
 pub mod qa;
 pub mod review;
 pub mod status;
@@ -78,10 +79,13 @@ pub use flag::{
 pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
 };
-pub use id::{AttachmentId, Id, IdError, ItemId, NoteId, PostId, SubmissionId, ThreadId};
+pub use id::{
+    AttachmentId, Id, IdError, ItemId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId,
+};
 pub use item::{Assignee, Dependency, Effort, Item, OtherEffort, Outcome, StartRequest, Until};
 pub use note::{LineRange, Note, Submission};
 pub use pr::{Check, CheckState, Ci, PrState, PrVerdict, RedCause};
+pub use project::{ContextTarget, ProjectEvent, ProjectOp, RulingSource};
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
 pub use status::{ItemType, Skips, Stage, Status, StatusSet};

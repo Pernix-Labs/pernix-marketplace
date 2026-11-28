@@ -13,10 +13,11 @@ use pernix_model::status::Status;
 use pernix_model::wire::{
     AgentMatrixView, Applied, AutoMergeDefault, Board, BoardEntry, BoardQuery, CmdTag, Error,
     ErrorDetail, EventView, EventsQuery, Health, ItemPath, ItemView, LoginBound, LoginRequest,
-    LoginsRequest, MarkRead, Notes, OwnLogins, PushPolicy, PushPolicyRequest, ReadMark,
-    RenderRequest, Rendered, RepoRequest, Restored, Revoked, SealChanges, SearchHits,
-    SessionExchange, SessionToken, SetAutoMergeDefault, SetLimit, Staged, SystemStatus, TasksCheck,
-    WatchAck, WatchHello, WatchLine,
+    LoginsRequest, MarkRead, Notes, OwnLogins, ProjectCommand, ProjectEventView, ProjectView,
+    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
+    RepoRequest, Restored, Revoked, SealChanges, SearchHits, SessionExchange, SessionToken,
+    SetAutoMergeDefault, SetLimit, Staged, SystemStatus, TasksCheck, WatchAck, WatchHello,
+    WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -72,6 +73,10 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         AgentMatrixView<'static>,
         TasksCheck,
         AutoMergeDefault,
+        ProjectView<'static>,
+        ProjectEventView<'static>,
+        ProjectCommand,
+        ProjectWriteResult,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -418,11 +423,14 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
-    // spec-engine D6: one appended member per union.
+    // spec-engine D6: one appended member per union; project-store D7 appends four actions.
     for (name, member) in [
         ("Op.ts", r#" | { "dag": DagChange };"#),
         ("RuleError.ts", r#" | { "dag": DagRefusal };"#),
-        ("Action.ts", r#" | "spec-dag" | "spec-dag-override";"#),
+        (
+            "Action.ts",
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context";"#,
+        ),
         ("Pre.ts", r#" | "dag-complete";"#),
         (
             "PreFailure.ts",
@@ -443,7 +451,7 @@ fn generated_types_additive() {
 }
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
-/// members spec-engine appends (D6): (file, appended members, added import).
+/// members spec-engine (D6) and project-store (D7) append: (file, appended members, added import).
 #[test]
 fn refusal_unions_unchanged() {
     let old = fixture();
@@ -458,7 +466,11 @@ fn refusal_unions_unchanged() {
         ("TextField.ts", "", ""),
         ("ErrorDetail.ts", "", ""),
         ("ErrorKind.ts", "", ""),
-        ("Action.ts", r#" | "spec-dag" | "spec-dag-override""#, ""),
+        (
+            "Action.ts",
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context""#,
+            "",
+        ),
     ] {
         let want: Vec<String> = old[name]
             .iter()
@@ -479,4 +491,37 @@ fn refusal_unions_unchanged() {
             .collect();
         assert_eq!(got, want, "{name} changed");
     }
+}
+
+/// project-store R7.5, D11: the web may send the DAG override only; materialize, round and
+/// verdict stay out of TS (spec-engine D6).
+#[test]
+fn dag_command_override_only() {
+    let tmp = scratch("dag");
+    let files = export(&tmp);
+    let _ = fs::remove_dir_all(&tmp);
+    let dag = &files["DagCommand.ts"];
+    let decl: Vec<_> = dag
+        .lines()
+        .filter(|l| !is_comment(l) && !l.is_empty())
+        .collect();
+    assert_eq!(
+        decl,
+        [r#"export type DagCommand = { "override": { coord: string, reason: string, } };"#],
+        "{dag}"
+    );
+    for gone in ["materialize", "round", "verdict"] {
+        assert!(!dag.contains(gone), "{dag}");
+    }
+    let kind = &files["CommandKind.ts"];
+    assert!(
+        kind.contains(r#"import type { DagCommand } from "./DagCommand";"#),
+        "{kind}"
+    );
+    // Doc comments split the union over lines; the member is the last one.
+    assert!(
+        kind.trim_end()
+            .ends_with(r#" | { "kind": "dag" } & DagCommand;"#),
+        "{kind}"
+    );
 }

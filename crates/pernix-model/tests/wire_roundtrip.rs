@@ -254,6 +254,7 @@ fn item_view<'a>(
                 heartbeat: Some(Millis(4)),
                 observed_age_ms: None,
             }),
+            pushed_at: None,
         }],
         attachments: vec![AttachmentView {
             id: att(),
@@ -686,6 +687,7 @@ fn system_status() {
                 bytes: 7,
             }),
             web: Some(WebState::Embedded),
+            host: None,
         },
         orca: OrcaView {
             state,
@@ -693,6 +695,8 @@ fn system_status() {
             terminals: 3,
             projects: 4,
             sections: [section; 9],
+            socket: None,
+            terminals_with_items: None,
         },
         sync: SyncView {
             repos_scanned: 1,
@@ -1401,6 +1405,7 @@ fn daemon_info_web_round_trip() {
         watch_journal: None,
         read_marks: None,
         web: None,
+        host: None,
     };
     absent(&base, &["web"]);
     roundtrip!(DaemonInfo, base.clone());
@@ -1765,4 +1770,288 @@ fn auto_merge_default_wire() {
         }
     );
     roundtrip!(CommandKind, CommandKind::SetAutoMerge { on: None });
+}
+
+/// project-store D15, R12.1: main-era bodies decode with the new types, and new bodies with
+/// every new field decode with main-era copies (serde ignores unknown keys). PROTOCOL stays 4.
+#[test]
+#[allow(clippy::too_many_lines)] // one main-era copy per changed view
+fn project_store_old_bodies_decode() {
+    // Main-era copies of the three changed views (main ef2bf47 fields, no new ones).
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    #[allow(dead_code)]
+    struct MainDaemonInfo {
+        version: Box<str>,
+        build: Box<str>,
+        uptime_ms: u64,
+        ui_addr: Box<str>,
+        ui: UiState,
+        cli_socket: Box<str>,
+        starts_at_login: Option<StartsAtLogin>,
+        orca_install_dir: Option<Box<str>>,
+        #[serde(default)]
+        watch_journal: Option<JournalDamage>,
+        #[serde(default)]
+        read_marks: Option<JournalDamage>,
+        #[serde(default)]
+        web: Option<WebState>,
+    }
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    #[allow(dead_code)]
+    struct MainOrcaView {
+        state: Value,
+        last_good_read: Option<u64>,
+        terminals: u32,
+        projects: u32,
+        sections: [Value; 9],
+    }
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    #[allow(dead_code)]
+    struct MainAssignmentView {
+        dispatch: DispatchId,
+        task: TaskId,
+        worktree: Box<str>,
+        actor: Value,
+        started: Millis,
+        end: Option<AssignmentEnd>,
+        last_pushed: Option<GitSha>,
+        pause: Option<Pause>,
+        worktree_fate: Option<WorktreeFate>,
+        #[serde(default)]
+        liveness: Option<LivenessView>,
+    }
+
+    // Main-era JSON -> new types; new fields read as absent.
+    let daemon = r#"{"version":"0.0.1","build":"b","uptimeMs":1,"uiAddr":"127.0.0.1:1","ui":"ok","cliSocket":"/scratch/sock","startsAtLogin":null,"orcaInstallDir":null,"web":"embedded"}"#;
+    let d: DaemonInfo<'_> = serde_json::from_str(daemon).unwrap();
+    assert_eq!(d.host, None);
+    assert_eq!(serde_json::to_string(&d).unwrap(), daemon);
+    let section = r#"{"section":"terminals","path":"cli","ageMs":null}"#;
+    let orca = format!(
+        r#"{{"state":{{"unavailable":{{"reason":"no-socket","since":1}}}},"lastGoodRead":null,"terminals":3,"projects":1,"sections":[{}]}}"#,
+        [section; 9].join(",")
+    );
+    let o: OrcaView<'_> = serde_json::from_str(&orca).unwrap();
+    assert_eq!((o.socket, o.terminals_with_items), (None, None));
+    assert_eq!(serde_json::to_string(&o).unwrap(), orca);
+    let assignment = format!(
+        r#"{{"dispatch":"ctx_0123456789ab","task":"task_0123456789ab","worktree":"/w/x","actor":"human","started":1,"end":null,"lastPushed":"{}","pause":null,"worktreeFate":null}}"#,
+        sha()
+    );
+    let a: AssignmentView<'_> = serde_json::from_str(&assignment).unwrap();
+    assert_eq!(a.pushed_at, None);
+    assert_eq!(serde_json::to_string(&a).unwrap(), assignment);
+    // Full main-era SystemStatus and ItemView shapes.
+    let status = format!(
+        r#"{{"daemon":{daemon},"orca":{orca},"sync":{{"reposScanned":0,"lastPush":null,"lastFetch":null,"commitsWaiting":0,"ownLogins":[]}},"repos":[]}}"#
+    );
+    let s: SystemStatus<'_> = serde_json::from_str(&status).unwrap();
+    assert_eq!(serde_json::to_string(&s).unwrap(), status);
+    let (op, err, cases) = (op(), rule_error(), []);
+    let docs: [DocState; 3] = std::array::from_fn(|_| DocState {
+        gate: DocGate::Missing,
+        current: None,
+        submitted_at: None,
+        approval: None,
+        changes_on: None,
+    });
+    let item = serde_json::to_value(item_view(&op, &err, &docs, &cases)).unwrap();
+    assert!(item["assignments"][0].get("pushedAt").is_none(), "{item}");
+    let back = ItemView::deserialize(&item).unwrap();
+    assert_eq!(back.assignments[0].pushed_at, None);
+    // Main-era CommandKind bodies, the DAG override included, decode unchanged.
+    for body in [
+        r#"{"kind":"resume"}"#.to_owned(),
+        r#"{"kind":"dag","override":{"coord":"c1","reason":"one more"}}"#.to_owned(),
+        format!(
+            r#"{{"kind":"dag","round":{{"coord":"c1","sha":"{}","verifyTask":null}}}}"#,
+            sha()
+        ),
+    ] {
+        let k: CommandKind = serde_json::from_str(&body).unwrap();
+        assert_eq!(serde_json::to_string(&k).unwrap(), body);
+    }
+
+    // New JSON with every new field -> main-era copies.
+    let d = DaemonInfo {
+        host: Some("mac-studio"),
+        ..serde_json::from_str(daemon).unwrap()
+    };
+    let json = serde_json::to_string(&d).unwrap();
+    assert!(json.ends_with(r#","host":"mac-studio"}"#), "{json}");
+    let old: MainDaemonInfo = serde_json::from_str(&json).unwrap();
+    assert_eq!(&*old.cli_socket, "/scratch/sock");
+    let o = OrcaView {
+        socket: Some("/scratch/.orca/runtime.sock"),
+        terminals_with_items: Some(6),
+        ..serde_json::from_str(&orca).unwrap()
+    };
+    let json = serde_json::to_string(&o).unwrap();
+    assert!(
+        json.ends_with(r#","socket":"/scratch/.orca/runtime.sock","terminalsWithItems":6}"#),
+        "{json}"
+    );
+    let old: MainOrcaView = serde_json::from_str(&json).unwrap();
+    assert_eq!((old.terminals, old.projects), (3, 1));
+    let a = AssignmentView {
+        pushed_at: Some(Millis(42)),
+        ..serde_json::from_str(&assignment).unwrap()
+    };
+    let json = serde_json::to_string(&a).unwrap();
+    assert!(json.ends_with(r#","pushedAt":42}"#), "{json}");
+    let old: MainAssignmentView = serde_json::from_str(&json).unwrap();
+    assert_eq!(old.last_pushed, Some(sha()));
+    // New `Action` members only appear in refusals from new routes.
+    for (a, s) in [
+        (Action::EditCharter, "edit-charter"),
+        (Action::AddRuling, "add-ruling"),
+        (Action::RetireRuling, "retire-ruling"),
+        (Action::EditContext, "edit-context"),
+    ] {
+        assert_eq!(serde_json::to_value(a).unwrap(), s);
+    }
+}
+
+/// project-store D8: project views and bodies round-trip; optional fields are omitted.
+#[test]
+fn project_wire_round_trip() {
+    let rev = ProjectEventId::from_raw([1, 2, 3, 4, 5]);
+    let charter = CharterView {
+        rev,
+        version: 2,
+        text: TRICKY,
+        html: Cow::Borrowed("<p>x</p>"),
+        by: ActorView::Human,
+        at: Millis(3),
+    };
+    let ruling = RulingView {
+        id: rev,
+        quote: TRICKY,
+        given: Millis(1),
+        source: RulingSource::Migrated,
+        item: Some(item()),
+        by: agent(),
+        at: Millis(2),
+        retired_by: Some(ActorView::Human),
+        retired_at: Some(Millis(4)),
+    };
+    let context = ContextView {
+        id: rev,
+        path: None,
+        link: Some("https://x.test"),
+        why: "w",
+        by: ActorView::Human,
+        at: Millis(5),
+    };
+    roundtrip!(
+        ProjectView,
+        ProjectView {
+            project: "pernix",
+            charter: Some(charter.clone()),
+            conflicts: vec![charter.clone()],
+            rulings: vec![ruling.clone()],
+            context: vec![context.clone()],
+            repos: 2,
+            unreadable: vec!["r"],
+        }
+    );
+    let empty = ProjectView {
+        project: "p",
+        charter: None,
+        conflicts: vec![],
+        rulings: vec![],
+        context: vec![],
+        repos: 0,
+        unreadable: vec![],
+    };
+    absent(&empty, &["charter"]);
+    roundtrip!(ProjectView, empty);
+    roundtrip!(
+        ProjectEventView,
+        ProjectEventView {
+            id: rev,
+            kind: ProjectEventKind::CharterSaved,
+            by: ActorView::Human,
+            at: Millis(1),
+            charter: Some(charter.clone()),
+            previous: Some(charter),
+            ruling: Some(ruling),
+            context: Some(context),
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(ProjectEventKind::ContextRemoved).unwrap(),
+        "context-removed"
+    );
+    roundtrip!(
+        ProjectWriteResult,
+        ProjectWriteResult {
+            id: rev,
+            held: 1,
+            repos: 2,
+            summary: "Saved in 1 of 2 repos; the rest get it at the next sync.".into(),
+        }
+    );
+    for (body, cmd) in [
+        (
+            r#"{"kind":"save-charter","base":null,"text":"t"}"#,
+            ProjectCommand::SaveCharter {
+                base: None,
+                text: "t".into(),
+                resolves: None,
+            },
+        ),
+        (
+            r#"{"kind":"add-ruling","quote":"q","source":"verbal","item":"it_x"}"#,
+            ProjectCommand::AddRuling {
+                quote: "q".into(),
+                given: None,
+                source: Some(RulingSource::Verbal),
+                item: Some("it_x".into()),
+            },
+        ),
+        (
+            r#"{"kind":"add-context","path":"docs/a.md","why":"w"}"#,
+            ProjectCommand::AddContext {
+                path: Some("docs/a.md".into()),
+                link: None,
+                why: "w".into(),
+            },
+        ),
+        (
+            r#"{"kind":"remove-context","id":"pe_0102030405"}"#,
+            ProjectCommand::RemoveContext { id: rev },
+        ),
+    ] {
+        assert_eq!(serde_json::from_str::<ProjectCommand>(body).unwrap(), cmd);
+        assert_eq!(serde_json::to_string(&cmd).unwrap(), body);
+    }
+    assert!(
+        serde_json::from_str::<ProjectCommand>(r#"{"kind":"retire-ruling","id":"it_0102030405"}"#)
+            .is_err()
+    );
+    roundtrip!(
+        ProjectMigrateRequest,
+        ProjectMigrateRequest {
+            repo: text::parse_repo_key("r").unwrap(),
+            dry_run: true,
+            part: ProjectMigratePart::Ruling {
+                quote: TRICKY.into(),
+                given: None,
+                origin: "plan.md:9".into(),
+            },
+        }
+    );
+    roundtrip!(
+        ProjectMigrateResult,
+        ProjectMigrateResult {
+            id: Some(rev),
+            result: MigrateStatus::Existing,
+        }
+    );
+    let q: ProjectQuery = serde_json::from_str(r#"{"project":"a/b:c","retired":true}"#).unwrap();
+    assert_eq!((q.project.as_str(), q.retired), ("a/b:c", Some(true)));
 }

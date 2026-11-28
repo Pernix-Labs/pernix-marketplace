@@ -244,8 +244,7 @@ pub enum CommandKind {
     },
     /// Ends the open record `failed` with `cause` and records a new one; status unchanged (Q7 b1).
     Restart(RestartArgs),
-    /// Spec DAG command. Not in the TS union: the web never sends it (spec-engine D6).
-    #[cfg_attr(feature = "ts", ts(skip))]
+    // Spec DAG command. TS carries only `override` (project-store D11).
     Dag(Box<DagCommand>),
 }
 
