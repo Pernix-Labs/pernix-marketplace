@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useState } from "preact/hooks";
+import type { AgentMatrixView, MatrixSource } from "../api";
+import { agents } from "../client/assign";
+import { NO_EFFORT } from "../form/text";
+import { effortLabel } from "../text/labels";
+import type { SelectOption } from "../ui/Select";
+
+export const RECOMMENDED = "Recommended for orchestration";
+export const AGENT_ONLY = "Agent only, no model/effort choice";
+export const noModels = (agent: string) => `Orca lists no models for ${agent}.`;
+export const NONE_OFFERED = "None offered";
+export const noEfforts = (model: string) => `Orca lists no effort levels for ${model}.`;
+export const UNLISTED = "Orca no longer lists this. Pick another before starting.";
+export const READ_FAILED = "Can't load the agent list";
+
+export type Saved = { agent: string; model: string; effort: string };
+export type Notice = { tone: "info" | "warning"; title: string; body: string };
+export type Lists = {
+  agents: SelectOption[];
+  models: SelectOption[];
+  efforts: SelectOption[];
+  agentOnly: boolean;
+  notice: Notice | null;
+};
+
+/** CL5: degraded sources say what still works; the source name never shows (Q4). */
+export function notice(source: MatrixSource, reason: string | null): Notice | null {
+  const d = reason ? ` Details: ${reason}` : "";
+  switch (source) {
+    case "orca":
+      return null;
+    case "agents-only":
+      return {
+        tone: "info",
+        title: "Orca did not list models for every agent",
+        body: `Those agents start without a model or effort choice.${d}`,
+      };
+    case "stale":
+      return {
+        tone: "warning",
+        title: "Showing the agent list from the last Orca read",
+        body: `Orca is not answering. Start requests wait until it answers.${d}`,
+      };
+    case "unavailable":
+      return {
+        tone: "warning",
+        title: "No agent list from Orca yet",
+        body: `You can save the item without an agent and pick one once Orca answers.${d}`,
+      };
+  }
+}
+
+const keep = (saved: string, here: boolean, os: SelectOption[]): SelectOption[] =>
+  here && saved && !os.some((o) => o.value === saved)
+    ? [{ value: saved, label: saved, helper: UNLISTED }, ...os]
+    : os;
+
+export function lists(m: AgentMatrixView, agent: string, model: string, saved: Saved): Lists {
+  const a = m.agents.find((x) => x.name === agent);
+  const mo = a?.models.find((x) => x.id === model);
+  const sameAgent = agent === saved.agent;
+  const sameModel = sameAgent && model === saved.model;
+  const agentOnly = a !== undefined && a.models.length === 0 && model === "";
+  const efforts =
+    agentOnly || mo?.efforts.length === 0
+      ? []
+      : [
+          { value: "", label: NO_EFFORT },
+          ...(mo?.efforts ?? []).map((e) => ({ value: e, label: effortLabel(e) })),
+        ];
+  return {
+    agents: keep(
+      saved.agent,
+      sameAgent,
+      m.agents.map((x) => ({ value: x.name, label: x.label })),
+    ),
+    models: keep(
+      saved.model,
+      sameModel,
+      (a?.models ?? []).map((x) =>
+        x.recommended
+          ? { value: x.id, label: x.label, helper: RECOMMENDED }
+          : { value: x.id, label: x.label },
+      ),
+    ),
+    efforts: keep(saved.effort, sameModel, efforts),
+    agentOnly,
+    notice: notice(m.source, m.reason),
+  };
+}
+
+export const agentChange = (agent: string) => ({ agent, model: "", effort: "" });
+
+export function modelChange(m: AgentMatrixView, agent: string, model: string, effort: string) {
+  const efforts = m.agents
+    .find((a) => a.name === agent)
+    ?.models.find((x) => x.id === model)?.efforts;
+  return { model, effort: efforts?.includes(effort) ? effort : "" };
+}
+
+/** R2.1: one read per mount, no polling; a failed read keeps the last matrix. */
+export function useMatrix() {
+  const [s, setS] = useState<{ m: AgentMatrixView | null; failed: boolean }>({
+    m: null,
+    failed: false,
+  });
+  const read = useCallback(() => {
+    setS((x) => ({ ...x, failed: false }));
+    void agents().then((r) =>
+      setS((x) => (r.ok ? { m: r.value, failed: false } : { ...x, failed: true })),
+    );
+  }, []);
+  useEffect(read, []);
+  return { ...s, retry: read };
+}

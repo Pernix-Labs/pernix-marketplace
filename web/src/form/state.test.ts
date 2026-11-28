@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { entry, item, system } from "../../e2e/fake/fixtures";
 import type { ItemView, RepoRow, SystemStatus } from "../api";
+import { agentChange } from "../assign/matrix";
 import { EMPTY } from "../board/filters";
 import {
   createPlan,
@@ -258,6 +259,13 @@ describe("diff (DS5)", () => {
   test("type first; Spec-only commands omitted on One-Off", () => {
     const v = { ...fromView(view()), type: "one-off" as const, title: "T2", autoMerge: true };
     expect(diff(v, view()).map((d) => d.cmd.kind)).toEqual(["edit-type", "edit-title"]);
+  });
+  test("agent-only agent (DS2) -> edit-agent-model with a null model, effort cleared", () => {
+    const b = { ...view(), effort: "high" };
+    expect(diff({ ...fromView(b), ...agentChange("agy") }, b)).toEqual([
+      { cmd: { kind: "edit-agent-model", agent: "agy", model: null }, field: "agent" },
+      { cmd: { kind: "edit-effort", effort: null }, field: "effort" },
+    ]);
   });
   test("model alone changed -> edit-agent-model on model", () => {
     expect(diff({ ...fromView(view()), model: "haiku" }, view())).toEqual([

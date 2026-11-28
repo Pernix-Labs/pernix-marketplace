@@ -56,12 +56,6 @@ const SEAMS: Seam[] = [
     allow: {},
   },
   {
-    name: "agent/model suggestions from board entries",
-    re: /\bentries\b[^\n]*\.(agent|model)\b/,
-    home: "form/agents.ts",
-    allow: {},
-  },
-  {
     name: "thread title from its first post",
     re: /\bposts\[0\]/,
     home: "threads/title.ts#titleOf",

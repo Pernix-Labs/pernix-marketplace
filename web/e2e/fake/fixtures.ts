@@ -1,5 +1,7 @@
 import type {
   ActorView,
+  AgentEntryView,
+  AgentMatrixView,
   Error as ApiError,
   Applied,
   AssigneeView,
@@ -23,6 +25,7 @@ import type {
   LivenessState,
   LoginBound,
   LwwLoss,
+  MatrixSource,
   MoveVerdictView,
   MoveView,
   Needs,
@@ -51,6 +54,50 @@ import type {
 import { BREAKS, MIX_LINE_COUNT, MIX_LINES } from "./mix";
 
 const T0 = 1_795_000_000_000;
+
+const EFFORTS = ["low", "medium", "high"];
+const LISTED: AgentEntryView[] = [
+  {
+    name: "claude",
+    label: "Claude",
+    isDefault: true,
+    models: [
+      { id: "opus", label: "Opus", isDefault: true, efforts: EFFORTS, recommended: true },
+      { id: "sonnet", label: "Sonnet", isDefault: false, efforts: EFFORTS, recommended: false },
+    ],
+  },
+  {
+    name: "codex",
+    label: "Codex",
+    isDefault: false,
+    models: [
+      {
+        id: "gpt-5",
+        label: "GPT-5",
+        isDefault: true,
+        efforts: ["minimal", ...EFFORTS],
+        recommended: false,
+      },
+      { id: "gpt-5-mini", label: "GPT-5 mini", isDefault: false, efforts: [], recommended: false },
+    ],
+  },
+  { name: "opencode", label: "OpenCode", isDefault: false, models: [] },
+];
+export const MATRIX_REASON = "orca agents --json: exit status 2";
+
+export function agentMatrix(source: MatrixSource = "orca"): AgentMatrixView {
+  const reason = source === "orca" ? null : MATRIX_REASON;
+  switch (source) {
+    case "orca":
+      return { source, readAt: T0, reason, agents: LISTED };
+    case "agents-only":
+      return { source, readAt: T0, reason, agents: LISTED.map((a) => ({ ...a, models: [] })) };
+    case "stale":
+      return { source, readAt: T0 - 600_000, reason, agents: LISTED };
+    case "unavailable":
+      return { source, readAt: null, reason, agents: [] };
+  }
+}
 
 const waiting = {
   kind: "waiting-human",

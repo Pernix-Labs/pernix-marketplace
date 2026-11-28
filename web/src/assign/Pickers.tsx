@@ -1,0 +1,131 @@
+import type { ComponentChildren } from "preact";
+import type { FieldState } from "../form/MainPanel";
+import { fieldKeyLabel, NO_EFFORT, RETRY } from "../form/text";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { Select, type SelectOption } from "../ui/Select";
+import {
+  AGENT_ONLY,
+  agentChange,
+  lists,
+  modelChange,
+  NONE_OFFERED,
+  noEfforts,
+  noModels,
+  READ_FAILED,
+  type Saved,
+  useMatrix,
+} from "./matrix";
+import "./pickers.css";
+
+type Key = "agent" | "model" | "effort";
+
+const one = (value: string, label = value): SelectOption[] => (value ? [{ value, label }] : []);
+
+export function MatrixPickers({
+  values: v,
+  saved,
+  state,
+  size,
+  onChange,
+  children,
+}: {
+  values: Saved;
+  saved: Saved;
+  state: Record<Key, FieldState>;
+  size: "md" | "touch";
+  onChange: (patch: Partial<Saved>) => void;
+  children?: ComponentChildren;
+}) {
+  const { m, failed, retry } = useMatrix();
+  const l = m && lists(m, v.agent, v.model, saved);
+  const banner = size === "touch" ? "mobile" : "desktop";
+  const label = (os: SelectOption[], x: string) => os.find((o) => o.value === x)?.label ?? x;
+  // R2.8: until the list is read, the selects show the held values read-only.
+  const ro = (k: Key) => ({ ...state[k], readOnly: state[k].readOnly || !l });
+  const fixed = (k: Key, text: string, helper: string | undefined) => (
+    <div data-field={k}>
+      <Select
+        label={fieldKeyLabel(k)}
+        options={[{ value: "", label: text }]}
+        value=""
+        size={size}
+        {...state[k]}
+        helper={state[k].error ? state[k].helper : helper}
+        readOnly
+        onChange={() => {}}
+      />
+    </div>
+  );
+  return (
+    <>
+      {failed && (
+        <div class="px-pickers__notice">
+          <Banner
+            tone="error"
+            title={READ_FAILED}
+            role="alert"
+            size={banner}
+            action={
+              <Button size="sm" onClick={retry}>
+                {RETRY}
+              </Button>
+            }
+          />
+        </div>
+      )}
+      {l?.notice && (
+        <div class="px-pickers__notice">
+          <Banner tone={l.notice.tone} title={l.notice.title} size={banner}>
+            {l.notice.body}
+          </Banner>
+        </div>
+      )}
+      <div data-field="agent">
+        <Select
+          label={fieldKeyLabel("agent")}
+          options={l ? l.agents : one(v.agent)}
+          value={v.agent || null}
+          avatar={v.agent || undefined}
+          size={size}
+          {...ro("agent")}
+          onChange={(a) => a !== v.agent && onChange(agentChange(a))}
+        />
+      </div>
+      {l?.agentOnly ? (
+        <>
+          {fixed("model", AGENT_ONLY, noModels(label(l.agents, v.agent)))}
+          {fixed("effort", AGENT_ONLY, state.effort.helper)}
+        </>
+      ) : (
+        <>
+          <div data-field="model">
+            <Select
+              label={fieldKeyLabel("model")}
+              options={l ? l.models : one(v.model)}
+              value={v.model || null}
+              size={size}
+              {...ro("model")}
+              onChange={(x) => m && onChange(modelChange(m, v.agent, x, v.effort))}
+            />
+          </div>
+          {l && l.efforts.length === 0 ? (
+            fixed("effort", NONE_OFFERED, noEfforts(label(l.models, v.model)))
+          ) : (
+            <div data-field="effort">
+              <Select
+                label={fieldKeyLabel("effort")}
+                options={l ? l.efforts : [{ value: "", label: NO_EFFORT }, ...one(v.effort)]}
+                value={v.effort}
+                size={size}
+                {...ro("effort")}
+                onChange={(effort) => onChange({ effort })}
+              />
+            </div>
+          )}
+        </>
+      )}
+      {children}
+    </>
+  );
+}
