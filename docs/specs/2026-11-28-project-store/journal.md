@@ -16,3 +16,7 @@ run: run_2468c360b7c9
 - 2026-11-28T18:15:52Z gate — ask gate_90acbe172c81 on task_05c9b42eb22c (status completed): approve design.md, DQ1 web actionText arms
 - 2026-11-28T18:16:47Z gate — design approve (foreman): DQ1=O1 4 short arms in web/src/text/rules.ts + 1 vitest, measure entry (71 B left of 40960), raise cap only by measured remainder, report number; D4 conflicts reachable from pernix project show; T1 probe result to foreman before any other task
 - 2026-11-28T18:17:39Z note — design.md approved 2026-11-28T18:17:39Z (foreman, gate_90acbe172c81)
+- 2026-11-28T18:17:41Z note — dag task task_43d6ecf16827 to architect
+- 2026-11-28T18:20:38Z note — tasks review: objections (pnpm rule on task 2, concurrent target dir flakes, gen-ts commit rule) -> task_d1ad4034606d
+- 2026-11-28T18:21:12Z gate — ask gate_6178409d78fc on task_d1ad4034606d (status completed): approve tasks.md
+- 2026-11-28T18:21:31Z gate — tasks approve (foreman): no two cargo runs on one target dir at once -> tasks 3 and 5 dispatched in series (one shared target dir kept); probe result to foreman before task 2
