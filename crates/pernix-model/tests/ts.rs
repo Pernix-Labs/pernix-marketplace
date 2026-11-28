@@ -533,7 +533,10 @@ fn add_ruling_ts_has_no_source() {
     let files = export(&tmp);
     let _ = fs::remove_dir_all(&tmp);
     let cmd = &files["ProjectCommand.ts"];
-    let add = cmd.split(r#""kind": "add-ruling""#).nth(1).expect("add-ruling");
+    let add = cmd
+        .split(r#""kind": "add-ruling""#)
+        .nth(1)
+        .expect("add-ruling");
     let add = add.split(r#""kind": "#).next().unwrap_or_default();
     assert!(add.contains("quote: string"), "{cmd}");
     assert!(!add.contains("source"), "{cmd}");
