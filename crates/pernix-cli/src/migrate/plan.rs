@@ -1,5 +1,6 @@
 //! Foreman `plan.md` (R5, R6, D5): `## Queue` entries, `## Candidates` and `## Human-owned`
-//! bullets; every other section is reported. Pure.
+//! bullets, the `Pernix charter` and `Standing human rulings` sections (project-store D10);
+//! every other section is reported. Pure.
 
 use pernix_model::wire::MigrateItem;
 use pernix_model::{Assignee, ItemType, Millis, Status};
@@ -35,10 +36,28 @@ pub struct Bullet {
     pub item: MigrateItem,
 }
 
+/// `Pernix charter…` section: heading line, last non-blank line, body verbatim (D10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Charter {
+    pub start: u32,
+    pub end: u32,
+    pub text: Box<str>,
+}
+
+/// One top-level bullet of `Standing human rulings…` (D10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ruling {
+    pub line: u32,
+    pub quote: Box<str>,
+    pub given: Option<Millis>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub queue: Vec<Entry>,
     pub bullets: Vec<Bullet>,
+    pub charter: Option<Charter>,
+    pub rulings: Vec<Ruling>,
     pub skips: Vec<Skip>,
 }
 
@@ -123,11 +142,18 @@ pub fn parse(bytes: &[u8]) -> Plan {
         out.skips.push(Skip::new(PATH, None, None, "not UTF-8"));
         return out;
     };
-    for s in sections(text) {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let all = sections(text);
+    for (i, s) in all.iter().enumerate() {
         match s.heading {
-            "Queue" => queue(&s, &mut out),
-            "Candidates" => bullets(&s, BulletKind::Candidate, &mut out),
-            "Human-owned" => bullets(&s, BulletKind::Human, &mut out),
+            "Queue" => queue(s, &mut out),
+            "Candidates" => bullets(s, BulletKind::Candidate, &mut out),
+            "Human-owned" => bullets(s, BulletKind::Human, &mut out),
+            h if h.starts_with("Pernix charter") => {
+                let next = all.get(i + 1).map(|n| n.start);
+                out.charter = Some(charter(text, s.start, next));
+            }
+            h if h.starts_with("Standing human rulings") => rulings(s, &mut out),
             h => {
                 let h = if h.is_empty() { "header" } else { h };
                 out.skips.push(Skip::new(
@@ -140,6 +166,77 @@ pub fn parse(bytes: &[u8]) -> Plan {
         }
     }
     out
+}
+
+/// Raw lines after heading `start` up to the next section (or EOF), trailing blank lines
+/// dropped. Raw, so HTML comment lines stay (R10.1).
+fn charter(text: &str, start: u32, next: Option<u32>) -> Charter {
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
+    let from = usize::try_from(start).unwrap_or(usize::MAX);
+    let to = next.map_or(lines.len(), |n| {
+        usize::try_from(n - 1).unwrap_or(usize::MAX)
+    });
+    let body = lines.get(from..to.max(from)).unwrap_or(&[]);
+    let keep = body
+        .iter()
+        .rposition(|l| !l.trim().is_empty())
+        .map_or(0, |i| i + 1);
+    Charter {
+        start,
+        end: start + u32::try_from(keep).unwrap_or(0),
+        text: body[..keep].join("\n").into(),
+    }
+}
+
+/// First `(YYYY-MM-DD)` in `h` at `T00:00:00Z`.
+fn heading_date(h: &str) -> Option<Millis> {
+    h.match_indices('(').find_map(|(i, _)| {
+        let d = h.get(i + 1..i + 11)?;
+        (h.get(i + 11..i + 12) == Some(")"))
+            .then(|| day(d))
+            .flatten()
+    })
+}
+
+/// Each top-level `- ` bullet plus its indented continuation lines is one ruling; other
+/// non-blank lines are skipped by line number (R10.2).
+fn rulings(s: &Section<'_>, out: &mut Plan) {
+    let given = heading_date(s.heading);
+    let mut cur: Option<(u32, Vec<&str>)> = None;
+    let flush = |c: Option<(u32, Vec<&str>)>, out: &mut Plan| {
+        if let Some((line, ls)) = c {
+            let end = ls
+                .iter()
+                .rposition(|l| !l.trim().is_empty())
+                .map_or(1, |i| i + 1);
+            // An empty bullet would be a refused quote.
+            if ls[0].trim().is_empty() && end == 1 {
+                return not_migrated(line, out);
+            }
+            out.rulings.push(Ruling {
+                line,
+                quote: ls[..end].join("\n").into(),
+                given,
+            });
+        }
+    };
+    for &(no, l) in &s.lines {
+        if let Some(q) = l.strip_prefix("- ") {
+            flush(cur.take(), out);
+            cur = Some((no, vec![q]));
+        } else if l.trim().is_empty() || (l.starts_with([' ', '\t']) && cur.is_some()) {
+            if let Some((_, ls)) = cur.as_mut() {
+                ls.push(l);
+            }
+        } else {
+            flush(cur.take(), out);
+            not_migrated(no, out);
+        }
+    }
+    flush(cur, out);
 }
 
 fn not_migrated(no: u32, out: &mut Plan) {

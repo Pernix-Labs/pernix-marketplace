@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use pernix_cli::migrate::group::{self, Ctx, Grouped, Record, Route};
 use pernix_cli::migrate::plan;
 use pernix_cli::migrate::registry;
-use pernix_cli::migrate::report::{Collision, ItemLine, Report, Skip, Warn};
+use pernix_cli::migrate::report::{Collision, ItemLine, Part, PartLine, Report, Skip, Warn};
 use pernix_cli::migrate::specs::{self, Entry, FileIn};
 use pernix_model::wire::{MigrateItem, MigrateOutcome, MigrateStatus};
 use pernix_model::{Assignee, DocGate, DocSet, FILE_MAX, ItemId, ItemType, Millis, Status};
@@ -624,7 +624,6 @@ fn other_sections_reported() {
                 Some(1),
                 Some(5)
             ),
-            ("section \"Pernix charter\" not migrated", Some(7), Some(10)),
             (
                 "section \"Standing rulings\" not migrated",
                 Some(12),
@@ -940,6 +939,7 @@ fn report_text_line_shapes() {
                 active: false,
             },
         ],
+        project: vec![],
         collisions: vec![Collision {
             a: "plan:P1".into(),
             b: "task:task_9".into(),
@@ -983,6 +983,134 @@ fn report_text_line_shapes() {
         Report::default().text(),
         "created 0 existing 0 changed 0 collisions 0 skipped 0 warnings 0\n"
     );
+    // Project parts (project-store D10): one line each, counts line additions.
+    let line = |part, result, line, end| PartLine {
+        part,
+        result,
+        line,
+        end,
+    };
+    let p = Report {
+        project: vec![
+            line(Part::Charter, MigrateStatus::Created, 7, Some(10)),
+            line(Part::Ruling, MigrateStatus::Existing, 14, None),
+            line(Part::Ruling, MigrateStatus::Created, 15, None),
+        ],
+        ..Report::default()
+    };
+    assert_eq!(
+        p.text(),
+        "project charter created (plan.md:7-10)\n\
+         project ruling existing (plan.md:14)\n\
+         project ruling created (plan.md:15)\n\
+         created 0 existing 0 changed 0 collisions 0 skipped 0 warnings 0 \
+         charter created, rulings 1 created 1 existing\n"
+    );
+    let j = p.json();
+    assert_eq!(j["project"][0]["part"], "charter");
+    assert_eq!(j["project"][1]["result"], "existing");
+    assert_eq!(j["counts"]["charter"], "created");
+    assert_eq!(j["counts"]["rulingsCreated"], 1);
+    assert_eq!(j["counts"]["rulingsExisting"], 1);
+    let only = Report {
+        project: vec![line(Part::Ruling, MigrateStatus::Created, 3, None)],
+        ..Report::default()
+    };
+    assert!(
+        only.text()
+            .ends_with(" charter none, rulings 1 created 0 existing\n")
+    );
+}
+
+const PROJECT_PLAN: &str = "\
+# Plan
+
+## Pernix charter (draft)
+
+<!-- kept: the charter keeps HTML comments -->
+- K1 one board item per planned item.
+<!--
+  multi-line comment
+-->
+- K8 done items are sealed.
+
+## Standing human rulings (2026-11-20)
+
+- Tests use scratch directories only.
+  Continuation keeps its indent.
+
+- Remote branches stay.
+NEXT: not a ruling
+- 
+- Third ruling.
+<!-- a comment is no ruling -->
+
+## Standing human rulings, undated
+
+- Undated ruling.
+";
+
+/// R10.1: the charter section body is saved verbatim, HTML comment lines included; the section
+/// is no longer reported skipped.
+#[test]
+fn plan_charter_section_verbatim() {
+    let p = plan::parse(PROJECT_PLAN.as_bytes());
+    let c = p.charter.expect("charter");
+    assert_eq!((c.start, c.end), (3, 10));
+    assert_eq!(
+        &*c.text,
+        "\n<!-- kept: the charter keeps HTML comments -->\n\
+         - K1 one board item per planned item.\n<!--\n  multi-line comment\n-->\n\
+         - K8 done items are sealed."
+    );
+    assert!(
+        p.skips.iter().all(|s| !s.reason.contains("charter")),
+        "{:?}",
+        p.skips
+    );
+    // CRLF and a BOM change nothing but the line ends.
+    let crlf = format!("\u{feff}{}", PROJECT_PLAN.replace('\n', "\r\n"));
+    assert_eq!(plan::parse(crlf.as_bytes()).charter, Some(c));
+}
+
+/// R10.2: each top-level `- ` bullet plus its indented continuation lines is one ruling, quote
+/// verbatim without the marker, `given` = heading date at midnight UTC else `None`; every
+/// other line is a `line not migrated` skip by line number.
+#[test]
+fn plan_rulings_bullets_given_date_skips() {
+    let p = plan::parse(PROJECT_PLAN.as_bytes());
+    let day = specs::day("2026-11-20");
+    assert_eq!(day, Some(t("2026-11-20T00:00:00Z")));
+    let got: Vec<(u32, &str, Option<Millis>)> = p
+        .rulings
+        .iter()
+        .map(|r| (r.line, &*r.quote, r.given))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                14,
+                "Tests use scratch directories only.\n  Continuation keeps its indent.",
+                day
+            ),
+            (17, "Remote branches stay.", day),
+            (20, "Third ruling.", day),
+            (25, "Undated ruling.", None),
+        ]
+    );
+    let skips: Vec<(Option<u32>, &str)> = p.skips.iter().map(|s| (s.line, &*s.reason)).collect();
+    assert_eq!(
+        skips,
+        [
+            (Some(1), "section \"Plan\" not migrated"),
+            (Some(18), "line not migrated"),
+            (Some(19), "line not migrated"),
+        ]
+    );
+    // A malformed heading date is no date.
+    let bad = plan::parse(b"## Standing human rulings (2026-13-01)\n- R\n");
+    assert_eq!(bad.rulings[0].given, None);
 }
 
 #[test]
