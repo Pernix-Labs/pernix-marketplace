@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-28T11:13:25Z
-updatedAt: 2026-11-28T12:02:56Z
+updatedAt: 2026-11-28T12:03:23Z
 approvedAt: 2026-11-28T11:17:12Z
-completedAt: null
+completedAt: 2026-11-28T12:03:23Z
 ---
 
 # Tasks: manuals-on-board

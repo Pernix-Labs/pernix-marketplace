@@ -41,3 +41,14 @@ run: run_99f78e343847
 - 2026-11-28T11:45:59Z verify-minted — coord 4 round 2, task task_ec38de1b5836
 - 2026-11-28T11:46:06Z note — rework 4 merged (d9e8836); verify-4 round 2 dispatched (ctx_f4f5560a834b)
 - 2026-11-28T11:48:49Z verdict — coord 4 APPROVE
+- 2026-11-28T11:50:28Z worker_done — coord 5, sha 911c087, 91 tests; one SKILL edit (spec event <id> verify-done exit 34); flake bootstrap 'explicit install then hook' once
+- 2026-11-28T11:50:28Z verify-minted — coord 5 round 1, task task_a300c98f7828
+- 2026-11-28T11:50:40Z note — task 5 merged (911c087, 91 tests); verify-5 dispatched (ctx_3aa910209d9a) with mutation focus; bootstrap 'explicit install then hook' failed once in task 5 full run (passed alone and 2 reruns)
+- 2026-11-28T11:54:46Z verdict — coord 5 APPROVE
+- 2026-11-28T11:55:01Z note — coord 5 approved; task 6 dispatched (ctx_da6eff348893) on 6dfc94f (main 9e28699 merged) with deviation list
+- 2026-11-28T11:58:51Z worker_done — coord 6, sha a850647, closeout, gate green 429/430 +1 skip
+- 2026-11-28T11:58:51Z verify-minted — coord 6 round 1, task task_356b347abb7a
+- 2026-11-28T11:58:58Z note — task 6 closeout a850647 (gate green); verify-6 dispatched (ctx_57a7ddebec1c)
+- 2026-11-28T12:01:39Z verdict — coord 6 APPROVE
+- 2026-11-28T12:01:56Z note — all 6 coords approved (coord 4 one rework); closeout worker dispatched (ctx_7ff43166c2c5, task_f34d2d6fa79c)
+- 2026-11-28T12:03:23Z closeout — all coords approved; closeout docs 2cd9c3c (architecture/plugin-skill.md, tasks ticked)
