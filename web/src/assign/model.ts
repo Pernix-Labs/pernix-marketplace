@@ -80,8 +80,11 @@ export const offReason = (v: ItemView, writable: boolean) =>
 export type Sent = { ok: true; applied: Applied } | { ok: false; error: string };
 
 // The daemon replays a key from any point in the item's history, so a key lives only while the item is unchanged (review 2 F2).
+// An event a key of ours produced is not a change by someone else, so it keeps the keys (fix r2).
 const held = new Map<string, Keys>();
-subscribe((e) => held.delete(e.id.item));
+// shortcut: `mine` keeps every key this tab sent (one UUID per new command), clear it if a tab ever sends thousands.
+const mine = new Set<string>();
+subscribe((e) => mine.has(e.id.key) || held.delete(e.id.item));
 onResync(() => held.clear());
 
 /** DS14: one key per item and body until a 200, so the next press after a failure replays it; a network loss retries once. */
@@ -94,6 +97,7 @@ export async function sendCommand(
   const keys = held.get(id) ?? new Keys();
   held.set(id, keys);
   const key = keys.for(body);
+  mine.add(key);
   let r = await command(id, body, key);
   if (!r.ok && r.fail.type === "network") r = await command(id, body, key);
   if (r.ok) {

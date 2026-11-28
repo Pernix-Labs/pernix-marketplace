@@ -1134,6 +1134,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await limitTo(page, "8");
     const set = limitCard(page).getByRole("button", { name: "Set limit" });
     await set.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(set).toBeFocused();

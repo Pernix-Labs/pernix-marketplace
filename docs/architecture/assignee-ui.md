@@ -24,7 +24,7 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 
 ## Chunks and entry budget
 
-`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40822 after review round 2, 138 B under budget.
+`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40813 after fix r2, 147 B under budget.
 
 - **Entry graph.** `pages/lazy.tsx`, `routes.ts`, `text/rules.ts`, `move/flow.ts`, `ui/Assignee.tsx` and the nav are on the entry. A new static import from any entry-loaded module grows the entry.
 - **Dep lists.** Each lazy `import()` in an entry module compiles to a `__vite__mapDeps` list of chunk names in the entry. A new shared chunk split under a lazy page adds names to that list and costs entry bytes even though no code moves. This spec paid 329 B this way.

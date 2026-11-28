@@ -8,7 +8,7 @@ const H = vi.hoisted(() => ({
   replies: [] as unknown[],
 }));
 const L = vi.hoisted(() => ({
-  ev: [] as ((e: { id: { item: string } }) => void)[],
+  ev: [] as ((e: { id: { item: string; key?: string } }) => void)[],
   resync: [] as (() => void)[],
 }));
 vi.mock("../live", async (orig) => ({
@@ -151,6 +151,18 @@ describe("sendCommand keys (DS14, R13.2)", () => {
     for (const fn of L.resync) fn();
     await sendCommand("it_o", body, "f");
     expect(H.sent[8].key).not.toBe(k[2]);
+  });
+  test("fix r2: the event a held key produced keeps the item's keys", async () => {
+    const body = { kind: "request-start" } as const;
+    H.replies = [net, net, net, net];
+    await sendCommand("it_s", body, "f");
+    const k = H.sent[0].key;
+    for (const fn of L.ev) fn({ id: { item: "it_s", key: k } });
+    await sendCommand("it_s", body, "f");
+    expect(H.sent[2].key).toBe(k);
+    for (const fn of L.ev) fn({ id: { item: "it_s", key: "other" } });
+    await sendCommand("it_s", body, "f");
+    expect(H.sent[4]?.key).not.toBe(k);
   });
   test("replayed with no itemView is a success (R13.2, F12)", async () => {
     H.replies = [ok(null, true)];

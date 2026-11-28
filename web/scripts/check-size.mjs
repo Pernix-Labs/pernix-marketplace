@@ -17,24 +17,24 @@ export const ROUTE_BUDGET = 53248;
  */
 export const ROUTE_CAPS = {
   "/board": 41150,
-  "/items/:id": 60736,
+  "/items/:id": 60745,
   "/items/new": 64400,
   "/items/:id/edit": 64400,
   "/items/:id/threads": 67418,
-  "/items/:id/threads+compose": 72219,
-  "/items/:id+stage": 65254,
-  "/items/:id/docs": 64275,
-  "/items/:id/reports": 63704,
-  "/items/:id/attachments/:at": 70913,
-  "/items/:id/attachments/:at+note": 75920,
-  "/needs-you": 47080,
+  "/items/:id/threads+compose": 72222,
+  "/items/:id+stage": 65263,
+  "/items/:id/docs": 64284,
+  "/items/:id/reports": 63708,
+  "/items/:id/attachments/:at": 70920,
+  "/items/:id/attachments/:at+note": 75924,
+  "/needs-you": 47095,
   "/project": 48049,
   "/system": 48609,
-  "/items/:id/assignments": 65861,
+  "/items/:id/assignments": 65866,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 23578,
-  "src/item/ItemPage.tsx": 17285,
+  "src/item/ItemPage.tsx": 17304,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -51,10 +51,10 @@ export const CAPS = {
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 6258,
+  "src/needs/NeedsPage.tsx": 6282,
   "src/project/ProjectPage.tsx": 7233,
-  "src/system/SystemPage.tsx": 7787,
-  "src/assign/AssignTab.tsx": 9357,
+  "src/system/SystemPage.tsx": 7788,
+  "src/assign/AssignTab.tsx": 9376,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

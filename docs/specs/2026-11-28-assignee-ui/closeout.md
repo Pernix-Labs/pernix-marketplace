@@ -94,7 +94,7 @@ Every test name below was found with `grep -nF '<name>' <file>` at `7bae0a1`. Na
 | R15.2 | No test: grep at `7bae0a1`, `design/screens/board/build/notes.py:118-119` holds "An edge resolves when the other item is Done. The gate point picks which of this item's moves waits for it". |
 | R15.3 | This file, section 3, DV6. |
 | R16.1 | `scripts/check-size.test.mjs`: "assignee-ui rows: three root page groups on their own routes, AssignTab with the item page". Journal gate lines for task 1 (foreman msg_164da8080d37) and every later entry ask (section 2). |
-| R16.2 | `scripts/check-size.test.mjs`: "assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, chunk-hash noise raises", "assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the shared pickers chunk", "assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", "assignee-ui task 6 caps: System status page with the limit card, confirm loaded on the gesture", "assignee-ui rework of task 5: Needs you loads the confirm on the gesture, chunk-hash noise raises", "assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", "assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in AssignTab, chunk-hash noise raises", "form routes cap at 64400, /items/:id at 60736, /board at 41150", "assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand in Needs you), round 1 F1-F26, round 2 F1-F15 (Keys in client/assign, Updated column)"; `pnpm -C web build` runs `check-size.mjs`. |
+| R16.2 | `scripts/check-size.test.mjs`: "assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, chunk-hash noise raises", "assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the shared pickers chunk", "assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", "assignee-ui task 6 caps: System status page with the limit card, confirm loaded on the gesture", "assignee-ui rework of task 5: Needs you loads the confirm on the gesture, chunk-hash noise raises", "assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", "assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in AssignTab, chunk-hash noise raises", "form routes cap at 64400, /items/:id at 60736, /board at 41150", "assignee-ui review rounds 1-2 caps: shared assign/model chunk (sendCommand in Needs you), round 1 F1-F26, round 2 F1-F15 (Keys in client/assign, Updated column)", "assignee-ui fix r2 caps: own-event key filter in the shared assign/model chunk, chunk-hash noise raises"; `pnpm -C web build` runs `check-size.mjs`. |
 | R16.3 | No test: every cap-changing commit (`0f391ee`, `3df9579`, `743ffbf`, `e30f871`, `3c159c6`, `841a450`, `8c1cd58`, `3a0a7f8`, `cf9daf7`, `19dc04b`) quotes the ruling (`git log 465dbd5..7bae0a1 --grep "Do not sacrifice functionality"`); so does the review round 1 cap commit (section 2.5). |
 | R16.4 | Unit files above: `src/assign/matrix.test.ts` (D2), `src/docs/docs.test.tsx` (D3), `src/text/rules.test.ts` (D4), `src/text/{rules,flags,pre}.test.ts` (D5, R12), `src/needs/model.test.ts` (D7), `src/needs/bulk.test.ts` (D8), `src/system/model.test.ts` (R7.2), `src/assign/model.test.ts` (R5, liveness line). |
 | R16.5 | E2E specs above, desktop + mobile projects; `e2e/test.ts` fails every test on a console error, page error or CSP violation; `e2e/budget.spec.ts`: ": no /api/* requests, one stream and no confirm chunk over 120 s" (B8 idle for `/needs-you`, `/project`, `/items/:id/assignments`). |
@@ -136,11 +136,11 @@ Entry headroom left at 40775: 185 B (40960 - 40775). Foreman ruling msg_dfaf846a
 | Group | Before | After | Reason |
 |---|---|---|---|
 | `src/form/FormPage.tsx` | 20138 | 23578 | Matrix pickers in the form (task 2, net of `form/agents.ts`, `Suggest`, `EFFORTS` removal); shared Pickers chunk split overhead (task 3, +1781 B over the task 2 cap 20920 -> 22742, see below); StatusChip split (task 5), `client/assign` shared chunk (task 6), Select split (task 7), hash noise. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `src/item/ItemPage.tsx` | 14860 | 17285 | Assignments tab and `assign` part (task 1); Start controls, notice arms, Details liveness (task 3); StatusChip split (task 5); hash noise. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `src/needs/NeedsPage.tsx` | none | 6258 | New page (task 5); gesture-loaded confirm with Retry (task 5 rework, 4630 -> 4897); lowered to measured (task 9). Review rounds 1 and 2 (sections 2.5, 2.6). |
+| `src/item/ItemPage.tsx` | 14860 | 17304 | Assignments tab and `assign` part (task 1); Start controls, notice arms, Details liveness (task 3); StatusChip split (task 5); hash noise. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `src/needs/NeedsPage.tsx` | none | 6282 | New page (task 5); gesture-loaded confirm with Retry (task 5 rework, 4630 -> 4897); lowered to measured (task 9). Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
 | `src/project/ProjectPage.tsx` | none | 7233 | New page (task 7). |
-| `src/system/SystemPage.tsx` | none | 7787 | New page with limit card, CI rows and banners (task 6); hash noise. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `src/assign/AssignTab.tsx` | none | 9357 | New panel (task 3); `client/assign` shared chunk (task 6); Select split (task 7); gone Heartbeat text (task 9). Review rounds 1 and 2 (sections 2.5, 2.6). |
+| `src/system/SystemPage.tsx` | none | 7788 | New page with limit card, CI rows and banners (task 6); hash noise. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `src/assign/AssignTab.tsx` | none | 9376 | New panel (task 3); `client/assign` shared chunk (task 6); Select split (task 7); gone Heartbeat text (task 9). Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
 | `src/item/ConfirmDialog.tsx` | 1764 | 1764 | Touched (optional `children`, task 5); measured 1622 -> 1635, under cap. |
 | `src/docs/DocsTab.tsx` | 8617 | 8617 | Touched through `docs/DocHead.tsx` (task 4); the cost lands on the routes below, group under cap. |
 
@@ -151,20 +151,20 @@ FormPage +1781 split overhead (task 3, foreman msg_63adf4c7d32c), no-duplication
 | Route | Before | After | Reason |
 |---|---|---|---|
 | `/board` | 40995 | 41150 | Entry growth (liveness dot, dep lists) and hash noise. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id` | 57529 | 60736 | Entry growth plus ItemPage group growth. Review rounds 1 and 2 (sections 2.5, 2.6). |
+| `/items/:id` | 57529 | 60745 | Entry growth plus ItemPage group growth. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
 | `/items/new` | 60375 | 64400 | Entry growth plus FormPage group growth (pickers). Review rounds 1 and 2 (sections 2.5, 2.6). |
 | `/items/:id/edit` | 60375 | 64400 | Same as `/items/new`. Review rounds 1 and 2 (sections 2.5, 2.6). |
 | `/items/:id/threads` | 64275 | 67418 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id/threads+compose` | 69077 | 72219 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id+stage` | 62089 | 65254 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id/docs` | 61044 | 64275 | Entry plus ItemPage growth; DocHead DAG count (task 4, +30). Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id/reports` | 60518 | 63704 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id/attachments/:at` | 67656 | 70913 | Entry plus ItemPage growth; DocHead shared with AnnotateView (task 4, +28). Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id/attachments/:at+note` | 72661 | 75920 | Same as above (task 4, +18). Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/needs-you` | none (53248) | 47080 | New route; ConfirmDialog no longer walked after the task 5 rework (46665 -> 45565). Review rounds 1 and 2 (sections 2.5, 2.6). |
+| `/items/:id/threads+compose` | 69077 | 72222 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `/items/:id+stage` | 62089 | 65263 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `/items/:id/docs` | 61044 | 64284 | Entry plus ItemPage growth; DocHead DAG count (task 4, +30). Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `/items/:id/reports` | 60518 | 63708 | Entry plus ItemPage growth. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `/items/:id/attachments/:at` | 67656 | 70920 | Entry plus ItemPage growth; DocHead shared with AnnotateView (task 4, +28). Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `/items/:id/attachments/:at+note` | 72661 | 75924 | Same as above (task 4, +18). Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
+| `/needs-you` | none (53248) | 47095 | New route; ConfirmDialog no longer walked after the task 5 rework (46665 -> 45565). Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
 | `/project` | none (53248) | 48049 | New route (task 7). Review round 2 (section 2.6). |
 | `/system` | none (53248) | 48609 | New route (task 6). Review rounds 1 and 2 (sections 2.5, 2.6). |
-| `/items/:id/assignments` | none (53248) | 65861 | New route: ItemPage + AssignTab. Review rounds 1 and 2 (sections 2.5, 2.6). |
+| `/items/:id/assignments` | none (53248) | 65866 | New route: ItemPage + AssignTab. Review rounds 1 and 2 (sections 2.5, 2.6). Fix r2 (section 2.7). |
 
 Out of scope: 16 pre-W4 caps sit above their measured size (journal, coord 9 note); W4 did not lower them.
 
@@ -232,6 +232,28 @@ Entry 40819 -> 40822 (+3, within the coordinator's 40830 line for preload dep-li
 
 Measured variants: `Keys` imported from `form/submit.ts` pulled the form modules into the item, Needs and System groups (+6.4 KB, +6.5 KB, +6.2 KB); `Keys` in its own `client/keys.ts` split a new shared chunk whose name put the entry at 40838, over the 40830 line. `Keys` lives in `client/assign.ts`, a chunk FormPage, SystemPage and AssignTab already load.
 
+### 2.7 Fix r2 (own-event key filter)
+
+Caps set to measured (gzip bytes) after the DV26 own-event exception in `assign/model.ts`. Ruling quoted in the commit message: "Do not sacrifice functionality for a lower bundle. Aim for the smallest bundle that meets my functional and non-functional requirements." Columns: cap before (`c09134c`), cap after. Caps not listed measured at or under their cap.
+
+| Cap | Before | After | Delta | Reason |
+|---|---|---|---|---|
+| `src/item/ItemPage.tsx` | 17285 | 17304 | +19 | `assign/model` own-event key filter (DV26) |
+| `src/needs/NeedsPage.tsx` | 6258 | 6282 | +24 | `assign/model` own-event key filter (DV26) |
+| `src/system/SystemPage.tsx` | 7787 | 7788 | +1 | chunk-hash noise |
+| `src/assign/AssignTab.tsx` | 9357 | 9376 | +19 | `assign/model` own-event key filter (DV26) |
+| `/items/:id` | 60736 | 60745 | +9 | group growth plus chunk-hash noise |
+| `/items/:id/threads+compose` | 72219 | 72222 | +3 | group growth plus chunk-hash noise |
+| `/items/:id+stage` | 65254 | 65263 | +9 | group growth plus chunk-hash noise |
+| `/items/:id/docs` | 64275 | 64284 | +9 | group growth plus chunk-hash noise |
+| `/items/:id/reports` | 63704 | 63708 | +4 | group growth plus chunk-hash noise |
+| `/items/:id/attachments/:at` | 70913 | 70920 | +7 | group growth plus chunk-hash noise |
+| `/items/:id/attachments/:at+note` | 75920 | 75924 | +4 | group growth plus chunk-hash noise |
+| `/needs-you` | 47080 | 47095 | +15 | group growth plus chunk-hash noise |
+| `/items/:id/assignments` | 65861 | 65866 | +5 | group growth plus chunk-hash noise |
+
+Entry 40822 -> 40813 (-9, chunk-name hash only, no entry module changed).
+
 ## 3. Deviations from design.md
 
 From design.md "Deviations from designs":
@@ -266,8 +288,8 @@ Review round 1 (review-1.md, coordinator ruling):
 - **DV22** Two day-time formatters: `assign/model.ts` `dayTimeText` (AssignTab, Details) and a local copy in `system/model.ts`, both `toLocaleDateString("en-GB")` plus `time.ts` `hhmm`, so both read "Sept" (F15). One in `time.ts` adds 43 B to the entry; importing `assign/model` pulls `text/rules` into the System chunk; `item/HistoryList` splits the item chunk (section 2.5, coordinator ruling O2 msg_5782acd735a8).
 - **DV23** A board start request whose reply is lost twice reads "Couldn't confirm the start request for <id>." (no-frame text); other failures read "Couldn't send the start request for <id>. Nothing changed." (F22).
 - **DV24** Undo failure shows "Couldn't take back <ids>." with Retry in a `role="alert"` toast that stays until Retry or leaving the page (F6, R14.2).
-- **DV25** Agent, model and effort send order (review 2 F1): the effort clear goes first only for a model change under an agent and model the matrix lists. For an agent change, or a saved agent or model the matrix no longer lists, `edit-agent-model` with a null model goes first (it passes `Matrix::check` with any stored effort), then the clear, then the new model and effort. The design sent the clear first.
-- **DV26** A held idempotency key is dropped when any live event for its item arrives or the stream resyncs, so a key never replays across an item change (review 2 F2). DS14 held it until a 200 only.
+- **DV25** Agent, model and effort send order (review 2 F1): the effort clear goes first only for a model change under an agent and model the matrix lists. When a stored effort changes together with an agent change, or with a saved agent or model the matrix no longer lists, `edit-agent-model` with a null model goes first (it passes `Matrix::check` with any stored effort), then the clear, then the new model and effort. The design sent the clear first.
+- **DV26** A held idempotency key is dropped when the stream resyncs or a live event for its item arrives, except an event one of the web's own keys produced, so a key never replays across another actor's change and a lost reply still replays (review 2 F2, fix r2). DS14 held it until a 200 only.
 - **DV27** Needs you, System and Project page padding keeps the literal `40px` bottom: no spacing token equals 40px (`ui/tokens.css` has 32 and 48). The 32px sides use `var(--space-8)` (review 2 F14).
 
 ## 4. Designed but not built, and what it needs
@@ -321,4 +343,4 @@ Evidence: the coordinator's one-off at PR head, recorded in ci-evidence.md. Not 
 - **FU7 CSS duplication (F28).** Project and System card, eyebrow and tone CSS are copies that already differ (`project/project.css:9-71`, `system/system.css:19-103`); System key-value rows re-implement `item/kv`.
 - **FU8 Naming (F29).** `Tone` (system/model vs item/Notice), two `Sent` types vs `threads/send.ts`, `Saved` for unsaved values, `RuleCtx.limit`/`.cancel`, `failing` counts any object `RepoState`, NeedsPage `Note` vs `api/Note`, `[limit, setLimit]` shadows the client `setLimit`.
 - **FU9 Open-closed (F30).** A new lazy item tab needs three edits in `item/ItemPage.tsx`; `PREFETCH` is a second registry beside `routes` (`routes.ts:60-65`).
-- **FU10 Rust follow-up (matrix check on an effort clear, review 2 F1).** `crates/pernix-rules/src/fields.rs:54-57` runs `in_matrix` with the stored agent and model on every `edit-effort`, so clearing the effort alone while the stored model is one Orca no longer lists is refused with `model-missing`. The web never gets stuck (DV25 routes every model or agent change through a null model), but the clear alone stays refused. Fix: skip the matrix check for `EditEffort { effort: None }`; DV25's extra `edit-agent-model` then becomes unnecessary.
+- **FU10 Rust follow-up (matrix check on an effort clear, review 2 F1).** `crates/pernix-rules/src/fields.rs:54-57` runs `in_matrix` with the stored agent and model on every `edit-effort`, so clearing the effort alone while the stored model is one Orca no longer lists is refused with `model-missing`, and with `agent-missing` when the stored agent is the unlisted one. The web never gets stuck (DV25 routes through a null model when a stored effort changes with an agent change or an unlisted saved value), but the clear alone stays refused. Fix: skip the matrix check for `EditEffort { effort: None }`; DV25's extra `edit-agent-model` then becomes unnecessary.
