@@ -10,7 +10,7 @@ const ID = "it_0123456789";
 const ROUTES: [string, string, string, string][] = [
   ["/needs-you", "Needs you", "Needs you · Pernix", "Needs you"],
   ["/project", "Project", "Project · Pernix", "Project"],
-  ["/system", "System status", "System status · Pernix", "System"],
+  ["/system", "pernixd", "System status · Pernix", "System"],
   [`/items/${ID}/assignments`, `Fixture ${ID}`, `${ID} · Pernix`, "Board"],
 ];
 
@@ -96,7 +96,7 @@ test("destination nav marks active, back and forward work", async ({ fake, page 
   await expect(page).toHaveURL(`${fake.url}/needs-you`);
   await expect(current).toContainText("Needs you");
   await nav.getByRole("link", { name: "System" }).click();
-  await expect(page.locator("main h1")).toHaveText("System status");
+  await expect(page.locator("main h1")).toHaveText("pernixd");
   await expect(current).toContainText("System");
   await page.goBack();
   await expect(page).toHaveURL(`${fake.url}/needs-you`);
@@ -120,7 +120,7 @@ test("in-app links navigate client-side and focus the main h1", async ({ fake, p
   await nav.getByRole("link", { name: "System" }).click();
   await expect(page).toHaveURL(`${fake.url}/system`);
   const h1 = page.locator("main h1");
-  await expect(h1).toHaveText("System status");
+  await expect(h1).toHaveText("pernixd");
   await expect(h1).toBeFocused();
   expect(await page.evaluate(() => (window as unknown as { px?: number }).px)).toBe(1);
 });

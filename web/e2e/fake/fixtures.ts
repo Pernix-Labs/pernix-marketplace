@@ -10,6 +10,8 @@ import type {
   BlobInfo,
   Board,
   BoardEntry,
+  CiRecState,
+  CiStatusView,
   DagView,
   DocGate,
   DocKind,
@@ -33,6 +35,7 @@ import type {
   Needs,
   NoteView,
   Op,
+  OrcaStateView,
   OwnLogins,
   PostView,
   Pre,
@@ -40,6 +43,8 @@ import type {
   PrState,
   PushPolicy,
   Rendered,
+  RepoRow,
+  RepoState,
   Restored,
   RowId,
   RuleError,
@@ -1466,3 +1471,128 @@ export const needsBoard = {
     entry(9),
   ],
 } satisfies Board;
+
+export const SYS_NOW = T0;
+export const SYS_COMMAND = "gh auth login --hostname github.example";
+export const PUSH_REASON = "GitHub refused the login octo (login expired)";
+
+export const ciView = (state: CiRecState, o: Partial<CiStatusView> = {}): CiStatusView => ({
+  state,
+  items: 4,
+  headMismatch: 0,
+  lastOk: T0 - 120_000,
+  next: T0 + 30_000,
+  until: null,
+  command: null,
+  ...o,
+});
+
+const repoRow = (repo: string, state: RepoState, o: Partial<RepoRow> = {}): RepoRow => ({
+  repo,
+  name: repo,
+  path: `/scratch/clones/${repo}`,
+  project: "pernix",
+  login: "octo",
+  lastPush: T0 - 40_000,
+  lastFetch: T0 - 180_000,
+  items: 12,
+  state,
+  ...o,
+});
+
+export const REPO_STATES: RepoRow[] = [
+  repoRow("acme/widgets", "in-sync", { ci: ciView("polling") }),
+  repoRow("acme/gadgets", "local-commits-only", { lastPush: null, ci: ciView("offline") }),
+  repoRow(
+    "acme/push",
+    { "push-failing": { reason: PUSH_REASON } },
+    {
+      ci: ciView("rate-limited", { until: T0 + 25 * 60_000 }),
+    },
+  ),
+  repoRow(
+    "acme/pushlogin",
+    { "push-needs-credentials": { command: "git -C acme/pushlogin push" } },
+    {
+      ci: ciView("auth-failed", { command: SYS_COMMAND }),
+    },
+  ),
+  repoRow(
+    "acme/fetch",
+    { "fetch-failing": { reason: "network unreachable" } },
+    {
+      ci: ciView("gh-missing", { command: SYS_COMMAND, lastOk: null, next: null }),
+    },
+  ),
+  repoRow(
+    "acme/fetchlogin",
+    { "fetch-needs-credentials": { command: "git -C acme/fetchlogin fetch" } },
+    {
+      ci: ciView("no-access"),
+    },
+  ),
+  repoRow("acme/nologin", "needs-login", { login: null, ci: ciView("bad-output") }),
+  repoRow("notes", "skipped-not-git", {
+    project: null,
+    login: null,
+    lastPush: null,
+    lastFetch: null,
+    items: 0,
+  }),
+  repoRow("acme/broken", { unreadable: { reason: "index.json is not valid JSON" } }),
+];
+
+export const ORCA_STATES = {
+  connected: {
+    connected: { appVersion: "1.4.0", runtimeId: "rt-1", protocol: 3, lastRead: T0 - 1_000 },
+  },
+  degraded: {
+    degraded: {
+      appVersion: "1.4.0",
+      protocol: 3,
+      cli: [],
+      off: [],
+      partial: [],
+      lastRead: T0 - 2_000,
+    },
+  },
+  unsupported: { unsupported: { appVersion: "0.9.0", reasons: [] } },
+  unavailable: {
+    unavailable: { reason: "connection refused", since: new Date(2026, 10, 13, 14, 31).getTime() },
+  },
+} satisfies Record<string, OrcaStateView>;
+
+export const systemHealthy = {
+  ...system,
+  daemon: {
+    ...system.daemon,
+    version: "0.1.0",
+    build: "3f9a01c",
+    uptimeMs: (3 * 24 + 4) * 3_600_000,
+    uiAddr: "127.0.0.1:4417",
+    cliSocket: "/scratch/pernixd.sock",
+    startsAtLogin: { manager: "launchd", crashRestart: true },
+    orcaInstallDir: "/scratch/orca-install",
+    watchJournal: { at: T0, bytes: 4096 },
+    readMarks: { at: T0, bytes: 512 },
+    web: "embedded",
+  },
+  orca: { ...system.orca, state: ORCA_STATES.connected, terminals: 14, projects: 3 },
+  sync: {
+    reposScanned: 2,
+    lastPush: T0 - 40_000,
+    lastFetch: T0 - 180_000,
+    commitsWaiting: 0,
+    ownLogins: ["octo", "octo-work"],
+  },
+  repos: [REPO_STATES[0], REPO_STATES[1], REPO_STATES[7]].map(({ ci, ...r }) => r),
+  projects: [{ key: "pernix", name: "Core Platform" }],
+  agents: { source: "orca", readAt: T0, reason: null },
+  inProgress: { count: 3, limit: 5 },
+} satisfies SystemStatus;
+
+export const systemAll = {
+  ...systemHealthy,
+  sync: { ...systemHealthy.sync, reposScanned: 8, commitsWaiting: 7 },
+  repos: REPO_STATES,
+} satisfies SystemStatus;

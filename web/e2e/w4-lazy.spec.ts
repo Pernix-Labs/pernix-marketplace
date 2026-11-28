@@ -19,9 +19,27 @@ const test = shared.extend({
 const ID = "it_0123456789";
 const chunk = (name: string) => new RegExp(`/assets/${name}-[^/]+\\.js$`);
 const PAGES = [
-  { path: "/needs-you", nav: /^Needs you/, h1: "Needs you", chunk: chunk("NeedsPage") },
-  { path: "/project", nav: /^Project/, h1: "Project", chunk: chunk("ProjectPage") },
-  { path: "/system", nav: /^System/, h1: "System status", chunk: chunk("SystemPage") },
+  {
+    path: "/needs-you",
+    nav: /^Needs you/,
+    h1: "Needs you",
+    title: "Needs you",
+    chunk: chunk("NeedsPage"),
+  },
+  {
+    path: "/project",
+    nav: /^Project/,
+    h1: "Project",
+    title: "Project",
+    chunk: chunk("ProjectPage"),
+  },
+  {
+    path: "/system",
+    nav: /^System/,
+    h1: "System status",
+    title: "pernixd",
+    chunk: chunk("SystemPage"),
+  },
 ];
 
 function loads(page: Page, re: RegExp): string[] {
@@ -49,7 +67,7 @@ for (const p of PAGES) {
     const failed = seen.length;
     await page.unroute(p.chunk);
     await page.getByRole("button", { name: "Retry" }).click();
-    await expect(page.locator("main h1")).toHaveText(p.h1);
+    await expect(page.locator("main h1")).toHaveText(p.title);
     await expect(page.locator("main h1")).not.toHaveClass(/px-sr-only/);
     expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
   });
@@ -67,7 +85,7 @@ for (const p of PAGES) {
     await expect(skeleton.getByRole("heading", { level: 1, name: p.h1 })).toBeAttached();
     open();
     await expect(skeleton).toHaveCount(0);
-    await expect(page.locator("main h1")).toHaveText(p.h1);
+    await expect(page.locator("main h1")).toHaveText(p.title);
   });
 
   const GESTURES: [string, (l: Locator) => Promise<void>][] = [

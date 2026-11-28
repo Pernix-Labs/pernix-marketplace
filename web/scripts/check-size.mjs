@@ -16,25 +16,25 @@ export const ROUTE_BUDGET = 53248;
  * Caps added or raised by docs/specs/2026-11-28-assignee-ui are logged in its journal and closeout.
  */
 export const ROUTE_CAPS = {
-  "/board": 40995,
-  "/items/:id": 59689,
-  "/items/new": 63537,
-  "/items/:id/edit": 63537,
-  "/items/:id/threads": 66428,
-  "/items/:id/threads+compose": 71223,
-  "/items/:id+stage": 64248,
-  "/items/:id/docs": 63276,
-  "/items/:id/reports": 62680,
-  "/items/:id/attachments/:at": 69875,
-  "/items/:id/attachments/:at+note": 74876,
-  "/needs-you": 46568,
-  "/project": 40820,
-  "/system": 40825,
-  "/items/:id/assignments": 64533,
+  "/board": 41021,
+  "/items/:id": 59788,
+  "/items/new": 63773,
+  "/items/:id/edit": 63773,
+  "/items/:id/threads": 66523,
+  "/items/:id/threads+compose": 71321,
+  "/items/:id+stage": 64347,
+  "/items/:id/docs": 63368,
+  "/items/:id/reports": 62780,
+  "/items/:id/attachments/:at": 69983,
+  "/items/:id/attachments/:at+note": 74984,
+  "/needs-you": 46665,
+  "/project": 40911,
+  "/system": 47819,
+  "/items/:id/assignments": 64760,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 22936,
-  "src/item/ItemPage.tsx": 16466,
+  "src/form/FormPage.tsx": 23081,
+  "src/item/ItemPage.tsx": 16471,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -53,8 +53,8 @@ export const CAPS = {
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 4630,
   "src/project/ProjectPage.tsx": 220,
-  "src/system/SystemPage.tsx": 226,
-  "src/assign/AssignTab.tsx": 7762,
+  "src/system/SystemPage.tsx": 7127,
+  "src/assign/AssignTab.tsx": 7893,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {

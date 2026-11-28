@@ -26,7 +26,7 @@ test("root page shells show their title and no placeholder text", async () => {
   for (const [load, name, title] of [
     [() => import("../needs/NeedsPage"), "NeedsPage", "Needs you"],
     [() => import("../project/ProjectPage"), "ProjectPage", "Project"],
-    [() => import("../system/SystemPage"), "SystemPage", "System status"],
+    [() => import("../system/SystemPage"), "SystemPage", "pernixd"],
   ] as const) {
     const P = ((await load()) as Record<string, () => preact.VNode>)[name];
     const html = renderToString(<P />);

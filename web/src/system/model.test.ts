@@ -1,0 +1,257 @@
+import { describe, expect, test } from "vitest";
+import {
+  ciView,
+  ORCA_STATES,
+  PUSH_REASON,
+  REPO_STATES,
+  SYS_COMMAND,
+  SYS_NOW,
+  systemAll,
+  systemHealthy,
+} from "../../e2e/fake/fixtures";
+import type { CiRecState, MatrixSource, SystemStatus } from "../api";
+import { notice as matrixNotice } from "../assign/matrix";
+import {
+  ciBanners,
+  ciText,
+  LIMIT_ERROR,
+  limitValue,
+  notice,
+  orcaText,
+  repoCells,
+  reportText,
+  repoText,
+  sections,
+} from "./model";
+
+const NOW = SYS_NOW;
+const MODES = ["orca", "agents-only", "stale", "unavailable"] as const satisfies MatrixSource[];
+
+describe("repoText", () => {
+  test("every RepoState (CL23-CL27 and framed states)", () => {
+    expect(REPO_STATES.map((r) => repoText(r.state, r.repo))).toEqual([
+      { word: "In sync", tone: "ok" },
+      { word: "Local commits only", tone: "info" },
+      { word: "Push failing", tone: "bad", detail: PUSH_REASON },
+      {
+        word: "Push needs your login",
+        tone: "bad",
+        detail: "Run this in a terminal:",
+        command: "git -C acme/pushlogin push",
+      },
+      {
+        word: "Fetch failing",
+        tone: "bad",
+        detail: "network unreachable. You don't see changes from your other machine.",
+      },
+      {
+        word: "Fetch needs your login",
+        tone: "bad",
+        detail: "Run this in a terminal:",
+        command: "git -C acme/fetchlogin fetch",
+      },
+      {
+        word: "Not on the board",
+        tone: "warn",
+        detail: "Bind a GitHub login: pernix repo login acme/nologin",
+      },
+      { word: "Skipped: not a git repo", tone: "muted" },
+      { word: "Can't read this repo", tone: "bad", detail: "index.json is not valid JSON" },
+    ]);
+  });
+});
+
+describe("ciText", () => {
+  test("every CiRecState (CL28)", () => {
+    const words: Record<CiRecState, string> = {
+      polling: "checking",
+      offline: "GitHub not reachable",
+      "rate-limited": "paused by GitHub until 14:55",
+      "auth-failed": "can't sign in",
+      "gh-missing": "GitHub CLI missing",
+      "no-access": "some PRs not visible",
+      "bad-output": "unreadable answer from GitHub",
+    };
+    const until = new Date(2026, 10, 13, 14, 55).getTime();
+    for (const [state, word] of Object.entries(words))
+      expect(ciText(ciView(state as CiRecState, { until }), NOW)).toBe(
+        `CI ${word} · 4 items · last read 2 min ago · next in 30 s`,
+      );
+  });
+  test("never read, no next poll, one item, rate limit without an end", () => {
+    expect(ciText(ciView("rate-limited", { lastOk: null, next: null, items: 1 }), NOW)).toBe(
+      "CI paused by GitHub · 1 item · last read never",
+    );
+  });
+});
+
+describe("orcaText", () => {
+  const o = (state: SystemStatus["orca"]["state"]) =>
+    orcaText({ ...systemHealthy.orca, state }, NOW);
+  test("connected and degraded read as Connected, socket answering (CL30, CL31)", () => {
+    for (const s of [ORCA_STATES.connected, ORCA_STATES.degraded]) {
+      const t = o(s);
+      expect(t.word).toBe("Connected");
+      expect(t.caption).toBeUndefined();
+      expect(t.socket.v).toBe("Answering");
+      expect(t.read.k).toBe("Last read");
+      expect(t.terminals).toBe("14");
+    }
+    expect(o(ORCA_STATES.connected).read.v).toBe("1 s ago");
+  });
+  test("unsupported needs an update and names the version", () => {
+    const t = o(ORCA_STATES.unsupported);
+    expect(t.word).toBe("Needs an update");
+    expect(t.caption).toBe(
+      "Orca 0.9.0 lacks what Pernix reads. Update Orca; the board and the CLI keep working.",
+    );
+    expect(t.read).toEqual({ k: "Last good read", v: "0 s ago" });
+    expect(o({ unsupported: { appVersion: null, reasons: [] } }).caption).toMatch(/^Orca lacks/);
+  });
+  test("unavailable: not reachable, no answer since HH:MM, terminals unknown", () => {
+    const t = o(ORCA_STATES.unavailable);
+    expect(t.word).toBe("Not reachable");
+    expect(t.socket.v).toBe("No answer since 14:31");
+    expect(t.terminals).toBe("Unknown");
+    expect(
+      orcaText({ ...systemHealthy.orca, state: ORCA_STATES.unavailable, lastGoodRead: null }, NOW)
+        .read.v,
+    ).toBe("Never");
+  });
+});
+
+describe("sections", () => {
+  test("12 Healthy cards", () => {
+    const [d, o, s] = sections(systemHealthy, NOW);
+    expect(d.word).toBe("Healthy");
+    expect(d.rows.map((r) => [r.k, r.v])).toEqual([
+      ["Version", "0.1.0 · 3f9a01c"],
+      ["Up since", expect.stringMatching(/^\d+ [A-Z][a-z]{2} \d\d:\d\d · 3 d 4 h$/)],
+      ["Web UI", "127.0.0.1:4417"],
+      ["CLI socket", "/scratch/pernixd.sock"],
+      ["Starts at login", "Yes · launchd"],
+    ]);
+    expect(o.rows.map((r) => r.k)).toEqual([
+      "Runtime socket",
+      "Last read",
+      "Terminals",
+      "Projects",
+    ]);
+    expect(s.word).toBe("Up to date");
+    expect(s.rows.map((r) => r.v)).toEqual([
+      "2 of 3 · 1 skipped",
+      "40 s ago",
+      "3 min ago",
+      "0 commits",
+      "octo, octo-work",
+    ]);
+  });
+  test("failing repos count on the Sync card; Orca down reads from the last read", () => {
+    const all = { ...systemAll, orca: { ...systemAll.orca, state: ORCA_STATES.unavailable } };
+    const [, o, s] = sections(all, NOW);
+    expect(s.word).toBe("5 repos failing");
+    expect(s.rows[3].v).toBe("7 commits");
+    expect(o.rows.find((r) => r.k === "Projects")?.v).toBe("3 · from the last read");
+  });
+  test("starts at login per service manager (CL32)", () => {
+    const at = (startsAtLogin: SystemStatus["daemon"]["startsAtLogin"]) =>
+      sections({ ...systemHealthy, daemon: { ...systemHealthy.daemon, startsAtLogin } }, NOW)[0]
+        .rows[4].v;
+    expect(at(null)).toBe("No");
+    expect(at({ manager: "systemd", crashRestart: true })).toBe("Yes · systemd");
+    expect(at({ manager: "task-scheduler", crashRestart: true })).toBe("Yes · Task Scheduler");
+    expect(at({ manager: "run-key", crashRestart: false })).toBe("Yes · at sign-in");
+  });
+  test("Agent list row only when degraded, daemon reason verbatim, never a mode name (CL5)", () => {
+    const rows = (source: MatrixSource) =>
+      sections(
+        { ...systemHealthy, agents: { source, readAt: NOW, reason: "orca agents: exit 2" } },
+        NOW,
+      )[1].rows;
+    expect(rows("orca").some((r) => r.k === "Agent list")).toBe(false);
+    expect(sections({ ...systemHealthy, agents: undefined }, NOW)[1].rows).toHaveLength(4);
+    for (const m of ["agents-only", "stale", "unavailable"] as const) {
+      const row = rows(m).find((r) => r.k === "Agent list");
+      expect(row?.sub).toMatch(/Details: orca agents: exit 2$/);
+      expect(`${row?.v} ${row?.sub}`).not.toMatch(/\b(agents-only|stale|unavailable)\b/);
+    }
+  });
+  test("the CL5 copy matches the pickers' notice for every source", () => {
+    for (const m of MODES)
+      for (const reason of [null, "why"])
+        expect(notice(m, reason)).toEqual(matrixNotice(m, reason));
+  });
+});
+
+test("repoCells: project name, missing values, CI line", () => {
+  const c = repoCells(REPO_STATES[7], systemAll, NOW);
+  expect(c).toMatchObject({ project: "—", user: "—", push: "Not pushed", fetch: "—", ci: null });
+  expect(repoCells(REPO_STATES[0], systemAll, NOW)).toMatchObject({
+    project: "Core Platform",
+    push: "40 s ago",
+    ci: "CI checking · 4 items · last read 2 min ago · next in 30 s",
+  });
+  expect(repoCells(REPO_STATES[0], { ...systemAll, projects: undefined }, NOW).project).toBe(
+    "pernix",
+  );
+});
+
+test("ciBanners: one per command for auth-failed / gh-missing, repos listed (CL29)", () => {
+  expect(ciBanners(systemAll.repos)).toEqual([
+    { title: "CI checks can't be read for acme/pushlogin, acme/fetch", command: SYS_COMMAND },
+  ]);
+  const other = {
+    ...REPO_STATES[0],
+    repo: "x",
+    name: "x",
+    ci: ciView("gh-missing", { command: "brew install gh" }),
+  };
+  expect(ciBanners([...systemAll.repos, other]).map((b) => b.command)).toEqual([
+    SYS_COMMAND,
+    "brew install gh",
+  ]);
+  expect(ciBanners(systemHealthy.repos)).toEqual([]);
+});
+
+test("limitValue: 1..=99 whole numbers only (R7.2, CL17)", () => {
+  expect(limitValue("0")).toBeNull();
+  expect(limitValue("1")).toBe(1);
+  expect(limitValue("99")).toBe(99);
+  expect(limitValue("100")).toBeNull();
+  expect(limitValue("1.5")).toBeNull();
+  expect(limitValue("")).toBeNull();
+  expect(limitValue("07")).toBe(7);
+  expect(limitValue(" 5")).toBeNull();
+  expect(LIMIT_ERROR).toBe("Enter a whole number from 1 to 99.");
+});
+
+describe("reportText", () => {
+  const t = reportText(
+    { ...systemAll, agents: { source: "stale", readAt: NOW, reason: "orca agents: exit 2" } },
+    NOW,
+  );
+  test("holds the shown values", () => {
+    for (const s of [
+      "Daemon: Healthy",
+      "Version: 0.1.0 · 3f9a01c",
+      "Orca: Connected",
+      "Sync: 5 repos failing",
+      "In progress: 3 of 5 items",
+      "Repos (9)",
+      PUSH_REASON,
+      "Agent list: Showing the agent list from the last Orca read",
+      "CI checking · 4 items",
+      "git -C acme/pushlogin push",
+    ])
+      expect(t).toContain(s);
+  });
+  test("holds no token, cookie, session, install dir, journal damage, web state or repo path", () => {
+    expect(t).not.toMatch(/[A-Za-z0-9_-]{32,}/);
+    expect(t).not.toMatch(/cookie|session|token|pernix_session/i);
+    expect(t).not.toContain("/scratch/orca-install");
+    expect(t).not.toContain("/scratch/clones");
+    expect(t).not.toContain("embedded");
+    expect(t).not.toContain("4096");
+    expect(t).not.toMatch(/\b(agents-only|stale)\b/);
+  });
+});
