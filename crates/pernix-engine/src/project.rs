@@ -487,15 +487,24 @@ impl Core {
             .iter()
             .position(|s| *s.orca_id == *req.repo.as_str())
             .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
-        if self.repos[slot].repo.is_none() {
+        // A repo Orca maps to another key is refused; one with no Orca project is the D10 fallback.
+        if project_of(&self.orca_projects, &self.repos[slot].orca_id)
+            .is_some_and(|k| k != key.as_str())
+        {
+            return Err(CoreError::BadRequest("project"));
+        }
+        // The `members` predicate: open, writable, readable (D1, D16).
+        if !self.repos[slot]
+            .repo
+            .as_ref()
+            .is_some_and(Repo::is_writable)
+            || self.projects[slot].unreadable.is_some()
+        {
             return Err(CoreError::Unavailable("repo"));
         }
         let mut members = self.members(key);
-        if !members.contains(&slot) && self.projects[slot].unreadable.is_none() {
+        if !members.contains(&slot) {
             members.push(slot);
-        }
-        if members.is_empty() {
-            return Err(CoreError::Unavailable("project repo"));
         }
         // A dry run writes nothing, repair included (D10).
         if !req.dry_run {

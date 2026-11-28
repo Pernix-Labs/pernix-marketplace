@@ -1395,3 +1395,57 @@ fn project_dry_run_two_members_writes_nothing() {
     }
     assert_eq!(files(&core), before);
 }
+
+fn alpha_snap() -> Arc<pernix_orca::Snapshot> {
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "alpha".into(),
+        repo_ids: Box::new([ORCA_ID.into()]),
+    }]
+    .into();
+    Arc::new(snap)
+}
+
+fn migrate_as(core: &mut Core, key: &str, dry: bool) -> Result<ProjectMigrateResult, CoreError> {
+    let req = ProjectMigrateRequest {
+        repo: parse_repo_key(ORCA_ID).unwrap(),
+        dry_run: dry,
+        part: ruling_part("Keyed.", 1),
+    };
+    core.project_migrate(&parse_project_key(key).unwrap(), &req)
+}
+
+/// F10, D10: a repo Orca maps to another project is refused `project`; its own key writes.
+#[test]
+fn project_migrate_key_must_match_repo() {
+    let mut w = world();
+    w.core.observe_projects(&alpha_snap());
+    for dry in [true, false] {
+        let e = migrate_as(&mut w.core, "typo", dry).unwrap_err();
+        assert!(matches!(e, CoreError::BadRequest("project")), "{e:?}");
+    }
+    assert!(w.project_file().is_empty());
+    let r = migrate_as(&mut w.core, "alpha", false).unwrap();
+    assert_eq!(r.result, MigrateStatus::Created);
+}
+
+/// F10, D1: a repo with a newer schema is no write member: migrate is refused, nothing written.
+#[test]
+fn project_migrate_schema_too_new_repo_refused() {
+    let w = world();
+    let data = w.core.slots()[0]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    std::fs::write(data.join("pernix.toml"), "schema = 2\n").unwrap();
+    drop(w.core);
+    let mut core = open(&w.s, &w.main);
+    for dry in [true, false] {
+        let e = migrate_as(&mut core, "alpha", dry).unwrap_err();
+        assert!(matches!(e, CoreError::Unavailable("repo")), "{e:?}");
+    }
+    assert!(!data.join("alice/project/events.jsonl").exists());
+}
