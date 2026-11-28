@@ -251,7 +251,7 @@ struct State {
             u8,
             Option<[u8; 5]>,
             Option<Millis>,
-            Option<(bool, u8, Option<Box<str>>, Millis, ContentHash)>,
+            Option<(u8, u8, Option<Box<str>>, Millis, ContentHash)>,
             Option<[u8; 5]>,
         )>,
     >,
@@ -300,7 +300,7 @@ fn state() -> impl Strategy<Value = State> {
         proptest::option::of(raw()),
         proptest::option::of(ms()),
         proptest::option::of((
-            any::<bool>(),
+            any::<u8>(),
             any::<u8>(),
             proptest::option::of(text()),
             ms(),
@@ -728,12 +728,17 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                     current: cur.map(id5),
                     submitted_at: sub,
                     approval: ap.map(|(f, via, quote, at, hash)| Approval {
-                        by: if f {
-                            Approver::Foreman
-                        } else {
-                            Approver::Human
-                        },
-                        via: pick(&[Via::Ui, Via::Cli, Via::Verbal, Via::AutoApprove], via),
+                        by: pick(&[Approver::Human, Approver::Foreman, Approver::System], f),
+                        via: pick(
+                            &[
+                                Via::Ui,
+                                Via::Cli,
+                                Via::Verbal,
+                                Via::AutoApprove,
+                                Via::Migrated,
+                            ],
+                            via,
+                        ),
                         quote,
                         at,
                         hash,
@@ -1225,7 +1230,13 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
                 .and_then(|c| item.attachments.iter().find(|a| a.id == c))
                 .filter(|_| !q.is_multiple_of(4))
                 .map_or(ContentHash([q % 4; 32]), |a| a.hash),
-            via: [Via::Ui, Via::Cli, Via::Verbal, Via::AutoApprove][usize::from(r % 4)],
+            via: [
+                Via::Ui,
+                Via::Cli,
+                Via::Verbal,
+                Via::AutoApprove,
+                Via::Migrated,
+            ][usize::from(r % 5)],
             quote: ropt(s),
         },
         19 => C::AddNote {

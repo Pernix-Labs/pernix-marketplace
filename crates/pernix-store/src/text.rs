@@ -233,12 +233,14 @@ names!(DocGate, doc_gate_name, parse_doc_gate, DOC_GATE {
 names!(Approver, approver_name, parse_approver, APPROVER {
     [Approver::Human] "human",
     [Approver::Foreman] "foreman",
+    [Approver::System] "system",
 });
 names!(Via, via_name, parse_via, VIA {
     [Via::Ui] "ui",
     [Via::Cli] "cli",
     [Via::Verbal] "verbal",
     [Via::AutoApprove] "auto-approve",
+    [Via::Migrated] "migrated",
 });
 names!(Verdict, verdict_name, parse_verdict, VERDICT {
     [Verdict::Pass] "pass",

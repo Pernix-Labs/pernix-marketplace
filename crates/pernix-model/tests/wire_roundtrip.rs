@@ -1600,3 +1600,102 @@ fn effort_open_value() {
     }
     assert!(serde_json::from_str::<Effort>("1").is_err());
 }
+
+/// migrate D1/D3: the two new members and every Migrate* body round trip with their wire names.
+#[test]
+fn migrate_wire_round_trip() {
+    roundtrip!(Approver, Approver::System);
+    roundtrip!(Via, Via::Migrated);
+    assert_eq!(
+        serde_json::to_string(&(Approver::System, Via::Migrated)).unwrap(),
+        r#"["system","migrated"]"#
+    );
+    let file = |n: &str| MigrateFile {
+        name: n.into(),
+        text: TRICKY.into(),
+    };
+    let doc = MigrateDoc {
+        file: file("requirements.md"),
+        gate: DocGate::Approved,
+        created_at: Some(Millis(1)),
+        updated_at: Some(Millis(2)),
+        approved_at: None,
+    };
+    for outcome in [
+        None,
+        Some(MigrateOutcome::Merged),
+        Some(MigrateOutcome::Report),
+        Some(MigrateOutcome::Dropped),
+        Some(MigrateOutcome::Superseded("spec:b".into())),
+    ] {
+        let req = MigrateRequest {
+            repo: text::parse_repo_key("r").unwrap(),
+            project: text::parse_project_key("p").unwrap(),
+            dry_run: true,
+            item: MigrateItem {
+                source: "spec:a".into(),
+                also: Box::new(["plan:P1".into()]),
+                origin: "docs/specs/a/requirements.md:1".into(),
+                ty: ItemType::Spec,
+                created_status: Status::Draft,
+                status: Status::Done,
+                human_go: true,
+                assignee: Assignee::Human,
+                title: TRICKY.into(),
+                description: TRICKY.into(),
+                outcome,
+                created: Some(Millis(1)),
+                ended: None,
+                docs: [Some(doc.clone()), None, None],
+                files: Box::new([file("journal.md")]),
+            },
+        };
+        has(
+            &req,
+            &[
+                "\"dryRun\":true",
+                "\"createdStatus\":\"draft\"",
+                "\"humanGo\":true",
+            ],
+        );
+        roundtrip!(MigrateRequest, req);
+    }
+    let v = serde_json::to_value(MigrateOutcome::Superseded("spec:b".into())).unwrap();
+    assert_eq!(v, serde_json::json!({"superseded": "spec:b"}));
+    has(
+        &doc,
+        &[
+            "\"gate\":\"approved\"",
+            "\"createdAt\"",
+            "\"updatedAt\"",
+            "\"approvedAt\":null",
+        ],
+    );
+    for result in [
+        MigrateStatus::Created,
+        MigrateStatus::Existing,
+        MigrateStatus::Changed,
+        MigrateStatus::Collision,
+    ] {
+        roundtrip!(
+            MigrateResult,
+            MigrateResult {
+                id: item(),
+                result,
+                warnings: Box::new([TRICKY.into()]),
+            }
+        );
+    }
+    assert_eq!(
+        serde_json::to_string(&MigrateResult {
+            id: item(),
+            result: MigrateStatus::Collision,
+            warnings: Box::new([]),
+        })
+        .unwrap(),
+        format!(
+            r#"{{"id":"{}","result":"collision","warnings":[]}}"#,
+            item()
+        )
+    );
+}

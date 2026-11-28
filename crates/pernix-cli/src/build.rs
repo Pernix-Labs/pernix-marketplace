@@ -1690,6 +1690,9 @@ mod tests {
         assert_eq!(via(&plan_of(&v, &claimed).unwrap()), "auto-approve");
         v[5] = "ui";
         assert!(plan_of(&v, &claimed).is_err());
+        // migrate D1: `migrated` parses but is never sent from a client.
+        v[5] = "migrated";
+        assert!(plan_of(&v, &claimed).is_err());
     }
 
     #[test]
