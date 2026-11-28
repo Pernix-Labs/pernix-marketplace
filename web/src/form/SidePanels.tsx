@@ -338,7 +338,9 @@ export function SidePanels(
             <Radio
               label={fieldKeyLabel("autoMerge")}
               helper={merge.error ?? merge.helper}
-              options={mergeOptions(known ?? read)}
+              options={mergeOptions(
+                view && !view.autoMergeSetting ? undefined : (known ?? read ?? null),
+              )}
               value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
               invalid={!!merge.error}
               readOnly={merge.readOnly}

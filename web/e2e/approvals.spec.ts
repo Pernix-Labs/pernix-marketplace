@@ -22,13 +22,21 @@ async function signIn(page: Page, fake: Fake, path = `/items/${SPEC}`) {
   await page.goto(path);
 }
 
-const trigger = (page: Page) => page.locator(".px-approvals__anchor > button").first();
+const trigger = (page: Page) =>
+  page
+    .locator(".px-kv")
+    .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
+    .getByRole("button");
 // The styled checkbox input is hidden; the human taps its label.
 const pick = async (scope: Page | Locator, name: string) => {
   await scope.locator("label.px-check", { hasText: name }).click();
   await expect(scope.getByRole("checkbox", { name })).toBeChecked();
 };
-const autoMerge = (page: Page) => page.locator(".px-approvals__anchor > button").nth(1);
+const autoMerge = (page: Page) =>
+  page
+    .locator(".px-kv")
+    .filter({ has: page.locator("dt", { hasText: /^Auto Merge$/ }) })
+    .getByRole("button");
 const chooseMerge = async (page: Page, mobile: boolean, name: string) => {
   await autoMerge(page).click();
   if (!mobile)

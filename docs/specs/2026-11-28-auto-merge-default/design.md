@@ -14,13 +14,13 @@ approvedAt: 2026-11-28T12:04:33Z
 
 Stored `Item.auto_merge` becomes `Option<bool>` (`None` = Use default). One daemon-global default lives in `<data>/settings.json` beside `inProgressLimit`. One function resolves `own ?? default` (Spec only); every rule, view and CLI read uses it. `ItemView.autoMerge` stays `bool`. UI listener alone gets the own value and default (`autoMergeSetting`). Default change: H only, log line, `changedAt`/`changedBy` in the file, rederive of non-terminal Spec items, one UI-only `resync` frame. No item file written.
 
-Existing items convert once per item (D3): stored `false` without an `auto-merge` history event on a non-terminal Spec can only be a legacy never-set item and loads as unset. The item's first save by the new daemon drops the key, so the decision is durable. Explicit values the new daemon writes always carry an event (D4). Items set to Use default are the only ones an older daemon on another clone cannot read; unconverted items and explicit On/Off stay readable by it.
+Existing items convert once per item (D3): stored `false` without an `auto-merge` history event on a non-terminal Spec can only be a legacy never-set item and loads as unset. The item's first save by the new daemon drops the key, so the decision is durable. Explicit values the new daemon writes always carry an event (D4). Every Spec item without an own value that the new daemon writes (created without a value, set to Use default, type-edited to Spec, migrated, and legacy open Specs after their first new-daemon save) is unreadable by an older daemon on another clone (read-side only, R9 probe c5faa6c). One-Offs (always `autoMerge: false`, foreman msg_69d1b9de0bd7) and Specs with an own value stay readable. Upgrade `pernix` and `pernixd` together on every clone.
 
 Base: main `9e28699` + 06ae150 (spec docs only).
 
 ## Design decisions
 
-- **D1 Stored forms in `item.md` (foreman msg_54a981d7c1ce, O2).** No key = unset (same as `branch`, `head`, `outcome`), `autoMerge: true`, `autoMerge: false`. `canonical()` in `crates/pernix-store/src/frontmatter.rs` unchanged. A stored `false` is Off when an `auto-merge` history event backs it (D3).
+- **D1 Stored forms in `item.md` (foreman msg_54a981d7c1ce, O2).** No key = unset (same as `branch`, `head`, `outcome`), `autoMerge: true`, `autoMerge: false`. Only a Spec item without an own value writes no key; a One-Off always writes `autoMerge: false` (foreman msg_69d1b9de0bd7, review r1 F5). `canonical()` in `crates/pernix-store/src/frontmatter.rs` unchanged. A stored `false` is Off when an `auto-merge` history event backs it (D3).
 - **D2 History `auto-merge` from/to = `true|false|null`.** `Op::AutoMerge { from: Option<bool>, to: Option<bool> }`. Legacy lines (`bool`) parse unchanged.
 - **D3 Legacy rule decided once per item.** Read map: no key -> `None`; `true` -> `Some(true)`; `false` -> `None` when the item is a non-terminal Spec with no `auto-merge` history event (R8.1), else `Some(false)` (R8.2: sealed/terminal and One-Off keep it). Depends on D4: every explicit value the new daemon writes (create with a value, `SetAutoMerge`) carries an `auto-merge` event, so new-daemon Off always has its event, and `false` without event can only be a legacy never-set item. The item's first new-daemon save writes the decided value: never-set -> no key, Off -> `false` with its event. From then on the stored form plus its append-only history decide, and the answer cannot change. Pure function of the item's bytes: idempotent (R8.3), same answer on every clone, no marker, no eager rewrite. Sealed items never save again and their history is frozen, so the same rule gives the same answer each load.
   Cannot misfire after:
@@ -59,7 +59,7 @@ Base: main `9e28699` + 06ae150 (spec docs only).
 - **Store `item.md`**: key optional, values `true|false` (D1). `merge.rs` field diff compares raw map values: absent vs present = differs, as any field.
 - **Store `history.jsonl`**: `D::AutoMerge` fields `Option<bool>` (D2).
 - **Daemon data dir**: `<data>/settings.json` (D7).
-- **Wire**: `ItemView.auto_merge_setting?`, new routes `GET|PUT /api/settings/auto-merge`. `PROTOCOL` unchanged.
+- **Wire**: `ItemView.auto_merge_setting?`, new routes `GET|PUT /api/settings/auto-merge`. `PROTOCOL` 3 -> 4 (requirements DV3).
 
 ## Architecture
 
@@ -158,7 +158,7 @@ Resolution path: store load (`Option<bool>`, legacy mapped) -> `Item::auto_merge
 ```
 autoMerge: true     # own On
 autoMerge: false    # own Off when an auto-merge event backs it, else D3 map
-(no key)            # Use default
+(no key)            # Use default; Spec only, a One-Off always writes false
 ```
 
 ### History line
@@ -187,8 +187,8 @@ CreateItem.autoMerge?: boolean | null
 2. **Bad PUT body:** `BadRequest("on")`, nothing written.
 3. **`settings.json` write fails:** `Store(Io { path })`, value unchanged, card shows failure toast, old value kept (R6.2).
 4. **`autoMergeDefault` unreadable at start:** default off, log line, file unchanged (R2.5). Whole file not JSON: limit's existing rename rule (DQ1).
-5. **Older daemon fetches tri-state items:** read-side only (D13a) or `SchemaTooNew` (D13b). Unconverted legacy items and explicit On/Off stay readable by it; only items set to Use default (no key) and tri-state history lines are not (D3).
-6. **Older daemon answers newer web/CLI:** no `autoMergeSetting` -> web shows On/Off from `autoMerge`; settings routes 404 -> card shows "Update pernixd to set the Auto Merge default"; CLI exits with the existing unknown-route error.
+5. **Older daemon fetches tri-state items:** read-side only (D13a, R9 probe c5faa6c). Unreadable by it: every Spec item without an own value the new daemon writes (created without a value, set to Use default, type-edited to Spec, migrated, legacy open Specs after their first new-daemon save) and tri-state history lines (D3). Readable: One-Offs (always `autoMerge: false`) and Specs with an own value.
+6. **Older daemon answers newer web/CLI:** no `autoMergeSetting` -> web shows On/Off from `autoMerge`; item menu and edit form offer On and Off only (no Use default, which that daemon refuses); settings routes 404 -> card shows "Update pernixd to set the Auto Merge default". A CLI and daemon of different versions refuse at `/healthz` with `pernix: protocol mismatch: daemon <d>, cli <c>` (`PROTOCOL` 4, requirements DV3).
 7. **Downgrade after a default was set (stated limit, no code):** older daemon ignores `autoMergeDefault`; if the file lacks `inProgressLimit` it renames it `.bad-<ms>` (DQ5); if it saves the in-progress limit it writes `{"inProgressLimit":n}` only and drops `autoMergeDefault` (`crates/pernix-engine/src/limit.rs` `save`). After re-upgrade the default reads off until the human sets it again.
 
 ## Stated limits (for closeout)

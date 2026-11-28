@@ -21,8 +21,8 @@ export const ROUTE_BUDGET = 53248;
 export const ROUTE_CAPS = {
   "/board": 41222,
   "/items/:id": 60801,
-  "/items/new": 64527,
-  "/items/:id/edit": 64527,
+  "/items/new": 64538,
+  "/items/:id/edit": 64538,
   "/items/:id/threads": 67475,
   "/items/:id/threads+compose": 72276,
   "/items/:id+stage": 65361,
@@ -36,7 +36,7 @@ export const ROUTE_CAPS = {
   "/items/:id/assignments": 65920,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 23635,
+  "src/form/FormPage.tsx": 23645,
   "src/item/ItemPage.tsx": 17333,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
