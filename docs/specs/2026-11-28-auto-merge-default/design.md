@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-28T11:57:13Z
-updatedAt: 2026-11-28T15:48:57Z
+updatedAt: 2026-11-28T16:09:51Z
 approvedAt: 2026-11-28T12:04:33Z
 ---
 
@@ -127,7 +127,7 @@ Resolution path: store load (`Option<bool>`, legacy mapped) -> `Item::auto_merge
   - `pub fn set_auto_merge_default(&mut self, on: bool, actor: &Actor, channel: Channel) -> Result<AutoMergeDefault, CoreError>`: non-H -> `HumanOnly { action: SetAutoMerge }`; save then swap; log `pernixd: settings auto-merge-default <old> -> <new> by human (<channel>)`; swap `Derived.other` with `Derived.flags` on unset Specs (no item read, D10); raise the resync watermark so a UI cursor below it gets `Resync` on reconnect (G3); `self.log.resync()`. Refusal or write error changes nothing (R2.3).
   - `item_view(.., channel)`; `Core::item(.., channel)`; `write_applied` passes `ctx.channel`. `auto_merge: item.auto_merge_resolved(d)`, `auto_merge_setting: (channel == Ui && spec).then(..)`.
   - `IndexBoard`/`SnapBoard` built with `auto_merge_default`.
-- `events.rs`: `pub fn resync(&self)` sends `Ev { pos: self.next, frame: RESYNC_FRAME, audience: All }` on `tx` only: no ring entry, `next` unchanged (D10). `RESYNC_FRAME` moves here from `crates/pernix-api/src/sse.rs`, which imports it. `sse::forward` passes it like any `All` frame (checked: no pos use on live frames).
+- `events.rs`: `pub fn resync(&mut self)` records the resync watermark (`self.resynced = self.next`), then sends `Ev { pos: self.next, frame: RESYNC_FRAME, audience: All }` on `tx` only: no ring entry, `next` unchanged (D10). `since()` returns `Since::Resync` for any cursor `pos < self.resynced` (G3). `RESYNC_FRAME` moves here from `crates/pernix-api/src/sse.rs`, which imports it. `sse::forward` passes it like any `All` frame (checked: no pos use on live frames).
 - `migrate.rs`: `auto_merge: (!spec).then_some(false)`: migrated Specs are unset and follow the default (resolved value unchanged while default off), One-Offs store `Some(false)` (F5).
 
 ### C5 API (`crates/pernix-api`)
