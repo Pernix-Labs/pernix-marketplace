@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-28T18:18:27Z
-updatedAt: 2026-11-28T22:32:04Z
+updatedAt: 2026-11-28T22:42:17Z
 approvedAt: 2026-11-28T18:21:31Z
 completedAt: 2026-11-28T22:32:04Z
 ---
@@ -33,7 +33,7 @@ stop and ask if free disk < 8 GiB or battery < 30 %; no new dependency;
 when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/node/corepack (never write there; pnpm store and cache in the mktemp scratch dir; checksum pnpm.mjs before and after and report both), fallback corepack with COREPACK_HOME in the scratch dir; never npm or npx, never a package-lock.json; check-pm test stays green; never touch ~/Library/Caches; check a target is not a symlink before writing.
 -->
 
-- [ ] 1 R6.1 older-daemon probe on base store code (D14)
+- [x] 1 R6.1 older-daemon probe on base store code (D14)
   - Files: crates/pernix-store/tests/sync.rs, crates/pernix-store/tests/fixtures/project/events.jsonl
   - Agent: any
   - Verify: standard
@@ -52,7 +52,7 @@ when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/n
   - Report: the worker_done body states PASS or FAIL per case. On FAIL, do not change store code: report and stop (R6.2, `SCHEMA` 2 then needs a design amendment).
   - Safety: S (scratch HOME, env scrubbed of CLAUDE_CONFIG_DIR and ORCA_*, fakes only, no live orca/gh/claude/agy/opencode, loopback ephemeral ports, hard timeouts, shared CARGO_TARGET_DIR $HOME/orca/workspaces/pernix-marketplace/.cargo-target/project-store, ~/.cargo/bin on PATH, no writes outside worktree and mktemp scratch, no #[ignore], no co-author lines, stop if disk < 8 GiB).
 
-- [ ] 2 Model, rules, wire types, single gen-ts, web text arms (D3, D4, D7, D8, D11, D12 wire, D15, D17, DQ1)
+- [x] 2 Model, rules, wire types, single gen-ts, web text arms (D3, D4, D7, D8, D11, D12 wire, D15, D17, DQ1)
   - Deps: 1
   - Files: crates/pernix-model/src/id.rs, crates/pernix-model/src/project.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/src/command.rs, crates/pernix-model/src/dag.rs, crates/pernix-model/src/error.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/fixtures/, crates/pernix-rules/src/project.rs, crates/pernix-rules/src/lib.rs, crates/pernix-rules/tests/project.rs, crates/pernix-engine/src/status.rs, crates/pernix-engine/src/core.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/spec.rs, web/src/api/, web/src/text/rules.ts, web/src/text/rules.test.ts, web/scripts/check-size.mjs, web/scripts/check-size.test.mjs
   - Agent: any
@@ -89,7 +89,7 @@ when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/n
   - Report: the worker_done body gives the entry bytes before and after, and the cap (unchanged or new value).
   - Safety: S (scratch HOME, env scrubbed of CLAUDE_CONFIG_DIR and ORCA_*, fakes only, no live orca/gh/claude/agy/opencode, loopback ephemeral ports, hard timeouts, shared CARGO_TARGET_DIR $HOME/orca/workspaces/pernix-marketplace/.cargo-target/project-store, ~/.cargo/bin on PATH, no writes outside worktree and mktemp scratch, no #[ignore], no co-author lines, stop if disk < 8 GiB). pnpm (binding): when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/node/corepack (never write there; pnpm store and cache in the mktemp scratch dir; checksum pnpm.mjs before and after and report both), fallback corepack with COREPACK_HOME in the scratch dir; never npm or npx, never a package-lock.json; check-pm test stays green; never touch ~/Library/Caches; check a target is not a symlink before writing. Generated types commit (standards): at most 8 new generated web/src/api/*.ts files in the commit; [comment-verbosity-ok] only when every counted comment line is a generator header; if a commit is refused, stop and ask, never work around.
 
-- [ ] 3 Store project file: load, append, merge (D2, D16 store part)
+- [x] 3 Store project file: load, append, merge (D2, D16 store part)
   - Deps: 2
   - Files: crates/pernix-store/src/project.rs, crates/pernix-store/src/layout.rs, crates/pernix-store/src/lib.rs, crates/pernix-store/src/repo.rs, crates/pernix-store/src/error.rs, crates/pernix-store/tests/project.rs
   - Agent: any
@@ -107,7 +107,7 @@ when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/n
   - Acceptance (`crates/pernix-store/tests/project.rs`): R5.2 `project_file_round_trip_bytes`; R5.3 `two_clones_rulings_context_union`; R5.4 `two_clones_charter_no_quarantine`; R5.8 `paths_carry_no_project_key`. Also `older_store_keeps_project_files_read_only` and `cargo test -p pernix-store` green.
   - Safety: S (scratch HOME, env scrubbed of CLAUDE_CONFIG_DIR and ORCA_*, fakes only, no live orca/gh/claude/agy/opencode, loopback ephemeral ports, hard timeouts, shared CARGO_TARGET_DIR $HOME/orca/workspaces/pernix-marketplace/.cargo-target/project-store, ~/.cargo/bin on PATH, no writes outside worktree and mktemp scratch, no #[ignore], no co-author lines, stop if disk < 8 GiB). Concurrency (runs beside task 5 on the one shared CARGO_TARGET_DIR): a test failing only under concurrent load is rerun alone once and named in the worker_done body; never a second target dir.
 
-- [ ] 4 Engine projects: fold, fan-out, repair, idempotency, views, frame, migrate engine (D1, D4-D6, D10 engine, D13, D16)
+- [x] 4 Engine projects: fold, fan-out, repair, idempotency, views, frame, migrate engine (D1, D4-D6, D10 engine, D13, D16)
   - Deps: 3, 5
   - Files: crates/pernix-engine/src/project.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/status.rs, crates/pernix-engine/tests/project.rs, crates/pernix-engine/tests/migrate.rs
   - Agent: any
@@ -136,7 +136,7 @@ when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/n
     - `cargo test -p pernix-engine` green.
   - Safety: S (scratch HOME, env scrubbed of CLAUDE_CONFIG_DIR and ORCA_*, fakes only, no live orca/gh/claude/agy/opencode, loopback ephemeral ports, hard timeouts, shared CARGO_TARGET_DIR $HOME/orca/workspaces/pernix-marketplace/.cargo-target/project-store, ~/.cargo/bin on PATH, no writes outside worktree and mktemp scratch, no #[ignore], no co-author lines, stop if disk < 8 GiB).
 
-- [ ] 5 Read fields and DAG override from the UI listener (D11 tests, D12)
+- [x] 5 Read fields and DAG override from the UI listener (D11 tests, D12)
   - Deps: 2
   - Files: crates/pernix-orca/src/reader.rs, crates/pernix-engine/src/orca.rs, crates/pernix-engine/src/status.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/core.rs, crates/pernix-api/src/routes.rs, crates/pernix-daemon/src/main.rs, crates/pernix-daemon/tests/system.rs, crates/pernix-daemon/tests/commands.rs
   - Agent: any
@@ -158,7 +158,7 @@ when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/n
     - `cargo test -p pernix-orca -p pernix-engine -p pernix-daemon` green. Tripwire `crates/pernix-svc/tests/tripwire.rs` green.
   - Safety: S (scratch HOME, env scrubbed of CLAUDE_CONFIG_DIR and ORCA_*, fakes only, no live orca/gh/claude/agy/opencode, loopback ephemeral ports, hard timeouts, shared CARGO_TARGET_DIR $HOME/orca/workspaces/pernix-marketplace/.cargo-target/project-store, ~/.cargo/bin on PATH, no writes outside worktree and mktemp scratch, no #[ignore], no co-author lines, stop if disk < 8 GiB; rebuild fake-orca after cleaning pernix-orca). Concurrency (runs beside task 3 on the one shared CARGO_TARGET_DIR): a test failing only under concurrent load is rerun alone once and named in the worker_done body; never a second target dir.
 
-- [ ] 6 API project routes, CLI project verbs, parity (D1 wire key, D7, D8, D9, D13)
+- [x] 6 API project routes, CLI project verbs, parity (D1 wire key, D7, D8, D9, D13)
   - Deps: 4, 5
   - Files: crates/pernix-api/src/project.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/errors.rs, crates/pernix-daemon/tests/project.rs, crates/pernix-daemon/tests/support/, crates/pernix-daemon/tests/fixtures/, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/project.rs, crates/pernix-cli/src/lib.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/tests/project.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/system.rs, crates/pernix-cli/tests/commands.rs
   - Agent: any
@@ -185,7 +185,7 @@ when a task runs pnpm: read-only use of the cached pnpm 12.18.0 under ~/.cache/n
     - `cargo test --workspace` green. Tripwire green.
   - Safety: S (scratch HOME, env scrubbed of CLAUDE_CONFIG_DIR and ORCA_*, fakes only, no live orca/gh/claude/agy/opencode, loopback ephemeral ports, hard timeouts, shared CARGO_TARGET_DIR $HOME/orca/workspaces/pernix-marketplace/.cargo-target/project-store, ~/.cargo/bin on PATH, no writes outside worktree and mktemp scratch, no #[ignore], no co-author lines, stop if disk < 8 GiB; rebuild fake-orca after cleaning pernix-orca).
 
-- [ ] 7 Migrate plan.md charter and standing rulings (D10 CLI)
+- [x] 7 Migrate plan.md charter and standing rulings (D10 CLI)
   - Deps: 6
   - Files: crates/pernix-cli/src/migrate/plan.rs, crates/pernix-cli/src/migrate/mod.rs, crates/pernix-cli/src/migrate/report.rs, crates/pernix-cli/tests/migrate.rs, crates/pernix-cli/tests/migrate_parse.rs, crates/pernix-cli/tests/fixtures/
   - Agent: any

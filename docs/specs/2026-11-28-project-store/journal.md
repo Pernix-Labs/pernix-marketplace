@@ -71,3 +71,5 @@ run: run_2468c360b7c9
 - 2026-11-28T22:26:56Z note — coord 7 approved; review notes: no test for exit 40 after a project part write; HTML comments in rulings section dropped silently (R10.2 wording); stored charter starts with blank line; doc width nit migrate.rs:706
 - 2026-11-28T22:27:37Z note — all coords approved; closeout worker task_a0a3a4dc9a86 dispatched
 - 2026-11-28T22:32:04Z closeout — closeout.md + docs/architecture/project-store.md at db4d6d90; tasks.md completedAt 2026-11-28T22:32:04Z
+- 2026-11-28T22:32:30Z note — review round 1: independent assisted-review worker task_19a32f4f763a
+- 2026-11-28T22:42:50Z note — review 1: 0 blocking, 11 should-fix, 9 nit; fix F1-F8,F10,F11,F13-F17,F20(help/doc); record F12,F18,F19,F20 rest; F9: tasks.md boxes ticked by coordinator
