@@ -12,3 +12,39 @@ run: run_c33b6d6c2365
 - 2026-11-28T07:59:21Z note — design ruling folded (ctx_4de8dfa2087a); requirements.md amended in place per foreman msg_8438c29c296e (R5.7.2, R5.8, R5.10), stays approved; design status approved
 - 2026-11-28T08:02:05Z gate — ask gate_19ec4646e865 on task_da397b8ebd29 (status completed): approve tasks.md (6 tasks)
 - 2026-11-28T08:02:22Z gate — tasks approve (foreman msg_3800be0f5d8a): merge worktree tasks one at a time with build --check after each; assisted review before evidence run
+- 2026-11-28T08:02:29Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_c33b6d6c2365/dag-map.json)
+- 2026-11-28T08:03:00Z note — dispatched 1 (ctx_fd18421def4c, wt spec-1) and 3 (ctx_dc5733695842, wt spec-3)
+- 2026-11-28T08:03:37Z note — first dispatches of 1 and 3 based on main (no spec docs): stopped, disposed, worktrees abandoned; redispatched 1 (ctx_1b037273a351) and 3 (ctx_2a5df92ecf8c) with --base-branch avataraps/spec-plugin-skill
+- 2026-11-28T08:05:49Z worker_done — coord 1, sha dd21fdc, runCapture timeout + fail-open lines; golden regenerated; 228/228
+- 2026-11-28T08:05:49Z verify-minted — coord 1 round 1, task task_7e715138f2b5
+- 2026-11-28T08:06:02Z note — 1 merged dd21fdc, build --check clean; dispatched 2
+- 2026-11-28T08:09:00Z worker_done — coord 3, sha e365caa, pernix skill 5851 B, VERSION 0.0.3, 23 tests, 251/251
+- 2026-11-28T08:09:00Z verify-minted — coord 3 round 1, task task_827d853dd946
+- 2026-11-28T08:09:15Z note — 3 merged e365caa, build --check clean; dispatched 4 (ctx_f01a6d60c41c), source path sent by message
+- 2026-11-28T08:11:23Z worker_done — coord 2, sha 02db74e, C concern to check: segment test splits words only on / and \, so a .pernix inside a quoted substitution word ('rm "$(rm .pernix/a)"', 'cat "$(ls .pernix)"') names no segment and passes step 1 although the text names .pernix (Q1 ruling: check fires when the command text names a .pernix segment). Also DD5 path cut 146 not 150 (304>300 arithmetic).
+- 2026-11-28T08:11:24Z verify-minted — coord 2 round 1, task task_b8279e63436c
+- 2026-11-28T08:11:37Z note — 2 merged 02db74e; C probe: 'rm "$(rm .pernix/a)"' and 'echo "x $(rm -rf .pernix) y"' pass the guard (word split misses .pernix inside quoted substitution); flagged to verifier of 2
+- 2026-11-28T08:11:53Z worker_done — coord 4, sha aa30ae9, pernix-review copied, sha256 matched, 4 tests, R4.4 no exemptions; leftover diagnostic R4.4 loop in pernix-skill.test.mjs
+- 2026-11-28T08:11:53Z verify-minted — coord 4 round 1, task task_8c704bc7b31f
+- 2026-11-28T08:12:07Z note — 4 merged aa30ae9, build --check clean; dispatched 5
+- 2026-11-28T08:15:01Z rework-minted — coord 2 round 1, task task_0b2cdd62d628
+- 2026-11-28T08:15:17Z note — verify 2 REJECT (dq substitution bypass); rework 2 dispatched; design EH5 text fix and DD5 146-char cut go to closeout as record-only
+- 2026-11-28T08:16:25Z worker_done — coord 5, sha 7bb76a1, 15 adapter tests, 275/275; hang rows use exec sleep 5
+- 2026-11-28T08:16:25Z verify-minted — coord 5 round 1, task task_b4c23b3fc4f3
+- 2026-11-28T08:16:35Z note — 5 merged 7bb76a1, build --check clean; dispatched verify 1
+- 2026-11-28T08:17:08Z worker_done — coord 2, sha b1e9ba3, rework 1: split on [/\\s()`;|&<>], 5 deny rows added; design EH5 text fix pending at closeout
+- 2026-11-28T08:17:08Z verify-minted — coord 2 round 2, task task_f6cef91a4fec
+- 2026-11-28T08:17:17Z note — 2 rework merged b1e9ba3; dispatched verify 2 round 2
+- 2026-11-28T08:19:52Z verdict — coord 1 APPROVE
+- 2026-11-28T08:20:05Z rework-minted — coord 2 round 2, task task_955464b28c01
+- 2026-11-28T08:20:24Z note — verify 1 APPROVE; verify 2 round 2 REJECT (quote and = split chars); rework 2 round 2 dispatched; verify 3 dispatched
+- 2026-11-28T08:22:13Z worker_done — coord 2, sha 71dbb6a, rework 2: split class adds quotes and =, 5 deny rows; DD4 step 1 text fix pending at closeout
+- 2026-11-28T08:22:14Z verify-minted — coord 2 round 3, task task_b417e4af42e6
+- 2026-11-28T08:22:24Z note — 2 rework 2 merged 71dbb6a; dispatched verify 2 round 3
+- 2026-11-28T08:23:33Z verdict — coord 3 APPROVE
+- 2026-11-28T08:24:23Z verdict — coord 2 APPROVE
+- 2026-11-28T08:24:26Z note — verify 3 APPROVE; verify 2 round 3 APPROVE (note: rm $'.pernix/a' passes, seat-belt limit for closeout); dispatched verify 4, verify 5
+- 2026-11-28T08:25:34Z verdict — coord 4 APPROVE
+- 2026-11-28T08:25:34Z note — verify 4 APPROVE (note: duplicate diagnostic R4.4 loop at pernix-skill.test.mjs:199-202)
+- 2026-11-28T08:26:11Z verdict — coord 5 APPROVE
+- 2026-11-28T08:26:11Z note — verify 5 APPROVE (nits: fail-open rows do not check 'failing open' text; bash deny rows do not assert empty stderr)
