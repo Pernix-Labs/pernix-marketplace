@@ -127,35 +127,7 @@ impl World {
     /// One item in Draft over a repo with Orca remote `remote`.
     fn item(&self, remote: Option<&str>) -> (Core, ItemId) {
         let mut core = self.open(&self.s.repo("r"), remote, "data");
-        let c = CreateItem {
-            ty: ItemType::OneOff,
-            status: Status::Draft,
-            title: "CI".into(),
-            description: "Body".into(),
-            project: text::parse_project_key("proj").unwrap(),
-            repo: parse_repo_key(REPO).unwrap(),
-            agent: None,
-            model: None,
-            effort: None,
-            auto_approve: None,
-            auto_merge: false,
-            relates_to: Box::new([]),
-            quote: None,
-            deps: None,
-            skips: None,
-            skips_reason: None,
-        };
-        let mut out = Vec::new();
-        let id = core
-            .create(
-                c,
-                key("c1"),
-                &Actor::Human,
-                Channel::Ui,
-                &mut render(),
-                &mut out,
-            )
-            .unwrap();
+        let id = create(&mut core, "c1");
         (core, id)
     }
 
@@ -178,6 +150,37 @@ impl World {
         core.fold_ci(job.run(&AtomicBool::new(false)), now);
         now
     }
+}
+
+/// A Draft One-Off in slot 0 of `core`, created with key `k`.
+fn create(core: &mut Core, k: &str) -> ItemId {
+    let c = CreateItem {
+        ty: ItemType::OneOff,
+        status: Status::Draft,
+        title: "CI".into(),
+        description: "Body".into(),
+        project: text::parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: false,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    core.create(
+        c,
+        key(k),
+        &Actor::Human,
+        Channel::Ui,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap()
 }
 
 fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
@@ -428,19 +431,176 @@ fn stops_polling_after_ineligible() {
 
 #[test]
 fn closed_pr_not_polled_again_until_new_head() {
-    for name in ["closed", "merged"] {
-        let w = World::new();
-        let (mut core, id) = w.pr(Some("github.com/o/r"));
-        let before = log_len(&core);
-        w.poll(&mut core, Ok(fixture(name)));
-        assert_eq!(log_len(&core), before, "{name}: no command");
-        assert_eq!(pr_ci_lines(&core, id), 0);
-        never_polled(&w, &mut core);
-        let t = w.now();
-        push(HEAD_B).run(&mut core, id, 100);
-        assert_eq!(core.ci_due(), Some(Millis(t.0 + 15 * SEC)), "{name}");
-        assert_eq!(w.gh.calls().len(), 1);
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let before = log_len(&core);
+    w.poll(&mut core, Ok(fixture("closed")));
+    assert_eq!(log_len(&core), before, "closed unmerged: no command");
+    assert_eq!(load(&core, id).pr.unwrap().merged, None);
+    never_polled(&w, &mut core);
+    let t = w.now();
+    push(HEAD_B).run(&mut core, id, 100);
+    assert_eq!(core.ci_due(), Some(Millis(t.0 + 15 * SEC)));
+    assert_eq!(w.gh.calls().len(), 1);
+}
+
+/// Merge commit of the committed `fixtures/gh/merged.json`.
+const MERGE: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+fn merged_lines(core: &Core, id: ItemId) -> usize {
+    load(core, id)
+        .history
+        .as_slice()
+        .iter()
+        .filter(|e| matches!(e.op, Op::Merged(_)))
+        .count()
+}
+
+fn try_cmd(core: &mut Core, id: ItemId, k: &str, who: &Actor, kind: Value) -> Result<(), String> {
+    let ch = if matches!(who, Actor::Human) {
+        Channel::Ui
+    } else {
+        Channel::CliTerminal
+    };
+    let cmd = Command {
+        key: key(k),
+        kind: serde_json::from_value(kind).unwrap(),
+    };
+    core.command(id, cmd, who, ch, &mut render(), &mut Vec::new())
+        .map(|_| ())
+        .map_err(|e| format!("{e:?}"))
+}
+
+fn foreman() -> Actor {
+    Actor::Agent(AgentActor {
+        handle: text::parse_handle("term_f1").unwrap(),
+        agent: text::parse_agent_name("claude").unwrap(),
+        model: text::parse_model_name("opus-5").unwrap(),
+        foreman: true,
+    })
+}
+
+#[test]
+fn merged_pr_recorded_once_as_system() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let mut rx = core.log().subscribe();
+    let before = log_len(&core);
+    w.poll(&mut core, Ok(fixture("merged")));
+    let item = load(&core, id);
+    assert_eq!(
+        item.pr
+            .as_ref()
+            .unwrap()
+            .merged
+            .map(|s| s.to_string())
+            .as_deref(),
+        Some(MERGE)
+    );
+    assert_eq!(merged_lines(&core, id), 1);
+    assert_eq!(pr_ci_lines(&core, id), 0, "a merge is not a CI record");
+    let last = item.history.as_slice().last().unwrap();
+    assert_eq!(
+        (last.actor, last.channel),
+        (ActorRef::System, Channel::System)
+    );
+    let sha = pernix_model::GitSha::parse(MERGE).unwrap();
+    assert_eq!(last.key, pernix_engine::ci::merged_key(id, 7, sha));
+    assert!(last.key.as_str().starts_with("mrg-"));
+    assert_eq!(log_len(&core), before + 1, "one item event");
+    let ev = rx.try_recv().unwrap();
+    let frame = std::str::from_utf8(&ev.frame).unwrap();
+    assert!(frame.contains(r#""kind":"pr""#), "{frame}");
+    assert!(frame.contains("merged at ccccccc"), "{frame}");
+    assert!(rx.try_recv().is_err(), "exactly one event");
+
+    // Second poll: the PR is no longer polled, nothing more is recorded.
+    never_polled(&w, &mut core);
+    assert_eq!(w.gh.calls().len(), 1);
+    // The same merge seen again (another clone, a raced round): same key, replayed.
+    let again = json!({"kind": "record-merged", "sha": MERGE});
+    let k = pernix_engine::ci::merged_key(id, 7, sha);
+    let cmd = Command {
+        key: k,
+        kind: serde_json::from_value(again).unwrap(),
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::System,
+        Channel::System,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(merged_lines(&core, id), 1, "replay writes no line");
+    assert_eq!(log_len(&core), before + 1, "replay wakes no watcher");
+
+    // Restart: the merged item is not eligible, no poll, still one line.
+    let main = core.slots()[0].path.clone();
+    drop(core);
+    let mut core = w.open(&main, Some("github.com/o/r"), "data");
+    assert_eq!(core.ci_due(), None);
+    never_polled(&w, &mut core);
+    assert_eq!(merged_lines(&core, id), 1);
+    assert_eq!(w.gh.calls().len(), 1);
+}
+
+#[test]
+fn merged_pr_reaches_done() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
+    try_cmd(&mut core, id, "e1", &Actor::Human, end).unwrap();
+    let clean = json!({"kind": "record-cleanup", "fates": ["removed"]});
+    try_cmd(&mut core, id, "e2", &Actor::Human, clean).unwrap();
+    let e = try_cmd(&mut core, id, "e3", &foreman(), mv("done", None)).unwrap_err();
+    assert!(
+        e.contains("row: T14") && e.contains("primary: NotMerged"),
+        "{e}"
+    );
+    // Nobody but the system may record the merge.
+    let rec = json!({"kind": "record-merged", "sha": MERGE});
+    for who in [Actor::Human, foreman()] {
+        let e = try_cmd(&mut core, id, "e4", &who, rec.clone()).unwrap_err();
+        assert!(e.contains("ActorNotAllowed"), "{e}");
     }
+    w.poll(&mut core, Ok(fixture("merged")));
+    try_cmd(&mut core, id, "e5", &foreman(), mv("done", None)).unwrap();
+    let item = load(&core, id);
+    assert_eq!(item.status, Status::Done);
+    assert_eq!(
+        item.outcome.map(|o| format!("{o:?}")).as_deref(),
+        Some("Merged")
+    );
+}
+
+/// Edges resolve when the target is Done (model-rules D1), and a PR item reaches Done only once
+/// its merge is recorded (T14). So a dependent waiting on the PR starts only after the recorder
+/// records the merge and the item moves to Done.
+#[test]
+fn dependent_starts_after_merge_and_done() {
+    let w = World::new();
+    let (mut core, id) = w.pr(Some("github.com/o/r"));
+    let dep = create(&mut core, "c2");
+    let edge = json!({"kind": "add-dependency", "target": id.to_string(), "until": "start"});
+    try_cmd(&mut core, dep, "d1", &Actor::Human, edge).unwrap();
+    let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
+    try_cmd(&mut core, dep, "d2", &Actor::Human, am).unwrap();
+    try_cmd(&mut core, dep, "d3", &Actor::Human, mv("planned", None)).unwrap();
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_00000000000b", "task": "task_00000000000b", "worktree": "/wt/b1",
+        "actor": {"handle": "term_b1", "agent": "claude", "model": "opus-5", "foreman": false}}}});
+    let e = try_cmd(&mut core, dep, "d4", &Actor::Human, start.clone()).unwrap_err();
+    assert!(e.contains("DependencyUnresolved"), "{e}");
+    let end = json!({"kind": "end-assignment", "reason": "done", "cause": null});
+    try_cmd(&mut core, id, "e1", &Actor::Human, end).unwrap();
+    let clean = json!({"kind": "record-cleanup", "fates": ["removed"]});
+    try_cmd(&mut core, id, "e2", &Actor::Human, clean).unwrap();
+    w.poll(&mut core, Ok(fixture("merged")));
+    try_cmd(&mut core, id, "e3", &foreman(), mv("done", None)).unwrap();
+    try_cmd(&mut core, dep, "d5", &Actor::Human, start).unwrap();
+    assert_eq!(load(&core, dep).status, Status::InProgress);
 }
 
 #[test]

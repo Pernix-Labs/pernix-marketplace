@@ -2594,13 +2594,15 @@ impl Core {
             .fold(&round, res, now, u16::from_le_bytes(e), |id| prs.get(&id));
         let mut out = Vec::new();
         for (id, d) in decisions {
-            let Decision::Record { kind, .. } = d else {
-                continue;
+            let (key, kind) = match d {
+                Decision::Record { kind, .. } => (self.ci_key(), kind),
+                Decision::Merged { number, sha } => (
+                    crate::ci::merged_key(id, number, sha),
+                    pernix_model::CommandKind::RecordMerged { sha },
+                ),
+                _ => continue,
             };
-            let cmd = Command {
-                key: self.ci_key(),
-                kind,
-            };
+            let cmd = Command { key, kind };
             let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
             if let Err(e) = self.command(
                 id,
