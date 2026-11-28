@@ -17,7 +17,7 @@ use pernix_model::wire::{
     ErrorKind, MigrateRequest, MigrateResult, MigrateStatus, ProjectMigratePart,
     ProjectMigrateRequest, ProjectMigrateResult, RepoState, SystemStatus,
 };
-use pernix_model::{FILE_MAX, ItemId};
+use pernix_model::{FILE_MAX, ItemId, ProjectKey};
 
 use self::group::{Ctx, origin_parts};
 use self::report::{Collision, ItemLine, Part, PartLine, Report, Skip, Warn};
@@ -30,8 +30,7 @@ use crate::{Env, conn, out};
 /// Body cap of `POST /api/repos/migrate` (`pernix_api` `MIGRATE_MAX`).
 pub const MIGRATE_MAX: usize = 32 << 20;
 /// Last stderr line of exit 40 (D8).
-pub const RERUN: &str =
-    "rerun the same pernix migrate command to finish; created items report existing";
+pub const RERUN: &str = "rerun the same pernix migrate command to finish; created items, charter and rulings report existing";
 
 /// A source failure before any request: exit 5 (missing, unreadable) or 2 (inside `.pernix/`).
 fn local(err: &mut dyn Write, path: &Path, e: &dyn std::fmt::Display) -> u8 {
@@ -277,6 +276,34 @@ fn refused(head: &Head, body: &[u8], err: &mut dyn Write) -> u8 {
     })
 }
 
+/// A pernixd without the project routes is named before any write (F4, R12.2): exit 16 with
+/// the `pernix project` upgrade line. A `not-found` project is fine: migrate may create it.
+fn project_routes(d: &Daemon, project: &ProjectKey, err: &mut dyn Write) -> Result<(), u8> {
+    let path = format!(
+        "/api/project?project={}",
+        crate::build::pct(project.as_str())
+    );
+    let (head, body) = d
+        .call(Method::Get, &path, &[], false, err)
+        .map_err(|l| d.lost(err, l))?;
+    if head.status == 404 && head.json && crate::project::no_route(&body) {
+        let v = d
+            .call(Method::Get, "/healthz", &[], false, &mut io::sink())
+            .ok()
+            .and_then(|(_, b)| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        let v = v
+            .as_ref()
+            .and_then(|v| v["version"].as_str())
+            .unwrap_or("unknown");
+        let _ = writeln!(
+            err,
+            "pernixd {v} does not know pernix project; upgrade pernixd"
+        );
+        return Err(exit::code(ErrorKind::NotFound));
+    }
+    Ok(())
+}
+
 /// The target repo row of `GET /api/system` (D3): repo key, project key, project warning.
 fn target_repo(
     d: &Daemon,
@@ -411,6 +438,10 @@ fn flow(
     if let Some(w) = warn {
         rep.warnings.push(Warn::new(&ctx.target, None, w));
     }
+    let parts = project_parts(plan.as_ref());
+    if !parts.is_empty() {
+        project_routes(&d, &project, err)?;
+    }
     // 6. One request per record, source order.
     let fail_at: Option<usize> = env
         .pernix_test_migrate_fail_at
@@ -502,7 +533,7 @@ fn flow(
         "/api/project/migrate?project={}",
         crate::build::pct(project.as_str())
     );
-    for (k, (part, kind, line, end)) in project_parts(plan.as_ref()).into_iter().enumerate() {
+    for (k, (part, kind, line, end)) in parts.into_iter().enumerate() {
         let n = sent + k + 1;
         let req = ProjectMigrateRequest {
             repo: repo_key,

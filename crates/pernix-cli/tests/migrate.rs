@@ -15,8 +15,7 @@ use common::support::world::find_dir;
 use common::*;
 use serde_json::Value;
 
-const RERUN: &str =
-    "rerun the same pernix migrate command to finish; created items report existing";
+const RERUN: &str = "rerun the same pernix migrate command to finish; created items, charter and rulings report existing";
 
 fn s(p: &Path) -> &str {
     p.to_str().expect("utf-8 path")
@@ -757,6 +756,46 @@ mod stub {
         });
         n
     }
+
+    /// CLI listener under `data` that forwards to the real daemon at `real` but answers every
+    /// `/api/project` route `404 not-found route`, as a pernixd older than the project store.
+    /// Returns the count of forwarded `POST /api/repos/migrate` requests.
+    pub fn older(data: &Path, real: PathBuf) -> Arc<Mutex<usize>> {
+        let l = UnixListener::bind(data.join("run").join("pernixd.sock")).expect("bind stub");
+        let n = Arc::new(Mutex::new(0usize));
+        let seen = Arc::clone(&n);
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(mut c) = c else { return };
+                let (real, seen) = (real.clone(), Arc::clone(&seen));
+                std::thread::spawn(move || {
+                    while let Some(req) = message(&mut c) {
+                        let project = req.starts_with(b"GET /api/project")
+                            || req.starts_with(b"POST /api/project");
+                        if req.starts_with(b"POST /api/repos/migrate ") {
+                            *seen.lock().expect("lock") += 1;
+                        }
+                        let reply = if project {
+                            let body = r#"{"kind":"not-found","detail":{"not-found":{"id":"route"}},"message":"not found"}"#;
+                            format!(
+                                "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                                body.len()
+                            )
+                            .into_bytes()
+                        } else {
+                            let mut up = UnixStream::connect(&real).expect("real daemon");
+                            up.write_all(&req).expect("forward");
+                            message(&mut up).expect("daemon reply")
+                        };
+                        if c.write_all(&reply).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        n
+    }
 }
 
 #[cfg(unix)]
@@ -1394,4 +1433,37 @@ fn project_migrate_target_project_and_skips_kept() {
         "{text}"
     );
     assert_eq!(data_tree(&m.alpha), tree, "rerun wrote");
+}
+
+/// F4, R12.2: with a charter or rulings to migrate, a pernixd without the project routes is
+/// named before anything is written: the upgrade line, exit 16, no item created.
+#[cfg(unix)]
+#[test]
+fn project_parts_against_older_daemon_write_nothing() {
+    let m = migrate_world("mig-proj-old");
+    human_rulings(&m);
+    let fm = s(&m.foreman).to_owned();
+    let data = m.d.scratch.root.join("stub-data");
+    std::fs::create_dir_all(data.join("run")).expect("stub run dir");
+    std::fs::copy(m.d.data.join("cli.token"), data.join("cli.token")).expect("token");
+    let posts = stub::older(&data, m.d.data.join("run").join("pernixd.sock"));
+    let before = data_tree(&m.alpha);
+    let home = m.d.scratch.root.join("home");
+    let o = run_pernix(
+        &data,
+        &home,
+        &m.fakes,
+        &["migrate", s(&m.alpha), "--foreman", &fm],
+        &[],
+        b"",
+    );
+    code(&o, 16);
+    let e = errs(&o);
+    assert!(
+        e.ends_with("does not know pernix project; upgrade pernixd\n") && e.starts_with("pernixd "),
+        "{e}"
+    );
+    assert_eq!(*posts.lock().expect("lock"), 0);
+    assert_eq!(data_tree(&m.alpha), before, ".pernix/ changed");
+    assert!(board(&m).is_empty());
 }

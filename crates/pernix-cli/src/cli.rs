@@ -211,7 +211,8 @@ pub enum Cmd {
     /// Spec DAG: validate a plan, materialize it to Orca tasks, record worker events, status.
     #[command(subcommand)]
     Spec(Spec),
-    /// Import docs/specs and a foreman plan.md and registry.md as items; never modifies a source.
+    /// Import docs/specs and a foreman plan.md and registry.md as items, and the plan.md charter
+    /// and standing rulings into the project; never modifies a source.
     /// GET /api/system, POST /api/repos/migrate, POST /api/project/migrate
     #[command(after_help = crate::exit::MIGRATE_HELP)]
     Migrate(MigrateArgs),
@@ -225,7 +226,8 @@ pub struct MigrateArgs {
     /// Repo checkout to migrate (default: the current directory).
     #[arg(value_name = "repo path")]
     pub repo: Option<PathBuf>,
-    /// Foreman dir holding plan.md and registry.md; without it only docs/specs is read.
+    /// Foreman dir holding plan.md (items, charter, standing rulings) and registry.md; without
+    /// it only docs/specs is read.
     #[arg(long, value_name = "dir")]
     pub foreman: Option<PathBuf>,
     /// Print the report a real run would print; write nothing.

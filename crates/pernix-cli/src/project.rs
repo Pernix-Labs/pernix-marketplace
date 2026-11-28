@@ -353,7 +353,7 @@ impl Daemon {
 }
 
 /// `not-found` id `route`: a daemon older than the project routes (R12.2).
-fn no_route(body: &[u8]) -> bool {
+pub(crate) fn no_route(body: &[u8]) -> bool {
     let Ok(v) = serde_json::from_slice::<Value>(body) else {
         return false;
     };

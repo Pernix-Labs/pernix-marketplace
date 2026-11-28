@@ -73,8 +73,9 @@ A migrated record can carry `humanGo`, approved gates and a seal, so only the hu
 | 5 | source path missing or unreadable |
 | 10 | first request refused by a rule (a claimed terminal: `human-only`), nothing written |
 | 16 / 18 | repo not open in `pernixd`, nothing sent |
-| 10-18 | first item request refused with that daemon kind, nothing written |
-| 40 | a request failed after an item was created; report so far, error line, rerun hint as last stderr line |
+| 16 | plan.md has a charter or rulings and `pernixd` has no project routes (older daemon): `pernixd <v> does not know pernix project; upgrade pernixd`, nothing sent |
+| 10-18 | first item, charter or ruling request refused with that daemon kind, nothing written |
+| 40 | a request failed after an item, the charter or a ruling was created; report so far, error line, rerun hint as last stderr line |
 
 ## Compatibility
 
