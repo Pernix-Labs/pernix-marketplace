@@ -22,8 +22,8 @@ import {
 } from "./labels";
 import { assertNever } from "./never";
 
-/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. */
-export type RuleCtx = { item?: ItemView | null; skips?: readonly Stage[] };
+/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. */
+export type RuleCtx = { item?: ItemView | null; skips?: readonly Stage[]; limit?: true };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -272,7 +272,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       case "waiver-invalid":
         return "A waiver needs a reason and an existing follow-up item.";
       case "assignment-open":
-        return "An assignment is still open.";
+        return "Already assigned";
       case "thread-resolved":
         return "That thread is resolved.";
       case "note-sent":
@@ -284,7 +284,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       case "not-markdown":
         return "Only Markdown files take line notes.";
       case "nothing-held":
-        return "Nothing is held.";
+        return "No start request to cancel";
       case "idempotency-conflict":
         return "This request was already sent with different content.";
       case "id-collision":
@@ -319,6 +319,9 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("actor-not-allowed" in e) {
     const v = e["actor-not-allowed"];
+    if (v.action === "start")
+      return v.role === "H" ? "Only the foreman starts workers" : "Only you can request a start";
+    if (v.action === "override" && ctx.limit) return "Only you or the foreman can change the limit";
     return `${cap(roleText(v.role))} may not ${actionText(v.action)}.`;
   }
   if ("human-only" in e) return `Only you may ${actionText(e["human-only"].action)}.`;
@@ -401,7 +404,7 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   return assertNever(e, fallback);
 }
 
-export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {
+export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
   if (typeof f === "object") {
     if ("dependency-unresolved" in f) {
       const { target, until } = f["dependency-unresolved"];
@@ -409,7 +412,7 @@ export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {
     }
     if ("capacity-full" in f) {
       const { running, cap: max } = f["capacity-full"];
-      return `The running cap is full (${running} of ${max}).`;
+      return `In-progress item limit reached (${running}/${max}).`;
     }
     if ("doc-not-approved" in f)
       return `${docLabel(f["doc-not-approved"].doc)} is not approved yet.`;
@@ -417,7 +420,10 @@ export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {
       return `${stageLabel(f["round-cap-reached"].stage)} reached its round cap.`;
     if ("dag-incomplete" in f) {
       const { open, total } = f["dag-incomplete"];
-      return `${open} of ${total} DAG tasks are not approved yet.`;
+      const dag = ctx.item?.dag;
+      if (!dag) return `${open} of ${total} DAG tasks are not approved yet.`;
+      const c = dag.coords.filter((d) => !d.removed && d.state !== "approved").map((d) => d.coord);
+      return `DAG tasks not approved: ${c.join(", ")} (${open} of ${total}).`;
     }
     return assertNever(f, "Not allowed");
   }
@@ -427,9 +433,8 @@ export function preFailureText(f: PreFailure, _ctx: RuleCtx = {}): string {
     case "description-missing":
       return "Needs a description.";
     case "agent-missing":
-      return "Needs an agent.";
     case "model-missing":
-      return "Needs a model.";
+      return "Agent and model must come from the Pernix agent matrix";
     case "quote-required":
       return "Needs your quote.";
     case "assignee-required":
@@ -497,6 +502,7 @@ export function targetHint(to: Status, needs: Needs): string {
     case "pr":
     case "done":
     case "abandoned":
+      if (needs.assignee) return "Asks the foreman to start it";
       if (needs.reason) return "Asks for a reason";
       return needs.confirmDrop || needs.override || needs.quote || needs.supersededBy || needs.prRef
         ? "Asks to confirm"

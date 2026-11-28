@@ -72,6 +72,18 @@ describe("Card", () => {
     );
   });
 
+  test("liveness dot per state on the card assignee; none when unknown or absent (R4.1)", () => {
+    const agent = { agent: { agent: "claude", model: "opus-5.5", handle: "term_8ca9cf" } } as const;
+    for (const live of ["working", "idle", "blocked", "gone"] as const) {
+      const h = card(entry("it_0000000003", { assignee: agent, liveness: live }));
+      expect(h).toContain(`px-assignee__dot--${live}`);
+    }
+    for (const live of ["unknown", undefined] as const)
+      expect(card(entry("it_0000000003", { assignee: agent, liveness: live }))).not.toContain(
+        "px-assignee__dot",
+      );
+  });
+
   test("assignee variants", () => {
     expect(card(entry("a", { assignee: "human" }))).toContain(">You<");
     expect(card(entry("b"))).toContain(">Unassigned<");

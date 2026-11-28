@@ -49,9 +49,9 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
     case "description-set":
       return "A description";
     case "agent-set":
-      return "An agent";
+      return "An agent from the Pernix agent matrix";
     case "model-set":
-      return "A model";
+      return "A model from the Pernix agent matrix";
     case "human-quote":
       return "Your quote";
     case "assignee-resolved": {
@@ -70,7 +70,7 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
     case "dag-complete":
       return "Every DAG task approved";
     case "capacity":
-      return "A free slot under the running cap";
+      return "A free slot under the in-progress item limit";
     case "docs-approved":
       return docsApprovedRows(ctx)
         .map((r) => r.text)

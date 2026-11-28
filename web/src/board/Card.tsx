@@ -100,7 +100,7 @@ function CardView({ entry: e, now }: CardProps) {
         </span>
       )}
       <span class="px-card__foot">
-        <Assignee assignee={e.assignee} />
+        <Assignee assignee={e.assignee} live={e.liveness} />
         {e.type === "spec" && e.gates && (
           <DocPips
             gates={e.gates}

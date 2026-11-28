@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import type { VNode } from "preact";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { BoardPage } from "./board/BoardPage";
 import { FormRoute } from "./form/lazy";
@@ -14,21 +13,20 @@ test("board route renders BoardPage", () => {
   expect(match("/board").route.page).toBe(BoardPage);
 });
 
-test("every item tab but Assignments and the annotation view share one page component, so a tab switch keeps the page mounted", () => {
-  const page = match(`/items/${ID}`).route.page;
-  expect(match(`/items/${ID}/history`).route.page).toBe(page);
-  const tab = (t: string) => {
-    const m = match(t ? `/items/${ID}/${t}` : `/items/${ID}`);
-    return (m.route.page as (p: { params: Params }) => VNode)({ params: m.params }).type;
-  };
-  expect(tab("")).toBe(ItemRoute);
-  expect(tab("history")).toBe(ItemRoute);
-  for (const t of ["threads", "docs", "reports"]) expect(tab(t)).toBe(ItemRoute);
-  expect(tab("assignments")).not.toBe(ItemRoute);
-  const m = match(`/items/${ID}/attachments/${AT}`);
-  expect(m.route.page).toBe(page);
-  expect(m.route.loads).toBe(true);
-  expect((page as (p: { params: Params }) => VNode)({ params: m.params }).type).toBe(ItemRoute);
+test("every item tab and the annotation view share one page component, so a tab switch keeps the page mounted", () => {
+  for (const t of [
+    "",
+    "/history",
+    "/threads",
+    "/docs",
+    "/reports",
+    "/assignments",
+    `/attachments/${AT}`,
+  ]) {
+    const m = match(`/items/${ID}${t}`);
+    expect(m.route.page).toBe(ItemRoute);
+    expect(m.route.loads).toBe(true);
+  }
 });
 
 test("routes.ts has no static import of the item page (DS18)", () => {

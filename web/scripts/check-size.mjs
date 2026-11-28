@@ -13,23 +13,28 @@ export const ROUTE_BUDGET = 53248;
  * Raises by the P61 entry diet (lazy-only code moved off the entry) are logged in docs/specs/2026-11-25-entry-diet/closeout.md.
  * Caps raised by docs/specs/2026-11-25-api-switch-2 tasks 3-5 are logged in its closeout.
  * Caps raised by docs/specs/2026-11-27-spec-engine are logged in its closeout.
+ * Caps added or raised by docs/specs/2026-11-28-assignee-ui are logged in its journal and closeout.
  */
 export const ROUTE_CAPS = {
   "/board": 40995,
-  "/items/:id": 57529,
-  "/items/new": 60375,
-  "/items/:id/edit": 60375,
-  "/items/:id/threads": 64275,
-  "/items/:id/threads+compose": 69077,
-  "/items/:id+stage": 62089,
-  "/items/:id/docs": 61044,
-  "/items/:id/reports": 60518,
-  "/items/:id/attachments/:at": 67656,
-  "/items/:id/attachments/:at+note": 72661,
+  "/items/:id": 58033,
+  "/items/new": 60501,
+  "/items/:id/edit": 60501,
+  "/items/:id/threads": 64752,
+  "/items/:id/threads+compose": 69550,
+  "/items/:id+stage": 62592,
+  "/items/:id/docs": 61548,
+  "/items/:id/reports": 61048,
+  "/items/:id/attachments/:at": 68155,
+  "/items/:id/attachments/:at+note": 73156,
+  "/needs-you": 40642,
+  "/project": 40641,
+  "/system": 40646,
+  "/items/:id/assignments": 55554,
 };
 export const CAPS = {
   "src/form/FormPage.tsx": 20138,
-  "src/item/ItemPage.tsx": 14860,
+  "src/item/ItemPage.tsx": 14989,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -46,6 +51,10 @@ export const CAPS = {
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
+  "src/needs/NeedsPage.tsx": 220,
+  "src/project/ProjectPage.tsx": 219,
+  "src/system/SystemPage.tsx": 224,
+  "src/assign/AssignTab.tsx": 143,
 };
 /** @type {Record<string, string[]>} */
 export const ROUTES = {
@@ -72,6 +81,10 @@ export const ROUTES = {
   ],
   "/items/new": ["src/form/FormPage.tsx"],
   "/items/:id/edit": ["src/form/FormPage.tsx"],
+  "/needs-you": ["src/needs/NeedsPage.tsx"],
+  "/project": ["src/project/ProjectPage.tsx"],
+  "/system": ["src/system/SystemPage.tsx"],
+  "/items/:id/assignments": ["src/item/ItemPage.tsx", "src/assign/AssignTab.tsx"],
 };
 
 /** @param {string} dir */

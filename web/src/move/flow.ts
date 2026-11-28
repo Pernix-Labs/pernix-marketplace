@@ -50,11 +50,7 @@ function fromMoves(moves: MoveView[], item: ItemView | null, skips?: Stage[]): T
     if (v === "unreachable") return [];
     if ("allowed" in v) {
       const { needs } = v.allowed;
-      return [
-        needs.assignee
-          ? { to: m.to, kind: "rejected", text: NEEDS_ASSIGNEE }
-          : { to: m.to, kind: "allowed", needs, hint: targetHint(m.to, needs) },
-      ];
+      return [{ to: m.to, kind: "allowed", needs, hint: targetHint(m.to, needs) }];
     }
     const { error, needs } = v.rejected;
     // Engine: a held round cap is a rejection carrying needs.override.
@@ -219,8 +215,10 @@ export async function choose(
     if (by) to = by;
     else bodies.push(commandFor(to, t.needs, {}));
   }
+  // A start request leaves the card where it is (DS8).
+  const start = t.needs.assignee;
   for (const [i, body] of bodies.entries()) {
-    const paint = i === bodies.length - 1;
+    const paint = i === bodies.length - 1 && !start;
     const k = JSON.stringify(body);
     const send = s.sends.get(k) ?? client.action(client.command);
     s.sends.set(k, send);
@@ -253,7 +251,7 @@ export async function choose(
     );
     return;
   }
-  announcement.set(`Moved ${g.id} to ${statusLabel(to)}.`);
+  announcement.set(start ? `Start requested for ${g.id}.` : `Moved ${g.id} to ${statusLabel(to)}.`);
 }
 
 function overrideMoves({ status, review, qa }: ItemView): Status | null {

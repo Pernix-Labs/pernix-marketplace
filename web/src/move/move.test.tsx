@@ -66,6 +66,22 @@ test("rows in status order: allowed with hint, rejected with rule text, current,
   ]);
 });
 
+test("an assignee-needing target is an allowed row with the start hint (DS8)", () => {
+  const n = { ...none, assignee: true };
+  const rows = moveRows(
+    gesture([
+      { to: "in-progress", kind: "allowed", needs: n, hint: "Asks the foreman to start it" },
+    ]),
+  );
+  expect(rows?.find((r) => r.to === "in-progress")).toEqual({
+    to: "in-progress",
+    name: "In Progress",
+    text: "Asks the foreman to start it",
+    state: "allowed",
+    needs: n,
+  });
+});
+
 const move = (t: Gesture["targets"], m: boolean) =>
   html(<MoveTo gesture={gesture(t)} mobile={m} onDone={() => {}} />);
 
@@ -247,7 +263,7 @@ test("failed precondition lists every checked pre with pass or fail", () => {
     primary: "agent-missing",
   };
   expect(failedRows(r)).toEqual([
-    { text: "An agent", pass: true },
+    { text: "An agent from the Pernix agent matrix", pass: true },
     { text: "Requirements, Design and Tasks approved", pass: false },
   ]);
   const out = html(<FailedDialog id="it_1" to="in-progress" report={r} onClose={() => {}} />);

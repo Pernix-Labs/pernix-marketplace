@@ -262,7 +262,7 @@ test.describe("Override", () => {
       const reason = dialog(page).getByRole("textbox", { name: "Reason" });
       await reason.fill("One more");
       await dialog(page).getByRole("button", { name: "Override" }).click();
-      await expect(dialog(page).locator(".px-confirm")).toContainText("Nothing is held.");
+      await expect(dialog(page).locator(".px-confirm")).toContainText("No start request to cancel");
       await expect(reason).toHaveValue("One more");
       expect(kinds(fake, "override")).toHaveLength(1);
     });

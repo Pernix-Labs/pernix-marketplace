@@ -1,10 +1,10 @@
-import { type ComponentType, h } from "preact";
+import type { ComponentType } from "preact";
 import { BoardPage } from "./board/BoardPage";
 import { FormRoute } from "./form/lazy";
 import { ItemRoute } from "./item/lazy";
+import { lazyPage } from "./pages/lazy";
 import { NotFound } from "./pages/NotFound";
 import { Open } from "./pages/Open";
-import { placeholder } from "./pages/Placeholder";
 
 export type Params = Record<string, string>;
 export type RouteKey =
@@ -41,12 +41,30 @@ export const PARAM: Record<string, RegExp> = {
 const named = (name: string) => () => `${name} · Pernix`;
 const byId = (p: Params) => `${p.id} · Pernix`;
 const none = () => null;
-const itemPlaceholder = placeholder("Item");
-/** Assignments keeps the placeholder (W4, DS2). */
-export const ItemTab = ({ params }: { params: Params }) =>
-  params.tab !== "assignments" ? h(ItemRoute, { params }) : h(itemPlaceholder, null);
+const needs = lazyPage(
+  () => import("./needs/NeedsPage"),
+  (m) => m.NeedsPage,
+  { skeleton: "Needs you" },
+);
+const project = lazyPage(
+  () => import("./project/ProjectPage"),
+  (m) => m.ProjectPage,
+  { skeleton: "Project" },
+);
+const system = lazyPage(
+  () => import("./system/SystemPage"),
+  (m) => m.SystemPage,
+  { skeleton: "System status" },
+);
 
-/** W2-W4 replace a `placeholder(...)` with their page (R2.7). Order is match precedence. */
+export const PREFETCH: Record<NonNullable<Route["nav"]>, () => void> = {
+  board: () => {},
+  "needs-you": needs.prefetch,
+  project: project.prefetch,
+  system: system.prefetch,
+};
+
+/** Order is match precedence. */
 export const routes: Route[] = [
   { key: "root", path: "/", title: named("Board"), nav: null, header: "none", page: none },
   { key: "open", path: "/open", title: named("Open"), nav: null, header: "none", page: Open },
@@ -65,7 +83,7 @@ export const routes: Route[] = [
     title: named("Needs you"),
     nav: "needs-you",
     header: "root",
-    page: placeholder("Needs you"),
+    page: needs.Route,
   },
   {
     key: "project",
@@ -73,7 +91,7 @@ export const routes: Route[] = [
     title: named("Project"),
     nav: "project",
     header: "root",
-    page: placeholder("Project"),
+    page: project.Route,
   },
   {
     key: "system",
@@ -81,7 +99,7 @@ export const routes: Route[] = [
     title: named("System status"),
     nav: "system",
     header: "root",
-    page: placeholder("System status"),
+    page: system.Route,
   },
   {
     key: "item-new",
@@ -107,7 +125,7 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: ItemTab,
+    page: ItemRoute,
     loads: true,
   },
   {
@@ -116,7 +134,7 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: ItemTab,
+    page: ItemRoute,
     loads: true,
   },
   {
@@ -125,7 +143,7 @@ export const routes: Route[] = [
     title: byId,
     nav: "board",
     header: "detail",
-    page: ItemTab,
+    page: ItemRoute,
     loads: true,
   },
 ];

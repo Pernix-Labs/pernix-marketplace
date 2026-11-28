@@ -1,8 +1,11 @@
-import type { FlagReason } from "../api";
+import type { DagView, FlagReason, InProgressView } from "../api";
 import { docLabel, stageLabel, untilLabel } from "./labels";
 import { assertNever } from "./never";
 
-export function flagReasonText(r: FlagReason): string {
+export function flagReasonText(
+  r: FlagReason,
+  ctx: { dag?: DagView; inProgress?: InProgressView } = {},
+): string {
   if (typeof r === "object") {
     if ("dependency" in r) {
       const d = r.dependency;
@@ -17,7 +20,9 @@ export function flagReasonText(r: FlagReason): string {
   }
   switch (r) {
     case "capacity":
-      return "The running cap for this repo is full.";
+      return ctx.inProgress
+        ? `In-progress item limit reached (${ctx.inProgress.count}/${ctx.inProgress.limit}).`
+        : "In-progress item limit reached.";
     case "merge-permission":
       return "Waits for your merge permission.";
     case "proposal":
@@ -42,8 +47,13 @@ export function flagReasonText(r: FlagReason): string {
       return "This item's files no longer match its seal.";
     case "start-requested":
       return "Start requested";
-    case "dag-cap":
-      return "A DAG task hit its rework cap.";
+    case "dag-cap": {
+      const c = ctx.dag?.coords.filter((d) => d.escalatedAt !== null).map((d) => d.coord) ?? [];
+      if (c.length === 0) return "A DAG task hit its rework cap.";
+      return c.length === 1
+        ? `DAG task ${c[0]} hit its rework cap.`
+        : `DAG tasks ${c.join(", ")} hit their rework cap.`;
+    }
     default:
       return assertNever(r, "Flagged.");
   }

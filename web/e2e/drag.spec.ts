@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { BoardEntry, ItemView, MoveVerdictView, Status } from "../src/api";
+import type { BoardEntry, Status } from "../src/api";
 import {
   applied,
   boardOf,
@@ -536,7 +536,6 @@ test("not draggable when the entry is not writable, or Done", async ({ fake, pag
   await expectNoDrag(page, fake, done);
 });
 
-const NEEDS_ASSIGNEE = "Needs an assignee. Assign it first, or ask the foreman to start it.";
 const itemReads = (fake: Fake, id: string) => reads(fake, `GET /api/items/${id}`);
 
 /** Like setup, but the board entry carries `moves` (DS8). */
@@ -549,20 +548,6 @@ function setupMoves(fake: Fake, from: Status = "in-progress", moves = movesFor(f
   fake.setBoard(b);
   fake.setItem(itemOf(e, { moves }));
   return { b, e };
-}
-
-/** Planned: In Progress allowed but `needs.assignee` (T4/T5); other moves as movesFor. */
-function plannedNeedsAssignee() {
-  const moves = movesFor("planned");
-  const fwd = moves.find((m) => m.to === "specifying")?.verdict as Extract<
-    MoveVerdictView,
-    { allowed: unknown }
-  >;
-  return moves.map((m) =>
-    m.to === "in-progress"
-      ? { to: m.to, verdict: { allowed: { needs: { ...fwd.allowed.needs, assignee: true } } } }
-      : m,
-  ) as ItemView["moves"];
 }
 
 test("drag start sends no item read", async ({ fake, page, posts }) => {
@@ -591,55 +576,6 @@ test("board drag refusal names the predecessor with skips", async ({ fake, page 
   await page.mouse.up();
   await expect(inCol(page, e.status, e.id)).toBeVisible();
   expect(itemReads(fake, e.id)).toBe(0);
-});
-
-test("planned to in progress shows needs an assignee", async ({ fake, page }) => {
-  const { e } = setupMoves(fake, "planned", plannedNeedsAssignee());
-  await ready(page, fake);
-  await lift(page, e);
-  await expect(col(page, "specifying")).toHaveClass(/px-col--accept/);
-  await over(page, "in-progress");
-  await expect(col(page, "in-progress")).toHaveClass(/px-col--reject/);
-  await expect(col(page, "in-progress").locator(".px-col__drop")).toHaveText(NEEDS_ASSIGNEE);
-  await page.mouse.up();
-  await expect(inCol(page, "planned", e.id)).toBeVisible();
-
-  await inCol(page, "planned", e.id).press("m");
-  const menu = page.getByRole("menu", { name: "Move to" });
-  const row = menu.getByRole("menuitemradio", { name: /^In Progress/ });
-  await expect(row).toHaveText(`In Progress${NEEDS_ASSIGNEE}`);
-  await expect(row).toHaveAttribute("data-state", "rejected");
-  await expect(row).toHaveAttribute("aria-disabled", "true");
-  await expect(menu.locator('[data-state="allowed"]').first()).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await page.waitForTimeout(300);
-  expect(commands(fake, e.id)).toBe(0);
-  expect(itemReads(fake, e.id)).toBe(0);
-});
-
-test.describe("mobile sheet", () => {
-  test.use({ mobileSheet: true });
-  test("planned to in progress shows needs an assignee in the Move to sheet", async ({
-    fake,
-    page,
-  }) => {
-    const { e } = setupMoves(fake, "planned", plannedNeedsAssignee());
-    await ready(page, fake);
-    const b = await box(page.locator(`.px-col .px-card[data-id="${e.id}"]`));
-    await page.mouse.move(b.x + 20, b.y + 20);
-    await page.mouse.down();
-    const sheet = page.getByRole("dialog", { name: "Move to…" });
-    await expect(sheet).toBeVisible();
-    await page.mouse.up();
-    const row = sheet.getByRole("menuitemradio", { name: /^In Progress/ });
-    await expect(row).toHaveText(`In Progress${NEEDS_ASSIGNEE}`);
-    await expect(row).toHaveAttribute("data-state", "rejected");
-    await expect(row).toHaveAttribute("aria-disabled", "true");
-    await page.waitForTimeout(300);
-    expect(commands(fake, e.id)).toBe(0);
-    expect(itemReads(fake, e.id)).toBe(0);
-  });
 });
 
 test("entries without moves read the item once per gesture", async ({ fake, page }) => {

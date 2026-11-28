@@ -1,6 +1,7 @@
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { EventView, ItemView } from "../api";
+import { loader } from "../pages/lazy";
 import { Button } from "../ui/Button";
 import { ErrorPage } from "../ui/ErrorPage";
 import { useMobile } from "../ui/media";
@@ -16,30 +17,10 @@ export type PartProps = {
 type Mod = Record<string, ComponentType<PartProps>>;
 export type Part<M = Mod> = { name: string; load(): Promise<M>; prefetch(): void };
 
-/** DS1: memoised chunk load (memo cleared on rejection, like item/lazy.tsx); prefetch once, failure swallowed. */
-export function part<M = Mod>(name: string, imp: () => Promise<M>): Part<M> {
-  let memo: Promise<M> | null = null;
-  let prefetched = false;
-  const load = () => {
-    if (!memo) {
-      const p = imp();
-      memo = p;
-      p.catch(() => {
-        if (memo === p) memo = null;
-      });
-    }
-    return memo;
-  };
-  return {
-    name,
-    load,
-    prefetch() {
-      if (prefetched) return;
-      prefetched = true;
-      load().catch(() => {});
-    },
-  };
-}
+export const part = <M = Mod>(name: string, imp: () => Promise<M>): Part<M> => ({
+  name,
+  ...loader(imp),
+});
 
 export const threads = part("ThreadsTab", () => import("../threads/ThreadsTab"));
 export const attachments = part("AttachmentsCard", () => import("../attach/AttachmentsCard"));
@@ -48,6 +29,7 @@ export const reports = part("ReportsTab", () => import("../reports/ReportsTab"))
 export const annotate = part("AnnotateView", () => import("../annotate/AnnotateView"));
 export const stages = part("Stages", () => import("./stages"));
 export const changes = part("Changes", () => import("./changes"));
+export const assign = part("AssignTab", () => import("../assign/AssignTab"));
 
 /** DS1 gesture loader: the chunk loads on the gesture; a failure stays until Retry runs it again. */
 export function useGesture<M>(p: Part<M>) {

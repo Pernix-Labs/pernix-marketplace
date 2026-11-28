@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import type {
   Action,
+  DagCoordView,
+  DagView,
   DocGate,
   DocState,
   Field,
@@ -414,4 +416,76 @@ test("the system actor reads 'system' (F19)", () => {
   expect(ruleText({ "actor-not-allowed": { role: "SYS", action: "mint-session" } })).toBe(
     "System may not open a UI session.",
   );
+});
+
+const coord = (c: string, state: DagCoordView["state"], o: Partial<DagCoordView> = {}) =>
+  ({
+    coord: c,
+    title: c,
+    state,
+    round: 1,
+    verdict: null,
+    rework: 0,
+    task: `task_${c}`,
+    reworkTask: null,
+    removed: false,
+    escalatedAt: null,
+    ...o,
+  }) satisfies DagCoordView;
+
+test("start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)", () => {
+  expect(ruleText("assignment-open")).toBe("Already assigned");
+  expect(ruleText("nothing-held")).toBe("No start request to cancel");
+  expect(ruleText({ "actor-not-allowed": { role: "H", action: "start" } })).toBe(
+    "Only the foreman starts workers",
+  );
+  for (const role of ["FM", "AS", "AG"] as const)
+    expect(ruleText({ "actor-not-allowed": { role, action: "start" } })).toBe(
+      "Only you can request a start",
+    );
+  const override = { "actor-not-allowed": { role: "AG", action: "override" } } as const;
+  expect(ruleText(override, { limit: true })).toBe("Only you or the foreman can change the limit");
+  expect(ruleText(override)).toBe("An agent may not override a cap.");
+  expect(preFailureText({ "capacity-full": { running: 3, cap: 3 } })).toBe(
+    "In-progress item limit reached (3/3).",
+  );
+  for (const f of ["agent-missing", "model-missing"] as const)
+    expect(preFailureText(f)).toBe("Agent and model must come from the Pernix agent matrix");
+  expect(targetHint("in-progress", { ...none, assignee: true })).toBe(
+    "Asks the foreman to start it",
+  );
+  expect(targetHint("specifying", { ...none, assignee: true, reason: true })).toBe(
+    "Asks the foreman to start it",
+  );
+  const texts = [
+    ...failures.map((f) => preFailureText(f)),
+    ...errors.map((e) => ruleText(e)),
+    ...pres.map((p) => preText(p)),
+  ];
+  for (const t of texts) expect(t).not.toMatch(/running cap|--force/);
+});
+
+test("dag-incomplete names open coords in document order, approved and removed left out (CL21)", () => {
+  const dag: DagView = {
+    from: null,
+    at: null,
+    approved: 1,
+    total: 4,
+    coords: [
+      coord("1", "approved"),
+      coord("2", "verifying"),
+      coord("2.1", "awaiting-impl", { removed: true }),
+      coord("3", "escalated"),
+      coord("4", "awaiting-impl"),
+    ],
+    lost: [],
+  };
+  const f = { "dag-incomplete": { open: 3, total: 4 } } as const;
+  expect(preFailureText(f, { item: { ...item("it_3f9a01c2d4"), dag } })).toBe(
+    "DAG tasks not approved: 2, 3, 4 (3 of 4).",
+  );
+  expect(preFailureText(f, { item: item("it_3f9a01c2d4") })).toBe(
+    "3 of 4 DAG tasks are not approved yet.",
+  );
+  expect(preFailureText(f)).toBe("3 of 4 DAG tasks are not approved yet.");
 });
