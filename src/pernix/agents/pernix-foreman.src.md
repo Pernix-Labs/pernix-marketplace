@@ -71,7 +71,7 @@ Line format: `pernix watch --help`. Read the item with `pernix item show <id> --
 
 - `created`: `by=human` in Planned -> start sweep. Else nothing.
 - `status`: to Done or Abandoned -> start sweep. Else nothing.
-- `assign`: `start requested` -> `pernix item start <id>` unless a rule refuses; refused -> reply on the item with the reason.
+- `assign`: `start requested` -> `pernix item start <id>` unless a rule refuses; `restart requested` -> the line's `run:` command, `pernix item start <id> --restart --cause "<text>"`, with the cause in plain words; refused -> reply on the item with the reason.
 - `doc`: `<doc> submitted` -> [Gates](#gates). Approved or reset -> nothing.
 - `changes-requested`: nothing (C acts).
 - `thread-open`: `by=human` -> read the item, reply in that thread; a decision -> `pernix item ruling <id> --quote "<verbatim>"`, act on it. `by=` an agent -> nothing, unless context helps the human.
@@ -179,7 +179,15 @@ All of it arrives as mail in your Run.
   2. `pernix item show <id> --json`.
   3. Report the outcome ([Reaching the human](#reaching-the-human)).
   4. Start sweep.
-- `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry. Exit 7: branch not merged.
+- C's final `worker_done` (`spec <id> done`, the item's PR merged), in order. Only you can record cleanup and end the assignment:
+  1. `pernix worker dispose <dispatch>`.
+  2. `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json`: a squash commit is not an ancestor, so the plain form refuses.
+  3. `pernix item cleanup <id> --fate removed`.
+  4. `pernix item end <id> --reason done`.
+  5. Report the outcome ([Reaching the human](#reaching-the-human)).
+  6. Start sweep.
+- `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry.
+- `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged and the PR is not merged; keep the worktree, a thread to the human. Exit 4, 5 or 6: as for dispose.
 - Mid-run instruction, when waiting for C's next question costs real work (direction change, stop, priority): `orca orchestration send --to dispatch:<d> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`. C replies `ack`, then acts. No ack within a few minutes -> halt rule.
 - Halt rule: malformed message, board contradicts Orca, C unresponsive (`orca orchestration worker-show --dispatch <d> --json` ready, no ack long after your mail) -> a thread to the human with the evidence, wait. No guessing, no takeover.
 
@@ -191,6 +199,7 @@ On a `pr` line or C's verdict question:
 - Record it: `pernix pr verdict <id> <approved|changes>`.
 - Merge with `gh pr merge <n> --squash` only with every check green, then reply `merged` to C's question. Never `--admin`. Never merge with failing or pending checks.
 - Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.
+- Merge left to the human -> reply to C's question with the verdict and `merge left to the human`, the same way as a `question` answer ([C traffic](#c-traffic)). The merge reaches C as a `pr` line.
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
 
 ## Resume

@@ -553,7 +553,7 @@ test('review and qa agents', () => {
 
 test('pr and end', () => {
   inOrder(section(C, 'Closeout'), '`gh pr create`', '`pernix item move <id> --to pr --pr <n>`', '`pernix pr ci <id> --head <sha> --ci <state>` per head', 'ask the foreman for the verdict',
-    'the daemon records it', '`pernix item cleanup <id> --fate removed`', '`pernix item end <id> --reason done`', 'orca orchestration send --type worker_done')
+    'the daemon records it', 'orca orchestration send --type worker_done')
 })
 
 test('report-only one-offs', () => {
@@ -751,4 +751,53 @@ test('turn-end wake in opencode and agy checklists', () => {
   }
   const agy = read(MT[2])
   for (const c of 'abc') has(caseLine(agy, c), 'agy may ask before running `orca`', '(L5)')
+})
+
+// ---- Review round 1
+
+test('restart request line runs the printed command', () => {
+  const assign = section(F, 'Watch lines').match(/^- `assign`.*$/m)[0]
+  has(assign, '`restart requested`', 'the line\'s `run:` command', '`pernix item start <id> --restart --cause "<text>"`')
+})
+
+test('exit 7 only on rm-worktree and sweep --worktrees', () => {
+  let n = 0
+  for (const [k, md] of Object.entries(MANUALS)) {
+    for (const line of md.split('\n').filter((l) => exitCodes(l).includes(7))) {
+      const cmds = pernixCommands(line.includes('`') ? line : `\`${line}\``)
+      assert.ok(cmds.some((c) => /^worker (?:rm-worktree|sweep .*--worktrees)/.test(c)), `${k}: exit 7 off rm-worktree: ${line}`)
+      assert.ok(!/pernix worker dispose[^.;]*exit 7/.test(line.replaceAll('`', '')), `${k}: exit 7 on dispose: ${line}`)
+      n++
+    }
+  }
+  assert.ok(n >= 2)
+})
+
+test('substitution bodies are scanned', () => {
+  const cmds = pernixCommands(C)
+  assert.ok(cmds.some((c) => c.startsWith('spec render --phase <x> --spec-dir <x> --goal')), 'spec render --goal not scanned')
+  assert.ok(cmds.some((c) => c.startsWith('spec render --phase closeout --spec-dir <x>')), 'closeout render not scanned')
+})
+
+test('formOf keeps word order', () => {
+  assert.equal(formOf(['thread', '<id>', 'open']), undefined)
+  assert.equal(formOf(['item', '<id>', 'start']), undefined)
+  assert.deepEqual(formOf(['spec', 'event', '<id>', 'override', '--coord', '<c>']), ['spec', 'event', 'override'])
+  assert.deepEqual(formOf(['item', 'start', '<id>', '--restart']), ['item', 'start'])
+})
+
+test('coordinator wakes on a human merge', () => {
+  has(section(C, 'Watch lines').match(/^- `pr`.*$/m)?.[0] ?? '', 'merged', '`## Closeout` step 10')
+  has(section(F, 'PR verdict'), 'reply to C\'s question with the verdict and `merge left to the human`')
+})
+
+test('foreman closes the assignment on C\'s final worker_done', () => {
+  for (const md of [C, R]) for (const cmd of ['pernix item end', 'pernix item cleanup']) assert.ok(!md.includes(cmd), `coordinator names ${cmd}`)
+  inOrder(section(F, 'C traffic'), "C's final `worker_done`", '`pernix worker dispose <dispatch>`', '`pernix worker rm-worktree <dispatch>`', '`--abandoned` only when the item\'s PR is merged',
+    'a squash commit is not an ancestor', '`pernix item cleanup <id> --fate removed`', '`pernix item end <id> --reason done`', 'Report the outcome', 'Start sweep')
+})
+
+test('resume after merge runs closeout step 10', () => {
+  has(section(R, 'PR verdict first'), '`MERGED` -> run `## Closeout` step 10 in `SKILL.md`')
+  assert.ok(!section(R, 'PR verdict first').includes('write nothing to the repo'))
 })

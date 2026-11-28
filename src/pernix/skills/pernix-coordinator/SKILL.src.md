@@ -84,6 +84,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `dag`: the foreman's override of an escalated coord -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
 - `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
 - `attention`: a dead worker -> worker failure (`## Implementation`).
+- `pr`: the PR merged (`pernix item show <id> --json`) -> `## Closeout` step 10. Else nothing.
 - Other kinds: read, no action.
 
 ## Foreman
@@ -162,7 +163,7 @@ Worker failure: `orca orchestration worker-show --dispatch <d> --json`.
 - Giving up on one with its own worktree -> `pernix worker rm-worktree <dispatch> --abandoned`.
 - Third failure on one task -> the foreman (`## Foreman`).
 
-`pernix worker dispose` exit 4: a live dispatch holds the terminal, retry after its `worker_done`; exit 5: report the handle to the foreman; exit 7: the branch is not merged, merge it, then retry.
+`pernix worker dispose` exit 4: a live dispatch holds the terminal, retry after its `worker_done`; exit 5: report the handle to the foreman. `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged, merge it, then retry.
 
 Standards: human code-craft feedback -> append it to `.claude/orca-spec/standards.md` and commit it. `pernix spec render` folds it into every later task spec. Code-level standards only.
 
@@ -182,8 +183,8 @@ After `pernix spec status <id>` exits 0, in this order:
 6. QA agent, likewise independent: `pernix qa cases`, `pernix qa case-review`, `pernix qa run`, `pernix qa waive` (the `pernix` skill, Gates).
 7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). `changes-requested` -> a rework worker (findings verbatim), then back through Code Review.
 8. `gh pr create` (plain prose body), `pernix item move <id> --to pr --pr <n>`, and `pernix pr ci <id> --head <sha> --ci <state>` per head (`gh pr checks <n>`).
-9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix pr ci <id> --head <sha> --ci <state>`, ask again.
-10. Merged: the daemon records it. Then `pernix item cleanup <id> --fate removed`, `pernix item end <id> --reason done`, and the final report, ids from your assignment record:
+9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix pr ci <id> --head <sha> --ci <state>`, ask again. `merge left to the human` -> end the turn; the merge arrives as a `pr` line.
+10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then removes your worktree, records the cleanup and ends your assignment:
     ```sh
     orca orchestration send --type worker_done --subject "spec <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
     ```

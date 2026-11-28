@@ -8,20 +8,23 @@ export const FORM_WORDS = [...cliText('forms.rs')
   .matchAll(/&\[((?:"[^"]*",?\s*)+)\]/g)]
   .map((m) => [...m[1].matchAll(/"([^"]*)"/g)].map((w) => w[1]))
 
-// Longest form whose words lead `words`, or undefined. Positionals (`<id>`, ids) may sit between form words, as in `spec event <id> override`.
+// Longest form whose words lead `words`, or undefined. A positional (`<id>`, ids) may sit between form words only after a
+// two-word lead that a longer form continues, as in `spec event <id> override`; a group word takes no positional.
 export function formOf(words) {
   const lead = []
+  const continues = () => lead.length > 1 && FORM_WORDS.some((f) => f.length > lead.length && lead.every((w, i) => f[i] === w))
   for (const w of words) {
     if (w.startsWith('-')) break
     if (/^[a-z][a-z-]*$/.test(w)) lead.push(w)
+    else if (!continues()) break
   }
   return FORM_WORDS.filter((f) => f.every((w, i) => lead[i] === w)).sort((a, b) => b.length - a.length)[0]
 }
 
-// Code text: inline spans and fenced block lines.
+// Code text: inline spans and fenced block lines (fences may be indented under a list item).
 export function codeTexts(md) {
   const out = []
-  const rest = md.replace(/^```[^\n]*\n([\s\S]*?)^```$/gm, (_, block) => { out.push(...block.split('\n')); return '' })
+  const rest = md.replace(/^ *```[^\n]*\n([\s\S]*?)^ *```$/gm, (_, block) => { out.push(...block.split('\n')); return '' })
   for (const m of rest.matchAll(/`([^`\n]+)`/g)) out.push(m[1])
   return out
 }
@@ -29,7 +32,8 @@ export function codeTexts(md) {
 // Each `pernix <args>` in code text; `"$PERNIX_BIN"` counts as `pernix`. A `pernix` inside a quoted argument is text, not a command.
 export function pernixCommands(md) {
   const out = []
-  for (const text of codeTexts(md)) {
+  // `$(...)` bodies are commands even inside a quoted argument: scan them before quotes are blanked.
+  for (const text of codeTexts(md).flatMap((x) => [x, ...[...x.matchAll(/\$\(([^()]*)\)/g)].map((m) => m[1])])) {
     const t = text.replaceAll('"$PERNIX_BIN"', 'pernix').replace(/"[^"]*"|'[^']*'/g, '""')
     // Placeholders may hold `|` (value lists); blank them so the stage split sees only real pipes.
     const u = t.replace(/<[^<>]*>/g, '<x>')

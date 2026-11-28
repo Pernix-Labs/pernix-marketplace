@@ -75,4 +75,4 @@ orca orchestration inbox --terminal run:<run> --limit 50 --full
 gh pr view <branch> --json state,url
 ```
 
-`MERGED` -> the merge is done: send the final `worker_done` (`## Closeout` in `SKILL.md`) and write nothing to the repo. A settled-dispatch error means it was already sent. `OPEN` -> the verdict question stands, continue with the matching section above.
+`MERGED` -> run `## Closeout` step 10 in `SKILL.md`: the final `worker_done`. A settled-dispatch error means it was already sent. `OPEN` -> the verdict question stands, continue with the matching section above.

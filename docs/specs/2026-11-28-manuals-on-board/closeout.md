@@ -209,3 +209,32 @@ Head `6dfc94ffae624be914e461a7eb3fbcf21a21a44e` (origin/main `9e28699` is an anc
 | SP | `timeout 10 grep -o 'pernix-[a-z-]*' crates/pernix-engine/src/prompt.rs` | 0 | < 1 s | `pernix-coordinator` (section 7) |
 
 Flake note: bootstrap test `explicit install then hook` failed once in task 5's full run. It passed in this G1 run (`ok 20`).
+
+## Review round 1 fixes
+
+Each fix was test-first: the named test failed on the old text, then passed after the source change under `src/pernix/` and `node scripts/build.mjs`. Tests are in `tests/unit/pernix-manuals.test.mjs`.
+
+| Finding | Test | Change |
+|---|---|---|
+| F1 | `restart request line runs the printed command` | F `assign` rule: `restart requested` runs the line's `run:` command, `pernix item start <id> --restart --cause "<text>"`. |
+| F2 | `coordinator wakes on a human merge` | C `pr` watch rule: merged -> Closeout step 10. F replies to C's verdict question with the verdict and `merge left to the human`. C step 9 ends the turn on that answer. |
+| F3 | `foreman closes the assignment on C's final worker_done` | F order on C's final `worker_done`: `pernix worker dispose`, `pernix worker rm-worktree` (`--abandoned` only when the item's PR is merged, since a squash commit is not an ancestor), `pernix item cleanup <id> --fate removed`, `pernix item end <id> --reason done`, report, start sweep. The fate is recorded after the removal, so the board stays true. |
+| F4 | `resume after merge runs closeout step 10` | `resume.md`: `MERGED` -> run Closeout step 10. Step 10 is now only the final `worker_done`, so nothing can be skipped. |
+| F5 | `exit 7 only on rm-worktree and sweep --worktrees` | Exit 7 removed from both `pernix worker dispose` lines and stated on `pernix worker rm-worktree` lines in F and C. |
+| F6 | `substitution bodies are scanned` | `pernixCommands` scans `$(...)` bodies before blanking quotes. `codeTexts` also reads fenced blocks indented under a list item, which hid the closeout `spec render` line. |
+| F7 | `formOf keeps word order` | `formOf` skips a positional only after a two-word lead that a longer form continues (`spec event <id> override`). `thread <id> open` matches no form. |
+
+**Deviation from R11.4 text.** R11.4 has C run `pernix item cleanup` and `pernix item end`. The rules refuse both for C: EndAssignment needs FM or SYS (`crates/pernix-rules/src/assignment.rs:30`), RecordCleanup needs SYS or FM (`crates/pernix-rules/src/pr.rs:32-36`), and a dispatched C holds AS, never FM (`crates/pernix-engine/src/verify.rs:91`). Ruled by the coordinator (msg_f9b3fa6799f8): the foreman runs both on C's final `worker_done`. requirements.md is unchanged. Test `pr and end` dropped its two needles for those commands.
+
+Requirement-to-test rows for the new tests:
+
+| Req | Test | File |
+|---|---|---|
+| R8.3 | `restart request line runs the printed command` | `pernix-manuals.test.mjs` |
+| R8.5, R11.4 | `foreman closes the assignment on C's final worker_done` | `pernix-manuals.test.mjs` |
+| R8.7, R3.4 | `coordinator wakes on a human merge` | `pernix-manuals.test.mjs` |
+| R13.1 | `resume after merge runs closeout step 10` | `pernix-manuals.test.mjs` |
+| R14.2, R15.3 | `exit 7 only on rm-worktree and sweep --worktrees` | `pernix-manuals.test.mjs` |
+| R15.1, R15.2 | `substitution bodies are scanned`, `formOf keeps word order` | `pernix-manuals.test.mjs` |
+
+Gate: G1 437 tests, 436 pass, 0 fail, 1 skipped (`real binaries`); G2 `build.mjs --check: clean (1 owned plugin(s), 40 generated file(s))`. Same env method as above (scratch HOME, `CLAUDE_CONFIG_DIR` and every `ORCA_*` unset, count 0).
