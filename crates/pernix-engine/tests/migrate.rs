@@ -911,6 +911,25 @@ fn agent_assignee_refused() {
     refused(&rec, "assignee");
 }
 
+/// Review r1 F1: only Draft, Planned, Done and Abandoned are migrated, in either status field.
+#[test]
+fn status_outside_allowlist_refused() {
+    for bad in [
+        Status::Specifying,
+        Status::InProgress,
+        Status::CodeReview,
+        Status::Qa,
+        Status::Pr,
+    ] {
+        let mut rec = one_off("cand:a");
+        rec.status = bad;
+        refused(&rec, "status");
+        let mut rec = one_off("cand:a");
+        rec.created_status = bad;
+        refused(&rec, "status");
+    }
+}
+
 /// Review r1 #3: a source key holding `] ` (registry cell `[T1] fix`) is recognised on rerun,
 /// and a collision warning names the whole held key.
 #[test]

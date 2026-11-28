@@ -1063,3 +1063,80 @@ fn keyless_registry_row_stable_on_insert() {
     assert!(rows.iter().all(|r| r[4] == "existing"), "{}", out(&o));
     assert_eq!(board(&m).len(), n, "no new item");
 }
+
+/// `start_world` (foreman `00`, plain agent `01` back in worktree `wt-01`, repo `r1`) with the
+/// alpha fixture docs in the repo.
+fn guarded_world(tag: &str) -> (common::support::Daemon, PathBuf, PathBuf) {
+    let (d, fakes, _orca, main) = start_world_with(tag, |d, main| {
+        let path = d.fixtures.join("terminal.list.json");
+        let mut t: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for row in t["terminals"].as_array_mut().unwrap() {
+            if row["handle"] == common::support::world::handle(WORKER).as_str() {
+                row["worktreeId"] = format!("wt-{WORKER}").into();
+            }
+        }
+        std::fs::write(&path, t.to_string()).unwrap();
+        copy_tree(
+            &migrate_fixtures().join("alpha/docs"),
+            &main.join("docs"),
+            &d.scratch.root,
+        );
+    });
+    (d, fakes, main)
+}
+
+/// Review r1 F1: the route is human only. A plain agent and the foreman get the `rule` 403
+/// (`human-only`, action `create`); the claim-less human gets `created`. A status outside
+/// Draft/Planned/Done/Abandoned is a 400 in dry and real runs.
+#[tokio::test(flavor = "current_thread")]
+async fn migrate_route_human_only() {
+    use common::support::world::{REPO, agent, err, ok};
+    use serde_json::json;
+    let (mut d, _fakes, _main) = guarded_world("mig-human-only");
+    let item = json!({
+        "source": "cand:a", "also": [], "origin": "plan.md:1", "ty": "one-off",
+        "createdStatus": "draft", "status": "draft", "humanGo": false, "assignee": "none",
+        "title": "Candidate", "description": "d", "outcome": null, "created": null,
+        "ended": null, "docs": [null, null, null], "files": [],
+    });
+    let body = |dry: bool, item: &Value| json!({"repo": REPO, "project": "alpha", "dryRun": dry, "item": item});
+    for n in [WORKER, FM] {
+        let r = agent(&d, n)
+            .post_json("/api/repos/migrate", &body(false, &item))
+            .await;
+        let e = err(&r, 403);
+        assert_eq!(e["kind"], "rule", "{n}");
+        assert_eq!(e["detail"]["rule"]["human-only"]["action"], "create", "{n}");
+    }
+    let mut bad = item.clone();
+    bad["status"] = "in-progress".into();
+    for dry in [true, false] {
+        let r = d
+            .cli()
+            .post_json("/api/repos/migrate", &body(dry, &bad))
+            .await;
+        let e = err(&r, 400);
+        assert_eq!(e["kind"], "bad-request", "dry {dry}");
+    }
+    let r = ok(&d
+        .cli()
+        .post_json("/api/repos/migrate", &body(false, &item))
+        .await);
+    assert_eq!(r["result"], "created");
+    d.stop();
+}
+
+/// Review r1 F1: from a claimed terminal `pernix migrate` exits with the rule code and the
+/// daemon writes no item.
+#[test]
+fn claimed_terminal_refused() {
+    let (d, fakes, main) = guarded_world("mig-claimed");
+    let env = claim_env(WORKER);
+    let o = pernix(&d, &fakes, &["migrate", s(&main)], &env_ref(&env));
+    code(&o, 10);
+    assert!(items(&out(&o)).is_empty(), "{}", out(&o));
+    assert!(errs(&o).contains("only the human"), "{}", errs(&o));
+    let list = expect(&d, &fakes, &[], &["--json", "item", "list"], 0);
+    let v: Value = serde_json::from_str(&list).expect("board json");
+    assert_eq!(v["entries"], serde_json::json!([]));
+}

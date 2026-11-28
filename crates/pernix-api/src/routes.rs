@@ -318,7 +318,7 @@ pub struct Who {
 
 impl Who {
     /// Same refusal shape as a human-only command: `rule` 403 (design.md error mapping).
-    fn human_only(self, action: Action) -> Result<(), ApiError> {
+    pub(crate) fn human_only(self, action: Action) -> Result<(), ApiError> {
         if self.actor == Actor::Human {
             Ok(())
         } else {

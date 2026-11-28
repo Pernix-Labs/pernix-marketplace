@@ -4,6 +4,8 @@ Record of shipped state against [requirements.md](./requirements.md) and [design
 
 Spec branch head at closeout: `d8d6a67` (tasks 1-5 and their reworks, on main `465dbd5`). Sources: tasks.md, design "Planned requirement-to-test table", [journal.md](./journal.md), `git log 465dbd5..d8d6a67`, the worker_done and verifier bodies of tasks 1-5, and the coordinator's closeout notes.
 
+Architecture: [docs/architecture/migrate.md](../../architecture/migrate.md).
+
 ## 1. Requirement to test
 
 Every test name below was confirmed at `d8d6a67` with `grep -nE 'fn <test>\b' <file>` (Rust) or `grep -nF 'test("<title>"' <file>` (web). 100 Rust names and 2 web titles, all found. A row without a test gives the reason.
@@ -96,6 +98,9 @@ Every test name below was confirmed at `d8d6a67` with `grep -nE 'fn <test>\b' <f
 | R3.3 (review r1 #6, #7) | `moved_entry_reports_existing` | `crates/pernix-engine/tests/migrate.rs` |
 | R11.5 (review r1 #8) | `dry_run_refuses_like_real_run` | `crates/pernix-engine/tests/migrate.rs` |
 | R5.2 (review r1 #9, K1) | `done_spec_dir_with_dispatched_queue_not_active` | `crates/pernix-cli/tests/migrate_parse.rs` |
+| D3 (review r1 F1, DR8) | `migrate_route_human_only` (agent and foreman 403 `human-only`, human `created`, status 400 dry and real), `claimed_terminal_refused` (exit 10, no item) | `crates/pernix-cli/tests/migrate.rs` |
+| D3 (review r1 F1, DR8) | `status_outside_allowlist_refused` | `crates/pernix-engine/tests/migrate.rs` |
+| Compat (review r1 F5) | `unknown_approval_from_remote_is_read_only` | `crates/pernix-store/tests/sync.rs` |
 
 ## 2. Deviations from requirement text
 
@@ -143,6 +148,7 @@ NG7 allowed `Via::Migrated` and one compile-only web arm. The foreman's DQ1 ruli
 - **DR5 (D3, r1 #10).** `Core::migrate` calls the private `migrate_with`. `Core::migrate_at` is a `seams` wrapper only.
 - **DR6 (D8, r1 #2).** A `docs/specs` entry or spec dir file whose canonical path is outside canonical `docs/specs` is skipped as `symlink outside docs/specs`. A `plan.md` or `registry.md` resolving outside the canonical foreman dir is skipped as `symlink outside the foreman dir` and that source is treated as absent.
 - **DR7 (DD1, r1 #9).** A folded item is `active` only when its spec dir status is not terminal.
+- **DR8 (D3, r1 F1, foreman ruling O1).** D3 said "no actor check". The handler now calls `who.human_only(Action::Create)` before parsing the body (no migrate action exists, `Create` is the closest). An agent or foreman claim gets `rule` 403 `human-only`, CLI exit 10, nothing written. `migrate::check` also refuses with `BadRequest("status")` any record whose status or created status is outside Draft, Planned, Done and Abandoned, in dry and real runs. Reason: a migrated record can carry `humanGo`, approved gates and a seal, so the caller must be the one actor allowed to grant all three.
 
 ### Tests renamed, moved or seam-changed vs design
 
@@ -218,10 +224,18 @@ The entry cap is unchanged.
 | 5 | source path missing or unreadable | `missing_source_exits_5` |
 | 16 / 18 | repo not open in `pernixd`, nothing sent | `repo_not_open_refused` |
 | 10-18 | first item request refused with that daemon kind, nothing written (DD5; 11 in the test) | `orca_on_path_never_run` |
+| 10 | claimed terminal (agent or foreman): `rule` `human-only`, nothing written (DR8) | `claimed_terminal_refused` |
 | 40 | `Migrate::Partial`: a request failed after an item was created; report so far, error line, rerun hint as last stderr line | `partial_failure_exit_40`, `migrate_codes` |
 
-## 6. Cutover notes for M3
+## 6. Compatibility (review r1 F5, foreman ruling O1)
 
+- No store schema bump: `pernix.toml` stays `schema = 1`. Upgrade `pernixd` on every clone before running migrate.
+- An older `pernixd` that fetches migrated items cannot parse `by: "system"` or `via: "migrated"`. It treats the item read-side only: `load` fails `Corrupt` on `state.json`, the index lists it without an error, and it reports, rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Test: `unknown_approval_from_remote_is_read_only`.
+
+## 7. Cutover notes for M3
+
+- Upgrade `pernixd` on every clone before running migrate (section 6).
+- The human runs the cutover from an unclaimed terminal. A claimed terminal, foreman included, is refused (DR8).
 - DISPATCHED Queue entries, DISPATCHED registry rows and incomplete spec dirs land Planned with `humanGo` true (Q3 O1). The report marks the DISPATCHED ones `active`.
 - plan.md header, charter, standing rulings and NEXT lines are not migrated and are reported by line range (DV5). plan.md cannot be deleted until a project page exists.
 - After cutover the foreman restarts or re-assigns each `active` item. Migrate writes no assignment record.
@@ -229,6 +243,6 @@ The entry cap is unchanged.
 - Migrate only creates. A changed source is reported `changed` and the item is not updated (NG6).
 - Items naming no repo are migrated only when the foreman dir lies inside the target repo's checkout (R8.3).
 
-## 7. CI evidence
+## 8. CI evidence
 
 Added by C.

@@ -1,10 +1,13 @@
-//! `POST /api/repos/migrate` (migrate D3): CLI listener only, one item per request. No actor
-//! check (no new rule, RL6); the daemon writes, the CLI never touches `.pernix/`.
+//! `POST /api/repos/migrate` (migrate D3): CLI listener only, one item per request. Human only
+//! (review r1 F1): a migrated record can carry `humanGo`, approved gates and a seal, so the
+//! caller must be the one actor allowed to grant all three. The daemon writes, the CLI never
+//! touches `.pernix/`.
 
 use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
 use axum::response::Response;
 use bytes::Bytes;
+use pernix_model::Action;
 use pernix_model::wire::{MigrateRequest, MigrateStatus};
 
 use crate::errors::ApiError;
@@ -18,7 +21,8 @@ pub async fn migrate(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     only(&c, Listener::Cli)?;
-    who?;
+    // No migrate action exists: `Create` is the closest (the route creates items).
+    who?.human_only(Action::Create)?;
     let req: MigrateRequest = parse(body, MIGRATE_MAX)?;
     let (now, dry) = (c.app.clock.now(), req.dry_run);
     let r = with_core(&c.app, move |core, _| Ok(core.migrate(&req, now)?)).await?;

@@ -8,7 +8,7 @@ use pernix_model::wire::{MigrateFile, MigrateItem, MigrateOutcome};
 use pernix_model::{
     ActorRef, Approval, Approver, Assignee, Attachment, AttachmentId, AttachmentKind, Channel,
     ContentHash, DocGate, DocKind, DocSet, DocState, History, IdemKey, Item, ItemId, ItemType,
-    MediaType, Millis, Op, Origin, Outcome, ProjectKey, RepoKey, Skips, Via,
+    MediaType, Millis, Op, Origin, Outcome, ProjectKey, RepoKey, Skips, Status, Via,
 };
 use pernix_rules::Fnv;
 use pernix_store::Staged;
@@ -118,6 +118,16 @@ pub fn check(rec: &MigrateItem) -> Result<(), &'static str> {
     check_body(&rec.description).map_err(|_| "description")?;
     if attached(rec).any(|f| check_file_name(&f.name).is_err()) {
         return Err("file name");
+    }
+    // Review r1 F1: no migrated record lands mid-workflow, where native rules own the state.
+    const OK: [Status; 4] = [
+        Status::Draft,
+        Status::Planned,
+        Status::Done,
+        Status::Abandoned,
+    ];
+    if !OK.contains(&rec.status) || !OK.contains(&rec.created_status) {
+        return Err("status");
     }
     // An agent assignee renders through the item's actor table, which a migrated item lacks.
     if matches!(rec.assignee, Assignee::Agent(_)) {
