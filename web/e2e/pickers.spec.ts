@@ -172,7 +172,14 @@ test("read error: Retry, saved values read-only meanwhile, typed values kept", a
   fake.onAgents(() =>
     up
       ? { status: 200, body: agentMatrix() }
-      : { status: 503, body: { kind: "unavailable", message: "down", detail: null } },
+      : {
+          status: 503,
+          body: {
+            kind: "unavailable",
+            message: "unavailable",
+            detail: { unavailable: { reason: "down" } },
+          },
+        },
   );
   edit(fake, { agent: "claude", model: "opus", effort: null });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });

@@ -7,6 +7,15 @@ const H = vi.hoisted(() => ({
   sent: [] as { id: string; body: unknown; key: string }[],
   replies: [] as unknown[],
 }));
+const L = vi.hoisted(() => ({
+  ev: [] as ((e: { id: { item: string } }) => void)[],
+  resync: [] as (() => void)[],
+}));
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  subscribe: (fn: (typeof L.ev)[number]) => L.ev.push(fn),
+  onResync: (fn: () => void) => L.resync.push(fn),
+}));
 vi.mock("../client/routes", async (orig) => ({
   ...(await orig<typeof import("../client/routes")>()),
   command: async (id: string, body: unknown, key: string) => {
@@ -15,8 +24,17 @@ vi.mock("../client/routes", async (orig) => ({
   },
 }));
 
-const { attempts, endText, isGone, livenessLine, offReason, openAssignment, sendCommand } =
-  await import("./model");
+const {
+  attempts,
+  canStart,
+  endText,
+  isGone,
+  livenessLine,
+  offReason,
+  openAssignment,
+  sendApplied,
+  sendCommand,
+} = await import("./model");
 
 const NOW = 1_795_000_000_000;
 const MIN = 60_000;
@@ -118,6 +136,22 @@ describe("sendCommand keys (DS14, R13.2)", () => {
     await sendCommand("it_a", { kind: "edit-effort", effort: null }, "f");
     expect(H.sent[4].key).not.toBe(H.sent[0].key);
   });
+  test("review 2 F2: a held key survives only while the item is unchanged", async () => {
+    const body = { kind: "request-start" } as const;
+    H.replies = [net, net, net, net, net, net];
+    await sendCommand("it_h", body, "f");
+    await sendCommand("it_o", body, "f");
+    for (const fn of L.ev) fn({ id: { item: "it_h" } });
+    await sendCommand("it_h", body, "f");
+    await sendCommand("it_o", body, "f");
+    const k = H.sent.map((x) => x.key);
+    expect(k[4]).not.toBe(k[0]);
+    expect(k[6]).toBe(k[2]);
+    H.replies = [net, net];
+    for (const fn of L.resync) fn();
+    await sendCommand("it_o", body, "f");
+    expect(H.sent[8].key).not.toBe(k[2]);
+  });
   test("replayed with no itemView is a success (R13.2, F12)", async () => {
     H.replies = [ok(null, true)];
     const r = await sendCommand("it_r", { kind: "cancel-start-request", reason: null }, "f");
@@ -148,5 +182,50 @@ describe("open assignment, gone and off reason (F26)", () => {
     expect(offReason({ ...v, writable: false }, true)).toBe(READ_ONLY);
     expect(offReason({ ...v, writable: true }, false)).toBe(RECONNECT);
     expect(offReason({ ...v, writable: true }, true)).toBeUndefined();
+  });
+});
+
+describe("sendApplied (review 2 F8)", () => {
+  test("200: the daemon's view, else a re-read, then the done text", async () => {
+    const set = vi.fn();
+    const fresh = vi.fn();
+    const say = vi.fn();
+    const v = { id: "it_s" };
+    H.replies = [{ ok: true, status: 200, value: { item: "it_s", events: [], itemView: v } }];
+    expect(
+      await sendApplied("it_s", { kind: "request-start" }, "f", { set, fresh, say }, "Done."),
+    ).toBe(true);
+    expect(set).toHaveBeenCalledWith(v, []);
+    H.replies = [{ ok: true, status: 200, value: { item: "it_s", events: [], itemView: null } }];
+    await sendApplied("it_s", { kind: "request-start" }, "f", { set, fresh, say }, "Done.");
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(say.mock.calls).toEqual([["Done."], ["Done."]]);
+  });
+  test("failure: toast and the error text; no view applied", async () => {
+    const set = vi.fn();
+    const say = vi.fn();
+    H.replies = [
+      { ok: false, fail: { type: "network" } },
+      { ok: false, fail: { type: "network" } },
+    ];
+    expect(await sendApplied("it_f", { kind: "request-start" }, "Couldn't.", { set, say })).toBe(
+      false,
+    );
+    expect(set).not.toHaveBeenCalled();
+    expect(say).toHaveBeenCalledWith("Couldn't.");
+  });
+});
+
+describe("canStart (review 2 F10)", () => {
+  test("Planned, not held by you, no open assignment", () => {
+    const v = item("it_c");
+    expect(canStart({ ...v, status: "planned", assignee: "none", assignments: [] })).toBe(true);
+    expect(canStart({ ...v, status: "planned", assignee: "human", assignments: [] })).toBe(false);
+    expect(canStart({ ...v, status: "in-progress", assignee: "none", assignments: [] })).toBe(
+      false,
+    );
+    expect(
+      canStart({ ...v, status: "planned", assignee: "none", assignments: [assignment({})] }),
+    ).toBe(false);
   });
 });

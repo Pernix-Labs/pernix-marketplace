@@ -19,9 +19,9 @@ import type {
   MarkRead,
   MediaType,
   NoteView,
+  Pre,
   ReadMark,
   Rendered,
-  RowId,
   RuleError,
   SearchHits,
   Staged,
@@ -62,6 +62,8 @@ export type Fake = {
   /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
   onAgents(fn: () => CommandReply): void;
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
+  /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
+  dropNext(route: string): void;
   replies(route: string): number;
   /** `GET /api/board/search?text=`; default matches id, title or item description. */
   onSearch(fn: (text: string) => CommandReply): void;
@@ -238,20 +240,57 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return n.state === "sent" ? rule("note-sent") : n;
   };
   const isReply = (x: object): x is Refused => "status" in x;
-  const effortOff = (v: ItemView, agent: string | null, model: string | null, e: Effort | null) => {
+  const matrix = (): AgentMatrixView => {
     const r = onAgents();
-    const m = typeof r === "object" ? (r.body as AgentMatrixView) : null;
-    const listed = m?.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model);
-    if (m?.source !== "orca" || !e || !listed || listed.efforts.includes(e)) return null;
-    const row: RowId = v.type === "spec" ? "T4" : "T5";
-    return rule({
-      preconditions: {
-        row,
-        checked: ["agent-set", "model-set"],
-        failed: ["model-set"],
-        primary: "model-missing",
-      },
-    });
+    return typeof r === "object" && r.status === 200
+      ? (r.body as AgentMatrixView)
+      : fx.agentMatrix("unavailable");
+  };
+  // Matrix::check (matrix.rs:121-138): primary failure or null.
+  const check = (
+    m: AgentMatrixView,
+    agent: string | null,
+    model: string | null,
+    e: Effort | null,
+    atStart: boolean,
+  ): "agent-missing" | "model-missing" | null => {
+    if (!agent) return null;
+    const a = m.agents.find((x) => x.name === agent);
+    if (!a) return m.source === "unavailable" ? null : "agent-missing";
+    if (!model || a.models.length === 0) return null;
+    const fresh = m.source === "orca";
+    const listed = a.models.find((x) => x.id === model);
+    if (!listed) return atStart && !fresh ? null : "model-missing";
+    return e && fresh && !listed.efforts.includes(e) ? "model-missing" : null;
+  };
+  const pre = (
+    v: ItemView,
+    checked: Pre[],
+    failed: Pre[],
+    primary: "agent-missing" | "model-missing",
+  ) => rule({ preconditions: { row: v.type === "spec" ? "T4" : "T5", checked, failed, primary } });
+  const inMatrix = (v: ItemView, agent: string | null, model: string | null, e: Effort | null) => {
+    const f = check(matrix(), agent, model, e, false);
+    return (
+      f &&
+      pre(v, ["agent-set", "model-set"], [f === "agent-missing" ? "agent-set" : "model-set"], f)
+    );
+  };
+  // table.rs check_pre AgentSet/ModelSet for T4/T5 (start.rs check_request's evaluate).
+  const startPres = (v: ItemView) => {
+    const m = matrix();
+    const agentOk = !!v.agent && check(m, v.agent, null, null, true) === null;
+    const required = !!m.agents.find((a) => a.name === v.agent)?.models.length;
+    const modelOk = (!!v.model || !required) && check(m, v.agent, v.model, v.effort, true) === null;
+    if (agentOk && modelOk) return null;
+    const checked: Pre[] = ["agent-set", "model-set", "assignee-resolved", "start-edges"];
+    if (v.type === "one-off") checked.push("implement-edges");
+    checked.push("capacity");
+    const failed: Pre[] = [
+      ...(agentOk ? [] : ["agent-set" as const]),
+      ...(modelOk ? [] : ["model-set" as const]),
+    ];
+    return pre(v, checked, failed, agentOk ? "model-missing" : "agent-missing");
   };
 
   const review = (id: string, b: CommandKind): CommandReply => {
@@ -359,7 +398,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
           return rule({ "invalid-transition": { ty: v.type, from: v.status, to } });
         if (held.startRequest || v.assignments.some((a) => a.end === null))
           return fx.startRefusal("assignment-open");
-        return save({ ...v, startRequest: { by: "human", at, restart: false } });
+        return startPres(v) ?? save({ ...v, startRequest: { by: "human", at, restart: false } });
       }
       case "cancel-start-request": {
         const held: ItemView = v;
@@ -368,10 +407,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       }
       case "edit-agent-model":
         return (
-          effortOff(v, b.agent, b.model, v.effort) ?? save({ ...v, agent: b.agent, model: b.model })
+          inMatrix(v, b.agent, b.model, v.effort) ?? save({ ...v, agent: b.agent, model: b.model })
         );
       case "edit-effort":
-        return effortOff(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
+        return inMatrix(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
       default:
         return { status: 200, body: applied(id) };
     }
@@ -445,6 +484,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return { status: 200, body: next };
   };
   let onLimit = defaultLimit;
+  const drops = new Set<string>();
   const replied = new Map<string, number>();
   let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
   // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
@@ -636,6 +676,8 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         message: "bad request",
       } satisfies ApiError);
     }
+    if (drops.delete(r))
+      return req.socket.end("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
     if (r === "GET /api/events") return events(url, res);
     if (r === "GET /api/board") return send(res, 200, board);
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
@@ -770,6 +812,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onLimit(fn) {
       onLimit = fn;
+    },
+    dropNext(route) {
+      drops.add(route);
     },
     replies: (route) => replied.get(route) ?? 0,
     onItem(fn) {

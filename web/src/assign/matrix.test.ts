@@ -168,30 +168,51 @@ describe("notice", () => {
   });
 });
 
-describe("modelSends (F1: the daemon checks a new model against the stored effort)", () => {
-  const was: Saved = { agent: "codex", model: "gpt-5", effort: "minimal" };
-  test("model change that drops the effort: clear the effort first, then the model", () => {
-    expect(modelSends({ ...was, model: "gpt-5-mini", effort: "" }, was)).toEqual([
-      { kind: "edit-effort", effort: null },
-      { kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" },
+describe("modelSends (F1: the daemon checks every edit against the stored values)", () => {
+  const was: Saved = { agent: "codex", model: "gpt-5", effort: "low" };
+  const clear = { kind: "edit-effort", effort: null };
+  const am = (agent: string, model: string | null) => ({ kind: "edit-agent-model", agent, model });
+  test("model change under a listed agent and model: clear first, then the model", () => {
+    expect(modelSends({ ...was, model: "mini", effort: "" }, was, m)).toEqual([
+      clear,
+      am("codex", "mini"),
     ]);
   });
-  test("model and effort both change: clear, model, then the new effort", () => {
-    expect(modelSends({ ...was, model: "gpt-5", agent: "claude", effort: "high" }, was)).toEqual([
-      { kind: "edit-effort", effort: null },
-      { kind: "edit-agent-model", agent: "claude", model: "gpt-5" },
-      { kind: "edit-effort", effort: "high" },
+  test("agent change: agent with no model first, then the clear", () => {
+    expect(modelSends({ agent: "claude", model: "", effort: "" }, was, m)).toEqual([
+      am("claude", null),
+      clear,
     ]);
+    expect(modelSends({ agent: "claude", model: "opus", effort: "max" }, was, m)).toEqual([
+      am("claude", null),
+      clear,
+      am("claude", "opus"),
+      { kind: "edit-effort", effort: "max" },
+    ]);
+  });
+  test("unlisted saved agent or model: never clear first (the daemon refuses it)", () => {
+    const gone: Saved = { agent: "gemini", model: "flash", effort: "high" };
+    expect(modelSends({ agent: "claude", model: "", effort: "" }, gone, m)).toEqual([
+      am("claude", null),
+      clear,
+    ]);
+    const stale: Saved = { agent: "claude", model: "haiku", effort: "medium" };
+    expect(modelSends({ ...stale, model: "opus", effort: "" }, stale, m)).toEqual([
+      am("claude", null),
+      clear,
+      am("claude", "opus"),
+    ]);
+    expect(modelSends({ ...stale, model: "opus", effort: "" }, stale, null)[0]).toEqual(
+      am("claude", null),
+    );
   });
   test("no stored effort: model then effort; effort alone; nothing changed", () => {
     const bare = { ...was, effort: "" };
-    expect(modelSends({ ...bare, model: "opus", effort: "low" }, bare)).toEqual([
-      { kind: "edit-agent-model", agent: "codex", model: "opus" },
+    expect(modelSends({ ...bare, model: "mini", effort: "low" }, bare, m)).toEqual([
+      am("codex", "mini"),
       { kind: "edit-effort", effort: "low" },
     ]);
-    expect(modelSends({ ...was, effort: "" }, was)).toEqual([
-      { kind: "edit-effort", effort: null },
-    ]);
-    expect(modelSends(was, was)).toEqual([]);
+    expect(modelSends({ ...was, effort: "" }, was, m)).toEqual([clear]);
+    expect(modelSends(was, was, m)).toEqual([]);
   });
 });

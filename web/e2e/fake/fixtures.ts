@@ -1394,6 +1394,7 @@ const needsRow = (
   id,
   title,
   status,
+  statusSince: ago(ageMs),
   assignee,
 });
 const DAY = 24 * HOUR;

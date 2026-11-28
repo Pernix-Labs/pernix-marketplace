@@ -223,6 +223,7 @@ test("10 desktop table header is the shared Table header (F8)", async ({
     "Status",
     "Assignee",
     "Flags",
+    "Updated",
   ]);
   const merge = group(page, "Merge permission").getByRole("columnheader");
   await expect(merge).toHaveText([
@@ -232,6 +233,12 @@ test("10 desktop table header is the shared Table header (F8)", async ({
     "Status",
     "Assignee",
     "Flags",
+    "Updated",
+  ]);
+  await expect(group(page, "Merge permission").locator("td.px-needs__upd")).toHaveText([
+    "2d ago",
+    "1d ago",
+    "5h ago",
   ]);
 });
 

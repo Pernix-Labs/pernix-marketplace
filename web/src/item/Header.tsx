@@ -10,7 +10,7 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
-import { isGone, offReason, openAssignment, sendCommand } from "../assign/model";
+import { canStart, isGone, offReason, sendApplied } from "../assign/model";
 import { KINDS, sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
@@ -99,8 +99,7 @@ export type StartAction = "start" | "restart" | null;
 export function startAction(v: ItemView): StartAction {
   const live = v.status === "specifying" || v.status === "in-progress";
   if (live && isGone(v)) return "restart";
-  if (v.status === "planned" && v.writable && v.assignee !== "human" && !openAssignment(v))
-    return "start";
+  if (v.writable && canStart(v)) return "start";
   return null;
 }
 
@@ -238,16 +237,15 @@ export function Header({
   };
   const start = async (kind: "start" | "restart") => {
     setStarting(true);
-    const r = await sendCommand(v.id, { kind: "request-start" }, START_FAILED);
+    const say = announcement.set;
+    await sendApplied(
+      v.id,
+      { kind: "request-start" },
+      START_FAILED,
+      { set, fresh, say },
+      START_DONE[kind],
+    );
     setStarting(false);
-    if (r.ok) {
-      if (r.applied.itemView) set(r.applied.itemView, r.applied.events);
-      else void fresh();
-      announcement.set(START_DONE[kind]);
-    } else {
-      toast("error", r.error);
-      announcement.set(r.error);
-    }
   };
 
   // DS1: the confirm group loads on the gesture; a failed load keeps the gesture for Retry.
@@ -285,11 +283,12 @@ export function Header({
   const has = actionsFor(v, canMove, planned?.kind === "allowed");
   const sa = startAction(v);
   const off = offReason(v, writable);
+  const human = humanActions(v);
   const actions = [
     sa && (
       <Button
         key="start"
-        variant="primary"
+        variant={sa === "restart" && human.review.length ? "secondary" : "primary"}
         size={size}
         aria-busy={starting || !!v.startRequest}
         disabled={!!off || starting || !!v.startRequest}
@@ -361,7 +360,6 @@ export function Header({
     ),
   ].filter(Boolean);
   const flags = sortedFlags({ ...v, gates: null, error: null });
-  const human = humanActions(v);
   for (const d of human.review)
     actions.push(
       <Link

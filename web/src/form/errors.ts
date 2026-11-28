@@ -61,8 +61,6 @@ function textKey(f: TextField): FieldKey | null {
   }
 }
 
-/** Field -> form key, shared by learned `field-locked` and served `ItemView` locks (DS9). */
-
 function fromRule(e: RuleError, out: FormErrors): void {
   if (typeof e === "object") {
     if ("preconditions" in e) {

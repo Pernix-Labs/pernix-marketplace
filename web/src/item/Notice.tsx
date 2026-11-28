@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import type { AttachmentView, EventView, ItemView, Op, Stage } from "../api";
-import { isGone, offReason, openAssignment, sendCommand } from "../assign/model";
+import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
@@ -11,7 +11,6 @@ import { actorText, redCauseText } from "../text/history";
 import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
-import { toast } from "../ui/toasts";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
 import { changes, useGesture } from "./panels";
@@ -190,21 +189,16 @@ export function Notice({
   // R3.4: the banner clears from the daemon's returned view only.
   const cancel = async () => {
     setBusy(true);
-    const r = await sendCommand(
+    const say = announcement.set;
+    await sendApplied(
       view.id,
       { kind: "cancel-start-request", reason: null },
       CANCEL_FAILED,
+      { set, fresh, say },
+      CANCELLED,
       { cancel: true },
     );
     setBusy(false);
-    if (r.ok) {
-      if (r.applied.itemView) set?.(r.applied.itemView, r.applied.events);
-      else void fresh?.();
-      announcement.set(CANCELLED);
-    } else {
-      toast("error", r.error);
-      announcement.set(r.error);
-    }
   };
   const off = offReason(view, writable);
   return (

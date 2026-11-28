@@ -379,6 +379,13 @@ describe("Start controls (DS3)", () => {
     expect(s).toMatch(/px-btn--secondary[^>]*>Drop assignment</);
     expect(s).not.toMatch(/>Start</);
   });
+  test("review 2 F11: terminal gone and a doc to review: Request restart is Secondary", () => {
+    const s = html(
+      v({ status: "specifying", flags: [goneFlag, flag({ "doc-approval": "design" })] }),
+    );
+    expect(s).toMatch(/px-btn--secondary[^>]*>Request restart</);
+    expect(s.match(/px-btn--primary/g)).toHaveLength(1);
+  });
 
   const set = vi.fn();
   const fresh = vi.fn(async () => null);

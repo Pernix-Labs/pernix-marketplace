@@ -8,7 +8,7 @@ import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import { LIMIT_ERROR, limitValue } from "./model";
+import { LIMIT_ERROR, limitValue, retryOnce } from "./model";
 
 const dialog = loader(() => import("../item/ConfirmDialog"));
 const SET_FAILED = "Couldn't set the limit. Try again.";
@@ -57,7 +57,7 @@ export function Limit({
   const send = async () => {
     if (!ask || ask.busy) return;
     setAsk({ ...ask, busy: true, error: null });
-    const r = await setLimit({ inProgressLimit: ask.n }, ask.key);
+    const r = await retryOnce(() => setLimit({ inProgressLimit: ask.n }, ask.key));
     if (r.ok) {
       focusHead.current = true;
       setAsk(null);

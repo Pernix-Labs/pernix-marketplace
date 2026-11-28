@@ -1,6 +1,8 @@
 import "./system.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InProgressView, SystemStatus } from "../api";
+import { Keys } from "../client/assign";
+import type { Result } from "../client/http";
 import * as client from "../client/routes";
 import { useLive } from "../live";
 import { takeSkeletonFocus } from "../pages/lazy";
@@ -21,6 +23,7 @@ import {
   type RepoCells,
   repoCells,
   reportText,
+  retryOnce,
   type Section,
   sections,
   type Word,
@@ -137,7 +140,7 @@ export function SystemPage() {
   const h1 = useRef<HTMLHeadingElement>(null);
   const [got, failed, retry] = usePoll();
   const [limit, setLimit] = useState<{ v: InProgressView; from: Got } | null>(null);
-  const keys = useRef(new Map<string, string>());
+  const keys = useRef(new Keys());
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
@@ -151,14 +154,13 @@ export function SystemPage() {
   // R13.2: a failed write keeps its key for the next press.
   const write = async (
     id: string,
-    send: (key: string) => Promise<{ ok: boolean }>,
+    send: (key: string) => Promise<Result<unknown>>,
     ok: string,
     bad: string,
   ) => {
-    const key = keys.current.get(id) ?? crypto.randomUUID();
-    keys.current.set(id, key);
-    const r = await send(key);
-    if (r.ok) keys.current.delete(id);
+    const key = keys.current.for(id);
+    const r = await retryOnce(() => send(key));
+    if (r.ok) keys.current.done(id);
     toast(r.ok ? "success" : "error", r.ok ? ok : bad);
   };
   const copy = () => {

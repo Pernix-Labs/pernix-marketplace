@@ -377,6 +377,40 @@ test("Start card model change clears the effort before edit-agent-model (F1)", a
   await expect(toasts(page).locator(".px-toast--error")).toHaveCount(0);
 });
 
+test("Start card agent change away from an unlisted saved agent with an effort (review 2 F1)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = { ...ASSIGN.ready, agent: "gemini", model: "flash", effort: "high" };
+  await open(page, fake, v, isMobile);
+  await pick(page, "Agent", "Codex");
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([
+      { kind: "edit-agent-model", agent: "codex", model: null },
+      { kind: "edit-effort", effort: null },
+    ]);
+  await expect(card(page, "Start").getByLabel("Agent", { exact: true })).toHaveText("Codex");
+  await expect(toasts(page).locator(".px-toast--error")).toHaveCount(0);
+});
+
+test.describe("start preconditions", () => {
+  test.use({ allowed: CONFLICT });
+  test("Start with no model: the R12.1 matrix text (review 2 F6)", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await open(page, fake, { ...ASSIGN.ready, model: null, effort: null }, isMobile);
+    await action(page, "Start").click();
+    await expect(toasts(page)).toContainText(
+      "Agent and model must come from the Pernix agent matrix",
+    );
+    await expect(banner(page)).toHaveCount(0);
+  });
+});
+
 test("CL10: the Start card caption follows each board read's count/limit (R7.5, F2, F11)", async ({
   fake,
   page,

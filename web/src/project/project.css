@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: var(--space-6);
   max-width: 720px;
-  padding: var(--space-6) 32px 40px;
+  padding: var(--space-6) var(--space-8) 40px;
   min-width: 0;
 }
 .px-proj__eyebrow {

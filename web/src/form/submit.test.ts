@@ -72,7 +72,8 @@ vi.mock("../client/routes", () => ({
   },
 }));
 
-const { create, Keys, save } = await import("./submit");
+const { create, save } = await import("./submit");
+const { Keys } = await import("../client/assign");
 
 const net: Fail = { type: "network" };
 const refuse = (e: RuleError): Fail => ({

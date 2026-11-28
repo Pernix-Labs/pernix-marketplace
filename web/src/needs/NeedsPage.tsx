@@ -1,5 +1,6 @@
 import "./needs.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { ago } from "../assign/model";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
@@ -295,6 +296,7 @@ export function NeedsPage() {
                       <th>Status</th>
                       <th>Assignee</th>
                       <th>Flags</th>
+                      <th class="px-needs__upd">Updated</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -312,6 +314,7 @@ export function NeedsPage() {
                           <td>{s}</td>
                           <td>{a}</td>
                           <td>{f}</td>
+                          <td class="px-needs__upd">{ago(r.entry.statusSince, now)}</td>
                         </tr>
                       );
                     })}
