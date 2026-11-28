@@ -74,3 +74,19 @@ run: run_4e43f4142d17
 - 2026-11-28T03:44:16Z verdict — coord 6 APPROVE
 - 2026-11-28T03:44:26Z note — all coords approved; closeout doc-sweep task task_e5d47f2f38c9 dispatched
 - 2026-11-28T03:45:46Z closeout — all 6 coords approved; doc sweep: no doc changes, 0 stale refs
+- 2026-11-28T03:46:09Z note — assisted review round 1 dispatched (task task_1ccaaceae31e)
+- 2026-11-28T03:52:43Z note — assisted review r1: 5 must-fix, 9 nit; 1 (route actor check) and 5 (schema compat) need foreman ruling; 2,3,4,6,7,8,9,10 to rework
+- 2026-11-28T03:53:20Z note — review r1 fix worker dispatched (task task_a6a9b7156575, worktree spec-fix-r1): findings 2,3,4,6,7,8,9,10
+- 2026-11-28T03:53:34Z note — asked foreman review r1 F1 (route actor check) and F5 (schema compat)
+- 2026-11-28T03:54:31Z note — foreman ruling msg_f02db40484bc: F1 O1 human only + status allowlist (tests agent/foreman refused, human accepted; D3 deviation); F5 O1 on condition old daemon treats unparsable item read-side only, else O2 (tell foreman first); nit 11 add docs/architecture migrate page if spec-engine has one; nit 12 C judgement. F5 probe dispatched task_b4add6211f19 (read-only, no cargo)
+- 2026-11-28T03:57:46Z note — F5 probe: READ-SIDE ONLY (only a normal merge commit carrying bytes unchanged); F5 stays O1; test unknown_approval_from_remote_is_read_only to add; status sent to foreman
+- 2026-11-28T04:06:08Z note — review r1 fixes e5ac817 merged (2,3,4,6+7,8,9,10; DR1-DR7 in closeout)
+- 2026-11-28T04:06:44Z note — review r1 fix part 2 dispatched (task task_55011eb0ad72): F1 human only + status allowlist, F5 read-only test, docs/architecture/migrate.md, closeout; nit 12 not taken (no behaviour value, widens diff before final review)
+- 2026-11-28T04:28:39Z note — review r1 fix part 2 4fe0cc0 merged (F1 human only Action::Create + status allowlist, F5 read-only test, docs/architecture/migrate.md, closeout DR8 + compat)
+- 2026-11-28T04:28:50Z note — assisted review round 2 dispatched (task task_9b3dbcba03a9)
+- 2026-11-28T04:37:10Z note — assisted review r2: 1 must-fix (id key remote vs orca_id duplicates on rerun), 6 nits; C: fix 1 by dual lookup (no new refusal rule), nits 2-6; nit 7 (gh handle in branch name) accepted as precedent
+- 2026-11-28T04:37:42Z note — review r2 fix worker dispatched (task task_33b177d82057): finding 1 dual-id lookup + nits 2-6
+- 2026-11-28T05:06:05Z note — review r2 fixes 3bff0b3 merged (DR9 dual-id lookup, check tightening, unreadable held, unreadable entries skipped, closeout notes, table 116+2)
+- 2026-11-28T05:06:23Z note — fix verification of 3bff0b3 dispatched (task task_7a3bd09075d2)
+- 2026-11-28T05:10:24Z note — fix verification 3bff0b3 APPROVE (edge left: interrupted no-remote run can dangle a superseded link)
+- 2026-11-28T05:10:41Z note — evidence slot granted (msg_fc75b1b32846): Linux mandatory, include web job, stop under 8 GiB
