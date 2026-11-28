@@ -107,22 +107,27 @@ function ifApplies(_ifExpr: string | null, _args: unknown): Promise<boolean> {
   return Promise.resolve(true) // no if-expressions declared
 }
 
-function runCapture(cmd: string, argv: string[], stdinData: string) {
-  return new Promise<{ code: number; stdout: string } | null>((resolve) => {
+function runCapture(cmd: string, argv: string[], stdinData: string, timeoutMs?: number) {
+  return new Promise<{ code: number; stdout: string; timedOut?: boolean } | null>((resolve) => {
     try {
       const child = spawn(cmd, argv)
       let out = ""
       let settled = false
-      const done = (r: { code: number; stdout: string } | null) => {
+      const done = (r: { code: number; stdout: string; timedOut?: boolean } | null) => {
         if (!settled) { settled = true; resolve(r) }
       }
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+        child.kill("SIGKILL")
+        done({ code: -1, stdout: "", timedOut: true })
+      }, timeoutMs)
       child.stdout?.on("data", (d: Buffer) => { out += d.toString() })
       child.stderr?.on("data", (d: Buffer) => { process.stderr.write(d) })
       child.on("error", (err: Error) => {
+        clearTimeout(timer)
         console.error("[pernix] spawn failed:", cmd, err)
         done(null)
       })
-      child.on("close", (code: number | null) => done({ code: code ?? -1, stdout: out }))
+      child.on("close", (code: number | null) => { clearTimeout(timer); done({ code: code ?? -1, stdout: out }) })
       child.stdin?.on("error", () => {})
       child.stdin?.end(stdinData)
     } catch (err) {
@@ -132,8 +137,8 @@ function runCapture(cmd: string, argv: string[], stdinData: string) {
   })
 }
 
-function runHookScript(id: string, stdinData: string) {
-  return runCapture("sh", [join(BIN_DIR, id + ".sh")], stdinData)
+function runHookScript(id: string, stdinData: string, timeoutMs?: number) {
+  return runCapture("sh", [join(BIN_DIR, id + ".sh")], stdinData, timeoutMs)
 }
 
 const STARTUPS = HOOKS.filter((h) => h.intent === "startup-context")
