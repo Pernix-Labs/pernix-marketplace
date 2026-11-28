@@ -22,3 +22,11 @@ run: run_73e16dd4950b
 - 2026-11-28T12:16:51Z verify-minted — coord 1 round 1, task task_0f7ef8444ebd
 - 2026-11-28T12:17:05Z note — R9 probe PASS (c5faa6c): base store code read-side only for item.md without autoMerge and history from null, new/synced/diverged; D13a no SCHEMA bump; reported to foreman
 - 2026-11-28T12:19:33Z verdict — coord 1 APPROVE
+- 2026-11-28T12:20:00Z note — coord 1 approved; coord 2 dispatched ctx_9f505ef2179c worktree spec-2 with D13a statement
+- 2026-11-28T12:24:28Z note — coord 2 Files additions (C ruling, mechanical): crates/pernix-engine/src/dag.rs, crates/pernix-daemon/tests/pr_data.rs, crates/pernix-daemon/tests/watch_perf.rs
+- 2026-11-28T12:53:06Z note — coord 2 blocked on pnpm 12 for web gates (PATH has 10.30.3, lock needs 12.18.0); asked foreman msg_82d4a3dc81da, rec O1 read-only node <corepack cache>/pnpm.mjs
+- 2026-11-28T12:53:41Z note — pnpm 12 ruling (foreman msg_82d4a3dc81da): O1 read-only node <corepack cache>/12.18.0/bin/pnpm.mjs, checks before/after (sha256 00a71c63...), fallback O2 COREPACK_HOME in scratch; same for task 4 and evidence; sent to coord 2
+- 2026-11-28T12:55:14Z note — coord 2 Files additions (C ruling, mechanical ?? false for widened types): web/e2e/fake/server.ts, web/e2e/form-create.spec.ts, web/src/form/submit.test.ts
+- 2026-11-28T13:20:19Z worker_done — coord 2, sha d89cf50, D13a; 6 C-approved Files additions; pnpm 12 O1 checksum unchanged
+- 2026-11-28T13:20:20Z verify-minted — coord 2 round 1, task task_cbfae49376e2
+- 2026-11-28T13:20:32Z note — coord 2 merged d89cf50, worktree removed; verify dispatched ctx_142f0f1ba832
