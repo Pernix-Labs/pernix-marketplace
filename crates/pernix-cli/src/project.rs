@@ -49,7 +49,7 @@ fn flow(
     let cmd = command(&a.verb, err)?;
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
     let key = match &a.project {
-        Some(k) => k.clone(),
+        Some(k) => k.as_str().to_owned(),
         None => default_key(&d, err)?,
     };
     let query = format!("project={}", crate::build::pct(&key));
@@ -189,7 +189,7 @@ fn command(verb: &Project, err: &mut dyn Write) -> Result<Option<ProjectCommand>
                 quote,
                 given,
                 source: Some(source),
-                item: item.as_deref().map(Into::into),
+                item: item.map(|i| i.to_string().into()),
             }
         }
         Project::Ruling(Ruling::Retire { id }) => ProjectCommand::RetireRuling { id: *id },

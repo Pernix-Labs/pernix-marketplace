@@ -238,8 +238,8 @@ pub struct MigrateArgs {
 pub struct ProjectArgs {
     /// Stored project key, the Orca project name as `pernix system` prints it (default: the
     /// project of the repo at the current directory).
-    #[arg(long, global = true, value_name = "key")]
-    pub project: Option<String>,
+    #[arg(long, global = true, value_name = "key", value_parser = de::<ProjectKey>)]
+    pub project: Option<ProjectKey>,
     #[command(subcommand)]
     pub verb: Project,
 }
@@ -302,8 +302,8 @@ pub enum ProjectRuling {
         #[arg(long)]
         quote_file: Option<PathBuf>,
         /// Item the ruling was given on (source thread; else verbal).
-        #[arg(long)]
-        item: Option<String>,
+        #[arg(long, value_parser = de::<ItemId>)]
+        item: Option<ItemId>,
         /// When it was given, `YYYY-MM-DDTHH:MM:SSZ` (default: now).
         #[arg(long, value_name = "utc")]
         given: Option<String>,

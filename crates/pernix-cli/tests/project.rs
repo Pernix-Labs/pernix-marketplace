@@ -266,12 +266,13 @@ fn project_refusal_exit_codes() {
         e.starts_with("store: the charter changed since you opened it; current version 1 (pe_"),
         "{e}"
     );
-    // Bad request 15: malformed item, absolute path, unparseable key.
+    // Usage 2: malformed item or key, parsed locally (F13).
     code(
         &[],
         &["project", "ruling", "add", "--quote", "q", "--item", "nope"],
-        15,
+        2,
     );
+    // Bad request 15: absolute path.
     code(
         &[],
         &[
@@ -287,7 +288,7 @@ fn project_refusal_exit_codes() {
         15,
     );
     let o = pernix(&d, &fakes, &["project", "show", "--project", "a b"], &[]);
-    assert_eq!(o.status.code(), Some(15));
+    assert_eq!(o.status.code(), Some(2));
     // Not found 16: unknown ruling, context or project.
     code(&[], &["project", "ruling", "retire", "pe_0000000000"], 16);
     code(&[], &["project", "context", "rm", "pe_0000000000"], 16);
@@ -631,4 +632,34 @@ fn history_reply_size_linear_in_text() {
     let out = expect(&d, &fakes, &[], &p(&["--json", "project", "history"]), 0);
     let rows: Value = serde_json::from_str(&out).expect("json");
     assert_eq!(rows.as_array().expect("rows").len(), 50);
+}
+
+/// F13: a malformed `--project` or `--item` fails locally with exit 2 and sends nothing.
+#[test]
+fn project_bad_key_exits_2_sends_nothing() {
+    let (d, fakes, _) = world("cli-proj-badkey");
+    for args in [
+        vec![
+            "project",
+            "ruling",
+            "add",
+            "--quote",
+            "q",
+            "--project",
+            "a b",
+        ],
+        vec!["project", "show", "--project", "a b"],
+        p(&[
+            "project", "ruling", "add", "--quote", "q", "--item", "it_bad",
+        ]),
+    ] {
+        let o = pernix(&d, &fakes, &args, &[]);
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+    }
+    assert_eq!(
+        expect(&d, &fakes, &[], &p(&["--json", "project", "rulings"]), 0),
+        "[]\n"
+    );
+    let h = expect(&d, &fakes, &[], &p(&["--json", "project", "history"]), 0);
+    assert_eq!(h, "[]\n");
 }
