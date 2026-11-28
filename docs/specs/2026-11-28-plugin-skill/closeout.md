@@ -89,6 +89,14 @@ Every test name below was confirmed with `grep "^test('<name>'"` in its file at 
 | D10 | F5 | Words starting with `--output` or `--pre` and stages with a `NAME=value` prefix are not on the read-only allowlist, so `rg --pre`, `git diff --output` and `X=1 cat .pernix/a` deny. |
 | D11 | F7 | `docs/architecture/plugin-skill.md` was added after review, as `docs/specs/README.md` requires at closeout. |
 
+### 2.5 Independent review round 2
+
+Findings F1-F6 and C7 fixed in `0b0133b`.
+
+| # | Finding | Deviation |
+|---|---|---|
+| D12 | F1 | Named words also split on `{`, `}` and `,`, so `rm -rf {.pernix,}` and `rm -rf .pernix{,}` deny and `cat {.pernix,x}/a` stays allowed. A segment split across braces, such as `.per{nix,}`, still passes (seat belt). |
+
 ## 3. Seat-belt statement (R5.9)
 
 The `.pernix/` guard is a seat belt, not a security boundary. A path built at run time passes: for example a path from a variable set by another command, a glob such as `rm .pern*/a`, or ANSI-C quoting such as `rm $'.pernix/a'`. The skill's `## Never` section says the same.
