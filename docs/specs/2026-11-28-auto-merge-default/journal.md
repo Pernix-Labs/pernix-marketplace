@@ -16,3 +16,9 @@ run: run_73e16dd4950b
 - 2026-11-28T12:08:48Z gate — ask on task_3adff3bd086c (status completed): approve tasks.md? (validate-dag OK, 4 tasks)
 - 2026-11-28T12:09:24Z gate — tasks.md approve (foreman msg_f08caf9ed9ea): target dir sanctioned exception, task 1 no #[ignore] on main (red = journal+closeout+report, SCHEMA 2 test in task 2, red probe not merged), task 2 verifier checks 3 named tests + skill-vs-CLI by name
 - 2026-11-28T12:10:20Z note — tasks.md revised (task_629abb90db91), status approved
+- 2026-11-28T12:10:22Z dag-materialized — 4 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_73e16dd4950b/dag-map.json)
+- 2026-11-28T12:10:51Z note — DAG materialized (4 tasks), A disposed; coord 1 dispatched ctx_a4da4292a01b worktree spec-1
+- 2026-11-28T12:16:51Z worker_done — coord 1, sha c5faa6c, R9 probe PASS: D13a holds, no SCHEMA bump
+- 2026-11-28T12:16:51Z verify-minted — coord 1 round 1, task task_0f7ef8444ebd
+- 2026-11-28T12:17:05Z note — R9 probe PASS (c5faa6c): base store code read-side only for item.md without autoMerge and history from null, new/synced/diverged; D13a no SCHEMA bump; reported to foreman
+- 2026-11-28T12:19:33Z verdict — coord 1 APPROVE
