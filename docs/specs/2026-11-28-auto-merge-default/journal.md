@@ -40,3 +40,8 @@ run: run_73e16dd4950b
 - 2026-11-28T13:42:18Z note — coord 3 dispatched ctx_77fc41d74fb0 worktree spec-3
 - 2026-11-28T13:44:33Z note — coord 4 final caps = measured (entry 40892; /needs-you 47179, /project 48134, ProjectPage 7242, AssignTab 9490, NeedsPage 6287, FormPage 23635, approvals 3095, SystemPage 9947, /items/new|edit 64527, /system 50839); pre-existing flake drag.spec.ts:581 (3/20 on 0c3f82d, 20/20 on branch) for closeout
 - 2026-11-28T13:45:31Z note — main moved (#37 14c7713, foreman FOREMAN msg_8fba23508180 acked); trial merge: core.rs auto, conflict tests/ci.rs; coord 3 worker merges origin/main into its branch before its final gate
+- 2026-11-28T13:51:48Z worker_done — coord 4, sha c62af05, entry 40892/40960 (foreman O1); caps = measured; pnpm O1 checksum unchanged; drag.spec.ts:581 pre-existing flake
+- 2026-11-28T13:51:48Z verify-minted — coord 4 round 1, task task_d21a4d04e192
+- 2026-11-28T13:52:03Z note — coord 4 merged (e09e2a1), worktree removed; verify ctx_90a0936f7439 (no cargo)
+- 2026-11-28T14:06:18Z verdict — coord 4 APPROVE
+- 2026-11-28T14:06:18Z note — coord 4 verify nits for the review-fix round: N1 approvals.tsx:748 mergeRows duplicates form/text.ts:323 mergeOptions; N2 e2e approvals.spec.ts:92,99 and settings.spec.ts:654 pick triggers by position, use role+name; N3 older daemon (no autoMergeSetting): item menu offers Use default which that daemon refuses. Flakes seen: perf.spec.ts:163 B5 (1 long task in 1/5 samples), drag.spec.ts:581
