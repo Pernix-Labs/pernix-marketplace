@@ -20,3 +20,54 @@ run: run_2468c360b7c9
 - 2026-11-28T18:20:38Z note — tasks review: objections (pnpm rule on task 2, concurrent target dir flakes, gen-ts commit rule) -> task_d1ad4034606d
 - 2026-11-28T18:21:12Z gate — ask gate_6178409d78fc on task_d1ad4034606d (status completed): approve tasks.md
 - 2026-11-28T18:21:31Z gate — tasks approve (foreman): no two cargo runs on one target dir at once -> tasks 3 and 5 dispatched in series (one shared target dir kept); probe result to foreman before task 2
+- 2026-11-28T18:21:39Z dag-materialized — 7 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_2468c360b7c9/dag-map.json)
+- 2026-11-28T18:21:56Z note — dag materialized (7 tasks); architect disposed; coord 1 dispatched; one live cargo worker at a time (foreman: no two cargo runs on one target dir)
+- 2026-11-28T18:25:00Z worker_done — coord 1, sha 4d6a34f, probe PASS 4/4 on ef2bf47 store code
+- 2026-11-28T18:25:00Z verify-minted — coord 1 round 1, task task_1e4beb3713de
+- 2026-11-28T18:25:10Z note — R6.3: probe PASS reported to foreman; verify of coord 1 dispatched
+- 2026-11-28T18:26:21Z verdict — coord 1 APPROVE
+- 2026-11-28T18:26:29Z note — coord 2 dispatched
+- 2026-11-28T18:53:18Z note — coord 2 question: entry +34 B under cap; 8 route/group caps raised by measured overrun (human bundle ruling); numbers sent to foreman
+- 2026-11-28T18:54:36Z worker_done — coord 2, sha 7643b3c, caps raised per coordinator reply msg_b56831c09c68; extra file engine/tests/core.rs host None; ProjectQuery.retired=true not =1 (design D8 said ?retired=1)
+- 2026-11-28T18:54:37Z verify-minted — coord 2 round 1, task task_f9e9963bb872
+- 2026-11-28T18:54:44Z note — coord 2 impl 7643b3c; verify dispatched; deviation for closeout: ProjectQuery retired=true (design ?retired=1)
+- 2026-11-28T19:11:48Z verdict — coord 2 APPROVE
+- 2026-11-28T19:12:03Z note — coord 2 approved; coord 3 dispatched ctx_8f2903f15788 worktree spec-3; coord 5 held until 3 settles (one cargo run per target dir); 3 pre-existing #[ignore] on main (svc lock helper, store compat generator, model gen-ts), none added
+- 2026-11-28T19:20:26Z worker_done — coord 3, sha 29f2ae53
+- 2026-11-28T19:20:26Z verify-minted — coord 3 round 1, task task_481b10a18d74
+- 2026-11-28T19:20:33Z note — coord 3 impl 29f2ae53 merged ff, worktree spec-3 removed; verify dispatched
+- 2026-11-28T19:24:15Z verdict — coord 3 APPROVE
+- 2026-11-28T19:24:26Z note — coord 3 approved (verifier nit: repo.rs append_file duplicates Out::append without crash hooks; for final review); coord 5 dispatched ctx_bea1c52ad55e worktree spec-5
+- 2026-11-28T19:27:01Z note — coord 5 question: approved extra files (orca client.rs discovery ungate, api lib.rs Opts/App host, daemon Cargo.toml libc workspace dep, literal fills)
+- 2026-11-28T19:44:03Z worker_done — coord 5, sha 85942601, R7.3: blank/long reason refused 422 rule.text by existing check_reason (no engine change, D11), not 400 BadRequest as R7.3 says; recorded as deviation for verdict
+- 2026-11-28T19:44:03Z verify-minted — coord 5 round 1, task task_3118109cb43c
+- 2026-11-28T19:44:03Z note — coord 5 impl 85942601 merged ff, worktree spec-5 removed; deviation candidate R7.3 (422 rule.text vs BadRequest) for verdict ask
+- 2026-11-28T19:52:59Z verdict — coord 5 APPROVE
+- 2026-11-28T19:52:59Z note — coord 5 approved; nits for review: terminalsWithItems absent when Orca Unsupported; pushedAt open-record end bound i64::MAX
+- 2026-11-28T19:53:06Z note — coord 4 dispatched
+- 2026-11-28T20:06:12Z note — coord 4 question: approved O1 NoEntry arms in pernix-api errors.rs (extra file)
+- 2026-11-28T20:07:26Z worker_done — coord 4, sha 1c97970c, impl did not run daemon tests: verifier must run cargo test --workspace (incl. pernix-daemon) besides the named tests; extra repair trigger on Orca repo-to-project map change (watch_orca) beyond D5 list; extra file pernix-api errors.rs NoEntry (approved O1)
+- 2026-11-28T20:07:27Z verify-minted — coord 4 round 1, task task_7fd41edcc7e3
+- 2026-11-28T20:07:27Z note — coord 4 impl 1c97970c; deviation candidate D5: repair also on Orca map change
+- 2026-11-28T20:24:31Z rework-minted — coord 4 round 1, task task_150f0b0c3f87
+- 2026-11-28T20:24:39Z note — coord 4 verify REJECT (dry-run repair writes); rework adds D1 writable members + D5 fetch-merge trigger test; flake seen: pernix-cli orca_write.rs task_create_argv_and_id_ladder (passed on rerun)
+- 2026-11-28T20:30:40Z worker_done — coord 4, sha c7e44572, rework 1: dry-run skips repair, writable members via Repo::is_writable, fetch-merge repair test; verify the rework diff against rework-4.md and rerun cargo test --workspace
+- 2026-11-28T20:30:41Z verify-minted — coord 4 round 2, task task_ad192c60f4cd
+- 2026-11-28T20:54:09Z verdict — coord 4 APPROVE
+- 2026-11-28T20:54:09Z note — coord 4 approved (round 2); nit for review: project_migrate adds req.repo to members without writable check (project.rs:489)
+- 2026-11-28T20:54:19Z note — coord 6 dispatched ctx_4a189eca85fc with carry-over notes (retired=true, render closure, reason 422)
+- 2026-11-28T21:30:24Z worker_done — coord 6, sha 3aed7238, extra file crates/pernix-cli/src/build.rs (Cmd::Project arm, pct pub(crate)); /api/daemon/stop kept last in ROUTES
+- 2026-11-28T21:30:24Z verify-minted — coord 6 round 1, task task_8eb20340a7e7
+- 2026-11-28T21:30:32Z note — coord 6 impl 3aed7238; verify dispatched; coord 7 held until verify settles
+- 2026-11-28T21:46:05Z rework-minted — coord 6 round 1, task task_83d5acccf96d
+- 2026-11-28T21:46:13Z note — coord 6 verify REJECT (retired=1 vs retired=true); ruling: keep retired=true, rework = wire.rs doc comment + daemon assertion; D8 record-only amendment at closeout, listed at verdict
+- 2026-11-28T21:48:19Z worker_done — coord 6, sha d9a2b105, rework 1 per rework-6.md: retired=true kept by coordinator ruling (D8 amended at closeout); verify the rework diff only plus cargo test -p pernix-model -p pernix-daemon
+- 2026-11-28T21:48:20Z verify-minted — coord 6 round 2, task task_e27b0a280d14
+- 2026-11-28T21:59:44Z verdict — coord 6 APPROVE
+- 2026-11-28T21:59:44Z note — coord 6 approved (round 2); nit: retired=true daemon assertion checks echoed key only (rulings_json_active_default_all_flag covers CLI)
+- 2026-11-28T22:10:50Z worker_done — coord 7, sha 0c107c66, tests rewrite the shared fixture heading in scratch (Standing rulings -> Standing human rulings (2026-01-20)) instead of editing the fixture; run cargo test --workspace
+- 2026-11-28T22:10:50Z verify-minted — coord 7 round 1, task task_a2d9376a1ccb
+- 2026-11-28T22:26:56Z verdict — coord 7 APPROVE
+- 2026-11-28T22:26:56Z note — coord 7 approved; review notes: no test for exit 40 after a project part write; HTML comments in rulings section dropped silently (R10.2 wording); stored charter starts with blank line; doc width nit migrate.rs:706
+- 2026-11-28T22:27:37Z note — all coords approved; closeout worker task_a0a3a4dc9a86 dispatched
+- 2026-11-28T22:32:04Z closeout — closeout.md + docs/architecture/project-store.md at db4d6d90; tasks.md completedAt 2026-11-28T22:32:04Z
