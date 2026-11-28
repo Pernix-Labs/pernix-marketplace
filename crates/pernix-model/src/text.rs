@@ -288,6 +288,16 @@ pub fn check_context_link(s: &str) -> Result<&str, TextError> {
     Ok(s)
 }
 
+/// Context `why`: a reason on one line (project-store R3.3).
+pub fn check_context_why(s: &str) -> Result<&str, TextError> {
+    if s.contains(['\n', '\r']) {
+        return Err(TextError::Shape {
+            field: TextField::Reason,
+        });
+    }
+    check_reason(s)
+}
+
 /// File name: 1-255 B, no `/` or `\`.
 pub fn check_file_name(s: &str) -> Result<&str, TextError> {
     let field = TextField::FileName;

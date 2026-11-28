@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use pernix_model::text::{
-    check_body, check_context_link, check_context_path, check_quote, check_reason,
+    check_body, check_context_link, check_context_path, check_context_why, check_quote,
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
@@ -283,7 +283,7 @@ pub fn check(
                 (None, Some(_)) => return Err(Refusal::BadRequest("link")),
                 (None, None) | (Some(_), Some(_)) => return Err(Refusal::BadRequest("target")),
             };
-            if check_reason(why).is_err() || why.contains(['\n', '\r']) {
+            if check_context_why(why).is_err() {
                 return Err(Refusal::BadRequest("why"));
             }
             Ok(ProjectOp::Context {
