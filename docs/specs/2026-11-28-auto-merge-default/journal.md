@@ -30,3 +30,10 @@ run: run_73e16dd4950b
 - 2026-11-28T13:20:19Z worker_done — coord 2, sha d89cf50, D13a; 6 C-approved Files additions; pnpm 12 O1 checksum unchanged
 - 2026-11-28T13:20:20Z verify-minted — coord 2 round 1, task task_cbfae49376e2
 - 2026-11-28T13:20:32Z note — coord 2 merged d89cf50, worktree removed; verify dispatched ctx_142f0f1ba832
+- 2026-11-28T13:20:50Z note — coord 4 dispatched ctx_6c303901c129 worktree spec-4 (no cargo); coord 3 waits for coord 2 verifier (shared cargo target)
+- 2026-11-28T13:26:45Z note — coord 4 entry +57 B (33142->33199 JS, total 40895/40960), dep-list names only; asked foreman msg_32a6c64e5e7c rec O1 accept; merge held
+- 2026-11-28T13:27:05Z note — entry ruling (foreman msg_32a6c64e5e7c): O1 accept 40895/40960; closeout Bundle caps: 65 B remain, dep-list part of entry is the growth driver, foreman rules on entry cap before next web spec
+- 2026-11-28T13:34:03Z note — coord 4 route caps: listed (FormPage +45, approvals +1642, SystemPage +2149, /items/new|edit +111, /system +2204) and 5 more by measured remainder (/board +54, /needs-you +51, /project +66, ProjectPage +3, AssignTab +107; cause entry dep-list names + Toggle chunk folded into Pickers); C ruling under DQ2, entry cap untouched
+- 2026-11-28T13:39:13Z note — coord 4 Files additions (C ruling): web/e2e/a11y.spec.ts (switch -> radio group), web/e2e/docs-lazy.spec.ts (Auto Approve trigger by role+name), web/src/form/page.test.tsx, web/src/client/http.test.ts, web/src/item/item.test.tsx
+- 2026-11-28T13:41:54Z verdict — coord 2 APPROVE
+- 2026-11-28T13:41:54Z note — coord 2 verify notes: workspace test 1952 pass; ts no_drift is cfg(feature=ts), run separately 4 pass; cargo fetched thiserror into ~/.cargo/registry for the ts feature (normal cargo cache write)
