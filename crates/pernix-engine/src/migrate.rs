@@ -1,0 +1,292 @@
+//! `pernix migrate` daemon half (migrate D2, D7): derived ids, source hash and the pure item
+//! builder. `Core::migrate` holds the slot, the store and the clock.
+
+use std::fmt::Write as _;
+
+use pernix_model::text::parse_idem_key;
+use pernix_model::wire::{MigrateFile, MigrateItem, MigrateOutcome};
+use pernix_model::{
+    ActorRef, Approval, Approver, Attachment, AttachmentId, AttachmentKind, Channel, ContentHash,
+    DocGate, DocKind, DocSet, DocState, History, IdemKey, Item, ItemId, ItemType, MediaType,
+    Millis, Op, Origin, Outcome, ProjectKey, RepoKey, Skips, Via,
+};
+use pernix_rules::Fnv;
+use pernix_store::Staged;
+
+/// Prefix of every migrated event's idempotency key.
+pub const KEY_PREFIX: &str = "mig-";
+
+fn low5(h: u64) -> [u8; 5] {
+    let b = h.to_le_bytes();
+    [b[0], b[1], b[2], b[3], b[4]]
+}
+
+/// D2: `repo` = slot `remote` when present, else `orca_id`.
+pub fn id_of(repo: &str, source: &str) -> ItemId {
+    let mut h = Fnv::new();
+    h.bytes(b"pernix-migrate/1\0")
+        .bytes(repo.as_bytes())
+        .bytes(b"\0")
+        .bytes(source.as_bytes());
+    ItemId::from_raw(low5(h.finish()))
+}
+
+/// D2: Fnv of the record's JSON; covers every attached file, time, gate, title and description.
+pub fn source_hash(rec: &MigrateItem) -> u64 {
+    let json = serde_json::to_vec(rec).unwrap_or_default();
+    Fnv::new().bytes(&json).finish()
+}
+
+/// D2: low 5 bytes of `Fnv(item id raw + "\0" + file name)`.
+pub fn attachment_id(item: ItemId, name: &str) -> AttachmentId {
+    let mut h = Fnv::new();
+    h.bytes(&item.raw()).bytes(b"\0").bytes(name.as_bytes());
+    AttachmentId::from_raw(low5(h.finish()))
+}
+
+/// `mig-<id 10 hex>`.
+pub fn key_of(id: ItemId) -> IdemKey {
+    let hex = id.to_string();
+    let hex = hex.strip_prefix("it_").unwrap_or(&hex);
+    parse_idem_key(&format!("{KEY_PREFIX}{hex}"))
+        .expect("14 ASCII bytes of [a-z0-9-] is a valid key")
+}
+
+/// `.md` is markdown, every other file `application/octet-stream` (D5).
+pub fn media_of(name: &str) -> MediaType {
+    if name.ends_with(".md") {
+        MediaType::Markdown
+    } else {
+        MediaType::Other("application/octet-stream".into())
+    }
+}
+
+/// Every attached file in staging order: present docs in gate order, then `files`.
+pub fn attached(rec: &MigrateItem) -> impl Iterator<Item = &MigrateFile> {
+    rec.docs
+        .iter()
+        .flatten()
+        .map(|d| &d.file)
+        .chain(rec.files.iter())
+}
+
+/// The recorded source key of a held migrated item: its Created quote up to the first `] `.
+pub fn recorded_key(item: &Item) -> Option<&str> {
+    match &item.history.as_slice().first()?.op {
+        Op::Created { quote: Some(q), .. } => q
+            .strip_prefix("migrated: [")?
+            .split_once("] ")
+            .map(|(k, _)| k),
+        _ => None,
+    }
+}
+
+const fn doc_name(d: DocKind) -> &'static str {
+    match d {
+        DocKind::Requirements => "requirements",
+        DocKind::Design => "design",
+        DocKind::Tasks => "tasks",
+    }
+}
+
+/// Builds the migrated item (D7). `key` = the D2 repo key (resolves `superseded`); `staged` =
+/// one entry per `attached(rec)` file, same order. Pure: no store, no clock.
+pub fn build(
+    rec: &MigrateItem,
+    id: ItemId,
+    repo: RepoKey,
+    project: ProjectKey,
+    key: &str,
+    staged: &[Staged],
+    now: Millis,
+) -> Item {
+    let fp = source_hash(rec);
+    let ik = key_of(id);
+    let head = format!(
+        "migrated: [{}] {} (source {fp:016x})",
+        rec.source, rec.origin
+    );
+    let mut run: Vec<String> = Vec::new();
+    let mut time = |t: Option<Millis>, what: &dyn Fn() -> String| {
+        t.unwrap_or_else(|| {
+            run.push(what());
+            now
+        })
+    };
+    let spec = rec.ty == ItemType::Spec;
+    let created_at = time(rec.created, &|| "created".into());
+    // Ops in D7 order with their times; history is appended once the quote is known.
+    let mut ops: Vec<(Millis, Op)> = Vec::new();
+    let mut docs: Option<Box<[DocState; 3]>> = spec.then(Box::default);
+    let mut attachments = Vec::new();
+    let mut st = staged.iter();
+    let dir = {
+        let p = rec.origin.rsplit_once(':').map_or(&*rec.origin, |(p, _)| p);
+        match p.rsplit_once('/') {
+            Some((d, f)) if f.contains('.') => d.to_owned(),
+            _ => p.to_owned(),
+        }
+    };
+    for (k, d) in DocKind::ALL.iter().zip(&rec.docs) {
+        let Some(d) = d else { continue };
+        let s = st.next();
+        let name = doc_name(*k);
+        let aid = attachment_id(id, &d.file.name);
+        let up = time(d.created_at, &|| format!("{name} uploaded"));
+        attachments.push(attachment(aid, &d.file, s, AttachmentKind::SpecDoc(*k), up));
+        ops.push((
+            up,
+            Op::DocUploaded {
+                doc: *k,
+                attachment: aid,
+            },
+        ));
+        let mut state = DocState {
+            gate: d.gate,
+            current: Some(aid),
+            ..DocState::default()
+        };
+        if matches!(
+            d.gate,
+            DocGate::PendingReview | DocGate::Approved | DocGate::ChangesRequested
+        ) {
+            let at = time(d.updated_at, &|| format!("{name} submitted"));
+            state.submitted_at = Some(at);
+            ops.push((at, Op::DocSubmitted(*k)));
+        }
+        if d.gate == DocGate::Approved {
+            let at = time(d.approved_at, &|| format!("{name} approved"));
+            let approval = Approval {
+                by: Approver::System,
+                via: Via::Migrated,
+                quote: Some(
+                    format!(
+                        "migrated: approved per {dir}/{} frontmatter; approver not recorded in the source",
+                        d.file.name
+                    )
+                    .into(),
+                ),
+                at,
+                hash: s.map_or(ContentHash([0; 32]), |s| s.hash),
+            };
+            state.approval = Some(approval.clone());
+            ops.push((
+                at,
+                Op::DocApproved {
+                    doc: *k,
+                    approval: Box::new(approval),
+                },
+            ));
+        }
+        if let Some(slot) = docs.as_mut().and_then(|ds| ds.get_mut(*k as usize)) {
+            *slot = state;
+        }
+    }
+    let mut status_since = created_at;
+    let mut outcome = None;
+    if rec.status != rec.created_status {
+        let at = time(rec.ended, &|| "status".into());
+        status_since = at;
+        ops.push((
+            at,
+            Op::Status {
+                from: rec.created_status,
+                to: rec.status,
+                reason: None,
+                quote: Some(head.as_str().into()),
+            },
+        ));
+        outcome = rec.outcome.as_ref().map(|o| match o {
+            MigrateOutcome::Merged => Outcome::Merged,
+            MigrateOutcome::Report => Outcome::Report,
+            MigrateOutcome::Dropped => Outcome::Dropped,
+            MigrateOutcome::Superseded(src) => Outcome::Superseded(id_of(key, src)),
+        });
+        if let Some(o) = outcome {
+            ops.push((at, Op::Outcome(o)));
+        }
+    }
+    for f in &rec.files {
+        let aid = attachment_id(id, &f.name);
+        run.push(format!("{} attached", f.name));
+        attachments.push(attachment(aid, f, st.next(), AttachmentKind::File, now));
+        ops.push((now, Op::AttachmentAdded(aid)));
+    }
+    let mut quote = head;
+    if !run.is_empty() {
+        let _ = write!(quote, "; run time: {}", run.join(", "));
+    }
+    let mut history = History::new();
+    history.reserve(ops.len() + 1);
+    let mut push = |at, op| {
+        history.append(at, ActorRef::System, Channel::System, ik, fp, op);
+    };
+    push(
+        created_at,
+        Op::Created {
+            status: rec.created_status,
+            quote: Some(quote.into()),
+        },
+    );
+    for (at, op) in ops {
+        push(at, op);
+    }
+    Item {
+        id,
+        ty: rec.ty,
+        status: rec.status,
+        status_since,
+        title: rec.title.clone(),
+        description: rec.description.clone(),
+        project,
+        repo,
+        agent: None,
+        model: None,
+        effort: None,
+        assignee: rec.assignee,
+        deps: Vec::new(),
+        skips: Skips::NONE,
+        auto_approve: if spec { DocSet::ALL } else { DocSet::NONE },
+        auto_merge: false,
+        docs,
+        branch: None,
+        head: None,
+        review: Default::default(),
+        qa: Default::default(),
+        pr: None,
+        assignments: Vec::new(),
+        attachments,
+        threads: Vec::new(),
+        notes: Vec::new(),
+        submissions: Vec::new(),
+        actors: Vec::new(),
+        created_by: ActorRef::System,
+        human_go: rec.human_go,
+        relates_to: Box::new([]),
+        outcome,
+        history,
+        start_request: None,
+        dag: None,
+    }
+}
+
+fn attachment(
+    id: AttachmentId,
+    f: &MigrateFile,
+    s: Option<&Staged>,
+    kind: AttachmentKind,
+    at: Millis,
+) -> Attachment {
+    Attachment {
+        id,
+        name: f.name.clone(),
+        media: media_of(&f.name),
+        size: s.map_or(f.text.len() as u64, |s| s.size),
+        hash: s.map_or(ContentHash([0; 32]), |s| s.hash),
+        lines: s.and_then(|s| s.lines),
+        kind,
+        origin: Origin::Item,
+        by: ActorRef::System,
+        at,
+    }
+}

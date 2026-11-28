@@ -45,6 +45,8 @@ use crate::{dag, headers, limit, sse, start, upload, watch, web};
 pub const JSON_MAX: u64 = 1 << 20;
 /// `/api/render` body cap.
 pub const RENDER_MAX: u64 = 64 << 10;
+/// `/api/repos/migrate` body cap (migrate D3): one item with every attached file.
+pub const MIGRATE_MAX: u64 = 32 << 20;
 /// Wait for a fresh terminals section after a claim miss.
 const CLAIM_WAIT: Duration = Duration::from_millis(2500);
 
@@ -194,6 +196,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/system", On::Both),
     r("POST", "/api/repos/push-policy", On::Both),
     r("POST", "/api/repos/sync", On::Both),
+    r("POST", "/api/repos/migrate", On::Cli),
     r("POST", "/api/orca/read-now", On::Both),
     r("POST", "/api/repos/login", On::Both),
     r("PUT", "/api/logins", On::Both),
@@ -237,6 +240,10 @@ pub fn router() -> Router<Conn> {
         .route("/api/system", get(system))
         .route("/api/repos/push-policy", post(push_policy))
         .route("/api/repos/sync", post(repo_sync))
+        .route(
+            "/api/repos/migrate",
+            post(crate::migrate::migrate).layer(DefaultBodyLimit::max(cap(MIGRATE_MAX))),
+        )
         .route("/api/orca/read-now", post(read_now))
         .route("/api/repos/login", post(login))
         .route("/api/logins", put(logins))
@@ -1288,7 +1295,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 33);
+        assert_eq!(ROUTES.len(), 34);
     }
 
     #[test]

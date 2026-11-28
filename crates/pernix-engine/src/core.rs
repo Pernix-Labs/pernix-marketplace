@@ -1151,6 +1151,107 @@ impl Core {
         Ok(item.id)
     }
 
+    /// `POST /api/repos/migrate` (migrate D2, D3): the id derived from the slot's repo key.
+    pub fn migrate(
+        &mut self,
+        req: &wire::MigrateRequest,
+        now: Millis,
+    ) -> Result<wire::MigrateResult, CoreError> {
+        let slot = self.migrate_slot(req)?;
+        let s = &self.repos[slot];
+        let id = crate::migrate::id_of(s.remote.as_deref().unwrap_or(&s.orca_id), &req.item.source);
+        self.migrate_at(req, id, now)
+    }
+
+    fn migrate_slot(&self, req: &wire::MigrateRequest) -> Result<usize, CoreError> {
+        let slot = self
+            .repos
+            .iter()
+            .position(|s| *s.orca_id == *req.repo.as_str())
+            .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
+        if self.repos[slot].repo.is_none() {
+            return Err(CoreError::Unavailable("repo"));
+        }
+        Ok(slot)
+    }
+
+    /// `migrate` with a forced `id` (test seam for D2 collisions). A held id writes nothing.
+    pub fn migrate_at(
+        &mut self,
+        req: &wire::MigrateRequest,
+        id: ItemId,
+        now: Millis,
+    ) -> Result<wire::MigrateResult, CoreError> {
+        use crate::migrate::{self as m, KEY_PREFIX};
+        use wire::MigrateStatus as R;
+        let slot = self.migrate_slot(req)?;
+        let rec = &req.item;
+        let key: Box<str> = {
+            let s = &self.repos[slot];
+            s.remote.as_deref().unwrap_or(&s.orca_id).into()
+        };
+        let fp = m::source_hash(rec);
+        let mut warnings: Vec<Box<str>> = Vec::new();
+        let held = match self.load(id) {
+            Ok((_, item)) => Some(item),
+            Err(CoreError::NotFound(_)) => None,
+            Err(e) => return Err(e),
+        };
+        let result = match held {
+            None => R::Created,
+            Some(item) => match item.history.as_slice().first() {
+                Some(e) if e.key.as_str().starts_with(KEY_PREFIX) => {
+                    match m::recorded_key(&item) {
+                        Some(k) if k == &*rec.source => {
+                            if e.fingerprint == fp {
+                                R::Existing
+                            } else {
+                                R::Changed
+                            }
+                        }
+                        // Collision first: never `existing` or `changed` for another key (D2).
+                        k => {
+                            warnings.push(k.unwrap_or_default().into());
+                            R::Collision
+                        }
+                    }
+                }
+                _ => {
+                    warnings.push("id held by a native item".into());
+                    R::Changed
+                }
+            },
+        };
+        for k in &rec.also {
+            let other = m::id_of(&key, k);
+            if other != id && self.index.index(other).is_some() {
+                warnings.push(format!("already migrated as {other}, not merged").into());
+            }
+        }
+        let done = |result| wire::MigrateResult {
+            id,
+            result,
+            warnings: warnings.into(),
+        };
+        if result != R::Created || req.dry_run {
+            return Ok(done(result));
+        }
+        let repo = self.repos[slot]
+            .repo
+            .as_mut()
+            .ok_or(CoreError::Unavailable("repo"))?;
+        let staged = m::attached(rec)
+            .map(|f| repo.stage(f.text.as_bytes(), &m::media_of(&f.name)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(CoreError::Store)?;
+        let item = m::build(rec, id, req.repo, req.project, &key, &staged, now);
+        repo.create(&item, now).map_err(CoreError::Store)?;
+        self.index.put(repo, &item);
+        self.after_write(&item, item.status, false, now);
+        self.publish(&item, 0);
+        Ok(done(R::Created))
+    }
+
     fn writable(&self, e: &Entry) -> bool {
         e.error.is_none()
             && !e.status.is_terminal()

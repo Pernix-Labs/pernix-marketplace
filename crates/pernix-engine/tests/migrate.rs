@@ -115,3 +115,714 @@ fn system_approver_refused_from_clients() {
         ));
     }
 }
+
+// ---- migrate task 3: ids, `build`, `Core::migrate` over a scratch store ----
+
+#[path = "../../pernix-store/src/testutil.rs"]
+mod testutil;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use pernix_engine::ci::testing::Scripted;
+use pernix_engine::core::{CoreError, RepoState};
+use pernix_engine::events::Since;
+use pernix_engine::migrate::{attachment_id, id_of, key_of, source_hash};
+use pernix_engine::roots::Root;
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{parse_project_key, parse_repo_key};
+use pernix_model::wire::{
+    BoardQuery, MigrateDoc, MigrateFile, MigrateItem, MigrateOutcome, MigrateRequest,
+    MigrateResult, MigrateStatus,
+};
+use pernix_store::GitEnv;
+use testutil::Scratch;
+
+const ORCA_ID: &str = "alpha";
+const RUN: Millis = Millis(1_800_000_000_000);
+const T0: Millis = Millis(1_700_000_000_000);
+const T1: Millis = Millis(1_700_000_100_000);
+const T2: Millis = Millis(1_700_000_200_000);
+const T5: Millis = Millis(1_700_000_500_000);
+
+struct FixedClock;
+impl Clock for FixedClock {
+    fn now(&self) -> Millis {
+        RUN
+    }
+    fn mono_ms(&self) -> u64 {
+        0
+    }
+}
+
+#[derive(Default)]
+struct Counter(AtomicU64);
+impl Entropy for Counter {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(8) {
+            let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&n[..chunk.len()]);
+        }
+    }
+}
+
+struct World {
+    s: Scratch,
+    main: PathBuf,
+    core: Core,
+}
+
+fn world() -> World {
+    let s = Scratch::new();
+    let main = s.repo(ORCA_ID);
+    let data = s.root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let (clear, set) = s.env();
+    let cfg = Config {
+        data: DataDir(data),
+        cap: 2,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        orca: pernix_orca::Config {
+            user_data_dir: Some(s.root.join("orca")),
+            orca_cli: None,
+            cli_env: pernix_orca::CliEnv(Box::new([])),
+            timeouts: pernix_orca::Timeouts::default(),
+        },
+        orca_install_dir: None,
+        clock: Arc::new(FixedClock),
+        entropy: Arc::new(Counter::default()),
+        github: Arc::new(Scripted::default()),
+    };
+    let root = Root {
+        orca_id: ORCA_ID.into(),
+        path: main.clone(),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(cfg, &[root], 7);
+    if core.slots()[0].state == RepoState::NeedsLogin {
+        core.bind_login(ORCA_ID, "alice", None).unwrap();
+    }
+    assert!(
+        core.slots()[0].repo.is_some(),
+        "{:?}",
+        core.slots()[0].state
+    );
+    World { s, main, core }
+}
+
+impl World {
+    fn run(&mut self, rec: &MigrateItem, dry: bool) -> MigrateResult {
+        self.core.migrate(&req(rec, dry), RUN).unwrap()
+    }
+
+    fn dir(&self, id: ItemId) -> Option<PathBuf> {
+        self.core.slots()[0].repo.as_ref().unwrap().item_dir(id)
+    }
+
+    fn load(&self, id: ItemId) -> Item {
+        let dir = self.dir(id).expect("item dir");
+        pernix_store::testing::load_dir(&dir, &mut Vec::new())
+            .unwrap()
+            .0
+    }
+
+    fn board_len(&self) -> usize {
+        let mut out = Vec::new();
+        self.core
+            .board(&BoardQuery::default(), &Actor::Human, &mut out)
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        v["entries"].as_array().unwrap().len()
+    }
+
+    /// Every file under the data worktree's items dirs and the staging dir, with its bytes.
+    fn tree(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        for root in [self.s.root.join("data"), self.main.join(".git/pernix")] {
+            walk(&root, &mut out);
+        }
+        out.retain(|(p, _)| {
+            let s = p.to_string_lossy();
+            s.contains("/items/") || s.contains("/staging/")
+        });
+        out.sort();
+        out
+    }
+}
+
+fn log_len(core: &Core) -> usize {
+    match core.log().since(core.log().boot(), 0) {
+        Since::Replay(it) => it.count(),
+        Since::Resync => 0,
+    }
+}
+
+fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk(&p, out);
+        } else if let Ok(b) = std::fs::read(&p) {
+            out.push((p, b));
+        }
+    }
+}
+
+fn req(rec: &MigrateItem, dry: bool) -> MigrateRequest {
+    MigrateRequest {
+        repo: parse_repo_key(ORCA_ID).unwrap(),
+        project: parse_project_key("alpha").unwrap(),
+        dry_run: dry,
+        item: rec.clone(),
+    }
+}
+
+fn file(name: &str, text: &str) -> MigrateFile {
+    MigrateFile {
+        name: name.into(),
+        text: text.into(),
+    }
+}
+
+fn doc(name: &str, gate: DocGate, times: [Option<Millis>; 3]) -> Option<MigrateDoc> {
+    Some(MigrateDoc {
+        file: file(name, &format!("# {name}\n\nbody\n")),
+        gate,
+        created_at: times[0],
+        updated_at: times[1],
+        approved_at: times[2],
+    })
+}
+
+/// Done spec: requirements fully timed, design approved without `approvedAt`, tasks draft
+/// without `createdAt`, two other files.
+fn done_spec(source: &str) -> MigrateItem {
+    MigrateItem {
+        source: source.into(),
+        also: Box::new([]),
+        origin: "docs/specs/2026-01-05-done-spec/requirements.md:1".into(),
+        ty: ItemType::Spec,
+        created_status: Status::Planned,
+        status: Status::Done,
+        human_go: true,
+        assignee: Assignee::None,
+        title: "Done spec".into(),
+        description: "Migrated spec".into(),
+        outcome: Some(MigrateOutcome::Merged),
+        created: Some(T0),
+        ended: Some(T5),
+        docs: [
+            doc(
+                "requirements.md",
+                DocGate::Approved,
+                [Some(T0), Some(T1), Some(T2)],
+            ),
+            doc("design.md", DocGate::Approved, [Some(T1), Some(T1), None]),
+            doc("tasks.md", DocGate::Draft, [None, None, None]),
+        ],
+        files: Box::new([
+            file("closeout.md", "# Closeout\n"),
+            file("journal.md", "- 2026-01-05 started\n"),
+        ]),
+    }
+}
+
+fn one_off(source: &str) -> MigrateItem {
+    MigrateItem {
+        source: source.into(),
+        also: Box::new([]),
+        origin: "plan.md:12".into(),
+        ty: ItemType::OneOff,
+        created_status: Status::Draft,
+        status: Status::Draft,
+        human_go: false,
+        assignee: Assignee::None,
+        title: "Candidate".into(),
+        description: "- (2026-01-02) a candidate".into(),
+        outcome: None,
+        created: Some(T0),
+        ended: None,
+        docs: [None, None, None],
+        files: Box::new([]),
+    }
+}
+
+fn quote_of(item: &Item) -> &str {
+    match &item.history.as_slice()[0].op {
+        Op::Created { quote: Some(q), .. } => q,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn ids_deterministic_and_repo_scoped() {
+    let a = id_of("alpha", "spec:2026-01-05-done-spec");
+    assert_eq!(a, id_of("alpha", "spec:2026-01-05-done-spec"));
+    assert_ne!(a, id_of("beta", "spec:2026-01-05-done-spec"));
+    assert_ne!(a, id_of("alpha", "spec:2026-01-06-draft-only"));
+    // No separator ambiguity: ("ab", "c") and ("a", "bc") differ.
+    assert_ne!(id_of("ab", "c"), id_of("a", "bc"));
+    assert!(a.to_string().starts_with("it_") && a.to_string().len() == 13);
+    let k = key_of(a);
+    assert_eq!(k.as_str(), format!("mig-{}", &a.to_string()[3..]));
+    assert_ne!(attachment_id(a, "design.md"), attachment_id(a, "tasks.md"));
+    // The daemon derives from the slot repo key (no remote: the Orca id).
+    let mut w = world();
+    let r = w.run(&one_off("cand:0123456789abcdef"), false);
+    assert_eq!(r.id, id_of(ORCA_ID, "cand:0123456789abcdef"));
+    assert_eq!(r.result, MigrateStatus::Created);
+}
+
+#[test]
+fn existing_never_modified() {
+    let mut w = world();
+    let rec = done_spec("spec:2026-01-05-done-spec");
+    let first = w.run(&rec, false);
+    assert_eq!(first.result, MigrateStatus::Created);
+    let (tree, board, item) = (w.tree(), w.board_len(), w.load(first.id));
+    for dry in [false, true] {
+        let again = w.run(&rec, dry);
+        assert_eq!(
+            (again.id, again.result),
+            (first.id, MigrateStatus::Existing)
+        );
+        assert!(again.warnings.is_empty(), "{:?}", again.warnings);
+    }
+    assert_eq!(w.tree(), tree);
+    assert_eq!(w.board_len(), board);
+    assert_eq!(w.load(first.id), item);
+}
+
+#[test]
+fn any_attached_file_change_reports_changed() {
+    let mut w = world();
+    let rec = done_spec("spec:2026-01-05-done-spec");
+    let id = w.run(&rec, false).id;
+    let tree = w.tree();
+    let edits: [Edit; 7] = [
+        ("requirements", |r| {
+            edit(&mut r.docs[0].as_mut().unwrap().file)
+        }),
+        ("design", |r| edit(&mut r.docs[1].as_mut().unwrap().file)),
+        ("tasks", |r| edit(&mut r.docs[2].as_mut().unwrap().file)),
+        ("closeout", |r| {
+            let mut f = r.files.to_vec();
+            edit(&mut f[0]);
+            r.files = f.into();
+        }),
+        ("journal", |r| {
+            let mut f = r.files.to_vec();
+            edit(&mut f[1]);
+            r.files = f.into();
+        }),
+        ("gate", |r| {
+            r.docs[2].as_mut().unwrap().gate = DocGate::PendingReview
+        }),
+        ("description", |r| r.description = "Other".into()),
+    ];
+    for (what, f) in edits {
+        let mut r = rec.clone();
+        f(&mut r);
+        assert_ne!(source_hash(&r), source_hash(&rec), "{what}");
+        for dry in [true, false] {
+            let res = w.run(&r, dry);
+            assert_eq!((res.id, res.result), (id, MigrateStatus::Changed), "{what}");
+        }
+    }
+    assert_eq!(w.tree(), tree, "a changed source never modifies the item");
+}
+
+type Edit = (&'static str, fn(&mut MigrateItem));
+
+fn edit(f: &mut MigrateFile) {
+    f.text = format!("{}edited\n", f.text).into();
+}
+
+#[test]
+fn native_holder_reports_changed() {
+    let mut w = world();
+    let mut out = Vec::new();
+    let native = w
+        .core
+        .create(
+            CreateItem {
+                ty: ItemType::OneOff,
+                status: Status::Draft,
+                title: "Native".into(),
+                description: "Body".into(),
+                project: parse_project_key("alpha").unwrap(),
+                repo: parse_repo_key(ORCA_ID).unwrap(),
+                agent: None,
+                model: None,
+                effort: None,
+                auto_approve: None,
+                auto_merge: false,
+                relates_to: Box::new([]),
+                quote: None,
+                deps: None,
+                skips: None,
+                skips_reason: None,
+            },
+            pernix_model::text::parse_idem_key("n1").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut |s: &str, _| Arc::from(s),
+            &mut out,
+        )
+        .unwrap();
+    let tree = w.tree();
+    for dry in [true, false] {
+        let r = w
+            .core
+            .migrate_at(&req(&one_off("cand:aa"), dry), native, RUN)
+            .unwrap();
+        assert_eq!(r.result, MigrateStatus::Changed);
+        assert_eq!(&*r.warnings[0], "id held by a native item");
+    }
+    assert_eq!(w.tree(), tree);
+}
+
+#[test]
+fn dry_run_writes_nothing() {
+    let mut w = world();
+    let rec = done_spec("spec:2026-01-05-done-spec");
+    let (tree, log) = (w.tree(), log_len(&w.core));
+    let r = w.run(&rec, true);
+    assert_eq!(
+        (r.id, r.result),
+        (id_of(ORCA_ID, &rec.source), MigrateStatus::Created)
+    );
+    assert!(w.dir(r.id).is_none(), "no item dir");
+    assert_eq!(w.tree(), tree, "no item or staging file");
+    assert_eq!(w.board_len(), 0);
+    assert_eq!(log_len(&w.core), log);
+    assert_eq!(w.run(&rec, false).result, MigrateStatus::Created);
+    assert_eq!(w.run(&rec, true).result, MigrateStatus::Existing);
+    let mut changed = rec.clone();
+    changed.title = "Renamed".into();
+    let tree = w.tree();
+    assert_eq!(w.run(&changed, true).result, MigrateStatus::Changed);
+    assert_eq!(w.tree(), tree);
+}
+
+#[test]
+fn migrated_approval_record() {
+    let mut w = world();
+    let rec = done_spec("spec:2026-01-05-done-spec");
+    let id = w.run(&rec, false).id;
+    let item = w.load(id);
+    let docs = item.docs.as_ref().unwrap();
+    for (k, at) in [(DocKind::Requirements, T2), (DocKind::Design, RUN)] {
+        let d = &docs[k as usize];
+        let a = d.approval.as_ref().unwrap();
+        let att = item
+            .attachments
+            .iter()
+            .find(|x| Some(x.id) == d.current)
+            .unwrap();
+        assert_eq!(a.by, Approver::System);
+        assert_eq!(a.via, Via::Migrated);
+        assert_eq!(a.at, at, "{k:?}");
+        assert_eq!(a.hash, att.hash, "approval bound to the attached bytes");
+        assert_eq!(
+            a.quote.as_deref(),
+            Some(&*format!(
+                "migrated: approved per docs/specs/2026-01-05-done-spec/{} frontmatter; approver not recorded in the source",
+                att.name
+            ))
+        );
+        let (mut f, _) = w.core.attachment(id, att.id).unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut bytes).unwrap();
+        let text = &rec.docs[k as usize].as_ref().unwrap().file.text;
+        assert_eq!(bytes, text.as_bytes(), "{k:?}");
+        assert_eq!(d.gate, DocGate::Approved);
+    }
+    assert_eq!(docs[DocKind::Tasks as usize].gate, DocGate::Draft);
+    assert!(docs[DocKind::Tasks as usize].approval.is_none());
+    assert_eq!(item.auto_approve, DocSet::ALL, "R4.8");
+    assert_eq!(item.created_by, ActorRef::System);
+}
+
+/// Op kinds and times of the history, in order.
+fn timeline(item: &Item) -> Vec<(String, Millis)> {
+    item.history
+        .as_slice()
+        .iter()
+        .map(|e| {
+            let k = serde_json::to_value(&e.op).unwrap();
+            let k = match k {
+                serde_json::Value::String(s) => s,
+                serde_json::Value::Object(m) => m.keys().next().unwrap().clone(),
+                other => panic!("{other:?}"),
+            };
+            (k, e.at)
+        })
+        .collect()
+}
+
+#[test]
+fn history_times_created_at_earliest_source_time() {
+    let mut w = world();
+    let id = w.run(&done_spec("spec:a"), false).id;
+    let item = w.load(id);
+    assert_eq!(item.history.as_slice()[0].at, T0, "R9.1");
+    assert!(matches!(
+        item.history.as_slice()[0].op,
+        Op::Created {
+            status: Status::Planned,
+            ..
+        }
+    ));
+    let mut undated = one_off("cand:b");
+    undated.created = None;
+    let id = w.run(&undated, false).id;
+    let item = w.load(id);
+    assert_eq!(item.history.as_slice()[0].at, RUN);
+    assert!(
+        quote_of(&item).ends_with("; run time: created"),
+        "{}",
+        quote_of(&item)
+    );
+}
+
+#[test]
+fn history_times_terminal_status_event() {
+    let mut w = world();
+    let id = w.run(&done_spec("spec:a"), false).id;
+    let item = w.load(id);
+    let ev = item.history.as_slice();
+    let ix = ev
+        .iter()
+        .position(|e| matches!(e.op, Op::Status { .. }))
+        .unwrap();
+    assert!(matches!(
+        &ev[ix].op,
+        Op::Status {
+            from: Status::Planned,
+            to: Status::Done,
+            reason: None,
+            quote: Some(_)
+        }
+    ));
+    assert_eq!(ev[ix].at, T5, "R9.2 tasks completedAt");
+    assert_eq!(ev[ix + 1].op, Op::Outcome(Outcome::Merged));
+    assert_eq!(item.outcome, Some(Outcome::Merged));
+    assert_eq!(
+        ev.iter()
+            .filter(|e| matches!(e.op, Op::Status { .. }))
+            .count(),
+        1
+    );
+    // Registry-only Abandoned: superseded resolved by `id_of`, no source time -> run time.
+    let mut rec = one_off("task:t2");
+    rec.status = Status::Abandoned;
+    rec.outcome = Some(MigrateOutcome::Superseded("spec:a".into()));
+    let abandoned = w.run(&rec, false).id;
+    let item = w.load(abandoned);
+    assert_eq!(item.outcome, Some(Outcome::Superseded(id)));
+    let st = item
+        .history
+        .as_slice()
+        .iter()
+        .find(|e| matches!(e.op, Op::Status { .. }))
+        .unwrap();
+    assert_eq!(st.at, RUN);
+    assert!(
+        quote_of(&item).contains("run time: status"),
+        "{}",
+        quote_of(&item)
+    );
+}
+
+#[test]
+fn history_times_approval_at() {
+    let mut w = world();
+    let id = w.run(&done_spec("spec:a"), false).id;
+    let item = w.load(id);
+    let approvals: Vec<_> = item
+        .history
+        .as_slice()
+        .iter()
+        .filter_map(|e| match &e.op {
+            Op::DocApproved { doc, approval } => Some((*doc, e.at, approval.at)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        approvals,
+        [(DocKind::Requirements, T2, T2), (DocKind::Design, RUN, RUN)],
+        "R9.3: event at = approval at"
+    );
+}
+
+#[test]
+fn history_times_marker_and_order() {
+    let mut w = world();
+    let rec = done_spec("spec:2026-01-05-done-spec");
+    let id = w.run(&rec, false).id;
+    let item = w.load(id);
+    let fp = source_hash(&rec);
+    for e in item.history.as_slice() {
+        assert_eq!(
+            (e.actor, e.channel),
+            (ActorRef::System, Channel::System),
+            "R9.4"
+        );
+        assert_eq!(e.key, key_of(id));
+        assert_eq!(e.fingerprint, fp);
+    }
+    let want: Vec<(String, Millis)> = [
+        ("created", T0),
+        ("doc-uploaded", T0),
+        ("doc-submitted", T1),
+        ("doc-approved", T2),
+        ("doc-uploaded", T1),
+        ("doc-submitted", T1),
+        ("doc-approved", RUN),
+        ("doc-uploaded", RUN),
+        ("status", T5),
+        ("outcome", T5),
+        ("attachment-added", RUN),
+        ("attachment-added", RUN),
+    ]
+    .map(|(k, t)| (k.to_owned(), t))
+    .into();
+    assert_eq!(timeline(&item), want);
+    assert_eq!(
+        quote_of(&item),
+        format!(
+            "migrated: [spec:2026-01-05-done-spec] docs/specs/2026-01-05-done-spec/requirements.md:1 (source {fp:016x}); run time: design approved, tasks uploaded, closeout.md attached, journal.md attached"
+        )
+    );
+    let names: Vec<_> = item
+        .attachments
+        .iter()
+        .map(|a| (&*a.name, a.kind, a.by))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (
+                "requirements.md",
+                AttachmentKind::SpecDoc(DocKind::Requirements),
+                ActorRef::System
+            ),
+            (
+                "design.md",
+                AttachmentKind::SpecDoc(DocKind::Design),
+                ActorRef::System
+            ),
+            (
+                "tasks.md",
+                AttachmentKind::SpecDoc(DocKind::Tasks),
+                ActorRef::System
+            ),
+            ("closeout.md", AttachmentKind::File, ActorRef::System),
+            ("journal.md", AttachmentKind::File, ActorRef::System),
+        ]
+    );
+    assert!(
+        item.attachments
+            .iter()
+            .all(|a| a.media == MediaType::Markdown)
+    );
+}
+
+#[test]
+fn history_times_status_since_last_status_event() {
+    let mut w = world();
+    let id = w.run(&done_spec("spec:a"), false).id;
+    let done = w.load(id);
+    assert_eq!(done.status_since, T5, "R9.5 terminal");
+    let id = w.run(&one_off("cand:b"), false).id;
+    let draft = w.load(id);
+    assert_eq!(draft.status_since, T0, "R9.5 created");
+}
+
+#[test]
+fn terminal_items_sealed_match() {
+    let mut w = world();
+    let id = w.run(&done_spec("spec:a"), false).id;
+    let repo = w.core.slots()[0].repo.as_ref().unwrap();
+    assert!(w.dir(id).unwrap().join("seal").is_file());
+    assert_eq!(repo.seal_check(id, RUN).unwrap().0, SealCheck::Match);
+    let open = w.run(&one_off("cand:b"), false).id;
+    assert!(!w.dir(open).unwrap().join("seal").exists());
+}
+
+#[test]
+fn write_failure_leaves_no_item() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut w = world();
+    let first = w.run(&one_off("cand:a"), false).id;
+    let items = w.dir(first).unwrap().parent().unwrap().to_path_buf();
+    let set = |mode| std::fs::set_permissions(&items, std::fs::Permissions::from_mode(mode));
+    let (board, log) = (w.board_len(), log_len(&w.core));
+    set(0o500).unwrap();
+    let rec = done_spec("spec:b");
+    let e = w.core.migrate(&req(&rec, false), RUN);
+    set(0o755).unwrap();
+    assert!(matches!(e, Err(CoreError::Store(_))), "{e:?}");
+    let id = id_of(ORCA_ID, &rec.source);
+    assert!(w.dir(id).is_none(), "one save: no partial item");
+    assert_eq!((w.board_len(), log_len(&w.core)), (board, log));
+    // Rerun after the failure creates it whole.
+    assert_eq!(w.run(&rec, false).result, MigrateStatus::Created);
+}
+
+#[test]
+fn id_collision_against_held() {
+    let mut w = world();
+    let held = w.run(&one_off("cand:aaaa"), false).id;
+    let tree = w.tree();
+    let item = w.load(held);
+    for other in [one_off("cand:bbbb"), done_spec("spec:x")] {
+        for dry in [true, false] {
+            let r = w.core.migrate_at(&req(&other, dry), held, RUN).unwrap();
+            assert_eq!(r.result, MigrateStatus::Collision, "{}", other.source);
+            assert_eq!(&*r.warnings[0], "cand:aaaa");
+        }
+    }
+    // Same record bytes under another key: still a collision, never `existing`.
+    let mut same = one_off("cand:aaaa");
+    same.source = "cand:cccc".into();
+    let r = w.core.migrate_at(&req(&same, false), held, RUN).unwrap();
+    assert_eq!(r.result, MigrateStatus::Collision);
+    assert_eq!(w.tree(), tree);
+    assert_eq!(w.load(held), item);
+}
+
+#[test]
+fn absorbed_key_held_warns() {
+    let mut w = world();
+    let plan = w.run(&one_off("plan:P7"), false).id;
+    let mut rec = done_spec("spec:a");
+    rec.also = Box::new(["plan:P7".into(), "task:none".into()]);
+    let r = w.run(&rec, false);
+    assert_eq!(r.result, MigrateStatus::Created);
+    assert_eq!(
+        r.warnings.to_vec(),
+        [Box::<str>::from(format!(
+            "already migrated as {plan}, not merged"
+        ))]
+    );
+}
+
+#[test]
+fn unknown_or_closed_repo_refused() {
+    let mut w = world();
+    let mut r = req(&one_off("cand:a"), false);
+    r.repo = parse_repo_key("other").unwrap();
+    assert!(matches!(w.core.migrate(&r, RUN), Err(CoreError::NoRepo(_))));
+}

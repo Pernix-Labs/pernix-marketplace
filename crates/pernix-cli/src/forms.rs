@@ -39,6 +39,7 @@ pub const RENDER: (&str, &str) = ("POST", "/api/render");
 pub const SYSTEM: (&str, &str) = ("GET", "/api/system");
 pub const PUSH_POLICY: (&str, &str) = ("POST", "/api/repos/push-policy");
 pub const SYNC: (&str, &str) = ("POST", "/api/repos/sync");
+pub const MIGRATE: (&str, &str) = ("POST", "/api/repos/migrate");
 pub const READ_NOW: (&str, &str) = ("POST", "/api/orca/read-now");
 pub const LOGIN: (&str, &str) = ("POST", "/api/repos/login");
 pub const LOGINS: (&str, &str) = ("PUT", "/api/logins");
@@ -157,6 +158,8 @@ pub const FORMS: &[Form] = &[
     f(&["limit", "set"], LIMIT_SET),
     f(&["repo", "push"], PUSH_POLICY),
     f(&["repo", "sync"], SYNC),
+    // migrate R11.2; task 5 adds `Cmd::Migrate`.
+    f(&["migrate"], MIGRATE),
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),
