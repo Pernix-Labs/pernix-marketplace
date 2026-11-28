@@ -56,6 +56,7 @@ Source keys: **K** = charter (foreman plan.md), **PR** = proposal.md, **WM** = r
 
 - **DV1.** Brief locates `ItemView` in `crates/pernix-api` wire.rs. Actual: `crates/pernix-model/src/wire.rs`. No product effect.
 - **DV2.** K14 parity gap (Q8 ruling): the CLI listener carries only resolved `autoMerge`; the item's own value and the default are UI-listener item fields, so a CLI item read cannot show whether an item is unset. Human: "the agent is unaware of the default, they just check each item individually". The CLI reads the default itself through `pernix settings auto-merge` (R7.1).
+- **DV3.** R10.1 amended: `PROTOCOL` 3 -> 4 (foreman msg_69d1b9de0bd7, review r1 F2): a mixed-version CLI and daemon otherwise pass the handshake and then break (older CLI fails to decode auto-merge history with `null`; newer CLI sends `autoMerge`/`on` `null` an older daemon refuses); now they refuse with the protocol mismatch line.
 
 ## Goals
 
@@ -189,7 +190,7 @@ Source keys: **K** = charter (foreman plan.md), **PR** = proposal.md, **WM** = r
 
 #### Acceptance Criteria
 
-1. WHEN wire types change THEN `PROTOCOL` SHALL stay, every new response field SHALL be optional, no field removed or renamed, `ItemView.autoMerge` SHALL stay `boolean`.
+1. WHEN wire types change THEN `PROTOCOL` SHALL stay (amended by DV3: 3 -> 4), every new response field SHALL be optional, no field removed or renamed, `ItemView.autoMerge` SHALL stay `boolean`.
 2. WHEN generated `web/src/api/*.ts` change THEN they SHALL be regenerated from Rust in the same commit, never hand-edited, at most 8 new files per commit.
 
 ### Requirement 11: Test safety
@@ -229,7 +230,10 @@ Source keys: **K** = charter (foreman plan.md), **PR** = proposal.md, **WM** = r
 
 ## Closeout
 
-- **What the human should know:** SL1, SL2; R9 outcome (no bump or `SCHEMA` 2).
+- **What the human should know:** SL1, SL2; R9 outcome: no `SCHEMA` bump (R9 probe c5faa6c proves an older daemon read-side only).
+  - **Older daemon on another clone:** every Spec item without an own value that the new daemon writes is unreadable by an older daemon (read-side only, R9 probe c5faa6c): created without a value, set to Use default, type-edited to Spec, migrated, and legacy open Specs after their first new-daemon save. One-Offs (always `autoMerge: false`) and Specs with an own value stay readable. Upgrade `pernix` and `pernixd` together on every clone; a mixed CLI and daemon refuse with the protocol mismatch line (DV3).
+  - **Entry bundle:** 40892 of 40960 B (68 B remain). The growth driver is the dep-list part of the entry (foreman msg_32a6c64e5e7c). The foreman rules on the entry cap before the next web spec.
+  - **Pre-existing e2e flakes seen:** `drag.spec.ts:581` (3/20 on 0c3f82d), `perf.spec.ts:163` B5.
 - **Question for the human (Q2):** do you want an Auto Approve default as well? Foreman puts it to the human at merge.
 
 ## Resolved questions

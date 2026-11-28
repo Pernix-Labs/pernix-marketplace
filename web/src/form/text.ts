@@ -90,13 +90,18 @@ export const mergeHelper = (on: boolean | null) =>
     : on
       ? "The foreman merges once CI is green and QA passed."
       : "The foreman asks you before it merges this item's PR.";
-export const mergeOptions = (d: boolean | undefined) => [
+/** `d`: the System default, null while not yet read, undefined on an older daemon that refuses null (no row). */
+export const mergeOptions = (d: boolean | null | undefined) => [
   { value: "on", label: "On" },
   { value: "off", label: "Off" },
-  {
-    value: "default",
-    label: d === undefined ? "Use default" : `Use default (currently ${d ? "On" : "Off"})`,
-  },
+  ...(d === undefined
+    ? []
+    : [
+        {
+          value: "default",
+          label: d === null ? "Use default" : `Use default (currently ${d ? "On" : "Off"})`,
+        },
+      ]),
 ];
 
 export const WHERE = "Where";

@@ -127,19 +127,19 @@ export function AutoApprove({
   );
 }
 
-type Merge = boolean | null;
-const MERGE: Record<string, Merge> = { on: true, off: false, default: null };
-const keyOf = (m: Merge) => (m === null ? "default" : m ? "on" : "off");
+type AutoMergeOwn = boolean | null;
+const MERGE: Record<string, AutoMergeOwn> = { on: true, off: false, default: null };
+const keyOf = (m: AutoMergeOwn) => (m === null ? "default" : m ? "on" : "off");
 
+/** Same rows as form/text.ts mergeOptions (pinned by a drift test); no Use default on an older daemon, which refuses null. */
 export function mergeRows(view: ItemView): { value: string; label: string }[] {
-  const d = view.autoMergeSetting?.default;
+  const s = view.autoMergeSetting;
   return [
     { value: "on", label: "On" },
     { value: "off", label: "Off" },
-    {
-      value: "default",
-      label: d === undefined ? "Use default" : `Use default (currently ${d ? "On" : "Off"})`,
-    },
+    ...(s
+      ? [{ value: "default", label: `Use default (currently ${s.default ? "On" : "Off"})` }]
+      : []),
   ];
 }
 
@@ -154,10 +154,10 @@ export function AutoMerge({
   mobile: boolean;
   opener: RefObject<HTMLElement | null>;
   closer: { current: (() => void) | null };
-  onClose(on?: Merge): void;
+  onClose(on?: AutoMergeOwn): void;
 }) {
   const { writable } = useLive();
-  const own: Merge = view.autoMergeSetting ? view.autoMergeSetting.own : view.autoMerge;
+  const own: AutoMergeOwn = view.autoMergeSetting ? view.autoMergeSetting.own : view.autoMerge;
   const [pick, setPick] = useState(keyOf(own));
   const cur = useRef<string | null>(null);
   const changed = (k: string | null) => (k === null || k === keyOf(own) ? undefined : MERGE[k]);

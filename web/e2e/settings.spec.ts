@@ -49,7 +49,10 @@ test("item set to Use default shows the new default after the card change and a 
   context,
 }) => {
   await open(page, fake, `/items/${SPEC}`);
-  const merge = page.locator(".px-approvals__anchor > button").nth(1);
+  const merge = page
+    .locator(".px-kv")
+    .filter({ has: page.locator("dt", { hasText: /^Auto Merge$/ }) })
+    .getByRole("button");
   await expect(merge).toHaveText("Use default (currently Off)");
   const sys = await context.newPage();
   await sys.goto("/system");

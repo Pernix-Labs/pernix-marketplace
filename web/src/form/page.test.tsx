@@ -158,6 +158,25 @@ describe("create", () => {
     expect(html).toMatch(/value="default" checked\/>Use default</);
   });
 
+  test("edit form on an older daemon (no autoMergeSetting) offers no Use default (F7)", () => {
+    const view = { ...item(ID), type: "spec" as const, autoMerge: true };
+    const html = renderToString(
+      <SidePanels
+        values={{ ...defaults(EMPTY, null, null, mixed), type: "spec", autoMerge: true }}
+        set={() => {}}
+        field={(_k, helper) => ({ readOnly: false, helper })}
+        mobile={false}
+        system={mixed}
+        board={board}
+        view={view}
+        baseSkips={[]}
+        depErrors={{}}
+      />,
+    );
+    expect(html).toMatch(/value="on" checked\/>On</);
+    expect(html).not.toContain('value="default"');
+  });
+
   test("prefill from the board filter", () => {
     filters = { ...EMPTY, projects: ["pernix"], repos: ["repo-1"] };
     const html = create();

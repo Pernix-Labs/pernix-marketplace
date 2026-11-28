@@ -44,7 +44,8 @@ vi.mock("../client/routes", async (orig) => ({
 }));
 
 const { Details, mergeText } = await import("./Details");
-const { AutoApprove, AutoMerge, changed, save, FAILED } = await import("./approvals");
+const { AutoApprove, AutoMerge, changed, mergeRows, save, FAILED } = await import("./approvals");
+const { mergeOptions } = await import("../form/text");
 
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({
@@ -175,6 +176,13 @@ describe("mergeText", () => {
   });
 });
 
+test("item menu rows and form options cannot drift: default On, Off, older daemon (F8)", () => {
+  for (const d of [true, false, undefined])
+    expect(
+      mergeRows(v(d === undefined ? {} : { autoMergeSetting: { own: null, default: d } })),
+    ).toEqual(mergeOptions(d));
+});
+
 describe("Auto Merge menu", () => {
   const view = v({ autoMergeSetting: { own: false, default: true } });
   const menu = (onClose: (on?: boolean | null) => void) =>
@@ -202,6 +210,19 @@ describe("Auto Merge menu", () => {
     expect(s).toContain("Use default (currently On)");
     const m = menu(() => {});
     expect(m.props.groups[0].items.map((i) => i.checked)).toEqual([false, true, false]);
+  });
+  test("older daemon without autoMergeSetting: On and Off only, no Use default (F7)", () => {
+    const m = AutoMerge({
+      view: v({ autoMerge: true }),
+      mobile: false,
+      opener: { current: null },
+      closer: { current: null },
+      onClose: () => {},
+    }) as VNode<{ groups: { items: { label: string; checked: boolean }[] }[] }>;
+    expect(m.props.groups[0].items).toEqual([
+      expect.objectContaining({ label: "On", checked: true }),
+      expect.objectContaining({ label: "Off", checked: false }),
+    ]);
   });
   for (const [row, on] of [
     [0, true],
