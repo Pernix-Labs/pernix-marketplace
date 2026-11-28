@@ -71,3 +71,4 @@ run: run_c33b6d6c2365
 - 2026-11-28T10:17:24Z note — E1 fixed f206e3a (wait 2>/dev/null in agy run_capture), merged
 - 2026-11-28T10:17:45Z note — pushed 1da9c68; evidence addendum worker dispatched (ctx_b98b51cb77e5): check job on Linux + macOS
 - 2026-11-28T10:22:55Z note — evidence addendum 93e0212: check job green on Linux and macOS at 1da9c68; evidence run ended, slot released
+- 2026-11-28T10:23:51Z gate — ask gate_02c78d8ff905 on task_3d9aa8490377 (status completed): PR #35 verdict
