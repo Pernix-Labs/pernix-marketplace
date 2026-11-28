@@ -8,6 +8,7 @@ import {
   SYS_NOW,
   systemAll,
   systemHealthy,
+  systemProjects,
 } from "../../e2e/fake/fixtures";
 import type { CiRecState, MatrixSource, SystemStatus } from "../api";
 import { notice as matrixNotice } from "../assign/matrix";
@@ -18,10 +19,12 @@ import {
   limitValue,
   notice,
   orcaText,
+  projectOf,
   repoCells,
   reportText,
   repoText,
   sections,
+  syncWord,
 } from "./model";
 
 const NOW = SYS_NOW;
@@ -254,4 +257,22 @@ describe("reportText", () => {
     expect(t).not.toContain("4096");
     expect(t).not.toMatch(/\b(agents-only|stale)\b/);
   });
+});
+
+describe("projectOf (DS11)", () => {
+  const ps = systemProjects.projects;
+  test("defaults to the first project by name", () => {
+    expect(projectOf(ps, null)?.key).toBe("alpha");
+    expect(projectOf([], null)).toBeNull();
+  });
+  test("?p= picks that project", () => expect(projectOf(ps, "delta")?.name).toBe("Delta Project"));
+  test("an unknown key falls back to the default", () =>
+    expect(projectOf(ps, "nope")?.key).toBe("alpha"));
+});
+
+test("syncWord: in-sync reads Synced from the newer of push and fetch, else repoText", () => {
+  const [a1, a2] = systemProjects.repos;
+  expect(syncWord(a1, NOW)).toMatchObject({ word: "Synced 40 s ago", tone: "ok" });
+  expect(syncWord({ ...a1, lastPush: null, lastFetch: null }, NOW).word).toBe("In sync");
+  expect(syncWord(a2, NOW).word).toBe("Push failing");
 });

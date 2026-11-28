@@ -1596,3 +1596,23 @@ export const systemAll = {
   sync: { ...systemHealthy.sync, reposScanned: 8, commitsWaiting: 7 },
   repos: REPO_STATES,
 } satisfies SystemStatus;
+
+/** 11 Project: rows out of name order; Delta Project has no repos or items on `boardOf(24)`. */
+export const systemProjects = {
+  ...systemHealthy,
+  repos: [
+    repoRow("repo-a1", "in-sync", {
+      project: "alpha",
+      lastPush: T0 - 180_000,
+      lastFetch: T0 - 40_000,
+    }),
+    repoRow("repo-a2", { "push-failing": { reason: PUSH_REASON } }, { project: "alpha" }),
+    repoRow("repo-b1", "local-commits-only", { project: "beta", lastPush: null }),
+    repoRow("notes", "skipped-not-git", { project: null }),
+  ],
+  projects: [
+    { key: "beta", name: "Beta Project" },
+    { key: "alpha", name: "Alpha Project" },
+    { key: "delta", name: "Delta Project" },
+  ],
+} satisfies SystemStatus;
