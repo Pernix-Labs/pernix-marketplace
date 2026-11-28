@@ -232,3 +232,70 @@ test("offline: Approve disabled with the reconnect reason", async ({ fake, page 
   fake.down(false);
   await expect(approve(page)).toBeEnabled({ timeout: 15_000 });
 });
+
+const CONFIRM_CHUNK = /\/assets\/ConfirmDialog-[^/]+\.js$/;
+function loads(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (r) => CONFIRM_CHUNK.test(new URL(r.url()).pathname) && seen.push(r.url()));
+  return seen;
+}
+
+test("DS1: the confirm chunk loads on the Approve press, the dialog opens after it, no command before confirm", async ({
+  fake,
+  page,
+}) => {
+  const seen = loads(page);
+  await open(page, fake);
+  expect(seen, "no confirm chunk before a gesture").toEqual([]);
+  await approve(page).click();
+  await expect(dialog(page)).toContainText("Approve 3 merges?");
+  expect(seen).toHaveLength(1);
+  expect(fake.commands()).toEqual([]);
+});
+
+for (const [g, act] of [
+  ["pointer-enter", (page: Page) => approve(page).hover()],
+  ["focus", (page: Page) => approve(page).focus()],
+] as const)
+  test(`DS1: ${g} on Approve prefetches the confirm chunk once, the press reuses it`, async ({
+    fake,
+    page,
+  }) => {
+    const seen = loads(page);
+    await open(page, fake);
+    expect(seen).toEqual([]);
+    await act(page);
+    await expect.poll(() => seen.length).toBe(1);
+    await expect(dialog(page)).toHaveCount(0);
+    await approve(page).click();
+    await expect(dialog(page)).toBeVisible();
+    expect(seen).toHaveLength(1);
+    expect(fake.commands()).toEqual([]);
+  });
+
+test.describe("confirm chunk fails to load", () => {
+  // An aborted chunk logs one resource error per load attempt.
+  test.use({ allowed: [/^Failed to load resource: net::ERR_FAILED$/] });
+
+  test("shows Couldn't open. with Retry; Retry opens the dialog, nothing sent", async ({
+    fake,
+    page,
+  }) => {
+    const seen = loads(page);
+    await page.route(CONFIRM_CHUNK, (r) => r.abort());
+    await open(page, fake);
+    await approve(page).click();
+    const alert = group(page, "Merge permission")
+      .getByRole("alert")
+      .filter({ hasText: "Couldn't open." });
+    await expect(alert).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    const failed = seen.length;
+    await page.unroute(CONFIRM_CHUNK);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(dialog(page)).toContainText("Approve 3 merges?");
+    await expect(alert).toHaveCount(0);
+    expect(seen.length, "Retry fetches the chunk again").toBe(failed + 1);
+    expect(fake.commands()).toEqual([]);
+  });
+});
