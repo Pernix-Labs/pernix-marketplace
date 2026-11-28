@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { emitWrapAgySh } from '../../scripts/lib/agy-hooks.mjs'
+import { AGY_HOOK_TIMEOUT, AGY_SCRIPT_TIMEOUT, emitWrapAgySh } from '../../scripts/lib/agy-hooks.mjs'
 
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 const FIXTURES = join(REPO, 'tests', 'fixtures', 'agy')
@@ -807,4 +807,8 @@ test('wrap-agy.sh: PreInvocation fails open per step; texts and hints join into 
   // Bad stdin and invalid conversation id stay neutral.
   assert.equal(run('PreInvocation', undefined, 'not json').stdout, '{}\n')
   assert.equal(invoke('t.jsonl', { env, conversationId: 'a.b' }).stdout, '{}\n')
+})
+
+test('agy script limit at least 2 s below the handler timeout', () => {
+  assert.ok(AGY_SCRIPT_TIMEOUT >= 1 && AGY_SCRIPT_TIMEOUT <= AGY_HOOK_TIMEOUT - 2, `${AGY_SCRIPT_TIMEOUT} vs ${AGY_HOOK_TIMEOUT}`)
 })

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { formOf } from '../helpers/cli-forms.mjs'
 import { isolatedEnv, scratchDir } from '../helpers/isolated-env.mjs'
 
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
@@ -156,6 +157,10 @@ test('bash rule', (t) => {
     ['rg --pre rm x .pernix', 'deny', 'F5 --pre'],
     ['GIT_EXTERNAL_DIFF=rm git -C .pernix diff', 'deny', 'F5 assignment prefix'],
     ['git log --pretty=oneline -- .pernix', 'allow', 'F5 --pretty is not --pre'],
+    // review round 2
+    ['rm -rf {.pernix,}', 'deny', 'F1 brace expansion'],
+    ['rm -rf .pernix{,}', 'deny', 'F1 brace suffix'],
+    ['cat {.pernix,x}/a', 'allow', 'F1 brace read'],
   ]
   for (const [cmd, expect, why] of rows) {
     const out = bash(t, cmd)
@@ -163,6 +168,13 @@ test('bash rule', (t) => {
     else assert.deepEqual(out, { decision: 'deny', reason: BASH_REASON }, `${cmd} (${why})`)
   }
   assert.ok(BASH_REASON.length <= 300)
+})
+
+test('reasons name only CLI forms', (t) => {
+  const reasons = [edit(t, '/r/.pernix/a').reason, BASH_REASON]
+  const named = reasons.flatMap((r) => [...r.matchAll(/\bpernix ((?:[a-z][a-z-]* ?)+)/g)].map((m) => m[1].trim().split(' ')))
+  assert.ok(named.length >= 3, JSON.stringify(named))
+  for (const words of named) if (words[0] !== 'commands') assert.ok(formOf(words), `not a CLI form: pernix ${words.join(' ')}`)
 })
 
 test('guard under 50 ms', (t) => {

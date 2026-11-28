@@ -537,8 +537,8 @@ const HOOK_POINT_TARGET = {
   compaction: 'ctx.session.hook',
 }
 
-// Guard script limit in seconds, shared by the OpenCode and agy adapters (agy D7: >=2 s below its 30 s handler timeout).
-export const GUARD_SCRIPT_TIMEOUT_S = 25
+// Bounds every adapter-run hook script: the OpenCode guard default and every agy hook (agy D7: >=2 s below its 30 s handler timeout).
+export const ADAPTER_SCRIPT_TIMEOUT_S = 25
 
 function guardUnit(pluginName) {
   return {
@@ -546,7 +546,7 @@ function guardUnit(pluginName) {
       `const GUARDS = HOOKS.filter((h) => h.intent === "pre-tool-guard")`,
       `// Longest one guard run may take before it is killed and the call fails open.`,
       // Node clamps a delay above 2147483647 ms to 1 ms, so larger values fall back to the default.
-      `const GUARD_TIMEOUT_MS = /^[1-9][0-9]*$/.test(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS ?? "") && Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) <= 2147483647 ? Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) : ${GUARD_SCRIPT_TIMEOUT_S * 1000}`,
+      `const GUARD_TIMEOUT_MS = /^[1-9][0-9]*$/.test(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS ?? "") && Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) <= 2147483647 ? Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) : ${ADAPTER_SCRIPT_TIMEOUT_S * 1000}`,
     ],
     setup: [
       `  // deny -> throw (reason reaches the model); patch -> merge into event.input.`,

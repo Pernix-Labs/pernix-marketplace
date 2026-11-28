@@ -25,7 +25,7 @@ Spec: [2026-11-28-plugin-skill](../specs/2026-11-28-plugin-skill/requirements.md
 
 The guard lexes the command in `jq` (normal, single-quote and double-quote states) into stages, words, redirect targets and the flags `bad` (unparseable), `redir` and `sub` (substitution or subshell). The steps run in this order and the first that decides wins:
 
-1. No word names a `.pernix` segment: pass. Words split on `/`, `\`, whitespace, quotes and `=`, so `"$(cat .pernix/a)"` and `--opt=.pernix/a` name one. Unparseable text is matched as raw text instead.
+1. No word names a `.pernix` segment: pass. Words split on `/`, `\`, whitespace, quotes, `=`, `{`, `}` and `,`, so `"$(cat .pernix/a)"`, `--opt=.pernix/a` and the brace expansions `{.pernix,}` and `.pernix{,}` name one. Unparseable text is matched as raw text instead.
 2. A redirect target names `.pernix`: deny, for every command, `pernix` included. A substitution or subshell anywhere: deny. Both are checked before the exemption. Then, when every stage's command word is `pernix`, `pernixd`, `$PERNIX_BIN`, `${PERNIX_BIN}` or a path ending in `/pernix` or `/pernixd`: pass. So `pernix item show x > /tmp/y` passes and `pernix doc upload it_x requirements "$(cat .pernix/a)"` is denied.
 3. A redirect, `eval`, `xargs` or unparseable text: deny.
 4. Every stage's command word is on the read-only allowlist (`cat`, `head`, `tail`, `ls`, `wc`, `grep`, `rg`, `git log|show|diff|status|blame`, also `git -C <p> <sub>`): pass. Otherwise deny. Words starting with `--output` or `--pre` are not allowlisted (`rg --pre`, `git diff --output`), and neither is a stage that starts with a `NAME=value` prefix.
@@ -41,7 +41,7 @@ The guard is a seat belt, not a security boundary. A path built at run time pass
 | Harness | Wiring | Crash | Timeout |
 |---|---|---|---|
 | Claude | `PreToolUse` group, matcher `Edit\|Write\|MultiEdit\|Bash` in `pernix/hooks/hooks.json` | one `fail_open` stderr line on a non-zero exit or invalid output | none in the adapter; Claude Code's own hook timeout (FU2) |
-| OpenCode | `GUARDS` entry matching `edit`, `write`, `shell` in `pernix/opencode/plugin.ts` | one `console.error` line, `exited <code>; failing open` | `GUARD_TIMEOUT_MS`: `MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS` when a positive integer, capped at 2147483647 (the `setTimeout` maximum), else 25000. Kills the child and logs `timed out after <n> ms; failing open` |
+| OpenCode | `GUARDS` entry matching `edit`, `write`, `shell` in `pernix/opencode/plugin.ts` | one `console.error` line, `exited <code>; failing open` | `GUARD_TIMEOUT_MS`: `MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS` when a positive integer up to 2147483647 (the `setTimeout` maximum). A larger value is ignored and the default 25000 is used, as is any non-integer. Kills the child and logs `timed out after <n> ms; failing open` |
 | agy | `PreToolUse` groups `edit_file`, `write_file`, `run_command`, before the `pernix-bin` group | one `fail_open` line, `hook exited <rc>` | `MULTI_HARNESS_AGY_HOOK_TIMEOUT`, default 25 s |
 
 On a crash, a timeout or bad output every adapter lets the tool call run and writes exactly one stderr line. A missing `jq` is a crash (exit 127).
@@ -51,4 +51,14 @@ On a crash, a timeout or bad output every adapter lets the tool call run and wri
 - FU1. A "my open items" SessionStart hook needs a CLI change: `pernix item list --mine`.
 - FU2. The Claude adapter has no guard timeout of its own. One needs a generator change in `wrap-claude.sh`.
 
-See closeout section 5 for the limits, including the edit tools outside the adapters' alias tables, which are not guarded.
+## Limits
+
+The guard is a seat belt. These pass or are not covered:
+
+- A path built at run time: a variable set by another command, a glob such as `rm .pern*/a`, or ANSI-C quoting such as `rm $'.pernix/a'`.
+- Brace expansion is caught only when `.pernix` stands whole between brace, comma or other separator characters. A segment split across braces, such as `.per{nix,}`, passes.
+- Symlinks are not resolved.
+- OpenCode and agy edit tools outside the adapters' alias tables, for example a patch tool, are not guarded.
+- Every adapter fails open on a guard crash, timeout or bad output.
+- The Claude adapter has no timeout of its own (FU2).
+- `ADAPTER_SCRIPT_TIMEOUT_S` (25 s, `scripts/lib/hooks.mjs`) bounds every adapter-run hook script: the OpenCode guard default and every agy hook. `agy script limit at least 2 s below the handler timeout` asserts it stays at least 2 s below agy's 30 s handler timeout.

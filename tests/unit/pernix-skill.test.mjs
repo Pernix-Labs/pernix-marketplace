@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { parseFrontmatter, unquote } from '../../scripts/lib/yaml.mjs'
+import { formOf } from '../helpers/cli-forms.mjs'
 import { isolatedEnv, scratchDir } from '../helpers/isolated-env.mjs'
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
@@ -51,9 +52,6 @@ function commands(md) {
   }
   return out
 }
-
-const FORM_WORDS = [...read(`${CLI}/forms.rs`).matchAll(/&\[((?:"[^"]*",?\s*)+)\]/g)]
-  .map((m) => [...m[1].matchAll(/"([^"]*)"/g)].map((w) => w[1]))
 
 function declaredFlags() {
   const flags = new Set(['help', 'version'])
@@ -139,6 +137,13 @@ test('gates section', () => {
     '`pernix pr ci', '`pernix pr verdict')
 })
 
+test('qa case paths name the product and feature subtrees', () => {
+  // check_qa_case_path (pernix-model text.rs) takes only docs/test-cases/product/ or docs/test-cases/feature/.
+  const lines = section('Gates').split('\n').filter((l) => /pernix qa (cases|case-review) /.test(l))
+  assert.equal(lines.length, 2)
+  for (const l of lines) has(l, 'docs/test-cases/<product|feature>/<PATH>')
+})
+
 test('doorbell section', () => {
   has(section('Doorbell'), 'Orca message from `pernix`', '`pernix watch --drain`', '`pernix: caught up`', 'exits 0', '`<item> <key>/<group>` are repeats', 'Drop them',
     'OpenCode and agy take the wake at turn end', 'auto-watch', '`pernix watch --item <id> --drain`')
@@ -165,11 +170,10 @@ test('exit codes match exit.rs', () => {
   const src = new Map([[0, 'ok']])
   for (const m of read(`${CLI}/exit.rs`).matchAll(/(?:Local|ErrorKind)::(\w+) => (\d+)/g)) src.set(Number(m[2]), kebab(m[1]))
   const rows = [...section('Exit codes').matchAll(/^\| (\d+) \| ([a-z-]+) \| .+ \|$/gm)].map((m) => [Number(m[1]), m[2]])
-  for (const code of [0, 2, 3, 4, 12, 13, 15]) assert.ok(rows.some(([c]) => c === code), `code ${code}`)
+  for (const code of src.keys()) assert.ok(rows.some(([c]) => c === code), `code ${code}`)
   for (const [code, name] of rows) assert.equal(name, src.get(code), `code ${code}`)
   // Exit 3 is the transport failure; `unavailable` is the wire kind of exit 18.
   assert.match(section('Exit codes'), /^\| 3 \| unreachable \| daemon unreachable \|$/m)
-  assert.doesNotMatch(SKILL, /unavailable/)
 })
 
 // Kebab-case serde names of `pub enum <name>` in a pernix-model file; a `V(Inner)` variant gives `v:<inner>`.
@@ -206,8 +210,8 @@ test('qa lines show each --case and --path form', () => {
   assert.equal(caseDoc('QaRun'), 'NAME=pass|blocked|fail:code|fail:case|fail:env')
   assert.match(cli, /pub struct QaCases \{[\s\S]*?Case path under `docs\/test-cases\/`/)
   const gates = section('Gates')
-  has(gates, `\`pernix qa cases <id> <file> --path <docs/test-cases/PATH>\``,
-    `\`pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case <${caseDoc('QaCaseReview')}>\``,
+  has(gates, '`pernix qa cases <id> <file> --path docs/test-cases/<product|feature>/<PATH>`',
+    '`pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case docs/test-cases/<product|feature>/<PATH>=<pass|changes-requested>[:<NOTE>]`',
     `\`pernix qa run <id> <file> --head <sha> --case <${caseDoc('QaRun')}>\``,
     '`pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`')
   assert.doesNotMatch(gates, /<case>/)
@@ -219,10 +223,7 @@ test('every command is a CLI form', () => {
   for (const cmd of cmds) {
     const words = cmd.split(/\s+/).filter(Boolean)
     if (words.length === 0 || words[0] === '--help' || words[0] === '--version') continue
-    const lead = []
-    for (const w of words) { if (!/^[a-z][a-z-]*$/.test(w)) break; lead.push(w) }
-    const match = FORM_WORDS.filter((f) => f.every((w, i) => lead[i] === w)).sort((a, b) => b.length - a.length)[0]
-    assert.ok(match, `not a CLI form: pernix ${cmd}`)
+    assert.ok(formOf(words), `not a CLI form: pernix ${cmd}`)
   }
 })
 

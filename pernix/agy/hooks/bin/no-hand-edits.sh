@@ -5,7 +5,7 @@ def deny($r): {decision: "deny", reason: $r};
 def arg($k): .args | if type == "object" then .[$k] else null end;
 def bs: gsub("\\\\"; "/");
 def assign: test("^[A-Za-z_][A-Za-z0-9_]*=");
-def sep: "[/\\\\\\s()`;|&<>=\u0027\"]";
+def sep: "[/\\\\\\s()`;|&<>=\u0027\"{},]";
 def named: (if assign then sub("^[A-Za-z_][A-Za-z0-9_]*="; "") else . end)
   | [splits(sep)] | any(ascii_downcase == ".pernix");
 def rest: if length > 0 and (.[0] | assign) then .[1:] | rest else . end;

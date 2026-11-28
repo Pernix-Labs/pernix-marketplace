@@ -59,8 +59,8 @@ An item id is `it_` plus 10 hex characters.
 - Never approve, review or QA work you implemented. An independent agent does it.
 - Code Review: run the `pernix-review` skill, then record the result: `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`.
 - QA records, where `<file>` is a local report and `--case` repeats:
-  - `pernix qa cases <id> <file> --path <docs/test-cases/PATH>`
-  - `pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case <PATH=pass|changes-requested[:NOTE]>`
+  - `pernix qa cases <id> <file> --path docs/test-cases/<product|feature>/<PATH>`
+  - `pernix qa case-review <id> <file> --verdict <pass|changes-requested> --case docs/test-cases/<product|feature>/<PATH>=<pass|changes-requested>[:<NOTE>]`
   - `pernix qa run <id> <file> --head <sha> --case <NAME=pass|blocked|fail:code|fail:case|fail:env>`
   - `pernix qa waive <id> --run <n> --case <NAME> --follow-up <item id> --reason <text>`
 - PR records: `pernix pr ci <id> --head <sha> --ci <pending|green|red:own|red:infra|red:flake>` and `pernix pr verdict <id> <pending|changes|approved>`.
@@ -93,10 +93,15 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 | 5 | local | local file or tool failure |
 | 6 | replaced | replaced by another watch |
 | 10 | rule | the board rules refused the change |
+| 11 | store | the daemon's store refused or failed the write |
 | 12 | auth | not authorized |
 | 13 | not-verified | claim not verified: stop and report |
+| 14 | channel-not-allowed | command not allowed on this channel |
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread or file |
+| 17 | too-large | body or file too large |
+| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open |
+| 75 | locked | install lock held by another process |
 
 ## Never
 
