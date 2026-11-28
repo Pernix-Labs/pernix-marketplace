@@ -38,8 +38,6 @@ export type Gesture = {
 /** Latest move result for the polite live region (R4.11). */
 export const announcement = store("");
 
-export const NEEDS_ASSIGNEE = "Needs an assignee. Assign it first, or ask the foreman to start it.";
-
 /** Only code that reads `moves` (DS8 seam): from the item view or the board entry. */
 export const targetsOf = (item: ItemView) => fromMoves(item.moves, item);
 export const entryTargets = (e: BoardEntry) => fromMoves(e.moves ?? [], null, e.skips);
@@ -244,10 +242,15 @@ export async function choose(
       say(ruleText(rule, { item: g.item }, f.error.message));
       return;
     }
+    const unknown = lost && f.type === "network";
     say(
-      lost && f.type === "network"
-        ? `Couldn't confirm the move of ${g.id}.`
-        : `Couldn't move ${g.id}. Nothing changed.`,
+      start
+        ? unknown
+          ? `Couldn't confirm the start request for ${g.id}.`
+          : `Couldn't send the start request for ${g.id}. Nothing changed.`
+        : unknown
+          ? `Couldn't confirm the move of ${g.id}.`
+          : `Couldn't move ${g.id}. Nothing changed.`,
     );
     return;
   }

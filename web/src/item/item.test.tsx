@@ -43,7 +43,8 @@ vi.mock("../client/routes", async (orig) => ({
 
 const { noticeFor } = await import("./Notice");
 const { actionsFor, Header } = await import("./Header");
-const { HistoryList, dayText, dayTimeText } = await import("./HistoryList");
+const { HistoryList, dayText } = await import("./HistoryList");
+const { dayTimeText } = await import("../assign/model");
 const { Dependencies } = await import("./Dependencies");
 const { Details } = await import("./Details");
 const { StageCard, nextStageText } = await import("./StageCard");

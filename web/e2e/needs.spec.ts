@@ -185,6 +185,56 @@ test.describe("partial failure", () => {
   });
 });
 
+test.describe("Undo failure", () => {
+  test.use({ allowed: [/status of 409 /] });
+
+  test("alerts with Retry; Retry resends the failed revoke with its key (DS14, R14.2)", async ({
+    fake,
+    page,
+  }) => {
+    await open(page, fake);
+    await confirm(page, 3);
+    fake.refuseMerge(M2, { status: 409, body: ruleError("nothing-held") });
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    const alert = page.getByRole("alert").filter({ hasText: `Couldn't take back ${M2}.` });
+    await expect(alert).toBeVisible();
+    const failed = sent(fake, "revoke-merge").filter((c) => c.item === M2);
+    expect(failed).toHaveLength(1);
+    fake.refuseMerge(M2, null);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(toast(page)).toContainText("Merge approvals taken back.");
+    const again = sent(fake, "revoke-merge").filter((c) => c.item === M2);
+    expect(again).toHaveLength(2);
+    expect(again[1].key).toBe(failed[0].key);
+    expect(sent(fake, "revoke-merge")).toHaveLength(4);
+  });
+});
+
+test("10 desktop table header is the shared Table header (F8)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop table only");
+  await open(page, fake);
+  await expect(group(page, "Doc approval").getByRole("columnheader")).toHaveText([
+    "Id",
+    "Title",
+    "Status",
+    "Assignee",
+    "Flags",
+  ]);
+  const merge = group(page, "Merge permission").getByRole("columnheader");
+  await expect(merge).toHaveText([
+    "Select all merges",
+    "Id",
+    "Title",
+    "Status",
+    "Assignee",
+    "Flags",
+  ]);
+});
+
 test("10 Empty: Nothing needs you with a link to the board", async ({ fake, page }) => {
   fake.setBoard({ ...needsBoard, entries: [entry(9)] });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });

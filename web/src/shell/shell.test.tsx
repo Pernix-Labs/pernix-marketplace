@@ -7,9 +7,9 @@ import type { Board } from "../api";
 import { type LiveState, live } from "../live";
 import { match } from "../router";
 import { PREFETCH } from "../routes";
+import { hhmm } from "../time";
 import { NavItem } from "../ui/NavItem";
 import { toast, toastStore } from "../ui/toasts";
-import { hhmm } from "./OfflineBanner";
 import { ShellView } from "./Shell";
 
 vi.mock("../form/lazy", async (orig) => ({

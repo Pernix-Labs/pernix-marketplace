@@ -22,6 +22,10 @@ describe("group", () => {
     expect(group({ "round-cap": "qa" })).toBeNull();
     expect(group("dag-cap")).toBeNull();
   });
+  test("a reason unknown at runtime has no group, so the page never indexes TITLES with it (F19)", () => {
+    expect(group("new-reason" as never)).toBeNull();
+    expect(group({ "new-reason": 1 } as never)).toBeNull();
+  });
 });
 
 describe("needsGroups", () => {

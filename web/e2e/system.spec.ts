@@ -4,6 +4,7 @@ import { advance } from "./clock";
 import {
   MATRIX_REASON,
   ORCA_STATES,
+  PUSH_COMMAND,
   PUSH_REASON,
   SYS_COMMAND,
   SYS_NOW,
@@ -63,7 +64,7 @@ test("12 Healthy: header, cards, limit card, repos, no banner and no Agent list 
   await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Up to date");
   await expect(kv(page, "Sync", "Repos scanned")).toHaveText("2 of 3 · 1 skipped");
   await expect(kv(page, "Sync", "Your logins")).toHaveText("octo, octo-work");
-  await expect(kv(page, "In-progress limit", "In progress")).toHaveText("3 of 5 items");
+  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
   await expect(page.locator(".px-banner")).toHaveCount(0);
   const repos = page.getByRole("region", { name: /^Repos/ });
   await expect(repos.locator(".px-badge")).toHaveText("3");
@@ -124,7 +125,7 @@ test("12 Degraded: push banner + Retry push, every repo state, CI rows and one C
     "CI some PRs not visible",
     "CI unreadable answer from GitHub",
     "Bind a GitHub login: pernix repo login acme/nologin",
-    "git -C acme/pushlogin push",
+    PUSH_COMMAND,
     "network unreachable. You don't see changes from your other machine.",
   ])
     await expect(repos).toContainText(line);
@@ -287,6 +288,8 @@ test("Copy report copies the shown values only", async ({ fake, page }) => {
   ])
     expect(text).toContain(s);
   expect(text).not.toMatch(/orca-install|\/scratch\/clones|embedded|pernix_session|cookie/i);
+  expect(text).not.toContain(PUSH_COMMAND);
+  expect(text).toContain("Push needs your login");
 });
 
 test("Copy report failure toast", async ({ fake, page }) => {
@@ -300,5 +303,40 @@ test("Copy report failure toast", async ({ fake, page }) => {
 
 test("in-progress limit card absent without inProgress", async ({ fake, page }) => {
   await open(page, fake, { ...systemHealthy, inProgress: undefined });
-  await expect(card(page, "In-progress limit")).toHaveCount(0);
+  await expect(card(page, "In-progress item limit")).toHaveCount(0);
+});
+
+test("R7.5: the limit card shows each read's count and limit (F11)", async ({ fake, page }) => {
+  await open(page, fake, systemHealthy, "installed");
+  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("3 of 5 items");
+  fake.setSystem({ ...systemHealthy, inProgress: { count: 4, limit: 6 } });
+  await advance(page, fake, 5_000);
+  await expect(kv(page, "In-progress item limit", "In progress")).toHaveText("4 of 6 items");
+  await expect(
+    card(page, "In-progress item limit").getByRole("textbox", { name: "Limit" }),
+  ).toHaveValue("6");
+});
+
+test("Checked <age> keeps counting while the poll is paused (F5)", async ({ fake, page }) => {
+  await open(page, fake, systemHealthy, "installed");
+  await expect(page.locator(".px-sys__meta")).toContainText("Checked 0 s ago");
+  await page.evaluate(() => dispatchEvent(new Event("blur")));
+  await advance(page, fake, 60_000);
+  await expect(page.locator(".px-sys__meta")).toContainText(/Checked (59 s|1 min) ago/);
+});
+
+test("12 mobile repo rows: Never pushed, Push failed <age> (F9)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile list only");
+  await open(page, fake, systemAll);
+  const rows = page.getByRole("region", { name: /^Repos/ }).locator("li");
+  await expect(rows.filter({ hasText: "acme/gadgets" })).toContainText("Never pushed · fetched");
+  await expect(rows.filter({ hasText: /^acme\/push(?!login)/ })).toContainText(
+    "Push failed 40 s ago · fetched",
+  );
+  await expect(rows.first()).toContainText("Pushed 40 s ago · fetched");
+  await expect(page.locator("main")).not.toContainText("Pushed Not pushed");
 });

@@ -1,7 +1,22 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { assignment, item } from "../../e2e/fake/fixtures";
 import type { EndReason, LivenessState } from "../api";
-import { attempts, endText, livenessLine } from "./model";
+import { READ_ONLY, RECONNECT } from "../threads/title";
+
+const H = vi.hoisted(() => ({
+  sent: [] as { id: string; body: unknown; key: string }[],
+  replies: [] as unknown[],
+}));
+vi.mock("../client/routes", async (orig) => ({
+  ...(await orig<typeof import("../client/routes")>()),
+  command: async (id: string, body: unknown, key: string) => {
+    H.sent.push({ id, body, key });
+    return H.replies.shift() ?? { ok: true, status: 200, value: {} };
+  },
+}));
+
+const { attempts, endText, isGone, livenessLine, offReason, openAssignment, sendCommand } =
+  await import("./model");
 
 const NOW = 1_795_000_000_000;
 const MIN = 60_000;
@@ -63,5 +78,75 @@ describe("attempts", () => {
       [2, "ctx_2"],
       [1, "ctx_1"],
     ]);
+  });
+});
+
+describe("sendCommand keys (DS14, R13.2)", () => {
+  const net = { ok: false, fail: { type: "network" } };
+  const err500 = {
+    ok: false,
+    fail: { type: "api", status: 500, error: { kind: "internal", detail: {}, message: "x" } },
+  };
+  const ok = (itemView: unknown, replayed = false) => ({
+    ok: true,
+    status: 200,
+    value: { item: "it_k", replayed, events: [], itemView },
+  });
+  beforeEach(() => {
+    H.sent = [];
+    H.replies = [];
+  });
+  test("a failed press keeps its key for the next press; a new key only after success", async () => {
+    const body = { kind: "request-start" } as const;
+    H.replies = [net, net];
+    expect(await sendCommand("it_k", body, "failed")).toEqual({ ok: false, error: "failed" });
+    H.replies = [err500];
+    await sendCommand("it_k", body, "failed");
+    H.replies = [ok(null)];
+    expect((await sendCommand("it_k", body, "failed")).ok).toBe(true);
+    await sendCommand("it_k", body, "failed");
+    const keys = H.sent.map((x) => x.key);
+    expect(new Set(keys.slice(0, 4)).size).toBe(1);
+    expect(keys[4]).not.toBe(keys[0]);
+  });
+  test("keys are per item and body", async () => {
+    H.replies = [net, net, net, net];
+    await sendCommand("it_a", { kind: "request-start" }, "f");
+    await sendCommand("it_b", { kind: "request-start" }, "f");
+    expect(H.sent[0].key).not.toBe(H.sent[2].key);
+    H.replies = [ok(null), ok(null)];
+    await sendCommand("it_a", { kind: "edit-effort", effort: null }, "f");
+    expect(H.sent[4].key).not.toBe(H.sent[0].key);
+  });
+  test("replayed with no itemView is a success (R13.2, F12)", async () => {
+    H.replies = [ok(null, true)];
+    const r = await sendCommand("it_r", { kind: "cancel-start-request", reason: null }, "f");
+    expect(r).toEqual({
+      ok: true,
+      applied: { item: "it_k", replayed: true, events: [], itemView: null },
+    });
+  });
+});
+
+describe("open assignment, gone and off reason (F26)", () => {
+  const gone = assignment({
+    liveness: { state: "gone", since: 0, heartbeat: null, observedAgeMs: null },
+  });
+  const ended = { ...assignment(), end: { at: 1, reason: "done" as const, cause: null } };
+  test("openAssignment is the one with no end", () => {
+    expect(openAssignment({ ...item("it_1"), assignments: [ended, gone] })).toBe(gone);
+    expect(openAssignment({ ...item("it_1"), assignments: [ended] })).toBeUndefined();
+  });
+  test("isGone: open record gone, or the terminal-gone flag", () => {
+    expect(isGone({ ...item("it_1"), assignments: [gone] })).toBe(true);
+    expect(isGone({ ...item("it_1"), assignments: [ended] })).toBe(false);
+    const flag = { kind: "attention" as const, reason: "terminal-gone" as const, raisedAt: 0 };
+    expect(isGone({ ...item("it_1"), flags: [flag] })).toBe(true);
+  });
+  test("offReason: read-only item first, then reconnect", () => {
+    const v = item("it_1");
+    expect(offReason({ ...v, writable: false }, true)).toBe(READ_ONLY);
+    expect(offReason({ ...v, writable: true }, false)).toBe(RECONNECT);
+    expect(offReason({ ...v, writable: true }, true)).toBeUndefined();
   });
 });

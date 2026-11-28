@@ -10,7 +10,7 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
-import { sendCommand } from "../assign/model";
+import { isGone, offReason, openAssignment, sendCommand } from "../assign/model";
 import { KINDS, sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
@@ -28,7 +28,6 @@ import {
   typeLabel,
 } from "../text/labels";
 import { assertNever } from "../text/never";
-import { READ_ONLY, RECONNECT } from "../threads/title";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
@@ -98,10 +97,10 @@ export function humanActions(v: ItemView) {
 export type StartAction = "start" | "restart" | null;
 
 export function startAction(v: ItemView): StartAction {
-  const open = v.assignments.find((a) => a.end === null);
-  const gone = v.flags.some((f) => f.kind === "attention" && f.reason === "terminal-gone");
-  if (open?.liveness?.state === "gone" || gone) return "restart";
-  if (v.status === "planned" && v.writable && v.assignee !== "human" && !open) return "start";
+  const live = v.status === "specifying" || v.status === "in-progress";
+  if (live && isGone(v)) return "restart";
+  if (v.status === "planned" && v.writable && v.assignee !== "human" && !openAssignment(v))
+    return "start";
   return null;
 }
 
@@ -285,7 +284,7 @@ export function Header({
   const pr = prView(v);
   const has = actionsFor(v, canMove, planned?.kind === "allowed");
   const sa = startAction(v);
-  const off = !v.writable ? READ_ONLY : writable ? undefined : RECONNECT;
+  const off = offReason(v, writable);
   const actions = [
     sa && (
       <Button

@@ -350,6 +350,10 @@ describe("Start controls (DS3)", () => {
     expect(startAction(ip)).toBeNull();
     expect(startAction({ ...ip, assignments: [open("gone")] })).toBe("restart");
     expect(startAction({ ...ip, flags: [goneFlag] })).toBe("restart");
+    expect(startAction({ ...ip, status: "specifying", flags: [goneFlag] })).toBe("restart");
+    expect(startAction({ ...ip, status: "code-review", assignments: [open("gone")] })).toBeNull();
+    expect(startAction({ ...ip, status: "qa", flags: [goneFlag] })).toBeNull();
+    expect(startAction({ ...ip, status: "pr", flags: [goneFlag] })).toBeNull();
   });
   test("Start is the first Primary; Move to… and Edit stay (DV8)", () => {
     const s = renderToString(<Header {...props(planned)} canMove />);
@@ -377,11 +381,12 @@ describe("Start controls (DS3)", () => {
   });
 
   const set = vi.fn();
+  const fresh = vi.fn(async () => null);
   const render = (view: ItemView) => {
     H.hooks = true;
     H.slot = 0;
     try {
-      return Header(props(view, set)) as VNode;
+      return Header(props(view, set, fresh)) as VNode;
     } finally {
       H.hooks = false;
     }
@@ -391,7 +396,10 @@ describe("Start controls (DS3)", () => {
     if (!btn) throw new Error(`no ${label}`);
     (btn.props.onClick as () => Promise<void>)();
   };
-  beforeEach(() => set.mockClear());
+  beforeEach(() => {
+    set.mockClear();
+    fresh.mockClear();
+  });
   test("Start sends request-start; network loss retries once with the same key; 200 sets the view", async () => {
     press(planned, "Start");
     expect(H.sent).toEqual([{ kind: "request-start" }]);
@@ -438,7 +446,7 @@ describe("Start controls (DS3)", () => {
     await tick();
     expect(announcement.get()).toBe("Restart requested.");
   });
-  test("each press is a new gesture with a new key", async () => {
+  test("a failed press keeps its key for the next press; a new key only after success (DS14)", async () => {
     press(planned, "Start");
     H.pending[0]({
       ok: false,
@@ -450,6 +458,26 @@ describe("Start controls (DS3)", () => {
       text: "Couldn't send the start request. Try again.",
     });
     press(planned, "Start");
-    expect(H.keys[1]).not.toBe(H.keys[0]);
+    expect(H.keys[1]).toBe(H.keys[0]);
+    H.pending[1]({
+      ok: true,
+      status: 200,
+      value: { item: ID, replayed: true, events: [], itemView: null },
+    });
+    await tick();
+    press(planned, "Start");
+    expect(H.keys[2]).not.toBe(H.keys[0]);
+  });
+  test("replayed with no itemView re-reads the item and announces (R13.2, F12)", async () => {
+    press(planned, "Start");
+    H.pending[0]({
+      ok: true,
+      status: 200,
+      value: { item: ID, replayed: true, events: [], itemView: null },
+    });
+    await tick();
+    expect(set).not.toHaveBeenCalled();
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(announcement.get()).toBe("Start requested.");
   });
 });

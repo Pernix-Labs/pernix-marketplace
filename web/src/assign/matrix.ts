@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
-import type { AgentMatrixView, MatrixSource } from "../api";
+import type { AgentMatrixView, CommandKind, Effort, MatrixSource } from "../api";
 import { agents } from "../client/assign";
 import { NO_EFFORT } from "../form/text";
 import { effortLabel } from "../text/labels";
@@ -96,6 +96,19 @@ export function modelChange(m: AgentMatrixView, agent: string, model: string, ef
     .find((a) => a.name === agent)
     ?.models.find((x) => x.id === model)?.efforts;
   return { model, effort: efforts?.includes(effort) ? effort : "" };
+}
+
+/** Agent/model/effort sends in daemon order: it checks a new model against the stored effort, so the clear (null always passes) goes first. */
+export function modelSends(next: Saved, saved: Saved): CommandKind[] {
+  const am = next.agent !== saved.agent || next.model !== saved.model;
+  const ef = next.effort !== saved.effort;
+  const out: CommandKind[] = [];
+  if (am && ef && saved.effort) out.push({ kind: "edit-effort", effort: null });
+  if (am)
+    out.push({ kind: "edit-agent-model", agent: next.agent || null, model: next.model || null });
+  if (ef && (!am || next.effort))
+    out.push({ kind: "edit-effort", effort: (next.effort || null) as Effort | null });
+  return out;
 }
 
 /** R2.1: one read per mount, no polling; a failed read keeps the last matrix. */

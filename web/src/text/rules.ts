@@ -426,9 +426,12 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
     if ("dag-incomplete" in f) {
       const { open, total } = f["dag-incomplete"];
       const dag = ctx.item?.dag;
-      if (!dag) return `${open} of ${total} DAG tasks are not approved yet.`;
-      const c = dag.coords.filter((d) => !d.removed && d.state !== "approved").map((d) => d.coord);
-      return `DAG tasks not approved: ${c.join(", ")} (${open} of ${total}).`;
+      const c = (dag?.coords ?? [])
+        .filter((d) => !d.removed && d.state !== "approved")
+        .map((d) => d.coord);
+      return c.length
+        ? `DAG tasks not approved: ${c.join(", ")} (${open} of ${total}).`
+        : `${open} of ${total} DAG tasks are not approved yet.`;
     }
     return assertNever(f, "Not allowed");
   }

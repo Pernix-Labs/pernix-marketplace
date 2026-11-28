@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InProgressView } from "../api";
 import { setLimit } from "../client/assign";
 import { useLive } from "../live";
@@ -12,7 +12,7 @@ import { LIMIT_ERROR, limitValue } from "./model";
 
 const dialog = loader(() => import("../item/ConfirmDialog"));
 const SET_FAILED = "Couldn't set the limit. Try again.";
-const OPEN_FAILED = "Couldn't open. Try again.";
+const OPEN_FAILED = "Couldn't open.";
 
 type Ask = { n: number; key: string; busy: boolean; error: string | null };
 
@@ -31,7 +31,15 @@ export function Limit({
   const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
   const [lost, setLost] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const head = useRef<HTMLHeadingElement>(null);
+  const focusHead = useRef(false);
   useEffect(() => setText(String(view.limit)), [view.limit]);
+  // R14.3: runs after the dialog's unmount restore; a success leaves Set limit disabled.
+  useLayoutEffect(() => {
+    if (ask || !focusHead.current) return;
+    focusHead.current = false;
+    head.current?.focus();
+  }, [ask]);
   const n = limitValue(text);
   const size = mobile ? "touch" : "md";
 
@@ -51,10 +59,11 @@ export function Limit({
     setAsk({ ...ask, busy: true, error: null });
     const r = await setLimit({ inProgressLimit: ask.n }, ask.key);
     if (r.ok) {
+      focusHead.current = true;
       setAsk(null);
       setRefused(false);
       onSet(r.value);
-      toast("success", `In-progress limit set to ${r.value.limit}.`);
+      toast("success", `In-progress item limit set to ${r.value.limit}.`);
       return;
     }
     const e = r.fail.type === "api" ? r.fail.error : null;
@@ -70,8 +79,8 @@ export function Limit({
   return (
     <section class="px-sys__card" aria-labelledby="px-sys-limit">
       <header class="px-sys__chead">
-        <h2 id="px-sys-limit" class="px-sys__ctitle">
-          In-progress limit
+        <h2 ref={head} id="px-sys-limit" class="px-sys__ctitle" tabindex={-1}>
+          In-progress item limit
         </h2>
       </header>
       <dl class="px-sys__kvs">
@@ -105,7 +114,7 @@ export function Limit({
       </div>
       {mod && ask && (
         <mod.Confirm
-          title={`Set the in-progress limit to ${ask.n}?`}
+          title={`Set the in-progress item limit to ${ask.n}?`}
           body={`The foreman starts new items only while fewer than ${ask.n} are in progress. Items already in progress keep running.`}
           confirm="Set limit"
           busyLabel="Setting…"

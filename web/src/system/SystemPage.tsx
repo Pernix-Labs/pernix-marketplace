@@ -5,6 +5,7 @@ import * as client from "../client/routes";
 import { useLive } from "../live";
 import { takeSkeletonFocus } from "../pages/lazy";
 import { RECONNECT } from "../threads/title";
+import { useNow } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CodeBlock } from "../ui/CodeBlock";
@@ -140,9 +141,10 @@ export function SystemPage() {
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
+  const s = got?.s;
+  useNow(); // re-renders every minute, so ages count while the poll is paused (F5)
   const now = Date.now();
   const size = mobile ? "touch" : "sm";
-  const s = got?.s;
   // The PUT answer stands until the next read lands.
   const inProgress = limit && limit.from === got ? limit.v : s?.inProgress;
 
@@ -286,7 +288,7 @@ export function SystemPage() {
                       <span class="px-sys__mono">{c.name}</span>
                       <Detail c={c} />
                       <span class="px-sys__sub">{`${c.project} · ${c.items} items · data user ${c.user}`}</span>
-                      <span class="px-sys__sub">{`Pushed ${c.push} · fetched ${c.fetch}`}</span>
+                      <span class="px-sys__sub">{`${c.pushed} · fetched ${c.fetch}`}</span>
                     </li>
                   );
                 })}

@@ -8,7 +8,9 @@ import type {
   StartsAtLogin,
   SystemStatus,
 } from "../api";
+import { projectLabel } from "../text/labels";
 import { assertNever } from "../text/never";
+import { hhmm } from "../time";
 
 export type Tone = "ok" | "info" | "warn" | "bad" | "muted";
 export type Word = { word: string; tone: Tone; detail?: string; command?: string };
@@ -18,18 +20,11 @@ export type Section = { title: string; word: string; tone: Tone; caption?: strin
 export const POLL_MS = 5_000;
 export const LIMIT_ERROR = "Enter a whole number from 1 to 99.";
 const RUN = "Run this in a terminal:";
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
-const pad = (n: number) => String(n).padStart(2, "0");
+// assign/model dayTimeText, same en-GB text ("Sept"): importing it pulls text/rules into this chunk; time.ts adds 43 B to the entry (DV).
+const dayTimeText = (t: number) =>
+  `${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${hhmm(t)}`;
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-export const hhmm = (t: number) => {
-  const d = new Date(t);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-const dayTime = (t: number) => {
-  const d = new Date(t);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hhmm(t)}`;
-};
 const span = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s} s`;
@@ -207,8 +202,6 @@ export function notice(
         title: "No agent list from Orca yet",
         body: `You can save the item without an agent and pick one once Orca answers.${d}`,
       };
-    default:
-      return null;
   }
 }
 
@@ -228,7 +221,7 @@ export function sections(s: SystemStatus, now: number): Section[] {
       tone: "ok",
       rows: [
         { k: "Version", v: `${d.version} · ${d.build}`, mono: true },
-        { k: "Up since", v: `${dayTime(now - d.uptimeMs)} · ${duration(d.uptimeMs)}` },
+        { k: "Up since", v: `${dayTimeText(now - d.uptimeMs)} · ${duration(d.uptimeMs)}` },
         { k: "Web UI", v: d.uiAddr, mono: true },
         { k: "CLI socket", v: d.cliSocket, mono: true },
         { k: "Starts at login", v: starts(d.startsAtLogin) },
@@ -286,15 +279,18 @@ export type RepoCells = {
   items: string;
   state: Word;
   ci: string | null;
+  pushed: string;
 };
 
 export function repoCells(r: RepoRow, s: SystemStatus, now: number): RepoCells {
-  const project = r.project && (s.projects?.find((p) => p.key === r.project)?.name ?? r.project);
+  const push = agoOr(r.lastPush, now, "Not pushed");
+  const failed = typeof r.state === "object" && "push-failing" in r.state;
   return {
     name: r.name,
-    project: project ?? "—",
+    project: r.project ? projectLabel(r.project, s) : "—",
     user: r.login ?? "—",
-    push: agoOr(r.lastPush, now, "Not pushed"),
+    push,
+    pushed: r.lastPush === null ? "Never pushed" : `${failed ? "Push failed" : "Pushed"} ${push}`,
     fetch: agoOr(r.lastFetch, now, "—"),
     items: String(r.items),
     state: repoText(r.state, r.repo),
@@ -316,9 +312,9 @@ export function ciBanners(repos: RepoRow[]): { title: string; command: string | 
 export const limitValue = (s: string): number | null =>
   /^\d{1,2}$/.test(s) && Number(s) >= 1 ? Number(s) : null;
 
-/** Copy report: the shown values only (R11.6); never install dir, journal damage, web state or repo paths. */
+/** Copy report: the shown values only (R11.6); never install dir, journal damage, web state or repo paths (so no credentials command). */
 export function reportText(s: SystemStatus, now: number): string {
-  const out = [`pernixd system status, checked ${dayTime(now)}`];
+  const out = [`pernixd system status, checked ${dayTimeText(now)}`];
   for (const c of sections(s, now)) {
     out.push("", `${c.title}: ${c.word}`);
     if (c.caption) out.push(c.caption);
@@ -332,8 +328,7 @@ export function reportText(s: SystemStatus, now: number): string {
     const line = [c.name, c.project, `data user ${c.user}`, `push ${c.push}`, `fetch ${c.fetch}`];
     line.push(`${plural(r.items, "item")}`, c.state.word);
     out.push(line.join(" · "));
-    if (c.state.detail)
-      out.push(`  ${c.state.detail}${c.state.command ? ` ${c.state.command}` : ""}`);
+    if (c.state.detail && !c.state.command) out.push(`  ${c.state.detail}`);
     if (c.ci) out.push(`  ${c.ci}`);
   }
   return `${out.join("\n")}\n`;

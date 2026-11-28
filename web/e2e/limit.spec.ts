@@ -28,7 +28,7 @@ async function open(page: Page, fake: Fake) {
   await expect(page.locator(".px-conn--connected").first()).toBeAttached();
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "In-progress limit" });
+const card = (page: Page) => page.getByRole("region", { name: "In-progress item limit" });
 const count = (page: Page) => card(page).locator("dd");
 const field = (page: Page) => card(page).getByRole("textbox", { name: "Limit" });
 const set = (page: Page) => card(page).getByRole("button", { name: "Set limit" });
@@ -66,7 +66,7 @@ test("D10: no PUT before confirm, old value until the 200, then the returned vie
   await open(page, fake);
   await field(page).fill("7");
   await set(page).click();
-  await expect(dialog(page)).toContainText("Set the in-progress limit to 7?");
+  await expect(dialog(page)).toContainText("Set the in-progress item limit to 7?");
   await expect(dialog(page)).toContainText(
     "The foreman starts new items only while fewer than 7 are in progress. Items already in progress keep running.",
   );
@@ -84,7 +84,7 @@ test("D10: no PUT before confirm, old value until the 200, then the returned vie
   release();
   await expect(dialog(page)).toHaveCount(0);
   await expect(count(page)).toHaveText("3 of 7 items");
-  await expect(page.locator(".px-toasts")).toContainText("In-progress limit set to 7.");
+  await expect(page.locator(".px-toasts")).toContainText("In-progress item limit set to 7.");
   expect(puts(fake)).toEqual([
     { method: "PUT", path: "/api/limit", key: expect.any(String), body: { inProgressLimit: 7 } },
   ]);

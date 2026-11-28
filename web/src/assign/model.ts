@@ -6,22 +6,19 @@ import type {
   CommandKind,
   ItemView,
 } from "../api";
-import { action, command } from "../client/routes";
+import { command } from "../client/routes";
 import { assertNever } from "../text/never";
 import { type RuleCtx, ruleText } from "../text/rules";
-import { age } from "../time";
+import { READ_ONLY, RECONNECT } from "../threads/title";
+import { age, hhmm } from "../time";
 
 export const ago = (ms: number, now: number) => {
   const a = age(ms, now);
   return a === "now" ? a : `${a} ago`;
 };
 
-// Same format as item/HistoryList dayTimeText; importing that module splits the ItemPage chunk.
-export const dayTimeText = (ms: number) => {
-  const d = new Date(ms);
-  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `${day} ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
-};
+export const dayTimeText = (ms: number) =>
+  `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${hhmm(ms)}`;
 
 export const assigneeOf = (a: AssignmentView): AssigneeView =>
   typeof a.actor === "object"
@@ -64,19 +61,35 @@ export function endText(end: AssignmentEnd | null): string {
 
 export const attempts = (v: ItemView) => v.assignments.map((a, i) => ({ n: i + 1, a })).reverse();
 
+export const openAssignment = (v: ItemView) => v.assignments.find((a) => a.end === null);
+
+export const isGone = (v: ItemView) =>
+  openAssignment(v)?.liveness?.state === "gone" ||
+  v.flags.some((f) => f.kind === "attention" && f.reason === "terminal-gone");
+
+export const offReason = (v: ItemView, writable: boolean) =>
+  !v.writable ? READ_ONLY : writable ? undefined : RECONNECT;
+
 export type Sent = { ok: true; applied: Applied } | { ok: false; error: string };
 
-/** One key per gesture; a network loss retries once with the same key (DS14). */
+const held = new Map<string, string>();
+
+/** DS14: one key per item and body until a 200, so the next press after a failure replays it; a network loss retries once. */
 export async function sendCommand(
   id: string,
   body: CommandKind,
   failed: string,
   ctx: RuleCtx = {},
 ): Promise<Sent> {
-  const send = action((key: string) => command(id, body, key));
-  let r = await send();
-  if (!r.ok && r.fail.type === "network") r = await send();
-  if (r.ok) return { ok: true, applied: r.value };
+  const slot = id + JSON.stringify(body);
+  const key = held.get(slot) ?? crypto.randomUUID();
+  held.set(slot, key);
+  let r = await command(id, body, key);
+  if (!r.ok && r.fail.type === "network") r = await command(id, body, key);
+  if (r.ok) {
+    held.delete(slot);
+    return { ok: true, applied: r.value };
+  }
   const f = r.fail;
   if (f.type === "api" && f.status < 500 && f.status !== 401) {
     const d = f.error.detail;

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { SystemStatus } from "../src/api";
+import { advance } from "./clock";
 import { boardOf, SYS_NOW, systemHealthy, systemProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -138,4 +139,15 @@ test("offline: the page stays readable and has no write control", async ({ fake,
     "Open on the board",
   ]);
   fake.down(false);
+});
+
+test("Synced <age> follows the clock with no poll (F5)", async ({ fake, page }) => {
+  fake.setBoard(b);
+  fake.setSystem(systemProjects);
+  await page.clock.install({ time: SYS_NOW });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/project");
+  await expect(card(page, "Repos").locator("li").first()).toHaveText("repo-a1Synced 40 s ago");
+  await advance(page, fake, 60_000);
+  await expect(card(page, "Repos").locator("li").first()).toHaveText("repo-a1Synced 1 min ago");
 });

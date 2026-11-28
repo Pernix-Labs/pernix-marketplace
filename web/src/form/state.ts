@@ -10,6 +10,7 @@ import type {
   SystemStatus,
   Until,
 } from "../api";
+import { modelSends } from "../assign/matrix";
 import type { Filters } from "../board/filters";
 
 export type FieldKey =
@@ -180,13 +181,11 @@ export function diff(v: FormValues, view: ItemView): { cmd: CommandKind; field: 
       cmd: { kind: "edit-description", description: v.description },
       field: "description",
     });
-  if (v.agent !== b.agent || v.model !== b.model)
+  for (const cmd of modelSends(v, b))
     out.push({
-      cmd: { kind: "edit-agent-model", agent: v.agent || null, model: v.model || null },
-      field: v.agent !== b.agent ? "agent" : "model",
+      cmd,
+      field: cmd.kind === "edit-effort" ? "effort" : v.agent !== b.agent ? "agent" : "model",
     });
-  if (v.effort !== b.effort)
-    out.push({ cmd: { kind: "edit-effort", effort: v.effort || null }, field: "effort" });
   const has = (ds: Dep[], d: Dep) => ds.some((x) => x.target === d.target && x.until === d.until);
   for (const d of b.deps)
     if (!has(v.deps, d))

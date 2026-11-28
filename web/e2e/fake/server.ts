@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
 import type {
+  AgentMatrixView,
   Error as ApiError,
   AttachmentView,
   AuthReason,
@@ -11,6 +12,7 @@ import type {
   CommandKind,
   DocKind,
   DocState,
+  Effort,
   EventView,
   FlagReason,
   ItemView,
@@ -19,6 +21,7 @@ import type {
   NoteView,
   ReadMark,
   Rendered,
+  RowId,
   RuleError,
   SearchHits,
   Staged,
@@ -235,6 +238,21 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     return n.state === "sent" ? rule("note-sent") : n;
   };
   const isReply = (x: object): x is Refused => "status" in x;
+  const effortOff = (v: ItemView, agent: string | null, model: string | null, e: Effort | null) => {
+    const r = onAgents();
+    const m = typeof r === "object" ? (r.body as AgentMatrixView) : null;
+    const listed = m?.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model);
+    if (m?.source !== "orca" || !e || !listed || listed.efforts.includes(e)) return null;
+    const row: RowId = v.type === "spec" ? "T4" : "T5";
+    return rule({
+      preconditions: {
+        row,
+        checked: ["agent-set", "model-set"],
+        failed: ["model-set"],
+        primary: "model-missing",
+      },
+    });
+  };
 
   const review = (id: string, b: CommandKind): CommandReply => {
     const v = view(id);
@@ -328,11 +346,20 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       }
       case "move":
         return b.to ? move(id, b.to) : { status: 200, body: applied(id) };
+      // start.rs check_request (restart::check_target's matrix check is not modelled).
       case "request-start": {
-        if (v.assignments.some((a) => a.end === null && a.liveness?.state !== "gone"))
+        const at = Date.now();
+        const held: ItemView = v;
+        if (v.status === "specifying" || v.status === "in-progress")
+          return held.startRequest
+            ? fx.startRefusal("assignment-open")
+            : save({ ...v, startRequest: { by: "human", at, restart: true } });
+        const to = v.type === "spec" ? "specifying" : "in-progress";
+        if (v.status !== "planned")
+          return rule({ "invalid-transition": { ty: v.type, from: v.status, to } });
+        if (held.startRequest || v.assignments.some((a) => a.end === null))
           return fx.startRefusal("assignment-open");
-        const restart = v.assignments.some((a) => a.end === null);
-        return save({ ...v, startRequest: { by: "human", at: Date.now(), restart } });
+        return save({ ...v, startRequest: { by: "human", at, restart: false } });
       }
       case "cancel-start-request": {
         const held: ItemView = v;
@@ -340,9 +367,11 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         return save({ ...held, startRequest: undefined });
       }
       case "edit-agent-model":
-        return save({ ...v, agent: b.agent, model: b.model });
+        return (
+          effortOff(v, b.agent, b.model, v.effort) ?? save({ ...v, agent: b.agent, model: b.model })
+        );
       case "edit-effort":
-        return save({ ...v, effort: b.effort });
+        return effortOff(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
       default:
         return { status: 200, body: applied(id) };
     }

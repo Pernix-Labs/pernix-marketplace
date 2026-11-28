@@ -245,8 +245,8 @@ describe("diff (DS5)", () => {
     expect(diff(v, view())).toEqual([
       { cmd: { kind: "edit-title", title: "T2" }, field: "title" },
       { cmd: { kind: "edit-description", description: "D2" }, field: "description" },
-      { cmd: { kind: "edit-agent-model", agent: null, model: null }, field: "agent" },
       { cmd: { kind: "edit-effort", effort: null }, field: "effort" },
+      { cmd: { kind: "edit-agent-model", agent: null, model: null }, field: "agent" },
       { cmd: { kind: "remove-dependency", target: "item-1" }, field: "deps" },
       { cmd: { kind: "remove-dependency", target: "item-2" }, field: "deps" },
       { cmd: { kind: "add-dependency", target: "item-1", until: "implement" }, field: "deps" },
@@ -260,11 +260,11 @@ describe("diff (DS5)", () => {
     const v = { ...fromView(view()), type: "one-off" as const, title: "T2", autoMerge: true };
     expect(diff(v, view()).map((d) => d.cmd.kind)).toEqual(["edit-type", "edit-title"]);
   });
-  test("agent-only agent (DS2) -> edit-agent-model with a null model, effort cleared", () => {
+  test("agent-only agent (DS2) -> effort cleared first, then edit-agent-model with a null model (F1)", () => {
     const b = { ...view(), effort: "high" };
     expect(diff({ ...fromView(b), ...agentChange("agy") }, b)).toEqual([
-      { cmd: { kind: "edit-agent-model", agent: "agy", model: null }, field: "agent" },
       { cmd: { kind: "edit-effort", effort: null }, field: "effort" },
+      { cmd: { kind: "edit-agent-model", agent: "agy", model: null }, field: "agent" },
     ]);
   });
   test("model alone changed -> edit-agent-model on model", () => {

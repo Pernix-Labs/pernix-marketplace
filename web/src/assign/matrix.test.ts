@@ -6,6 +6,7 @@ import {
   agentChange,
   lists,
   modelChange,
+  modelSends,
   notice,
   RECOMMENDED,
   type Saved,
@@ -164,5 +165,33 @@ describe("notice", () => {
       ]);
       expect(text).not.toMatch(/agents-only|\bstale\b|\bunavailable\b|\borca\b/);
     }
+  });
+});
+
+describe("modelSends (F1: the daemon checks a new model against the stored effort)", () => {
+  const was: Saved = { agent: "codex", model: "gpt-5", effort: "minimal" };
+  test("model change that drops the effort: clear the effort first, then the model", () => {
+    expect(modelSends({ ...was, model: "gpt-5-mini", effort: "" }, was)).toEqual([
+      { kind: "edit-effort", effort: null },
+      { kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" },
+    ]);
+  });
+  test("model and effort both change: clear, model, then the new effort", () => {
+    expect(modelSends({ ...was, model: "gpt-5", agent: "claude", effort: "high" }, was)).toEqual([
+      { kind: "edit-effort", effort: null },
+      { kind: "edit-agent-model", agent: "claude", model: "gpt-5" },
+      { kind: "edit-effort", effort: "high" },
+    ]);
+  });
+  test("no stored effort: model then effort; effort alone; nothing changed", () => {
+    const bare = { ...was, effort: "" };
+    expect(modelSends({ ...bare, model: "opus", effort: "low" }, bare)).toEqual([
+      { kind: "edit-agent-model", agent: "codex", model: "opus" },
+      { kind: "edit-effort", effort: "low" },
+    ]);
+    expect(modelSends({ ...was, effort: "" }, was)).toEqual([
+      { kind: "edit-effort", effort: null },
+    ]);
+    expect(modelSends(was, was)).toEqual([]);
   });
 });

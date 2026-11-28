@@ -1,6 +1,4 @@
-import type { Fail } from "../client/http";
-import { action, command } from "../client/routes";
-import { ruleText } from "../text/rules";
+import { sendCommand } from "../assign/model";
 
 export type Merge = "grant-merge" | "revoke-merge";
 export type Sent = { id: string; ok: true } | { id: string; ok: false; error: string };
@@ -12,18 +10,10 @@ const NETWORK: Record<Merge, string> = {
   "revoke-merge": "Couldn't take back the merge approval. Try again.",
 };
 
-function failText(f: Fail, kind: Merge): string {
-  if (f.type !== "api" || f.status >= 500 || f.status === 401) return NETWORK[kind];
-  const d = f.error.detail;
-  return "rule" in d ? ruleText(d.rule, {}, f.error.message) : f.error.message;
-}
-
-async function one(id: string, kind: Merge): Promise<Sent> {
-  const send = action((key: string) => command(id, { kind }, key));
-  let r = await send();
-  if (!r.ok && r.fail.type === "network") r = await send();
-  return r.ok ? { id, ok: true } : { id, ok: false, error: failText(r.fail, kind) };
-}
+const one = async (id: string, kind: Merge): Promise<Sent> => {
+  const r = await sendCommand(id, { kind }, NETWORK[kind]);
+  return r.ok ? { id, ok: true } : { id, ok: false, error: r.error };
+};
 
 export const sendAll = (ids: readonly string[], kind: Merge): Promise<Sent[]> =>
   Promise.all(ids.map((id) => one(id, kind)));
