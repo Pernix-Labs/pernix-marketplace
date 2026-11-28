@@ -6,36 +6,36 @@ Spec branch head at closeout: `0c107c6` (tasks 1-7 merged, coord 4 and coord 6 r
 
 ## 1. Requirement to test
 
-Every test name below was found with `grep -nwF '<name>'` at `0c107c6`.
+Every test name below was found with `grep -nwF '<name>'` at `0c107c6`; names added by review round 1 rework (`.claude/orca-spec/runs/run_2468c360b7c9/review-1.md`, F1-F17) were found with `grep -nF` on the rework branch head.
 
 | Criterion | Tests (file: name) |
 |---|---|
-| R1.1 | `crates/pernix-engine/tests/project.rs`: `charter_empty_then_saved_view` |
+| R1.1 | `crates/pernix-engine/tests/project.rs`: `charter_empty_then_saved_view`, `view_renders_current_and_conflicts_only` (F6) |
 | R1.2 | `crates/pernix-engine/tests/project.rs`: `save_appends_version_previous_in_history` |
 | R1.3 | `crates/pernix-engine/tests/project.rs`: `stale_base_refused_nothing_written`, `two_clone_saves_conflict_surfaced`; `crates/pernix-cli/tests/project.rs`: `cli_show_names_conflict_and_resolve_command` |
-| R1.4 | `crates/pernix-rules/tests/project.rs`: `charter_human_only` |
+| R1.4 | `crates/pernix-rules/tests/project.rs`: `charter_human_only`; `crates/pernix-engine/tests/project.rs`: `retry_key_by_other_actor_refused` (F2) |
 | R1.5 | `crates/pernix-rules/tests/project.rs`: `charter_over_64k_bad_request` |
 | R1.6 | `crates/pernix-engine/tests/project.rs`: `retry_same_key_returns_first` |
 | R1.7 | `crates/pernix-daemon/tests/project.rs`: `charter_html_sanitized` |
 | R2.1 | `crates/pernix-rules/tests/project.rs`: `rulings_active_oldest_first_fields` |
-| R2.2 | `crates/pernix-engine/tests/project.rs`: `ruling_quote_byte_for_byte_given_default` |
+| R2.2 | `crates/pernix-engine/tests/project.rs`: `ruling_quote_byte_for_byte_given_default`; `crates/pernix-model/tests/ts.rs`: `add_ruling_ts_has_no_source` (F8) |
 | R2.3 | `crates/pernix-rules/tests/project.rs`: `ruling_bad_quote_or_item_refused` |
 | R2.4 | `crates/pernix-engine/tests/project.rs`: `retire_leaves_list_stays_in_history` |
 | R2.5 | `crates/pernix-engine/tests/project.rs`: `retire_unknown_or_retired_not_found` |
-| R2.6 | `crates/pernix-rules/tests/project.rs`: `ruling_actor_table` |
+| R2.6 | `crates/pernix-rules/tests/project.rs`: `ruling_actor_table`; `crates/pernix-engine/tests/project.rs`: `refused_actor_writes_nothing_even_with_pending_repair` (F2) |
 | R2.7 | `crates/pernix-engine/tests/project.rs`: `retry_same_key_returns_first` (ruling cases) |
 | R2.8 | `crates/pernix-engine/tests/project.rs`: `ruling_add_leaves_item_history` |
 | R2.9 | `crates/pernix-cli/tests/project.rs`: `rulings_json_active_default_all_flag`, `rulings_read_by_every_cli_actor` |
 | R3.1 | `crates/pernix-rules/tests/project.rs`: `context_add_order_fields` |
 | R3.2 | `crates/pernix-engine/tests/project.rs`: `context_add_event` |
-| R3.3 | `crates/pernix-rules/tests/project.rs`: `context_target_and_why_rules` |
+| R3.3 | `crates/pernix-rules/tests/project.rs`: `context_target_and_why_rules` (4096 B caps, F15); `crates/pernix-store/tests/project.rs`: `context_line_shape_checked_on_read` (F1) |
 | R3.4 | `crates/pernix-engine/tests/project.rs`: `context_remove_stays_in_history` |
 | R3.5 | `crates/pernix-engine/tests/project.rs`: `context_remove_unknown_not_found` |
 | R3.6 | `crates/pernix-rules/tests/project.rs`: `context_actor_table` |
 | R3.7 | `crates/pernix-engine/tests/project.rs`: `retry_same_key_returns_first` (context cases) |
-| R4.1 | `crates/pernix-engine/tests/project.rs`: `unknown_key_not_found_stored_key_readable`; `crates/pernix-daemon/tests/project.rs`: `project_key_is_stored_name` |
+| R4.1 | `crates/pernix-engine/tests/project.rs`: `unknown_key_not_found_stored_key_readable`; `crates/pernix-daemon/tests/project.rs`: `project_key_is_stored_name`, `retired_bad_value_names_retired` (F14) |
 | R4.2 | `crates/pernix-engine/tests/project.rs`: `no_member_unavailable_multi_repo_writes`, `schema_too_new_repo_read_not_member` (rework) |
-| R4.3 | `crates/pernix-engine/tests/project.rs`: `history_newest_first_kinds_previous` |
+| R4.3 | `crates/pernix-engine/tests/project.rs`: `history_newest_first_kinds_previous`, `history_pages_newest_first_before_cursor` (F5); `crates/pernix-cli/tests/project.rs`: `history_cli_reads_all_pages`, `history_reply_size_linear_in_text` (F5) |
 | R4.4 | `crates/pernix-engine/tests/project.rs`: `fold_own_logins_and_repos_dedup`; `crates/pernix-rules/tests/project.rs`: `fold_order_independent` (proptest) |
 | R4.5 | `crates/pernix-daemon/tests/project.rs`: `project_frame_on_change`, `project_frame_never_reaches_watch` |
 | R5.1 | `crates/pernix-engine/tests/project.rs`: `write_fans_out_own_login_only` |
@@ -44,7 +44,7 @@ Every test name below was found with `grep -nwF '<name>'` at `0c107c6`.
 | R5.4 | `crates/pernix-store/tests/project.rs`: `two_clones_charter_no_quarantine`; `crates/pernix-rules/tests/project.rs`: `charter_order_version_then_id` |
 | R5.5 | `crates/pernix-engine/tests/project.rs`: `unreadable_project_file_isolated` |
 | R5.6 | `crates/pernix-engine/tests/project.rs`: `project_reads_from_memory` |
-| R5.7 | `crates/pernix-engine/tests/project.rs`: `partial_fan_out_held_count_then_repair` (chmod seam, unix), `retry_completes_without_duplicate`, `added_repo_gets_events_at_next_sync`, `fetch_merge_repairs_missing_member` (rework) |
+| R5.7 | `crates/pernix-engine/tests/project.rs`: `partial_fan_out_held_count_then_repair` (chmod seam, unix; asserts the failing repo's report, F16), `retry_completes_without_duplicate`, `added_repo_gets_events_at_next_sync`, `fetch_merge_repairs_missing_member` (rework), `added_repo_repair_is_one_append` (F7) |
 | R5.8 | `crates/pernix-store/tests/project.rs`: `paths_carry_no_project_key`; `crates/pernix-engine/tests/project.rs`: `rename_splits_items_and_project_alike` |
 | R6.1 | `crates/pernix-store/tests/sync.rs`: `older_store_keeps_project_files_read_only` (section 5) |
 | R6.2 | No test: R6.1 passed, so no `SCHEMA` bump and no `schema_two_marker_written_once` (design R6.2 row). |
@@ -60,22 +60,22 @@ Every test name below was found with `grep -nwF '<name>'` at `0c107c6`.
 | R8.4 | `crates/pernix-engine/tests/core.rs`: `pushed_at_from_history` |
 | R8.5 | `crates/pernix-model/tests/ts.rs`: `generated_types_additive`; `crates/pernix-store/tests/compat.rs`: `new_keys_round_trip` (unchanged) |
 | R9.1, R9.2 | No test: this file, section 4 (review check). |
-| R10.1 | `crates/pernix-cli/tests/migrate_parse.rs`: `plan_charter_section_verbatim` |
-| R10.2 | `crates/pernix-cli/tests/migrate_parse.rs`: `plan_rulings_bullets_given_date_skips` |
+| R10.1 | `crates/pernix-cli/tests/migrate_parse.rs`: `plan_charter_section_verbatim`, `second_charter_section_reported` (F11) |
+| R10.2 | `crates/pernix-cli/tests/migrate_parse.rs`: `plan_rulings_bullets_given_date_skips` (comment line reported, F3), `ruling_quote_keeps_inner_comment_verbatim` (F3), `oversized_ruling_skipped_rest_migrated` (F11) |
 | R10.3 | `crates/pernix-cli/tests/migrate.rs`: `project_dry_run_writes_nothing`; `crates/pernix-engine/tests/migrate.rs`: `project_dry_run_two_members_writes_nothing` (rework) |
 | R10.4 | `crates/pernix-engine/tests/migrate.rs`: `project_rerun_existing_changed_not_overwritten` |
 | R10.5 | `crates/pernix-cli/tests/migrate.rs`: `project_migrate_human_only` |
 | R10.6 | `crates/pernix-engine/tests/migrate.rs`: `project_migrate_history_migrated_kind` |
-| R10.7 | `crates/pernix-cli/tests/migrate.rs`: `project_migrate_target_project_and_skips_kept` |
+| R10.7 | `crates/pernix-cli/tests/migrate.rs`: `project_migrate_target_project_and_skips_kept`; `crates/pernix-engine/tests/migrate.rs`: `project_migrate_key_must_match_repo`, `project_migrate_schema_too_new_repo_refused` (F10) |
 | R10.8 | `crates/pernix-engine/tests/migrate.rs`: `rerun_does_not_readd_retired_ruling` |
 | R11.1 | `crates/pernix-cli/tests/parity.rs`: `project_forms_map_routes` |
-| R11.2 | `crates/pernix-cli/tests/project.rs`: `project_refusal_exit_codes` |
+| R11.2 | `crates/pernix-cli/tests/project.rs`: `project_refusal_exit_codes`, `project_bad_key_exits_2_sends_nothing` (F13) |
 | R11.3 | `crates/pernix-cli/tests/parity.rs`: `every_cli_route_has_a_form`, `clap_leaves_match_forms`; `crates/pernix-api/src/routes.rs`: `ROUTES.len()` 40 |
 | R11.4 | `crates/pernix-cli/tests/system.rs`: `system_json_new_fields`; `crates/pernix-cli/tests/commands.rs`: `item_show_json_pushed_at` |
 | R11.5 | `tests/unit/pernix-skill.test.mjs`, `tests/unit/pernix-manuals.test.mjs`, unchanged; no edit under `src/pernix` or `pernix/` on the branch. |
 | R11.6 | `crates/pernix-cli/tests/project.rs`: `rulings_read_by_every_cli_actor` |
 | R12.1 | `crates/pernix-model/tests/wire_roundtrip.rs`: `project_store_old_bodies_decode`; `crates/pernix-api/src/lib.rs`: `protocol_is_4` |
-| R12.2 | `crates/pernix-cli/tests/project.rs`: `older_daemon_project_verb_line` |
+| R12.2 | `crates/pernix-cli/tests/project.rs`: `older_daemon_project_verb_line`; `crates/pernix-cli/tests/migrate.rs`: `project_parts_against_older_daemon_write_nothing` (F4) |
 | R12.3 | `crates/pernix-model/tests/ts.rs`: `no_drift`; commit count: 8 new files in `7643b3c` (section 6). |
 | R13.1 | `crates/pernix-svc/tests/tripwire.rs`; `tests/unit/test-env-isolation.test.mjs`; no `#[ignore]` added (3 pre-existing on main, journal 2026-11-28T19:12:03Z). |
 | R13.2 | No test: process, coordinator asks the foreman "evidence slot?" (section 10). |
@@ -122,7 +122,16 @@ All values gzip level 9 bytes, from `web/scripts/check-size.mjs` at `ef2bf47` (b
   - Data Models: no cached `folds: HashMap<ProjectKey, Fold>`. The engine folds per request from the in-memory slot lines (`crates/pernix-engine/src/project.rs` header). Reads stay memory only (R5.6).
   - D1: `project_of` lives in `crates/pernix-engine/src/project.rs`; `crates/pernix-engine/src/status.rs` calls it.
   - D16: the unreadable log line names the repo's Orca id (`pernixd: project data of <orca id> unreadable: <code>`). `ProjectView.unreadable` carries display names as designed.
-  - D10: HTML comment lines inside the `Standing human rulings` section are dropped without a skip line (verifier note, R10.2 wording says every other line is reported).
+  - D10: HTML comment lines inside the `Standing human rulings` section were dropped without a skip line. Fixed in review round 1 (F3): each comment line or block outside a bullet is a `line not migrated` skip, and a comment inside a bullet's continuation stays verbatim in the quote.
+- **(h) Review round 1 rework.**
+  - D8 history paging: `GET /api/project/history` takes `before=<event id>` and `limit=<n>` (default 50, max 200, out of range `bad-request` `limit`; unknown `before` `bad-request` `before`), newest first. No new wire type: `ProjectQuery` gains two optional fields. `charter-saved` rows keep `previous` with text and HTML (R4.3). `pernix project history` reads 20-row pages until a short page and prints them all; `--json` prints the concatenated array. A query rejection names its field: `project`, `retired`, `before` or `limit`.
+  - D10 migrate older-daemon probe: when plan.md has a charter or rulings, `pernix migrate` sends `GET /api/project?project=<key>` before any write. A `404 not-found route` prints `pernixd <v> does not know pernix project; upgrade pernixd`, exit 16, nothing written, items included.
+  - D10 `Core::project_migrate` refuses `bad-request` `project` when Orca maps `req.repo` to another key (a repo with no Orca project stays the D10 fallback), and `unavailable` `repo` when `req.repo` fails the members predicate (not writable, for example `SchemaTooNew`, or unreadable project data).
+  - D5, R5.7: a member's failed project append is pushed onto that repo's reports (shown on `/api/system`, as a failed item write) besides the log line.
+  - D7: `rules::project::authorize` (role only) runs before repair and before the idempotent-retry answer, so a refused call writes nothing and a same-key retry by another actor is refused like a fresh call.
+  - R3.3: path and link shape checks moved to `pernix_model::text` (`check_context_path`, `check_context_link`, 1-4096 B each) and run on read too; a context line with a bad target or a two-line `why` fails the file `Corrupt` (D16).
+  - R11: `--project` and `ruling add --item` parse locally: a malformed value exits 2 and sends nothing (was 15 from the daemon).
+  - Generated `web/src/api/ProjectCommand.ts` modified (no new file): `add-ruling` has no `source` field.
 
 ## 4. Designed but not built, and what it needs
 
@@ -176,9 +185,13 @@ From journal.md worker notes, each approved by the coordinator:
   - No test for migrate exit 40 after a project part write.
   - `pushedAt` uses `i64::MAX` as the end bound of an open record.
   - `terminalsWithItems` is absent when Orca is `Unsupported`, not only `Unavailable`.
-  - `Core::project_migrate` adds `req.repo` to members without a writable check.
   - `Repo::append_file` duplicates `Out::append` without crash hooks.
   - A migrated charter starts with the blank line after its heading.
+- **FU7 Review round 1 open nits** (`.claude/orca-spec/runs/run_2468c360b7c9/review-1.md`).
+  - F12: a journal error after the append rename leaves the event on disk but not in memory, so a same-key retry can write a second event. Needs the crash hooks of F18.
+  - F18: `append_file` lacks `Out::append` crash points; the CLI `Daemon` (`open`, `call`, `lost`) is in four files; `idem_key` duplicates `spec::fresh_key`; the CLI re-derives the ruling `source` default; `TRIES` is redeclared; `same()` and the `read_event` guard end in catch-alls; `RulingSource` names are hand-mapped twice and the TS unions have no drift test; `Action::Create` is reused for project migrate refusals.
+  - F19: `CharterView.rev` and `--base <rev>` name a `pe_` id "rev", beside the item's integer `rev` and the charter's integer `version`.
+  - F20: no fsync before rename in project appends; fold dedup by id resolves by slot order on an id clash; every fetch merge re-reads project files; charter relative images resolve against `it_0000000000`; `UnsafePath` text speaks of seals; the closeout lacks an `Architecture:` link.
 
 ## 10. CI evidence
 

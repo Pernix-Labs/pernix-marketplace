@@ -29,7 +29,8 @@ sequenceDiagram
   participant A as repo A
   participant B as repo B
   C->>E: POST /api/project/commands?project=<key> (Idempotency-Key)
-  E->>E: fold, key seen? -> first result plus repair
+  E->>E: rules::project::authorize (refused: nothing written)
+  E->>E: repair, fold, key seen? -> first result
   E->>E: rules::project::check
   E->>A: append_project(ev)
   E->>B: append_project(ev)
@@ -39,7 +40,8 @@ sequenceDiagram
 - **Members** of a key: open repos that Orca maps to the key, writable (`Repo::is_writable`), with readable project data. None -> `Unavailable("project repo")`.
 - **Read set**: every event carrying the key in every readable open repo, own logins only. Folded per request from memory.
 - **Partial failure**: success when at least one member holds the event. `summary` says how many in plain words.
-- **Repair** appends each missing event unchanged to each member, checked by id. Triggers: before and after every write, after open, after every fetch merge, and on an Orca repo-to-project map change.
+- **Repair** appends each missing event unchanged to each member, checked by id, in one journal append per member. Triggers: before and after every write, after open, after every fetch merge, and on an Orca repo-to-project map change.
+- **History**: `GET /api/project/history?project=<key>[&before=<event id>][&limit=<n>]` pages newest first, `limit` default 50, max 200. `pernix project history` reads every page.
 - **Charter**: a save names its `base` rev. A stale base is refused `stale-charter` (409, CLI exit 11). Two clones saving from one base both survive the union. The higher `(v, id)` is current, the other is listed in `ProjectView.conflicts` until H saves with `resolves`.
 
 ## Actors
@@ -54,6 +56,8 @@ sequenceDiagram
 ## Compatibility
 
 Store `SCHEMA` stays 1 and `PROTOCOL` stays 4. An older daemon (store code of `ef2bf47`) treats project files read-side only: no rewrite, quarantine, commit or push because of them, and a diverged merge keeps them byte for byte. Test: `older_store_keeps_project_files_read_only` (`crates/pernix-store/tests/sync.rs`). A new CLI against an older daemon prints `pernixd <version> does not know pernix project; upgrade pernixd`, exit 16.
+
+Any change to the project line format, a new `op` or a new key, needs a store `SCHEMA` bump. Readers parse lines with `deny_unknown_fields`, and one bad line fails the whole file (D16), so a `SCHEMA` 1 reader would drop that repo's project data without a warning.
 
 ## Limits
 
