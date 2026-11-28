@@ -608,6 +608,7 @@ mod create_with_deps_and_skips {
 }
 
 /// R1.1, R1.2: create without a value stores unset; with a value stores it, Spec only.
+/// One-Off stores `false` (review F5).
 #[test]
 fn create_unset_or_explicit() {
     let board = VecBoard::default();
@@ -615,9 +616,10 @@ fn create_unset_or_explicit() {
         (ItemType::Spec, None, None),
         (ItemType::Spec, Some(true), Some(true)),
         (ItemType::Spec, Some(false), Some(false)),
-        (ItemType::OneOff, None, None),
-        (ItemType::OneOff, Some(true), None),
-        (ItemType::OneOff, Some(false), None),
+        // One-Off: stored `false` as before the tri-state (review F5).
+        (ItemType::OneOff, None, Some(false)),
+        (ItemType::OneOff, Some(true), Some(false)),
+        (ItemType::OneOff, Some(false), Some(false)),
     ] {
         let mut c = create_args(ty, Status::Draft);
         c.auto_merge = given;
