@@ -1,17 +1,16 @@
 import type { ComponentChildren } from "preact";
 import { useId } from "preact/hooks";
-import type { Board, DocKind, Effort, ItemView, Stage, SystemStatus } from "../api";
-import { docLabel, effortLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
+import type { Board, DocKind, ItemView, Stage, SystemStatus } from "../api";
+import { MatrixPickers } from "../assign/Pickers";
+import { docLabel, projectLabel, repoLabel, stageLabel } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
-import { Avatar, LOGOS } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { Select, type SelectOption } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
-import { FieldShell, helpAttrs, TextField } from "../ui/TextField";
+import { FieldShell, TextField } from "../ui/TextField";
 import { Toggle } from "../ui/Toggle";
-import { agentSuggestions, modelSuggestions } from "./agents";
 import { Deps } from "./Deps";
-import type { FieldState, PanelProps } from "./MainPanel";
+import type { PanelProps } from "./MainPanel";
 import { type Option, projectOptions, repoOptions } from "./state";
 import {
   AGENT_HELPER,
@@ -28,7 +27,6 @@ import {
   fieldKeyLabel,
   mergeHelper,
   modelHelper,
-  NO_EFFORT,
   NO_PROJECT,
   NO_PROJECT_HELPER,
   NO_REPOS,
@@ -41,7 +39,6 @@ import {
 
 const STAGES: Stage[] = ["code-review", "qa", "pr"];
 const DOCS: DocKind[] = ["requirements", "design", "tasks"];
-const EFFORTS: Effort[] = ["low", "medium", "high"];
 
 function Panel({
   title,
@@ -60,52 +57,6 @@ function Panel({
       </div>
       {children}
     </section>
-  );
-}
-
-/** A text input with native suggestions; Agent shows its logo when it has one (DS6, K26). */
-function Suggest({
-  label,
-  value,
-  list,
-  logo,
-  touch,
-  state,
-  onInput,
-}: {
-  label: string;
-  value: string;
-  list: string[];
-  logo: boolean;
-  touch: boolean;
-  state: FieldState;
-  onInput: (v: string) => void;
-}) {
-  const id = useId();
-  const t = { label, helper: state.helper, error: state.error };
-  return (
-    <FieldShell id={id} {...t} size={touch ? "touch" : "md"} readOnly={state.readOnly}>
-      {logo && LOGOS.has(value) && (
-        <span class="px-select__avatar" aria-hidden="true">
-          <Avatar name={value} agent={value} size="sm" />
-        </span>
-      )}
-      <input
-        class="px-field__input"
-        {...helpAttrs(id, t)}
-        list={`${id}-list`}
-        value={value}
-        readOnly={state.readOnly}
-        aria-readonly={state.readOnly || undefined}
-        autocomplete="off"
-        onInput={(e) => onInput(e.currentTarget.value)}
-      />
-      <datalist id={`${id}-list`}>
-        {list.map((x) => (
-          <option key={x} value={x} />
-        ))}
-      </datalist>
-    </FieldShell>
   );
 }
 
@@ -232,57 +183,23 @@ function Where({
   );
 }
 
-function Who({
-  values: v,
-  set,
-  field,
-  mobile,
-  board,
-  view,
-}: PanelProps & { board: Board | null; view: ItemView | null }) {
+function Who({ values: v, set, field, mobile, view }: PanelProps & { view: ItemView | null }) {
   const size = mobile ? "touch" : "md";
   const id = useId();
   const assignee = view?.assignee;
   return (
-    <>
-      <div class="px-form__pair">
-        <div data-field="agent">
-          <Suggest
-            label={fieldKeyLabel("agent")}
-            value={v.agent}
-            list={agentSuggestions(board)}
-            logo
-            touch={mobile}
-            state={field("agent", AGENT_HELPER)}
-            onInput={(agent) => set({ agent })}
-          />
-        </div>
-        <div data-field="model">
-          <Suggest
-            label={fieldKeyLabel("model")}
-            value={v.model}
-            list={modelSuggestions(board, v.agent)}
-            logo={false}
-            touch={mobile}
-            state={field("model", v.agent ? modelHelper(v.agent) : undefined)}
-            onInput={(model) => set({ model })}
-          />
-        </div>
-      </div>
-      <div class="px-form__pair">
-        <div data-field="effort">
-          <Select
-            label={fieldKeyLabel("effort")}
-            options={[
-              { value: "", label: NO_EFFORT },
-              ...EFFORTS.map((e) => ({ value: e, label: effortLabel(e) })),
-            ]}
-            value={v.effort}
-            size={size}
-            {...field("effort", EFFORT_HELPER)}
-            onChange={(e) => set({ effort: e as Effort | "" })}
-          />
-        </div>
+    <div class="px-form__pair">
+      <MatrixPickers
+        values={v}
+        saved={{ agent: view?.agent ?? "", model: view?.model ?? "", effort: view?.effort ?? "" }}
+        state={{
+          agent: field("agent", AGENT_HELPER),
+          model: field("model", v.agent ? modelHelper(v.agent) : undefined),
+          effort: field("effort", EFFORT_HELPER),
+        }}
+        size={size}
+        onChange={set}
+      >
         {assignee && (
           <FieldShell
             id={id}
@@ -296,8 +213,8 @@ function Who({
             </output>
           </FieldShell>
         )}
-      </div>
-    </>
+      </MatrixPickers>
+    </div>
   );
 }
 

@@ -117,8 +117,8 @@ test("C3: dropped edit-agent-model, Retry resends only it with its key", async (
   });
   await ready(page, fake);
   await field(page, "Title").fill("New title");
-  await field(page, "Agent").fill("codex");
-  await field(page, "Model").fill("gpt-5");
+  await pick(page, "Agent", "Codex");
+  await pick(page, "Model", "GPT-5");
   await pick(page, "Effort", "high");
   await save(page).click();
 
@@ -190,7 +190,7 @@ test("Edit · Planned", async ({ fake, page }) => {
   await expect(page.getByRole("heading", { name: `Edit ${ID}` })).toBeAttached();
   await expect(page.locator(".px-form").getByText("Planned", { exact: true })).toBeVisible();
   await expect(field(page, "Title")).toHaveValue("Edit me");
-  await expect(field(page, "Agent")).toHaveValue("claude");
+  await expect(field(page, "Agent")).toHaveText("Claude");
   await expect(field(page, "Project")).not.toBeEditable();
   await expect(page.getByText("Fixed after create.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -210,8 +210,8 @@ test("Edit · In Progress: editable, then field-locked locks the field", async (
   );
   await ready(page, fake);
   await expect(page.locator(".px-form").getByText("In Progress", { exact: true })).toBeVisible();
-  await expect(field(page, "Agent")).toBeEditable();
-  await field(page, "Agent").fill("codex");
+  await expect(field(page, "Agent")).toHaveAttribute("aria-haspopup", "menu");
+  await pick(page, "Agent", "Codex");
   await save(page).click();
   await expect(banner(page)).toContainText("1 field needs a fix");
   await expect(field(page, "Agent")).not.toBeEditable();
@@ -300,8 +300,8 @@ test.describe("in progress edit shows locks and assigned banner", () => {
     engine(fake, assigned);
     await ready(page, fake);
     await expect(field(page, "Title")).toHaveValue("Edit me");
-    await expect(field(page, "Agent")).toBeEditable();
-    await expect(field(page, "Model")).toBeEditable();
+    await expect(field(page, "Agent")).toHaveAttribute("aria-haspopup", "menu");
+    await expect(field(page, "Model")).toHaveAttribute("aria-haspopup", "menu");
     await expect(page.getByText("Locked in In Progress.")).toHaveCount(0);
     await expect(assignedBanner(page)).toHaveCount(0);
   });
@@ -381,7 +381,7 @@ test("live change: edited field keeps mine with a note, untouched field follows"
   live(fake, "k-live-1");
   await expect(page.getByText("Changed to Theirs since you opened it.")).toBeVisible();
   await expect(field(page, "Title")).toHaveValue("Mine");
-  await expect(field(page, "Model")).toHaveValue("sonnet");
+  await expect(field(page, "Model")).toHaveText("Sonnet");
 });
 
 test("item turns Done while editing -> read-only", async ({ fake, page }) => {

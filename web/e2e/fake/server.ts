@@ -54,6 +54,8 @@ export type Fake = {
   ): void;
   /** `GET /api/items/{id}`; default the stored or fixture item. */
   onItem(fn: (id: string) => CommandReply): void;
+  /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
+  onAgents(fn: () => CommandReply): void;
   /** `GET /api/board/search?text=`; default matches id, title or item description. */
   onSearch(fn: (text: string) => CommandReply): void;
   /** `GET /api/items/{id}/seal`; default `fx.sealChanges(id)`. */
@@ -362,6 +364,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
       return { ...t, posts, unread: posts.some((p) => p.unread === true) };
     }),
   });
+  let onAgents = (): CommandReply => ({ status: 200, body: fx.agentMatrix() });
   let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
   // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
   let onMarkRead = (id: string, th: string, body: unknown): CommandReply => {
@@ -556,6 +559,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "GET /api/board") return send(res, 200, board);
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
     if (r === "GET /api/system") return send(res, 200, system);
+    if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
@@ -673,6 +677,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onUpload(fn) {
       onUpload = fn;
+    },
+    onAgents(fn) {
+      onAgents = fn;
     },
     onItem(fn) {
       onItem = fn;

@@ -226,6 +226,14 @@ describe("edit", () => {
     expect(html).toContain("px-status--in-progress");
   });
 
+  test("before the agent list is read, Agent, Model and Effort show the saved values read-only (DS2)", () => {
+    const html = edit({ agent: "claude", model: "opus", effort: "high" });
+    for (const v of ["claude", "opus", "high"])
+      expect(html).toMatch(new RegExp(`<input class="px-select"[^>]*readonly[^>]*value="${v}"`));
+    expect(html).not.toContain("<datalist");
+    expect(html).toContain("From the Pernix agent matrix.");
+  });
+
   test("Done: Sealed banner, Open link, no Save, editor helper", () => {
     const html = edit({ status: "done" });
     expect(html).toContain("This item is read-only.");

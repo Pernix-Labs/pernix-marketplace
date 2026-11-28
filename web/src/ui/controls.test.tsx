@@ -105,6 +105,22 @@ describe("Select", () => {
     expect(s).toContain('aria-disabled="true"');
   });
 
+  test("an enabled option's helper is part of its accessible name (R14.1)", () => {
+    const s = renderToString(
+      <Menu
+        label="Model"
+        groups={[
+          { items: [{ label: "Opus", helper: "Recommended for orchestration", onSelect: noop }] },
+        ]}
+        onClose={noop}
+        opener={{ current: null }}
+      />,
+    );
+    expect(s).toMatch(
+      /<button[^>]*role="menuitem"(?![^>]*aria-disabled)[^>]*><span class="px-menu__text">Opus<span class="px-menu__helper">Recommended for orchestration<\/span>/,
+    );
+  });
+
   test("the chevron points up while open (02.3 Open)", () => {
     const css = readFileSync(new URL("./controls.css", import.meta.url), "utf8");
     expect(css).toMatch(
