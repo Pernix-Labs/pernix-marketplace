@@ -537,9 +537,17 @@ const HOOK_POINT_TARGET = {
   compaction: 'ctx.session.hook',
 }
 
+// Bounds every adapter-run hook script: the OpenCode guard default and every agy hook (agy D7: >=2 s below its 30 s handler timeout).
+export const ADAPTER_SCRIPT_TIMEOUT_S = 25
+
 function guardUnit(pluginName) {
   return {
-    prelude: [`const GUARDS = HOOKS.filter((h) => h.intent === "pre-tool-guard")`],
+    prelude: [
+      `const GUARDS = HOOKS.filter((h) => h.intent === "pre-tool-guard")`,
+      `// Longest one guard run may take before it is killed and the call fails open.`,
+      // Node clamps a delay above 2147483647 ms to 1 ms, so larger values fall back to the default.
+      `const GUARD_TIMEOUT_MS = /^[1-9][0-9]*$/.test(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS ?? "") && Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) <= 2147483647 ? Number(process.env.MULTI_HARNESS_OPENCODE_GUARD_TIMEOUT_MS) : ${ADAPTER_SCRIPT_TIMEOUT_S * 1000}`,
+    ],
     setup: [
       `  // deny -> throw (reason reaches the model); patch -> merge into event.input.`,
       `  async function guardBefore(event: any) {`,
@@ -548,8 +556,10 @@ function guardUnit(pluginName) {
       `      if (!matcherApplies(hook.matcher, event.tool)) continue`,
       `      const args = canonicalArgs(event.tool, event.input, cwd)`,
       `      if (!(await ifApplies(hook.ifExpr, args))) continue`,
-      `      const r = await runHookScript(hook.id, JSON.stringify({ event: "pre-tool-guard", tool: canonicalTool(event.tool), args, cwd }))`,
-      `      if (!r || r.code !== 0 || r.stdout.trim() === "") continue`,
+      `      const r = await runHookScript(hook.id, JSON.stringify({ event: "pre-tool-guard", tool: canonicalTool(event.tool), args, cwd }), GUARD_TIMEOUT_MS)`,
+      `      if (r?.timedOut) { console.error("[${pluginName}] hook '" + hook.id + "' timed out after " + GUARD_TIMEOUT_MS + " ms; failing open"); continue }`,
+      `      if (r && r.code !== 0) { console.error("[${pluginName}] hook '" + hook.id + "' exited " + r.code + "; failing open"); continue }`,
+      `      if (!r || r.stdout.trim() === "") continue`,
       `      let parsed: any`,
       `      try {`,
       `        parsed = JSON.parse(r.stdout)`,
@@ -1148,22 +1158,27 @@ function sharedPrelude(pluginName, hooks) {
     )
   }
   lines.push(
-    `function runCapture(cmd: string, argv: string[], stdinData: string) {`,
-    `  return new Promise<{ code: number; stdout: string } | null>((resolve) => {`,
+    `function runCapture(cmd: string, argv: string[], stdinData: string, timeoutMs?: number) {`,
+    `  return new Promise<{ code: number; stdout: string; timedOut?: boolean } | null>((resolve) => {`,
     `    try {`,
     `      const child = spawn(cmd, argv)`,
     `      let out = ""`,
     `      let settled = false`,
-    `      const done = (r: { code: number; stdout: string } | null) => {`,
+    `      const done = (r: { code: number; stdout: string; timedOut?: boolean } | null) => {`,
     `        if (!settled) { settled = true; resolve(r) }`,
     `      }`,
+    `      const timer = timeoutMs === undefined ? undefined : setTimeout(() => {`,
+    `        child.kill("SIGKILL")`,
+    `        done({ code: -1, stdout: "", timedOut: true })`,
+    `      }, timeoutMs)`,
     `      child.stdout?.on("data", (d: Buffer) => { out += d.toString() })`,
     `      child.stderr?.on("data", (d: Buffer) => { process.stderr.write(d) })`,
     `      child.on("error", (err: Error) => {`,
+    `        clearTimeout(timer)`,
     `        console.error("[${pluginName}] spawn failed:", cmd, err)`,
     `        done(null)`,
     `      })`,
-    `      child.on("close", (code: number | null) => done({ code: code ?? -1, stdout: out }))`,
+    `      child.on("close", (code: number | null) => { clearTimeout(timer); done({ code: code ?? -1, stdout: out }) })`,
     `      child.stdin?.on("error", () => {})`,
     `      child.stdin?.end(stdinData)`,
     `    } catch (err) {`,
@@ -1173,8 +1188,8 @@ function sharedPrelude(pluginName, hooks) {
     `  })`,
     `}`,
     ``,
-    `function runHookScript(id: string, stdinData: string) {`,
-    `  return runCapture("sh", [join(BIN_DIR, id + ".sh")], stdinData)`,
+    `function runHookScript(id: string, stdinData: string, timeoutMs?: number) {`,
+    `  return runCapture("sh", [join(BIN_DIR, id + ".sh")], stdinData, timeoutMs)`,
     `}`,
   )
   return lines

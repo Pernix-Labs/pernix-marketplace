@@ -11,6 +11,16 @@
       {
         "hooks": [
           {
+            "command": "./hooks/wrap-agy.sh PreToolUse no-hand-edits",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "edit_file|write_file|run_command"
+      },
+      {
+        "hooks": [
+          {
             "command": "./hooks/wrap-agy.sh PreToolUse pernix-bin",
             "timeout": 30,
             "type": "command"

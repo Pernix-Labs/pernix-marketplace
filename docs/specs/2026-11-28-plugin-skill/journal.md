@@ -1,0 +1,74 @@
+# Journal: 2026-11-28-plugin-skill
+run: run_c33b6d6c2365
+
+- 2026-11-28T07:42:59Z run-created — run_c33b6d6c2365
+- 2026-11-28T07:42:59Z supervised — task task_dbb209120dec dispatch ctx_2b3521dd3689
+- 2026-11-28T07:43:36Z note — architect A dispatched for requirements: task task_b1335892c023 dispatch ctx_a4f75c7f3e31 terminal term_5bc78741-1020-4b15-b739-67cf69ac338c
+- 2026-11-28T07:49:55Z gate — ask gate_b1a7f421dec6 on task_b1335892c023 (status completed): approve requirements.md (R1-R10, Q1 guard Bash scope, Q2 review skill name)
+- 2026-11-28T07:50:29Z gate — requirements approve (foreman msg_344ab147d7fa): Q1 O2 with Bash rules, Q2 O2 pernix-review, fail-open adapter tests added, open-items hook as follow-up; A folds rulings before flip
+- 2026-11-28T07:52:21Z note — requirements rulings folded (ctx_0dea41f5f3aa), status approved
+- 2026-11-28T07:57:55Z gate — ask gate_670c0904f98a on task_4573240cb72b (status completed): approve design.md (Q1 OpenCode generator change DD7)
+- 2026-11-28T07:58:26Z gate — design approve (foreman msg_8438c29c296e): Q1 O1 generator change; redirect into .pernix denies for every command incl. pernix; requirements R5.7.2/R5.8 amended to match, R5.10 cite fix
+- 2026-11-28T07:59:21Z note — design ruling folded (ctx_4de8dfa2087a); requirements.md amended in place per foreman msg_8438c29c296e (R5.7.2, R5.8, R5.10), stays approved; design status approved
+- 2026-11-28T08:02:05Z gate — ask gate_19ec4646e865 on task_da397b8ebd29 (status completed): approve tasks.md (6 tasks)
+- 2026-11-28T08:02:22Z gate — tasks approve (foreman msg_3800be0f5d8a): merge worktree tasks one at a time with build --check after each; assisted review before evidence run
+- 2026-11-28T08:02:29Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_c33b6d6c2365/dag-map.json)
+- 2026-11-28T08:03:00Z note — dispatched 1 (ctx_fd18421def4c, wt spec-1) and 3 (ctx_dc5733695842, wt spec-3)
+- 2026-11-28T08:03:37Z note — first dispatches of 1 and 3 based on main (no spec docs): stopped, disposed, worktrees abandoned; redispatched 1 (ctx_1b037273a351) and 3 (ctx_2a5df92ecf8c) with --base-branch avataraps/spec-plugin-skill
+- 2026-11-28T08:05:49Z worker_done — coord 1, sha dd21fdc, runCapture timeout + fail-open lines; golden regenerated; 228/228
+- 2026-11-28T08:05:49Z verify-minted — coord 1 round 1, task task_7e715138f2b5
+- 2026-11-28T08:06:02Z note — 1 merged dd21fdc, build --check clean; dispatched 2
+- 2026-11-28T08:09:00Z worker_done — coord 3, sha e365caa, pernix skill 5851 B, VERSION 0.0.3, 23 tests, 251/251
+- 2026-11-28T08:09:00Z verify-minted — coord 3 round 1, task task_827d853dd946
+- 2026-11-28T08:09:15Z note — 3 merged e365caa, build --check clean; dispatched 4 (ctx_f01a6d60c41c), source path sent by message
+- 2026-11-28T08:11:23Z worker_done — coord 2, sha 02db74e, C concern to check: segment test splits words only on / and \, so a .pernix inside a quoted substitution word ('rm "$(rm .pernix/a)"', 'cat "$(ls .pernix)"') names no segment and passes step 1 although the text names .pernix (Q1 ruling: check fires when the command text names a .pernix segment). Also DD5 path cut 146 not 150 (304>300 arithmetic).
+- 2026-11-28T08:11:24Z verify-minted — coord 2 round 1, task task_b8279e63436c
+- 2026-11-28T08:11:37Z note — 2 merged 02db74e; C probe: 'rm "$(rm .pernix/a)"' and 'echo "x $(rm -rf .pernix) y"' pass the guard (word split misses .pernix inside quoted substitution); flagged to verifier of 2
+- 2026-11-28T08:11:53Z worker_done — coord 4, sha aa30ae9, pernix-review copied, sha256 matched, 4 tests, R4.4 no exemptions; leftover diagnostic R4.4 loop in pernix-skill.test.mjs
+- 2026-11-28T08:11:53Z verify-minted — coord 4 round 1, task task_8c704bc7b31f
+- 2026-11-28T08:12:07Z note — 4 merged aa30ae9, build --check clean; dispatched 5
+- 2026-11-28T08:15:01Z rework-minted — coord 2 round 1, task task_0b2cdd62d628
+- 2026-11-28T08:15:17Z note — verify 2 REJECT (dq substitution bypass); rework 2 dispatched; design EH5 text fix and DD5 146-char cut go to closeout as record-only
+- 2026-11-28T08:16:25Z worker_done — coord 5, sha 7bb76a1, 15 adapter tests, 275/275; hang rows use exec sleep 5
+- 2026-11-28T08:16:25Z verify-minted — coord 5 round 1, task task_b4c23b3fc4f3
+- 2026-11-28T08:16:35Z note — 5 merged 7bb76a1, build --check clean; dispatched verify 1
+- 2026-11-28T08:17:08Z worker_done — coord 2, sha b1e9ba3, rework 1: split on [/\\s()`;|&<>], 5 deny rows added; design EH5 text fix pending at closeout
+- 2026-11-28T08:17:08Z verify-minted — coord 2 round 2, task task_f6cef91a4fec
+- 2026-11-28T08:17:17Z note — 2 rework merged b1e9ba3; dispatched verify 2 round 2
+- 2026-11-28T08:19:52Z verdict — coord 1 APPROVE
+- 2026-11-28T08:20:05Z rework-minted — coord 2 round 2, task task_955464b28c01
+- 2026-11-28T08:20:24Z note — verify 1 APPROVE; verify 2 round 2 REJECT (quote and = split chars); rework 2 round 2 dispatched; verify 3 dispatched
+- 2026-11-28T08:22:13Z worker_done — coord 2, sha 71dbb6a, rework 2: split class adds quotes and =, 5 deny rows; DD4 step 1 text fix pending at closeout
+- 2026-11-28T08:22:14Z verify-minted — coord 2 round 3, task task_b417e4af42e6
+- 2026-11-28T08:22:24Z note — 2 rework 2 merged 71dbb6a; dispatched verify 2 round 3
+- 2026-11-28T08:23:33Z verdict — coord 3 APPROVE
+- 2026-11-28T08:24:23Z verdict — coord 2 APPROVE
+- 2026-11-28T08:24:26Z note — verify 3 APPROVE; verify 2 round 3 APPROVE (note: rm $'.pernix/a' passes, seat-belt limit for closeout); dispatched verify 4, verify 5
+- 2026-11-28T08:25:34Z verdict — coord 4 APPROVE
+- 2026-11-28T08:25:34Z note — verify 4 APPROVE (note: duplicate diagnostic R4.4 loop at pernix-skill.test.mjs:199-202)
+- 2026-11-28T08:26:11Z verdict — coord 5 APPROVE
+- 2026-11-28T08:26:11Z note — verify 5 APPROVE (nits: fail-open rows do not check 'failing open' text; bash deny rows do not assert empty stderr)
+- 2026-11-28T08:26:27Z note — all of 1-5 approved; dispatched 6 (ctx_d965c822d3ca) with worker notes
+- 2026-11-28T08:30:25Z worker_done — coord 6, sha 6ad0222, gate green: 332 pass/1 skip, tripwire 4/4; closeout.md 9 sections
+- 2026-11-28T08:30:26Z verify-minted — coord 6 round 1, task task_9e2e536fbbe4
+- 2026-11-28T08:30:33Z note — 6 done 6ad0222 (gate green); dispatched verify 6
+- 2026-11-28T08:33:38Z verdict — coord 6 APPROVE
+- 2026-11-28T08:33:50Z note — all coords approved; closeout worker dispatched (ctx_026c9586b3f1)
+- 2026-11-28T08:35:04Z closeout — all 6 coords approved, gate green; closeout worker: no doc changes
+- 2026-11-28T08:35:25Z note — independent assisted-review round 1 dispatched (task_4ac57a50ba8e)
+- 2026-11-28T08:41:11Z note — review round 1: 12 findings (3 high); fixing F1-F9, F11, F12 (F10 follow-up); workers guard ctx_0b0d8a4648cc, skill+docs ctx_4cad7b628dc1
+- 2026-11-28T08:43:31Z note — rv1 guard fixes merged d533ce7 (F1 F4 F5 F8 F9)
+- 2026-11-28T08:45:04Z note — rv1 skill+docs fixes merged 693f4fb (F2 F3 F6 F7 F11 F12, closeout D9-D11, FU3)
+- 2026-11-28T08:45:15Z note — review round 2 dispatched (ctx_bec3b3ee97e5); C noted arch doc says timeout 'capped' where code falls back to default above 2147483647
+- 2026-11-28T08:51:44Z note — review round 2: 6 findings (1 medium brace expansion bypass); all fixed by one worker (ctx_101451b8b2a9) plus C7 arch doc wording
+- 2026-11-28T08:56:27Z note — rv2 fixes merged 0b0133b + 5d332f9 (281/281); worktrees swept clean; review rounds done (2 of 2)
+- 2026-11-28T08:57:03Z note — PR #35 opened; asking foreman for evidence slot
+- 2026-11-28T08:57:26Z note — evidence slot granted (msg_dcd11fb23287): merge origin/main, rerun gate, push, evidence on that head
+- 2026-11-28T08:59:24Z note — merged origin/main (268f245); gate on merged head: 339 tests, 338 pass, 1 skip, sh -n ok, build --check clean
+- 2026-11-28T08:59:57Z note — pushed 0563d86; evidence worker dispatched (ctx_c973312f5fb0) on that head
+- 2026-11-28T10:06:57Z note — evidence f514858 on 0563d86: all green except Linux check step 1: agy guard timeout row gets extra 'Terminated' stderr line under dash (E1); fix worker next
+- 2026-11-28T10:07:19Z note — E1 fix worker dispatched (ctx_4ef3d79b20c3)
+- 2026-11-28T10:17:24Z note — E1 fixed f206e3a (wait 2>/dev/null in agy run_capture), merged
+- 2026-11-28T10:17:45Z note — pushed 1da9c68; evidence addendum worker dispatched (ctx_b98b51cb77e5): check job on Linux + macOS
+- 2026-11-28T10:22:55Z note — evidence addendum 93e0212: check job green on Linux and macOS at 1da9c68; evidence run ended, slot released
+- 2026-11-28T10:23:51Z gate — ask gate_02c78d8ff905 on task_3d9aa8490377 (status completed): PR #35 verdict

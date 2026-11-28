@@ -2,3 +2,6 @@
   intent: startup-context
 - id: pernix-bin
   intent: environment-export
+- id: no-hand-edits
+  intent: pre-tool-guard
+  matcher: Edit|Write|MultiEdit|Bash

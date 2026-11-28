@@ -4,7 +4,7 @@
 
 import { AGY_MATCHER_ALIASES, agyMatcher } from './agy.mjs'
 import { jsonPretty } from './emit.mjs'
-import { ENVIRONMENT_MAP_JQ, FAIL_OPEN_SH, GUARD_RESPONSE_JQ, IF_APPLIES_SH, RUN_SCRIPT_RESULT_SH } from './hooks.mjs'
+import { ENVIRONMENT_MAP_JQ, FAIL_OPEN_SH, ADAPTER_SCRIPT_TIMEOUT_S, GUARD_RESPONSE_JQ, IF_APPLIES_SH, RUN_SCRIPT_RESULT_SH } from './hooks.mjs'
 import { ValidationError } from './frontmatter.mjs'
 
 const TOOL_INTENTS = new Set(['pre-tool-guard', 'pre-tool-hint', 'post-tool-hint'])
@@ -21,7 +21,7 @@ const PRE_INVOCATION_INTENTS = new Set([
 const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/
 
 // Handler timeout in seconds; the adapter's own script limit is 25 s (D7).
-const AGY_HOOK_TIMEOUT = 30
+export const AGY_HOOK_TIMEOUT = 30
 
 // --------------------------- plan ---------------------------
 
@@ -178,7 +178,7 @@ const HINTS_JQ = 'if ($a | length) == 0 then {} else {injectSteps: [{systemMessa
 const STARTUP_MAX_BYTES = 45000
 
 // Adapter script limit in seconds, ≥2 s below the handler timeout (D7).
-const AGY_SCRIPT_TIMEOUT = 25
+export const AGY_SCRIPT_TIMEOUT = ADAPTER_SCRIPT_TIMEOUT_S
 
 // PreInvocation handler deadline in seconds, below agy's 30 s handler timeout (D15).
 const AGY_INVOCATION_DEADLINE = 25
@@ -648,7 +648,8 @@ run_capture() {
     sleep 1
     kill -KILL "$pid" 2>/dev/null
   ) </dev/null >/dev/null 2>&1 &
-  wait "$pid"
+  # dash reports a signal-killed job on the shell's stderr; the guard's own stderr is in $tmp/err.
+  wait "$pid" 2>/dev/null
   rc=$?
   cat "$tmp/err" >&2 2>/dev/null
   [ ! -e "$tmp/timeout" ] || fail_open "$diag: hook timed out after \${limit}s"
