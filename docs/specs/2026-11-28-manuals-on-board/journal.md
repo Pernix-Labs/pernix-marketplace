@@ -64,3 +64,6 @@ run: run_99f78e343847
 - 2026-11-28T12:45:29Z note — G3 fix merged (fcd146e, 448 tests 447 pass 1 skip)
 - 2026-11-28T12:49:26Z note — fix check on 004040f: F2-F9 verified, 1 new finding (QA phase Cases stall); fix worker dispatched (spec-review-fix4)
 - 2026-11-28T12:53:16Z note — G4 fix merged (8a42626, 449 tests 448 pass 1 skip); waiting on foreman's merge-recording one-off
+- 2026-11-28T13:44:05Z note — asked foreman whether merge-recording one-off is still coming (msg_2336898f67c4)
+- 2026-11-28T13:45:33Z note — foreman: merge-recording one-off PR #37 merged (14c7713); merged origin/main (b9f2291); merged-signal alignment worker dispatched (spec-merged-signal)
+- 2026-11-28T13:50:51Z note — merged-signal alignment merged (411ccb9, 453 tests 452 pass 1 skip)
