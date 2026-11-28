@@ -1,6 +1,6 @@
 import "./assign.css";
 import { useState } from "preact/hooks";
-import type { CommandKind, Effort, ItemView } from "../api";
+import type { AssignmentView, CommandKind, Effort, ItemView } from "../api";
 import { locksOf } from "../form/locks";
 import { Kv, Panel } from "../item/kv";
 import type { PartProps } from "../item/panels";
@@ -93,6 +93,15 @@ function StartCard({ view: v, set, fresh }: PartProps) {
   );
 }
 
+// 08 gone frame: "14:02, 6m ago"; other states show the age only.
+function heartbeatText(a: AssignmentView, now: number) {
+  const hb = a.liveness?.heartbeat;
+  if (!hb) return "None yet";
+  if (a.liveness?.state !== "gone") return ago(hb, now);
+  const hm = new Date(hb).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `${hm}, ${ago(hb, now)}`;
+}
+
 export function AssignTab(props: PartProps) {
   const v = props.view;
   const { system } = useLive();
@@ -138,9 +147,7 @@ export function AssignTab(props: PartProps) {
               {open.a.task}
             </Kv>
             <Kv k="Started">{dayTimeText(open.a.started)}</Kv>
-            <Kv k="Heartbeat">
-              {open.a.liveness?.heartbeat ? ago(open.a.liveness.heartbeat, now) : "None yet"}
-            </Kv>
+            <Kv k="Heartbeat">{heartbeatText(open.a, now)}</Kv>
             <Kv k="Last push" mono>
               {open.a.lastPushed?.slice(0, 7) ?? "—"}
             </Kv>

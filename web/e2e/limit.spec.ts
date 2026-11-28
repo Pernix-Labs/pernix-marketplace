@@ -144,4 +144,5 @@ test("read-only disables Set limit with the reconnect reason (R13.1)", async ({ 
   fake.down(true);
   await expect(set(page)).toBeDisabled();
   await expect(card(page)).toContainText("Reconnect to send.");
+  await expect(page.locator("main").getByText("Reconnect to send.")).toHaveCount(1);
 });
