@@ -6,7 +6,7 @@ def arg($k): .args | if type == "object" then .[$k] else null end;
 def bs: gsub("\\\\"; "/");
 def assign: test("^[A-Za-z_][A-Za-z0-9_]*=");
 def named: (if assign then sub("^[A-Za-z_][A-Za-z0-9_]*="; "") else . end)
-  | [splits("[/\\\\]")] | any(ascii_downcase == ".pernix");
+  | [splits("[/\\\\\\s()`;|&<>]")] | any(ascii_downcase == ".pernix");
 def rest: if length > 0 and (.[0] | assign) then .[1:] | rest else . end;
 def ispernix: . == "pernix" or . == "pernixd" or . == "$PERNIX_BIN" or . == "${PERNIX_BIN}"
   or endswith("/pernix") or endswith("/pernixd");
