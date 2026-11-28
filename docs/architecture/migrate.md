@@ -27,12 +27,20 @@ sequenceDiagram
     participant S as store (pernix branch)
     C->>C: read and parse sources, group into records (no writes)
     C->>D: GET /api/system (repo row, login, project)
+    opt plan.md has a charter or rulings
+        C->>D: GET /api/project?project=<key> (route probe, older daemon: exit 16)
+    end
     loop one record per request, source order
         C->>D: POST /api/repos/migrate {repo, project, dryRun, item}
         D->>D: human_only, migrate::check, id_of, held id?
         D-->>C: existing / changed / collision (nothing written)
         D->>S: stage files, build, Repo::create (seal if Done or Abandoned)
         D-->>C: created
+    end
+    loop one part per request, charter first, then rulings in file order
+        C->>D: POST /api/project/migrate?project=<key> {repo, dryRun, part}
+        D->>S: append to each member's project events (not on existing, changed or dry run)
+        D-->>C: created / existing / changed
     end
     C->>C: report, exit code
 ```
@@ -73,7 +81,7 @@ A migrated record can carry `humanGo`, approved gates and a seal, so only the hu
 | 5 | source path missing or unreadable |
 | 10 | first request refused by a rule (a claimed terminal: `human-only`), nothing written |
 | 16 / 18 | repo not open in `pernixd`, nothing sent |
-| 16 | plan.md has a charter or rulings and `pernixd` has no project routes (older daemon): `pernixd <v> does not know pernix project; upgrade pernixd`, nothing sent |
+| 16 | plan.md has a charter or rulings and `pernixd` has no project routes (older daemon): `pernixd <v> does not know pernix project; upgrade pernixd`, nothing written |
 | 10-18 | first item, charter or ruling request refused with that daemon kind, nothing written |
 | 40 | a request failed after an item, the charter or a ruling was created; report so far, error line, rerun hint as last stderr line |
 
