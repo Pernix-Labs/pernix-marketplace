@@ -1449,3 +1449,35 @@ fn project_migrate_schema_too_new_repo_refused() {
     }
     assert!(!data.join("alice/project/events.jsonl").exists());
 }
+
+/// Review 2 F4: an origin over the 64 KiB body cap is `BadRequest("origin")`, written nowhere
+/// and reported nowhere.
+#[test]
+fn project_migrate_oversized_origin_refused() {
+    let mut w = world();
+    let origin: Box<str> = "o".repeat(70 * 1024).into();
+    for part in [
+        ProjectMigratePart::Charter {
+            text: "# C".into(),
+            origin: origin.clone(),
+        },
+        ProjectMigratePart::Ruling {
+            quote: "Big origin.".into(),
+            given: Some(T1),
+            origin,
+        },
+    ] {
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            dry_run: false,
+            part,
+        };
+        let e = w
+            .core
+            .project_migrate(&parse_project_key("alpha").unwrap(), &req)
+            .unwrap_err();
+        assert!(matches!(e, CoreError::BadRequest("origin")), "{e:?}");
+    }
+    assert!(w.project_file().is_empty());
+    assert_eq!(w.core.slots()[0].reports.iter().count(), 0);
+}

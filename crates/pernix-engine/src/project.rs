@@ -482,6 +482,10 @@ impl Core {
         key: &ProjectKey,
         req: &ProjectMigrateRequest,
     ) -> Result<ProjectMigrateResult, CoreError> {
+        // The store reader caps `origin` like a body; a longer one would read back `Corrupt`.
+        let (ProjectMigratePart::Charter { origin, .. }
+        | ProjectMigratePart::Ruling { origin, .. }) = &req.part;
+        check_body(origin).map_err(|_| CoreError::BadRequest("origin"))?;
         let slot = self
             .repos
             .iter()
