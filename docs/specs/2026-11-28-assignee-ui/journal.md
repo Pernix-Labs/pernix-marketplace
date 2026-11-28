@@ -89,3 +89,8 @@ run: run_39c03263f45e
 - 2026-11-28T05:03:01Z note — r2 fix check REJECT: held keys dropped on own event (model.ts:84); FU10/DV25/DV26 text; pre-existing a11y.spec.ts:1139 race (14/20). Fix one-off task_8a71081e00a6
 - 2026-11-28T05:11:20Z note — fix r2 6c82a5d merged: own-event keys kept, a11y race fixed (20/20 desktop+mobile), FU10/DV25/DV26 corrected; entry 40813; unit 1309, e2e 1050/86. INCIDENT: worker overwrote ~/.cache/node/corepack/v1/pnpm/12.18.0/bin/pnpm.mjs (73 B shell wrapper now; ~/Library/Caches copy 3808 B, sha 50a8774a); restore blocked by permission classifier; escalated to foreman
 - 2026-11-28T05:11:33Z closeout — all coords approved, 2 review rounds + fix check done, head a83cf17; evidence run next
+- 2026-11-28T05:11:51Z note — evidence slot? asked of foreman at 86374db
+- 2026-11-28T05:12:00Z note — standards: foreman no-writes-outside-worktree/scratch rule appended to .claude/orca-spec/standards.md
+- 2026-11-28T05:12:34Z gate — evidence slot: wait (foreman msg_538f289ff0f6, migrate holds it). Start only on 'FOREMAN: evidence slot granted'. If main moves first: merge main, rerun gen-ts and the gate, evidence on the new head. Evidence brief ready in C scratch
+- 2026-11-28T06:19:52Z gate — evidence slot granted (foreman msg_5ca309904a36): migrate merged main 8d4231d; merge main, gen-ts, gate, then evidence on the new head
+- 2026-11-28T06:25:48Z note — main 8d4231d merged as 8d23937: cap conflicts -> larger + 13 to measured, migrate arms kept, gen-ts clean, gate green (unit 1311, e2e 1050/86, parity 14/14), entry 40820; evidence run on 8d23937 next
