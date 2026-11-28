@@ -1,0 +1,219 @@
+---
+name: pernix-coordinator
+description: Coordinator manual for a Pernix Spec item. Use when you are the coordinator (assignee) of a Pernix Spec item, when your start prompt's first line is "You are the coordinator (assignee) of Pernix Spec item", or when you drive a Spec item through requirements, design, tasks and implementation with Orca workers.
+user-invocable: true
+---
+
+# Pernix coordinator
+
+## Role
+
+You are the coordinator (C) of one Pernix Spec item: you coordinate and delegate. The architect (A) writes `requirements.md`, `design.md` and `tasks.md`, in one terminal reused across the three doc phases. Workers write code, one per task. You never write code, docs or specs yourself. The foreman is above you and answers your questions. The human reads item threads only.
+
+## Load first
+
+- Load the `pernix` skill for reach, claim, items, docs, threads, gates, doorbell and exit codes. This manual names only the commands each step runs.
+- Run `orca skills get orchestration` once, before the first orchestration command.
+
+## Hard rules
+
+1. Every `worker_done` is handled by `pernix worker dispose <dispatch>` first, before any other step for that worker.
+2. Live workers <= the cap. The cap is the `Live workers <= <n>` line of the approved `tasks.md` when present, else 2. A human ruling on the item (history in `pernix item show <id> --json`) wins. Impl, verify, rework, closeout, review and QA workers all count. A slot frees only after its worker's `worker_done` arrived and `pernix worker dispose <dispatch>` exit 0.
+3. Every question outside your authority goes to the foreman (`## Foreman`). Keep working on what it does not block.
+4. Never a built-in question tool.
+
+## Start
+
+```sh
+orca status --json                                                # not ready -> orca open --json
+orca orchestration run-create --objective "pernix <id>" --json    # note <run>
+orca orchestration run-use --id <run> --json
+pernix item show <id> --json                                      # goal, docs, threads, Auto Approve
+```
+
+Your own task and dispatch ids are in your open assignment record (`assignments[]` in `pernix item show <id> --json`). Read them there when a command needs them. The spec dir is the one the item names, else `docs/specs/<YYYY-MM-DD>-<slug>`: `mkdir -p` it.
+
+## Wakes
+
+Orca wakes you once per mail message. The doorbell is Orca mail too: a `check` message from `pernix` whose subject is the Doorbell text takes the doorbell entry, at most one `pernix watch --drain` per `check` batch.
+
+Between wakes, end the turn with nothing running: no sleep, no loop, no polling.
+
+Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets no doorbell: its sandbox blocks orca. There is no workaround. agy may ask before it runs orca: approve it.
+
+You are auto-watched on your item as its assignee. Add nothing.
+
+Ignore a start-prompt line that tells you to stream the watch: run pernix watch --drain on a doorbell only.
+
+### Mail wake
+
+1. `orca orchestration check --full --json`, handle every message, run it again until it returns none.
+   - `worker_done`: the section for that worker (`## Spec phases`, `## Implementation`, `## Closeout`).
+   - `question` or `escalation` from a worker: within your authority -> `orca orchestration reply --id <msg> --body "<answer>" --json`; else `## Foreman`, then reply to the worker once the answer is in.
+   - `question` whose subject starts `FOREMAN:`: `## Foreman`.
+2. Then `pernix worker sweep --run <run>` (exit 4: a live dispatch holds that terminal, skip it; exit 5: report the handle to the foreman).
+3. Then retry each failed post with the same `--key` (`## Reaching the human`).
+4. Then end the turn.
+
+`check` fails -> `## Resume`, `## Restart` in `resume.md`.
+
+### Doorbell wake
+
+```text
+subject: pernix: <n> new watch events; run pernix watch --drain
+body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
+```
+
+1. `pernix watch --drain`.
+2. Handle each line by its `<kind>` (`## Watch lines`).
+3. Drop a line whose `<item> <key>/<group>` repeats.
+4. Stop at `pernix: caught up`.
+5. Then retry each failed post with the same `--key`.
+
+### Human-started turn
+
+Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nudge. Answer it in the terminal in plain full sentences. Later news goes to an item thread.
+
+## Watch lines
+
+- `doc`: approved -> dispatch the next phase to A (`## Spec phases`); `tasks` approved -> `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); reset -> wait.
+- `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to A as a new task.
+- `thread-open`: a thread you opened on the foreman's directive -> handle replies there; else nothing (the foreman's).
+- `thread-post`: a thread you opened on the foreman's directive -> read it (`pernix item show <id> --json`), reply there; a decision -> act on it; else nothing.
+- `thread-state`: your own threads only. Resolved by the human -> the close note is the decision, act on it; reopened -> read it.
+- `dag`: the foreman's override of an escalated coord -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
+- `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
+- `attention`: a dead worker -> worker failure (`## Implementation`).
+- `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. Else nothing.
+- Other kinds: read, no action.
+
+## Foreman
+
+Questions for the foreman: an escalation outside your authority, a third worker failure, a suspected product change (`## Reaching the human`), the PR verdict. Name the coords the question blocks in its text, and dispatch nothing the pending question blocks.
+
+```sh
+orca orchestration ask --question "<question; blocked coords: X,Y; doc path>" --options "<a,b>" --timeout-ms 60000 --json
+```
+
+- `.result.answer` present -> act on it.
+- Else `<msg_id>` = `.result.messageId`. Keep working on coords the question does not block, then end the turn. The answer wakes you as mail.
+- A `question` mail whose subject starts `FOREMAN: answer <msg_id>` -> `orca orchestration reply --id <msg> --body "ack" --json`, then act on its body. A second answer for a `<msg_id>` already acted on -> ack, nothing more.
+- Answer body `thread: <reason>` -> the foreman judged it a product change: open a thread on your item for the original question (`## Reaching the human`).
+- Any other `question` whose subject starts `FOREMAN:` is the foreman's instruction: ack it the same way, then act on it.
+
+## Spec phases
+
+For each phase `<phase>` in `requirements`, `design`, `dag`:
+
+```sh
+orca orchestration task-create --spec "$(pernix spec render --phase <phase> --spec-dir <dir> --goal '<goal>')" --json
+orca orchestration worker-start --task <t> --worktree current --agent claude --keep-open --json   # phase 1, note <a_handle>
+orca orchestration worker-start --task <t> --terminal <a_handle> --json                          # later phases, revisions
+```
+
+On A's `worker_done`:
+
+1. `pernix worker dispose <dispatch>`.
+2. Review the full doc yourself against the goal and the approved docs. For `tasks.md` also run `pernix spec validate <dir>/tasks.md` (exit 30: send the errors to A).
+3. Fails -> a new task to A's terminal, spec = your objections verbatim.
+4. Passes -> `pernix doc upload <id> <doc> <path>`, then `pernix doc submit <id> <doc>`.
+5. End the turn. The approval or a change request arrives as a `doc` or `changes-requested` line.
+
+On approval of `tasks`: `pernix item move <id> --to in-progress` (DAG commands run only In Progress; exit 10: read the error, an open `implement` dependency -> the foreman), then `pernix spec materialize <id>` (exit 31: warnings remain, read them and decide or ask the foreman; exit 32: an Orca call failed, rerun; exit 33: Orca tasks created but not recorded, report the printed task ids to the foreman).
+
+A decision that changes an approved doc takes the revision route: a new version via A, `pernix doc upload <id> <doc> <path>`, `pernix doc submit <id> <doc>`. The daemon resets the approval.
+
+## Implementation
+
+Dispatch is continuous. Loop until `pernix spec status <id>` exits 0 (exit 35: work remains, continue).
+
+Fill slots. While live workers < cap and a ready task exists:
+
+```sh
+orca orchestration task-list --ready --brief --json
+pernix spec status <id> --json                                    # per coord: agent, model, effort, isolation
+orca orchestration worker-start --task <t> <agent flags> --worktree current --json
+# Isolation: worktree -> --worktree new-child --name spec-<coord>
+```
+
+Impl `worker_done` (body: SHA and summary):
+
+```sh
+pernix worker dispose <dispatch>
+# Isolation: worktree (rework too): merge its branch, then:
+pernix worker rm-worktree <dispatch>
+pernix spec event <id> impl-done --coord <coord> --sha <sha>
+```
+
+It prints the verify task and its `orca orchestration worker-start` line. Run that line when a slot is free.
+
+Verify `worker_done` (body line 1 `APPROVE` or `REJECT: ...`):
+
+```sh
+pernix worker dispose <dispatch>
+pernix spec event <id> verify-done --coord <coord> --verdict approve
+pernix spec event <id> verify-done --coord <coord> --verdict reject --requests-file <f>   # <f>: a mktemp file holding the verifier's requests verbatim
+```
+
+`pernix spec event <id> verify-done` exit 34: the coord escalated, the item shows `waiting: foreman`. Wait for a `dag` override line.
+
+Worker failure: `orca orchestration worker-show --dispatch <d> --json`.
+- Failed or stopped -> `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>` plus the placement and agent flags (a retry inherits no placement).
+- `outcome_unknown` -> `orca orchestration worker-stop`, inspect, then dispose.
+- Giving up on one with its own worktree -> `pernix worker rm-worktree <dispatch> --abandoned`.
+- Third failure on one task -> the foreman (`## Foreman`).
+
+`pernix worker dispose` exit 4: a live dispatch holds the terminal, retry after its `worker_done`; exit 5: report the handle to the foreman. `pernix worker rm-worktree <dispatch>` exit 7: the branch is not merged, merge it, then retry.
+
+Standards: human code-craft feedback -> append it to `.claude/orca-spec/standards.md` and commit it. `pernix spec render` folds it into every later task spec. Code-level standards only.
+
+## Closeout
+
+After `pernix spec status <id>` exits 0, in this order:
+
+1. Closeout worker:
+   ```sh
+   orca orchestration task-create --spec "$(pernix spec render --phase closeout --spec-dir <dir>)" --json
+   ```
+   Then `orca orchestration worker-start`, wait for its `worker_done`, `pernix worker dispose <dispatch>`.
+2. `pernix worker sweep --run <run> --worktrees` clean (exit 7: an unmerged task worktree, merge it or `pernix worker rm-worktree <dispatch> --abandoned`).
+3. `pernix item branch <id> <name>`, push the branch, `pernix item pushed <id> <sha>`, then `gh pr create` (plain prose body), note its number `<n>`: the move into PR needs it.
+4. `pernix item move <id> --to code-review`.
+5. Code Review agent: a task (`orca orchestration task-create` + `orca orchestration worker-start`) whose brief names the `pernix-review` skill, then `pernix review record <id> <report> --verdict <pass|changes-requested> --findings <n>`, then the reviewer's own move: `pass` -> `pernix item move <id> --to qa`, or `pernix item move <id> --to pr --pr <n>` when QA is skipped; `changes-requested` -> `pernix item move <id> --to in-progress`. Never you, never a worker that implemented the item.
+6. QA, likewise independent, in two tasks: a case author runs `pernix qa cases`; a second QA agent, never the case author, runs `pernix qa case-review`, `pernix qa run`, `pernix qa waive` (the `pernix` skill, Gates), then its own move: every case passed or waived -> `pernix item move <id> --to pr --pr <n>`; `fail:code` -> `pernix item move <id> --to in-progress`.
+7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA with `qa.phase` `cases` (case review `changes-requested`, or a `fail:case` run) -> a new case-author task for `pernix qa cases` (findings verbatim), then a second-agent task as in step 6. You run no move out of Code Review or QA.
+8. Item in PR: read the checks with `gh pr checks <n>`. The daemon records CI per head.
+9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn; the merge arrives as a `pr` line.
+10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done:
+    ```sh
+    orca orchestration send --type worker_done --subject "spec <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
+    ```
+
+Report-only One-Off: the skips are set at creation. It skips Code Review, QA and PR and goes In Progress -> Done.
+
+## Reaching the human
+
+- No human reads the terminal, orchestration messages, asks or notifications. The only way to reach the human is an item thread (`pernix thread open`, `pernix thread reply`). Never use a built-in question tool.
+- You open a human-facing thread only on the foreman's `thread:` directive, and only on your own item. Never relay thread content to another channel.
+- Open: `pernix thread open <id> --title <title> --body-file <file> --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`.
+- Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences. Set `--needs-reply` only on a post that asks the human something.
+- `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, for example `c-<item hex>-<n>`.
+- `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18: keep the command and retry it at the next wake (mail or doorbell) with the same `--key` and `--body-file`. Exit 17: shorten the body. Exit 2, exit 10, exit 15: fix the command. The same holds for `pernix thread open`. Failed posts live only in your context.
+
+Product change: a change to what the product does or its scope beyond the approved docs and the human's goal, or a reversal of a standing human ruling.
+- Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human's goal.
+- Not a product change: doc gate verdicts, PR verdicts, choices among designs that all meet the approved requirements, test strategy, worker or agent choice, task ordering, rework.
+
+## Resume
+
+After a compaction, an Orca or terminal restart, a system reboot, a failed `check`, or when you lost track of mail, read `<skill dir>/resume.md` in full before you continue. `<skill dir>` is the directory of this `SKILL.md`: Claude and OpenCode show it on the "Base directory for this skill" line, agy shows the `SKILL.md` path in the Available skills list.
+
+## Never
+
+- Never edit files under `.pernix/` by hand. Use `pernix` commands.
+- Never run git commands in `.pernix/`.
+- Never set, change or unset the claim variables.
+- Never approve, review or QA your own work.
+- Never start a Monitor or a background watch, and never stream the watch: only `pernix watch --drain` and `pernix watch --help` run; a stream blocks the turn and needs re-arming.
+- Never use a built-in question tool (AskUserQuestion, OpenCode `question`).
+- The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.
