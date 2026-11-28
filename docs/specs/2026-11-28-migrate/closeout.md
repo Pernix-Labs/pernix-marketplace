@@ -258,4 +258,102 @@ The entry cap is unchanged.
 
 ## 8. CI evidence
 
-Added by C.
+### 8.1 Workflow-job evidence: head and method
+
+Head `0cffdd55dbdb0559d2867deb065f36bd82b91792`, run 2026-11-28, method of spec-engine closeout 9.1-9.6. GitHub jobs were not rerun, nothing was pushed and no workflow was triggered.
+
+- **macOS.** Every step of the cargo, web and embed jobs of `.github/workflows/build.yml`, plus the gen-ts drift check, `git status --porcelain` and Windows cross-clippy, in a clean detached worktree made with `git worktree add --detach <scratch>/wt <sha>` (removed and `git worktree prune` at the end). Scratch HOME, scratch `CARGO_HOME` (rustup proxies and cargo-deny 0.20.2 copied into its bin) and a scratch `CARGO_TARGET_DIR` created fresh for this run and deleted at the end. `RUSTUP_HOME` was the real toolchain store, read-only use, so the `rustup toolchain install` step was not run (1.100.0 with rustfmt and clippy already installed). `PATH` was `<scratch>/cargo-home/bin:<scratch>/bin:/usr/bin:/bin:/usr/sbin:/sbin`, with `command -v` empty for `orca`, `claude`, `opencode` and `agy`. Env scrubbed by explicit `unset` lines for `CLAUDE_CONFIG_DIR` and all 30 `ORCA_*` variables, with a post-check that none remained.
+- **pnpm.** 12.18.0, as `packageManager` pins. The corepack cache launcher for 12.18.0 is broken (its `bin/pnpm.mjs` is a shell script that node cannot parse), so `<scratch>/bin/pnpm` was a symlink to the native 12.18.0 binary in `~/Library/pnpm/package-manager-store` (read-only use). The pnpm store and Playwright browsers lived under the scratch HOME and `web/.cache` of the worktree. Playwright ran headless Chromium only.
+- **Timeouts.** Every step ran under `timeout -k 30`: cargo test 3600 s, clippy, builds and e2e 1800 s, others 600 s. Cargo test steps used `--no-fail-fast`.
+- **Power.** The Mac was on AC power for the whole run. Every job ran under `caffeinate -i -s`, and each job start and end recorded `pmset -g batt` and the `pmset -g log` sleep count (8.5).
+- **Linux.** Run after the macOS jobs ended, so no steps overlapped. Container `ubuntu:24.04` (already present locally), non-root user `ci` (uid 1001), apt as root only during setup. The repo came from a `git bundle` of the sha copied in with `docker cp`: no bind mount, no host env, credentials, SSH keys, gh auth or sockets. Network only for apt, node, rustup, cargo-deny and crates downloads. `--memory 8319504384` = Docker `MemTotal` (NCPU 10), `CARGO_BUILD_JOBS=2` for every cargo step, `CARGO_TARGET_DIR=~/target` inside the container. The host-side script ran under `caffeinate -i -s -w <pid>`. The container was removed at the end. No image was pulled and no volume was created.
+- **Disk.** Free space before each job was 100 GiB at the start and never below 57 GiB. 97 GiB free after cleanup.
+
+Tools. macOS: macOS 27.2.1 (Darwin 27.2.0 arm64), rustc/cargo 1.100.0, cargo-deny 0.20.2, node v22.18.0, pnpm 12.18.0 (native binary), jq 1.7.1, git 2.54.0. Linux: Ubuntu 24.04.5 LTS aarch64 (linuxkit 7.0.14), rustc/cargo 1.100.0 (rustup per `rust-toolchain.toml`), cargo-deny 0.20.2 (release binary), node v22.18.0, jq 1.7, git 2.43.0.
+
+Totals at `0cffdd5`:
+
+| Run | macOS | Linux |
+|---|---|---|
+| `cargo test --workspace` | 172 suites, 1931 passed, 0 failed, 5 ignored | 172 suites, 1932 passed, 0 failed, 4 ignored |
+| `--all-features` | 173 suites, 1955 passed, 0 failed, 7 ignored | 173 suites, 1956 passed, 0 failed, 6 ignored |
+| `-p pernix-orca --all-features` | 17 suites, 264 passed, 0 failed, 0 ignored | 17 suites, 265 passed, 0 failed, 0 ignored |
+| **cargo sum** | 362 suites, 4150 passed, 0 failed, 12 ignored | 362 suites, 4153 passed, 0 failed, 10 ignored |
+| web | vitest 1179 (80 files), e2e 820 (78 skipped), e2e:daemon 12 (1 skipped): 2011 passed, 0 failed | – |
+| check job | – | `node --test` 286 tests, 285 passed, 0 failed, 1 skipped |
+
+Every macOS and Linux step passed. Windows cross-clippy failed both times and on its rerun (8.4, E1).
+
+### 8.2 macOS (cargo, web, embed jobs)
+
+| # | Command | Exit | Duration | Last lines |
+|---|---|---|---|---|
+| 1 | `cargo fmt --all --check` | 0 | 2 s | (no output) |
+| 2 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 18 s | `Finished` |
+| 3 | same `--all-features` | 0 | 16 s | `Finished` |
+| 4 | `cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings` | 0 | 2 s | `Finished` |
+| 5 | `cargo clippy -p pernix-orca --lib --locked -- -D warnings` | 0 | 1 s | `Finished` |
+| 6 | `PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings` | 0 | 4 s | `Finished` |
+| 7-9 | fake builds: `fake-orca`; `pernix-store --features fake --bins`; `pernix-cli --features fake --bins` | 0 | 1 s, 8 s, 8 s | `Finished` |
+| 10 | `cargo test --workspace --locked --no-fail-fast` | 0 | 743 s | 172 suites, 1931 passed, 0 failed, 5 ignored |
+| 11 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 757 s | 173 suites, 1955 passed, 0 failed, 7 ignored |
+| 12 | `cargo test -p pernix-orca --all-features --locked --no-fail-fast` | 0 | 23 s | 17 suites, 264 passed |
+| 13 | `cargo deny --locked check advisories licenses bans` + both `deny-pure.toml` bans checks | 0 | 2 s | `bans ok` |
+| 14 | `cargo xtask gen-ts` + `git diff --exit-code web/src/api` + no untracked | 0 | 12 s | clean |
+| 15 | `pnpm install --frozen-lockfile` + `git diff --exit-code pnpm-lock.yaml` | 0 | 7 s | `Done in 6.9s using pnpm v12.18.0`, lockfile untouched |
+| 16 | `pnpm run typecheck` | 0 | 1 s | (no output) |
+| 17 | `pnpm run lint` | 0 | 1 s | `Checked 512 files … No fixes applied.` |
+| 18 | `pnpm test` | 0 | 3 s | 80 files, 1179 tests passed |
+| 19 | `pnpm run build` | 0 | 1 s | entry 40 038 B (budget 40 960), total 115 232 B |
+| 20 | `pnpm run e2e:install` | 0 | 14 s | chromium headless shell and ffmpeg downloaded to `web/.cache/ms-playwright` |
+| 21 | `pnpm run e2e` | 0 | 107 s | 820 passed, 78 skipped (1.8 m) |
+| 22-23 | embed `pnpm --dir web install --frozen-lockfile`, `pnpm --dir web run build` | 0 | 0 s, 1 s | as 15 and 19 |
+| 24 | `PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host` | 0 | 8 s | `Finished` |
+| 25-27 | `pernix` bin, `fake-orca`, `fake-gh` builds | 0 | 4 s, 0 s, 0 s | `Finished` |
+| 28 | embed `pnpm --dir web run e2e:install` | 0 | 0 s | (not recorded) |
+| 29 | `pnpm --dir web run e2e:daemon` (web_host + pernix from the scratch target) | 0 | 5 s | 12 passed, 1 skipped |
+| 30 | `git status --porcelain` | 0 | 0 s | clean |
+
+### 8.3 Linux (`ubuntu:24.04`, non-root; check and cargo jobs, cargo steps with `CARGO_BUILD_JOBS=2`)
+
+| # | Command | Exit | Duration | Last lines |
+|---|---|---|---|---|
+| 1 | `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` | 0 | 39 s | 286 tests, 285 pass, 0 fail (1 skipped) |
+| 2 | `node scripts/build.mjs --check` | 0 | 0 s | clean (1 owned plugin, 17 generated files) |
+| 3 | `sh scripts/install.sh --check-tools` | 0 | 0 s | `agy: not found` |
+| 4-5 | `sh -n scripts/install.sh`, `sh -n src/pernix/bin/pernix-bootstrap` | 0 | 0 s | (no output) |
+| 6 | `cargo fmt --all --check` | 0 | 2 s | (no output) |
+| 7-11 | the five clippy steps of 8.2 #2-#6 | 0 | 36 s, 26 s, 3 s, 0 s, 3 s | `Finished` |
+| 12-14 | fake builds | 0 | 1 s, 10 s, 10 s | `Finished` |
+| 15 | `cargo test --workspace --locked --no-fail-fast` | 0 | 706 s | 172 suites, 1932 passed, 0 failed, 4 ignored |
+| 16 | `cargo test --workspace --all-features --locked --no-fail-fast` | 0 | 718 s | 173 suites, 1956 passed, 0 failed, 6 ignored |
+| 17 | `cargo test -p pernix-orca --all-features --locked --no-fail-fast` | 0 | 23 s | 17 suites, 265 passed |
+| 18 | `cargo deny` (3 checks) | 0 | 2 s | `bans ok` |
+| 19 | `cargo xtask gen-ts` diff | 0 | 15 s | clean |
+| 20 | `git status --porcelain` | 0 | 0 s | clean |
+
+### 8.4 Windows
+
+Cross-clippy only (no Windows host): `cargo clippy --keep-going --workspace --all-targets [--all-features] --locked --target x86_64-pc-windows-msvc -- -D warnings` on macOS at `0cffdd5`. Exit 101 both times (16 s, 14 s), and exit 101 both times on the one rerun (1 s, 0 s, cached), last line `error: could not compile pernix-cli (test "migrate") due to 5 previous errors` (E1). Windows tests and web not run.
+
+### 8.5 Power and sleep per job
+
+| Job | Start (+0200) | End (+0200) | Wall | Sum of steps | Battery | Sleep count |
+|---|---|---|---|---|---|---|
+| macOS cargo | 07:13:43 | 07:40:22 | 1599 s | 1597 s | 55%, AC → 55%, AC | 130 → 130 |
+| macOS web | 07:40:24 | 07:42:41 | 137 s | 134 s | 55%, AC → 55%, AC | 130 → 130 |
+| macOS embed | 07:42:43 | 07:43:03 | 20 s | 18 s | 55%, AC → 55%, AC | 130 → 130 |
+| Windows cross-clippy | 07:43:05 | 07:43:37 | 32 s | 30 s | 55%, AC → 55%, AC | 130 → 130 |
+| Windows rerun | 07:43:54 | 07:43:57 | 3 s | 1 s | 55%, AC → 55%, AC | 130 → 130 |
+| Linux check | 07:44:56 | 07:45:37 | 41 s | 39 s | 55%, AC → 55%, AC | 130 → 130 |
+| Linux cargo | 07:45:39 | 08:11:36 | 1557 s | 1555 s | 55%, AC → 55%, AC | 130 → 130 |
+
+The Mac stayed on AC power (attached, not charging) throughout. `pmset -g log` has no Sleep entry on 2026-11-28, so no job overlapped a sleep. Each job's wall clock matches its step sum within 2-3 s.
+
+### 8.6 Findings
+
+- **E1.** Code defect, not fixed here. Windows cross-clippy fails to compile two test targets that use unix-only APIs without `#[cfg(unix)]`, the same 9 errors in all 4 runs:
+  - `crates/pernix-engine/tests/migrate.rs:803` `use std::os::unix::fs::PermissionsExt` and `:807` `Permissions::from_mode` in `write_failure_leaves_no_item` (from `b540acf`, task 3).
+  - `crates/pernix-cli/tests/migrate.rs:998` `use std::os::unix::fs::symlink` in `symlink_outside_sources_skipped` (from `e5ac817`, review r1), `:1040`, `:1049`, `:1055` `PermissionsExt`, `symlink` and `from_mode` (from `3bff0b3`, review r2), and `:10` unused import `Duration` under `-D warnings` on the Windows target.
+  These tests need `#[cfg(unix)]` (and `Duration` moved under it or used unconditionally) for the Windows cargo job to pass. macOS and Linux are unaffected.
+- **E2.** Environment, not code. The corepack cache launcher for pnpm 12.18.0 is broken, so the native 12.18.0 binary from the pnpm package-manager store was used (8.1).
