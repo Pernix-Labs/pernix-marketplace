@@ -27,14 +27,14 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 62780,
   "/items/:id/attachments/:at": 69983,
   "/items/:id/attachments/:at+note": 74984,
-  "/needs-you": 46665,
+  "/needs-you": 45565,
   "/project": 40911,
   "/system": 47819,
   "/items/:id/assignments": 64760,
 };
 export const CAPS = {
-  "src/form/FormPage.tsx": 23081,
-  "src/item/ItemPage.tsx": 16471,
+  "src/form/FormPage.tsx": 23087,
+  "src/item/ItemPage.tsx": 16473,
   "src/move/MoveTo.tsx": 6533,
   "src/move/dialogs.tsx": 3901,
   "src/threads/ThreadsTab.tsx": 11853,
@@ -51,9 +51,9 @@ export const CAPS = {
   "src/item/ConfirmDialog.tsx": 1764,
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
-  "src/needs/NeedsPage.tsx": 4630,
+  "src/needs/NeedsPage.tsx": 4897,
   "src/project/ProjectPage.tsx": 220,
-  "src/system/SystemPage.tsx": 7127,
+  "src/system/SystemPage.tsx": 7130,
   "src/assign/AssignTab.tsx": 7893,
 };
 /** @type {Record<string, string[]>} */
@@ -81,7 +81,7 @@ export const ROUTES = {
   ],
   "/items/new": ["src/form/FormPage.tsx"],
   "/items/:id/edit": ["src/form/FormPage.tsx"],
-  "/needs-you": ["src/needs/NeedsPage.tsx", "src/item/ConfirmDialog.tsx"],
+  "/needs-you": ["src/needs/NeedsPage.tsx"],
   "/project": ["src/project/ProjectPage.tsx"],
   "/system": ["src/system/SystemPage.tsx"],
   "/items/:id/assignments": ["src/item/ItemPage.tsx", "src/assign/AssignTab.tsx"],

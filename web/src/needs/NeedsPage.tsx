@@ -1,13 +1,13 @@
 import "./needs.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Confirm } from "../item/ConfirmDialog";
 import { useLive } from "../live";
-import { takeSkeletonFocus } from "../pages/lazy";
+import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
 import { flagLabel, statusLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { age, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
+import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { CountBadge } from "../ui/CountBadge";
 import { EmptyState } from "../ui/EmptyState";
@@ -26,6 +26,8 @@ const TITLES: Record<Group, [string, string]> = {
   thread: ["Your turn in a thread", "The last post asks you."],
   blocked: ["Agent blocked on you", "The agent waits for your input in its terminal."],
 };
+
+const dialog = loader(() => import("../item/ConfirmDialog"));
 
 const merges = (n: number) => `${n} merge${n === 1 ? "" : "s"}`;
 
@@ -66,7 +68,9 @@ export function NeedsPage() {
   const h1 = useRef<HTMLHeadingElement>(null);
   const [sel, setSel] = useState<ReadonlySet<string>>(new Set());
   const seeded = useRef(false);
+  const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [lost, setLost] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [note, setNote] = useState<Note | null>(null);
@@ -131,13 +135,27 @@ export function NeedsPage() {
     );
   };
 
+  // DS1: the dialog chunk loads on the gesture; a failed load keeps the gesture for Retry.
+  const ask = () => {
+    setLost(false);
+    dialog.load().then(
+      (m) => {
+        setMod(m);
+        setConfirming(true);
+      },
+      () => setLost(true),
+    );
+  };
+
   const approveBtn = (
     <Button
       variant="primary"
       size={size}
       class="px-needs__approve"
       disabled={!writable || chosen.length === 0}
-      onClick={() => setConfirming(true)}
+      onClick={ask}
+      onPointerEnter={dialog.prefetch}
+      onFocus={dialog.prefetch}
     >
       {`Approve ${merges(chosen.length)}`}
     </Button>
@@ -208,6 +226,19 @@ export function NeedsPage() {
               </div>
               {merge && !mobile && approveBtn}
             </div>
+            {merge && lost && (
+              <Banner
+                tone="error"
+                role="alert"
+                title="Couldn't open."
+                size={mobile ? "mobile" : "desktop"}
+                action={
+                  <Button variant="secondary" size={size} onClick={ask}>
+                    Retry
+                  </Button>
+                }
+              />
+            )}
             {merge && failed && (
               <div class="px-needs__fail" role="alert">
                 <p class="px-needs__failtitle">{`${failed.lines.length} of ${merges(failed.n)} not approved`}</p>
@@ -277,8 +308,8 @@ export function NeedsPage() {
           </section>
         );
       })}
-      {confirming && (
-        <Confirm
+      {mod && confirming && (
+        <mod.Confirm
           title={`Approve ${merges(chosen.length)}?`}
           body="The foreman merges each PR once its checks are green."
           confirm={`Approve ${merges(chosen.length)}`}
@@ -299,7 +330,7 @@ export function NeedsPage() {
           <p class="px-needs__note">
             Your permission is recorded in each item's history. Undo stays open for 5 s.
           </p>
-        </Confirm>
+        </mod.Confirm>
       )}
       <ToastHost>
         {note && (
