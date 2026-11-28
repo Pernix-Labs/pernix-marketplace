@@ -41,7 +41,7 @@ export type FormValues = {
   skips: Stage[];
   reason: string;
   autoApprove: DocKind[];
-  autoMerge: boolean;
+  autoMerge: boolean | null;
   relatesTo: string[];
 };
 /** A select row; `disabled` rows are the "No project" group (DS19). */
@@ -116,7 +116,7 @@ export function defaults(
     skips: [],
     reason: "",
     autoApprove: ["requirements", "design", "tasks"],
-    autoMerge: false,
+    autoMerge: null,
     relatesTo: fromId === null ? [] : [fromId],
   };
 }
@@ -135,10 +135,10 @@ export function createPlan(v: FormValues): CreateItem {
     model: v.model || null,
     effort: v.effort || null,
     autoApprove: spec ? v.autoApprove : null,
-    autoMerge: spec && v.autoMerge,
     relatesTo: v.relatesTo,
     quote: null,
   };
+  if (spec && v.autoMerge !== null) body.autoMerge = v.autoMerge;
   if (v.deps.length > 0) body.deps = v.deps.map(({ target, until }) => ({ target, until }));
   if (v.skips.length > 0) {
     body.skips = v.skips;
@@ -161,7 +161,8 @@ export function fromView(v: ItemView): FormValues {
     skips: [...v.skips],
     reason: "",
     autoApprove: [...v.autoApprove],
-    autoMerge: v.autoMerge,
+    // Older daemon sends no setting: its resolved value is the item's own.
+    autoMerge: v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
     relatesTo: [...v.relatesTo],
   };
 }

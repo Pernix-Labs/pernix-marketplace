@@ -5,7 +5,6 @@ import { item } from "../../e2e/fake/fixtures";
 import type { Applied, ItemView } from "../api";
 import { Button } from "../ui/Button";
 import { Menu } from "../ui/Menu";
-import { Toggle } from "../ui/Toggle";
 import { toastStore } from "../ui/toasts";
 
 type Busy = { approve: boolean; merge: boolean };
@@ -44,8 +43,8 @@ vi.mock("../client/routes", async (orig) => ({
   },
 }));
 
-const { Details } = await import("./Details");
-const { AutoApprove, changed, save, FAILED } = await import("./approvals");
+const { Details, mergeText } = await import("./Details");
+const { AutoApprove, AutoMerge, changed, save, FAILED } = await import("./approvals");
 
 const ID = "it_0123456789";
 const v = (o: Partial<ItemView> = {}): ItemView => ({
@@ -75,6 +74,13 @@ function find(n: unknown, type: unknown): VNode<Record<string, never>> | null {
   }
   return null;
 }
+function findAll(n: unknown, type: unknown, out: VNode[] = []): VNode[] {
+  if (!n || typeof n !== "object") return out;
+  const node = n as VNode<{ children?: unknown }>;
+  if (node.type === type) out.push(node);
+  for (const c of toChildArray(node.props?.children as never)) findAll(c, type, out);
+  return out;
+}
 const panel = (view: ItemView, set = () => {}, fresh = async () => null) => {
   const frag = Details({ view, system: null, set, fresh }) as VNode<{ children: VNode[] }>;
   const a = frag.props.children[1] as VNode<Record<string, unknown>>;
@@ -91,12 +97,17 @@ beforeEach(() => {
 });
 
 describe("rows per type and state", () => {
-  test("Spec, writable: Auto Approve button in DocKind order and Auto Merge switch", () => {
+  test("Spec, writable: Auto Approve and Auto Merge menu buttons", () => {
     const s = html(<Details view={v()} system={null} />);
-    expect(s).toContain('aria-haspopup="menu"');
+    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Requirements, Design</button>");
-    expect(s).toContain('role="switch"');
-    expect(s).toContain('aria-checked="false"');
+    expect(s).toContain(">Off</button>");
+  });
+  test("Spec set to Use default: button names what the default resolves to", () => {
+    const view = v({ autoMerge: true, autoMergeSetting: { own: null, default: true } });
+    expect(html(<Details view={view} system={null} />)).toContain(
+      ">Use default (currently On)</button>",
+    );
   });
   test("Spec, empty set: None", () => {
     expect(html(<Details view={v({ autoApprove: [] })} system={null} />)).toContain(
@@ -106,11 +117,12 @@ describe("rows per type and state", () => {
   test("mobile opens a dialog", () => {
     expect(html(<Details view={v()} system={null} mobile />)).toContain('aria-haspopup="dialog"');
   });
-  test("One-Off: Auto Merge only", () => {
+  test("One-Off: Auto Merge as plain text, no control (R5.4)", () => {
     const s = html(<Details view={v({ type: "one-off" })} system={null} />);
     expect(s).toContain("Approvals");
     expect(s).not.toContain("Auto Approve");
-    expect(s).toContain('role="switch"');
+    expect(s).not.toContain("<button");
+    expect(s).toContain(">Off<");
   });
   for (const [name, o] of [
     ["Done", { status: "done" }],
@@ -120,11 +132,16 @@ describe("rows per type and state", () => {
     test(`${name}: plain rows`, () => {
       const s = html(<Details view={v({ ...o, autoMerge: true })} system={null} />);
       expect(s).not.toContain("<button");
-      expect(s).not.toContain('role="switch"');
       expect(s).toContain("Requirements, Design");
       expect(s).toContain(">On<");
     });
-  test("every Approvals row is a dt/dd pair, the Auto Merge switch too", () => {
+  test("read-only Use default: plain text with the resolved default (R5.2)", () => {
+    const view = v({ writable: false, autoMergeSetting: { own: null, default: false } });
+    const s = html(<Details view={view} system={null} />);
+    expect(s).not.toContain("<button");
+    expect(s).toContain(">Use default (currently Off)<");
+  });
+  test("every Approvals row is a dt/dd pair, the Auto Merge button too", () => {
     for (const view of [v(), v({ type: "one-off" }), v({ status: "done" })]) {
       const s = html(<Details view={view} system={null} />);
       const dl = s.slice(s.lastIndexOf("<dl"), s.lastIndexOf("</dl>"));
@@ -139,6 +156,71 @@ describe("rows per type and state", () => {
     const s = html(<Details view={v()} system={null} />);
     expect(s.match(/disabled/g)?.length).toBe(2);
     expect(s).toContain('title="Reconnect to send."');
+  });
+});
+
+describe("mergeText", () => {
+  const s = (own: boolean | null, d: boolean) => v({ autoMergeSetting: { own, default: d } });
+  test("own On and Off ignore the default", () => {
+    expect(mergeText(s(true, false))).toBe("On");
+    expect(mergeText(s(false, true))).toBe("Off");
+  });
+  test("Use default names the resolved default", () => {
+    expect(mergeText(s(null, true))).toBe("Use default (currently On)");
+    expect(mergeText(s(null, false))).toBe("Use default (currently Off)");
+  });
+  test("older daemon without autoMergeSetting: resolved autoMerge", () => {
+    expect(mergeText(v({ autoMerge: true }))).toBe("On");
+    expect(mergeText(v({ autoMerge: false }))).toBe("Off");
+  });
+});
+
+describe("Auto Merge menu", () => {
+  const view = v({ autoMergeSetting: { own: false, default: true } });
+  const menu = (onClose: (on?: boolean | null) => void) =>
+    AutoMerge({
+      view,
+      mobile: false,
+      opener: { current: null },
+      closer: { current: null },
+      onClose,
+    }) as VNode<{
+      onClose(): void;
+      groups: { items: { label: string; checked: boolean; onSelect(): void }[] }[];
+    }>;
+  test("three radio rows, own value checked", () => {
+    const s = html(
+      <AutoMerge
+        view={view}
+        mobile={false}
+        opener={{ current: null }}
+        closer={{ current: null }}
+        onClose={() => {}}
+      />,
+    );
+    expect(s.match(/role="menuitemradio"/g)?.length).toBe(3);
+    expect(s).toContain("Use default (currently On)");
+    const m = menu(() => {});
+    expect(m.props.groups[0].items.map((i) => i.checked)).toEqual([false, true, false]);
+  });
+  for (const [row, on] of [
+    [0, true],
+    [2, null],
+  ] as const)
+    test(`row ${row} closes with ${on}`, () => {
+      const got: unknown[] = [];
+      const m = menu((x) => got.push(x));
+      m.props.groups[0].items[row].onSelect();
+      m.props.onClose();
+      expect(got).toEqual([on]);
+    });
+  test("choosing the current value or Escape sends nothing", () => {
+    const got: unknown[] = [];
+    menu((x) => got.push(x)).props.onClose();
+    const m = menu((x) => got.push(x));
+    m.props.groups[0].items[1].onSelect();
+    m.props.onClose();
+    expect(got).toEqual([undefined, undefined]);
   });
 });
 
@@ -179,53 +261,56 @@ describe("Auto Approve set", () => {
 });
 
 describe("sends", () => {
-  test("Toggle: busy, then the daemon's value from Applied.itemView", async () => {
-    const daemon = v({ autoMerge: true });
-    H.reply = ok(daemon);
-    const set = vi.fn();
-    const toggle = find(panel(v(), set), Toggle) as unknown as VNode<{
-      onChange(c: boolean): void;
-    }>;
-    toggle.props.onChange(true);
-    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
-    expect(H.sent[0].body).toEqual({ kind: "set-auto-merge", on: true });
-    await vi.waitFor(() => expect(set).toHaveBeenCalledWith(daemon, []));
-    expect(H.busy.merge).toBe(false);
-  });
-  test("Toggle: a 200 with itemView null re-reads the item with fresh()", async () => {
+  const merge = async (on: boolean | null, set = vi.fn(), fresh = vi.fn(async () => null)) => {
+    H.next = [await import("./approvals"), "merge"];
+    const p = panel(v(), set, fresh);
+    const a = find(p, AutoMerge) as unknown as VNode<Parameters<typeof AutoMerge>[0]>;
+    a.props.onClose(on);
+  };
+  for (const on of [true, false, null])
+    test(`Auto Merge menu sends set-auto-merge on: ${on}, then the daemon's view`, async () => {
+      const daemon = v({ autoMerge: true });
+      H.reply = ok(daemon);
+      const set = vi.fn();
+      await merge(on, set);
+      await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+      expect(H.sent[0].body).toEqual({ kind: "set-auto-merge", on });
+      await vi.waitFor(() => expect(set).toHaveBeenCalledWith(daemon, []));
+      expect(H.busy.merge).toBe(false);
+    });
+  test("Auto Merge: a 200 with itemView null re-reads the item with fresh()", async () => {
     H.reply = ok(null);
     const set = vi.fn();
     const fresh = vi.fn(async () => null);
-    const toggle = find(panel(v(), set, fresh), Toggle) as unknown as VNode<{
-      onChange(c: boolean): void;
-    }>;
-    toggle.props.onChange(true);
+    await merge(true, set, fresh);
     await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
     expect(set).not.toHaveBeenCalled();
+  });
+  test("Auto Merge: closing with nothing chosen sends nothing", async () => {
+    await merge(undefined as never);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(H.sent).toHaveLength(0);
   });
   test("while busy the view's value stays and the trigger is aria-busy", () => {
     H.busy = { approve: true, merge: true };
     const s = html(<Details view={v()} system={null} />);
     expect(s.match(/aria-busy="true"/g)?.length).toBe(2);
-    expect(s).toContain('aria-checked="false"');
+    expect(s).toContain(">Off</button>");
     expect(s).toContain(">Requirements, Design</button>");
     // Focusable while busy so overlay focus restore lands on the trigger (R14.4).
     expect(s).not.toMatch(/ disabled/);
-    expect(s).toContain('aria-disabled="true"');
-    expect(s).toContain('aria-readonly="true"');
+    expect(s.match(/aria-disabled="true"/g)?.length).toBe(2);
   });
   test("while busy activation is ignored", async () => {
     H.busy = { approve: true, merge: true };
-    const p = panel(v());
-    (find(p, Button) as unknown as VNode<{ onClick(): void }>).props.onClick();
-    const t = find(p, Toggle) as unknown as VNode<Parameters<typeof Toggle>[0]>;
-    (find(Toggle(t.props), "button") as unknown as VNode<{ onClick(): void }>).props.onClick();
+    for (const b of findAll(panel(v()), Button))
+      (b as unknown as VNode<{ onClick(): void }>).props.onClick();
     await new Promise((r) => setTimeout(r, 10));
     expect(H.sent).toHaveLength(0);
   });
   test("closing the menu via its trigger sends the changed set", async () => {
     H.reply = ok(v());
-    H.next = [await import("./approvals"), true];
+    H.next = [await import("./approvals"), "approve"];
     const p = panel(v());
     const a = find(p, AutoApprove) as unknown as VNode<Parameters<typeof AutoApprove>[0]>;
     const menu = AutoApprove(a.props) as VNode<{ groups: { items: { onSelect(): void }[] }[] }>;

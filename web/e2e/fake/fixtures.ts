@@ -7,6 +7,7 @@ import type {
   AssigneeView,
   AssignmentView,
   AttachmentView,
+  AutoMergeDefault,
   BlobInfo,
   Board,
   BoardEntry,
@@ -758,6 +759,7 @@ export const capped = (status: Status = "code-review"): ItemView => {
 export const spec: ItemView = {
   ...item(SPEC),
   type: "spec",
+  autoMergeSetting: { own: null, default: false },
   status: "specifying",
   title: "Spec fixture",
   docs: [
@@ -906,6 +908,16 @@ export const renderedOf: Record<string, Rendered> = Object.fromEntries(
 lines.attachments.forEach((a, i) => {
   renderedOf[`${LINES}/${a.id}`] = LINE_DOCS[i][1];
 });
+
+export const autoMergeDefault: AutoMergeDefault = { on: false };
+export const autoMergeHumanOnly = {
+  status: 403,
+  body: {
+    kind: "rule",
+    detail: { rule: { "human-only": { action: "set-auto-merge" } } },
+    message: "only the human may perform SetAutoMerge",
+  } satisfies ApiError,
+};
 
 export type RestoreRefusal =
   | "human-only"

@@ -52,7 +52,6 @@ const { ItemPage } = await import("./ItemPage");
 const { ItemRoute } = await import("./lazy");
 const { prefetch } = await import("../board/drag");
 const { prefetchForm } = await import("../form/lazy");
-const { Toggle } = await import("../ui/Toggle");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -686,12 +685,12 @@ describe("page states", () => {
 });
 
 describe("approvals", () => {
-  test("ItemPage Toggle: a 200 with itemView null re-reads the item with fresh()", async () => {
+  test("ItemPage hands Details useItem's fresh(), the re-read for a 200 with itemView null", async () => {
     state.view = v({ writable: true, status: "planned" });
-    let toggle: { onChange(c: boolean): void } | undefined;
+    let details: { fresh?(): Promise<unknown> } | undefined;
     const prev = options.vnode;
     options.vnode = (n) => {
-      if (n.type === Toggle) toggle = n.props as unknown as typeof toggle;
+      if (n.type === Details) details = n.props as unknown as typeof details;
       prev?.(n);
     };
     try {
@@ -699,8 +698,8 @@ describe("approvals", () => {
     } finally {
       options.vnode = prev;
     }
-    toggle?.onChange(true);
-    await vi.waitFor(() => expect(fresh).toHaveBeenCalledTimes(1));
+    await details?.fresh?.();
+    expect(fresh).toHaveBeenCalledTimes(1);
   });
 });
 

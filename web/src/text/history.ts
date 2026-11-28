@@ -124,7 +124,10 @@ export function opText(op: Op, item: ItemView): string {
   if ("dependency-removed" in op) return `Dependency on ${op["dependency-removed"].target} removed`;
   if ("skips" in op) return `Skips: ${list(op.skips.to.map(stageLabel))}${why(op.skips.reason)}`;
   if ("auto-approve" in op) return `Auto Approve: ${list(op["auto-approve"].to.map(docLabel))}`;
-  if ("auto-merge" in op) return `Auto Merge ${op["auto-merge"].to ? "on" : "off"}`;
+  if ("auto-merge" in op) {
+    const to = op["auto-merge"].to;
+    return to === null ? "Auto Merge set to Use default" : `Auto Merge ${to ? "on" : "off"}`;
+  }
   if ("attachment-added" in op) {
     const id = op["attachment-added"];
     return `Added ${item.attachments.find((a) => a.id === id)?.name ?? id}`;

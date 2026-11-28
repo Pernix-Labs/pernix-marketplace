@@ -222,14 +222,23 @@ test.describe("item form", () => {
     await expect(oneOff).toBeChecked();
   });
 
-  test("Auto Merge is a switch toggled by Space", async ({ fake, page }) => {
+  test("Auto Merge is a radio group moved by arrow keys, Use default checked", async ({
+    fake,
+    page,
+  }) => {
     await open(page, fake);
     await page.getByRole("radio", { name: "Spec" }).check();
-    const merge = page.getByRole("switch", { name: "Auto Merge" });
-    await expect(merge).toHaveAttribute("aria-checked", "false");
-    await merge.focus();
-    await page.keyboard.press(" ");
-    await expect(merge).toHaveAttribute("aria-checked", "true");
+    const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
+    const use = merge.getByRole("radio", { name: "Use default (currently Off)" });
+    const off = merge.getByRole("radio", { name: "Off", exact: true });
+    await expect(use).toBeChecked();
+    await use.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(off).toBeFocused();
+    await expect(off).toBeChecked();
+    await page.keyboard.press("ArrowRight");
+    await expect(use).toBeFocused();
+    await expect(use).toBeChecked();
   });
 
   test("Escape closes a Select and the Deps picker, focus returns to the trigger", async ({

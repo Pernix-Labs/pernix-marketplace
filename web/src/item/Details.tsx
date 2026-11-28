@@ -9,7 +9,6 @@ import { RECONNECT } from "../threads/title";
 import { Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
-import { Toggle } from "../ui/Toggle";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
@@ -31,6 +30,13 @@ export function createdText(v: ItemView): string {
   return at === undefined ? by : `${by} · ${dayTimeText(at)}`;
 }
 
+export function mergeText(v: ItemView): string {
+  const s = v.autoMergeSetting;
+  const on = (b: boolean) => (b ? "On" : "Off");
+  if (!s) return on(v.autoMerge);
+  return s.own === null ? `Use default (currently ${on(s.default)})` : on(s.own);
+}
+
 type Mod = typeof import("./approvals");
 
 /** DS6: rows are plain until writable and live; the first gesture loads `./approvals`. Not optimistic (DV8). */
@@ -47,10 +53,11 @@ function Approvals({
 }) {
   const { writable } = useLive();
   const [mod, setMod] = useState<Mod | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"approve" | "merge" | null>(null);
   const [busy, setBusy] = useState({ approve: false, merge: false });
   const [lost, setLost] = useState<(() => void) | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const mergeOpener = useRef<HTMLButtonElement>(null);
   const closer = useRef<(() => void) | null>(null);
   const size = mobile ? "touch" : "sm";
   const approve =
@@ -78,6 +85,12 @@ function Approvals({
     else if (a) void fresh?.();
   };
   const off = writable ? undefined : RECONNECT;
+  // Busy stays focusable (not `disabled`) so the overlay's focus restore lands on the trigger.
+  const toggle = (k: "approve" | "merge") => {
+    if (busy[k]) return;
+    if (open) closer.current?.();
+    else gesture(() => setOpen(k));
+  };
   return (
     <Panel title="Approvals">
       <dl class="px-kvs">
@@ -90,30 +103,25 @@ function Approvals({
                   variant="secondary"
                   size={size}
                   aria-haspopup={mobile ? "dialog" : "menu"}
-                  aria-expanded={open}
+                  aria-expanded={open === "approve"}
                   aria-busy={busy.approve}
                   aria-disabled={busy.approve || undefined}
                   disabled={!writable}
                   title={off}
                   onPointerEnter={approvals.prefetch}
                   onFocus={approvals.prefetch}
-                  onClick={() => {
-                    // Busy stays focusable (not `disabled`) so the overlay's focus restore lands here.
-                    if (busy.approve) return;
-                    if (open) closer.current?.();
-                    else gesture(() => setOpen(true));
-                  }}
+                  onClick={() => toggle("approve")}
                 >
                   {approve}
                 </Button>
-                {open && mod && (
+                {open === "approve" && mod && (
                   <mod.AutoApprove
                     view={v}
                     mobile={mobile}
                     opener={opener}
                     closer={closer}
                     onClose={(s) => {
-                      setOpen(false);
+                      setOpen(null);
                       if (s) void send(mod, "approve", { kind: "set-auto-approve", set: s });
                     }}
                   />
@@ -123,24 +131,41 @@ function Approvals({
           ) : (
             <Kv k="Auto Approve">{approve}</Kv>
           ))}
-        {edit ? (
-          <div aria-busy={busy.merge} title={off}>
-            <dt class="px-sr-only">Auto Merge</dt>
-            <dd class="px-kv__val">
-              <Toggle
-                label="Auto Merge"
-                size={mobile ? "touch" : "md"}
-                checked={v.autoMerge}
+        {edit && v.type === "spec" ? (
+          <Kv k="Auto Merge">
+            <span class="px-approvals__anchor">
+              <Button
+                ref={mergeOpener}
+                variant="secondary"
+                size={size}
+                aria-haspopup={mobile ? "dialog" : "menu"}
+                aria-expanded={open === "merge"}
+                aria-busy={busy.merge}
+                aria-disabled={busy.merge || undefined}
                 disabled={!writable}
-                readOnly={busy.merge}
-                onChange={() =>
-                  gesture((m) => send(m, "merge", { kind: "set-auto-merge", on: !v.autoMerge }))
-                }
-              />
-            </dd>
-          </div>
+                title={off}
+                onPointerEnter={approvals.prefetch}
+                onFocus={approvals.prefetch}
+                onClick={() => toggle("merge")}
+              >
+                {mergeText(v)}
+              </Button>
+              {open === "merge" && mod && (
+                <mod.AutoMerge
+                  view={v}
+                  mobile={mobile}
+                  opener={mergeOpener}
+                  closer={closer}
+                  onClose={(on) => {
+                    setOpen(null);
+                    if (on !== undefined) void send(mod, "merge", { kind: "set-auto-merge", on });
+                  }}
+                />
+              )}
+            </span>
+          </Kv>
         ) : (
-          <Kv k="Auto Merge">{v.autoMerge ? "On" : "Off"}</Kv>
+          <Kv k="Auto Merge">{mergeText(v)}</Kv>
         )}
       </dl>
       {lost && (
