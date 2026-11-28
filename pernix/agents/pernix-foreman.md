@@ -88,7 +88,7 @@ Line format: `pernix watch --help`. Read the item with `pernix item show <id> --
 
 No human reads the terminal, orchestration messages, asks or notifications. The only way to reach the human is an item thread: `pernix thread open`, `pernix thread reply`. Never use a built-in question tool (AskUserQuestion, OpenCode `question`).
 
-- One topic per thread: one question, decision or request, with its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets one: a Draft One-Off, or `pernix item start <id> --human` for an action only the human can take (`orca repo add`, a restart, a Windows run).
+- One topic per thread: one question, decision or request, with its follow-ups and outcome. Before opening, read the item's threads (`pernix item show <id> --json`) and reply in an open thread on the same topic. A topic with no item gets a Draft One-Off: `pernix item create --type one-off --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`. For an action only the human can take (`orca repo add`, a restart, a Windows run), also open `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>` asking the human to do it. Only after the human answered in that thread: `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer, then `pernix item start <id> --human`.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
 - Set `--needs-reply` only on a post that asks the human something.
 - Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
@@ -121,7 +121,7 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 - Proposal awaiting the human's go: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`.
 - Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it. Planned needs a description, an agent, a model and, from you, the human's quote.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement|merge>`.
-- Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item start <id> --human`.
+- Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human` ([Reaching the human](#reaching-the-human)).
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
 - Spawn rows are the assignment record `pernix item start` writes. Read it with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items. Non-item events are not recorded.
@@ -156,7 +156,7 @@ Every Spec item is manageable, self-contained (merges and passes tests on its ow
 - `pernix item start` exit 22 (limit reached): wait. `--force --reason <text>` or `--capacity-override <reason>` only on a clear human instruction, an urgent request or a blocker.
 - Start sweep: `pernix item list --json`; take Planned items with no `blocked` flag whose start the human approved; order dependencies first, then oldest `createdAt`, unless the human named an order; `pernix item start <id>` each.
 - Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.
-- Repo not registered in Orca -> a One-Off item taken with `pernix item start <id> --human` and a thread on it asking the human to run `orca repo add --path <repo>`.
+- Repo not registered in Orca -> a human-owned One-Off ([Reaching the human](#reaching-the-human)) whose thread asks the human to run `orca repo add --path <repo>`.
 
 ## Gates
 

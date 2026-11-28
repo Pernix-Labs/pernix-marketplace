@@ -300,7 +300,7 @@ test('no plan, registry, log, held or old script names', () => {
 
 test('plan concepts mapped to board forms', () => {
   has(section(F, 'Board state'), "Proposal awaiting the human's go: `pernix item create", '--status draft`', 'Human-asked work: `pernix item create', '--status planned --quote "<verbatim>"`', 'Planned plus `pernix item dep add <id> <target> --until <start|implement|merge>`',
-    'Dispatched = started item', 'Candidate = Draft item', 'Human-owned = `pernix item start <id> --human`', '`pernix item ruling <id> --quote "<verbatim>"`', 'Thread field = item thread')
+    'Dispatched = started item', 'Candidate = Draft item', 'Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`', '`pernix item ruling <id> --quote "<verbatim>"`', 'Thread field = item thread')
 })
 
 test('registry rows are assignment records', () => {
@@ -965,6 +965,10 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item move <x> --to done', 'pr'],
   ['F', 'FM', 'item skips', 'planned'],
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x>', 'planned'],
+  // Human-owned One-Off (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
+  ['F', 'FM', 'item create --type one-off --title <x> --project <x> --repo <x> --description-file <x> --agent <x> --model <x> --status draft', 'new'],
+  ['F', 'FM', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'draft'],
+  ['F', '!FM', 'item start <x> --human', 'draft', 'in-progress'],
   ['F', 'FM', 'thread reply <x> <x> --body-file <x> --key <x>', 'planned'],
   ['F', 'FM', 'thread resolve <x> <x>', 'planned'],
   // Named under Never: the rules refuse the foreman.
@@ -1017,7 +1021,14 @@ test('role table: each command allowed for its role and status', () => {
     if (move) {
       const to = startTo ?? cmd.match(/--(?:to|status) (\S+)/)[1]
       const from = at === 'new' ? [] : [at]
-      const row = rows.find((r) => (from.length === 0 ? r.from.length === 0 : r.from.includes(at)) && r.to.includes(to))
+      const match = (r) => (from.length === 0 ? r.from.length === 0 : r.from.includes(at)) && r.to.includes(to)
+      if (role.startsWith('!')) {
+        // Refused: no row lets the role make this move, a RuleError the CLI exits 10 on.
+        assert.ok(!rows.some((r) => match(r) && r.actors.includes(role.slice(1))), `${label}: a row allows ${role.slice(1)}`)
+        assert.match(read('crates/pernix-cli/src/exit.rs'), /ErrorKind::Rule => 10,/)
+        continue
+      }
+      const row = rows.find(match)
       assert.ok(row, `${label}: no transition ${at} -> ${to}`)
       assert.ok(row.actors.includes(role), `${label}: ${row.id} allows ${row.actors.join('|')}`)
       const need = { HumanQuote: '--quote', AgentSet: '--agent', ModelSet: '--model', Reason: '--reason', SupersededBy: '--superseded-by' }
@@ -1041,6 +1052,17 @@ test('role table: each command allowed for its role and status', () => {
       assert.ok(allowed.includes(at), `${label}: runs only in ${allowed.join('|')}`)
     }
   }
+})
+
+test('human-owned one-off starts only after the quoted move to planned', () => {
+  const move = 'pernix item move <id> --to planned --quote "<verbatim>"'
+  const bullets = F.split(/\n(?=- |\d+\. |\n)/).filter((b) => b.includes('pernix item start <id> --human'))
+  assert.ok(bullets.length > 0)
+  for (const b of bullets) {
+    const at = b.indexOf(move)
+    assert.ok(at >= 0 && at < b.indexOf('pernix item start <id> --human'), `--human start before the quoted move: ${b}`)
+  }
+  has(section(F, 'Reaching the human'), '--status draft', '--needs-reply --key <k>', 'after the human answered in that thread')
 })
 
 test('role table covers every state-changing command', () => {
