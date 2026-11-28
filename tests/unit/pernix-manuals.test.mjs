@@ -818,6 +818,19 @@ test('reviewer and QA agents move the item', () => {
   inOrder(close, '`gh pr create`', '`pernix item move <id> --to code-review`')
 })
 
+// G4: a case-review changes-requested keeps phase Cases and a fail:case run resets to it; the case author is refused next.
+test('QA still in phase cases gets a new case author, then a second agent', () => {
+  const qa = RULES_SRC('qa.rs')
+  assert.match(qa, /if verdict == Verdict::Pass \{\s*item\.qa\.phase = QaPhase::Execution;/)
+  assert.match(qa, /\} else if case \{\s*qa\.phase = QaPhase::Cases;/)
+  assert.match(qa, /independent\(item, by, false, Action::RecordQaCases\)/)
+  for (const a of ['RecordCaseReview', 'RecordRun']) assert.match(qa, new RegExp(`independent\\(item, by, true, Action::${a}\\)`))
+  assert.match(RULES_SRC('review.rs'), /if vs_author && item\.qa\.case_author\.is_some_and\(is_me\)/)
+  assert.match(read('crates/pernix-model/src/qa.rs'), /rename_all = "kebab-case"\)\]\s*pub enum QaPhase \{\s*#\[default\]\s*Cases,/)
+  const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
+  inOrder(step7, 'Item still in QA with `qa.phase` `cases`', 'a new case-author task', '`pernix qa cases`', 'findings verbatim', 'then a second-agent task as in step 6')
+})
+
 test('in progress before materialize', () => {
   inOrder(section(C, 'Watch lines').match(/^- `doc`.*$/m)[0], '`pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
   inOrder(section(C, 'Spec phases'), 'On approval of `tasks`: `pernix item move <id> --to in-progress`', '`pernix spec materialize <id>`')
