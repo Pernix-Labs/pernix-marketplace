@@ -65,3 +65,7 @@ run: run_c33b6d6c2365
 - 2026-11-28T08:57:03Z note — PR #35 opened; asking foreman for evidence slot
 - 2026-11-28T08:57:26Z note — evidence slot granted (msg_dcd11fb23287): merge origin/main, rerun gate, push, evidence on that head
 - 2026-11-28T08:59:24Z note — merged origin/main (268f245); gate on merged head: 339 tests, 338 pass, 1 skip, sh -n ok, build --check clean
+- 2026-11-28T08:59:57Z note — pushed 0563d86; evidence worker dispatched (ctx_c973312f5fb0) on that head
+- 2026-11-28T10:06:57Z note — evidence f514858 on 0563d86: all green except Linux check step 1: agy guard timeout row gets extra 'Terminated' stderr line under dash (E1); fix worker next
+- 2026-11-28T10:07:19Z note — E1 fix worker dispatched (ctx_4ef3d79b20c3)
+- 2026-11-28T10:17:24Z note — E1 fixed f206e3a (wait 2>/dev/null in agy run_capture), merged
