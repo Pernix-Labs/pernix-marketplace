@@ -19,3 +19,58 @@ run: run_4e43f4142d17
 - 2026-11-28T01:00:20Z note — tasks.md review: C objections (shared target dir: task 4 after 3, conditional cargo clean) -> A revision task task_92aa0992ddec
 - 2026-11-28T01:01:28Z gate — ask gate_1410be572d83 on task_92aa0992ddec (status completed): tasks.md approval
 - 2026-11-28T01:01:52Z gate — tasks.md approve (foreman msg_e8e388a8e086): condition T2 and T3 never use cargo together; C choice (record-only): T2 runs alone after T1, T3 dispatched only after T2 is disposed
+- 2026-11-28T01:01:57Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_4e43f4142d17/dag-map.json)
+- 2026-11-28T01:02:13Z note — impl 1 dispatched ctx_88f10c54e594 (worktree spec-1-2)
+- 2026-11-28T01:13:52Z worker_done — coord 1, sha 0486525, verify.rs, rules docs.rs, build.rs unchanged (existing arms refuse migrated); CLI refusal asserted in existing via_follows_the_claim
+- 2026-11-28T01:13:52Z verify-minted — coord 1 round 1, task task_1d2f69ee6c75
+- 2026-11-28T01:14:20Z note — impl-done 1 sha 0486525 merged (47a1aaa), worktree removed; verify 1 dispatched ctx_1d746b114356. Verifiers share CARGO_TARGET_DIR and clean routinely (identical artifact hashes across worktrees), so C runs one cargo-using worker at a time: T2 held until verify 1 is disposed
+- 2026-11-28T01:21:20Z verdict — coord 1 APPROVE
+- 2026-11-28T01:21:32Z note — verify 1 APPROVE; impl 2 dispatched ctx_a3dcbe942d1f (worktree spec-2, base avataraps/spec-migrate)
+- 2026-11-28T01:24:39Z worker_done — coord 2, sha 1d9b495, size entry 40041->40038, total 115148->115232; 10 route/group caps raised by measured remainder (closeout logs); pnpm 12.18.0 per packageManager
+- 2026-11-28T01:24:39Z verify-minted — coord 2 round 1, task task_34d5fdd7e815
+- 2026-11-28T01:24:47Z note — impl-done 2 sha 1d9b495 merged, worktree removed; verify 2 dispatched; T3 held until verify 2 disposed (one cargo user at a time)
+- 2026-11-28T01:27:22Z verdict — coord 2 APPROVE
+- 2026-11-28T01:27:27Z note — verify 2 APPROVE (1179 web tests; ts gate needs --features ts; pnpm 12.18.0 cached); impl 3 dispatched (worktree spec-3)
+- 2026-11-28T01:42:08Z note — T3 question msg_53f810124cb6: parity clap_leaves_match_forms red until T5 adds Cmd::Migrate; C ruled O1 (known red between tasks, no stub or exemption)
+- 2026-11-28T01:42:46Z worker_done — coord 3, sha b540acf, Known red: parity clap_leaves_match_forms (C ruling O1, task 5 fixes). C concern for verifier: Created quote is capped at 8192 B by the store and lists every run-time event, so a spec dir with many attached files fails the write on every run; treat as a change request unless the quote is provably bounded (e.g. summarize run-time events by op with counts) with a many-files test.
+- 2026-11-28T01:42:47Z verify-minted — coord 3 round 1, task task_2913b406f1a6
+- 2026-11-28T01:42:54Z note — impl-done 3 sha b540acf merged, worktree removed; verify 3 dispatched; T4 held until verify 3 disposed
+- 2026-11-28T01:52:42Z rework-minted — coord 3 round 1, task task_ca6f4661d9be
+- 2026-11-28T01:52:51Z note — verify 3 REJECT (unbounded Created/Status quote vs 8192 B read cap; many-files test); rework 1 dispatched (worktree spec-3-rework1)
+- 2026-11-28T02:01:43Z worker_done — coord 3, sha a99da46, Rework 1 for prior REJECT (quote bound + many-files test). Known red: parity clap_leaves_match_forms (C ruling O1). Nit (b) Unavailable(repo) test not added.
+- 2026-11-28T02:01:44Z verify-minted — coord 3 round 2, task task_34d483ef106b
+- 2026-11-28T02:01:52Z note — impl-done 3 (rework 1) sha a99da46 merged; verify 3 round 2 dispatched; T4 must keep origin '<path>:<line>' format (approval-quote dir derived from it)
+- 2026-11-28T02:11:19Z rework-minted — coord 3 round 2, task task_083ce290a1de
+- 2026-11-28T02:11:34Z note — verify 3 round 2 REJECT (title/description/file name unchecked on write); rework 2 dispatched ctx_5ac3bd13c067 with C note: sweep every read-side check
+- 2026-11-28T02:21:02Z worker_done — coord 3, sha 363603e, Rework 2: migrate::check guard (title, description, file names, agent assignee) before dry-run return; worker's sweep of read-only checks in commit body. Known red: parity clap_leaves_match_forms (C ruling O1). Nit (b) Unavailable(repo) test absent (non-blocking).
+- 2026-11-28T02:21:02Z verify-minted — coord 3 round 3, task task_1f72bd0c3699
+- 2026-11-28T02:21:10Z note — impl-done 3 (rework 2) sha 363603e merged; verify 3 round 3 dispatched
+- 2026-11-28T02:30:00Z verdict — coord 3 APPROVE
+- 2026-11-28T02:30:05Z note — verify 3 round 3 APPROVE; impl 4 dispatched ctx_5df8c13728a0 (worktree spec-4) with notes: origin format, title/description/file-name limits
+- 2026-11-28T02:31:35Z note — T4 question msg_322c6ba3cb6e: C ruled O1, pernix-store moves to [dependencies] of pernix-cli (internal, Cargo.lock unchanged) for parse_utc_seconds
+- 2026-11-28T02:41:27Z worker_done — coord 4, sha 3fcdaaa, Deviations in commit body: Cargo.toml pernix-store moved to [dependencies] (C ruling O1, Cargo.lock unchanged); titles cut to 120 never empty, 64 KiB description truncation with warn, bad file names skipped (C note after task 3 guard). Known red: parity clap_leaves_match_forms (O1, task 5). Empty fixture dir 2026-01-10-empty created by tests after copy.
+- 2026-11-28T02:41:27Z verify-minted — coord 4 round 1, task task_1323af7c4679
+- 2026-11-28T02:41:34Z note — impl-done 4 sha 3fcdaaa merged (fixture scan clean), worktree removed; verify 4 dispatched
+- 2026-11-28T02:44:54Z rework-minted — coord 4 round 1, task task_47218474177f
+- 2026-11-28T02:45:04Z note — verify 4 REJECT (DISPATCHED active lost when folded into spec dir; unreported Queue prose lines); rework 1 dispatched ctx_c3c1a7e9f02d, plus warn line nit
+- 2026-11-28T02:47:55Z worker_done — coord 4, sha 626fb07, Rework 1: both CRs + warn-line nit fixed, new fixture P8 DISPATCHED/2026-01-21-live/spec-live row. Known red: parity clap_leaves_match_forms (O1, task 5).
+- 2026-11-28T02:47:55Z verify-minted — coord 4 round 2, task task_da8c94a9e440
+- 2026-11-28T02:48:02Z note — impl-done 4 (rework 1) sha 626fb07 merged; verify 4 round 2 dispatched
+- 2026-11-28T02:50:00Z verdict — coord 4 APPROVE
+- 2026-11-28T02:50:05Z note — verify 4 round 2 APPROVE (nit: Done spec dir folded with DISPATCHED entry still active, no fixture; left for review); impl 5 dispatched ctx_fafe327c8217 with notes
+- 2026-11-28T03:10:39Z worker_done — coord 5, sha 608db2c, C CHANGE REQUEST (include it in your verdict; REJECT if not already fixed): crates/pernix-cli/tests/deps.rs normal_dependencies_are_the_allowed_set is red because task 4 moved pernix-store into pernix-cli [dependencies] on a C ruling that was wrong: cli spec R16.4 forbids linking store into pernix. Fix: move pernix-store back to [dev-dependencies] (Cargo.lock unchanged), replace pernix_store::parse_utc_seconds in crates/pernix-cli/src/migrate/specs.rs with a small local strict parser of YYYY-MM-DDTHH:MM:SSZ (no new dependency), and add a test that compares it with pernix_store::parse_utc_seconds (dev-dep) over a table of valid and invalid inputs; do not edit deps.rs ALLOWED. Deviations listed by task 5: SAME_ID is a per-Core engine seam (Core::seam_migrate_same_id) not an env var (allowed fallback); GET /seal answers not-tampered rather than match (check that this is the existing API's success value, then it is record-only).
+- 2026-11-28T03:10:39Z verify-minted — coord 5 round 1, task task_e19c77ad600d
+- 2026-11-28T03:10:39Z note — impl-done 5 sha 608db2c merged; C reversed its T4 Cargo.toml ruling (cli R16.4 forbids store in pernix); CR passed to verify 5
+- 2026-11-28T03:20:04Z rework-minted — coord 5 round 1, task task_73cbe1cfd4d4
+- 2026-11-28T03:20:16Z note — verify 5 REJECT (C dep CR: pernix-store out of CLI deps); seal not-tampered confirmed existing match-path answer (record-only); rework 1 dispatched ctx_8196bdec2e09 with nits
+- 2026-11-28T03:31:50Z worker_done — coord 5, sha d8d6a67, Rework 1 for prior REJECT: pernix-store back to dev-deps, local parser with table test, three nits. Recorded deviations: SAME_ID per-Core engine seam; seal endpoint answers not-tampered (existing match-path answer). Gate must include full cargo test -p pernix-cli and fake-gh rebuild after cleaning pernix-store.
+- 2026-11-28T03:31:50Z verify-minted — coord 5 round 2, task task_94fb44c69c88
+- 2026-11-28T03:32:01Z note — impl-done 5 (rework 1) sha d8d6a67 merged, Cargo.lock unchanged vs main; verify 5 round 2 dispatched ctx_9faca6eef053
+- 2026-11-28T03:38:50Z verdict — coord 5 APPROVE
+- 2026-11-28T03:39:04Z note — verify 5 round 2 APPROVE; closeout task 6 dispatched ctx_9e412a741303
+- 2026-11-28T03:42:07Z worker_done — coord 6, sha b41ceac
+- 2026-11-28T03:42:08Z verify-minted — coord 6 round 1, task task_78de00e3ff51
+- 2026-11-28T03:42:14Z note — impl-done 6 sha b41ceac (closeout.md); verify 6 dispatched
+- 2026-11-28T03:44:16Z verdict — coord 6 APPROVE
+- 2026-11-28T03:44:26Z note — all coords approved; closeout doc-sweep task task_e5d47f2f38c9 dispatched
+- 2026-11-28T03:45:46Z closeout — all 6 coords approved; doc sweep: no doc changes, 0 stale refs

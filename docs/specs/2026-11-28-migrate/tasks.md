@@ -1,9 +1,9 @@
 ---
 status: approved
 createdAt: 2026-11-28T00:57:08Z
-updatedAt: 2026-11-28T01:01:52Z
+updatedAt: 2026-11-28T03:45:46Z
 approvedAt: 2026-11-28T01:01:52Z
-completedAt: null
+completedAt: 2026-11-28T03:45:46Z
 ---
 
 # Tasks: Migrate (docs/specs, foreman plan.md and registry.md into Pernix items)
