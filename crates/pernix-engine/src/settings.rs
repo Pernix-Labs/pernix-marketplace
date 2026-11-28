@@ -27,9 +27,9 @@ pub struct Settings {
     pub file: Map<String, Value>,
 }
 
-/// The stored settings. A file that is not a JSON object, or has an `inProgressLimit` out of
-/// range, is renamed `.bad-<ms>` (daemon log line). A bad `autoMergeDefault` reads as absent
-/// (off), with a log line, and the file stays (R2.5, DQ1).
+/// The stored settings. A file that is not a JSON object is renamed `.bad-<ms>` (daemon log
+/// line). A bad `inProgressLimit` or `autoMergeDefault` reads as absent (daemon default), with a
+/// log line, and the file stays (R2.5, DQ1, G10).
 pub fn load(data: &DataDir, now: Millis) -> Settings {
     let path = data.0.join(FILE);
     let bytes = match fs::read(&path) {
@@ -47,18 +47,19 @@ pub fn load(data: &DataDir, now: Millis) -> Settings {
     Settings::default()
 }
 
-/// `None` = malformed file (rename).
+/// `None` = not a JSON object (rename).
 fn parse(b: &[u8]) -> Option<Settings> {
     let Value::Object(m) = serde_json::from_slice(b).ok()? else {
         return None;
     };
-    let in_progress = match m.get("inProgressLimit") {
-        None => None,
-        Some(n) => {
-            let n = u16::try_from(n.as_u64()?).ok()?;
-            Some(LIMIT_RANGE.contains(&n).then_some(n)?)
+    let in_progress = m.get("inProgressLimit").and_then(|n| {
+        let n = n.as_u64().and_then(|n| u16::try_from(n).ok());
+        let n = n.filter(|n| LIMIT_RANGE.contains(n));
+        if n.is_none() {
+            eprintln!("pernixd: settings.json inProgressLimit unreadable, using --cap");
         }
-    };
+        n
+    });
     let auto_merge = m.get("autoMergeDefault").and_then(|d| {
         serde_json::from_value(d.clone())
             .inspect_err(|_| {

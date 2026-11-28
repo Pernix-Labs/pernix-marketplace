@@ -294,6 +294,25 @@ fn auto_merge_default_off_set_and_restart() {
     assert_eq!(core.limit(), 3);
     assert!(core.auto_merge_default());
     assert_eq!(env.bad_files(), 0);
+    drop(core);
+
+    // G10: an unreadable limit reads as absent; the file and its default stay.
+    for bad in [
+        r#"{"inProgressLimit":0,"autoMergeDefault":{"on":true}}"#,
+        r#"{"inProgressLimit":100,"autoMergeDefault":{"on":true}}"#,
+        r#"{"inProgressLimit":"4","autoMergeDefault":{"on":true}}"#,
+    ] {
+        env.write_settings(bad);
+        let core = env.core();
+        assert_eq!(core.limit(), 3, "{bad}");
+        assert!(core.auto_merge_default(), "{bad}");
+        assert_eq!(
+            env.settings().as_deref(),
+            Some(bad),
+            "{bad}: file unchanged"
+        );
+        assert_eq!(env.bad_files(), 0, "{bad}");
+    }
 }
 
 /// R2.5, DQ1: a bad `autoMergeDefault` reads off and the file stays as it is; a file that

@@ -494,6 +494,14 @@ fn merge_permission_follows_resolved() {
                 let resolved = ty == ItemType::Spec && own.unwrap_or(default);
                 assert_eq!(waits, !resolved, "{ty:?} {own:?} {default}");
             }
+            // G12: an item follows the default exactly when the default changes its value.
+            let mut item = fixture(ty, Status::Pr);
+            item.auto_merge = own;
+            assert_eq!(
+                item.follows_default(),
+                item.auto_merge_resolved(true) != item.auto_merge_resolved(false),
+                "{ty:?} {own:?}"
+            );
         }
     }
 }

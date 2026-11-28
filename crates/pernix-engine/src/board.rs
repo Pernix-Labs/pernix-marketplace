@@ -8,6 +8,7 @@ use pernix_rules::matrix::Matrix;
 use pernix_rules::{Board, Summary};
 use pernix_store::{Entry, Index};
 
+#[derive(Clone, Copy)]
 pub struct IndexBoard<'a> {
     pub index: &'a Index,
     pub matrix: &'a Matrix,
