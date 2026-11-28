@@ -12,3 +12,32 @@ run: run_99f78e343847
 - 2026-11-28T11:16:49Z gate — ask gate_f30e06ed1e1f on task_80bb3f2478d3 (status completed): tasks 1-6, validate-dag OK, design AM1/AM2 amendment
 - 2026-11-28T11:17:12Z gate — tasks approve (foreman msg_e1a03d888297): foreman two-match takes first, writes foreman.md, says so in its greeting (passed to task 1 at dispatch); task 6 has no skip note: one-off and main merged before its gate, else ask foreman; assisted review (max 2 rounds) before evidence, ask 'evidence slot?' first
 - 2026-11-28T11:17:14Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_99f78e343847/dag-map.json)
+- 2026-11-28T11:17:56Z note — dispatched 1 (ctx_0d8620af4cb0, spec-1) and 2 (ctx_e32fe5cda669, spec-2); checkout path and foreman two-match ruling sent by mail
+- 2026-11-28T11:19:34Z thread-decision — th_eca0a652d6 by human "Q7 O1 clarified: review and requirement check always before ready; ready + autoMerge on -> foreman merges; else waits for human grant or merge. Default autoMerge setting (UI, null on item, item ?? default) routed to foreman as new work"
+- 2026-11-28T11:19:48Z note — Q7 merge line sent to task 1 (ctx_0d8620af4cb0); autoMerge default request routed to foreman; task 5 MERGE_LINE and task 6 Q7 tick to follow at dispatch
+- 2026-11-28T11:25:46Z worker_done — coord 1, sha 366737af89defc1bd83dcc78b6581dc4e49b020a, merge line = human Q7 ruling; greeting names multi-match; cli-forms formOf/--coord gap for task 3; D13 case-sensitive for task 5
+- 2026-11-28T11:25:47Z verify-minted — coord 1 round 1, task task_08977d093582
+- 2026-11-28T11:26:00Z note — task 1 merged (366737a), worktree removed; verify-1 dispatched. Carry to task 3: formOf stops at <id> for 'pernix spec event <id> override --coord <c>' and declaredFlags misses --coord (non-pub enum variant field). Carry to task 5: D13 absent words HOLD/DISPATCHED case-sensitive
+- 2026-11-28T11:31:20Z verdict — coord 1 APPROVE
+- 2026-11-28T11:31:34Z note — coord 1 approved; task 3 dispatched (ctx_2ad1f5626ccc) with cli-forms gap note
+- 2026-11-28T11:32:50Z worker_done — coord 2, sha ed36e49, user-invocable dropped by emitter for opencode/agy; one non-repeating G-node fail; helper gaps for task 3/5
+- 2026-11-28T11:32:51Z verify-minted — coord 2 round 1, task task_87c433aef676
+- 2026-11-28T11:33:02Z note — task 2 merged (ed36e49); verify-2 dispatched; task 3 addendum sent. Carry to task 5: trees differ only in frontmatter (user-invocable dropped for opencode/agy), compare bodies; one non-repeating G-node fail seen by task 2 worker
+- 2026-11-28T11:36:23Z verdict — coord 2 APPROVE
+- 2026-11-28T11:36:30Z note — coord 2 approved; task 4 dispatched (ctx_fd15db5536ce). Carry to task 5: both manuals replace M1 Never line 'Never start a Monitor or a background watch.' with superset NEVER_LINE; R14.3 needle check must accept it or flag
+- 2026-11-28T11:37:25Z worker_done — coord 3, sha 9da13f1f3323402c720b42ba91756933bf92b54c, formOf skips non-flag positionals before first flag; declaredFlags reads non-pub fields
+- 2026-11-28T11:37:25Z verify-minted — coord 3 round 1, task task_54e464478755
+- 2026-11-28T11:37:35Z note — task 3 merged (9da13f1); verify-3 dispatched (ctx_32c71409ce71) with formOf laxness focus
+- 2026-11-28T11:39:59Z worker_done — coord 4, sha 8d81c52ad088dd1326ec5134279a13e33dddb925, agy compaction/version steps generic
+- 2026-11-28T11:39:59Z verify-minted — coord 4 round 1, task task_410948919396
+- 2026-11-28T11:40:08Z note — task 4 merged (8d81c52); verify-4 dispatched (ctx_d3c8e7141367); agy compaction and version steps generic (no documented agy command in repo), list in closeout
+- 2026-11-28T11:40:44Z verdict — coord 3 APPROVE
+- 2026-11-28T11:40:44Z note — coord 3 approved; helper declaredFlags finds 86 flags vs 80 in M1 copy (adds coord, requests-file, wait-settle, worktrees, abandoned, from, respect-uninstall, purge; drops id, set); formOf now also accepts 'item <id> show'
+- 2026-11-28T11:41:06Z note — task 5 dispatched (ctx_e0adadef9276) with carried notes 1-7
+- 2026-11-28T11:41:13Z note — foreman: start-prompt fix PR #36 merged into main (9e28699); merge origin/main before task 6, check skill name and doorbell wording
+- 2026-11-28T11:43:19Z rework-minted — coord 4 round 1, task task_ea755f6dd888
+- 2026-11-28T11:43:31Z note — verify-4 REJECT (agy /compact and agy --version); rework dispatched (ctx_673e04c20223); task 5 told not to edit MT-MAN-3
+- 2026-11-28T11:45:59Z worker_done — coord 4, sha d9e8836, rework 1: agy /compact, agy --version
+- 2026-11-28T11:45:59Z verify-minted — coord 4 round 2, task task_ec38de1b5836
+- 2026-11-28T11:46:06Z note — rework 4 merged (d9e8836); verify-4 round 2 dispatched (ctx_f4f5560a834b)
+- 2026-11-28T11:48:49Z verdict — coord 4 APPROVE
