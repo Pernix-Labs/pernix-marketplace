@@ -489,4 +489,8 @@ test("dag-incomplete names open coords in document order, approved and removed l
     "3 of 4 DAG tasks are not approved yet.",
   );
   expect(preFailureText(f)).toBe("3 of 4 DAG tasks are not approved yet.");
+  const stale = { ...dag, coords: [coord("1", "approved")] };
+  expect(preFailureText(f, { item: { ...item("it_3f9a01c2d4"), dag: stale } })).toBe(
+    "3 of 4 DAG tasks are not approved yet.",
+  );
 });

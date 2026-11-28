@@ -866,7 +866,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
   const polite = (page: Page, text: string) =>
     page.locator('[aria-live="polite"]', { hasText: text });
-  const limitCard = (page: Page) => page.getByRole("region", { name: "In-progress limit" });
+  const limitCard = (page: Page) => page.getByRole("region", { name: "In-progress item limit" });
   // Limit's mount effect writes the current value; a fill that lands before it is lost.
   const limitTo = (page: Page, n: string) =>
     expect(async () => {
@@ -1046,7 +1046,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await limitTo(page, "8");
     await limitCard(page).getByRole("button", { name: "Set limit" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
-    await expect(polite(page, "In-progress limit set to 8.")).toHaveCount(1);
+    await expect(polite(page, "In-progress item limit set to 8.")).toHaveCount(1);
 
     fake.refuseMerge(NEEDS.merges[1], { status: 409, body: ruleError("nothing-held") });
     await VIEWS[0].go(page, fake, isMobile);
@@ -1085,7 +1085,34 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await VIEWS[0].go(page, fake, isMobile);
     await approve(page).click();
     await expect(page.getByRole("alert").filter({ hasText: "Couldn't open." })).toBeVisible();
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "7");
+    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
+    await expect(limitCard(page).getByRole("alert")).toHaveText("Couldn't open.");
     expect(errors.filter((e) => !/status of 40[03] |net::ERR_FAILED/.test(e))).toEqual([]);
+  });
+
+  test("a confirmed success moves focus to the card heading or the page h1 (R14.3, F3)", async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    await VIEWS[2].go(page, fake, isMobile);
+    await limitTo(page, "8");
+    await limitCard(page).getByRole("button", { name: "Set limit" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Set limit" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(limitCard(page).getByRole("button", { name: "Set limit" })).toBeDisabled();
+    await expect(
+      limitCard(page).getByRole("heading", { name: "In-progress item limit" }),
+    ).toBeFocused();
+
+    await VIEWS[0].go(page, fake, isMobile);
+    await approve(page).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve 3 merges" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(approve(page)).toBeDisabled();
+    await expect(page.getByRole("heading", { level: 1, name: "Needs you" })).toBeFocused();
   });
 
   test("focus returns to the trigger after a confirm or bottom sheet closes", async ({

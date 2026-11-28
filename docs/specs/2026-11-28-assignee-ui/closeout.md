@@ -4,6 +4,8 @@ Record of shipped state against [requirements.md](./requirements.md) and [design
 
 Spec branch head at closeout: `7bae0a1` (tasks 1-9 merged, coord 5 rework 1 merged). Base: main `465dbd5`. Sources: requirements.md, design.md (Testing Strategy "Requirement-to-test plan", Deviations DV1-DV11, Designed but not built, Gate rulings), [journal.md](./journal.md), `git log 465dbd5..7bae0a1`, `web/scripts/check-size.mjs` at `7bae0a1`, and the coordinator's closeout inputs (msg_4535d0f0a25a).
 
+Review round 1 rework (review-1.md F1-F30, coordinator ruling) is folded into every section below; its test names were found with `grep -nF` at the rework commit. Entry after the rework: 40819 B (section 2.1).
+
 ## 1. Requirement to test
 
 Every test name below was found with `grep -nF '<name>' <file>` at `7bae0a1`. Names built from a template literal or `test.each` are quoted by their fixed text. Paths are relative to `web/`.
@@ -16,18 +18,18 @@ Every test name below was found with `grep -nF '<name>' <file>` at `7bae0a1`. Na
 | R1.4 | `src/shell/shell.test.tsx`: "mobile=%s: each destination link prefetches its page", "NavItem wires onIntent to pointerenter and focus"; `e2e/w4-lazy.spec.ts`: " nav link prefetches its chunk once"; `src/pages/pages.test.tsx`: "prefetch loads once and swallows failure" |
 | R2.1 | `src/assign/matrix.test.ts`: "agents and models in Orca order, labels from Orca"; `e2e/pickers.spec.ts`: "read normally: Orca order, no notice, resets on agent and model change" |
 | R2.2 | `src/assign/matrix.test.ts`: "agent change resets model and effort", "model change keeps the effort only when the new model lists it", "efforts are the chosen model's list exactly, after the no-effort option", "a model without efforts offers none" |
-| R2.3 | `src/assign/matrix.test.ts`: "an agent without models is agent-only and the create body sends null model and effort"; `src/form/state.test.ts`: "agent-only agent (DS2) -> edit-agent-model with a null model, effort cleared"; `e2e/pickers.spec.ts`: "agent-only agent: model and effort fixed, create sends null" |
+| R2.3 | `src/assign/matrix.test.ts`: "an agent without models is agent-only and the create body sends null model and effort"; `src/form/state.test.ts`: "agent-only agent (DS2) -> effort cleared first, then edit-agent-model with a null model (F1)"; `e2e/pickers.spec.ts`: "agent-only agent: model and effort fixed, create sends null" |
 | R2.4 | `src/assign/matrix.test.ts`: "recommended adds the helper only: order, default and selection unchanged"; `e2e/pickers.spec.ts`: "recommended marker: in the option's name only, never preselected" |
 | R2.5 | `src/assign/matrix.test.ts`: "nothing when read from Orca normally", "each degraded source says what still works, with the daemon reason verbatim", "no output names the source mode"; `e2e/pickers.spec.ts`: "plain reason with the daemon's text, no mode name" |
 | R2.6 | `src/assign/matrix.test.ts`: "a saved value Orca no longer lists is prepended with the CL4 helper"; `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)"; `e2e/pickers.spec.ts`: "saved values Orca no longer lists stay current with CL4" |
-| R2.7 | `e2e/assign.spec.ts`: "Start card edits send edit-agent-model and edit-effort (R2.7)", "Start -> request-start; banner, busy Start and locked pickers come from the daemon's view" |
+| R2.7 | `e2e/assign.spec.ts`: "Start card edits send edit-agent-model and edit-effort (R2.7)", "Start -> request-start; banner, busy Start and locked pickers come from the daemon's view", "Start card model change clears the effort before edit-agent-model (F1)"; `src/assign/matrix.test.ts`: "model change that drops the effort: clear the effort first, then the model", "model and effort both change: clear, model, then the new effort", "no stored effort: model then effort; effort alone; nothing changed"; `src/form/state.test.ts`: "every field changed: DS5 order and contents"; `e2e/fake.spec.ts`: "edit-agent-model and edit-effort check the stored effort like matrix.rs (F1)" |
 | R2.8 | `src/form/page.test.tsx`: "before the agent list is read, Agent, Model and Effort show the saved values read-only (DS2)"; `e2e/pickers.spec.ts`: "read error: Retry, saved values read-only meanwhile, typed values kept" |
 | R3.1 | `src/item/header-actions.test.tsx`: "startAction cases", "Start is the first Primary; Move to… and Edit stay (DV8)"; `e2e/assign.spec.ts`: "Ready to start: Start first Primary, Start card with pickers and caption, empty history" |
-| R3.2 | `src/item/header-actions.test.tsx`: "Start sends request-start; network loss retries once with the same key; 200 sets the view"; `e2e/assign.spec.ts`: "Start -> request-start; banner, busy Start and locked pickers come from the daemon's view" |
+| R3.2 | `src/item/header-actions.test.tsx`: "Start sends request-start; network loss retries once with the same key; 200 sets the view"; `e2e/fake.spec.ts`: "request-start follows start.rs check_request: status and startRequest branches (F13)"; `e2e/assign.spec.ts`: "Start -> request-start; banner, busy Start and locked pickers come from the daemon's view" |
 | R3.3 | `src/item/item.test.tsx`: "start request: Info, agent · model, Cancel request", "CL7: no model names the agent only"; `src/item/header-actions.test.tsx`: "busy and disabled while a start request is set"; `e2e/assign.spec.ts`: "CL7: no model, the banner names the agent only" |
 | R3.4 | `e2e/assign.spec.ts`: "Cancel request sends cancel-start-request; the banner clears from the answer" |
-| R3.5 | `src/move/flow.test.ts`: "needs.assignee is allowed with the start hint on every targets path (DS8)", "choosing an assignee-needing target sends request-start without optimistic paint"; `src/move/needs.test.ts`: "an assignee need sends request-start and opens no dialog (DS8)"; `src/move/move.test.tsx`: "an assignee-needing target is an allowed row with the start hint (DS8)"; `e2e/drag-start.spec.ts`: " sends request-start; the card stays Planned", "Move to: the In Progress row shows the start hint and sends request-start" |
-| R3.6 | `src/item/header-actions.test.tsx`: "terminal gone: Request restart (Primary) and Drop assignment (Secondary)", "Request restart sends request-start; announces CL8"; `src/item/item.test.tsx`: "terminal gone: Error, agent name, heartbeat time, Open History", "liveness gone without the flag, and the flag without liveness, both raise it"; `e2e/assign.spec.ts`: "Terminal gone: Error banner, Request restart sends request-start", "Drop assignment opens the Move back to Planned confirm" |
+| R3.5 | `src/move/flow.test.ts`: "needs.assignee is allowed with the start hint on every targets path (DS8)", "choosing an assignee-needing target sends request-start without optimistic paint", "a failed start request says so, not a move (F22)"; `src/move/needs.test.ts`: "an assignee need sends request-start and opens no dialog (DS8)"; `src/move/move.test.tsx`: "an assignee-needing target is an allowed row with the start hint (DS8)"; `e2e/drag-start.spec.ts`: " sends request-start; the card stays Planned", "Move to: the In Progress row shows the start hint and sends request-start" |
+| R3.6 | `src/item/header-actions.test.tsx`: "startAction cases" (restart only in Specifying and In Progress, F4), "terminal gone: Request restart (Primary) and Drop assignment (Secondary)", "Request restart sends request-start; announces CL8"; `src/item/item.test.tsx`: "terminal gone: Error, agent name, heartbeat time, Open History", "liveness gone without the flag, and the flag without liveness, both raise it"; `e2e/assign.spec.ts`: "Terminal gone: Error banner, Request restart sends request-start", "Drop assignment opens the Move back to Planned confirm" |
 | R3.7 | `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)"; `src/item/header-actions.test.tsx`: "refusal: toast and announcement with the seam text, view unchanged"; `e2e/assign.spec.ts`: "nothing-held: No start request to cancel; the banner stays" |
 | R3.8 | `e2e/assign.spec.ts`: "SSE updates banner, buttons and cards without reload" |
 | R4.1 | `src/ui/atoms.test.tsx`: ": dot on the avatar and the state word for screen readers", "live unknown or absent: no dot, no state word (DV11)", "dot colours come from the design tokens"; `src/board/board.test.tsx`: "liveness dot per state on the card assignee; none when unknown or absent (R4.1)"; `e2e/board.spec.ts`: "liveness dot per state on agent cards; none for unknown (R4.1, DV11)" |
@@ -45,56 +47,56 @@ Every test name below was found with `grep -nF '<name>' <file>` at `7bae0a1`. Na
 | R7.2 | `src/system/model.test.ts`: "limitValue: 1..=99 whole numbers only (R7.2, CL17)"; `e2e/limit.spec.ts`: "field: numeric input, helper, range errors keep Set limit off (R7.2, CL15, CL17)", "D10: no PUT before confirm, old value until the 200, then the returned view" |
 | R7.3 | `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)"; `e2e/limit.spec.ts`: "refusal actor-not-allowed override reads as the limit seam text (CL18)", "refusal bad-request shows the range error under the field (R7.3)" |
 | R7.4 | `src/text/flags.test.ts`: "capacity names the in-progress limit, with count/limit when known (D5)"; `src/text/pre.test.ts`: "matrix and limit precondition texts (R12.1, R12.3)"; `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)"; `e2e/assign.spec.ts`: "CL10: a capacity-blocked Start card names the in-progress limit (R7.4)" |
-| R7.5 | `e2e/system.spec.ts`: "poll (design gate ruling): every 5 s while visible and focused; none after hide or blur; resumes on return". Gap: no test changes `inProgress` between two reads and asserts the new count/limit; the card renders each read's `SystemStatus.inProgress` (see section 7, FU5). |
+| R7.5 | `e2e/system.spec.ts`: "poll (design gate ruling): every 5 s while visible and focused; none after hide or blur; resumes on return", "R7.5: the limit card shows each read's count and limit (F11)"; `e2e/assign.spec.ts`: "CL10: the Start card caption follows each board read's count/limit (R7.5, F2, F11)" |
 | R8.1 | `src/docs/docs.test.tsx`: "Tasks record ends with the DAG count; none without dag; other docs never count"; `e2e/tasks-progress.spec.ts`: "04: Tasks record shows the DAG count and updates live on a dag event" |
 | R8.2 | `e2e/tasks-progress.spec.ts`: "04: Tasks record shows the DAG count and updates live on a dag event" |
 | R8.3 | `src/docs/docs.test.tsx`: "Tasks record ends with the DAG count; none without dag; other docs never count" |
 | R8.4 | `src/docs/docs.test.tsx`: "ticked boxes never count and the rendered markdown is unchanged" (Q5 O1: nothing added for `lost` / `escalated`; escalation surfaces as the dag-cap banner, R8.5) |
 | R8.5 | `src/text/flags.test.ts`: "dag-cap names escalated coords in document order (CL19)"; `src/item/item.test.tsx`: "dag cap: Warning naming escalated coords (CL19, CL20)"; `e2e/tasks-progress.spec.ts`: "dag-cap banner names the escalated coord with the foreman body and no override" |
-| R8.6 | `src/text/rules.test.ts`: "dag-incomplete names open coords in document order, approved and removed left out (CL21)"; `src/text/pre.test.ts`: "matrix and limit precondition texts (R12.1, R12.3)" (`dag-complete` text); `e2e/tasks-progress.spec.ts`: "move to Code Review refused with dag-incomplete names the open coords" |
+| R8.6 | `src/text/rules.test.ts`: "dag-incomplete names open coords in document order, approved and removed left out (CL21)" (a view listing no open coord falls back to the count text, F21); `src/text/pre.test.ts`: "matrix and limit precondition texts (R12.1, R12.3)" (`dag-complete` text); `e2e/tasks-progress.spec.ts`: "move to Code Review refused with dag-incomplete names the open coords" |
 | R8.7 | No test: not built (Q2 O1, DV2). See section 4. |
-| R9.1 | `src/needs/model.test.ts`: "the five waiting-human reasons", "each item once, under its oldest waiting-human reason", "groups by oldest row, rows oldest first"; `e2e/needs.spec.ts`: "10 Normal: groups oldest first, merges all selected, ages, links, no command" |
+| R9.1 | `src/needs/model.test.ts`: "the five waiting-human reasons", "each item once, under its oldest waiting-human reason", "groups by oldest row, rows oldest first", "a reason unknown at runtime has no group, so the page never indexes TITLES with it (F19)"; `e2e/needs.spec.ts`: "10 Normal: groups oldest first, merges all selected, ages, links, no command", "10 desktop table header is the shared Table header (F8)" |
 | R9.2 | `e2e/needs.spec.ts`: "10 Normal: groups oldest first, merges all selected, ages, links, no command", "10 Partial selection: unselect one, the count and header follow" |
 | R9.3 | `src/needs/bulk.test.ts`: "one grant per id, each with its own key"; `e2e/needs.spec.ts`: "10 Confirm: names the count and rows; Cancel sends nothing (D10)", "10 Approved + Undo: one grant per item with its own key, Undo revokes them", "DS1: the confirm chunk loads on the Approve press, the dialog opens after it, no command before confirm" |
-| R9.4 | `src/needs/bulk.test.ts`: "Undo revokes the applied ids only", "expires after 5 s", "close ends Undo without the expiry callback"; `e2e/needs.spec.ts`: "10 Approved: Undo is gone after 5 s" |
+| R9.4 | `src/needs/bulk.test.ts`: "Undo revokes the applied ids only", "expires after 5 s", "close ends Undo without the expiry callback"; `e2e/needs.spec.ts`: "10 Approved: Undo is gone after 5 s", "alerts with Retry; Retry resends the failed revoke with its key (DS14, R14.2)" |
 | R9.5 | `src/needs/bulk.test.ts`: "per-id outcome with the refusal text"; `e2e/needs.spec.ts`: "names each refused item, keeps it selected; Undo revokes applied only" |
 | R9.6 | `src/needs/model.test.ts`: "hrefs per group"; `e2e/needs.spec.ts`: "10 Normal: groups oldest first, merges all selected, ages, links, no command" |
 | R9.7 | `e2e/needs.spec.ts`: "10 Empty: Nothing needs you with a link to the board" |
 | R9.8 | `src/needs/model.test.ts`: "badge count equals the listed count, agent-blocked included"; `e2e/needs.spec.ts`: "live rows on SSE: new merge arrives unselected, a cleared one leaves"; `e2e/badge.spec.ts`: "badge count equals the Needs you listed count, agent-blocked included" |
-| R10.1 | `src/system/model.test.ts`: "defaults to the first project by name", "syncWord: in-sync reads Synced from the newer of push and fetch, else repoText"; `e2e/project.spec.ts`: "11 Normal: first project by name, header, Repos with sync state, Items by status", "Open on the board filters the board to the project", "no items: CL41 and zero counts", "no projects: CL42" |
+| R10.1 | `src/system/model.test.ts`: "defaults to the first project by name", "syncWord: in-sync reads Synced from the newer of push and fetch, else repoText"; `e2e/project.spec.ts`: "11 Normal: first project by name, header, Repos with sync state, Items by status", "Open on the board filters the board to the project", "no items: CL41 and zero counts", "no projects: CL42", "Synced <age> follows the clock with no poll (F5)" |
 | R10.2 | `src/system/model.test.ts`: "?p= picks that project", "an unknown key falls back to the default"; `e2e/project.spec.ts`: "Switch project: replaces the URL, keeps board filters" |
 | R10.3 | No test: not built (Q1 O1, DV1). See section 4. |
 | R10.4 | `e2e/project.spec.ts`: "11 Loading: skeleton cards, no spinner", "offline: the page stays readable and has no write control" |
-| R11.1 | `src/system/model.test.ts`: "12 Healthy cards", "starts at login per service manager (CL32)"; `e2e/system.spec.ts`: "12 Healthy: header, cards, limit card, repos, no banner and no Agent list row", "poll (design gate ruling): every 5 s while visible and focused; none after hide or blur; resumes on return" |
-| R11.2 | `src/system/model.test.ts`: "every RepoState (CL23-CL27 and framed states)", "unavailable: not reachable, no answer since HH:MM, terminals unknown"; `e2e/system.spec.ts`: "12 Degraded: push banner + Retry push, every repo state, CI rows and one CI banner per command", "12 Orca disconnected: banner + Retry, Not reachable, no answer since, terminals unknown", "Orca too old: Needs an update with its caption" |
+| R11.1 | `src/system/model.test.ts`: "12 Healthy cards", "starts at login per service manager (CL32)", "Up since matches assign/model dayTimeText (F15: Sept, not Sep)"; `e2e/system.spec.ts`: "12 Healthy: header, cards, limit card, repos, no banner and no Agent list row", "poll (design gate ruling): every 5 s while visible and focused; none after hide or blur; resumes on return", "Checked <age> keeps counting while the poll is paused (F5)" |
+| R11.2 | `src/system/model.test.ts`: "every RepoState (CL23-CL27 and framed states)", "unavailable: not reachable, no answer since HH:MM, terminals unknown"; `e2e/system.spec.ts`: "12 Degraded: push banner + Retry push, every repo state, CI rows and one CI banner per command", "12 Orca disconnected: banner + Retry, Not reachable, no answer since, terminals unknown", "Orca too old: Needs an update with its caption", "12 mobile repo rows: Never pushed, Push failed <age> (F9)"; `src/system/model.test.ts`: "repoCells: project name, missing values, CI line" (F9 push text) |
 | R11.3 | `src/system/model.test.ts`: "every CiRecState (CL28)", "repoCells: project name, missing values, CI line", "ciBanners: one per command for auth-failed / gh-missing, repos listed (CL29)"; `e2e/system.spec.ts`: "12 Degraded: push banner + Retry push, every repo state, CI rows and one CI banner per command" |
 | R11.4 | `src/system/model.test.ts`: "Agent list row only when degraded, daemon reason verbatim, never a mode name (CL5)", "the CL5 copy matches the pickers' notice for every source"; `e2e/system.spec.ts`: "Agent list row when the matrix is " |
 | R11.5 | `e2e/system.spec.ts`: "12 Healthy: header, cards, limit card, repos, no banner and no Agent list row", "in-progress limit card absent without inProgress" |
-| R11.6 | `src/system/model.test.ts`: "holds the shown values", "holds no token, cookie, session, install dir, journal damage, web state or repo path"; `e2e/system.spec.ts`: "Copy report copies the shown values only", "Copy report failure toast" |
+| R11.6 | `src/system/model.test.ts`: "holds the shown values", "holds no token, cookie, session, install dir, journal damage, web state or repo path", "drops the credentials command and its lead-in; keeps the state word (F16)"; `e2e/system.spec.ts`: "Copy report copies the shown values only", "Copy report failure toast" |
 | R11.7 | `e2e/system.spec.ts`: "12 Daemon unreachable: shell error page", "12 Loading: skeleton cards and Checking…" |
 | R11.8 | No test: not built (Q8 O1, DV5). See section 4. |
 | R12.1 | `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)"; `src/text/pre.test.ts`: "matrix and limit precondition texts (R12.1, R12.3)" |
 | R12.2 | `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)" |
-| R12.3 | `src/text/flags.test.ts`: "capacity names the in-progress limit, with count/limit when known (D5)"; `src/text/pre.test.ts`: "matrix and limit precondition texts (R12.1, R12.3)"; `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)" |
+| R12.3 | `src/text/flags.test.ts`: "capacity names the in-progress limit, with count/limit when known (D5)"; `src/text/history.test.ts`: "capacity override names the in-progress item limit (D5, F10)"; `src/text/pre.test.ts`: "matrix and limit precondition texts (R12.1, R12.3)"; `src/text/rules.test.ts`: "start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)" |
 | R12.4 | `src/text/flags.test.ts`: "dag-cap names escalated coords in document order (CL19)"; `src/text/rules.test.ts`: "dag-incomplete names open coords in document order, approved and removed left out (CL21)" |
-| R12.5 | No named test: `pnpm -C web typecheck` (`tsc`) fails on a missing arm; new switches end in `assertNever` (`src/system/model.ts`, `src/assign/model.ts`, `src/text/{rules,flags,pre}.ts`) or `satisfies never` (`src/needs/model.ts`). |
+| R12.5 | `src/system/model.test.ts`: "the CL5 copy matches the pickers' notice for every source" walks a `Record<MatrixSource, true>`, so a new source fails `tsc` there. `pnpm -C web typecheck` (`tsc`) fails on a missing arm: `src/system/model.ts` `notice()` has no default arm (TS2366), `src/assign/matrix.ts` `notice()` likewise; other new switches end in `assertNever` (`src/system/model.ts` `repoText`/`ciWord`/`orcaText`/`starts`, `src/assign/model.ts`, `src/text/{rules,flags,pre}.ts`) or `r satisfies never; return null` (`src/needs/model.ts`, F19). |
 | R13.1 | `src/item/header-actions.test.tsx`: "offline: disabled with the reconnect reason"; `e2e/assign.spec.ts`: "offline disables Start, Cancel request, pickers, Request restart and Drop assignment", "another login's item: no Start; Cancel request and pickers read-only with the reason"; `e2e/limit.spec.ts`: "read-only disables Set limit with the reconnect reason (R13.1)"; `e2e/needs.spec.ts`: "offline: Approve disabled with the reconnect reason"; `e2e/project.spec.ts`: "offline: the page stays readable and has no write control" |
-| R13.2 | `src/item/header-actions.test.tsx`: "Start sends request-start; network loss retries once with the same key; 200 sets the view", "each press is a new gesture with a new key"; `src/needs/bulk.test.ts`: "network loss retries once with the same key", "network loss twice reports a retry text". `replayed` is a 200 `Applied` body; no W4 code branches on it (shared path pinned by pre-W4 `src/move/flow.test.ts`: "network failure retries once with the same key; a 200 on retry keeps the move"). |
+| R13.2 | `src/assign/model.test.ts`: "a failed press keeps its key for the next press; a new key only after success", "keys are per item and body", "replayed with no itemView is a success (R13.2, F12)"; `src/item/header-actions.test.tsx`: "Start sends request-start; network loss retries once with the same key; 200 sets the view", "a failed press keeps its key for the next press; a new key only after success (DS14)", "replayed with no itemView re-reads the item and announces (R13.2, F12)"; `src/needs/bulk.test.ts`: "network loss retries once with the same key", "network loss twice reports a retry text", "a failed id keeps its key for the next send; a new key only after success", "replayed with no itemView counts as applied, so Undo covers it (F12)"; `e2e/needs.spec.ts`: "alerts with Retry; Retry resends the failed revoke with its key (DS14, R14.2)". `sendCommand` holds one key per item and body until a 200 (Start, Request restart, Cancel request, Start card edits, Approve merges, Undo), as SystemPage `write` and Limit do. |
 | R13.3 | `e2e/system.spec.ts`: "read failure keeps the last check with Retry (CL34)"; `e2e/pickers.spec.ts`: "read error: Retry, saved values read-only meanwhile, typed values kept" |
 | R14.1 | `e2e/a11y.spec.ts`: ": named controls, labelled fields, every Tab stop in main shows focus", "key W4 controls are reached by Tab", "recommended marker and liveness state are in the accessible name, not colour alone"; `src/ui/controls.test.tsx`: "an enabled option's helper is part of its accessible name (R14.1)" |
-| R14.2 | `e2e/a11y.spec.ts`: "polite announcements: start request, cancel, refusal", "polite announcements: limit change, bulk approve and Undo; refusal as an alert", "errors are alerts: limit refusal in the confirm, chunk failure with Retry" |
-| R14.3 | `e2e/a11y.spec.ts`: "focus returns to the trigger after a confirm or bottom sheet closes" |
+| R14.2 | `e2e/a11y.spec.ts`: "polite announcements: start request, cancel, refusal", "polite announcements: limit change, bulk approve and Undo; refusal as an alert", "errors are alerts: limit refusal in the confirm, chunk failure with Retry"; `e2e/needs.spec.ts`: "alerts with Retry; Retry resends the failed revoke with its key (DS14, R14.2)" (Undo failure is `role="alert"`) |
+| R14.3 | `e2e/a11y.spec.ts`: "focus returns to the trigger after a confirm or bottom sheet closes", "a confirmed success moves focus to the card heading or the page h1 (R14.3, F3)" |
 | R14.4 | `e2e/a11y.spec.ts`: "no horizontal page scroll at 1440, 393 and 320; tables scroll in their own box", "dark theme: W4 surfaces follow the tokens" |
 | R14.5 | `e2e/a11y.spec.ts`: "W4 pages: Needs you, Project, System, Assignments" (describe block, existing patterns only, NG4) |
 | R15.1 | No test: design note sources, checked by grep at `7bae0a1`. `design/screens/item/build/p4_docs.py:28` holds "Live progress from the recorded DAG state: a task counts once its verify round is approved. Ticked boxes are ignored."; `:71` holds "Tasks shows live progress from the recorded DAG state while the item is In Progress". Also folded (Q7 b): `p4_docs.py:58`, `design/screens/board/build/notes.py:7`, `:37`, `:114`. Commit `10a4023`. |
 | R15.2 | No test: grep at `7bae0a1`, `design/screens/board/build/notes.py:118-119` holds "An edge resolves when the other item is Done. The gate point picks which of this item's moves waits for it". |
 | R15.3 | This file, section 3, DV6. |
 | R16.1 | `scripts/check-size.test.mjs`: "assignee-ui rows: three root page groups on their own routes, AssignTab with the item page". Journal gate lines for task 1 (foreman msg_164da8080d37) and every later entry ask (section 2). |
-| R16.2 | `scripts/check-size.test.mjs`: "assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, chunk-hash noise raises", "assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the shared pickers chunk", "assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", "assignee-ui task 6 caps: System status page with the limit card, confirm loaded on the gesture", "assignee-ui rework of task 5: Needs you loads the confirm on the gesture, chunk-hash noise raises", "assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", "assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in AssignTab, chunk-hash noise raises", "form routes cap at 64123, /items/:id at 59924, /board at 41106"; `pnpm -C web build` runs `check-size.mjs`. |
-| R16.3 | No test: every cap-changing commit (`0f391ee`, `3df9579`, `743ffbf`, `e30f871`, `3c159c6`, `841a450`, `8c1cd58`, `3a0a7f8`, `cf9daf7`, `19dc04b`) quotes the ruling (`git log 465dbd5..7bae0a1 --grep "Do not sacrifice functionality"`). |
+| R16.2 | `scripts/check-size.test.mjs`: "assignee-ui task 2 caps: FormPage with the matrix pickers, form routes, chunk-hash noise raises", "assignee-ui task 3 caps: Start controls in ItemPage, AssignTab with the shared pickers chunk", "assignee-ui task 4 caps: Tasks DAG count in the shared DocHead", "assignee-ui task 6 caps: System status page with the limit card, confirm loaded on the gesture", "assignee-ui rework of task 5: Needs you loads the confirm on the gesture, chunk-hash noise raises", "assignee-ui task 7 caps: Project page with the shared Select, system model and StatusChip chunks", "assignee-ui task 9 caps: Needs you lowered to measured, gone Heartbeat in AssignTab, chunk-hash noise raises", "form routes cap at 64221, /items/:id at 60343, /board at 41148", "assignee-ui review round 1 caps: shared assign/model chunk (sendCommand in Needs you), F1-F26 fixes"; `pnpm -C web build` runs `check-size.mjs`. |
+| R16.3 | No test: every cap-changing commit (`0f391ee`, `3df9579`, `743ffbf`, `e30f871`, `3c159c6`, `841a450`, `8c1cd58`, `3a0a7f8`, `cf9daf7`, `19dc04b`) quotes the ruling (`git log 465dbd5..7bae0a1 --grep "Do not sacrifice functionality"`); so does the review round 1 cap commit (section 2.5). |
 | R16.4 | Unit files above: `src/assign/matrix.test.ts` (D2), `src/docs/docs.test.tsx` (D3), `src/text/rules.test.ts` (D4), `src/text/{rules,flags,pre}.test.ts` (D5, R12), `src/needs/model.test.ts` (D7), `src/needs/bulk.test.ts` (D8), `src/system/model.test.ts` (R7.2), `src/assign/model.test.ts` (R5, liveness line). |
 | R16.5 | E2E specs above, desktop + mobile projects; `e2e/test.ts` fails every test on a console error, page error or CSP violation; `e2e/budget.spec.ts`: ": no /api/* requests, one stream and no confirm chunk over 120 s" (B8 idle for `/needs-you`, `/project`, `/items/:id/assignments`). |
-| R16.6 | `e2e/fake.spec.ts`: "withLiveness gives every agent entry a state and covers every LivenessState"; the fake serves `GET /api/agents` (`onAgents`), `GET`/`PUT /api/limit` (`onLimit`), the start, cancel, edit, grant and revoke commands, `SystemStatus` with `agents`, `inProgress`, `projects`, `RepoRow.ci`, and `ItemView.dag`, from generated types only. |
+| R16.6 | `e2e/fake.spec.ts`: "withLiveness gives every agent entry a state and covers every LivenessState"; the fake serves `GET /api/agents` (`onAgents`), `GET`/`PUT /api/limit` (`onLimit`), the start, cancel, edit, grant and revoke commands (request-start per `start.rs` `check_request`, F13; edit-agent-model / edit-effort check the stored effort per `matrix.rs`, F1), `SystemStatus` with `agents`, `inProgress`, `projects`, `RepoRow.ci`, and `ItemView.dag`, from generated types only. |
 | R16.7 | Evidence: coordinator one-off at PR head, ci-evidence.md. |
 | R16.8 | This file. |
 
@@ -106,7 +108,7 @@ All values gzip bytes, from `web/scripts/check-size.mjs` at `465dbd5` (before) a
 
 | Cap | Before | After | Reason |
 |---|---|---|---|
-| entry (`ENTRY_BUDGET`) | 40960 (measured 40041) | 40960 (measured 40775 at `19dc04b`) | Budget unchanged. Measured +734 B. |
+| entry (`ENTRY_BUDGET`) | 40960 (measured 40041) | 40960 (measured 40819 after review round 1; 40775 at `19dc04b`) | Budget unchanged. Measured +778 B (+44 in review round 1, section 2.5). |
 
 Entry path, measured per commit: 40041 -> 40422 (`0f391ee`) -> 40455 (`3df9579`) -> 40453 (`743ffbf`) -> 40487 (`e30f871`) -> 40480 (`3c159c6`) -> 40599 (`841a450`) -> 40692 (`8c1cd58`) -> 40668 (`3a0a7f8`) -> 40772 (`cf9daf7`) -> 40775 (`19dc04b`).
 
@@ -131,12 +133,12 @@ Entry headroom left at 40775: 185 B (40960 - 40775). Foreman ruling msg_dfaf846a
 
 | Group | Before | After | Reason |
 |---|---|---|---|
-| `src/form/FormPage.tsx` | 20138 | 23348 | Matrix pickers in the form (task 2, net of `form/agents.ts`, `Suggest`, `EFFORTS` removal); shared Pickers chunk split overhead (task 3, +1781 B over the task 2 cap 20920 -> 22742, see below); StatusChip split (task 5), `client/assign` shared chunk (task 6), Select split (task 7), hash noise. |
-| `src/item/ItemPage.tsx` | 14860 | 16523 | Assignments tab and `assign` part (task 1); Start controls, notice arms, Details liveness (task 3); StatusChip split (task 5); hash noise. |
-| `src/needs/NeedsPage.tsx` | none | 4892 | New page (task 5); gesture-loaded confirm with Retry (task 5 rework, 4630 -> 4897); lowered to measured (task 9). |
+| `src/form/FormPage.tsx` | 20138 | 23402 | Matrix pickers in the form (task 2, net of `form/agents.ts`, `Suggest`, `EFFORTS` removal); shared Pickers chunk split overhead (task 3, +1781 B over the task 2 cap 20920 -> 22742, see below); StatusChip split (task 5), `client/assign` shared chunk (task 6), Select split (task 7), hash noise. Review round 1 (section 2.5). |
+| `src/item/ItemPage.tsx` | 14860 | 16896 | Assignments tab and `assign` part (task 1); Start controls, notice arms, Details liveness (task 3); StatusChip split (task 5); hash noise. Review round 1 (section 2.5). |
+| `src/needs/NeedsPage.tsx` | none | 5798 | New page (task 5); gesture-loaded confirm with Retry (task 5 rework, 4630 -> 4897); lowered to measured (task 9). Review round 1 (section 2.5). |
 | `src/project/ProjectPage.tsx` | none | 7233 | New page (task 7). |
-| `src/system/SystemPage.tsx` | none | 7632 | New page with limit card, CI rows and banners (task 6); hash noise. |
-| `src/assign/AssignTab.tsx` | none | 8210 | New panel (task 3); `client/assign` shared chunk (task 6); Select split (task 7); gone Heartbeat text (task 9). |
+| `src/system/SystemPage.tsx` | none | 7636 | New page with limit card, CI rows and banners (task 6); hash noise. Review round 1 (section 2.5). |
+| `src/assign/AssignTab.tsx` | none | 9055 | New panel (task 3); `client/assign` shared chunk (task 6); Select split (task 7); gone Heartbeat text (task 9). Review round 1 (section 2.5). |
 | `src/item/ConfirmDialog.tsx` | 1764 | 1764 | Touched (optional `children`, task 5); measured 1622 -> 1635, under cap. |
 | `src/docs/DocsTab.tsx` | 8617 | 8617 | Touched through `docs/DocHead.tsx` (task 4); the cost lands on the routes below, group under cap. |
 
@@ -146,21 +148,21 @@ FormPage +1781 split overhead (task 3, foreman msg_63adf4c7d32c), no-duplication
 
 | Route | Before | After | Reason |
 |---|---|---|---|
-| `/board` | 40995 | 41106 | Entry growth (liveness dot, dep lists) and hash noise. |
-| `/items/:id` | 57529 | 59924 | Entry growth plus ItemPage group growth. |
-| `/items/new` | 60375 | 64123 | Entry growth plus FormPage group growth (pickers). |
-| `/items/:id/edit` | 60375 | 64123 | Same as `/items/new`. |
-| `/items/:id/threads` | 64275 | 66664 | Entry plus ItemPage growth. |
-| `/items/:id/threads+compose` | 69077 | 71465 | Entry plus ItemPage growth. |
-| `/items/:id+stage` | 62089 | 64485 | Entry plus ItemPage growth. |
-| `/items/:id/docs` | 61044 | 63510 | Entry plus ItemPage growth; DocHead DAG count (task 4, +30). |
-| `/items/:id/reports` | 60518 | 62920 | Entry plus ItemPage growth. |
-| `/items/:id/attachments/:at` | 67656 | 70108 | Entry plus ItemPage growth; DocHead shared with AnnotateView (task 4, +28). |
-| `/items/:id/attachments/:at+note` | 72661 | 75114 | Same as above (task 4, +18). |
-| `/needs-you` | none (53248) | 45667 | New route; ConfirmDialog no longer walked after the task 5 rework (46665 -> 45565). |
+| `/board` | 40995 | 41148 | Entry growth (liveness dot, dep lists) and hash noise. Review round 1 (section 2.5). |
+| `/items/:id` | 57529 | 60343 | Entry growth plus ItemPage group growth. Review round 1 (section 2.5). |
+| `/items/new` | 60375 | 64221 | Entry growth plus FormPage group growth (pickers). Review round 1 (section 2.5). |
+| `/items/:id/edit` | 60375 | 64221 | Same as `/items/new`. Review round 1 (section 2.5). |
+| `/items/:id/threads` | 64275 | 67022 | Entry plus ItemPage growth. Review round 1 (section 2.5). |
+| `/items/:id/threads+compose` | 69077 | 71823 | Entry plus ItemPage growth. Review round 1 (section 2.5). |
+| `/items/:id+stage` | 62089 | 64865 | Entry plus ItemPage growth. Review round 1 (section 2.5). |
+| `/items/:id/docs` | 61044 | 63890 | Entry plus ItemPage growth; DocHead DAG count (task 4, +30). Review round 1 (section 2.5). |
+| `/items/:id/reports` | 60518 | 63312 | Entry plus ItemPage growth. Review round 1 (section 2.5). |
+| `/items/:id/attachments/:at` | 67656 | 70527 | Entry plus ItemPage growth; DocHead shared with AnnotateView (task 4, +28). Review round 1 (section 2.5). |
+| `/items/:id/attachments/:at+note` | 72661 | 75535 | Same as above (task 4, +18). Review round 1 (section 2.5). |
+| `/needs-you` | none (53248) | 46617 | New route; ConfirmDialog no longer walked after the task 5 rework (46665 -> 45565). Review round 1 (section 2.5). |
 | `/project` | none (53248) | 48008 | New route (task 7). |
-| `/system` | none (53248) | 48407 | New route (task 6). |
-| `/items/:id/assignments` | none (53248) | 65212 | New route: ItemPage + AssignTab. |
+| `/system` | none (53248) | 48451 | New route (task 6). Review round 1 (section 2.5). |
+| `/items/:id/assignments` | none (53248) | 65574 | New route: ItemPage + AssignTab. Review round 1 (section 2.5). |
 
 Out of scope: 16 pre-W4 caps sit above their measured size (journal, coord 9 note); W4 did not lower them.
 
@@ -168,6 +170,34 @@ Out of scope: 16 pre-W4 caps sit above their measured size (journal, coord 9 not
 
 - CL5 copy is duplicated as text in `web/src/system/model.ts` instead of importing `assign/matrix.ts` (importing it split a new shared chunk: entry about 40784 B, over the 40760 line of foreman msg_5ff939849eaf). The two copies are pinned equal by `src/system/model.test.ts`: "the CL5 copy matches the pickers' notice for every source". Listed as DV16.
 - NeedsPage keeps the literal "Couldn't open." instead of `OPEN_FAILED` from `web/src/docs/text.ts`: the import pulls `docs/text` into the Needs group (+1141 B). Listed as DV17.
+
+### 2.5 Review round 1 rework
+
+Caps set to measured (gzip bytes) after the F1-F26 fixes. Ruling quoted in the commit message: "Do not sacrifice functionality for a lower bundle. Aim for the smallest bundle that meets my functional and non-functional requirements." Columns: cap at `465dbd5`, cap before the rework (`50af087`), cap after.
+
+| Cap | 465dbd5 | Before | After | Delta | Reason |
+|---|---|---|---|---|---|
+| `src/form/FormPage.tsx` | 20138 | 23348 | 23402 | +54 | `modelSends` in `assign/matrix` (F1), shared by the form diff |
+| `src/item/ItemPage.tsx` | 14860 | 16523 | 16896 | +373 | split of the shared `assign/model` chunk (needs it too); F26 helpers, F4, F14 `hhmm` sites |
+| `src/needs/NeedsPage.tsx` | none | 4892 | 5798 | +906 | `bulk.ts` uses `sendCommand` (F26): the shared `assign/model` chunk (+832) joins the group; Undo Retry (F6), table header (F8), focus (F3) |
+| `src/system/SystemPage.tsx` | none | 7632 | 7636 | +4 | `useNow` (F5), push text (F9), local day text (F15), focus (F3) |
+| `src/assign/AssignTab.tsx` | none | 8210 | 9055 | +845 | shared `assign/model` chunk now counted beside ItemPage; `modelSends` (F1), `flagReasonText` (F20) |
+| `/board` | 40995 | 41106 | 41148 | +42 | entry growth (section 2.1) |
+| `/items/:id` | 57529 | 59924 | 60343 | +419 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id/threads` | 64275 | 66664 | 67022 | +358 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id/threads+compose` | 69077 | 71465 | 71823 | +358 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id+stage` | 62089 | 64485 | 64865 | +380 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id/docs` | 61044 | 63510 | 63890 | +380 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id/reports` | 60518 | 62920 | 63312 | +392 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id/attachments/:at` | 67656 | 70108 | 70527 | +419 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/:id/attachments/:at+note` | 72661 | 75114 | 75535 | +421 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+| `/items/new` | 60375 | 64123 | 64221 | +98 | FormPage group growth plus entry |
+| `/items/:id/edit` | 60375 | 64123 | 64221 | +98 | FormPage group growth plus entry |
+| `/needs-you` | none (53248) | 45667 | 46617 | +950 | NeedsPage group growth plus entry |
+| `/system` | none (53248) | 48407 | 48451 | +44 | SystemPage group growth plus entry |
+| `/items/:id/assignments` | none (53248) | 65212 | 65574 | +362 | ItemPage group growth (shared `assign/model` chunk) plus entry |
+
+Entry 40775 -> 40819 (+44, coordinator ruling O2, msg_5782acd735a8): preload dep-list name for the shared `assign/model` chunk +17; F21 and F22 text branches in `text/rules.ts` and `move/flow.ts` +20; F10 history text +5; `useNow` re-render in SystemPage and ProjectPage +4 (hash and dep-list noise); `hhmm` moved from `shell/OfflineBanner.tsx` into `time.ts` with the import reorder, the rest. `dayTimeText` stays off the entry (+43 B in `time.ts`), see DV22. Measured variants before the ruling: all fixes with `dayTimeText` in `time.ts` 40869; with it in `item/HistoryList` the item chunk split into `history` and `kv` chunks (+1000 B on every item route), so it lives in `assign/model`.
 
 ## 3. Deviations from design.md
 
@@ -192,9 +222,17 @@ Found during implementation (journal carry-to-closeout notes):
 - **DV14** Last push shows `<sha7>` only; DS6 said `<sha7> · <age>`. `AssignmentView` has no push time (task 3). Also in section 4.
 - **DV15** Copy report toasts through `toast()`, not `pages/Open.tsx` `copyStore` (DS12); the user text is the same ("Report copied." / "Couldn't copy the report.") (task 6).
 - **DV16** CL5 copy duplicated in `web/src/system/model.ts`, pinned equal by `src/system/model.test.ts` (section 2.4) (task 6).
-- **DV17** NeedsPage keeps the literal "Couldn't open." instead of `OPEN_FAILED` (section 2.4) (task 9).
+- **DV17** NeedsPage and the limit card keep the literal "Couldn't open." instead of `OPEN_FAILED` from `docs/text.ts` (section 2.4) (task 9; review round 1 F24 made the limit card's text the same).
 - **DV18** Needs you loads its confirm chunk through `pages/lazy` `loader()`, not `item/panels.tsx` `part()`: importing `panels` moved the entry to 40766 B, over the 40760 line. Same loader `part()` wraps; gesture load and intent prefetch as designed (task 5 rework). The ConfirmDialog gesture load itself is as designed and is not a deviation (foreman msg_7bc156fa4e66).
 - **DV19** DS12 h1 is "pernixd" (12 header); route title stays "System status" (skeleton heading). `routes.spec.ts`, `w4-lazy.spec.ts`, `pages.test.tsx` expect it (task 6).
+
+Review round 1 (review-1.md, coordinator ruling):
+
+- **DV20** CL15 and CL16 read "In-progress item limit": card title, confirm "Set the in-progress item limit to <n>?" and done "In-progress item limit set to <n>." (design: "In-progress limit"). One name with flags, preconditions, refusals, CL10 and `notes.py` (F25).
+- **DV21** NeedsPage `Check` forks `ui/Checkbox.tsx` to add `indeterminate` and a hidden label, against the NFR "reuse ui/*, no forks" (F18, recorded, not fixed).
+- **DV22** Two day-time formatters: `assign/model.ts` `dayTimeText` (AssignTab, Details) and a local copy in `system/model.ts`, both `toLocaleDateString("en-GB")` plus `time.ts` `hhmm`, so both read "Sept" (F15). One in `time.ts` adds 43 B to the entry; importing `assign/model` pulls `text/rules` into the System chunk; `item/HistoryList` splits the item chunk (section 2.5, coordinator ruling O2 msg_5782acd735a8).
+- **DV23** A board start request whose reply is lost twice reads "Couldn't confirm the start request for <id>." (no-frame text); other failures read "Couldn't send the start request for <id>. Nothing changed." (F22).
+- **DV24** Undo failure shows "Couldn't take back <ids>." with Retry in a `role="alert"` toast that stays until Retry or leaving the page (F6, R14.2).
 
 ## 4. Designed but not built, and what it needs
 
@@ -225,6 +263,7 @@ The migrate spec (P13, parallel) owns the switch arms it adds in `web/src/text/r
 | 2 | `web/src/seams.test.ts` (for the `form/agents.ts` deletion; `web/src/form/agents.test.ts` deleted with it) |
 | 6 | `web/e2e/routes.spec.ts`, `web/e2e/w4-lazy.spec.ts`, `web/src/pages/pages.test.tsx` (h1 "pernixd", DV19) |
 | 7 | `web/src/seams.test.ts` (allow entry for ProjectPage listing Orca projects) |
+| Review round 1 | `web/src/item/header-actions.test.tsx` ("each press is a new gesture with a new key" replaced, F6), `web/src/form/state.test.ts` (F1 order), `web/src/move/flow.test.ts` (`NEEDS_ASSIGNEE` arm removed with the unused export), `web/src/shell/shell.test.tsx` and `web/src/item/item.test.tsx` (`hhmm` / `dayTimeText` import paths), `web/e2e/limit.spec.ts`, `web/e2e/system.spec.ts`, `web/e2e/a11y.spec.ts` (CL15/CL16 names, DV20; credentials command fixture, F16), `web/scripts/check-size.test.mjs` (caps, section 2.5) |
 
 ## 7. Environment
 
@@ -238,6 +277,10 @@ Evidence: the coordinator's one-off at PR head, recorded in ci-evidence.md. Not 
 
 - **FU1 Rust follow-up spec (routes).** UI-listener DAG cap override (human/foreman, mandatory reason); project charter, rulings and context routes; `SystemStatus` footprint fields; `OrcaView` terminals-with-items count and socket path; `DaemonInfo` host; push time on `AssignmentView`; steps data for Assigned to you.
 - **FU2 Web follow-up (controls).** DAG cap Override dialog, Project Charter / Rulings / Context cards and edit controls, System footprint footer, host name, terminal count and socket path, Steps checklist, Last push time, once FU1 lands; item revoke control once a frame exists (route exists).
-- **FU3 Review round dedupe candidate.** `web/src/assign/AssignTab.tsx:101` is a third HH:MM formatter; `web/src/shell/OfflineBanner.tsx:7` `hhmm` exists in the entry (coord 9 note).
+- **FU3 Done in review round 1.** One `hhmm` in `web/src/time.ts` serves every W4 site and the older copies (F14); day-time text per DV22.
 - **FU4 Size.** 16 pre-W4 caps above measured stay as they are.
-- **FU5 Test gap.** R7.5 has no test that changes `inProgress` between two System reads (section 1).
+- **FU5 Closed in review round 1.** R7.5 tests in section 1 (F11).
+- **FU6 Structure (F27).** `sendCommand` lives in `assign/model.ts`, so `item` and `assign` import each other; `assign/Pickers.tsx` and `assign/matrix.ts` import `form`, `form/SidePanels.tsx` imports `assign`; `pages/lazy.tsx` `PageSkeleton`/`ItemLoadError` use `.px-item` classes styled only in `item/lazy.css`; rename `ItemLoadError` to `PageLoadError`.
+- **FU7 CSS duplication (F28).** Project and System card, eyebrow and tone CSS are copies that already differ (`project/project.css:9-71`, `system/system.css:19-103`); System key-value rows re-implement `item/kv`.
+- **FU8 Naming (F29).** `Tone` (system/model vs item/Notice), two `Sent` types vs `threads/send.ts`, `Saved` for unsaved values, `RuleCtx.limit`/`.cancel`, `failing` counts any object `RepoState`, NeedsPage `Note` vs `api/Note`, `[limit, setLimit]` shadows the client `setLimit`.
+- **FU9 Open-closed (F30).** A new lazy item tab needs three edits in `item/ItemPage.tsx`; `PREFETCH` is a second registry beside `routes` (`routes.ts:60-65`).

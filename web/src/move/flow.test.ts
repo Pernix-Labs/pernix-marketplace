@@ -55,8 +55,9 @@ vi.mock("../live", async () => {
 vi.mock("../ui/toasts", () => ({ toast: f.toast }));
 vi.mock("./optimistic", () => f.opt);
 
-const { announcement, beginMove, choose, current, entryTargets, NEEDS_ASSIGNEE, targetsOf } =
-  await import("./flow");
+const { announcement, beginMove, choose, current, entryTargets, targetsOf } = await import(
+  "./flow"
+);
 
 const none = {
   reason: false,
@@ -646,9 +647,6 @@ test("needs.assignee is allowed with the start hint on every targets path (DS8)"
     },
     { to: "qa", kind: "allowed", needs: none, hint: "" },
   ];
-  expect(NEEDS_ASSIGNEE).toBe(
-    "Needs an assignee. Assign it first, or ask the foreman to start it.",
-  );
   boardWith(moves(assigneeNeeded));
   const board = beginMove("it_1", "planned");
   expect(board.targets).toEqual(want);
@@ -670,6 +668,20 @@ test("choosing an assignee-needing target sends request-start without optimistic
   await done;
   expect(f.opt.sending).not.toHaveBeenCalled();
   expect(announcement.get()).toBe("Start requested for it_1.");
+});
+
+test("a failed start request says so, not a move (F22)", async () => {
+  boardWith(moves(assigneeNeeded));
+  const g = beginMove("it_1", "planned");
+  const done = choose(g, "in-progress");
+  await flush();
+  f.sent[0].res({ ok: false, fail: { type: "http", status: 502 } } as never);
+  await done;
+  expect(f.toast).toHaveBeenCalledWith(
+    "error",
+    "Couldn't send the start request for it_1. Nothing changed.",
+  );
+  expect(announcement.get()).toBe("Couldn't send the start request for it_1. Nothing changed.");
 });
 
 test("entry without moves: one item read (R6.2)", async () => {

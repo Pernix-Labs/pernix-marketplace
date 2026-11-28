@@ -9,7 +9,8 @@ export function group(r: FlagReason): Group | null {
     if ("doc-approval" in r) return "doc";
     if ("thread-turn" in r) return "thread";
     if ("dependency" in r || "round-cap" in r) return null;
-    return r satisfies never;
+    r satisfies never;
+    return null;
   }
   switch (r) {
     case "merge-permission":
@@ -31,7 +32,8 @@ export function group(r: FlagReason): Group | null {
     case "dag-cap":
       return null;
     default:
-      return r satisfies never;
+      r satisfies never;
+      return null;
   }
 }
 

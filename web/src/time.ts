@@ -11,6 +11,13 @@ export function age(ms: number, now: number): string {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export function hhmm(ms: number): string {
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const subs = new Set<(now: number) => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
 

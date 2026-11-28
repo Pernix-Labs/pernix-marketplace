@@ -7,6 +7,7 @@ import { takeSkeletonFocus } from "../pages/lazy";
 import { navigate, useRoute } from "../router";
 import { plural, projectOf, syncWord } from "../system/model";
 import { projectLabel, statusLabel } from "../text/labels";
+import { useNow } from "../time";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
@@ -25,6 +26,7 @@ export function ProjectPage() {
   }, []);
   const projects = system?.projects ?? [];
   const p = projectOf(projects, new URLSearchParams(url.split("?")[1]).get("p"));
+  useNow(); // re-renders every minute: Project has no poll (F5)
   const now = Date.now();
   const entries = board?.entries ?? [];
   const count = (key: string) => entries.filter((e) => e.project === key).length;

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   ciView,
+  FETCH_COMMAND,
   ORCA_STATES,
+  PUSH_COMMAND,
   PUSH_REASON,
   REPO_STATES,
   SYS_COMMAND,
@@ -10,8 +12,9 @@ import {
   systemHealthy,
   systemProjects,
 } from "../../e2e/fake/fixtures";
-import type { CiRecState, MatrixSource, SystemStatus } from "../api";
+import type { CiRecState, MatrixSource, RepoRow, SystemStatus } from "../api";
 import { notice as matrixNotice } from "../assign/matrix";
+import { dayTimeText } from "../assign/model";
 import {
   ciBanners,
   ciText,
@@ -28,7 +31,13 @@ import {
 } from "./model";
 
 const NOW = SYS_NOW;
-const MODES = ["orca", "agents-only", "stale", "unavailable"] as const satisfies MatrixSource[];
+const SOURCES: Record<MatrixSource, true> = {
+  orca: true,
+  "agents-only": true,
+  stale: true,
+  unavailable: true,
+};
+const MODES = Object.keys(SOURCES) as MatrixSource[];
 
 describe("repoText", () => {
   test("every RepoState (CL23-CL27 and framed states)", () => {
@@ -40,7 +49,7 @@ describe("repoText", () => {
         word: "Push needs your login",
         tone: "bad",
         detail: "Run this in a terminal:",
-        command: "git -C acme/pushlogin push",
+        command: PUSH_COMMAND,
       },
       {
         word: "Fetch failing",
@@ -51,7 +60,7 @@ describe("repoText", () => {
         word: "Fetch needs your login",
         tone: "bad",
         detail: "Run this in a terminal:",
-        command: "git -C acme/fetchlogin fetch",
+        command: FETCH_COMMAND,
       },
       {
         word: "Not on the board",
@@ -124,6 +133,13 @@ describe("orcaText", () => {
 });
 
 describe("sections", () => {
+  test("Up since matches assign/model dayTimeText (F15: Sept, not Sep)", () => {
+    const sept = new Date(2026, 8, 14, 9, 5).getTime();
+    const d = { ...systemHealthy.daemon, uptimeMs: 3_600_000 };
+    const s = sections({ ...systemHealthy, daemon: d }, sept + d.uptimeMs);
+    expect(s[0].rows.find((r) => r.k === "Up since")?.v).toBe(`${dayTimeText(sept)} · 1 h 0 min`);
+    expect(dayTimeText(sept)).toBe("14 Sept 09:05");
+  });
   test("12 Healthy cards", () => {
     const [d, o, s] = sections(systemHealthy, NOW);
     expect(d.word).toBe("Healthy");
@@ -189,6 +205,11 @@ describe("sections", () => {
 test("repoCells: project name, missing values, CI line", () => {
   const c = repoCells(REPO_STATES[7], systemAll, NOW);
   expect(c).toMatchObject({ project: "—", user: "—", push: "Not pushed", fetch: "—", ci: null });
+  expect(c.pushed).toBe("Never pushed");
+  const failing = REPO_STATES.find((r) => typeof r.state === "object" && "push-failing" in r.state);
+  const f = repoCells({ ...(failing as RepoRow), lastPush: NOW - 6 * 60_000 }, systemAll, NOW);
+  expect(f.pushed).toBe("Push failed 6 min ago");
+  expect(repoCells(REPO_STATES[0], systemAll, NOW).pushed).toBe("Pushed 40 s ago");
   expect(repoCells(REPO_STATES[0], systemAll, NOW)).toMatchObject({
     project: "Core Platform",
     push: "40 s ago",
@@ -244,15 +265,24 @@ describe("reportText", () => {
       PUSH_REASON,
       "Agent list: Showing the agent list from the last Orca read",
       "CI checking · 4 items",
-      "git -C acme/pushlogin push",
+      "acme/pushlogin · ",
+      "Push needs your login",
     ])
       expect(t).toContain(s);
+  });
+  test("drops the credentials command and its lead-in; keeps the state word (F16)", () => {
+    expect(t).not.toContain(PUSH_COMMAND);
+    expect(t).not.toContain(FETCH_COMMAND);
+    expect(t).not.toContain("git -C");
+    expect(t).not.toContain("Run this in a terminal:");
+    expect(t).toContain("Fetch needs your login");
   });
   test("holds no token, cookie, session, install dir, journal damage, web state or repo path", () => {
     expect(t).not.toMatch(/[A-Za-z0-9_-]{32,}/);
     expect(t).not.toMatch(/cookie|session|token|pernix_session/i);
     expect(t).not.toContain("/scratch/orca-install");
     expect(t).not.toContain("/scratch/clones");
+    expect(t).not.toContain("/scratch/pernix/data");
     expect(t).not.toContain("embedded");
     expect(t).not.toContain("4096");
     expect(t).not.toMatch(/\b(agents-only|stale)\b/);

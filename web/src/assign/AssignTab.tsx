@@ -1,17 +1,17 @@
 import "./assign.css";
 import { useState } from "preact/hooks";
-import type { AssignmentView, CommandKind, Effort, ItemView } from "../api";
+import type { AssignmentView, ItemView } from "../api";
 import { locksOf } from "../form/locks";
 import { Kv, Panel } from "../item/kv";
 import type { PartProps } from "../item/panels";
 import { useLive } from "../live";
-import { READ_ONLY, RECONNECT } from "../threads/title";
-import { useNow } from "../time";
+import { flagReasonText } from "../text/flags";
+import { hhmm, useNow } from "../time";
 import { Assignee } from "../ui/Assignee";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";
-import type { Saved } from "./matrix";
+import { modelSends, type Saved } from "./matrix";
 import {
   ago,
   assigneeOf,
@@ -19,6 +19,8 @@ import {
   dayTimeText,
   endText,
   livenessLine,
+  offReason,
+  openAssignment,
   sendCommand,
 } from "./model";
 import { MatrixPickers } from "./Pickers";
@@ -37,25 +39,15 @@ function StartCard({ view: v, set, fresh }: PartProps) {
   const mobile = useMobile();
   const [busy, setBusy] = useState(false);
   const saved = savedOf(v);
-  const off = !v.writable ? READ_ONLY : writable ? undefined : RECONNECT;
+  const off = offReason(v, writable);
   const locked = locksOf(v);
   const ro = (f: "agent" | "model" | "effort") => ({
     readOnly: busy || !!off || !!v.startRequest || locked.has(f),
     helper: off,
   });
   const change = async (p: Partial<Saved>) => {
-    const next = { ...saved, ...p };
-    const sends: CommandKind[] = [];
-    if (next.agent !== saved.agent || next.model !== saved.model)
-      sends.push({
-        kind: "edit-agent-model",
-        agent: next.agent || null,
-        model: next.model || null,
-      });
-    if (next.effort !== saved.effort)
-      sends.push({ kind: "edit-effort", effort: (next.effort || null) as Effort | null });
     setBusy(true);
-    for (const c of sends) {
+    for (const c of modelSends({ ...saved, ...p }, saved)) {
       const r = await sendCommand(v.id, c, SAVE_FAILED);
       if (!r.ok) {
         toast("error", r.error);
@@ -67,7 +59,7 @@ function StartCard({ view: v, set, fresh }: PartProps) {
     setBusy(false);
   };
   const capacity = v.flags.some((f) => f.kind === "blocked" && f.reason === "capacity");
-  const ip = system?.inProgress ?? board?.inProgress;
+  const inProgress = board?.inProgress ?? system?.inProgress;
   return (
     <Panel title="Start">
       <div class="px-assign__pickers">
@@ -85,8 +77,8 @@ function StartCard({ view: v, set, fresh }: PartProps) {
       </p>
       {capacity && (
         <p class="px-assign__caption">
-          In-progress item limit reached{ip ? ` (${ip.count}/${ip.limit})` : ""}. Your request waits
-          until an item leaves In Progress.
+          {flagReasonText("capacity", { inProgress })} Your request waits until an item leaves In
+          Progress.
         </p>
       )}
     </Panel>
@@ -98,8 +90,7 @@ function heartbeatText(a: AssignmentView, now: number) {
   const hb = a.liveness?.heartbeat;
   if (!hb) return "None yet";
   if (a.liveness?.state !== "gone") return ago(hb, now);
-  const hm = new Date(hb).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return `${hm}, ${ago(hb, now)}`;
+  return `${hhmm(hb)}, ${ago(hb, now)}`;
 }
 
 export function AssignTab(props: PartProps) {
@@ -108,7 +99,8 @@ export function AssignTab(props: PartProps) {
   const mobile = useMobile();
   const now = useNow();
   const list = attempts(v);
-  const open = list.find((x) => x.a.end === null);
+  const oa = openAssignment(v);
+  const open = list.find((x) => x.a === oa);
   const human = v.assignee === "human";
   const terminal = v.status === "done" || v.status === "abandoned";
   const allSkipped = ALL_SKIPPED.every((s) => v.skips.includes(s));

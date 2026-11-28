@@ -1,7 +1,6 @@
 import type { Field, ItemView, LwwLoss } from "../api";
 import { fieldLabel } from "../text/rules";
-
-const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+import { hhmm } from "../time";
 
 export function fieldsText(fs: Field[]): string {
   const ls = fs.map((f) => fieldLabel(f).toLowerCase());
@@ -23,7 +22,7 @@ const TODAY = "The newer change won. The other value is in History.";
 function lwwBody({ fields, wonOn, lostOn, wonAt }: LwwLoss): string {
   if (!fields?.length) return TODAY;
   const f = fieldsText(fields);
-  const hm = new Date(wonAt).toLocaleTimeString("en-GB", HM);
+  const hm = hhmm(wonAt);
   if (!wonOn) return `Kept the newer ${f} at ${hm}. The other value is in history.`;
   const other = lostOn
     ? `The other value, from ${lostOn}, is in history.`

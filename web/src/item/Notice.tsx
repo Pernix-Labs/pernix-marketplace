@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import type { AttachmentView, EventView, ItemView, Op, Stage } from "../api";
-import { sendCommand } from "../assign/model";
+import { isGone, offReason, openAssignment, sendCommand } from "../assign/model";
 import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
@@ -8,7 +8,7 @@ import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
-import { READ_ONLY, RECONNECT } from "../threads/title";
+import { hhmm } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
@@ -50,19 +50,17 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
   };
 }
 
-const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
-
 function goneNotice(v: ItemView): NoticeData | null {
-  const open = v.assignments.find((a) => a.end === null);
+  if (!isGone(v)) return null;
+  const open = openAssignment(v);
   const l = open?.liveness;
   const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
-  if (l?.state !== "gone" && !flag) return null;
   const at = l ? (l.heartbeat ?? l.since) : (flag?.raisedAt ?? v.statusSince);
   const agent = typeof open?.actor === "object" ? open.actor.agent.agent : (v.agent ?? "The agent");
   return {
     tone: "error",
     title: `${agent}'s terminal is gone`,
-    body: `No heartbeat since ${new Date(at).toLocaleTimeString("en-GB", HM)}. The branch and its pushed commits stay.`,
+    body: `No heartbeat since ${hhmm(at)}. The branch and its pushed commits stay.`,
     action: { label: "Open History", href: `/items/${v.id}/history` },
   };
 }
@@ -83,7 +81,7 @@ export function noticeFor(v: ItemView): NoticeData | null {
     return { tone: "error", title: "Needs attention", body: flagReasonText(attention.reason) };
   const paused = v.flags.find((f) => f.kind === "paused");
   if (paused) {
-    const sha = v.assignments.find((a) => a.end === null)?.pause?.sha;
+    const sha = openAssignment(v)?.pause?.sha;
     const body = sha
       ? `Last pushed ${sha.slice(0, 7)}. Resume from the foreman.`
       : flagReasonText(paused.reason);
@@ -208,7 +206,7 @@ export function Notice({
       announcement.set(r.error);
     }
   };
-  const off = !view.writable ? READ_ONLY : writable ? undefined : RECONNECT;
+  const off = offReason(view, writable);
   return (
     <>
       <Banner

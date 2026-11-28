@@ -1,13 +1,7 @@
 import { live } from "../live";
+import { hhmm } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-export function hhmm(ms: number): string {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 /** Mounted on entering Offline, so `role="alert"` announces once per entry (R7.3, R7.7). */
 export function OfflineBanner({

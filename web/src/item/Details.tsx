@@ -1,6 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
-import { livenessLine } from "../assign/model";
+import { dayTimeText, livenessLine, openAssignment } from "../assign/model";
 import { KINDS } from "../board/Card";
 import { useLive } from "../live";
 import { actorText } from "../text/history";
@@ -11,7 +11,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Toggle } from "../ui/Toggle";
 import { terminal } from "./Header";
-import { dayTimeText, Panel } from "./HistoryList";
+import { Panel } from "./HistoryList";
 import { Kv } from "./kv";
 import { part } from "./panels";
 
@@ -179,7 +179,7 @@ export function Details({
 }) {
   const skips = v.skips.map(stageLabel).join(", ") || "None";
   const project = projectLabel(v.project, system);
-  const open = v.assignments.find((a) => a.end === null);
+  const open = openAssignment(v);
   return (
     <>
       <Panel title="Details">

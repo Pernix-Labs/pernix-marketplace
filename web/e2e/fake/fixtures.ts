@@ -1475,6 +1475,8 @@ export const needsBoard = {
 export const SYS_NOW = T0;
 export const SYS_COMMAND = "gh auth login --hostname github.example";
 export const PUSH_REASON = "GitHub refused the login octo (login expired)";
+export const PUSH_COMMAND = "git -C /scratch/pernix/data/acme-pushlogin push origin pernix";
+export const FETCH_COMMAND = "git -C /scratch/pernix/data/acme-fetchlogin fetch origin pernix";
 
 export const ciView = (state: CiRecState, o: Partial<CiStatusView> = {}): CiStatusView => ({
   state,
@@ -1512,7 +1514,7 @@ export const REPO_STATES: RepoRow[] = [
   ),
   repoRow(
     "acme/pushlogin",
-    { "push-needs-credentials": { command: "git -C acme/pushlogin push" } },
+    { "push-needs-credentials": { command: PUSH_COMMAND } },
     {
       ci: ciView("auth-failed", { command: SYS_COMMAND }),
     },
@@ -1526,7 +1528,7 @@ export const REPO_STATES: RepoRow[] = [
   ),
   repoRow(
     "acme/fetchlogin",
-    { "fetch-needs-credentials": { command: "git -C acme/fetchlogin fetch" } },
+    { "fetch-needs-credentials": { command: FETCH_COMMAND } },
     {
       ci: ciView("no-access"),
     },

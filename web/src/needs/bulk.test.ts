@@ -66,6 +66,27 @@ describe("sendAll", () => {
   });
 });
 
+describe("sendAll keys (DS14, R13.2)", () => {
+  test("a failed id keeps its key for the next send; a new key only after success", async () => {
+    H.reply = () => ({ ok: false, fail: { type: "network" } });
+    await sendAll(["k"], "revoke-merge");
+    H.reply = () => ({ ok: true, value: {}, status: 200 });
+    await sendAll(["k"], "revoke-merge");
+    await sendAll(["k"], "revoke-merge");
+    const keys = H.sent.map((s) => s.key);
+    expect(new Set(keys.slice(0, 3)).size).toBe(1);
+    expect(keys[3]).not.toBe(keys[0]);
+  });
+  test("replayed with no itemView counts as applied, so Undo covers it (F12)", async () => {
+    H.reply = () => ({
+      ok: true,
+      status: 200,
+      value: { item: "a", replayed: true, events: [], itemView: null },
+    });
+    expect(await sendAll(["a"], "grant-merge")).toEqual([{ id: "a", ok: true }]);
+  });
+});
+
 describe("undoable", () => {
   test("Undo revokes the applied ids only", async () => {
     vi.useFakeTimers();

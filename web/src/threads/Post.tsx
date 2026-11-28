@@ -6,6 +6,7 @@ import { bytes, OPEN_FAILED } from "../attach/text";
 import { attachmentUrl } from "../client/attachments";
 import { useBoard } from "../live";
 import { Link } from "../router";
+import { hhmm } from "../time";
 import { Avatar, LOGOS } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
@@ -14,13 +15,12 @@ import { authorText } from "./text";
 
 type View = ComponentType<{ item: string; a: AttachmentView; onClose(): void }>;
 
-const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
 const DAY = { day: "numeric", month: "short" } as const;
 
 /** 05 post time: "14:05" today, else "15 Nov 11:02". Not from item/HistoryList: that pulls the item chunk into this group. */
 export function timeText(ms: number, now: number): string {
   const d = new Date(ms);
-  const hm = d.toLocaleTimeString("en-GB", HM);
+  const hm = hhmm(ms);
   return d.toDateString() === new Date(now).toDateString()
     ? hm
     : `${d.toLocaleDateString("en-GB", DAY)} ${hm}`;

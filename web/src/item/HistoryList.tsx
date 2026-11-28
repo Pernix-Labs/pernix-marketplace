@@ -1,21 +1,17 @@
 import type { ComponentChildren } from "preact";
 import type { ItemView } from "../api";
 import { actorText, channelText, opText } from "../text/history";
+import { hhmm } from "../time";
 import { Panel } from "./kv";
 
 export { Panel };
 
 const DAY = { day: "numeric", month: "short" } as const;
-const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
 
 export const dayText = (ms: number) => new Date(ms).toLocaleDateString("en-GB", DAY);
-export const dayTimeText = (ms: number) =>
-  `${dayText(ms)} ${new Date(ms).toLocaleTimeString("en-GB", HM)}`;
 export function whenText(ms: number, now: number): string {
   const d = new Date(ms);
-  return d.toDateString() === new Date(now).toDateString()
-    ? d.toLocaleTimeString("en-GB", HM)
-    : dayText(ms);
+  return d.toDateString() === new Date(now).toDateString() ? hhmm(ms) : dayText(ms);
 }
 
 /** D4: API order reversed, never re-sorted by `at`. */

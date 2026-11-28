@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { ASSIGN, event, SYS_NOW, startRefusal, systemHealthy } from "./fake/fixtures";
+import { ASSIGN, board, event, SYS_NOW, startRefusal, systemHealthy } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -357,6 +357,42 @@ test("Start card edits send edit-agent-model and edit-effort (R2.7)", async ({
     .poll(() => sent(fake, ASSIGN.ready.id).slice(before))
     .toEqual([{ kind: "edit-effort", effort: "high" }]);
   await expect(card(page, "Start").getByLabel("Effort", { exact: true })).toHaveText("high");
+});
+
+test("Start card model change clears the effort before edit-agent-model (F1)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  const v: ItemView = { ...ASSIGN.ready, agent: "codex", model: "gpt-5", effort: "minimal" };
+  await open(page, fake, v, isMobile);
+  await pick(page, "Model", "GPT-5 mini");
+  await expect
+    .poll(() => sent(fake, v.id))
+    .toEqual([
+      { kind: "edit-effort", effort: null },
+      { kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" },
+    ]);
+  await expect(card(page, "Start").getByLabel("Model", { exact: true })).toHaveText("GPT-5 mini");
+  await expect(toasts(page).locator(".px-toast--error")).toHaveCount(0);
+});
+
+test("CL10: the Start card caption follows each board read's count/limit (R7.5, F2, F11)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  fake.setSystem(systemHealthy);
+  const v: ItemView = {
+    ...ASSIGN.ready,
+    flags: [{ kind: "blocked", reason: "capacity", raisedAt: SYS_NOW }],
+  };
+  fake.setBoard({ ...board, inProgress: { count: 3, limit: 5 } });
+  await open(page, fake, v, isMobile);
+  await expect(card(page, "Start")).toContainText("In-progress item limit reached (3/5).");
+  fake.setBoard({ ...board, inProgress: { count: 4, limit: 6 } });
+  push(fake, v, "k-ip");
+  await expect(card(page, "Start")).toContainText("In-progress item limit reached (4/6).");
 });
 
 test("CL10: a capacity-blocked Start card names the in-progress limit (R7.4)", async ({
