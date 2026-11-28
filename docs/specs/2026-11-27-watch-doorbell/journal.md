@@ -1,0 +1,67 @@
+# Journal: 2026-11-27-watch-doorbell
+run: run_a60f0e0c7e82
+
+- 2026-11-27T12:51:14Z run-created — run_a60f0e0c7e82
+- 2026-11-27T12:51:14Z supervised — task task_eb9ef08033a0 dispatch ctx_1cdf565fa672
+- 2026-11-27T12:59:08Z gate — ask gate_47942c675b5e on task_c3c2500d0ab2 (status completed): requirements.md approve?
+- 2026-11-27T13:00:12Z gate — requirements.md approve (foreman msg_ec97ecfea9d0): Q1 S1 with tripwire conditions, Q2 O1, Q3 A1, Q4 O1, Q5 O1, Q6 no web grant; design additions a-d
+- 2026-11-27T13:07:41Z gate — ask gate_5f4accc96a85 on task_118e8a0a163d (status completed): design.md approve?
+- 2026-11-27T13:08:42Z gate — design.md approve (foreman msg_588ea798102c) with record-only changes: L11 inverted (inactive only when settled, unknown = active + log), L9 lane restarts on panic with capped backoff + injected-panic test
+- 2026-11-27T13:12:49Z gate — ask gate_9a0b739b85c2 on task_d695d7a6a8a7 (status completed): tasks.md approve?
+- 2026-11-27T13:13:07Z gate — tasks.md approve (foreman msg_17f7bc5d5be6): tasks 1||2 with disjoint files and own target dirs; caffeinate -i -s, pmset batt per evidence job, stop below 30 % (added to standards.md)
+- 2026-11-27T13:13:13Z dag-materialized — 5 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_a60f0e0c7e82/dag-map.json)
+- 2026-11-27T13:13:37Z note — dispatched coord 1 ctx_bff85450f65e (worktree spec-1), coord 2 ctx_e38fd796da3f (current)
+- 2026-11-27T13:26:03Z worker_done — coord 1, sha bd09897, 4 exact-log asserts outside declared files adjusted for fake-orca cwd= field; cli module pub; run_argv returns Result<bool>
+- 2026-11-27T13:26:03Z verify-minted — coord 1 round 1, task task_23739636e736
+- 2026-11-27T13:28:57Z rework-minted — coord 1 round 1, task task_4af459d289bf
+- 2026-11-27T13:32:14Z worker_done — coord 1, sha 2b7e0a3, run_argv/out pub(crate)
+- 2026-11-27T13:32:15Z verify-minted — coord 1 round 2, task task_0e81261e8aa3
+- 2026-11-27T13:35:53Z note — coord 2 question answered: ts.rs additive test gets explicit PROTOCOL-3 removal allowlist (deviation, changed test); web typecheck via cached corepack pnpm 12.18.0, no download
+- 2026-11-27T13:36:19Z verdict — coord 1 APPROVE
+- 2026-11-27T13:36:19Z note — coord 1 verify notes for final review: (N1) pernix-orca lib.rs pub mod cli unconditionally, narrower pub use cli::Cli possible; (N2) bell.rs receipt() maps ok envelope + non-zero exit to Accepted, R3.4 says non-zero exit = unknown, untested
+- 2026-11-27T13:36:42Z note — one-off fix N2 dispatched (task_80ced2f38151): non-zero exit = Failed(exit) per R3.4
+- 2026-11-27T13:38:43Z note — one-off fix N2 merged ecee5b1 (ok/held envelope + non-zero exit -> Failed(exit), error envelopes keep code)
+- 2026-11-27T13:38:49Z note — one-off fix N2 ecee5b1 cherry-picked onto task 2 commit f5061f1
+- 2026-11-27T13:39:07Z worker_done — coord 2, sha f5061f1, web typecheck not run (cached pnpm install rewrites lockfile, restored); grep evidence for R9.3; run.rs 2-line compile-forced edit; clippy allow large_enum_variant on WatchLine
+- 2026-11-27T13:39:07Z verify-minted — coord 2 round 1, task task_6ad30fa8a35f
+- 2026-11-27T13:39:30Z note — coord 2 verify ctx_555ff2c6d048 (worktree spec-v2) || coord 3 impl (current); web typecheck deferred to task 5 (install-then-restore lockfile per spec-engine precedent)
+- 2026-11-27T13:52:37Z verdict — coord 2 APPROVE
+- 2026-11-27T13:52:37Z note — coord 2 verify nits for final review: (N3) engine orca.rs:97 stale 'watch mail DW7' doc comment; (N4) drain sends a separate caughtUp ack POST after the last burst ack (design step 5 describes one); deviation to record
+- 2026-11-27T14:01:57Z note — coord 3: granted 2 liveness.rs assertion changes (observations_write_nothing, attention_line_once_per_reason) per Q2 O1 durable notes; changed tests for closeout
+- 2026-11-27T14:05:07Z worker_done — coord 3, sha deda7f8, signatures kept; Orca up/down from sync_matrix; bell_due Millis(0) for lazily swept closed streams (lane must run now); rustfmt diffs from task 2 in cli tests watch.rs/watch_loop.rs left for task 5
+- 2026-11-27T14:05:08Z verify-minted — coord 3 round 1, task task_81b3c1c46a00
+- 2026-11-27T14:05:27Z note — coord 3 verify ctx_a748820e7b82 (worktree spec-v3) || coord 4 impl ctx_c391a98d83fa (current)
+- 2026-11-27T14:09:37Z verdict — coord 3 APPROVE
+- 2026-11-27T14:09:38Z note — coord 3 approved; sent coord 4 the R1.3 stream-close wake gap with a required test (api watch.rs granted)
+- 2026-11-27T14:32:28Z worker_done — coord 4, sha 37b63d0, R1.3 stream-close wake added; Running::core() doc-hidden test hook; bell_perf 69 us/ring at 32 keys
+- 2026-11-27T14:32:28Z verify-minted — coord 4 round 1, task task_c382c89cea2c
+- 2026-11-27T14:32:28Z note — task 5 held until coord 4 verify approves (gate evidence must be on final code)
+- 2026-11-27T14:44:58Z rework-minted — coord 4 round 1, task task_b5ae5de02124
+- 2026-11-27T14:44:58Z note — rustfmt also flags crates/pernix-daemon/tests/watch_stream.rs:194 (task 2); task 5 fixes fmt in task-2 files
+- 2026-11-27T14:59:24Z worker_done — coord 4, sha d3a5eb2, C4 tripwire scans ring names/imports, planted-handler self-test; mod bell private
+- 2026-11-27T14:59:24Z verify-minted — coord 4 round 2, task task_e75c001f98d9
+- 2026-11-27T15:12:57Z verdict — coord 4 APPROVE
+- 2026-11-27T16:36:23Z worker_done — coord 5, sha 4fde1cf, gate green except G1 pre-existing watch_perf 5 ms cap under load; G2 an earlier pnpm install fetched locked packages from the registry (rule breach, report to foreman); G6 lockfile change in 7d22d6d reverted by 3bfbb65
+- 2026-11-27T16:36:23Z verify-minted — coord 5 round 1, task task_dc70739cada7
+- 2026-11-27T16:36:41Z note — coord 5 verify ctx_cae71be1d809; reported G2 registry download to foreman
+- 2026-11-27T16:41:10Z rework-minted — coord 5 round 1, task task_f697245a8be7
+- 2026-11-27T16:43:20Z worker_done — coord 5, sha 993e22b, closeout 2.4 complete list; design updatedAt UTC
+- 2026-11-27T16:43:20Z verify-minted — coord 5 round 2, task task_554a7d0b7d84
+- 2026-11-27T16:45:33Z rework-minted — coord 5 round 2, task task_5593fccdb358
+- 2026-11-27T16:46:26Z worker_done — coord 5, sha dd27224, corrupt_middle_resets row dropped
+- 2026-11-27T16:46:26Z verify-minted — coord 5 round 3, task task_55fe30bc3244
+- 2026-11-27T16:47:22Z verdict — coord 5 APPROVE
+- 2026-11-27T16:47:38Z note — all coords approved; closeout worker task_d8adeb7283a9 dispatched
+- 2026-11-27T16:50:23Z closeout — all 5 coords approved; closeout docs 465ba96; completedAt set
+- 2026-11-27T16:50:48Z note — independent review round 1 dispatched (task_4ceabfe2778d), assisted-review on edb09c5..039b70a
+- 2026-11-27T16:58:09Z note — review r1: F1 blocking, F2/F3 should-fix, F4/F6 nits fixed; F5 recorded as L12; rework task_4fee01e9ee7d dispatched
+- 2026-11-27T17:34:03Z note — review r1 fixes e31608e; review round 2 (final) dispatched task_7cc640c50333
+- 2026-11-27T17:42:24Z note — review r2: F1/F2 should-fix (F2 vacuous R10.2 tripwire; checked: guarded, no real orca ever ran), F3 nit; fix worker task_224a5cd4f1a6; no third review round
+- 2026-11-27T17:59:09Z note — review r2 fixes df04d83; reviews done (2 rounds)
+- 2026-11-27T18:00:22Z note — PR #31 opened at e6da5d4; local CI evidence worker task_87c3a85fdfc1 dispatched
+- 2026-11-27T20:05:06Z note — CI evidence 6a72dfd: macOS green; Linux bell.rs flake (F3, branch-caused); fix worker task_31fb153dc386 dispatched
+- 2026-11-27T21:21:17Z note — flake fix e7844ef: real lane lost wake (due time passed after empty bell_job) + 2 test races; 10/10 Linux and macOS; one earlier 6/10 batch unexplained; full CI evidence rerun on new head
+- 2026-11-27T22:28:41Z gate — ask gate_fe6c7398f52a on task_d8adeb7283a9 (status completed): PR #31 verdict
+- 2026-11-27T22:30:57Z gate — PR #31 review-comments (foreman msg_f0f28931b756): B1 bounded lane wait when due past and job empty, rate-limited reason log, 100-run Linux + 30 macOS bell loop evidence, closeout section 8; G2 accepted
+- 2026-11-28T00:12:26Z note — foreman disk ruling: B1 worker cleans finished build output now, stop under 15 GiB, never prune foreign Docker volumes
+- 2026-11-28T00:22:19Z gate — ask gate_86c654cf6f12 on task_d8adeb7283a9 (status completed): PR #31 updated (B1 d4f82ea, evidence 38fd96f) verdict

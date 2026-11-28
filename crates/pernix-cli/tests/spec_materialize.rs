@@ -85,7 +85,7 @@ fn new_coords_created_in_topo_order() {
     #[cfg(unix)]
     {
         let log = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.log")).unwrap();
-        assert!(log.lines().all(|l| l.ends_with("mode=600")), "{log}");
+        assert!(log.lines().all(|l| l.contains("\tmode=600\t")), "{log}");
     }
     assert!(spec_files(&d).is_empty(), "spec file kept");
     let v = show(&d, &fakes, &id);

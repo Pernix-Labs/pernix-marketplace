@@ -275,11 +275,15 @@ fn fake_cli_prints_logs_and_exits() {
     );
 
     let log = fs::read_to_string(exe.with_file_name("fake-orca.log")).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+    let cwd = cwd.display();
     assert_eq!(
         log,
-        "terminal list --json\tPERNIX_A PERNIX_B\n\
-         status --json\tPERNIX_A PERNIX_B\n\
-         orchestration check\tPERNIX_A PERNIX_B\n"
+        format!(
+            "terminal list --json\tPERNIX_A PERNIX_B\tcwd={cwd}\n\
+             status --json\tPERNIX_A PERNIX_B\tcwd={cwd}\n\
+             orchestration check\tPERNIX_A PERNIX_B\tcwd={cwd}\n"
+        )
     );
 }
 

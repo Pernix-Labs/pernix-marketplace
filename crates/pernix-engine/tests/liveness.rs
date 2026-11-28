@@ -768,14 +768,60 @@ fn tree(dir: &Path, out: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
     }
 }
 
+/// Ops appended to a watch journal since `before`: `(op, w)` sorted.
+fn journal_growth(before: &[u8], after: &[u8]) -> Vec<(String, u64)> {
+    assert!(after.starts_with(before), "journal rewritten, not appended");
+    let mut ops: Vec<(String, u64)> = std::str::from_utf8(&after[before.len()..])
+        .unwrap()
+        .lines()
+        .map(|l| {
+            let v: Value = serde_json::from_str(l).unwrap();
+            (
+                v["op"].as_str().unwrap().to_owned(),
+                v["w"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    ops.sort();
+    ops
+}
+
+/// Doorbell Q2 O1 (DB6): the only writes are one durable attention `note` per key in `keys`
+/// and, for a key with no open doorbell cycle, its `bell` (cycle start).
+fn note_and_bell_only(before: &[u8], after: &[u8], keys: &[u64]) {
+    let ops = journal_growth(before, after);
+    let notes: Vec<u64> = ops.iter().filter(|o| o.0 == "note").map(|o| o.1).collect();
+    assert_eq!(notes, keys, "{ops:?}");
+    let other: Vec<&(String, u64)> = ops.iter().filter(|o| o.0 != "note").collect();
+    assert!(
+        other.iter().all(|o| o.0 == "bell" && keys.contains(&o.1)),
+        "{ops:?}"
+    );
+    assert!(other.len() <= keys.len(), "{ops:?}");
+}
+
+/// Watch key holding handle `hd`.
+fn key_of(core: &Core, hd: &str) -> u64 {
+    let (w, _) = core
+        .watch()
+        .state()
+        .keys
+        .iter()
+        .find(|(_, k)| k.handles.iter().any(|h| h.as_str() == hd))
+        .unwrap();
+    u64::from(*w)
+}
+
 #[test]
 fn observations_write_nothing() {
     let env = Env::new();
     let mut core = env.core();
     let id = started(&mut core, "a", 1, H1);
+    let journal = env.s.root.join("data/watch.jsonl");
     let snap = |core: &Core| {
         let mut files = Vec::new();
         tree(&env.s.root, &mut files);
+        files.retain(|f| f.0 != journal);
         let e = core.index().get(core.index().index(id).unwrap()).clone();
         let log = match core.log().since(core.log().boot(), 0) {
             pernix_engine::events::Since::Replay(it) => it.count(),
@@ -784,6 +830,7 @@ fn observations_write_nothing() {
         (files, e.status, e.rev, e.wrote, log)
     };
     let before = snap(&core);
+    let journal_before = std::fs::read(&journal).unwrap_or_default();
     let pane = "tab1:leaf1";
     core.observe_orca(&live(
         vec![term(H1, pane, "pty1", Some(NOW))],
@@ -796,6 +843,11 @@ fn observations_write_nothing() {
         Some(FlagReason::TerminalGone)
     );
     assert!(before == snap(&core), "an observation wrote");
+    note_and_bell_only(
+        &journal_before,
+        &std::fs::read(&journal).unwrap(),
+        &[key_of(&core, H1)],
+    );
 }
 
 #[test]
@@ -1026,7 +1078,7 @@ fn ack_all(core: &mut Core, sid: u64, evs: &[Value]) {
     let a = pernix_model::wire::WatchAck {
         watch: sid,
         events: ids.into(),
-        mail: Default::default(),
+        caught_up: false,
     };
     let now = core.cfg().clock.now();
     core.watch_ack(k, &a, now).unwrap();
@@ -1097,7 +1149,7 @@ fn attention_line_once_per_reason() {
     );
     drop(rx);
 
-    // A board watcher with no live stream: nothing sent, nothing journaled.
+    // A board watcher with no live stream: nothing sent; the note and its cycle journaled.
     let b = started(&mut core, "b", 2, H2);
     let board = WatchArgs {
         board: BoardArg::Set(pernix_model::wire::BoardQuery {
@@ -1115,7 +1167,13 @@ fn attention_line_once_per_reason() {
         flag(&core, b, FlagKind::Attention),
         Some(FlagReason::TerminalGone)
     );
-    assert_eq!(std::fs::read(&journal).unwrap_or_default(), before);
+    // The board watcher and the worker's own auto-watch key (assignee of `b`).
+    let mut keys = [
+        key_of(&core, "term_00000000-0000-4000-8000-0000000000aa"),
+        key_of(&core, H2),
+    ];
+    keys.sort_unstable();
+    note_and_bell_only(&before, &std::fs::read(&journal).unwrap_or_default(), &keys);
 }
 
 /// R-3c (D3a): an `outcome_unknown` record flags `Attention` / `NoHeartbeat` from the record

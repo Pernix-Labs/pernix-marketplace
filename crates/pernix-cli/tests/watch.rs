@@ -20,7 +20,6 @@ const A: &str = "a1";
 const B: &str = "b2";
 const C: &str = "c3";
 const QUIET: Duration = Duration::from_millis(1500);
-const MAIL_NOTE: &str = "Mail lines appear up to 10 s after Orca stores the message (up to 5 s while the board UI is open). Watching adds no Orca calls.";
 
 // ---- helpers ----
 
@@ -169,16 +168,13 @@ fn kill_after_write(w: &mut common::Watcher, fakes: &Path) -> Vec<String> {
 // ---- usage, help, verification ----
 
 #[test]
-fn help_prints_synopsis_tables_and_mail_note() {
+fn help_prints_synopsis_tables_and_drain() {
     let (d, fakes) = world("watch-help", &[]);
     let out = expect(&d, &fakes, &[], &["watch", "--help"], 0);
     assert!(out.starts_with("pernix watch [--item <id>]..."), "{out}");
-    assert!(out.contains("--mail-types <csv>"), "{out}");
-    assert!(
-        out.contains("mail <type> <message_id> from=<handle> <subject>"),
-        "{out}"
-    );
-    assert!(out.contains(MAIL_NOTE), "{out}");
+    assert!(out.contains("[--drain] [--json] [--agy]"), "{out}");
+    assert!(out.contains("pernix: caught up"), "{out}");
+    assert!(!out.contains("mail"), "{out}");
 }
 
 #[test]
@@ -186,6 +182,12 @@ fn usage_errors_exit_2_before_connecting() {
     let (d, fakes) = world("watch-usage", &[]);
     for (args, env) in [
         (&["watch", "--mail"][..], vec![]),
+        (&["watch", "--mail-types", "status"][..], vec![]),
+        (&["watch", "--drain", "--drain"][..], vec![]),
+        (
+            &["watch", "--drain", "--agy"][..],
+            vec![("ANTIGRAVITY_CONVERSATION_ID", "conv-1")],
+        ),
         (&["watch", "--item", "it_x"][..], vec![]),
         (&["watch", "--project", "proj"][..], vec![]),
         (&["watch", "--agy"][..], vec![]),
@@ -804,194 +806,244 @@ fn board_arm_during_writes_prints_each_post_once() {
     assert_eq!(ids.len(), all, "a line printed twice");
 }
 
-// ---- mail ----
+// ---- --drain (doorbell R5, R6.5) ----
 
-/// Inbox fixture rows `(id, type, to, read, sequence)`.
-fn set_inbox(d: &Daemon, rows: &[(&str, &str, &str, bool, i64)]) {
-    let mut f = fixture("orchestration.inbox.json");
-    let template = f["messages"][0].clone();
-    let rows: Vec<Value> = rows
-        .iter()
-        .map(|(id, ty, to, read, seq)| {
-            let mut m = template.clone();
-            m["id"] = json!(id);
-            m["type"] = json!(ty);
-            m["to_handle"] = json!(to);
-            m["from_handle"] = json!(handle("05"));
-            m["read"] = json!(i32::from(*read));
-            m["sequence"] = json!(seq);
-            m["subject"] = json!(format!("subject {id}"));
-            m
-        })
-        .collect();
-    f["count"] = json!(rows.len());
-    f["messages"] = json!(rows);
-    std::fs::write(d.fixtures.join("orchestration.inbox.json"), f.to_string()).expect("inbox");
+/// `pernix watch --drain <args>`: exit code and stdout lines.
+fn drain(d: &Daemon, fakes: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, Vec<String>) {
+    let mut a = vec!["watch", "--drain"];
+    a.extend_from_slice(args);
+    let o = pernix(d, fakes, &a, env);
+    let out = String::from_utf8(o.stdout).expect("utf-8");
+    (
+        o.status.code().unwrap_or(-1),
+        out.lines().map(str::to_owned).collect(),
+    )
 }
 
-/// A coordinates `run_00000000000a` and works dispatch `ctx_00000000000a`.
-fn mailboxes(d: &Daemon) {
-    let mut runs = fixture("orchestration.runList.json");
-    runs["runs"][0]["id"] = json!("run_00000000000a");
-    runs["runs"][0]["coordinator_handle"] = json!(handle(A));
-    std::fs::write(
-        d.fixtures.join("orchestration.runList.json"),
-        runs.to_string(),
-    )
-    .expect("runs");
-    let mut workers = fixture("orchestration.workerList.json");
-    workers["workers"][0]["dispatchId"] = json!("ctx_00000000000a");
-    workers["workers"][0]["agentTerminalHandle"] = json!(handle(A));
-    std::fs::write(
-        d.fixtures.join("orchestration.workerList.json"),
-        workers.to_string(),
-    )
-    .expect("workers");
-}
+const CAUGHT_UP: &str = "pernix: caught up";
 
+/// R5.1: a drain delivers what a re-arm would (replay, then only what is new), acks it, and
+/// shares the delivered set with the key's streams.
 #[test]
-fn mail_lines_by_mailbox_type_filter_once_per_id_and_gap() {
-    let mut d = Daemon::new("watch-mail");
-    d.procs = Some(common::support::outside_peer());
-    sw::one_repo(&d, "alice", &[A, B]);
-    mailboxes(&d);
-    let ha = handle(A);
-    // Window at start: one unread row to B (first-arm filter), one read row to B.
-    set_inbox(
-        &d,
-        &[
-            ("msg_0000000000b1", "status", &handle(B), false, 100),
-            ("msg_0000000000b2", "status", &handle(B), true, 101),
-        ],
+fn drain_replays_like_rearm() {
+    let (d, fakes) = world("watch-drain-rearm", &[A]);
+    let ea = claim_env(A);
+    let it = create(&d, &fakes, None, "Drain");
+    let (code, l) = drain(&d, &fakes, &["--item", &it], &env_ref(&ea));
+    assert_eq!(code, 0, "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert!(l[0].starts_with(&format!("{it} created ")), "{l:?}");
+    assert_eq!(l[1], CAUGHT_UP);
+    open_thread(&d, &fakes, None, &it, "new");
+    let (code, l) = drain(&d, &fakes, &[], &env_ref(&ea));
+    assert_eq!(code, 0, "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert!(l[0].starts_with(&format!("{it} thread-open ")), "{l:?}");
+    assert_eq!(l[1], CAUGHT_UP);
+    // A stream of the same key re-arms on the same delivered set: nothing repeats.
+    let w = Watcher::spawn(&d, &fakes, &[], &env_ref(&ea));
+    assert_eq!(w.quiet(QUIET), Vec::<String>::new());
+    drop(w);
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
     );
+}
+
+/// R5.1: board flags on a drain set the stored query like on a stream.
+#[test]
+fn drain_with_board_flags_sets_query() {
+    let (d, fakes) = world("watch-drain-board", &[A]);
+    let ea = claim_env(A);
+    let (code, l) = drain(&d, &fakes, &["--board", "--project", "proj"], &env_ref(&ea));
+    assert_eq!((code, l), (0, vec![CAUGHT_UP.to_owned()]));
+    d.clock.advance(1_000);
+    let n = create(&d, &fakes, None, "On board");
+    let (code, l) = drain(&d, &fakes, &[], &env_ref(&ea));
+    assert_eq!(code, 0, "{l:?}");
+    assert!(l[0].starts_with(&format!("{n} created ")), "{l:?}");
+    assert_eq!(l.last().map(String::as_str), Some(CAUGHT_UP));
+    let (code, l) = drain(&d, &fakes, &["--no-board"], &env_ref(&ea));
+    assert_eq!((code, l), (0, vec![CAUGHT_UP.to_owned()]));
+    create(&d, &fakes, None, "After clear");
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
+    );
+}
+
+/// R5.1: `--json` drain lines decode to `WatchLine`; the last is the caught-up state.
+#[test]
+fn drain_json_lines() {
+    let (d, fakes) = world("watch-drain-json", &[A]);
+    let it = create(&d, &fakes, None, "Json drain");
+    open_thread(&d, &fakes, Some(A), &it, "esc \"q\"");
+    let (code, l) = drain(&d, &fakes, &["--item", &it, "--json"], &[]);
+    assert_eq!(code, 0, "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+    for x in &l {
+        serde_json::from_str::<WatchLine<'_>>(x).unwrap_or_else(|e| panic!("{x}: {e}"));
+    }
+    assert_eq!(l[1], r#"{"type":"state","state":"caught-up"}"#);
+}
+
+/// R5.2: nothing undelivered prints only `pernix: caught up`.
+#[test]
+fn drain_nothing_prints_caught_up() {
+    let (d, fakes) = world("watch-drain-empty", &[A]);
+    let ea = claim_env(A);
+    assert_eq!(
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
+    );
+    assert_eq!(drain(&d, &fakes, &[], &[]), (0, vec![CAUGHT_UP.to_owned()]));
+}
+
+/// R5.6 (Q2): a drain killed between write and ack prints the same identity on the next drain.
+#[cfg(unix)]
+#[test]
+fn drain_sigkill_repeats_same_identity() {
+    let mut d = Daemon::new("watch-drain-kill");
+    d.procs = Some(common::support::outside_peer());
+    let stall = Arc::new(AtomicBool::new(false));
+    let s = Arc::clone(&stall);
+    d.ack_hook = Some(Arc::new(move |at| {
+        at == AckAt::Received && s.load(Ordering::SeqCst)
+    }));
+    sw::one_repo(&d, "alice", &[A]);
     d.start();
     let fakes = d.scratch.root.join("fakes");
     std::fs::create_dir_all(&fakes).expect("fakes");
-    read_now(&d, &fakes);
-
-    let eb = claim_env(B);
-    let wb = Watcher::spawn(&d, &fakes, &["--mail"], &env_ref(&eb));
-    let l = wb.quiet(QUIET);
-    assert_eq!(
-        l,
-        vec![format!(
-            "mail status msg_0000000000b1 from={} subject msg_0000000000b1",
-            handle("05")
-        )]
-    );
-    drop(wb);
-
-    let ea = claim_env(A);
-    let wa = Watcher::spawn(&d, &fakes, &["--mail"], &env_ref(&ea));
-    settle();
-    set_inbox(
-        &d,
-        &[
-            (
-                "msg_0000000000a1",
-                "worker_done",
-                "run:run_00000000000a",
-                true,
-                102,
-            ),
-            (
-                "msg_0000000000a2",
-                "question",
-                "dispatch:ctx_00000000000a",
-                true,
-                103,
-            ),
-            ("msg_0000000000a3", "status", &ha, true, 104),
-            ("msg_0000000000a4", "heartbeat", &ha, true, 105),
-            (
-                "msg_0000000000a5",
-                "status",
-                "run:run_ffffffffffff",
-                true,
-                106,
-            ),
-        ],
-    );
-    read_now(&d, &fakes);
-    let l = wa.quiet(QUIET);
-    let ids: Vec<&str> = l
-        .iter()
-        .map(|x| x.split(' ').nth(2).unwrap_or(""))
-        .collect();
-    assert_eq!(
-        ids,
-        ["msg_0000000000a1", "msg_0000000000a2", "msg_0000000000a3"],
-        "{l:?}"
-    );
-    drop(wa);
-
-    // Type filter on a re-arm; heartbeat never; once per id across a daemon restart.
-    let wa = Watcher::spawn(
+    let it = create(&d, &fakes, None, "Kill drain");
+    open_thread(&d, &fakes, Some(A), &it, "one");
+    stall.store(true, Ordering::SeqCst);
+    let mut w = Watcher::spawn(
         &d,
         &fakes,
-        &["--mail", "--mail-types", "worker_done"],
-        &env_ref(&ea),
+        &["--drain", "--item", &it, "--timeout", "60"],
+        &[],
     );
+    let first = w.expect("drain line");
     settle();
-    set_inbox(
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&w.signal(SIGKILL)),
+        Some(SIGKILL)
+    );
+    stall.store(false, Ordering::SeqCst);
+    let (code, l) = drain(&d, &fakes, &[], &[]);
+    assert_eq!(code, 0, "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert_eq!(ident(&l[0]), ident(&first));
+    assert_eq!(l[1], CAUGHT_UP);
+    assert_eq!(drain(&d, &fakes, &[], &[]), (0, vec![CAUGHT_UP.to_owned()]));
+}
+
+/// R5.7: the human key drains (replay, then exit).
+#[test]
+fn drain_human_key() {
+    let (d, fakes) = world("watch-drain-human", &[A]);
+    let it = create(&d, &fakes, None, "Human drain");
+    open_thread(&d, &fakes, Some(A), &it, "for the human");
+    let (code, l) = drain(&d, &fakes, &["--item", &it], &[]);
+    assert_eq!(code, 0, "{l:?}");
+    // The human's own `created` is self.
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert!(l[0].starts_with(&format!("{it} thread-open ")), "{l:?}");
+    assert!(l[0].contains(&format!(" by={} ", handle(A))), "{l:?}");
+    assert_eq!(l[1], CAUGHT_UP);
+}
+
+/// R1.8 (Q2 O1, DB6): a dead-worker notice for a key with no stream is kept and printed by its
+/// next drain, once.
+#[test]
+fn drain_replays_attention_note() {
+    let (d, fakes) = world("watch-drain-note", &[A, B]);
+    let ea = claim_env(A);
+    let it = create(&d, &fakes, None, "Worker dies");
+    let desc = file(&d, "desc.md", b"Body\n");
+    run(
         &d,
+        &fakes,
+        None,
+        &["item", "edit", &it, "--description-file", &desc],
+    );
+    run(
+        &d,
+        &fakes,
+        None,
         &[
-            ("msg_0000000000a6", "status", &ha, true, 107),
-            ("msg_0000000000a7", "worker_done", &ha, true, 108),
+            "item", "edit", &it, "--agent", "claude", "--model", "opus-5.5",
         ],
     );
-    read_now(&d, &fakes);
-    let l = wa.quiet(QUIET);
-    assert_eq!(l.len(), 1, "{l:?}");
-    assert!(
-        l[0].starts_with("mail worker_done msg_0000000000a7 "),
+    run(&d, &fakes, None, &["item", "move", &it, "--to", "planned"]);
+    let hb = handle(B);
+    run(
+        &d,
+        &fakes,
+        None,
+        &[
+            "item",
+            "start",
+            &it,
+            "--dispatch",
+            "ctx_00000000000b",
+            "--task",
+            "task_00000000000b",
+            "--worktree",
+            "/wt/b2",
+            "--handle",
+            &hb,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let (code, l) = drain(&d, &fakes, &["--item", &it], &env_ref(&ea));
+    assert_eq!(
+        (code, l.last().map(String::as_str)),
+        (0, Some(CAUGHT_UP)),
         "{l:?}"
     );
-    drop(wa);
-    // Every row A was sent, now unread: a restart re-pends unread rows, so only the journaled
-    // `mack` ops keep them from printing again.
-    set_inbox(
-        &d,
-        &[
-            (
-                "msg_0000000000a1",
-                "worker_done",
-                "run:run_00000000000a",
-                false,
-                102,
-            ),
-            (
-                "msg_0000000000a2",
-                "question",
-                "dispatch:ctx_00000000000a",
-                false,
-                103,
-            ),
-            ("msg_0000000000a3", "status", &ha, false, 104),
-            ("msg_0000000000a7", "worker_done", &ha, false, 108),
-        ],
+    // B's dispatch fails while A has no stream.
+    let mut list = fixture("orchestration.workerList.json");
+    let mut wk = list["workers"][0].clone();
+    wk["dispatchId"] = json!("ctx_00000000000b");
+    wk["projection"]["dispatchId"] = json!("ctx_00000000000b");
+    wk["projection"]["id"] = json!("ctx_00000000000b");
+    wk["agentTerminalHandle"] = json!(hb);
+    wk["dispatchStatus"] = json!("failed");
+    list["workers"] = json!([wk]);
+    let path = d.fixtures.join("orchestration.workerList.json");
+    std::fs::write(path, list.to_string()).expect("workers");
+    read_now(&d, &fakes);
+    let (code, l) = drain(&d, &fakes, &[], &env_ref(&ea));
+    assert_eq!(code, 0, "{l:?}");
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert!(
+        l[0].starts_with(&format!("{it} attention ctx_00000000000b/")),
+        "{l:?}"
     );
-    d.stop();
-    d.start();
-    read_now(&d, &fakes);
-    let wa = Watcher::spawn(&d, &fakes, &["--mail"], &env_ref(&ea));
-    assert_eq!(wa.quiet(QUIET), Vec::<String>::new());
-
-    // Gap: ten rows, all newer than the last read.
-    let rows: Vec<(String, i64)> = (0..10)
-        .map(|i| (format!("msg_00000000{:04x}", 0x100 + i), 200 + i))
-        .collect();
-    let rows: Vec<(&str, &str, &str, bool, i64)> = rows
-        .iter()
-        .map(|(id, s)| (id.as_str(), "status", "run:run_ffffffffffff", true, *s))
-        .collect();
-    set_inbox(&d, &rows);
-    read_now(&d, &fakes);
-    let l = wa.quiet(QUIET);
+    assert_eq!(l[1], CAUGHT_UP);
     assert_eq!(
-        l,
-        vec!["pernix: mail may be missed; run orca orchestration check".to_owned()]
+        drain(&d, &fakes, &[], &env_ref(&ea)),
+        (0, vec![CAUGHT_UP.to_owned()])
     );
+}
+
+/// R6.5 (Q5 O1): an agent's long-lived stream is not refused.
+#[test]
+fn agent_stream_allowed() {
+    let (d, fakes) = world("watch-agent-stream", &[A]);
+    let ea = claim_env(A);
+    let it = create(&d, &fakes, None, "Agent stream");
+    let w = Watcher::spawn(&d, &fakes, &["--item", &it], &env_ref(&ea));
+    let first = w.expect("replay");
+    assert!(first.starts_with(&format!("{it} created ")), "{first}");
+    open_thread(&d, &fakes, None, &it, "live");
+    let l = w.quiet(QUIET);
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0].starts_with(&format!("{it} thread-open ")), "{l:?}");
 }
 
 // ---- --agy, --json, signals, stdout ----

@@ -6,18 +6,14 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use pernix_model::wire::{BoardQuery, MailView};
+use pernix_model::wire::{BoardQuery, EventIdent};
 use pernix_model::{Handle, IdemKey, ItemId, Millis, ProjectKey, RepoKey, ThreadId};
+use pernix_orca::bell::Mailbox;
 use serde_json::Value;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 /// Keys unused this long are dropped at compaction.
 pub const KEY_TTL: Millis = Millis(30 * DAY);
-/// Delivered mail ids are kept this long after their `mack`.
-pub const MAIL_TTL: Millis = Millis(7 * DAY);
-
-/// Pending mail rows kept per key; older ones are dropped and the gap flag set.
-pub const PEND_CAP: usize = 1000;
 
 /// What load moved aside: when, and how many bytes (system status shows it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,51 +25,6 @@ pub struct Damage {
 /// `Some` when load found a damaged journal (R5.9): the readable prefix is kept, the rest moved aside.
 pub type Reset = Option<Damage>;
 
-/// Mail type filter of a key: `Default` = every type except `heartbeat`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MailFilter {
-    Default,
-    Types(Vec<Box<str>>),
-}
-
-/// Owned inbox row not yet delivered (`MailView` fields).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mail {
-    pub id: Box<str>,
-    pub kind: Box<str>,
-    pub from: Option<Box<str>>,
-    pub to: Box<str>,
-    pub subject: Box<str>,
-    pub sequence: i64,
-    /// `pend` time (retention).
-    pub at: Millis,
-}
-
-impl Mail {
-    pub fn view(&self) -> MailView<'_> {
-        MailView {
-            id: (&*self.id).into(),
-            kind: (&*self.kind).into(),
-            from: self.from.as_deref().map(Into::into),
-            to: (&*self.to).into(),
-            subject: (&*self.subject).into(),
-            sequence: self.sequence,
-        }
-    }
-
-    pub fn of(m: &MailView<'_>, at: Millis) -> Self {
-        Self {
-            at,
-            id: (&*m.id).into(),
-            kind: (&*m.kind).into(),
-            from: m.from.as_deref().map(Into::into),
-            to: (&*m.to).into(),
-            subject: (&*m.subject).into(),
-            sequence: m.sequence,
-        }
-    }
-}
-
 /// Delivered identities of one item for one key: sorted by key text then group, no duplicates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivered {
@@ -82,6 +33,85 @@ pub enum Delivered {
     /// `Complete` except these identities a merge brought in (sorted as `Ids`), not yet acked.
     Reopened(Vec<(IdemKey, u16)>),
 }
+
+/// Orca's answer to a doorbell, as journaled (`rang.out`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Out {
+    Accepted,
+    Held,
+    NotFound,
+    Unknown,
+}
+
+impl Out {
+    fn as_str(self) -> &'static str {
+        match self {
+            Out::Accepted => "ok",
+            Out::Held => "held",
+            Out::NotFound => "nf",
+            Out::Unknown => "unknown",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Out> {
+        Some(match s {
+            "ok" => Out::Accepted,
+            "held" => Out::Held,
+            "nf" => Out::NotFound,
+            "unknown" => Out::Unknown,
+            _ => return None,
+        })
+    }
+}
+
+/// Doorbell cycle of one key (doorbell design "Doorbell state machine"). Equality compares
+/// the journaled fields only, so a reloaded fold equals the live one.
+#[derive(Clone, Debug, Default)]
+pub struct Bell {
+    /// Cycle start; `None` = no cycle.
+    pub since: Option<Millis>,
+    /// Matches counted this cycle (saturating).
+    pub events: u32,
+    /// In memory, cap 64: identities owed this cycle.
+    pub owed: Vec<EventIdent>,
+    /// `owed` incomplete (overflow, restart): the cycle ends only on a completed drain.
+    pub blind: bool,
+    /// Mailbox of the last send this cycle.
+    pub to: Option<Mailbox>,
+    /// Last send (any outcome).
+    pub sent_at: Option<Millis>,
+    /// First accepted, held or unknown send of the cycle.
+    pub first_at: Option<Millis>,
+    /// Sends to `to` this cycle (<= 2); 0 after an Orca change moved the mailbox.
+    pub sends: u8,
+    /// Every mailbox rung this cycle: sends to it and whether it answered not-found (R3.3,
+    /// R4.3 under a flapping mailbox, R1-F2). At most `watch::MAILBOXES` entries.
+    pub tried: Vec<(Mailbox, u8, bool)>,
+    pub out: Option<Out>,
+    pub rerung: bool,
+    /// In memory: a send is running.
+    pub inflight: bool,
+    /// In memory: nothing to send until the next Orca change (no mailbox, or nothing more to
+    /// this one).
+    pub park: bool,
+    /// In memory: `owed` overflowed after the last drain's marker, so `caughtUp` keeps `blind`
+    /// (R2-F1).
+    pub over: bool,
+}
+
+impl PartialEq for Bell {
+    fn eq(&self, o: &Bell) -> bool {
+        // `sends` too may differ after a rewrite (an earlier send rewrites as one to `to`).
+        self.since == o.since
+            && self.to == o.to
+            && self.sent_at == o.sent_at
+            && self.first_at == o.first_at
+            && self.out == o.out
+            && self.rerung == o.rerung
+    }
+}
+
+impl Eq for Bell {}
 
 /// One watcher key (design "Engine state"; live streams stay in `watch`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,12 +136,11 @@ pub struct Key {
     pub delivered: HashMap<ItemId, Delivered>,
     /// Board matches journaled while the key had no stream (R3.5): replayed exactly these.
     pub hits: HashMap<ItemId, Vec<(IdemKey, u16)>>,
-    pub mail: Option<MailFilter>,
-    /// Delivered message id -> `mack` time.
-    pub mail_done: HashMap<Box<str>, Millis>,
-    pub pending: Vec<Mail>,
-    /// In memory only: set by the mail reader, cleared once reported.
-    pub gap: bool,
+    /// Undelivered attention notices (doorbell DB6): `(dispatch, group, at)` per item.
+    pub notes: HashMap<ItemId, Vec<(IdemKey, u16, Millis)>>,
+    pub bell: Bell,
+    /// Last doorbell send of the key, any cycle (R4.1, R1-F1): kept through `quiet`.
+    pub last_ring: Option<Millis>,
     /// In memory only: key created after a reset, `StateReset` not yet sent.
     pub reset: bool,
     /// `key` op time.
@@ -139,10 +168,9 @@ impl Key {
             board: None,
             delivered: HashMap::new(),
             hits: HashMap::new(),
-            mail: None,
-            mail_done: HashMap::new(),
-            pending: Vec::new(),
-            gap: false,
+            notes: HashMap::new(),
+            bell: Bell::default(),
+            last_ring: None,
             reset,
             created: at,
             used: None,
@@ -229,26 +257,11 @@ pub enum Op<'a> {
         q: Option<&'a BoardQuery>,
         at: Millis,
     },
-    /// `types: None` = default filter.
-    Mail {
-        w: u32,
-        types: Option<&'a [&'a str]>,
-    },
-    Pend {
-        w: u32,
-        m: MailView<'a>,
-        at: Millis,
-    },
     Ack {
         w: u32,
         item: ItemId,
         k: IdemKey,
         g: u16,
-    },
-    Mack {
-        w: u32,
-        id: &'a str,
-        at: Millis,
     },
     Done {
         w: u32,
@@ -285,6 +298,31 @@ pub enum Op<'a> {
         w: u32,
         at: Millis,
         live: bool,
+    },
+    /// Doorbell cycle start.
+    Bell {
+        w: u32,
+        at: Millis,
+    },
+    /// A doorbell send to `to` at `at` and its answer.
+    Rang {
+        w: u32,
+        to: &'a Mailbox,
+        at: Millis,
+        out: Out,
+    },
+    /// Doorbell cycle end; `at` = the key's last send (rewrite only, R1-F1).
+    Quiet {
+        w: u32,
+        at: Option<Millis>,
+    },
+    /// Durable attention notice `(item, dispatch k, group g)` (DB6).
+    Note {
+        w: u32,
+        item: ItemId,
+        k: IdemKey,
+        g: u16,
+        at: Millis,
     },
 }
 
@@ -348,23 +386,6 @@ impl State {
                 }
             }
             Op::Board { q, at, .. } => key.board = q.map(|q| (q.clone(), *at)),
-            Op::Mail { types, .. } => {
-                key.mail = Some(match types {
-                    None => MailFilter::Default,
-                    Some(t) => MailFilter::Types(t.iter().map(|s| (*s).into()).collect()),
-                });
-            }
-            Op::Pend { m, at, .. } => {
-                if !key.mail_done.contains_key(&*m.id)
-                    && !key.pending.iter().any(|p| *p.id == *m.id)
-                {
-                    if key.pending.len() >= PEND_CAP {
-                        key.pending.remove(0);
-                        key.gap = true;
-                    }
-                    key.pending.push(Mail::of(m, *at));
-                }
-            }
             Op::Ack { item, k, g, .. } => {
                 let d = key
                     .delivered
@@ -391,14 +412,14 @@ impl State {
                 {
                     v.remove(i);
                 }
-            }
-            Op::Mack { id, at, .. } => {
-                key.pending.retain(|p| *p.id != **id);
-                key.mail_done.entry((*id).into()).or_insert(*at);
+                if let Some(v) = key.notes.get_mut(item) {
+                    v.retain(|n| n.0 != *k || n.1 != *g);
+                }
             }
             Op::Done { item, .. } => {
                 key.delivered.insert(*item, Delivered::Complete);
                 key.hits.remove(item);
+                key.notes.remove(item);
             }
             Op::Open { item, .. } => {
                 if let Some(d @ Delivered::Complete) = key.delivered.get_mut(item) {
@@ -434,15 +455,62 @@ impl State {
                 key.used = Some(*at);
                 key.live = *live;
             }
+            Op::Bell { at, .. } => {
+                let b = &mut key.bell;
+                if b.since.is_none() {
+                    // Loaded: owed unknown until a completed drain (the live owe clears it).
+                    *b = Bell {
+                        since: Some(*at),
+                        blind: true,
+                        inflight: b.inflight,
+                        ..Bell::default()
+                    };
+                }
+            }
+            Op::Rang { to, at, out, .. } => {
+                key.last_ring = key.last_ring.max(Some(*at));
+                let b = &mut key.bell;
+                let i = match b.tried.iter().position(|t| t.0 == **to) {
+                    Some(i) => i,
+                    None => {
+                        b.tried.push(((*to).clone(), 0, false));
+                        b.tried.len() - 1
+                    }
+                };
+                let t = &mut b.tried[i];
+                t.1 = t.1.saturating_add(1);
+                t.2 |= *out == Out::NotFound;
+                b.sends = t.1;
+                b.to = Some((*to).clone());
+                b.sent_at = Some(*at);
+                b.out = Some(*out);
+                if *out != Out::NotFound {
+                    b.rerung |= b.first_at.is_some();
+                    b.first_at = b.first_at.or(Some(*at));
+                }
+            }
+            Op::Quiet { at, .. } => {
+                key.last_ring = key.last_ring.max(*at);
+                key.bell = Bell {
+                    inflight: key.bell.inflight,
+                    ..Bell::default()
+                };
+            }
+            Op::Note { item, k, g, at, .. } => {
+                if !key.is_delivered(*item, k, *g) {
+                    let v = key.notes.entry(*item).or_default();
+                    if !v.iter().any(|n| n.0 == *k && n.1 == *g) {
+                        v.push((*k, *g, *at));
+                    }
+                }
+            }
         }
     }
 
     /// Retention (design "Journal lines"): keys unused for `KEY_TTL` (never-armed from `created`,
-    /// orphaned ones alike), delivered records and hits of items `keep` rejects, mail ids and
-    /// pending mail past `MAIL_TTL`.
+    /// orphaned ones alike), delivered records and hits of items `keep` rejects.
     pub fn compact(&mut self, now: Millis, keep: impl Fn(ItemId) -> bool) {
         let key_cut = now.saturating_sub(KEY_TTL);
-        let mail_cut = now.saturating_sub(MAIL_TTL);
         self.keys
             .retain(|_, k| k.used.unwrap_or(k.created) >= key_cut);
         let live: Vec<u32> = self.keys.keys().copied().collect();
@@ -452,11 +520,7 @@ impl State {
             }
             k.delivered.retain(|item, _| keep(*item));
             k.hits.retain(|item, v| !v.is_empty() && keep(*item));
-            k.mail_done.retain(|_, at| *at >= mail_cut);
-            let n = k.pending.len();
-            k.pending.retain(|m| m.at >= mail_cut);
-            // Undelivered mail dropped: the key's next mail arm says `MailGap`.
-            k.gap |= k.pending.len() < n;
+            k.notes.retain(|item, v| !v.is_empty() && keep(*item));
         }
     }
 
@@ -517,27 +581,79 @@ impl State {
                     },
                 );
             }
-            match &k.mail {
-                None => {}
-                Some(MailFilter::Default) => encode(buf, &Op::Mail { w, types: None }),
-                Some(MailFilter::Types(t)) => {
-                    let t: Vec<&str> = t.iter().map(|s| &**s).collect();
-                    encode(buf, &Op::Mail { w, types: Some(&t) });
-                }
-            }
-            for m in &k.pending {
-                encode(
-                    buf,
-                    &Op::Pend {
-                        w,
-                        m: m.view(),
-                        at: m.at,
-                    },
-                );
-            }
             for (&item, v) in &k.hits {
                 for &(ik, g) in v {
                     encode(buf, &Op::Hit { w, item, k: ik, g });
+                }
+            }
+            for (&item, v) in &k.notes {
+                for &(ik, g, at) in v {
+                    encode(
+                        buf,
+                        &Op::Note {
+                            w,
+                            item,
+                            k: ik,
+                            g,
+                            at,
+                        },
+                    );
+                }
+            }
+            // The last send, also of an ended cycle (R4.1); before `bell`, as `quiet` resets.
+            if k.last_ring.is_some() {
+                encode(buf, &Op::Quiet { w, at: k.last_ring });
+            }
+            // An open cycle: `bell`, then per mailbox rung its sends (`to` last): earlier sends
+            // as unknown at `first_at`, the last with its answer, so `first_at`, `rerung`, the
+            // per-mailbox counts and the not-found marks survive.
+            let b = &k.bell;
+            if let Some(at) = b.since {
+                encode(buf, &Op::Bell { w, at });
+                if let (Some(to), Some(sent), Some(out)) = (&b.to, b.sent_at, b.out) {
+                    let early = b.first_at.unwrap_or(at);
+                    let past = b.tried.iter().filter(|t| t.0 != *to);
+                    for (mb, n, nf) in past {
+                        for i in 1..=*n {
+                            let last_nf = *nf && i == *n;
+                            let (t, out) = if last_nf {
+                                (at, Out::NotFound)
+                            } else {
+                                (early, Out::Unknown)
+                            };
+                            encode(
+                                buf,
+                                &Op::Rang {
+                                    w,
+                                    to: mb,
+                                    at: t,
+                                    out,
+                                },
+                            );
+                        }
+                    }
+                    let n = b.tried.iter().find(|t| t.0 == *to).map_or(1, |t| t.1);
+                    for _ in 1..n {
+                        let out = Out::Unknown;
+                        encode(
+                            buf,
+                            &Op::Rang {
+                                w,
+                                to,
+                                at: early,
+                                out,
+                            },
+                        );
+                    }
+                    encode(
+                        buf,
+                        &Op::Rang {
+                            w,
+                            to,
+                            at: sent,
+                            out,
+                        },
+                    );
                 }
             }
             for (&item, d) in &k.delivered {
@@ -555,9 +671,6 @@ impl State {
                         }
                     }
                 }
-            }
-            for (id, &at) in &k.mail_done {
-                encode(buf, &Op::Mack { w, id, at });
             }
         }
     }
@@ -638,43 +751,13 @@ impl State {
                     at: at()?,
                 });
             }
-            "mail" => match v.get("types")? {
-                Value::Null => self.apply(&Op::Mail { w, types: None }),
-                t => {
-                    let t: Option<Vec<&str>> = t.as_array()?.iter().map(Value::as_str).collect();
-                    self.apply(&Op::Mail {
-                        w,
-                        types: Some(&t?),
-                    });
-                }
-            },
-            "pend" => {
-                let m = v.get("m")?;
-                let s = |f: &str| m.get(f).and_then(Value::as_str);
-                self.apply(&Op::Pend {
-                    w,
-                    m: MailView {
-                        id: s("id")?.into(),
-                        kind: s("kind")?.into(),
-                        from: opt_str(m, "from")?.map(Into::into),
-                        to: s("to")?.into(),
-                        subject: s("subject")?.into(),
-                        sequence: m.get("sequence")?.as_i64()?,
-                    },
-                    // Lines before retention had no time: dropped by the next compaction (gap set).
-                    at: at().unwrap_or(Millis(0)),
-                });
-            }
+            // Mail ops of journals before the doorbell (R7.3): ignored, dropped at rewrite.
+            "mail" | "pend" | "mack" => {}
             "ack" => self.apply(&Op::Ack {
                 w,
                 item: item()?,
                 k: IdemKey::new(v.get("k")?.as_str()?)?,
                 g: u16::try_from(v.get("g")?.as_u64()?).ok()?,
-            }),
-            "mack" => self.apply(&Op::Mack {
-                w,
-                id: v.get("id")?.as_str()?,
-                at: at()?,
             }),
             "done" => self.apply(&Op::Done { w, item: item()? }),
             "open" => self.apply(&Op::Open { w, item: item()? }),
@@ -700,6 +783,28 @@ impl State {
                 at: at()?,
                 live: v.get("live").and_then(Value::as_bool) == Some(true),
             }),
+            "bell" => self.apply(&Op::Bell { w, at: at()? }),
+            "rang" => {
+                let to = v.get("to")?.as_str()?;
+                let to = match to.strip_prefix("run:") {
+                    Some(id) => Mailbox::run(id)?,
+                    None => Mailbox::term(to)?,
+                };
+                self.apply(&Op::Rang {
+                    w,
+                    to: &to,
+                    at: at()?,
+                    out: Out::parse(v.get("out")?.as_str()?)?,
+                });
+            }
+            "quiet" => self.apply(&Op::Quiet { w, at: at() }),
+            "note" => self.apply(&Op::Note {
+                w,
+                item: item()?,
+                k: IdemKey::new(v.get("k")?.as_str()?)?,
+                g: u16::try_from(v.get("g")?.as_u64()?).ok()?,
+                at: at()?,
+            }),
             // A later daemon's op (downgrade): skipped, not damage (dropped at rewrite).
             _ => {}
         }
@@ -716,16 +821,17 @@ impl Op<'_> {
             | Op::Item { w, .. }
             | Op::Thread { w, .. }
             | Op::Board { w, .. }
-            | Op::Mail { w, .. }
-            | Op::Pend { w, .. }
             | Op::Ack { w, .. }
-            | Op::Mack { w, .. }
             | Op::Done { w, .. }
             | Op::Open { w, .. }
             | Op::Fresh { w, .. }
             | Op::Hit { w, .. }
             | Op::Close { w, .. }
-            | Op::Used { w, .. } => *w,
+            | Op::Used { w, .. }
+            | Op::Bell { w, .. }
+            | Op::Rang { w, .. }
+            | Op::Quiet { w, .. }
+            | Op::Note { w, .. } => *w,
         }
     }
 }
@@ -764,16 +870,17 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Item { .. } => "item",
         Op::Thread { .. } => "thread",
         Op::Board { .. } => "board",
-        Op::Mail { .. } => "mail",
-        Op::Pend { .. } => "pend",
         Op::Ack { .. } => "ack",
-        Op::Mack { .. } => "mack",
         Op::Done { .. } => "done",
         Op::Open { .. } => "open",
         Op::Fresh { .. } => "fresh",
         Op::Hit { .. } => "hit",
         Op::Close { .. } => "hclose",
         Op::Used { .. } => "used",
+        Op::Bell { .. } => "bell",
+        Op::Rang { .. } => "rang",
+        Op::Quiet { .. } => "quiet",
+        Op::Note { .. } => "note",
     };
     let _ = write!(buf, "{{\"op\":\"{name}\",\"w\":{}", op.w());
     match op {
@@ -813,19 +920,10 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
             put!(buf, "repo", &q.repo);
             put!(buf, "at", at);
         }
-        Op::Mail { types, .. } => put!(buf, "types", types),
-        Op::Pend { m, at, .. } => {
-            put!(buf, "m", m);
-            put!(buf, "at", at);
-        }
         Op::Ack { item, k, g, .. } | Op::Hit { item, k, g, .. } | Op::Fresh { item, k, g, .. } => {
             put!(buf, "item", item);
             put!(buf, "k", k);
             put!(buf, "g", g);
-        }
-        Op::Mack { id, at, .. } => {
-            put!(buf, "id", id);
-            put!(buf, "at", at);
         }
         Op::Done { item, .. } | Op::Open { item, .. } => put!(buf, "item", item),
         Op::Close { h, at, .. } => {
@@ -835,6 +933,20 @@ fn encode(buf: &mut Vec<u8>, op: &Op<'_>) {
         Op::Used { at, live, .. } => {
             put!(buf, "at", at);
             put!(buf, "live", live);
+        }
+        Op::Bell { at, .. } => put!(buf, "at", at),
+        Op::Rang { to, at, out, .. } => {
+            put!(buf, "to", to.as_str());
+            put!(buf, "at", at);
+            put!(buf, "out", out.as_str());
+        }
+        Op::Quiet { at: None, .. } => {}
+        Op::Quiet { at: Some(at), .. } => put!(buf, "at", at),
+        Op::Note { item, k, g, at, .. } => {
+            put!(buf, "item", item);
+            put!(buf, "k", k);
+            put!(buf, "g", g);
+            put!(buf, "at", at);
         }
     }
     buf.extend_from_slice(b"}\n");

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
-use pernix_model::wire::{EventIdent, MailView, WatchLine, WatchState};
+use pernix_model::wire::{EventIdent, WatchLine, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
@@ -299,11 +299,6 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
     })
 }
 
-/// A `mail` frame's `MailView`, borrowed where no escape forces a copy.
-pub fn decode_mail(data: &[u8]) -> Option<MailView<'_>> {
-    serde_json::from_slice(data).ok()
-}
-
 /// CR, LF, TAB -> one space each; at most `max` chars.
 fn clean(out: &mut Vec<u8>, s: &str, max: usize) {
     let mut b = [0u8; 4];
@@ -399,21 +394,6 @@ fn quote(out: &mut Vec<u8>, s: &str) {
     }
 }
 
-/// `mail <type> <message_id> from=<handle> <subject>\n`
-pub fn mail(out: &mut Vec<u8>, m: &MailView<'_>) {
-    out.extend_from_slice(b"mail ");
-    clean(out, &m.kind, usize::MAX);
-    out.push(b' ');
-    clean(out, &m.id, usize::MAX);
-    out.extend_from_slice(b" from=");
-    if let Some(f) = &m.from {
-        clean(out, f, usize::MAX);
-    }
-    out.push(b' ');
-    clean(out, &m.subject, CUT);
-    out.push(b'\n');
-}
-
 /// `pernix: <state text>\n`
 pub fn state(out: &mut Vec<u8>, s: &WatchState<'_>) {
     out.extend_from_slice(b"pernix: ");
@@ -426,9 +406,6 @@ pub fn state(out: &mut Vec<u8>, s: &WatchState<'_>) {
         WatchState::Replaced => out.extend_from_slice(b"replaced by another watch"),
         WatchState::StateReset => {
             out.extend_from_slice(b"watch state was reset; earlier events may repeat or be missing")
-        }
-        WatchState::MailGap => {
-            out.extend_from_slice(b"mail may be missed; run orca orchestration check");
         }
         WatchState::ProtocolMismatch { daemon, cli } => {
             let _ = write!(out, "protocol mismatch: daemon {daemon}, cli {cli}");
@@ -476,6 +453,7 @@ pub fn state(out: &mut Vec<u8>, s: &WatchState<'_>) {
                 out.push(b')');
             }
         }
+        WatchState::CaughtUp => out.extend_from_slice(b"caught up"),
     }
     out.push(b'\n');
 }
@@ -852,29 +830,6 @@ mod tests {
         }
     }
 
-    fn mail_line(data: &str) -> String {
-        let mut out = Vec::new();
-        mail(&mut out, &decode_mail(data.as_bytes()).unwrap());
-        String::from_utf8(out).unwrap()
-    }
-
-    #[test]
-    fn mail_lines() {
-        assert_eq!(
-            mail_line(
-                r#"{"id":"msg_0a1b2c3d4e5f","kind":"worker_done","from":"term_8ca9","to":"run:r1","subject":"requirements drafted","sequence":4}"#
-            ),
-            "mail worker_done msg_0a1b2c3d4e5f from=term_8ca9 requirements drafted\n"
-        );
-        let long = "y".repeat(250);
-        assert_eq!(
-            mail_line(&format!(
-                r#"{{"id":"msg_1","kind":"status","from":null,"to":"dispatch:d","subject":"a\r\nb\tc{long}","sequence":5}}"#
-            )),
-            format!("mail status msg_1 from= a  b c{}\n", "y".repeat(CUT - 6))
-        );
-    }
-
     fn state_line(s: &WatchState<'_>) -> String {
         let mut out = Vec::new();
         state(&mut out, s);
@@ -902,10 +857,7 @@ mod tests {
                 WatchState::StateReset,
                 "watch state was reset; earlier events may repeat or be missing",
             ),
-            (
-                WatchState::MailGap,
-                "mail may be missed; run orca orchestration check",
-            ),
+            (WatchState::CaughtUp, "caught up"),
             (
                 WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
                 "protocol mismatch: daemon 2, cli 1",
@@ -998,11 +950,6 @@ mod tests {
         assert_eq!(v["type"], "event");
         assert_eq!(v["event"]["id"]["key"], "k_7a2f");
 
-        let m = br#"{"id":"msg_1","kind":"status","from":"term_8","to":"run:r","subject":"tab\there","sequence":3}"#;
-        out.clear();
-        splice(&mut out, "mail", m);
-        assert_eq!(json_line(&out)["mail"]["subject"], "tab\there");
-
         let sample = ids(2);
         for s in [
             WatchState::DaemonUnavailable {
@@ -1011,6 +958,7 @@ mod tests {
             WatchState::DaemonOk,
             WatchState::Replaced,
             WatchState::ProtocolMismatch { daemon: 3, cli: 1 },
+            WatchState::CaughtUp,
             WatchState::Exit {
                 signal: "SIGTERM".into(),
             },
@@ -1030,7 +978,22 @@ mod tests {
             assert_eq!(back, WatchLine::State { state: s.clone() });
         }
         out.clear();
-        splice(&mut out, "state", br#""mail-gap""#);
-        assert_eq!(json_line(&out)["state"], "mail-gap");
+        state_json(&mut out, &WatchState::CaughtUp);
+        assert_eq!(out, b"{\"type\":\"state\",\"state\":\"caught-up\"}\n");
+    }
+
+    /// Doorbell R5.9: `--help` documents `--drain`, the caught-up line and the doorbell text;
+    /// the mail flags and line are gone (R7.1).
+    #[test]
+    fn help_lists_drain() {
+        let h = crate::watch::HELP;
+        assert!(h.contains("[--drain] [--json] [--agy]"));
+        assert!(h.contains(
+            "  --drain                   print what you missed, acknowledge it, print\n                            `pernix: caught up`, exit. Run it when an Orca message\n                            from `pernix` says `run pernix watch --drain`."
+        ));
+        assert!(h.contains("  pernix: caught up"));
+        assert!(h.contains("pernix: <n> new watch events; run pernix watch --drain"));
+        assert!(h.contains("Pernix has <n> new watch events for you. Run: pernix watch --drain"));
+        assert!(!h.contains("mail"), "{h}");
     }
 }

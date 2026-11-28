@@ -10,7 +10,6 @@ use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use pernix_engine::Core;
-use pernix_engine::journal::MailFilter;
 use pernix_engine::liveness;
 use pernix_engine::orca::{Published, Shared};
 use pernix_engine::watch::{self, BoardArg, KeyRef, WatchArgs};
@@ -42,15 +41,11 @@ pub enum AckAt {
     Journaled,
 }
 
-fn mail_name(s: &str) -> bool {
-    (1..=32).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c == b'_')
-}
-
 /// Arm query (design "Arm query"); a bad value is `bad-request` naming the field. Values are
 /// taken as sent: every grammar here excludes `%`, `&`, `=` and `+`.
 pub fn parse(query: Option<&str>) -> Result<WatchArgs, ApiError> {
     let mut a = WatchArgs::default();
-    let (mut board, mut project, mut repo, mut mail, mut types) = (None, None, None, false, None);
+    let (mut board, mut project, mut repo) = (None, None, None);
     for kv in query
         .unwrap_or_default()
         .split('&')
@@ -78,18 +73,8 @@ pub fn parse(query: Option<&str>) -> Result<WatchArgs, ApiError> {
                 repo = Some(parse_repo_key(v).map_err(|_| ApiError::BadRequest("repo"))?);
             }
             "repo" => return Err(ApiError::BadRequest("repo")),
-            "mail" if !mail && v == "1" => mail = true,
-            "mail" => return Err(ApiError::BadRequest("mail")),
-            "types" if types.is_none() => {
-                let names: Vec<&str> = v.split(',').collect();
-                for (i, n) in names.iter().enumerate() {
-                    if !mail_name(n) || *n == "heartbeat" || names[..i].contains(n) {
-                        return Err(ApiError::BadRequest("types"));
-                    }
-                }
-                types = Some(names.into_iter().map(Box::from).collect());
-            }
-            "types" => return Err(ApiError::BadRequest("types")),
+            "drain" if !a.drain && v == "1" => a.drain = true,
+            "drain" => return Err(ApiError::BadRequest("drain")),
             _ => return Err(ApiError::BadRequest("query")),
         }
     }
@@ -103,15 +88,11 @@ pub fn parse(query: Option<&str>) -> Result<WatchArgs, ApiError> {
             "repo"
         }));
     }
-    if types.is_some() && !mail {
-        return Err(ApiError::BadRequest("types"));
-    }
     a.board = match board {
         None => BoardArg::Keep,
         Some(false) => BoardArg::Clear,
         Some(true) => BoardArg::Set(BoardQuery { project, repo }),
     };
-    a.mail = mail.then(|| types.map_or(MailFilter::Default, MailFilter::Types));
     Ok(a)
 }
 
@@ -154,19 +135,18 @@ pub async fn arm(
     abort: Option<Abort>,
 ) -> Result<Response, ApiError> {
     let args = parse(query)?;
-    // R7.7: only a terminal has a mailbox; the CLI refuses this too, the daemon backs it.
-    if args.mail.is_some() && !matches!(who.actor, Actor::Agent(_)) {
-        return Err(ApiError::BadRequest("mail"));
-    }
     let p = app.published();
     let (tx, rx) = mpsc::channel(watch::CHANNEL);
-    let armed = pool(&app.core, move |core| {
+    let (armed, wake) = pool(&app.core, move |core| {
         let k = key_ref(&who, &p);
-        core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx)
+        (
+            core.watch_arm_begin(k, &args, &p.snap, &p.terms, tx),
+            core.bell_wake(),
+        )
     })
     .await
-    .ok_or(ApiError::Unavailable("core"))?
-    .map_err(ApiError::Core)?;
+    .ok_or(ApiError::Unavailable("core"))?;
+    let armed = armed.map_err(ApiError::Core)?;
     let (out, body) = sse::channel();
     let core = Arc::clone(&app.core);
     tokio::spawn(async move {
@@ -176,6 +156,8 @@ pub async fn arm(
         {
             a.0.notify_one();
         }
+        // The receiver is gone: the lane sweeps the stream, which owes its unacked events (R1.3).
+        wake.notify_one();
     });
     let mut r = body.into_response();
     r.headers_mut()
@@ -184,7 +166,8 @@ pub async fn arm(
 }
 
 /// The stream task of [`arm`]: first frames, replay slices while the client is there, finish
-/// frames, then live frames until either side closes. `Ok` = the replay slices run; `Err` = a
+/// frames, then live frames until either side closes. A drain's finish frames end with
+/// `caught-up` and the engine drops its sender, so the body ends there. `Ok` = the replay slices run; `Err` = a
 /// frame waited `stall` for the reader (R11.5).
 pub async fn stream(
     core: Arc<Mutex<Core>>,
@@ -245,7 +228,7 @@ pub async fn ack(app: &Arc<App>, who: Who, body: Bytes) -> Result<Response, Opti
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Feeds every Orca change (terminals, inbox, runs, workers) to the watch registry (DW7) and,
+/// Feeds every Orca change (terminals, runs, workers) to the watch registry and,
 /// when terminals, workers or agents changed, to the liveness join (C5); matrix sync (C14).
 pub async fn orca_changes(core: Arc<Mutex<Core>>, shared: Arc<Shared>) {
     let mut last: Option<Arc<Published>> = None;
@@ -288,7 +271,7 @@ mod tests {
     #[test]
     fn arm_query_parses_every_param() {
         let a = parse(Some(
-            "item=it_0123456789&thread=it_0123456789:th_0123456789&board=set&project=proj&mail=1&types=worker_done,question",
+            "item=it_0123456789&thread=it_0123456789:th_0123456789&board=set&project=proj&drain=1",
         ))
         .unwrap();
         assert_eq!(a.items.len(), 1);
@@ -300,17 +283,13 @@ mod tests {
                 repo: None
             })
         ));
-        assert!(matches!(a.mail, Some(MailFilter::Types(ref t)) if t.len() == 2));
+        assert!(a.drain);
         let a = parse(None).unwrap();
         assert!(matches!(a.board, BoardArg::Keep));
-        assert!(a.mail.is_none());
+        assert!(!a.drain);
         assert!(matches!(
             parse(Some("board=clear")).unwrap().board,
             BoardArg::Clear
-        ));
-        assert!(matches!(
-            parse(Some("mail=1")).unwrap().mail,
-            Some(MailFilter::Default)
         ));
     }
 
@@ -322,14 +301,18 @@ mod tests {
         assert_eq!(bad("board=set&board=set"), "board");
         assert_eq!(bad("project=proj"), "project");
         assert_eq!(bad("board=clear&repo=r1"), "repo");
-        assert_eq!(bad("mail=2"), "mail");
-        assert_eq!(bad("types=question"), "types");
-        assert_eq!(bad("mail=1&types=heartbeat"), "types");
-        assert_eq!(bad("mail=1&types=a,a"), "types");
-        assert_eq!(bad("mail=1&types=a,,b"), "types");
-        assert_eq!(bad("mail=1&types=Big"), "types");
+        assert_eq!(bad("drain=0"), "drain");
+        assert_eq!(bad("drain=1&drain=1"), "drain");
         assert_eq!(bad("since=00-1"), "query");
         let over: Vec<String> = (0..65).map(|i| format!("item=it_{i:010x}")).collect();
         assert_eq!(bad(&over.join("&")), "item");
+    }
+
+    /// Doorbell R7.2: an old CLI's mail params are unknown now.
+    #[test]
+    fn mail_params_bad_request() {
+        assert_eq!(bad("mail=1"), "query");
+        assert_eq!(bad("types=question"), "query");
+        assert_eq!(bad("mail=1&types=worker_done"), "query");
     }
 }

@@ -18,7 +18,7 @@ Spec: [2026-11-26-assignee-start](../specs/2026-11-26-assignee-start/requirement
 | Matrix and limit routes | `crates/pernix-api/src/routes.rs`, `limit.rs` | `GET /api/agents` (cached JSON per matrix build), `GET`/`PUT /api/limit`. `GET /api/system` carries `agents?` and `inProgress?`. |
 | Writer | `crates/pernix-cli/src/orca_write.rs` | The only `worker-start` caller. Builds the argv, runs it through `spawn::run_inherit` (caller env inherited, stdin null, 150 s kill), checks the receipt shape. `pernixd` cannot link it: no daemon-side crate depends on `pernix-cli` (`crates/pernix-daemon/tests/nospawn.rs`). |
 | CLI start flow | `crates/pernix-cli/src/start.rs` | `pernix item start <id>`: check, prompt file (0600, deleted after), spawn, record or abort. Exit 10 refusal, 20 start failed, 21 started not recorded, 22 limit reached, 5 orca not found. |
-| Liveness | `crates/pernix-engine/src/liveness.rs` | `LiveTracker` joins open agent assignments to Orca worker, terminal and agent rows, fills `Observations` (`waiting: human`, `attention` flags) and serves `liveness` on views. Writes nothing. One attention watch line per (dispatch, reason). |
+| Liveness | `crates/pernix-engine/src/liveness.rs` | `LiveTracker` joins open agent assignments to Orca worker, terminal and agent rows, fills `Observations` (`waiting: human`, `attention` flags) and serves `liveness` on views. Writes no item, history line or commit. One attention notice per (dispatch, reason), journaled per watcher key as a `note`, replayed on drain and rung by the [doorbell](watch-doorbell.md). |
 
 ## Start flow
 

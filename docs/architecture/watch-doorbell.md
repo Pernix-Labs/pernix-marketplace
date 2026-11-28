@@ -1,0 +1,62 @@
+# Watch doorbell
+
+How an agent with no watch running learns it missed events: the daemon owes the events per watcher key, rings that key's Orca mailbox once with `orca orchestration send --from pernix`, and the agent runs `pernix watch --drain` to replay and acknowledge them. It is the daemon's only Orca write. The daemon no longer reads or relays Orca mail: `--mail`, `--mail-types`, mail lines and `mail-gap` are gone.
+
+Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirements.md), shipped state in its [closeout](../specs/2026-11-27-watch-doorbell/closeout.md).
+
+## Components
+
+| Component | Where | Role |
+|---|---|---|
+| Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome). Owe hooks in `dispatch`, `notice` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
+| Journal ops | `crates/pernix-engine/src/journal.rs` | `bell` (cycle start), `rang` (mailbox, time, outcome), `quiet` (cycle end), `note` (durable attention notice) in `<data>/watch.jsonl`. Old `mail`, `pend`, `mack` ops parse, fold to nothing and drop at the next rewrite. |
+| `Core` glue | `crates/pernix-engine/src/core.rs` | `bell_due`, `bell_job`, `fold_bell`, `bell_wake`, `bell_recover`. |
+| Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
+| Ring | `crates/pernix-orca/src/bell.rs` | `Mailbox` (`run:run_…` or `term_…`, validated constructors only), `Ring { to, events }`, pinned 13-element argv, `ring(cli, &Ring, roots) -> Outcome` (`Accepted`, `Held`, `NotFound`, `Failed(Code)`). Subject and body built from fixed text and the count. |
+| Spawner | `crates/pernix-orca/src/cli.rs` | `Cli::run_argv`, shared with the reader's CLI fallback: env cleared to `Config.cli_env` (`PATH`, `HOME`, `TMPDIR`), cwd `/`, 15 s kill, stdout cap, envelope parse. |
+| Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines and notes in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
+| Tripwires | `crates/pernix-daemon/tests/nospawn.rs` | `only_bell_writes_to_orca`, `ring_only_from_lane`, `bell_crate_links_no_model`, amended `daemon_sources_never_name_orca_writes`. |
+
+## Flow
+
+```mermaid
+sequenceDiagram
+  participant E as Watch (engine)
+  participant L as bell lane
+  participant O as orca (child)
+  participant A as agent
+  E->>E: event or notice matches key K, K not live -> owe (bell op), wake
+  L->>E: bell_due -> since + 2 s
+  L->>E: bell_job -> Ring{to, events}, K inflight
+  L->>O: orchestration send --from pernix --to <mailbox> --type status ... --json (cwd /)
+  O-->>L: receipt
+  L->>E: fold_bell (rang op)
+  A->>E: pernix watch --drain (replay, held, notes)
+  E-->>A: lines, caught-up, body ends
+  A->>E: acks, then caughtUp: true
+  E->>E: owed all delivered -> quiet op
+```
+
+1. **Owe.** An event for a key with no live stream (UI, CLI, merge, CI and System events alike), or a dead-worker attention notice, starts a cycle. Self events, events before the key started, and human keys never ring. A stream that closes or stalls with unacked lines owes them and wakes the lane.
+2. **Mailbox.** From the last Orca snapshot: the key's current terminal handle, then a run it coordinates (`run:<id>`), else a worker on that terminal (`term_<h>`, skipped when any worker field is in `SETTLED`), else a plain agent terminal (`term_<h>`). Never `dispatch:<id>`. No row, Orca down, a settled worker or a repo at `/` means no send; the next Orca change re-evaluates.
+3. **Send.** First ring 2 s after the cycle starts. At most one send per key per 60 s and two per mailbox per cycle (first plus one re-ring at 30 min). `NotFound` is never resent to the same mailbox. A mailbox change resets the count.
+4. **End.** An ack that delivers every owed identity ends the cycle (`quiet`). A completed drain ends it even when the owed set is incomplete (`blind`, after overflow or a daemon restart). Events after the drain marker start a new cycle.
+
+Doorbell text, counts only:
+
+```
+subject: pernix: <n> new watch events; run pernix watch --drain
+body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
+```
+
+## Orca-write placement
+
+`pernixd` writes exactly one thing to Orca: this doorbell, from the `pernix-bell` thread, never from a request handler. Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
+
+## Protocol
+
+`PROTOCOL` 3 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+
+## Limits
+
+See closeout section 4 (L1-L11) and manual cases MT-BELL-1..7. The main ones: Orca does not check `--from`, so a release that enforces it stops every doorbell (events stay safe). A key that ignores both sends hears nothing more until its mailbox changes or it drains. After a daemon restart an open cycle is `blind`, so one extra ring is possible. A settled worker string missing from `SETTLED` counts as active and is logged.

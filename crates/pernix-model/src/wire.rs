@@ -1374,27 +1374,13 @@ pub struct EventIdent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 #[serde(bound(deserialize = "'de: 'a"))]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one line at a time, never stored in bulk"
+)]
 pub enum WatchLine<'a> {
     Event { event: EventView<'a> },
-    Mail { mail: MailView<'a> },
     State { state: WatchState<'a> },
-}
-
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(bound(deserialize = "'de: 'a"))]
-pub struct MailView<'a> {
-    #[serde(borrow)]
-    pub id: Cow<'a, str>,
-    #[serde(borrow)]
-    pub kind: Cow<'a, str>,
-    #[serde(borrow, default, deserialize_with = "opt_cow")]
-    pub from: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    pub to: Cow<'a, str>,
-    #[serde(borrow)]
-    pub subject: Cow<'a, str>,
-    pub sequence: i64,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1409,7 +1395,6 @@ pub enum WatchState<'a> {
     DaemonOk,
     Replaced,
     StateReset,
-    MailGap,
     ProtocolMismatch {
         daemon: u32,
         cli: u32,
@@ -1429,6 +1414,8 @@ pub enum WatchState<'a> {
         board: bool,
         sample: Cow<'a, [ItemId]>,
     },
+    /// End of a drain's replay; the daemon sends nothing after it (doorbell R5.3).
+    CaughtUp,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1447,9 +1434,9 @@ pub struct WatchAck<'a> {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub watch: u64,
     pub events: Cow<'a, [EventIdent]>,
-    // Elements borrow unless escaped (an escaped id still decodes).
-    #[serde(borrow, deserialize_with = "cow_strs")]
-    pub mail: Cow<'a, [Cow<'a, str>]>,
+    // Sent by `pernix watch --drain` with the ack of its last burst (doorbell R5.4).
+    #[serde(default, rename = "caughtUp")]
+    pub caught_up: bool,
 }
 
 /// A string that borrows unless escaped; serde borrows a bare `Cow<str>` field only, not one
@@ -1459,11 +1446,6 @@ struct CowStr<'a>(#[serde(borrow)] Cow<'a, str>);
 
 fn opt_cow<'de: 'a, 'a, D: Deserializer<'de>>(d: D) -> Result<Option<Cow<'a, str>>, D::Error> {
     Ok(Option::<CowStr<'a>>::deserialize(d)?.map(|s| s.0))
-}
-
-fn cow_strs<'de: 'a, 'a, D: Deserializer<'de>>(d: D) -> Result<Cow<'a, [Cow<'a, str>]>, D::Error> {
-    let v: Vec<CowStr<'a>> = Vec::deserialize(d)?;
-    Ok(v.into_iter().map(|s| s.0).collect())
 }
 
 /// Event kind, mapped from `Op` by the engine (design "Event kinds").

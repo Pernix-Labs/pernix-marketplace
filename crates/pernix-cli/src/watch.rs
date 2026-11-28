@@ -5,11 +5,10 @@ use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pernix_model::text::{parse_project_key, parse_repo_key};
-use pernix_model::wire::{EventIdent, Health, WatchHello, WatchState};
+use pernix_model::wire::{EventIdent, Health, WatchAck, WatchHello, WatchState};
 use pernix_model::{ItemId, ThreadId};
 use serde_json::Value;
 
@@ -25,7 +24,7 @@ use crate::{Env, build};
 pub const HELP: &str = "\
 pernix watch [--item <id>]... [--thread <id>:<thread>]...
              [--board [--project <key>] [--repo <key>] | --no-board]
-             [--mail [--mail-types <csv>]] [--json] [--agy]
+             [--drain] [--json] [--agy]
 
 Flags (checked before connecting; an error exits 2):
   --item <id>               it_ + 10 hex; repeat; --item + --thread <= 64
@@ -35,28 +34,33 @@ Flags (checked before connecting; an error exits 2):
   --repo <key>              with --board only
   --no-board                clear the stored board query
   (no board flag)           stored board query kept
-  --mail                    mail lines; needs ORCA_TERMINAL_HANDLE, ORCA_PANE_KEY, ORCA_WORKTREE_ID
-  --mail-types <csv>        with --mail; [a-z_]{1,32} names, no duplicates, never heartbeat;
-                            default every type except heartbeat
+  --drain                   print what you missed, acknowledge it, print
+                            `pernix: caught up`, exit. Run it when an Orca message
+                            from `pernix` says `run pernix watch --drain`.
   --json                    one WatchLine JSON document per line
   --agy                     also send each line to agy agentapi send-message
-                            $ANTIGRAVITY_CONVERSATION_ID ([A-Za-z0-9_-]{1,128})
+                            $ANTIGRAVITY_CONVERSATION_ID ([A-Za-z0-9_-]{1,128});
+                            not with --drain
 
 Lines:
   <item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]
-  mail <type> <message_id> from=<handle> <subject>
   pernix: <state text>
+  pernix: caught up         (--drain: everything missed is printed and acknowledged)
 
   <key>/<group> is the event identity: a line repeated after a kill between write and ack
   carries the same <item> <key>/<group>; drop repeats on it. <actor> is human, system or the
   agent handle (foreman: handle + *). th= on thread-open, thread-post, thread-state.
   changes-requested ends with ' | read: pernix item notes <item> <file>'.
-  Summaries and subjects: CR, LF, TAB -> space, at most 200 chars.
+  Summaries: CR, LF, TAB -> space, at most 200 chars.
 
-Mail lines appear up to 10 s after Orca stores the message (up to 5 s while the board UI is open). Watching adds no Orca calls.
+Doorbell: while an agent has no watch running, new events bring one Orca message from
+pernix:
+  subject: pernix: <n> new watch events; run pernix watch --drain
+  body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
-Exit: 1 internal or stdout closed, 2 usage, 4 protocol mismatch, 6 replaced by another watch,
-12 auth, 13 not verified, 15 bad request, 128 + signal (SIGTERM 143, SIGINT 130, SIGHUP 129).
+Exit: 0 caught up (--drain), 1 internal or stdout closed, 2 usage, 3 daemon unavailable
+(--drain), 4 protocol mismatch, 6 replaced by another watch, 12 auth, 13 not verified,
+15 bad request, 128 + signal (SIGTERM 143, SIGINT 130, SIGHUP 129).
 ";
 
 /// Burst coalescing window (R6.5).
@@ -89,8 +93,7 @@ pub struct WatchOpts {
     pub project: Vec<String>,
     pub repo: Vec<String>,
     pub no_board: usize,
-    pub mail: usize,
-    pub mail_types: Vec<String>,
+    pub drain: usize,
     pub json: usize,
     pub agy: usize,
 }
@@ -101,6 +104,7 @@ pub struct Valid {
     /// `/api/events[?query]`.
     pub path: String,
     pub json: bool,
+    pub drain: bool,
     /// `ANTIGRAVITY_CONVERSATION_ID` when `--agy`.
     pub agy: Option<String>,
     pub terminal: Option<Box<str>>,
@@ -119,10 +123,6 @@ fn one<'a>(v: &'a [String], flag: &str) -> Result<Option<&'a str>, String> {
         return Err(format!("{flag}: given twice"));
     }
     Ok(v.first().map(String::as_str))
-}
-
-fn mail_name(s: &str) -> bool {
-    (1..=32).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c == b'_')
 }
 
 fn conversation_id(s: &str) -> bool {
@@ -186,35 +186,12 @@ impl WatchOpts {
             parse_repo_key(r).map_err(|_| format!("--repo: bad repo key {r:?}"))?;
             param("repo", r);
         }
-        let terminal = build::claim(env);
-        let mail = once(self.mail, "--mail")?;
-        let types = one(&self.mail_types, "--mail-types")?;
-        if mail && terminal.is_none() {
-            return Err("--mail: needs an Orca terminal claim (ORCA_TERMINAL_HANDLE, ORCA_PANE_KEY, ORCA_WORKTREE_ID); the human has no mailbox".into());
+        let drain = once(self.drain, "--drain")?;
+        if drain && self.agy > 0 {
+            return Err("--drain: --agy is for streams outside Orca".into());
         }
-        if types.is_some() && !mail {
-            return Err("--mail-types: needs --mail".into());
-        }
-        if mail {
-            param("mail", "1");
-        }
-        if let Some(csv) = types {
-            let names: Vec<&str> = csv.split(',').collect();
-            for (i, n) in names.iter().enumerate() {
-                if n.is_empty() {
-                    return Err("--mail-types: empty type".into());
-                }
-                if !mail_name(n) {
-                    return Err(format!("--mail-types: bad type {n:?}"));
-                }
-                if *n == "heartbeat" {
-                    return Err("--mail-types: heartbeat never prints".into());
-                }
-                if names[..i].contains(n) {
-                    return Err(format!("--mail-types: duplicate type {n:?}"));
-                }
-            }
-            param("types", csv);
+        if drain {
+            param("drain", "1");
         }
         let json = once(self.json, "--json")?;
         let agy = if once(self.agy, "--agy")? {
@@ -231,8 +208,9 @@ impl WatchOpts {
         Ok(Valid {
             path: format!("/api/events{q}"),
             json,
+            drain,
             agy,
-            terminal,
+            terminal: build::claim(env),
             agent: build::agent(env),
         })
     }
@@ -267,11 +245,9 @@ pub fn run(env: &Env, opts: &WatchOpts, out: &mut dyn Write, err: &mut dyn Write
         sid: None,
         ring: VecDeque::with_capacity(RING),
         pending_ev: Vec::with_capacity(256),
-        pending_mail: Vec::new(),
         lines: Vec::with_capacity(4096),
         ends: Vec::with_capacity(64),
         burst_ev: Vec::with_capacity(256),
-        burst_mail: Vec::new(),
         marks: Vec::with_capacity(64),
         ack_conn: None,
         ack_buf: Vec::with_capacity(4096),
@@ -279,39 +255,9 @@ pub fn run(env: &Env, opts: &WatchOpts, out: &mut dyn Write, err: &mut dyn Write
         start: 0,
         end: 0,
         outage: false,
+        caught: false,
     };
     w.main()
-}
-
-/// `WatchAck` JSON (same bytes, test `ack_out_matches_the_wire_type`) without collecting the
-/// mail ids into a `Vec<&str>` (K18: per mail line <= 1).
-struct AckOut<'a> {
-    watch: u64,
-    events: &'a [EventIdent],
-    mail: &'a [Rc<str>],
-}
-
-impl serde::Serialize for AckOut<'_> {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct as _;
-        struct Hex(u64);
-        impl serde::Serialize for Hex {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.collect_str(&format_args!("{:016x}", self.0))
-            }
-        }
-        struct Ids<'a>(&'a [Rc<str>]);
-        impl serde::Serialize for Ids<'_> {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.collect_seq(self.0.iter().map(|m| &**m))
-            }
-        }
-        let mut st = s.serialize_struct("WatchAck", 3)?;
-        st.serialize_field("watch", &Hex(self.watch))?;
-        st.serialize_field("events", self.events)?;
-        st.serialize_field("mail", &Ids(self.mail))?;
-        st.end()
-    }
 }
 
 /// How a connection attempt or stream ended.
@@ -319,12 +265,6 @@ enum Flow {
     Exit(u8),
     /// Outage: reason for the `daemon unavailable` line.
     Down(String),
-}
-
-#[derive(Debug)]
-enum Seen {
-    Ev(EventIdent),
-    Mail(Rc<str>),
 }
 
 struct Watch<'a> {
@@ -338,18 +278,16 @@ struct Watch<'a> {
     token: [u8; 64],
     /// Stream id of the last `hello`; acks carry it (a replaced stream's id still counts).
     sid: Option<u64>,
-    ring: VecDeque<Seen>,
+    ring: VecDeque<EventIdent>,
     /// Written, not yet acked (204).
     pending_ev: Vec<EventIdent>,
-    pending_mail: Vec<Rc<str>>,
     /// Burst lines and each line's end offset (`--agy` sends one per line).
     lines: Vec<u8>,
     ends: Vec<usize>,
     burst_ev: Vec<EventIdent>,
-    burst_mail: Vec<Rc<str>>,
-    /// Per burst line: `burst_ev`/`burst_mail` lengths before its frame, so a stop mid `--agy`
-    /// acks only the identities of lines whose send finished (R5.3).
-    marks: Vec<(usize, usize)>,
+    /// Per burst line: `burst_ev` length before its frame, so a stop mid `--agy` acks only the
+    /// identities of lines whose send finished (R5.3).
+    marks: Vec<usize>,
     ack_conn: Option<Conn>,
     ack_buf: Vec<u8>,
     /// Stream bytes; `fbuf[start..end]` not yet parsed. Grows to the largest frame.
@@ -357,6 +295,8 @@ struct Watch<'a> {
     start: usize,
     end: usize,
     outage: bool,
+    /// A drain's `caught-up` frame arrived (design "Drain loop" 5).
+    caught: bool,
 }
 
 fn reason(e: &io::Error) -> String {
@@ -395,6 +335,13 @@ impl Watch<'_> {
                     // A signal mid-connect reads as an outage; report the stop alone.
                     if let Some(s) = sig::caught() {
                         return self.stop(s);
+                    }
+                    // A drain never reconnects (doorbell R5.5).
+                    if self.v.drain {
+                        if !self.say(&WatchState::DaemonUnavailable { reason: why.into() }) {
+                            return Local::Internal.code();
+                        }
+                        return Local::Unreachable.code();
                     }
                     if !self.outage {
                         self.outage = true;
@@ -468,7 +415,7 @@ impl Watch<'_> {
         if let Some(f) = self.healthz(&mut c) {
             return f;
         }
-        if !self.pending_ev.is_empty() || !self.pending_mail.is_empty() {
+        if !self.pending_ev.is_empty() {
             self.ack(self.timeout);
         }
         let head = match http::request(
@@ -572,6 +519,9 @@ impl Watch<'_> {
         loop {
             while let Some((ev, data)) = self.next_frame() {
                 let stop = self.frame(ev, data);
+                if self.caught {
+                    return self.caught_up();
+                }
                 if let Some(code) = stop {
                     return match self.flush() {
                         Ok(()) => Flow::Exit(code),
@@ -584,8 +534,7 @@ impl Watch<'_> {
                     return f;
                 }
             }
-            let busy =
-                !self.ends.is_empty() || !self.burst_ev.is_empty() || !self.burst_mail.is_empty();
+            let busy = !self.ends.is_empty() || !self.burst_ev.is_empty();
             // Windows pipes have no read timeout (conn.rs): each read is one burst.
             if busy && cfg!(windows) {
                 if let Err(f) = self.flush() {
@@ -669,15 +618,11 @@ impl Watch<'_> {
         }
     }
 
-    fn seen(&self, s: &Seen) -> bool {
-        self.ring.iter().any(|r| match (r, s) {
-            (Seen::Ev(a), Seen::Ev(b)) => a == b,
-            (Seen::Mail(a), Seen::Mail(b)) => a == b,
-            _ => false,
-        })
+    fn seen(&self, id: &EventIdent) -> bool {
+        self.ring.contains(id)
     }
 
-    fn remember(&mut self, s: Seen) {
+    fn remember(&mut self, s: EventIdent) {
         if self.ring.len() == RING {
             self.ring.pop_front();
         }
@@ -687,10 +632,7 @@ impl Watch<'_> {
     /// One frame into the burst; `Some(code)` = exit after the burst is written.
     fn frame(&mut self, ev: (usize, usize), data: (usize, usize)) -> Option<u8> {
         let fbuf = std::mem::take(&mut self.fbuf);
-        let (n, mark) = (
-            self.ends.len(),
-            (self.burst_ev.len(), self.burst_mail.len()),
-        );
+        let (n, mark) = (self.ends.len(), self.burst_ev.len());
         let r = self.frame_in(&fbuf[ev.0..ev.1], &fbuf[data.0..data.1]);
         if self.ends.len() > n {
             self.marks.push(mark);
@@ -712,32 +654,14 @@ impl Watch<'_> {
                 };
                 let id = e.ident;
                 self.burst_ev.push(id);
-                if self.seen(&Seen::Ev(id)) {
+                if self.seen(&id) {
                     return None; // replayed after lost acks (R5.6): acked again, not printed
                 }
-                self.remember(Seen::Ev(id));
+                self.remember(id);
                 if self.v.json {
                     line::splice(&mut self.lines, "event", data);
                 } else {
                     line::event(&mut self.lines, &e);
-                }
-                self.ends.push(self.lines.len());
-            }
-            b"mail" => {
-                let Some(m) = line::decode_mail(data) else {
-                    self.bad_frame("mail");
-                    return None;
-                };
-                let id: Rc<str> = Rc::from(&*m.id);
-                self.burst_mail.push(Rc::clone(&id));
-                if self.seen(&Seen::Mail(Rc::clone(&id))) {
-                    return None;
-                }
-                self.remember(Seen::Mail(id));
-                if self.v.json {
-                    line::splice(&mut self.lines, "mail", data);
-                } else {
-                    line::mail(&mut self.lines, &m);
                 }
                 self.ends.push(self.lines.len());
             }
@@ -746,6 +670,11 @@ impl Watch<'_> {
                     self.bad_frame("state");
                     return None;
                 };
+                // Printed by `caught_up` once the daemon took the final ack.
+                if s == WatchState::CaughtUp {
+                    self.caught = true;
+                    return None;
+                }
                 if self.v.json {
                     line::splice(&mut self.lines, "state", data);
                 } else {
@@ -768,7 +697,7 @@ impl Watch<'_> {
     /// Writes the burst in one write, sends `--agy`, then acks it. `Err` = stdout closed:
     /// exit 1 without acking (R10.4).
     fn flush(&mut self) -> Result<(), Flow> {
-        if self.ends.is_empty() && self.burst_ev.is_empty() && self.burst_mail.is_empty() {
+        if self.ends.is_empty() && self.burst_ev.is_empty() {
             return Ok(());
         }
         if !self.ends.is_empty() && !self.write_lines() {
@@ -782,9 +711,7 @@ impl Watch<'_> {
                 // A stop leaves this line and the rest unacked: written, never sent, they
                 // replay on the next watch (R5.3, R10.3).
                 if sig::caught().is_some() || !self.agy(&lines[from..to - 1]) {
-                    let (ne, nm) = self.marks[i];
-                    self.burst_ev.truncate(ne);
-                    self.burst_mail.truncate(nm);
+                    self.burst_ev.truncate(self.marks[i]);
                     break;
                 }
                 from = to;
@@ -795,9 +722,46 @@ impl Watch<'_> {
         self.ends.clear();
         self.marks.clear();
         self.pending_ev.append(&mut self.burst_ev);
-        self.pending_mail.append(&mut self.burst_mail);
         self.ack(self.timeout);
         Ok(())
+    }
+
+    /// Drain end (design "Drain loop" 5): the burst written and acked, then one ack with
+    /// `caughtUp`; its 204 prints `pernix: caught up`, exit 0. Any other answer: exit 3, the
+    /// lines repeat on the next drain (Q2).
+    fn caught_up(&mut self) -> Flow {
+        if let Err(f) = self.flush() {
+            return f;
+        }
+        let Some(sid) = self.sid else {
+            return self.internal("caught-up before hello");
+        };
+        // Pending identities go in `ack`'s batches under `ACK_MAX` (R1-F6); what it could not
+        // ack keeps the drain from catching up.
+        self.ack(self.timeout);
+        if !self.pending_ev.is_empty() {
+            return Flow::Down("ack failed".into());
+        }
+        self.ack_buf.clear();
+        let a = WatchAck {
+            watch: sid,
+            events: [].as_slice().into(),
+            caught_up: true,
+        };
+        if serde_json::to_writer(&mut self.ack_buf, &a).is_err() {
+            return self.internal("ack encode");
+        }
+        match self.post_ack(self.timeout) {
+            Some(204) => {
+                self.pending_ev.clear();
+                if !self.say(&WatchState::CaughtUp) {
+                    return Flow::Exit(Local::Internal.code());
+                }
+                Flow::Exit(0)
+            }
+            Some(status) => Flow::Down(format!("ack {status}")),
+            None => Flow::Down("no answer".into()),
+        }
     }
 
     /// `agy agentapi send-message <cid> <line>`; failure -> stderr, retry after 1 s and 2 s,
@@ -838,26 +802,22 @@ impl Watch<'_> {
         let Some(sid) = self.sid else {
             return;
         };
-        while !self.pending_ev.is_empty() || !self.pending_mail.is_empty() {
-            let (mut ne, mut nm) = (self.pending_ev.len(), self.pending_mail.len());
+        while !self.pending_ev.is_empty() {
+            let mut ne = self.pending_ev.len();
             loop {
                 self.ack_buf.clear();
-                let a = AckOut {
+                let a = WatchAck {
                     watch: sid,
-                    events: &self.pending_ev[..ne],
-                    mail: &self.pending_mail[..nm],
+                    events: self.pending_ev[..ne].into(),
+                    caught_up: false,
                 };
                 if serde_json::to_writer(&mut self.ack_buf, &a).is_err() {
                     return;
                 }
-                if self.ack_buf.len() <= ACK_MAX || ne + nm <= 1 {
+                if self.ack_buf.len() <= ACK_MAX || ne <= 1 {
                     break;
                 }
-                if ne >= nm {
-                    ne /= 2;
-                } else {
-                    nm /= 2;
-                }
+                ne /= 2;
             }
             let Some(status) = self.post_ack(deadline) else {
                 return;
@@ -866,7 +826,6 @@ impl Watch<'_> {
                 204 => {}
                 404 => {
                     self.pending_ev.clear();
-                    self.pending_mail.clear();
                     return;
                 }
                 400 | 413 => {
@@ -878,7 +837,6 @@ impl Watch<'_> {
                 _ => return,
             }
             self.pending_ev.drain(..ne);
-            self.pending_mail.drain(..nm);
         }
     }
 
@@ -918,8 +876,6 @@ impl Watch<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pernix_model::wire::WatchAck;
-    use std::borrow::Cow;
     use std::ffi::OsString;
 
     const IT: &str = "it_3f9a01c2d4";
@@ -951,33 +907,6 @@ mod tests {
     }
 
     #[test]
-    fn ack_out_matches_the_wire_type() {
-        let events = [EventIdent {
-            item: ItemId::parse(IT).unwrap(),
-            key: pernix_model::text::parse_idem_key("k_7a2f").unwrap(),
-            group: 3,
-        }];
-        for mail in [vec![], vec!["msg_0a1b2c3d4e5f", "msg_1"]] {
-            let rc: Vec<Rc<str>> = mail.iter().map(|m| Rc::from(*m)).collect();
-            for ev in [&events[..], &[]] {
-                let ours = serde_json::to_vec(&AckOut {
-                    watch: 0xab,
-                    events: ev,
-                    mail: &rc,
-                })
-                .unwrap();
-                let wire = serde_json::to_vec(&WatchAck {
-                    watch: 0xab,
-                    events: Cow::Borrowed(ev),
-                    mail: mail.iter().map(|&m| m.into()).collect(),
-                })
-                .unwrap();
-                assert_eq!(ours, wire);
-            }
-        }
-    }
-
-    #[test]
     fn query_from_flags() {
         let env = claim();
         let v = opts(|_| {}).validate(&env).unwrap();
@@ -990,8 +919,7 @@ mod tests {
             o.board = 1;
             o.project = s(&["proj"]);
             o.repo = s(&["github.com/o/r"]);
-            o.mail = 1;
-            o.mail_types = s(&["worker_done,question"]);
+            o.drain = 1;
             o.json = 1;
         })
         .validate(&env)
@@ -999,10 +927,10 @@ mod tests {
         assert_eq!(
             v.path,
             format!(
-                "/api/events?item={IT}&item=it_0000000001&thread={IT}:{TH}&board=set&project=proj&repo=github.com/o/r&mail=1&types=worker_done,question"
+                "/api/events?item={IT}&item=it_0000000001&thread={IT}:{TH}&board=set&project=proj&repo=github.com/o/r&drain=1"
             )
         );
-        assert!(v.json);
+        assert!(v.json && v.drain);
         let v = opts(|o| o.no_board = 1).validate(&Env::default()).unwrap();
         assert_eq!(v.path, "/api/events?board=clear");
         assert_eq!(v.terminal, None);
@@ -1083,45 +1011,7 @@ mod tests {
             &env,
             "--project",
         );
-        bad(&opts(|o| o.mail = 2), &env, "--mail");
-        bad(&opts(|o| o.mail = 1), &Env::default(), "--mail");
-        let partial = Env {
-            orca_worktree_id: None,
-            ..claim()
-        };
-        bad(&opts(|o| o.mail = 1), &partial, "--mail");
-        bad(
-            &opts(|o| o.mail_types = s(&["status"])),
-            &env,
-            "--mail-types",
-        );
-        for csv in [
-            "",
-            "a,,b",
-            "Status",
-            "a-b",
-            &"x".repeat(33),
-            "heartbeat",
-            "status,heartbeat",
-            "status,status",
-        ] {
-            bad(
-                &opts(|o| {
-                    o.mail = 1;
-                    o.mail_types = s(&[csv]);
-                }),
-                &env,
-                "--mail-types",
-            );
-        }
-        bad(
-            &opts(|o| {
-                o.mail = 1;
-                o.mail_types = s(&["a", "b"]);
-            }),
-            &env,
-            "--mail-types",
-        );
+        bad(&opts(|o| o.drain = 2), &env, "--drain");
         bad(&opts(|o| o.json = 2), &env, "--json");
         bad(&opts(|o| o.agy = 2), &env, "--agy");
         for cid in [
@@ -1151,20 +1041,170 @@ mod tests {
     fn usage_exits_2_before_connecting() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let o = opts(|o| {
-            o.mail = 1;
+            o.drain = 2;
             o.data_dir = Some(PathBuf::from("/nonexistent-pernix-watch"));
         });
         assert_eq!(run(&Env::default(), &o, &mut out, &mut err), 2);
         assert!(out.is_empty());
-        assert!(String::from_utf8(err).unwrap().starts_with("--mail:"));
+        assert!(String::from_utf8(err).unwrap().starts_with("--drain:"));
     }
 
     #[test]
-    fn help_carries_the_mail_note_and_line_forms() {
-        assert!(HELP.contains("Mail lines appear up to 10 s after Orca stores the message (up to 5 s while the board UI is open). Watching adds no Orca calls."));
+    fn help_carries_the_line_forms() {
         assert!(HELP.contains(
             "<item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]"
         ));
-        assert!(HELP.contains("mail <type> <message_id> from=<handle> <subject>"));
+    }
+
+    /// Doorbell R7.1: `--mail` and `--mail-types` are gone (clap usage error, exit 2).
+    #[test]
+    fn mail_flags_rejected() {
+        for args in [
+            &["pernix", "watch", "--mail"][..],
+            &["pernix", "watch", "--mail-types", "status"],
+            &["pernix", "watch", "--mail", "--mail-types", "status"],
+        ] {
+            let r = crate::cli::parse(args.iter().map(OsString::from));
+            assert!(
+                matches!(r, Err(crate::cli::Stop::Usage(_))),
+                "{args:?}: {r:?}"
+            );
+        }
+    }
+
+    /// Doorbell R5.8 (Q3 A1): `--drain --agy` is a usage error, before connecting.
+    #[test]
+    fn drain_with_agy_is_usage() {
+        let env = Env {
+            antigravity_conversation_id: Some("conv_1".into()),
+            ..claim()
+        };
+        bad(
+            &opts(|o| {
+                o.drain = 1;
+                o.agy = 1;
+            }),
+            &env,
+            "--drain",
+        );
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let o = opts(|o| {
+            o.drain = 1;
+            o.agy = 1;
+            o.data_dir = Some(PathBuf::from("/nonexistent-pernix-watch"));
+        });
+        assert_eq!(run(&env, &o, &mut out, &mut err), 2);
+        assert!(out.is_empty());
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "--drain: --agy is for streams outside Orca\n"
+        );
+    }
+
+    /// R1-F6: a drain end with more pending identities than one ack holds acks them in batches
+    /// under `ACK_MAX`, then posts an empty `caughtUp` ack.
+    #[cfg(unix)]
+    #[test]
+    fn drain_caught_up_ack_batched() {
+        use std::io::{BufRead as _, BufReader};
+        use std::sync::{Arc, Mutex};
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("pxack-{nanos}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("s");
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+        let seen = Arc::clone(&bodies);
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(c) = c else { return };
+                let mut w = c.try_clone().unwrap();
+                let mut r = BufReader::new(c);
+                loop {
+                    let mut len = 0;
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if r.read_line(&mut line).unwrap_or(0) == 0 {
+                            break;
+                        }
+                        if line == "\r\n" {
+                            break;
+                        }
+                        let lower = line.to_ascii_lowercase();
+                        if let Some(v) = lower.strip_prefix("content-length:") {
+                            len = v.trim().parse().unwrap();
+                        }
+                    }
+                    if line != "\r\n" {
+                        break;
+                    }
+                    let mut body = vec![0; len];
+                    r.read_exact(&mut body).unwrap();
+                    seen.lock().unwrap().push(body);
+                    w.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+                }
+            }
+        });
+        let env = claim();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let id = EventIdent {
+            item: ItemId::parse(IT).unwrap(),
+            key: pernix_model::text::parse_idem_key("k1").unwrap(),
+            group: 0,
+        };
+        const N: usize = 40_000;
+        let mut w = Watch {
+            v: opts(|o| o.drain = 1).validate(&env).unwrap(),
+            env: &env,
+            data: PathBuf::new(),
+            timeout: Duration::from_secs(10),
+            out: &mut out,
+            err: &mut err,
+            listener: sock,
+            token: [0; 64],
+            sid: Some(7),
+            ring: VecDeque::new(),
+            pending_ev: vec![id; N],
+            lines: Vec::new(),
+            ends: Vec::new(),
+            burst_ev: Vec::new(),
+            marks: Vec::new(),
+            ack_conn: None,
+            ack_buf: Vec::new(),
+            fbuf: vec![0; 8192],
+            start: 0,
+            end: 0,
+            outage: false,
+            caught: true,
+        };
+        assert!(matches!(w.caught_up(), Flow::Exit(0)));
+        drop(w);
+        assert!(
+            String::from_utf8(out)
+                .unwrap()
+                .contains("pernix: caught up")
+        );
+        let bodies = bodies.lock().unwrap();
+        assert!(bodies.len() >= 3, "{} acks", bodies.len());
+        assert!(bodies.iter().all(|b| b.len() <= ACK_MAX));
+        let v: Vec<Value> = bodies
+            .iter()
+            .map(|b| serde_json::from_slice(b).unwrap())
+            .collect();
+        let (last, rest) = v.split_last().unwrap();
+        assert_eq!(last["caughtUp"], true, "{last}");
+        assert_eq!(last["events"].as_array().map(Vec::len), Some(0));
+        assert!(rest.iter().all(|a| a["caughtUp"] != true));
+        let acked: usize = rest
+            .iter()
+            .map(|a| a["events"].as_array().unwrap().len())
+            .sum();
+        assert_eq!(acked, N);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

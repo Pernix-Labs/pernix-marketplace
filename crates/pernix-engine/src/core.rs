@@ -205,6 +205,12 @@ pub struct Core {
     limit: u16,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
+    /// Test seam (DA2): the next `bell_job` panics.
+    #[cfg(feature = "seams")]
+    bell_panic: bool,
+    /// Test seam (R1-F4): the next `fold_bell` panics.
+    #[cfg(feature = "seams")]
+    fold_panic: bool,
 }
 
 /// What the start check phase hands the route (C8): the item and its repo slot.
@@ -237,6 +243,39 @@ impl CiJob {
 pub struct CiDone {
     pub round: Round,
     pub res: Result<Vec<u8>, Fail>,
+}
+
+/// One doorbell to send off the core lock (doorbell DB1, DB10), then `Core::fold_bell`.
+#[derive(Debug)]
+pub struct BellJob {
+    pub w: u32,
+    /// Cycle start the ring announces (R1-F3: a fold from an earlier cycle changes nothing).
+    pub since: Millis,
+    pub ring: pernix_orca::bell::Ring,
+    snap: Arc<pernix_orca::Snapshot>,
+}
+
+impl BellJob {
+    /// Repo and worktree paths of the snapshot the ring was addressed from (cwd guard, DB4).
+    pub fn roots(&self) -> Vec<&str> {
+        let s = &self.snap;
+        s.repos
+            .rows
+            .iter()
+            .map(|r| &*r.path)
+            .chain(s.worktrees.rows.iter().map(|w| &*w.path))
+            .collect()
+    }
+}
+
+/// Orca's answer to a `BellJob`.
+#[derive(Debug)]
+pub struct BellDone {
+    pub w: u32,
+    /// `BellJob::since` of the ring.
+    pub since: Millis,
+    pub to: pernix_orca::bell::Mailbox,
+    pub out: pernix_orca::bell::Outcome,
 }
 
 /// Renders markdown for views (`pernix-api` markdown cache); engine stays renderer-free.
@@ -406,6 +445,10 @@ impl Core {
             matrix: Arc::new(matrix),
             matrix_in: None,
             limit,
+            #[cfg(feature = "seams")]
+            bell_panic: false,
+            #[cfg(feature = "seams")]
+            fold_panic: false,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -2096,15 +2139,71 @@ impl Core {
         self.watch.journal_damage().map(|d| (d.at, d.bytes))
     }
 
-    /// Orca change (`orca_changed`, `Published.{snap, terms}`): mail rows, mailboxes, current
-    /// terminals for watch keys.
+    /// Orca change (`orca_changed`, `Published.{snap, terms}`): mailboxes, current terminals
+    /// for watch keys.
     pub fn watch_orca(&mut self, snap: &Arc<pernix_orca::Snapshot>, terms: &Arc<TermIndex>) {
-        self.watch.mail(snap, terms, self.cfg.clock.now());
+        // Up/down of the same publish: `sync_matrix` runs first on every Orca change.
+        let up = self.matrix_in.as_ref().is_none_or(|m| m.1);
+        self.watch.orca(snap, terms, up, self.cfg.clock.now());
+    }
+
+    /// Earliest doorbell due time; `None` = no cycle can send now. O(keys), no allocation.
+    pub fn bell_due(&self) -> Option<Millis> {
+        self.watch.bell_due()
+    }
+
+    /// The doorbell due by `now`, marked in flight; only the bell lane calls it (C4).
+    pub fn bell_job(&mut self, now: Millis) -> Option<BellJob> {
+        #[cfg(feature = "seams")]
+        assert!(
+            !std::mem::take(&mut self.bell_panic),
+            "seam: bell_job panic"
+        );
+        let (w, since, ring, snap) = self.watch.bell_job(now)?;
+        Some(BellJob {
+            w,
+            since,
+            ring,
+            snap,
+        })
+    }
+
+    /// Folds a finished doorbell (`rang` op) and wakes the lane.
+    pub fn fold_bell(&mut self, d: BellDone, now: Millis) {
+        #[cfg(feature = "seams")]
+        assert!(
+            !std::mem::take(&mut self.fold_panic),
+            "seam: fold_bell panic"
+        );
+        let BellDone { w, since, to, out } = d;
+        self.watch.fold_bell(w, since, &to, &out, now);
+    }
+
+    /// Notified when a doorbell may be due earlier (DB9).
+    pub fn bell_wake(&self) -> Arc<tokio::sync::Notify> {
+        self.watch.bell_wake()
+    }
+
+    /// Lane recovery after a panic (DA2): clears every `inflight`.
+    pub fn bell_recover(&mut self) {
+        self.watch.bell_recover(self.cfg.clock.now());
+    }
+
+    /// Test seam (DA2): the next `bell_job` panics.
+    #[cfg(feature = "seams")]
+    pub fn seam_panic_next_bell_job(&mut self) {
+        self.bell_panic = true;
+    }
+
+    /// Test seam (R1-F4): the next `fold_bell` panics.
+    #[cfg(feature = "seams")]
+    pub fn seam_panic_next_fold_bell(&mut self) {
+        self.fold_panic = true;
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
     /// assignments, flags recomputed only for items whose observations changed. Writes nothing
-    /// (R6.6); a dead worker reaches live watchers as an `attention` line (Q7 a2).
+    /// (R6.6); a dead worker becomes a durable `attention` note per watcher key (doorbell DB6).
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);

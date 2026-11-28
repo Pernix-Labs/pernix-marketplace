@@ -1,14 +1,14 @@
-//! Pernix client for the Orca runtime: the read side (P4). Synchronous; the caller owns the thread.
+//! Pernix client for the Orca runtime: the read side (P4) and the doorbell send (`bell`).
+//! Synchronous; the caller owns the thread.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-// Public for the fake runtime, recorder and tests only: consumers read through `Reader` (R5.6).
-#[cfg(any(feature = "fake", feature = "record"))]
+pub mod bell;
+// Public for the doorbell `Cli` (watch-doorbell DB1); consumers read through `Reader` (R5.6).
 pub mod cli;
-#[cfg(not(any(feature = "fake", feature = "record")))]
-mod cli;
+// Public for the fake runtime, recorder and tests only.
 #[cfg(any(feature = "fake", feature = "record"))]
 pub mod client;
 #[cfg(not(any(feature = "fake", feature = "record")))]

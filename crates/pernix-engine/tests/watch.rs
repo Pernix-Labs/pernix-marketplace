@@ -1,5 +1,5 @@
 //! Engine watch registry (design Testing `watch.rs`): match table, key resolve incl. churn,
-//! reuse and orphan (gate C6), auto-watch (Q1), replay boundary (gate C2), merge, mail.
+//! reuse and orphan (gate C6), auto-watch (Q1), replay boundary (gate C2), merge, drain.
 
 #[path = "../../pernix-store/src/testutil.rs"]
 mod testutil;
@@ -14,7 +14,7 @@ use bytes::Bytes;
 use pernix_engine::board::IndexBoard;
 use pernix_engine::core::RepoState;
 use pernix_engine::events::{ActorKey, Audience, Meta};
-use pernix_engine::journal::{MailFilter, Op, State};
+use pernix_engine::journal::{Op, State};
 use pernix_engine::roots::Root;
 use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::TermIndex;
@@ -275,23 +275,6 @@ fn msg(seq: i64, kind: &str, to: &str, read: bool) -> Message {
     }
 }
 
-fn worker(dispatch: &str, handle: &str) -> Worker {
-    Worker {
-        dispatch_id: dispatch.into(),
-        task_id: None,
-        run_id: None,
-        terminal_handle: Some(handle.into()),
-        terminal_state: None,
-        dispatch_status: None,
-        worktree_id: None,
-        liveness: None,
-        liveness_source: None,
-        observed_at: None,
-        outcome: None,
-        requires_action: None,
-    }
-}
-
 type Pub = (Arc<Snapshot>, Arc<TermIndex>);
 
 thread_local! {
@@ -475,7 +458,7 @@ fn key_of_handle(core: &Core, hd: &str) -> Option<u32> {
 }
 
 /// Ack as the stream's own key (its caller is the key's agent or the human).
-fn ack(core: &mut Core, sid: u64, events: &[EventIdent], mail: &[&str]) {
+fn ack(core: &mut Core, sid: u64, events: &[EventIdent]) {
     let w = core.watch().key_of(sid).unwrap();
     let k = &core.watch().state().keys[&w];
     let actor = match k.handles.first() {
@@ -493,7 +476,7 @@ fn ack(core: &mut Core, sid: u64, events: &[EventIdent], mail: &[&str]) {
     let a = WatchAck {
         watch: sid,
         events: events.into(),
-        mail: mail.iter().map(|&m| m.into()).collect(),
+        caught_up: false,
     };
     core.watch_ack(by, &a, now).unwrap();
 }
@@ -900,14 +883,13 @@ fn arm_uses_request_publish() {
         &mut core,
         &agent("term_ae"),
         Some(&t2),
-        mail_args(MailFilter::Default),
+        WatchArgs::default(),
         &fresh,
     );
     while core.watch_arm_slice(s.sid, SLICE) {}
     finish(&mut core, &mut s);
     assert!(states(&s.first).is_empty(), "{:?}", s.first);
     assert!(!core.watch().state().keys[&old].orphaned);
-    assert_eq!(mail_ids(&s.replay), ["msg_1"]);
 }
 
 // --- auto-watch ------------------------------------------------------------------------------
@@ -1085,7 +1067,7 @@ fn replay_setup(env: &Env, core: &mut Core) -> (ItemId, ItemId) {
         ["c1", "c2"],
         "created at the start: delivered"
     );
-    ack(core, s.sid, &idents(&s.replay), &[]);
+    ack(core, s.sid, &idents(&s.replay));
     drop(s);
     env.tick();
     title(core, lo, "e1", &Actor::Human);
@@ -1131,7 +1113,7 @@ fn replay_boundary_each_once() {
     // Acked identities never replay; un-acked do.
     let mut all = s.replay.clone();
     all.retain(|f| f.0 == "ev" && f.1["id"]["key"] != "e2");
-    ack(&mut core, s.sid, &idents(&all), &[]);
+    ack(&mut core, s.sid, &idents(&all));
     drop(s);
     let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
     // `c3` (create of `n`) shares its ms with the auto-watch start (`start <= at`), never sent live.
@@ -1152,7 +1134,7 @@ fn ack_between_slices_drops_frame() {
         key: key("e1"),
         group: 0,
     };
-    ack(&mut core, s.sid, &[e1], &[]);
+    ack(&mut core, s.sid, &[e1]);
     assert!(!core.watch_arm_slice(s.sid, Duration::ZERO));
     finish(&mut core, &mut s);
     assert_eq!(keys(&s.replay), ["e2"]);
@@ -1270,123 +1252,42 @@ fn closed_receiver_dropped_during_replay() {
     assert!(!core.watch().is_live(sid));
 }
 
-// --- mail -------------------------------------------------------------------------------------
+// --- drain (doorbell R5.3) -----------------------------------------------------------------
 
-fn mail_args(f: MailFilter) -> WatchArgs {
-    WatchArgs {
-        mail: Some(f),
-        board: BoardArg::Keep,
-        ..WatchArgs::default()
-    }
-}
-
-fn mail_ids(frames: &[(String, Value)]) -> Vec<String> {
-    frames
-        .iter()
-        .filter(|f| f.0 == "mail")
-        .map(|f| f.1["id"].as_str().unwrap().to_owned())
-        .collect()
-}
-
+/// A drain ends its replay with one `caught-up` frame, sends nothing after it (a later event
+/// stays undelivered), and its sid still takes acks.
 #[test]
-fn mail_mailboxes_filter_gap_once() {
+fn drain_marker_last_frame() {
     let env = Env::new();
     let main = env.s.repo("r");
     let mut core = env.core(&main, "data", "alice");
-    let t = term("term_cc", "tab1:leaf1", "pty1", "W");
-    let runs = || {
-        vec![
-            Run {
-                id: "run_1".into(),
-                coordinator_handle: Some("term_cc".into()),
-            },
-            Run {
-                id: "run_2".into(),
-                coordinator_handle: Some("term_ff".into()),
-            },
-        ]
+    let (lo, hi) = replay_setup(&env, &mut core);
+    let drain = WatchArgs {
+        drain: true,
+        ..WatchArgs::default()
     };
-    let workers = || vec![worker("ctx_1", "term_cc")];
-    let up =
-        |core: &mut Core, rows: Vec<Message>| orca(core, vec![t.clone()], rows, runs(), workers());
-    // First read: unread rows in the window are pending at the first arm (R7.5); read ones not.
-    up(
-        &mut core,
-        vec![
-            msg(1, "status", "term_cc", false),
-            msg(2, "status", "term_cc", true),
-        ],
+    let mut s = begin(&mut core, &agent("term_fa"), None, drain.clone());
+    assert!(core.watch_arm_slice(s.sid, Duration::ZERO));
+    env.tick();
+    title(&mut core, lo, "e3", &Actor::Human); // held during the replay
+    while core.watch_arm_slice(s.sid, SLICE) {}
+    finish(&mut core, &mut s);
+    assert_eq!(keys(&s.replay), ["e1", "e2", "e3"]);
+    assert_eq!(
+        s.replay.last().unwrap(),
+        &("state".to_owned(), Value::from("caught-up"))
     );
-    let mut s = arm(
-        &mut core,
-        &agent("term_cc"),
-        Some(&t),
-        mail_args(MailFilter::Default),
-    );
-    assert_eq!(mail_ids(&s.replay), ["msg_1"]);
-    // Mailbox map, heartbeat suppressed.
-    up(
-        &mut core,
-        vec![
-            msg(3, "worker_done", "run:run_1", true),
-            msg(4, "question", "dispatch:ctx_1", true),
-            msg(5, "status", "term_cc", true),
-            msg(6, "heartbeat", "term_cc", false),
-            msg(7, "status", "run:run_2", false),
-            msg(8, "status", "dispatch:ctx_9", false),
-        ],
-    );
-    assert_eq!(mail_ids(&s.drain()), ["msg_3", "msg_4", "msg_5"]);
-    ack(&mut core, s.sid, &[], &["msg_1", "msg_3", "msg_4"]);
-    // Type filter.
-    let mut s = arm(
-        &mut core,
-        &agent("term_cc"),
-        Some(&t),
-        mail_args(MailFilter::Types(vec!["question".into()])),
-    );
-    assert_eq!(mail_ids(&s.replay), ["msg_5"], "pending until acked");
-    up(
-        &mut core,
-        vec![
-            msg(9, "status", "term_cc", false),
-            msg(10, "question", "term_cc", false),
-        ],
-    );
-    assert_eq!(mail_ids(&s.drain()), ["msg_10"]);
-    // Gap: ten rows, all newer than the last read.
-    up(
-        &mut core,
-        (11..21)
-            .map(|n| msg(n, "heartbeat", "term_ff", false))
-            .collect(),
-    );
-    assert_eq!(states(&s.drain()), vec![Value::from("mail-gap")]);
-    // Once per id across a daemon restart: acked never again, pending again.
-    ack(&mut core, s.sid, &[], &["msg_10"]);
-    drop(s);
-    drop(core);
-    let mut core = env.core(&main, "data", "alice");
-    orca(
-        &mut core,
-        vec![t.clone()],
-        vec![
-            msg(1, "status", "term_cc", false),
-            msg(10, "question", "term_cc", false),
-        ],
-        runs(),
-        workers(),
-    );
-    let s = arm(
-        &mut core,
-        &agent("term_cc"),
-        Some(&t),
-        mail_args(MailFilter::Default),
-    );
-    assert_eq!(mail_ids(&s.replay), ["msg_5"]);
-    // No mail flag on this arm: no mail lines, pending kept.
-    let s = arm(&mut core, &agent("term_cc"), Some(&t), WatchArgs::default());
-    assert!(mail_ids(&s.replay).is_empty());
+    assert_eq!(states(&s.replay).len(), 1);
+    assert!(!core.watch().is_live(s.sid), "drain left the live set");
+    env.tick();
+    title(&mut core, hi, "e4", &Actor::Human);
+    assert!(s.drain().is_empty(), "nothing after the marker");
+    assert!(s.rx.is_closed(), "sender dropped: the body ends");
+    ack(&mut core, s.sid, &idents(&s.replay));
+    // The next drain replays only what came after the marker.
+    let s = arm(&mut core, &agent("term_fa"), None, drain);
+    assert_eq!(keys(&s.replay), ["e4"]);
+    assert_eq!(states(&s.replay), vec![Value::from("caught-up")]);
 }
 
 // --- review round 1 fixes -------------------------------------------------------------------
@@ -1441,7 +1342,7 @@ fn merge_into_complete_item_delivered() {
     };
     sync(&mut a, &mut b);
     let s = arm(&mut a, &agent("term_fa"), None, items(&[id]));
-    ack(&mut a, s.sid, &idents(&s.replay), &[]);
+    ack(&mut a, s.sid, &idents(&s.replay));
     drop(s);
     // Both clones seal concurrently; B's later write wins the merge (store D4) and brings
     // B's post and seal into A's terminal item.
@@ -1453,7 +1354,7 @@ fn merge_into_complete_item_delivered() {
     let s = arm(&mut a, &agent("term_fa"), None, WatchArgs::default());
     let k = keys(&s.replay);
     assert!(!k.is_empty() && k.iter().all(|k| k == "ab"), "{k:?}");
-    ack(&mut a, s.sid, &idents(&s.replay), &[]);
+    ack(&mut a, s.sid, &idents(&s.replay));
     drop(s);
     // Nothing left to collect on the terminal item: `Complete`.
     let mut s = arm(&mut a, &agent("term_fa"), None, WatchArgs::default());
@@ -1472,7 +1373,7 @@ fn merge_into_complete_item_delivered() {
         "merged event delivered live"
     );
     assert!(k[1..].iter().all(|k| k == "zz"), "{k:?}");
-    ack(&mut a, s.sid, &idents(&got), &[]);
+    ack(&mut a, s.sid, &idents(&got));
     drop(s);
     let s = arm(&mut a, &agent("term_fa"), None, WatchArgs::default());
     assert!(
@@ -1540,7 +1441,7 @@ fn unopened_slot_keeps_delivered() {
     title(&mut core, id, "e1", &Actor::Human);
     let s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
     assert_eq!(keys(&s.replay), ["e1"]);
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     drop(s);
     drop(core);
     // Start with no repo open (empty roots), then the slot opens.
@@ -1570,14 +1471,14 @@ fn board_matches_at_event_time() {
     let x = create(&mut core, "c1");
     env.tick();
     let s = arm(&mut core, &agent("term_fa"), None, board("proj"));
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     drop(s);
     env.tick();
     title(&mut core, x, "e1", &Actor::Human); // offline, matches `proj`
     // X leaves the filter: the key now watches another project.
     let s = arm(&mut core, &agent("term_fa"), None, board("other"));
     assert_eq!(keys(&s.replay), ["e1"]);
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     drop(s);
     let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
     assert!(s.replay.is_empty(), "delivered once");
@@ -1606,7 +1507,7 @@ fn board_matches_at_event_time() {
     assert_eq!(keys(&s.drain()), ["new"], "live ones still match");
 }
 
-/// F13: a handle seen on another pane is closed for the old key: no mail, no self-exclusion.
+/// F13: a handle seen on another pane is closed for the old key: no self-exclusion.
 #[test]
 fn moved_handle_closed_for_old_key() {
     let env = Env::new();
@@ -1615,16 +1516,7 @@ fn moved_handle_closed_for_old_key() {
     let id = create(&mut core, "c1");
     let t1 = term("term_b1", "tab1:leaf1", "pty1", "W");
     orca(&mut core, vec![t1.clone()], vec![], vec![], vec![]);
-    let mut s = arm(
-        &mut core,
-        &agent("term_b1"),
-        Some(&t1),
-        WatchArgs {
-            items: vec![id],
-            mail: Some(MailFilter::Default),
-            ..WatchArgs::default()
-        },
-    );
+    let mut s = arm(&mut core, &agent("term_b1"), Some(&t1), items(&[id]));
     let w = core_key(&core, s.sid);
     s.drain();
     // Orca restart: the handle now names a terminal on another pane.
@@ -1645,7 +1537,6 @@ fn moved_handle_closed_for_old_key() {
     env.tick();
     post(&mut core, id, "e1", &agent("term_b1"));
     let got = s.drain();
-    assert!(mail_ids(&got).is_empty(), "mail to the moved handle");
     assert_eq!(keys(&got), ["e1"], "event by the new owner is not self");
 }
 
@@ -1724,7 +1615,7 @@ fn ack_only_from_own_key() {
     let wa = WatchAck {
         watch: a.sid,
         events: ids.as_slice().into(),
-        mail: (&[][..]).into(),
+        caught_up: false,
     };
     let actor_b = agent("term_b2");
     let by_b = kref(&actor_b, Some(&tb));
@@ -1893,7 +1784,7 @@ fn board_unacked_replays(restart: bool) {
     let x = create(&mut core, "c1");
     env.tick();
     let mut s = arm(&mut core, &agent("term_fa"), None, board("proj"));
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     env.tick();
     title(&mut core, x, "e1", &Actor::Human);
     assert_eq!(keys(&s.drain()), ["e1"], "delivered live");
@@ -1904,7 +1795,7 @@ fn board_unacked_replays(restart: bool) {
     }
     let s = arm(&mut core, &agent("term_fa"), None, board("other"));
     assert_eq!(keys(&s.replay), ["e1"], "un-acked: delivered again");
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     drop(s);
     let s = arm(&mut core, &agent("term_fa"), None, WatchArgs::default());
     assert!(s.replay.is_empty(), "once");
@@ -1970,7 +1861,7 @@ fn failed_append_rewritten_at_next_write() {
     let x = create(&mut core, "c1");
     env.tick();
     let s = arm(&mut core, &agent("term_fa"), None, board("proj"));
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     drop(s);
     core.watch_mut().fail_next_append();
     env.tick();
@@ -2002,7 +1893,7 @@ fn joined_handle_owns_from_join() {
     );
     let sb = arm(&mut core, &agent("term_b2"), Some(&tb), items(&[id]));
     let wb = core_key(&core, sb.sid);
-    ack(&mut core, sb.sid, &idents(&sb.replay), &[]);
+    ack(&mut core, sb.sid, &idents(&sb.replay));
     drop(sb);
     drop(arm(
         &mut core,
@@ -2025,71 +1916,6 @@ fn joined_handle_owns_from_join() {
     assert_eq!(core_key(&core, s.sid), wb);
     let k = keys(&s.replay);
     assert!(!k.is_empty() && k.iter().all(|k| k == "p1"), "{k:?}");
-}
-
-/// R2-F4: retention that drops undelivered pending mail reports `mail-gap` on the next arm.
-#[test]
-fn pending_ttl_drop_reports_gap() {
-    use pernix_engine::journal::{Journal, MAIL_TTL};
-    use pernix_model::wire::MailView;
-    let s = Scratch::new();
-    let path = s.root.join("watch.jsonl");
-    let mut j = Journal::open(&path).unwrap();
-    let m = MailView {
-        id: "msg_1".into(),
-        kind: "status".into(),
-        from: None,
-        to: "term_fa".into(),
-        subject: "s".into(),
-        sequence: 1,
-    };
-    j.append(&[
-        Op::Key {
-            w: 0,
-            pane: None,
-            pty: None,
-            h: Some(h("term_fa")),
-            wt: None,
-            human: false,
-            at: Millis(0),
-        },
-        Op::Mail { w: 0, types: None },
-        Op::Pend {
-            w: 0,
-            m,
-            at: Millis(0),
-        },
-        Op::Used {
-            w: 0,
-            at: Millis(0),
-            live: false,
-        },
-    ])
-    .unwrap();
-    drop(j);
-    let now = Millis(MAIL_TTL.0 + 1);
-    let mut w = Watch::load(&path, now, |_| true);
-    assert!(w.state().keys[&0].pending.is_empty(), "past MAIL_TTL");
-    let index = Index::default();
-    let ctx = ArmCtx {
-        index: &index,
-        boot: 7,
-        now,
-        orca: None,
-        entropy: &pernix_engine::clock::OsEntropy,
-    };
-    let (tx, _rx) = mpsc::channel(CHANNEL);
-    let armed = w
-        .arm_begin(
-            kref(&agent("term_fa"), None),
-            &mail_args(MailFilter::Default),
-            &ctx,
-            tx,
-        )
-        .unwrap();
-    assert!(!w.arm_slice(armed.sid, &ctx, &mut |_| None, SLICE));
-    let got: Vec<_> = w.arm_finish(armed.sid).iter().map(parse).collect();
-    assert_eq!(states(&got), vec![Value::from("mail-gap")]);
 }
 
 /// R2-F9: a merge into a `Complete` item held by 20 keys costs O(new events) per key, and
@@ -2194,7 +2020,7 @@ fn merge_into_complete_cost_new_only() {
     let a = WatchAck {
         watch: sid,
         events: ids.as_slice().into(),
-        mail: (&[][..]).into(),
+        caught_up: false,
     };
     w.ack(0, &a, Millis(9002), |_| true).unwrap();
     assert!(replay(&mut w).1.is_empty(), "once");
@@ -2469,7 +2295,7 @@ fn dag_events_published_and_replayed() {
     let mut core = env.core(&main, "data", "alice");
     let id = spec_item(&mut core, "term_a1");
     let mut s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
-    ack(&mut core, s.sid, &idents(&s.replay), &[]);
+    ack(&mut core, s.sid, &idents(&s.replay));
     env.tick();
     dag_run(&mut core, id, &agent("term_a1"), "");
     let want = [
@@ -2511,7 +2337,7 @@ fn dag_lines_and_self_exclusion() {
     let mut own = arm(&mut core, &agent("term_a1"), None, items(&[id]));
     let mut other = arm(&mut core, &agent("term_fa"), None, items(&[id]));
     for s in [&own, &other] {
-        ack(&mut core, s.sid, &idents(&s.replay), &[]);
+        ack(&mut core, s.sid, &idents(&s.replay));
     }
     env.tick();
     dag_run(&mut core, id, &agent("term_a1"), "");

@@ -282,6 +282,31 @@ mod tests {
         }
     }
 
+    // watch-doorbell C2: the CLI table holds reads only; the doorbell send lives in `bell.rs`.
+    #[test]
+    fn cli_args_are_reads_only() {
+        const READS: [&[&str]; 9] = [
+            &["status"],
+            &["terminal", "list"],
+            &["orchestration", "inbox"],
+            &["worktree", "ps"],
+            &["orchestration", "worker-list"],
+            &["orchestration", "run-list"],
+            &["repo", "list"],
+            &["project", "list"],
+            &["agent", "installed"],
+        ];
+        for m in Method::ALL.into_iter().chain([Method::CliStatus]) {
+            let Some(args) = m.cli_args() else { continue };
+            let verb: Vec<&str> = args
+                .iter()
+                .copied()
+                .take_while(|a| !a.starts_with("--"))
+                .collect();
+            assert!(READS.contains(&verb.as_slice()), "{m}: {verb:?}");
+        }
+    }
+
     // R3.5: no socket method or CLI argv takes or acknowledges mail.
     #[test]
     fn no_consuming_or_ack_call() {

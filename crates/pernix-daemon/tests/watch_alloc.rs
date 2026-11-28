@@ -1,5 +1,5 @@
 //! Heap allocations of the daemon watch rows of design "Performance and allocations" (K18, R11):
-//! dispatch to N live streams, idle streams, the ack handler. Counted on the calling thread;
+//! dispatch to N live streams (plus N doorbell keys with no stream), idle streams, the ack handler. Counted on the calling thread;
 //! `Vec` growth reallocs are printed (P5 `alloc.rs` pattern).
 // Test-only counting global allocator needs `unsafe impl GlobalAlloc`.
 #![allow(unsafe_code)]
@@ -126,6 +126,11 @@ fn dispatch_total(n: usize) -> (usize, usize) {
     let s = Scratch::new("watch-alloc");
     let (mut core, clock, ids) = support::world::store_core(&s, 3, 0, |_| {});
     let mut rx: Vec<_> = (0..n).map(|i| arm(&mut core, i + 1).1).collect();
+    // As many keys with no stream (doorbell R1.1, K18): each owes every event, in a cycle the
+    // warm-up opens, so the measured round owes with no allocation.
+    for i in 0..n {
+        drop(arm(&mut core, 1_000 + i));
+    }
     let mut out = Vec::with_capacity(64 << 10);
     let drain = |rx: &mut Vec<mpsc::Receiver<Bytes>>| {
         for r in rx.iter_mut() {
@@ -232,7 +237,7 @@ fn ack_handler_counts() {
         serde_json::to_vec(&WatchAck {
             watch: sid,
             events: events.into(),
-            mail: Vec::new().into(),
+            caught_up: false,
         })
         .expect("ack json")
     };

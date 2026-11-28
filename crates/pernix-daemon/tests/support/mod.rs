@@ -231,6 +231,46 @@ pub fn fake_orca(dir: &Path) -> PathBuf {
     cli
 }
 
+/// `path` without the dirs that hold an `orca`: an Orca child of the harness (reader fallback,
+/// doorbell) can only ever find the fake (watch-doorbell R10.2).
+pub fn no_orca_path(path: &OsStr) -> OsString {
+    let dirs = std::env::split_paths(path)
+        .filter(|d| !["orca", "orca.exe"].iter().any(|e| d.join(e).exists()));
+    std::env::join_paths(dirs).unwrap_or_default()
+}
+
+/// The daemon harness's Orca child env puts no `orca` on its `PATH` or under its `HOME`, and
+/// its Opts name the scratch fake (R10.2). A resolve with no configured path would still find
+/// `/Applications/Orca.app` on a dev Mac, so the configured path is what keeps it unrun.
+pub fn assert_harness_resolves_no_orca(d: &Daemon) {
+    let opts = d.opts();
+    let env = &opts.engine.orca.cli_env.0;
+    let var = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let (path, home) = (var("PATH"), var("HOME"));
+    let app = Path::new("Applications/Orca.app/Contents/Resources/bin");
+    let dirs = path.iter().flat_map(std::env::split_paths);
+    for dir in dirs.chain(home.iter().map(|h| Path::new(h).join(app))) {
+        for exe in ["orca", "orca.exe"] {
+            assert!(
+                !dir.join(exe).exists(),
+                "harness Orca env finds {exe} in {dir:?}"
+            );
+        }
+    }
+    assert_scratch_orca(&opts, &d.scratch.root);
+}
+
+/// Every daemon test's Opts configure an `orca` CLI under the scratch root, so `resolve` never
+/// falls back to the machine's (R10.2, R2-F2).
+fn assert_scratch_orca(opts: &Opts, root: &Path) {
+    let cli = opts.engine.orca.orca_cli.as_deref();
+    assert!(
+        cli.is_some_and(|p| p.starts_with(root)
+            && !p.components().any(|c| c == std::path::Component::ParentDir)),
+        "daemon test orca_cli {cli:?} is not under {root:?}"
+    );
+}
+
 /// PR head of [`ci_item`]; the `tests/fixtures/gh` responses report it.
 pub const CI_HEAD: &str = "0909090909090909090909090909090909090909";
 /// First recorder poll after an item becomes eligible (15 s) plus slack.
@@ -391,6 +431,10 @@ impl Daemon {
         std::fs::create_dir_all(&fixtures).expect("fixtures dir");
         let fake = FakeRuntime::start(&fixtures);
         let orca_cli = fake_orca(&scratch.root);
+        assert!(
+            orca_cli.is_file() && orca_cli.starts_with(&scratch.root),
+            "fake orca {orca_cli:?}"
+        );
         let data = scratch.root.join("data");
         seed_matrix(&data, &fixtures);
         let gh_dir = scratch.root.join("gh");
@@ -460,8 +504,12 @@ impl Daemon {
             .vars()
             .into_iter()
             .filter(|(k, _)| k == "PATH" || k == "HOME" || k == "USERPROFILE")
+            .map(|(k, v)| {
+                let v = if k == "PATH" { no_orca_path(&v) } else { v };
+                (k, v)
+            })
             .collect();
-        Opts {
+        let opts = Opts {
             engine: Config {
                 data: DataDir(self.data.clone()),
                 cap: 2,
@@ -483,7 +531,9 @@ impl Daemon {
             ack_hook: self.ack_hook.clone(),
             starts_at_login: None,
             web: self.web,
-        }
+        };
+        assert_scratch_orca(&opts, &self.scratch.root);
+        opts
     }
 
     pub fn start(&mut self) -> &Running {

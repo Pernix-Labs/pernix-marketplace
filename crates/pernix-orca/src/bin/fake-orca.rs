@@ -12,7 +12,13 @@
 //! - `signal <argv>`: a matching call kills itself with SIGTERM (unix) before answering.
 //!
 //! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
-//! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set. Unknown argv exits 2.
+//! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set, then `\tcwd=<current
+//! dir>` last. Unknown argv exits 2.
+//!
+//! Doorbell sends (`orchestration send --from pernix --to <mailbox> --type status --subject <S>
+//! --body <B> --json`) use the plain argv rule above, keyed by the whole argv: the fixture is the
+//! receipt (`tests/fixtures/bell/`: ok, held, not-found, refused, garbage) and the exit code is
+//! the send's. A hang is `sleep-ms <n>` beyond the caller's timeout.
 //!
 //! Argv holding `--spec-file <p>`: the file is copied to `fake-orca.spec` and `fake-orca.spec.<n>`
 //! (n = 1-based count of `--spec-file` calls, counted in `fake-orca.seq`), `\tmode=<octal>` (unix)
@@ -59,7 +65,10 @@ fn main() -> ExitCode {
         let udp = env::var_os("ORCA_USER_DATA_PATH")
             .map(|v| format!("\t{}", v.to_string_lossy()))
             .unwrap_or_default();
-        let _ = writeln!(log, "{argv}\t{}{udp}{mode}", names.join(" "));
+        let cwd = env::current_dir()
+            .map(|d| d.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let _ = writeln!(log, "{argv}\t{}{udp}{mode}\tcwd={cwd}", names.join(" "));
     }
 
     let cfg = fs::read_to_string(dir.join("fake-orca.cfg")).unwrap_or_default();

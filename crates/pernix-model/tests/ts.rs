@@ -279,18 +279,59 @@ fn write_main_era_fixture() {
     fs::write(path, render_fixture(&files)).unwrap();
 }
 
-/// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at the end.
+/// PROTOCOL 3 removals (watch-doorbell): `(file, main-era token, what it becomes)`; `None` = gone.
+const PROTOCOL_3_REMOVED: &[(&str, &str, Option<&str>)] = &[
+    // Doorbell R7.5, R9.1: the `WatchLine` mail member.
+    ("WatchLine.ts", "} | { \"type\": \"mail\"", None),
+    ("WatchLine.ts", "mail: MailView", None),
+    // Doorbell R7.5, R9.1: the `WatchState` mail-gap member.
+    (
+        "WatchState.ts",
+        "} } | \"daemon-ok\" | \"replaced\" | \"state-reset\" | \"mail-gap\" | { \"protocol-mismatch\": { daemon: number",
+        Some(
+            "} } | \"daemon-ok\" | \"replaced\" | \"state-reset\" | { \"protocol-mismatch\": { daemon: number",
+        ),
+    ),
+    // Doorbell R7.5, R9.1: `WatchAck.mail`.
+    ("WatchAck.ts", "mail: Array<string>", None),
+];
+
+/// R7.1: every main-era field keeps its name and type; every added field is `?:`; unions grow at
+/// the end. Exceptions: the PROTOCOL 3 removals above, `MailView.ts` (doorbell R7.5, R9.1) and
+/// the required `WatchAck.caughtUp` (doorbell R5.4: always sent).
 #[test]
 fn generated_types_additive() {
     let old = fixture();
     let new = fresh_lines("additive");
     for (name, old_lines) in &old {
+        if name == "MailView.ts" {
+            assert!(!new.contains_key(name), "MailView.ts is gone in PROTOCOL 3");
+            continue;
+        }
         let new_lines = new.get(name).unwrap_or_else(|| panic!("{name} removed"));
-        let (was, now) = (fields(old_lines), fields(new_lines));
+        let mut was = fields(old_lines);
+        for &(file, tok, to) in PROTOCOL_3_REMOVED {
+            if file == name {
+                let i = was
+                    .iter()
+                    .position(|t| *t == tok)
+                    .unwrap_or_else(|| panic!("{name}: allowlisted `{tok}` not in the fixture"));
+                match to {
+                    Some(t) => was[i] = t,
+                    None => {
+                        was.remove(i);
+                    }
+                }
+            }
+        }
+        let now = fields(new_lines);
         let mut it = was.iter().peekable();
         for tok in &now {
             if it.peek() == Some(&tok) {
                 it.next();
+                continue;
+            }
+            if name == "WatchAck.ts" && *tok == "caughtUp: boolean" {
                 continue;
             }
             let grew = it.len() == 1

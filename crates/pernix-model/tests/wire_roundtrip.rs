@@ -430,22 +430,6 @@ fn watch_lines() {
         group: 3,
     };
     roundtrip!(EventIdent, ident);
-    let mail = MailView {
-        id: "msg_1".into(),
-        kind: "worker_done".into(),
-        from: None,
-        to: "run:r1".into(),
-        subject: TRICKY.into(),
-        sequence: -1,
-    };
-    roundtrip!(MailView, mail.clone());
-    roundtrip!(
-        MailView,
-        MailView {
-            from: Some("term_1".into()),
-            ..mail.clone()
-        }
-    );
     let sample = [item(), ItemId::from_raw([9; 5])];
     let states = [
         WatchState::DaemonUnavailable {
@@ -454,7 +438,7 @@ fn watch_lines() {
         WatchState::DaemonOk,
         WatchState::Replaced,
         WatchState::StateReset,
-        WatchState::MailGap,
+        WatchState::CaughtUp,
         WatchState::ProtocolMismatch { daemon: 2, cli: 1 },
         WatchState::NotVerified {
             reason: "no claim".into(),
@@ -483,22 +467,25 @@ fn watch_lines() {
             }
         }
     );
-    roundtrip!(WatchLine, WatchLine::Mail { mail: mail.clone() });
-    let line = serde_json::to_string(&WatchLine::Mail { mail }).unwrap();
-    assert!(line.starts_with(r#"{"type":"mail","mail":{"#), "{line}");
+    assert_eq!(
+        serde_json::to_string(&WatchLine::State {
+            state: WatchState::CaughtUp
+        })
+        .unwrap(),
+        r#"{"type":"state","state":"caught-up"}"#
+    );
     roundtrip!(WatchHello, WatchHello { watch: u64::MAX });
     assert_eq!(
         serde_json::to_string(&WatchHello { watch: 0xab }).unwrap(),
         r#"{"watch":"00000000000000ab"}"#
     );
     let idents = [ident];
-    let ids = [Cow::Borrowed("msg_1"), Cow::Borrowed("msg_2")];
     roundtrip!(
         WatchAck,
         WatchAck {
             watch: 1,
             events: Cow::Borrowed(&idents),
-            mail: Cow::Borrowed(&ids),
+            caught_up: true,
         }
     );
     roundtrip!(
@@ -506,7 +493,7 @@ fn watch_lines() {
         WatchAck {
             watch: u64::MAX,
             events: Cow::Borrowed(&[]),
-            mail: Cow::Borrowed(&[]),
+            caught_up: false,
         }
     );
 }
@@ -856,23 +843,10 @@ fn errors() {
     }
 }
 
-/// R6.6: `--json` mail and state lines decode straight from text, escapes included; acks with
-/// an escaped mail id decode too. Unescaped strings stay borrowed.
+/// R6.6: `--json` state and event lines decode straight from text, escapes included; an ack
+/// without `caughtUp` decodes as `false`.
 #[test]
 fn watch_lines_decode_from_str_with_escapes() {
-    let mail = MailView {
-        id: "msg_\"1\"".into(),
-        kind: "worker_done".into(),
-        from: Some("term_\\1".into()),
-        to: "run:r1".into(),
-        subject: TRICKY.into(),
-        sequence: 2,
-    };
-    let s = serde_json::to_string(&WatchLine::Mail { mail: mail.clone() }).unwrap();
-    assert_eq!(
-        serde_json::from_str::<WatchLine<'_>>(&s).unwrap(),
-        WatchLine::Mail { mail }
-    );
     for st in [
         WatchState::DaemonUnavailable {
             reason: TRICKY.into(),
@@ -920,14 +894,11 @@ fn watch_lines_decode_from_str_with_escapes() {
             WatchLine::Event { event: ev }
         );
     }
-    let plain = r#"{"id":"msg_1","kind":"k","from":"term_1","to":"t","subject":"s","sequence":1}"#;
-    let m: MailView<'_> = serde_json::from_str(plain).unwrap();
-    assert!(matches!(m.subject, Cow::Borrowed(_)), "subject");
-    assert!(matches!(m.from, Some(Cow::Borrowed(_))), "from");
+    let a: WatchAck<'_> = serde_json::from_str(r#"{"watch":"01","events":[]}"#).unwrap();
+    assert!(!a.caught_up);
     let a: WatchAck<'_> =
-        serde_json::from_str(r#"{"watch":"01","events":[],"mail":["msg_\"x\"","msg_2"]}"#).unwrap();
-    assert_eq!(&*a.mail[0], "msg_\"x\"");
-    assert!(matches!(a.mail[1], Cow::Borrowed("msg_2")));
+        serde_json::from_str(r#"{"watch":"01","events":[],"caughtUp":true}"#).unwrap();
+    assert!(a.caught_up);
 }
 
 fn checks() -> Box<[Check]> {

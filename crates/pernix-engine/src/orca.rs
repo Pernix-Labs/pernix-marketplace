@@ -94,7 +94,7 @@ pub struct Shared {
     pub read_now: AtomicBool,
     /// The Orca thread, unparked on `read_now` or `watched` changes.
     pub thread: Thread,
-    /// Notified when watched sections changed or Orca went up/down (watch mail DW7, matrix C14).
+    /// Notified when watched sections changed or Orca went up/down (doorbell mailbox refresh, matrix C14).
     pub orca_changed: Notify,
 }
 

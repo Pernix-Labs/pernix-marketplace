@@ -55,7 +55,7 @@ Each commit appends one `Op::Dag` history event. It reaches watchers as `<id> da
 
 ## Orca-write placement
 
-`pernixd` writes nothing to Orca. Every Orca write lives in `pernix-cli` and runs in the caller's process. No daemon-side crate depends on `pernix-cli`. `crates/pernix-daemon/tests/nospawn.rs` enforces it: `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`, and `daemon_sources_never_name_orca_writes` (fails if engine, api or daemon sources name the writer modules, functions or verbs).
+`pernixd` writes one thing to Orca: the watch doorbell (`orchestration send --from pernix`, [watch-doorbell](watch-doorbell.md)). Every other Orca write lives in `pernix-cli` and runs in the caller's process. No daemon-side crate depends on `pernix-cli`. `crates/pernix-daemon/tests/nospawn.rs` enforces it: `daemon_dependency_graph_excludes_writer`, `engine_and_api_spawn_nothing`, `daemon_sources_never_name_worker_start`, `daemon_sources_never_name_orca_writes` (fails if engine, api, daemon or `pernix-orca` sources name the writer modules, functions or verbs; `"send"` allowed only in `crates/pernix-orca/src/bell.rs`), `only_bell_writes_to_orca` and `ring_only_from_lane`.
 
 ## Limits
 

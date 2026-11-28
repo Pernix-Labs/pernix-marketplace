@@ -151,7 +151,7 @@ fn worker_start_argv_from_matrix() {
     let tmp = d.scratch.root.join("tmp");
     assert!(Path::new(spec).starts_with(&tmp), "{spec}");
     #[cfg(unix)]
-    assert_eq!(rest, "mode=600");
+    assert_eq!(rest.split('\t').next(), Some("mode=600"), "{rest}");
     let _ = rest;
     let prompt = std::fs::read_to_string(orca.parent().unwrap().join("fake-orca.spec")).unwrap();
     assert!(

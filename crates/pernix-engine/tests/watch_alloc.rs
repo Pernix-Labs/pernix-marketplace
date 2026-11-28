@@ -239,3 +239,123 @@ fn board_hits_do_not_allocate_per_stream() {
     }
     assert!(rows.iter().all(|r| r.1.0 == rows[0].1.0), "{rows:?}");
 }
+
+/// `n` agent keys subscribed to `items` whose streams were dropped (no live stream), and the
+/// stream ids (acks of a dropped stream still count).
+fn offline(w: &mut Watch, ctx: &ArmCtx<'_>, n: usize, items: &[ItemId]) -> Vec<u64> {
+    let args = WatchArgs {
+        items: items.to_vec(),
+        ..WatchArgs::default()
+    };
+    (0..n)
+        .map(|i| {
+            let (tx, rx) = mpsc::channel(CHANNEL);
+            let actor = agent(i + 1);
+            let k = KeyRef {
+                actor: &actor,
+                pane: None,
+                pty: None,
+                wt: None,
+            };
+            let a = w.arm_begin(k, &args, ctx, tx).unwrap();
+            while w.arm_slice(a.sid, ctx, &mut |_| None, SLICE) {}
+            w.arm_finish(a.sid);
+            drop(rx);
+            a.sid
+        })
+        .collect()
+}
+
+fn human_meta(item: ItemId, i: usize) -> Meta {
+    Meta {
+        id: EventIdent {
+            item,
+            key: parse_idem_key(&format!("o{i:06}")).unwrap(),
+            group: 0,
+        },
+        actor: ActorKey::Human,
+        thread: None,
+        audience: Audience::All,
+        at: Millis(1),
+    }
+}
+
+/// Doorbell R4.5: dispatch to keys with no live stream whose cycle does not change allocates
+/// nothing, for any number of such keys.
+#[test]
+fn dispatch_offline_keys_alloc_free() {
+    for n in [1, 8, 32] {
+        let s = Scratch::new();
+        let (core, id) = core(&s);
+        let index = core.index();
+        let mut w = Watch::load(&s.root.join("watch.jsonl"), Millis(0), |_| true);
+        let ctx = ArmCtx {
+            index,
+            boot: 7,
+            now: Millis(0),
+            orca: None,
+            entropy: &pernix_engine::clock::OsEntropy,
+        };
+        // Subscribed elsewhere: the item's events do not match.
+        offline(&mut w, &ctx, n, &[ItemId::from_raw([9; 5])]);
+        let e = index.get(index.index(id).unwrap());
+        let f = Bytes::from_static(b"event: ev\ndata: {}\n\n");
+        let metas: Vec<Meta> = (0..2 * K).map(|i| human_meta(id, i)).collect();
+        for m in &metas[..K] {
+            w.dispatch(index, e, m, &f);
+        }
+        let a0 = ALLOCS.with(Cell::get);
+        for m in &metas[K..] {
+            w.dispatch(index, e, m, &f);
+        }
+        let allocs = ALLOCS.with(Cell::get) - a0;
+        assert_eq!(allocs, 0, "N = {n}");
+        assert_eq!(w.bell_due(), None, "N = {n}");
+    }
+}
+
+/// Doorbell budgets: an owe that opens a cycle allocates once (`owed`, cap 64), later owes of
+/// the cycle nothing.
+#[test]
+fn owe_cycle_allocs() {
+    let s = Scratch::new();
+    let (core, id) = core(&s);
+    let index = core.index();
+    let mut w = Watch::load(&s.root.join("watch.jsonl"), Millis(0), |_| true);
+    let ctx = ArmCtx {
+        index,
+        boot: 7,
+        now: Millis(0),
+        orca: None,
+        entropy: &pernix_engine::clock::OsEntropy,
+    };
+    let sid = offline(&mut w, &ctx, 1, &[id])[0];
+    let e = index.get(index.index(id).unwrap());
+    let f = Bytes::from_static(b"event: ev\ndata: {}\n\n");
+    let metas: Vec<Meta> = (0..8).map(|i| human_meta(id, i)).collect();
+    // Warm-up cycle (grows the reused op buffer), ended by acking what it owed.
+    w.dispatch(index, e, &metas[0], &f);
+    let key = w.key_of(sid).unwrap();
+    let ack = pernix_model::wire::WatchAck {
+        watch: sid,
+        events: vec![metas[0].id].into(),
+        caught_up: false,
+    };
+    w.ack(key, &ack, Millis(2), |_| true).unwrap();
+    assert_eq!(w.state().keys[&key].bell.since, None);
+
+    let a0 = ALLOCS.with(Cell::get);
+    w.dispatch(index, e, &metas[1], &f);
+    let first = ALLOCS.with(Cell::get) - a0;
+    let a1 = ALLOCS.with(Cell::get);
+    for m in &metas[2..] {
+        w.dispatch(index, e, m, &f);
+    }
+    let later = ALLOCS.with(Cell::get) - a1;
+    eprintln!("owe: {first} allocs opening a cycle, {later} for 6 more events");
+    assert!(first <= 1, "{first}");
+    assert_eq!(later, 0);
+    let b = &w.state().keys[&key].bell;
+    assert_eq!((b.events, b.owed.len()), (7, 7));
+    assert_eq!(w.bell_due(), Some(Millis(1 + 2_000)));
+}
