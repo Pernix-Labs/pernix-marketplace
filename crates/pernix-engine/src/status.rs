@@ -134,8 +134,18 @@ pub fn build<'a>(
                     },
                     age_ms: age,
                 }),
-            socket: None,
-            terminals_with_items: None,
+            socket: orca.endpoint.as_deref(),
+            terminals_with_items: crate::orca::up(&orca.state).then(|| {
+                let mut hs: Vec<&str> = core
+                    .open_assignments()
+                    .iter()
+                    .map(|o| o.handle.as_str())
+                    .filter(|h| orca.terms.row(h).is_some())
+                    .collect();
+                hs.sort_unstable();
+                hs.dedup();
+                len(hs.len())
+            }),
         },
         sync,
         repos,

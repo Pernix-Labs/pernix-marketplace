@@ -120,6 +120,7 @@ fn published(n: usize) -> Published {
         fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(1))),
         terms,
         at: 1,
+        endpoint: None,
     }
 }
 

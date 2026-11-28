@@ -576,3 +576,350 @@ async fn save_failure_foreign_login_and_sealed_change_nothing() {
     assert_eq!(state(&h, &sealed).await, before);
     d.stop();
 }
+
+// ---- DAG override from the UI listener (project-store D11, R7) ----
+
+/// Spec item with coord 1 escalated after three rejects, assigned to agent `A` (engine
+/// `tests/dag.rs` `escalated`, through a `Core` over the daemon's data before it starts).
+/// Returns the started daemon, a UI client and the item id.
+fn escalated_world(tag: &str) -> (Daemon, Client, String) {
+    use std::collections::HashMap;
+
+    use pernix_engine::model::text::{
+        parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+        parse_repo_key, parse_task_id,
+    };
+    use pernix_engine::model::wire::{CoordAction, CoordResult, DagOp, DagRecord, MaterializePlan};
+    use pernix_engine::model::{
+        Actor, AgentActor, Channel, Command, CommandKind, Coord, CreateItem, DagVerdict, DocKind,
+        GitSha, ItemId, ItemType, MediaType, NewAttachment, Status, TaskId, Via,
+    };
+    use pernix_engine::{Clock, Core};
+
+    const TASKS: &str = "# Tasks\n\n\
+- [ ] 1 First\n  - Agent: claude:opus-5.5\n  - Files: a.rs\n  Do a.\n\
+- [ ] 2 Second\n  - Deps: 1\n  - Agent: claude\n  - Files: b.rs\n\
+- [ ] 3 Third\n  - Deps: 1\n  - Agent: claude\n  - Verify: none\n  - Files: c.rs\n";
+
+    let mut d = Daemon::new(tag);
+    let (mut core, clock, _) = store_core(&d.scratch, 0, 0, |_| {});
+    let html: std::sync::Arc<str> = std::sync::Arc::from("<p>x</p>");
+    let render = || {
+        let html = std::sync::Arc::clone(&html);
+        move |_: &str, _| std::sync::Arc::clone(&html)
+    };
+    let a_s = Actor::Agent(AgentActor {
+        handle: parse_handle(&handle(A)).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: false,
+    });
+    let key = |k: &str| parse_idem_key(k).unwrap();
+    let task = |n: u32| -> TaskId { parse_task_id(&format!("task_{n:012x}")).unwrap() };
+    let run = |core: &mut Core, k: &str, kind: CommandKind, who: &Actor, id: ItemId| {
+        let ch = if matches!(who, Actor::Human) {
+            Channel::Ui
+        } else {
+            Channel::CliTerminal
+        };
+        let mut out = Vec::new();
+        core.command(
+            id,
+            Command { key: key(k), kind },
+            who,
+            ch,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+    };
+    let check = |core: &mut Core, k: &str, op: DagOp, id: ItemId| -> Value {
+        let mut out = Vec::new();
+        core.dag_check(id, key(k), op, &a_s, &mut render(), &mut out)
+            .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+        serde_json::from_slice(&out).unwrap()
+    };
+    let record = |core: &mut Core, k: &str, lease: &str, rec: DagRecord, id: ItemId| {
+        let mut out = Vec::new();
+        core.dag_record(id, key(k), lease, rec, &a_s, &mut render(), &mut out)
+            .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+    };
+    let kind = |v: Value| -> CommandKind { serde_json::from_value(v).unwrap() };
+    let mv = |to: &str| {
+        kind(
+            json!({"kind": "move", "to": to, "reason": null, "quote": null, "supersededBy": null, "pr": null}),
+        )
+    };
+
+    let mut out = Vec::new();
+    let id = core
+        .create(
+            CreateItem {
+                ty: ItemType::Spec,
+                status: Status::Draft,
+                title: "Spec item".into(),
+                description: "Body".into(),
+                project: parse_project_key("proj").unwrap(),
+                repo: parse_repo_key(REPO).unwrap(),
+                agent: None,
+                model: None,
+                effort: None,
+                auto_approve: None,
+                auto_merge: None,
+                relates_to: Box::new([]),
+                quote: None,
+                deps: None,
+                skips: None,
+                skips_reason: None,
+            },
+            key("sc"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    let h = Actor::Human;
+    run(
+        &mut core,
+        "sm",
+        kind(json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"})),
+        &h,
+        id,
+    );
+    run(&mut core, "sp", mv("planned"), &h, id);
+    let start = json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+        "dispatch": "ctx_000000000001", "task": "task_00000000000a", "worktree": "/wt/a1",
+        "actor": actor(A)}}});
+    run(&mut core, "ss", kind(start), &h, id);
+    for (k, doc, text) in [
+        ("r", DocKind::Requirements, "# R\n"),
+        ("d", DocKind::Design, "# D\n"),
+        ("t", DocKind::Tasks, TASKS),
+    ] {
+        let s = core
+            .stage(id, text.as_bytes(), &MediaType::Markdown)
+            .unwrap();
+        let file = NewAttachment {
+            name: "doc.md".into(),
+            media: MediaType::Markdown,
+            size: s.size,
+            hash: s.hash,
+            lines: s.lines,
+        };
+        let hash = file.hash;
+        run(
+            &mut core,
+            &format!("{k}u"),
+            CommandKind::UploadDoc { doc, file },
+            &h,
+            id,
+        );
+        run(
+            &mut core,
+            &format!("{k}s"),
+            CommandKind::SubmitDoc { doc },
+            &h,
+            id,
+        );
+        let approve = CommandKind::ApproveDoc {
+            doc,
+            hash,
+            via: Via::Ui,
+            quote: None,
+        };
+        run(&mut core, &format!("{k}a"), approve, &h, id);
+    }
+    run(&mut core, "si", mv("in-progress"), &h, id);
+
+    // Materialize: every coord created with task 1, 2, 3.
+    let v = check(&mut core, "mc", DagOp::Materialize { dry_run: false }, id);
+    let plan: MaterializePlan = serde_json::from_value(v["plan"].clone()).unwrap();
+    let mut made: HashMap<Coord, TaskId> = HashMap::new();
+    let results = plan
+        .coords
+        .iter()
+        .zip(1..)
+        .map(|(pc, n)| {
+            let t = task(n);
+            let deps = pc.deps.iter().map(|d| made[d]).collect();
+            made.insert(pc.coord, t);
+            CoordResult {
+                coord: pc.coord,
+                action: CoordAction::Create,
+                task: Some(t),
+                deps,
+                blocked: None,
+            }
+        })
+        .collect();
+    let rec = DagRecord::Materialize {
+        results,
+        orphans: Vec::new(),
+        failed: None,
+        interrupted: false,
+    };
+    record(&mut core, "mr", plan.lease.as_deref().unwrap(), rec, id);
+
+    let c1: Coord = pernix_engine::model::parse_coord("1").unwrap();
+    let sha = |n: u8| GitSha::parse(&format!("{n:02x}").repeat(20)).unwrap();
+    let mint = |core: &mut Core, k: &str, op: DagOp, t: TaskId| {
+        let step = check(core, &format!("{k}c"), op, id);
+        let lease = step["mint"]["lease"].as_str().unwrap().to_owned();
+        record(
+            core,
+            &format!("{k}r"),
+            &lease,
+            DagRecord::Mint { task: t },
+            id,
+        );
+    };
+    let reject = |r: &str| DagOp::VerifyDone {
+        coord: c1,
+        verdict: DagVerdict::Reject,
+        requests: Some(r.into()),
+    };
+    for n in 1..=2u8 {
+        let done = DagOp::ImplDone {
+            coord: c1,
+            sha: sha(n),
+            note: None,
+        };
+        mint(&mut core, &format!("i{n}"), done, task(50 + u32::from(n)));
+        mint(
+            &mut core,
+            &format!("v{n}"),
+            reject("1. fix a.rs:3"),
+            task(60 + u32::from(n)),
+        );
+    }
+    mint(
+        &mut core,
+        "i3",
+        DagOp::ImplDone {
+            coord: c1,
+            sha: sha(3),
+            note: None,
+        },
+        task(53),
+    );
+    let r = check(&mut core, "v3", reject("still wrong"), id);
+    assert_eq!(
+        r["done"]["outcome"],
+        json!({"escalated": {"rejects": 3}}),
+        "{r}"
+    );
+    core.commit_due(clock.now(), true);
+    drop(core);
+
+    orca_world(
+        &d,
+        &[A],
+        &[RepoRow {
+            id: REPO,
+            path: &d.scratch.root.join("main"),
+            kind: "git",
+        }],
+    );
+    let session = seed_session(&d);
+    d.start();
+    let ui = human(&d, &session);
+    (d, ui, id.to_string())
+}
+
+fn dag_override(coord: &str, reason: &str) -> Value {
+    json!({"kind": "dag", "override": {"coord": coord, "reason": reason}})
+}
+
+fn coord_state(item: &Value, coord: &str) -> Value {
+    item["dag"]["coords"]
+        .as_array()
+        .expect("coords")
+        .iter()
+        .find(|c| c["coord"] == coord)
+        .expect("coord")["state"]
+        .clone()
+}
+
+/// R7.1: H on the UI listener grants one more round of an escalated coord.
+#[tokio::test(flavor = "current_thread")]
+async fn ui_override_grants_round() {
+    let (mut d, h, id) = escalated_world("ui-override");
+    assert_eq!(coord_state(&item(&h, &id).await, "1"), "escalated");
+    let a = ok(&cmd(&h, &id, "o1", &dag_override("1", "worth one more")).await);
+    let summaries: Vec<&str> = a["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .filter_map(|e| e["summary"].as_str())
+        .collect();
+    assert_eq!(
+        summaries,
+        ["1 override: one more round (worth one more)"],
+        "{a}"
+    );
+    let v = item(&h, &id).await;
+    assert_eq!(coord_state(&v, "1"), "awaiting-impl", "{v}");
+    let last = v["history"]
+        .as_array()
+        .expect("history")
+        .last()
+        .expect("event")
+        .clone();
+    assert_eq!(
+        (last["actor"].clone(), last["channel"].clone()),
+        (json!("human"), json!("ui")),
+        "{last}"
+    );
+    d.stop();
+}
+
+/// R7.3: an empty, blank or over-2048-byte reason is refused by `check_reason` (the existing
+/// text rule, 422); nothing written.
+#[tokio::test(flavor = "current_thread")]
+async fn ui_override_reason_required() {
+    let (mut d, h, id) = escalated_world("ui-override-reason");
+    let before = item(&h, &id).await["history"].clone();
+    let long = "x".repeat(2049);
+    for (n, reason) in ["", "   ", long.as_str()].into_iter().enumerate() {
+        let e = err(
+            &cmd(&h, &id, &format!("r{n}"), &dag_override("1", reason)).await,
+            422,
+        );
+        assert!(e["detail"]["rule"]["text"].is_object(), "{n}: {e}");
+    }
+    assert_eq!(item(&h, &id).await["history"], before);
+    // 2048 bytes is still accepted.
+    ok(&cmd(&h, &id, "r3", &dag_override("1", &"x".repeat(2048))).await);
+    d.stop();
+}
+
+/// R7.4: not escalated, an agent caller and another caller's DAG lease are refused; nothing
+/// written.
+#[tokio::test(flavor = "current_thread")]
+async fn ui_override_refusals() {
+    let (mut d, h, id) = escalated_world("ui-override-refuse");
+    let before = item(&h, &id).await["history"].clone();
+    let e = err(&cmd(&h, &id, "n1", &dag_override("2", "go")).await, 409);
+    assert_eq!(
+        e["detail"]["rule"]["dag"]["not-escalated"]["coord"], "2",
+        "{e}"
+    );
+    let a = agent(&d, A);
+    let e = err(&cmd(&a, &id, "n2", &dag_override("1", "go")).await, 403);
+    assert_eq!(
+        e["detail"]["rule"]["actor-not-allowed"]["action"], "spec-dag-override",
+        "{e}"
+    );
+    // Agent A holds the DAG lease (a materialize check); H is refused busy until it ends.
+    let take = json!({"key": "k1", "phase": "check", "op": {"materialize": {"dryRun": false}}});
+    let p = ok(&a.post_json(&format!("/api/items/{id}/dag"), &take).await);
+    assert!(p["plan"]["lease"].is_string(), "{p}");
+    let e = err(&cmd(&h, &id, "n3", &dag_override("1", "go")).await, 409);
+    assert!(
+        e["detail"]["rule"]["dag"]["busy"]["until"].is_number(),
+        "{e}"
+    );
+    assert_eq!(item(&h, &id).await["history"], before);
+    d.stop();
+}

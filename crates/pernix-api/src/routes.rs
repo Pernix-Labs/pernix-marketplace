@@ -89,6 +89,7 @@ pub struct App {
     pub starts_at_login: Option<StartsAtLogin>,
     /// `Opts::web`: the embedded app or a test fixture.
     pub web: &'static web::Site,
+    pub host: Option<Box<str>>,
     pub stop: Notify,
 }
 
@@ -1147,7 +1148,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
                 .read_marks_damage()
                 .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
             web: Some(app.web.state()),
-            host: None,
+            host: app.host.as_deref(),
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(

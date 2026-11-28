@@ -535,6 +535,17 @@ impl Reader {
         &self.state
     }
 
+    /// Unix socket path or pipe name (no NUL) of the current discovery; `None` before one.
+    pub fn endpoint_text(&self) -> Option<Box<str>> {
+        Some(match &self.io.client.discovery()?.endpoint {
+            discovery::Endpoint::Unix(p) => p.to_str()?.into(),
+            discovery::Endpoint::Pipe(w) => {
+                let w = w.strip_suffix(&[0]).unwrap_or(w);
+                String::from_utf16(w).ok()?.into()
+            }
+        })
+    }
+
     pub fn stats(&self) -> &Stats {
         &self.io.stats
     }

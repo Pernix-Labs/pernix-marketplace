@@ -158,6 +158,7 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         ack_hook: None,
         starts_at_login: starts_at_login(record, f.service),
         web: &pernix_api::web::EMBEDDED,
+        host: read_host(),
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
     if let Err(e) = instance.publish(running.boot) {
@@ -201,6 +202,32 @@ fn orca_config(user_data: Option<PathBuf>, cli: Option<PathBuf>) -> pernix_orca:
     }
 }
 
+/// Host name bytes up to the first NUL; empty or not UTF-8 -> `None` (D12).
+fn host_name(raw: &[u8]) -> Option<Box<str>> {
+    let raw = raw.split(|&b| b == 0).next().unwrap_or_default();
+    std::str::from_utf8(raw)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(Box::from)
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code, reason = "libc FFI: gethostname")]
+fn read_host() -> Option<Box<str>> {
+    let mut buf = [0u8; 256];
+    // SAFETY: `buf` is valid for `buf.len()` bytes; the result is cut at NUL by `host_name`.
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+    if rc != 0 {
+        return None;
+    }
+    host_name(&buf)
+}
+
+#[cfg(windows)]
+fn read_host() -> Option<Box<str>> {
+    host_name(std::env::var("COMPUTERNAME").ok()?.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +241,15 @@ mod tests {
         assert_eq!(flagged.user_data_dir, Some(PathBuf::from("/u")));
         assert_eq!(flagged.orca_cli, Some(PathBuf::from("/c")));
         assert!(flagged.cli_env.0.iter().any(|(k, _)| k == "PATH"));
+    }
+
+    #[test]
+    fn host_name_parse() {
+        assert_eq!(host_name(b"mac-1\0\0junk").as_deref(), Some("mac-1"));
+        assert_eq!(host_name(b"mac-1").as_deref(), Some("mac-1"));
+        assert_eq!(host_name(b"\0mac"), None);
+        assert_eq!(host_name(b""), None);
+        assert_eq!(host_name(b"\xffbad\0"), None);
     }
 
     #[test]

@@ -282,7 +282,6 @@ impl Client {
     }
 
     /// Current discovery, if the last (re)discovery succeeded.
-    #[cfg(any(feature = "fake", feature = "record"))]
     pub fn discovery(&self) -> Option<&Discovery> {
         self.disc.as_ref()
     }

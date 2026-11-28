@@ -531,6 +531,7 @@ impl Daemon {
             ack_hook: self.ack_hook.clone(),
             starts_at_login: None,
             web: self.web,
+            host: None,
         };
         assert_scratch_orca(&opts, &self.scratch.root);
         opts

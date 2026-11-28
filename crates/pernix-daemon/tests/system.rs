@@ -159,3 +159,42 @@ async fn projects_and_machine() {
     write(&p);
     until(&|s| s["projects"][0]["name"] == "renamed-1").await;
 }
+
+/// R8.1: the real `pernixd` reads the host name once at start.
+#[test]
+fn system_has_host() {
+    let s = Scratch::new("sys-host");
+    let data = s.root.join("data");
+    let mut p = Proc::spawn(&s, &data, &[]);
+    p.wait_up();
+    let v = peer_json(&data, "/api/system");
+    let host = v["daemon"]["host"].as_str().expect("host");
+    assert!(!host.is_empty() && !host.contains('\0'), "{v}");
+}
+
+/// R8.2: the socket path of the fake runtime's discovery file once Orca is read.
+#[tokio::test(flavor = "current_thread")]
+async fn system_has_orca_socket() {
+    use support::Daemon;
+    use support::world::{human, ok, one_repo, seed_session};
+
+    let mut d = Daemon::new("sys-socket");
+    one_repo(&d, "alice", &["a1"]);
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    let want = d.fake.user_data_dir().join("o.sock");
+    let want = want.to_str().expect("utf-8 path");
+    for _ in 0..100 {
+        let s = ok(&h.get("/api/system").await);
+        if s["orca"]["socket"] == want {
+            return;
+        }
+        assert_eq!(
+            h.post_json("/api/orca/read-now", &json!({})).await.status,
+            202
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("orca.socket never reached {want}");
+}

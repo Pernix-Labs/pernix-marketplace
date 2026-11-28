@@ -1804,7 +1804,13 @@ impl Core {
                         let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
                         self.live.view(&a.dispatch, a.started, now, mono)
                     }),
-                    pushed_at: None,
+                    pushed_at: a.last_pushed.and_then(|sha| {
+                        let end = a.end.as_ref().map_or(Millis(i64::MAX), |e| e.at);
+                        item.history.as_slice().iter().rev().find_map(|e| {
+                            (e.op == Op::Push(sha) && a.started <= e.at && e.at <= end)
+                                .then_some(e.at)
+                        })
+                    }),
                 })
                 .collect(),
             attachments: item
