@@ -312,7 +312,7 @@ impl Recorder {
                     };
                     let d = decide(pr, ask.head, obs, &cx);
                     let wait = match &d {
-                        Decision::Stop => {
+                        Decision::Stop | Decision::Merged { .. } => {
                             p.closed = true;
                             0
                         }
@@ -547,7 +547,7 @@ mod tests {
         let round = r.round(now, gh).unwrap();
         assert_eq!(&*round.login, "beta");
         // A repeat of a stopped item is out of the due set until note sees a new head.
-        let closed = br#"{"data":{"i0":{"pullRequest":{"state":"MERGED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
+        let closed = br#"{"data":{"i0":{"pullRequest":{"state":"CLOSED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
         let ds = r.fold(&round, Ok(closed), now, MID, |_| Some(&st));
         assert_eq!(ds, [(id(3), Decision::Stop)]);
         assert_eq!(r.due(), Some(at(now, FAST)));

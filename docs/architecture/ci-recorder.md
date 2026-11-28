@@ -1,6 +1,6 @@
 # CI recorder
 
-The daemon records PR checks from GitHub on items it owns. It is the only component that calls GitHub. Agents and humans never record CI: `record-ci` stays `System`-only.
+The daemon records PR checks and the PR merge from GitHub on items it owns. It is the only component that calls GitHub. Agents and humans never record CI or a merge: `record-ci` and `record-merged` stay `System`-only.
 
 Spec: [2026-11-25-ci-recorder](../specs/2026-11-25-ci-recorder/requirements.md), shipped state in its [closeout](../specs/2026-11-25-ci-recorder/closeout.md).
 
@@ -25,7 +25,7 @@ Spec: [2026-11-25-ci-recorder](../specs/2026-11-25-ci-recorder/requirements.md),
 2. **Schedule.** The scheduler sleeps until the earlier of its own next job and `Core::ci_due()`. `ci_due` is a cached `Option<Millis>`, read in the same core lock call, with no allocation.
 3. **Round.** `ci_job` picks the earliest-due login not in backoff and takes its items due within 5 s, at most 50, as one round. One round is in flight daemon-wide.
 4. **GitHub call** (on `pernix-ci`, no core lock held). `gh auth token --hostname github.com --user <login>` (10 s limit), then `gh api graphql --hostname github.com --input -` with the query on stdin and the token only in `GH_TOKEN` (30 s limit). The token buffer is zeroed after the query child exits. argv carries no repo, number, sha or token.
-5. **Fold** (on the core thread). `fold_ci` parses the body. Per item `decide` returns `Record`, `Same`, `Stop` (PR closed or merged) or `NoAccess`. `Record` runs `record-ci` through `Core::command` as `Actor::System` / `Channel::System` with a fresh `ci-<16 hex>` idempotency key. That writes a `pr-ci` history line, commits, pushes and wakes watchers like any command. A refused record is logged once and dropped.
+5. **Fold** (on the core thread). `fold_ci` parses the body. Per item `decide` returns `Record`, `Same`, `Merged`, `Stop` (PR closed without merge, or a merge already recorded) or `NoAccess`. `Record` runs `record-ci` through `Core::command` as `Actor::System` / `Channel::System` with a fresh `ci-<16 hex>` idempotency key. `Merged` runs `record-merged` with the PR's merge commit the same way, keyed `mrg-<16 hex>` of `fnv64(item id, PR number, merge sha)` (`ci::merged_key`). Either writes one history line (`pr-ci` or `merged`), commits, pushes and wakes watchers like any command. A refused record is logged once and dropped.
 
 ```mermaid
 graph LR
@@ -46,6 +46,14 @@ graph LR
 - A record happens only when `ci` changes, a job newly fails, or every check is terminal and the list differs from the stored one. Per-job progress while `ci` is unchanged is not written. Typical run: 1 record (green) or 2 (red).
 - Names are cut at 120 chars, at most 64 checks are kept (by name), invalid URLs are dropped from that check.
 
+## Merge
+
+- The query asks `mergeCommit{oid}` with the PR state. A `MERGED` PR whose stored `merged` is unset gives `Merged { number, sha }`: `sha` is the merge commit, or `headRefOid` when GitHub reports none.
+- The key is the same for every poll, daemon restart and clone that sees this merge, so a repeat replays the first record: no second history line and no second event. After the record the item is no longer eligible, so it is not polled again.
+- The watch line is `<id> pr <key>/<group> by=system <title>: merged at <sha7>`.
+- Recording the merge sets `MergedRecorded`. The item still moves Pr -> Done (T14) by SYS or FM, once cleanup is done and the assignment is ended. Dependents resolve when it is Done.
+- A PR closed without merge records nothing: the stored `PrState` stays as last recorded, the poll stops, and the item stays in Pr until a new head or PR number re-enables polling.
+
 ## Cadence and backoff
 
 | Case | Next poll |
@@ -53,7 +61,8 @@ graph LR
 | Item newly eligible or new head/PR number | +15 s |
 | Last poll saw a running check, or stored `ci` is `pending` | +60 s |
 | All checks terminal | +10 min |
-| PR closed or merged | not polled until head or number changes or the daemon restarts |
+| PR closed without merge | not polled until head or number changes or the daemon restarts |
+| PR merged | merge recorded once, then never polled again: an item with `merged` set is not eligible |
 | PR or repo not visible to the login | +30 min |
 | Daemon start | +15 s plus 0-30 s jitter per item |
 
@@ -80,7 +89,7 @@ On stop the shared cancel flag is set. `child::run` kills and reaps the `gh` chi
 ## Safety boundary
 
 - Only the recorder calls GitHub. Serving PR data (item, board, search, system, SSE) and a client's `record-ci` attempt run no `gh` and no network call. No route handler waits on a round.
-- `record-ci` is `System`-only. Human, foreman and agent attempts get 403 `actor-not-allowed`.
+- `record-ci` and `record-merged` are `System`-only. Human, foreman and agent attempts get 403 `actor-not-allowed`.
 - Only own-login items are polled. The store refuses writes to foreign items.
 - GitHub sees only owner, repo name, PR number and commit oid per item, plus the token.
 - `gh` children get no TTY, stdin is the body or null, `GH_PROMPT_DISABLED=1`, no pager, no update check, and inherited token vars removed. The daemon never runs `gh auth login/refresh/switch` or touches the keychain itself.

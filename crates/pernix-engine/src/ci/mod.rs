@@ -11,6 +11,22 @@ pub use map::{Ask, Decision};
 pub use port::{Fail, GitHub};
 pub use rec::{CiStatus, Recorder, Round, Target};
 
+/// `mrg-` + 16 hex of `fnv64(item id ‖ PR number ‖ merge sha)`: the same merge gets the same key
+/// on every poll, restart and clone, so a repeat record replays instead of writing a second line.
+pub fn merged_key(
+    id: pernix_model::ItemId,
+    number: u32,
+    sha: pernix_model::GitSha,
+) -> pernix_model::IdemKey {
+    let mut h = pernix_rules::Fnv::new();
+    h.bytes(&id.raw())
+        .bytes(&number.to_le_bytes())
+        .bytes(sha.to_string().as_bytes());
+    // 20 chars of `[a-z0-9-]` always fit the idem key shape.
+    pernix_model::text::parse_idem_key(&format!("mrg-{:016x}", h.finish()))
+        .unwrap_or_else(|_| unreachable!())
+}
+
 /// `(owner, repo)` when the Orca remote key is `github.com/<owner>/<repo>`, parts `[A-Za-z0-9._-]{1,100}` (api-gaps R3.1).
 pub fn github_slug(remote: &str) -> Option<(&str, &str)> {
     let part = |s: &str| {

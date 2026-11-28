@@ -18,6 +18,9 @@ use crate::kind::{kind, summary};
 /// Ring and broadcast capacity.
 pub const RING_CAP: usize = 2048;
 
+/// Tells a UI stream to reread the board and open items (D10).
+pub const RESYNC_FRAME: &[u8] = b"event: resync\ndata: {}\n\n";
+
 /// Who an event is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActorKey {
@@ -347,6 +350,15 @@ impl EventLog {
         }
         let skip = usize::try_from(pos + 1 - oldest).unwrap_or(usize::MAX);
         Since::Replay(self.ring.range(skip.min(self.ring.len())..))
+    }
+
+    /// `resync` to live UI streams only: no ring entry, no position, no CLI watch line (D10).
+    pub fn resync(&self) {
+        let _ = self.tx.send(Ev {
+            pos: self.next,
+            frame: Bytes::from_static(RESYNC_FRAME),
+            audience: Audience::All,
+        });
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Ev> {
