@@ -345,6 +345,20 @@ async fn default_change_rederives_and_resyncs_ui_only() {
     let mut ui = Sse::open(&d, &session, None).await;
     assert_eq!(ui.event(SHORT).await.expect("resync").0, "resync");
     assert!(ui.drain(SHORT).await.is_empty());
+    // G3: the cursor of a UI stream that is disconnected across the flip.
+    let cursor = {
+        let c = core.lock().unwrap();
+        let log = c.log();
+        let last = match log.since(log.boot(), 0) {
+            pernix_engine::events::Since::Replay(it) => it.last().map(|e| e.pos),
+            pernix_engine::events::Since::Resync => None,
+        };
+        format!(
+            "{:016x}-{}",
+            log.boot(),
+            last.expect("events before the flip")
+        )
+    };
 
     ok(&put(&h, &json!({"on": true})).await);
     let v = item(&h, &unset.to_string()).await;
@@ -358,6 +372,15 @@ async fn default_change_rederives_and_resyncs_ui_only() {
     assert_eq!(frames.len(), 1, "{frames:?}");
     assert_eq!(frames[0].0, "resync");
     assert_eq!(watch_drain(&d).await, Vec::<Value>::new(), "no watch line");
+    let mut back = Sse::open(&d, &session, Some(&cursor)).await;
+    let frames = back.drain(SHORT).await;
+    assert_eq!(frames.len(), 1, "reconnect across the flip: {frames:?}");
+    assert_eq!(frames[0].0, "resync");
+    assert_eq!(
+        watch_drain(&d).await,
+        Vec::<Value>::new(),
+        "still no watch line"
+    );
 
     ok(&put(&h, &json!({"on": false})).await);
     assert!(merge_flag(&item(&h, &unset.to_string()).await));

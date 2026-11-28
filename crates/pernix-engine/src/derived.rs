@@ -1,10 +1,10 @@
 //! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
 
-use pernix_model::{Dependency, DocGate, FlagSet, IdemKey, Item, ItemId, ItemType, Observations};
-use pernix_rules::matrix::Matrix;
-use pernix_rules::{Board, Fnv, MoveOption, Summary, flags, moves};
+use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations};
+use pernix_rules::{Fnv, MoveOption, flags, moves};
 use pernix_store::Index;
 
+use crate::board::IndexBoard;
 use crate::events::group;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,9 +42,9 @@ pub fn seen(item: &Item) -> Box<[u64]> {
 }
 
 /// Gates, flags, seen ids, search text and Human moves of one loaded item.
-pub fn derive<B: Board>(
+pub fn derive(
     item: &Item,
-    board: &B,
+    board: &IndexBoard<'_>,
     obs: &Observations,
     cap: u16,
     now: pernix_model::Millis,
@@ -66,43 +66,21 @@ pub fn derive<B: Board>(
 }
 
 /// `Derived::flags` and `Derived::other`.
-pub fn flag_sets<B: Board>(
+pub fn flag_sets(
     item: &Item,
-    board: &B,
+    board: &IndexBoard<'_>,
     obs: &Observations,
     cap: u16,
     now: pernix_model::Millis,
 ) -> (FlagSet, Option<FlagSet>) {
-    let other = (item.ty == ItemType::Spec && item.auto_merge.is_none())
-        .then(|| flags(item, &Flipped(board), obs, cap, now));
+    let flipped = IndexBoard {
+        auto_merge_default: !board.auto_merge_default,
+        ..*board
+    };
+    let other = item
+        .follows_default()
+        .then(|| flags(item, &flipped, obs, cap, now));
     (flags(item, board, obs, cap, now), other)
-}
-
-/// `B` with the other Auto Merge default.
-struct Flipped<'a, B>(&'a B);
-
-impl<B: Board> Board for Flipped<'_, B> {
-    fn len(&self) -> u32 {
-        self.0.len()
-    }
-    fn index(&self, id: ItemId) -> Option<u32> {
-        self.0.index(id)
-    }
-    fn summary(&self, ix: u32) -> Summary {
-        self.0.summary(ix)
-    }
-    fn deps(&self, ix: u32) -> &[Dependency] {
-        self.0.deps(ix)
-    }
-    fn in_progress(&self) -> u16 {
-        self.0.in_progress()
-    }
-    fn matrix(&self) -> &Matrix {
-        self.0.matrix()
-    }
-    fn auto_merge_default(&self) -> bool {
-        !self.0.auto_merge_default()
-    }
 }
 
 /// History positions of `item` whose identity is not in `seen` (sorted), in file order, with their group index.

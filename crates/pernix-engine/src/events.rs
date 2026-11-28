@@ -68,6 +68,8 @@ pub struct EventLog {
     boot: u64,
     next: u64,
     ring: VecDeque<Ev>,
+    /// `next` at the last `resync`: a cursor below it missed that frame (G3).
+    resynced: u64,
     tx: broadcast::Sender<Ev>,
     parts: Parts,
 }
@@ -261,6 +263,7 @@ impl EventLog {
             boot,
             next: 1,
             ring: VecDeque::with_capacity(RING_CAP),
+            resynced: 0,
             tx: broadcast::channel(RING_CAP).0,
             parts: Parts::default(),
         }
@@ -342,18 +345,24 @@ impl EventLog {
     }
 
     /// Events after `pos` of `boot`, or `Resync` when `pos` is from another boot, ahead of the
-    /// log, or older than the ring (R3.5, R3.6).
+    /// log, older than the ring, or from before the last `resync` (R3.5, R3.6, G3).
     pub fn since(&self, boot: u64, pos: u64) -> Since<'_> {
         let oldest = self.ring.front().map_or(self.next, |e| e.pos);
-        if boot != self.boot || pos >= self.next || pos.saturating_add(1) < oldest {
+        if boot != self.boot
+            || pos >= self.next
+            || pos.saturating_add(1) < oldest
+            || pos < self.resynced
+        {
             return Since::Resync;
         }
         let skip = usize::try_from(pos + 1 - oldest).unwrap_or(usize::MAX);
         Since::Replay(self.ring.range(skip.min(self.ring.len())..))
     }
 
-    /// `resync` to live UI streams only: no ring entry, no position, no CLI watch line (D10).
-    pub fn resync(&self) {
+    /// `resync` to live UI streams, and to UI cursors from before it via `since`; no ring entry,
+    /// no position, no CLI watch line (D10, G3).
+    pub fn resync(&mut self) {
+        self.resynced = self.next;
         let _ = self.tx.send(Ev {
             pos: self.next,
             frame: Bytes::from_static(RESYNC_FRAME),
@@ -431,5 +440,23 @@ mod tests {
         // Ring holds 4..=2051; pos 3 is still contiguous, pos 2 is not.
         assert_eq!(count(log.since(7, 3)), Some(RING_CAP));
         assert!(matches!(log.since(7, 2), Since::Resync));
+    }
+
+    /// G3: a cursor from before a `resync` replays as `Resync`, so a UI stream that missed the
+    /// live frame still rereads the board; a cursor after it replays normally.
+    #[test]
+    fn cursor_before_resync_resyncs() {
+        let mut log = EventLog::new(7);
+        let id = ItemId::from_raw([1; 5]);
+        log.report(id, &StoreError::UserUnset, Millis(5));
+        log.report(id, &StoreError::UserUnset, Millis(5));
+        assert_eq!(count(log.since(7, 1)), Some(1));
+        log.resync();
+        assert!(matches!(log.since(7, 0), Since::Resync));
+        assert!(matches!(log.since(7, 1), Since::Resync));
+        assert!(matches!(log.since(7, 2), Since::Resync));
+        log.report(id, &StoreError::UserUnset, Millis(5));
+        assert!(matches!(log.since(7, 2), Since::Resync));
+        assert_eq!(count(log.since(7, 3)), Some(0));
     }
 }

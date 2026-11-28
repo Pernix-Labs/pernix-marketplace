@@ -216,8 +216,9 @@ fn settings(env: &Env) -> Option<String> {
     std::fs::read_to_string(env.data().join("settings.json")).ok()
 }
 
-/// R13.1: absent file -> `--cap`; a set value is stored and survives restart; a malformed
-/// file is renamed `.bad-<ms>` and the default applies.
+/// R13.1: absent file -> `--cap`; a set value is stored and survives restart; a file that is
+/// not JSON is renamed `.bad-<ms>` and the default applies; an unreadable limit reads as absent
+/// and the file stays (G10).
 #[test]
 fn limit_default_set_and_restart() {
     let env = Env::new(&["r"]);
@@ -234,21 +235,24 @@ fn limit_default_set_and_restart() {
     assert_eq!(core.limit(), 5, "stored value survives restart");
     drop(core);
 
-    for bad in [
-        "{",
-        r#"{"inProgressLimit":0}"#,
-        r#"{"inProgressLimit":"4"}"#,
-    ] {
+    let bad = "{";
+    std::fs::write(env.data().join("settings.json"), bad).unwrap();
+    let core = env.core(3);
+    assert_eq!(core.limit(), 3);
+    assert!(settings(&env).is_none(), "renamed away");
+    let bad_name = format!("settings.json.bad-{NOW}");
+    assert_eq!(
+        std::fs::read_to_string(env.data().join(&bad_name)).unwrap(),
+        bad
+    );
+    std::fs::remove_file(env.data().join(bad_name)).unwrap();
+    drop(core);
+
+    for bad in [r#"{"inProgressLimit":0}"#, r#"{"inProgressLimit":"4"}"#] {
         std::fs::write(env.data().join("settings.json"), bad).unwrap();
         let core = env.core(3);
         assert_eq!(core.limit(), 3, "{bad}");
-        assert!(settings(&env).is_none(), "{bad}: renamed away");
-        let bad_name = format!("settings.json.bad-{NOW}");
-        assert_eq!(
-            std::fs::read_to_string(env.data().join(&bad_name)).unwrap(),
-            bad
-        );
-        std::fs::remove_file(env.data().join(bad_name)).unwrap();
+        assert_eq!(settings(&env).as_deref(), Some(bad), "{bad}: file kept");
     }
 }
 

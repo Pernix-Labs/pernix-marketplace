@@ -66,7 +66,16 @@ pub struct Item {
 impl Item {
     /// Own value, else `default`; One-Off is always false (auto-merge-default D5).
     pub fn auto_merge_resolved(&self, default: bool) -> bool {
-        self.ty == ItemType::Spec && self.auto_merge.unwrap_or(default)
+        if self.follows_default() {
+            default
+        } else {
+            self.ty == ItemType::Spec && self.auto_merge == Some(true)
+        }
+    }
+
+    /// A Spec without its own value: its resolved value changes with the default.
+    pub fn follows_default(&self) -> bool {
+        self.ty == ItemType::Spec && self.auto_merge.is_none()
     }
 }
 
