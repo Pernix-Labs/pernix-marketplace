@@ -12,7 +12,7 @@ use pernix_model::wire::{
     OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges,
     SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
-use pernix_model::{Effort, FlagSet, ItemId, Millis, Op, RuleError};
+use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -531,7 +531,7 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
     }
     s.push_str("\nHistory\n");
     for h in &v.history {
-        let _ = writeln!(
+        let _ = write!(
             s,
             "{}  {}  {}  {}",
             utc(h.at),
@@ -539,6 +539,11 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
             name(&h.channel),
             variant(&*h.op)
         );
+        // migrate R9.6: clients cannot reach channel `system`, so a native event never matches.
+        if h.channel == Channel::System && h.id.key.starts_with("mig-") {
+            s.push_str("  migrated");
+        }
+        s.push('\n');
     }
     if !v.flags.is_empty() {
         let _ = writeln!(s, "\nFlags{}", flags(&v.flags, n));

@@ -288,6 +288,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         }
         // `lib::run` hands every other spec form to `spec::run` before planning.
         Cmd::Spec(_) => return Err(Usage("spec: not a request form".into())),
+        // `lib::run` hands `migrate` to `migrate::run` before planning.
+        Cmd::Migrate(_) => return Err(Usage("migrate: not a request form".into())),
     }
     Ok(p)
 }

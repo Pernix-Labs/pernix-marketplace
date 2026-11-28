@@ -158,7 +158,7 @@ pub const FORMS: &[Form] = &[
     f(&["limit", "set"], LIMIT_SET),
     f(&["repo", "push"], PUSH_POLICY),
     f(&["repo", "sync"], SYNC),
-    // migrate R11.2; task 5 adds `Cmd::Migrate`.
+    // migrate R11.2: `Cmd::Migrate`, no `CmdTag` (its own route).
     f(&["migrate"], MIGRATE),
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),

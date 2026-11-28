@@ -211,6 +211,9 @@ pub struct Core {
     /// Test seam (R1-F4): the next `fold_bell` panics.
     #[cfg(feature = "seams")]
     fold_panic: bool,
+    /// Test seam (migrate D2): every `migrate` id is the same id.
+    #[cfg(feature = "seams")]
+    migrate_same_id: bool,
 }
 
 /// What the start check phase hands the route (C8): the item and its repo slot.
@@ -449,6 +452,8 @@ impl Core {
             bell_panic: false,
             #[cfg(feature = "seams")]
             fold_panic: false,
+            #[cfg(feature = "seams")]
+            migrate_same_id: false,
         };
         core.set_roots(roots);
         let path = core.cfg.data.0.join("watch.jsonl");
@@ -1159,7 +1164,10 @@ impl Core {
     ) -> Result<wire::MigrateResult, CoreError> {
         let slot = self.migrate_slot(req)?;
         let s = &self.repos[slot];
-        let id = crate::migrate::id_of(s.remote.as_deref().unwrap_or(&s.orca_id), &req.item.source);
+        let source = &*req.item.source;
+        #[cfg(feature = "seams")]
+        let source = if self.migrate_same_id { "seam" } else { source };
+        let id = crate::migrate::id_of(s.remote.as_deref().unwrap_or(&s.orca_id), source);
         self.migrate_at(req, id, now)
     }
 
@@ -2301,6 +2309,12 @@ impl Core {
     #[cfg(feature = "seams")]
     pub fn seam_panic_next_fold_bell(&mut self) {
         self.fold_panic = true;
+    }
+
+    /// Test seam (migrate D2): from now on every `migrate` request gets one id.
+    #[cfg(feature = "seams")]
+    pub fn seam_migrate_same_id(&mut self) {
+        self.migrate_same_id = true;
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
