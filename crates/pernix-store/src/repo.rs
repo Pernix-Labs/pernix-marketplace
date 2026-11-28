@@ -885,6 +885,11 @@ impl Repo {
         self.paths.common.join("pernix").join("intent")
     }
 
+    /// No newer schema marker: writes allowed (R1.6).
+    pub fn is_writable(&self) -> bool {
+        self.writable().is_ok()
+    }
+
     fn writable(&self) -> Result<(), StoreError> {
         self.too_new.clone().map_or(Ok(()), Err)
     }

@@ -183,6 +183,11 @@ fn world() -> World {
 
 /// A Core over the scratch store; a second call reloads everything from disk.
 fn open(s: &Scratch, main: &Path) -> Core {
+    open_roots(s, &[(ORCA_ID, main)])
+}
+
+/// A Core over `roots` (orca id, main path), every slot bound to alice.
+fn open_roots(s: &Scratch, roots: &[(&str, &Path)]) -> Core {
     let data = s.root.join("data");
     let (clear, set) = s.env();
     let cfg = Config {
@@ -205,21 +210,26 @@ fn open(s: &Scratch, main: &Path) -> Core {
         entropy: Arc::new(Counter::default()),
         github: Arc::new(Scripted::default()),
     };
-    let root = Root {
-        orca_id: ORCA_ID.into(),
-        path: main.to_path_buf(),
-        folder: false,
-        remote: None,
-    };
-    let mut core = Core::open(cfg, &[root], 7);
-    if core.slots()[0].state == RepoState::NeedsLogin {
-        core.bind_login(ORCA_ID, "alice", None).unwrap();
+    let roots: Vec<Root> = roots
+        .iter()
+        .map(|(id, main)| Root {
+            orca_id: (*id).into(),
+            path: main.to_path_buf(),
+            folder: false,
+            remote: None,
+        })
+        .collect();
+    let mut core = Core::open(cfg, &roots, 7);
+    for (i, r) in roots.iter().enumerate() {
+        if core.slots()[i].state == RepoState::NeedsLogin {
+            core.bind_login(&r.orca_id, "alice", None).unwrap();
+        }
+        assert!(
+            core.slots()[i].repo.is_some(),
+            "{:?}",
+            core.slots()[i].state
+        );
     }
-    assert!(
-        core.slots()[0].repo.is_some(),
-        "{:?}",
-        core.slots()[0].state
-    );
     core
 }
 
@@ -1318,4 +1328,68 @@ fn rerun_does_not_readd_retired_ruling() {
     let all = w.project_json(false, true);
     assert_eq!(all["rulings"].as_array().unwrap().len(), 1);
     assert_eq!(all["rulings"][0]["retiredBy"], "human");
+}
+
+/// D10: a dry run over two members, one missing an event, writes nothing, repair included.
+#[cfg(unix)]
+#[test]
+fn project_dry_run_two_members_writes_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let s = Scratch::new();
+    let (ma, mb) = (s.repo(ORCA_ID), s.repo("rb"));
+    std::fs::create_dir_all(s.root.join("data")).unwrap();
+    let mut core = open_roots(&s, &[(ORCA_ID, &ma), ("rb", &mb)]);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "alpha".into(),
+        repo_ids: Box::new([ORCA_ID.into(), "rb".into()]),
+    }]
+    .into();
+    core.observe_projects(&Arc::new(snap));
+    let key = parse_project_key("alpha").unwrap();
+    let run = |core: &mut Core, part, dry| {
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            dry_run: dry,
+            part,
+        };
+        core.project_migrate(&key, &req).unwrap()
+    };
+    run(&mut core, ruling_part("Both.", 1), false);
+    // rb refuses writes: the next ruling lands in the first member only.
+    let rb_dir = core.slots()[1]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .join("alice/project");
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&rb_dir, mode(0o500)).unwrap();
+    let late = run(&mut core, ruling_part("Late.", 2), false);
+    std::fs::set_permissions(&rb_dir, mode(0o755)).unwrap();
+    let files = |core: &Core| -> Vec<Vec<u8>> {
+        (0..2)
+            .map(|i| {
+                let d = core.slots()[i]
+                    .repo
+                    .as_ref()
+                    .unwrap()
+                    .data_dir()
+                    .to_path_buf();
+                std::fs::read(d.join("alice/project/events.jsonl")).unwrap_or_default()
+            })
+            .collect()
+    };
+    let before = files(&core);
+    let late_id = late.id.unwrap().to_string();
+    assert!(!String::from_utf8_lossy(&before[1]).contains(&late_id));
+    for part in [
+        ruling_part("Late.", 2),
+        ruling_part("New.", 3),
+        charter_part("# C"),
+    ] {
+        run(&mut core, part, true);
+    }
+    assert_eq!(files(&core), before);
 }

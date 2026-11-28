@@ -306,12 +306,12 @@ impl Core {
         }
     }
 
-    /// Open, readable repos Orca maps to `key` (D1, D16).
+    /// Open, writable, readable repos Orca maps to `key` (D1, D16).
     fn members(&self, key: &ProjectKey) -> Vec<usize> {
         (0..self.repos.len())
             .filter(|&i| {
                 let s = &self.repos[i];
-                s.repo.is_some()
+                s.repo.as_ref().is_some_and(pernix_store::Repo::is_writable)
                     && self.projects.get(i).is_some_and(|p| p.unreadable.is_none())
                     && project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str())
             })
@@ -492,7 +492,10 @@ impl Core {
         if members.is_empty() {
             return Err(CoreError::Unavailable("project repo"));
         }
-        self.repair(key, &members);
+        // A dry run writes nothing, repair included (D10).
+        if !req.dry_run {
+            self.repair(key, &members);
+        }
         let now = self.cfg.clock.now();
         let fold = rules::fold(all(&self.projects), key);
         let done = |id, result| Ok(ProjectMigrateResult { id, result });

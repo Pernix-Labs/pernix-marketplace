@@ -1090,6 +1090,65 @@ fn added_repo_gets_events_at_next_sync() {
     assert_eq!(v(&core)["rulings"].as_array().unwrap().len(), 1);
 }
 
+/// D5: a fetch merge alone, with no write and no Orca change, repairs a member missing an event.
+#[cfg(unix)]
+#[test]
+fn fetch_merge_repairs_missing_member() {
+    let env = Env::new();
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.repo("b");
+    let mut core = env.core(&[("pernix", &ma), ("rb", &mb)], "data", "alice");
+    assert!(core.set_push("pernix", true).unwrap());
+    core.observe_projects(&snap(&[("proj", &["pernix", "rb"])]));
+    assert_eq!(h(&mut core, "k0", ruling("both")).held, 2);
+    deny(&core, 1, true);
+    let r = h(&mut core, "k1", ruling("late"));
+    deny(&core, 1, false);
+    assert_eq!(r.held, 1);
+    assert_eq!(count_id(&core, 1, r.id), 0);
+    env.tick();
+    let now = env.clock.now();
+    core.commit_due(now, true);
+    if let Some((job, key)) = core.push_job(0) {
+        core.fold_push(&key, job.run(), now);
+    }
+    let (job, key) = core.fetch_job(0).unwrap();
+    core.fold_fetch(&key, job.run(), now);
+    assert_eq!(count_id(&core, 1, r.id), 1);
+    assert_eq!(lines(&core, 1).len(), 2);
+}
+
+/// D1: a repo with a newer schema marker is read but is no write member.
+#[test]
+fn schema_too_new_repo_read_not_member() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let repos: [(&str, &Path); 2] = [("ra", &ma), ("rb", &mb)];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    assert_eq!(h(&mut core, "k0", ruling("both")).held, 2);
+    let data = core.slots()[1]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    std::fs::write(data.join("pernix.toml"), "schema = 2\n").unwrap();
+    drop(core);
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    assert_eq!(v(&core)["repos"], 1);
+    let before = std::fs::read(file(&core, 1, "alice")).unwrap();
+    let r = h(&mut core, "k1", ruling("one"));
+    assert_eq!((r.held, r.repos), (1, 1));
+    assert_eq!(std::fs::read(file(&core, 1, "alice")).unwrap(), before);
+    assert_eq!(v(&core)["rulings"].as_array().unwrap().len(), 2);
+}
+
 /// R5.8, D1: an Orca rename splits items and project data alike: both keep the old key,
 /// the new name starts empty and takes writes.
 #[test]
