@@ -52,3 +52,11 @@ run: run_99f78e343847
 - 2026-11-28T12:01:39Z verdict — coord 6 APPROVE
 - 2026-11-28T12:01:56Z note — all 6 coords approved (coord 4 one rework); closeout worker dispatched (ctx_7ff43166c2c5, task_f34d2d6fa79c)
 - 2026-11-28T12:03:23Z closeout — all coords approved; closeout docs 2cd9c3c (architecture/plugin-skill.md, tasks ticked)
+- 2026-11-28T12:03:50Z note — assisted review round 1 dispatched (ctx_9cf03cde16af, report-only, fresh agent)
+- 2026-11-28T12:10:26Z note — assisted review round 1: 7 findings (F1-F4 important, F5-F7 nit), all valid; fix worker dispatched (ctx_7350d26e41c0, test-first)
+- 2026-11-28T12:13:05Z note — fix worker Q: C cannot run item end/cleanup (FM|SYS only); approved moving both to foreman worker_done order after rm-worktree; deviation from R11.4 text, list in verdict ask
+- 2026-11-28T12:17:55Z note — review fixes merged (05a3bf4, G1 437 tests 436 pass 1 skip); assisted review round 2 dispatched (ctx_174f9a105b4b)
+- 2026-11-28T12:27:40Z note — assisted review round 2: 9 findings; F2-F9 fix worker dispatched (ctx_a359c320438e); F1 (no merged-PR recording in engine) and third-round question asked to foreman (msg_4e4f5f69d009)
+- 2026-11-28T12:28:16Z note — foreman F1 ruling: O1 Rust one-off (recorder records merge as System), M2 merges after it, merge main before evidence, add test row manual merged signal = recorder event kind/text; no gh polling; one narrow fresh-agent fix check on F2-F9 diff, then evidence slot ask; fix worker told role+status table test is required
+- 2026-11-28T12:34:32Z note — denied fix worker prompt apr_7c05a7eb38e2d806 (rm -rf $HOME after reassign); told to use a separate scratch var
+- 2026-11-28T12:40:32Z note — round 2 fixes merged 004040f (447 tests, 446 pass, 1 skip); narrow fix check dispatched (ctx_b2cb1a0a9917); asked foreman about item start --human needing Planned+quote (msg_82af16824fff)
