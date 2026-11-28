@@ -56,6 +56,7 @@ if [ "$event" = "PreInvocation" ]; then
 else
   case "$hook_id" in
   bootstrap) intent="startup-context"; ifexpr='' ;;
+  no-hand-edits) intent="pre-tool-guard"; ifexpr='' ;;
   pernix-bin) intent="environment-export"; ifexpr='' ;;
   esac
   [ -n "$intent" ] || fail_open "$diag: $event: unknown hook id"

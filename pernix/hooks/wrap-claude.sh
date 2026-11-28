@@ -24,6 +24,7 @@ intent=
 ifexpr=
 case "$hook_id" in
   bootstrap) intent="startup-context"; ifexpr='' ;;
+  no-hand-edits) intent="pre-tool-guard"; ifexpr='' ;;
   pernix-bin) intent="environment-export"; ifexpr='' ;;
 esac
 [ -n "$intent" ] || fail_open "pernix wrap-claude.sh: unknown hook id '$hook_id'"
