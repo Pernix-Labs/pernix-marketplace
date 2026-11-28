@@ -1,11 +1,17 @@
-import type { AttachmentView, ItemView, Op, Stage } from "../api";
+import { useState } from "preact/hooks";
+import type { AttachmentView, EventView, ItemView, Op, Stage } from "../api";
+import { sendCommand } from "../assign/model";
 import { prefetchForm } from "../form/lazy";
+import { useLive } from "../live";
+import { announcement } from "../move/flow";
 import { CAP_BODY, capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { flagReasonText } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
+import { READ_ONLY, RECONNECT } from "../threads/title";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
+import { toast } from "../ui/toasts";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
 import { changes, useGesture } from "./panels";
@@ -14,7 +20,10 @@ import { sealView } from "./seal";
 
 export type Tone = BannerTone;
 type LinkAction = { label: string; href: string; external?: boolean };
-export type NoticeAction = LinkAction | { label: string; changes: true };
+export type NoticeAction =
+  | LinkAction
+  | { label: string; changes: true }
+  | { label: string; cancel: true };
 export type NoticeData = { tone: Tone; title: string; body: string; action?: NoticeAction };
 
 function lastStatusTo(v: ItemView, to: string) {
@@ -41,6 +50,23 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
   };
 }
 
+const HM = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+
+function goneNotice(v: ItemView): NoticeData | null {
+  const open = v.assignments.find((a) => a.end === null);
+  const l = open?.liveness;
+  const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
+  if (l?.state !== "gone" && !flag) return null;
+  const at = l ? (l.heartbeat ?? l.since) : (flag?.raisedAt ?? v.statusSince);
+  const agent = typeof open?.actor === "object" ? open.actor.agent.agent : (v.agent ?? "The agent");
+  return {
+    tone: "error",
+    title: `${agent}'s terminal is gone`,
+    body: `No heartbeat since ${new Date(at).toLocaleTimeString("en-GB", HM)}. The branch and its pushed commits stay.`,
+    action: { label: "Open History", href: `/items/${v.id}/history` },
+  };
+}
+
 export function noticeFor(v: ItemView): NoticeData | null {
   const seal = sealView(v);
   if (seal)
@@ -50,6 +76,8 @@ export function noticeFor(v: ItemView): NoticeData | null {
       body: seal.body,
       action: seal.showChanges ? { label: seal.showChanges, changes: true } : undefined,
     };
+  const gone = goneNotice(v);
+  if (gone) return gone;
   const attention = v.flags.find((f) => f.kind === "attention");
   if (attention)
     return { tone: "error", title: "Needs attention", body: flagReasonText(attention.reason) };
@@ -63,6 +91,22 @@ export function noticeFor(v: ItemView): NoticeData | null {
   }
   for (const { reason: r } of v.flags)
     if (typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
+  if (v.flags.some((f) => f.reason === "dag-cap"))
+    return {
+      tone: "warning",
+      title: flagReasonText("dag-cap", { dag: v.dag }),
+      body: "The foreman decides whether it gets another round.",
+    };
+  const req = v.startRequest;
+  if (req) {
+    const am = [v.agent, v.model].filter(Boolean).join(" · ") || "it";
+    return {
+      tone: "info",
+      title: req.restart ? "Restart requested" : "Start requested",
+      body: `Waiting for the foreman to start ${am}.`,
+      action: { label: "Cancel request", cancel: true },
+    };
+  }
   const lww = lwwNotice(v);
   if (lww)
     return {
@@ -124,12 +168,47 @@ function ActionLink({ a }: { a: LinkAction }) {
   );
 }
 
-export function Notice({ view, mobile }: { view: ItemView; mobile: boolean }) {
+const CANCELLED = "Start request cancelled.";
+const CANCEL_FAILED = "Couldn't cancel the start request. Try again.";
+
+export function Notice({
+  view,
+  mobile,
+  set,
+  fresh,
+}: {
+  view: ItemView;
+  mobile: boolean;
+  set?(v: ItemView, events: EventView[]): void;
+  fresh?(): Promise<ItemView | null>;
+}) {
   const [m, show, hide] = useGesture(changes);
+  const [busy, setBusy] = useState(false);
+  const { writable } = useLive();
   const n = noticeFor(view);
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
   const a = n.action;
+  // R3.4: the banner clears from the daemon's returned view only.
+  const cancel = async () => {
+    setBusy(true);
+    const r = await sendCommand(
+      view.id,
+      { kind: "cancel-start-request", reason: null },
+      CANCEL_FAILED,
+      { cancel: true },
+    );
+    setBusy(false);
+    if (r.ok) {
+      if (r.applied.itemView) set?.(r.applied.itemView, r.applied.events);
+      else void fresh?.();
+      announcement.set(CANCELLED);
+    } else {
+      toast("error", r.error);
+      announcement.set(r.error);
+    }
+  };
+  const off = !view.writable ? READ_ONLY : writable ? undefined : RECONNECT;
   return (
     <>
       <Banner
@@ -139,7 +218,17 @@ export function Notice({ view, mobile }: { view: ItemView; mobile: boolean }) {
         role={n.tone === "error" ? "alert" : "status"}
         action={
           a &&
-          ("changes" in a ? (
+          ("cancel" in a ? (
+            <Button
+              size={mobile ? "touch" : "sm"}
+              aria-busy={busy}
+              disabled={busy || !!off}
+              title={off}
+              onClick={cancel}
+            >
+              {a.label}
+            </Button>
+          ) : "changes" in a ? (
             <Button
               size="sm"
               onClick={show}

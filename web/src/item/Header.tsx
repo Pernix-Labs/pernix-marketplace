@@ -10,6 +10,7 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
+import { sendCommand } from "../assign/model";
 import { KINDS, sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
@@ -27,6 +28,7 @@ import {
   typeLabel,
 } from "../text/labels";
 import { assertNever } from "../text/never";
+import { READ_ONLY, RECONNECT } from "../threads/title";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Breadcrumb } from "../ui/Breadcrumb";
@@ -93,6 +95,19 @@ export function humanActions(v: ItemView) {
   }
   return { review, merge, cap, restore: sealView(v)?.restore === true };
 }
+export type StartAction = "start" | "restart" | null;
+
+export function startAction(v: ItemView): StartAction {
+  const open = v.assignments.find((a) => a.end === null);
+  const gone = v.flags.some((f) => f.kind === "attention" && f.reason === "terminal-gone");
+  if (open?.liveness?.state === "gone" || gone) return "restart";
+  if (v.status === "planned" && v.writable && v.assignee !== "human" && !open) return "start";
+  return null;
+}
+
+const START_DONE = { start: "Start requested.", restart: "Restart requested." };
+const START_FAILED = "Couldn't send the start request. Try again.";
+
 export type HeaderAction = "planned" | "move" | "edit" | "pr";
 
 export function actionsFor(v: ItemView, canMove: boolean, plannedAllowed: boolean): HeaderAction[] {
@@ -135,6 +150,7 @@ export function Header({
   const [mod, setMod] = useState<typeof import("./confirm") | null>(null);
   const [ask, setAskState] = useState<Ask | null>(null);
   const [lost, setLost] = useState<Kind | null>(null);
+  const [starting, setStarting] = useState(false);
   const askRef = useRef(ask);
   // The ref moves with the setter, so a reply landing before the next render sees a close.
   const setAsk = (a: Ask | null) => {
@@ -217,6 +233,23 @@ export function Header({
     open?.g.close();
     setOpen(null);
   };
+  const drop = (e: MouseEvent) => {
+    const anchor = e.currentTarget as HTMLElement;
+    withUi(() => setOpen({ g: seeded(), anchor, to: "planned" }));
+  };
+  const start = async (kind: "start" | "restart") => {
+    setStarting(true);
+    const r = await sendCommand(v.id, { kind: "request-start" }, START_FAILED);
+    setStarting(false);
+    if (r.ok) {
+      if (r.applied.itemView) set(r.applied.itemView, r.applied.events);
+      else void fresh();
+      announcement.set(START_DONE[kind]);
+    } else {
+      toast("error", r.error);
+      announcement.set(r.error);
+    }
+  };
 
   // DS1: the confirm group loads on the gesture; a failed load keeps the gesture for Retry.
   const openAsk = (kind: Kind) => {
@@ -251,7 +284,36 @@ export function Header({
   const size = mobile ? "touch" : "sm";
   const pr = prView(v);
   const has = actionsFor(v, canMove, planned?.kind === "allowed");
+  const sa = startAction(v);
+  const off = !v.writable ? READ_ONLY : writable ? undefined : RECONNECT;
   const actions = [
+    sa && (
+      <Button
+        key="start"
+        variant="primary"
+        size={size}
+        aria-busy={starting || !!v.startRequest}
+        disabled={!!off || starting || !!v.startRequest}
+        title={off}
+        onClick={() => start(sa)}
+      >
+        {sa === "start" ? "Start" : "Request restart"}
+      </Button>
+    ),
+    sa === "restart" && (
+      <Button
+        key="drop"
+        variant="secondary"
+        size={size}
+        disabled={!canMove}
+        title={off}
+        onClick={drop}
+        onPointerEnter={prefetch}
+        onFocus={prefetch}
+      >
+        Drop assignment
+      </Button>
+    ),
     has.includes("planned") && (
       <Button
         key="planned"

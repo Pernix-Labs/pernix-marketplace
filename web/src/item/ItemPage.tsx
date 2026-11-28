@@ -143,7 +143,7 @@ export function ItemPage({ params }: { params: Params }) {
         set={set}
         fresh={fresh}
       />
-      <Notice view={view} mobile={mobile} />
+      <Notice view={view} mobile={mobile} set={set} fresh={fresh} />
       <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
         {mobile ? (
           <Tabs label="Item" size="touch" tabs={tabs} />
@@ -170,7 +170,7 @@ export function ItemPage({ params }: { params: Params }) {
               <Overview view={view} now={now} mobile />
               <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
               {attachmentsPanel}
-              <Details view={view} system={system} mobile set={set} fresh={fresh} />
+              <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
               {view.history.length > 0 && <HistoryList view={view} now={now} />}
             </>
           )}
@@ -189,7 +189,7 @@ export function ItemPage({ params }: { params: Params }) {
               ))}
           </div>
           <aside class="px-item__side">
-            <Details view={view} system={system} set={set} fresh={fresh} />
+            <Details view={view} system={system} now={now} set={set} fresh={fresh} />
           </aside>
         </div>
       )}

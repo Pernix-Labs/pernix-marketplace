@@ -5,10 +5,12 @@ import type {
   Error as ApiError,
   Applied,
   AssigneeView,
+  AssignmentView,
   AttachmentView,
   BlobInfo,
   Board,
   BoardEntry,
+  DagView,
   DocGate,
   DocKind,
   DocState,
@@ -1194,3 +1196,132 @@ export const skipsBoard: Board = {
     skipping(11, "in-progress", ["qa"], "pr"),
   ],
 };
+
+export const HANDLE = "term_8ca9cf0a-71d4-4b8e-9c5e-2f0a1b3c4d5e";
+const AGENT = { handle: HANDLE, agent: "claude", model: "opus" };
+export const assignment = (o: Partial<AssignmentView> = {}): AssignmentView => ({
+  dispatch: "ctx_7b2b7c647a30",
+  task: "task_1f07efe1b990",
+  worktree: "/scratch/worktrees/pernix/watch-cursor",
+  actor: { agent: { ...AGENT, foreman: false } },
+  started: T0 - HOUR,
+  end: null,
+  lastPushed: "4e1b9c0aa11ce5f0",
+  pause: null,
+  worktreeFate: null,
+  liveness: { state: "working", since: T0 - 12 * 60_000, heartbeat: T0, observedAgeMs: null },
+  ...o,
+});
+const failed = assignment({
+  dispatch: "ctx_0a1b2c3d4e5f",
+  task: "task_0a1b2c3d4e5f",
+  started: T0 - 20 * HOUR,
+  end: { at: T0 - 19 * HOUR, reason: "failed", cause: "dispatch lost on restart" },
+  lastPushed: "2f8e7aa0c0ffee00",
+  liveness: undefined,
+});
+const live = (state: LivenessState, observedAgeMs: number | null = null) =>
+  assignment({
+    liveness: { state, since: T0 - 12 * 60_000, heartbeat: T0 - 6 * 60_000, observedAgeMs },
+  });
+const running = (
+  id: string,
+  state: LivenessState,
+  flags: Flag[] = [],
+  observedAgeMs: number | null = null,
+): ItemView =>
+  itemFor("in-progress", {
+    id,
+    title: `Watch cursor ${state}`,
+    agent: "claude",
+    model: "opus",
+    effort: "medium",
+    assignee: { agent: AGENT },
+    branch: "watch-cursor",
+    assignments: [failed, live(state, observedAgeMs)],
+    flags,
+  });
+const dropMoves = () => {
+  const drop = movesFor("in-progress", "confirm-drop").find((m) => m.to === "code-review");
+  return movesFor("in-progress").map((m) =>
+    m.to === "planned" && drop ? { ...m, verdict: drop.verdict } : m,
+  ) as ItemView["moves"];
+};
+const ready = (id: string, o: Partial<ItemView> = {}) =>
+  itemFor("planned", {
+    id,
+    title: "Ready to start",
+    agent: "claude",
+    model: "opus",
+    effort: "medium",
+    assignee: "none",
+    ...o,
+  });
+export const ASSIGN = {
+  ready: ready("it_a55e000001"),
+  requested: ready("it_a55e000002", {
+    title: "Start requested",
+    startRequest: { by: "human", at: T0, restart: false },
+  }),
+  noModel: ready("it_a55e000003", {
+    title: "Agent only",
+    agent: "opencode",
+    model: null,
+    effort: null,
+    startRequest: { by: "human", at: T0, restart: false },
+  }),
+  working: running("it_a55e000004", "working"),
+  blocked: running("it_a55e000005", "blocked", [
+    { kind: "waiting-human", reason: "agent-blocked", raisedAt: T0 - 12 * 60_000 },
+  ]),
+  gone: {
+    ...running("it_a55e000006", "gone", [
+      { kind: "attention", reason: "terminal-gone", raisedAt: T0 - 6 * 60_000 },
+    ]),
+    moves: dropMoves(),
+  },
+  frozen: running("it_a55e000007", "working", [], 240_000),
+  human: itemFor("in-progress", {
+    id: "it_a55e000008",
+    title: "Run the repo add on the other machine",
+    assignee: "human",
+    skips: ["code-review", "qa", "pr"],
+  }),
+  done: { ...running("it_a55e000009", "working"), status: "done", writable: true },
+} satisfies Record<string, ItemView>;
+ASSIGN.done.assignments = [
+  failed,
+  { ...assignment({ liveness: undefined }), end: { at: T0, reason: "done", cause: null } },
+];
+
+export const dagCapped: ItemView = itemFor("in-progress", {
+  id: "it_dac0000001",
+  type: "spec",
+  flags: [{ kind: "waiting-foreman", reason: "dag-cap", raisedAt: T0 }],
+  dag: {
+    from: null,
+    at: T0,
+    approved: 1,
+    total: 2,
+    lost: [],
+    coords: (["1", "2"] as const).map((coord, i) => ({
+      coord,
+      title: `Task ${coord}`,
+      state: i ? "escalated" : "approved",
+      round: 3,
+      verdict: null,
+      rework: 2,
+      task: `task_${coord}`,
+      reworkTask: null,
+      removed: false,
+      escalatedAt: i ? T0 : null,
+    })),
+  } satisfies DagView,
+});
+
+export const startRefusal = (r: "nothing-held" | "assignment-open" | "actor-not-allowed") => ({
+  status: 409,
+  body: ruleError(
+    r === "actor-not-allowed" ? { "actor-not-allowed": { role: "AG", action: "start" } } : r,
+  ),
+});

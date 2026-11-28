@@ -301,3 +301,9 @@
 .px-item__tabs {
   display: contents;
 }
+
+.px-kv__detail {
+  display: block;
+  color: var(--ink-2);
+  font: var(--type-mono-12);
+}
