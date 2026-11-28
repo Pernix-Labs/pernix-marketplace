@@ -226,13 +226,14 @@ impl Fingerprint for NewDependency {
     }
 }
 
-/// Appends optional fields added after a command shipped. All absent writes nothing, so
-/// fingerprints stored before the fields existed keep matching (pinned vectors).
-/// Auto Merge tri-state tag: None / false / true = 0 / 1 / 2 (auto-merge-default C2).
+/// Auto Merge tri-state tag: false / true keep the old bool bytes 0 / 1, None = 2, so stored
+/// fingerprints of explicit values keep matching (pinned vectors).
 fn tri(v: Option<bool>) -> u8 {
-    v.map_or(0, |b| 1 + u8::from(b))
+    v.map_or(2, u8::from)
 }
 
+/// Appends optional fields added after a command shipped. All absent writes nothing, so
+/// fingerprints stored before the fields existed keep matching (pinned vectors).
 fn put_added(h: &mut Fnv, present: bool, write: impl FnOnce(&mut Fnv)) {
     if present {
         write(h.tag(1));

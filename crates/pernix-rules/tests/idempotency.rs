@@ -86,7 +86,28 @@ fn pinned_fingerprints() {
         PIN_ADD_DEP
     );
     assert_eq!(fingerprint(&mv(Status::Pr)), PIN_MOVE);
+    // Review F1: `Some(b)` keeps the old bool bytes, `None` (Use default) is new tag 2.
+    let am = |on| fingerprint(&CommandKind::SetAutoMerge { on });
+    assert_eq!(am(Some(true)), PIN_AM_ON);
+    assert_eq!(am(Some(false)), PIN_AM_OFF);
+    assert_eq!(am(None), PIN_AM_UNSET);
+    let create = |auto_merge| {
+        fingerprint(&CreateItem {
+            auto_merge,
+            ..create_args(ItemType::Spec, Status::Draft)
+        })
+    };
+    assert_eq!(create(Some(true)), PIN_CREATE_AM_ON);
+    assert_eq!(create(Some(false)), PIN_CREATE_AM_OFF);
 }
+
+/// Tag 12, then the old bool byte 1 / 0; `None` tag 2.
+const PIN_AM_ON: u64 = 0x0840_1f07_b4f6_fade;
+const PIN_AM_OFF: u64 = 0x0840_2007_b4f6_fc91;
+const PIN_AM_UNSET: u64 = 0x0840_1e07_b4f6_f92b;
+/// `create_args(Spec, Draft)` with `autoMerge` as the old bool byte 1 / 0.
+const PIN_CREATE_AM_ON: u64 = 0xd7a9_db9d_0528_5e38;
+const PIN_CREATE_AM_OFF: u64 = 0x9cae_6a5b_c524_c213;
 
 /// Tag 8, raw id bytes, `Until::Implement` tag 1.
 const PIN_ADD_DEP: u64 = 0xa218_2967_4520_397a;
@@ -193,6 +214,8 @@ fn effort_fingerprint_unchanged_for_old_values() {
     );
     let create = CreateItem {
         effort: Some(Effort::High),
+        // Pinned when `autoMerge` was a required bool: `false` keeps its byte (review F1).
+        auto_merge: Some(false),
         ..create_args(ItemType::OneOff, Status::Draft)
     };
     assert_eq!(fingerprint(&create), 0x7701_8bb1_6141_52eb);
