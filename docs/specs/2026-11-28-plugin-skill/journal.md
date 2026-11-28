@@ -62,3 +62,5 @@ run: run_c33b6d6c2365
 - 2026-11-28T08:45:15Z note — review round 2 dispatched (ctx_bec3b3ee97e5); C noted arch doc says timeout 'capped' where code falls back to default above 2147483647
 - 2026-11-28T08:51:44Z note — review round 2: 6 findings (1 medium brace expansion bypass); all fixed by one worker (ctx_101451b8b2a9) plus C7 arch doc wording
 - 2026-11-28T08:56:27Z note — rv2 fixes merged 0b0133b + 5d332f9 (281/281); worktrees swept clean; review rounds done (2 of 2)
+- 2026-11-28T08:57:03Z note — PR #35 opened; asking foreman for evidence slot
+- 2026-11-28T08:57:26Z note — evidence slot granted (msg_dcd11fb23287): merge origin/main, rerun gate, push, evidence on that head
