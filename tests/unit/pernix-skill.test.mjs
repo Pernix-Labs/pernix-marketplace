@@ -263,8 +263,9 @@ test('no monitor tool and no watch hook', () => {
 })
 
 test('version bumped to 0.0.3', () => {
-  assert.equal(read('src/pernix/VERSION').trim(), '0.0.3')
+  const version = read('src/pernix/VERSION').trim()
+  assert.ok(version.split('.').map(Number).reduce((c, n, i) => c || n - [0, 0, 3][i], 0) >= 0, `VERSION ${version} below 0.0.3`)
   const manifests = ['pernix/.claude-plugin/plugin.json', 'pernix/agy/plugin.json'].map((rel) => [rel, JSON.parse(read(rel))])
   assert.ok(manifests.some(([, j]) => 'version' in j))
-  for (const [rel, j] of manifests) if ('version' in j) assert.equal(j.version, '0.0.3', rel)
+  for (const [rel, j] of manifests) if ('version' in j) assert.equal(j.version, version, rel)
 })

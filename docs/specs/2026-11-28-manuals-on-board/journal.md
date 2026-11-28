@@ -1,0 +1,74 @@
+# Journal: 2026-11-28-manuals-on-board
+run: run_99f78e343847
+
+- 2026-11-28T10:43:15Z run-created — run_99f78e343847
+- 2026-11-28T10:43:15Z supervised — task task_340e202815a8 dispatch ctx_9bbb41fe1dc5
+- 2026-11-28T10:53:55Z gate — ask gate_9b836c4234bd on task_5dc58b68e14f (status completed): requirements R1-R18, duty map D1-D19, open Q1-Q7
+- 2026-11-28T10:54:56Z gate — requirements approve (foreman msg_164db3759472: Q1 O2, Q2 foreman one-off Rust prompt fix and M2 merges after it, Q3 O1 interim foreman.md, Q4 drop, Q5 C starts CR/QA, Q6 deps then oldest createdAt; Q7 to human thread)
+- 2026-11-28T10:55:15Z thread-open — th_eca0a652d6 blocks phase:closeout gates gate_3aaec07ea5c4 "2026-11-28-manuals-on-board: when may the foreman merge a PR?"
+- 2026-11-28T11:07:49Z note — requirements.md amendment by A (Q1-Q6 rulings recorded, no requirement changed) checked and kept; design revision 1 requested (QD1 -> run-current/run-list)
+- 2026-11-28T11:09:17Z gate — ask gate_0dd7e9b7b94e on task_4e9eff2f0524 (status completed): design DD1-DD16, duty placement table, test table, MT-MAN outline; revision 1 done
+- 2026-11-28T11:10:03Z gate — design approve (foreman msg_392885754384) with conditions: FOREMAN answer mail carries msg_id and question subject, C resume reads check and inbox history, test row; run lookup with two matches takes first in list order and sends foreman one status line, in duty table; Q7 ships O2 until human answers; start-prompt one-off merges first, skill name must match
+- 2026-11-28T11:16:49Z gate — ask gate_f30e06ed1e1f on task_80bb3f2478d3 (status completed): tasks 1-6, validate-dag OK, design AM1/AM2 amendment
+- 2026-11-28T11:17:12Z gate — tasks approve (foreman msg_e1a03d888297): foreman two-match takes first, writes foreman.md, says so in its greeting (passed to task 1 at dispatch); task 6 has no skip note: one-off and main merged before its gate, else ask foreman; assisted review (max 2 rounds) before evidence, ask 'evidence slot?' first
+- 2026-11-28T11:17:14Z dag-materialized — 6 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_99f78e343847/dag-map.json)
+- 2026-11-28T11:17:56Z note — dispatched 1 (ctx_0d8620af4cb0, spec-1) and 2 (ctx_e32fe5cda669, spec-2); checkout path and foreman two-match ruling sent by mail
+- 2026-11-28T11:19:34Z thread-decision — th_eca0a652d6 by human "Q7 O1 clarified: review and requirement check always before ready; ready + autoMerge on -> foreman merges; else waits for human grant or merge. Default autoMerge setting (UI, null on item, item ?? default) routed to foreman as new work"
+- 2026-11-28T11:19:48Z note — Q7 merge line sent to task 1 (ctx_0d8620af4cb0); autoMerge default request routed to foreman; task 5 MERGE_LINE and task 6 Q7 tick to follow at dispatch
+- 2026-11-28T11:25:46Z worker_done — coord 1, sha 366737af89defc1bd83dcc78b6581dc4e49b020a, merge line = human Q7 ruling; greeting names multi-match; cli-forms formOf/--coord gap for task 3; D13 case-sensitive for task 5
+- 2026-11-28T11:25:47Z verify-minted — coord 1 round 1, task task_08977d093582
+- 2026-11-28T11:26:00Z note — task 1 merged (366737a), worktree removed; verify-1 dispatched. Carry to task 3: formOf stops at <id> for 'pernix spec event <id> override --coord <c>' and declaredFlags misses --coord (non-pub enum variant field). Carry to task 5: D13 absent words HOLD/DISPATCHED case-sensitive
+- 2026-11-28T11:31:20Z verdict — coord 1 APPROVE
+- 2026-11-28T11:31:34Z note — coord 1 approved; task 3 dispatched (ctx_2ad1f5626ccc) with cli-forms gap note
+- 2026-11-28T11:32:50Z worker_done — coord 2, sha ed36e49, user-invocable dropped by emitter for opencode/agy; one non-repeating G-node fail; helper gaps for task 3/5
+- 2026-11-28T11:32:51Z verify-minted — coord 2 round 1, task task_87c433aef676
+- 2026-11-28T11:33:02Z note — task 2 merged (ed36e49); verify-2 dispatched; task 3 addendum sent. Carry to task 5: trees differ only in frontmatter (user-invocable dropped for opencode/agy), compare bodies; one non-repeating G-node fail seen by task 2 worker
+- 2026-11-28T11:36:23Z verdict — coord 2 APPROVE
+- 2026-11-28T11:36:30Z note — coord 2 approved; task 4 dispatched (ctx_fd15db5536ce). Carry to task 5: both manuals replace M1 Never line 'Never start a Monitor or a background watch.' with superset NEVER_LINE; R14.3 needle check must accept it or flag
+- 2026-11-28T11:37:25Z worker_done — coord 3, sha 9da13f1f3323402c720b42ba91756933bf92b54c, formOf skips non-flag positionals before first flag; declaredFlags reads non-pub fields
+- 2026-11-28T11:37:25Z verify-minted — coord 3 round 1, task task_54e464478755
+- 2026-11-28T11:37:35Z note — task 3 merged (9da13f1); verify-3 dispatched (ctx_32c71409ce71) with formOf laxness focus
+- 2026-11-28T11:39:59Z worker_done — coord 4, sha 8d81c52ad088dd1326ec5134279a13e33dddb925, agy compaction/version steps generic
+- 2026-11-28T11:39:59Z verify-minted — coord 4 round 1, task task_410948919396
+- 2026-11-28T11:40:08Z note — task 4 merged (8d81c52); verify-4 dispatched (ctx_d3c8e7141367); agy compaction and version steps generic (no documented agy command in repo), list in closeout
+- 2026-11-28T11:40:44Z verdict — coord 3 APPROVE
+- 2026-11-28T11:40:44Z note — coord 3 approved; helper declaredFlags finds 86 flags vs 80 in M1 copy (adds coord, requests-file, wait-settle, worktrees, abandoned, from, respect-uninstall, purge; drops id, set); formOf now also accepts 'item <id> show'
+- 2026-11-28T11:41:06Z note — task 5 dispatched (ctx_e0adadef9276) with carried notes 1-7
+- 2026-11-28T11:41:13Z note — foreman: start-prompt fix PR #36 merged into main (9e28699); merge origin/main before task 6, check skill name and doorbell wording
+- 2026-11-28T11:43:19Z rework-minted — coord 4 round 1, task task_ea755f6dd888
+- 2026-11-28T11:43:31Z note — verify-4 REJECT (agy /compact and agy --version); rework dispatched (ctx_673e04c20223); task 5 told not to edit MT-MAN-3
+- 2026-11-28T11:45:59Z worker_done — coord 4, sha d9e8836, rework 1: agy /compact, agy --version
+- 2026-11-28T11:45:59Z verify-minted — coord 4 round 2, task task_ec38de1b5836
+- 2026-11-28T11:46:06Z note — rework 4 merged (d9e8836); verify-4 round 2 dispatched (ctx_f4f5560a834b)
+- 2026-11-28T11:48:49Z verdict — coord 4 APPROVE
+- 2026-11-28T11:50:28Z worker_done — coord 5, sha 911c087, 91 tests; one SKILL edit (spec event <id> verify-done exit 34); flake bootstrap 'explicit install then hook' once
+- 2026-11-28T11:50:28Z verify-minted — coord 5 round 1, task task_a300c98f7828
+- 2026-11-28T11:50:40Z note — task 5 merged (911c087, 91 tests); verify-5 dispatched (ctx_3aa910209d9a) with mutation focus; bootstrap 'explicit install then hook' failed once in task 5 full run (passed alone and 2 reruns)
+- 2026-11-28T11:54:46Z verdict — coord 5 APPROVE
+- 2026-11-28T11:55:01Z note — coord 5 approved; task 6 dispatched (ctx_da6eff348893) on 6dfc94f (main 9e28699 merged) with deviation list
+- 2026-11-28T11:58:51Z worker_done — coord 6, sha a850647, closeout, gate green 429/430 +1 skip
+- 2026-11-28T11:58:51Z verify-minted — coord 6 round 1, task task_356b347abb7a
+- 2026-11-28T11:58:58Z note — task 6 closeout a850647 (gate green); verify-6 dispatched (ctx_57a7ddebec1c)
+- 2026-11-28T12:01:39Z verdict — coord 6 APPROVE
+- 2026-11-28T12:01:56Z note — all 6 coords approved (coord 4 one rework); closeout worker dispatched (ctx_7ff43166c2c5, task_f34d2d6fa79c)
+- 2026-11-28T12:03:23Z closeout — all coords approved; closeout docs 2cd9c3c (architecture/plugin-skill.md, tasks ticked)
+- 2026-11-28T12:03:50Z note — assisted review round 1 dispatched (ctx_9cf03cde16af, report-only, fresh agent)
+- 2026-11-28T12:10:26Z note — assisted review round 1: 7 findings (F1-F4 important, F5-F7 nit), all valid; fix worker dispatched (ctx_7350d26e41c0, test-first)
+- 2026-11-28T12:13:05Z note — fix worker Q: C cannot run item end/cleanup (FM|SYS only); approved moving both to foreman worker_done order after rm-worktree; deviation from R11.4 text, list in verdict ask
+- 2026-11-28T12:17:55Z note — review fixes merged (05a3bf4, G1 437 tests 436 pass 1 skip); assisted review round 2 dispatched (ctx_174f9a105b4b)
+- 2026-11-28T12:27:40Z note — assisted review round 2: 9 findings; F2-F9 fix worker dispatched (ctx_a359c320438e); F1 (no merged-PR recording in engine) and third-round question asked to foreman (msg_4e4f5f69d009)
+- 2026-11-28T12:28:16Z note — foreman F1 ruling: O1 Rust one-off (recorder records merge as System), M2 merges after it, merge main before evidence, add test row manual merged signal = recorder event kind/text; no gh polling; one narrow fresh-agent fix check on F2-F9 diff, then evidence slot ask; fix worker told role+status table test is required
+- 2026-11-28T12:34:32Z note — denied fix worker prompt apr_7c05a7eb38e2d806 (rm -rf $HOME after reassign); told to use a separate scratch var
+- 2026-11-28T12:40:32Z note — round 2 fixes merged 004040f (447 tests, 446 pass, 1 skip); narrow fix check dispatched (ctx_b2cb1a0a9917); asked foreman about item start --human needing Planned+quote (msg_82af16824fff)
+- 2026-11-28T12:41:07Z note — foreman ruled O1 on human-owned One-Off (msg_82af16824fff); fix worker dispatched (spec-review-fix3)
+- 2026-11-28T12:45:29Z note — G3 fix merged (fcd146e, 448 tests 447 pass 1 skip)
+- 2026-11-28T12:49:26Z note — fix check on 004040f: F2-F9 verified, 1 new finding (QA phase Cases stall); fix worker dispatched (spec-review-fix4)
+- 2026-11-28T12:53:16Z note — G4 fix merged (8a42626, 449 tests 448 pass 1 skip); waiting on foreman's merge-recording one-off
+- 2026-11-28T13:44:05Z note — asked foreman whether merge-recording one-off is still coming (msg_2336898f67c4)
+- 2026-11-28T13:45:33Z note — foreman: merge-recording one-off PR #37 merged (14c7713); merged origin/main (b9f2291); merged-signal alignment worker dispatched (spec-merged-signal)
+- 2026-11-28T13:50:51Z note — merged-signal alignment merged (411ccb9, 453 tests 452 pass 1 skip)
+- 2026-11-28T13:51:07Z note — asked foreman 'evidence slot?' (msg_a7d4125505fc)
+- 2026-11-28T13:51:27Z note — evidence slot granted (msg_a7d4125505fc): Linux mandatory; pnpm 12.18.0 cached read-only with checksum before/after, store and cache in scratch, fallback corepack with COREPACK_HOME in scratch; drag.spec.ts:581 known flake, rerun and record both
+- 2026-11-28T13:52:27Z note — PR #38 opened (head 05d76cf); evidence worker dispatched
+- 2026-11-28T14:59:42Z note — evidence on 05d76cf: 47/47 steps rc 0; slot released
+- 2026-11-28T14:59:42Z gate — ask gate_913ee5ffa4e3 on task_2399bd90395b (status completed): PR #38 verdict
