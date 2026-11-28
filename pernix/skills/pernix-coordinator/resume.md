@@ -1,0 +1,78 @@
+# pernix-coordinator: resume
+
+Read in full on an interruption. When the item already reached PR, run `## PR verdict first` before anything else.
+
+| Event | Lost | Kept |
+|---|---|---|
+| Compaction | your context window | your process, run binding, every worker still running |
+| Orca or terminal restart | run binding; every agent terminal is paused until nudged | full context, worker terminals and their state |
+| System reboot | all of the above, plus services and other background processes | on-disk and board state only |
+
+Durable in all of them: the board (item, docs, history, threads, assignment record), Orca tasks and mail, worker transcripts.
+
+## Compaction
+
+Nothing is broken. Re-bind and read what you missed:
+
+```sh
+orca orchestration run-current --json                               # the bound <run>; none or fails -> ## Restart
+orca orchestration run-use --id <run> --json                        # idempotent
+orca orchestration check --full --json                              # unread mail: handle each (dispose first)
+orca orchestration inbox --terminal run:<run> --limit 50 --full     # mail already read
+```
+
+Act once on each `FOREMAN: answer <msg_id>` mail your summary does not show acted on: `orca orchestration reply --id <msg> --body "ack" --json`, then act on its body (`## Foreman` in `SKILL.md`). Then:
+
+```sh
+pernix watch --drain                                                # missed watch lines
+pernix item show <id> --json                                        # docs, threads, own task and dispatch ids (assignment record)
+pernix spec status <id>                                             # exit 35: work remains
+orca orchestration worker-list --run <run> --json                   # live count vs the cap
+pernix worker sweep --run <run> --worktrees --dry-run               # task worktrees left
+```
+
+A task worktree left whose `worker_done` you already handled: merged -> `pernix worker rm-worktree <dispatch>`; unmerged -> merge it first, or `pernix worker rm-worktree <dispatch> --abandoned` for a task you gave up on. Never re-dispatch a worker that is `dispatched`. Continue the loop.
+
+## Restart
+
+Orca or terminal restart. Workers are alive but paused. Find your Run, re-bind, read mail, nudge:
+
+```sh
+orca status --json                                                  # not ready -> orca open --json
+orca orchestration run-list --json
+```
+
+`.result.runs[]` holds only `{id, objective}`, newest first, with no creation-time field. Pick the Run whose objective is exactly `"pernix <id>"`, as `## Start` created it. Several match -> take the first match in list order. Then `orca orchestration run-use --id <run> --json`. Only when several matched, send the foreman one status line, ids from your assignment record:
+
+```sh
+orca orchestration send --type status --subject "run lookup: <n> runs match pernix <id>, using <run>" --task-id <task> --dispatch-id <dispatch> --json
+```
+
+None matches -> a question to the foreman naming the item (`## Foreman` in `SKILL.md`).
+
+```sh
+orca orchestration check --full --json                              # unread mail: handle each (dispose first)
+orca orchestration worker-list --run <run> --json
+orca terminal send --terminal <handle> --text "continue" --enter --json   # each dispatch still dispatched; never re-dispatch
+pernix watch --drain
+```
+
+A `dispatched` worker whose handle is missing from `orca terminal list --json` -> worker failure: `pernix worker dispose <dispatch>`, then `orca orchestration worker-start --task <t> --retry-of <d>`. Then the worktree check from `## Compaction`.
+
+## Reboot
+
+As `## Restart`, after the environment the workers need is back: start the services and anything workers or tests depend on, and check it with the project's own preflight (build or smoke test) before the first nudge.
+
+## Lost mail
+
+```sh
+orca orchestration inbox --terminal run:<run> --limit 50 --full
+```
+
+## PR verdict first
+
+```sh
+gh pr view <branch> --json state,url
+```
+
+`MERGED` -> the merge is done: send the final `worker_done` (`## Closeout` in `SKILL.md`) and write nothing to the repo. A settled-dispatch error means it was already sent. `OPEN` -> the verdict question stands, continue with the matching section above.
