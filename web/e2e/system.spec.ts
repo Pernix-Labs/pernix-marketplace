@@ -1,0 +1,304 @@
+import type { Page } from "@playwright/test";
+import type { MatrixSource, SystemStatus } from "../src/api";
+import { advance } from "./clock";
+import {
+  MATRIX_REASON,
+  ORCA_STATES,
+  PUSH_REASON,
+  SYS_COMMAND,
+  SYS_NOW,
+  systemAll,
+  systemHealthy,
+} from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { expect, test } from "./test";
+
+const SYSTEM = "GET /api/system";
+
+async function open(
+  page: Page,
+  fake: Fake,
+  s: SystemStatus,
+  clock: "fixed" | "installed" = "fixed",
+) {
+  fake.setSystem(s);
+  if (clock === "fixed") await page.clock.setFixedTime(SYS_NOW);
+  else await page.clock.install({ time: SYS_NOW });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/system");
+  await expect(page.getByRole("heading", { level: 1, name: "pernixd" })).toBeVisible();
+  await expect(card(page, "Daemon")).toBeVisible();
+}
+
+const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const kv = (page: Page, c: string, k: string) =>
+  card(page, c)
+    .locator(".px-sys__kv", { has: page.locator("dt", { hasText: k }) })
+    .locator("dd");
+const banner = (page: Page, title: string) => page.locator(".px-banner", { hasText: title });
+const toast = (page: Page) => page.locator(".px-toast");
+const main = (page: Page) => page.locator("main");
+
+test("12 Healthy: header, cards, limit card, repos, no banner and no Agent list row", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await open(page, fake, systemHealthy);
+  await expect(page.locator(".px-sys__eyebrow")).toHaveText("System");
+  await expect(page.locator(".px-sys__meta")).toHaveText(
+    isMobile ? "Checked 0 s ago" : "Checked 0 s ago · refreshes every 5 s",
+  );
+  await expect(card(page, "Daemon").locator(".px-sys__word")).toHaveText("Healthy");
+  await expect(kv(page, "Daemon", "Version")).toHaveText("0.1.0 · 3f9a01c");
+  await expect(kv(page, "Daemon", "Up since")).toHaveText(/ · 3 d 4 h$/);
+  await expect(kv(page, "Daemon", "Web UI")).toHaveText("127.0.0.1:4417");
+  await expect(kv(page, "Daemon", "Starts at login")).toHaveText("Yes · launchd");
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Connected");
+  await expect(kv(page, "Orca", "Runtime socket")).toHaveText("Answering");
+  await expect(kv(page, "Orca", "Last read")).toHaveText("1 s ago");
+  await expect(kv(page, "Orca", "Terminals")).toHaveText("14");
+  await expect(kv(page, "Orca", "Projects")).toHaveText("3");
+  await expect(kv(page, "Orca", "Agent list")).toHaveCount(0);
+  await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("Up to date");
+  await expect(kv(page, "Sync", "Repos scanned")).toHaveText("2 of 3 · 1 skipped");
+  await expect(kv(page, "Sync", "Your logins")).toHaveText("octo, octo-work");
+  await expect(kv(page, "In-progress limit", "In progress")).toHaveText("3 of 5 items");
+  await expect(page.locator(".px-banner")).toHaveCount(0);
+  const repos = page.getByRole("region", { name: /^Repos/ });
+  await expect(repos.locator(".px-badge")).toHaveText("3");
+  if (isMobile) {
+    await expect(repos.locator("li")).toHaveCount(3);
+    await expect(repos.locator("table")).toHaveCount(0);
+  } else {
+    await expect(repos.locator("tbody tr")).toHaveCount(3);
+    await expect(repos.locator("tbody tr").first().locator("td")).toHaveText([
+      "acme/widgets",
+      "Core Platform",
+      "octo",
+      "40 s ago",
+      "3 min ago",
+      "12",
+      "In sync",
+    ]);
+  }
+  await expect(repos.locator(".px-sys__word")).toHaveText([
+    "In sync",
+    "Local commits only",
+    "Skipped: not a git repo",
+  ]);
+  await expect(main(page)).not.toContainText(/embedded|orca-install|\/scratch\/clones/);
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+});
+
+test("12 Degraded: push banner + Retry push, every repo state, CI rows and one CI banner per command", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, systemAll);
+  const push = banner(page, "Push to acme/push is failing");
+  await expect(push).toContainText(
+    `${PUSH_REASON}. Items are saved and committed here; your other machine sees them after the next push.`,
+  );
+  await expect(card(page, "Sync").locator(".px-sys__word")).toHaveText("5 repos failing");
+  await expect(kv(page, "Sync", "Waiting to push")).toHaveText("7 commits");
+  const repos = page.getByRole("region", { name: /^Repos/ });
+  await expect(repos.locator(".px-sys__word")).toHaveText([
+    "In sync",
+    "Local commits only",
+    "Push failing",
+    "Push needs your login",
+    "Fetch failing",
+    "Fetch needs your login",
+    "Not on the board",
+    "Skipped: not a git repo",
+    "Can't read this repo",
+  ]);
+  for (const line of [
+    "CI checking · 4 items · last read 2 min ago · next in 30 s",
+    "CI GitHub not reachable",
+    /CI paused by GitHub until \d\d:\d\d/,
+    "CI can't sign in",
+    "CI GitHub CLI missing · 4 items · last read never",
+    "CI some PRs not visible",
+    "CI unreadable answer from GitHub",
+    "Bind a GitHub login: pernix repo login acme/nologin",
+    "git -C acme/pushlogin push",
+    "network unreachable. You don't see changes from your other machine.",
+  ])
+    await expect(repos).toContainText(line);
+  const ci = page.locator(".px-sys__ci");
+  await expect(ci).toHaveCount(1);
+  await expect(ci.locator(".px-banner__title")).toHaveText(
+    "CI checks can't be read for acme/pushlogin, acme/fetch",
+  );
+  await expect(ci).toContainText("Items keep their last CI result. To fix it:");
+  await expect(ci.locator(".px-code")).toHaveText(SYS_COMMAND);
+
+  await push.getByRole("button", { name: "Retry push" }).click();
+  await expect(toast(page)).toContainText("Sync started for acme/push.");
+  expect(fake.mutations().filter((m) => m.path === "/api/repos/sync")).toEqual([
+    expect.objectContaining({
+      method: "POST",
+      body: { repo: "acme/push" },
+      key: expect.any(String),
+    }),
+  ]);
+});
+
+test("12 Orca disconnected: banner + Retry, Not reachable, no answer since, terminals unknown", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, {
+    ...systemHealthy,
+    orca: { ...systemHealthy.orca, state: ORCA_STATES.unavailable },
+  });
+  const b = banner(page, "Orca is not answering");
+  await expect(b).toContainText(
+    "The board and the CLI keep working. Liveness shows the last known state and start requests wait until Orca is back.",
+  );
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Not reachable");
+  await expect(kv(page, "Orca", "Runtime socket")).toHaveText("No answer since 14:31");
+  await expect(kv(page, "Orca", "Last good read")).toHaveText("0 s ago");
+  await expect(kv(page, "Orca", "Terminals")).toHaveText("Unknown");
+  await expect(kv(page, "Orca", "Projects")).toHaveText("3 · from the last read");
+  await b.getByRole("button", { name: "Retry" }).click();
+  await expect(toast(page)).toContainText("Orca read requested.");
+  expect(fake.mutations().filter((m) => m.path === "/api/orca/read-now")).toHaveLength(1);
+});
+
+test("Orca too old: Needs an update with its caption", async ({ fake, page }) => {
+  await open(page, fake, {
+    ...systemHealthy,
+    orca: { ...systemHealthy.orca, state: ORCA_STATES.unsupported },
+  });
+  await expect(card(page, "Orca").locator(".px-sys__word")).toHaveText("Needs an update");
+  await expect(card(page, "Orca")).toContainText(
+    "Orca 0.9.0 lacks what Pernix reads. Update Orca; the board and the CLI keep working.",
+  );
+  await expect(page.locator(".px-banner")).toHaveCount(0);
+});
+
+for (const [source, title] of [
+  ["agents-only", "Orca did not list models for every agent"],
+  ["stale", "Showing the agent list from the last Orca read"],
+  ["unavailable", "No agent list from Orca yet"],
+] as const satisfies [MatrixSource, string][])
+  test(`Agent list row when the matrix is ${title}; never a mode name`, async ({ fake, page }) => {
+    await open(page, fake, {
+      ...systemHealthy,
+      agents: { source, readAt: SYS_NOW, reason: MATRIX_REASON },
+    });
+    const row = kv(page, "Orca", "Agent list");
+    await expect(row).toContainText(title);
+    await expect(row).toContainText(`Details: ${MATRIX_REASON}`);
+    await expect(main(page)).not.toContainText(/\b(agents-only|stale|unavailable)\b/);
+  });
+
+test("12 Loading: skeleton cards and Checking…", async ({ fake, page }) => {
+  fake.setSystem(systemHealthy);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-conn--connected")).toBeVisible();
+  const release = fake.hold("/api/system");
+  await page.goto("/system");
+  await expect(page.locator(".px-sys__meta")).toHaveText("Checking…");
+  await expect(page.locator(".px-sys__cards .px-skel").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy report" })).toBeDisabled();
+  release();
+  await expect(card(page, "Daemon")).toBeVisible();
+});
+
+test("12 Daemon unreachable: shell error page", async ({ fake, page }) => {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  fake.down(true);
+  await page.goto("/system");
+  await expect(page.getByRole("heading", { name: "Can't reach pernixd" })).toBeVisible();
+  await expect(page.locator(".px-sys__cards")).toHaveCount(0);
+});
+
+test("read failure keeps the last check with Retry (CL34)", async ({ fake, page }) => {
+  await open(page, fake, systemHealthy, "installed");
+  await page.route("**/api/system", (r) => r.abort());
+  await advance(page, fake, 5_000);
+  const b = banner(page, "Can't refresh system status");
+  await expect(b).toContainText("Showing the check from 5 s ago.");
+  await expect(kv(page, "Daemon", "Version")).toHaveText("0.1.0 · 3f9a01c");
+  await page.unroute("**/api/system");
+  await b.getByRole("button", { name: "Retry" }).click();
+  await expect(b).toHaveCount(0);
+});
+
+test("poll (design gate ruling): every 5 s while visible and focused; none after hide or blur; resumes on return", async ({
+  fake,
+  page,
+}) => {
+  await open(page, fake, systemHealthy, "installed");
+  const reads = () => fake.replies(SYSTEM);
+  await expect.poll(reads).toBeGreaterThanOrEqual(1);
+  // live.ts reads /api/system once at ready; let that settle before counting.
+  await advance(page, fake, 1);
+  let n = reads();
+  await advance(page, fake, 5_000);
+  await expect.poll(reads).toBe(n + 1);
+  await advance(page, fake, 5_000);
+  await expect.poll(reads).toBe(n + 2);
+
+  await page.evaluate(() => dispatchEvent(new Event("blur")));
+  n = reads();
+  await advance(page, fake, 20_000);
+  expect(reads()).toBe(n);
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect.poll(reads).toBe(n + 1);
+
+  const setVisibility = (state: "hidden" | "visible") =>
+    page.evaluate((s) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await setVisibility("hidden");
+  n = reads();
+  await advance(page, fake, 20_000);
+  expect(reads()).toBe(n);
+  await setVisibility("visible");
+  await expect.poll(reads).toBe(n + 1);
+  await advance(page, fake, 5_000);
+  await expect.poll(reads).toBe(n + 2);
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Board" }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  n = reads();
+  await advance(page, fake, 20_000);
+  expect(reads()).toBe(n);
+});
+
+test("Copy report copies the shown values only", async ({ fake, page }) => {
+  await open(page, fake, systemAll);
+  await page.getByRole("button", { name: "Copy report" }).click();
+  await expect(toast(page)).toContainText("Report copied.");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  for (const s of [
+    "Daemon: Healthy",
+    "Version: 0.1.0 · 3f9a01c",
+    "In progress: 3 of 5 items",
+    PUSH_REASON,
+  ])
+    expect(text).toContain(s);
+  expect(text).not.toMatch(/orca-install|\/scratch\/clones|embedded|pernix_session|cookie/i);
+});
+
+test("Copy report failure toast", async ({ fake, page }) => {
+  await open(page, fake, systemHealthy);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+  });
+  await page.getByRole("button", { name: "Copy report" }).click();
+  await expect(toast(page)).toContainText("Couldn't copy the report.");
+});
+
+test("in-progress limit card absent without inProgress", async ({ fake, page }) => {
+  await open(page, fake, { ...systemHealthy, inProgress: undefined });
+  await expect(card(page, "In-progress limit")).toHaveCount(0);
+});

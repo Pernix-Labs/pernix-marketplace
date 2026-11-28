@@ -58,6 +58,8 @@ export type Fake = {
   onItem(fn: (id: string) => CommandReply): void;
   /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
   onAgents(fn: () => CommandReply): void;
+  onLimit(fn: (method: string, body: unknown) => CommandReply): void;
+  replies(route: string): number;
   /** `GET /api/board/search?text=`; default matches id, title or item description. */
   onSearch(fn: (text: string) => CommandReply): void;
   /** `GET /api/items/{id}/seal`; default `fx.sealChanges(id)`. */
@@ -396,6 +398,25 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     }),
   });
   let onAgents = (): CommandReply => ({ status: 200, body: fx.agentMatrix() });
+  const defaultLimit = (method: string, body: unknown): CommandReply => {
+    const view = system.inProgress ?? { count: 0, limit: 3 };
+    if (method === "GET") return { status: 200, body: view };
+    const n = (body as { inProgressLimit?: unknown } | null)?.inProgressLimit;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 99)
+      return {
+        status: 400,
+        body: {
+          kind: "bad-request",
+          detail: { "bad-request": { field: "inProgressLimit" } },
+          message: "bad request",
+        } satisfies ApiError,
+      };
+    const next = { ...view, limit: n };
+    system = { ...system, inProgress: next };
+    return { status: 200, body: next };
+  };
+  let onLimit = defaultLimit;
+  const replied = new Map<string, number>();
   let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
   // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
   let onMarkRead = (id: string, th: string, body: unknown): CommandReply => {
@@ -589,7 +610,9 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     if (r === "GET /api/events") return events(url, res);
     if (r === "GET /api/board") return send(res, 200, board);
     if (r === "GET /api/board/search") return reply(onSearch(url.searchParams.get("text") ?? ""));
+    replied.set(r, (replied.get(r) ?? 0) + 1);
     if (r === "GET /api/system") return send(res, 200, system);
+    if (r === "GET /api/limit" || r === "PUT /api/limit") return reply(onLimit(method, parsed));
     if (r === "GET /api/agents") return reply(onAgents());
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
@@ -716,6 +739,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     onAgents(fn) {
       onAgents = fn;
     },
+    onLimit(fn) {
+      onLimit = fn;
+    },
+    replies: (route) => replied.get(route) ?? 0,
     onItem(fn) {
       onItem = fn;
     },
