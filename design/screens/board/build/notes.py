@@ -4,7 +4,7 @@ from lib import notes
 STATUSES = [
     "Draft: captured, not ready. Foreman proposals wait here for your go.",
     "Planned: ready to start. It may still wait on dependencies.",
-    "Specifying (Spec only): the assignee writes Requirements, Design and Tasks. A One-Off never enters it.",
+    "Specifying (Spec only): the assignee coordinates and architects write Requirements, Design and Tasks. A One-Off never enters it.",
     "In Progress: the assignee implements. An assignee is required.",
     "Code Review: an independent agent reviews the branch diff. Each round attaches a report.",
     "QA: an independent agent writes test cases, then another runs them.",
@@ -34,7 +34,7 @@ def board():
             "Done and Abandoned never move. Follow-ups are new linked items.",
         ]),
         ("Flags (on the card, never columns)", [
-            "Blocked: a dependency has not reached its gate point, or the running cap (2 per repo) is full.",
+            "Blocked: a dependency has not reached its gate point, or the in-progress item limit (one limit for all repos, set by you or the foreman) is reached.",
             "Waiting on you: an approval only you may give, a thread whose turn is yours, a merge permission, or a "
             "proposal waiting for your go. These items also appear in Needs you.",
             "Waiting on foreman: an auto-approved doc to read, a verdict to record, or a round cap reached.",
@@ -111,12 +111,12 @@ def create_edit():
             "finish before Create. A failed upload keeps the text and offers Retry. The CLI takes the same markdown "
             "(--description-file) and images (--attach).",
             "Project and repo: where the item lives (the repo's .pernix board). Prefilled from the board filter.",
-            "Agent and model: from the Pernix agent matrix shipped with the plugin. Effort: low, medium, high. The "
+            "Agent and model: from the agent list Orca reports. Effort: the levels Orca lists for the chosen model. Models recommended for orchestration carry a marker. The "
             "Agent and Assignee pickers show the agent's logo; an assignee beside a logo shows only its model or "
             "handle.",
             "Assignee: empty until the foreman starts the item. You may assign yourself for work only you can do.",
-            "Dependencies: other items, each with a gate point. Start: this item may start once the other has "
-            "started. Implement: In Progress waits until the other is implemented. Merge: waits until it merged.",
+            "Dependencies: other items, each with a gate point. An edge resolves when the other item is Done. The gate point "
+            "picks which of this item's moves waits for it: Start waits to start, Implement waits to enter In Progress, Merge waits to merge.",
             "Skips: Code Review, QA, PR. A report-only One-Off skips all three and goes In Progress → Done.",
             "Spec only: Auto Approve (Requirements, Design, Tasks) and Auto Merge, side by side.",
         ]),

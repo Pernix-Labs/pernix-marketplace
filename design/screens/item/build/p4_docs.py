@@ -25,7 +25,7 @@ DESIGN = [("h1", "Design: watch command"),
           ("table", [["Identity", "Survives"], ["pane key", "Orca restart"], ["pty id", "Terminal re-attach"],
                      ["handle", "Nothing; re-resolved on every event"]])]
 TASKS = [("h1", "Tasks: watch command"),
-         ("p", "Live progress from the item branch. The assignee ticks a box when the task's commit is pushed."),
+         ("p", "Live progress from the recorded DAG state: a task counts once its verify round is approved. Ticked boxes are ignored."),
          ("tasks", [(True, "1. Subscription store and cursor"), (True, "2. Auto-watch on create and update"),
                     (True, "3. Self-exclusion by handle"), (True, "4. Query watches for the foreman"),
                     (True, "5. Cursor replay after restart"), (False, "6. Orca mail lines over the socket"),
@@ -55,7 +55,7 @@ def docs_body(main, st, mobile):
     doc_tabs(main, st["pips"], st["doc"], mobile)
     if st.get("empty"):
         e = I("Empty state", main, {"Size": "Mobile" if mobile else "Page", "Title": "Tasks comes after Design",
-                                    "Body": "claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Tasks."},
+                                    "Body": "Architects write Tasks once Design is approved. Approval goes Requirements, then Design, then Tasks."},
               fillw=True)
         slot(e, "Action", "Button", {"Variant": "Secondary", "Size": "Touch" if mobile else "Sm", "Label": "Open Design"})
         return
@@ -68,7 +68,7 @@ def notes_docs():
         ("What the tab shows", [
             "Requirements, Design and Tasks of a Spec item, rendered as markdown by the daemon. Each has a pip: missing, draft, pending review, approved, changes requested.",
             "The doc header holds the doc's state, the approval record (who, how, when, doc hash) and the actions you may take.",
-            "Tasks shows live progress from the item branch while the item is In Progress."]),
+            "Tasks shows live progress from the recorded DAG state while the item is In Progress: approved tasks of all tasks, removed tasks left out."]),
         ("Approval rules", [
             "Approval is sequential: Design after Requirements, Tasks after Design. Specifying → In Progress needs all three approved.",
             "A doc in the Auto Approve set is approved by the foreman after it reads it. Any other doc waits for you.",
