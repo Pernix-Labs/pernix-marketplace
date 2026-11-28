@@ -1,7 +1,8 @@
 //! Per-item derived data (DE3, DE4) and the merge event diff (DE5).
 
-use pernix_model::{DocGate, FlagSet, IdemKey, Item, ItemId, Observations};
-use pernix_rules::{Board, Fnv, MoveOption, flags, moves};
+use pernix_model::{Dependency, DocGate, FlagSet, IdemKey, Item, ItemId, ItemType, Observations};
+use pernix_rules::matrix::Matrix;
+use pernix_rules::{Board, Fnv, MoveOption, Summary, flags, moves};
 use pernix_store::Index;
 
 use crate::events::group;
@@ -10,6 +11,9 @@ use crate::events::group;
 pub struct Derived {
     pub gates: Option<[DocGate; 3]>,
     pub flags: FlagSet,
+    /// `flags` under the other Auto Merge default, on a Spec without its own value only: a
+    /// default change swaps the two, no item read (review F3).
+    pub other: Option<FlagSet>,
     /// Sorted `identity` of every history event.
     pub seen: Box<[u64]>,
     /// Lowercased description, the search text (R2, DS3).
@@ -45,9 +49,11 @@ pub fn derive<B: Board>(
     cap: u16,
     now: pernix_model::Millis,
 ) -> Derived {
+    let (flags, other) = flag_sets(item, board, obs, cap, now);
     Derived {
         gates: item.docs.as_ref().map(|d| d.each_ref().map(|s| s.gate)),
-        flags: flags(item, board, obs, cap, now),
+        flags,
+        other,
         seen: seen(item),
         text: item
             .description
@@ -56,6 +62,46 @@ pub fn derive<B: Board>(
             .collect::<String>()
             .into(),
         moves_h: moves(item, &pernix_model::Actor::Human, board, cap),
+    }
+}
+
+/// `Derived::flags` and `Derived::other`.
+pub fn flag_sets<B: Board>(
+    item: &Item,
+    board: &B,
+    obs: &Observations,
+    cap: u16,
+    now: pernix_model::Millis,
+) -> (FlagSet, Option<FlagSet>) {
+    let other = (item.ty == ItemType::Spec && item.auto_merge.is_none())
+        .then(|| flags(item, &Flipped(board), obs, cap, now));
+    (flags(item, board, obs, cap, now), other)
+}
+
+/// `B` with the other Auto Merge default.
+struct Flipped<'a, B>(&'a B);
+
+impl<B: Board> Board for Flipped<'_, B> {
+    fn len(&self) -> u32 {
+        self.0.len()
+    }
+    fn index(&self, id: ItemId) -> Option<u32> {
+        self.0.index(id)
+    }
+    fn summary(&self, ix: u32) -> Summary {
+        self.0.summary(ix)
+    }
+    fn deps(&self, ix: u32) -> &[Dependency] {
+        self.0.deps(ix)
+    }
+    fn in_progress(&self) -> u16 {
+        self.0.in_progress()
+    }
+    fn matrix(&self) -> &Matrix {
+        self.0.matrix()
+    }
+    fn auto_merge_default(&self) -> bool {
+        !self.0.auto_merge_default()
     }
 }
 

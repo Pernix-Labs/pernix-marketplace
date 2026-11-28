@@ -420,9 +420,9 @@ fn sealed_bytes_unchanged_on_default_change() {
 
 /// An unset Spec item in PR, CI green, verdict approved, no grant: waits on the human's merge
 /// permission while the default is off. Written through the store (fixture).
-fn pr_ready(env: &Env) -> ItemId {
+fn pr_ready(env: &Env, k: &str, own: Option<bool>) -> ItemId {
     let mut core = env.core();
-    let id = create(&mut core, "s", ItemType::Spec, None);
+    let id = create(&mut core, k, ItemType::Spec, own);
     drop(core);
     let mut repo = env.repo();
     let mut item = repo.load(id).unwrap();
@@ -477,15 +477,15 @@ fn edit_title(t: &str) -> CommandKind {
 fn default_flip_during_command_never_stale() {
     // Flip during the command.
     let env = Env::new();
-    let id = pr_ready(&env);
+    let id = pr_ready(&env, "s", None);
     let mut core = env.core();
     assert!(merge_flag(&core, id), "fixture waits on permission");
     let (saved_tx, saved) = mpsc::channel();
     let (go, go_rx) = mpsc::channel::<()>();
-    core.after_save_hook = Some(Box::new(move || {
+    core.seam_after_save(Some(Box::new(move || {
         let _ = saved_tx.send(());
         let _ = go_rx.recv();
-    }));
+    })));
     let core = Arc::new(Mutex::new(core));
     let order = Arc::new(Mutex::new(Vec::new()));
     let a = {
@@ -497,6 +497,12 @@ fn default_flip_during_command_never_stale() {
         })
     };
     saved.recv().unwrap();
+    // A holds the core between its save and its derive (`command` takes `&mut self`), so B's
+    // flip can only run after A's derive (review F10).
+    assert!(
+        core.try_lock().is_err(),
+        "core held at the save-to-derive point"
+    );
     let b = {
         let (core, order) = (Arc::clone(&core), Arc::clone(&order));
         std::thread::spawn(move || {
@@ -511,16 +517,91 @@ fn default_flip_during_command_never_stale() {
     b.join().unwrap();
     assert_eq!(*order.lock().unwrap(), ["command", "flip"]);
     let mut c = core.lock().unwrap();
-    c.after_save_hook = None;
+    c.seam_after_save(None);
     assert_fresh(&mut c, id);
     drop(c);
 
     // Flip, then the command.
     let env = Env::new();
-    let id = pr_ready(&env);
+    let id = pr_ready(&env, "s", None);
     let mut core = env.core();
     core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
         .unwrap();
     run(&mut core, id, "t1", edit_title("Renamed"));
     assert_fresh(&mut core, id);
+}
+
+/// Review F3 (NFR "Default change: no item file I/O"): unset Spec items' flags follow the default
+/// without an item read; own-valued items keep theirs. Item files are gone, so a recompute that
+/// loads would keep the old flags.
+#[test]
+fn default_change_reads_no_item_file() {
+    let env = Env::new();
+    let unset = pr_ready(&env, "s", None);
+    let off = pr_ready(&env, "o", Some(false));
+    let mut core = env.core();
+    assert!(merge_flag(&core, unset) && merge_flag(&core, off));
+    for id in [unset, off] {
+        std::fs::remove_file(core.item_path(id).unwrap().join("item.md")).unwrap();
+    }
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert!(!merge_flag(&core, unset), "unset follows the default");
+    assert!(merge_flag(&core, off), "own Off untouched");
+    core.set_auto_merge_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert!(merge_flag(&core, unset) && merge_flag(&core, off));
+}
+
+/// Review F6 (R2.6): setting the stored value again changes nothing: no write, no restamp. An
+/// unstored default set to off is stored, since the human chose it.
+#[test]
+fn same_default_is_a_no_op() {
+    let env = Env::new();
+    let mut core = env.core();
+    let d = core
+        .set_auto_merge_default(false, &Actor::Human, Channel::Ui)
+        .unwrap();
+    assert_eq!(
+        (d.changed_at, d.changed_by),
+        (Some(Millis(NOW)), Some(Channel::Ui))
+    );
+    let file = env.settings();
+    assert!(file.is_some(), "stored");
+    env.clock.0.store(NOW + 5, Ordering::Relaxed);
+    let again = core
+        .set_auto_merge_default(false, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    assert_eq!(again, d);
+    assert_eq!(env.settings(), file, "file unchanged");
+    let on = core
+        .set_auto_merge_default(true, &Actor::Human, Channel::CliHuman)
+        .unwrap();
+    assert_eq!(on.changed_at, Some(Millis(NOW + 5)));
+}
+
+/// Review F13: a save keeps what this daemon does not own: an unreadable `autoMergeDefault`
+/// (R2.5) and a key a newer daemon added.
+#[test]
+fn save_keeps_unowned_keys() {
+    let env = Env::new();
+    env.write_settings(r#"{"inProgressLimit":5,"autoMergeDefault":{"on":"yes"},"later":[1]}"#);
+    let mut core = env.core();
+    core.set_limit(4, &Actor::Human).unwrap();
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(
+        file,
+        serde_json::json!({"inProgressLimit": 4, "autoMergeDefault": {"on": "yes"}, "later": [1]})
+    );
+    core.set_auto_merge_default(true, &Actor::Human, Channel::Ui)
+        .unwrap();
+    let file: serde_json::Value = serde_json::from_str(&env.settings().unwrap()).unwrap();
+    assert_eq!(
+        file,
+        serde_json::json!({
+            "inProgressLimit": 4,
+            "autoMergeDefault": {"on": true, "changedAt": NOW, "changedBy": "ui"},
+            "later": [1]
+        })
+    );
 }
