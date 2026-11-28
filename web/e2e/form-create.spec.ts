@@ -339,8 +339,8 @@ test.describe("07 states", () => {
       autoApprove: null,
       quote: null,
       relatesTo: [],
+      autoMerge: false,
     });
-    expect(b).not.toHaveProperty("autoMerge");
   });
 
   for (const dark of [false, true]) {
@@ -392,6 +392,26 @@ test.describe("07 states", () => {
       await createButton(page).click();
       await expect(page).toHaveURL(/\/items\/it_/);
       expect(createBodies(fake)[0]).toMatchObject({ type: "spec", autoMerge: true });
+    });
+  });
+
+  test.describe(() => {
+    test.use({ allowed: [refusal(404)] });
+    test("older daemon (settings 404): Spec offers no Use default, starts Off and sends it (G6)", async ({
+      fake,
+      page,
+    }) => {
+      fake.onAutoMergeDefault(() => ({ status: 404 }));
+      createsFromBody(fake);
+      await ready(page, fake);
+      await page.getByText("Spec", { exact: true }).click();
+      const merge = page.getByRole("radiogroup", { name: "Auto Merge" });
+      await expect(merge.getByRole("radio", { name: "Off", exact: true })).toBeChecked();
+      await expect(merge.getByRole("radio", { name: /Use default/ })).toHaveCount(0);
+      await fillRequired(page);
+      await createButton(page).click();
+      await expect(page).toHaveURL(/\/items\/it_/);
+      expect(createBodies(fake)[0]).toMatchObject({ type: "spec", autoMerge: false });
     });
   });
 

@@ -138,7 +138,9 @@ export function createPlan(v: FormValues): CreateItem {
     relatesTo: v.relatesTo,
     quote: null,
   };
-  if (spec && v.autoMerge !== null) body.autoMerge = v.autoMerge;
+  // G6: an older daemon requires the field, so a One-Off always sends false.
+  if (!spec) body.autoMerge = false;
+  else if (v.autoMerge !== null) body.autoMerge = v.autoMerge;
   if (v.deps.length > 0) body.deps = v.deps.map(({ target, until }) => ({ target, until }));
   if (v.skips.length > 0) {
     body.skips = v.skips;
@@ -161,8 +163,8 @@ export function fromView(v: ItemView): FormValues {
     skips: [...v.skips],
     reason: "",
     autoApprove: [...v.autoApprove],
-    // Older daemon sends no setting: its resolved value is the item's own.
-    autoMerge: v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
+    // G1: a One-Off retyped to Spec is stored unset. A Spec from an older daemon has no setting: its resolved value is its own.
+    autoMerge: v.type !== "spec" ? null : v.autoMergeSetting ? v.autoMergeSetting.own : v.autoMerge,
     relatesTo: [...v.relatesTo],
   };
 }

@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-11-28T11:44:53Z
-updatedAt: 2026-11-28T11:49:30Z
+updatedAt: 2026-11-28T15:48:57Z
 approvedAt: 2026-11-28T11:49:30Z
 ---
 
@@ -57,6 +57,7 @@ Source keys: **K** = charter (foreman plan.md), **PR** = proposal.md, **WM** = r
 - **DV1.** Brief locates `ItemView` in `crates/pernix-api` wire.rs. Actual: `crates/pernix-model/src/wire.rs`. No product effect.
 - **DV2.** K14 parity gap (Q8 ruling): the CLI listener carries only resolved `autoMerge`; the item's own value and the default are UI-listener item fields, so a CLI item read cannot show whether an item is unset. Human: "the agent is unaware of the default, they just check each item individually". The CLI reads the default itself through `pernix settings auto-merge` (R7.1).
 - **DV3.** R10.1 amended: `PROTOCOL` 3 -> 4 (foreman msg_69d1b9de0bd7, review r1 F2): a mixed-version CLI and daemon otherwise pass the handshake and then break (older CLI fails to decode auto-merge history with `null`; newer CLI sends `autoMerge`/`on` `null` an older daemon refuses); now they refuse with the protocol mismatch line.
+- **DV4.** R1.5 amended by foreman msg_69d1b9de0bd7 (F5): EditType to One-Off stores false (`autoMerge: false`), to Spec stores unset; an event only when the stored value changes.
 
 ## Goals
 
@@ -87,7 +88,7 @@ Source keys: **K** = charter (foreman plan.md), **PR** = proposal.md, **WM** = r
 2. WHEN a Spec item is created with `autoMerge` true or false THEN the store SHALL write that value.
 3. WHEN H sets an item to On, Off or Use default THEN the stored value SHALL be on, off or unset, and history SHALL record one `auto-merge` event with from and to each one of on, off, unset.
 4. IF the actor is not H THEN set SHALL be refused `HumanOnly { action: SetAutoMerge }`; IF the item is One-Off THEN `SpecOnly { action: SetAutoMerge }`; nothing SHALL change on refusal (today's rules).
-5. WHEN `EditType` changes the type THEN the stored value SHALL become unset, and history SHALL record the old value only when it was set.
+5. WHEN `EditType` changes the type THEN the stored value SHALL become unset, and history SHALL record the old value only when it was set. Amended by DV4.
 6. WHEN an item with each of the three states is saved, loaded and saved again THEN files SHALL be byte-identical; LWW merge SHALL detect concurrent changes of the stored value as a field conflict as today, unset counted as a value.
 7. WHEN an old client sends `SetAutoMerge { on: bool }` or `CreateItem` with bool `autoMerge` THEN the daemon SHALL accept it with today's meaning.
 
@@ -231,8 +232,11 @@ Source keys: **K** = charter (foreman plan.md), **PR** = proposal.md, **WM** = r
 ## Closeout
 
 - **What the human should know:** SL1, SL2; R9 outcome: no `SCHEMA` bump (R9 probe c5faa6c proves an older daemon read-side only).
-  - **Older daemon on another clone:** every Spec item without an own value that the new daemon writes is unreadable by an older daemon (read-side only, R9 probe c5faa6c): created without a value, set to Use default, type-edited to Spec, migrated, and legacy open Specs after their first new-daemon save. One-Offs (always `autoMerge: false`) and Specs with an own value stay readable. Upgrade `pernix` and `pernixd` together on every clone; a mixed CLI and daemon refuse with the protocol mismatch line (DV3).
-  - **Entry bundle:** 40892 of 40960 B (68 B remain). The growth driver is the dep-list part of the entry (foreman msg_32a6c64e5e7c). The foreman rules on the entry cap before the next web spec.
+  - **Older daemon on another clone:** readable by an older daemon are One-Offs and only those Spec items whose Auto Merge value and history come entirely from an older daemon. Every Spec the new daemon creates or sets is unreadable there (read-side only, R9 probe c5faa6c): created without a value, set to Use default, type-edited to Spec, migrated, legacy open Specs after their first new-daemon save, and also a create with a value or any set on an unset item, which append an `auto-merge` event with `"from":null` that the older `lines.rs` (`from: bool`) rejects. History is append-only, so such an item stays `Corrupt` there for good. Hence upgrade `pernix` and `pernixd` together on every clone; a mixed CLI and daemon refuse with the protocol mismatch line (DV3).
+  - **Downgrade:** the older daemon renames a `settings.json` without `inProgressLimit` to `.bad-<ms>`, and its in-progress limit set rewrites the file without `autoMergeDefault`, so the default resets to off until the human sets it again (design EH7).
+  - **Limit (legacy round trip):** a legacy Spec created On by an old daemon, then type-edited to One-Off and back by an old daemon, keeps an `auto-merge` true -> false event, so it loads as Off, not Use default. Safe direction: the foreman asks before merging.
+  - **Pre-existing (G16):** the web never checks the `/healthz` protocol, so a tab opened before the upgrade keeps the old bundle until reload; its create form posts `autoMerge: false`, which pins new Specs Off.
+  - **Entry bundle:** 40889 of 40960 B (71 B remain). The growth driver is the dep-list part of the entry (foreman msg_32a6c64e5e7c). The foreman rules on the entry cap before the next web spec.
   - **Pre-existing e2e flakes seen:** `drag.spec.ts:581` (3/20 on 0c3f82d), `perf.spec.ts:163` B5.
 - **Question for the human (Q2):** do you want an Auto Approve default as well? Foreman puts it to the human at merge.
 

@@ -239,11 +239,22 @@ export function SidePanels(
   const merge = field("autoMerge", mergeHelper(v.autoMerge));
   const spec = v.type === "spec";
   const known = view?.autoMergeSetting?.default;
-  const [read, setRead] = useState<boolean | undefined>(undefined);
+  // null: not read yet; undefined: an older daemon without the route (G6).
+  const [read, setRead] = useState<boolean | null | undefined>(null);
   useEffect(() => {
-    if (spec && known === undefined && read === undefined)
-      void autoMergeDefault().then((r) => r.ok && setRead(r.value.on));
+    if (spec && known === undefined && read === null)
+      void autoMergeDefault().then((r) =>
+        r.ok
+          ? setRead(r.value.on)
+          : "status" in r.fail && r.fail.status === 404 && setRead(undefined),
+      );
   }, [spec, known, read]);
+  const old = view?.type === "spec" && !view.autoMergeSetting;
+  const d = old ? undefined : (known ?? read);
+  // No Use default row: an unset field starts Off.
+  useEffect(() => {
+    if (spec && d === undefined && v.autoMerge === null) set({ autoMerge: false });
+  }, [spec, d, v.autoMerge]);
   return (
     <div class="px-form__side">
       <Panel title={WHERE}>
@@ -338,9 +349,7 @@ export function SidePanels(
             <Radio
               label={fieldKeyLabel("autoMerge")}
               helper={merge.error ?? merge.helper}
-              options={mergeOptions(
-                view && !view.autoMergeSetting ? undefined : (known ?? read ?? null),
-              )}
+              options={mergeOptions(d)}
               value={v.autoMerge === null ? "default" : v.autoMerge ? "on" : "off"}
               invalid={!!merge.error}
               readOnly={merge.readOnly}
