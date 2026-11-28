@@ -2,13 +2,13 @@ Record of shipped state against [requirements.md](./requirements.md) and [design
 
 # Closeout: 2026-11-28-migrate
 
-Spec branch head at closeout: `d8d6a67` (tasks 1-5 and their reworks, on main `465dbd5`). Sources: tasks.md, design "Planned requirement-to-test table", [journal.md](./journal.md), `git log 465dbd5..d8d6a67`, the worker_done and verifier bodies of tasks 1-5, and the coordinator's closeout notes.
+Spec branch head at closeout: `d8d6a67` (tasks 1-5 and their reworks, on main `465dbd5`), then review rounds 1 and 2 (`e5ac817`, `4fe0cc0` and the review r2 fix commit on top of `4fe0cc0`). Sources: tasks.md, design "Planned requirement-to-test table", [journal.md](./journal.md), `git log 465dbd5..d8d6a67`, the worker_done and verifier bodies of tasks 1-5, and the coordinator's closeout notes.
 
 Architecture: [docs/architecture/migrate.md](../../architecture/migrate.md).
 
 ## 1. Requirement to test
 
-Every test name below was confirmed at `d8d6a67` with `grep -nE 'fn <test>\b' <file>` (Rust) or `grep -nF 'test("<title>"' <file>` (web). 100 Rust names and 2 web titles, all found. A row without a test gives the reason.
+Every test name below was confirmed with `grep -nE 'fn <test>\b' <file>` (Rust) or `grep -nF 'test("<title>"' <file>` (web): the 109 Rust names and 2 web titles of the rows before review round 2 at `4fe0cc0`, and the 7 review r2 names at the review r2 fix commit, 116 Rust names and 2 web titles in all, all found. A row without a test gives the reason.
 
 | Req | Test | File |
 |---|---|---|
@@ -101,6 +101,10 @@ Every test name below was confirmed at `d8d6a67` with `grep -nE 'fn <test>\b' <f
 | D3 (review r1 F1, DR8) | `migrate_route_human_only` (agent and foreman 403 `human-only`, human `created`, status 400 dry and real), `claimed_terminal_refused` (exit 10, no item) | `crates/pernix-cli/tests/migrate.rs` |
 | D3 (review r1 F1, DR8) | `status_outside_allowlist_refused` | `crates/pernix-engine/tests/migrate.rs` |
 | Compat (review r1 F5) | `unknown_approval_from_remote_is_read_only` | `crates/pernix-store/tests/sync.rs` |
+| R3.2, R3.4 (review r2 #1, DR9) | `remote_learned_later_reports_existing` | `crates/pernix-engine/tests/migrate.rs` |
+| D3 (review r2 #2) | `terminal_created_status_refused`, `docs_on_one_off_refused`, `duplicate_attachment_name_refused`, `outcome_without_terminal_move_refused` | `crates/pernix-engine/tests/migrate.rs` |
+| R3.3 (review r2 #3, DR10) | `unreadable_held_reports_changed` | `crates/pernix-engine/tests/migrate.rs` |
+| R1.5 (review r2 #4, DR11) | `unreadable_entries_skipped` | `crates/pernix-cli/tests/migrate.rs` |
 
 ## 2. Deviations from requirement text
 
@@ -149,6 +153,13 @@ NG7 allowed `Via::Migrated` and one compile-only web arm. The foreman's DQ1 ruli
 - **DR6 (D8, r1 #2).** A `docs/specs` entry or spec dir file whose canonical path is outside canonical `docs/specs` is skipped as `symlink outside docs/specs`. A `plan.md` or `registry.md` resolving outside the canonical foreman dir is skipped as `symlink outside the foreman dir` and that source is treated as absent.
 - **DR7 (DD1, r1 #9).** A folded item is `active` only when its spec dir status is not terminal.
 - **DR8 (D3, r1 F1, foreman ruling O1).** D3 said "no actor check". The handler now calls `who.human_only(Action::Create)` before parsing the body (no migrate action exists, `Create` is the closest). An agent or foreman claim gets `rule` 403 `human-only`, CLI exit 10, nothing written. `migrate::check` also refuses with `BadRequest("status")` any record whose status or created status is outside Draft, Planned, Done and Abandoned, in dry and real runs. Reason: a migrated record can carry `humanGo`, approved gates and a seal, so the caller must be the one actor allowed to grant all three.
+
+### Review round 2 fixes that differ from design text
+
+- **DR9 (D2, r2 #1).** New ids keep the D2 derivation (slot `remote` when present, else `orca_id`). Every held-id lookup (existing, changed and collision check, `also` absorbed keys) and every `superseded` target resolution checks both the remote-derived id (when `remote` is set) and the `orca_id`-derived id, and takes the one that is held, the remote-derived one when both or neither are. A record held under either id is never created again, so a slot that learns its remote from Orca after a first run reruns `existing`. `migrate::build` takes the resolved `superseded` id instead of the repo key (amends DI8).
+- **DR10 (D3, r2 #3).** A held id that fails to load (`Corrupt` or I/O) answers `changed` with warning `held item unreadable` and writes nothing, so the run goes on.
+- **DR11 (D8, r2 #4).** A dangling symlink or unreadable entry under `docs/specs`, or a present but unresolvable `plan.md` or `registry.md`, is skipped as `unreadable`. Exit 5 stays for the paths given on the command line and for a missing foreman file.
+- **r2 #2.** `migrate::check` also refuses a created status other than Draft or Planned (`status`, design Data Models), docs on a record whose type is not Spec (`docs`), a name used twice across docs and files (`file name`), and an outcome without a terminal status that differs from the created status (`outcome`).
 
 ### Tests renamed, moved or seam-changed vs design
 
@@ -230,11 +241,13 @@ The entry cap is unchanged.
 ## 6. Compatibility (review r1 F5, foreman ruling O1)
 
 - No store schema bump: `pernix.toml` stays `schema = 1`. Upgrade `pernixd` on every clone before running migrate.
+- Upgrade the `pernix` CLI together with `pernixd`. `PROTOCOL` stays 3, so an old CLI still connects, but it fails to decode an `ItemView` holding `by: "system"` or `via: "migrated"` and prints `internal`.
 - An older `pernixd` that fetches migrated items cannot parse `by: "system"` or `via: "migrated"`. It treats the item read-side only: `load` fails `Corrupt` on `state.json`, the index lists it without an error, and it reports, rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Test: `unknown_approval_from_remote_is_read_only`.
 
 ## 7. Cutover notes for M3
 
-- Upgrade `pernixd` on every clone before running migrate (section 6).
+- Upgrade `pernixd` and the `pernix` CLI on every clone before running migrate (section 6).
+- Run migrate from one clone, synced first. Never migrate from two clones before syncing: both write the same ids, which gives `DuplicateItem` across logins, or with one login a union of jsonl lines and `LateForSealed` quarantine on sealed items.
 - The human runs the cutover from an unclaimed terminal. A claimed terminal, foreman included, is refused (DR8).
 - DISPATCHED Queue entries, DISPATCHED registry rows and incomplete spec dirs land Planned with `humanGo` true (Q3 O1). The report marks the DISPATCHED ones `active`.
 - plan.md header, charter, standing rulings and NEXT lines are not migrated and are reported by line range (DV5). plan.md cannot be deleted until a project page exists.

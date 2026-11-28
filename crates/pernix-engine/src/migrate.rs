@@ -119,6 +119,15 @@ pub fn check(rec: &MigrateItem) -> Result<(), &'static str> {
     if attached(rec).any(|f| check_file_name(&f.name).is_err()) {
         return Err("file name");
     }
+    // Review r2 F2: one name per attachment, else two files share one attachment id.
+    let mut names: Vec<&str> = attached(rec).map(|f| &*f.name).collect();
+    names.sort_unstable();
+    if names.windows(2).any(|w| w[0] == w[1]) {
+        return Err("file name");
+    }
+    if rec.ty != ItemType::Spec && rec.docs.iter().any(Option::is_some) {
+        return Err("docs");
+    }
     // Review r1 F1: no migrated record lands mid-workflow, where native rules own the state.
     const OK: [Status; 4] = [
         Status::Draft,
@@ -126,8 +135,11 @@ pub fn check(rec: &MigrateItem) -> Result<(), &'static str> {
         Status::Done,
         Status::Abandoned,
     ];
-    if !OK.contains(&rec.status) || !OK.contains(&rec.created_status) {
+    if !OK.contains(&rec.status) || !OK[..2].contains(&rec.created_status) {
         return Err("status");
+    }
+    if rec.outcome.is_some() && (!rec.status.is_terminal() || rec.status == rec.created_status) {
+        return Err("outcome");
     }
     // An agent assignee renders through the item's actor table, which a migrated item lacks.
     if matches!(rec.assignee, Assignee::Agent(_)) {
@@ -175,14 +187,14 @@ const fn doc_name(d: DocKind) -> &'static str {
     }
 }
 
-/// Builds the migrated item (D7). `key` = the D2 repo key (resolves `superseded`); `staged` =
-/// one entry per `attached(rec)` file, same order. Pure: no store, no clock.
+/// Builds the migrated item (D7). `superseded` = the resolved id of an `outcome: superseded`
+/// target; `staged` = one entry per `attached(rec)` file, same order. Pure: no store, no clock.
 pub fn build(
     rec: &MigrateItem,
     id: ItemId,
     repo: RepoKey,
     project: ProjectKey,
-    key: &str,
+    superseded: Option<ItemId>,
     staged: &[Staged],
     now: Millis,
 ) -> Item {
@@ -284,11 +296,11 @@ pub fn build(
                 quote: Some(head.as_str().into()),
             },
         ));
-        outcome = rec.outcome.as_ref().map(|o| match o {
-            MigrateOutcome::Merged => Outcome::Merged,
-            MigrateOutcome::Report => Outcome::Report,
-            MigrateOutcome::Dropped => Outcome::Dropped,
-            MigrateOutcome::Superseded(src) => Outcome::Superseded(id_of(key, src)),
+        outcome = rec.outcome.as_ref().and_then(|o| match o {
+            MigrateOutcome::Merged => Some(Outcome::Merged),
+            MigrateOutcome::Report => Some(Outcome::Report),
+            MigrateOutcome::Dropped => Some(Outcome::Dropped),
+            MigrateOutcome::Superseded(_) => superseded.map(Outcome::Superseded),
         });
         if let Some(o) = outcome {
             ops.push((at, Op::Outcome(o)));

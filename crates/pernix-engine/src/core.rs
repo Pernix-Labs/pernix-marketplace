@@ -1163,12 +1163,26 @@ impl Core {
         now: Millis,
     ) -> Result<wire::MigrateResult, CoreError> {
         let slot = self.migrate_slot(req)?;
-        let s = &self.repos[slot];
         let source = &*req.item.source;
         #[cfg(feature = "seams")]
         let source = if self.migrate_same_id { "seam" } else { source };
-        let id = crate::migrate::id_of(s.remote.as_deref().unwrap_or(&s.orca_id), source);
+        let id = self.migrate_id(slot, source);
         self.migrate_with(req, id, now)
+    }
+
+    /// D2 id of `source`: the remote-derived id, unless only the orca_id-derived one is held
+    /// (review r2 F1: a slot learns its remote from Orca after a first run).
+    fn migrate_id(&self, slot: usize, source: &str) -> ItemId {
+        let s = &self.repos[slot];
+        let base = crate::migrate::id_of(&s.orca_id, source);
+        match s
+            .remote
+            .as_deref()
+            .map(|r| crate::migrate::id_of(r, source))
+        {
+            Some(id) if self.index.index(id).is_some() || self.index.index(base).is_none() => id,
+            _ => base,
+        }
     }
 
     /// Test seam (migrate D2 collisions): `migrate` with a forced `id`.
@@ -1206,20 +1220,16 @@ impl Core {
         let slot = self.migrate_slot(req)?;
         let rec = &req.item;
         m::check(rec).map_err(CoreError::BadRequest)?;
-        let key: Box<str> = {
-            let s = &self.repos[slot];
-            s.remote.as_deref().unwrap_or(&s.orca_id).into()
-        };
         let fp = m::source_hash(rec);
         let mut warnings: Vec<Box<str>> = Vec::new();
-        let held = match self.load(id) {
-            Ok((_, item)) => Some(item),
-            Err(CoreError::NotFound(_)) => None,
-            Err(e) => return Err(e),
-        };
-        let result = match held {
-            None => R::Created,
-            Some(item) => match item.history.as_slice().first() {
+        let result = match self.load(id) {
+            Err(CoreError::NotFound(_)) => R::Created,
+            // Review r2 F3: answer and go on, so later records are still created.
+            Err(_) => {
+                warnings.push("held item unreadable".into());
+                R::Changed
+            }
+            Ok((_, item)) => match item.history.as_slice().first() {
                 Some(e) if e.key.as_str().starts_with(KEY_PREFIX) => {
                     if m::recorded_as(&item, &rec.source) {
                         if e.fingerprint == fp {
@@ -1241,7 +1251,7 @@ impl Core {
             },
         };
         for k in &rec.also {
-            let other = m::id_of(&key, k);
+            let other = self.migrate_id(slot, k);
             if other != id && self.index.index(other).is_some() {
                 warnings.push(format!("already migrated as {other}, not merged").into());
             }
@@ -1254,6 +1264,10 @@ impl Core {
         if result != R::Created {
             return Ok(done(result));
         }
+        let sup = match &rec.outcome {
+            Some(wire::MigrateOutcome::Superseded(src)) => Some(self.migrate_id(slot, src)),
+            _ => None,
+        };
         let repo = self.repos[slot]
             .repo
             .as_mut()
@@ -1264,7 +1278,7 @@ impl Core {
                 .map(|f| repo.measure(f.text.as_bytes(), &m::media_of(&f.name)))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(CoreError::Store)?;
-            let item = m::build(rec, id, req.repo, req.project, &key, &staged, now);
+            let item = m::build(rec, id, req.repo, req.project, sup, &staged, now);
             repo.check_create(&item).map_err(CoreError::Store)?;
             return Ok(done(result));
         }
@@ -1272,7 +1286,7 @@ impl Core {
             .map(|f| repo.stage(f.text.as_bytes(), &m::media_of(&f.name)))
             .collect::<Result<Vec<_>, _>>()
             .map_err(CoreError::Store)?;
-        let item = m::build(rec, id, req.repo, req.project, &key, &staged, now);
+        let item = m::build(rec, id, req.repo, req.project, sup, &staged, now);
         repo.create(&item, now).map_err(CoreError::Store)?;
         self.index.put(repo, &item);
         self.after_write(&item, item.status, false, now);

@@ -365,7 +365,7 @@ fn spec_dir_auto_approve_all_docs() {
     let repo = pernix_model::text::parse_repo_key("fixture-repo").unwrap();
     let project = pernix_model::text::parse_project_key("fixture").unwrap();
     let id = pernix_engine::migrate::id_of("fixture-repo", &r.source);
-    let item = pernix_engine::migrate::build(r, id, repo, project, "fixture-repo", &[], Millis(0));
+    let item = pernix_engine::migrate::build(r, id, repo, project, None, &[], Millis(0));
     assert_eq!(item.auto_approve, DocSet::ALL);
 }
 

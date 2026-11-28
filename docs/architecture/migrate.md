@@ -41,6 +41,7 @@ Dry run sends the same records with `dryRun: true`. The daemon measures each fil
 ## Ids and source hash
 
 - Repo key = slot `remote` when present, else `orca_id`. The same repo on two machines gives the same ids.
+- A held id is looked up under both the remote-derived and the `orca_id`-derived key, so a slot that learns its remote after a first run reruns `existing` (closeout DR9).
 - Item id = low 5 bytes of `Fnv("pernix-migrate/1\0" + repo key + "\0" + source key)`. Source keys: `spec:<dir>`, `plan:<PlanId>`, `task:<task id>`, `cand:<hash>`, `human:<hash>`. A keyless registry row is keyed on a hash of its normalized cells, not its line.
 - Source hash = `Fnv` over the tag `pernix-migrate-src/1\0` and a fixed, length-prefixed field list (every attached file, gate, time, title, description). `origin` is not hashed, so a moved source line stays `existing`.
 - Every migrated event: actor and channel `system`, idempotency key `mig-<id hex>`, fingerprint = source hash.

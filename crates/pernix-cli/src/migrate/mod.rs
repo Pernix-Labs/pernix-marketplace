@@ -56,14 +56,25 @@ fn canon(p: &Path, pernix: Option<&Path>, err: &mut dyn Write) -> Result<PathBuf
     Ok(c)
 }
 
+/// A listed entry, canonical; `None` when it cannot be resolved (dangling symlink, no access),
+/// which the scan skips (review r2 #4). Exit 2 when it lies inside `pernix`.
+fn canon_entry(p: &Path, pernix: &Path, err: &mut dyn Write) -> Result<Option<PathBuf>, u8> {
+    match fs::canonicalize(p) {
+        Err(_) => Ok(None),
+        Ok(c) if c.starts_with(pernix) => Err(refuse_pernix(err, p)),
+        Ok(c) => Ok(Some(c)),
+    }
+}
+
+const UNREADABLE: &str = "unreadable";
+
 /// Length first; a file over `FILE_MAX` is not read (`bytes` empty).
-fn read_file(p: &Path, err: &mut dyn Write) -> Result<(u64, Vec<u8>), u8> {
-    let len = fs::metadata(p).map_err(|e| local(err, p, &e))?.len();
+fn read_file(p: &Path) -> io::Result<(u64, Vec<u8>)> {
+    let len = fs::metadata(p)?.len();
     if len > FILE_MAX {
         return Ok((len, Vec::new()));
     }
-    let b = fs::read(p).map_err(|e| local(err, p, &e))?;
-    Ok((len, b))
+    Ok((len, fs::read(p)?))
 }
 
 /// A foreman file (`name` in the canonical foreman `dir`), whole; over `FILE_MAX` is an
@@ -76,7 +87,14 @@ fn read_whole(
     err: &mut dyn Write,
 ) -> Result<Option<Vec<u8>>, u8> {
     let p = dir.join(name);
-    let c = canon(&p, Some(pernix), err)?;
+    // A missing file is a missing source (exit 5); a present but unresolvable one is skipped.
+    if fs::symlink_metadata(&p).is_err() {
+        canon(&p, Some(pernix), err)?;
+    }
+    let Some(c) = canon_entry(&p, pernix, err)? else {
+        skips.push(Skip::new(name, None, None, UNREADABLE));
+        return Ok(None);
+    };
     if !c.starts_with(dir) {
         skips.push(Skip::new(
             name,
@@ -86,7 +104,10 @@ fn read_whole(
         ));
         return Ok(None);
     }
-    let (len, b) = read_file(&c, err)?;
+    let Ok((len, b)) = read_file(&c) else {
+        skips.push(Skip::new(name, None, None, UNREADABLE));
+        return Ok(None);
+    };
     if len > FILE_MAX {
         return Err(local(err, &p, &format!("over {FILE_MAX} bytes")));
     }
@@ -107,14 +128,13 @@ fn read_specs(
     for e in fs::read_dir(root).map_err(|e| local(err, root, &e))? {
         let e = e.map_err(|e| local(err, root, &e))?;
         let name: Box<str> = e.file_name().to_string_lossy().into();
-        let p = canon(&e.path(), Some(pernix), err)?;
+        let shown = format!("{}/{name}", specs::ROOT);
+        let Some(p) = canon_entry(&e.path(), pernix, err)? else {
+            skips.push(Skip::new(&shown, None, None, UNREADABLE));
+            continue;
+        };
         if !p.starts_with(root) {
-            skips.push(Skip::new(
-                &format!("{}/{name}", specs::ROOT),
-                None,
-                None,
-                OUTSIDE,
-            ));
+            skips.push(Skip::new(&shown, None, None, OUTSIDE));
             continue;
         }
         if !p.is_dir() {
@@ -122,12 +142,22 @@ fn read_specs(
             continue;
         }
         let (mut files, mut dirs) = (Vec::new(), Vec::new());
-        for f in fs::read_dir(&p).map_err(|e| local(err, &p, &e))? {
-            let f = f.map_err(|e| local(err, &p, &e))?;
+        let Ok(rd) = fs::read_dir(&p) else {
+            skips.push(Skip::new(&shown, None, None, UNREADABLE));
+            continue;
+        };
+        for f in rd {
+            let Ok(f) = f else {
+                skips.push(Skip::new(&shown, None, None, UNREADABLE));
+                continue;
+            };
             let n: Box<str> = f.file_name().to_string_lossy().into();
-            let fp = canon(&f.path(), Some(pernix), err)?;
+            let path = format!("{shown}/{n}");
+            let Some(fp) = canon_entry(&f.path(), pernix, err)? else {
+                skips.push(Skip::new(&path, None, None, UNREADABLE));
+                continue;
+            };
             if !fp.starts_with(root) {
-                let path = format!("{}/{name}/{n}", specs::ROOT);
                 skips.push(Skip::new(&path, None, None, OUTSIDE));
                 continue;
             }
@@ -135,7 +165,10 @@ fn read_specs(
                 dirs.push(n);
                 continue;
             }
-            let (len, bytes) = read_file(&fp, err)?;
+            let Ok((len, bytes)) = read_file(&fp) else {
+                skips.push(Skip::new(&path, None, None, UNREADABLE));
+                continue;
+            };
             files.push(FileIn {
                 name: n,
                 len,

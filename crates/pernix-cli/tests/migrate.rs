@@ -1033,6 +1033,44 @@ fn symlink_outside_sources_skipped() {
     );
 }
 
+/// Review r2 #4: a dangling symlink or unreadable entry in `docs/specs` or the foreman dir is
+/// skipped as `unreadable`; the run goes on and exits 0.
+#[test]
+fn unreadable_entries_skipped() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    let m = migrate_world("mig-unreadable");
+    let root = &m.d.scratch.root;
+    let specs = m.alpha.join("docs/specs");
+    let gone = root.join("gone.md");
+    symlink(&gone, specs.join("2026-03-02-dangling")).expect("dir link");
+    symlink(&gone, specs.join("2026-01-05-done-spec/dangling.md")).expect("file link");
+    let locked = specs.join("2026-01-05-done-spec/locked.md");
+    std::fs::write(&locked, "locked\n").expect("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    let fm = root.join("fm-dangling");
+    copy_tree(&m.foreman, &fm, root);
+    std::fs::remove_file(fm.join("plan.md")).expect("rm plan");
+    symlink(&gone, fm.join("plan.md")).expect("plan link");
+    let o = m.run(&[s(&m.alpha), "--foreman", s(&fm)], &[]);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    code(&o, 0);
+    let text = out(&o);
+    for line in [
+        "skip  docs/specs/2026-03-02-dangling  unreadable",
+        "skip  docs/specs/2026-01-05-done-spec/dangling.md  unreadable",
+        "skip  docs/specs/2026-01-05-done-spec/locked.md  unreadable",
+        "skip  plan.md  unreadable",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    assert!(
+        items(&text)
+            .iter()
+            .any(|r| r[1] == "spec:2026-01-05-done-spec"),
+        "{text}"
+    );
+}
+
 /// Review r1 #4: a registry row with no task and no worktree keeps its item when a row is
 /// inserted above it.
 #[test]

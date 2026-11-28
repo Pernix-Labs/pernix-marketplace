@@ -981,3 +981,117 @@ fn dry_run_refuses_like_real_run() {
     }
     assert_eq!(w.tree(), tree);
 }
+
+/// Done-to-abandoned record superseded by `by`.
+fn superseded(source: &str, by: &str) -> MigrateItem {
+    let mut rec = one_off(source);
+    rec.status = Status::Abandoned;
+    rec.ended = Some(T5);
+    rec.outcome = Some(MigrateOutcome::Superseded(by.into()));
+    rec
+}
+
+fn with_remote(w: &mut World, remote: Option<&str>) {
+    w.core.set_roots(&[Root {
+        orca_id: ORCA_ID.into(),
+        path: w.main.clone(),
+        folder: false,
+        remote: remote.map(Into::into),
+    }]);
+}
+
+/// Review r2 F1: ids made before the slot learned its remote are found again after it does.
+#[test]
+fn remote_learned_later_reports_existing() {
+    let mut w = world();
+    let target = w.run(&one_off("cand:new"), false).id;
+    let old = superseded("cand:old", "cand:new");
+    let old_id = w.run(&old, false).id;
+    assert_eq!(target, id_of(ORCA_ID, "cand:new"));
+    with_remote(&mut w, Some("github.com/acme/widgets"));
+    let (tree, item) = (w.tree(), w.load(old_id));
+    for dry in [true, false] {
+        for (rec, id) in [(one_off("cand:new"), target), (old.clone(), old_id)] {
+            let r = w.run(&rec, dry);
+            assert_eq!((r.id, r.result), (id, MigrateStatus::Existing), "dry {dry}");
+        }
+    }
+    assert_eq!(w.tree(), tree, "no new item dir");
+    assert_eq!(w.load(old_id), item);
+    assert_eq!(item.outcome, Some(Outcome::Superseded(target)));
+    // A new record after the remote is set: remote-derived id, link to the held target.
+    let late = w.run(&superseded("cand:late", "cand:new"), false);
+    assert_eq!(late.id, id_of("github.com/acme/widgets", "cand:late"));
+    assert_eq!(w.load(late.id).outcome, Some(Outcome::Superseded(target)));
+    // An absorbed key held under the orca_id-derived id still warns.
+    let mut rec = one_off("cand:absorbs");
+    rec.also = Box::new(["cand:new".into()]);
+    let r = w.run(&rec, false);
+    assert_eq!(
+        r.warnings.to_vec(),
+        [Box::<str>::from(format!(
+            "already migrated as {target}, not merged"
+        ))]
+    );
+}
+
+/// Review r2 F3: a held item that fails to load answers `changed`, writes nothing, and the run
+/// goes on.
+#[test]
+fn unreadable_held_reports_changed() {
+    let mut w = world();
+    let rec = one_off("cand:broken");
+    let id = w.run(&rec, false).id;
+    std::fs::write(w.dir(id).unwrap().join("item.md"), b"not an item\n").unwrap();
+    let tree = w.tree();
+    for dry in [true, false] {
+        let r = w.run(&rec, dry);
+        assert_eq!((r.id, r.result), (id, MigrateStatus::Changed), "dry {dry}");
+        assert_eq!(
+            r.warnings.to_vec(),
+            [Box::<str>::from("held item unreadable")]
+        );
+    }
+    assert_eq!(w.tree(), tree);
+    assert_eq!(
+        w.run(&one_off("cand:next"), false).result,
+        MigrateStatus::Created
+    );
+}
+
+/// Review r2 F2a: a record is created Draft or Planned only.
+#[test]
+fn terminal_created_status_refused() {
+    for bad in [Status::Done, Status::Abandoned] {
+        let mut rec = done_spec("spec:a");
+        rec.created_status = bad;
+        refused(&rec, "status");
+    }
+}
+
+/// Review r2 F2b: docs only on a spec.
+#[test]
+fn docs_on_one_off_refused() {
+    let mut rec = one_off("cand:a");
+    rec.docs[0] = doc("requirements.md", DocGate::Draft, [None, None, None]);
+    refused(&rec, "docs");
+}
+
+/// Review r2 F2c: one name per attachment across docs and files.
+#[test]
+fn duplicate_attachment_name_refused() {
+    let mut rec = done_spec("spec:a");
+    rec.files = Box::new([file("design.md", "other\n")]);
+    refused(&rec, "file name");
+}
+
+/// Review r2 F2d: an outcome needs a terminal status move.
+#[test]
+fn outcome_without_terminal_move_refused() {
+    let mut rec = one_off("cand:a");
+    rec.outcome = Some(MigrateOutcome::Merged);
+    refused(&rec, "outcome");
+    let mut rec = done_spec("spec:a");
+    rec.status = Status::Planned;
+    refused(&rec, "outcome");
+}
