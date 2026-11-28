@@ -1075,7 +1075,8 @@ fn plan_charter_section_verbatim() {
 
 /// R10.2: each top-level `- ` bullet plus its indented continuation lines is one ruling, quote
 /// verbatim without the marker, `given` = heading date at midnight UTC else `None`; every
-/// other line is a `line not migrated` skip by line number.
+/// other line, an HTML comment outside a bullet included, is a `line not migrated` skip by line
+/// number.
 #[test]
 fn plan_rulings_bullets_given_date_skips() {
     let p = plan::parse(PROJECT_PLAN.as_bytes());
@@ -1106,6 +1107,7 @@ fn plan_rulings_bullets_given_date_skips() {
             (Some(1), "section \"Plan\" not migrated"),
             (Some(18), "line not migrated"),
             (Some(19), "line not migrated"),
+            (Some(21), "line not migrated"),
         ]
     );
     // A malformed heading date is no date.
@@ -1278,4 +1280,78 @@ fn done_spec_dir_with_dispatched_queue_not_active() {
     assert_eq!(done.item.status, Status::Done);
     assert!(done.item.also.iter().any(|a| &**a == "plan:P1"));
     assert!(!done.active);
+}
+
+/// F3, R10.2: a comment inside a bullet's continuation stays verbatim in the quote; a comment
+/// block between bullets is one skip with its line range.
+#[test]
+fn ruling_quote_keeps_inner_comment_verbatim() {
+    let src = "## Standing human rulings\n\
+               - Keep X.\n  <!-- why: incident 12 -->\n  Applies to Y.\n\
+               <!--\n- retired ruling\n-->\n\
+               - Next.\n";
+    let p = plan::parse(src.as_bytes());
+    let got: Vec<(u32, &str)> = p.rulings.iter().map(|r| (r.line, &*r.quote)).collect();
+    assert_eq!(
+        got,
+        [
+            (2, "Keep X.\n  <!-- why: incident 12 -->\n  Applies to Y."),
+            (8, "Next."),
+        ]
+    );
+    let skips: Vec<(Option<u32>, Option<u32>, &str)> = p
+        .skips
+        .iter()
+        .map(|s| (s.line, s.end, &*s.reason))
+        .collect();
+    assert_eq!(skips, [(Some(5), Some(7), "line not migrated")]);
+}
+
+/// F11: the first `Pernix charter` section is the charter; a later one is reported.
+#[test]
+fn second_charter_section_reported() {
+    let src = "## Pernix charter\n\nFirst.\n\n## Pernix charter (again)\n\nSecond.\n";
+    let p = plan::parse(src.as_bytes());
+    assert_eq!(p.charter.expect("charter").text.trim(), "First.");
+    let skips: Vec<(Option<u32>, Option<u32>, &str)> = p
+        .skips
+        .iter()
+        .map(|s| (s.line, s.end, &*s.reason))
+        .collect();
+    assert_eq!(
+        skips,
+        [(Some(5), Some(7), "second charter section not migrated")]
+    );
+}
+
+/// F11: a ruling over 8192 B or a charter over 64 KiB is a skip; the rest still migrates.
+#[test]
+fn oversized_ruling_skipped_rest_migrated() {
+    let big = "q".repeat(8193);
+    let src = format!(
+        "## Standing human rulings\n- {big}\n- {}\n- After.\n",
+        &big[1..]
+    );
+    let p = plan::parse(src.as_bytes());
+    let lines: Vec<u32> = p.rulings.iter().map(|r| r.line).collect();
+    assert_eq!(lines, [3, 4]);
+    let skips: Vec<(Option<u32>, &str)> = p.skips.iter().map(|s| (s.line, &*s.reason)).collect();
+    assert_eq!(skips, [(Some(2), "ruling over 8192 B not migrated")]);
+
+    let src = format!(
+        "## Pernix charter\n{}\n## Standing human rulings\n- Kept.\n",
+        "c".repeat(65537)
+    );
+    let p = plan::parse(src.as_bytes());
+    assert_eq!(p.charter, None);
+    assert_eq!(p.rulings.len(), 1);
+    let skips: Vec<(Option<u32>, Option<u32>, &str)> = p
+        .skips
+        .iter()
+        .map(|s| (s.line, s.end, &*s.reason))
+        .collect();
+    assert_eq!(
+        skips,
+        [(Some(1), Some(2), "charter over 65536 B not migrated")]
+    );
 }

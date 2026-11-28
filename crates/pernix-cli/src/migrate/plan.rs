@@ -2,6 +2,7 @@
 //! bullets, the `Pernix charter` and `Standing human rulings` sections (project-store D10);
 //! every other section is reported. Pure.
 
+use pernix_model::text::{check_body, check_quote};
 use pernix_model::wire::MigrateItem;
 use pernix_model::{Assignee, ItemType, Millis, Status};
 use pernix_rules::Fnv;
@@ -151,9 +152,20 @@ pub fn parse(bytes: &[u8]) -> Plan {
             "Human-owned" => bullets(s, BulletKind::Human, &mut out),
             h if h.starts_with("Pernix charter") => {
                 let next = all.get(i + 1).map(|n| n.start);
-                out.charter = Some(charter(text, s.start, next));
+                let c = charter(text, s.start, next);
+                let skip = |why| Skip::new(PATH, Some(c.start), Some(c.end), why);
+                if out.charter.is_some() {
+                    out.skips.push(skip("second charter section not migrated"));
+                } else if check_body(&c.text).is_err() {
+                    out.skips.push(skip("charter over 65536 B not migrated"));
+                } else {
+                    out.charter = Some(c);
+                }
             }
-            h if h.starts_with("Standing human rulings") => rulings(s, &mut out),
+            h if h.starts_with("Standing human rulings") => {
+                let next = all.get(i + 1).map(|n| n.start);
+                rulings(s, &raw_lines(text, s.start, next), &mut out);
+            }
             h => {
                 let h = if h.is_empty() { "header" } else { h };
                 out.skips.push(Skip::new(
@@ -168,9 +180,9 @@ pub fn parse(bytes: &[u8]) -> Plan {
     out
 }
 
-/// Raw lines after heading `start` up to the next section (or EOF), trailing blank lines
-/// dropped. Raw, so HTML comment lines stay (R10.1).
-fn charter(text: &str, start: u32, next: Option<u32>) -> Charter {
+/// Raw lines (numbered) after heading `start` up to the next section (or EOF), HTML comment
+/// lines included.
+fn raw_lines(text: &str, start: u32, next: Option<u32>) -> Vec<(u32, &str)> {
     let lines: Vec<&str> = text
         .split('\n')
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
@@ -179,7 +191,22 @@ fn charter(text: &str, start: u32, next: Option<u32>) -> Charter {
     let to = next.map_or(lines.len(), |n| {
         usize::try_from(n - 1).unwrap_or(usize::MAX)
     });
-    let body = lines.get(from..to.max(from)).unwrap_or(&[]);
+    lines
+        .get(from..to.max(from))
+        .unwrap_or(&[])
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (n(from + i), *l))
+        .collect()
+}
+
+/// Raw lines after heading `start` up to the next section (or EOF), trailing blank lines
+/// dropped. Raw, so HTML comment lines stay (R10.1).
+fn charter(text: &str, start: u32, next: Option<u32>) -> Charter {
+    let body: Vec<&str> = raw_lines(text, start, next)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
     let keep = body
         .iter()
         .rposition(|l| !l.trim().is_empty())
@@ -201,9 +228,10 @@ fn heading_date(h: &str) -> Option<Millis> {
     })
 }
 
-/// Each top-level `- ` bullet plus its indented continuation lines is one ruling; other
-/// non-blank lines are skipped by line number (R10.2).
-fn rulings(s: &Section<'_>, out: &mut Plan) {
+/// Each top-level `- ` bullet plus its indented continuation lines is one ruling, an indented
+/// HTML comment in the continuation kept verbatim; every other non-blank line, and each comment
+/// block outside a bullet, is skipped by line number (R10.2). `lines` are the raw section lines.
+fn rulings(s: &Section<'_>, lines: &[(u32, &str)], out: &mut Plan) {
     let given = heading_date(s.heading);
     let mut cur: Option<(u32, Vec<&str>)> = None;
     let flush = |c: Option<(u32, Vec<&str>)>, out: &mut Plan| {
@@ -216,18 +244,61 @@ fn rulings(s: &Section<'_>, out: &mut Plan) {
             if ls[0].trim().is_empty() && end == 1 {
                 return not_migrated(line, out);
             }
+            let quote = ls[..end].join("\n");
+            if check_quote(&quote).is_err() {
+                return out.skips.push(Skip::new(
+                    PATH,
+                    Some(line),
+                    None,
+                    "ruling over 8192 B not migrated",
+                ));
+            }
             out.rulings.push(Ruling {
                 line,
-                quote: ls[..end].join("\n").into(),
+                quote: quote.into(),
                 given,
             });
         }
     };
-    for &(no, l) in &s.lines {
+    // First line of an open comment block outside a bullet.
+    let mut block: Option<u32> = None;
+    // An open comment block inside a bullet's continuation.
+    let mut inner = false;
+    for &(no, l) in lines {
+        let t = l.trim();
+        if inner {
+            if let Some((_, ls)) = cur.as_mut() {
+                ls.push(l);
+            }
+            inner = !t.contains("-->");
+            continue;
+        }
+        if let Some(start) = block {
+            if t.contains("-->") {
+                comment_skip(start, no, out);
+                block = None;
+            }
+            continue;
+        }
+        if t.starts_with("<!--") {
+            let open = !t.contains("-->");
+            if let Some((_, ls)) = cur.as_mut().filter(|_| l.starts_with([' ', '\t'])) {
+                ls.push(l);
+                inner = open;
+            } else {
+                flush(cur.take(), out);
+                if open {
+                    block = Some(no);
+                } else {
+                    comment_skip(no, no, out);
+                }
+            }
+            continue;
+        }
         if let Some(q) = l.strip_prefix("- ") {
             flush(cur.take(), out);
             cur = Some((no, vec![q]));
-        } else if l.trim().is_empty() || (l.starts_with([' ', '\t']) && cur.is_some()) {
+        } else if t.is_empty() || (l.starts_with([' ', '\t']) && cur.is_some()) {
             if let Some((_, ls)) = cur.as_mut() {
                 ls.push(l);
             }
@@ -236,7 +307,18 @@ fn rulings(s: &Section<'_>, out: &mut Plan) {
             not_migrated(no, out);
         }
     }
+    // An unclosed comment runs to the section end, as `uncommented` reads it.
+    if let Some(start) = block {
+        comment_skip(start, lines.last().map_or(start, |&(no, _)| no), out);
+    }
     flush(cur, out);
+}
+
+/// A comment line or block outside a bullet: one `line not migrated` skip.
+fn comment_skip(start: u32, end: u32, out: &mut Plan) {
+    let end = (end > start).then_some(end);
+    out.skips
+        .push(Skip::new(PATH, Some(start), end, "line not migrated"));
 }
 
 fn not_migrated(no: u32, out: &mut Plan) {
