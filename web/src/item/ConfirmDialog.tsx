@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useLive } from "../live";
 import { RECONNECT } from "../threads/title";
@@ -13,6 +14,7 @@ export type ConfirmProps = {
   busyLabel: string;
   tone: "primary" | "danger";
   reason?: { label: string; helper: string };
+  children?: ComponentChildren;
   busy: boolean;
   error: string | null;
   onConfirm(reason?: string): void;
@@ -58,6 +60,7 @@ export function Confirm(p: ConfirmProps) {
       ]}
     >
       <div ref={box} class="px-confirm">
+        {p.children}
         {p.reason && (
           <Textarea
             label={p.reason.label}

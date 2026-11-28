@@ -47,6 +47,8 @@ export type Fake = {
   setSystem(s: SystemStatus): void;
   setItem(v: ItemView): void;
   onCommand(fn: (id: string, body: unknown) => CommandReply): void;
+  /** Default `grant-merge` / `revoke-merge` reply for `id`; null restores the 200. */
+  refuseMerge(id: string, reply: CommandReply | null): void;
   onCreate(fn: (body: unknown, key: string | null) => CommandReply): void;
   onRender(fn: (body: unknown) => CommandReply): void;
   onUpload(
@@ -343,10 +345,15 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         return { status: 200, body: applied(id) };
     }
   };
-  let onCommand = (id: string, body: unknown): CommandReply =>
-    body && typeof body === "object" && "kind" in body
-      ? review(id, body as CommandKind)
-      : { status: 200, body: applied(id) };
+  const mergeRefusals = new Map<string, CommandReply>();
+  let onCommand = (id: string, body: unknown): CommandReply => {
+    if (!body || typeof body !== "object" || !("kind" in body))
+      return { status: 200, body: applied(id) };
+    const b = body as CommandKind;
+    const refusal = mergeRefusals.get(id);
+    if (refusal && (b.kind === "grant-merge" || b.kind === "revoke-merge")) return refusal;
+    return review(id, b);
+  };
   let onCreate = (_body: unknown, _key: string | null): CommandReply => {
     const id = `it_${randomBytes(5).toString("hex")}`;
     items.set(id, fx.item(id));
@@ -692,6 +699,10 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
     },
     onCommand(fn) {
       onCommand = fn;
+    },
+    refuseMerge(id, reply) {
+      if (reply) mergeRefusals.set(id, reply);
+      else mergeRefusals.delete(id);
     },
     onCreate(fn) {
       onCreate = fn;

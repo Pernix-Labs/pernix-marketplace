@@ -1374,3 +1374,95 @@ export const dagIncomplete = {
     report({ "dag-incomplete": { open: 2, total: 4 } }, ["dag-complete"], ["dag-complete"]),
   ),
 };
+
+export const NEEDS_NOW = T0;
+const ago = (ms: number) => T0 - ms;
+const needsRow = (
+  id: string,
+  title: string,
+  status: Status,
+  reason: FlagReason,
+  ageMs: number,
+  assignee: AssigneeView = "human",
+) => ({
+  ...entry(0, [{ kind: "waiting-human", reason, raisedAt: ago(ageMs) }]),
+  id,
+  title,
+  status,
+  assignee,
+});
+const DAY = 24 * HOUR;
+export const NEEDS = {
+  merges: ["it_1c8f5b7e20", "it_4ac61e9b25", "it_8b21e0f7a3"],
+  doc: "it_f08e3b1d67",
+  proposal: "it_b7e41f02a8",
+  thread: "it_29f7c4b0ea",
+  blocked: "it_5d0a6c3e91",
+} as const;
+export const needsBoard = {
+  at: T0,
+  entries: [
+    needsRow(
+      NEEDS.merges[0],
+      "Fix CI cache key on Windows",
+      "pr",
+      "merge-permission",
+      2 * DAY,
+      ASSIGNEES[1],
+    ),
+    needsRow(
+      NEEDS.merges[1],
+      "Embed the web app with ETag and CSP",
+      "pr",
+      "merge-permission",
+      DAY,
+      ASSIGNEES[0],
+    ),
+    needsRow(
+      NEEDS.merges[2],
+      "Copy install.sh with the per-marketplace ledger",
+      "pr",
+      "merge-permission",
+      5 * HOUR,
+      ASSIGNEES[0],
+    ),
+    needsRow(
+      NEEDS.doc,
+      "Release bootstrap with a checksum manifest: Design",
+      "specifying",
+      { "doc-approval": "design" },
+      DAY + HOUR,
+    ),
+    needsRow(
+      "it_3f9a01c2d4",
+      "Watch command with cursor replay: Requirements",
+      "specifying",
+      { "doc-approval": "requirements" },
+      3 * HOUR,
+    ),
+    needsRow(
+      NEEDS.proposal,
+      "Research an agent list command",
+      "draft",
+      "proposal",
+      6 * HOUR,
+      "none",
+    ),
+    needsRow(
+      NEEDS.thread,
+      "Migrate plan notes onto the board",
+      "planned",
+      { "thread-turn": "th_0a1b2c3d4e" },
+      40 * 60_000,
+    ),
+    needsRow(
+      NEEDS.blocked,
+      "Watch doorbell wake",
+      "in-progress",
+      "agent-blocked",
+      2 * HOUR,
+      ASSIGNEES[0],
+    ),
+    entry(9),
+  ],
+} satisfies Board;
