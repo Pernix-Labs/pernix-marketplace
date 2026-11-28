@@ -10,6 +10,7 @@ pub mod listen;
 pub mod markdown;
 mod migrate;
 pub mod peer;
+mod project;
 pub mod routes;
 pub mod sse;
 pub mod start;

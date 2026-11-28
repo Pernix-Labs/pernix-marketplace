@@ -8,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, Coord, DagVerdict, LineRange, parse_coord};
 use pernix_model::{
     AttachmentId, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason, GitSha, Handle,
-    ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectKey, RepoKey,
-    Skips, Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
+    ItemId, ItemType, ModelName, NewDependency, NoteId, PostId, PrVerdict, ProjectEventId,
+    ProjectKey, RepoKey, Skips, Stage, Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -212,9 +212,11 @@ pub enum Cmd {
     #[command(subcommand)]
     Spec(Spec),
     /// Import docs/specs and a foreman plan.md and registry.md as items; never modifies a source.
-    /// GET /api/system, POST /api/repos/migrate
+    /// GET /api/system, POST /api/repos/migrate, POST /api/project/migrate
     #[command(after_help = crate::exit::MIGRATE_HELP)]
     Migrate(MigrateArgs),
+    /// Project charter, standing rulings, context and history.
+    Project(ProjectArgs),
 }
 
 /// `pernix migrate` (migrate R1.1, R1.6): no flag beyond these and the global `--json`.
@@ -229,6 +231,107 @@ pub struct MigrateArgs {
     /// Print the report a real run would print; write nothing.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+/// `pernix project` (project-store D9): every verb takes `--project` and the global `--json`.
+#[derive(Debug, Args)]
+pub struct ProjectArgs {
+    /// Stored project key, the Orca project name as `pernix system` prints it (default: the
+    /// project of the repo at the current directory).
+    #[arg(long, global = true, value_name = "key")]
+    pub project: Option<String>,
+    #[command(subcommand)]
+    pub verb: Project,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Project {
+    /// Charter head, counts and unresolved charter conflicts. GET /api/project
+    Show,
+    /// Charter text and unresolved conflicts; `edit` saves a new version. GET /api/project
+    Charter {
+        #[command(subcommand)]
+        edit: Option<CharterEdit>,
+    },
+    /// Active standing rulings; `--all` adds retired ones. GET /api/project
+    Rulings {
+        /// Retired rulings too, with retirer and time.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Add or retire a standing ruling.
+    #[command(subcommand)]
+    Ruling(ProjectRuling),
+    /// Context pointers; `add` and `rm` change them. GET /api/project
+    Context {
+        #[command(subcommand)]
+        change: Option<ContextChange>,
+    },
+    /// Every project change, newest first. GET /api/project/history
+    History,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CharterEdit {
+    /// Save the file as the new charter version (human only). POST /api/project/commands
+    Edit {
+        /// Markdown file of the new text.
+        #[arg(long)]
+        file: PathBuf,
+        /// Rev the edit started from, as `pernix project charter` prints it; `none` when no
+        /// charter is saved yet.
+        #[arg(long, value_name = "rev|none")]
+        base: String,
+        /// Conflicting rev this save settles; repeatable.
+        #[arg(long, value_name = "rev", value_parser = de::<ProjectEventId>)]
+        resolves: Vec<ProjectEventId>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProjectRuling {
+    /// Record a ruling, quoted word for word (human or foreman). POST /api/project/commands
+    Add {
+        #[arg(
+            long,
+            conflicts_with = "quote_file",
+            required_unless_present = "quote_file"
+        )]
+        quote: Option<String>,
+        /// File holding the quote.
+        #[arg(long)]
+        quote_file: Option<PathBuf>,
+        /// Item the ruling was given on (source thread; else verbal).
+        #[arg(long)]
+        item: Option<String>,
+        /// When it was given, `YYYY-MM-DDTHH:MM:SSZ` (default: now).
+        #[arg(long, value_name = "utc")]
+        given: Option<String>,
+    },
+    /// Retire a ruling (human only). POST /api/project/commands
+    Retire {
+        #[arg(value_parser = de::<ProjectEventId>)]
+        id: ProjectEventId,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ContextChange {
+    /// Add a pointer: a repo path or a link, with one line on why (human or foreman).
+    /// POST /api/project/commands
+    Add {
+        #[arg(long, conflicts_with = "link", required_unless_present = "link")]
+        path: Option<String>,
+        #[arg(long)]
+        link: Option<String>,
+        #[arg(long)]
+        why: String,
+    },
+    /// Remove a pointer (human or foreman). POST /api/project/commands
+    Rm {
+        #[arg(value_parser = de::<ProjectEventId>)]
+        id: ProjectEventId,
+    },
 }
 
 pub fn coord(s: &str) -> Result<Coord, String> {

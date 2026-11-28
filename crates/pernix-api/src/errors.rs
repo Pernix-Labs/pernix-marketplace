@@ -85,7 +85,8 @@ fn store_status(code: &str) -> StatusCode {
         | "not-tampered"
         | "unclean"
         | "seal-source-missing"
-        | "restore-incomplete" => StatusCode::CONFLICT,
+        | "restore-incomplete"
+        | "stale-charter" => StatusCode::CONFLICT,
         "bad-login" => StatusCode::UNPROCESSABLE_ENTITY,
         "not-found" => StatusCode::NOT_FOUND,
         "too-large" | "frontmatter-too-large" => StatusCode::PAYLOAD_TOO_LARGE,
@@ -158,11 +159,14 @@ impl ApiError {
                     item,
                     path: path.and_then(std::path::Path::to_str).map(Into::into),
                 };
-                // R4.6: restore refusals carry their text (item-relative paths, next step).
+                // R4.6: restore refusals carry their text (item-relative paths, next step);
+                // a stale charter save names the current version (project-store D4).
                 msg = match code.as_str() {
-                    "not-tampered" | "unclean" | "seal-source-missing" | "restore-incomplete" => {
-                        e.to_string()
-                    }
+                    "not-tampered"
+                    | "unclean"
+                    | "seal-source-missing"
+                    | "restore-incomplete"
+                    | "stale-charter" => e.to_string(),
                     _ => code.clone(),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &msg)
@@ -388,6 +392,7 @@ mod tests {
             "unclean",
             "seal-source-missing",
             "restore-incomplete",
+            "stale-charter",
         ] {
             assert_eq!(store_status(c), StatusCode::CONFLICT, "{c}");
         }

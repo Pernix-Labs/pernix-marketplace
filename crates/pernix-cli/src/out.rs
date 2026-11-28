@@ -351,7 +351,7 @@ pub fn utc(t: Millis) -> String {
     )
 }
 
-fn actor(a: &ActorView<'_>) -> String {
+pub fn actor(a: &ActorView<'_>) -> String {
     match a {
         ActorView::Human => "human".into(),
         ActorView::System => "system".into(),

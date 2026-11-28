@@ -277,3 +277,32 @@ fn system_plain_shows_matrix_mode() {
         "{line}"
     );
 }
+
+/// project-store R11.4, D12: `--json system` carries the host, the Orca socket and the count of
+/// terminals holding an open assignment.
+#[test]
+fn system_json_new_fields() {
+    let mut d = Daemon::new("cli-system-host");
+    d.procs = Some(common::support::outside_peer());
+    one_repo(&d, "alice", &["a1"]);
+    d.host = Some("mac-studio".into());
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes dir");
+    let want = d.fake.user_data_dir().join("o.sock");
+    let t0 = Instant::now();
+    let v = loop {
+        let v = roundtrip!(
+            SystemStatus<'_>,
+            expect(&d, &fakes, &[], &["--json", "system"], 0)
+        );
+        if v["orca"]["socket"] == want.to_str().unwrap() || t0.elapsed() > Duration::from_secs(10) {
+            break v;
+        }
+        expect(&d, &fakes, &[], &["orca", "read-now"], 0);
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(v["daemon"]["host"], "mac-studio", "{v}");
+    assert_eq!(v["orca"]["socket"], want.to_str().unwrap(), "{v}");
+    assert_eq!(v["orca"]["terminalsWithItems"], 0, "{v}");
+}

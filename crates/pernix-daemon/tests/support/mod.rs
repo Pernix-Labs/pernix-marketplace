@@ -420,6 +420,8 @@ pub struct Daemon {
     /// `fake-gh` dir; its `GH_MARKER` must be absent on drop unless `allow_gh` was called.
     pub gh_dir: PathBuf,
     gh_allowed: bool,
+    /// `Opts::host`: `None` unless a test sets a machine name.
+    pub host: Option<Box<str>>,
     /// Last field: removed after the fake runtime and daemon are gone.
     pub scratch: Scratch,
 }
@@ -453,6 +455,7 @@ impl Daemon {
             github,
             gh_dir,
             gh_allowed: false,
+            host: None,
             scratch,
         }
     }
@@ -531,7 +534,7 @@ impl Daemon {
             ack_hook: self.ack_hook.clone(),
             starts_at_login: None,
             web: self.web,
-            host: None,
+            host: self.host.clone(),
         };
         assert_scratch_orca(&opts, &self.scratch.root);
         opts

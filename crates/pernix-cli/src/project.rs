@@ -1,0 +1,507 @@
+//! `pernix project` (project-store D9): reads of `GET /api/project` and `/api/project/history`,
+//! writes through `POST /api/project/commands`, each on `?project=<stored key>`.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use pernix_model::text::parse_idem_key;
+use pernix_model::wire::{
+    CharterView, Error, ErrorDetail, ProjectCommand, ProjectEventView, ProjectView, RulingView,
+    SystemStatus,
+};
+use pernix_model::{ProjectEventId, RulingSource};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::cli::{
+    CharterEdit, ContextChange, Global, Project, ProjectArgs, ProjectRuling as Ruling,
+};
+use crate::exit::Local;
+use crate::http::{self, Body, Head, Headers, Method};
+use crate::migrate::specs::parse_utc_seconds;
+use crate::out::{actor, utc};
+use crate::{Env, conn, out};
+
+pub fn run(
+    a: &ProjectArgs,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    match flow(a, global, env, out, err) {
+        Ok(()) => 0,
+        Err(code) => code,
+    }
+}
+
+fn flow(
+    a: &ProjectArgs,
+    global: &Global,
+    env: &Env,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    // Local inputs first: a bad flag or file sends nothing.
+    let cmd = command(&a.verb, err)?;
+    let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
+    let key = match &a.project {
+        Some(k) => k.clone(),
+        None => default_key(&d, err)?,
+    };
+    let query = format!("project={}", crate::build::pct(&key));
+    let Some(cmd) = cmd else {
+        let (path, all) = match a.verb {
+            Project::History => ("/api/project/history", false),
+            Project::Rulings { all } => ("/api/project", all),
+            _ => ("/api/project", false),
+        };
+        let retired = if all { "&retired=true" } else { "" };
+        let body = d.answer(
+            Method::Get,
+            &format!("{path}?{query}{retired}"),
+            &[],
+            None,
+            err,
+        )?;
+        return print_read(&a.verb, global.json, &body, out);
+    };
+    let k = idem_key(global).ok_or_else(|| {
+        let _ = writeln!(err, "no entropy for an idempotency key; pass --key");
+        Local::Local.code()
+    })?;
+    // shortcut: wire commands have no fallible serialize path.
+    let json = serde_json::to_vec(&cmd).unwrap_or_default();
+    let path = format!("/api/project/commands?{query}");
+    let body = d.answer(Method::Post, &path, &json, Some(&k), err)?;
+    if global.json {
+        return line(out, &String::from_utf8_lossy(&body));
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| internal(err))?;
+    line(out, v["summary"].as_str().unwrap_or("Saved."))
+}
+
+// ---- local inputs ----
+
+fn usage(err: &mut dyn Write, msg: &str) -> u8 {
+    let _ = writeln!(err, "{msg}");
+    Local::Usage.code()
+}
+
+/// UTF-8 file text; exit 5 when missing, unreadable or not UTF-8.
+fn read_text(p: &Path, err: &mut dyn Write) -> Result<Box<str>, u8> {
+    let local = |err: &mut dyn Write, e: &dyn std::fmt::Display| {
+        let _ = writeln!(err, "{}: {e}", p.display());
+        Local::Local.code()
+    };
+    let b = fs::read(p).map_err(|e| local(err, &e))?;
+    String::from_utf8(b)
+        .map(Into::into)
+        .map_err(|_| local(err, &"not UTF-8"))
+}
+
+/// The write body of a write verb; `None` for reads.
+fn command(verb: &Project, err: &mut dyn Write) -> Result<Option<ProjectCommand>, u8> {
+    Ok(Some(match verb {
+        Project::Charter {
+            edit:
+                Some(CharterEdit::Edit {
+                    file,
+                    base,
+                    resolves,
+                }),
+        } => {
+            let base = match base.as_str() {
+                "none" => None,
+                b => Some(ProjectEventId::parse(b).map_err(|_| {
+                    usage(err, "--base: expected a rev like pe_0123456789, or none")
+                })?),
+            };
+            ProjectCommand::SaveCharter {
+                base,
+                text: read_text(file, err)?,
+                resolves: (!resolves.is_empty()).then(|| resolves.clone().into()),
+            }
+        }
+        Project::Ruling(Ruling::Add {
+            quote,
+            quote_file,
+            item,
+            given,
+        }) => {
+            let quote = match (quote, quote_file) {
+                (Some(q), _) => q.as_str().into(),
+                (None, Some(f)) => read_text(f, err)?,
+                // clap requires one of the two.
+                (None, None) => return Err(usage(err, "--quote or --quote-file is required")),
+            };
+            let given = match given {
+                None => None,
+                Some(g) => Some(
+                    parse_utc_seconds(g)
+                        .ok_or_else(|| usage(err, "--given: expected YYYY-MM-DDTHH:MM:SSZ"))?,
+                ),
+            };
+            // D7: a ruling cited on an item came from its thread, else it was verbal.
+            let source = if item.is_some() {
+                RulingSource::Thread
+            } else {
+                RulingSource::Verbal
+            };
+            ProjectCommand::AddRuling {
+                quote,
+                given,
+                source: Some(source),
+                item: item.as_deref().map(Into::into),
+            }
+        }
+        Project::Ruling(Ruling::Retire { id }) => ProjectCommand::RetireRuling { id: *id },
+        Project::Context {
+            change: Some(ContextChange::Add { path, link, why }),
+        } => ProjectCommand::AddContext {
+            path: path.as_deref().map(Into::into),
+            link: link.as_deref().map(Into::into),
+            why: why.as_str().into(),
+        },
+        Project::Context {
+            change: Some(ContextChange::Rm { id }),
+        } => ProjectCommand::RemoveContext { id: *id },
+        _ => return Ok(None),
+    }))
+}
+
+fn idem_key(global: &Global) -> Option<Box<str>> {
+    if let Some(k) = &global.key {
+        return Some(k.as_str().into());
+    }
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).ok()?;
+    let k = format!("pj-{:016x}", u64::from_le_bytes(b));
+    parse_idem_key(&k).ok().map(|_| k.into())
+}
+
+// ---- daemon ----
+
+struct Daemon {
+    data: PathBuf,
+    listener: PathBuf,
+    token: [u8; 64],
+    timeout: Duration,
+    terminal: Option<Box<str>>,
+    agent: Option<Box<str>>,
+}
+
+impl Daemon {
+    fn open(global: &Global, env: &Env, err: &mut dyn Write) -> Option<Daemon> {
+        let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
+            let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
+            return None;
+        };
+        let listener = match conn::listener(&data) {
+            Ok(l) => l,
+            Err(e) => {
+                conn::unreachable(err, &data, &data.join("run").join("pipe"), &e);
+                return None;
+            }
+        };
+        let token = match conn::token(&data) {
+            Ok(t) => t,
+            Err(e) => {
+                conn::unreachable(err, &data, &listener, &e);
+                return None;
+            }
+        };
+        Some(Daemon {
+            data,
+            listener,
+            token,
+            timeout: Duration::from_secs(global.timeout),
+            terminal: crate::build::claim(env),
+            agent: crate::build::agent(env),
+        })
+    }
+
+    /// `/healthz` (protocol check, unless `health` is false), then one request.
+    fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: &[u8],
+        key: Option<&str>,
+        health: bool,
+        err: &mut dyn Write,
+    ) -> Result<(Head, Vec<u8>), Local> {
+        let mut c = conn::connect(&self.listener, self.timeout).map_err(|_| Local::Unreachable)?;
+        let _ = c.set_read_timeout(Some(self.timeout));
+        let h = Headers {
+            token: &self.token,
+            terminal: self.terminal.as_deref(),
+            agent: self.agent.as_deref(),
+            key,
+        };
+        if health && let Some(r) = http::healthz(&mut c, &h, err)? {
+            return Ok(r);
+        }
+        let b = if body.is_empty() {
+            Body::Empty
+        } else {
+            Body::Json(body)
+        };
+        let head = http::request(&mut c, method, path, &h, b)?;
+        let body = http::read_body(&mut c, &head)?;
+        Ok((head, body))
+    }
+
+    /// The 200 body; anything else printed with its exit code.
+    fn answer(
+        &self,
+        method: Method,
+        path: &str,
+        body: &[u8],
+        key: Option<&str>,
+        err: &mut dyn Write,
+    ) -> Result<Vec<u8>, u8> {
+        let (head, body) = self.call(method, path, body, key, true, err).map_err(|l| {
+            let code = self.lost(err, l);
+            if let Some(k) = key.filter(|_| l == Local::Unreachable) {
+                let _ = writeln!(err, "rerun with --key {k} to retry without a second write");
+            }
+            code
+        })?;
+        if head.status == 200 {
+            return Ok(body);
+        }
+        if !head.json {
+            let _ = writeln!(err, "internal: HTTP {} from pernixd", head.status);
+            return Err(Local::Internal.code());
+        }
+        if path.starts_with("/api/project") && no_route(&body) {
+            let _ = writeln!(
+                err,
+                "pernixd {} does not know pernix project; upgrade pernixd",
+                self.version()
+            );
+            return Err(crate::exit::code(pernix_model::wire::ErrorKind::NotFound));
+        }
+        Err(out::error(err, &body).unwrap_or_else(|l| {
+            let _ = writeln!(err, "internal: undecodable error body from pernixd");
+            l.code()
+        }))
+    }
+
+    /// The daemon's version from `/healthz`; `unknown` when it does not answer.
+    fn version(&self) -> String {
+        let v = self
+            .call(Method::Get, "/healthz", &[], None, false, &mut io::sink())
+            .ok()
+            .and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok());
+        v.as_ref()
+            .and_then(|v| v["version"].as_str())
+            .unwrap_or("unknown")
+            .to_owned()
+    }
+
+    fn lost(&self, err: &mut dyn Write, l: Local) -> u8 {
+        match l {
+            Local::Unreachable => {
+                conn::unreachable(err, &self.data, &self.listener, &io::Error::other("lost"));
+            }
+            Local::Protocol => {} // `healthz` printed the mismatch line
+            _ => {
+                let _ = writeln!(err, "internal: unexpected response from pernixd");
+            }
+        }
+        l.code()
+    }
+}
+
+/// `not-found` id `route`: a daemon older than the project routes (R12.2).
+fn no_route(body: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    Error::deserialize(&v).is_ok_and(|e| matches!(e.detail, ErrorDetail::NotFound { id: "route" }))
+}
+
+fn internal(err: &mut dyn Write) -> u8 {
+    let _ = writeln!(err, "internal: unexpected response from pernixd");
+    Local::Internal.code()
+}
+
+/// `RepoRow.project` of the open repo holding the current directory (D9).
+fn default_key(d: &Daemon, err: &mut dyn Write) -> Result<String, u8> {
+    let body = d.answer(Method::Get, "/api/system", &[], None, err)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| internal(err))?;
+    let sys = SystemStatus::deserialize(&v).map_err(|_| internal(err))?;
+    let cwd = std::env::current_dir().and_then(fs::canonicalize).ok();
+    let row = sys
+        .repos
+        .iter()
+        .filter_map(|r| Some((fs::canonicalize(r.path).ok()?, r)))
+        .filter(|(p, _)| cwd.as_ref().is_some_and(|c| c.starts_with(p)))
+        .max_by_key(|(p, _)| p.as_os_str().len());
+    match row {
+        None => Err(usage(
+            err,
+            "this directory is in no repo pernixd has open; pass --project <key>",
+        )),
+        Some((_, r)) => match r.project {
+            Some(p) => Ok(p.to_owned()),
+            None => Err(usage(
+                err,
+                "this repo has no project in Orca; pass --project <key>",
+            )),
+        },
+    }
+}
+
+// ---- output ----
+
+fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+    writeln!(out, "{s}").map_err(|_| Local::Local.code())
+}
+
+fn print_read(verb: &Project, json: bool, body: &[u8], out: &mut dyn Write) -> Result<(), u8> {
+    let bad = || Local::Internal.code();
+    let v: Value = serde_json::from_slice(body).map_err(|_| bad())?;
+    if let Project::History = verb {
+        if json {
+            return line(out, &String::from_utf8_lossy(body));
+        }
+        let rows = Vec::<ProjectEventView<'_>>::deserialize(&v).map_err(|_| bad())?;
+        let mut s = String::new();
+        for r in &rows {
+            let _ = writeln!(
+                s,
+                "{}  {}  {}  by {}",
+                utc(r.at),
+                out::name(&r.kind),
+                r.id,
+                actor(&r.by)
+            );
+        }
+        return write(out, &s);
+    }
+    let p = ProjectView::deserialize(&v).map_err(|_| bad())?;
+    let mut s = String::new();
+    match verb {
+        // The daemon's field order: re-encode the typed views, not the (key-sorted) `Value`.
+        Project::Rulings { .. } if json => return line(out, &to_json(&p.rulings)),
+        Project::Context { .. } if json => return line(out, &to_json(&p.context)),
+        _ if json => return line(out, &String::from_utf8_lossy(body)),
+        Project::Rulings { .. } => p.rulings.iter().for_each(|r| ruling(&mut s, r)),
+        Project::Context { .. } => {
+            for c in &p.context {
+                let (kind, target) = match (c.path, c.link) {
+                    (Some(p), _) => ("path", p),
+                    (None, l) => ("link", l.unwrap_or_default()),
+                };
+                let _ = writeln!(
+                    s,
+                    "{}  {kind} {target}  {}  by {} at {}",
+                    c.id,
+                    c.why,
+                    actor(&c.by),
+                    utc(c.at)
+                );
+            }
+        }
+        Project::Charter { .. } => {
+            if let Some(c) = &p.charter {
+                s.push_str(c.text);
+                if !c.text.ends_with('\n') {
+                    s.push('\n');
+                }
+            } else {
+                s.push_str("no charter saved\n");
+            }
+            conflicts(&mut s, &p);
+        }
+        _ => {
+            let _ = writeln!(s, "project {}  repos {}", p.project, p.repos);
+            match &p.charter {
+                None => s.push_str("charter none\n"),
+                Some(c) => {
+                    let _ = writeln!(s, "charter {}", saved(c));
+                    if let Some(head) = c.text.lines().find(|l| !l.trim().is_empty()) {
+                        let _ = writeln!(s, "  {head}");
+                    }
+                }
+            }
+            let _ = writeln!(
+                s,
+                "rulings {}  context {}",
+                p.rulings.len(),
+                p.context.len()
+            );
+            for r in &p.unreadable {
+                let _ = writeln!(s, "unreadable project data in {r}");
+            }
+            conflicts(&mut s, &p);
+        }
+    }
+    write(out, &s)
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> String {
+    // shortcut: wire views have no fallible serialize path.
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+fn write(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+    out.write_all(s.as_bytes()).map_err(|_| Local::Local.code())
+}
+
+/// `version <v> (<rev>) saved by <who> at <when>`.
+fn saved(c: &CharterView<'_>) -> String {
+    format!(
+        "version {} ({}) saved by {} at {}",
+        c.version,
+        c.rev,
+        actor(&c.by),
+        utc(c.at)
+    )
+}
+
+/// One line per unresolved conflict, then the command that settles them all (D4).
+fn conflicts(s: &mut String, p: &ProjectView<'_>) {
+    if p.conflicts.is_empty() {
+        return;
+    }
+    for c in &p.conflicts {
+        let _ = writeln!(s, "conflict: {} is not in the current charter", saved(c));
+    }
+    let base = p
+        .charter
+        .as_ref()
+        .map_or_else(|| "none".into(), |c| c.rev.to_string());
+    let _ = write!(s, "resolve: pernix project charter edit --base {base}");
+    for c in &p.conflicts {
+        let _ = write!(s, " --resolves {}", c.rev);
+    }
+    s.push_str(" --file <f>\n");
+}
+
+fn ruling(s: &mut String, r: &RulingView<'_>) {
+    let _ = write!(
+        s,
+        "{}  given {}  {}",
+        r.id,
+        utc(r.given),
+        out::name(&r.source)
+    );
+    if let Some(i) = r.item {
+        let _ = write!(s, "  item {i}");
+    }
+    let _ = write!(s, "  by {} at {}", actor(&r.by), utc(r.at));
+    if let (Some(by), Some(at)) = (&r.retired_by, r.retired_at) {
+        let _ = write!(s, "  retired by {} at {}", actor(by), utc(at));
+    }
+    s.push('\n');
+    for l in r.quote.lines() {
+        let _ = writeln!(s, "  {l}");
+    }
+}

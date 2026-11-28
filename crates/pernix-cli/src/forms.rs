@@ -50,6 +50,10 @@ pub const ACKS: (&str, &str) = ("POST", "/api/watch/acks");
 pub const DAEMON_STOP: (&str, &str) = ("POST", "/api/daemon/stop");
 pub const DAG: (&str, &str) = ("POST", "/api/items/{id}/dag");
 pub const DAG_SPEC: (&str, &str) = ("GET", "/api/items/{id}/dag/spec");
+pub const PROJECT: (&str, &str) = ("GET", "/api/project");
+pub const PROJECT_HISTORY: (&str, &str) = ("GET", "/api/project/history");
+pub const PROJECT_COMMANDS: (&str, &str) = ("POST", "/api/project/commands");
+pub const PROJECT_MIGRATE: (&str, &str) = ("POST", "/api/project/migrate");
 
 const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) -> Form {
     Form {
@@ -78,6 +82,17 @@ const fn g(words: &'static [&'static str], group: &'static str, tag: CmdTag) -> 
         route: Some(COMMANDS),
         tag: Some(tag),
         group: Some(group),
+        svc: false,
+    }
+}
+
+/// A `ProjectCommand` kind on the project commands route (D9).
+const fn p(words: &'static [&'static str], kind: &'static str) -> Form {
+    Form {
+        words,
+        route: Some(PROJECT_COMMANDS),
+        tag: None,
+        group: Some(kind),
         svc: false,
     }
 }
@@ -170,6 +185,24 @@ pub const FORMS: &[Form] = &[
     f(&["repo", "sync"], SYNC),
     // migrate R11.2: `Cmd::Migrate`, no `CmdTag` (its own route).
     f(&["migrate"], MIGRATE),
+    // project-store D10: the plan.md charter and rulings.
+    Form {
+        words: &["migrate"],
+        route: Some(PROJECT_MIGRATE),
+        tag: None,
+        group: Some("project"),
+        svc: false,
+    },
+    f(&["project", "show"], PROJECT),
+    f(&["project", "charter"], PROJECT),
+    f(&["project", "rulings"], PROJECT),
+    f(&["project", "context"], PROJECT),
+    f(&["project", "history"], PROJECT_HISTORY),
+    p(&["project", "charter", "edit"], "save-charter"),
+    p(&["project", "ruling", "add"], "add-ruling"),
+    p(&["project", "ruling", "retire"], "retire-ruling"),
+    p(&["project", "context", "add"], "add-context"),
+    p(&["project", "context", "rm"], "remove-context"),
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),
