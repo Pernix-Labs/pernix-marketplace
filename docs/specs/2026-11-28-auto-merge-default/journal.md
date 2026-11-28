@@ -37,3 +37,6 @@ run: run_73e16dd4950b
 - 2026-11-28T13:39:13Z note — coord 4 Files additions (C ruling): web/e2e/a11y.spec.ts (switch -> radio group), web/e2e/docs-lazy.spec.ts (Auto Approve trigger by role+name), web/src/form/page.test.tsx, web/src/client/http.test.ts, web/src/item/item.test.tsx
 - 2026-11-28T13:41:54Z verdict — coord 2 APPROVE
 - 2026-11-28T13:41:54Z note — coord 2 verify notes: workspace test 1952 pass; ts no_drift is cfg(feature=ts), run separately 4 pass; cargo fetched thiserror into ~/.cargo/registry for the ts feature (normal cargo cache write)
+- 2026-11-28T13:42:18Z note — coord 3 dispatched ctx_77fc41d74fb0 worktree spec-3
+- 2026-11-28T13:44:33Z note — coord 4 final caps = measured (entry 40892; /needs-you 47179, /project 48134, ProjectPage 7242, AssignTab 9490, NeedsPage 6287, FormPage 23635, approvals 3095, SystemPage 9947, /items/new|edit 64527, /system 50839); pre-existing flake drag.spec.ts:581 (3/20 on 0c3f82d, 20/20 on branch) for closeout
+- 2026-11-28T13:45:31Z note — main moved (#37 14c7713, foreman FOREMAN msg_8fba23508180 acked); trial merge: core.rs auto, conflict tests/ci.rs; coord 3 worker merges origin/main into its branch before its final gate
