@@ -1,0 +1,94 @@
+import type { Page } from "@playwright/test";
+import { autoMergeDefault, autoMergeHumanOnly, SPEC } from "./fake/fixtures";
+import type { CommandReply, Fake } from "./fake/server";
+import { collectErrors, expect, test as shared } from "./test";
+
+const test = shared.extend<{ allowed: RegExp[] }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument.
+  allowed: async ({}, use) => use([]),
+  page: async ({ context, allowed }, use) => {
+    const page = await context.newPage();
+    const errors = await collectErrors(page);
+    await use(page);
+    expect(
+      errors.filter((e) => !allowed.some((x) => x.test(e))),
+      "console errors, page errors or CSP violations",
+    ).toEqual([]);
+  },
+});
+
+const card = (page: Page) => page.getByRole("region", { name: "Auto Merge default" });
+const radio = (page: Page, name: "On" | "Off") =>
+  card(page).getByRole("radio", { name, exact: true });
+const puts = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/settings/auto-merge");
+const OFF_TEXT = "Spec items set to Use default wait for your merge grant.";
+
+async function open(page: Page, fake: Fake, path = "/system") {
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(path);
+}
+const putReplies = (fake: Fake, put: () => CommandReply) =>
+  fake.onAutoMergeDefault((m) => (m === "GET" ? { status: 200, body: autoMergeDefault } : put()));
+
+test("card: set On sends one PUT and shows the new default (R6.1)", async ({ fake, page }) => {
+  await open(page, fake);
+  await expect(card(page)).toContainText(OFF_TEXT);
+  await expect(radio(page, "Off")).toBeChecked();
+  await radio(page, "On").check();
+  await expect(card(page)).toContainText(
+    "Spec items set to Use default merge without waiting for you.",
+  );
+  await expect(card(page)).toContainText(/Changed .* in the web app/);
+  await expect(page.locator(".px-toasts")).toContainText("Auto Merge default set to On.");
+  expect(puts(fake).map((m) => m.body)).toEqual([{ on: true }]);
+});
+
+test("item set to Use default shows the new default after the card change and a resync (R6.3)", async ({
+  fake,
+  page,
+  context,
+}) => {
+  await open(page, fake, `/items/${SPEC}`);
+  const merge = page.locator(".px-approvals__anchor > button").nth(1);
+  await expect(merge).toHaveText("Use default (currently Off)");
+  const sys = await context.newPage();
+  await sys.goto("/system");
+  await radio(sys, "On").check();
+  await expect(card(sys)).toContainText("in the web app");
+  await sys.close();
+  fake.resync();
+  await expect(merge).toHaveText("Use default (currently On)");
+});
+
+test.describe(() => {
+  test.use({ allowed: [/status of 403 /] });
+  test("refusal: rule text and the old value kept (R6.2)", async ({ fake, page }) => {
+    putReplies(fake, () => autoMergeHumanOnly);
+    await open(page, fake);
+    await radio(page, "On").click();
+    await expect(card(page).getByRole("alert")).toHaveText("Only you may change Auto Merge.");
+    await expect(radio(page, "Off")).toBeChecked();
+    await expect(card(page)).toContainText(OFF_TEXT);
+  });
+});
+
+test("failure: toast and the old value kept (R6.2)", async ({ fake, page }) => {
+  putReplies(fake, () => "destroy");
+  await open(page, fake);
+  await radio(page, "On").click();
+  await expect(page.locator(".px-toasts")).toContainText(
+    "Couldn't set the Auto Merge default. Try again.",
+  );
+  await expect(radio(page, "Off")).toBeChecked();
+  await expect(card(page)).toContainText(OFF_TEXT);
+});
+
+test.describe(() => {
+  test.use({ allowed: [/status of 404 /] });
+  test("older daemon: 404 says to update pernixd", async ({ fake, page }) => {
+    fake.onAutoMergeDefault(() => ({ status: 404 }));
+    await open(page, fake);
+    await expect(card(page)).toContainText("Update pernixd to set the Auto Merge default");
+    await expect(card(page).getByRole("radio")).toHaveCount(0);
+  });
+});

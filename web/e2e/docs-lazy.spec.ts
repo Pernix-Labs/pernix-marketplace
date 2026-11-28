@@ -138,7 +138,10 @@ test.describe("gesture chunks", () => {
   test("Approvals loads only on a gesture at its trigger", async ({ fake, page }) => {
     const seen = loads(page, chunk("approvals"));
     await signIn(page, fake, ITEM);
-    const trigger = page.locator(".px-approvals__anchor button");
+    const trigger = page
+      .locator(".px-kv")
+      .filter({ has: page.locator("dt", { hasText: /^Auto Approve$/ }) })
+      .getByRole("button", { name: "None", exact: true });
     await expect(page.getByRole("heading", { name: "Spec docs", exact: true })).toBeVisible();
     await expect(trigger).toBeVisible();
     expect(seen).toEqual([]);

@@ -13,6 +13,7 @@ import { BottomSheet } from "../ui/BottomSheet";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Menu } from "../ui/Menu";
+import { Radio } from "../ui/Radio";
 import { toast } from "../ui/toasts";
 
 export const FAILED = "Couldn't save. Try again.";
@@ -122,6 +123,88 @@ export function AutoApprove({
           <Checkbox key={k} label={docLabel(k)} checked={on.has(k)} onChange={() => flip(k)} />
         ))}
       </div>
+    </BottomSheet>
+  );
+}
+
+type Merge = boolean | null;
+const MERGE: Record<string, Merge> = { on: true, off: false, default: null };
+const keyOf = (m: Merge) => (m === null ? "default" : m ? "on" : "off");
+
+export function mergeRows(view: ItemView): { value: string; label: string }[] {
+  const d = view.autoMergeSetting?.default;
+  return [
+    { value: "on", label: "On" },
+    { value: "off", label: "Off" },
+    {
+      value: "default",
+      label: d === undefined ? "Use default" : `Use default (currently ${d ? "On" : "Off"})`,
+    },
+  ];
+}
+
+export function AutoMerge({
+  view,
+  mobile,
+  opener,
+  closer,
+  onClose,
+}: {
+  view: ItemView;
+  mobile: boolean;
+  opener: RefObject<HTMLElement | null>;
+  closer: { current: (() => void) | null };
+  onClose(on?: Merge): void;
+}) {
+  const { writable } = useLive();
+  const own: Merge = view.autoMergeSetting ? view.autoMergeSetting.own : view.autoMerge;
+  const [pick, setPick] = useState(keyOf(own));
+  const cur = useRef<string | null>(null);
+  const changed = (k: string | null) => (k === null || k === keyOf(own) ? undefined : MERGE[k]);
+  // Menu re-runs its focus effect when onClose changes, so it gets one stable function.
+  const close = useRef(() => onClose(changed(cur.current))).current;
+  closer.current = () => onClose();
+  const rows = mergeRows(view);
+  if (!mobile)
+    return (
+      <Menu
+        label="Auto Merge"
+        opener={opener}
+        onClose={close}
+        groups={[
+          {
+            items: rows.map((r) => ({
+              label: r.label,
+              checked: r.value === keyOf(own),
+              onSelect: () => {
+                cur.current = r.value;
+              },
+            })),
+          },
+        ]}
+      />
+    );
+  return (
+    <BottomSheet
+      title="Auto Merge"
+      onClose={() => onClose()}
+      footer={[
+        <Button key="c" variant="secondary" size="touch" onClick={() => onClose()}>
+          Cancel
+        </Button>,
+        <Button
+          key="s"
+          variant="primary"
+          size="touch"
+          disabled={!writable}
+          title={writable ? undefined : RECONNECT}
+          onClick={() => onClose(changed(pick))}
+        >
+          Save
+        </Button>,
+      ]}
+    >
+      <Radio label="Auto Merge" options={rows} value={pick} onChange={setPick} />
     </BottomSheet>
   );
 }

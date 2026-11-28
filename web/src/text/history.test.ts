@@ -155,6 +155,14 @@ test("design strings (03 History)", () => {
 
 const ends = variants<EndReason>()("done", "dropped", "failed", "superseded");
 true satisfies Covers<EndReason, typeof ends>;
+test("auto-merge: on, off and Use default (R5.6)", () => {
+  expect(opText({ "auto-merge": { from: null, to: true } }, view)).toBe("Auto Merge on");
+  expect(opText({ "auto-merge": { from: true, to: false } }, view)).toBe("Auto Merge off");
+  expect(opText({ "auto-merge": { from: false, to: null } }, view)).toBe(
+    "Auto Merge set to Use default",
+  );
+});
+
 test("migrated approval names no approver", () => {
   const migrated: Approval = { ...approval, by: "system", via: "migrated" };
   expect(opText({ "doc-approved": { doc: "requirements", approval: migrated } }, view)).toBe(

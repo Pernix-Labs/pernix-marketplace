@@ -114,16 +114,17 @@ test("F6: errors mark Type, Stages and Auto Merge invalid; locks are aria-readon
       <SidePanels {...p} system={mixed} board={board} view={null} baseSkips={[]} depErrors={{}} />,
     );
   const tag = (re: RegExp) => html.match(re)?.[0] ?? "";
+  const merge = tag(/<div data-field="autoMerge"><fieldset class="px-radios"[^>]*>/);
   for (const t of [
     tag(/<fieldset class="px-radios"[^>]*>/),
     tag(/<fieldset class="px-form__checks"[^>]*>/),
-    tag(/<button[^>]*role="switch"[^>]*>/),
+    merge,
   ]) {
     expect(t).toContain('aria-invalid="true"');
     expect(t).not.toContain("disabled");
   }
   expect(tag(/<fieldset class="px-radios"[^>]*>/)).toContain('aria-readonly="true"');
-  expect(tag(/<button[^>]*role="switch"[^>]*>/)).toContain('aria-readonly="true"');
+  expect(merge).toContain('aria-readonly="true"');
   expect(count(html, 'type="checkbox"')).toBe(3);
   expect(html).not.toMatch(/type="checkbox"[^>]*disabled/);
   expect(count(html, 'type="checkbox" class="px-sr-only" aria-readonly="true"')).toBe(3);
@@ -153,8 +154,8 @@ describe("create", () => {
     expect(html).toContain("Approvals");
     expect(html).toContain("Only you change these");
     expect(html).toContain("Requirements, Design and Tasks: the foreman approves after reading.");
-    expect(html).toContain("The foreman asks you before it merges this item's PR.");
-    expect(html).toContain('role="switch"');
+    expect(html).toContain("Follows the Auto Merge default on the System page.");
+    expect(html).toMatch(/value="default" checked\/>Use default</);
   });
 
   test("prefill from the board filter", () => {
