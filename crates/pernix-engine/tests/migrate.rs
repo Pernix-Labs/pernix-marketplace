@@ -1226,7 +1226,9 @@ impl World {
         let mut out = Vec::new();
         let mut r = |s: &str| Arc::from(s);
         if history {
-            self.core.project_history(&key, &mut r, &mut out).unwrap();
+            self.core
+                .project_history(&key, None, 200, &mut r, &mut out)
+                .unwrap();
         } else {
             self.core
                 .project_view(&key, retired, &mut r, &mut out)

@@ -1,14 +1,19 @@
 //! Project routes (project-store D8): view, history, commands on both listeners, migrate on the
 //! CLI listener only. Every route takes the stored key as `?project=` (D1 "Key on the wire").
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::response::Response;
 use bytes::Bytes;
-use pernix_model::wire::{MigrateStatus, ProjectCommand, ProjectMigrateRequest, ProjectQuery};
-use pernix_model::{Action, ItemId};
+use pernix_model::text::parse_project_key;
+use pernix_model::wire::{
+    HISTORY_PAGE, HISTORY_PAGE_MAX, MigrateStatus, ProjectCommand, ProjectMigrateRequest,
+    ProjectQuery,
+};
+use pernix_model::{Action, ItemId, ProjectEventId};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -20,10 +25,42 @@ use crate::routes::{
 /// A charter belongs to no item: image routes of this id never resolve.
 const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 
-/// Absent or unparseable `project=` (or `retired=`) -> `bad-request` field `project` (D1).
-fn query(q: Result<Query<ProjectQuery>, QueryRejection>) -> Result<ProjectQuery, ApiError> {
-    q.map(|Query(q)| q)
-        .map_err(|_| ApiError::BadRequest("project"))
+type RawQuery = Result<Query<HashMap<String, String>>, QueryRejection>;
+
+/// `bad-request` naming the field: `project` when absent or unparseable (D1), else `retired`,
+/// `before` or `limit` (1-200) when that value is bad.
+fn query(q: RawQuery) -> Result<ProjectQuery, ApiError> {
+    let Query(m) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let field = |name: &'static str| m.get(name).map(String::as_str);
+    let bad = |name| move || ApiError::BadRequest(name);
+    let project = field("project")
+        .and_then(|v| parse_project_key(v).ok())
+        .ok_or_else(bad("project"))?;
+    let retired = field("retired")
+        .map(|v| match v {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        })
+        .map(|v| v.ok_or_else(bad("retired")))
+        .transpose()?;
+    let before = field("before")
+        .map(|v| ProjectEventId::parse(v).map_err(|_| bad("before")()))
+        .transpose()?;
+    let limit = field("limit")
+        .map(|v| {
+            v.parse()
+                .ok()
+                .filter(|n| (1..=HISTORY_PAGE_MAX).contains(n))
+                .ok_or_else(bad("limit"))
+        })
+        .transpose()?;
+    Ok(ProjectQuery {
+        project,
+        retired,
+        before,
+        limit,
+    })
 }
 
 /// Charter markdown through the item renderer and its sanitizer (R1.7).
@@ -37,7 +74,7 @@ pub async fn view(
     _g: Gate,
     State(c): State<Conn>,
     _who: Who,
-    q: Result<Query<ProjectQuery>, QueryRejection>,
+    q: RawQuery,
 ) -> Result<Response, ApiError> {
     let q = query(q)?;
     with_core(&c.app, move |core, cache| {
@@ -49,17 +86,24 @@ pub async fn view(
     .await
 }
 
-/// `GET /api/project/history?project=<key>`.
+/// `GET /api/project/history?project=<key>[&before=<event id>][&limit=<n>]`: newest first.
 pub async fn history(
     _g: Gate,
     State(c): State<Conn>,
     _who: Who,
-    q: Result<Query<ProjectQuery>, QueryRejection>,
+    q: RawQuery,
 ) -> Result<Response, ApiError> {
     let q = query(q)?;
     with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
-        core.project_history(&q.project, &mut charter_html(cache), &mut out)?;
+        let limit = q.limit.unwrap_or(HISTORY_PAGE) as usize;
+        core.project_history(
+            &q.project,
+            q.before,
+            limit,
+            &mut charter_html(cache),
+            &mut out,
+        )?;
         Ok(json(out))
     })
     .await
@@ -71,7 +115,7 @@ pub async fn commands(
     State(c): State<Conn>,
     who: Who,
     Idem(k): Idem,
-    q: Result<Query<ProjectQuery>, QueryRejection>,
+    q: RawQuery,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let q = query(q)?;
@@ -91,7 +135,7 @@ pub async fn migrate(
     _g: Gate,
     State(c): State<Conn>,
     who: Result<Who, ApiError>,
-    q: Result<Query<ProjectQuery>, QueryRejection>,
+    q: RawQuery,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     only(&c, Listener::Cli)?;

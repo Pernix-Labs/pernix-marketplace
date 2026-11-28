@@ -617,10 +617,13 @@ impl Core {
         Ok(())
     }
 
-    /// `GET /api/project/history` JSON into `out`: every event newest first (R4.3).
+    /// `GET /api/project/history` JSON into `out`: up to `limit` events newest first, after
+    /// event `before` when given (R4.3). An unknown `before` is `BadRequest("before")`.
     pub fn project_history(
         &self,
         key: &ProjectKey,
+        before: Option<ProjectEventId>,
+        limit: usize,
         render: &mut dyn FnMut(&str) -> Arc<str>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
@@ -628,15 +631,32 @@ impl Core {
             return Err(CoreError::NoEntry("project"));
         }
         let fold = rules::fold(all(&self.projects), key);
-        let html = rendered(fold.history.iter().copied(), render);
+        let start = match before {
+            None => 0,
+            Some(b) => {
+                let at = fold.history.iter().position(|e| e.id == b);
+                at.ok_or(CoreError::BadRequest("before"))? + 1
+            }
+        };
+        let page: Vec<&ProjectEvent> = fold
+            .history
+            .iter()
+            .skip(start)
+            .take(limit)
+            .copied()
+            .collect();
         let by_id: HashMap<ProjectEventId, &ProjectEvent> =
             fold.history.iter().map(|e| (e.id, *e)).collect();
+        let bases = page.iter().filter_map(|e| match &e.op {
+            ProjectOp::Charter { base: Some(b), .. } => by_id.get(b).copied(),
+            _ => None,
+        });
+        let html = rendered(page.iter().copied().chain(bases), render);
         let rulings: HashMap<ProjectEventId, &RulingState<'_>> =
             fold.rulings.iter().map(|r| (r.ev.id, r)).collect();
         let ruling = |id| rulings.get(&id).and_then(|r| ruling_view(r));
         let context = |id| by_id.get(&id).and_then(|e| context_view(e));
-        let rows: Vec<ProjectEventView<'_>> = fold
-            .history
+        let rows: Vec<ProjectEventView<'_>> = page
             .iter()
             .map(|e| {
                 let mut v = ProjectEventView {

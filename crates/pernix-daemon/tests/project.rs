@@ -95,7 +95,9 @@ async fn project_key_is_stored_name() {
         (v["project"].clone(), v["repos"].clone()),
         (json!(KEY), json!(1))
     );
-    let v = ok(&h.get(&format!("/api/project?project={KEY}&retired=true")).await);
+    let v = ok(&h
+        .get(&format!("/api/project?project={KEY}&retired=true"))
+        .await);
     assert_eq!(v["project"], KEY);
     for path in ["/api/project", "/api/project/history"] {
         let e = err(&h.get(&format!("{path}?project={ID}")).await, 404);
@@ -184,4 +186,27 @@ async fn project_frame_never_reaches_watch() {
             >= 2,
         "{frames:?}"
     );
+}
+
+/// F14, F5: a bad `retired`, `before` or `limit` names that field; `limit` is 1-200.
+#[tokio::test(flavor = "current_thread")]
+async fn retired_bad_value_names_retired() {
+    let (d, session) = world("proj-query").await;
+    let h = human(&d, &session);
+    for (path, q, field) in [
+        ("/api/project", "&retired=1", "retired"),
+        ("/api/project/history", "&before=x", "before"),
+        ("/api/project/history", "&before=pe_00000000ff", "before"),
+        ("/api/project/history", "&limit=0", "limit"),
+        ("/api/project/history", "&limit=201", "limit"),
+        ("/api/project/history", "&limit=a", "limit"),
+    ] {
+        let e = err(&h.get(&format!("{path}?project={KEY}{q}")).await, 400);
+        assert_eq!(e["detail"]["bad-request"]["field"], field, "{path}{q}");
+    }
+    for q in ["&limit=1", "&limit=200"] {
+        ok(&h
+            .get(&format!("/api/project/history?project={KEY}{q}"))
+            .await);
+    }
 }

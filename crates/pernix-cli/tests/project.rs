@@ -578,3 +578,57 @@ fn older_daemon_project_verb_line() {
         assert!(o.stdout.is_empty());
     }
 }
+
+/// F5: `history` reads every page (the CLI asks 20 rows a page) and prints all rows, newest first.
+#[test]
+fn history_cli_reads_all_pages() {
+    let (d, fakes, _) = world("cli-proj-pages");
+    for i in 0..45 {
+        let q = format!("r{i}");
+        expect(
+            &d,
+            &fakes,
+            &[],
+            &p(&["project", "ruling", "add", "--quote", &q]),
+            0,
+        );
+    }
+    let out = expect(&d, &fakes, &[], &p(&["--json", "project", "history"]), 0);
+    let rows: Value = serde_json::from_str(&out).expect("json");
+    let rows = rows.as_array().expect("rows");
+    assert_eq!(rows.len(), 45);
+    let mut ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().expect("id")).collect();
+    let at: Vec<i64> = rows.iter().map(|r| r["at"].as_i64().expect("at")).collect();
+    assert!(at.windows(2).all(|w| w[0] >= w[1]), "{at:?}");
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 45);
+    let text = expect(&d, &fakes, &[], &p(&["project", "history"]), 0);
+    assert_eq!(text.lines().count(), 45, "{text}");
+}
+
+/// F5: 50 saves of a 64 KiB charter stay readable through `history --json`.
+#[test]
+fn history_reply_size_linear_in_text() {
+    let (d, fakes, _) = world("cli-proj-size");
+    let mut base = "none".to_owned();
+    for i in 0..50 {
+        let mut text = format!("v{i:02}\n");
+        text.push_str(&"x".repeat(65536 - text.len()));
+        let f = file(&d, "charter.md", &text);
+        let out = expect(
+            &d,
+            &fakes,
+            &[],
+            &p(&[
+                "--json", "project", "charter", "edit", "--file", &f, "--base", &base,
+            ]),
+            0,
+        );
+        let v: Value = serde_json::from_str(&out).expect("json");
+        base = v["id"].as_str().expect("id").to_owned();
+    }
+    let out = expect(&d, &fakes, &[], &p(&["--json", "project", "history"]), 0);
+    let rows: Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(rows.as_array().expect("rows").len(), 50);
+}

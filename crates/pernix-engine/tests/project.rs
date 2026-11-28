@@ -182,10 +182,18 @@ fn v(core: &Core) -> Value {
 }
 
 fn history(core: &Core, key: &str) -> Value {
+    page(core, key, None, 200).unwrap()
+}
+
+fn page(
+    core: &Core,
+    key: &str,
+    before: Option<ProjectEventId>,
+    limit: usize,
+) -> Result<Value, CoreError> {
     let mut out = Vec::new();
-    core.project_history(&pk(key), &mut render(), &mut out)
-        .unwrap();
-    serde_json::from_slice(&out).unwrap()
+    core.project_history(&pk(key), before, limit, &mut render(), &mut out)?;
+    Ok(serde_json::from_slice(&out).unwrap())
 }
 
 fn kinds(h: &Value) -> Vec<&str> {
@@ -730,7 +738,7 @@ fn unknown_key_not_found_stored_key_readable() {
     }
     let mut out = Vec::new();
     let e = core
-        .project_history(&pk("nope"), &mut render(), &mut out)
+        .project_history(&pk("nope"), None, 50, &mut render(), &mut out)
         .unwrap_err();
     assert!(matches!(e, CoreError::NoEntry("project")), "{e:?}");
     h(&mut core, "r1", ruling("kept"));
@@ -1357,4 +1365,36 @@ fn added_repo_repair_is_one_append() {
     let t = std::fs::read_to_string(&trace).unwrap();
     let n = t.lines().filter(|l| l.contains("git update-index")).count();
     assert_eq!(n, 1, "{t}");
+}
+
+/// F5: history pages newest first; `before` starts after that event; an unknown cursor is a
+/// bad request.
+#[test]
+fn history_pages_newest_first_before_cursor() {
+    let env = Env::new();
+    let mut core = one(&env);
+    for i in 0..7 {
+        h(&mut core, &format!("k{i}"), ruling(&format!("r{i}")));
+        env.tick();
+    }
+    let all = history(&core, "proj");
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 7);
+    let mut got = Vec::new();
+    let mut before = None;
+    let mut sizes = Vec::new();
+    loop {
+        let p = page(&core, "proj", before, 3).unwrap();
+        let rows = p.as_array().unwrap().clone();
+        sizes.push(rows.len());
+        before = rows.last().map(|r| rev(&r["id"]));
+        got.extend(rows.iter().cloned());
+        if rows.len() < 3 {
+            break;
+        }
+    }
+    assert_eq!(sizes, [3, 3, 1]);
+    assert_eq!(&got, all);
+    let e = page(&core, "proj", Some(ProjectEventId::from_raw([9; 5])), 3).unwrap_err();
+    assert!(matches!(e, CoreError::BadRequest("before")), "{e:?}");
 }

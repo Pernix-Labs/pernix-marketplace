@@ -1990,12 +1990,20 @@ pub enum MigrateStatus {
 
 // ---- project store (project-store D8) ----
 
-/// `?project=<key>[&retired=true]` of the project routes. CLI and api only, no `ts`.
+/// `?project=<key>[&retired=true][&before=<event id>][&limit=<n>]` of the project routes.
+/// `before` and `limit` page `GET /api/project/history`. CLI and api only, no `ts`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectQuery {
     pub project: ProjectKey,
     pub retired: Option<bool>,
+    pub before: Option<ProjectEventId>,
+    pub limit: Option<u32>,
 }
+
+/// History rows per page when `limit` is absent.
+pub const HISTORY_PAGE: u32 = 50;
+/// Largest `limit` of `GET /api/project/history`.
+pub const HISTORY_PAGE_MAX: u32 = 200;
 
 /// `GET /api/project`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

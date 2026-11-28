@@ -54,11 +54,12 @@ fn flow(
     };
     let query = format!("project={}", crate::build::pct(&key));
     let Some(cmd) = cmd else {
-        let (path, all) = match a.verb {
-            Project::History => ("/api/project/history", false),
-            Project::Rulings { all } => ("/api/project", all),
-            _ => ("/api/project", false),
-        };
+        if let Project::History = a.verb {
+            let body = history(&d, &query, err)?;
+            return print_read(&a.verb, global.json, &body, out);
+        }
+        let all = matches!(a.verb, Project::Rulings { all: true });
+        let path = "/api/project";
         let retired = if all { "&retired=true" } else { "" };
         let body = d.answer(
             Method::Get,
@@ -82,6 +83,39 @@ fn flow(
     }
     let v: Value = serde_json::from_slice(&body).map_err(|_| internal(err))?;
     line(out, v["summary"].as_str().unwrap_or("Saved."))
+}
+
+/// History rows a page. A charter row carries two texts and their HTML (4 x 64 KiB at most),
+/// so 20 rows stay well under the CLI's reply cap.
+const PAGE: usize = 20;
+
+/// Every history page newest first, joined into one JSON array (F5).
+fn history(d: &Daemon, query: &str, err: &mut dyn Write) -> Result<Vec<u8>, u8> {
+    let mut all = b"[".to_vec();
+    let mut before = String::new();
+    loop {
+        let path = format!("/api/project/history?{query}&limit={PAGE}{before}");
+        let body = d.answer(Method::Get, &path, &[], None, err)?;
+        // Through `Value`: rows borrow strings, and escaped text cannot borrow from the bytes.
+        let v: Value = serde_json::from_slice(&body).map_err(|_| internal(err))?;
+        let rows = Vec::<ProjectEventView<'_>>::deserialize(&v).map_err(|_| internal(err))?;
+        // The daemon's bytes, not a re-encode: `[` and `]` dropped, rows joined by `,`.
+        if let Some(inner) = body
+            .get(1..body.len().saturating_sub(1))
+            .filter(|b| !b.is_empty())
+        {
+            if all.len() > 1 {
+                all.push(b',');
+            }
+            all.extend_from_slice(inner);
+        }
+        match rows.last() {
+            Some(last) if rows.len() == PAGE => before = format!("&before={}", last.id),
+            _ => break,
+        }
+    }
+    all.push(b']');
+    Ok(all)
 }
 
 // ---- local inputs ----
