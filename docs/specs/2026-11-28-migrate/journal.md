@@ -90,3 +90,7 @@ run: run_4e43f4142d17
 - 2026-11-28T05:06:23Z note — fix verification of 3bff0b3 dispatched (task task_7a3bd09075d2)
 - 2026-11-28T05:10:24Z note — fix verification 3bff0b3 APPROVE (edge left: interrupted no-remote run can dangle a superseded link)
 - 2026-11-28T05:10:41Z note — evidence slot granted (msg_fc75b1b32846): Linux mandatory, include web job, stop under 8 GiB
+- 2026-11-28T05:11:14Z note — CI evidence worker dispatched (task task_000fdcabccc2) at 0cffdd5
+- 2026-11-28T05:11:56Z note — FOREMAN rule msg_10413c6309e8 acked and relayed to evidence worker: no writes outside worktree and mktemp scratch; no corepack or Library caches
+- 2026-11-28T06:04:35Z note — evidence in progress: macOS cargo/web/embed done; Windows cross-clippy fails 9 errors (std::os::unix symlink use in crates/pernix-cli/tests/migrate.rs and crates/pernix-engine/tests/migrate.rs without cfg(unix)); Linux running
+- 2026-11-28T06:13:43Z note — evidence at 0cffdd5 committed aee0764: macOS cargo 362 suites 4150 passed, Linux 362/4153, web 2011, check 285+1 skipped, all 0 failed; Windows cross-clippy red (E1: unix-only test APIs without cfg(unix)); E2 native pnpm 12.18.0 used read-only
