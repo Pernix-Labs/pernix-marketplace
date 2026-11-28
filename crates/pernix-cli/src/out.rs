@@ -7,10 +7,11 @@ use std::io::{self, Write};
 
 use pernix_model::error::PreFailure;
 use pernix_model::wire::{
-    ActorView, AgentMatrixView, Applied, AssigneeView, Board, Error, ErrorDetail, EventDetail,
-    Health, InProgressView, ItemPath, ItemView, LoginBound, MatrixSource, MoveVerdictView, Notes,
-    OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, Restored, Revoked, SealChanges,
-    SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    ActorView, AgentMatrixView, Applied, AssigneeView, AutoMergeDefault, Board, Error, ErrorDetail,
+    EventDetail, Health, InProgressView, ItemPath, ItemView, LoginBound, MatrixSource,
+    MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, Restored,
+    Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
+    ThreadStateView, VerifyReason,
 };
 use pernix_model::{Channel, Effort, FlagSet, ItemId, Millis, Op, RuleError};
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,8 @@ pub enum Shape {
     Start(ItemId),
     /// `limit`, `limit set`: `in-progress: <count>/<limit>`.
     Limit,
+    /// `settings auto-merge`: `Auto Merge default: <on|off> (changed <time> ...)`.
+    AutoMergeDefault,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
     Move(ItemId),
     Other,
@@ -139,6 +142,19 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         Shape::Limit => {
             let l: InProgressView = decode(&v)?;
             w(writeln!(out, "in-progress: {}/{}", l.count, l.limit))
+        }
+        Shape::AutoMergeDefault => {
+            let d: AutoMergeDefault = decode(&v)?;
+            let mut s = format!("Auto Merge default: {}", if d.on { "on" } else { "off" });
+            if let Some(at) = d.changed_at {
+                let via = match d.changed_by {
+                    Some(Channel::Ui) => " in the web app",
+                    Some(Channel::CliHuman) => " from the CLI",
+                    _ => "",
+                };
+                let _ = write!(s, " (changed {}{via})", utc(at));
+            }
+            w(writeln!(out, "{s}"))
         }
         Shape::Other => other(out, &v),
     }

@@ -1,0 +1,364 @@
+//! `GET` / `PUT /api/settings/auto-merge` (auto-merge-default C5, R2.3, R2.4) and a default
+//! change on a running daemon (R3.5, D10): unset items rederive, nothing is written to items,
+//! UI streams get `resync`, CLI watch streams get nothing (NG5).
+
+mod support;
+
+use std::sync::{Arc, Mutex};
+
+use pernix_engine::model::text::{
+    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+    parse_repo_key, parse_task_id,
+};
+use pernix_engine::model::wire::{CoordResult, DagOp, DagRecord, MaterializePlan};
+use pernix_engine::model::{
+    Actor, AgentActor, Channel, Command, CreateItem, DocKind, GitSha, ItemId, ItemType, MediaType,
+    Status, Via, parse_coord,
+};
+use pernix_engine::{Clock as _, Core};
+use serde_json::{Value, json};
+use support::world::*;
+use support::{Client, Daemon, Reply};
+
+const A: &str = "a1";
+const TASKS: &str =
+    "# Tasks\n\n- [ ] 1 Only\n  - Agent: claude\n  - Verify: none\n  - Files: a.rs\n";
+
+fn world(tag: &str) -> (Daemon, String) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    one_repo(&d, "alice", &[A]);
+    let session = seed_session(&d);
+    d.start();
+    (d, session)
+}
+
+async fn put(c: &Client, body: &Value) -> Reply {
+    c.put_json("/api/settings/auto-merge", body).await
+}
+
+async fn get(c: &Client) -> Value {
+    ok(&c.get("/api/settings/auto-merge").await)
+}
+
+/// R2.3, R2.4, D11: every actor reads; H sets from the UI and the CLI with the channel
+/// stamped; an agent is refused `HumanOnly { action: SetAutoMerge }`; a body other than
+/// `{"on": bool}` is `BadRequest("on")`; refusals change nothing.
+#[tokio::test(flavor = "current_thread")]
+async fn auto_merge_default_route_actors_and_body() {
+    let (d, session) = world("amd-route");
+    let (ui, cli, ag) = (human(&d, &session), d.cli(), agent(&d, A));
+    for c in [&ui, &cli, &ag] {
+        assert_eq!(get(c).await, json!({"on": false}));
+    }
+    let now = d.clock.now().0;
+    let set = ok(&put(&ui, &json!({"on": true})).await);
+    assert_eq!(
+        set,
+        json!({"on": true, "changedAt": now, "changedBy": "ui"})
+    );
+    let set = ok(&put(&cli, &json!({"on": false})).await);
+    assert_eq!(set["changedBy"], "cli-human", "{set}");
+    assert_eq!(get(&ag).await, set);
+
+    let e = err(&put(&ag, &json!({"on": true})).await, 403);
+    assert_eq!(e["kind"], "rule", "{e}");
+    assert_eq!(
+        e["detail"]["rule"]["human-only"]["action"], "set-auto-merge",
+        "{e}"
+    );
+    for bad in [
+        json!({"on": "yes"}),
+        json!({}),
+        json!({"on": true, "x": 1}),
+        Value::Null,
+        json!({"on": null}),
+    ] {
+        let e = err(&put(&ui, &bad).await, 400);
+        assert_eq!(e["kind"], "bad-request", "{bad}: {e}");
+        assert_eq!(e["detail"]["bad-request"]["field"], "on", "{bad}: {e}");
+    }
+    assert_eq!(get(&ui).await, set, "refusals changed nothing");
+}
+
+fn render() -> impl FnMut(&str, ItemId) -> Arc<str> {
+    |s: &str, _| Arc::from(s)
+}
+
+fn assignee() -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle(&handle(A)).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: false,
+    })
+}
+
+fn foreman() -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle(&handle("f0")).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: parse_model_name("opus-5").unwrap(),
+        foreman: true,
+    })
+}
+
+fn run(c: &mut Core, id: ItemId, k: &str, kind: Value, actor: &Actor) {
+    let ch = match actor {
+        Actor::Human => Channel::Ui,
+        Actor::System => Channel::System,
+        Actor::Agent(_) => Channel::CliTerminal,
+    };
+    let cmd = Command {
+        key: parse_idem_key(k).unwrap(),
+        kind: serde_json::from_value(kind).unwrap(),
+    };
+    c.command(id, cmd, actor, ch, &mut render(), &mut Vec::new())
+        .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+}
+
+fn mv(to: &str, pr: Option<u32>) -> Value {
+    json!({"kind": "move", "to": to, "reason": null, "quote": null, "supersededBy": null, "pr": pr})
+}
+
+/// A Spec item with own value `own` taken through real commands to PR #7: docs approved, DAG
+/// complete, CI green, verdict approved, no merge grant.
+fn pr_ready(c: &mut Core, k: &str, own: Option<bool>) -> ItemId {
+    let new = CreateItem {
+        ty: ItemType::Spec,
+        status: Status::Draft,
+        title: k.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: own,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    let key = |s: &str| format!("{k}-{s}");
+    let id = c
+        .create(
+            new,
+            parse_idem_key(&key("c")).unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+    let h = Actor::Human;
+    let steps = [
+        json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        json!({"kind": "set-skips", "skips": ["code-review", "qa"], "reason": "test"}),
+        mv("planned", None),
+        json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+            "dispatch": "ctx_00000000000a", "task": "task_00000000000a", "worktree": "/wt/a1",
+            "actor": actor(A)}}}),
+    ];
+    for (n, s) in steps.into_iter().enumerate() {
+        run(c, id, &key(&format!("s{n}")), s, &h);
+    }
+    for (n, (doc, text)) in [
+        (DocKind::Requirements, "# R\n"),
+        (DocKind::Design, "# D\n"),
+        (DocKind::Tasks, TASKS),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let s = c.stage(id, text.as_bytes(), &MediaType::Markdown).unwrap();
+        let file = json!({"name": "doc.md", "media": MediaType::Markdown, "size": s.size,
+            "hash": s.hash, "lines": s.lines});
+        let doc = serde_json::to_value(doc).unwrap();
+        run(
+            c,
+            id,
+            &key(&format!("u{n}")),
+            json!({"kind": "upload-doc", "doc": doc, "file": file}),
+            &h,
+        );
+        run(
+            c,
+            id,
+            &key(&format!("b{n}")),
+            json!({"kind": "submit-doc", "doc": doc}),
+            &h,
+        );
+        let approve = json!({"kind": "approve-doc", "doc": doc, "hash": s.hash,
+            "via": Via::Ui, "quote": null});
+        run(c, id, &key(&format!("a{n}")), approve, &h);
+    }
+    run(c, id, &key("ip"), mv("in-progress", None), &h);
+    let ag = assignee();
+    let mut out = Vec::new();
+    let op = DagOp::Materialize { dry_run: false };
+    c.dag_check(
+        id,
+        parse_idem_key(&key("mc")).unwrap(),
+        op,
+        &ag,
+        &mut render(),
+        &mut out,
+    )
+    .unwrap();
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    let plan: MaterializePlan = serde_json::from_value(v["plan"].clone()).unwrap();
+    let rec = DagRecord::Materialize {
+        results: plan
+            .coords
+            .iter()
+            .map(|pc| CoordResult {
+                coord: pc.coord,
+                action: pernix_engine::model::wire::CoordAction::Create,
+                task: Some(parse_task_id("task_000000000001").unwrap()),
+                deps: Box::new([]),
+                blocked: None,
+            })
+            .collect(),
+        orphans: Vec::new(),
+        failed: None,
+        interrupted: false,
+    };
+    let lease = plan.lease.unwrap();
+    let rk = parse_idem_key(&key("mr")).unwrap();
+    c.dag_record(id, rk, &lease, rec, &ag, &mut render(), &mut Vec::new())
+        .unwrap();
+    let head = GitSha::parse(&"01".repeat(20)).unwrap();
+    let op = DagOp::ImplDone {
+        coord: parse_coord("1").unwrap(),
+        sha: head,
+        note: None,
+    };
+    c.dag_check(
+        id,
+        parse_idem_key(&key("ic")).unwrap(),
+        op,
+        &ag,
+        &mut render(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    run(
+        c,
+        id,
+        &key("br"),
+        json!({"kind": "record-branch", "branch": "feat/x"}),
+        &ag,
+    );
+    run(
+        c,
+        id,
+        &key("pu"),
+        json!({"kind": "record-push", "sha": head}),
+        &ag,
+    );
+    run(c, id, &key("pr"), mv("pr", Some(7)), &ag);
+    let ci = json!({"kind": "record-ci", "head": head, "ci": "green"});
+    run(c, id, &key("ci"), ci, &Actor::System);
+    let verdict = json!({"kind": "record-verdict", "verdict": "approved"});
+    run(c, id, &key("vd"), verdict, &foreman());
+    id
+}
+
+fn merge_flag(v: &Value) -> bool {
+    v["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["reason"] == "merge-permission")
+}
+
+fn files(d: &Daemon, id: ItemId) -> Vec<(String, Vec<u8>)> {
+    let dir = find_dir(&d.scratch.root, &id.to_string()).expect("item dir");
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let p = e.unwrap().path();
+            let b = std::fs::read(&p).unwrap_or_default();
+            (p.file_name().unwrap().to_string_lossy().into_owned(), b)
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// `GET /api/events?board=set&drain=1` as terminal `A`, acked: the item event frames.
+async fn watch_drain(d: &Daemon) -> Vec<Value> {
+    let r = agent(d, A).get("/api/events?board=set&drain=1").await;
+    assert_eq!(r.status, 200, "{}", text(&r));
+    let body = String::from_utf8(r.body.to_vec()).unwrap();
+    let frames: Vec<(String, Value)> = body
+        .split("\n\n")
+        .filter(|f| !f.trim().is_empty() && !f.starts_with(':'))
+        .map(parse_frame)
+        .collect();
+    let watch = frames
+        .iter()
+        .find(|f| f.0 == "hello")
+        .map(|f| f.1["watch"].clone())
+        .expect("hello");
+    let events: Vec<Value> = frames
+        .into_iter()
+        .filter(|f| f.1.get("id").is_some_and(|i| i.get("item").is_some()))
+        .map(|f| f.1)
+        .collect();
+    let ids: Vec<&Value> = events.iter().map(|e| &e["id"]).collect();
+    let r = agent(d, A)
+        .post_json(
+            "/api/watch/acks",
+            &json!({"watch": watch, "events": ids, "caughtUp": true}),
+        )
+        .await;
+    assert_eq!(r.status, 204, "{}", text(&r));
+    events
+}
+
+/// R3.5, D10, NG5: a default change flips `autoMerge` and the MergePermission flag of unset
+/// items only, writes no item file, sends `resync` on UI streams and no CLI watch line.
+#[tokio::test(flavor = "current_thread")]
+async fn default_change_rederives_and_resyncs_ui_only() {
+    let (d, session) = world("amd-live");
+    let h = human(&d, &session);
+    let core: Arc<Mutex<Core>> = d.running.as_ref().unwrap().core().unwrap();
+    let (unset, off) = {
+        let mut c = core.lock().unwrap();
+        (
+            pr_ready(&mut c, "u", None),
+            pr_ready(&mut c, "o", Some(false)),
+        )
+    };
+    for id in [unset, off] {
+        let v = item(&h, &id.to_string()).await;
+        assert_eq!(v["status"], "pr");
+        assert_eq!(v["autoMerge"], false);
+        assert!(merge_flag(&v), "{}", v["flags"]);
+    }
+    watch_drain(&d).await;
+    let before = (files(&d, unset), files(&d, off));
+    let mut ui = Sse::open(&d, &session, None).await;
+    assert_eq!(ui.event(SHORT).await.expect("resync").0, "resync");
+    assert!(ui.drain(SHORT).await.is_empty());
+
+    ok(&put(&h, &json!({"on": true})).await);
+    let v = item(&h, &unset.to_string()).await;
+    assert_eq!(v["autoMerge"], true);
+    assert!(!merge_flag(&v), "{}", v["flags"]);
+    let v = item(&h, &off.to_string()).await;
+    assert_eq!(v["autoMerge"], false);
+    assert!(merge_flag(&v), "own Off keeps the flag: {}", v["flags"]);
+    assert_eq!((files(&d, unset), files(&d, off)), before, "no item write");
+    let frames = ui.drain(SHORT).await;
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    assert_eq!(frames[0].0, "resync");
+    assert_eq!(watch_drain(&d).await, Vec::<Value>::new(), "no watch line");
+
+    ok(&put(&h, &json!({"on": false})).await);
+    assert!(merge_flag(&item(&h, &unset.to_string()).await));
+}

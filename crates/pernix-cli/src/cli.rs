@@ -192,6 +192,9 @@ pub enum Cmd {
     Agents,
     /// In-progress item limit and count. GET /api/limit
     Limit(LimitArgs),
+    /// Daemon settings.
+    #[command(subcommand)]
+    Settings(Settings),
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -372,6 +375,16 @@ pub struct LimitArgs {
 pub enum LimitSet {
     /// Set the limit (human or foreman), 1-99. PUT /api/limit
     Set { n: u16 },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Settings {
+    /// Auto Merge default of Spec items set to Use default; on or off sets it (human only).
+    /// GET|PUT /api/settings/auto-merge
+    AutoMerge {
+        #[arg(value_parser = on_off)]
+        on: Option<bool>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

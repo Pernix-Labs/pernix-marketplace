@@ -13,8 +13,8 @@ use pernix_model::text::{
     check_reason, check_title, check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest, SetLimit,
-    StartFlowRequest, StartPhase, StartReceipt,
+    LoginRequest, LoginsRequest, MarkRead, PushPolicyRequest, RenderRequest, RepoRequest,
+    SetAutoMergeDefault, SetLimit, StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CaseReview, CommandKind,
@@ -257,6 +257,18 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 )),
             }
             p.shape = Shape::Limit;
+        }
+        Cmd::Settings(cli::Settings::AutoMerge { on }) => {
+            p.steps.push(match on {
+                None => Step::Read(Route::new(forms::AUTO_MERGE_DEFAULT, None)),
+                Some(on) => mutate(
+                    forms::AUTO_MERGE_DEFAULT_SET,
+                    None,
+                    &SetAutoMergeDefault { on: *on },
+                    vec![],
+                ),
+            });
+            p.shape = Shape::AutoMergeDefault;
         }
         Cmd::Open(o) => {
             p.steps.push(empty(forms::TOKEN));

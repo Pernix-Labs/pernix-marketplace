@@ -37,13 +37,13 @@ use crate::clock::{Clock, Entropy};
 use crate::derived::{Derived, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::lease::{LeaseRef, Leases, START_LEASE};
-use crate::limit;
 use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::orca::Published;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
+use crate::settings::{self, Settings};
 use crate::verify::TermIndex;
 use crate::watch::{ArmCtx, Armed, KeyRef, Watch, WatchArgs};
 
@@ -201,10 +201,14 @@ pub struct Core {
     pub(crate) dag_leases: Leases<crate::dag::Pending>,
     /// Agent matrix every rules call reads (D14).
     pub(crate) matrix: Arc<Matrix>,
-    /// In-progress item limit, `Ctx.cap` of every rules call (R13.1).
-    limit: u16,
+    /// Stored settings (`settings.json`): in-progress limit and Auto Merge default. Every
+    /// derive and view reads it when it builds, never a captured copy (D10).
+    settings: Settings,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
+    /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
+    #[cfg(feature = "seams")]
+    pub after_save_hook: Option<Box<dyn FnMut() + Send>>,
     /// Test seam (DA2): the next `bell_job` panics.
     #[cfg(feature = "seams")]
     bell_panic: bool,
@@ -426,7 +430,7 @@ impl Core {
         let logins = Logins::load(&cfg.data).unwrap_or_default();
         let reads = Reads::load(&cfg.data, cfg.clock.now());
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
-        let limit = limit::load(&cfg.data, cfg.cap, cfg.clock.now());
+        let settings = settings::load(&cfg.data, cfg.clock.now());
         let mut core = Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -447,7 +451,9 @@ impl Core {
             agents_json: catalog::json(&matrix).into(),
             matrix: Arc::new(matrix),
             matrix_in: None,
-            limit,
+            settings,
+            #[cfg(feature = "seams")]
+            after_save_hook: None,
             #[cfg(feature = "seams")]
             bell_panic: false,
             #[cfg(feature = "seams")]
@@ -590,7 +596,7 @@ impl Core {
                 continue;
             };
             note_open(&mut self.open, &item);
-            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit, now);
+            let mut d = derive(&item, &board, &obs(e, &self.live, &item), self.limit(), now);
             if !seen_too && let Some(old) = self.derived.get_mut(&id) {
                 d.seen = std::mem::take(&mut old.seen);
             }
@@ -802,7 +808,7 @@ impl Core {
                 now: self.cfg.clock.now(),
                 entropy: &[],
                 board: &board,
-                cap: self.limit,
+                cap: self.limit(),
                 channel: Channel::CliTerminal,
             };
             pernix_rules::start::check_ready(&item, actor, &ctx, capacity_override, restart_cause)
@@ -931,7 +937,7 @@ impl Core {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.limit,
+                    cap: self.limit(),
                     channel,
                 };
                 result = pernix_rules::apply(&mut item, cmd.clone(), actor, &ctx);
@@ -963,6 +969,10 @@ impl Core {
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
+        #[cfg(feature = "seams")]
+        if let Some(hook) = self.after_save_hook.as_mut() {
+            hook();
+        }
         // The start the lease guarded has committed, by whichever route (D12).
         if matches!(
             cmd.kind,
@@ -1008,7 +1018,7 @@ impl Core {
             .index
             .index(item.id)
             .map(|ix| obs(self.index.get(ix), &self.live, item));
-        let d = derive(item, &board, &e.unwrap_or_default(), self.limit, now);
+        let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
         if item.status == status && counted == counts_toward_cap(item) {
@@ -1138,7 +1148,7 @@ impl Core {
                     now,
                     entropy: &entropy,
                     board: &board,
-                    cap: self.limit,
+                    cap: self.limit(),
                     channel,
                 };
                 result = pernix_rules::create(cmd.clone(), key, actor, &ctx);
@@ -1440,7 +1450,7 @@ impl Core {
                 Arc::clone(&self.matrix),
                 self.lease_only().collect(),
             ),
-            cap: self.limit,
+            cap: self.limit(),
             viewer: *viewer,
         }
     }
@@ -1591,13 +1601,76 @@ impl Core {
             posts,
             notes,
             files,
-            moves: moves(item, viewer, &board, self.limit),
+            moves: moves(item, viewer, &board, self.limit()),
         }
     }
 
-    /// Auto Merge default for unset Spec items; fixed off until the stored default lands.
+    /// Auto Merge default for unset Spec items: stored value, else off (R2.1).
     pub fn auto_merge_default(&self) -> bool {
-        false
+        self.settings.auto_merge.is_some_and(|d| d.on)
+    }
+
+    /// The default as `GET /api/settings/auto-merge` serves it (D8).
+    pub fn auto_merge_default_view(&self) -> wire::AutoMergeDefault {
+        self.settings.auto_merge.unwrap_or(wire::AutoMergeDefault {
+            on: false,
+            changed_at: None,
+            changed_by: None,
+        })
+    }
+
+    /// Sets the Auto Merge default (R2.2, R2.3, R2.6): H only, written before it applies, then
+    /// non-terminal Spec items rederive and UI streams get one `resync` frame. One `&mut self`
+    /// call, so no derive in a command can read the old value after it (D10). No item is written.
+    pub fn set_auto_merge_default(
+        &mut self,
+        on: bool,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<wire::AutoMergeDefault, CoreError> {
+        if *actor != Actor::Human {
+            return Err(CoreError::Rule(RuleError::HumanOnly {
+                action: pernix_model::Action::SetAutoMerge,
+            }));
+        }
+        let d = wire::AutoMergeDefault {
+            on,
+            changed_at: Some(self.cfg.clock.now()),
+            changed_by: Some(channel),
+        };
+        let old = self.auto_merge_default();
+        self.save_settings(Settings {
+            auto_merge: Some(d),
+            ..self.settings
+        })?;
+        let word = |b: bool| if b { "on" } else { "off" };
+        let ch = serde_json::to_value(channel).unwrap_or_default();
+        eprintln!(
+            "pernixd: settings auto-merge-default {} -> {} by human ({})",
+            word(old),
+            word(on),
+            ch.as_str().unwrap_or("?")
+        );
+        let ids: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix))
+            .filter(|e| e.ty == ItemType::Spec && !e.status.is_terminal())
+            .map(|e| e.id)
+            .collect();
+        self.rederive(&ids, false);
+        self.log.resync();
+        Ok(d)
+    }
+
+    /// Writes `next` to `settings.json`, then swaps it in; a failed write changes nothing.
+    fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
+        settings::save(&self.cfg.data, &next).map_err(|e| {
+            CoreError::Store(StoreError::Io {
+                path: self.cfg.data.0.join("settings.json"),
+                kind: e.kind(),
+            })
+        })?;
+        self.settings = next;
+        Ok(())
     }
 
     fn item_view<'a>(
@@ -2409,8 +2482,9 @@ impl Core {
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
             };
+            let cap = self.limit();
             if let Some(d) = self.derived.get_mut(&id) {
-                d.flags = pernix_rules::flags(&item, &board, &o, self.limit, now);
+                d.flags = pernix_rules::flags(&item, &board, &o, cap, now);
             }
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
@@ -2488,14 +2562,14 @@ impl Core {
 
     /// In-progress item limit (R13.1).
     pub fn limit(&self) -> u16 {
-        self.limit
+        self.settings.in_progress.unwrap_or(self.cfg.cap)
     }
 
     /// Count and limit as the views carry them (R13.10).
     pub fn in_progress_view(&self) -> wire::InProgressView {
         wire::InProgressView {
             count: self.in_progress(),
-            limit: self.limit,
+            limit: self.limit(),
         }
     }
 
@@ -2534,7 +2608,7 @@ impl Core {
     /// without a lease (`n >= limit`) or with its own (`n > limit`), Planned items rederive
     /// `blocked (capacity)` (C15). An expiry has no event: it shows at the next rederive.
     fn lease_moved(&mut self, before: u16) {
-        let l = self.limit;
+        let l = self.limit();
         let side = |n: u16| n.clamp(l.saturating_sub(1), l.saturating_add(1));
         if side(before) == side(self.in_progress_for(None)) {
             return;
@@ -2560,16 +2634,14 @@ impl Core {
                 action: pernix_model::Action::Override,
             }));
         }
-        if !limit::RANGE.contains(&n) {
+        if !settings::RANGE.contains(&n) {
             return Err(CoreError::BadRequest("inProgressLimit"));
         }
-        limit::save(&self.cfg.data, n).map_err(|e| {
-            CoreError::Store(StoreError::Io {
-                path: self.cfg.data.0.join("settings.json"),
-                kind: e.kind(),
-            })
+        let old = self.limit();
+        self.save_settings(Settings {
+            in_progress: Some(n),
+            ..self.settings
         })?;
-        let old = std::mem::replace(&mut self.limit, n);
         let by = match actor {
             Actor::Agent(a) => a.handle.as_str(),
             _ => "human",
