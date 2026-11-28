@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { ASSIGN, event, startRefusal } from "./fake/fixtures";
+import { ASSIGN, event, SYS_NOW, startRefusal, systemHealthy } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -329,4 +329,77 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
   await expect(banner(page)).toContainText("claude's terminal is gone");
   await expect(action(page, "Request restart")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __stay?: number }).__stay)).toBe(1);
+});
+
+async function pick(page: Page, label: string, option: string) {
+  await card(page, "Start").getByLabel(label, { exact: true }).click();
+  await page
+    .getByRole("menuitemradio")
+    .filter({ hasText: new RegExp(`^${option}`) })
+    .first()
+    .click();
+}
+
+test("Start card edits send edit-agent-model and edit-effort (R2.7)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await open(page, fake, ASSIGN.ready, isMobile);
+  await pick(page, "Model", "Sonnet");
+  await expect
+    .poll(() => sent(fake, ASSIGN.ready.id)[0])
+    .toEqual({ kind: "edit-agent-model", agent: "claude", model: "sonnet" });
+  await expect(card(page, "Start").getByLabel("Model", { exact: true })).toHaveText("Sonnet");
+  const before = sent(fake, ASSIGN.ready.id).length;
+  await pick(page, "Effort", "high");
+  await expect
+    .poll(() => sent(fake, ASSIGN.ready.id).slice(before))
+    .toEqual([{ kind: "edit-effort", effort: "high" }]);
+  await expect(card(page, "Start").getByLabel("Effort", { exact: true })).toHaveText("high");
+});
+
+test("CL10: a capacity-blocked Start card names the in-progress limit (R7.4)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  fake.setSystem(systemHealthy);
+  const v: ItemView = {
+    ...ASSIGN.ready,
+    flags: [{ kind: "blocked", reason: "capacity", raisedAt: SYS_NOW }],
+  };
+  await open(page, fake, v, isMobile);
+  await expect(card(page, "Start")).toContainText(
+    "In-progress item limit reached (3/5). Your request waits until an item leaves In Progress.",
+  );
+});
+
+test("Agent blocked on you: the Waiting on you flag shows its age (R4.3)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await page.clock.setFixedTime(SYS_NOW);
+  await open(page, fake, ASSIGN.blocked, isMobile);
+  const flag = page.locator(".px-ihead .px-flag", { hasText: "Waiting on you" });
+  await expect(flag.locator(".px-flag__age")).toHaveText("12m");
+});
+
+test("Heartbeat: gone reads <HH:MM>, <age> ago as in the 08 frame; working shows the age", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  await page.clock.setFixedTime(SYS_NOW);
+  const heartbeat = () =>
+    card(page, "Current assignment").locator(".px-kv", { hasText: "Heartbeat" });
+  await open(page, fake, ASSIGN.gone, isMobile);
+  const hm = await page.evaluate(
+    (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+    SYS_NOW - 6 * 60_000,
+  );
+  await expect(heartbeat()).toContainText(`${hm}, 6m ago`);
+  await open(page, fake, ASSIGN.working, isMobile);
+  await expect(heartbeat()).toContainText(/Heartbeat\s*6m ago$/);
 });

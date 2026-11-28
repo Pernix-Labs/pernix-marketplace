@@ -256,7 +256,8 @@ export function SystemPage() {
               {b.command && <CodeBlock>{b.command}</CodeBlock>}
             </div>
           ))}
-          {!writable && <p class="px-sys__hint">{RECONNECT}</p>}
+          {/* The Limit card shows the hint itself; show it once. */}
+          {!writable && !inProgress && <p class="px-sys__hint">{RECONNECT}</p>}
           <div class="px-sys__cards">
             {sections(s, now).map((c) => (
               <Card key={c.title} c={c} />
