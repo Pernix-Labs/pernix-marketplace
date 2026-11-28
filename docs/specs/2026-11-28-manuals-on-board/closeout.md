@@ -285,3 +285,27 @@ Requirement-to-test rows for the new tests:
 | R15.1 | `role table: each command allowed for its role and status`, `role table covers every state-changing command` | `pernix-manuals.test.mjs` |
 
 Gate: G1 447 tests, 446 pass, 0 fail, 1 skipped (`real binaries`); G2 `build.mjs --check: clean (1 owned plugin(s), 40 generated file(s))`. Same env method as above (scratch HOME, `CLAUDE_CONFIG_DIR` and every `ORCA_*` unset).
+
+## Merge recording (PR #37)
+
+origin/main 14c7713 (PR #37) makes the CI recorder record a merge. The manuals were checked against these foreman facts:
+
+1. The recorder runs `record-merged` as System once per merge, keyed `mrg-<hash of item id, PR number, merge sha>`. It writes one history line and one `pr` event with summary `merged at <sha7>` (`crates/pernix-engine/src/kind.rs`).
+2. A PR closed without merge records nothing and the item stays in Pr.
+3. Nothing moves Pr -> Done automatically. T14 still needs the assignment ended, cleanup recorded and the SYS or FM move, so the foreman runs that sequence on the merged line.
+4. `--until merge` gates the dependent's own merge, not its start (`crates/pernix-rules/src/deps.rs`, `crates/pernix-rules/src/flags.rs`: in Planned only `start` edges, and `implement` edges on a One-Off, raise `blocked`).
+
+Changes:
+- Both `pr` watch-line rules now name `by=system` `merged at <sha7>`. Before, they said "the PR merged" with no summary text. The foreman's rule runs the existing sequence of C's final `worker_done` (dispose, rm-worktree, item cleanup, item end, item move --to done). It runs once that `worker_done` is in, because a live C makes dispose exit 4. The rule also says nothing else moves the item to Done. C's step 10 says the foreman moves the item to Done.
+- Foreman PR verdict: a PR closed without merge records nothing, the item stays in Pr and no rule moves it. The foreman replies on the item's open topic thread and asks the human what to do.
+- Foreman Board state: the start condition is `--until <start|implement>`, and `--until merge` gates only the item's own merge. Breakdown step 2 tells `--until start` apart from `--until merge`. Step 5 says the start sweep goes by the `blocked` flag, which an open `--until merge` edge does not raise. Before, Board state listed `merge` as a start condition and step 5 said "no open dependency".
+
+New commands: none. The `pernix thread open --needs-reply` form already had a role row and passes the per-form flag check.
+
+| Req | Test | File |
+|---|---|---|
+| R11.4 merged recording | `merged signal matches the recorder` (kind and summary read from `kind.rs`), `merged line runs the final sequence, nothing moves to done by itself` | `pernix-manuals.test.mjs` |
+| R11.4 | `PR closed without merge: nothing recorded, the human is asked` | `pernix-manuals.test.mjs` |
+| R5.2, R5.7 | `until merge gates the merge, not the start`; `plan concepts mapped to board forms` (changed assertion: `--until <start|implement>`) | `pernix-manuals.test.mjs` |
+
+Gate: G1 453 tests, 452 pass, 0 fail, 1 skipped (`real binaries`). G2 `build.mjs --check: clean (1 owned plugin(s), 40 generated file(s))`. Same env method as above.

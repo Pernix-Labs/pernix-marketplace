@@ -299,7 +299,7 @@ test('no plan, registry, log, held or old script names', () => {
 })
 
 test('plan concepts mapped to board forms', () => {
-  has(section(F, 'Board state'), "Proposal awaiting the human's go: `pernix item create", '--status draft`', 'Human-asked work: `pernix item create', '--status planned --quote "<verbatim>"`', 'Planned plus `pernix item dep add <id> <target> --until <start|implement|merge>`',
+  has(section(F, 'Board state'), "Proposal awaiting the human's go: `pernix item create", '--status draft`', 'Human-asked work: `pernix item create', '--status planned --quote "<verbatim>"`', 'Planned plus `pernix item dep add <id> <target> --until <start|implement>`',
     'Dispatched = started item', 'Candidate = Draft item', 'Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`', '`pernix item ruling <id> --quote "<verbatim>"`', 'Thread field = item thread')
 })
 
@@ -1090,4 +1090,36 @@ test('role table covers every state-changing command', () => {
     }
   }
   assert.ok(n > 40)
+})
+
+// PR #37: the recorder's merged line, read from the engine source.
+const KIND_RS = read('crates/pernix-engine/src/kind.rs')
+const MERGED_KIND = KIND_RS.match(/Op::Merged\(_\)[^=]*?=> K::(\w+)/)[1].replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()
+const MERGED_SUMMARY = `${KIND_RS.match(/Op::Merged\(sha\) => write!\(out, "([^"{]*)\{:\.7\}"/)[1]}<sha7>`
+const prRule = (md) => section(md, 'Watch lines').match(new RegExp(`^- \`${MERGED_KIND}\`.*$`, 'm'))?.[0] ?? ''
+
+test('merged signal matches the recorder', () => {
+  assert.equal(MERGED_KIND, 'pr')
+  assert.equal(MERGED_SUMMARY, 'merged at <sha7>')
+  for (const md of [F, C]) has(prRule(md), `\`${MERGED_SUMMARY}\``, '`by=system`')
+  has(read('docs/architecture/ci-recorder.md'), `by=system <title>: ${MERGED_SUMMARY}`)
+})
+
+test('merged line runs the final sequence, nothing moves to done by itself', () => {
+  has(prRule(F), `\`${MERGED_SUMMARY}\``, "C's final `worker_done`", 'Nothing else moves the item to Done.')
+  has(prRule(C), '`## Closeout` step 10')
+  has(section(C, 'Closeout'), 'The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done')
+})
+
+test('PR closed without merge: nothing recorded, the human is asked', () => {
+  has(section(F, 'PR verdict'), 'A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it.',
+    'reply on the item\'s open topic thread asking the human what to do')
+})
+
+test('until merge gates the merge, not the start', () => {
+  for (const s of [section(F, 'Board state'), section(F, 'Spec sizing and breakdown')]) {
+    has(s, '`--until merge` gates only the item\'s own merge, not its start')
+    assert.doesNotMatch(s, /start condition[^\n]*merge/)
+  }
+  has(section(F, 'Spec sizing and breakdown'), 'an open `--until merge` edge does not block the start')
 })

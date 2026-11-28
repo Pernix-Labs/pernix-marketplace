@@ -77,7 +77,7 @@ Line format: `pernix watch --help`. Read the item with `pernix item show <id> --
 - `thread-state`: resolved by the human -> the close note is the decision, as above; reopened -> read it.
 - `review`: round cap held (`waiting: foreman`) -> `pernix item override <id> --reason "<text>"` within your authority, else a thread to the human.
 - `qa`: as `review`.
-- `pr`: CI green, verdict pending -> [PR verdict](#pr-verdict).
+- `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> the sequence of C's final `worker_done` ([C traffic](#c-traffic)), run when that `worker_done` is in; not in yet -> end the turn, it runs on arrival. Nothing else moves the item to Done. CI green, verdict pending -> [PR verdict](#pr-verdict).
 - `dag`: `escalated` -> `pernix spec event <id> override --coord <c> --reason "<text>"` within your authority, else a thread to the human.
 - `attention`: dead worker -> halt rule ([C traffic](#c-traffic)).
 - Other kinds: read, no action.
@@ -118,7 +118,8 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 
 - Proposal awaiting the human's go: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status draft`.
 - Human-asked work: `pernix item create --type <type> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model> --status planned --quote "<verbatim>"`, with the human's words that asked for it. Planned needs a description, an agent, a model and, from you, the human's quote.
-- Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement|merge>`.
+- Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
+- `--until merge` gates only the item's own merge, not its start: the item starts, and merges only once the target is Done.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"` with the human's answer in its thread, then `pernix item start <id> --human` ([Reaching the human](#reaching-the-human)).
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
 - Spawn rows are the assignment record `pernix item start` writes. Read it with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
@@ -140,10 +141,10 @@ The board holds every item, spawn and plan fact. Create items with `pernix item 
 Every Spec item is manageable, self-contained (merges and passes tests on its own), testable and has its own PR, unless the human ruled otherwise. A large or long-horizon task is broken down before anything starts:
 
 1. Split it into items that meet the bar.
-2. Order by dependency: an item that needs another merged first gets `pernix item dep add <id> <target> --until merge`.
+2. Order by dependency: an item that must not start before another is Done gets `pernix item dep add <id> <target> --until start`; one that may start but must merge after it gets `--until merge`. `--until merge` gates only the item's own merge, not its start.
 3. Parallel only with high confidence that the items change disjoint files. Read the code paths each changes. Shared files (migrations, lockfiles, DI registration, shared config, generated code) count as overlap. Doubt -> serial.
 4. Propose the items as Draft items (agent and model set, [Board state](#board-state)) with `isBlockedBy` edges, and open one thread on the parent proposal item listing the breakdown: each item, its scope in one line, its dependencies, and which run in parallel and why.
-5. On the human's word, move each to Planned: `pernix item move <id> --to planned --quote "<verbatim>"`. The start sweep starts those with no open dependency.
+5. On the human's word, move each to Planned: `pernix item move <id> --to planned --quote "<verbatim>"`. The start sweep starts those with no `blocked` flag (an open `--until merge` edge does not block the start).
 
 ## Starting items
 
@@ -200,6 +201,7 @@ On a `pr` line or C's verdict question:
 - Merge with `gh pr merge <n> --squash` only with every check green, then reply `merged` to C's question. Never `--admin`. Never merge with failing or pending checks.
 - Merge permission: a pull request is ready only after the independent Code Review and your own requirement check, always; once ready, merge only when the item has `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`; otherwise record the verdict and leave the merge to the human.
 - Merge left to the human -> reply to C's question with the verdict and `merge left to the human`, the same way as a `question` answer ([C traffic](#c-traffic)). The merge reaches C as a `pr` line.
+- A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
 
 ## Resume

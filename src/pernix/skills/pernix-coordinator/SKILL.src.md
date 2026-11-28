@@ -84,7 +84,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `dag`: the foreman's override of an escalated coord -> resend `pernix spec event <id> verify-done --coord <c> --verdict reject --requests-file <f>` (it mints the rework).
 - `override`: a review or QA round cap lifted -> start the next round (`## Closeout`).
 - `attention`: a dead worker -> worker failure (`## Implementation`).
-- `pr`: the PR merged (`pernix item show <id> --json`) -> `## Closeout` step 10. Else nothing.
+- `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. Else nothing.
 - Other kinds: read, no action.
 
 ## Foreman
@@ -184,7 +184,7 @@ After `pernix spec status <id>` exits 0, in this order:
 7. On each reviewer's `worker_done`: dispose, read the result (`pernix item show <id> --json`). Item back In Progress -> a rework worker (findings verbatim), push, `pernix item pushed <id> <sha>`, then back through Code Review (step 4). Item still in QA with `qa.phase` `cases` (case review `changes-requested`, or a `fail:case` run) -> a new case-author task for `pernix qa cases` (findings verbatim), then a second-agent task as in step 6. You run no move out of Code Review or QA.
 8. Item in PR: read the checks with `gh pr checks <n>`. The daemon records CI per head.
 9. Checks green -> ask the foreman for the verdict (`## Foreman`, options `approved,changes`). The foreman records it. `changes` -> a rework worker (comments verbatim), push, `pernix item pushed <id> <sha>`, ask again. `merge left to the human` -> end the turn; the merge arrives as a `pr` line.
-10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then removes your worktree, records the cleanup and ends your assignment:
+10. Merged: the daemon records it. Send the final report, ids from your assignment record. The foreman then removes your worktree, records the cleanup, ends your assignment and moves the item to Done:
     ```sh
     orca orchestration send --type worker_done --subject "spec <id> done" --body "PR <link>" --task-id <task> --dispatch-id <dispatch> --outcome succeeded --json
     ```
