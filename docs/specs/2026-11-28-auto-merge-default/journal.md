@@ -13,3 +13,6 @@ run: run_73e16dd4950b
 - 2026-11-28T12:03:04Z gate — ask on task_225b65f612d7 (status completed): revised D1 stores autoMerge on|off, O1 accept vs O2 keep true|false+event
 - 2026-11-28T12:03:28Z gate — D1 O2 (foreman msg_54a981d7c1ce): keep true|false, key absent = unset, false Off when backed by auto-merge event, no canonical change, closeout limit: legacy rule depends on append-only union-merged history
 - 2026-11-28T12:04:33Z note — design.md rulings folded (task_225b65f612d7, task_ba4345d9d486), status approved
+- 2026-11-28T12:08:48Z gate — ask on task_3adff3bd086c (status completed): approve tasks.md? (validate-dag OK, 4 tasks)
+- 2026-11-28T12:09:24Z gate — tasks.md approve (foreman msg_f08caf9ed9ea): target dir sanctioned exception, task 1 no #[ignore] on main (red = journal+closeout+report, SCHEMA 2 test in task 2, red probe not merged), task 2 verifier checks 3 named tests + skill-vs-CLI by name
+- 2026-11-28T12:10:20Z note — tasks.md revised (task_629abb90db91), status approved
