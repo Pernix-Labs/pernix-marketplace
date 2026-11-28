@@ -64,3 +64,4 @@ run: run_c33b6d6c2365
 - 2026-11-28T08:56:27Z note — rv2 fixes merged 0b0133b + 5d332f9 (281/281); worktrees swept clean; review rounds done (2 of 2)
 - 2026-11-28T08:57:03Z note — PR #35 opened; asking foreman for evidence slot
 - 2026-11-28T08:57:26Z note — evidence slot granted (msg_dcd11fb23287): merge origin/main, rerun gate, push, evidence on that head
+- 2026-11-28T08:59:24Z note — merged origin/main (268f245); gate on merged head: 339 tests, 338 pass, 1 skip, sh -n ok, build --check clean
