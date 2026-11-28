@@ -798,6 +798,7 @@ fn many_files_quote_bounded_and_reloads() {
     assert_eq!((again.id, again.result), (id, MigrateStatus::Existing));
 }
 
+#[cfg(unix)]
 #[test]
 fn write_failure_leaves_no_item() {
     use std::os::unix::fs::PermissionsExt as _;

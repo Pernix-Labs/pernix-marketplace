@@ -352,8 +352,28 @@ The Mac stayed on AC power (attached, not charging) throughout. `pmset -g log` h
 
 ### 8.6 Findings
 
-- **E1.** Code defect, not fixed here. Windows cross-clippy fails to compile two test targets that use unix-only APIs without `#[cfg(unix)]`, the same 9 errors in all 4 runs:
+- **E1.** Code defect, fixed in 8.7. Windows cross-clippy fails to compile two test targets that use unix-only APIs without `#[cfg(unix)]`, the same 9 errors in all 4 runs:
   - `crates/pernix-engine/tests/migrate.rs:803` `use std::os::unix::fs::PermissionsExt` and `:807` `Permissions::from_mode` in `write_failure_leaves_no_item` (from `b540acf`, task 3).
   - `crates/pernix-cli/tests/migrate.rs:998` `use std::os::unix::fs::symlink` in `symlink_outside_sources_skipped` (from `e5ac817`, review r1), `:1040`, `:1049`, `:1055` `PermissionsExt`, `symlink` and `from_mode` (from `3bff0b3`, review r2), and `:10` unused import `Duration` under `-D warnings` on the Windows target.
   These tests need `#[cfg(unix)]` (and `Duration` moved under it or used unconditionally) for the Windows cargo job to pass. macOS and Linux are unaffected.
 - **E2.** Environment, not code. The corepack cache launcher for pnpm 12.18.0 is broken, so the native 12.18.0 binary from the pnpm package-manager store was used (8.1).
+
+### 8.7 Fix for E1
+
+Commit: the commit that adds this subsection (a commit cannot hold its own sha; it is the parent of the next journal commit). Status: E1 fixed.
+
+Change: `#[cfg(unix)]` on `write_failure_leaves_no_item` (`crates/pernix-engine/tests/migrate.rs`) and on `symlink_outside_sources_skipped` and `unreadable_entries_skipped` (`crates/pernix-cli/tests/migrate.rs`), following the existing `#[cfg(unix)] #[test]` gates in that file. The `Duration` import in `crates/pernix-cli/tests/migrate.rs` is split out under `#[cfg(unix)]`, since its only users are inside the existing `#[cfg(unix)]` block. The change is test-only and cfg(unix)-gated, so unix compilation is unchanged: no test is removed or weakened on unix, and both gated cli tests ran and passed below.
+
+Run on macOS with `CARGO_TARGET_DIR` set to the spec's target dir, `CLAUDE_CONFIG_DIR` and all 30 `ORCA_*` variables unset (post-check 0 left), under `caffeinate -i -s`, each command under `timeout -k 30 1800`.
+
+| # | Command | Exit | Duration | Last lines |
+|---|---|---|---|---|
+| 1 | `cargo clippy --keep-going --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings` | 0 | 18 s | `Finished` |
+| 2 | same `--all-features` | 0 | 17 s | `Finished` |
+| 3 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0 | 8 s | `Finished` |
+| 4 | same `--all-features` | 0 | 15 s | `Finished` |
+| 5 | `cargo fmt --all --check` | 0 | 2 s | (no output) |
+| 6 | `cargo test --locked -p pernix-engine --features seams --test migrate` | 0 | 9 s | 33 passed, 0 failed |
+| 7-8 | `cargo build -p pernix-orca --features fake --bin fake-orca`, `cargo build -p pernix-store --features fake --bin fake-gh` | 0 | 0 s, 0 s | `Finished` |
+| 9 | `cargo test --locked -p pernix-cli --test migrate --test migrate_parse` | 0 | 10 s | migrate 33 passed, migrate_parse 35 passed, 0 failed |
+| 10 | `git diff --stat HEAD~1 -- ':!crates/*/tests/*'` | 0 | 0 s | only this closeout file (no non-test source changed) |

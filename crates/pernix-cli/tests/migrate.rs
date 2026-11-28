@@ -7,7 +7,9 @@ mod common;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
-use std::time::{Duration, Instant};
+#[cfg(unix)]
+use std::time::Duration;
+use std::time::Instant;
 
 use common::support::world::find_dir;
 use common::*;
@@ -993,6 +995,7 @@ fn dry_run_30_specs_150_rows() {
 
 /// Review r1 #2: a symlink in `docs/specs` or the foreman dir that resolves outside it is
 /// skipped and reported, never read or attached.
+#[cfg(unix)]
 #[test]
 fn symlink_outside_sources_skipped() {
     use std::os::unix::fs::symlink;
@@ -1035,6 +1038,7 @@ fn symlink_outside_sources_skipped() {
 
 /// Review r2 #4: a dangling symlink or unreadable entry in `docs/specs` or the foreman dir is
 /// skipped as `unreadable`; the run goes on and exits 0.
+#[cfg(unix)]
 #[test]
 fn unreadable_entries_skipped() {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
