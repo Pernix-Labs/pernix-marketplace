@@ -69,3 +69,5 @@ run: run_c33b6d6c2365
 - 2026-11-28T10:06:57Z note — evidence f514858 on 0563d86: all green except Linux check step 1: agy guard timeout row gets extra 'Terminated' stderr line under dash (E1); fix worker next
 - 2026-11-28T10:07:19Z note — E1 fix worker dispatched (ctx_4ef3d79b20c3)
 - 2026-11-28T10:17:24Z note — E1 fixed f206e3a (wait 2>/dev/null in agy run_capture), merged
+- 2026-11-28T10:17:45Z note — pushed 1da9c68; evidence addendum worker dispatched (ctx_b98b51cb77e5): check job on Linux + macOS
+- 2026-11-28T10:22:55Z note — evidence addendum 93e0212: check job green on Linux and macOS at 1da9c68; evidence run ended, slot released
