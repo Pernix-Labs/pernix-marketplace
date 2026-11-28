@@ -45,3 +45,8 @@ run: run_73e16dd4950b
 - 2026-11-28T13:52:03Z note — coord 4 merged (e09e2a1), worktree removed; verify ctx_90a0936f7439 (no cargo)
 - 2026-11-28T14:06:18Z verdict — coord 4 APPROVE
 - 2026-11-28T14:06:18Z note — coord 4 verify nits for the review-fix round: N1 approvals.tsx:748 mergeRows duplicates form/text.ts:323 mergeOptions; N2 e2e approvals.spec.ts:92,99 and settings.spec.ts:654 pick triggers by position, use role+name; N3 older daemon (no autoMergeSetting): item menu offers Use default which that daemon refuses. Flakes seen: perf.spec.ts:163 B5 (1 long task in 1/5 samples), drag.spec.ts:581
+- 2026-11-28T14:20:49Z worker_done — coord 3, sha 6ddb9f0, fa60729 + main merge 6ddb9f0; deviations in commit body
+- 2026-11-28T14:20:50Z verify-minted — coord 3 round 1, task task_74928c1bc6fa
+- 2026-11-28T14:21:03Z note — coord 3 merged (2ecab9c incl main 14c7713), worktree removed; verify ctx_de7ec2c5e74f at integrated HEAD
+- 2026-11-28T14:40:47Z verdict — coord 3 APPROVE
+- 2026-11-28T14:40:47Z note — coord 3 verify notes for review-fix round: N1 R2.6 log line at core.rs:1649 untested (test via daemon --log-file support::log_lines); N2 race test cannot prove B waits on the lock before go (settings.rs:499-509); N3 rederive loads all non-terminal Spec items incl own-valued (reads more than requirements perf line)
