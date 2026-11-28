@@ -1014,6 +1014,8 @@ fn partial_fan_out_held_count_then_repair() {
     deny(&core, 1, true);
     let r = h(&mut core, "k1", ruling("partial"));
     deny(&core, 1, false);
+    // Review 2 F2: one append attempt, so one report, per write for the failing slot.
+    assert_eq!(core.slots()[1].reports.iter().count(), 1);
     assert_eq!(
         (r.held, r.repos, &*r.summary),
         (
@@ -1430,3 +1432,27 @@ fn history_page_bounded_by_bytes() {
     assert_eq!(total, 30);
 }
 
+/// Review 2 F3: role before state; an agent's retire on a project with no open repo is
+/// `HumanOnly`, not `Unavailable`.
+#[test]
+fn refused_actor_before_member_check() {
+    let env = Env::new();
+    let m = env.s.repo("a");
+    let mut core = env.core(&[("ra", &m)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["elsewhere"])]));
+    let e = write(
+        &mut core,
+        "proj",
+        "k1",
+        ProjectCommand::RetireRuling {
+            id: ProjectEventId::from_raw([7; 5]),
+        },
+        &agent(),
+        Channel::CliTerminal,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(e, CoreError::Rule(RuleError::HumanOnly { .. })),
+        "{e:?}"
+    );
+}

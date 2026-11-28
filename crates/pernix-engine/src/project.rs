@@ -425,7 +425,6 @@ impl Core {
             return Err(CoreError::Store(first.unwrap_or(StoreError::UserUnset)));
         }
         self.log.project(&ev.project);
-        self.repair(&ev.project, members);
         Ok(())
     }
 
@@ -449,9 +448,10 @@ impl Core {
         actor: &Actor,
         channel: Channel,
     ) -> Result<ProjectWriteResult, CoreError> {
-        let members = self.write_members(key)?;
-        // A refused actor writes nothing, repair included, and gets no retry answer (D7).
+        // Role, then state: a refused actor writes nothing, repair included, and gets no
+        // retry answer (D7).
         rules::authorize(cmd, actor).map_err(refused)?;
+        let members = self.write_members(key)?;
         self.repair(key, &members);
         let now = self.cfg.clock.now();
         let fold = rules::fold(all(&self.projects), key);
