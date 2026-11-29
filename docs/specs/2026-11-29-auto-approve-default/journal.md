@@ -13,3 +13,6 @@ run: run_1d677c62d8df
 - 2026-11-29T01:24:49Z gate — design.md approve (foreman msg_3217dafcb2ae) with 3 points: parity ROUTES 40->42, D10 proofs vs #39 flip tests + both-defaults flip in one lock hold, D12 foreman row + foreman create without values stores unset; A folds before flip
 - 2026-11-29T01:24:51Z note — A design revision (foreman points): task task_85c6e31c131f
 - 2026-11-29T01:25:59Z gate — design.md approved (foreman points folded, task_85c6e31c131f)
+- 2026-11-29T01:26:12Z note — A dag: task task_a44515a3734c
+- 2026-11-29T01:29:45Z gate — ask gate_de54860c8d4c on task_a44515a3734c (status completed): tasks gate, 5 tasks
+- 2026-11-29T01:30:18Z gate — tasks.md approved (foreman msg_25cbbe561895: task 4 uses no cargo; needs regenerated type -> stop and wait for task 3; probe result before task 2)
