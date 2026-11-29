@@ -286,6 +286,7 @@ async fn system_serves_footprint() {
 /// back to 10 s, `slowed` is absent and `restoredAt` is set.
 #[tokio::test(flavor = "current_thread")]
 async fn watchdog_steps_orca_down_and_back() {
+    use pernix_engine::Clock;
     use pernix_engine::meter::{LIMIT_RSS, Sample};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -293,12 +294,13 @@ async fn watchdog_steps_orca_down_and_back() {
     use support::world::{human, ok, one_repo, seed_session};
 
     let over = Arc::new(AtomicBool::new(false));
-    let samples = Arc::new(AtomicU64::new(0));
+    // Monotonic time of the latest sample.
+    let sampled = Arc::new(AtomicU64::new(0));
     let mut d = Daemon::new("sys-watchdog");
     one_repo(&d, "alice", &["a1"]);
-    let (o, n) = (Arc::clone(&over), Arc::clone(&samples));
+    let (o, n) = (Arc::clone(&over), Arc::clone(&sampled));
     d.meter_source = Some(Arc::new(move |mono_ms, wall| {
-        n.fetch_add(1, Ordering::SeqCst);
+        n.fetch_max(mono_ms, Ordering::SeqCst);
         let rss = if o.load(Ordering::SeqCst) { LIMIT_RSS + 1 } else { 8 << 20 };
         Sample {
             mono_ms,
@@ -312,14 +314,15 @@ async fn watchdog_steps_orca_down_and_back() {
     d.start();
     let c = human(&d, &session);
 
-    // Advances the frozen clock by `ms`, wakes the Orca thread and waits for its sample (taken
-    // after its step), so every read due by the new time has happened.
+    // Advances the frozen clock by `ms`, wakes the Orca thread and waits for its sample at the
+    // new time (taken after its step), so every read due by the new time has happened. A sample
+    // from a park timeout at the old time does not count.
     let tick = |ms: u64| {
         d.clock.advance(ms);
-        let seen = samples.load(Ordering::SeqCst);
+        let at = d.clock.mono_ms();
         d.running.as_ref().expect("running").wake_orca();
         for _ in 0..1000 {
-            if samples.load(Ordering::SeqCst) > seen {
+            if sampled.load(Ordering::SeqCst) >= at {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -348,7 +351,19 @@ async fn watchdog_steps_orca_down_and_back() {
         }
         gaps
     };
-    let footprint = async || ok(&c.get("/api/system").await)["footprint"].clone();
+    // The view is published after the sample `tick` waits on: poll `/api/system` until the
+    // state under test is served.
+    let footprint = async |what: &str, f: &dyn Fn(&Value) -> bool| {
+        let mut last = Value::Null;
+        for _ in 0..500 {
+            last = ok(&c.get("/api/system").await)["footprint"].clone();
+            if f(&last) {
+                return last;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("footprint never served {what}: {last}");
+    };
 
     // Past the start hold (and the hold after the start scan).
     for _ in 0..4 {
@@ -360,7 +375,7 @@ async fn watchdog_steps_orca_down_and_back() {
     over.store(true, Ordering::SeqCst);
     tick(1_000);
     tick(1_000);
-    let f = footprint().await;
+    let f = footprint("slowed", &|f| f.get("slowed").is_some()).await;
     assert_eq!(f["slowed"]["rungs"], 1, "{f}");
     assert!(f["slowed"]["since"].is_i64(), "{f}");
     assert!(f["rss"]["overSince"].is_i64(), "{f}");
@@ -371,11 +386,11 @@ async fn watchdog_steps_orca_down_and_back() {
     over.store(false, Ordering::SeqCst);
     tick(1_000);
     tick(1_000);
-    let f = footprint().await;
+    let f = footprint("rss.last.end", &|f| f["rss"]["last"]["end"].is_i64()).await;
     assert!(f["rss"]["last"]["end"].is_i64(), "{f}");
     assert_eq!(f["slowed"]["rungs"], 1, "still slowed until 15 min clear: {f}");
     tick(15 * 60_000);
-    let f = footprint().await;
+    let f = footprint("restoredAt", &|f| f.get("restoredAt").is_some()).await;
     assert!(f.get("slowed").is_none(), "{f}");
     assert!(f["restoredAt"].is_i64(), "{f}");
     let back = t0_gaps(35);
