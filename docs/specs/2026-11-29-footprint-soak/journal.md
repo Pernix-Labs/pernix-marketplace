@@ -72,3 +72,14 @@ run: run_011d1b431f25
 - 2026-11-29T21:56:29Z verdict — coord 7 APPROVE
 - 2026-11-29T21:56:29Z note — verify 7 notes for closeout: short-run RSS agreement weak (start sample only, N1); macOS usage.rs peak is lifetime phys footprint, below RSS (report-only); SSE client raw TcpStream
 - 2026-11-29T22:07:27Z note — one-off 19817a3f sample clock after step + 227365cd cargo fmt on 4 spec files; all gates green
+- 2026-11-29T22:07:32Z note — coord 8 independent review dispatched ctx_3478fbc4c9e0 (fresh agent, wrote none of the changes)
+- 2026-11-29T22:14:02Z note — review 51761d8e: 2 important (F1 hold vs since-start CPU base, F2 soak no report on child death), 7 nit; F1 asked foreman msg_2e238237cf1e (rec rebase after hold); F2+F4+F6 rework task_4e7d80e91cb5 ctx_2d31386e7313; F3 F5 F7 to closeout
+- 2026-11-29T22:14:24Z gate — F1 ruled O1: rebase CPU average when a hold ends; tests: jump inside hold no breach, rescan mid-run no breach, sustained overload after hold still breaches. F5 checked: libc is workspace =0.2.191 default-features=false, only target cfg widened to linux, no version or feature change (closeout)
+- 2026-11-29T22:14:28Z note — F1 rework task_7890d146b751 ctx_b1777215314a
+- 2026-11-29T22:21:17Z note — F1 done 4b18cc91 + 2acc96f8 (design C1 line); clock_back test lost coverage -> one-off task_d5099a445a23 ctx_84525347d425; F2 worker warned about fmt in shared worktree
+- 2026-11-29T22:24:25Z note — clock-back test fix 2e355f44 (mutation-checked)
+- 2026-11-29T22:41:28Z note — F2/F6/F4 fixed 76888a70 3740e00a b52508b4; review round 2 dispatched task_13a6ef597ca3 ctx_ca108312ee7e (fresh agent)
+- 2026-11-29T22:48:49Z note — review round 2 c2868fba: F1 F4 F6 closed, F2 not closed (F10 start-phase death, important), nits F11-F13; F10+F12+F13 rework task_fb60654b989e ctx_cc2e89df8ca9; F11 to closeout; round 3 review after
+- 2026-11-29T23:13:17Z note — F10/F12/F13 fixed 3c8f0eb0 b8ccf38c 917f9df1; serial CPU step 60.4 s total for 3 tests (soak run 45.6 s); review round 3 task_af340e09b925 ctx_73949b936a6e
+- 2026-11-29T23:18:55Z note — review round 3 1b7d6e46: 0 important, nits F14-F16 to closeout; F2 F10 F12 F13 closed
+- 2026-11-29T23:18:55Z gate — ask gate_d7e80bb43370 on task_a63f611d5974 (status ready): evidence slot?
