@@ -232,10 +232,9 @@ impl Meter {
             _ => None,
         };
         self.cpu15 = match (self.base15(s.wall), s.cpu_ns) {
-            (Some(base), Some(b)) => {
-                let span = s.wall.0 - base.wall.0;
-                base.cpu_ns
-                    .and_then(|a| ppm(a, b, span))
+            (Some((wall, a)), Some(b)) => {
+                let span = s.wall.0 - wall.0;
+                ppm(a, b, span)
                     .map(|p| (p, span.unsigned_abs()))
                     .or(self.cpu15)
             }
@@ -255,7 +254,7 @@ impl Meter {
             events[n] = Some(e);
             n += 1;
         };
-        let mut started = false;
+        let mut started = 0;
         let mut ended = false;
         if self.hold > 0 {
             self.hold -= 1;
@@ -269,7 +268,7 @@ impl Meter {
             ] {
                 match w.judge(v, max, s.wall) {
                     Some(true) => {
-                        started = true;
+                        started += 1;
                         emit(Event::BreachStart(lim));
                     }
                     Some(false) => {
@@ -282,9 +281,9 @@ impl Meter {
         }
 
         let before = self.offset;
-        if started {
-            // One rung per push with a breach start, even if both limits start together.
-            self.offset = (self.offset + 1).min(MAX_SLOW);
+        if started > 0 {
+            // One rung per limit starting a breach (P1).
+            self.offset = (self.offset + started).min(MAX_SLOW);
             self.step_from = s.wall;
             self.clear_from = None;
         } else if self.cpu.in_breach() || self.mem.in_breach() {
@@ -359,18 +358,19 @@ impl Meter {
         self.ring[(self.head + RING - 1) % RING]
     }
 
-    /// Newest older slot at least 15 min before `wall`, else the oldest older slot ("since start").
-    /// Called after `s` is written, so the newest slot is skipped.
-    fn base15(&self, wall: Millis) -> Option<Sample> {
+    /// Newest older slot with CPU at least 15 min before `wall`, else the oldest older slot with
+    /// CPU ("since start"). Called after `s` is written, so the newest slot is skipped.
+    fn base15(&self, wall: Millis) -> Option<(Millis, u64)> {
         let mut oldest = None;
         for i in 2..=RING {
             let Some(x) = self.ring[(self.head + RING - i) % RING] else {
                 break;
             };
+            let Some(ns) = x.cpu_ns else { continue };
             if elapsed(x.wall, wall) >= CLEAR_MS {
-                return Some(x);
+                return Some((x.wall, ns));
             }
-            oldest = Some(x);
+            oldest = Some((x.wall, ns));
         }
         oldest
     }
@@ -542,10 +542,10 @@ mod tests {
             ev(&[
                 Event::BreachStart(Limit::Cpu),
                 Event::BreachStart(Limit::Rss),
-                Event::SlowDown(1)
+                Event::SlowDown(2)
             ])
         );
-        assert_eq!(st.offset, 1);
+        assert_eq!(st.offset, 2);
         // RSS ends while CPU stays in breach: no clear clock yet.
         let mut t = 4 * HOT;
         for i in 4..30 {
@@ -623,6 +623,30 @@ mod tests {
         assert_eq!(v.cpu_span_ms, Some(15 * MIN));
         assert_eq!(v.cpu_ppm15, Some(166));
         assert_eq!(v.cpu_ppm1, Some(166));
+    }
+
+    #[test]
+    fn base_skips_slots_without_cpu() {
+        let mut m = Meter::new(MIN_GAP_MS);
+        // First sample lacks CPU: the average starts at the first CPU sample.
+        m.push(rss(0, UNDER), 0);
+        m.push(cpu(1, 0, None), 0);
+        m.push(cpu(2, HOT, None), 0);
+        let v = m.view();
+        assert_eq!((v.cpu_ppm15, v.cpu_span_ms), (Some(3_333), Some(MIN)));
+        // The slot 15 min back lacks CPU: the oldest CPU slot is used.
+        let mut m = Meter::new(MIN_GAP_MS);
+        let mut t = 0;
+        for i in 0..=15 {
+            if i == 0 {
+                m.push(rss(i, UNDER), 0);
+            } else {
+                m.push(cpu(i, t, None), 0);
+            }
+            t += COOL;
+        }
+        let v = m.view();
+        assert_eq!((v.cpu_ppm15, v.cpu_span_ms), (Some(166), Some(14 * MIN)));
     }
 
     #[test]
