@@ -79,3 +79,4 @@ run: run_2468c360b7c9
 - 2026-11-28T23:51:15Z note — evidence slot granted (foreman msg_cf2309373197): macOS jobs + Linux cargo + check + web job; flake web/e2e/drag.spec.ts:581 rerun and record both
 - 2026-11-28T23:51:49Z note — evidence worker task_3c33a36418c1 on 17eb2841fe971abfa64c6c0d327ac9c45d00dd79 (macOS cargo/web/embed + windows cross-clippy; linux check + cargo non-root)
 - 2026-11-29T01:00:46Z note — evidence on 17eb2841: all pass; macOS cargo test rerun (3 migrate tests failed under TMPDIR=<S>/tmp, socket path > SUN_LEN; env, passed without TMPDIR); drag.spec.ts:581 did not fail; shared target dir removed; slot released to foreman
+- 2026-11-29T01:02:29Z gate — ask gate_a595e1fb8399 on task_a0a3a4dc9a86 (status completed): PR #40 verdict
