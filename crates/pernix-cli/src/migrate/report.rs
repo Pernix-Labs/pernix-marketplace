@@ -1,4 +1,5 @@
-//! Migrate report (D8): one line per item, collision, skip and warning, then the counts line.
+//! Migrate report (D8): one line per item, project part (project-store D10), collision, skip
+//! and warning, then the counts line.
 //! Paths are relative to the repo (`docs/specs/...`) or the foreman dir (`plan.md`,
 //! `registry.md`), never absolute.
 
@@ -63,6 +64,22 @@ pub struct ItemLine {
     pub active: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Part {
+    Charter,
+    Ruling,
+}
+
+/// `project <part> <result> (plan.md:<line>[-<end>])`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PartLine {
+    pub part: Part,
+    pub result: MigrateStatus,
+    pub line: u32,
+    pub end: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Collision {
     pub a: Box<str>,
@@ -70,6 +87,7 @@ pub struct Collision {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Counts {
     pub created: usize,
     pub existing: usize,
@@ -77,12 +95,17 @@ pub struct Counts {
     pub collisions: usize,
     pub skipped: usize,
     pub warnings: usize,
+    /// `None` when plan.md has no charter section.
+    pub charter: Option<MigrateStatus>,
+    pub rulings_created: usize,
+    pub rulings_existing: usize,
 }
 
 /// The `--json` document (CLI type, not wire).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
     pub items: Vec<ItemLine>,
+    pub project: Vec<PartLine>,
     pub collisions: Vec<Collision>,
     pub skips: Vec<Skip>,
     pub warnings: Vec<Warn>,
@@ -116,6 +139,12 @@ fn at(out: &mut String, path: &str, line: Option<u32>, end: Option<u32>) {
 impl Report {
     pub fn counts(&self) -> Counts {
         let n = |r| self.items.iter().filter(|i| i.result == r).count();
+        let rulings = |r| {
+            self.project
+                .iter()
+                .filter(|p| p.part == Part::Ruling && p.result == r)
+                .count()
+        };
         Counts {
             created: n(MigrateStatus::Created),
             existing: n(MigrateStatus::Existing),
@@ -123,10 +152,17 @@ impl Report {
             collisions: self.collisions.len(),
             skipped: self.skips.len(),
             warnings: self.warnings.len(),
+            charter: self
+                .project
+                .iter()
+                .find(|p| p.part == Part::Charter)
+                .map(|p| p.result),
+            rulings_created: rulings(MigrateStatus::Created),
+            rulings_existing: rulings(MigrateStatus::Existing),
         }
     }
 
-    /// D8 text: items, collisions, skips, warnings, counts; one line each.
+    /// D8 text: items, project parts, collisions, skips, warnings, counts; one line each.
     pub fn text(&self) -> String {
         let mut out = String::new();
         for i in &self.items {
@@ -144,6 +180,11 @@ impl Report {
             }
             out.push('\n');
         }
+        for p in &self.project {
+            let _ = write!(out, "project {} {} (", word(&p.part), word(&p.result));
+            at(&mut out, super::plan::PATH, Some(p.line), p.end);
+            out.push_str(")\n");
+        }
         for c in &self.collisions {
             let _ = writeln!(out, "id collision: {} / {}", c.a, c.b);
         }
@@ -158,15 +199,24 @@ impl Report {
             let _ = writeln!(out, "  {}", w.text);
         }
         let c = self.counts();
-        let _ = writeln!(
+        let _ = write!(
             out,
             "created {} existing {} changed {} collisions {} skipped {} warnings {}",
             c.created, c.existing, c.changed, c.collisions, c.skipped, c.warnings
         );
+        if !self.project.is_empty() {
+            let charter = c.charter.map_or_else(|| "none".to_owned(), |r| word(&r));
+            let _ = write!(
+                out,
+                " charter {charter}, rulings {} created {} existing",
+                c.rulings_created, c.rulings_existing
+            );
+        }
+        out.push('\n');
         out
     }
 
-    /// `--json`: `{ items, collisions, skips, warnings, counts }`.
+    /// `--json`: `{ items, project, collisions, skips, warnings, counts }`.
     pub fn json(&self) -> serde_json::Value {
         serde_json::to_value(Doc {
             report: self,

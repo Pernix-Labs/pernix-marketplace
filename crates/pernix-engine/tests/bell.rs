@@ -285,6 +285,7 @@ fn published(up: bool, terms: Vec<Terminal>, runs: Vec<Run>, workers: Vec<Worker
         fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(1))),
         terms,
         at: 1,
+        endpoint: None,
     }
 }
 

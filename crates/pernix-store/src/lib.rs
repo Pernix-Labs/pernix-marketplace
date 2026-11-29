@@ -12,6 +12,7 @@ mod item_io;
 mod layout;
 mod lines;
 mod merge;
+mod project;
 mod quarantine;
 mod remote;
 mod repo;

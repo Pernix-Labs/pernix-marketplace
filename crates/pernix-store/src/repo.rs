@@ -10,7 +10,8 @@ use std::time::SystemTime;
 use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{SealChanges, SealPathView};
 use pernix_model::{
-    AttachmentId, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis, SealCheck,
+    AttachmentId, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis, ProjectEvent,
+    SealCheck, TextError, TextField,
 };
 
 use crate::attach::{self, io_err};
@@ -20,10 +21,11 @@ use crate::frontmatter;
 use crate::git::{Git, GitEnv};
 use crate::item_io::{self, Machine, Persisted};
 use crate::layout::{
-    ATTACHMENT_DIR, ITEM_MD, ITEMS_DIR, QUARANTINE_DIR, QUARANTINE_MANIFEST, SEAL, TMP_PREFIX,
-    item_dir, validate_login,
+    self, ATTACHMENT_DIR, ITEM_MD, ITEMS_DIR, QUARANTINE_DIR, QUARANTINE_MANIFEST, SEAL,
+    TMP_PREFIX, item_dir, validate_login,
 };
 use crate::merge;
+use crate::project;
 use crate::quarantine::{self, Why};
 use crate::remote::{
     FetchJob, FetchResult, ORIGIN, PushFail, PushJob, PushPolicy, PushResult, RemoteInfo,
@@ -777,6 +779,75 @@ impl Repo {
         self.push_ok
     }
 
+    /// Events of every own-login `project/events.jsonl` in this repo, file by file in file
+    /// order (project-store D2). One bad line fails the repo as `Corrupt` (D16).
+    pub fn project_events(&self) -> Result<Vec<ProjectEvent>, StoreError> {
+        let mut out = Vec::new();
+        for login in &self.own {
+            let path = self.project_path(login)?;
+            match fs::read(&path) {
+                Ok(b) => out.extend(project::read_file(&path, &b)?),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io_err(&path)(e)),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Appends `evs` to the own login's `project/events.jsonl` in one journal write (D2).
+    pub fn append_project(&mut self, evs: &[ProjectEvent], now: Millis) -> Result<(), StoreError> {
+        self.writable()?;
+        let login = self.login.clone();
+        let rel = layout::project_events(&login);
+        let path = self.project_path(&login)?;
+        let corrupt = |reason| StoreError::Corrupt {
+            path: path.clone(),
+            line: 0,
+            reason,
+        };
+        let mut lines = Vec::new();
+        for ev in evs {
+            let start = lines.len();
+            project::write_event(ev, &mut lines).map_err(corrupt)?;
+            // A line the reader refuses or reads back differently would fail the whole file (D16).
+            match project::read_event(&lines[start..lines.len() - 1]) {
+                Ok(back) if back == *ev => {}
+                Ok(_) => {
+                    return Err(corrupt(Corruption::Value(TextError::Shape {
+                        field: TextField::Body,
+                    })));
+                }
+                Err(reason) => return Err(corrupt(reason)),
+            }
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
+        self.journal(&[&rel], now, None, |_, touched| {
+            append_file(&path, &lines)?;
+            touched.push(path.clone());
+            Ok(())
+        })
+    }
+
+    /// Full path of `<login>/project/events.jsonl`; a symlink on the way is `UnsafePath`, so
+    /// reads and writes never leave the data worktree.
+    fn project_path(&self, login: &str) -> Result<PathBuf, StoreError> {
+        let rel = layout::project_events(login);
+        let mut p = self.paths.data.clone();
+        for c in rel.split('/') {
+            p.push(c);
+            if fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(StoreError::Corrupt {
+                    path: p,
+                    line: 0,
+                    reason: Corruption::UnsafePath,
+                });
+            }
+        }
+        Ok(p)
+    }
+
     /// Writes `pernix.push` to local git config (DC2) and applies the policy verdict for it.
     pub fn set_push(&mut self, on: bool) -> Result<(), StoreError> {
         let v = if on { "true" } else { "false" };
@@ -818,6 +889,11 @@ impl Repo {
 
     fn intent(&self) -> PathBuf {
         self.paths.common.join("pernix").join("intent")
+    }
+
+    /// No newer schema marker: writes allowed (R1.6).
+    pub fn is_writable(&self) -> bool {
+        self.writable().is_ok()
     }
 
     fn writable(&self) -> Result<(), StoreError> {
@@ -1175,6 +1251,27 @@ fn write_sealed(
         touched.push(p);
     }
     Ok(())
+}
+
+/// JSONL append: copy to a `.~px` temp file, append, rename, so the file is replaced atomically.
+fn append_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    let mut name = std::ffi::OsString::from(TMP_PREFIX);
+    name.push(path.file_name().unwrap_or_default());
+    let tmp = path.with_file_name(name);
+    let mut f = match fs::copy(path, &tmp) {
+        Ok(_) => OpenOptions::new().append(true).open(&tmp),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if let Some(d) = path.parent() {
+                fs::create_dir_all(d).map_err(io_err(d))?;
+            }
+            File::create(&tmp)
+        }
+        Err(e) => Err(e),
+    }
+    .map_err(io_err(&tmp))?;
+    io::Write::write_all(&mut f, bytes).map_err(io_err(&tmp))?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(io_err(path))
 }
 
 fn remove(path: &Path) -> Result<(), StoreError> {

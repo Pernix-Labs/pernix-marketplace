@@ -23,6 +23,15 @@ impl PushPolicy for Policy {
 }
 
 fn open_policy(s: &Scratch, main: &Path, policy: &dyn PushPolicy, now: i64) -> Repo {
+    open_errs(s, main, policy, now).0
+}
+
+fn open_errs(
+    s: &Scratch,
+    main: &Path,
+    policy: &dyn PushPolicy,
+    now: i64,
+) -> (Repo, Vec<StoreError>) {
     let (clear, set) = s.env();
     let o = RepoOpts {
         path: main,
@@ -37,7 +46,7 @@ fn open_policy(s: &Scratch, main: &Path, policy: &dyn PushPolicy, now: i64) -> R
         },
         crash_at: None,
     };
-    Repo::open(&o, Millis(now)).unwrap().0
+    Repo::open(&o, Millis(now)).unwrap()
 }
 
 fn open(s: &Scratch, main: &Path, push: bool, now: i64) -> Repo {
@@ -859,4 +868,110 @@ fn explicit_off_never_loads_unset() {
         assert_eq!(&*a.load(*id).unwrap().title, "Edited on B");
     }
     assert_off(&mut a, &ids, "A after B's edit");
+}
+
+/// D2 project events, one line per op, a 64 KiB charter line included.
+const PROJECT_EVENTS: &str = include_str!("fixtures/project/events.jsonl");
+const PROJECT_REL: &str = "alice/project";
+
+/// Clone `c` (a checkout of `pernix`) commits `text` as `alice/project/events.jsonl` with git
+/// plumbing as a store commit and pushes. Returns the pushed commit.
+fn push_project(s: &Scratch, c: &Path, text: &str) -> String {
+    let rel = format!("{PROJECT_REL}/events.jsonl");
+    let p = c.join(&rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(&p, text).unwrap();
+    let blob = s.ok(c, &["hash-object", "-w", &rel]);
+    let info = format!("100644,{},{rel}", blob.trim());
+    s.ok(c, &["update-index", "--add", "--cacheinfo", &info]);
+    let tree = s.ok(c, &["write-tree"]);
+    let commit = s.ok(
+        c,
+        &[
+            "commit-tree",
+            tree.trim(),
+            "-p",
+            "HEAD",
+            "-m",
+            "project",
+            "-m",
+            "Pernix-Store: 1",
+        ],
+    );
+    let commit = commit.trim().to_owned();
+    s.ok(c, &["update-ref", "refs/heads/pernix", &commit]);
+    s.ok(c, &["push", "-q", "origin", "pernix"]);
+    commit
+}
+
+/// A, B and plain clone `c` of one remote; A pushed item 1 and B synced it.
+fn project_clones(s: &Scratch) -> (PathBuf, PathBuf, PathBuf, Repo) {
+    let bare = s.bare("remote.git");
+    let a_main = with_origin(s, "a", &bare);
+    let mut a = open(s, &a_main, true, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    let b_main = s.clone(&bare, "b");
+    let mut b = open(s, &b_main, true, 3);
+    b.sync(Millis(4)).unwrap();
+    assert!(b.load(item(1).id).is_ok());
+    let c = s.clone(&bare, "c");
+    s.ok(&c, &["checkout", "-q", "pernix"]);
+    (bare, b_main, c, b)
+}
+
+/// R6.1 (D14): a store on base code treats project files written by a newer daemon read-side
+/// only: new to B, grown after B synced it, merged into B's diverged branch, and at reopen.
+#[test]
+fn older_store_keeps_project_files_read_only() {
+    let first = PROJECT_EVENTS.lines().next().unwrap();
+    assert_eq!(PROJECT_EVENTS.lines().count(), 8);
+
+    // 1. New to B.
+    let s = Scratch::new();
+    let (bare, _, c, mut b) = project_clones(&s);
+    push_project(&s, &c, PROJECT_EVENTS);
+    let out = b.sync(Millis(400_000)).unwrap();
+    unchanged_by_sync(&s, &bare, &mut b, &out, PROJECT_REL);
+
+    // 2. B synced an earlier, shorter file, then it grows.
+    let s = Scratch::new();
+    let (bare, _, c, mut b) = project_clones(&s);
+    push_project(&s, &c, &format!("{first}\n"));
+    let out = b.sync(Millis(400_000)).unwrap();
+    unchanged_by_sync(&s, &bare, &mut b, &out, PROJECT_REL);
+    push_project(&s, &c, PROJECT_EVENTS);
+    let out = b.sync(Millis(800_000)).unwrap();
+    unchanged_by_sync(&s, &bare, &mut b, &out, PROJECT_REL);
+
+    // 3. B diverged: its own item commit, then a 3-parent merge keeps the remote's project dir.
+    let s = Scratch::new();
+    let (bare, b_main, c, mut b) = project_clones(&s);
+    let mut i2 = item(2);
+    i2.title = "b only".into();
+    b.create(&i2, Millis(5)).unwrap();
+    b.commit(Millis(5)).unwrap();
+    let theirs = push_project(&s, &c, PROJECT_EVENTS);
+    let out = b.sync(Millis(400_000)).unwrap();
+    let data = b.data_dir().to_path_buf();
+    let parents = s.ok(&data, &["rev-list", "--parents", "-n1", "HEAD"]);
+    assert_eq!(
+        parents.split_whitespace().count(),
+        3,
+        "merge commit: {parents}"
+    );
+    assert_eq!(
+        tree_of(&s, &data, "HEAD", PROJECT_REL),
+        tree_of(&s, &data, &theirs, PROJECT_REL)
+    );
+    assert!(b.load(i2.id).is_ok());
+    // The merge pushed; the remote now holds the same tree.
+    unchanged_by_sync(&s, &bare, &mut b, &out, PROJECT_REL);
+
+    // 4. B reopened on a branch holding the file.
+    drop(b);
+    let (mut b, errs) = open_errs(&s, &b_main, &Policy(true), 900_000);
+    assert!(errs.is_empty(), "{errs:?}");
+    let out = b.sync(Millis(1_000_000)).unwrap();
+    unchanged_by_sync(&s, &bare, &mut b, &out, PROJECT_REL);
 }

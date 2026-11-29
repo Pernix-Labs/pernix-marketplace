@@ -1,0 +1,245 @@
+//! `<login>/project/events.jsonl` lines (project-store D2): one event per line, fixed field
+//! order, unknown keys refused. Merge is the generic `*.jsonl` line union, so a re-serialised
+//! event must give the same bytes.
+
+use std::path::Path;
+
+use pernix_model::id::Kind;
+use pernix_model::text::{
+    TextError, check_body, check_context_link, check_context_path, check_context_why, check_quote,
+    parse_idem_key, parse_project_key,
+};
+use pernix_model::{ContextTarget, Id, ProjectEvent, ProjectOp, RulingSource};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::error::{Corruption, StoreError};
+use crate::lines::each_line;
+use crate::text::{ActorText, TimeText, parse_actor, parse_time};
+
+type R<T> = Result<T, Corruption>;
+
+/// Stored line; field order is the D2 byte order. Keys an op does not use stay `None`.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Line {
+    id: Box<str>,
+    k: Box<str>,
+    at: Box<str>,
+    by: Box<str>,
+    project: Box<str>,
+    op: Box<str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    v: Option<u32>,
+    /// Charter only, written as `null` when there is no base.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    base: Option<Option<Box<str>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolves: Option<Vec<Box<str>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quote: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    given: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ruling: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Box<str>>,
+}
+
+/// A present key, `null` included, is `Some`.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+const fn source_name(s: RulingSource) -> &'static str {
+    match s {
+        RulingSource::Ui => "ui",
+        RulingSource::Thread => "thread",
+        RulingSource::Verbal => "verbal",
+        RulingSource::Migrated => "migrated",
+    }
+}
+
+fn s(v: &dyn std::fmt::Display) -> Box<str> {
+    v.to_string().into()
+}
+
+/// Appends `ev` as one LF-terminated line to `out`.
+pub(crate) fn write_event(ev: &ProjectEvent, out: &mut Vec<u8>) -> R<()> {
+    let mut x = Line {
+        id: s(&ev.id),
+        k: ev.k.as_str().into(),
+        at: s(&TimeText(ev.at)),
+        by: s(&ActorText(&ev.by)),
+        project: ev.project.as_str().into(),
+        origin: ev.origin.clone(),
+        ..Line::default()
+    };
+    x.op = match &ev.op {
+        ProjectOp::Charter {
+            v,
+            base,
+            resolves,
+            text,
+        } => {
+            x.v = Some(*v);
+            x.base = Some(base.map(|b| s(&b)));
+            x.resolves = (!resolves.is_empty()).then(|| resolves.iter().map(|r| s(r)).collect());
+            x.text = Some(text.clone());
+            "charter"
+        }
+        ProjectOp::Ruling {
+            quote,
+            given,
+            source,
+            item,
+        } => {
+            x.quote = Some(quote.clone());
+            x.given = Some(s(&TimeText(*given)));
+            x.source = Some(source_name(*source).into());
+            x.item = item.map(|i| s(&i));
+            "ruling"
+        }
+        ProjectOp::Retire { ruling } => {
+            x.ruling = Some(s(ruling));
+            "retire"
+        }
+        ProjectOp::Context { target, why } => {
+            match target {
+                ContextTarget::Path(p) => x.path = Some(p.clone()),
+                ContextTarget::Link(l) => x.link = Some(l.clone()),
+            }
+            x.why = Some(why.clone());
+            "context"
+        }
+        ProjectOp::Remove { context } => {
+            x.context = Some(s(context));
+            "remove"
+        }
+    }
+    .into();
+    serde_json::to_writer(&mut *out, &x).map_err(|_| Corruption::Json)?;
+    out.push(b'\n');
+    Ok(())
+}
+
+fn need<T>(v: Option<T>) -> R<T> {
+    v.ok_or(Corruption::Name)
+}
+
+fn id<K: Kind>(s: &str) -> R<Id<K>> {
+    Id::parse(s).map_err(Corruption::Id)
+}
+
+fn time(s: &str) -> R<pernix_model::Millis> {
+    parse_time(s).ok_or(Corruption::Time)
+}
+
+fn checked(s: Box<str>, check: fn(&str) -> Result<&str, TextError>) -> R<Box<str>> {
+    check(&s).map_err(Corruption::Value)?;
+    Ok(s)
+}
+
+/// One stored line (no LF).
+pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
+    let mut x: Line = serde_json::from_slice(l).map_err(|_| Corruption::Json)?;
+    let op = match &*x.op {
+        "charter" => ProjectOp::Charter {
+            v: need(x.v.take())?,
+            base: need(x.base.take())?.as_deref().map(id).transpose()?,
+            resolves: match x.resolves.take() {
+                // Written only when non-empty, so `[]` is not a line this store wrote.
+                Some(r) if r.is_empty() => return Err(Corruption::Name),
+                r => r
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|r| id(r))
+                    .collect::<R<_>>()?,
+            },
+            text: checked(need(x.text.take())?, check_body)?,
+        },
+        "ruling" => ProjectOp::Ruling {
+            quote: checked(need(x.quote.take())?, check_quote)?,
+            given: time(&need(x.given.take())?)?,
+            source: match &*need(x.source.take())? {
+                "ui" => RulingSource::Ui,
+                "thread" => RulingSource::Thread,
+                "verbal" => RulingSource::Verbal,
+                "migrated" => RulingSource::Migrated,
+                _ => return Err(Corruption::Name),
+            },
+            item: x.item.take().as_deref().map(id).transpose()?,
+        },
+        "retire" => ProjectOp::Retire {
+            ruling: id(&need(x.ruling.take())?)?,
+        },
+        "context" => ProjectOp::Context {
+            target: match (x.path.take(), x.link.take()) {
+                (Some(p), None) => ContextTarget::Path(checked(p, check_context_path)?),
+                (None, Some(l)) => ContextTarget::Link(checked(l, check_context_link)?),
+                _ => return Err(Corruption::Name),
+            },
+            why: checked(need(x.why.take())?, check_context_why)?,
+        },
+        "remove" => ProjectOp::Remove {
+            context: id(&need(x.context.take())?)?,
+        },
+        _ => return Err(Corruption::Name),
+    };
+    // A key that belongs to another op.
+    let Line {
+        v: None,
+        base: None,
+        resolves: None,
+        text: None,
+        quote: None,
+        given: None,
+        source: None,
+        item: None,
+        ruling: None,
+        path: None,
+        link: None,
+        why: None,
+        context: None,
+        ..
+    } = x
+    else {
+        return Err(Corruption::Name);
+    };
+    Ok(ProjectEvent {
+        id: id(&x.id)?,
+        k: parse_idem_key(&x.k).map_err(Corruption::Value)?,
+        at: time(&x.at)?,
+        by: parse_actor(&x.by).map_err(Corruption::Value)?,
+        project: parse_project_key(&x.project).map_err(Corruption::Value)?,
+        op,
+        origin: x.origin.map(|o| checked(o, check_body)).transpose()?,
+    })
+}
+
+/// Every event of one file in file order; byte-identical lines once. Any bad line fails the file.
+pub(crate) fn read_file(path: &Path, bytes: &[u8]) -> Result<Vec<ProjectEvent>, StoreError> {
+    let mut out = Vec::new();
+    each_line(path, bytes, |l| {
+        out.push(read_event(l)?);
+        Ok(())
+    })?;
+    Ok(out)
+}

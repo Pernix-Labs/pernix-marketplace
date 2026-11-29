@@ -328,6 +328,10 @@ const actions = variants<Action>()(
   "set-logins",
   "spec-dag",
   "spec-dag-override",
+  "edit-charter",
+  "add-ruling",
+  "retire-ruling",
+  "edit-context",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
@@ -383,6 +387,17 @@ test("actions, text fields and fields read as words, never raw ids", () => {
   );
   expect(ruleText({ "field-locked": { field: "auto-merge", status: "pr" } })).toBe(
     "Auto Merge is locked in PR.",
+  );
+});
+
+test("project store actions read as plain words (project-store DQ1)", () => {
+  expect(ruleText({ "human-only": { action: "edit-charter" } })).toBe(
+    "Only you may edit the charter.",
+  );
+  expect(actionText("add-ruling")).toBe("add a ruling");
+  expect(actionText("retire-ruling")).toBe("retire a ruling");
+  expect(ruleText({ "actor-not-allowed": { role: "AG", action: "edit-context" } })).toBe(
+    "An agent may not change context.",
   );
 });
 

@@ -23,6 +23,8 @@ pub struct Published {
     pub terms: Arc<TermIndex>,
     /// Monotonic ms of the publish.
     pub at: u64,
+    /// `Reader::endpoint_text` at publish.
+    pub endpoint: Option<Arc<str>>,
 }
 
 impl Published {
@@ -50,6 +52,7 @@ impl Published {
             terms,
             at: now,
             snap,
+            endpoint: reader.endpoint_text().map(Arc::from),
         }
     }
 }

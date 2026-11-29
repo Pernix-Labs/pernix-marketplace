@@ -351,7 +351,7 @@ pub fn utc(t: Millis) -> String {
     )
 }
 
-fn actor(a: &ActorView<'_>) -> String {
+pub fn actor(a: &ActorView<'_>) -> String {
     match a {
         ActorView::Human => "human".into(),
         ActorView::System => "system".into(),
@@ -1178,6 +1178,7 @@ mod tests {
                 watch_journal: None,
                 read_marks: None,
                 web: None,
+                host: None,
             },
             orca: OrcaView {
                 state: OrcaStateView::Unavailable {
@@ -1188,6 +1189,8 @@ mod tests {
                 terminals: 0,
                 projects: 0,
                 sections: [sec; 9],
+                socket: None,
+                terminals_with_items: None,
             },
             sync: SyncView {
                 repos_scanned: 1,
@@ -1266,6 +1269,7 @@ mod tests {
                 watch_journal: None,
                 read_marks: None,
                 web: Some(WebState::Embedded),
+                host: None,
             },
             orca: OrcaView {
                 state: OrcaStateView::Unavailable {
@@ -1276,6 +1280,8 @@ mod tests {
                 terminals: 0,
                 projects: 0,
                 sections: [sec; 9],
+                socket: None,
+                terminals_with_items: None,
             },
             sync: SyncView {
                 repos_scanned: 0,

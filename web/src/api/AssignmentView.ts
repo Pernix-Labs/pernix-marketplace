@@ -6,4 +6,4 @@ import type { Millis } from "./Millis";
 import type { Pause } from "./Pause";
 import type { WorktreeFate } from "./WorktreeFate";
 
-export type AssignmentView = { dispatch: string, task: string, worktree: string, actor: ActorView, started: Millis, end: AssignmentEnd | null, lastPushed: string | null, pause: Pause | null, worktreeFate: WorktreeFate | null, liveness?: LivenessView, };
+export type AssignmentView = { dispatch: string, task: string, worktree: string, actor: ActorView, started: Millis, end: AssignmentEnd | null, lastPushed: string | null, pause: Pause | null, worktreeFate: WorktreeFate | null, liveness?: LivenessView, pushedAt?: Millis, };

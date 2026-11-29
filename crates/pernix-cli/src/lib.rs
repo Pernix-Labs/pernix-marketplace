@@ -14,6 +14,7 @@ pub mod migrate;
 pub mod orca_worker;
 pub mod orca_write;
 pub mod out;
+pub mod project;
 pub mod run;
 pub mod sig;
 pub mod spawn;
@@ -129,6 +130,9 @@ where
     }
     if let cli::Cmd::Migrate(m) = &cli.cmd {
         return migrate::run(m, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Project(p) = &cli.cmd {
+        return project::run(p, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

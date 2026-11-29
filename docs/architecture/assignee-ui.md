@@ -24,7 +24,7 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 
 ## Chunks and entry budget
 
-`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40889 after docs/specs/2026-11-28-auto-merge-default review fix r2, 71 B under budget.
+`web/scripts/check-size.mjs` caps gzip size of the entry (`ENTRY_BUDGET` 40960), each lazy group (`CAPS`) and each route (`ROUTE_CAPS`, default `ROUTE_BUDGET` 53248). The entry measured 40923 after docs/specs/2026-11-28-project-store task 2 (four `actionText` arms), 37 B under budget.
 
 - **Entry graph.** `pages/lazy.tsx`, `routes.ts`, `text/rules.ts`, `move/flow.ts`, `ui/Assignee.tsx` and the nav are on the entry. A new static import from any entry-loaded module grows the entry.
 - **Dep lists.** Each lazy `import()` in an entry module compiles to a `__vite__mapDeps` list of chunk names in the entry. A new shared chunk split under a lazy page adds names to that list and costs entry bytes even though no code moves. This spec paid 329 B this way.
@@ -37,6 +37,6 @@ Spec: [2026-11-28-assignee-ui](../specs/2026-11-28-assignee-ui/requirements.md),
 
 ## Limits
 
-- No write route for project charter, rulings or context, the UI DAG cap override, footprint, host name, terminal count, socket path, push time or steps. The UI for each waits on its route. List in the closeout, section 4.
+- No UI yet for project charter, rulings and context, the DAG cap override, host name, terminal count, socket path or push time. Their routes and fields exist ([project store](project-store.md)), the UI is W5. Footprint and steps have no route. List in the project-store closeout, sections 4 and 9.
 - Needs you Undo ends when the page unmounts.
 - The System page is the only In-progress limit control.

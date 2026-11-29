@@ -15,8 +15,7 @@ use common::support::world::find_dir;
 use common::*;
 use serde_json::Value;
 
-const RERUN: &str =
-    "rerun the same pernix migrate command to finish; created items report existing";
+const RERUN: &str = "rerun the same pernix migrate command to finish; created items, charter and rulings report existing";
 
 fn s(p: &Path) -> &str {
     p.to_str().expect("utf-8 path")
@@ -584,6 +583,9 @@ fn report_text() {
                 assert!(["created", "existing", "changed"].contains(&f[4]), "{l}");
             }
             "skip" | "warn" => assert_eq!(l.split("  ").count(), 3, "{l}"),
+            _ if l.starts_with("project ") => {
+                assert_eq!(l, "project charter created (plan.md:7-10)");
+            }
             _ => assert!(l.starts_with("created "), "{l}"),
         }
     }
@@ -606,7 +608,8 @@ fn report_text() {
     assert_eq!(
         counts(&text),
         format!(
-            "created {} existing 0 changed 0 collisions 0 skipped {} warnings {}",
+            "created {} existing 0 changed 0 collisions 0 skipped {} warnings {} \
+             charter created, rulings 0 created 0 existing",
             rows.len(),
             n("skip  "),
             n("warn  ")
@@ -699,7 +702,7 @@ mod stub {
     }
 
     /// CLI listener under `data` answering `POST /api/repos/migrate` with `created` and a fresh
-    /// id, writing nothing; every other request goes to the real daemon at `real`. With
+    /// id, and `POST /api/project/migrate` with `created`, writing nothing; every other request goes to the real daemon at `real`. With
     /// `hang_at` = n, migrate requests before n go to the real daemon and request n never gets
     /// an answer. Returns the count of migrate requests.
     pub fn start(data: &Path, real: PathBuf, hang_at: Option<usize>) -> Arc<Mutex<usize>> {
@@ -713,6 +716,7 @@ mod stub {
                 std::thread::spawn(move || {
                     while let Some(req) = message(&mut c) {
                         let migrate = req.starts_with(b"POST /api/repos/migrate ");
+                        let project = req.starts_with(b"POST /api/project/migrate?");
                         let k = if migrate {
                             let mut g = seen.lock().expect("lock");
                             *g += 1;
@@ -725,12 +729,56 @@ mod stub {
                                 std::thread::park();
                             }
                         }
-                        let reply = if migrate && hang_at.is_none() {
-                            let body = format!(
-                                r#"{{"id":"it_{k:010x}","result":"created","warnings":[]}}"#
-                            );
+                        let reply = if (migrate || project) && hang_at.is_none() {
+                            let body = if project {
+                                r#"{"id":null,"result":"created"}"#.to_owned()
+                            } else {
+                                format!(
+                                    r#"{{"id":"it_{k:010x}","result":"created","warnings":[]}}"#
+                                )
+                            };
                             format!(
                                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                                body.len()
+                            )
+                            .into_bytes()
+                        } else {
+                            let mut up = UnixStream::connect(&real).expect("real daemon");
+                            up.write_all(&req).expect("forward");
+                            message(&mut up).expect("daemon reply")
+                        };
+                        if c.write_all(&reply).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        n
+    }
+
+    /// CLI listener under `data` that forwards to the real daemon at `real` but answers every
+    /// `/api/project` route `404 not-found route`, as a pernixd older than the project store.
+    /// Returns the count of forwarded `POST /api/repos/migrate` requests.
+    pub fn older(data: &Path, real: PathBuf) -> Arc<Mutex<usize>> {
+        let l = UnixListener::bind(data.join("run").join("pernixd.sock")).expect("bind stub");
+        let n = Arc::new(Mutex::new(0usize));
+        let seen = Arc::clone(&n);
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(mut c) = c else { return };
+                let (real, seen) = (real.clone(), Arc::clone(&seen));
+                std::thread::spawn(move || {
+                    while let Some(req) = message(&mut c) {
+                        let project = req.starts_with(b"GET /api/project")
+                            || req.starts_with(b"POST /api/project");
+                        if req.starts_with(b"POST /api/repos/migrate ") {
+                            *seen.lock().expect("lock") += 1;
+                        }
+                        let reply = if project {
+                            let body = r#"{"kind":"not-found","detail":{"not-found":{"id":"route"}},"message":"not found"}"#;
+                            format!(
+                                "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
                                 body.len()
                             )
                             .into_bytes()
@@ -1181,4 +1229,241 @@ fn claimed_terminal_refused() {
     let list = expect(&d, &fakes, &[], &["--json", "item", "list"], 0);
     let v: Value = serde_json::from_str(&list).expect("board json");
     assert_eq!(v["entries"], serde_json::json!([]));
+}
+
+// ---- project-store task 7: plan.md charter and standing rulings (D10, R10) ----
+
+/// The fixture plan.md with its rulings section named as the real plan.md names it.
+fn human_rulings(m: &Mig) {
+    let p = m.foreman.join("plan.md");
+    let text = std::fs::read_to_string(&p).expect("plan.md");
+    let text = text.replace(
+        "## Standing rulings\n\n- Tests use scratch directories only.\n",
+        "## Standing human rulings (2026-01-20)\n\n- Tests use scratch directories only.\n  \
+         Continued.\n- Remote branches stay.\nNEXT: not a ruling\n",
+    );
+    std::fs::write(&p, text).expect("write plan.md");
+}
+
+/// `GET /api/project?project=alpha&retired=true` through the binary.
+fn project_view(m: &Mig) -> Value {
+    let o = expect(
+        &m.d,
+        &m.fakes,
+        &[],
+        &["--json", "project", "show", "--project", "alpha"],
+        0,
+    );
+    let mut v: Value = serde_json::from_str(&o).expect("project json");
+    let o = expect(
+        &m.d,
+        &m.fakes,
+        &[],
+        &[
+            "--json",
+            "project",
+            "rulings",
+            "--all",
+            "--project",
+            "alpha",
+        ],
+        0,
+    );
+    v["rulings"] = serde_json::from_str(&o).expect("rulings json");
+    v
+}
+
+fn project_lines(text: &str) -> Vec<&str> {
+    text.lines().filter(|l| l.starts_with("project ")).collect()
+}
+
+/// R10.3: `--dry-run` reports the charter and rulings a real run writes, and writes nothing.
+#[test]
+fn project_dry_run_writes_nothing() {
+    let m = migrate_world("mig-proj-dry");
+    human_rulings(&m);
+    let fm = s(&m.foreman).to_owned();
+    let (before, r0) = (data_tree(&m.alpha), pernix_ref(&m, &m.alpha));
+    let o = m.run(&[s(&m.alpha), "--foreman", &fm, "--dry-run"], &[]);
+    code(&o, 0);
+    let text = out(&o);
+    assert_eq!(
+        project_lines(&text),
+        [
+            "project charter created (plan.md:7-10)",
+            "project ruling created (plan.md:14)",
+            "project ruling created (plan.md:16)",
+        ],
+        "{text}"
+    );
+    assert!(
+        counts(&text).ends_with(" charter created, rulings 2 created 0 existing"),
+        "{text}"
+    );
+    assert_eq!(data_tree(&m.alpha), before, ".pernix/ changed");
+    assert_eq!(pernix_ref(&m, &m.alpha), r0, "commit made");
+    assert!(!m.alpha.join(".pernix/alice/project").exists());
+    // No project data anywhere: the project is unknown to the daemon.
+    let o2 = pernix(
+        &m.d,
+        &m.fakes,
+        &["project", "show", "--project", "alpha"],
+        &[],
+    );
+    code(&o2, 16);
+    // The report a real run prints (R1.3).
+    let real = m.run(&full(&m, &fm), &[]);
+    code(&real, 0);
+    assert_eq!(out(&real), text);
+    assert_eq!(
+        project_view(&m)["rulings"].as_array().map(Vec::len),
+        Some(2)
+    );
+}
+
+/// R10.5: the project migrate route is human only; agents and the foreman get the `rule` 403
+/// and nothing is written.
+#[tokio::test(flavor = "current_thread")]
+async fn project_migrate_human_only() {
+    use common::support::world::{REPO, agent, err, ok};
+    use serde_json::json;
+    let (mut d, _fakes, main) = guarded_world("mig-proj-human-only");
+    let path = "/api/project/migrate?project=alpha";
+    let body = json!({
+        "repo": REPO, "dryRun": false,
+        "part": {"ruling": {"quote": "Ship small", "given": null, "origin": "plan.md:3"}},
+    });
+    for n in [WORKER, FM] {
+        let r = agent(&d, n).post_json(path, &body).await;
+        let e = err(&r, 403);
+        assert_eq!(e["kind"], "rule", "{n}");
+        assert_eq!(e["detail"]["rule"]["human-only"]["action"], "create", "{n}");
+    }
+    let data = main.join(".pernix");
+    assert!(
+        snapshot(&data)
+            .iter()
+            .all(|(p, _, _)| !p.to_string_lossy().contains("project")),
+        "project data written"
+    );
+    let r = ok(&d.cli().post_json(path, &body).await);
+    assert_eq!(r["result"], "created");
+    d.stop();
+}
+
+/// R10.7, R10.4: the charter and rulings land in the target repo's project; the header, NEXT
+/// lines and Queue `ruling:` lines stay as today; a rerun reports every part `existing`.
+#[test]
+fn project_migrate_target_project_and_skips_kept() {
+    let m = migrate_world("mig-proj-target");
+    human_rulings(&m);
+    let fm = s(&m.foreman).to_owned();
+    let o = m.run(&full(&m, &fm), &[]);
+    code(&o, 0);
+    let text = out(&o);
+    // No Orca project lists alpha: the project is the repo name, as for items (D3).
+    assert!(
+        text.contains("repo has no project; items use project alpha"),
+        "{text}"
+    );
+    let v = project_view(&m);
+    assert_eq!(v["project"], "alpha");
+    assert_eq!(
+        v["charter"]["text"],
+        "\n- K1 one board item per planned item.\n- K8 done items are sealed."
+    );
+    assert_eq!(v["charter"]["by"], "human");
+    let rulings = v["rulings"].as_array().expect("rulings");
+    let mut quotes: Vec<&str> = rulings.iter().filter_map(|r| r["quote"].as_str()).collect();
+    quotes.sort_unstable();
+    assert_eq!(
+        quotes,
+        [
+            "Remote branches stay.",
+            "Tests use scratch directories only.\n  Continued."
+        ]
+    );
+    for r in rulings {
+        assert_eq!(r["source"], "migrated", "{r}");
+        // 2026-01-20T00:00:00Z
+        assert_eq!(r["given"], 1_768_867_200_000_i64, "{r}");
+    }
+    // Target repo only: beta holds no project data.
+    assert!(m.alpha.join(".pernix/alice/project/events.jsonl").exists());
+    assert!(!m.beta.join(".pernix/alice/project").exists());
+    // Header, NEXT and Queue `ruling:` lines as today (NG10).
+    assert!(
+        text.contains(
+            "skip  plan.md:1-5  section \"Foreman plan (synthetic fixture)\" not migrated"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("skip  plan.md:17  line not migrated"),
+        "{text}"
+    );
+    let p2 = board(&m)
+        .into_iter()
+        .find(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("Needs go work"))
+        })
+        .expect("P2 item");
+    let id = p2["id"].as_str().expect("id").to_owned();
+    let shown = expect(&m.d, &m.fakes, &[], &["--json", "item", "show", &id], 0);
+    assert!(shown.contains("- ruling: keep it small"), "{shown}");
+    assert!(!quotes.iter().any(|q| q.contains("keep it small")));
+    // R10.4: a rerun writes nothing and reports every part existing.
+    let tree = data_tree(&m.alpha);
+    let o = m.run(&full(&m, &fm), &[]);
+    code(&o, 0);
+    let text = out(&o);
+    assert_eq!(
+        project_lines(&text),
+        [
+            "project charter existing (plan.md:7-10)",
+            "project ruling existing (plan.md:14)",
+            "project ruling existing (plan.md:16)",
+        ],
+        "{text}"
+    );
+    assert!(
+        counts(&text).ends_with(" charter existing, rulings 0 created 2 existing"),
+        "{text}"
+    );
+    assert_eq!(data_tree(&m.alpha), tree, "rerun wrote");
+}
+
+/// F4, R12.2: with a charter or rulings to migrate, a pernixd without the project routes is
+/// named before anything is written: the upgrade line, exit 16, no item created.
+#[cfg(unix)]
+#[test]
+fn project_parts_against_older_daemon_write_nothing() {
+    let m = migrate_world("mig-proj-old");
+    human_rulings(&m);
+    let fm = s(&m.foreman).to_owned();
+    let data = m.d.scratch.root.join("stub-data");
+    std::fs::create_dir_all(data.join("run")).expect("stub run dir");
+    std::fs::copy(m.d.data.join("cli.token"), data.join("cli.token")).expect("token");
+    let posts = stub::older(&data, m.d.data.join("run").join("pernixd.sock"));
+    let before = data_tree(&m.alpha);
+    let home = m.d.scratch.root.join("home");
+    let o = run_pernix(
+        &data,
+        &home,
+        &m.fakes,
+        &["migrate", s(&m.alpha), "--foreman", &fm],
+        &[],
+        b"",
+    );
+    code(&o, 16);
+    let e = errs(&o);
+    assert!(
+        e.ends_with("does not know pernix project; upgrade pernixd\n") && e.starts_with("pernixd "),
+        "{e}"
+    );
+    assert_eq!(*posts.lock().expect("lock"), 0);
+    assert_eq!(data_tree(&m.alpha), before, ".pernix/ changed");
+    assert!(board(&m).is_empty());
 }

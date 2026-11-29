@@ -70,12 +70,7 @@ pub fn build<'a>(
                 .map_or(&*s.orca_id, |r| &*r.name),
             // Slot paths come from Orca's JSON strings, so they are UTF-8.
             path: s.path.to_str().unwrap_or_default(),
-            project: snap
-                .projects
-                .rows
-                .iter()
-                .find(|p| p.repo_ids.contains(&s.orca_id))
-                .map(|p| &*p.name),
+            project: crate::project::project_of(snap, &s.orca_id),
             login: s.repo.as_ref().map(pernix_store::Repo::login),
             last_push: s.last.push,
             last_fetch: s.last.fetch,
@@ -134,6 +129,18 @@ pub fn build<'a>(
                     },
                     age_ms: age,
                 }),
+            socket: orca.endpoint.as_deref().map(Cow::Borrowed),
+            terminals_with_items: crate::orca::up(&orca.state).then(|| {
+                let mut hs: Vec<&str> = core
+                    .open_assignments()
+                    .iter()
+                    .map(|o| o.handle.as_str())
+                    .filter(|h| orca.terms.row(h).is_some())
+                    .collect();
+                hs.sort_unstable();
+                hs.dedup();
+                len(hs.len())
+            }),
         },
         sync,
         repos,

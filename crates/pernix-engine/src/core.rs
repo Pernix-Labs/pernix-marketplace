@@ -171,6 +171,8 @@ pub enum CoreError {
     Unavailable(&'static str),
     /// Unknown watch stream id (`not-found`, id `watch`).
     NoWatch,
+    /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
+    NoEntry(&'static str),
 }
 
 pub struct Core {
@@ -181,7 +183,7 @@ pub struct Core {
     derived: HashMap<ItemId, Derived>,
     /// Key of each item's `Created` event (DE3, R1.6).
     creates: HashMap<IdemKey, ItemId>,
-    log: EventLog,
+    pub(crate) log: EventLog,
     logins: Logins,
     pub(crate) cfg: Config,
     /// Set by the first `verify_seals`; later rescans verify again (P3 NFR: not before listeners).
@@ -199,6 +201,10 @@ pub struct Core {
     pub(crate) leases: Leases,
     /// DAG leases (spec-engine "Leases"), memory only; never counted toward the limit.
     pub(crate) dag_leases: Leases<crate::dag::Pending>,
+    /// Project lines per slot, same order as `repos` (project-store D2, R5.6).
+    pub(crate) projects: Vec<crate::project::SlotProject>,
+    /// Last Orca snapshot seen: repo -> project key for project members (D1).
+    pub(crate) orca_projects: Arc<pernix_orca::Snapshot>,
     /// Agent matrix every rules call reads (D14).
     pub(crate) matrix: Arc<Matrix>,
     /// Stored settings (`settings.json`): in-progress limit and Auto Merge default. Every
@@ -448,6 +454,8 @@ impl Core {
             live: LiveTracker::default(),
             leases: Leases::default(),
             dag_leases: Leases::default(),
+            projects: Vec::new(),
+            orca_projects: Arc::new(pernix_orca::Snapshot::empty()),
             agents_json: catalog::json(&matrix).into(),
             matrix: Arc::new(matrix),
             matrix_in: None,
@@ -556,6 +564,7 @@ impl Core {
         if self.seals {
             self.verify_seals();
         }
+        self.load_projects();
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
@@ -1804,6 +1813,13 @@ impl Core {
                         let (now, mono) = (self.cfg.clock.now(), self.cfg.clock.mono_ms());
                         self.live.view(&a.dispatch, a.started, now, mono)
                     }),
+                    pushed_at: a.last_pushed.and_then(|sha| {
+                        let end = a.end.as_ref().map_or(Millis(i64::MAX), |e| e.at);
+                        item.history.as_slice().iter().rev().find_map(|e| {
+                            (e.op == Op::Push(sha) && a.started <= e.at && e.at <= end)
+                                .then_some(e.at)
+                        })
+                    }),
                 })
                 .collect(),
             attachments: item
@@ -2223,6 +2239,7 @@ impl Core {
                     s.reports.push(e);
                 }
                 self.merged(i, &out.changed, &prev);
+                self.reload_project(i);
             }
             Err(e) => {
                 s.state = match &e {
@@ -2407,6 +2424,8 @@ impl Core {
         // Up/down of the same publish: `sync_matrix` runs first on every Orca change.
         let up = self.matrix_in.as_ref().is_none_or(|m| m.1);
         self.watch.orca(snap, terms, up, self.cfg.clock.now());
+        // Every Orca publish passes here: project members follow its repo -> project map.
+        self.observe_projects(snap);
     }
 
     /// Earliest doorbell due time; `None` = no cycle can send now. O(keys), no allocation.

@@ -260,6 +260,44 @@ pub fn check_qa_case_path(s: &str) -> Result<&str, TextError> {
     }
 }
 
+/// Context pointer path (project-store R3.3): 1-4096 B, repo-relative, no `..`, `\\`, drive
+/// prefix or control char. Refusals name `Body` (no new `TextField` member).
+pub fn check_context_path(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Body;
+    bytes_in(field, s, 1, 4096)?;
+    let b = s.as_bytes();
+    let drive = b.get(1) == Some(&b':') && b.first().is_some_and(u8::is_ascii_alphabetic);
+    if s.starts_with('/')
+        || drive
+        || s.contains("..")
+        || s.contains('\\')
+        || s.chars().any(char::is_control)
+    {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
+/// Context pointer link (project-store R3.3): 1-4096 B, `https://` or `http://`, no control char.
+pub fn check_context_link(s: &str) -> Result<&str, TextError> {
+    let field = TextField::Body;
+    bytes_in(field, s, 1, 4096)?;
+    if !(s.starts_with("https://") || s.starts_with("http://")) || s.chars().any(char::is_control) {
+        return Err(TextError::Shape { field });
+    }
+    Ok(s)
+}
+
+/// Context `why`: a reason on one line (project-store R3.3).
+pub fn check_context_why(s: &str) -> Result<&str, TextError> {
+    if s.contains(['\n', '\r']) {
+        return Err(TextError::Shape {
+            field: TextField::Reason,
+        });
+    }
+    check_reason(s)
+}
+
 /// File name: 1-255 B, no `/` or `\`.
 pub fn check_file_name(s: &str) -> Result<&str, TextError> {
     let field = TextField::FileName;

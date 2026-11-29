@@ -183,6 +183,11 @@ fn world() -> World {
 
 /// A Core over the scratch store; a second call reloads everything from disk.
 fn open(s: &Scratch, main: &Path) -> Core {
+    open_roots(s, &[(ORCA_ID, main)])
+}
+
+/// A Core over `roots` (orca id, main path), every slot bound to alice.
+fn open_roots(s: &Scratch, roots: &[(&str, &Path)]) -> Core {
     let data = s.root.join("data");
     let (clear, set) = s.env();
     let cfg = Config {
@@ -205,21 +210,26 @@ fn open(s: &Scratch, main: &Path) -> Core {
         entropy: Arc::new(Counter::default()),
         github: Arc::new(Scripted::default()),
     };
-    let root = Root {
-        orca_id: ORCA_ID.into(),
-        path: main.to_path_buf(),
-        folder: false,
-        remote: None,
-    };
-    let mut core = Core::open(cfg, &[root], 7);
-    if core.slots()[0].state == RepoState::NeedsLogin {
-        core.bind_login(ORCA_ID, "alice", None).unwrap();
+    let roots: Vec<Root> = roots
+        .iter()
+        .map(|(id, main)| Root {
+            orca_id: (*id).into(),
+            path: main.to_path_buf(),
+            folder: false,
+            remote: None,
+        })
+        .collect();
+    let mut core = Core::open(cfg, &roots, 7);
+    for (i, r) in roots.iter().enumerate() {
+        if core.slots()[i].state == RepoState::NeedsLogin {
+            core.bind_login(&r.orca_id, "alice", None).unwrap();
+        }
+        assert!(
+            core.slots()[i].repo.is_some(),
+            "{:?}",
+            core.slots()[i].state
+        );
     }
-    assert!(
-        core.slots()[0].repo.is_some(),
-        "{:?}",
-        core.slots()[0].state
-    );
     core
 }
 
@@ -1175,4 +1185,299 @@ fn one_off_writes_auto_merge_false() {
         md(&w, unset_spec)
     );
     assert_eq!(w.load(unset_spec).auto_merge, None);
+}
+
+// ---- project-store task 4: `Core::project_migrate` (D10) ----
+
+use pernix_model::wire::{
+    ProjectCommand, ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult,
+};
+
+fn charter_part(text: &str) -> ProjectMigratePart {
+    ProjectMigratePart::Charter {
+        text: text.into(),
+        origin: "plan.md:3-9".into(),
+    }
+}
+
+fn ruling_part(quote: &str, line: u32) -> ProjectMigratePart {
+    ProjectMigratePart::Ruling {
+        quote: quote.into(),
+        given: Some(T1),
+        origin: format!("plan.md:{line}").into(),
+    }
+}
+
+impl World {
+    /// No Orca project lists the repo: migrate's members are `req.repo` alone (D10).
+    fn project(&mut self, part: ProjectMigratePart, dry: bool) -> ProjectMigrateResult {
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            dry_run: dry,
+            part,
+        };
+        self.core
+            .project_migrate(&parse_project_key("alpha").unwrap(), &req)
+            .unwrap()
+    }
+
+    fn project_json(&self, history: bool, retired: bool) -> serde_json::Value {
+        let key = parse_project_key("alpha").unwrap();
+        let mut out = Vec::new();
+        let mut r = |s: &str| Arc::from(s);
+        if history {
+            self.core
+                .project_history(&key, None, 200, &mut r, &mut out)
+                .unwrap();
+        } else {
+            self.core
+                .project_view(&key, retired, &mut r, &mut out)
+                .unwrap();
+        }
+        serde_json::from_slice(&out).unwrap()
+    }
+
+    fn project_file(&self) -> Vec<u8> {
+        let repo = self.core.slots()[0].repo.as_ref().unwrap();
+        std::fs::read(repo.data_dir().join("alice/project/events.jsonl")).unwrap_or_default()
+    }
+}
+
+/// R10.3, R10.4: a dry run writes nothing; a rerun answers `existing`; a stored charter that
+/// differs from the source is `changed` and is not overwritten.
+#[test]
+fn project_rerun_existing_changed_not_overwritten() {
+    let mut w = world();
+    let dry = w.project(charter_part("# Charter\n<!-- note -->"), true);
+    assert_eq!((dry.id, dry.result), (None, MigrateStatus::Created));
+    assert!(w.project_file().is_empty());
+    let c = w.project(charter_part("# Charter\n<!-- note -->"), false);
+    assert_eq!(c.result, MigrateStatus::Created);
+    let r = w.project(ruling_part("Ship small.", 12), false);
+    assert_eq!(r.result, MigrateStatus::Created);
+    let bytes = w.project_file();
+    for (part, want) in [
+        (charter_part("# Charter\n<!-- note -->"), c.id),
+        (ruling_part("Ship small.", 12), r.id),
+        // A moved source line with the same quote is the same ruling.
+        (ruling_part("Ship small.", 14), r.id),
+    ] {
+        for dry in [true, false] {
+            let again = w.project(part.clone(), dry);
+            assert_eq!((again.id, again.result), (want, MigrateStatus::Existing));
+        }
+    }
+    let changed = w.project(charter_part("# Edited elsewhere"), false);
+    assert_eq!((changed.id, changed.result), (c.id, MigrateStatus::Changed));
+    assert_eq!(w.project_file(), bytes);
+    let v = w.project_json(false, false);
+    assert_eq!(v["charter"]["text"], "# Charter\n<!-- note -->");
+    assert_eq!(v["rulings"][0]["quote"], "Ship small.");
+    assert_eq!(v["rulings"][0]["given"], T1.0);
+}
+
+/// R10.6: every migrated charter and ruling is a `migrated` history event by H.
+#[test]
+fn project_migrate_history_migrated_kind() {
+    let mut w = world();
+    w.project(charter_part("# C"), false);
+    w.project(ruling_part("One.", 20), false);
+    let h = w.project_json(true, false);
+    let rows = h.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for e in rows {
+        assert_eq!(e["kind"], "migrated", "{e}");
+        assert_eq!(e["by"], "human");
+        assert_eq!(e["at"], RUN.0);
+    }
+    assert!(rows.iter().any(|e| e["charter"]["text"] == "# C"));
+    assert!(rows.iter().any(|e| e["ruling"]["source"] == "migrated"));
+    let lines = String::from_utf8(w.project_file()).unwrap();
+    assert!(lines.contains(r#""origin":"plan.md:3-9""#), "{lines}");
+    assert!(lines.contains(r#""k":"mig-"#), "{lines}");
+}
+
+/// R10.8: a migrated ruling H retired is `existing` on a rerun and is not added again.
+#[test]
+fn rerun_does_not_readd_retired_ruling() {
+    let mut w = world();
+    let r = w.project(ruling_part("Old rule.", 30), false);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "alpha".into(),
+        repo_ids: Box::new([ORCA_ID.into()]),
+    }]
+    .into();
+    w.core.observe_projects(&Arc::new(snap));
+    w.core
+        .project_command(
+            &parse_project_key("alpha").unwrap(),
+            &ProjectCommand::RetireRuling { id: r.id.unwrap() },
+            pernix_model::text::parse_idem_key("x1").unwrap(),
+            &Actor::Human,
+            Channel::CliHuman,
+        )
+        .unwrap();
+    let bytes = w.project_file();
+    let again = w.project(ruling_part("Old rule.", 30), false);
+    assert_eq!((again.id, again.result), (r.id, MigrateStatus::Existing));
+    assert_eq!(w.project_file(), bytes);
+    assert_eq!(
+        w.project_json(false, false)["rulings"],
+        serde_json::json!([])
+    );
+    let all = w.project_json(false, true);
+    assert_eq!(all["rulings"].as_array().unwrap().len(), 1);
+    assert_eq!(all["rulings"][0]["retiredBy"], "human");
+}
+
+/// D10: a dry run over two members, one missing an event, writes nothing, repair included.
+#[cfg(unix)]
+#[test]
+fn project_dry_run_two_members_writes_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let s = Scratch::new();
+    let (ma, mb) = (s.repo(ORCA_ID), s.repo("rb"));
+    std::fs::create_dir_all(s.root.join("data")).unwrap();
+    let mut core = open_roots(&s, &[(ORCA_ID, &ma), ("rb", &mb)]);
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "alpha".into(),
+        repo_ids: Box::new([ORCA_ID.into(), "rb".into()]),
+    }]
+    .into();
+    core.observe_projects(&Arc::new(snap));
+    let key = parse_project_key("alpha").unwrap();
+    let run = |core: &mut Core, part, dry| {
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            dry_run: dry,
+            part,
+        };
+        core.project_migrate(&key, &req).unwrap()
+    };
+    run(&mut core, ruling_part("Both.", 1), false);
+    // rb refuses writes: the next ruling lands in the first member only.
+    let rb_dir = core.slots()[1]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .join("alice/project");
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&rb_dir, mode(0o500)).unwrap();
+    let late = run(&mut core, ruling_part("Late.", 2), false);
+    std::fs::set_permissions(&rb_dir, mode(0o755)).unwrap();
+    let files = |core: &Core| -> Vec<Vec<u8>> {
+        (0..2)
+            .map(|i| {
+                let d = core.slots()[i]
+                    .repo
+                    .as_ref()
+                    .unwrap()
+                    .data_dir()
+                    .to_path_buf();
+                std::fs::read(d.join("alice/project/events.jsonl")).unwrap_or_default()
+            })
+            .collect()
+    };
+    let before = files(&core);
+    let late_id = late.id.unwrap().to_string();
+    assert!(!String::from_utf8_lossy(&before[1]).contains(&late_id));
+    for part in [
+        ruling_part("Late.", 2),
+        ruling_part("New.", 3),
+        charter_part("# C"),
+    ] {
+        run(&mut core, part, true);
+    }
+    assert_eq!(files(&core), before);
+}
+
+fn alpha_snap() -> Arc<pernix_orca::Snapshot> {
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "p1".into(),
+        name: "alpha".into(),
+        repo_ids: Box::new([ORCA_ID.into()]),
+    }]
+    .into();
+    Arc::new(snap)
+}
+
+fn migrate_as(core: &mut Core, key: &str, dry: bool) -> Result<ProjectMigrateResult, CoreError> {
+    let req = ProjectMigrateRequest {
+        repo: parse_repo_key(ORCA_ID).unwrap(),
+        dry_run: dry,
+        part: ruling_part("Keyed.", 1),
+    };
+    core.project_migrate(&parse_project_key(key).unwrap(), &req)
+}
+
+/// F10, D10: a repo Orca maps to another project is refused `project`; its own key writes.
+#[test]
+fn project_migrate_key_must_match_repo() {
+    let mut w = world();
+    w.core.observe_projects(&alpha_snap());
+    for dry in [true, false] {
+        let e = migrate_as(&mut w.core, "typo", dry).unwrap_err();
+        assert!(matches!(e, CoreError::BadRequest("project")), "{e:?}");
+    }
+    assert!(w.project_file().is_empty());
+    let r = migrate_as(&mut w.core, "alpha", false).unwrap();
+    assert_eq!(r.result, MigrateStatus::Created);
+}
+
+/// F10, D1: a repo with a newer schema is no write member: migrate is refused, nothing written.
+#[test]
+fn project_migrate_schema_too_new_repo_refused() {
+    let w = world();
+    let data = w.core.slots()[0]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    std::fs::write(data.join("pernix.toml"), "schema = 2\n").unwrap();
+    drop(w.core);
+    let mut core = open(&w.s, &w.main);
+    for dry in [true, false] {
+        let e = migrate_as(&mut core, "alpha", dry).unwrap_err();
+        assert!(matches!(e, CoreError::Unavailable("repo")), "{e:?}");
+    }
+    assert!(!data.join("alice/project/events.jsonl").exists());
+}
+
+/// Review 2 F4: an origin over the 64 KiB body cap is `BadRequest("origin")`, written nowhere
+/// and reported nowhere.
+#[test]
+fn project_migrate_oversized_origin_refused() {
+    let mut w = world();
+    let origin: Box<str> = "o".repeat(70 * 1024).into();
+    for part in [
+        ProjectMigratePart::Charter {
+            text: "# C".into(),
+            origin: origin.clone(),
+        },
+        ProjectMigratePart::Ruling {
+            quote: "Big origin.".into(),
+            given: Some(T1),
+            origin,
+        },
+    ] {
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key(ORCA_ID).unwrap(),
+            dry_run: false,
+            part,
+        };
+        let e = w
+            .core
+            .project_migrate(&parse_project_key("alpha").unwrap(), &req)
+            .unwrap_err();
+        assert!(matches!(e, CoreError::BadRequest("origin")), "{e:?}");
+    }
+    assert!(w.project_file().is_empty());
+    assert_eq!(w.core.slots()[0].reports.iter().count(), 0);
 }

@@ -1,0 +1,733 @@
+//! Project store in the engine (project-store D1, D5, D6, D10, D13, D16): per-slot event lines
+//! in memory, fold per request, fan-out writes, repair of missing copies, views.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use pernix_model::text::{check_body, check_quote, parse_idem_key};
+use pernix_model::wire::{
+    ActorView, CharterView, ContextView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
+    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
+};
+use pernix_model::{
+    Actor, Channel, ContextTarget, IdemKey, ItemId, ProjectEvent, ProjectEventId, ProjectKey,
+    ProjectOp, RuleError, RulingSource,
+};
+use pernix_orca::Snapshot;
+use pernix_rules::Fnv;
+use pernix_rules::project::{self as rules, Refusal, RulingState};
+use pernix_store::{Repo, StoreError};
+
+use crate::core::{Core, CoreError, Slot};
+use crate::events::store_code;
+
+/// `IdCollision` retries with fresh entropy, as for items.
+const TRIES: usize = 4;
+
+/// Project lines of one repo slot, loaded at open and after each fetch merge (R5.6).
+#[derive(Debug, Default)]
+pub struct SlotProject {
+    pub events: Vec<ProjectEvent>,
+    pub ids: HashSet<ProjectEventId>,
+    /// Store code of a parse failure: the slot is out of the read set and members (D16).
+    pub unreadable: Option<Box<str>>,
+}
+
+/// Stored project key of an Orca repo: the name of the first project listing it (D1).
+pub fn project_of<'a>(snap: &'a Snapshot, orca_repo_id: &str) -> Option<&'a str> {
+    snap.projects
+        .rows
+        .iter()
+        .find(|p| p.repo_ids.iter().any(|r| **r == *orca_repo_id))
+        .map(|p| &*p.name)
+}
+
+fn load(s: &Slot) -> SlotProject {
+    let Some(repo) = s.repo.as_ref() else {
+        return SlotProject::default();
+    };
+    match Repo::project_events(repo) {
+        Ok(events) => SlotProject {
+            ids: events.iter().map(|e| e.id).collect(),
+            events,
+            unreadable: None,
+        },
+        Err(e) => {
+            let code = store_code(&e);
+            eprintln!("pernixd: project data of {} unreadable: {code}", s.orca_id);
+            SlotProject {
+                unreadable: Some(code.into()),
+                ..SlotProject::default()
+            }
+        }
+    }
+}
+
+fn actor_view(a: &Actor) -> ActorView<'_> {
+    match a {
+        Actor::Human => ActorView::Human,
+        Actor::System => ActorView::System,
+        Actor::Agent(x) => ActorView::Agent {
+            handle: x.handle.as_str(),
+            agent: x.agent.as_str(),
+            model: x.model.as_str(),
+            foreman: x.foreman,
+        },
+    }
+}
+
+fn charter_text(e: &ProjectEvent) -> Option<&str> {
+    match &e.op {
+        ProjectOp::Charter { text, .. } => Some(text),
+        _ => None,
+    }
+}
+
+fn charter_view<'a>(
+    e: &'a ProjectEvent,
+    html: &'a HashMap<ProjectEventId, Arc<str>>,
+) -> Option<CharterView<'a>> {
+    let ProjectOp::Charter { v, text, .. } = &e.op else {
+        return None;
+    };
+    Some(CharterView {
+        rev: e.id,
+        version: *v,
+        text,
+        html: Cow::Borrowed(html.get(&e.id).map_or("", |h| &**h)),
+        by: actor_view(&e.by),
+        at: e.at,
+    })
+}
+
+fn ruling_view<'a>(r: &RulingState<'a>) -> Option<RulingView<'a>> {
+    let ProjectOp::Ruling {
+        quote,
+        given,
+        source,
+        item,
+    } = &r.ev.op
+    else {
+        return None;
+    };
+    Some(RulingView {
+        id: r.ev.id,
+        quote,
+        given: *given,
+        source: *source,
+        item: *item,
+        by: actor_view(&r.ev.by),
+        at: r.ev.at,
+        retired_by: r.retired.map(|x| actor_view(&x.by)),
+        retired_at: r.retired.map(|x| x.at),
+    })
+}
+
+fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
+    let ProjectOp::Context { target, why } = &e.op else {
+        return None;
+    };
+    let (path, link) = match target {
+        ContextTarget::Path(p) => (Some(&**p), None),
+        ContextTarget::Link(l) => (None, Some(&**l)),
+    };
+    Some(ContextView {
+        id: e.id,
+        path,
+        link,
+        why,
+        by: actor_view(&e.by),
+        at: e.at,
+    })
+}
+
+/// Plain-words fan-out result (D5 step 6).
+fn summary(held: u32, repos: u32) -> Box<str> {
+    match (held, repos) {
+        (1, 1) => "Saved.".into(),
+        (2, 2) => "Saved in both repos of the project.".into(),
+        (h, n) if h == n => format!("Saved in all {n} repos of the project.").into(),
+        (h, n) => format!("Saved in {h} of {n} repos; the rest get it at the next sync.").into(),
+    }
+}
+
+/// D6: `cmd` asks for what `op` already stores (a retry of the same write).
+fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
+    use ProjectCommand as C;
+    use ProjectOp as O;
+    match (cmd, op) {
+        (
+            C::SaveCharter {
+                base,
+                text,
+                resolves,
+            },
+            O::Charter {
+                base: b,
+                text: t,
+                resolves: r,
+                ..
+            },
+        ) => base == b && text == t && resolves.as_deref().unwrap_or_default() == &**r,
+        (
+            C::AddRuling {
+                quote,
+                given,
+                source,
+                item,
+            },
+            O::Ruling {
+                quote: q,
+                given: g,
+                source: s,
+                item: i,
+            },
+        ) => {
+            quote == q
+                && given.is_none_or(|x| x == *g)
+                && source.is_none_or(|x| x == *s)
+                && item.as_deref().map(ItemId::parse).transpose().ok() == Some(*i)
+        }
+        (C::RetireRuling { id }, O::Retire { ruling }) => id == ruling,
+        (C::AddContext { path, link, why }, O::Context { target, why: w }) => {
+            why == w
+                && match target {
+                    ContextTarget::Path(p) => path.as_ref() == Some(p) && link.is_none(),
+                    ContextTarget::Link(l) => link.as_ref() == Some(l) && path.is_none(),
+                }
+        }
+        (C::RemoveContext { id }, O::Remove { context }) => id == context,
+        _ => false,
+    }
+}
+
+fn refused(r: Refusal) -> CoreError {
+    match r {
+        Refusal::Rule(e) => CoreError::Rule(e),
+        Refusal::BadRequest(f) => CoreError::BadRequest(f),
+        Refusal::StaleCharter { current } => CoreError::Store(StoreError::StaleCharter { current }),
+        Refusal::NoEntry(what) => CoreError::NoEntry(what),
+    }
+}
+
+/// D6: `mig-` + Fnv64 hex of origin and content, so a rerun asks with the same key.
+pub fn migrate_key(part: &ProjectMigratePart) -> IdemKey {
+    let mut h = Fnv::new();
+    h.bytes(b"pernix-project-migrate/1\0");
+    match part {
+        ProjectMigratePart::Charter { text, origin } => {
+            h.bytes(origin.as_bytes())
+                .bytes(b"\0c\0")
+                .bytes(text.as_bytes());
+        }
+        ProjectMigratePart::Ruling { quote, origin, .. } => {
+            h.bytes(origin.as_bytes())
+                .bytes(b"\0r\0")
+                .bytes(quote.as_bytes());
+        }
+    }
+    let mut k = String::with_capacity(20);
+    let _ = write!(k, "mig-{:016x}", h.finish());
+    // 20 chars of `[a-z0-9-]` always fit the idem key shape.
+    parse_idem_key(&k).unwrap_or_else(|_| unreachable!())
+}
+
+/// Every loaded event of every slot (unreadable slots hold none).
+fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
+    projects.iter().flat_map(|p| &p.events)
+}
+
+/// Event id -> key of the read set, to find the keys a reload changed.
+fn read_keys(projects: &[SlotProject]) -> HashMap<ProjectEventId, ProjectKey> {
+    all(projects).map(|e| (e.id, e.project)).collect()
+}
+
+impl Core {
+    /// Orca projects or repos changed: keep the mapping; members may differ, so repair (D5).
+    pub fn observe_projects(&mut self, snap: &Arc<Snapshot>) {
+        let moved = !Arc::ptr_eq(&self.orca_projects.projects.rows, &snap.projects.rows);
+        self.orca_projects = Arc::clone(snap);
+        if moved {
+            self.repair_all();
+        }
+    }
+
+    /// Reloads every slot's project lines (open, slot set change), then frames and repair.
+    pub(crate) fn load_projects(&mut self) {
+        let before = read_keys(&self.projects);
+        self.projects = self.repos.iter().map(load).collect();
+        self.projects_changed(&before);
+    }
+
+    /// Reloads one slot after its fetch merge.
+    pub(crate) fn reload_project(&mut self, slot: usize) {
+        let before = read_keys(&self.projects);
+        if let (Some(p), Some(s)) = (self.projects.get_mut(slot), self.repos.get(slot)) {
+            *p = load(s);
+        }
+        self.projects_changed(&before);
+    }
+
+    /// `event: project` for each key whose read set changed (D13), then repair every key.
+    fn projects_changed(&mut self, before: &HashMap<ProjectEventId, ProjectKey>) {
+        let after = read_keys(&self.projects);
+        let mut keys: Vec<ProjectKey> = after
+            .iter()
+            .filter(|(id, _)| !before.contains_key(id))
+            .chain(before.iter().filter(|(id, _)| !after.contains_key(id)))
+            .map(|(_, k)| *k)
+            .collect();
+        keys.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+        keys.dedup();
+        for k in &keys {
+            self.log.project(k);
+        }
+        self.repair_all();
+    }
+
+    fn repair_all(&mut self) {
+        let mut keys: Vec<ProjectKey> = Vec::new();
+        for s in &self.repos {
+            let Some(k) = project_of(&self.orca_projects, &s.orca_id) else {
+                continue;
+            };
+            if let Ok(k) = pernix_model::text::parse_project_key(k)
+                && !keys.contains(&k)
+            {
+                keys.push(k);
+            }
+        }
+        for k in keys {
+            let members = self.members(&k);
+            self.repair(&k, &members);
+        }
+    }
+
+    /// Open, writable, readable repos Orca maps to `key` (D1, D16).
+    fn members(&self, key: &ProjectKey) -> Vec<usize> {
+        (0..self.repos.len())
+            .filter(|&i| {
+                let s = &self.repos[i];
+                s.repo.as_ref().is_some_and(pernix_store::Repo::is_writable)
+                    && self.projects.get(i).is_some_and(|p| p.unreadable.is_none())
+                    && project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str())
+            })
+            .collect()
+    }
+
+    /// Orca lists `key`, or a stored event carries it (D1, DV1).
+    fn project_known(&self, key: &ProjectKey) -> bool {
+        self.orca_projects
+            .projects
+            .rows
+            .iter()
+            .any(|p| *p.name == *key.as_str())
+            || all(&self.projects).any(|e| e.project == *key)
+    }
+
+    /// Write members of `key`: `NoEntry("project")` when unknown, `Unavailable` when none (R4.1, R4.2).
+    fn write_members(&self, key: &ProjectKey) -> Result<Vec<usize>, CoreError> {
+        if !self.project_known(key) {
+            return Err(CoreError::NoEntry("project"));
+        }
+        let m = self.members(key);
+        if m.is_empty() {
+            return Err(CoreError::Unavailable("project repo"));
+        }
+        Ok(m)
+    }
+
+    /// Appends each event of `key`'s read set a member lacks, unchanged, in one append per
+    /// member (presence by id, D5).
+    fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
+        let now = self.cfg.clock.now();
+        for &m in members {
+            let mut seen = HashSet::new();
+            let missing: Vec<ProjectEvent> = all(&self.projects)
+                .filter(|e| e.project == *key && !self.projects[m].ids.contains(&e.id))
+                .filter(|e| seen.insert(e.id))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                let _ = self.append_to(m, missing, now);
+            }
+        }
+    }
+
+    /// One store append; the events join the slot's memory on success. A failure is logged
+    /// and reported on the slot like a failed item write (D5 step 4, R5.7).
+    fn append_to(
+        &mut self,
+        m: usize,
+        evs: Vec<ProjectEvent>,
+        now: pernix_model::Millis,
+    ) -> Result<(), StoreError> {
+        let s = &mut self.repos[m];
+        // Members hold an open repo; a closed slot reads as one without a login.
+        let r = s.repo.as_mut().map_or(Err(StoreError::UserUnset), |repo| {
+            repo.append_project(&evs, now)
+        });
+        match r {
+            Ok(()) => {
+                let p = &mut self.projects[m];
+                p.ids.extend(evs.iter().map(|e| e.id));
+                p.events.extend(evs);
+                Ok(())
+            }
+            Err(err) => {
+                if let Some(e) = evs.first() {
+                    eprintln!(
+                        "pernixd: project {} write to {} failed: {}",
+                        e.project,
+                        s.orca_id,
+                        store_code(&err)
+                    );
+                }
+                s.reports.push(err.clone());
+                Err(err)
+            }
+        }
+    }
+
+    fn held(&self, members: &[usize], id: ProjectEventId) -> u32 {
+        let n = members
+            .iter()
+            .filter(|&&m| self.projects[m].ids.contains(&id))
+            .count();
+        u32::try_from(n).unwrap_or(u32::MAX)
+    }
+
+    fn fresh_project_id(&self) -> Result<ProjectEventId, CoreError> {
+        for _ in 0..TRIES {
+            let mut raw = [0u8; 5];
+            self.cfg.entropy.fill(&mut raw);
+            let id = ProjectEventId::from_raw(raw);
+            if !self.projects.iter().any(|p| p.ids.contains(&id)) {
+                return Ok(id);
+            }
+        }
+        Err(CoreError::Rule(RuleError::IdCollision))
+    }
+
+    /// Fan-out of a new event (D5 steps 4-5): first store error when no member holds it.
+    fn fan_out(&mut self, members: &[usize], ev: &ProjectEvent) -> Result<(), CoreError> {
+        let now = self.cfg.clock.now();
+        let mut first = None;
+        for &m in members {
+            if let Err(e) = self.append_to(m, vec![ev.clone()], now) {
+                first.get_or_insert(e);
+            }
+        }
+        if self.held(members, ev.id) == 0 {
+            return Err(CoreError::Store(first.unwrap_or(StoreError::UserUnset)));
+        }
+        self.log.project(&ev.project);
+        Ok(())
+    }
+
+    fn write_result(&self, members: &[usize], id: ProjectEventId) -> ProjectWriteResult {
+        let held = self.held(members, id);
+        let repos = u32::try_from(members.len()).unwrap_or(u32::MAX);
+        ProjectWriteResult {
+            id,
+            held,
+            repos,
+            summary: summary(held, repos),
+        }
+    }
+
+    /// `POST /api/project/commands` (D5, D6, D7). `k` = the `Idempotency-Key`.
+    pub fn project_command(
+        &mut self,
+        key: &ProjectKey,
+        cmd: &ProjectCommand,
+        k: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<ProjectWriteResult, CoreError> {
+        // Role, then state: a refused actor writes nothing, repair included, and gets no
+        // retry answer (D7).
+        rules::authorize(cmd, actor).map_err(refused)?;
+        let members = self.write_members(key)?;
+        self.repair(key, &members);
+        let now = self.cfg.clock.now();
+        let fold = rules::fold(all(&self.projects), key);
+        if let Some(&id) = fold.keys.get(&k) {
+            let first = fold.history.iter().find(|e| e.id == id);
+            if !first.is_some_and(|e| same(cmd, &e.op)) {
+                return Err(CoreError::Rule(RuleError::IdempotencyConflict));
+            }
+            return Ok(self.write_result(&members, id));
+        }
+        let op = rules::check(&fold, cmd, actor, channel, now).map_err(refused)?;
+        let ev = ProjectEvent {
+            id: self.fresh_project_id()?,
+            k,
+            at: now,
+            by: *actor,
+            project: *key,
+            op,
+            origin: None,
+        };
+        self.fan_out(&members, &ev)?;
+        Ok(self.write_result(&members, ev.id))
+    }
+
+    /// `POST /api/project/migrate` (D10). Members are D1 members plus `req.repo`; actor H.
+    pub fn project_migrate(
+        &mut self,
+        key: &ProjectKey,
+        req: &ProjectMigrateRequest,
+    ) -> Result<ProjectMigrateResult, CoreError> {
+        // The store reader caps `origin` like a body; a longer one would read back `Corrupt`.
+        let (ProjectMigratePart::Charter { origin, .. }
+        | ProjectMigratePart::Ruling { origin, .. }) = &req.part;
+        check_body(origin).map_err(|_| CoreError::BadRequest("origin"))?;
+        let slot = self
+            .repos
+            .iter()
+            .position(|s| *s.orca_id == *req.repo.as_str())
+            .ok_or_else(|| CoreError::NoRepo(req.repo.as_str().into()))?;
+        // A repo Orca maps to another key is refused; one with no Orca project is the D10 fallback.
+        if project_of(&self.orca_projects, &self.repos[slot].orca_id)
+            .is_some_and(|k| k != key.as_str())
+        {
+            return Err(CoreError::BadRequest("project"));
+        }
+        // The `members` predicate: open, writable, readable (D1, D16).
+        if !self.repos[slot]
+            .repo
+            .as_ref()
+            .is_some_and(Repo::is_writable)
+            || self.projects[slot].unreadable.is_some()
+        {
+            return Err(CoreError::Unavailable("repo"));
+        }
+        let mut members = self.members(key);
+        if !members.contains(&slot) {
+            members.push(slot);
+        }
+        // A dry run writes nothing, repair included (D10).
+        if !req.dry_run {
+            self.repair(key, &members);
+        }
+        let now = self.cfg.clock.now();
+        let fold = rules::fold(all(&self.projects), key);
+        let done = |id, result| Ok(ProjectMigrateResult { id, result });
+        let (op, origin) = match &req.part {
+            ProjectMigratePart::Charter { text, origin } => {
+                check_body(text).map_err(|_| CoreError::BadRequest("text"))?;
+                match fold.charter {
+                    Some(e) if charter_text(e) == Some(&**text) => {
+                        return done(Some(e.id), MigrateStatus::Existing);
+                    }
+                    Some(e) => return done(Some(e.id), MigrateStatus::Changed),
+                    None => (
+                        ProjectOp::Charter {
+                            v: 1,
+                            base: None,
+                            resolves: Box::new([]),
+                            text: text.clone(),
+                        },
+                        origin,
+                    ),
+                }
+            }
+            ProjectMigratePart::Ruling {
+                quote,
+                given,
+                origin,
+            } => {
+                check_quote(quote).map_err(|_| CoreError::BadRequest("quote"))?;
+                // Active or retired: a retired migrated ruling is never re-added (R10.8).
+                let held = fold
+                    .rulings
+                    .iter()
+                    .find(|r| matches!(&r.ev.op, ProjectOp::Ruling { quote: q, .. } if q == quote));
+                if let Some(r) = held {
+                    return done(Some(r.ev.id), MigrateStatus::Existing);
+                }
+                (
+                    ProjectOp::Ruling {
+                        quote: quote.clone(),
+                        given: given.unwrap_or(now),
+                        source: RulingSource::Migrated,
+                        item: None,
+                    },
+                    origin,
+                )
+            }
+        };
+        if req.dry_run {
+            return done(None, MigrateStatus::Created);
+        }
+        let ev = ProjectEvent {
+            id: self.fresh_project_id()?,
+            k: migrate_key(&req.part),
+            at: now,
+            by: Actor::Human,
+            project: *key,
+            op,
+            origin: Some(origin.clone()),
+        };
+        self.fan_out(&members, &ev)?;
+        done(Some(ev.id), MigrateStatus::Created)
+    }
+
+    /// `GET /api/project` JSON into `out` (cleared first). `retired` lists retired rulings too (R2.9).
+    pub fn project_view(
+        &self,
+        key: &ProjectKey,
+        retired: bool,
+        render: &mut dyn FnMut(&str) -> Arc<str>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        if !self.project_known(key) {
+            return Err(CoreError::NoEntry("project"));
+        }
+        let fold = rules::fold(all(&self.projects), key);
+        // The view shows the current charter and its conflicts only (F6).
+        let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
+        let snap = &self.orca_projects;
+        let view = ProjectView {
+            project: key.as_str(),
+            charter: fold.charter.and_then(|e| charter_view(e, &html)),
+            conflicts: fold
+                .conflicts
+                .iter()
+                .filter_map(|e| charter_view(e, &html))
+                .collect(),
+            rulings: fold
+                .rulings
+                .iter()
+                .filter(|r| retired || r.retired.is_none())
+                .filter_map(ruling_view)
+                .collect(),
+            context: fold.active_context().filter_map(context_view).collect(),
+            repos: u32::try_from(self.members(key).len()).unwrap_or(u32::MAX),
+            unreadable: self
+                .repos
+                .iter()
+                .zip(&self.projects)
+                .filter(|(s, p)| {
+                    p.unreadable.is_some() && project_of(snap, &s.orca_id) == Some(key.as_str())
+                })
+                .map(|(s, _)| {
+                    snap.repos
+                        .rows
+                        .iter()
+                        .find(|r| r.id == s.orca_id)
+                        .map_or(&*s.orca_id, |r| &*r.name)
+                })
+                .collect(),
+        };
+        out.clear();
+        // Wire views hold only serializable data and a `Vec` writer cannot fail.
+        let _ = serde_json::to_writer(out, &view);
+        Ok(())
+    }
+
+    /// `GET /api/project/history` JSON into `out`: up to `limit` events newest first, after
+    /// event `before` when given, ending before the row that passes `HISTORY_PAGE_BYTES` (R4.3).
+    /// An unknown `before` is `BadRequest("before")`.
+    pub fn project_history(
+        &self,
+        key: &ProjectKey,
+        before: Option<ProjectEventId>,
+        limit: usize,
+        render: &mut dyn FnMut(&str) -> Arc<str>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        if !self.project_known(key) {
+            return Err(CoreError::NoEntry("project"));
+        }
+        let fold = rules::fold(all(&self.projects), key);
+        let start = match before {
+            None => 0,
+            Some(b) => {
+                let at = fold.history.iter().position(|e| e.id == b);
+                at.ok_or(CoreError::BadRequest("before"))? + 1
+            }
+        };
+        let by_id: HashMap<ProjectEventId, &ProjectEvent> =
+            fold.history.iter().map(|e| (e.id, *e)).collect();
+        let rulings: HashMap<ProjectEventId, &RulingState<'_>> =
+            fold.rulings.iter().map(|r| (r.ev.id, r)).collect();
+        let ruling = |id| rulings.get(&id).and_then(|r| ruling_view(r));
+        let context = |id| by_id.get(&id).and_then(|e| context_view(e));
+        out.clear();
+        out.push(b'[');
+        let mut row = Vec::new();
+        for e in fold.history.iter().skip(start).take(limit) {
+            let base = match &e.op {
+                ProjectOp::Charter { base: Some(b), .. } => by_id.get(b).copied(),
+                _ => None,
+            };
+            let html = rendered(std::iter::once(*e).chain(base), render);
+            let mut v = ProjectEventView {
+                id: e.id,
+                kind: ProjectEventKind::Migrated,
+                by: actor_view(&e.by),
+                at: e.at,
+                charter: None,
+                previous: None,
+                ruling: None,
+                context: None,
+            };
+            let kind = match &e.op {
+                ProjectOp::Charter { base, .. } => {
+                    v.charter = charter_view(e, &html);
+                    v.previous = base
+                        .and_then(|b| by_id.get(&b))
+                        .and_then(|b| charter_view(b, &html));
+                    ProjectEventKind::CharterSaved
+                }
+                ProjectOp::Ruling { .. } => {
+                    v.ruling = ruling(e.id);
+                    ProjectEventKind::RulingAdded
+                }
+                ProjectOp::Retire { ruling: r } => {
+                    v.ruling = ruling(*r);
+                    ProjectEventKind::RulingRetired
+                }
+                ProjectOp::Context { .. } => {
+                    v.context = context(e.id);
+                    ProjectEventKind::ContextAdded
+                }
+                ProjectOp::Remove { context: c } => {
+                    v.context = context(*c);
+                    ProjectEventKind::ContextRemoved
+                }
+            };
+            if e.origin.is_none() {
+                v.kind = kind;
+            }
+            row.clear();
+            // Wire views hold only serializable data and a `Vec` writer cannot fail.
+            let _ = serde_json::to_writer(&mut row, &v);
+            // The page ends before the row that passes the byte budget, after one row at least.
+            if out.len() > 1 && out.len() + 1 + row.len() + 1 > HISTORY_PAGE_BYTES {
+                break;
+            }
+            if out.len() > 1 {
+                out.push(b',');
+            }
+            out.extend_from_slice(&row);
+        }
+        out.push(b']');
+        Ok(())
+    }
+}
+
+/// Charter HTML per charter event of `events`, rendered once each.
+fn rendered<'a>(
+    events: impl Iterator<Item = &'a ProjectEvent>,
+    render: &mut dyn FnMut(&str) -> Arc<str>,
+) -> HashMap<ProjectEventId, Arc<str>> {
+    events
+        .filter_map(|e| Some((e.id, render(charter_text(e)?))))
+        .collect()
+}

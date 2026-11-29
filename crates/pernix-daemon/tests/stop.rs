@@ -100,9 +100,10 @@ async fn stop_with_token_drains_and_commits() {
 
 /// `DaemonInfo` keys before P8 plus `startsAtLogin`'s new type only (DS4: no stop field).
 #[cfg(unix)]
-const DAEMON_KEYS: [&str; 9] = [
+const DAEMON_KEYS: [&str; 10] = [
     "build",
     "cliSocket",
+    "host",
     "orcaInstallDir",
     "startsAtLogin",
     "ui",

@@ -10,6 +10,7 @@ pub mod listen;
 pub mod markdown;
 mod migrate;
 pub mod peer;
+mod project;
 pub mod routes;
 pub mod sse;
 pub mod start;
@@ -65,6 +66,8 @@ pub struct Opts {
     pub starts_at_login: Option<StartsAtLogin>,
     /// `&web::EMBEDDED` in production; tests pass a fixture.
     pub web: &'static web::Site,
+    /// Machine host name, read once by the daemon at start (project-store D12).
+    pub host: Option<Box<str>>,
 }
 
 /// A started daemon: own thread, `current_thread` runtime, blocking pool of 2.
@@ -102,6 +105,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         ack_hook,
         starts_at_login,
         web,
+        host,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -158,6 +162,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         ack_hook,
         starts_at_login,
         web,
+        host,
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -253,6 +258,7 @@ struct Parts {
     ack_hook: Option<watch::AckHook>,
     starts_at_login: Option<StartsAtLogin>,
     web: &'static web::Site,
+    host: Option<Box<str>>,
 }
 
 /// Owns the `Reader`: `park_timeout(next_due - now) -> step`, publishes only on change (R14.1).
@@ -486,6 +492,7 @@ async fn serve(
         ack_hook: p.ack_hook,
         starts_at_login: p.starts_at_login,
         web: p.web,
+        host: p.host,
         stop: Notify::new(),
     });
     let router = routes::router();

@@ -5,4 +5,4 @@ import type { SectionAge } from "./SectionAge";
 /**
  * `OrcaState` + ages + counts (model cannot depend on orca, R14.5).
  */
-export type OrcaView = { state: OrcaStateView, lastGoodRead: number | null, terminals: number, projects: number, sections: [SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge], };
+export type OrcaView = { state: OrcaStateView, lastGoodRead: number | null, terminals: number, projects: number, sections: [SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge, SectionAge], socket?: string, terminalsWithItems?: number, };

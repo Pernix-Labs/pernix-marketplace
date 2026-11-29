@@ -258,6 +258,7 @@ mod tests {
             fresh: Arc::new(fresh),
             terms: Arc::new(TermIndex::build(&rows, runs, workers)),
             at: 0,
+            endpoint: None,
         }
     }
 

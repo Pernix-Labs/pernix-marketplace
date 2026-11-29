@@ -31,6 +31,7 @@ kinds! {
     AttachmentK AttachmentId "at",
     NoteK NoteId "nt",
     SubmissionK SubmissionId "rc",
+    ProjectEventK ProjectEventId "pe",
 }
 
 /// 5 caller-supplied random bytes tagged with a kind. 5 B, `Copy`.
@@ -194,6 +195,7 @@ mod tests {
         assert_eq!(AttachmentId::from_raw(raw).to_string(), "at_3f9a01c2d4");
         assert_eq!(NoteId::from_raw(raw).to_string(), "nt_3f9a01c2d4");
         assert_eq!(SubmissionId::from_raw(raw).to_string(), "rc_3f9a01c2d4");
+        assert_eq!(ProjectEventId::from_raw(raw).to_string(), "pe_3f9a01c2d4");
         assert_eq!(ItemId::parse("it_3f9a01c2d4").unwrap().raw(), raw);
     }
 

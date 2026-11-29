@@ -162,8 +162,10 @@ pub const MIGRATE_HELP: &str = "Exit codes:
   2   usage, or a source inside the repo's .pernix/
   3   pernixd unreachable
   5   source path missing or unreadable
-  10-18  daemon refusal before any item was created (16, 18: repo not open)
-  40  a request failed after items were created; rerun the same command to finish";
+  10-18  daemon refusal before any item, charter or ruling was created (16, 18: repo not
+         open; 16: pernixd too old for the charter and rulings)
+  40  a request failed after items, the charter or rulings were created; rerun the same
+      command to finish";
 
 /// Exhaustive over `ErrorKind`.
 pub fn code(kind: ErrorKind) -> u8 {

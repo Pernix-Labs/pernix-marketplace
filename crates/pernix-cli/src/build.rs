@@ -302,6 +302,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::Spec(_) => return Err(Usage("spec: not a request form".into())),
         // `lib::run` hands `migrate` to `migrate::run` before planning.
         Cmd::Migrate(_) => return Err(Usage("migrate: not a request form".into())),
+        // `lib::run` hands `project` to `project::run` before planning.
+        Cmd::Project(_) => return Err(Usage("project: not a request form".into())),
     }
     Ok(p)
 }
@@ -462,7 +464,7 @@ fn file_ref(p: &mut Plan, id: ItemId, file: &str, version: Option<AttachmentId>,
 }
 
 /// Percent-encodes every byte outside the URL unreserved set (query values).
-fn pct(s: &str) -> String {
+pub(crate) fn pct(s: &str) -> String {
     use std::fmt::Write as _;
     let mut o = String::with_capacity(s.len());
     for b in s.bytes() {

@@ -155,6 +155,7 @@ fn publish(
         fresh,
         terms: index,
         at: AT,
+        endpoint: None,
     }
 }
 

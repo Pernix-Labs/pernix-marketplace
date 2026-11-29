@@ -89,6 +89,7 @@ pub struct App {
     pub starts_at_login: Option<StartsAtLogin>,
     /// `Opts::web`: the embedded app or a test fixture.
     pub web: &'static web::Site,
+    pub host: Option<Box<str>>,
     pub stop: Notify,
 }
 
@@ -205,6 +206,11 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/limit", On::Both),
     r("GET", "/api/settings/auto-merge", On::Both),
     r("PUT", "/api/settings/auto-merge", On::Both),
+    r("GET", "/api/project", On::Both),
+    r("GET", "/api/project/history", On::Both),
+    r("POST", "/api/project/commands", On::Both),
+    r("POST", "/api/project/migrate", On::Cli),
+    // Last: the listener test walks the table in order and this stops the daemon.
     r("POST", "/api/daemon/stop", On::Cli),
 ];
 
@@ -256,6 +262,10 @@ pub fn router() -> Router<Conn> {
             "/api/settings/auto-merge",
             get(auto_merge_default).put(set_auto_merge_default),
         )
+        .route("/api/project", get(crate::project::view))
+        .route("/api/project/history", get(crate::project::history))
+        .route("/api/project/commands", post(crate::project::commands))
+        .route("/api/project/migrate", post(crate::project::migrate))
         .fallback(fallback)
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
@@ -1147,6 +1157,7 @@ async fn system(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, 
                 .read_marks_damage()
                 .map(|(at, bytes)| wire::JournalDamage { at, bytes }),
             web: Some(app.web.state()),
+            host: app.host.as_deref(),
         };
         let mut buf = String::new();
         Ok(to_json(&pernix_engine::status::build(
@@ -1333,7 +1344,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 36);
+        assert_eq!(ROUTES.len(), 40);
     }
 
     #[test]

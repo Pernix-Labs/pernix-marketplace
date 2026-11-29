@@ -957,6 +957,7 @@ fn status_counts_commits_waiting_and_reads_fresh_ages() {
             watch_journal: None,
             read_marks: None,
             web: None,
+            host: None,
         };
         let mut buf = String::new();
         serde_json::to_value(pernix_engine::status::build(core, &orca, daemon, &mut buf)).unwrap()
@@ -1255,6 +1256,7 @@ fn status_orca_times_are_epoch_ms() {
         watch_journal: None,
         read_marks: None,
         web: None,
+        host: None,
     };
     let mut buf = String::new();
     let v =
@@ -1820,4 +1822,130 @@ fn pending_request_in_view_and_flags() {
     let v = item(&mut core, id, &Actor::Human);
     assert_eq!(v.get("startRequest"), None);
     assert_eq!(foreman_flag(&v), None);
+}
+
+/// Planned item whose open record is held by `h` (dispatch `ctx`).
+fn held(core: &mut Core, k: &str, h: &str, ctx: &str) -> ItemId {
+    let (id, _) = create(core, k, new_item(ItemType::OneOff, "Held"));
+    let steps = [
+        serde_json::json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+        serde_json::json!({"kind": "move", "to": "planned", "reason": null, "quote": null, "supersededBy": null, "pr": null}),
+        serde_json::json!({"kind": "start", "capacityOverride": "test", "assignee": {"agent": {
+            "dispatch": ctx, "task": "task_00000000000a", "worktree": "/wt/a1",
+            "actor": {"handle": h, "agent": "claude", "model": "opus-5", "foreman": false}}}}),
+    ];
+    for (n, kind) in steps.into_iter().enumerate() {
+        human(
+            core,
+            id,
+            &format!("{k}h{n}"),
+            serde_json::from_value(kind).unwrap(),
+        )
+        .unwrap_or_else(|e| panic!("held step {n}: {e:?}"));
+    }
+    id
+}
+
+fn status_json(core: &Core, orca: &pernix_engine::orca::Published) -> Value {
+    let daemon = pernix_model::wire::DaemonInfo {
+        version: "0",
+        build: "dev",
+        uptime_ms: 0,
+        ui_addr: "127.0.0.1:0",
+        ui: pernix_model::wire::UiState::Ok,
+        cli_socket: "s",
+        starts_at_login: None,
+        orca_install_dir: None,
+        watch_journal: None,
+        read_marks: None,
+        web: None,
+        host: None,
+    };
+    let mut buf = String::new();
+    serde_json::to_value(pernix_engine::status::build(core, orca, daemon, &mut buf)).unwrap()
+}
+
+/// R8.3: distinct open-record handles Orca lists; absent when Orca is unavailable.
+#[test]
+fn terminals_with_items_counts_open_handles() {
+    use pernix_engine::orca::Published;
+    use pernix_engine::verify::TermIndex;
+    use pernix_orca::snapshot::Terminal;
+
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    held(&mut core, "t1", "term_a1", "ctx_00000000000a");
+    held(&mut core, "t2", "term_a1", "ctx_00000000000b");
+    held(&mut core, "t3", "term_b2", "ctx_00000000000c");
+    held(&mut core, "t4", "term_c3", "ctx_00000000000d");
+    let reader = pernix_orca::Reader::new(env.config(&env.s.root.join("data")).orca);
+    let mut orca = Published::of(&reader, pernix_orca::Sections::EMPTY, None, 0);
+    assert!(
+        status_json(&core, &orca)["orca"]
+            .get("terminalsWithItems")
+            .is_none()
+    );
+    let term = |h: &str| Terminal {
+        handle: h.into(),
+        tab_id: "tab".into(),
+        leaf_id: "leaf".into(),
+        pane_key: format!("pane-{h}").into(),
+        pty_id: None,
+        recorded_pane_key: None,
+        worktree_id: "wt1".into(),
+        agent_identity: None,
+        connected: true,
+        writable: true,
+        orphaned: false,
+        last_output_at: None,
+    };
+    // term_c3 holds an item but Orca does not list it; term_z9 is listed but holds nothing.
+    let mut snap = pernix_orca::Snapshot::empty();
+    snap.terminals.rows = vec![term("term_a1"), term("term_b2"), term("term_z9")].into();
+    orca.terms = Arc::new(TermIndex::build(&snap.terminals.rows, &[], &[]));
+    orca.snap = Arc::new(snap);
+    orca.state = pernix_orca::OrcaState::Connected {
+        app_version: "1.4.278".into(),
+        runtime_id: "rt".into(),
+        protocol: Some(1),
+        last_read: 0,
+    };
+    let v = status_json(&core, &orca);
+    assert_eq!(v["orca"]["terminalsWithItems"], 2, "{v}");
+    assert_eq!(v["orca"]["terminals"], 3, "{v}");
+}
+
+/// R8.4: `pushedAt` is the latest push of `lastPushed` in the record, not the first.
+#[test]
+fn pushed_at_from_history() {
+    let env = Env::new();
+    let mut core = env.core(&env.s.repo("r"), "data", "alice");
+    let h = "term_a1";
+    let id = held(&mut core, "p", h, "ctx_00000000000a");
+    let a = |core: &mut Core| item(core, id, &Actor::Human)["assignments"][0].clone();
+    assert!(a(&mut core).get("pushedAt").is_none(), "{}", a(&mut core));
+    let by = |core: &mut Core, k: &str, kind: Value| {
+        let kind = serde_json::from_value(kind).unwrap();
+        run(core, id, k, kind, &agent(h), Channel::CliTerminal).unwrap();
+    };
+    by(
+        &mut core,
+        "b",
+        serde_json::json!({"kind": "record-branch", "branch": "feat/p"}),
+    );
+    let other = "0505050505050505050505050505050505050505";
+    let mut at = Vec::new();
+    for (n, sha) in [HEAD, other, HEAD].into_iter().enumerate() {
+        env.tick();
+        at.push(env.clock.now().0);
+        by(
+            &mut core,
+            &format!("s{n}"),
+            serde_json::json!({"kind": "record-push", "sha": sha}),
+        );
+    }
+    let v = a(&mut core);
+    assert_eq!(v["lastPushed"], HEAD, "{v}");
+    assert_eq!(v["pushedAt"], at[2], "{v}");
+    assert_ne!(at[0], at[2]);
 }

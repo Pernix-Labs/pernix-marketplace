@@ -12,4 +12,4 @@ startsAtLogin: StartsAtLogin | null, orcaInstallDir: string | null,
 /**
  * Watch journal found damaged at start and moved aside (R5.9); absent when it loaded clean.
  */
-watchJournal?: JournalDamage, readMarks?: JournalDamage, web?: WebState, };
+watchJournal?: JournalDamage, readMarks?: JournalDamage, web?: WebState, host?: string, };

@@ -109,6 +109,7 @@ fn publish(state: OrcaState, cat: Arc<Catalog>, read_at: Option<u64>) -> Publish
         fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(MONO))),
         terms,
         at: MONO,
+        endpoint: None,
     }
 }
 

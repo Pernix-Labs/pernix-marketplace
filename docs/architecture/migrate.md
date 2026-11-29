@@ -1,6 +1,6 @@
 # Migrate
 
-How `pernix migrate` turns a repo's `docs/specs` dirs and a foreman dir's `plan.md` and `registry.md` into Pernix items: read-only parsing in the CLI, one human-only daemon route per item, deterministic ids and source hashes, and sealed terminal items.
+How `pernix migrate` turns a repo's `docs/specs` dirs and a foreman dir's `plan.md` and `registry.md` into Pernix items, and the `plan.md` charter and standing rulings into the [project store](project-store.md): read-only parsing in the CLI, one human-only daemon route per item, deterministic ids and source hashes, and sealed terminal items.
 
 Spec: [2026-11-28-migrate](../specs/2026-11-28-migrate/requirements.md), shipped state in its [closeout](../specs/2026-11-28-migrate/closeout.md). Store and seals it writes through: [store](store.md).
 
@@ -9,12 +9,13 @@ Spec: [2026-11-28-migrate](../specs/2026-11-28-migrate/requirements.md), shipped
 | Component | Where | Role |
 |---|---|---|
 | CLI command | `crates/pernix-cli/src/migrate/mod.rs` | `pernix migrate [<repo path>] [--foreman <dir>] [--dry-run] [--json]`. Canonicalizes and reads sources (never writes them), skips symlinks that leave `docs/specs` or the foreman dir, picks the repo row from `GET /api/system`, sends one POST per record, maps exit codes. |
-| CLI parsers | `crates/pernix-cli/src/migrate/specs.rs`, `plan.rs`, `registry.rs`, `group.rs` | Pure. Spec dir frontmatter and docs, plan.md Queue, Candidates and Human-owned, registry rows, grouping into one `MigrateItem` per planned item (spec > plan > task). |
+| CLI parsers | `crates/pernix-cli/src/migrate/specs.rs`, `plan.rs`, `registry.rs`, `group.rs` | Pure. Spec dir frontmatter and docs, plan.md Queue, Candidates and Human-owned, plan.md `Pernix charter` and `Standing human rulings` sections, registry rows, grouping into one `MigrateItem` per planned item (spec > plan > task). |
 | CLI report | `crates/pernix-cli/src/migrate/report.rs` | Text and `--json` report: item lines, collisions, skips, warnings, counts. Paths relative, never absolute. |
 | Wire | `crates/pernix-model/src/wire.rs` | `MigrateRequest`, `MigrateItem`, `MigrateDoc`, `MigrateFile`, `MigrateOutcome`, `MigrateResult`, `MigrateStatus`. |
 | Engine builder | `crates/pernix-engine/src/migrate.rs` | Pure. `id_of`, `source_hash`, `attachment_id`, `key_of`, `check` (refusals before any write), `build` (item, history, approvals). |
 | Engine core | `crates/pernix-engine/src/core.rs` | `Core::migrate` -> `migrate_with`: slot, held-id lookup, dry run through `Repo::check_create`, else stage, `build`, `Repo::create`, `index.put`, publish. `migrate_at` (forced id) is a `seams` wrapper only. |
 | API | `crates/pernix-api/src/migrate.rs` | `POST /api/repos/migrate`, CLI listener only, human only, body cap `MIGRATE_MAX` 32 MiB. |
+| Project parts | `crates/pernix-cli/src/migrate/mod.rs`, `crates/pernix-engine/src/project.rs`, `crates/pernix-api/src/project.rs` | After items, one `POST /api/project/migrate?project=<key>` per part, charter first, then rulings in file order. CLI listener only, human only. |
 | Store | `crates/pernix-store/src/text.rs` | `Approver::System` (`"system"`) and `Via::Migrated` (`"migrated"`) text arms. Store schema stays 1. |
 
 ## Flow
@@ -26,12 +27,20 @@ sequenceDiagram
     participant S as store (pernix branch)
     C->>C: read and parse sources, group into records (no writes)
     C->>D: GET /api/system (repo row, login, project)
+    opt plan.md has a charter or rulings
+        C->>D: GET /api/project?project=<key> (route probe, older daemon: exit 16)
+    end
     loop one record per request, source order
         C->>D: POST /api/repos/migrate {repo, project, dryRun, item}
         D->>D: human_only, migrate::check, id_of, held id?
         D-->>C: existing / changed / collision (nothing written)
         D->>S: stage files, build, Repo::create (seal if Done or Abandoned)
         D-->>C: created
+    end
+    loop one part per request, charter first, then rulings in file order
+        C->>D: POST /api/project/migrate?project=<key> {repo, dryRun, part}
+        D->>S: append to each member's project events (not on existing, changed or dry run)
+        D-->>C: created / existing / changed
     end
     C->>C: report, exit code
 ```
@@ -54,6 +63,10 @@ A held id answers without a write. `existing`: the first event has the `mig-` ke
 
 An approved doc gets `{ by: "system", via: "migrated", quote: "migrated: approved per <path> frontmatter; approver not recorded in the source" }`. Clients can never send either value (`via_ok` refuses `Migrated` on every channel, the rules never produce a `System` approver). The Created quote is `migrated: [<source key>] <path>:<line> (source <hash>)`, plus the run-time events. `pernix item history` appends `  migrated` to every line with channel `system` and a `mig-` key. The web shows `Migrated · approver not recorded`.
 
+## Project charter and rulings
+
+The section body under a heading starting `Pernix charter` becomes the target project's charter, verbatim. Each top-level bullet under a heading starting `Standing human rulings` becomes one ruling, source `migrated`, given time from the first `(YYYY-MM-DD)` in the heading, else the run time. Other lines in that section are skipped by line number. The header and NEXT lines stay skipped. Idempotency key `mig-` + fnv64 of origin and content. A rerun reports a byte-equal charter or ruling quote, active or retired, `existing`, so a retired migrated ruling is never re-added. A stored charter that differs from the source reports `changed` and is not overwritten. A dry run writes nothing, repair included. The counts line adds `charter <status>, rulings <c> created <e> existing`.
+
 ## Human-only route
 
 A migrated record can carry `humanGo`, approved gates and a seal, so only the human may send it. The handler calls `who.human_only(Action::Create)` (no migrate action exists) before parsing the body. A claimed terminal, foreman included, gets `rule` 403 `human-only`, CLI exit 10, nothing written. The human runs migrate from an unclaimed terminal. `migrate::check` also refuses with `bad-request` `status` any record whose status or created status is outside Draft, Planned, Done and Abandoned, in dry and real runs.
@@ -68,8 +81,9 @@ A migrated record can carry `humanGo`, approved gates and a seal, so only the hu
 | 5 | source path missing or unreadable |
 | 10 | first request refused by a rule (a claimed terminal: `human-only`), nothing written |
 | 16 / 18 | repo not open in `pernixd`, nothing sent |
-| 10-18 | first item request refused with that daemon kind, nothing written |
-| 40 | a request failed after an item was created; report so far, error line, rerun hint as last stderr line |
+| 16 | plan.md has a charter or rulings and `pernixd` has no project routes (older daemon): `pernixd <v> does not know pernix project; upgrade pernixd`, nothing written |
+| 10-18 | first item, charter or ruling request refused with that daemon kind, nothing written |
+| 40 | a request failed after an item, the charter or a ruling was created; report so far, error line, rerun hint as last stderr line |
 
 ## Compatibility
 

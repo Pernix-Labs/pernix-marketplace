@@ -71,7 +71,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 36);
+    assert_eq!(ROUTES.len(), 40);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -507,4 +507,117 @@ fn spec_forms() {
             "{argv:?}"
         );
     }
+}
+
+/// project-store R11.1, D9: every project route and `ProjectCommand` kind has its `pernix project`
+/// form, and `migrate` reaches the project migrate route; project verbs run outside the planner.
+#[test]
+fn project_forms_map_routes() {
+    let read = ("GET", "/api/project");
+    let history = ("GET", "/api/project/history");
+    let commands = ("POST", "/api/project/commands");
+    let migrate = ("POST", "/api/project/migrate");
+    for (route, on) in [
+        (read, On::Both),
+        (history, On::Both),
+        (commands, On::Both),
+        (migrate, On::Cli),
+    ] {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on == on && (r.method, r.path) == route),
+            "{route:?} not served on {on:?}"
+        );
+    }
+    let rows = |route| {
+        let mut v: Vec<_> = FORMS
+            .iter()
+            .filter(|f| f.route == Some(route))
+            .map(|f| (f.words.join(" "), f.group))
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    let own = |w: &[&str], g: Option<&'static str>| {
+        let mut v: Vec<_> = w.iter().map(|w| ((*w).to_owned(), g)).collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(
+        rows(read),
+        own(
+            &[
+                "project show",
+                "project charter",
+                "project rulings",
+                "project context"
+            ],
+            None
+        )
+    );
+    assert_eq!(rows(history), own(&["project history"], None));
+    let mut want: Vec<_> = [
+        ("project charter edit", "save-charter"),
+        ("project ruling add", "add-ruling"),
+        ("project ruling retire", "retire-ruling"),
+        ("project context add", "add-context"),
+        ("project context rm", "remove-context"),
+    ]
+    .map(|(w, g)| (w.to_owned(), Some(g)))
+    .to_vec();
+    want.sort_unstable();
+    assert_eq!(rows(commands), want);
+    assert_eq!(rows(migrate), own(&["migrate"], Some("project")));
+    // Each group names a `ProjectCommand` kind.
+    for (_, g) in rows(commands) {
+        let kind = g.expect("group");
+        let body = match kind {
+            "save-charter" => format!(r#"{{"kind":"{kind}","base":null,"text":"x"}}"#),
+            "add-ruling" => format!(r#"{{"kind":"{kind}","quote":"x"}}"#),
+            "add-context" => format!(r#"{{"kind":"{kind}","path":"a","why":"x"}}"#),
+            _ => format!(r#"{{"kind":"{kind}","id":"pe_0000000000"}}"#),
+        };
+        assert!(
+            serde_json::from_str::<pernix_model::wire::ProjectCommand>(&body).is_ok(),
+            "{kind} is no ProjectCommand kind"
+        );
+    }
+    let env = pernix_cli::Env::default();
+    for argv in [
+        &["project", "show"][..],
+        &["project", "charter"],
+        &["project", "rulings", "--all"],
+        &["project", "context"],
+        &["project", "history", "--project", "p"],
+        &[
+            "project", "charter", "edit", "--file", "c.md", "--base", "none",
+        ],
+        &["project", "ruling", "add", "--quote", "q"],
+        &["project", "ruling", "retire", "pe_0000000000"],
+        &[
+            "project",
+            "context",
+            "add",
+            "--link",
+            "https://x",
+            "--why",
+            "w",
+        ],
+        &["project", "context", "rm", "pe_0000000000"],
+    ] {
+        let args = std::iter::once("pernix")
+            .chain(argv.iter().copied())
+            .map(Into::into);
+        let Ok(cli) = pernix_cli::cli::parse(args) else {
+            panic!("{argv:?} does not parse");
+        };
+        assert!(
+            pernix_cli::build::plan(&cli.cmd, &cli.global, &env).is_err(),
+            "{argv:?} planned as a route call"
+        );
+    }
+    // `--base` is required on `charter edit` (D9).
+    let args = ["pernix", "project", "charter", "edit", "--file", "c.md"].map(Into::into);
+    assert!(pernix_cli::cli::parse(args).is_err());
 }

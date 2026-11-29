@@ -1362,3 +1362,50 @@ fn item_auto_merge_tri_state() {
     }
     expect(&d, &fakes, &[], &["item", "auto-merge", &s, "maybe"], 2);
 }
+
+/// project-store R11.4, D12: `item show --json` carries the push time of `lastPushed`.
+#[test]
+fn item_show_json_pushed_at() {
+    let (d, fakes) = world("cli-pushed-at", &[A]);
+    let mut w = walk(&d, &fakes);
+    let x = w.create("one-off", "Pushed");
+    let desc = w.file("desc.md", b"Push it.\n");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000a",
+            "--task",
+            "task_00000000000a",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let shown = || {
+        let out = expect(&d, &fakes, &[], &["--json", "item", "show", &x], 0);
+        roundtrip!(ItemView<'_>, out)["assignments"][0].clone()
+    };
+    assert!(shown().get("pushedAt").is_none(), "{}", shown());
+    w.ok(Some(A), &["item", "pushed", &x, &sha(1)]);
+    let v = shown();
+    assert_eq!(v["lastPushed"], sha(1), "{v}");
+    assert!(v["pushedAt"].as_i64().is_some_and(|t| t > 0), "{v}");
+}

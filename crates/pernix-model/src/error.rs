@@ -310,6 +310,11 @@ pub enum Action {
     /// `pernix spec` materialize and events.
     SpecDag,
     SpecDagOverride,
+    /// Project store writes (project-store D7).
+    EditCharter,
+    AddRuling,
+    RetireRuling,
+    EditContext,
 }
 
 /// Field named by the lock table (R2.3).
