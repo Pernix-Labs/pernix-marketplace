@@ -653,8 +653,8 @@ fn legacy_auto_merge(item: &mut Item) {
 }
 
 /// auto-approve-default D3: a stored all-three set on a non-terminal Spec is own only when the
-/// latest `auto-approve` event is not part of a type change (a retype writes all three, DF5);
-/// otherwise it is a legacy never-set item and loads unset.
+/// latest `auto-approve` event is not part of a type change (a retype writes all three, DF5)
+/// and sets all three; otherwise it is a legacy never-set item and loads unset.
 fn legacy_auto_approve(item: &mut Item) {
     if item.auto_approve != Some(DocSet::ALL)
         || item.ty != ItemType::Spec
@@ -668,7 +668,13 @@ fn legacy_auto_approve(item: &mut Item) {
         .rev()
         .find(|e| matches!(e.op, Op::AutoApprove { .. }))
         .is_some_and(|a| {
-            !events
+            matches!(
+                a.op,
+                Op::AutoApprove {
+                    to: Some(DocSet::ALL),
+                    ..
+                }
+            ) && !events
                 .iter()
                 .any(|e| e.key == a.key && matches!(e.op, Op::Type { .. }))
         });

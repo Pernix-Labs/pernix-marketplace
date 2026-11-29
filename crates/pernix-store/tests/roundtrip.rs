@@ -1919,6 +1919,44 @@ fn legacy_retype_event_does_not_back() {
     }
 }
 
+/// R9.1, D3: the latest non-retype `auto-approve` line backs a stored all three only when its
+/// `to` is all three; loading again changes nothing (R9.3).
+#[test]
+fn legacy_event_to_must_be_all_three() {
+    let s = Scratch::new();
+    for (n, (to, want)) in [
+        (Some(DocSet::NONE), None),
+        (Some(DocSet::ALL), Some(DocSet::ALL)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut item = approve_fixture(
+            ItemType::Spec,
+            Status::InProgress,
+            Some(DocSet::ALL),
+            Backing::Human,
+        );
+        push(
+            &mut item,
+            8,
+            "approve-2",
+            Op::AutoApprove {
+                from: Some(DocSet::ALL),
+                to,
+            },
+        );
+        let (dir, _) = saved(&s, &format!("e{n}"), &item);
+        let before = snapshot(&dir);
+        let (first, _) = load(&dir);
+        let (second, _) = load(&dir);
+        assert_eq!(first.auto_approve, want, "{to:?}");
+        assert_eq!(first.history, item.history, "{to:?}");
+        assert_eq!(first, second, "{to:?}");
+        assert_eq!(snapshot(&dir), before, "{to:?}");
+    }
+}
+
 /// R9.3: loading a converted item again changes nothing, and a load writes no file.
 #[test]
 fn legacy_approve_rule_idempotent() {
