@@ -808,6 +808,25 @@ impl Proc {
         env: &[(&str, &str)],
         orca_user_data: Option<&Path>,
     ) -> Proc {
+        Proc::spawn_err(
+            scratch,
+            data,
+            extra,
+            env,
+            orca_user_data,
+            std::process::Stdio::inherit(),
+        )
+    }
+
+    /// [`Proc::spawn_env`] with the child's stderr sent to `stderr`.
+    pub fn spawn_err(
+        scratch: &Scratch,
+        data: &Path,
+        extra: &[&OsStr],
+        env: &[(&str, &str)],
+        orca_user_data: Option<&Path>,
+        stderr: std::process::Stdio,
+    ) -> Proc {
         let orca_cli = fake_orca(&scratch.root);
         let user_data = match orca_user_data {
             Some(u) => u.to_path_buf(),
@@ -832,6 +851,7 @@ impl Proc {
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
+            .stderr(stderr)
             .spawn()
             .expect("spawn pernixd");
         Proc {

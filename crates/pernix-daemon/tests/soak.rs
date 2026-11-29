@@ -41,6 +41,13 @@ fn soak() {
     run::soak();
 }
 
+/// R4.4 / EH7: the child dies mid-run; the report is still written, with its exit status.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn soak_reports_child_death() {
+    run::child_death();
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod run {
     use std::collections::BTreeMap;
@@ -55,7 +62,7 @@ mod run {
 
     use serde_json::{Value, json};
 
-    use crate::support::usage::usage;
+    use crate::support::usage::try_usage;
     use crate::support::world::{self, REPO, RepoRow};
     use crate::support::{self, Client, Daemon, Proc, Target};
 
@@ -80,7 +87,7 @@ mod run {
     type Ended = (Option<u64>, Option<u64>);
 
     /// One outside reading of the child.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Default)]
     struct Reading {
         at: Duration,
         wall_ms: u64,
@@ -105,11 +112,17 @@ mod run {
     }
 
     /// `GET /api/system` `footprint`; a self-sample not seen before goes to `own`.
-    fn system(rt: &tokio::runtime::Runtime, h: &Client, own: &mut Vec<Own>) -> Value {
+    fn system(
+        rt: &tokio::runtime::Runtime,
+        h: &Client,
+        own: &mut Vec<Own>,
+    ) -> Result<Value, String> {
         let asked = wall_ms();
         let sys = rt.block_on(h.get("/api/system"));
         let seen = wall_ms();
-        assert_eq!(sys.status, 200, "{}", world::text(&sys));
+        if sys.status != 200 {
+            return Err(format!("/api/system {}: {}", sys.status, world::text(&sys)));
+        }
         let f = sys.json()["footprint"].clone();
         if let Some(age) = f["sampleAgeMs"].as_u64() {
             let at = seen - age;
@@ -124,7 +137,29 @@ mod run {
                 });
             }
         }
-        f
+        Ok(f)
+    }
+
+    /// The child's exit status and stderr tail once it has exited.
+    fn exited(p: &mut Proc, log: &Path) -> Option<String> {
+        let status = match p.child.try_wait() {
+            Ok(Some(s)) => s.to_string(),
+            Ok(None) => return None,
+            Err(e) => format!("try_wait: {e}"),
+        };
+        let err = std::fs::read_to_string(log).unwrap_or_default();
+        let lines: Vec<&str> = err.lines().collect();
+        let tail = lines[lines.len().saturating_sub(40)..].join("\n    ");
+        Some(format!(
+            "pernixd exited mid-run: {status}; stderr tail (last 40 lines):\n    {tail}"
+        ))
+    }
+
+    fn panic_text(e: &(dyn std::any::Any + Send)) -> String {
+        e.downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| e.downcast_ref::<String>().cloned())
+            .unwrap_or_default()
     }
 
     fn wall_ms() -> u64 {
@@ -439,9 +474,57 @@ mod run {
         (b.cpu_ns - a.cpu_ns) * 1_000_000 / dt
     }
 
+    struct Opts {
+        secs: u64,
+        cpu_on: bool,
+        report: Option<PathBuf>,
+        /// Test only: kill the child when this many polls are in.
+        kill_after: Option<usize>,
+    }
+
     pub fn soak() {
-        let secs = env_u64("PERNIX_SOAK_SECS").unwrap_or(40);
-        let cpu_on = std::env::var("PERNIX_SOAK_CPU").is_ok_and(|v| v == "1");
+        let (_, fails, d) = soak_run(Opts {
+            secs: env_u64("PERNIX_SOAK_SECS").unwrap_or(40),
+            cpu_on: std::env::var("PERNIX_SOAK_CPU").is_ok_and(|v| v == "1"),
+            report: std::env::var_os("PERNIX_SOAK_REPORT").map(PathBuf::from),
+            kill_after: None,
+        });
+        if !fails.is_empty() {
+            // Keep the scratch dir (and report) on fail (R4.4).
+            let root = d.scratch.root.clone();
+            std::mem::forget(d);
+            panic!("soak failed, scratch kept at {}: {fails:?}", root.display());
+        }
+    }
+
+    pub fn child_death() {
+        let (out, fails, d) = soak_run(Opts {
+            secs: 40,
+            cpu_on: false,
+            report: None,
+            kill_after: Some(1),
+        });
+        let rep = std::fs::read_to_string(&out).expect("report written");
+        assert!(rep.starts_with("pernix soak report: FAIL"), "{rep}");
+        assert!(
+            rep.contains("fail: pernixd exited mid-run: signal: 9") && rep.contains("stderr tail"),
+            "{rep}"
+        );
+        assert!(
+            fails.iter().any(|f| f.contains("exited mid-run")),
+            "{fails:?}"
+        );
+        drop(d);
+    }
+
+    /// The soak: (report path, failures, daemon whose scratch holds the run).
+    fn soak_run(o: Opts) -> (PathBuf, Vec<String>, Daemon) {
+        let Opts {
+            secs,
+            cpu_on,
+            report,
+            kill_after,
+        } = o;
         let debug = cfg!(debug_assertions);
         let factor = if debug { DEBUG_FACTOR } else { 1 };
         let run = Duration::from_secs(secs);
@@ -459,24 +542,27 @@ mod run {
         d.allow_gh();
         let addr = free_port();
         let ui = format!("{addr}");
-        let p = Proc::spawn_env(
+        let log = d.scratch.root.join("pernixd.stderr");
+        let mut p = Proc::spawn_err(
             &d.scratch,
             &d.data,
             &[OsStr::new("--ui-addr"), OsStr::new(&ui)],
             &[("FAKE_GH_CFG", gh_cfg.to_str().expect("utf-8 path"))],
             Some(d.fake.user_data_dir()),
+            std::fs::File::create(&log).expect("stderr log").into(),
         );
         let pid = p.pid();
-        let read = |t0: Instant| {
-            let u = usage(pid);
-            Reading {
+        let try_read = |t0: Instant| {
+            let u = try_usage(pid)?;
+            Ok::<_, String>(Reading {
                 at: t0.elapsed(),
                 wall_ms: wall_ms(),
-                cpu_ns: u64::try_from(u.cpu.as_nanos()).expect("ns"),
+                cpu_ns: u64::try_from(u.cpu.as_nanos()).map_err(|e| format!("ns: {e}"))?,
                 rss: u.rss,
                 peak: u.peak,
-            }
+            })
         };
+        let read = |t0: Instant| try_read(t0).unwrap_or_else(|e| panic!("{e}"));
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -499,7 +585,7 @@ mod run {
             std::thread::sleep(Duration::from_millis(20));
             early.push(read(t0));
             if TcpStream::connect(addr).is_ok() {
-                system(&rt, &h, &mut own);
+                system(&rt, &h, &mut own).unwrap_or_else(|e| panic!("{e}"));
                 early.push(read(t0));
             }
         }
@@ -519,7 +605,7 @@ mod run {
         // Wait for the cold scan: the board serves all seeded items.
         let end = Instant::now() + support::PROC_WAIT;
         let ids: Vec<String> = loop {
-            system(&rt, &h, &mut own);
+            system(&rt, &h, &mut own).unwrap_or_else(|e| panic!("{e}"));
             early.push(read(t0));
             let r = rt.block_on(h.get("/api/board"));
             let ids: Vec<String> = if r.status == 200 {
@@ -552,11 +638,17 @@ mod run {
         let mut threads = Vec::new();
         {
             let (fx, stop) = (d.fixtures.clone(), Arc::clone(&stop));
-            threads.push(std::thread::spawn(move || terminals(&fx, &stop)));
+            threads.push((
+                "terminals",
+                std::thread::spawn(move || terminals(&fx, &stop)),
+            ));
         }
         {
             let stop = Arc::clone(&stop);
-            threads.push(std::thread::spawn(move || sse(addr, &session, &stop)));
+            threads.push((
+                "sse",
+                std::thread::spawn(move || sse(addr, &session, &stop)),
+            ));
         }
         {
             let (env, data) = (cli_env(&home, false), d.data.clone());
@@ -571,28 +663,47 @@ mod run {
                 Arc::clone(&bad),
             );
             let (ids, pr) = (ids[..20].to_vec(), pr.clone());
-            threads.push(std::thread::spawn(move || {
-                writes(&env, &data, &pr, &ids, &stop, &bad)
-            }));
+            threads.push((
+                "writes",
+                std::thread::spawn(move || writes(&env, &data, &pr, &ids, &stop, &bad)),
+            ));
         }
 
-        // Measure: outside every 5 s plus `/api/system` `footprint` alongside.
+        // Measure: outside every 5 s plus `/api/system` `footprint` alongside. A dead child or
+        // failed read stops the loop as a failure entry; the report is still written (EH7).
         let load0 = Instant::now();
-        let mut rs = vec![read(t0)];
+        let mut fails: Vec<String> = Vec::new();
+        let mut rs = Vec::new();
+        match try_read(t0) {
+            Ok(r) => rs.push(r),
+            Err(e) => fails.push(format!("outside read: {e}")),
+        }
         let mut fps: Vec<(Duration, Value)> = Vec::new();
         let mut items_served = 0;
-        while load0.elapsed() < run {
+        while fails.is_empty() && load0.elapsed() < run {
+            if kill_after == Some(rs.len()) {
+                let _ = p.child.kill();
+            }
             let next = load0 + POLL * u32::try_from(rs.len()).expect("polls");
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
-            let r = read(t0);
-            let f = system(&rt, &h, &mut own);
-            items_served = f["items"].as_u64().unwrap_or(0);
-            rs.push(r);
-            fps.push((r.at, f));
+            if let Some(e) = exited(&mut p, &log) {
+                fails.push(e);
+                break;
+            }
+            match try_read(t0).and_then(|r| Ok((r, system(&rt, &h, &mut own)?))) {
+                Ok((r, f)) => {
+                    items_served = f["items"].as_u64().unwrap_or(0);
+                    rs.push(r);
+                    fps.push((r.at, f));
+                }
+                Err(e) => fails.push(exited(&mut p, &log).unwrap_or(e)),
+            }
         }
         stop.store(true, Ordering::Relaxed);
-        for t in threads {
-            t.join().expect("load thread");
+        for (name, t) in threads {
+            if let Err(e) = t.join() {
+                fails.push(format!("load thread {name} panicked: {}", panic_text(&*e)));
+            }
         }
         let gh_calls = std::fs::read_to_string(gh_dir.join("fake-gh.log"))
             .unwrap_or_default()
@@ -601,11 +712,14 @@ mod run {
         drop(p);
 
         // Verdict.
-        let mut fails: Vec<String> = Vec::new();
         let mut rep = String::new();
-        let steady: Vec<&Reading> = rs.iter().filter(|r| r.at >= rs[0].at + warm).collect();
-        let w0 = steady.first().copied().copied().expect("steady samples");
-        let wn = *rs.last().expect("readings");
+        let base = rs.first().map_or(Duration::ZERO, |r| r.at);
+        let steady: Vec<&Reading> = rs.iter().filter(|r| r.at >= base + warm).collect();
+        let wn = rs.last().copied().unwrap_or_default();
+        let w0 = steady.first().copied().copied().unwrap_or_else(|| {
+            fails.push("no steady samples".into());
+            wn
+        });
         for r in &rs {
             if r.rss >= RSS_MAX {
                 fails.push(format!(
@@ -709,7 +823,7 @@ mod run {
                 }
             }
         }
-        let limits = &fps.last().expect("polls").1["limits"];
+        let limits = fps.last().map_or(&Value::Null, |f| &f.1["limits"]);
         for ((lim, start), (end, peak)) in &starts {
             // The two breaching samples: the one at `start` and the next.
             let i = own.iter().position(|o| o.wall_ms.abs_diff(*start) <= 1000);
@@ -837,15 +951,9 @@ mod run {
         for f in &fails {
             let _ = writeln!(rep, "fail: {f}");
         }
-        let out = std::env::var_os("PERNIX_SOAK_REPORT")
-            .map_or_else(|| d.scratch.root.join("soak-report.txt"), PathBuf::from);
+        let out = report.unwrap_or_else(|| d.scratch.root.join("soak-report.txt"));
         std::fs::write(&out, &rep).expect("report");
         println!("{rep}report: {}", out.display());
-        if !fails.is_empty() {
-            // Keep the scratch dir (and report) on fail (R4.4).
-            let root = d.scratch.root.clone();
-            std::mem::forget(d);
-            panic!("soak failed, scratch kept at {}: {fails:?}", root.display());
-        }
+        (out, fails, d)
     }
 }
