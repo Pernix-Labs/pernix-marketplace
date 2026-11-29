@@ -21,3 +21,90 @@ run: run_6e841e010992
 - 2026-11-29T06:58:49Z gate — tasks.md approve (foreman msg_81163a675276): pnpm wrapper only in worktree scratch dir, explicit path, never via symlink or into a home cache; tasks 2, 11, 12: if docker info fails, tell foreman before skipping anything
 - 2026-11-29T06:58:53Z dag-materialized — 14 created, 0 replaced, 0 orphaned, 0 unchanged (map: .claude/orca-spec/runs/run_6e841e010992/dag-map.json)
 - 2026-11-29T06:59:09Z note — DAG materialized (14 tasks); A disposed (ctx_9abc1b3dece7 + revisions)
+- 2026-11-29T06:59:30Z note — dispatched coord 1 ctx_8591deec6d93 (spec-1), coord 2 ctx_4353221fca21 (spec-2)
+- 2026-11-29T06:59:40Z note — coords 1,2 worktrees based on main 7a7174f (no --base-branch); told both to ff-merge avataraps/spec-web-w5 9c5dbef3; later dispatches use --base-branch avataraps/spec-web-w5
+- 2026-11-29T07:01:55Z note — RK1 coord 1: entry 40926 -> 40956 (+30, D2), O-a +34; 7 route caps fail by measured delta; forwarded to foreman ask msg_32ec97959397 (worker q msg_abfe145ef6f4)
+- 2026-11-29T07:02:11Z decision — foreman msg_32ec97959397: commit D2 (+30 B, entry 40956); task 10 P1: ask with measured bytes of smallest correct card-name change plus measured removable entry bytes (dead text, duplicate strings); if none, foreman raises ENTRY_BUDGET by measured delta. C: failing route caps set to measured values
+- 2026-11-29T07:06:12Z worker_done — coord 1, sha fea08117, entry 40926->40956, 6 route caps to measured; check-size.test.mjs pinned caps updated (outside Files, needed)
+- 2026-11-29T07:06:12Z verify-minted — coord 1 round 1, task task_d69900ca8a6d
+- 2026-11-29T07:06:22Z note — coord 1 merged fea08117 to spec branch, worktree removed; verify task_d69900ca8a6d dispatched
+- 2026-11-29T07:07:11Z verdict — coord 1 APPROVE
+- 2026-11-29T07:07:26Z note — coord 1 verify APPROVE (ctx_600b8b7cbec4); coord 3 dispatched ctx_6dcff98c08a9 (spec-3, base spec branch fea08117)
+- 2026-11-29T07:10:57Z worker_done — coord 2, sha c0803142, drag 4/50 macOS, 11/50 Linux (itemReads 3 vs 2); DocHead not reproduced either platform
+- 2026-11-29T07:10:58Z verify-minted — coord 2 round 1, task task_5783d35dacc6
+- 2026-11-29T07:11:14Z note — coord 2 merged c0803142 (merge 5b6e69a1), verify ctx_7e4655108f84; drag reproduced 4/50 macOS 11/50 Linux; DocHead not reproduced -> foreman ask msg_6dfa0ad2c234 (C proposes exact-precedent reproduction in task 11, no code change if not reproduced)
+- 2026-11-29T07:11:30Z decision — foreman msg_6dfa0ad2c234: task 11 runs precedent method (incl. build-essential pkg-config) at 7a300eb and 7a7174f; records fc-list and resolved DocHead font in both methods; reproduces only with extra apt set -> still fix at element; not reproduced -> no code change, report to foreman
+- 2026-11-29T07:12:21Z verdict — coord 2 APPROVE
+- 2026-11-29T07:17:05Z worker_done — coord 3, sha cd286105, fake project routes; writes do not auto-emit project frames (tests call emitProject)
+- 2026-11-29T07:17:05Z verify-minted — coord 3 round 1, task task_3059f3cb036e
+- 2026-11-29T07:17:27Z note — coord 3 merged cd286105, verify ctx_838765bf181c (asked to judge no-auto-emit); coord 4 dispatched
+- 2026-11-29T07:19:14Z rework-minted — coord 3 round 1, task task_ea4707aa2a83
+- 2026-11-29T07:19:28Z note — coord 3 rework 1 dispatched (seed by name, auto-emit frames, C3 v1 event); task 4 told of coming fake change
+- 2026-11-29T07:20:35Z note — coord 4 caps approved by C (measured overrun: ProjectPage group 7301, /project 48261, churn routes); entry 40956 -> 40960 from hash churn; foreman ask msg_4be56e0160d1 for churn standing rule (S1 rec)
+- 2026-11-29T07:20:51Z decision — foreman msg_4be56e0160d1: S1 bounded. Hash-churn entry overruns (no entry source file in the commit diff) may raise ENTRY_BUDGET by measured overrun, max 64 B total over this spec (running total 0 B so far); past that stop and ask; each listed in its commit; running total in closeout bundle table. Entry source changes still ask (P1)
+- 2026-11-29T07:24:19Z worker_done — coord 4, sha 8cb491e3, entry 40956->40960 hash churn, within budget
+- 2026-11-29T07:24:19Z verify-minted — coord 4 round 1, task task_0d594a122976
+- 2026-11-29T07:24:29Z note — coord 4 merged 8cb491e3, verify dispatched; entry 40960 (0 B left, churn budget 64 B unused)
+- 2026-11-29T07:25:10Z worker_done — coord 3, sha b9087dca, rework 1: seed by name, auto-emit frames, C3 v1 event
+- 2026-11-29T07:25:11Z verify-minted — coord 3 round 2, task task_402790e6d790
+- 2026-11-29T07:25:24Z note — coord 3 rework merged b9087dca (merge 15ef6667); verify round 2 dispatched with gate run of fake.spec + project.spec in scratch clone
+- 2026-11-29T07:25:36Z verdict — coord 4 APPROVE
+- 2026-11-29T07:25:49Z note — coord 4 verify APPROVE; coord 5 dispatched
+- 2026-11-29T07:27:16Z verdict — coord 3 APPROVE
+- 2026-11-29T07:34:17Z note — coord 5 entry 40960 -> 41010 (+50, mapDeps for shared Tabs + MarkdownHtml chunks; dayTime copy, whoText differs from actorText) -> foreman ask msg_c954d5f4954d, C rec E1
+- 2026-11-29T07:34:35Z decision — foreman msg_c954d5f4954d: E1 ENTRY_BUDGET 40960 -> 41010 (two shared chunks), outside churn allowance; whoText = actorText output; vitest pins copies to originals; closeout lists both copies as follow-up debt
+- 2026-11-29T07:35:23Z note — coord 5: ENTRY_BUDGET 41011 = E1 41010 + 1 B churn (S1 total 1/64 B); route caps to measured
+- 2026-11-29T07:38:43Z note — coord 5 e2e: W4 /project a11y tests + budget B8 hit DL1 400 (fixture names with spaces); C ruled O3: Files widened to a11y.spec.ts + budget.spec.ts, key-shaped project in those tests, console check strict, B8 waits for the open read
+- 2026-11-29T07:44:28Z worker_done — coord 5, sha 222d97a3, entry 41011 (E1 +50, churn +1); a11y/budget specs widened per O3
+- 2026-11-29T07:44:29Z verify-minted — coord 5 round 1, task task_20e932c2f2ec
+- 2026-11-29T07:44:53Z note — coord 5 merged 222d97a3, verify ctx_86f8609221af; coord 6 dispatched
+- 2026-11-29T07:47:18Z verdict — coord 5 APPROVE
+- 2026-11-29T07:47:19Z note — coord 5 verify APPROVE (e2e project/a11y/budget 147 passed in clean clone); task 6 told to narrow project.spec console filter to DL1 400
+- 2026-11-29T08:04:07Z worker_done — coord 6, sha 4c42e180, entry unchanged 41011; editor gets text values as props to avoid shared runtime chunk (+37)
+- 2026-11-29T08:04:07Z verify-minted — coord 6 round 1, task task_ec375d9bd5f8
+- 2026-11-29T08:04:32Z note — coord 6 merged 4c42e180 (entry 41011 unchanged), verify ctx_fddee97b415d; coord 7 dispatched
+- 2026-11-29T08:08:50Z verdict — coord 6 APPROVE
+- 2026-11-29T08:08:50Z note — coord 6 verify APPROVE (full e2e 1233 passed in clean clone) with notes; C added F1 (mobile tab switch loses charter draft, data loss) and F2 (failed pre-save read still POSTs) to task 7, Files widened
+- 2026-11-29T08:19:35Z worker_done — coord 7, sha 605d8474, history + F1/F2 fixes; entry 41011->41008
+- 2026-11-29T08:19:35Z verify-minted — coord 7 round 1, task task_83108964c2ad
+- 2026-11-29T08:19:58Z note — coord 7 merged 605d8474 (entry 41008), verify ctx_2f584a8681da; coord 8 dispatched
+- 2026-11-29T08:21:14Z note — coord 8: C ruled O1, Files widened to item/ConfirmDialog.tsx (optional blocked prop) so dag confirm stays disabled until a coord is chosen
+- 2026-11-29T08:24:16Z verdict — coord 7 APPROVE
+- 2026-11-29T08:25:48Z note — coord 8: entry 41008 -> 41011 (shared Radio chunk in lazy-preload map, +3 B, within budget); C accepted
+- 2026-11-29T08:30:35Z worker_done — coord 8, sha 5569f299, dag override + revoke; entry 41011; ConfirmDialog blocked prop; tasks-progress.spec.ts updated for new Notice body
+- 2026-11-29T08:30:35Z verify-minted — coord 8 round 1, task task_f157290b940f
+- 2026-11-29T08:30:58Z note — coord 8 merged 5569f299, verify ctx_7a21f6cef112; coord 9 dispatched
+- 2026-11-29T08:38:12Z worker_done — coord 9, sha 75d44817, read fields; entry 41011 unchanged
+- 2026-11-29T08:38:12Z verify-minted — coord 9 round 1, task task_cfb2d410d91c
+- 2026-11-29T08:38:26Z note — coord 9 merged 75d44817; coord 10 dispatched with P1 stop-and-ask; verify 9 (task_cfb2d410d91c) waits for a slot
+- 2026-11-29T08:38:45Z verdict — coord 8 APPROVE
+- 2026-11-29T08:38:49Z note — coord 8 verify APPROVE (perf B5 failed once, passed on rerun, untouched code); verify 9 dispatched
+- 2026-11-29T08:43:07Z verdict — coord 9 APPROVE
+- 2026-11-29T08:45:04Z note — coord 10: axe mismatch counts aria-hidden avatar initial and pip letters as visible DOM text; C ruled O2 (CSS generated content, visual identical) + shared assignee-name helper exported from ui/Assignee (no copy); Files widened to ui/Avatar, DocPips, Assignee + css/tests; worker re-measures and stops for foreman ENTRY_BUDGET ruling. Placeholder CSS 0 B, axe green
+- 2026-11-29T08:48:19Z note — coord 10 measured: entry 41011 -> 41085 (+74: CSS content +19, assigneeName helper +19, name order +23, separators +13); visuals byte-identical (54 shots); axe green, EXCLUDED deleted. C asked worker for entry-wide removable-bytes pass before the foreman ask (P1 condition)
+- 2026-11-29T08:50:30Z note — coord 10 removal pass: none saves bytes (Open/NoData merge +2); foreman ask msg_a90966489a15 for ENTRY_BUDGET 41011 -> 41085
+- 2026-11-29T08:50:48Z decision — foreman msg_a90966489a15: ENTRY_BUDGET 41011 -> 41085 (+74); required tests: card accessible name has each fact once (CSS letters not announced), letters visible in forced-colors and at 200 % text; closeout follow-up: text/rules.ts lazy
+- 2026-11-29T08:57:32Z worker_done — coord 10, sha 9c475fd0, card name + CSS letters + placeholder; EXCLUDED removed; entry 41084 budget 41085
+- 2026-11-29T08:57:32Z verify-minted — coord 10 round 1, task task_9162d87f1386
+- 2026-11-29T08:58:01Z note — coord 10 merged 9c475fd0 (entry 41084, budget 41085), verify ctx_e1c1c4282edf; coord 11 dispatched with foreman msg_6dfa0ad2c234 repro plan, Files + baseline.md; follow-up noted: DocHead/stages pips letters exposed (pre-existing)
+- 2026-11-29T09:00:02Z note — coord 11 permission prompt (compound container setup with rm) denied with guidance to split steps; no rm needed in container
+- 2026-11-29T09:02:34Z verdict — coord 10 APPROVE
+- 2026-11-29T09:12:39Z worker_done — coord 11, sha c72edde8, reproduced with precedent apt set (build-essential pulls fonts-dejavu-core -> DejaVu Sans); fix flex-wrap on .px-dochead__actions; passes both containers + macOS
+- 2026-11-29T09:12:39Z verify-minted — coord 11 round 1, task task_346548a7cda8
+- 2026-11-29T09:13:09Z note — coord 11 merged c72edde8 (cause: build-essential pulls fonts-dejavu-core, DejaVu widens nowrap Request changes + Approve row to 324.6 px; fix flex-wrap on .px-dochead__actions; entry 41083); verify ctx_eca3d7024bee; coord 12 dispatched
+- 2026-11-29T09:17:40Z note — coord 12 cause confirmed (own-move ev triggers 3rd read before close; fix flow.ts readPath stops reading once sends > 0); macOS 50/50; entry unchanged; 11 caps to measured approved by C
+- 2026-11-29T09:24:55Z worker_done — coord 12, sha bcc0ae21, drag flake fixed: 4/50 mac, 11/50 linux -> 0/50 both
+- 2026-11-29T09:24:55Z verify-minted — coord 12 round 1, task task_ccb7de805514
+- 2026-11-29T09:25:10Z note — coord 12 merged bcc0ae21 (0/50 both platforms); coord 13 dispatched; verify 12 (task_ccb7de805514) waits for a slot
+- 2026-11-29T09:30:07Z verdict — coord 11 APPROVE
+- 2026-11-29T09:30:11Z note — coord 11 verify APPROVE (revert gives 325, fix gives 320 with DejaVu); verify 12 dispatched
+- 2026-11-29T09:30:30Z note — coord 13: W5 axe found pre-existing W4 contrast defect .px-sys__word--muted (3.91:1 light, 4.33:1 dark); C ruled fix in system.css (Files widened), fixture kept
+- 2026-11-29T09:34:43Z worker_done — coord 13, sha eb54e51c, W5_STATES axe + w5-lazy; system muted contrast fix; entry 41080
+- 2026-11-29T09:34:43Z verify-minted — coord 13 round 1, task task_86948bf43c3f
+- 2026-11-29T09:34:57Z note — coord 13 merged eb54e51c (entry 41080); verify ctx dispatched
+- 2026-11-29T09:37:26Z verdict — coord 12 APPROVE
+- 2026-11-29T09:37:54Z note — coord 12 verify APPROVE (50/50 macOS and Linux); coord 14 closeout dispatched with collected inputs
+- 2026-11-29T09:39:50Z verdict — coord 13 APPROVE
+- 2026-11-29T09:41:25Z worker_done — coord 14, sha 6d70a872, closeout.md; FU9 remove-context actor-not-allowed test missing; FU10 task 13 commit lacks entry bytes
+- 2026-11-29T09:41:25Z verify-minted — coord 14 round 1, task task_2782f02776cd
+- 2026-11-29T09:41:41Z note — coord 14 closeout 6d70a872; FU9 test gap to close before verify (one-off), FU10 recorded
