@@ -17,3 +17,7 @@ run: run_011d1b431f25
 - 2026-11-29T15:30:49Z note — A dispatched: design revision 2 (R4.8 per DQ7, R4.3 tolerance) task_eb649cb5ad1a dispatch 
 - 2026-11-29T15:30:53Z note — A dispatched: design revision 2 (R4.8 per DQ7, R4.3 tolerance) task_eb649cb5ad1a dispatch ctx_766f756c51eb
 - 2026-11-29T15:31:28Z gate — design.md approved (rulings folded by task_d4846f69264e, task_eb649cb5ad1a; requirements R2.7, R2.8, R4.8 edited per design-gate rulings)
+- 2026-11-29T15:31:36Z note — A dispatched: dag task_b272fb4a709b dispatch ctx_0f8b41eaa8bc
+- 2026-11-29T15:35:57Z gate — ask gate_70caab60aba2 on task_b272fb4a709b (status completed): approve tasks.md?
+- 2026-11-29T15:36:29Z note — A dispatched: dag revision (task 5 real idle-alloc test) task_e451f60f4337 dispatch ctx_a9041067a2eb; ask for gate_70caab60aba2 waits for it
+- 2026-11-29T15:37:36Z gate — tasks.md approve; rulings: task 9 runs the two 30 min soaks one after the other, never together, never alongside another evidence step; second review round after rework if task 8 finds anything important
