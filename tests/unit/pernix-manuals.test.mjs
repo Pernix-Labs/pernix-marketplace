@@ -1081,6 +1081,10 @@ const ROLE_TABLE = [
   ['F', '!FM', 'pr revoke-merge', '-'],
   ['F', 'FM', 'item edit <x> --type one-off', '-'],
   // Coordinator
+  // Named under Never: the project store refuses the assignee (manuals-project-store R10.4).
+  ['C', '!AS', 'project ruling add', '-'],
+  ['C', '!AS', 'project context add', '-'],
+  ['C', '!AS', 'project context rm', '-'],
   ['C', 'AS', 'doc upload <x> <x> <x>', 'specifying'],
   ['C', 'AS', 'doc submit <x> <x>', 'specifying'],
   ['C', 'AS', 'item move <x> --to in-progress', 'specifying'],
@@ -1233,7 +1237,7 @@ test('gates read against project rulings and charter', () => {
 })
 
 test('standing human ruling defined', () => {
-  has(section(F, 'Reaching the human'), "or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).\n" + PRODUCT_CHANGE)
+  for (const md of [F, C]) has(section(md, 'Reaching the human'), "or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).\n" + PRODUCT_CHANGE)
 })
 
 test('charter conflict goes to the human', () => {
@@ -1322,4 +1326,37 @@ test('pernix and pernixd upgraded together', () => {
   const lines = F.split('\n').filter((l) => /upgrad/i.test(l))
   assert.ok(lines.length >= 2)
   for (const l of lines) has(l, '`pernix`', '`pernixd`')
+})
+
+// ---- manuals-project-store (C)
+
+// DD7.
+const GOAL_LINE = 'End every `--goal` for A with `Read the active project rulings first: pernix project rulings --project <key> --json`.'
+const C_NEVER_STORE = '- Never run `pernix project ruling add`, `pernix project context add` or `pernix project context rm`: you write nothing to the project store.'
+
+test('coordinator reads rulings and charter', () => {
+  const start = section(C, 'Start')
+  inOrder(start, 'pernix item show <id> --json', 'pernix project rulings --project <key> --json', 'pernix project charter --project <key>')
+  has(start, 'Read them again before each review: project changes ring no doorbell.')
+  has(section(C, 'Spec phases'), "against the goal, the approved docs, the item's rulings, the active project rulings and the charter")
+})
+
+test('architect goal names project rulings', () => {
+  has(section(C, 'Spec phases'), GOAL_LINE)
+})
+
+test('cap ruling from the project or the item', () => {
+  has(section(C, 'Hard rules'), 'A human ruling on the item (history in `pernix item show <id> --json`) or an active project ruling wins.')
+})
+
+test('coordinator writes nothing to the project store', () => {
+  has(section(C, 'Never'), C_NEVER_STORE)
+  for (const md of [C, R]) {
+    for (const l of md.split('\n').filter((x) => /project (ruling add|context add|context rm)/.test(x))) assert.equal(l, C_NEVER_STORE)
+  }
+  has(section(C, 'Foreman'), 'a human ruling you learn of')
+})
+
+test('dag override by foreman or human', () => {
+  has(section(C, 'Watch lines').match(/^- `dag`.*$/m)[0], 'by the foreman or the human')
 })
