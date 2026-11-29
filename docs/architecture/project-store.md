@@ -55,7 +55,7 @@ sequenceDiagram
 
 ## Compatibility
 
-Store `SCHEMA` stays 1 and `PROTOCOL` stays 4. An older daemon (store code of `ef2bf47`) treats project files read-side only: no rewrite, quarantine, commit or push because of them, and a diverged merge keeps them byte for byte. Test: `older_store_keeps_project_files_read_only` (`crates/pernix-store/tests/sync.rs`). A new CLI against an older daemon prints `pernixd <version> does not know pernix project; upgrade pernixd`, exit 16.
+Store `SCHEMA` stays 1. `PROTOCOL` is 5 since docs/specs/2026-11-29-auto-approve-default (D19). An older daemon (store code of `ef2bf47`) treats project files read-side only: no rewrite, quarantine, commit or push because of them, and a diverged merge keeps them byte for byte. Test: `older_store_keeps_project_files_read_only` (`crates/pernix-store/tests/sync.rs`). A CLI and daemon of different versions refuse at `/healthz` before any project route: the CLI prints `protocol mismatch: pernix <cli>, pernixd <daemon>` and exits 4.
 
 Any change to the project line format, a new `op` or a new key, needs a store `SCHEMA` bump. Readers parse lines with `deny_unknown_fields`, and one bad line fails the whole file (D16), so a `SCHEMA` 1 reader would drop that repo's project data without a warning.
 
