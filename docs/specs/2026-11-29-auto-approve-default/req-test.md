@@ -1,6 +1,6 @@
 # Requirement-to-test table: 2026-11-29-auto-approve-default
 
-For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). Design table: [design.md](./design.md) "Requirement-to-test table" and "Safety paths". Every test name below was checked with `git grep` at HEAD `148471d4` (branch `avataraps/spec-auto-approve-default`, tasks 1-4). None is `#[ignore]`d or `.only`. Gates noted where a test runs only under a cfg, feature or project:
+For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). Design table: [design.md](./design.md) "Requirement-to-test table" and "Safety paths". Every test name below was checked with `git grep` at HEAD `564b30a2` (branch `avataraps/spec-auto-approve-default`, tasks 1-4 and the R2.5 log test). None is `#[ignore]`d or `.only`. Gates noted where a test runs only under a cfg, feature or project:
 
 - `crates/pernix-daemon/tests/logs.rs` is `#![cfg(unix)]` (macOS and Linux only).
 - `crates/pernix-model/tests/ts.rs` is `#![cfg(feature = "ts")]` (runs in the all-features cargo step).
@@ -23,7 +23,7 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | R2.2 | `auto_approve_default_on_set_and_restart` (engine); `settings_auto_approve_read_and_set` (CLI); `approve card: set On/Off, refuse, fail, live item update` (UI) | `crates/pernix-engine/tests/settings.rs:819`; `crates/pernix-cli/tests/settings.rs:59`; `web/e2e/settings.spec.ts:107` | |
 | R2.3 | `approve_default_change_logged_and_stamped` (core); `auto_approve_default_route_actors_and_body` (route) | `crates/pernix-engine/tests/settings.rs:905`; `crates/pernix-daemon/tests/settings.rs:402` | |
 | R2.4 | `auto_approve_default_route_actors_and_body` | `crates/pernix-daemon/tests/settings.rs:402` | |
-| R2.5 | `auto_approve_default_unreadable_is_off_file_kept` | `crates/pernix-engine/tests/settings.rs:865` | Partial: off and file kept are asserted. The log line (`crates/pernix-engine/src/settings.rs:77`) is stderr only and no test asserts it, as in #39 |
+| R2.5 | `auto_approve_default_unreadable_is_off_file_kept`; `approve_default_unreadable_logged` (log line, off, file bytes kept) | `crates/pernix-engine/tests/settings.rs:865`; `crates/pernix-daemon/tests/logs.rs:169` (unix only) | |
 | R2.6 | `approve_default_change_logged_and_stamped` (stamps, no item history); `same_approve_default_is_a_no_op`; `approve_default_change_logged` (log line); `shows the default and what it means` (card) | `crates/pernix-engine/tests/settings.rs:905`, `:938`; `crates/pernix-daemon/tests/logs.rs:146` (unix only); `web/src/system/AutoMergeDefault.test.tsx:160` | |
 | R2.7 | `save_keeps_unowned_keys` (extended for Auto Approve); `auto_approve_default_unreadable_is_off_file_kept` (limit and Auto Merge saves keep the bad bytes) | `crates/pernix-engine/tests/settings.rs:609`, `:865` | |
 | R3.1 | `approve_resolved_every_combination` | `crates/pernix-engine/tests/settings.rs:965` | |
@@ -42,7 +42,7 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 | R6.1 | `Auto Approve tri-state menu (D15)` describe (`one radio row, then three checkbox rows`, `unset: Use default checked, doc rows show what the default gives`, `picking a doc while unset starts from the resolved set`, `choosing Use default on an own set sends null`, `closing unchanged sends nothing`, `sheet offers Use default and Choose documents`); `Use default sends set-auto-approve set: null`; `approveText` `Use default names what the default gives`; e2e `desktop: picking a doc while on Use default starts from the resolved set`, `desktop: Use default sends set null and shows what the default gives`, `mobile: Use default and Choose documents in the sheet` | `web/src/item/approvals.test.tsx:276`, `:290`, `:305`, `:310`, `:317`, `:326`, `:336`, `:460`, `:257`; `web/e2e/approvals.spec.ts:165`, `:187`, `:202` | |
 | R6.2 | `read-only Use default: plain text, no button (R6.2)`; `own docs in DocKind order, or None`; e2e `read-only Spec item: Auto Approve as text with the resolved default` | `web/src/item/approvals.test.tsx:265`, `:253`; `web/e2e/approvals.spec.ts:219` | |
 | R6.3 | `Spec Auto Approve: Use default sends null`; `Auto Approve tri-state edit` describe (`fromView takes the item's own value, not the resolved one`, `unchanged sends nothing; null and [] differ; each change sends its value`); `One-Off retyped to Spec starts Auto Approve at Use default` (unit, e2e) | `web/src/form/state.test.ts:198`, `:213`, `:218`, `:240`; `web/e2e/form-edit.spec.ts:223` | |
-| R6.4 | `one_off_has_no_auto_fields` (rules, existing) | `crates/pernix-rules/tests/fields.rs:290` | Partial: no new web test asserts the control is hidden on a One-Off; today's behaviour, code path unchanged |
+| R6.4 | `one_off_has_no_auto_fields` (rules, existing); `One-Off: Auto Merge as plain text, no control (R5.4)` (no Auto Approve shown) | `crates/pernix-rules/tests/fields.rs:290`; `web/src/item/approvals.test.tsx:123` | |
 | R6.5 | `older daemon without autoApproveSetting: no Use default row (R6.5)`; `older daemon without autoApproveSetting: the resolved list`; e2e `older daemon (auto-approve settings 404): no Use default, all three sent`; `older daemon: 404 read says to update pernixd, no control` (card) | `web/src/item/approvals.test.tsx:331`, `:261`; `web/e2e/form-create.spec.ts:421`; `web/src/system/AutoMergeDefault.test.tsx:191` | |
 | R6.6 | `auto-approve: docs, none and Use default (R6.6)` | `web/src/text/history.test.ts:166` | |
 | R6.7 | `form routes cap at 64939, /items/:id at 60801, /board at 41257`; `fails naming a form route over 64939` | `web/scripts/check-size.test.mjs:307`, `:340` | Measured, not unit-tested: entry 40926 of 40960 B (+3 net vs `7a300eb` 40923: task 2 +9, task 4 -6), accepted by foreman msg_1ee970d7f15e (48d407fd body). Control in the lazy `./approvals` chunk |
@@ -120,4 +120,4 @@ For the foreman PR verdict. Requirements: [requirements.md](./requirements.md). 
 
 ## 4. Evidence
 
-pending: coordinator evidence run. `evidence-local.md` does not exist at HEAD `148471d4`.
+pending: coordinator evidence run. `evidence-local.md` does not exist at HEAD `564b30a2`.

@@ -162,3 +162,30 @@ fn approve_default_change_logged() {
     );
     assert!(timestamped(&line), "{line}");
 }
+
+/// auto-approve-default R2.5: an unreadable stored `autoApproveDefault` logs one line, reads
+/// off, and the file bytes stay.
+#[test]
+fn approve_default_unreadable_logged() {
+    let s = Scratch::new("logs-aad-bad");
+    let data = s.root.join("data");
+    let log = s.root.join("pernixd.log");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let raw = r#"{"autoApproveDefault":{"on":"yes"}}"#;
+    std::fs::write(data.join("settings.json"), raw).expect("settings.json");
+    let mut p = Proc::spawn(&s, &data, &log_flag(&log));
+    p.wait_up();
+    let line = wait_line(
+        &log,
+        "pernixd: settings.json autoApproveDefault unreadable, using off",
+    );
+    assert!(timestamped(&line), "{line}");
+    let (status, body) = peer(&data, "GET", "/api/settings/auto-approve");
+    assert_eq!(status, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(v["on"], false, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(data.join("settings.json")).expect("settings.json"),
+        raw
+    );
+}
