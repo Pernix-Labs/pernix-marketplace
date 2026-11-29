@@ -24,10 +24,10 @@ export const ROUTE_BUDGET = 53248;
  * Caps raised by docs/specs/2026-11-29-web-w5 task 1 are listed in its commit body.
  */
 export const ROUTE_CAPS = {
-  "/board": 41288,
+  "/board": 41289,
   "/items/:id": 60801,
-  "/items/new": 64952,
-  "/items/:id/edit": 64952,
+  "/items/new": 64956,
+  "/items/:id/edit": 64956,
   "/items/:id/threads": 67475,
   "/items/:id/threads+compose": 72276,
   "/items/:id+stage": 65361,
@@ -35,9 +35,9 @@ export const ROUTE_CAPS = {
   "/items/:id/reports": 63782,
   "/items/:id/attachments/:at": 71022,
   "/items/:id/attachments/:at+note": 76024,
-  "/needs-you": 47236,
-  "/project": 48194,
-  "/system": 51123,
+  "/needs-you": 47242,
+  "/project": 48261,
+  "/system": 51127,
   "/items/:id/assignments": 65920,
 };
 // docs/specs/2026-11-28-auto-merge-default review fix r2 (G1, G6 form code): FormPage.tsx 23645 -> 23704.
@@ -63,7 +63,7 @@ export const CAPS = {
   "src/board/search.ts": 440,
   "src/item/changes.tsx": 1228,
   "src/needs/NeedsPage.tsx": 6287,
-  "src/project/ProjectPage.tsx": 7246,
+  "src/project/ProjectPage.tsx": 7301,
   "src/system/SystemPage.tsx": 10175,
   "src/assign/AssignTab.tsx": 9555,
 };

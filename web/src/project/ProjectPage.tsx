@@ -29,9 +29,11 @@ export function ProjectPage() {
   useNow(); // re-renders every minute: Project has no poll (F5)
   const now = Date.now();
   const entries = board?.entries ?? [];
-  const count = (key: string) => entries.filter((e) => e.project === key).length;
-  const items = p ? entries.filter((e) => e.project === p.key) : [];
-  const repos = p ? (system?.repos ?? []).filter((r) => r.project === p.key) : [];
+  // R2.3: items, repos and filters carry the stored name; `key` is the Orca id, for `?p=` only.
+  const name = p?.name ?? "";
+  const count = (n: string) => entries.filter((e) => e.project === n).length;
+  const items = p ? entries.filter((e) => e.project === name) : [];
+  const repos = p ? (system?.repos ?? []).filter((r) => r.project === name) : [];
   const byStatus = STATUSES.map((s) => [s, items.filter((e) => e.status === s).length] as const);
   const loading = !board || !system;
 
@@ -75,10 +77,11 @@ export function ProjectPage() {
         label="Project"
         size={mobile ? "touch" : "md"}
         value={p.key}
+        helper="Project data follows the Orca project name. After a rename, items and project data stay under the old name."
         options={projects.map((x) => ({
           value: x.key,
           label: projectLabel(x.key, system),
-          helper: plural(count(x.key), "item"),
+          helper: plural(count(x.name), "item"),
         }))}
         onChange={(k) => navigate(`/project?p=${encodeURIComponent(k)}`, { replace: true })}
       />
@@ -120,7 +123,7 @@ export function ProjectPage() {
           variant="ghost"
           size={mobile ? "touch" : "md"}
           onClick={() => {
-            save({ ...EMPTY, projects: [p.key] });
+            save({ ...EMPTY, projects: [name] });
             navigate("/board");
           }}
         >
