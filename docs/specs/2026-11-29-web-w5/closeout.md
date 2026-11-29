@@ -83,8 +83,10 @@ Entry is `check-size.mjs` gzip level 9.
 | `bcc0ae21` | 12 | 41083 -> 41083 | 41085 | |
 | `eb54e51c` | 13 | 41083 -> 41080 | 41085 | 41080 from the coordinator (journal 2026-11-29T09:34:57Z). The commit message records no entry bytes, against R10.2 |
 | `7990d6ae` | 14 (FU9 one-off) | 41080 -> 41080 | 41085 | e2e only, no `web/src` change, no bytes in message |
+| `f5fbd811` | review fix 1 | 41080 -> 41080 | 41085 | F1-F5 |
+| `cfee5482` | review fix 2 | 41080 -> 41079 | 41085 | P1, P2, P4, hash churn |
 
-Entry at head 41080 B of 41085 B. S1 hash-churn allowance used: 1 of 64 B. ENTRY_BUDGET path: 40960 -> 41011 (task 5, E1 +50 and S1 +1) -> 41085 (task 10, ENTRY_BUDGET +74 for an entry delta of +73).
+Entry at head 41079 B of 41085 B. S1 hash-churn allowance used: 1 of 64 B. ENTRY_BUDGET path: 40960 -> 41011 (task 5, E1 +50 and S1 +1) -> 41085 (task 10, ENTRY_BUDGET +74 for an entry delta of +73).
 
 ### 2.2 Caps raised
 
@@ -199,7 +201,18 @@ Pre-existing defects fixed:
 
 ## 7. CI evidence
 
-The coordinator's one-off run at the PR head, macOS plus Linux `ubuntu:24.04` non-root, per `docs/specs/2026-11-29-auto-approve-default/evidence-local.md`. It covers the web job (`pnpm test`, build and `check-size`, full Playwright), the R6.3 server tests, the tripwire and `cargo xtask gen-ts` drift. Not run in this task.
+Local run at `1574c40`, macOS plus Linux `ubuntu:24.04` non-root, recorded in `docs/specs/2026-11-29-web-w5/evidence-local.md` (commit `84c3a2f3`). No job was rerun.
+
+| Job | Host | Totals |
+|---|---|---|
+| cargo | macOS | 4534 passed, 0 failed, 12 ignored |
+| cargo | Linux | 4537 passed, 0 failed, 10 ignored |
+| web | macOS and Linux | vitest 1400 passed. Playwright 1372 passed, 94 skipped, 0 failed, 0 flaky on each |
+| embed | macOS | 12 passed, 1 skipped, 0 failed |
+| check | Linux | 453 tests, 452 passed, 0 failed, 1 skipped |
+| windows | macOS host | cross-clippy only, no Windows tests |
+
+Service tripwire: 4 of 4 passed in all four cargo workspace runs. `e2e/drag.spec.ts:581` passed 50 of 50 on both hosts. DocHead at 320: scrollWidth 320 at innerWidth 320 on Linux with DejaVu Sans. Of 66 steps, 65 exited 0. Step 32, a font recording step outside build.yml, exited 127 because the precedent apt set does not install `fc-list`.
 
 ## 8. Review round 2
 
