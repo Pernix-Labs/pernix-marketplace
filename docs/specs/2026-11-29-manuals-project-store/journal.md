@@ -22,3 +22,8 @@ run: run_57c85c92cb40
 - 2026-11-29T12:33:36Z worker_done — coord 2, sha 60d34a796f0d4a53aa323eb6193eca99c12231a1, S Project section, 0.0.5; pernix-skill.test declaredFlags now imports helper (reads enum variant fields)
 - 2026-11-29T12:33:36Z verify-minted — coord 2 round 1, task task_b6e93897b463
 - 2026-11-29T12:37:00Z verdict — coord 2 APPROVE
+- 2026-11-29T12:42:45Z note — size ruling O4: generic retype/exit 4 rules to skill, F keeps trigger+pointer; if still over, F-only cap -> measured rounded up to 100 B, max 25 000; final bytes in closeout
+- 2026-11-29T12:49:37Z worker_done — coord 3, sha c37ada37ddffd3f3fe8aff53592f7e62a26b4e26, Foreman size ruling O4 (foreman msg_4c0567d81123) widened Files: src/pernix/skills/pernix/SKILL.src.md, its 3 emitted SKILL.md copies, tests/unit/pernix-skill.test.mjs are allowed. Retype rule moved to skill Items with foreman pointer lines; tests must assert rule text in skill and pointer in foreman. Foreman-only size cap 24 400 B = largest emit (agy 24 398) rounded up to next 100 B, per ruling. Diff check: use c37ada37~1..c37ada37.
+- 2026-11-29T12:49:37Z verify-minted — coord 3 round 1, task task_344bcce108ee
+- 2026-11-29T12:53:43Z verdict — coord 3 APPROVE
+- 2026-11-29T12:53:43Z note — coord 3 verifier notes: F exit 4 line tightened from DD12 (no 'protocol mismatch' parenthetical, points to skill Exit codes) - deviation for closeout; foreman 2 B under 24 400 cap
