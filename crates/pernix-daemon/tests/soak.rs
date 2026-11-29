@@ -519,6 +519,7 @@ mod run {
         });
         let rep = std::fs::read_to_string(&out).expect("report written");
         assert!(rep.starts_with("pernix soak report: FAIL"), "{rep}");
+        assert!(rep.contains(", cut short of 40 s"), "{rep}");
         assert!(
             rep.contains("fail: pernixd exited mid-run: signal: 9") && rep.contains("stderr tail"),
             "{rep}"
@@ -768,6 +769,7 @@ mod run {
                 Err(e) => fails.push(exited(&mut p, &log).unwrap_or(e)),
             }
         }
+        let loaded = load0.elapsed();
         stop.store(true, Ordering::Relaxed);
         for (name, t) in threads {
             if let Err(e) = t.join() {
@@ -953,10 +955,15 @@ mod run {
         let _ = writeln!(rep, "pernix soak report: {verdict}");
         let _ = writeln!(
             rep,
-            "os {} {}, profile {}, duration {secs} s (warm-up {} s), wall {:?}",
+            "os {} {}, profile {}, duration {} (warm-up {} s), wall {:?}",
             std::env::consts::OS,
             std::env::consts::ARCH,
             if debug { "debug" } else { "release" },
+            if loaded < run {
+                format!("{:.1} s, cut short of {secs} s", loaded.as_secs_f64())
+            } else {
+                format!("{secs} s")
+            },
             warm.as_secs(),
             started.elapsed()
         );
