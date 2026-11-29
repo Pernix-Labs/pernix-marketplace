@@ -727,9 +727,11 @@ fn meter_and_footprint_allocate_nothing() {
     let fp = fp();
     let ((fp_a, fp_r), len) = counted(|| system(fp));
     eprintln!(
-        "/api/system build + encode: {none_a} allocs, {none_r} reallocs without footprint; {fp_a} allocs, {fp_r} reallocs with ({len} B) (bound: without + 0 allocs)"
+        "/api/system build + encode: {none_a} allocs, {none_r} reallocs without footprint; {fp_a} allocs, {fp_r} reallocs with ({len} B) (bound: without + 0 allocs, + 0 reallocs)"
     );
     assert_eq!(fp_a, none_a, "footprint allocations on /api/system");
+    // Both bodies end in the same encode-buffer doubling (to 2 KiB), so an extra realloc is footprint's.
+    assert_eq!(fp_r, none_r, "footprint reallocs on /api/system ({len} B)");
 }
 
 /// R9.3: serving the 64 KiB fixture asset hands out the static bytes, no heap copy.
