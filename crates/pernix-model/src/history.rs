@@ -95,9 +95,10 @@ pub enum Op {
         to: Skips,
         reason: Box<str>,
     },
+    // `None` = Use default.
     AutoApprove {
-        from: DocSet,
-        to: DocSet,
+        from: Option<DocSet>,
+        to: Option<DocSet>,
     },
     // `None` = Use default.
     AutoMerge {

@@ -544,9 +544,10 @@ enum OpDto<'a> {
         to: Vec<S<'a>>,
         reason: S<'a>,
     },
+    /// `null` = Use default (auto-approve-default D2).
     AutoApprove {
-        from: Vec<S<'a>>,
-        to: Vec<S<'a>>,
+        from: Option<Vec<S<'a>>>,
+        to: Option<Vec<S<'a>>>,
     },
     /// `null` = Use default (auto-merge-default D2).
     AutoMerge {
@@ -811,8 +812,8 @@ fn op_dto<'e>(
             reason: b(reason),
         },
         Op::AutoApprove { from, to } => D::AutoApprove {
-            from: docset_dto(*from),
-            to: docset_dto(*to),
+            from: from.map(docset_dto),
+            to: to.map(docset_dto),
         },
         Op::AutoMerge { from, to } => D::AutoMerge {
             from: *from,
@@ -1088,8 +1089,8 @@ fn op_model(
             reason: reason.text(check_reason)?,
         },
         D::AutoApprove { from, to } => Op::AutoApprove {
-            from: docset_model(&from)?,
-            to: docset_model(&to)?,
+            from: from.as_deref().map(docset_model).transpose()?,
+            to: to.as_deref().map(docset_model).transpose()?,
         },
         D::AutoMerge { from, to } => Op::AutoMerge { from, to },
         D::MergeGranted => Op::MergeGranted,
@@ -2636,7 +2637,7 @@ mod tests {
             assignee: Assignee::None,
             deps: vec![],
             skips: Skips::NONE,
-            auto_approve: DocSet::NONE,
+            auto_approve: Some(DocSet::NONE),
             auto_merge: None,
             docs: Some(Box::new(docs)),
             branch: None,

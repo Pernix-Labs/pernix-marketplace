@@ -498,7 +498,9 @@ impl Fingerprint for CommandKind {
             C::AddDependency { target, until } => h.tag(8).put(target).put(until),
             C::RemoveDependency { target } => h.tag(9).put(target),
             C::SetSkips { skips, reason } => h.tag(10).put(skips).put(reason),
-            C::SetAutoApprove { set } => h.tag(11).put(set),
+            // `None` (Use default) takes a tag no `DocSet` encodes; `Some` keeps the old bytes.
+            C::SetAutoApprove { set: Some(s) } => h.tag(11).put(s),
+            C::SetAutoApprove { set: None } => h.tag(11).tag(u8::MAX),
             C::SetAutoMerge { on } => h.tag(12).tag(tri(*on)),
             C::GrantMerge => h.tag(13),
             C::RevokeMerge => h.tag(14),

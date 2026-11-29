@@ -56,6 +56,20 @@ pub fn create<B: Board>(
         return Err(RuleError::UnknownItem(*id));
     }
     let human = roles.contains(Role::H);
+    let spec = cmd.ty == ItemType::Spec;
+    // D12: only H gives a new Spec its own Auto Approve or Auto Merge value (R1.3, R13.1).
+    if !human && spec {
+        if cmd.auto_approve.is_some() {
+            return Err(RuleError::HumanOnly {
+                action: Action::SetAutoApprove,
+            });
+        }
+        if cmd.auto_merge.is_some() {
+            return Err(RuleError::HumanOnly {
+                action: Action::SetAutoMerge,
+            });
+        }
+    }
     report(
         row.id,
         row.pres.iter().map(|&p| {
@@ -97,7 +111,6 @@ pub fn create<B: Board>(
         Actor::System => (ActorRef::System, Vec::new()),
         Actor::Agent(a) => (ActorRef::Agent(0), vec![*a]),
     };
-    let spec = cmd.ty == ItemType::Spec;
     let title = if cmd.title.trim().len() == cmd.title.len() {
         cmd.title
     } else {
@@ -131,6 +144,26 @@ pub fn create<B: Board>(
             },
         );
     }
+    // One-Off stays stored `[]` (R1.6).
+    let auto_approve = if spec {
+        cmd.auto_approve
+    } else {
+        Some(DocSet::NONE)
+    };
+    if spec && auto_approve.is_some() {
+        // D4: after the Auto Merge event, same key, so the store's legacy rule (D3) stays sound.
+        history.append(
+            ctx.now,
+            created_by,
+            ctx.channel,
+            key,
+            fp,
+            Op::AutoApprove {
+                from: None,
+                to: auto_approve,
+            },
+        );
+    }
     let mut item = Item {
         // Placeholder until minted: not on the board, so no edge can reach it.
         id: ItemId::from_raw([0; 5]),
@@ -147,11 +180,7 @@ pub fn create<B: Board>(
         assignee: Assignee::None,
         deps: Vec::new(),
         skips: Skips::NONE,
-        auto_approve: if spec {
-            cmd.auto_approve.unwrap_or(DocSet::ALL)
-        } else {
-            DocSet::NONE
-        },
+        auto_approve,
         auto_merge,
         docs: spec.then(Box::default),
         branch: None,

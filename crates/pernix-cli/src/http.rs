@@ -388,16 +388,16 @@ impl<R: Read> Read for Chunked<R> {
 mod tests {
     /// R10.1 amendment (review F2): a 3-vs-4 pair refuses in both directions with the clear line.
     #[test]
-    fn protocol_3_and_4_refuse_each_other() {
+    fn protocol_4_and_5_refuse_each_other() {
         assert_eq!(
-            super::mismatch("pernix", 3, 4).as_deref(),
-            Some("protocol mismatch: pernix 4, pernixd 3")
+            super::mismatch("pernix", 4, 5).as_deref(),
+            Some("protocol mismatch: pernix 5, pernixd 4")
         );
         assert_eq!(
-            super::mismatch("pernix", 4, 3).as_deref(),
-            Some("protocol mismatch: pernix 3, pernixd 4")
+            super::mismatch("pernix", 5, 4).as_deref(),
+            Some("protocol mismatch: pernix 4, pernixd 5")
         );
-        assert_eq!(super::mismatch("pernix", 4, 4), None);
+        assert_eq!(super::mismatch("pernix", 5, 5), None);
     }
 
     use super::*;

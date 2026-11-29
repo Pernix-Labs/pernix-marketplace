@@ -154,7 +154,11 @@ fn lww_diff(w: &[u8], l: &[u8]) -> (Vec<Field>, Option<MachineName>, Option<Mach
         let m = u.as_ref()?.0.get("machine")?.as_str()?;
         parse_machine_name(m).ok()
     };
-    let has = |u: &Unit<'_>, key, name| matches!(u.0.get(key), Some(Value::List(x)) if x.iter().any(|e| e.as_str() == Some(name)));
+    // `None` = key absent: unset Auto Approve differs from `[]` on every doc (D16).
+    let has = |u: &Unit<'_>, key, name| {
+        u.0.get(key)
+            .map(|v| matches!(v, Value::List(x) if x.iter().any(|e| e.as_str() == Some(name))))
+    };
     let differs = |w: &Unit<'_>, l: &Unit<'_>, f: Field| {
         let key = match f {
             Field::Description => return w.1 != l.1,
@@ -1030,6 +1034,26 @@ mod tests {
                 lww_diff(set.as_bytes(), unset.as_bytes()).0,
                 [Field::AutoMerge]
             );
+        }
+        assert_eq!(lww_diff(unset.as_bytes(), unset.as_bytes()).0, []);
+    }
+
+    /// auto-approve-default R1.7, D16: unset (no `autoApprove:` key) differs from `[]` and from
+    /// every set on every doc; a concurrent change to or from it conflicts.
+    #[test]
+    fn auto_approve_unset_lww_conflict() {
+        use pernix_model::DocKind;
+        let unset = fm(&[], Some("mac-7f3a"), "d").replace("autoApprove: []\n", "");
+        assert!(!unset.contains("autoApprove"));
+        let all = [
+            Field::AutoApprove(DocKind::Requirements),
+            Field::AutoApprove(DocKind::Design),
+            Field::AutoApprove(DocKind::Tasks),
+        ];
+        for v in ["[]", "[design]", "[requirements, design, tasks]"] {
+            let set = fm(&[("autoApprove", v)], Some("linux-09bc"), "d");
+            assert_eq!(lww_diff(unset.as_bytes(), set.as_bytes()).0, all, "{v}");
+            assert_eq!(lww_diff(set.as_bytes(), unset.as_bytes()).0, all, "{v}");
         }
         assert_eq!(lww_diff(unset.as_bytes(), unset.as_bytes()).0, []);
     }

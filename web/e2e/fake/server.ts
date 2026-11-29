@@ -330,7 +330,7 @@ export async function startFake(opts: { dist: string; keepaliveMs?: number }): P
         });
       }
       case "set-auto-approve":
-        return save({ ...v, autoApprove: b.set });
+        return save({ ...v, autoApprove: b.set ?? ["requirements", "design", "tasks"] });
       case "set-auto-merge":
         return save(
           v.type === "spec"

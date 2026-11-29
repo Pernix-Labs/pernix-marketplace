@@ -759,6 +759,9 @@ mod tests {
         fn matrix(&self) -> &crate::matrix::Matrix {
             &self.0
         }
+        fn auto_approve_default(&self) -> bool {
+            true
+        }
     }
 
     fn planned(ty: ItemType) -> Item {
@@ -778,7 +781,7 @@ mod tests {
             assignee: pernix_model::Assignee::None,
             deps: Vec::new(),
             skips: Skips::NONE,
-            auto_approve: pernix_model::DocSet::NONE,
+            auto_approve: Some(pernix_model::DocSet::NONE),
             auto_merge: None,
             docs: None,
             branch: None,

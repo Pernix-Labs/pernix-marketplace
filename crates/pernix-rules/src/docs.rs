@@ -4,7 +4,7 @@
 
 use pernix_model::{
     Action, Approval, Approver, AttachmentId, AttachmentKind, CommandKind, DocGate, DocKind,
-    DocState, Item, ItemType, MediaType, Op, Role, RuleError, Via, text::check_quote,
+    DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Via, text::check_quote,
 };
 
 use crate::attachments::check_new;
@@ -67,7 +67,8 @@ pub fn check<B: Board>(
             via,
             quote,
         } => {
-            let by = approver(item, *doc, *via, quote.as_deref(), by)?;
+            let approve = Approve::of(item, ctx.board.auto_approve_default());
+            let by = approver(&approve, *doc, *via, quote.as_deref(), by)?;
             let s = state(item, *doc, Action::ApproveDoc)?;
             if s.gate != DocGate::PendingReview {
                 return Err(RuleError::DocGateInvalid {
@@ -179,10 +180,24 @@ pub fn slot(item: &mut Item, doc: DocKind) -> Option<&mut DocState> {
     item.docs.as_mut().and_then(|d| d.get_mut(doc as usize))
 }
 
-/// Who may approve `doc` (R8.7): H any doc, FM a doc in Auto Approve. `RequestChanges`
-/// on a Spec doc uses the same rule (R8.9).
+/// An item's resolved Auto Approve set (auto-approve-default C2). Callers name it `item` so the
+/// manuals role-table check (`tests/unit/pernix-manuals.test.mjs` GUARDS) reads the rule unchanged.
+pub struct Approve {
+    pub auto_approve: DocSet,
+}
+
+impl Approve {
+    pub fn of(item: &Item, default: bool) -> Self {
+        Self {
+            auto_approve: item.auto_approve_resolved(default),
+        }
+    }
+}
+
+/// Who may approve `doc` (R8.7): H any doc, FM a doc in the resolved Auto Approve set.
+/// `RequestChanges` on a Spec doc uses the same rule (R8.9).
 pub fn may_approve(
-    item: &Item,
+    item: &Approve,
     doc: DocKind,
     by: &By<'_>,
     action: Action,
@@ -199,7 +214,7 @@ pub fn may_approve(
 
 /// Approval record author for `via` (R8.7). FM records a human's verbal approval with its quote.
 fn approver(
-    item: &Item,
+    item: &Approve,
     doc: DocKind,
     via: Via,
     quote: Option<&str>,

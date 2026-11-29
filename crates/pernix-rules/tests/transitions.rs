@@ -275,7 +275,9 @@ fn spec_defaults_auto_approve_all_and_auto_merge_off() {
         &ctx(&board),
     )
     .unwrap();
-    assert_eq!(item.auto_approve, pernix_model::DocSet::ALL);
+    // auto-approve-default R1.1: unset, resolving to all three under the initial default On.
+    assert_eq!(item.auto_approve, None);
+    assert_eq!(item.auto_approve_resolved(true), pernix_model::DocSet::ALL);
     assert_eq!(item.auto_merge, None);
     assert!(item.docs.is_some());
     let one = create(
@@ -661,4 +663,167 @@ fn create_explicit_records_event() {
     one.auto_merge = Some(true);
     let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
     assert_eq!(item.history.len(), 1, "One-Off ignores the value");
+}
+
+/// auto-approve-default R1.1: no value stores unset (resolving to the default); an explicit set
+/// or `[]` is stored as given; a One-Off always stores `[]`.
+#[test]
+fn create_unset_or_explicit_auto_approve() {
+    use pernix_model::{DocKind, DocSet};
+    let board = VecBoard::default();
+    let one = Some(DocSet::NONE.with(DocKind::Design));
+    for (ty, given, want) in [
+        (ItemType::Spec, None, None),
+        (ItemType::Spec, Some(DocSet::NONE), Some(DocSet::NONE)),
+        (ItemType::Spec, one, one),
+        (ItemType::Spec, Some(DocSet::ALL), Some(DocSet::ALL)),
+        (ItemType::OneOff, None, Some(DocSet::NONE)),
+        (ItemType::OneOff, Some(DocSet::ALL), Some(DocSet::NONE)),
+    ] {
+        let mut c = create_args(ty, Status::Draft);
+        c.auto_approve = given;
+        let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
+        assert_eq!(item.auto_approve, want, "{ty:?} {given:?}");
+    }
+    let item = create(
+        create_args(ItemType::Spec, Status::Draft),
+        key("c1"),
+        &H,
+        &ctx(&board),
+    )
+    .unwrap();
+    assert_eq!(item.auto_approve_resolved(true), DocSet::ALL);
+    assert_eq!(item.auto_approve_resolved(false), DocSet::NONE);
+}
+
+/// auto-approve-default D4: an explicit Spec set records `auto-approve` from unset after
+/// `Created` and after the Auto Merge event, same key.
+#[test]
+fn create_explicit_auto_approve_records_event() {
+    use pernix_model::{DocKind, DocSet, Op};
+    let board = VecBoard::default();
+    for set in [DocSet::NONE, DocSet::NONE.with(DocKind::Tasks), DocSet::ALL] {
+        let mut c = create_args(ItemType::Spec, Status::Draft);
+        c.auto_approve = Some(set);
+        c.auto_merge = Some(true);
+        let item = create(c, key("c1"), &H, &ctx(&board)).unwrap();
+        let h = item.history.as_slice();
+        assert_eq!(h.len(), 3);
+        assert!(matches!(h[0].op, Op::Created { .. }));
+        assert!(matches!(h[1].op, Op::AutoMerge { .. }));
+        assert_eq!(
+            h[2].op,
+            Op::AutoApprove {
+                from: None,
+                to: Some(set)
+            }
+        );
+        assert_eq!((&h[2].key, h[2].fingerprint), (&h[0].key, h[0].fingerprint));
+    }
+    let mut one = create_args(ItemType::OneOff, Status::Draft);
+    one.auto_approve = Some(DocSet::ALL);
+    let item = create(one, key("c1"), &H, &ctx(&board)).unwrap();
+    assert_eq!(item.history.len(), 1, "One-Off ignores the value");
+}
+
+/// Explicit Auto values a Spec create may carry: (Auto Approve, Auto Merge, refused action).
+fn explicit_values() -> Vec<(CreateValues, Action)> {
+    use pernix_model::{DocKind, DocSet};
+    vec![
+        ((Some(DocSet::ALL), None), Action::SetAutoApprove),
+        ((Some(DocSet::NONE), None), Action::SetAutoApprove),
+        (
+            (Some(DocSet::NONE.with(DocKind::Design)), None),
+            Action::SetAutoApprove,
+        ),
+        ((None, Some(true)), Action::SetAutoMerge),
+        ((None, Some(false)), Action::SetAutoMerge),
+    ]
+}
+
+type CreateValues = (Option<pernix_model::DocSet>, Option<bool>);
+
+fn create_with(
+    ty: ItemType,
+    status: Status,
+    (aa, am): CreateValues,
+    actor: &pernix_model::Actor,
+    board: &VecBoard,
+) -> Result<pernix_model::Item, RuleError> {
+    let mut c = create_args(ty, status);
+    c.auto_approve = aa;
+    c.auto_merge = am;
+    create(c, key("c1"), actor, &ctx(board))
+}
+
+/// R1.3, R13.1, R13.2: an explicit value on a Spec create is H only; an agent is refused
+/// `HumanOnly`, System may not create at all; without values everyone allowed creates.
+#[test]
+fn create_explicit_values_human_only() {
+    let board = VecBoard::default();
+    for (values, action) in explicit_values() {
+        let item = create_with(ItemType::Spec, Status::Draft, values, &H, &board).unwrap();
+        assert_eq!((item.auto_approve, item.auto_merge), values, "H {values:?}");
+        assert_eq!(
+            create_with(ItemType::Spec, Status::Draft, values, &ag(), &board).err(),
+            Some(RuleError::HumanOnly { action }),
+            "AG {values:?}"
+        );
+        assert!(
+            matches!(
+                create_with(ItemType::Spec, Status::Draft, values, &SYS, &board),
+                Err(RuleError::ActorNotAllowed {
+                    action: Action::Create,
+                    ..
+                })
+            ),
+            "SYS {values:?}"
+        );
+        // One-Off ignores explicit values for every actor allowed to create.
+        let one = create_with(ItemType::OneOff, Status::Draft, values, &ag(), &board).unwrap();
+        assert_eq!(
+            (one.auto_approve, one.auto_merge),
+            (Some(pernix_model::DocSet::NONE), Some(false))
+        );
+    }
+    for actor in [H, ag(), fm()] {
+        let item = create_with(ItemType::Spec, Status::Draft, (None, None), &actor, &board)
+            .unwrap_or_else(|e| panic!("{actor:?}: {e:?}"));
+        assert_eq!((item.auto_approve, item.auto_merge), (None, None));
+    }
+}
+
+/// D12: the foreman is non-H; an explicit value on a Spec create, Draft or Planned, is refused.
+#[test]
+fn fm_create_explicit_values_refused() {
+    let board = VecBoard::default();
+    for status in [Status::Draft, Status::Planned] {
+        for (values, action) in explicit_values() {
+            assert_eq!(
+                create_with(ItemType::Spec, status, values, &fm(), &board).err(),
+                Some(RuleError::HumanOnly { action }),
+                "{status:?} {values:?}"
+            );
+        }
+        // Both values at once: Auto Approve is checked first.
+        let both = (Some(pernix_model::DocSet::ALL), Some(true));
+        assert_eq!(
+            create_with(ItemType::Spec, status, both, &fm(), &board).err(),
+            Some(RuleError::HumanOnly {
+                action: Action::SetAutoApprove
+            })
+        );
+    }
+}
+
+/// D12: a foreman Spec create without either value succeeds and stores both unset.
+#[test]
+fn fm_create_without_values_stores_unset() {
+    let board = VecBoard::default();
+    for status in [Status::Draft, Status::Planned] {
+        let item = create_with(ItemType::Spec, status, (None, None), &fm(), &board).unwrap();
+        assert_eq!(item.auto_approve, None, "{status:?}");
+        assert_eq!(item.auto_merge, None, "{status:?}");
+        assert_eq!(item.history.len(), 1, "no Auto event");
+    }
 }

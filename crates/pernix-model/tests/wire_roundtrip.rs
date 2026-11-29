@@ -332,6 +332,7 @@ fn item_view<'a>(
         }),
         dag: None,
         auto_merge_setting: None,
+        auto_approve_setting: None,
     }
 }
 
@@ -1770,6 +1771,92 @@ fn auto_merge_default_wire() {
         }
     );
     roundtrip!(CommandKind, CommandKind::SetAutoMerge { on: None });
+}
+
+/// auto-approve-default R1.8: list bodies from clients before the tri-state keep their meaning;
+/// `null` = Use default; a missing `set` is refused.
+#[test]
+fn old_auto_approve_bodies_decode() {
+    let one = DocSet::NONE.with(DocKind::Design);
+    for (body, set) in [
+        (
+            r#"{"kind":"set-auto-approve","set":["requirements","design","tasks"]}"#,
+            Some(DocSet::ALL),
+        ),
+        (r#"{"kind":"set-auto-approve","set":["design"]}"#, Some(one)),
+        (
+            r#"{"kind":"set-auto-approve","set":[]}"#,
+            Some(DocSet::NONE),
+        ),
+        (r#"{"kind":"set-auto-approve","set":null}"#, None),
+    ] {
+        let k: CommandKind = serde_json::from_str(body).unwrap();
+        assert_eq!(k, CommandKind::SetAutoApprove { set }, "{body}");
+    }
+    assert!(serde_json::from_str::<CommandKind>(r#"{"kind":"set-auto-approve"}"#).is_err());
+    let base = r#"{"type":"spec","status":"draft","title":"t","description":"","project":"p","repo":"r","agent":null,"model":null,"effort":null,"relatesTo":[],"quote":null"#;
+    for (tail, want) in [
+        (r#","autoApprove":["design"]}"#, Some(one)),
+        (r#","autoApprove":[]}"#, Some(DocSet::NONE)),
+        (r#","autoApprove":null}"#, None),
+        ("}", None),
+    ] {
+        let c: CreateItem = serde_json::from_str(&format!("{base}{tail}")).unwrap();
+        assert_eq!(c.auto_approve, want, "{tail}");
+    }
+    let op: Op =
+        serde_json::from_str(r#"{"auto-approve":{"from":["requirements"],"to":[]}}"#).unwrap();
+    assert_eq!(
+        op,
+        Op::AutoApprove {
+            from: Some(DocSet::NONE.with(DocKind::Requirements)),
+            to: Some(DocSet::NONE)
+        }
+    );
+}
+
+#[test]
+fn auto_approve_default_wire() {
+    roundtrip!(SetAutoApproveDefault, SetAutoApproveDefault { on: true });
+    assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":true,"x":1}"#).is_err());
+    assert!(serde_json::from_str::<SetAutoApproveDefault>(r#"{"on":"yes"}"#).is_err());
+    roundtrip!(
+        AutoApproveDefault,
+        AutoApproveDefault {
+            on: true,
+            changed_at: Some(Millis(5)),
+            changed_by: Some(Channel::Ui),
+        }
+    );
+    let bare = AutoApproveDefault {
+        on: false,
+        changed_at: None,
+        changed_by: None,
+    };
+    assert_eq!(serde_json::to_string(&bare).unwrap(), r#"{"on":false}"#);
+    roundtrip!(AutoApproveDefault, bare);
+    for own in [None, Some(DocSet::NONE), Some(DocSet::ALL)] {
+        roundtrip!(
+            AutoApproveSetting,
+            AutoApproveSetting { own, default: true }
+        );
+    }
+    assert_eq!(
+        serde_json::to_string(&AutoApproveSetting {
+            own: None,
+            default: false
+        })
+        .unwrap(),
+        r#"{"own":null,"default":false}"#
+    );
+    roundtrip!(
+        Op,
+        Op::AutoApprove {
+            from: None,
+            to: Some(DocSet::ALL)
+        }
+    );
+    roundtrip!(CommandKind, CommandKind::SetAutoApprove { set: None });
 }
 
 /// project-store D15, R12.1: main-era bodies decode with the new types, and new bodies with

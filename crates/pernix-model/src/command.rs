@@ -44,7 +44,7 @@ pub struct CreateItem {
     pub agent: Option<AgentName>,
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
-    /// None = default for the type (Spec: all three, R2.2).
+    /// None = Use default on a Spec (auto-approve-default R1.1); ignored on a One-Off.
     pub auto_approve: Option<DocSet>,
     // Absent or null = Use default (auto-merge-default R1.1).
     #[serde(default)]
@@ -115,8 +115,10 @@ pub enum CommandKind {
         skips: Skips,
         reason: Box<str>,
     },
+    // `None` = Use default. `null` accepted, a missing `set` refused (R1.8).
     SetAutoApprove {
-        set: DocSet,
+        #[serde(deserialize_with = "Option::deserialize")]
+        set: Option<DocSet>,
     },
     // `None` = Use default. `null` accepted, a missing `on` refused (review F4).
     SetAutoMerge {

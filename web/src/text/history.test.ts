@@ -163,6 +163,18 @@ test("auto-merge: on, off and Use default (R5.6)", () => {
   );
 });
 
+test("auto-approve: docs, none and Use default (R6.6)", () => {
+  expect(opText({ "auto-approve": { from: null, to: ["design"] } }, view)).toBe(
+    "Auto Approve: Design",
+  );
+  expect(opText({ "auto-approve": { from: ["design"], to: [] } }, view)).toBe(
+    "Auto Approve: None",
+  );
+  expect(opText({ "auto-approve": { from: [], to: null } }, view)).toBe(
+    "Auto Approve set to Use default",
+  );
+});
+
 test("migrated approval names no approver", () => {
   const migrated: Approval = { ...approval, by: "system", via: "migrated" };
   expect(opText({ "doc-approved": { doc: "requirements", approval: migrated } }, view)).toBe(

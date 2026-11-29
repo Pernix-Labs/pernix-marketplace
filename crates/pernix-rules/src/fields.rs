@@ -78,7 +78,11 @@ pub fn check<B: Board>(
         }
         C::SetAutoApprove { set } => {
             spec_only(item, Action::SetAutoApprove)?;
-            let changed = |d: &&DocKind| set.contains(**d) != item.auto_approve.contains(**d);
+            // D13: lock compares resolved entries, before and after.
+            let default = ctx.board.auto_approve_default();
+            let before = item.auto_approve_resolved(default);
+            let after = set.unwrap_or(if default { DocSet::ALL } else { DocSet::NONE });
+            let changed = |d: &&DocKind| after.contains(**d) != before.contains(**d);
             let lock = DocKind::ALL
                 .iter()
                 .filter(changed)
@@ -169,7 +173,8 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 .then(|| core::mem::replace(&mut item.docs, spec.then(Box::default)))
                 .flatten();
             st.push(item, Op::Type { from, to: ty, docs });
-            let set = if spec { DocSet::ALL } else { DocSet::NONE };
+            // Spec: unset; One-Off: own none (auto-approve-default D14).
+            let set = (!spec).then_some(DocSet::NONE);
             if changed {
                 let from = core::mem::replace(&mut item.auto_approve, set);
                 if from != set {

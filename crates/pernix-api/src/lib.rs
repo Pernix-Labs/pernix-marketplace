@@ -43,7 +43,7 @@ use crate::markdown::Cache;
 use crate::routes::App;
 
 /// Bumped when a route, field or meaning is removed or changed (R7.2).
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// How long start waits for Orca's first `repos` section before using `<data>/repos` (R12.2).
 pub const REPOS_WAIT: Duration = Duration::from_secs(2);
@@ -773,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_4() {
-        assert_eq!(super::PROTOCOL, 4);
+    fn protocol_is_5() {
+        assert_eq!(super::PROTOCOL, 5);
     }
 }

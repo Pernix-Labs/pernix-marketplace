@@ -9,7 +9,7 @@ use pernix_model::{
 
 use crate::board::{Board, Ctx, Stamp, mint_scoped};
 use crate::body_error;
-use crate::docs::{may_approve, slot};
+use crate::docs::{Approve, may_approve, slot};
 use crate::roles::{By, primary};
 
 pub enum Plan {
@@ -84,6 +84,7 @@ pub fn check<B: Board>(
                 _ => None,
             };
             if let Some(d) = doc {
+                let item = &Approve::of(item, ctx.board.auto_approve_default());
                 may_approve(item, d, by, Action::RequestChanges)?;
             }
             let notes: Box<[NoteId]> = item

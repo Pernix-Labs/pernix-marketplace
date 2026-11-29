@@ -980,6 +980,7 @@ fn older_store_keeps_project_files_read_only() {
 fn auto_approve_item() -> Item {
     use pernix_model::{ActorRef, Channel, DocKind, DocSet, Op};
     let mut i = item(1);
+    i.auto_approve = Some(DocSet::ALL);
     i.history.append(
         Millis(6),
         ActorRef::Human,
@@ -987,8 +988,8 @@ fn auto_approve_item() -> Item {
         pernix_model::text::parse_idem_key("auto-approve-1").unwrap(),
         0,
         Op::AutoApprove {
-            from: DocSet::NONE.with(DocKind::Design),
-            to: DocSet::ALL,
+            from: Some(DocSet::NONE.with(DocKind::Design)),
+            to: Some(DocSet::ALL),
         },
     );
     i
@@ -1033,31 +1034,46 @@ fn push_newer_auto_approve(s: &Scratch, bare: &Path, name: &str, unset: bool) ->
     (rel, sha)
 }
 
-/// `b` after the sync that brought the newer Auto Approve: `load` fails as `Corrupt` at
-/// `item.md` or `history.jsonl`, and the item is read-side only (`unchanged_by_sync`).
-fn auto_approve_read_only(
+/// `b` after the sync that brought the newer Auto Approve: item 1 loads (unset, or all three
+/// backed by a `from: null` line) and the sync wrote nothing (`unchanged_by_sync`).
+fn auto_approve_loads(
     s: &Scratch,
     bare: &Path,
     b: &mut Repo,
     out: &pernix_store::Outcome,
     rel: &str,
+    unset: bool,
 ) {
-    match b.load(item(1).id) {
-        Err(StoreError::Corrupt { path, .. }) => assert!(
-            path.ends_with("item.md") || path.ends_with("history.jsonl"),
-            "{path:?}"
-        ),
-        other => panic!("{other:?}"),
-    }
+    loads_approve_tri_state(b, unset);
     unchanged_by_sync(s, bare, b, out, rel);
 }
 
-/// R10.1, D18 probe: a daemon on this store code treats an item from a newer clone with unset
-/// Auto Approve (no `autoApprove:` key) or a tri-state `auto-approve` history line read-side
-/// only, whether the item is new to it or already synced, and a diverged merge keeps the
-/// remote's item dir byte for byte.
+/// Item 1 as `push_newer_auto_approve` left it: unset, or all three with a `from: null` line.
+fn loads_approve_tri_state(b: &mut Repo, unset: bool) {
+    use pernix_model::{DocKind, DocSet, Op};
+    let i = b.load(item(1).id).expect("loads");
+    let last = i.history.as_slice().iter().rev().find_map(|e| match e.op {
+        Op::AutoApprove { from, to } => Some((from, to)),
+        _ => None,
+    });
+    if unset {
+        assert_eq!(i.auto_approve, None);
+        assert_eq!(
+            last,
+            Some((Some(DocSet::NONE.with(DocKind::Design)), Some(DocSet::ALL)))
+        );
+    } else {
+        assert_eq!(i.auto_approve, Some(DocSet::ALL));
+        assert_eq!(last, Some((None, Some(DocSet::ALL))));
+    }
+}
+
+/// R10.1, D18: the task 1 probe (`newer_auto_approve_from_remote_is_read_only`, commit 44e44f0)
+/// passed on base store code, so no `SCHEMA` bump. Flipped: this store code loads an item from
+/// a newer clone with unset Auto Approve or a tri-state `auto-approve` line, new or already
+/// synced, without writing; a diverged merge keeps the remote's item dir byte for byte.
 #[test]
-fn newer_auto_approve_from_remote_is_read_only() {
+fn approve_tri_state_from_remote_loads() {
     for unset in [true, false] {
         // Item new on B.
         let s = Scratch::new();
@@ -1071,7 +1087,7 @@ fn newer_auto_approve_from_remote_is_read_only() {
         a.sync(Millis(3)).unwrap();
         let (rel, _) = push_newer_auto_approve(&s, &bare, "c", unset);
         let out = b.sync(Millis(400_000)).unwrap();
-        auto_approve_read_only(&s, &bare, &mut b, &out, &rel);
+        auto_approve_loads(&s, &bare, &mut b, &out, &rel, unset);
 
         // Item already synced to B before the edit.
         let s = Scratch::new();
@@ -1086,7 +1102,7 @@ fn newer_auto_approve_from_remote_is_read_only() {
         assert!(b.load(item(1).id).is_ok());
         let (rel, _) = push_newer_auto_approve(&s, &bare, "c", unset);
         let out = b.sync(Millis(400_000)).unwrap();
-        auto_approve_read_only(&s, &bare, &mut b, &out, &rel);
+        auto_approve_loads(&s, &bare, &mut b, &out, &rel, unset);
 
         // B diverged: its own commit, then the merge keeps the remote's item dir.
         let mut i2 = item(2);
@@ -1119,9 +1135,6 @@ fn newer_auto_approve_from_remote_is_read_only() {
         assert_eq!(s.ok(&data, &["status", "--porcelain"]), "");
         assert!(!s.ok(&data, &["ls-files"]).contains("quarantine.jsonl"));
         assert!(b.load(i2.id).is_ok());
-        assert!(matches!(
-            b.load(item(1).id),
-            Err(StoreError::Corrupt { .. })
-        ));
+        loads_approve_tri_state(&mut b, unset);
     }
 }

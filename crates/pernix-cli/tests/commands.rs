@@ -764,7 +764,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":4,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":5,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
@@ -1361,6 +1361,119 @@ fn item_auto_merge_tri_state() {
         assert_eq!(auto_merge_ops(&v), [op], "{arg}");
     }
     expect(&d, &fakes, &[], &["item", "auto-merge", &s, "maybe"], 2);
+}
+
+/// The `name` ops (`auto-approve`, `auto-merge`) of an `Applied` body, as compact JSON.
+fn ops_named(v: &Value, name: &str) -> Vec<String> {
+    fn walk(v: &Value, name: &str, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if let Some(op) = m.get(name) {
+                    out.push(op.to_string());
+                }
+                m.values().for_each(|x| walk(x, name, out));
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, name, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(&v["events"], name, &mut out);
+    out
+}
+
+/// auto-approve-default R8.3, R1.1: `--auto-approve <a,b,c>` and `none` store that set or `[]`
+/// with an event; absent stores unset (resolves to all three, no event).
+#[test]
+fn create_auto_approve_value_none_absent() {
+    let (d, fakes) = world("cli-aa-create", &[]);
+    let mut w = walk(&d, &fakes);
+    let base = [
+        "item",
+        "create",
+        "--type",
+        "spec",
+        "--project",
+        "proj",
+        "--repo",
+        "r1",
+    ];
+    let all = serde_json::json!(["requirements", "design", "tasks"]);
+    for (flag, want, ops) in [
+        (
+            &["--auto-approve", "design,tasks", "--title", "Two"][..],
+            serde_json::json!(["design", "tasks"]),
+            &[r#"{"from":null,"to":["design","tasks"]}"#][..],
+        ),
+        (
+            &["--auto-approve", "none", "--title", "None"],
+            serde_json::json!([]),
+            &[r#"{"from":null,"to":[]}"#],
+        ),
+        (&["--title", "Absent"], all, &[]),
+    ] {
+        let mut args = base.to_vec();
+        args.extend_from_slice(flag);
+        let v = w.ok(None, &args);
+        assert_eq!(v["itemView"]["autoApprove"], want, "{flag:?}");
+        assert!(
+            v["itemView"].get("autoApproveSetting").is_none(),
+            "{flag:?}"
+        );
+        assert_eq!(ops_named(&v, "auto-approve"), ops, "{flag:?}");
+    }
+    let mut bad = base.to_vec();
+    bad.extend_from_slice(&["--title", "Bad", "--auto-approve", "default"]);
+    expect(&d, &fakes, &[], &bad, 2);
+}
+
+/// R4.1, R13.3: `item edit --type spec` stores Auto Approve and Auto Merge unset.
+#[test]
+fn edit_type_to_spec_stores_unset() {
+    let (d, fakes) = world("cli-aa-retype", &[]);
+    let mut w = walk(&d, &fakes);
+    let x = w.create("one-off", "Retype");
+    let v = w.ok(None, &["item", "edit", &x, "--type", "spec"]);
+    assert_eq!(
+        v["itemView"]["autoApprove"],
+        serde_json::json!(["requirements", "design", "tasks"])
+    );
+    assert_eq!(v["itemView"]["autoMerge"], false);
+    assert_eq!(ops_named(&v, "auto-approve"), [r#"{"from":[],"to":null}"#]);
+    assert_eq!(ops_named(&v, "auto-merge"), [r#"{"from":false,"to":null}"#]);
+}
+
+/// auto-approve-default R8.2: `item auto-approve <id> <a,b,c>|none|default` stores that set,
+/// `[]` or unset.
+#[test]
+fn item_auto_approve_set_none_default() {
+    let (d, fakes) = world("cli-aa-item", &[]);
+    let mut w = walk(&d, &fakes);
+    let s = w.create("spec", "Tri");
+    let all = serde_json::json!(["requirements", "design", "tasks"]);
+    for (arg, want, op) in [
+        (
+            "design",
+            serde_json::json!(["design"]),
+            r#"{"from":null,"to":["design"]}"#,
+        ),
+        (
+            "none",
+            serde_json::json!([]),
+            r#"{"from":["design"],"to":[]}"#,
+        ),
+        ("default", all.clone(), r#"{"from":[],"to":null}"#),
+        (
+            "requirements,design,tasks",
+            all,
+            r#"{"from":null,"to":["requirements","design","tasks"]}"#,
+        ),
+    ] {
+        let v = w.ok(None, &["item", "auto-approve", &s, arg]);
+        assert_eq!(v["itemView"]["autoApprove"], want, "{arg}");
+        assert_eq!(ops_named(&v, "auto-approve"), [op], "{arg}");
+    }
+    expect(&d, &fakes, &[], &["item", "auto-approve", &s, "maybe"], 2);
 }
 
 /// project-store R11.4, D12: `item show --json` carries the push time of `lastPushed`.

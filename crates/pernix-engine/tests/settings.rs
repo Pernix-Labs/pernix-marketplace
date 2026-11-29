@@ -479,6 +479,7 @@ fn assert_fresh(core: &mut Core, id: ItemId) {
         matrix: core.matrix(),
         in_progress: core.in_progress(),
         auto_merge_default: core.auto_merge_default(),
+        auto_approve_default: true,
     };
     pernix_rules::merge_ready(&item, &board).expect("merge ready");
     let md = std::fs::read_to_string(dir.join("item.md")).unwrap();

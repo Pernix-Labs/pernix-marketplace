@@ -538,3 +538,135 @@ async fn ui_listener_has_setting() {
     assert!(v.get("autoMergeSetting").is_none(), "{v}");
     d.stop();
 }
+
+/// auto-approve-default R3.3: CLI listener item JSON carries only the resolved `autoApprove`.
+#[tokio::test(flavor = "current_thread")]
+async fn cli_listener_has_no_approve_setting_key() {
+    let mut d = Daemon::new("aa-cli");
+    // Claim-less CLI calls are `Human` on `cli-human`.
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    orca_world(&d, &main);
+    d.start();
+    let h = d.cli();
+    let all = json!(["requirements", "design", "tasks"]);
+    for (n, (given, want)) in [
+        (json!(null), all.clone()),
+        (json!([]), json!([])),
+        (json!(["design"]), json!(["design"])),
+        (all.clone(), all.clone()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut body = spec_body(json!(null));
+        body["autoApprove"] = given;
+        let (id, applied) = create_on(&h, &format!("c{n}"), &body).await;
+        assert!(applied.get("autoApproveSetting").is_none(), "{applied}");
+        for c in [&h, &agent(&d, A, "a")] {
+            let v = item_on(c, &id).await;
+            assert_eq!(v["autoApprove"], want);
+            assert!(v.get("autoApproveSetting").is_none(), "{v}");
+        }
+    }
+    d.stop();
+}
+
+/// auto-approve-default R3.3, D9: the UI listener adds the own set and the default on Spec only.
+#[tokio::test(flavor = "current_thread")]
+async fn ui_listener_has_approve_setting() {
+    let mut d = Daemon::new("aa-ui");
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    orca_world(&d, &main);
+    let session = support::world::seed_session(&d);
+    d.start();
+    let h = support::world::human(&d, &session);
+    let all = json!(["requirements", "design", "tasks"]);
+    let (id, applied) = create_on(&h, "c1", &spec_body(json!(null))).await;
+    assert_eq!(
+        applied["autoApproveSetting"],
+        json!({"own": null, "default": true})
+    );
+    assert_eq!(applied["autoApprove"], all);
+    for (n, set, want) in [
+        (1, json!(["design"]), json!(["design"])),
+        (2, json!([]), json!([])),
+        (3, json!(null), all.clone()),
+    ] {
+        let body = json!({"kind": "set-auto-approve", "set": set});
+        let r = idem(&h, &format!("s{n}"))
+            .post_json(&format!("/api/items/{id}/commands"), &body)
+            .await;
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let setting = json!({"own": set, "default": true});
+        assert_eq!(r.json()["itemView"]["autoApproveSetting"], setting);
+        let v = item_on(&h, &id).await;
+        assert_eq!(v["autoApprove"], want);
+        assert_eq!(v["autoApproveSetting"], setting);
+        let cli = item_on(&d.cli(), &id).await;
+        assert!(cli.get("autoApproveSetting").is_none(), "{cli}");
+    }
+    let mut one = spec_body(json!(null));
+    one["type"] = json!("one-off");
+    let (id, _) = create_on(&h, "c2", &one).await;
+    let v = item_on(&h, &id).await;
+    assert_eq!(v["autoApprove"], json!([]));
+    assert!(v.get("autoApproveSetting").is_none(), "{v}");
+    d.stop();
+}
+
+/// auto-approve-default R1.3, R13.1: an agent's Spec create with an explicit `autoApprove` or
+/// `autoMerge` is refused `HumanOnly` over the route and mints nothing; without them it succeeds.
+/// System has no create route (refused by the rules, `create_explicit_values_human_only`).
+#[tokio::test(flavor = "current_thread")]
+async fn create_explicit_auto_values_refused_for_agent() {
+    let mut d = Daemon::new("aa-create");
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    orca_world(&d, &main);
+    d.start();
+    let a = agent(&d, A, "a");
+    for (n, (key, value, action)) in [
+        ("autoApprove", json!(["design"]), "set-auto-approve"),
+        ("autoApprove", json!([]), "set-auto-approve"),
+        ("autoMerge", json!(true), "set-auto-merge"),
+        ("autoMerge", json!(false), "set-auto-merge"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut body = spec_body(json!(null));
+        body[key] = value;
+        let r = idem(&a, &format!("r{n}"))
+            .post_json("/api/items", &body)
+            .await;
+        let e = support::world::err(&r, 403);
+        assert_eq!(e["kind"], "rule", "{e}");
+        assert_eq!(e["detail"]["rule"]["human-only"]["action"], action, "{e}");
+    }
+    let board = a.get("/api/board").await;
+    assert_eq!(
+        board.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&board.body)
+    );
+    assert!(
+        !String::from_utf8_lossy(&board.body).contains("\"it_"),
+        "nothing minted"
+    );
+    let (id, _) = create_on(&a, "ok", &spec_body(json!(null))).await;
+    let v = item_on(&a, &id).await;
+    assert_eq!(v["autoApprove"], json!(["requirements", "design", "tasks"]));
+    assert_eq!(v["autoMerge"], json!(false));
+    d.stop();
+}

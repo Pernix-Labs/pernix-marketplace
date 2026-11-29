@@ -957,6 +957,7 @@ fn auto_watch_q1_targets() {
         matrix: &matrix,
         in_progress: 0,
         auto_merge_default: false,
+        auto_approve_default: true,
     };
     let ent = |seed: u8| -> [u8; 5 * 64] { std::array::from_fn(|i| seed ^ (i as u8)) };
     let (e1, e2, e3) = (ent(1), ent(2), ent(3));
@@ -1705,6 +1706,7 @@ fn long_item_replay_linear() {
             matrix: &matrix,
             in_progress: 0,
             auto_merge_default: false,
+            auto_approve_default: true,
         };
         let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
         let ctx = pernix_rules::Ctx {
@@ -1937,6 +1939,7 @@ fn merge_into_complete_cost_new_only() {
         matrix: &matrix,
         in_progress: 0,
         auto_merge_default: false,
+        auto_approve_default: true,
     };
     let e: [u8; 5 * 64] = std::array::from_fn(|i| i as u8);
     let ctx = pernix_rules::Ctx {

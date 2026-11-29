@@ -16,6 +16,8 @@ pub struct IndexBoard<'a> {
     pub in_progress: u16,
     /// `Core::auto_merge_default` (auto-merge-default D6).
     pub auto_merge_default: bool,
+    /// Auto Approve default (auto-approve-default D6).
+    pub auto_approve_default: bool,
 }
 
 /// Same predicate as `pernix_rules::counts_toward_cap`; `open` = the item has an open agent
@@ -57,6 +59,9 @@ impl Board for IndexBoard<'_> {
     fn auto_merge_default(&self) -> bool {
         self.auto_merge_default
     }
+    fn auto_approve_default(&self) -> bool {
+        self.auto_approve_default
+    }
 }
 
 /// Owned copy of what `pernix_rules::moves` reads from a board (DS13): the agent-viewer board
@@ -73,6 +78,7 @@ pub struct SnapBoard {
     leased: Vec<ItemId>,
     matrix: Arc<Matrix>,
     auto_merge_default: bool,
+    auto_approve_default: bool,
 }
 
 impl SnapBoard {
@@ -93,6 +99,7 @@ impl SnapBoard {
             leased,
             matrix,
             auto_merge_default: b.auto_merge_default(),
+            auto_approve_default: b.auto_approve_default(),
         }
     }
 
@@ -124,5 +131,8 @@ impl Board for SnapBoard {
     }
     fn auto_merge_default(&self) -> bool {
         self.auto_merge_default
+    }
+    fn auto_approve_default(&self) -> bool {
+        self.auto_approve_default
     }
 }

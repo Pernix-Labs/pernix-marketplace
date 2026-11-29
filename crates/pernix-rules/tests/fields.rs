@@ -177,7 +177,7 @@ fn lock_table_auto_approve() {
     docs[DocKind::Design as usize].gate = DocGate::Draft;
     docs[DocKind::Tasks as usize].gate = DocGate::PendingReview;
     let without = |d| CommandKind::SetAutoApprove {
-        set: DocSet::ALL.without(d),
+        set: Some(DocSet::ALL.without(d)),
     };
     assert_eq!(
         try_apply(&mut i, without(DocKind::Requirements), &H),
@@ -187,12 +187,12 @@ fn lock_table_auto_approve() {
         })
     );
     assert_eq!(try_apply(&mut i, without(DocKind::Design), &H), Ok(()));
-    assert_eq!(i.auto_approve, DocSet::ALL.without(DocKind::Design));
+    assert_eq!(i.auto_approve, Some(DocSet::ALL.without(DocKind::Design)));
     assert_eq!(
         *last_op(&i),
         Op::AutoApprove {
-            from: DocSet::ALL,
-            to: DocSet::ALL.without(DocKind::Design)
+            from: None,
+            to: Some(DocSet::ALL.without(DocKind::Design))
         }
     );
     // Lock wins over the actor rule (DD1).
@@ -296,7 +296,7 @@ fn one_off_has_no_auto_fields() {
                 action: Action::SetAutoMerge
             })
         );
-        let set = DocSet::NONE.with(DocKind::Design);
+        let set = Some(DocSet::NONE.with(DocKind::Design));
         assert_eq!(
             try_apply(&mut i, CommandKind::SetAutoApprove { set }, &actor),
             Err(RuleError::SpecOnly {
@@ -331,7 +331,9 @@ fn auto_approve_is_human_only() {
         i.docs = Some(Box::default());
         let r = try_apply(
             &mut i,
-            CommandKind::SetAutoApprove { set: DocSet::NONE },
+            CommandKind::SetAutoApprove {
+                set: Some(DocSet::NONE),
+            },
             &actor,
         );
         if role == Role::H {
@@ -441,15 +443,16 @@ fn events_carry_from_and_to() {
                 to: ItemType::Spec,
                 docs: None,
             },
+            // D14: retype to Spec stores unset.
             &Op::AutoApprove {
-                from: DocSet::NONE,
-                to: DocSet::ALL,
+                from: Some(DocSet::NONE),
+                to: None,
             },
         ]
     );
     assert_eq!(i.ty, ItemType::Spec);
     assert_eq!(i.docs, Some(Box::default()));
-    assert_eq!(i.auto_approve, DocSet::ALL);
+    assert_eq!(i.auto_approve, None);
     try_apply(&mut i, CommandKind::SetAutoMerge { on: Some(true) }, &H).unwrap();
     assert_eq!(
         *last_op(&i),
@@ -503,7 +506,7 @@ fn ruling_carries_quote() {
 #[test]
 fn edit_type_events_carry_reset_fields() {
     let mut i = fixture(ItemType::Spec, Status::Draft);
-    i.auto_approve = DocSet::NONE.with(DocKind::Design);
+    i.auto_approve = Some(DocSet::NONE.with(DocKind::Design));
     i.auto_merge = Some(true);
     let docs = i.docs.clone();
     assert!(docs.is_some());
@@ -525,8 +528,8 @@ fn edit_type_events_carry_reset_fields() {
                 docs,
             },
             Op::AutoApprove {
-                from: DocSet::NONE.with(DocKind::Design),
-                to: DocSet::NONE,
+                from: Some(DocSet::NONE.with(DocKind::Design)),
+                to: Some(DocSet::NONE),
             },
             // One-Off keeps stored `false` (review F5).
             Op::AutoMerge {
@@ -556,13 +559,16 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
                 .filter(|&t| item.skips.contains(t) != (t == s))
                 .fold(Skips::NONE, Skips::with),
         ),
-        Field::AutoApprove(d) => CommandKind::SetAutoApprove {
-            set: if item.auto_approve.contains(d) {
-                item.auto_approve.without(d)
-            } else {
-                item.auto_approve.with(d)
-            },
-        },
+        Field::AutoApprove(d) => {
+            let own = item.auto_approve_resolved(true);
+            CommandKind::SetAutoApprove {
+                set: Some(if own.contains(d) {
+                    own.without(d)
+                } else {
+                    own.with(d)
+                }),
+            }
+        }
         Field::AutoMerge => CommandKind::SetAutoMerge { on: Some(true) },
         Field::Project | Field::Repo | Field::Assignee | Field::Dependency => return None,
     })
@@ -653,7 +659,7 @@ fn edit_type_resets_to_unset() {
         for own in [None, Some(false), Some(true)] {
             let mut i = fixture(from, Status::Draft);
             i.auto_merge = own;
-            i.auto_approve = DocSet::NONE;
+            i.auto_approve = Some(DocSet::NONE);
             try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
             // One-Off keeps stored `false` (review F5).
             let to_own = (to == ItemType::OneOff).then_some(false);
@@ -669,6 +675,136 @@ fn edit_type_resets_to_unset() {
                 to: to_own,
             });
             assert_eq!(ev, want, "{from:?} {own:?}");
+        }
+    }
+}
+
+/// auto-approve-default R1.4: a set, `[]` and Use default store as given; each set records one
+/// event whose from and to are a set or unset.
+#[test]
+fn set_auto_approve_tri_state_history() {
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    i.docs = Some(Box::default());
+    i.auto_approve = None;
+    let mut was = None;
+    let one = Some(DocSet::NONE.with(DocKind::Design));
+    for set in [Some(DocSet::ALL), None, Some(DocSet::NONE), one, None, one] {
+        let n = i.history.len();
+        try_apply(&mut i, CommandKind::SetAutoApprove { set }, &H).unwrap();
+        assert_eq!(i.auto_approve, set);
+        assert_eq!(i.history.len(), n + 1);
+        assert_eq!(*last_op(&i), Op::AutoApprove { from: was, to: set });
+        was = set;
+    }
+}
+
+/// auto-approve-default R1.6, D14: to Spec stores unset, to One-Off `[]`; an event only on change.
+#[test]
+fn edit_type_resets_auto_approve_to_unset() {
+    let one = Some(DocSet::NONE.with(DocKind::Tasks));
+    for (from, to) in [
+        (ItemType::Spec, ItemType::OneOff),
+        (ItemType::OneOff, ItemType::Spec),
+    ] {
+        for own in [None, Some(DocSet::NONE), one, Some(DocSet::ALL)] {
+            let mut i = fixture(from, Status::Draft);
+            i.auto_approve = own;
+            try_apply(&mut i, CommandKind::EditType { ty: to }, &H).unwrap();
+            let to_own = (to == ItemType::OneOff).then_some(DocSet::NONE);
+            assert_eq!(i.auto_approve, to_own, "{from:?} {own:?}");
+            let ev = i
+                .history
+                .as_slice()
+                .iter()
+                .find(|e| matches!(e.op, Op::AutoApprove { .. }))
+                .map(|e| e.op.clone());
+            let want = (own != to_own).then_some(Op::AutoApprove {
+                from: own,
+                to: to_own,
+            });
+            assert_eq!(ev, want, "{from:?} {own:?}");
+        }
+    }
+}
+
+/// R13.3, D14: a foreman retype never stores an own Auto Approve or Auto Merge value.
+#[test]
+fn fm_edit_type_stores_no_own_value() {
+    let mut i = fixture(ItemType::Spec, Status::Draft);
+    i.auto_approve = Some(DocSet::ALL);
+    i.auto_merge = Some(true);
+    try_apply(
+        &mut i,
+        CommandKind::EditType {
+            ty: ItemType::OneOff,
+        },
+        &fm(),
+    )
+    .unwrap();
+    assert_eq!(
+        (i.auto_approve, i.auto_merge),
+        (Some(DocSet::NONE), Some(false))
+    );
+    try_apply(&mut i, CommandKind::EditType { ty: ItemType::Spec }, &fm()).unwrap();
+    assert_eq!((i.auto_approve, i.auto_merge), (None, None));
+    assert_eq!(i.auto_approve_resolved(false), DocSet::NONE);
+    assert!(!i.auto_merge_resolved(false));
+}
+
+fn try_apply_default(item: &mut Item, kind: CommandKind, default: bool) -> Result<(), RuleError> {
+    let mut b = VecBoard::of(&[&*item]);
+    b.auto_approve_default = default;
+    let before = item.clone();
+    let r = apply(item, cmd("k-lock", kind), &H, &ctx(&b)).map(|_| ());
+    if r.is_err() {
+        assert_eq!(*item, before);
+    }
+    r
+}
+
+/// R5.1, D13: the approved-doc lock compares resolved entries before and after, under the default.
+#[test]
+fn approved_doc_lock_on_resolved() {
+    let req = Field::AutoApprove(DocKind::Requirements);
+    let locked = Err(RuleError::FieldLocked {
+        field: req,
+        status: Status::Specifying,
+    });
+    let fresh = |own| {
+        let mut i = fixture(ItemType::Spec, Status::Specifying);
+        let docs = i.docs.as_mut().unwrap();
+        docs[DocKind::Design as usize].gate = DocGate::Draft;
+        docs[DocKind::Tasks as usize].gate = DocGate::Draft;
+        i.auto_approve = own;
+        i
+    };
+    let set = |s| CommandKind::SetAutoApprove { set: s };
+    let all = Some(DocSet::ALL);
+    let none = Some(DocSet::NONE);
+    // (own, default, new value, refused)
+    for (own, default, to, refused) in [
+        (None, true, all, false),
+        (None, true, none, true),
+        (None, false, none, false),
+        (None, false, all, true),
+        (all, true, None, false),
+        (all, false, None, true),
+        (none, false, None, false),
+        (none, true, None, true),
+        (
+            None,
+            true,
+            Some(DocSet::ALL.without(DocKind::Design)),
+            false,
+        ),
+    ] {
+        let mut i = fresh(own);
+        let r = try_apply_default(&mut i, set(to), default);
+        if refused {
+            assert_eq!(r, locked, "{own:?} {default} {to:?}");
+        } else {
+            assert_eq!(r, Ok(()), "{own:?} {default} {to:?}");
+            assert_eq!(i.auto_approve, to);
         }
     }
 }

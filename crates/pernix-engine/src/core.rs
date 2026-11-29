@@ -589,6 +589,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: true,
             };
             let Some(ix) = self.index.index(id) else {
                 continue;
@@ -812,6 +813,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: true,
             };
             let ctx = pernix_rules::Ctx {
                 now: self.cfg.clock.now(),
@@ -939,6 +941,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: true,
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1022,6 +1025,7 @@ impl Core {
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: true,
         };
         let e = self
             .index
@@ -1150,6 +1154,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(None),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: true,
             };
             for _ in 0..TRIES {
                 self.cfg.entropy.fill(&mut entropy);
@@ -1455,6 +1460,7 @@ impl Core {
                     matrix: &self.matrix,
                     in_progress: self.in_progress_for(None),
                     auto_merge_default: self.auto_merge_default(),
+                    auto_approve_default: true,
                 },
                 Arc::clone(&self.matrix),
                 self.lease_only().collect(),
@@ -1604,6 +1610,7 @@ impl Core {
             matrix: &self.matrix,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: true,
         };
         Texts {
             description,
@@ -1745,7 +1752,8 @@ impl Core {
             },
             deps: Cow::Borrowed(&item.deps),
             skips: item.skips,
-            auto_approve: item.auto_approve,
+            // The stored Auto Approve default lands with task 3; initial On (R2.1).
+            auto_approve: item.auto_approve_resolved(true),
             auto_merge: item.auto_merge_resolved(default),
             docs: item.docs.as_deref().map(Cow::Borrowed),
             branch: item.branch.as_deref(),
@@ -1953,6 +1961,12 @@ impl Core {
                 wire::AutoMergeSetting {
                     own: item.auto_merge,
                     default,
+                },
+            ),
+            auto_approve_setting: (channel == Channel::Ui && item.ty == ItemType::Spec).then_some(
+                wire::AutoApproveSetting {
+                    own: item.auto_approve,
+                    default: true,
                 },
             ),
         }
@@ -2514,6 +2528,7 @@ impl Core {
                 matrix: &self.matrix,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
+                auto_approve_default: true,
             };
             let cap = self.limit();
             if let Some(d) = self.derived.get_mut(&id) {

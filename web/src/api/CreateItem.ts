@@ -15,7 +15,7 @@ export type CreateItem = { type: ItemType,
  */
 status: Status, title: string, description: string, project: string, repo: string, agent: string | null, model: string | null, effort: Effort | null, 
 /**
- * None = default for the type (Spec: all three, R2.2).
+ * None = Use default on a Spec (auto-approve-default R1.1); ignored on a One-Off.
  */
 autoApprove: Array<DocKind> | null, autoMerge?: boolean | null, relatesTo: Array<string>, 
 /**
